@@ -26,8 +26,6 @@ public sealed class GitHubPauseNotesTests : ReviewTestsBase
 
     private PrChecks TimedChecks() => new(_state, _github, _clock, _flights, _legs) { WatchtowerLive = () => true };
 
-    private CardRow[] Open() => [.. _state.Cards(openOnly: true)];
-
     private int ArmedReads() => _github.Reads.Where(r => r.Key.Call == nameof(IGitHub.AutoMergeArmedAsync)).Sum(r => r.Value);
 
     private bool NotesLegPlanned(string code) => _state.Legs(code).Any(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg, StringComparison.Ordinal));
