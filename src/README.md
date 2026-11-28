@@ -752,6 +752,7 @@ at the pass, not between review-notes rounds, not at the cap; the hold's wait on
 A hold with no leg on the way always has an open card: the cap's card, else a notes-unmade Ring card. The release by a leg's report needs
 that report to answer every note (an `## Earlier points` row per point id, as a review round's answers); a report that answers some leaves
 the hold, and the notes-unmade card asks about the rest.
+While the fresh review of a moved head is due (its reviewer is being started, or the plane is past the reviewed head) the hold is not settled (#1410): no leg, no card, no release; the fresh review answers the notes.
 
 The restore sweep (#1338): a flight with every leg done, a passed review at its PR head and no merge card gets its PR-ready card at every
 look. A restore that fails (gh could not reach api.github.com, any exception) is logged, marks the PR due so the next look reads it

@@ -242,6 +242,16 @@ public sealed partial class LegCommander
         return head.Ok && head.Output.Trim() is { Length: > 0 } sha && !string.Equals(sha, read, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// Whether the fresh review of the flight's head is due (pilot #1410): a reviewer of the flight is being started, or the plane's HEAD
+    /// is past the head the review read (a review-notes leg committed, and its push and review start are still on the way). While it is,
+    /// the notes read as unmade only because the old head is the one looked at: the fresh review answers them, and its start ends the
+    /// hold (<see cref="EndHoldPastReview"/>); <see cref="ReviewUnreadHeadAsync"/> starts it if nothing else does. So no leg is planned,
+    /// no card raised and no hold released for the old head.
+    /// </summary>
+    private async Task<bool> ReviewDueAsync(FlightRow flight, CancellationToken cancellationToken) =>
+        IsStarting(ReviewKey(flight.Code)) || await ReviewBehindPlaneAsync(flight, cancellationToken);
+
     private void ReleaseHolding(FlightRow flight, string? who, string why)
     {
         Record(flight.Code, f => f with { Holding = null });
@@ -264,6 +274,11 @@ public sealed partial class LegCommander
             var subject = Verbs.FlightTarget(code);
             if (state.Flights().FirstOrDefault(f => f.Code == code) is not { State: not FlightState.Landed, Holding: { } held } flight || held.Since != since)
             {
+                return false;
+            }
+            if (await ReviewDueAsync(flight, cancellationToken))
+            {
+                // The fresh review answers the notes (#1410): the hold stays, nothing is planned or released.
                 return false;
             }
             if (UnmadeNotesOf(flight) is { Count: > 0 } unmade)
@@ -299,6 +314,10 @@ public sealed partial class LegCommander
     /// </summary>
     internal async Task PlanOrRingForNotesAsync(FlightRow flight, IReadOnlyList<ReviewPoints.Point> unmade, string why, CancellationToken cancellationToken)
     {
+        if (await ReviewDueAsync(flight, cancellationToken))
+        {
+            return;
+        }
         var subject = Verbs.FlightTarget(flight.Code);
         var onWay = state.Legs(flight.Code).Any(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) && l.State is LegState.Planned or LegState.Flying);
         if (onWay)

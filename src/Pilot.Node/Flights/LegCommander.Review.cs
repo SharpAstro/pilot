@@ -591,6 +591,11 @@ public sealed partial class LegCommander
             {
                 return false;
             }
+            if (await ReviewDueAsync(flight, cancellationToken))
+            {
+                // The fresh review of the moved head is due (#1410): no card for the old head.
+                return false;
+            }
             var report = flight.ReviewRounds is { Length: > 0 } rounds && !string.IsNullOrWhiteSpace(rounds[^1].Findings) ? rounds[^1].Findings : review.Report ?? "passed";
             var notes = flight.Holding is not null ? ReviewFindings.Read(report).NotBlocking : [];
             var phrase = review.Depth is { } depth ? ReviewPlan.Phrase(depth, review.DepthWhy) : "Reviewed";
