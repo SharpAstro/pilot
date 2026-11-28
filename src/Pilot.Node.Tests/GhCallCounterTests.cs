@@ -27,6 +27,76 @@ public sealed class GhCallCounterTests
     public void TheKindIsTheSubcommandPairWithGraphQlApartFromRest(string args, string kind) =>
         GhCallCounter.KindOf(args.Split(' ')).ShouldBe(kind);
 
+    private static string[] CallersOf(GhCallCounter counter) =>
+        [.. counter.Of(T0).ShouldNotBeNull().Kinds.SelectMany(k => k.Callers.Select(c => c.Caller))];
+
+    [Fact]
+    public void AScopedCallIsCountedUnderItsOuterCallerAndAnUnscopedOneAsBefore()
+    {
+        var counter = new GhCallCounter(new Clock(T0));
+        using (GhCallCounter.Scope("StaleWatch"))
+        {
+            counter.Record(["issue", "view"], "GhCli.IssueLabelsAsync");
+        }
+        counter.Record(["issue", "view"], "GhCli.IssueLabelsAsync");
+        CallersOf(counter).ShouldBe(["GhCli.IssueLabelsAsync", "StaleWatch > GhCli.IssueLabelsAsync"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void ScopesNestToTheInnermostAndRestoreTheOuterOnDispose()
+    {
+        var counter = new GhCallCounter(new Clock(T0));
+        using (GhCallCounter.Scope("A"))
+        {
+            using (GhCallCounter.Scope("B"))
+            {
+                counter.Record(["pr", "view"], "M");
+            }
+            counter.Record(["pr", "view"], "M");
+        }
+        CallersOf(counter).ShouldBe(["B > M", "A > M"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task AScopeSurvivesAwaitsAndTaskRun()
+    {
+        var counter = new GhCallCounter(new Clock(T0));
+        using (GhCallCounter.Scope("Outer"))
+        {
+            await Task.Yield();
+            await Task.Run(() => counter.Record(["pr", "view"], "M"));
+        }
+        CallersOf(counter).ShouldBe(["Outer > M"]);
+    }
+
+    [Fact]
+    public void ACostIsKeptUnderTheSameScopedCallerAsItsCall()
+    {
+        var counter = new GhCallCounter(new Clock(T0));
+        using (GhCallCounter.Scope("RepoWatch"))
+        {
+            counter.Record(["api", "graphql"], "GhCli.X");
+            counter.RecordCost("api graphql", "GhCli.X", 7, T0);
+        }
+        var window = counter.Of(T0).ShouldNotBeNull();
+        window.KnownPoints.ShouldBe(7);
+        window.EstimatedPoints.ShouldBe(0);
+        CallersOf(counter).ShouldBe(["RepoWatch > GhCli.X"]);
+    }
+
+    [Fact]
+    public void TheLogAndStatusLinesNameTheOuterCaller()
+    {
+        var counter = new GhCallCounter(new Clock(T0));
+        using (GhCallCounter.Scope("LegCommander.Prime"))
+        {
+            counter.Record(["api", "graphql"], "GhCli.ReadPriorityShapeAsync");
+        }
+        var window = counter.Of(T0).ShouldNotBeNull();
+        window.LogLine().ShouldContain("LegCommander.Prime > GhCli.ReadPriorityShapeAsync");
+        window.StatusLine().ShouldContain("LegCommander.Prime > GhCli.ReadPriorityShapeAsync");
+    }
+
     [Fact]
     public void CallsAndPointsAreSummedPerKindAndCaller()
     {

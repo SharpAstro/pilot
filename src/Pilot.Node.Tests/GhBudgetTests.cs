@@ -138,6 +138,6 @@ public sealed class GhBudgetTests
         counter.Record(["api", "graphql"], "GhCli.ReadPriorityShapeAsync");
 
         var window = counter.Of(T0).ShouldNotBeNull();
-        window.Kinds.Single().Callers.Select(c => c.Caller).ShouldBe(["GhCli.ReadPriorityShapeAsync", "LegCommander.Prime>GhCli.ReadPriorityShapeAsync"], ignoreOrder: true);
+        window.Kinds.Single().Callers.Select(c => c.Caller).ShouldBe(["GhCli.ReadPriorityShapeAsync", "LegCommander.Prime > GhCli.ReadPriorityShapeAsync"], ignoreOrder: true);
     }
 }

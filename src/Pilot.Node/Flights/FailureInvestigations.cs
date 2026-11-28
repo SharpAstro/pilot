@@ -74,6 +74,7 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
     /// </summary>
     public async Task<FailureLook> LookAtRunAsync(FailureSite site, bool mergeGroup, CancellationToken cancellationToken)
     {
+        using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("FailureInvestigations");
         try
         {
             if (site.Pr is not { } number || await github.FailedRunAsync(site.RepoPath, number, mergeGroup, cancellationToken) is not { } run)
@@ -92,6 +93,7 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
     /// <summary>A leg's check that failed, looked into from its output; <paramref name="changedFiles"/> says what the leg's work changes.</summary>
     public async Task<FailureLook> LookAtCheckAsync(FailureSite site, string output, Func<Task<string[]>> changedFiles, CancellationToken cancellationToken)
     {
+        using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("FailureInvestigations");
         try
         {
             return await LookAsync(site, 0, null, [], output, null, changedFiles, cancellationToken);
@@ -111,6 +113,7 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
     /// </summary>
     public async Task<FailureFinding?> InvestigateTestAsync(FailureSite site, string test, string output, IssueInfo? open, CancellationToken cancellationToken)
     {
+        using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("FailureInvestigations");
         try
         {
             var name = FailureSignature.NameOf(test);

@@ -94,6 +94,7 @@ public sealed partial class IdeaCommander
     /// </summary>
     private async Task<CommandResult> SuggestMilestonesAsync(CommandRequest command, CancellationToken cancellationToken)
     {
+        using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("IdeaCommander.Suggest");
         string name, path;
         MilestoneIssue[] issues;
         string? note = null;

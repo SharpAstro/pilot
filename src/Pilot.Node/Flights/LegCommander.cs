@@ -133,6 +133,7 @@ public sealed partial class LegCommander(
     // flight-changes is the same kind of read, of one flight's plane.
     private async Task<CommandResult> RunTouchesAsync(CommandRequest command, CancellationToken cancellationToken)
     {
+        using var ghScope = GhCallCounter.Scope("LegCommander.Touches");
         try
         {
             return state.Complete(command, null, made: command.Verb == Verbs.FlightChanges
@@ -170,6 +171,7 @@ public sealed partial class LegCommander(
 
     private async Task<CommandResult> RunQueuedCoreAsync(CommandRequest command, CancellationToken cancellationToken)
     {
+        using var ghScope = GhCallCounter.Scope("LegCommander.RunQueued");
         var launches = _launched.Value = [];
         // Asked of the peers before the lock is taken: a slow one holds up this command, not the others.
         var peerRefusal = await PeerRefusalAsync(command, cancellationToken);

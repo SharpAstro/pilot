@@ -69,6 +69,7 @@ public sealed partial class LegCommander
     /// <summary>Every flying flight's next step, where it has one: what the node's sweep runs every minute.</summary>
     public async Task AdvanceAllAsync(CancellationToken cancellationToken)
     {
+        using var ghScope = GhCallCounter.Scope("LegCommander.AdvanceAll");
         // The peers are read and the node that keeps the Opus count is told what this one runs, so a slot freed anywhere is seen before the starts below ask.
         try
         {

@@ -176,7 +176,10 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                 {
                     try
                     {
-                        await RunAsync(opened ? "page opened" : _lastRead is null ? "node started" : viewed ? "page open" : "idle interval").WaitAsync(stopping);
+                        using (GhCallCounter.Scope("PullRequestWatch"))
+                        {
+                            await RunAsync(opened ? "page opened" : _lastRead is null ? "node started" : viewed ? "page open" : "idle interval").WaitAsync(stopping);
+                        }
                     }
                     catch (Exception ex) when (!stopping.IsCancellationRequested)
                     {

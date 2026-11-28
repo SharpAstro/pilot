@@ -95,7 +95,7 @@ public sealed class GhCallCounter(TimeProvider time)
 
     /// <summary>
     /// Names the part of the node a run of gh calls is made for (#1403: a loop of <c>GhCli.ReadPriorityShapeAsync</c> could not be traced
-    /// to who asked). Every call counted inside the returned scope is counted as <c>&lt;outer&gt;&gt;&lt;caller&gt;</c>; an inner scope
+    /// to who asked). Every call counted inside the returned scope is counted as <c>&lt;outer&gt; &gt; &lt;caller&gt;</c>; an inner scope
     /// replaces an outer one while it lasts. Flows across awaits.
     /// </summary>
     public static IDisposable Scope(string outer)
@@ -111,7 +111,7 @@ public sealed class GhCallCounter(TimeProvider time)
     }
 
     /// <summary>The caller a call is counted under: <paramref name="caller"/>, behind the scope's outer name when there is one.</summary>
-    public static string CallerOf(string? caller) => Outer.Value is { } outer ? $"{outer}>{caller ?? "unknown"}" : caller ?? "unknown";
+    public static string CallerOf(string? caller) => Outer.Value is { } outer ? $"{outer} > {caller ?? "unknown"}" : caller ?? "unknown";
 
     /// <summary>Counts one gh call whose arguments are <paramref name="args"/>, made by <paramref name="caller"/>.</summary>
     public void Record(IReadOnlyList<string> args, string? caller) => Record(KindOf(args), caller);

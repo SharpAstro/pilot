@@ -92,6 +92,7 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
     /// <summary>One sweep: reads each repo, puts the counts, and rings for each issue past a day with no flight.</summary>
     public async Task<FollowUpsRow?> SweepAsync(CancellationToken cancellationToken = default)
     {
+        using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("FollowUpSweep");
         if (github is null)
         {
             return null;

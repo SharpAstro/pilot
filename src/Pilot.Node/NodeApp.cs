@@ -311,6 +311,7 @@ public static partial class NodeApp
         IdeaImageRoutes.Map(app);
         app.MapGet(NodeWire.AttachmentPattern, async (string id, NodeState state, Attachments attachments, RepoCatalog repos, IGitHub github, CancellationToken cancellationToken) =>
         {
+            using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("NodeApp.Attachment");
             var found = state.Flights().SelectMany(f => state.Legs(f.Code).SelectMany(l => l.Artifacts).Select(a => (Owner: f.Code, Artifact: a)))
                 .Concat(state.Sessions().SelectMany(s => (s.Artifacts ?? []).Select(a => (Owner: s.Id, Artifact: a))))
                 .FirstOrDefault(x => x.Artifact?.Attachment == id);
@@ -388,6 +389,7 @@ public static partial class NodeApp
             Results.Json(ResponseEnvelope<RepoStatus[]>.Ok(await watch.StatusAsync(refresh ?? false, cancellationToken)), PilotJsonContext.Default.ResponseEnvelopeRepoStatusArray));
         app.MapGet(NodeWire.IssuesRoute, async (string? path, IGitHub github, CancellationToken cancellationToken) =>
         {
+            using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("NodeApp.Issues");
             if (path is not { Length: > 0 } || !Directory.Exists(path))
             {
                 return Results.Json(ResponseEnvelope<IssueInfo[]>.Fail("path names no checkout on this machine"), PilotJsonContext.Default.ResponseEnvelopeIssueInfoArray, statusCode: 400);

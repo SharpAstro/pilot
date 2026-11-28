@@ -115,6 +115,7 @@ public sealed class DesignLock(DesignStore store, RepoCatalog repos, IGitHub git
     /// </summary>
     public async Task SweepAsync(CancellationToken cancellationToken)
     {
+        using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("DesignLock");
         foreach (var design in store.List().Where(d => d.IssueNumber is not null))
         {
             var now = time.GetUtcNow();

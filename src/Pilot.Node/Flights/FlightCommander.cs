@@ -127,6 +127,7 @@ public sealed partial class FlightCommander(NodeState state, Planes planes, Time
 
     private async Task<CommandResult> RunUnderLockAsync(CommandRequest command, CancellationToken cancellationToken)
     {
+        using var ghScope = GhCallCounter.Scope("FlightCommander");
         await _one.WaitAsync(cancellationToken);
         try
         {
