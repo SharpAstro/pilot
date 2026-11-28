@@ -414,9 +414,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
         // A tell that fell in an outage that has ended is redone first, and its retell starts from the redo; while an outage is open a session
         // cannot act on any tell, so a silent owner is neither told again nor rung for.
-        // The sessions once per tick: the limit is judged from this read, and the sweep below reuses it unless a redo said something (its say
-        // can resume a session). Each read copies and sorts every session under the state lock, a tick cost (told jobs) x (sessions) and a
-        // quarter of a core (4,378 x 2,532, DE1, 2026-11-26), so a tick reads once, and again only after a redo or a retell.
+        // One read for the limit and the sweep here: the sweep below reuses it unless a redo said something (its say can resume a session).
+        // Each read copies and sorts every session under the state lock, a tick cost (told jobs) x (sessions) and a quarter of a core
+        // (4,378 x 2,532, DE1, 2026-11-26). A tick reads twice in all: once in TickAsync to judge the limit before TellUntoldAsync, once
+        // here, and again only after a redo or a retell.
         var sessions = state.Sessions();
         Outage?.JudgeLimit(sessions, time.GetUtcNow());
         var retold = await RedoToldInOutageAsync(cancellationToken);
