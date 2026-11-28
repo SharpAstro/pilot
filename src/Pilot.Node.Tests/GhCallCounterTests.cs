@@ -64,7 +64,7 @@ public sealed class GhCallCounterTests
         using (GhCallCounter.Scope("Outer"))
         {
             await Task.Yield();
-            await Task.Run(() => counter.Record(["pr", "view"], "M"));
+            await Task.Run(() => counter.Record(["pr", "view"], "M"), TestContext.Current.CancellationToken);
         }
         CallersOf(counter).ShouldBe(["Outer > M"]);
     }
