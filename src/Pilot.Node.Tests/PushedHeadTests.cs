@@ -124,6 +124,11 @@ public sealed class PushedHeadTests() : ReviewTestsBase(realGit: true)
         var marker = Path.Combine(_root, "gh006-refused").Replace('\\', '/');
         var hook = Path.Combine(origin, "hooks", "pre-receive");
         File.WriteAllText(hook, $"#!/bin/sh\nif [ -f '{marker}' ]; then exit 0; fi\ntouch '{marker}'\necho 'error: GH006: Protected branch update failed for refs/heads/{flight.Branch}.' >&2\nexit 1\n");
+        if (!OperatingSystem.IsWindows())
+        {
+            // Linux git runs only an executable hook; without this the push goes through and no GH006 dequeue happens.
+            File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
         var queued = GhAnswers.MergeQueue("queued", _github.Pr!.Head, 1);
         _github.Queue = null;
         var looks = 0;
