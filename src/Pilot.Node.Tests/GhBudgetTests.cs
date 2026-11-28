@@ -141,35 +141,3 @@ public sealed class GhBudgetTests
         window.Kinds.Single().Callers.Select(c => c.Caller).ShouldBe(["GhCli.ReadPriorityShapeAsync", "LegCommander.Prime>GhCli.ReadPriorityShapeAsync"], ignoreOrder: true);
     }
 }
-
-/// <summary>The minute sweep reads a waiting flight's issue (priority and labels) at most once per <see cref="LegCommander.PrimeFresh"/>; a command reads it every time (#1403).</summary>
-public sealed class PrimeFreshTests : LegCommanderTestsBase
-{
-    public PrimeFreshTests()
-    {
-        _github.Issues[1] = "Planets";
-        _flights.Trackers = new Trackers([new GitHubTracker(_github)]);
-    }
-
-    [Fact]
-    public async Task TheSweepReadsAFlightsIssueOncePerFreshSpanAndACommandReadsItEveryTime()
-    {
-        var flight = await FlightWithTwoLegs();
-        var reads = (Priority: _github.PriorityReads, Labels: _github.IssueLabelListReads);
-
-        await _legs.PrimeAsync(flight, Ct, _legs.PrimeFresh);
-        await _legs.PrimeAsync(flight, Ct, _legs.PrimeFresh);
-        _clock.Advance(_legs.PrimeFresh - TimeSpan.FromMinutes(1));
-        await _legs.PrimeAsync(flight, Ct, _legs.PrimeFresh);
-
-        _github.PriorityReads.ShouldBe(reads.Priority + 1);
-        _github.IssueLabelListReads.ShouldBe(reads.Labels + 1);
-
-        _clock.Advance(TimeSpan.FromMinutes(2));
-        await _legs.PrimeAsync(flight, Ct, _legs.PrimeFresh);
-        _github.PriorityReads.ShouldBe(reads.Priority + 2);
-
-        await _legs.PrimeAsync(flight, Ct);
-        _github.PriorityReads.ShouldBe(reads.Priority + 3, "a command reads afresh");
-    }
-}

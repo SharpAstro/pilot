@@ -391,32 +391,40 @@ public sealed partial class LegCommander
         return now;
     }
 
-    /// <summary>
-    /// How long the minute sweep takes a flight's last read of its issue (priority and labels) as fresh (#1403). The sweep asked again every
-    /// minute for each flight a gate held, nine at once on SE1 (2026-11-27), about 1,100 GraphQL points an hour for an answer that had not
-    /// changed. A hold put on GitHub is still seen within the repo watch's pace (its hold sweep), and a command reads afresh.
-    /// </summary>
-    public TimeSpan PrimeFresh { get; init; } = TimeSpan.FromMinutes(10);
-
     /// <summary>GitHub's budget the prime asks whether a read was answered or refused; the node's shared one, a test gives its own.</summary>
     public GhBudget GhBudget { get; set; } = NodeTraffic.Shared.GhBudget;
 
-    // When each flight's issue was last read by PrimeAsync, on the node's clock.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _primed = new(StringComparer.OrdinalIgnoreCase);
+    // What each flight's issue was last read for by PrimeAsync: the step (or planner ask) and the issue's UpdatedAt the repo sweep had then.
+    // Lock-free: one writer per flight code at a time in practice, and a lost update only costs one extra read.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _primed = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Reads the Priority field of the flight's issue at a start, and its <c>pilot: priority</c> label where the repo has no field (its PR's is on the row): taking it off puts the flight back under the rules.</summary>
-    /// <param name="fresh">A read younger than this is kept and nothing is asked; null reads every time.</param>
-    internal async Task PrimeAsync(FlightRow flight, CancellationToken cancellationToken, TimeSpan? fresh = null)
+    /// <summary>The node's own write to a flight's issue (a hold or its label): the next prime reads again instead of trusting the kept read.</summary>
+    internal void ForgetPrime(string code) => _primed.TryRemove(code, out _);
+
+    private string PrimeKey(FlightRow flight, string step)
     {
-        if (fresh is { } young && _primed.TryGetValue(flight.Code, out var last) && time.GetUtcNow() - last < young)
+        // The repo sweep's read of the issue (its UpdatedAt) is what tells this node the issue changed, at no GitHub cost of its own.
+        var seen = state.Issues().FirstOrDefault(i => i.Number == flight.Issue && string.Equals(i.Repo, flight.Repo, StringComparison.OrdinalIgnoreCase))?.UpdatedAt;
+        return $"{step}|{seen?.UtcTicks}";
+    }
+
+    /// <summary>
+    /// Reads the Priority field of the flight's issue at a start, and its <c>pilot: priority</c> label where the repo has no field (its PR's is on the row): taking it off puts the flight back under the rules.
+    /// Once per flight per change (#1403): the sweep asked every minute for each flight a gate held, nine at once on SE1 (2026-11-27), about 1,100 GraphQL points an hour.
+    /// </summary>
+    /// <param name="step">What the read is for (the due step's verb and target, or the planner ask). The same step on an issue the repo sweep saw unchanged is not read again; null reads every time (a person's command).</param>
+    internal async Task PrimeAsync(FlightRow flight, CancellationToken cancellationToken, string? step = null)
+    {
+        var key = step is null ? null : PrimeKey(flight, step);
+        if (key is not null && _primed.TryGetValue(flight.Code, out var last) && last == key)
         {
             return;
         }
         using var scope = GhCallCounter.Scope("LegCommander.Prime");
-        await PrimeCoreAsync(flight, cancellationToken);
+        await PrimeCoreAsync(flight, cancellationToken, key);
     }
 
-    private async Task PrimeCoreAsync(FlightRow flight, CancellationToken cancellationToken)
+    private async Task PrimeCoreAsync(FlightRow flight, CancellationToken cancellationToken, string? key)
     {
         // A flight waiting on a connected flight reads nothing (pilot #1293): no issue fields, no labels, until the release to Flying starts it.
         if ((state.Flights().FirstOrDefault(f => f.Code == flight.Code)?.State ?? flight.State) == FlightState.Held)
@@ -435,7 +443,14 @@ public sealed partial class LegCommander
                 {
                     return;
                 }
-                _primed[flight.Code] = time.GetUtcNow();
+                if (key is not null)
+                {
+                    _primed[flight.Code] = key;
+                }
+                else
+                {
+                    _primed.TryRemove(flight.Code, out _);
+                }
                 // A hold put on GitHub while this node was down (or from another node) is read here, before the start is gated: the same hold
                 // row the repo sweep writes, so a held flight starts nothing on a wake before the sweep's first read has got to its repo.
                 // Only a label seen holds: a read that failed answers no labels, and a hold is never released from it.
