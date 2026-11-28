@@ -139,8 +139,9 @@ public sealed class StaleQueueRemovalTests() : ReviewTestsBase(realGit: true)
         await Checks().LookAsync(Ct);
 
         // The setup keeps the checks pending (MergeKinds.Pending), so the node does not arm the merge and the PR-ready card for B stays open;
-        // a PR-ready card for B with a restored line is what a held-over old removal would have prevented.
-        _state.Cards().ShouldContain(c => c.Kind == LegCommander.PrReady && c.Subject == Verbs.FlightTarget(flight.Code)
+        // the restored line is a Handled card, closed from birth, so it is only asserted raised.
+        // A PR-ready card for B with a restored line is what a held-over old removal would have prevented.
+        _state.Cards(openOnly: true).ShouldContain(c => c.Kind == LegCommander.PrReady && c.Subject == Verbs.FlightTarget(flight.Code)
             && c.Choices.Any(ch => ch.Verb == Verbs.Merge && ch.Args.FirstOrDefault() == b));
         _state.Cards().ShouldContain(c => c.Kind == LegCommander.PrReadyRestoredKind && c.Subject == Verbs.FlightTarget(flight.Code));
     }
