@@ -126,7 +126,7 @@ public sealed class ReviewStartRaceTests : ReviewTestsBase
         var startedBefore = _workers.Started.Count;
         await _legs.AdvanceAllAsync(Ct);
         await Started(_legs, flight.Code);
-        _workers.Started.Count.ShouldBeGreaterThan(startedBefore);
+        _workers.Started.Count.ShouldBeGreaterThan(startedBefore, string.Join("\n", _state.Cards(openOnly: false).Select(c => $"{c.Kind}: {c.Title}: {c.Detail}")));
         var now = F(flight.Code).Review.ShouldNotBeNull();
         (now.State, now.ReviewedHead).ShouldBe((ReviewState.Reviewing, Git(flight.Worktree, "rev-parse", "HEAD").Trim()));
     }
