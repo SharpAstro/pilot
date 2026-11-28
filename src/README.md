@@ -752,6 +752,7 @@ at the pass, not between review-notes rounds, not at the cap; the hold's wait on
 A hold with no leg on the way always has an open card: the cap's card, else a notes-unmade Ring card. The release by a leg's report needs
 that report to answer every note (an `## Earlier points` row per point id, as a review round's answers); a report that answers some leaves
 the hold, and the notes-unmade card asks about the rest.
+The review-notes leg names each note by its point id (`R1.2: <note>`) and its report answers each with a row under `## Earlier points`, `| R1.2 | addressed | file:line |` or `| R1.2 | deferred | another repo: why |` (#1408); a finish done of it that leaves one of the last passed round's notes without an end is refused, naming the ids and the row form, and the leg stays flying.
 While the fresh review of a moved head is due (its reviewer is being started, or the plane is past the reviewed head) the hold is not settled (#1410): no leg, no card, no release; the fresh review answers the notes.
 A review dropped because the flight changed while it started keeps the earlier review and is started again by the next look (#1408); a review-notes leg planned meanwhile is removed by the node when the start records, the fresh review answering its notes (#1410).
 
