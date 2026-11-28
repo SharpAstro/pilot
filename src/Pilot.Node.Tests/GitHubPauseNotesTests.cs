@@ -124,8 +124,9 @@ public sealed class GitHubPauseNotesTests : ReviewTestsBase
     public async Task APlanRefusedForAnotherReasonStillRingsNotesUnmade()
     {
         var flight = await OpenPr("503");
-        // GitHub answers (no pause), but the armed read is unknown: the take-back is refused, and not as the pause.
-        _github.ArmedUnknown = true;
+        // GitHub answers (no pause), but the merge is armed and will not be taken back: refused, and not as the pause.
+        _github.AutoMergeArmed.Enqueue((F(flight.Code).PullRequest!.Value, "cafe0000aaaabbbbccccdddd", "squash"));
+        _github.DisarmFails = "no way";
 
         await Pass(flight);
         await TimedChecks().LookAsync(Ct);
