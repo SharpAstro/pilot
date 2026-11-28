@@ -917,8 +917,14 @@ internal sealed class FakeGitHub : IGitHub
         return Task.FromResult<bool?>(AutoMergeArmed.Any(a => a.Number == number) && !AutoMergeDisarmed.Contains(number));
     }
 
+    /// <summary>How many times DisarmAutoMergeAsync was called, a failed call included (counted before it throws).</summary>
+    public int DisarmAttempts => _disarmAttempts;
+
+    private int _disarmAttempts;
+
     public Task DisarmAutoMergeAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
+        Interlocked.Increment(ref _disarmAttempts);
         if (DisarmFailure is { } failure)
         {
             return Task.FromException(failure);

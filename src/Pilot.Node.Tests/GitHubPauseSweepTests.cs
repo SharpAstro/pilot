@@ -44,30 +44,40 @@ public sealed class GitHubPauseSweepTests : LegCommanderTestsBase
     [Fact]
     public async Task AStartMetByThePauseRingsNothingIsNotAskedAgainBeforeTheEndAndRunsOnTheFirstSweepPastIt()
     {
+        // The budget is free, so the guard reads and disarms; the disarm meets GitHub's limit. Only the sweep's own hold keeps the step
+        // from being asked again (a held budget would refuse before any call and could not tell the hold from the guard).
         await PrOpenNextLegPlanned();
-        _github.ArmedUnknown = true;
+        _github.AutoMergeArmed.Enqueue((63, PrHead, "squash"));
         var until = _clock.GetUtcNow().AddMinutes(25);
-        _budget.Refused(until);
+        _github.DisarmFailure = new RateLimitedException("gh could not turn auto-merge off on #63: API rate limit exceeded", until);
+        _budget.HeldUntil().ShouldBeNull();
 
         await _legs.AdvanceAllAsync(Ct);
         L("render").State.ShouldBe(LegState.Planned);
         StepCards().ShouldBeEmpty();
-        var asked = ArmedReads();
+        var reads = ArmedReads();
+        var disarms = _github.DisarmAttempts;
+        reads.ShouldBeGreaterThan(0);
+        disarms.ShouldBeGreaterThan(0);
 
-        // Swept again before the end: the armed read is not asked, and a second miss would have rung.
+        // Swept again before the end: neither the armed read nor the disarm is asked again, and nothing rings.
         await _legs.AdvanceAllAsync(Ct);
         _clock.Advance(TimeSpan.FromMinutes(10));
         await _legs.AdvanceAllAsync(Ct);
+        _clock.Advance(TimeSpan.FromMinutes(14));
+        await _legs.AdvanceAllAsync(Ct);
         L("render").State.ShouldBe(LegState.Planned);
         StepCards().ShouldBeEmpty();
-        ArmedReads().ShouldBe(asked);
+        ArmedReads().ShouldBe(reads);
+        _github.DisarmAttempts.ShouldBe(disarms);
 
-        // GitHub answers again and the pause passes: the next sweep starts the leg.
-        _github.ArmedUnknown = false;
-        _clock.Advance(TimeSpan.FromMinutes(16));
-        _budget.Observe(4000, 5000, _clock.GetUtcNow().AddMinutes(50));
+        // GitHub answers again and the pause passes: the first sweep past it asks, disarms and starts the leg.
+        _github.DisarmFailure = null;
+        _clock.Advance(TimeSpan.FromMinutes(2));
         await _legs.AdvanceAllAsync(Ct);
 
+        ArmedReads().ShouldBeGreaterThan(reads);
+        _github.DisarmAttempts.ShouldBeGreaterThan(disarms);
         (L("render").State != LegState.Planned || L("render").Validation != LegValidation.None).ShouldBeTrue();
         StepCards().ShouldBeEmpty();
     }

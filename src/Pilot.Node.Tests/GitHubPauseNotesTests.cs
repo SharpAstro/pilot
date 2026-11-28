@@ -44,10 +44,13 @@ public sealed class GitHubPauseNotesTests : ReviewTestsBase
     [Fact]
     public async Task APlanMetByThePauseRingsNothingIsNotAskedAgainBeforeTheEndAndIsMadeAtTheFirstLookPastIt()
     {
+        // The budget is free, so the take-back reads and disarms; the disarm meets GitHub's limit. Only the hold's own pause clock keeps the
+        // plan from being asked again (a held budget would refuse before any call and could not tell the two apart).
         var flight = await OpenPr("501");
-        _github.ArmedUnknown = true;
+        _github.AutoMergeArmed.Enqueue((F(flight.Code).PullRequest!.Value, "cafe0000aaaabbbbccccdddd", "squash"));
         var until = _clock.GetUtcNow().AddMinutes(25);
-        _budget.Refused(until);
+        _github.DisarmFailure = new RateLimitedException("gh could not turn auto-merge off: API rate limit exceeded", until);
+        _budget.HeldUntil().ShouldBeNull();
 
         await Pass(flight);
 
@@ -56,27 +59,32 @@ public sealed class GitHubPauseNotesTests : ReviewTestsBase
         Open().ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
         _legs.GitHubPauseOf(flight.Code).ShouldBe(until);
         var cardsBefore = Open().Where(c => c.Bin == CardBin.Ring).Select(c => c.Id).ToList();
-        var asked = ArmedReads();
+        var reads = ArmedReads();
+        var disarms = _github.DisarmAttempts;
+        reads.ShouldBeGreaterThan(0);
+        disarms.ShouldBeGreaterThan(0);
 
-        // Looked at again before the end: the plan is not asked, nothing rings.
+        // Looked at again before the end: the plan is not asked (no armed read, no disarm), nothing rings.
         var checks = TimedChecks();
         await checks.LookAsync(Ct);
         _clock.Advance(TimeSpan.FromMinutes(10));
         await checks.LookAsync(Ct);
+        _clock.Advance(TimeSpan.FromMinutes(14));
         await checks.LookAsync(Ct);
 
-        ArmedReads().ShouldBe(asked);
+        ArmedReads().ShouldBe(reads);
+        _github.DisarmAttempts.ShouldBe(disarms);
         NotesLegPlanned(flight.Code).ShouldBeFalse();
         F(flight.Code).Holding.ShouldNotBeNull().By.ShouldBe("node");
         Open().ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
         Open().Where(c => c.Bin == CardBin.Ring).Select(c => c.Id).ShouldBe(cardsBefore);
 
         // GitHub answers again and the pause is over: the first look plans the leg and the hold waits on it.
-        _github.ArmedUnknown = false;
-        _clock.Advance(TimeSpan.FromMinutes(16));
-        _budget.Observe(4000, 5000, _clock.GetUtcNow().AddMinutes(50));
+        _github.DisarmFailure = null;
+        _clock.Advance(TimeSpan.FromMinutes(2));
         await checks.LookAsync(Ct);
 
+        _github.DisarmAttempts.ShouldBeGreaterThan(disarms);
         NotesLegPlanned(flight.Code).ShouldBeTrue();
         F(flight.Code).Holding.ShouldNotBeNull().By.ShouldBe(LegCommander.ReviewNotesLeg);
         Open().ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
@@ -88,7 +96,8 @@ public sealed class GitHubPauseNotesTests : ReviewTestsBase
         var flight = await OpenPr("502");
         await Pass(flight);
         NotesLegPlanned(flight.Code).ShouldBeTrue();
-        var bound = TimeSpan.FromMinutes(30);
+        var checks = TimedChecks();
+        var bound = checks.HoldingBound;
         var since = F(flight.Code).Holding.ShouldNotBeNull().Since;
 
         // The sweep's start of the leg meets the pause, which ends well past Since plus the bound.
@@ -99,7 +108,6 @@ public sealed class GitHubPauseNotesTests : ReviewTestsBase
         _legs.GitHubPauseOf(flight.Code).ShouldBe(until);
         _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg).State.ShouldBe(LegState.Planned);
 
-        var checks = TimedChecks();
         _clock.Advance(TimeSpan.FromMinutes(35));
         (_clock.GetUtcNow() - since).ShouldBeGreaterThan(bound);
         await checks.LookAsync(Ct);

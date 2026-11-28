@@ -415,22 +415,20 @@ public sealed partial class LegCommander
                 }
                 else
                 {
-                var (fixer, paused) = await PlanReviewNotesLegAsync(flight, notes, cancellationToken);
-                if (paused)
-                {
-                    // GitHub's pause kept the plan: nothing rings, the hold's next look past the pause end plans the leg (PIL1438).
-                }
-                else if (fixer is not null)
-                {
-                    // The hold waits on the leg that makes the notes, never on a watchtower that may not be running (PIL815).
-                    HoldForLeg(flight.Code, fixer);
-                    RaiseReviewNotes(FlightOf(command.Target), notes, fixer);
-                }
-                else if (UnmadeNotesOf(FlightOf(command.Target)) is { Count: > 0 } unmade)
-                {
-                    // No leg could be planned (a node that does not advance): the notes ring as notes-unmade.
-                    await PlanOrRingForNotesAsync(FlightOf(command.Target), unmade, "no review-notes leg could be planned", cancellationToken);
-                }
+                    // GitHub's pause kept the plan (paused): nothing rings and nothing holds for a leg, the hold's next look past the pause end
+                    // plans it (PIL1438).
+                    var (fixer, paused) = await PlanReviewNotesLegAsync(flight, notes, cancellationToken);
+                    if (!paused && fixer is not null)
+                    {
+                        // The hold waits on the leg that makes the notes, never on a watchtower that may not be running (PIL815).
+                        HoldForLeg(flight.Code, fixer);
+                        RaiseReviewNotes(FlightOf(command.Target), notes, fixer);
+                    }
+                    else if (!paused && UnmadeNotesOf(FlightOf(command.Target)) is { Count: > 0 } unmade)
+                    {
+                        // No leg could be planned (a node that does not advance): the notes ring as notes-unmade.
+                        await PlanOrRingForNotesAsync(FlightOf(command.Target), unmade, "no review-notes leg could be planned", cancellationToken);
+                    }
                 }
             }
         }

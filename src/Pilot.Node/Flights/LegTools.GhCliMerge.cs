@@ -78,38 +78,48 @@ public sealed partial class GhCli
     private static readonly TimeSpan AutoMergeAllowedFor = TimeSpan.FromMinutes(10);
 
     // Per repo folder: what GitHub said and when, so a Merge pressed twice does not ask twice.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (bool Allowed, DateTimeOffset At)> _autoMerge = new(StringComparer.OrdinalIgnoreCase);
+    private readonly AutoMergeSettingCache _autoMerge = new();
 
     public async Task<bool> AutoMergeAllowedAsync(string repoPath, CancellationToken cancellationToken) =>
         await AutoMergeSettingAsync(repoPath, cancellationToken) == true;
 
     public async Task<bool?> AutoMergeSettingAsync(string repoPath, CancellationToken cancellationToken)
     {
-        if (_autoMerge.TryGetValue(repoPath, out var known) && DateTimeOffset.UtcNow - known.At < AutoMergeAllowedFor)
+        if (_autoMerge.TryGet(repoPath, DateTimeOffset.UtcNow, out var known))
         {
-            return known.Allowed;
-        }
-        if (_autoMergeUnknownAt.TryGetValue(repoPath, out var unknownAt) && DateTimeOffset.UtcNow - unknownAt < AutoMergeUnknownFor)
-        {
-            return null;
+            return known;
         }
         var (exit, output, _) = await RunAsync(["api", "repos/{owner}/{repo}", "--jq", ".allow_auto_merge"], repoPath, cancellationToken);
         var setting = SettingOf(exit, output);
-        // A call that failed, or said null, is no answer: not kept as one, but a repo the token cannot read is asked
-        // once a minute, not on every guard.
-        if (setting is { } value)
-        {
-            _autoMerge[repoPath] = (value, DateTimeOffset.UtcNow);
-        }
-        else
-        {
-            _autoMergeUnknownAt[repoPath] = DateTimeOffset.UtcNow;
-        }
+        _autoMerge.Put(repoPath, setting, DateTimeOffset.UtcNow);
         return setting;
     }
 
-    private static readonly TimeSpan AutoMergeUnknownFor = TimeSpan.FromMinutes(1);
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _autoMergeUnknownAt = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// What the repo's <c>allow_auto_merge</c> read last, per repo folder: an answer (on or off) is kept <see cref="AutoMergeAllowedFor"/>. A call
+    /// that failed, or said null, is no answer and is not kept as one, but it is remembered as unknown for <see cref="UnknownFor"/>, so a repo
+    /// the token cannot read is asked once a minute rather than on every guard.
+    /// </summary>
+    internal sealed class AutoMergeSettingCache
+    {
+        internal static readonly TimeSpan UnknownFor = TimeSpan.FromMinutes(1);
+
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (bool? Setting, DateTimeOffset At)> _read = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>True with the remembered setting (null for unknown) while it is fresh; false when GitHub must be asked.</summary>
+        public bool TryGet(string repoPath, DateTimeOffset now, out bool? setting)
+        {
+            setting = null;
+            if (!_read.TryGetValue(repoPath, out var read) || now - read.At >= (read.Setting is null ? UnknownFor : AutoMergeAllowedFor))
+            {
+                return false;
+            }
+            setting = read.Setting;
+            return true;
+        }
+
+        public void Put(string repoPath, bool? setting, DateTimeOffset now) => _read[repoPath] = (setting, now);
+    }
 
     /// <summary>The setting from the call's exit and output: a failed call is unknown whatever it printed.</summary>
     internal static bool? SettingOf(int exit, string output) => exit == 0 ? ParseAllowAutoMergeSetting(output) : null;

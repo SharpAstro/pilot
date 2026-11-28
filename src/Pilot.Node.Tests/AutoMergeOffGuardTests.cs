@@ -141,6 +141,33 @@ public sealed class AutoMergeOffGuardTests : LegCommanderTestsBase
     public void AFailedCallIsUnknownWhateverItPrinted(int exit, string output, bool? expected) =>
         GhCli.SettingOf(exit, output).ShouldBe(expected);
 
+    [Fact]
+    public void AnUnknownReadIsRememberedForAMinuteAndAnAnswerForTenMinutes()
+    {
+        var cache = new GhCli.AutoMergeSettingCache();
+        var at = new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
+
+        cache.TryGet("repo", at, out _).ShouldBeFalse();
+
+        // A failed or null read: unknown, asked again only once the minute is over.
+        cache.Put("repo", null, at);
+        cache.TryGet("repo", at.AddSeconds(30), out var unknown).ShouldBeTrue();
+        unknown.ShouldBeNull();
+        cache.TryGet("repo", at + GhCli.AutoMergeSettingCache.UnknownFor, out _).ShouldBeFalse();
+
+        // An answer (off) is kept ten minutes, well past the unknown's minute.
+        var then = at.AddMinutes(2);
+        cache.Put("repo", false, then);
+        cache.TryGet("repo", then.AddMinutes(9), out var off).ShouldBeTrue();
+        off.ShouldBe(false);
+        cache.TryGet("repo", then.AddMinutes(10), out _).ShouldBeFalse();
+
+        // Per repo folder, folders compared without case.
+        cache.TryGet("REPO", then.AddMinutes(1), out var same).ShouldBeTrue();
+        same.ShouldBe(false);
+        cache.TryGet("other", then, out _).ShouldBeFalse();
+    }
+
     [Theory]
     [InlineData(0, "", "", false)]
     [InlineData(1, "", "auto-merge is not enabled for this pull request", false)]
