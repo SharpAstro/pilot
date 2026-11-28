@@ -856,6 +856,11 @@ internal sealed class FakeGitHub : IGitHub
 
     public Task<bool> AutoMergeAllowedAsync(string repoPath, CancellationToken cancellationToken) => Task.FromResult(AutoMergeAllowed);
 
+    /// <summary>The repo's setting as AutoMergeSettingAsync answers: null (unknown) unless a test sets it, so every other test keeps today's check.</summary>
+    public bool? AutoMergeSetting { get; set; }
+
+    public Task<bool?> AutoMergeSettingAsync(string repoPath, CancellationToken cancellationToken) => Task.FromResult(AutoMergeSetting);
+
     /// <summary>Base branches GitHub protects (branch protection or a ruleset rule), by name; any other is open to a plain push.</summary>
     public HashSet<string> ProtectedBranches { get; } = new(StringComparer.Ordinal);
 

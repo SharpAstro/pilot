@@ -63,8 +63,12 @@ internal static class LabelHold
                 return (done, null);
             }
             var queued = await github.MergeQueueAsync(flight.RepoPath, number, cancellationToken) is { State: "OPEN", Queued: true };
-            var armedSaid = await github.AutoMergeArmedAsync(flight.RepoPath, number, cancellationToken);
-            if (armedSaid != false || flight.MergeWhenGreen?.ElementAtOrDefault(2) == LegCommander.ArmedByGitHub)
+            var ownArm = flight.MergeWhenGreen?.ElementAtOrDefault(2) == LegCommander.ArmedByGitHub;
+            // The setting off: no PR here can be armed, so nothing is asked unless the node armed it itself.
+            var armedSaid = !ownArm && await github.AutoMergeSettingAsync(flight.RepoPath, cancellationToken) == false
+                ? false
+                : await github.AutoMergeArmedAsync(flight.RepoPath, number, cancellationToken);
+            if (armedSaid != false || ownArm)
             {
                 await github.DisarmAutoMergeAsync(flight.RepoPath, number, cancellationToken);
                 if (armedSaid == true)

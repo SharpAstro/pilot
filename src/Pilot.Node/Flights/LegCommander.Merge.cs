@@ -756,7 +756,7 @@ public sealed partial class LegCommander
             }
             var queued = queueRead is { State: "OPEN", Queued: true };
             // Unknown is treated as armed, as EnsureNotArmedAsync does: the disarm is no error when it was not on.
-            var armedSaid = open ? await github.AutoMergeArmedAsync(flight.RepoPath, number, cancellationToken) : false;
+            var armedSaid = open ? await ArmedReadAsync(flight, number, cancellationToken) : false;
             if (armedSaid is null)
             {
                 PauseCheck(refused, number, null);

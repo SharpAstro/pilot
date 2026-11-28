@@ -80,24 +80,36 @@ public sealed partial class GhCli
     // Per repo folder: what GitHub said and when, so a Merge pressed twice does not ask twice.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (bool Allowed, DateTimeOffset At)> _autoMerge = new(StringComparer.OrdinalIgnoreCase);
 
-    public async Task<bool> AutoMergeAllowedAsync(string repoPath, CancellationToken cancellationToken)
+    public async Task<bool> AutoMergeAllowedAsync(string repoPath, CancellationToken cancellationToken) =>
+        await AutoMergeSettingAsync(repoPath, cancellationToken) == true;
+
+    public async Task<bool?> AutoMergeSettingAsync(string repoPath, CancellationToken cancellationToken)
     {
         if (_autoMerge.TryGetValue(repoPath, out var known) && DateTimeOffset.UtcNow - known.At < AutoMergeAllowedFor)
         {
             return known.Allowed;
         }
         var (exit, output, _) = await RunAsync(["api", "repos/{owner}/{repo}", "--jq", ".allow_auto_merge"], repoPath, cancellationToken);
-        var allowed = exit == 0 && ParseAllowAutoMerge(output);
-        // A call that failed is no answer: not kept, so the next Merge asks again.
-        if (exit == 0)
+        var setting = exit == 0 ? ParseAllowAutoMergeSetting(output) : null;
+        // A call that failed, or said null, is no answer: not kept, so the next ask goes again.
+        if (setting is { } value)
         {
-            _autoMerge[repoPath] = (allowed, DateTimeOffset.UtcNow);
+            _autoMerge[repoPath] = (value, DateTimeOffset.UtcNow);
         }
-        return allowed;
+        return setting;
     }
 
     /// <summary><c>gh api repos/{owner}/{repo} --jq .allow_auto_merge</c>'s output: true only for <c>true</c>; <c>false</c>, <c>null</c> (a token that cannot see the setting) and nothing are off.</summary>
-    internal static bool ParseAllowAutoMerge(string output) => output.Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
+    internal static bool ParseAllowAutoMerge(string output) => ParseAllowAutoMergeSetting(output) == true;
+
+    /// <summary>The same output three ways: <c>true</c> is on, <c>false</c> is off, anything else (<c>null</c>, nothing) is unknown.</summary>
+    internal static bool? ParseAllowAutoMergeSetting(string output)
+    {
+        var text = output.Trim();
+        return text.Equals("true", StringComparison.OrdinalIgnoreCase) ? true
+            : text.Equals("false", StringComparison.OrdinalIgnoreCase) ? false
+            : null;
+    }
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (AllowedMergeMethods Methods, DateTimeOffset At)> _methods = new(StringComparer.OrdinalIgnoreCase);
 

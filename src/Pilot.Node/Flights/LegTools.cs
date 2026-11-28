@@ -309,6 +309,12 @@ public interface IGitHub
     Task<bool> AutoMergeAllowedAsync(string repoPath, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The same setting as <see cref="AutoMergeAllowedAsync"/>, three ways: true (on), false (off, so no PR there can be armed) or
+    /// null (a failed call, or a token that cannot see it). Same REST call and cache; a failed call is not kept.
+    /// </summary>
+    Task<bool?> AutoMergeSettingAsync(string repoPath, CancellationToken cancellationToken);
+
+    /// <summary>
     /// The merge methods the repo at <paramref name="repoPath"/> allows (<c>allow_squash_merge</c>, <c>allow_rebase_merge</c>,
     /// <c>allow_merge_commit</c>); null when GitHub would not say. Kept for a while per repo.
     /// </summary>

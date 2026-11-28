@@ -132,6 +132,17 @@ public sealed partial class LegCommander
         }
     }
 
+    private async Task<bool?> ArmedReadAsync(FlightRow flight, int number, CancellationToken cancellationToken)
+    {
+        // The setting off: no PR there can be armed, so GitHub is not asked, unless the node armed this one itself (PIL1438).
+        if (flight.MergeWhenGreen?.ElementAtOrDefault(2) != ArmedByGitHub
+            && await github.AutoMergeSettingAsync(flight.RepoPath, cancellationToken) == false)
+        {
+            return false;
+        }
+        return await github.AutoMergeArmedAsync(flight.RepoPath, number, cancellationToken);
+    }
+
     /// <summary>
     /// GitHub's auto-merge, armed on the flight's open PR, merges whatever head the PR has once its checks pass (its
     /// <c>--match-head-commit</c> is only checked when it is armed): a push must never reach a PR while it is armed. Turned off
@@ -154,7 +165,7 @@ public sealed partial class LegCommander
         // A PR in the merge queue locks its branch (GH006) and merges whatever head it had when it was queued: out first.
         await EnsureNotQueuedAsync(flight, pr.Number, cancellationToken);
         // Unknown is treated as armed: the disarm is no error when it was not on.
-        var armedSaid = await github.AutoMergeArmedAsync(flight.RepoPath, pr.Number, cancellationToken);
+        var armedSaid = await ArmedReadAsync(flight, pr.Number, cancellationToken);
         if (armedSaid == false)
         {
             return;
