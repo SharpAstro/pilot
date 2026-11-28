@@ -88,15 +88,38 @@ public sealed class GitHubPauseSweepTests : LegCommanderTestsBase
         card.Detail.ShouldNotBeNull().ShouldContain("will not try again by itself");
     }
 
-    // The unread-head review: every leg done, the PR open, its review read an older head, so the sweep pushes the plane's head first and the push guard meets the pause.
+}
+
+/// <summary>
+/// The unread-head review (PIL1438): every leg done, the PR open, its review read an older head, so the sweep pushes the plane's head first and
+/// the push guard meets GitHub's pause. On a git with an origin, so the push after the pause is a real push of the model.
+/// </summary>
+public sealed class GitHubPauseSweepTestsOfTheUnreadHeadReview : ReviewTestsBase
+{
+    private CardRow[] StepCards() => [.. _state.Cards().Where(c => c.Kind == LegCommander.NextStepKind)];
+
     [Fact]
     public async Task AnUnreadHeadPushMetByThePauseRingsNothingWaitsForTheEndAndPushesAndStartsTheReviewerOnceItHasPassed()
     {
-        await PrOpenNextLegPlanned();
-        _state.PutLeg(L("render") with { State = LegState.Done });
+        var budget = new GhBudget(_clock);
+        _legs.GhBudget = budget;
+        var flight = await NewFlight("401", "parser");
+        await Fly(flight, "parser");
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        var code = flight.Code;
+        _state.PutLeg(_state.Legs(code).Single() with { ReviewGoArounds = LegCommander.MaxReviewGoArounds });
+        (await Run(Verbs.Review, $"flight/{code}", Reviewer(code), "changes", "fix it")).Ok.ShouldBeTrue();
+        NodeAdvances();
+        var read = Git(flight.Worktree, "rev-parse", "HEAD");
+        _state.PutFlight(F(code) with { Review = F(code).Review! with { ReviewedHead = read } });
+        File.WriteAllText(Path.Combine(flight.Worktree, "later.txt"), "more\n");
+        Git(flight.Worktree, "add", ".");
+        Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "later");
+        var head = Git(flight.Worktree, "rev-parse", "HEAD");
+        head.ShouldNotBe(read);
+
         _github.ArmedUnknown = true;
-        var until = _clock.GetUtcNow().AddMinutes(25);
-        _budget.Refused(until);
+        budget.Refused(_clock.GetUtcNow().AddMinutes(25));
         var started = _workers.Started.Count;
 
         await _legs.AdvanceAllAsync(Ct);
@@ -106,19 +129,17 @@ public sealed class GitHubPauseSweepTests : LegCommanderTestsBase
 
         StepCards().ShouldBeEmpty();
         _workers.Started.Count.ShouldBe(started);
-        var asked = ArmedReads();
+        F(code).Review!.ReviewedHead.ShouldBe(read);
 
-        // Past the end, GitHub answering: the push is made and the reviewer starts.
+        // Past the end, GitHub answering: the head is pushed and the reviewer starts.
         _github.ArmedUnknown = false;
         _clock.Advance(TimeSpan.FromMinutes(16));
-        _budget.Observe(4000, 5000, _clock.GetUtcNow().AddMinutes(50));
+        budget.Observe(4000, 5000, _clock.GetUtcNow().AddMinutes(50));
         await _legs.AdvanceAllAsync(Ct);
+        await Started(_legs, code);
 
-        await _legs.WhenNotStartingAsync("TIA1", TimeSpan.FromMinutes(5), Ct);
-        ArmedReads().ShouldBeGreaterThan(asked);
         StepCards().ShouldBeEmpty();
-        var probe = await _legs.RunAsync(new CommandRequest { Verb = Verbs.StartReview, Target = Verbs.FlightTarget("TIA1"), Args = [LegCommander.UnreadHeadArg], Who = "node" }, Ct);
-        (probe.Error ?? "ok").ShouldBe("ok");
-        _workers.Started.Count.ShouldBeGreaterThan(started);
+        _workers.Started.Count.ShouldBe(started + 1);
+        F(code).Review!.ReviewedHead.ShouldBe(head);
     }
 }
