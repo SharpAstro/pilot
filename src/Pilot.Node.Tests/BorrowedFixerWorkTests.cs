@@ -156,7 +156,7 @@ public sealed class BorrowedFixerWorkTests : PrFixTestsBase
         // The folder's owner is back at work in it: a worker session, not a fixer.
         _state.PutSession(Session("se1-other-seven", SessionState.Working, "job00077") with { Cwd = Other });
 
-        await Run(Verbs.FixPr, "acme/widget#7", "person");
+        (await Run(Verbs.FixPr, "acme/widget#7", "person")).Error.ShouldNotBeNull().ShouldContain("se1-other-seven");
 
         Fixers.Length.ShouldBe(before);
         var line = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixAuthorHoldsKind).ShouldHaveSingleItem();
