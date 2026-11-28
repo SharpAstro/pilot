@@ -111,7 +111,7 @@ public sealed partial class LegCommander
     }
 
     /// <summary>The not-blocking notes as points: the last passed round's points whose text is a note given, else a note with no id.</summary>
-    private static IReadOnlyList<ReviewPoints.Point> NotePoints(FlightRow flight, IReadOnlyList<string> notes)
+    internal static IReadOnlyList<ReviewPoints.Point> NotePoints(FlightRow flight, IReadOnlyList<string> notes)
     {
         var known = flight.ReviewRounds is { Length: > 0 } rounds && rounds.OrderBy(r => r.Round).Last() is { Verdict: ReviewState.Passed } last
             ? ReviewPoints.Number(rounds).Where(p => p.Round == last.Round && !p.Blocking).ToList() : [];
@@ -441,6 +441,14 @@ public sealed partial class LegCommander
     /// is armed takes the merge back), so nothing is bypassed. No second leg is planned while one is planned or flying.
     /// Returns the leg's name, or null when none was planned (the node does not advance, or past <see cref="MaxReviewNotesLegs"/>).
     /// </summary>
+    internal static string ExampleRowId(FlightRow flight, IReadOnlyList<ReviewPoints.Point> notes)
+    {
+        var lastRound = flight.ReviewRounds is { Length: > 0 } rounds ? rounds.Max(r => r.Round) : 1;
+        return notes.FirstOrDefault(n => n.Id.Length > 0)?.Id
+            ?? (flight.ReviewRounds is { Length: > 0 } all ? ReviewPoints.Number(all).FirstOrDefault(p => p.Round == lastRound && !p.Blocking)?.Id : null)
+            ?? $"R{lastRound}.1";
+    }
+
     private async Task<(string? Name, bool Paused)> PlanReviewNotesLegAsync(FlightRow flight, IReadOnlyList<ReviewPoints.Point> notes, CancellationToken cancellationToken)
     {
         // Advances is on for every real node: planning the leg is pilot's normal behaviour (#1271).
@@ -466,10 +474,7 @@ public sealed partial class LegCommander
         var clean = notes.Select(n => (n.Id, Text: n.Text.Trim().TrimStart('-', '*', ' ').ReplaceLineEndings(" "))).Where(n => n.Text.Length > 0)
             .Select(n => n.Id.Length > 0 ? $"{n.Id}: {n.Text}" : n.Text).ToList();
         // The example row's id: the first note's, else the last round's first not-blocking point, so a later round never shows R1.1.
-        var lastRound = flight.ReviewRounds is { Length: > 0 } rounds ? rounds.Max(r => r.Round) : 1;
-        var rowId = notes.FirstOrDefault(n => n.Id.Length > 0)?.Id
-            ?? (flight.ReviewRounds is { Length: > 0 } all ? ReviewPoints.Number(all).FirstOrDefault(p => p.Round == lastRound && !p.Blocking)?.Id : null)
-            ?? $"R{lastRound}.1";
+        var rowId = ExampleRowId(flight, notes);
         var args = new List<string>
         {
             $"name={name}",
