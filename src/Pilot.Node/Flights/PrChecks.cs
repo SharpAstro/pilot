@@ -1007,7 +1007,8 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
         var leg = holding.By is { Length: > 0 } by && by != "node" ? state.Legs(flight.Code).FirstOrDefault(l => l.Name == by) : null;
         var holder = leg is { State: LegState.Flying or LegState.Planned } ? leg : null;
         var since = holding.Since;
-        foreach (var at in new[] { flight.AdmittedAt, leg?.FinishedAt, flight.Review?.FinishedAt })
+        var pause = legs?.GitHubPauseOf(flight.Code);
+        foreach (var at in new[] { flight.AdmittedAt, leg?.FinishedAt, flight.Review?.FinishedAt, pause })
         {
             if (at is { } t && t > since)
             {
@@ -1017,6 +1018,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
         string? moving = holder switch
         {
             { State: LegState.Flying } => $"its {holder.Name} leg is flying",
+            { State: LegState.Planned } when pause is { } until && now < until => $"its {holder.Name} leg waits for GitHub's pause to end",
             { State: LegState.Planned, Queued: { } queued } => $"its {holder.Name} leg is queued: {queued}",
             _ when flight.Review is { State: ReviewState.Reviewing } => "its review is running",
             _ when legs?.Starting(flight.Code) == true => "a start is out",
