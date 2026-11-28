@@ -14,6 +14,33 @@ public sealed partial class LegCommander
     // GitHub and git for the push (they hold the flight as they saw it) are not told the flight moved by the push's own write.
     private readonly ConcurrentDictionary<string, (FlightRow Before, FlightRow After)> _queueTurned = new(StringComparer.Ordinal);
 
+    /// <summary>Refuses with GitHub's pause when the commander's budget holds: asks nothing more once the pause is seen (PIL1438).</summary>
+    private void PauseCheck(string refused, int? number, DateTimeOffset? resetAt)
+    {
+        if (GhBudget.HeldUntil() is not null)
+        {
+            throw PausedRefusal(refused, number, resetAt);
+        }
+    }
+
+    /// <summary>The refusal for a guard that GitHub's pause kept from reading whether the PR is armed or queued: a <see cref="RateLimitedException"/> at the pause end.</summary>
+    private RateLimitedException PausedRefusal(string refused, int? number, DateTimeOffset? innerResetAt, PausedAction action = PausedAction.Read)
+    {
+        var until = GhBudget.HeldUntil() ?? innerResetAt;
+        var when = until is { } at ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"until {at.UtcDateTime:HH:mm}Z") : "for now";
+        var pr = number is { } n ? $"#{n}" : "the PR";
+        var could = action switch
+        {
+            PausedAction.DisarmAutoMerge => $"GitHub's auto-merge on {pr} could not be turned off",
+            PausedAction.Dequeue => $"{pr} could not be taken out of the merge queue",
+            _ => $"whether {pr} is armed or queued could not be read",
+        };
+        return new RateLimitedException($"{refused}: GitHub refuses the node {when}, so {could}, and the node tries again after it", until);
+    }
+
+    /// <summary>What GitHub's pause kept the node from doing, for the words of <see cref="PausedRefusal"/>.</summary>
+    private enum PausedAction { Read, DisarmAutoMerge, Dequeue }
+
     /// <summary>
     /// When the flight's PR <paramref name="number"/> is queued, takes it out of GitHub's merge queue (a dequeue GitHub refuses refuses the
     /// push, saying so, and nothing is pushed), turns a passed review back so the merge waits on a fresh one of the new head, and raises
@@ -22,7 +49,14 @@ public sealed partial class LegCommander
     /// </summary>
     private async Task EnsureNotQueuedAsync(FlightRow flight, int number, CancellationToken cancellationToken)
     {
-        if (await github.MergeQueueAsync(flight.RepoPath, number, cancellationToken) is not { State: "OPEN", Queued: true } queued)
+        var notPushed = $"{flight.Branch} is not pushed";
+        PauseCheck(notPushed, number, null);
+        var queueRead = await github.MergeQueueAsync(flight.RepoPath, number, cancellationToken);
+        if (queueRead is null)
+        {
+            PauseCheck(notPushed, number, null);
+        }
+        if (queueRead is not { State: "OPEN", Queued: true } queued)
         {
             return;
         }
@@ -32,6 +66,11 @@ public sealed partial class LegCommander
         try
         {
             await github.DequeueAsync(flight.RepoPath, number, cancellationToken);
+        }
+        catch (RateLimitedException limited)
+        {
+            _dequeuedByNode.TryRemove(flight.Code, out _);
+            throw PausedRefusal(notPushed, number, limited.ResetAt, PausedAction.Dequeue);
         }
         catch (FlightException ex)
         {
