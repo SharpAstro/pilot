@@ -165,19 +165,9 @@ public sealed partial class LegCommander
                 // protection waits for is an approval.
                 throw new MergeBlockedException(mergeState.Draft || pr.Draft ? MergeRefusals.Draft : MergeRefusals.NeedsApproval, $"#{pr.Number} is blocked on GitHub: {why}");
         }
-        if (checks?.Status == ChoiceStatus.Pending)
+        if (checks?.Status == ChoiceStatus.Pending || checks is { IsUnread: true })
         {
-            var pending = Math.Max(checks.Total - checks.Done, 0);
-            SetEntry(flight.Code, MergeEntryState.Checks, $"waiting for checks ({pending} pending)", cardNote: $"waiting for checks ({pending} pending)");
-            return await ArmAsync(flight, pr, method, checks, null, command.Who == "node", cancellationToken);
-        }
-        if (checks is { IsUnread: true })
-        {
-            // GitHub did not say where the checks stand: not merged blind (the queue would refuse it for a required check it cannot see).
-            // It waits as for pending checks, and the armed path asks again at a later look (#1429).
-            const string unread = "GitHub did not say where the checks stand; the node asks again";
-            SetEntry(flight.Code, MergeEntryState.Checks, unread, cardNote: unread);
-            return await ArmAsync(flight, pr, method, null, unread, command.Who == "node", cancellationToken);
+            return await ArmForChecksAsync(flight, pr, method, checks, command.Who == "node", cancellationToken);
         }
         if (mergeState is { AwaitsCheck: true })
         {
@@ -212,23 +202,11 @@ public sealed partial class LegCommander
                 RaiseReadyAtLaid(flight, outcome.Head, outcome.Said ?? "");
                 return await ArmAsync(flight, pr with { Head = outcome.Head }, method, null, "laid on its base; merging when checks pass on the new head", command.Who == "node", cancellationToken);
             case LandKind.Refused when outcome.Answer is MergeAnswerKind.CheckExpected:
-                // A fresh read (not the look's) says whether checks still run: arm, ring nothing; else a passing refusal.
-                LookSnapshot.Current?.Drop(flight.RepoPath, pr.Number);
-                var fresh = await OffLockAsync(flight, () => github.ChecksSummaryAsync(flight.RepoPath, pr.Number, cancellationToken));
-                // No checks at all (null) is not running: it backs off and rings at the third try like a finished read.
-                if (fresh is not null && (fresh.Status == ChoiceStatus.Pending || fresh.IsUnread))
-                {
-                    return await ArmAsync(flight, pr with { Head = outcome.Head }, method, fresh, AwaitingCheckLine, command.Who == "node", cancellationToken);
-                }
-
-                throw RefusalOf(pr.Number, outcome);
+                return await CheckExpectedAsync(flight, pr with { Head = outcome.Head }, method, outcome, command.Who == "node", cancellationToken);
             default:
                 throw RefusalOf(pr.Number, outcome);
         }
     }
-
-    /// <summary>What an armed merge says while every check shown is green and one GitHub requires has yet to be created.</summary>
-    public const string AwaitingCheckLine = "merging when checks pass: a required check has yet to report";
 
     /// <summary>The third element of <see cref="FlightRow.MergeWhenGreen"/> when GitHub's own auto-merge waits for the checks.</summary>
     public const string ArmedByGitHub = "github";
