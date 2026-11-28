@@ -1383,6 +1383,9 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     /// <summary>What the node did about a planner-less flight's stall so far (told the idle planner, started a fresh one, was refused), for the Ring's detail.</summary>
     private readonly Dictionary<string, List<string>> _planActs = new(StringComparer.Ordinal);
 
+    // The act said of a fresh planner whose start the gate held, admission queued or a lock kept waiting; dropped once a planner is listed (PIL1190).
+    private const string HeldAct = "asked for a fresh planner, and its start is held: ";
+
     // The planner situation (job) a flight's plan-stalled ring was last raised for: the ring is not raised again for the same one.
     private readonly Dictionary<string, string> _planRung = new(StringComparer.Ordinal);
 
@@ -1532,6 +1535,11 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
             {
                 _planRung.Remove(subject);
                 state.CloseCardsAbout(subject, "planning again", PlanStalled);
+            }
+            // A live planner is listed, so a start the node found held has been let go: a later ring no longer says it is held.
+            if (planner is { Gone: false, State: SessionState.Working or SessionState.Idle or SessionState.Waiting } && _planActs.TryGetValue(subject, out var heldActs))
+            {
+                heldActs.RemoveAll(a => a.StartsWith(HeldAct, StringComparison.Ordinal));
             }
             if (planner is { State: SessionState.Working or SessionState.Idle or SessionState.Waiting, Gone: false }
                 && (planner.ContextTokens > 0 || planner.LastResponseAt is not null))
@@ -1683,7 +1691,14 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
                 // planner (PIL1190). The gate's hold is in memory, so after a node restart this plan-flight is where it first shows.
                 if (restarted.Ok && HeldStart(flight.Code, restarted) is { } waits)
                 {
-                    PlanActed(subject, $"asked for a fresh planner, and its start is held: {waits}");
+                    // Held by the gate or queued by admission, it is not the ladder's fresh-planner step: the sweeps pass a held or queued planner
+                    // by, and the one started at the release is still told to finish before a ring. A command a lock keeps waiting starts its
+                    // planner by itself once the lock is free, so it keeps the step and its pacing, and the next sweep does not ask again.
+                    if (restarted.Waiting is null)
+                    {
+                        _planStalls[subject] = (tries, now);
+                    }
+                    PlanActed(subject, HeldAct + waits);
                     continue;
                 }
                 if (restarted.Ok)

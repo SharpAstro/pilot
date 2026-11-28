@@ -16,7 +16,7 @@ public sealed class PlanQueueStallTests
 
     private readonly ManualTime _time = new(Start);
     private readonly NodeState _state;
-    private readonly LegWatch _watch;
+    private LegWatch _watch;
     private readonly List<CommandRequest> _ran = [];
     private string? _refuse;
 
@@ -27,14 +27,17 @@ public sealed class PlanQueueStallTests
     public PlanQueueStallTests()
     {
         _state = new NodeState(new InMemoryJournal(), _time);
-        _watch = new LegWatch(_state, Run, _time)
-        {
-            Pilot = "pilot --node-socket \"/tmp/n.sock\"",
-            StartedPlanner = _ => null,
-            StopPlanner = (_, _) => Task.CompletedTask,
-            RestartPlanner = (_, _) => Task.CompletedTask,
-        };
+        _watch = NewWatch();
     }
+
+    // A watch with nothing remembered, as the node has after a restart.
+    private LegWatch NewWatch() => new(_state, Run, _time)
+    {
+        Pilot = "pilot --node-socket \"/tmp/n.sock\"",
+        StartedPlanner = _ => null,
+        StopPlanner = (_, _) => Task.CompletedTask,
+        RestartPlanner = (_, _) => Task.CompletedTask,
+    };
 
     private Task<CommandResult> Run(CommandRequest command, CancellationToken cancellationToken)
     {
@@ -54,11 +57,11 @@ public sealed class PlanQueueStallTests
 
     private void Admit() => _state.UpdateFlight("PIL9", f => f with { Queued = null, AdmittedAt = _time.GetUtcNow() });
 
-    private void Planner(SessionState state, DateTimeOffset? lastResponse) => _state.PutSession(new SessionRow
+    private void Planner(SessionState state, DateTimeOffset? lastResponse, DateTimeOffset? startedAt = null) => _state.PutSession(new SessionRow
     {
         Id = "e5f6a7b8", SessionId = "e5f6a7b8-0000-4000-8000-000000000000", Name = "du1-pil9-plan", Kind = SessionKind.Background,
         Cwd = "/r/pil9", Role = SessionRole.Planner, Flight = "PIL9", ContextTokens = 0, ContextWindow = 200_000,
-        State = state, SpendWeighted = 0, LastResponseAt = lastResponse, StartedAt = Start,
+        State = state, SpendWeighted = 0, LastResponseAt = lastResponse, StartedAt = startedAt ?? Start,
     });
 
     private CardRow[] Open() => _state.Cards(openOnly: true);
@@ -291,8 +294,14 @@ public sealed class PlanQueueStallTests
     {
         await AnsweredRing();
         // The person's "Plan PIL9 again" asked for a planner, and the 5-hour gate holds its start.
-        _watch.PlannerGateHeld = _ => (_time.GetUtcNow(), "PIL9 waits to start its planner: the start gate holds it");
+        (DateTimeOffset, string)? held = (_time.GetUtcNow(), "PIL9 waits to start its planner: the start gate holds it");
+        _watch.PlannerGateHeld = _ => held;
         var ran = _ran.Count;
+        await NoRingOverLooks();
+
+        // Restarted, the watch has no ring to pace from: the hold alone keeps it from asking again or ringing.
+        _watch = NewWatch();
+        _watch.PlannerGateHeld = _ => held;
         await NoRingOverLooks();
         _state.Cards().Count(c => c.Kind == LegWatch.PlanStalled && c.Bin == CardBin.Ring).ShouldBe(1);
         _ran.Count.ShouldBe(ran);
@@ -306,8 +315,45 @@ public sealed class PlanQueueStallTests
         _state.UpdateFlight("PIL9", f => f with { Queued = "waiting for an Opus slot: 1 of 1 flying: du1-pil8-plan" });
         var ran = _ran.Count;
         await NoRingOverLooks();
+
+        // Restarted, the watch has no ring to pace from: the queued wait alone keeps it from asking again or ringing.
+        _watch = NewWatch();
+        await NoRingOverLooks();
         _state.Cards().Count(c => c.Kind == LegWatch.PlanStalled && c.Bin == CardBin.Ring).ShouldBe(1);
         _ran.Count.ShouldBe(ran);
+    }
+
+    [Fact]
+    public async Task AFreshPlannerTheGateHeldIsToldToFinishOnceReleasedAndTheRingNoLongerSaysItIsHeld()
+    {
+        Flight();
+        (DateTimeOffset, string)? held = null;
+        _watch.PlannerGateHeld = _ => held;
+        _onPlan = () => held = (_time.GetUtcNow(), "PIL9 waits to start its planner: the start gate holds it");
+        _time.Advance(TimeSpan.FromMinutes(11));
+        await _watch.LookAsync(Ct);
+        _ran.Single().Verb.ShouldBe(Verbs.PlanFlight);
+        _time.Advance(TimeSpan.FromHours(2));
+        await _watch.LookAsync(Ct);
+
+        // The gate lets it go: the sweep starts the planner, which answers once and goes idle with no legs.
+        held = null;
+        Admit();
+        var released = _time.GetUtcNow();
+        Planner(SessionState.Idle, released + TimeSpan.FromMinutes(1), startedAt: released);
+        _watch.StartedPlanner = _ => ("e5f6a7b8", released);
+        _time.Advance(TimeSpan.FromMinutes(1) + _watch.IdleGrace + TimeSpan.FromSeconds(1));
+        await _watch.LookAsync(Ct);
+
+        // The held start was not the ladder's fresh-planner step: the planner it started is told to finish first.
+        Handled().ShouldHaveSingleItem().Title.ShouldBe("PIL9's planner was told to hand in its legs");
+        Open().Where(c => c.Bin == CardBin.Ring).ShouldBeEmpty();
+
+        _time.Advance(_watch.IdleGrace + TimeSpan.FromSeconds(1));
+        await _watch.LookAsync(Ct);
+        var ring = Open().Where(c => c.Bin == CardBin.Ring).ShouldHaveSingleItem();
+        ring.Detail.ShouldBe("the node told the idle planner to finish, and the flight still has no legs");
+        _ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBe(1);
     }
 
     [Fact]
@@ -339,5 +385,10 @@ public sealed class PlanQueueStallTests
         _ran.Single().Verb.ShouldBe(Verbs.PlanFlight);
         Handled().ShouldBeEmpty();
         AnyPlanStall().ShouldAllBe(c => c.Title != "PIL9's planner started afresh");
+
+        // The command starts its planner by itself once the lock is free: it keeps the fresh-planner step, so the next sweep does not ask again.
+        _time.Advance(_watch.IdleGrace + TimeSpan.FromSeconds(1));
+        await _watch.LookAsync(Ct);
+        _ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBe(1);
     }
 }
