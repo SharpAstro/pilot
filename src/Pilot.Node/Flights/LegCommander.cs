@@ -361,6 +361,12 @@ public sealed partial class LegCommander(
                 way = RefusalWays.RateLimited;
                 rateLimitResetAt = limited.ResetAt;
             }
+            else if (GhBudget.IsRefusal(ex.Message) && refusal is null)
+            {
+                // A refusal that only says GitHub's limit in words (thrown as a plain FlightException) is the pause all the same (#1419).
+                way = RefusalWays.RateLimited;
+                rateLimitResetAt = GhBudget.HeldUntil();
+            }
         }
         catch (Exception) when (DropLegEndMarkOnThrow())
         {

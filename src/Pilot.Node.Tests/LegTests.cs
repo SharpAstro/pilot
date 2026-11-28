@@ -1195,9 +1195,16 @@ internal sealed class FakeGitHub : IGitHub
 
     public ConcurrentQueue<(string Branch, string Base, string Title, string Body)> Created { get; } = [];
 
+    /// <summary>When set, <see cref="CreateAsync"/> throws it instead of opening a PR (a refusal of GitHub's); null by default.</summary>
+    public Exception? CreateThrows { get; set; }
+
     public async Task<PullRequest> CreateAsync(string repoPath, string branch, string baseBranch, string title, string body, CancellationToken cancellationToken)
     {
         await Called(nameof(CreateAsync));
+        if (CreateThrows is { } thrown)
+        {
+            throw thrown;
+        }
         Created.Enqueue((branch, baseBranch, title, body));
         Pr = GhAnswers.PullRequestByBranch(number: 70 + Created.Count, head: "cafe0000cafe0000", url: $"https://github.com/x/tianwen/pull/{70 + Created.Count}");
         return Pr;
