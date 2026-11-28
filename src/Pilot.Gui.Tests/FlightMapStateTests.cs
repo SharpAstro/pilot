@@ -265,7 +265,7 @@ public sealed class FlightMapStateTests
         var snapshot = new SnapshotEvent { Seq = 1, At = Live.At.AddHours(1), Stream = "s", Sessions = [], Notes = [], Flights = flights, Legs = legs };
         var status = PilotCommand.Status(snapshot).Split('\n');
         status.Count(l => l.Contains(", flying")).ShouldBe(counts.Flying);
-        status.Count(l => l.Contains(", queued: ")).ShouldBe(counts.Queued);
+        status.Count(FlightPhaseTests.IsQueuedStatusLine).ShouldBe(counts.Queued);
         // A flight in conflict whose fix leg waits for a slot is in conflict, not queued: pilot status and the header agree on it.
         status.Single(l => l.StartsWith("CNQ ", StringComparison.Ordinal)).ShouldNotContain("queued");
         // Its own section in the markdown says the same; the queue list above the sections (QueuedFlight.Of) is the wider

@@ -215,16 +215,16 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
             var identity = flight is null ? "pr:" + (subject ?? role.ToString().ToLowerInvariant()) : FleetAdmission.IdentityOf(role, flight.Code);
             var label = $"{flight?.Code ?? subject ?? "pr"} {role.ToString().ToLowerInvariant()}";
             var force = flight is not null && input.Flights.FirstOrDefault(f => f.Code.Equals(flight.Code, StringComparison.OrdinalIgnoreCase) && f.Node.Equals(machine, StringComparison.OrdinalIgnoreCase))?.Priority == true;
-            string? why = null;
+            AdmissionDecision.Wait? refused = null;
             if (Fleet.IsOwner(view))
             {
-                why = (Fleet.Claim(machine, identity, label, model, input.OpusCap, [.. input.Sessions.Where(s => s.Node.Equals(machine, StringComparison.OrdinalIgnoreCase))], force) as AdmissionDecision.Wait)?.Why;
+                refused = (Fleet.Claim(machine, identity, label, model, input.OpusCap, [.. input.Sessions.Where(s => s.Node.Equals(machine, StringComparison.OrdinalIgnoreCase))], force) as AdmissionDecision.Wait);
             }
             else if (Fleet.OwnerPeer(view) is { } owner)
             {
                 try
                 {
-                    why = Fleet.SendClaim(owner, identity, label, model, role, flight?.Code, force);
+                    refused = Fleet.SendClaim(owner, identity, label, model, role, flight?.Code, force);
                 }
                 catch (Exception ex) when (FleetAdmission.Unreachable(ex))
                 {
@@ -234,9 +234,9 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
                     note = note is null ? $"peers not counted: {unreached}" : $"{note}; {unreached}";
                 }
             }
-            if (why is not null)
+            if (refused is not null)
             {
-                return Noted(new AdmissionDecision.Wait(why), note);
+                return Noted(refused, note);
             }
         }
         return Noted(decision, note);
@@ -246,7 +246,7 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
 
     private static AdmissionDecision Noted(AdmissionDecision decision, string? note) => note is null ? decision : decision switch
     {
-        AdmissionDecision.Wait wait => wait with { Why = $"{wait.Why}; {note}" },
+        AdmissionDecision.Wait wait => wait with { Why = $"{wait.Why}; {note}" }, // Behind passes on unchanged
         AdmissionDecision.Admit admit => admit with { Note = note },
         _ => decision,
     };
@@ -413,7 +413,7 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
         {
             case Verbs.AdmissionClaim when args.Length >= 5:
                 var decision = Fleet.Claim(args[0], args[1], args[2], args[3].Length > 0 ? args[3] : null, models().OpusCap, [.. OwnSessions().Where(s => !s.Meta)], force: args.Length > 6 && args[6] == "force");
-                error = (decision as AdmissionDecision.Wait)?.Why;
+                error = decision is AdmissionDecision.Wait refused ? refused.Why + (refused.Behind is { Length: > 0 } who ? FleetAdmission.BehindMarker + who : "") : null;
                 break;
             case Verbs.AdmissionSync when args.Length >= 1:
                 Fleet.Sync(args[0], args.Skip(1).Select(a => a.Split('|')).Where(p => p.Length >= 2).Select(p => (p[0], p[1], p.Length > 2 && p[2].Length > 0 ? p[2] : null)));

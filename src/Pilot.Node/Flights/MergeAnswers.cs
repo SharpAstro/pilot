@@ -113,7 +113,7 @@ public static class MergeAnswers
         (MergeAnswerKind.HeadMoved, said => Has(said, "Head branch was modified") || Has(said, "Head sha didn't match")),
         (MergeAnswerKind.Behind, said => Has(said, "Base branch was modified") || Has(said, "branch is behind")),
         (MergeAnswerKind.Conflicts, said => Has(said, "merge conflict") || Has(said, "has conflicts") || Has(said, "not mergeable")),
-        (MergeAnswerKind.RateLimited, said => Has(said, "rate limit")),
+        (MergeAnswerKind.RateLimited, GhBudget.IsRefusal),
         (MergeAnswerKind.Transient, said => Http5xx.IsMatch(said) || Has(said, "timed out") || Has(said, "timeout") || Has(said, "time-out")),
     ];
 

@@ -12,7 +12,8 @@ public sealed partial class GhCli
             ["pr", "create", "--head", branch, "--base", baseBranch, "--title", title, "--body", body], repoPath, cancellationToken);
         if (exit != 0)
         {
-            throw new FlightException($"gh could not open {branch}'s PR: {(error.Trim().Length > 0 ? error : output).Trim()}");
+            var said = (error.Trim().Length > 0 ? error : output).Trim();
+            throw await FailedAsync($"gh could not open {branch}'s PR: {said}", said, cancellationToken);
         }
         return await PullRequestAsync(repoPath, branch, cancellationToken)
             ?? throw new FlightException($"gh opened {branch}'s PR but could not read it back: {output.Trim()}");
@@ -29,7 +30,8 @@ public sealed partial class GhCli
         }
         if (exit != 0)
         {
-            throw new FlightException($"gh could not open {branch}'s draft PR: {(error.Trim().Length > 0 ? error : output).Trim()}");
+            var said = (error.Trim().Length > 0 ? error : output).Trim();
+            throw await FailedAsync($"gh could not open {branch}'s draft PR: {said}", said, cancellationToken);
         }
         return (await PullRequestAsync(repoPath, branch, cancellationToken))?.Number
             ?? throw new FlightException($"gh opened {branch}'s draft PR but could not read it back: {output.Trim()}");
@@ -115,7 +117,7 @@ public sealed partial class GhCli
     /// Persons on the merge path), where it used to surface as an OperationCanceledException.
     /// </summary>
     private async Task<FlightException> FailedAsync(string message, string said, CancellationToken cancellationToken) =>
-        said.Contains("rate limit", StringComparison.OrdinalIgnoreCase)
+        GhBudget.IsRefusal(said)
             ? new RateLimitedException(message, await ResetOfAsync(said, cancellationToken))
             : new FlightException(message);
 

@@ -241,15 +241,24 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
 
     // The sender's side ---------------------------------------------------------------------------------------------
 
-    /// <summary>Asks <paramref name="owner"/> for a slot: null when it is taken, else why it waits. Throws when the owner cannot be asked.</summary>
-    public string? SendClaim(Reached owner, string identity, string label, string? model, AdmissionRole role, string? flight, bool force)
+    /// <summary>The marker the keeper puts before who a refused claim is behind, after its why (PIL1190).</summary>
+    internal const string BehindMarker = "\nbehind: ";
+
+    /// <summary>Asks <paramref name="owner"/> for a slot: null when it is taken, else the wait with who it is behind. Throws when the owner cannot be asked.</summary>
+    public AdmissionDecision.Wait? SendClaim(Reached owner, string identity, string label, string? model, AdmissionRole role, string? flight, bool force)
     {
         var result = Send(owner.Peer, new CommandRequest
         {
             Verb = Verbs.AdmissionClaim, Target = Verbs.NodeTarget, Who = machine,
             Args = [machine, identity, label, model ?? "", role.ToString(), flight ?? "", force ? "force" : ""],
         });
-        return result.Ok ? null : result.Error ?? "the keeper of the count refused it";
+        if (result.Ok)
+        {
+            return null;
+        }
+        var error = result.Error ?? "the keeper of the count refused it";
+        var cut = error.IndexOf(BehindMarker, StringComparison.Ordinal);
+        return cut < 0 ? new AdmissionDecision.Wait(error) : new AdmissionDecision.Wait(error[..cut], error[(cut + BehindMarker.Length)..]);
     }
 
     /// <summary>Tells <paramref name="owner"/> which Opus sessions this node has now (its leases there become those). Throws when the owner cannot be asked.</summary>

@@ -81,6 +81,31 @@ public sealed class HeldStartAnswerTests : ReviewTestsBase
     }
 
     [Fact]
+    public async Task AGateHeldPlanFlightIsRecordedForTheStallWatchAndTheReleaseClearsItAndStampsAdmittedAt()
+    {
+        // PIL1190: the watch reads the hold so a held planner is a wait, not a stall; the release starts the no-planner clock.
+        var flight = await NewFlight("5", "parser");
+        OpenLimit();
+
+        (await Run(Verbs.PlanFlight, Verbs.FlightTarget(flight.Code), "controller")).Ok.ShouldBeTrue();
+
+        var held = _legs.PlannerGateHeld(flight.Code).ShouldNotBeNull();
+        held.Why.ShouldBe($"{flight.Code} waits to start its planner: the start gate holds it");
+        _workers.Started.ShouldBeEmpty();
+        _state.Flights().Single(f => f.Code == flight.Code).AdmittedAt.ShouldBeNull();
+
+        _outage.Lift(Now, "tests", "the window reset").ShouldBeTrue();
+        var before = _clock.GetUtcNow();
+        (await Run(Verbs.PlanFlight, Verbs.FlightTarget(flight.Code), "controller")).Ok.ShouldBeTrue();
+        var after = _clock.GetUtcNow();
+
+        _legs.PlannerGateHeld(flight.Code).ShouldBeNull();
+        var admitted = _state.Flights().Single(f => f.Code == flight.Code).AdmittedAt.ShouldNotBeNull();
+        admitted.ShouldBeInRange(before, after);
+        _workers.Started.ShouldContain(w => w.Name.EndsWith("-plan", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task WithNothingHeldAPlanFlightAnswersAsBefore()
     {
         var flight = await NewFlight("4", "parser");
