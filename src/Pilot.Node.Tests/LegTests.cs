@@ -839,6 +839,9 @@ internal sealed class FakeGitHub : IGitHub
     /// <summary>When set, ArmAutoMergeAsync fails with it, as GitHub refusing a PR with nothing to wait for.</summary>
     public string? ArmFails { get; set; }
 
+    /// <summary>When set, AutoMergeArmedAsync cannot say (null), as when GitHub refuses the read.</summary>
+    public bool ArmedUnknown { get; set; }
+
     /// <summary>When set, DisarmAutoMergeAsync fails with it.</summary>
     public string? DisarmFails { get; set; }
 
@@ -902,6 +905,10 @@ internal sealed class FakeGitHub : IGitHub
     public Task<bool?> AutoMergeArmedAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
         Counted(repoPath, nameof(AutoMergeArmedAsync));
+        if (ArmedUnknown)
+        {
+            return Task.FromResult<bool?>(null);
+        }
         return Task.FromResult<bool?>(AutoMergeArmed.Any(a => a.Number == number) && !AutoMergeDisarmed.Contains(number));
     }
 

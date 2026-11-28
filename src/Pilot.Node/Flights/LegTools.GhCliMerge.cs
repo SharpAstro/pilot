@@ -306,12 +306,18 @@ public sealed partial class GhCli
     public async Task DisarmAutoMergeAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
         var (exit, output, error) = await RunAsync(["pr", "merge", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--disable-auto"], repoPath, cancellationToken);
-        // Not armed (or merged, or closed) already is the state wanted.
-        if (exit != 0 && !(error + output).Contains("not enabled", StringComparison.OrdinalIgnoreCase))
+        if (DisarmFailureSaid(exit, output, error) is { } said)
         {
-            throw new FlightException($"gh could not turn auto-merge off on #{number}: {(error.Trim().Length > 0 ? error : output).Trim()}");
+            // Through FailedAsync: GitHub's rate limit (or the node's own held answer) is a RateLimitedException with its reset.
+            throw await FailedAsync($"gh could not turn auto-merge off on #{number}: {said}", said, cancellationToken);
         }
     }
+
+    /// <summary>What a failed <c>pr merge --disable-auto</c> said, or null when it did not fail: "not enabled" (not armed, merged or closed already) is the state wanted.</summary>
+    internal static string? DisarmFailureSaid(int exit, string output, string error) =>
+        exit == 0 || (error + output).Contains("not enabled", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : (error.Trim().Length > 0 ? error : output).Trim();
 
     internal const string QueueStateQuery ="query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){"
         + "state headRefOid isMergeQueueEnabled isInMergeQueue mergeQueueEntry{position} "

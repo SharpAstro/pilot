@@ -735,16 +735,32 @@ public sealed partial class LegCommander
         using var call = Calling(flight.Code, "taking its merge back");
         var (mergedHead, queued, armedSaid, took) = await OffLockAsync(flight, async () =>
         {
+            var refused = $"{verb} is refused";
+            // GitHub's pause is no armed PR: nothing is asked while it holds, and what stands is not guessed (PIL1438).
+            PauseCheck(refused, number, null);
             var pr = await github.PullRequestAsync(flight.RepoPath, flight.Branch, cancellationToken);
+            if (pr is null)
+            {
+                PauseCheck(refused, number, null);
+            }
             // Too late: GitHub merged it already. The new leg's work is not lost: it goes to a new PR from the merged base, and the node rings at once.
             if (pr is { State: "MERGED" } && pr.Number == number)
             {
                 return (pr.Head, false, (bool?)false, new List<string>());
             }
             var open = pr is { State: "OPEN" };
-            var queued = open && await github.MergeQueueAsync(flight.RepoPath, number, cancellationToken) is { State: "OPEN", Queued: true };
+            var queueRead = open ? await github.MergeQueueAsync(flight.RepoPath, number, cancellationToken) : null;
+            if (open && queueRead is null)
+            {
+                PauseCheck(refused, number, null);
+            }
+            var queued = queueRead is { State: "OPEN", Queued: true };
             // Unknown is treated as armed, as EnsureNotArmedAsync does: the disarm is no error when it was not on.
             var armedSaid = open ? await github.AutoMergeArmedAsync(flight.RepoPath, number, cancellationToken) : false;
+            if (armedSaid is null)
+            {
+                PauseCheck(refused, number, null);
+            }
             var armedOnGitHub = armedSaid != false;
             var took = new List<string>();
             if (flight.MergeWhenGreen is null && !queued && !armedOnGitHub)
@@ -757,10 +773,10 @@ public sealed partial class LegCommander
                 {
                     await github.DisarmAutoMergeAsync(flight.RepoPath, number, cancellationToken);
                 }
-                catch (RateLimitedException)
+                catch (RateLimitedException limited)
                 {
-                    // A rate limit is held until its reset by the caller, not worded as a refusal (PIL1390).
-                    throw;
+                    // A rate limit is GitHub's pause, not a refusal to switch off: the refusal names it (PIL1390, PIL1438).
+                    throw PausedRefusal(refused, number, limited.ResetAt);
                 }
                 catch (FlightException ex)
                 {
@@ -777,10 +793,10 @@ public sealed partial class LegCommander
                 {
                     await github.DequeueAsync(flight.RepoPath, number, cancellationToken);
                 }
-                catch (RateLimitedException)
+                catch (RateLimitedException limited)
                 {
-                    // A rate limit is held until its reset by the caller, not worded as a refusal (PIL1390).
-                    throw;
+                    // A rate limit is GitHub's pause, not a refusal to switch off: the refusal names it (PIL1390, PIL1438).
+                    throw PausedRefusal(refused, number, limited.ResetAt);
                 }
                 catch (FlightException ex)
                 {
