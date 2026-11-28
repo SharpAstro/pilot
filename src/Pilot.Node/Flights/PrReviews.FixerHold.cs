@@ -146,7 +146,7 @@ public sealed partial class PrReviews
         }
         // Only the folder the node made (the derived fix-slug-number path) is removed; any other is a borrowed holder, someone else's plane.
         var derivedOwn = Path.Combine(review.ClonePath, ".claude", "worktrees", $"fix-{Slug(review.Repo[(review.Repo.IndexOf('/') + 1)..])}-{review.Number}");
-        await EndFixerAsync(review with { FixWorktree = worktree, FixWorktreeBorrowed = SamePath(worktree, derivedOwn) ? null : true }, cancellationToken);
+        await EndFixerAsync(review with { FixWorktree = worktree, FixWorktreeBorrowed = worktree is null || SamePath(worktree, derivedOwn) ? null : true }, cancellationToken);
     }
 
     /// <summary>
