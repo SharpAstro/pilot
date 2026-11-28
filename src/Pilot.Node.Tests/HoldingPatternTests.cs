@@ -16,7 +16,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
     // A later round answers the earlier point first (pilot #1107).
     private const string EarlierAnswered = "## Earlier points\n| Point | Answer | Where or why |\n|---|---|---|\n| R1.1 | addressed | fix.txt:1 |\n\n";
 
-    private const string Answered = "## Earlier points\n| Point | Answer | Where or why |\n|---|---|---|\n| R1.1 | addressed | fix.txt:1 |\n";
+    private const string NotesAnswered = "## Earlier points\n| Point | Answer | Where or why |\n|---|---|---|\n| R1.1 | addressed | fix.txt:1 |\n";
     private const string Notes ="Checked.\n\n## Not blocking\n- rename `x` to `count`";
 
     private async Task<FlightRow> Reviewed(string issue, string report)
@@ -366,7 +366,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         CommitFix(flight);
         (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "1")).Ok.ShouldBeTrue();
 
-        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "done", Answered)).Error.ShouldBeNull();
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "done", NotesAnswered)).Error.ShouldBeNull();
         await Started(_legs, flight.Code);
 
         var head = Git(flight.Worktree, "rev-parse", "HEAD");
@@ -387,7 +387,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         var reviewer = F(flight.Code).Review!.ReviewerJob;
         (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "1")).Ok.ShouldBeTrue();
 
-        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "done", Answered)).Error.ShouldBeNull();
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "done", NotesAnswered)).Error.ShouldBeNull();
 
         var now = F(flight.Code);
         now.Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
