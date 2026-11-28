@@ -212,17 +212,12 @@ public sealed partial class LegCommander
                 RaiseReadyAtLaid(flight, outcome.Head, outcome.Said ?? "");
                 return await ArmAsync(flight, pr with { Head = outcome.Head }, method, null, "laid on its base; merging when checks pass on the new head", command.Who == "node", cancellationToken);
             case LandKind.Refused when outcome.Answer is MergeAnswerKind.CheckExpected:
-            {
-                // GitHub expects a required check it has not seen. A fresh read (not the look's, taken before the merge) says whether the
-                // checks still run: then it arms and nothing rings; with all finished it is a passing refusal, rung only at the last try.
+                // A fresh read (not the look's) says whether checks still run: arm, ring nothing; else a passing refusal.
                 LookSnapshot.Current?.Drop(flight.RepoPath, pr.Number);
                 var fresh = await OffLockAsync(flight, () => github.ChecksSummaryAsync(flight.RepoPath, pr.Number, cancellationToken));
                 if (fresh is null || fresh.Status == ChoiceStatus.Pending || fresh.IsUnread)
-                {
                     return await ArmAsync(flight, pr with { Head = outcome.Head }, method, fresh, AwaitingCheckLine, command.Who == "node", cancellationToken);
-                }
                 throw RefusalOf(pr.Number, outcome);
-            }
             default:
                 throw RefusalOf(pr.Number, outcome);
         }
