@@ -35,9 +35,6 @@ public sealed partial class LegCommander
     /// <summary>The Handled line a leg's start leaves for a sibling clone it pulled up to its origin.</summary>
     public const string SiblingPulledKind = "sibling-pulled";
 
-    /// <summary>The Handled line a review start leaves when it was dropped because the flight changed meanwhile (retried), or answered legs planned meanwhile.</summary>
-    public const string ReviewStartRetriedKind = "review-start-retried";
-
     private string ReviewerName(FlightRow flight) => $"{options.Machine.ToLowerInvariant()}-{flight.Code.ToLowerInvariant()}-{ReviewLeg}";
 
     /// <summary>A fresh reviewer on the flight's branch, the last one stopped; any earlier verdict's cards close.</summary>
@@ -148,21 +145,12 @@ public sealed partial class LegCommander
             {
                 // The flight as it is now: landed, or its review replaced meanwhile (a fresh start, a verdict), is no flight this
                 // reviewer was started for.
-                // Open legs that are only review-notes legs still Planned were planned while this start was out, off the old head's notes
-                // (StartReview refuses a flight with legs not done): the fresh review answers them, so they do not fail the start.
                 var open = state.OpenLegs(flight.Code);
-                var onlyNotesLegs = open.Count > 0 && open.All(name => name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal)
-                    && state.Legs(flight.Code).FirstOrDefault(l => l.Name == name) is { State: LegState.Planned });
                 if (state.Flights().FirstOrDefault(f => f.Code == flight.Code) is not { State: not FlightState.Landed } now
-                    || now.Review?.ReviewerJob != before || (open.Count > 0 && !onlyNotesLegs) || plan is null)
+                    || now.Review?.ReviewerJob != before || (open.Count > 0 && !OnlyPlannedNotesLegs(flight.Code, open)) || plan is null)
                 {
-                    // A race, not a launcher failure: the earlier review row stays, what the replaced reviewer held is let go, and the
-                    // next look (ReviewUnreadHeadAsync, or Due) starts the reviewer again once the change has settled.
                     raced = true;
-                    NoReplacementComes(replacement);
-                    state.RaiseCard(CardBin.Handled, ReviewStartRetriedKind, subject, $"{flight.Code}'s review start is retried",
-                        $"{flight.Code} changed while {reviewer} was being started, so that start was dropped; the earlier review stays as it was and the reviewer is started again once the change settles");
-                    return $"{flight.Code} changed while {reviewer} was being started";
+                    return RaceDropped(flight, reviewer, subject, replacement);
                 }
                 Unmark(replacement);
                 // A fresh review of a head past the reviewed one is a push that ends a hold (a pass kept over a base that only came in
@@ -181,20 +169,7 @@ public sealed partial class LegCommander
                     },
                 });
                 state.CloseCardsAbout(subject, "a fresh review started", ReviewChanges, ReviewLoopKind, PrReady, MergeFailed, PrChecks.NodeMergeRefused, LegWatch.ReviewStalled);
-                // The hold's end came first; the notes legs planned off the old head go as the node, the fresh review answering their notes.
-                foreach (var notesLeg in open)
-                {
-                    Remove(new CommandRequest
-                    {
-                        Verb = Verbs.RemoveLeg, Target = Verbs.LegTarget(flight.Code, notesLeg), Who = "node",
-                        Args = [$"the fresh review of {CommitRefs.Short(reviewedHead ?? "the plane's head")} answers its notes"],
-                    });
-                }
-                if (open.Count > 0)
-                {
-                    state.RaiseCard(CardBin.Handled, ReviewStartRetriedKind, subject, $"{flight.Code}'s review answers the notes of {string.Join(", ", open)}",
-                        $"{reviewer} reads {CommitRefs.Short(reviewedHead ?? "the plane's head")}, which holds the fixes of those notes, so the leg planned meanwhile was removed");
-                }
+                RemoveNotesLegsAnswered(flight, reviewer, subject, open, reviewedHead);
                 if (baseMergeOnly)
                 {
                     Ledger?.Mark(new WasteMark(WasteKinds.BaseMergeReview, flight.Code, null, null, null, 0, "head changed only by a base merge", time.GetUtcNow()));
@@ -271,14 +246,6 @@ public sealed partial class LegCommander
         }
         var kept = diff.Output.Split('\n').Where(l => !l.StartsWith("index ", StringComparison.Ordinal)).Select(l => l.StartsWith("@@", StringComparison.Ordinal) ? "@@" : l.TrimEnd('\r'));
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', kept))));
-    }
-
-    /// <summary>A reviewer that could not start costs the flight its review, not its merge: the card says so and the controller decides.</summary>
-    private void ReviewNotStarted(string code, string why)
-    {
-        var row = FlightOf(Verbs.FlightTarget(code));
-        state.PutFlight(row with { Review = new ReviewRow { State = ReviewState.Changes, Reviewer = ReviewerName(row), Report = why, StartedAt = time.GetUtcNow(), FinishedAt = time.GetUtcNow() } });
-        RaiseReviewChanges(FlightOf(Verbs.FlightTarget(code)), why, SendBackReason.ReviewNotStarted);
     }
 
     /// <summary>

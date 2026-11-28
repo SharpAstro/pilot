@@ -124,6 +124,7 @@ internal static class CardKindCatalog
         new("go-around-cap", "Ring", ["Flights/LegCommander.GoAround.cs"], "GoAroundCapTests.TheSixthGoAroundOfALegIsRefusedAndRaisesTheCardWithEveryRoundsReason", "the leg's go-around count on its row has reached the cap", [nameof(Verbs.GoAround)]),
         new("conflict-decision", "Ring", ["Flights/LegCommander.ChecksAndConflicts.cs"], "ConflictEscalationTests.TheLastRungsDecisionReportRingsOneCardNamingTheFilesTheBehavioursAndWhatEachChoiceKeeps", "the last of three conflict workers failed with a report saying the two sides change the same behaviour in opposite ways (the fixed shape), and the leg's row holds it", [nameof(Verbs.GoAround)]),
         new("review-kept", "Handled", [LegReview], "ReReviewTests.AHeadThatOnlyMergedTheBaseKeepsThePassWithNoReviewerStarted"),
+        new("review-start-retried", "Handled", ["Flights/LegCommander.ReviewStartRace.cs"], "ReviewStartRaceTests.ALegOfAnotherNamePlannedWhileTheStartIsHeldKeepsTheEarlierReviewRaisesNoCardAndTheNextSweepStartsAReviewerOnTheHead"),
         new("review-notes", "ForYou|Handled", [LegReview], "ReviewModelTests.APassWithNotesPlansTheReviewNotesLegAndSendsNoFindingsRound"),
         new("human-verification", "ForYou", [HumanVerification], "HumanVerificationFilingTests.AFlaggedPassFilesEachItemInTheMilestoneAndRaisesOneCard"),
         new("human-verification-refused", "Handled", [HumanVerification], "HumanVerificationFilingTests.ARefusedGhCallKeepsTheVerdictAndRaisesAHandledCard"),
