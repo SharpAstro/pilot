@@ -920,6 +920,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
     /// (<see cref="LegCommander.SettleNodeHoldAsync"/>): it plans the leg, rings the owner, or releases a hold whose notes all have an end. A hold
     /// whose leg was planned and never started, or that nobody clears, rings once it is older than <see cref="HoldingBound"/>: a Ring card asks
     /// the person to merge as it is or wait. Closed when the hold ends. A flight on the owner's hold (#771) is left alone until it is released.
+    /// A leg in line for admission is not neglect (#1437): no card rings for it, and the bound counts from its admission.
     /// </summary>
     private async Task LookAtHoldsAsync(CancellationToken cancellationToken)
     {
@@ -939,10 +940,27 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             var holding = flight.Holding!;
             var key = $"{flight.Code} {holding.Since.UtcTicks}";
             var subject = Verbs.FlightTarget(flight.Code);
-            // A hold a leg makes the fixes of is covered by that leg's own watch while it flies: no timeout rings for it. A leg still Planned is
-            // given HoldingBound to be started, and a hold it never started (nothing flies it) rings like any other hold.
-            var holder = holding.By is { Length: > 0 } by && by != "node" ? state.Legs(flight.Code).FirstOrDefault(l => l.Name == by && l.State is LegState.Flying or LegState.Planned) : null;
-            if (holder is { State: LegState.Flying } || (holder is not null && (now - holding.Since < HoldingBound || legs?.GitHubPauseOf(flight.Code) is { } pause && now < pause)))
+            // What moves this hold now, and since when nothing has (#1437): a leg flying it or in line for admission, a review running, a
+            // reviewer start out or queued by admission. A moving hold rings nothing, and an open card is closed as the node's.
+            var (moving, since, holder) = HoldProgress(flight, holding, now);
+            if (moving is not null)
+            {
+                foreach (var open in cards.Where(c => c.Subject == subject))
+                {
+                    state.CloseCard(open.Id, $"{flight.Code}'s hold is moving: {moving}", "node");
+                }
+                // A hold the node holds is still settled while it moves (its notes may all have an end, or its leg still wants planning):
+                // moving only spares the ring below, never the node's own settling.
+                if (holding.By is not { Length: > 0 } movingBy || movingBy == "node")
+                {
+                    if (legs is not null)
+                    {
+                        await legs.SettleNodeHoldAsync(flight.Code, holding.Since, cancellationToken);
+                    }
+                }
+                continue;
+            }
+            if (holder is not null && now - since < HoldingBound)
             {
                 continue;
             }
@@ -954,9 +972,9 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
                 await legs.SettleNodeHoldAsync(flight.Code, holding.Since, cancellationToken);
                 continue;
             }
-            // The bound counts from the review. The head is the open PR-ready card's; a card the node closed for a leg wait (PIL1294) leaves
+            // The bound counts from when nothing last moved the hold. The head is the open PR-ready card's; a card the node closed for a leg wait (PIL1294) leaves
             // the reviewed head on the flight's review. A card a person dismissed rings nothing, as before.
-            if (now - (legs?.GitHubPauseOf(flight.Code) is { } paused && paused > holding.Since ? paused : holding.Since) < HoldingBound
+            if (now - since < HoldingBound
                 || cards.Any(c => c.Subject == subject)
                 || (_holdingRung.TryGetValue(key, out var rung) && now - rung < HoldingBound)
                 || HoldingHead(subject, flight) is not { } head)
@@ -969,13 +987,45 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             var card = state.RaiseCard(CardBin.Ring, LegCommander.HoldingTimeoutKind, subject, $"{flight.Code}'s PR #{flight.PullRequest} is still on hold",
                 $"{holding.Reason}. Merging lands the PR at the reviewed head, notes and all; waiting keeps it on hold and asks again in {(int)HoldingBound.TotalMinutes} minutes.",
                 link: flight.PullRequestUrl,
-                summary: $"{flight.Code} has been on hold for {(int)HoldingBound.TotalMinutes} minutes because {why}: merge it now with its notes, or hold off and be asked again.");
+                summary: $"{flight.Code} has been on hold for {(int)HoldingBound.TotalMinutes} minutes with nothing moving it, because {why}: merge it now with its notes, or hold off and be asked again.");
             state.UpdateChoices(card.Id,
             [
                 new CardChoice { Label = "Clear the hold and merge", Verb = Verbs.Merge, Target = subject, Args = [head, legs?.Models.MergeMethod ?? "squash", LegCommander.MergeAsIs] },
                 new CardChoice { Label = "Keep waiting", Verb = Verbs.Dismiss, Target = Verbs.CardTarget(card.Id), Args = ["waiting for the watchtower"] },
             ]);
         }
+    }
+
+    /// <summary>
+    /// What moves a hold now, and since when nothing has. Moving (a reason, else null): the hold's leg is Flying or Planned and queued by admission,
+    /// the flight's review is Reviewing, a reviewer start is out, or the flight itself waits in admission. Quiet since the latest of the hold's start,
+    /// the flight's last admission, the hold's leg's end and the review's end, so the leg's own flying and waiting is not counted. The holder is the
+    /// hold's leg while it is still Planned or Flying (the ring's why is then 'planned and never started').
+    /// </summary>
+    private (string? Moving, DateTimeOffset Since, LegRow? Holder) HoldProgress(FlightRow flight, FlightHolding holding, DateTimeOffset now)
+    {
+        var leg = holding.By is { Length: > 0 } by && by != "node" ? state.Legs(flight.Code).FirstOrDefault(l => l.Name == by) : null;
+        var holder = leg is { State: LegState.Flying or LegState.Planned } ? leg : null;
+        var since = holding.Since;
+        var pause = legs?.GitHubPauseOf(flight.Code);
+        foreach (var at in new[] { flight.AdmittedAt, leg?.FinishedAt, flight.Review?.FinishedAt, pause })
+        {
+            if (at is { } t && t > since)
+            {
+                since = t;
+            }
+        }
+        string? moving = holder switch
+        {
+            { State: LegState.Flying } => $"its {holder.Name} leg is flying",
+            { State: LegState.Planned } when pause is { } until && now < until => $"its {holder.Name} leg waits for GitHub's pause to end",
+            { State: LegState.Planned, Queued: { } queued } => $"its {holder.Name} leg is queued: {queued}",
+            _ when flight.Review is { State: ReviewState.Reviewing } => "its review is running",
+            _ when legs?.Starting(flight.Code) == true => "a start is out",
+            _ when flight.Queued is { } waits => $"the flight waits in admission: {waits}",
+            _ => null,
+        };
+        return (moving, since, holder);
     }
 
     /// <summary>
