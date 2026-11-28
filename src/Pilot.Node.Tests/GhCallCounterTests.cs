@@ -228,13 +228,13 @@ public sealed class GhCallCounterTests
     }
 
     // The log, started on a clock a test moves, waiting for its first window edge: the readBudget it is given is asked once per window.
-    private async Task<(GhCallLog Log, TimerClock Clock, System.Collections.Concurrent.ConcurrentQueue<string> Lines, SemaphoreSlim Written)> StartedLog(Func<CancellationToken, Task<string?>> readBudget)
+    private async Task<(GhCallLog Log, TimerClock Clock, System.Collections.Concurrent.ConcurrentQueue<string> Lines, SemaphoreSlim Written)> StartedLog(Func<CancellationToken, Task<bool>> readBudget)
     {
         var clock = new TimerClock(T0.AddMinutes(3));
         var counter = new GhCallCounter(clock);
         var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var written = new SemaphoreSlim(0);
-        var log = new GhCallLog(counter, line => { lines.Enqueue(line); written.Release(); }, clock, readBudget);
+        var log = new GhCallLog(counter, line => { lines.Enqueue(line); written.Release(); }, clock, readBudget, new GhBudget(clock));
         counter.Record(["pr", "view"], "PrChecks.LookAsync");
         await log.StartAsync(Ct);
         (await clock.TimerSet.WaitAsync(TimeSpan.FromSeconds(5), Ct)).ShouldBeTrue("the log set its wait on the clock");
@@ -242,37 +242,16 @@ public sealed class GhCallCounterTests
     }
 
     [Fact]
-    public async Task TheLogWritesGitHubsBudgetLineAfterTheWindowLine()
+    public async Task TheWindowLineCarriesWhatGitHubSaysWhenItCouldNotBeRead()
     {
-        var (log, clock, lines, written) = await StartedLog(_ => Task.FromResult<string?>("github budget: 4000/5000 left"));
+        var (log, clock, lines, written) = await StartedLog(_ => Task.FromResult(false));
         using var _ = log;
 
         clock.Advance(TimeSpan.FromMinutes(12) + TimeSpan.FromSeconds(1));
         (await written.WaitAsync(TimeSpan.FromSeconds(5), Ct)).ShouldBeTrue();
-        (await written.WaitAsync(TimeSpan.FromSeconds(5), Ct)).ShouldBeTrue("the budget line follows the window's");
         await log.StopAsync(Ct);
 
-        lines.Count.ShouldBe(2);
-        lines.First().ShouldStartWith("gh calls ");
-        lines.Last().ShouldBe("github budget: 4000/5000 left");
-    }
-
-    [Fact]
-    public async Task ABudgetReadThatSaysNothingWritesNoLine()
-    {
-        var asked = new SemaphoreSlim(0);
-        var (log, clock, lines, _) = await StartedLog(_ =>
-        {
-            asked.Release();
-            return Task.FromResult<string?>(null);
-        });
-        using var _ = log;
-
-        clock.Advance(TimeSpan.FromMinutes(12) + TimeSpan.FromSeconds(1));
-        (await asked.WaitAsync(TimeSpan.FromSeconds(5), Ct)).ShouldBeTrue("the budget was asked");
-        await log.StopAsync(Ct);
-
-        lines.ShouldHaveSingleItem().ShouldStartWith("gh calls ");
+        lines.ShouldHaveSingleItem().ShouldStartWith("gh calls ").ShouldEndWith("GitHub: could not be read");
     }
 
     [Fact]
@@ -305,7 +284,7 @@ public sealed class GhCallCounterTests
         {
             asked.Release();
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
-            return null;
+            return false;
         });
         using var _ = log;
 

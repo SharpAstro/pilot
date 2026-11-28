@@ -172,7 +172,7 @@ public sealed class GhCallCounter(TimeProvider time)
     /// Writes one line for the last closed window when it has not been written yet and counted something; true when it wrote.
     /// Called every window by <see cref="GhCallLog"/>.
     /// </summary>
-    public bool Roll(Action<string> write)
+    public bool Roll(Action<string> write, string? github = null)
     {
         var closed = Index(time.GetUtcNow()) - 1;
         long seen;
@@ -189,15 +189,23 @@ public sealed class GhCallCounter(TimeProvider time)
         {
             return false;
         }
-        write(summary.LogLine());
+        write(github is null ? summary.LogLine() : $"{summary.LogLine()}; {github}");
         return true;
     }
 }
 
 /// <summary>Writes the gh call counter's line to node.log (<paramref name="write"/>) once per 15-minute window, a second past its edge.</summary>
-/// <remarks>Beside it, what GitHub itself says is left (#1403), read by <paramref name="readBudget"/> (<c>gh api rate_limit</c>, no point) when given.</remarks>
-public sealed class GhCallLog(GhCallCounter counter, Action<string> write, TimeProvider time, Func<CancellationToken, Task<string?>>? readBudget = null) : BackgroundService
+/// <remarks>
+/// Beside it, what GitHub itself says is left (#1403): <paramref name="readBudget"/> (<c>gh api rate_limit</c>, REST, no GraphQL point; true when
+/// GitHub answered) writes into <paramref name="budget"/> just past each edge, before the window rolls, so the window's line carries GitHub's
+/// remaining and, when no reset fell inside the window, the points GitHub counted spent by every spender against the node's own. The difference
+/// is what sessions, workers and the owner's own gh spent.
+/// </remarks>
+public sealed class GhCallLog(GhCallCounter counter, Action<string> write, TimeProvider time, Func<CancellationToken, Task<bool>>? readBudget = null, GhBudget? budget = null) : BackgroundService
 {
+    // GitHub's reading at the previous edge: the window's start, for the spent figure. Only the one loop touches it.
+    private GhBudget.Snapshot? _atLastEdge;
+
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
         while (!stopping.IsCancellationRequested)
@@ -211,22 +219,57 @@ public sealed class GhCallLog(GhCallCounter counter, Action<string> write, TimeP
             {
                 return;
             }
-            counter.Roll(write);
-            if (readBudget is not null)
-            {
-                try
-                {
-                    if (await readBudget(stopping) is { } said)
-                    {
-                        write(said);
-                    }
-                }
-                catch (Exception) when (!stopping.IsCancellationRequested)
-                {
-                    // GitHub's word is a check on the count, never a reason to stop counting (a gh that timed out included: a fault here
-                    // would stop the host).
-                }
-            }
+            await RollOnceAsync(stopping);
         }
+    }
+
+    /// <summary>One window edge: read GitHub's budget (a failure is said in the line and never blocks the roll), then write the closed window's line.</summary>
+    internal async Task RollOnceAsync(CancellationToken stopping)
+    {
+        string? github = null;
+        var spent = 0L;
+        if (readBudget is not null && budget is not null)
+        {
+            var read = false;
+            try
+            {
+                read = await readBudget(stopping);
+            }
+            catch (Exception) when (!stopping.IsCancellationRequested)
+            {
+                // GitHub's word is a check on the count, never a reason to stop counting (a gh that timed out included: a fault here
+                // would stop the host).
+            }
+            (github, spent) = Describe(read);
+        }
+        if (!counter.Roll(write, github) && github is not null && spent > 0)
+        {
+            // The node counted nothing in the window but GitHub did: that is the difference this line exists to show.
+            write(string.Create(CultureInfo.InvariantCulture, $"gh calls (15 min): 0 calls; {github}"));
+        }
+    }
+
+    private (string Text, long Spent) Describe(bool read)
+    {
+        if (!read || budget!.Current is not { Remaining: { } left } now)
+        {
+            // The last edge is kept: the next read can still tell what the span spent, unless a reset came between.
+            return ("GitHub: could not be read", 0);
+        }
+        var limit = now.Limit is { } l ? $"/{l}" : "";
+        var reset = now.ResetAt is { } r ? string.Create(CultureInfo.InvariantCulture, $", reset {r:HH:mm}Z") : "";
+        var text = string.Create(CultureInfo.InvariantCulture, $"GitHub: {left}{limit} left{reset}");
+        var before = _atLastEdge;
+        _atLastEdge = now;
+        if (before?.Remaining is not { } was)
+        {
+            return (text, 0);
+        }
+        if (before.ResetAt != now.ResetAt || left > was)
+        {
+            return ($"{text}; a GitHub reset fell inside the window", 0);
+        }
+        var nodePoints = counter.Last()?.Points ?? 0;
+        return (string.Create(CultureInfo.InvariantCulture, $"{text}; GitHub counted {was - left} spent, node {nodePoints}"), was - left);
     }
 }
