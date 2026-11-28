@@ -308,9 +308,9 @@ public sealed class MergeRefusalTests
     {
         await using var node = await NodeHarness.StartOnModelAsync(Ct);
         Flight(node);
-        node.GitHub.MergeAnswers = "gh: Required status check build is expected";
+        node.GitHub.MergeAnswers = "GraphQL: Merging is not currently allowed (mergePullRequest)";
 
-        Refused(await Merge(node), Persons(MergeAction.None), "Required status check build is expected");
+        Refused(await Merge(node), Persons(MergeAction.None), "Merging is not currently allowed");
     }
 
     [Fact]

@@ -30,7 +30,8 @@ public sealed class MergeAnswerTests
     [InlineData(1, "", "You have exceeded a secondary rate limit. Please wait a few minutes", MergeAnswerKind.RateLimited)]
     [InlineData(1, "", "HTTP 403: API rate limit exceeded (https://api.github.com/graphql)", MergeAnswerKind.RateLimited)]
     [InlineData(1, "", "GraphQL: Pull request has merge conflicts", MergeAnswerKind.Conflicts)]
-    [InlineData(1, "", "gh: Required status check build is expected", MergeAnswerKind.Refused)]
+    [InlineData(1, "", "gh: Required status check build is expected", MergeAnswerKind.CheckExpected)]
+    [InlineData(1, "", "GraphQL: Required status check \"build\" is expected. (enqueuePullRequest)", MergeAnswerKind.CheckExpected)]
     [InlineData(1, "", "", MergeAnswerKind.Refused)]
     public void EveryAnswerHasItsRow(int exit, string stdout, string stderr, MergeAnswerKind expected) =>
         MergeAnswers.Classify(exit, stdout, stderr).Kind.ShouldBe(expected);
@@ -65,7 +66,7 @@ public sealed class MergeAnswerTests
     {
         var said = string.Join('\n', Enumerable.Range(1, 40).Select(i => $"line {i}: Required status check \"build ({i})\" is expected."));
         var answer = MergeAnswers.Classify(1, "", said + "\n");
-        answer.Kind.ShouldBe(MergeAnswerKind.Refused);
+        answer.Kind.ShouldBe(MergeAnswerKind.CheckExpected);
         answer.Message.ShouldBe(said);
     }
 

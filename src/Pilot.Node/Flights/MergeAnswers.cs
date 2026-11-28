@@ -21,6 +21,8 @@ public enum MergeAnswerKind
     Transient,
     /// <summary>GitHub's rate limit (primary or secondary): asked again once it resets, never at once and never a person's refusal.</summary>
     RateLimited,
+    /// <summary>"Required status check X is expected": the gate job is created only once the builds end, so it passes by itself and rings only after repeated tries.</summary>
+    CheckExpected,
     /// <summary>Anything else; the full message is kept.</summary>
     Refused,
 }
@@ -113,6 +115,7 @@ public static class MergeAnswers
         (MergeAnswerKind.HeadMoved, said => Has(said, "Head branch was modified") || Has(said, "Head sha didn't match")),
         (MergeAnswerKind.Behind, said => Has(said, "Base branch was modified") || Has(said, "branch is behind")),
         (MergeAnswerKind.Conflicts, said => Has(said, "merge conflict") || Has(said, "has conflicts") || Has(said, "not mergeable")),
+        (MergeAnswerKind.CheckExpected, said => Has(said, "Required status check") && Has(said, "is expected")),
         (MergeAnswerKind.RateLimited, said => Has(said, "rate limit")),
         (MergeAnswerKind.Transient, said => Http5xx.IsMatch(said) || Has(said, "timed out") || Has(said, "timeout") || Has(said, "time-out")),
     ];
