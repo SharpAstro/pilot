@@ -68,7 +68,7 @@ public sealed class GitHubPauseSweepTests : LegCommanderTestsBase
         _budget.Observe(4000, 5000, _clock.GetUtcNow().AddMinutes(50));
         await _legs.AdvanceAllAsync(Ct);
 
-        (L("render").State != LegState.Planned || L("render").Validation is not null).ShouldBeTrue();
+        (L("render").State != LegState.Planned || L("render").Validation != LegValidation.None).ShouldBeTrue();
         StepCards().ShouldBeEmpty();
     }
 
@@ -86,5 +86,36 @@ public sealed class GitHubPauseSweepTests : LegCommanderTestsBase
         await _legs.AdvanceAllAsync(Ct);
         var card = StepCards().ShouldHaveSingleItem();
         card.Detail.ShouldNotBeNull().ShouldContain("will not try again by itself");
+    }
+
+    // The unread-head review: every leg done, the PR open, its review read an older head, so the sweep pushes the plane's head first and the push guard meets the pause.
+    [Fact]
+    public async Task AnUnreadHeadPushMetByThePauseRingsNothingWaitsForTheEndAndPushesAndStartsTheReviewerOnceItHasPassed()
+    {
+        await PrOpenNextLegPlanned();
+        _state.PutLeg(L("render") with { State = LegState.Done });
+        _github.ArmedUnknown = true;
+        var until = _clock.GetUtcNow().AddMinutes(25);
+        _budget.Refused(until);
+        var started = _workers.Started.Count;
+
+        await _legs.AdvanceAllAsync(Ct);
+        await _legs.AdvanceAllAsync(Ct);
+        _clock.Advance(TimeSpan.FromMinutes(10));
+        await _legs.AdvanceAllAsync(Ct);
+
+        StepCards().ShouldBeEmpty();
+        _workers.Started.Count.ShouldBe(started);
+        var asked = ArmedReads();
+
+        // Past the end, GitHub answering: the push is made and the reviewer starts.
+        _github.ArmedUnknown = false;
+        _clock.Advance(TimeSpan.FromMinutes(16));
+        _budget.Observe(4000, 5000, _clock.GetUtcNow().AddMinutes(50));
+        await _legs.AdvanceAllAsync(Ct);
+
+        ArmedReads().ShouldBeGreaterThan(asked);
+        StepCards().ShouldBeEmpty();
+        _workers.Started.Count.ShouldBeGreaterThan(started);
     }
 }
