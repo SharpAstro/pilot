@@ -330,6 +330,15 @@ public sealed partial class LegCommander
         {
             return true;
         }
+        // A push GitHub's pause refused waits for the pause end by itself, on the clock a refused next step uses: no miss, no latch, no card (PIL1438).
+        if (_stepHeldUntil.TryGetValue(current.Code, out var heldUntil))
+        {
+            if (time.GetUtcNow() < heldUntil)
+            {
+                return false;
+            }
+            _stepHeldUntil.TryRemove(current.Code, out _);
+        }
         // The sweep holds no lock, so git is asked plainly here.
         var head = await git.RunAsync(["rev-parse", "HEAD"], current.Worktree, cancellationToken);
         var planeHead = head.Ok && head.Output.Trim() is { Length: > 0 } sha ? sha : current.GitHubHead;
@@ -351,6 +360,12 @@ public sealed partial class LegCommander
         if (result.Ok)
         {
             _missedOnce.TryRemove(current.Code, out _);
+            return false;
+        }
+        if (result.Way == RefusalWays.RateLimited)
+        {
+            var at = time.GetUtcNow();
+            _stepHeldUntil[current.Code] = result.RateLimitResetAt is { } reset && reset > at ? reset : at + GhBudget.UnknownReset;
             return false;
         }
         // A push that met a merged PR was answered by the push itself: the commits go to a follow-up PR, and a start offered again would
