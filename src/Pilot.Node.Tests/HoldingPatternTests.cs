@@ -16,11 +16,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
     // A later round answers the earlier point first (pilot #1107).
     private const string EarlierAnswered = "## Earlier points\n| Point | Answer | Where or why |\n|---|---|---|\n| R1.1 | addressed | fix.txt:1 |\n\n";
 
-    private const string Answered = "## Earlier points
-| Point | Answer | Where or why |
-|---|---|---|
-| R1.1 | addressed | fix.txt:1 |
-";
+    private const string Answered = "## Earlier points\n| Point | Answer | Where or why |\n|---|---|---|\n| R1.1 | addressed | fix.txt:1 |\n";
     private const string Notes ="Checked.\n\n## Not blocking\n- rename `x` to `count`";
 
     private async Task<FlightRow> Reviewed(string issue, string report)
