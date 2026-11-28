@@ -21,8 +21,8 @@ public class PlanningQueuedStatusTests
         Seq = 1, At = DateTimeOffset.UnixEpoch, Stream = "s", Notes = [], Cards = [], Sessions = [], Flights = [flight], Legs = legs,
     };
 
-    private static string[] Texts(SnapshotEvent snapshot) =>
-        [PilotCommand.Status(snapshot, zone: TimeZoneInfo.Utc), StatusMarkdown.Build(snapshot, zone: TimeZoneInfo.Utc)];
+    private static string[] Texts(SnapshotEvent snapshot, DateTimeOffset? now = null) =>
+        [PilotCommand.Status(snapshot, zone: TimeZoneInfo.Utc, now: now ?? Since.AddHours(2)), StatusMarkdown.Build(snapshot, zone: TimeZoneInfo.Utc, now: now ?? Since.AddHours(2))];
 
     [Fact]
     public void AFlightWithNoLegsWhosePlannerWaitsIsPlanningQueuedBehindWhoAndSince()
@@ -38,7 +38,16 @@ public class PlanningQueuedStatusTests
     public void TheTimeIsShownInTheZoneGiven()
     {
         var zone = TimeZoneInfo.CreateCustomTimeZone("plus2", TimeSpan.FromHours(2), "plus2", "plus2");
-        PilotCommand.Status(Snapshot(Flight("TIA2507")), zone: zone).ShouldContain("planning queued behind TIA2507 since 11:01");
+        PilotCommand.Status(Snapshot(Flight("TIA2507")), zone: zone, now: Since.AddHours(2)).ShouldContain("planning queued behind TIA2507 since 11:01");
+    }
+
+    [Fact]
+    public void AWaitThatBeganYesterdayCarriesItsDate()
+    {
+        foreach (var text in Texts(Snapshot(Flight("TIA2507")), Since.AddHours(20)))
+        {
+            text.ShouldContain("planning queued behind TIA2507 since 2026-11-28 09:01");
+        }
     }
 
     [Fact]

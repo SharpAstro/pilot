@@ -186,6 +186,19 @@ public sealed class PlanQueueStallTests
     }
 
     [Fact]
+    public async Task AnIdlePlannerWhoseToldFailsIsRungWithASentenceSayingTheNodeDidNothing()
+    {
+        Flight();
+        Planner(SessionState.Idle, Start);
+        _refuse = "the session is not answering";
+        _time.Advance(TimeSpan.FromMinutes(4));
+        await _watch.LookAsync(Ct);
+
+        var ring = Open().Where(c => c.Bin == CardBin.Ring).ShouldHaveSingleItem();
+        ring.Detail.ShouldBe("the node did nothing to its planner, and the flight still has no legs");
+    }
+
+    [Fact]
     public async Task ARefusedFreshPlannerNamesTheRefusalAndNeverClaimsTheNodeToldOrReplacedOne()
     {
         Flight();
