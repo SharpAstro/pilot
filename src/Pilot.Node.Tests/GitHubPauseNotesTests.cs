@@ -1,0 +1,139 @@
+using Pilot.Contracts;
+using Pilot.Node.Flights;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Node.Tests;
+
+/// <summary>
+/// A review's notes whose review-notes leg GitHub's pause kept from being planned or started ring nobody while the pause holds (PIL1438,
+/// PIL1406's c32402 and c32454): the plan is told apart from "no leg could be planned", the hold's next look past the pause end plans the leg,
+/// and a planned leg whose start waits out the pause is no holding-timeout card. A refusal for another reason still rings notes-unmade.
+/// In memory, timed PrChecks looks on the commander's shifted clock, no process.
+/// </summary>
+public sealed class GitHubPauseNotesTests : ReviewTestsBase
+{
+    private const string Notes = "Checked.\n\n## Not blocking\n- rename `x` to `count`";
+
+    private readonly GhBudget _budget;
+
+    public GitHubPauseNotesTests()
+    {
+        NodeAdvances();
+        _budget = new GhBudget(_clock);
+        _legs.GhBudget = _budget;
+    }
+
+    private PrChecks TimedChecks() => new(_state, _github, _clock, _flights, _legs) { WatchtowerLive = () => true };
+
+    private CardRow[] Open() => [.. _state.Cards(openOnly: true)];
+
+    private int ArmedReads() => _github.Reads.Where(r => r.Key.Call == nameof(IGitHub.AutoMergeArmedAsync)).Sum(r => r.Value);
+
+    private bool NotesLegPlanned(string code) => _state.Legs(code).Any(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg, StringComparison.Ordinal));
+
+    private async Task<FlightRow> OpenPr(string issue)
+    {
+        var flight = await NewFlight(issue, "parser");
+        await Fly(flight, "parser");
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        return flight;
+    }
+
+    private async Task Pass(FlightRow flight) =>
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Notes)).Error.ShouldBeNull();
+
+    [Fact]
+    public async Task APlanMetByThePauseRingsNothingIsNotAskedAgainBeforeTheEndAndIsMadeAtTheFirstLookPastIt()
+    {
+        var flight = await OpenPr("501");
+        _github.ArmedUnknown = true;
+        var until = _clock.GetUtcNow().AddMinutes(25);
+        _budget.Refused(until);
+
+        await Pass(flight);
+
+        NotesLegPlanned(flight.Code).ShouldBeFalse();
+        F(flight.Code).Holding.ShouldNotBeNull().By.ShouldBe("node");
+        Open().ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
+        _legs.GitHubPauseOf(flight.Code).ShouldBe(until);
+        var cardsBefore = Open().Where(c => c.Bin == CardBin.Ring).Select(c => c.Id).ToList();
+        var asked = ArmedReads();
+
+        // Looked at again before the end: the plan is not asked, nothing rings.
+        var checks = TimedChecks();
+        await checks.LookAsync(Ct);
+        _clock.Advance(TimeSpan.FromMinutes(10));
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+
+        ArmedReads().ShouldBe(asked);
+        NotesLegPlanned(flight.Code).ShouldBeFalse();
+        F(flight.Code).Holding.ShouldNotBeNull().By.ShouldBe("node");
+        Open().ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
+        Open().Where(c => c.Bin == CardBin.Ring).Select(c => c.Id).ShouldBe(cardsBefore);
+
+        // GitHub answers again and the pause is over: the first look plans the leg and the hold waits on it.
+        _github.ArmedUnknown = false;
+        _clock.Advance(TimeSpan.FromMinutes(16));
+        _budget.Observe(4000, 5000, _clock.GetUtcNow().AddMinutes(50));
+        await checks.LookAsync(Ct);
+
+        NotesLegPlanned(flight.Code).ShouldBeTrue();
+        F(flight.Code).Holding.ShouldNotBeNull().By.ShouldBe(LegCommander.ReviewNotesLeg);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
+    }
+
+    [Fact]
+    public async Task APlannedLegWhoseStartWaitsOutThePauseRingsNoTimeoutBeforeTheEndNorWithinTheBoundAfterItAndRingsOnceItStillHasNotStarted()
+    {
+        var flight = await OpenPr("502");
+        await Pass(flight);
+        NotesLegPlanned(flight.Code).ShouldBeTrue();
+        var bound = TimeSpan.FromMinutes(30);
+        var since = F(flight.Code).Holding.ShouldNotBeNull().Since;
+
+        // The sweep's start of the leg meets the pause, which ends well past Since plus the bound.
+        _github.ArmedUnknown = true;
+        var until = _clock.GetUtcNow().AddMinutes(40);
+        _budget.Refused(until);
+        await _legs.AdvanceAllAsync(Ct);
+        _legs.GitHubPauseOf(flight.Code).ShouldBe(until);
+        _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg).State.ShouldBe(LegState.Planned);
+
+        var checks = TimedChecks();
+        _clock.Advance(TimeSpan.FromMinutes(35));
+        (_clock.GetUtcNow() - since).ShouldBeGreaterThan(bound);
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        // Past the end, within the bound after it: still nothing.
+        _clock.Advance(TimeSpan.FromMinutes(5) + TimeSpan.FromMinutes(25));
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        // A bound past the end the leg has still not started: planned and never started, as ever.
+        _clock.Advance(TimeSpan.FromMinutes(6));
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+        var card = Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        card.Summary.ShouldNotBeNull().ShouldContain("was planned and never started");
+    }
+
+    [Fact]
+    public async Task APlanRefusedForAnotherReasonStillRingsNotesUnmade()
+    {
+        var flight = await OpenPr("503");
+        // GitHub answers (no pause), but the armed read is unknown: the take-back is refused, and not as the pause.
+        _github.ArmedUnknown = true;
+
+        await Pass(flight);
+        await TimedChecks().LookAsync(Ct);
+
+        NotesLegPlanned(flight.Code).ShouldBeFalse();
+        _legs.GitHubPauseOf(flight.Code).ShouldBeNull();
+        Open().ShouldContain(c => c.Kind == LegCommander.NotesUnmadeKind);
+    }
+}
