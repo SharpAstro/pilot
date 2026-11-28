@@ -138,12 +138,14 @@ public sealed class StaleQueueRemovalTests() : ReviewTestsBase(realGit: true)
 
         await Checks().LookAsync(Ct);
 
-        // The setup keeps the checks pending (MergeKinds.Pending), so the node does not arm the merge and the PR-ready card for B stays open;
-        // the restored line is a Handled card, closed from birth, so it is only asserted raised.
-        // A PR-ready card for B with a restored line is what a held-over old removal would have prevented.
-        File.WriteAllText("C:/Users/SebastianGodelet/.claude/jobs/c6175ef3/tmp/cards.txt", string.Join("\n", _state.Cards(openOnly: false).Select(c => c.Kind + "|" + c.State + "|" + c.Outcome + "|" + c.Title)));
-        _state.Cards(openOnly: true).ShouldContain(c => c.Kind == LegCommander.PrReady && c.Subject == Verbs.FlightTarget(flight.Code)
-            && c.Choices.Any(ch => ch.Verb == Verbs.Merge && ch.Args.FirstOrDefault() == b));
-        _state.Cards().ShouldContain(c => c.Kind == LegCommander.PrReadyRestoredKind && c.Subject == Verbs.FlightTarget(flight.Code));
+        // The restore raises the PR-ready card for B (its Merge choice names B), and the node then arms the merge on its own rules while the checks
+        // run (even pending): that closes the card with the node-armed outcome, so the card is not open at the end. What it must not be closed by is
+        // the old removal: the card closed by the node's arm shows the restore was not held back. The restored line is a Handled card, closed from birth.
+        var target = Verbs.FlightTarget(flight.Code);
+        var ready = _state.Cards().Where(c => c.Kind == LegCommander.PrReady && c.Subject == target
+            && c.Choices.Any(ch => ch.Verb == Verbs.Merge && ch.Args.FirstOrDefault() == b)).ToList();
+        ready.ShouldNotBeEmpty();
+        ready.ShouldContain(c => c.State == CardState.Closed && c.Outcome != null && c.Outcome.StartsWith(LegCommander.NodeArmedOutcome, StringComparison.Ordinal));
+        _state.Cards().ShouldContain(c => c.Kind == LegCommander.PrReadyRestoredKind && c.Subject == target && c.State == CardState.Closed);
     }
 }
