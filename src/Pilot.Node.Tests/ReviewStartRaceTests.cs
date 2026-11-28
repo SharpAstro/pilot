@@ -126,8 +126,15 @@ public sealed class ReviewStartRaceTests : ReviewTestsBase
         var startedBefore = _workers.Started.Count;
         await _legs.AdvanceAllAsync(Ct);
         await Started(_legs, flight.Code);
-        var why = _workers.Started.Count > startedBefore ? "" : (await Run(Verbs.StartReview, Verbs.FlightTarget(flight.Code), "node")).Error + $" | review={F(flight.Code).Review?.State} legs=" + string.Join(",", _state.Legs(flight.Code).Select(l => $"{l.Name}:{l.State}"));
-        _workers.Started.Count.ShouldBeGreaterThan(startedBefore, why);
+        var after1 = _workers.Started.Count;
+        await _legs.AdvanceAllAsync(Ct);
+        await Started(_legs, flight.Code);
+        var after2 = _workers.Started.Count;
+        var err = (await Run(Verbs.StartReview, Verbs.FlightTarget(flight.Code), "node")).Error;
+        await Started(_legs, flight.Code);
+        var why = $"before={startedBefore} sweep1={after1} sweep2={after2} run={_workers.Started.Count} err={err} review={F(flight.Code).Review?.State} legs="
+            + string.Join(",", _state.Legs(flight.Code).Select(l => $"{l.Name}:{l.State}")) + " cards=" + string.Join(" / ", _state.Cards(openOnly: false).Select(c => c.Kind + ":" + c.Title));
+        after1.ShouldBeGreaterThan(startedBefore, why);
         var now = F(flight.Code).Review.ShouldNotBeNull();
         (now.State, now.ReviewedHead).ShouldBe((ReviewState.Reviewing, Git(flight.Worktree, "rev-parse", "HEAD").Trim()));
     }
