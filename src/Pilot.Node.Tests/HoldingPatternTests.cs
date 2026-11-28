@@ -727,6 +727,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         // The leg ended now; the review's own end (set when the hold began) and Holding.Since are both long past, and nothing runs.
         var leg = _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg);
         _state.PutLeg(leg with { State = LegState.Done, FinishedAt = clock.GetUtcNow() });
+        _state.UpdateFlight(flight.Code, f => f with { Holding = f.Holding! with { By = leg.Name } });
 
         clock.Advance(TimeSpan.FromMinutes(29));
         await checks.LookAsync(Ct);
