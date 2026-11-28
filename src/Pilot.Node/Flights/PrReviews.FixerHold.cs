@@ -44,8 +44,12 @@ public sealed partial class PrReviews
         _ => false,
     };
 
-    /// <summary>An ended fixer whose last turn the API stopped (a usage limit, an error: <see cref="SessionRow.ApiError"/>) was paused, not finished (pilot #1439).</summary>
-    private static bool EndedNotDone(SessionRow s) => s.State == SessionState.Ended && s.ApiError is { Length: > 0 };
+    /// <summary>
+    /// An ended fixer whose last turn a usage limit stopped, with the reset still ahead, is paused, not finished (pilot #1439). An ended session takes no
+    /// further turn, so its error stays for good: once the reset has passed, or when the error is not a limit (overloaded, 5xx), it is finished and takes
+    /// the resume-once-then-card path.
+    /// </summary>
+    private bool EndedNotDone(SessionRow s) => s.State == SessionState.Ended && AccountLimit.ResetOf(s, time.GetUtcNow()) is not null;
 
     /// <summary>An idle fixer that is not done: it has taken no first turn, or its last turn died on an API error or a usage-limit pause (pilot #1327).</summary>
     private static bool IdleNotDone(SessionRow s) => s.State == SessionState.Idle && (s.LastResponseAt is null || s.ApiError is { Length: > 0 });
@@ -140,7 +144,9 @@ public sealed partial class PrReviews
                 await StopQuietly(other.Id, cancellationToken);
             }
         }
-        await EndFixerAsync(review with { FixWorktree = worktree, FixWorktreeBorrowed = null }, cancellationToken);
+        // Only the folder the node made (the derived fix-slug-number path) is removed; any other is a borrowed holder, someone else's plane.
+        var derivedOwn = Path.Combine(review.ClonePath, ".claude", "worktrees", $"fix-{Slug(review.Repo[(review.Repo.IndexOf('/') + 1)..])}-{review.Number}");
+        await EndFixerAsync(review with { FixWorktree = worktree, FixWorktreeBorrowed = SamePath(worktree, derivedOwn) ? null : true }, cancellationToken);
     }
 
     /// <summary>
@@ -178,6 +184,7 @@ public sealed partial class PrReviews
         }
         if (found is not { } work)
         {
+            ForgetLeftWorktree(review);
             return null;
         }
         var why = $"the fix worktree {worktree} holds work the PR does not have: {work.Line}";
@@ -247,11 +254,21 @@ public sealed partial class PrReviews
                     [new CardChoice { Label = "Review the fixer's push", Verb = Verbs.ReviewPr, Target = subject }],
                     summary: $"Review {pr} again: the node pushed its fixer's work, and GitHub had not shown the new head yet.");
             }
+            ForgetLeftWorktree(review);
             return null;
         }
         catch (Exception ex) when (ex is FlightException or System.ComponentModel.Win32Exception or IOException)
         {
             return $"git could not push it: {ex.Message}";
+        }
+    }
+
+    /// <summary>The kept folder's work is pushed or gone: the row stops naming it, so a later commit of the folder's real owner is not read as the fixer's.</summary>
+    private void ForgetLeftWorktree(PrReviewRow review)
+    {
+        if (review.FixLeftWorktree is not null && Of(PrRef.Parse($"{review.Repo}#{review.Number}")!) is { FixLeftWorktree: not null } latest)
+        {
+            state.PutPrReview(latest with { FixLeftWorktree = null });
         }
     }
 

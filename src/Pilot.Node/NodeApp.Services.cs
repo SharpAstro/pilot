@@ -434,7 +434,8 @@ public static partial class NodeApp
         {
             var reviews = WithFixerResume(ActivatorUtilities.CreateInstance<PrReviews>(services), services);
             reviews.Models = services.GetRequiredService<RoleModels>();
-            reviews.Slots = services.GetRequiredService<AdmissionGate>(); reviews.Gate = services.GetRequiredService<StartGate>();
+            reviews.Slots = services.GetRequiredService<AdmissionGate>();
+            reviews.Gate = services.GetRequiredService<StartGate>();
             reviews.Error = logWriter;
             reviews.Investigations = services.GetRequiredService<FailureInvestigations>();
             reviews.Alerts = services.GetRequiredService<FailureAlerts>();

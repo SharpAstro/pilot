@@ -176,7 +176,10 @@ public sealed partial class PrReviews
             }
             // Under the account usage limit a fixer reads ended or idle because it is paused, not finished (pilot #1439); an ended one whose last turn
             // the API stopped is paused too. Nothing is ended, resumed or carded; the sweep looks again once the limit lifts.
-            if (Gate.CheckLimit() is not null || sessions.Any(EndedNotDone)) return;
+            if (Gate.CheckLimit() is not null || sessions.Any(EndedNotDone))
+            {
+                return;
+            }
             // A second live fixer of the PR (one the row does not name) that is still working keeps the round open: EndFixerAsync stops every live fixer,
             // which mid-turn would cut it off. Looked at again next sweep, as the moved-head path does.
             if (LiveFixersOf(review).Any(l => !FixerFinished(l)))

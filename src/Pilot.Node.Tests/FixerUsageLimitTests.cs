@@ -66,9 +66,9 @@ public sealed class FixerUsageLimitTests : PrFixTestsBase
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
         var stopped = _workers.Stopped.ToArray();
         var fixer = Row.Fixer.ShouldNotBeNull();
-        _state.PutSession(FixerSession(SessionState.Ended) with { ApiError = "usage_limit_reached", LastTurnEnd = "usage_limit_reached" });
+        _state.PutSession(FixerSession(SessionState.Ended) with { ApiError = "usage_limit_reached", ApiErrorResetsAt = DateTimeOffset.UtcNow.AddHours(1), LastTurnEnd = "usage_limit_reached" });
 
-        // The account limit is not open here: the session's own error says it was paused.
+        // The account limit is not open here: the session's own error, with its reset still ahead, says it was paused.
         await _reviews.SweepAsync(Ct);
         await _reviews.SweepAsync(Ct);
 
@@ -76,6 +76,40 @@ public sealed class FixerUsageLimitTests : PrFixTestsBase
         Row.Fixer.ShouldBe(fixer);
         said.ShouldBeEmpty();
         _workers.Stopped.ShouldBe(stopped);
+    }
+
+    [Fact]
+    public async Task AnEndedFixerWhoseLimitResetHasPassedIsResumedOnceThenTheCardIsRaised()
+    {
+        var said = ResumesRecorded();
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        // An ended session takes no more turns, so its error stays: with the reset behind us it is finished, not paused.
+        var session = FixerSession(SessionState.Ended) with { ApiError = "usage_limit_reached", ApiErrorResetsAt = DateTimeOffset.UtcNow.AddHours(-1), LastTurnEnd = "usage_limit_reached" };
+        _state.PutSession(session);
+
+        await _reviews.SweepAsync(Ct);
+        said.ShouldHaveSingleItem().ShouldBe(session.Id);
+        NoFixEndedCard();
+
+        await _reviews.SweepAsync(Ct);
+        said.ShouldHaveSingleItem();
+        _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixEndedKind).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task AnEndedFixerWhoseLastTurnDiedOnANonLimitApiErrorIsResumedOnceThenTheCardIsRaised()
+    {
+        var said = ResumesRecorded();
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        var session = FixerSession(SessionState.Ended) with { ApiError = "overloaded_error", LastTurnEnd = "overloaded_error" };
+        _state.PutSession(session);
+
+        await _reviews.SweepAsync(Ct);
+        said.ShouldHaveSingleItem().ShouldBe(session.Id);
+
+        await _reviews.SweepAsync(Ct);
+        said.ShouldHaveSingleItem();
+        _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixEndedKind).ShouldHaveSingleItem();
     }
 
     [Fact]

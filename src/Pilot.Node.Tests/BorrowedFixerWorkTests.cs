@@ -127,6 +127,22 @@ public sealed class BorrowedFixerWorkTests : PrFixTestsBase
     }
 
     [Fact]
+    [Trait("Category", "Slow")] // real git: a kept borrowed folder when the PR merges with no fixer on the row
+    public async Task AMergedPrWithNoFixerOnTheRowFollowsUpTheCommitsButNeverRemovesAKeptBorrowedFolder()
+    {
+        await BorrowAsync(() => CommitInOther("the borrowed fix"));
+        (await EndAsync()).ShouldNotBeNull();
+        Row.FixLeftWorktree.ShouldBe(Other);
+        Row.Fixer.ShouldBeNull();
+        _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { State = "MERGED" };
+
+        await _reviews.SweepAsync(Ct);
+
+        Directory.Exists(Other).ShouldBeTrue();
+        PrOrigins.Git(Other, "log", "-1", "--format=%s").ShouldBe("the borrowed fix");
+    }
+
+    [Fact]
     [Trait("Category", "Slow")] // real git: the kept borrowed folder is continued in
     public async Task FixItContinuesInTheBorrowedFolderWithoutMakingAnotherOrRemovingIt()
     {

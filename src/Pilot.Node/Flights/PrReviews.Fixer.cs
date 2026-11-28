@@ -612,6 +612,13 @@ public sealed partial class PrReviews
                     $"No fixer started: {why}. Nothing in it was touched. Bring the PR head into that worktree by hand (git fetch origin, then git merge origin/{branch} there), then Fix it or Push its commits.", link: review.Url);
                 throw new AnnouncedFlightException($"no fixer started: {why}");
             }
+            if (borrowed && AuthoringSessionIn(worktree) is { } liveAuthor)
+            {
+                // A borrowed folder is someone's plane: a session working in it now is not the earlier fixer, so no second fixer is started beside it.
+                var why = AuthorHoldsReason(liveAuthor, worktree, branch);
+                RaiseOnce(pr, review, CardBin.Handled, FixAuthorHoldsKind, Verbs.PrTarget(pr.Repo, pr.Number), $"{pr}: no fixer started, its authoring session holds the branch", $"No fixer started: {why}.");
+                throw new AnnouncedFlightException($"no fixer started: {why}");
+            }
             if (holder is not null && AuthoringSessionIn(holder) is { } resumeAuthor)
             {
                 var why = AuthorHoldsReason(resumeAuthor, holder, branch);
