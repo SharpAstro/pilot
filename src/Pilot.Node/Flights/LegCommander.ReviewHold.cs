@@ -114,6 +114,15 @@ public sealed partial class LegCommander
     /// A flight holding for review notes that have no end gets no PR-ready card (pilot #1400): it had nothing for a person to press (the
     /// merge is refused until each note has an end) and rang the repeat detector twice a round. The release of the hold raises the one card.
     /// </summary>
+    /// <summary>The not-blocking notes as points: the last passed round's points whose text is a note given, else a note with no id.</summary>
+    private static IReadOnlyList<ReviewPoints.Point> NotePoints(FlightRow flight, IReadOnlyList<string> notes)
+    {
+        var known = flight.ReviewRounds is { Length: > 0 } rounds && rounds.OrderBy(r => r.Round).Last() is { Verdict: ReviewState.Passed } last
+            ? ReviewPoints.Number(rounds).Where(p => p.Round == last.Round && !p.Blocking).ToList() : [];
+        static string Plain(string t) => t.Trim().TrimStart('-', '*', ' ').ReplaceLineEndings(" ").Trim();
+        return [.. notes.Select(n => known.FirstOrDefault(p => Plain(p.Text) == Plain(n) || Plain(n).Contains(Plain(p.Text), StringComparison.Ordinal)) ?? new ReviewPoints.Point("", 0, 0, false, n))];
+    }
+
     /// <summary>
     /// Null when a review-notes leg's finish done may go on (#1408): while the flight holds and its last round passed, the leg's report
     /// plus the done review-notes legs' must give every note of that round an end, or the hold would plan the same notes again.

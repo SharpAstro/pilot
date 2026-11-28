@@ -673,15 +673,6 @@ public sealed partial class LegCommander
         ]);
     }
 
-    /// <summary>The not-blocking notes as points: the last passed round's points whose text is a note given, else a note with no id.</summary>
-    private static IReadOnlyList<ReviewPoints.Point> NotePoints(FlightRow flight, IReadOnlyList<string> notes)
-    {
-        var known = flight.ReviewRounds is { Length: > 0 } rounds && rounds.OrderBy(r => r.Round).Last() is { Verdict: ReviewState.Passed } last
-            ? ReviewPoints.Number(rounds).Where(p => p.Round == last.Round && !p.Blocking).ToList() : [];
-        static string Plain(string t) => t.Trim().TrimStart('-', '*', ' ').ReplaceLineEndings(" ").Trim();
-        return [.. notes.Select(n => known.FirstOrDefault(p => Plain(p.Text) == Plain(n) || Plain(n).Contains(Plain(p.Text), StringComparison.Ordinal)) ?? new ReviewPoints.Point("", 0, 0, false, n))];
-    }
-
     /// <summary>
     /// A pass with notes plans a review-notes leg by the same path as leg plan: one checklist item per note and a
     /// commit step, the check of the flight's last leg so the rerun covers the same build. The sweep starts it as any planned leg.
