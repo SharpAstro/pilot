@@ -914,6 +914,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
     /// (<see cref="LegCommander.SettleNodeHoldAsync"/>): it plans the leg, rings the owner, or releases a hold whose notes all have an end. A hold
     /// whose leg was planned and never started, or that nobody clears, rings once it is older than <see cref="HoldingBound"/>: a Ring card asks
     /// the person to merge as it is or wait. Closed when the hold ends. A flight on the owner's hold (#771) is left alone until it is released.
+    /// A leg in line for admission is not neglect (#1437): no card rings for it, and the bound counts from its admission.
     /// </summary>
     private async Task LookAtHoldsAsync(CancellationToken cancellationToken)
     {
@@ -933,10 +934,21 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             var holding = flight.Holding!;
             var key = $"{flight.Code} {holding.Since.UtcTicks}";
             var subject = Verbs.FlightTarget(flight.Code);
-            // A hold a leg makes the fixes of is covered by that leg's own watch while it flies: no timeout rings for it. A leg still Planned is
-            // given HoldingBound to be started, and a hold it never started (nothing flies it) rings like any other hold.
+            // A hold a leg makes the fixes of is covered by that leg's own watch while it flies: no timeout rings for it. A leg in line for
+            // admission (Planned with Queued set, #1437) is not neglected either: it rings nothing however long it waits, and a card already
+            // open is closed as the node's. A leg admitted and still Planned is given HoldingBound from the later of the review and its
+            // admission to be started; a hold it never started (nothing flies it) rings like any other hold.
             var holder = holding.By is { Length: > 0 } by && by != "node" ? state.Legs(flight.Code).FirstOrDefault(l => l.Name == by && l.State is LegState.Flying or LegState.Planned) : null;
-            if (holder is { State: LegState.Flying } || (holder is not null && now - holding.Since < HoldingBound))
+            var since = holder is { State: LegState.Planned, Queued: null } && flight.AdmittedAt is { } admitted && admitted > holding.Since ? admitted : holding.Since;
+            if (holder is { State: LegState.Planned, Queued: { } queued })
+            {
+                foreach (var open in cards.Where(c => c.Subject == subject))
+                {
+                    state.CloseCard(open.Id, $"{flight.Code}'s {holder.Name} leg is queued: {queued}", "node");
+                }
+                continue;
+            }
+            if (holder is { State: LegState.Flying } || (holder is not null && now - since < HoldingBound))
             {
                 continue;
             }
@@ -950,7 +962,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             }
             // The bound counts from the review. The head is the open PR-ready card's; a card the node closed for a leg wait (PIL1294) leaves
             // the reviewed head on the flight's review. A card a person dismissed rings nothing, as before.
-            if (now - holding.Since < HoldingBound
+            if (now - since < HoldingBound
                 || cards.Any(c => c.Subject == subject)
                 || (_holdingRung.TryGetValue(key, out var rung) && now - rung < HoldingBound)
                 || HoldingHead(subject, flight) is not { } head)

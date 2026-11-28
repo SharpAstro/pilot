@@ -539,6 +539,99 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         _github.Merged.ShouldBeEmpty();
     }
 
+    private const string InLine = "waiting for the repo pilot: PIL9 holds it (a leg is flying)";
+
+    private void QueueNotesLeg(string code, string? queued) =>
+        _state.PutLeg(_state.Legs(code).Single(l => l.Name == LegCommander.ReviewNotesLeg) with { Queued = queued });
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AReviewNotesLegQueuedByAdmissionRingsNoTimeoutCardHoweverLongItWaits()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("51", Notes);
+        QueueNotesLeg(flight.Code, InLine);
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+
+        foreach (var minutes in new[] { 30, 30, 60 })
+        {
+            clock.Advance(TimeSpan.FromMinutes(minutes));
+            await checks.LookAsync(Ct);
+            await checks.LookAsync(Ct);
+            Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ABoundCountsFromAdmissionOnceAQueuedReviewNotesLegIsLetGo()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("52", Notes);
+        QueueNotesLeg(flight.Code, InLine);
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+        clock.Advance(TimeSpan.FromMinutes(120));
+        await checks.LookAsync(Ct);
+
+        // Admission lets the leg go now: it is given the whole bound from here, not from the review.
+        QueueNotesLeg(flight.Code, null);
+        _state.UpdateFlight(flight.Code, f => f with { AdmittedAt = clock.GetUtcNow() });
+        clock.Advance(TimeSpan.FromMinutes(29));
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+        var ring = Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        ring.Summary.ShouldNotBeNull().ShouldContain($"{LegCommander.ReviewNotesLeg} leg was planned and never started");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ATimeoutCardOpenWhenTheLegIsFoundQueuedIsClosedByTheNodeNamingTheQueue()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("53", Notes);
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+        clock.Advance(TimeSpan.FromMinutes(31));
+        await checks.LookAsync(Ct);
+        var card = Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        QueueNotesLeg(flight.Code, InLine);
+        await checks.LookAsync(Ct);
+
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        var closed = _state.Cards(openOnly: false).Single(c => c.Id == card.Id);
+        closed.ClosedBy.ShouldBe("node");
+        closed.Outcome.ShouldNotBeNull().ShouldContain("is queued");
+        closed.Outcome.ShouldContain(InLine);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AHoldWhoseLegFailedWithNothingQueuedStillRingsNobodyHasClearedIt()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("54", Notes);
+        _state.PutLeg(_state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg) with { State = LegState.Failed });
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+
+        clock.Advance(TimeSpan.FromMinutes(31));
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+
+        Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind).Summary.ShouldNotBeNull().ShouldContain("nobody has cleared it");
+    }
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task APrReadyCardAPersonDismissedRingsNoTimeoutCardPastTheBound()
