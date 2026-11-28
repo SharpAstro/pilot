@@ -96,6 +96,9 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     /// <summary>The planner this node started for a flight (by flight code): its job and when, for one the session listing never shows; the node sets it.</summary>
     public Func<string, (string Job, DateTimeOffset At)?> StartedPlanner { get; set; } = _ => null;
 
+    /// <summary>Whether the 5-hour start gate holds a flight's planner start, and since when and why; the node sets it. Held is a wait, not a stall (PIL1190).</summary>
+    public Func<string, (DateTimeOffset Since, string Why)?> PlannerGateHeld { get; set; } = _ => null;
+
     /// <summary>Stops a flight's planner (claude stop), forgets it, and starts a fresh one in its place; the node sets it. Throws when the start is refused.</summary>
     public Func<string, CancellationToken, Task> RestartPlanner { get; set; } = (_, _) => Task.CompletedTask;
 
@@ -1380,6 +1383,9 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     /// <summary>What the node did about a planner-less flight's stall so far (told the idle planner, started a fresh one, was refused), for the Ring's detail.</summary>
     private readonly Dictionary<string, List<string>> _planActs = new(StringComparer.Ordinal);
 
+    // The planner situation (job) a flight's plan-stalled ring was last raised for: the ring is not raised again for the same one.
+    private readonly Dictionary<string, string> _planRung = new(StringComparer.Ordinal);
+
     // Each flight's planners that never took a first turn: one is started once more, the second rings.
     private readonly Dictionary<string, int> _noFirstTurn = new(StringComparer.Ordinal);
 
@@ -1524,6 +1530,7 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
             var planner = sessions.Where(s => s.Role == SessionRole.Planner && s.Flight == flight.Code).MaxBy(s => s.StartedAt);
             if (planner is { State: SessionState.Working })
             {
+                _planRung.Remove(subject);
                 state.CloseCardsAbout(subject, "planning again", PlanStalled);
             }
             if (planner is { State: SessionState.Working or SessionState.Idle or SessionState.Waiting, Gone: false }
@@ -1541,6 +1548,12 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
             if (flight.Queued is not null)
             {
                 state.CloseCardsAbout(subject, "its planner waits for admission", PlanStalled);
+                continue;
+            }
+            // Its planner start is held by the 5-hour gate: waiting, not stalled; the clock starts when the gate lets it go.
+            if (PlannerGateHeld(flight.Code) is not null)
+            {
+                state.CloseCardsAbout(subject, "its planner start waits for the usage window", PlanStalled);
                 continue;
             }
             // A planner that never took a turn: telling it to finish is pointless, so this comes before the idle ladder.
@@ -1637,6 +1650,11 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
             {
                 continue;
             }
+            // Rung already for this planner situation: an answered ring whose replan is held or queued is not raised again; a new planner start is a new situation.
+            if (_planRung.TryGetValue(subject, out var rungFor) && rungFor == plannerJob)
+            {
+                continue;
+            }
             var (tries, at) = _planStalls.TryGetValue(subject, out var acted) ? acted : (0, DateTimeOffset.MinValue);
             if (now - at < IdleGrace)
             {
@@ -1669,6 +1687,7 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
                 }
                 PlanActed(subject, $"asked for a fresh planner and was refused: {restarted.Error ?? "no reason given"}");
             }
+            _planRung[subject] = plannerJob;
             var did = _planActs.TryGetValue(subject, out var acts) && acts.Count > 0 ? string.Join("; ", acts) : "no planner was told or replaced";
             state.RaiseCard(CardBin.Ring, PlanStalled, subject, $"{flight.Code} has no legs and its planning stalled: {why}", $"the node {did}, and the flight still has no legs",
                 idle
@@ -1680,6 +1699,7 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
         {
             _planStalls.Remove(subject);
             _planActs.Remove(subject);
+            _planRung.Remove(subject);
             state.CloseCardsAbout(subject, "it has legs now", PlanStalled);
         }
         foreach (var subject in _noFirstTurn.Keys.Where(k => !unplanned.Contains(k)).ToArray())

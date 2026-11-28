@@ -101,7 +101,15 @@ public sealed partial class LegCommander
         {
             SayHeld(heldBy);
             _plannersWaiting[flight.Code] = true;
+            // The wait is recorded for the stall watch: a planner the gate holds is waiting, not stalled (PIL1190).
+            _plannersGateHeld.TryAdd(flight.Code, (time.GetUtcNow(), $"{flight.Code} waits to start its planner: the start gate holds it"));
             return;
+        }
+        if (_plannersGateHeld.TryRemove(flight.Code, out _))
+        {
+            // The gate let the start go: the no-planner clock starts now, as it does when admission lets a plan go.
+            var released = time.GetUtcNow();
+            state.UpdateFlight(flight.Code, f => f with { AdmittedAt = released });
         }
         // The Opus cap and the repo mode: queued on the flight, and the sweep starts it once admitted.
         var plannerModel = Models.Model(RoleModels.Planner);
@@ -151,6 +159,11 @@ public sealed partial class LegCommander
     // The flights whose planner a spent window holds, until the sweep starts it; kept in memory, so a node restarted meanwhile
     // asks again (flight plan), as it would for a planner that had not been asked for yet.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _plannersWaiting = new(StringComparer.OrdinalIgnoreCase);
+
+    // The flights whose planner start the 5-hour gate holds, since when and why; LegWatch reads it so the hold is a wait, never a stall.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTimeOffset Since, string Why)> _plannersGateHeld = new(StringComparer.OrdinalIgnoreCase);
+
+    internal (DateTimeOffset Since, string Why)? PlannerGateHeld(string code) => _plannersGateHeld.TryGetValue(code, out var held) ? held : null;
 
     // When this node last started each flight's planner: the tracker lists a new session a poll later.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _plannersStarted = new(StringComparer.OrdinalIgnoreCase);

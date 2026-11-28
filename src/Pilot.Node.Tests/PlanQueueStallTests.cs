@@ -197,4 +197,59 @@ public sealed class PlanQueueStallTests
         ring.Detail.ShouldNotBeNull().ShouldContain("asked for a fresh planner and was refused: PIL9 is planning already");
         AnyPlanStall().ShouldAllBe(c => !(c.Detail ?? "").Contains("told or replaced"));
     }
+
+    [Fact]
+    public async Task AGateHeldPlannerStartRaisesNoCardNoPlanFlightAndNoFreshStartWhileHeldThenTheClockStartsAtTheRelease()
+    {
+        Flight();
+        (DateTimeOffset, string)? held = (Start, "PIL9 waits to start its planner: the start gate holds it");
+        _watch.PlannerGateHeld = _ => held;
+        _time.Advance(TimeSpan.FromHours(3));
+        await NothingAtLooks();
+
+        // The gate lets the start go: the node stamps the release, and the clock runs from there.
+        held = null;
+        Admit();
+        _time.Advance(_watch.PlanGrace - TimeSpan.FromSeconds(1));
+        await _watch.LookAsync(Ct);
+        AnyPlanStall().ShouldBeEmpty();
+        _ran.ShouldBeEmpty();
+
+        _time.Advance(TimeSpan.FromSeconds(2));
+        await _watch.LookAsync(Ct);
+        _ran.Single().Verb.ShouldBe(Verbs.PlanFlight);
+    }
+
+    [Fact]
+    public async Task AnOpenPlanStalledCardIsClosedWhenTheGateHoldsThePlanner()
+    {
+        Flight();
+        _refuse = "PIL9 is planning already";
+        _time.Advance(TimeSpan.FromMinutes(11));
+        await _watch.LookAsync(Ct);
+        Open().Where(c => c.Kind == LegWatch.PlanStalled).ShouldHaveSingleItem();
+
+        _watch.PlannerGateHeld = _ => (_time.GetUtcNow(), "held");
+        await _watch.LookAsync(Ct);
+        Open().Where(c => c.Kind == LegWatch.PlanStalled).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AnAnsweredRingWhoseReplanIsHeldIsNotRaisedAgainOnTheNextSweep()
+    {
+        Flight();
+        _refuse = "PIL9 is planning already";
+        _time.Advance(TimeSpan.FromMinutes(11));
+        await _watch.LookAsync(Ct);
+        var ring = Open().Where(c => c.Kind == LegWatch.PlanStalled && c.Bin == CardBin.Ring).ShouldHaveSingleItem();
+
+        // Answered (closed); its replan is held by the gate, so no planner is recorded.
+        _state.CloseCardsAbout(Verbs.FlightTarget("PIL9"), "answered", LegWatch.PlanStalled);
+        _time.Advance(TimeSpan.FromMinutes(5));
+        await _watch.LookAsync(Ct);
+        _time.Advance(TimeSpan.FromMinutes(5));
+        await _watch.LookAsync(Ct);
+        Open().Where(c => c.Kind == LegWatch.PlanStalled).ShouldBeEmpty();
+        ring.ShouldNotBeNull();
+    }
 }
