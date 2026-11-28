@@ -47,9 +47,11 @@ public sealed partial class PrReviews
     /// <summary>
     /// An ended fixer whose last turn a usage limit stopped, with the reset still ahead, is paused, not finished (pilot #1439). An ended session takes no
     /// further turn, so its error stays for good: once the reset has passed, or when the error is not a limit (overloaded, 5xx), it is finished and takes
-    /// the resume-once-then-card path.
+    /// the resume-once-then-card path. The node's cuts apply as in <see cref="JobRunner"/>'s retell: a limit ended before its reset (another login, a lift,
+    /// usage figures under the limit, a turn answered since) moves the outage's login-change cut, and a row that began before it is not paused.
     /// </summary>
-    private bool EndedNotDone(SessionRow s) => s.State == SessionState.Ended && AccountLimit.ResetOf(s, time.GetUtcNow()) is not null;
+    private bool EndedNotDone(SessionRow s) => s.State == SessionState.Ended
+        && AccountLimit.ResetOf(s, time.GetUtcNow(), Gate.Outage?.LoginChangedAt, state.Usage()?.Account?.Email) is not null;
 
     /// <summary>An idle fixer that is not done: it has taken no first turn, or its last turn died on an API error or a usage-limit pause (pilot #1327).</summary>
     private static bool IdleNotDone(SessionRow s) => s.State == SessionState.Idle && (s.LastResponseAt is null || s.ApiError is { Length: > 0 });

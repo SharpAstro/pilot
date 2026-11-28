@@ -124,6 +124,47 @@ public sealed class BorrowedFixerWorkTests : PrFixTestsBase
         _workers.Started.Count(s => s.Name.Contains("-review-")).ShouldBe(reviewsBefore + 1);
         Directory.Exists(Other).ShouldBeTrue();
         Directory.Exists(FixWorktree).ShouldBeFalse();
+        // Pushed: the row stops naming the folder, so a later commit of its real owner is not read as the fixer's.
+        Row.FixLeftWorktree.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // real git: the kept folder's commits reach the PR's branch by another way
+    public async Task AHoldSweepOverAKeptBorrowedFolderWhoseCommitsAreOnThePrHeadForgetsIt()
+    {
+        await BorrowAsync(() => CommitInOther("the borrowed fix"));
+        (await EndAsync()).ShouldNotBeNull();
+        Row.FixLeftWorktree.ShouldBe(Other);
+        // Someone pushed the folder's work by hand: the PR's head now has every commit the folder holds.
+        PrOrigins.Git(Other, "push", "-q", "origin", "HEAD:refs/heads/feature/seven");
+        var read = _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { Head = PrOrigins.Git(Other, "rev-parse", "HEAD") };
+
+        (await _reviews.FixerHoldAsync(Row, read, Ct)).ShouldBeNull();
+
+        Row.FixLeftWorktree.ShouldBeNull();
+        Directory.Exists(Other).ShouldBeTrue();
+        PrOrigins.Git(Other, "log", "-1", "--format=%s").ShouldBe("the borrowed fix");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // real git: the kept borrowed folder and its commits past the head
+    public async Task FixItIntoAKeptBorrowedFolderALiveNonFixerSessionWorksInIsRefusedWithAHandledLine()
+    {
+        await BorrowAsync(() => CommitInOther("the borrowed fix"));
+        (await EndAsync()).ShouldNotBeNull();
+        var before = Fixers.Length;
+        // The folder's owner is back at work in it: a worker session, not a fixer.
+        _state.PutSession(Session("se1-other-seven", SessionState.Working, "job00077") with { Cwd = Other });
+
+        await Run(Verbs.FixPr, "acme/widget#7", "person");
+
+        Fixers.Length.ShouldBe(before);
+        var line = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixAuthorHoldsKind).ShouldHaveSingleItem();
+        line.Bin.ShouldBe(CardBin.Handled);
+        line.Detail.ShouldNotBeNull().ShouldContain("se1-other-seven");
+        Row.FixLeftWorktree.ShouldBe(Other);
+        Directory.Exists(Other).ShouldBeTrue();
+        PrOrigins.Git(Other, "log", "-1", "--format=%s").ShouldBe("the borrowed fix");
     }
 
     [Fact]

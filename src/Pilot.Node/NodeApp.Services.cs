@@ -437,7 +437,8 @@ public static partial class NodeApp
             reviews.Slots = services.GetRequiredService<AdmissionGate>();
             reviews.Gate = services.GetRequiredService<StartGate>();
             reviews.Error = logWriter;
-            reviews.Investigations = services.GetRequiredService<FailureInvestigations>(); reviews.Alerts = services.GetRequiredService<FailureAlerts>();
+            reviews.Investigations = services.GetRequiredService<FailureInvestigations>();
+            reviews.Alerts = services.GetRequiredService<FailureAlerts>();
             reviews.DropJobs = (owners, why) => services.GetRequiredService<JobRunner>().DropQueuedOf(owners, why);
             reviews.TakeFlightVerdict = services.GetRequiredService<LegCommander>().TakePrVerdictAsync;
             reviews.SendFlightRound = services.GetRequiredService<LegCommander>().AnsweredDesignAsync;
