@@ -242,8 +242,7 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
     // The sender's side ---------------------------------------------------------------------------------------------
 
     /// <summary>The marker the keeper puts before who a refused claim is behind, after its why (PIL1190).</summary>
-    internal const string BehindMarker = "
-behind: ";
+    internal const string BehindMarker = "\nbehind: ";
 
     /// <summary>Asks <paramref name="owner"/> for a slot: null when it is taken, else the wait with who it is behind. Throws when the owner cannot be asked.</summary>
     public AdmissionDecision.Wait? SendClaim(Reached owner, string identity, string label, string? model, AdmissionRole role, string? flight, bool force)
