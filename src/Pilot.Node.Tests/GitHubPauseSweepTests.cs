@@ -117,6 +117,8 @@ public sealed class GitHubPauseSweepTests : LegCommanderTestsBase
         await _legs.WhenNotStartingAsync("TIA1", TimeSpan.FromMinutes(5), Ct);
         ArmedReads().ShouldBeGreaterThan(asked);
         StepCards().ShouldBeEmpty();
+        var probe = await _legs.RunAsync(new CommandRequest { Verb = Verbs.StartReview, Target = Verbs.FlightTarget("TIA1"), Args = [LegCommander.UnreadHeadArg], Who = "node" }, Ct);
+        (probe.Error ?? "ok").ShouldBe("ok");
         _workers.Started.Count.ShouldBeGreaterThan(started);
     }
 }
