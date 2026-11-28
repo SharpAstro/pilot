@@ -260,7 +260,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         leg.Goal.ShouldBe("make every one of the review's not-blocking notes in this flight");
         leg.DoneWhen.ShouldContain("size is no reason", Case.Sensitive, "a note is made, not deferred as larger than the flight");
         // A note that waits says so in the report, as the hold reads it (#1254 N1.4).
-        leg.DoneWhen.ShouldContain("reported in the leg's report under ## Earlier points as deferred, with its reason", Case.Sensitive);
+        leg.DoneWhen.ShouldContain("Answer every note in the leg's report under a ## Earlier points heading", Case.Sensitive);
         leg.Checklist.Select(i => i.Text).ShouldContain(t => t.Contains("rename `x` to `count`"));
         leg.Checklist.Select(i => i.Text).ShouldContain(t => t.Contains("a comment is stale"));
         leg.Checklist.Last().Text.ShouldContain("Commit");
@@ -380,7 +380,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task AReviewNotesLegThatEndsWithNoNewCommitStartsNoReviewerAndKeepsTheHold()
+    public async Task AReviewNotesLegThatEndsWithNoNewCommitButAnswersItsNotesStartsNoReviewerAndEndsTheHold()
     {
         var flight = await Reviewed("22", Notes);
         var worker = await StartedNotesLeg(flight);
@@ -392,7 +392,8 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         var now = F(flight.Code);
         now.Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
         now.Review.ReviewerJob.ShouldBe(reviewer);
-        now.Holding.ShouldNotBeNull().Reason.ShouldBe(LegCommander.HoldingReason);
+        // Its report answers every note, so the hold ends without a review (the notes have an end).
+        now.Holding.ShouldBeNull();
     }
 
     [Fact]

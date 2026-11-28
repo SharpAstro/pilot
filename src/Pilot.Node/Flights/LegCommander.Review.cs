@@ -704,13 +704,14 @@ public sealed partial class LegCommander
         // ReviewFollowUp.UnmadeNotes reads it), so the leg's report can answer it with a row.
         var clean = notes.Select(n => (n.Id, Text: n.Text.Trim().TrimStart('-', '*', ' ').ReplaceLineEndings(" "))).Where(n => n.Text.Length > 0)
             .Select(n => n.Id.Length > 0 ? $"{n.Id}: {n.Text}" : n.Text).ToList();
+        var rowId = notes.FirstOrDefault(n => n.Id.Length > 0)?.Id ?? "R1.1";
         var args = new List<string>
         {
             $"name={name}",
             // Make them, not defer them: "larger than the flight" turned most notes into follow-up issues nobody picked up (65 open in pilot
             // on 2026-11-21; the owner: "I want the fixer to just fix things instead of saying these 4 things need to be done later").
             "goal=make every one of the review's not-blocking notes in this flight",
-            $"done-when=Each of the review's not-blocking notes is made in a commit: {string.Join("; ", clean)}. A note waits only when its change belongs in another repo or is a decision only the owner can make; size is no reason, so a test, a rename, a comment, a doc line or a refactor is made here. Answer every note in the leg's report under a ## Earlier points heading, one table row each, keyed by its id: `| R1.2 | addressed | file:line |` for a note made, or `| R1.2 | deferred | another repo: why |` or `| R1.2 | deferred | owner's decision: why |` for one that waits (it needs no commit). A report without a row for every note is refused at finish. The check passes.",
+            $"done-when=Each of the review's not-blocking notes is made in a commit: {string.Join("; ", clean)}. A note waits only when its change belongs in another repo or is a decision only the owner can make; size is no reason, so a test, a rename, a comment, a doc line or a refactor is made here. Answer every note in the leg's report under a ## Earlier points heading, one table row each, keyed by its id: `| {rowId} | addressed | file:line |` for a note made, or `| {rowId} | deferred | another repo: why |` or `| {rowId} | deferred | owner's decision: why |` for one that waits (it needs no commit). A report without a row for every note is refused at finish. The check passes.",
         };
         if (legs.OrderBy(l => l.Order).LastOrDefault(l => l.Check is not null)?.Check is { } check)
         {
