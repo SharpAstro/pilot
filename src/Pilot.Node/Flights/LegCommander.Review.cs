@@ -151,7 +151,8 @@ public sealed partial class LegCommander
                 // Open legs that are only review-notes legs still Planned were planned while this start was out, off the old head's notes
                 // (StartReview refuses a flight with legs not done): the fresh review answers them, so they do not fail the start.
                 var open = state.OpenLegs(flight.Code);
-                var onlyNotesLegs = open.Count > 0 && open.All(l => l.State == LegState.Planned && l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal));
+                var onlyNotesLegs = open.Count > 0 && open.All(name => name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal)
+                    && state.Legs(flight.Code).FirstOrDefault(l => l.Name == name) is { State: LegState.Planned });
                 if (state.Flights().FirstOrDefault(f => f.Code == flight.Code) is not { State: not FlightState.Landed } now
                     || now.Review?.ReviewerJob != before || (open.Count > 0 && !onlyNotesLegs) || plan is null)
                 {
@@ -185,13 +186,13 @@ public sealed partial class LegCommander
                 {
                     Remove(new CommandRequest
                     {
-                        Verb = Verbs.RemoveLeg, Target = Verbs.LegTarget(flight.Code, notesLeg.Name), Who = "node",
+                        Verb = Verbs.RemoveLeg, Target = Verbs.LegTarget(flight.Code, notesLeg), Who = "node",
                         Args = [$"the fresh review of {CommitRefs.Short(reviewedHead ?? "the plane's head")} answers its notes"],
                     });
                 }
                 if (open.Count > 0)
                 {
-                    state.RaiseCard(CardBin.Handled, ReviewStartRetriedKind, subject, $"{flight.Code}'s review answers the notes of {string.Join(", ", open.Select(l => l.Name))}",
+                    state.RaiseCard(CardBin.Handled, ReviewStartRetriedKind, subject, $"{flight.Code}'s review answers the notes of {string.Join(", ", open)}",
                         $"{reviewer} reads {CommitRefs.Short(reviewedHead ?? "the plane's head")}, which holds the fixes of those notes, so the leg planned meanwhile was removed");
                 }
                 if (baseMergeOnly)
