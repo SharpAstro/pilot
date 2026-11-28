@@ -253,6 +253,12 @@ public sealed partial class LegCommander
         {
             RefuseWithoutOwnersWord(flight, command, why, $"remove the {leg.Name} leg");
         }
+        // The owner's remove holds until there is a new reason (#1408): the notes unmade now are not planned again in this hold.
+        if (leg.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) && flight.Holding is not null && command.Who != "node"
+            && UnmadeNotesOf(flight) is { Count: > 0 } removedNotes)
+        {
+            Record(flight.Code, f => f.Holding is { } h ? f with { Holding = h with { RemovedNotes = [.. (h.RemovedNotes ?? []).Union(removedNotes.Select(p => p.Id))] } } : f);
+        }
         state.RemoveLeg(flight.Code, leg.Name);
         // A hold that named the leg waits on it no more: it is the watchtower's again (or the node's, with none running).
         HoldForWatchtower(flight.Code, leg.Name);

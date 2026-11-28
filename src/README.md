@@ -755,6 +755,7 @@ the hold, and the notes-unmade card asks about the rest.
 The review-notes leg names each note by its point id (`R1.2: <note>`) and its report answers each with a row under `## Earlier points`, `| R1.2 | addressed | file:line |` or `| R1.2 | deferred | another repo: why |` (#1408); a finish done of it that leaves one of the last passed round's notes without an end is refused, naming the ids and the row form, and the leg stays flying.
 While the fresh review of a moved head is due (its reviewer is being started, or the plane is past the reviewed head) the hold is not settled (#1410): no leg, no card, no release; the fresh review answers the notes.
 A review dropped because the flight changed while it started keeps the earlier review and is started again by the next look (#1408); a review-notes leg planned meanwhile is removed by the node when the start records, the fresh review answering its notes (#1410).
+A review-notes leg the owner removes during a hold is not planned again for the same notes in that hold (#1408): the hold records the removed notes' ids (`FlightHolding.RemovedNotes`) and the notes-unmade card asks instead (plan a leg by hand, or clear the hold); a note not among them, or a new hold from a new pass, plans as before.
 
 The restore sweep (#1338): a flight with every leg done, a passed review at its PR head and no merge card gets its PR-ready card at every
 look. A restore that fails (gh could not reach api.github.com, any exception) is logged, marks the PR due so the next look reads it

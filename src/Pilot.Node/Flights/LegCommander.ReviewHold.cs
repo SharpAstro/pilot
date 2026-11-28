@@ -354,12 +354,14 @@ public sealed partial class LegCommander
             HoldForLeg(flight.Code, state.Legs(flight.Code).First(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) && l.State is LegState.Planned or LegState.Flying).Name);
             return;
         }
-        if (await PlanReviewNotesLegAsync(flight, unmade, cancellationToken) is { } planned)
+        // The owner removed the leg for these notes during this hold (#1408): no leg is planned again for them; the card below asks.
+        var removed = flight.Holding?.RemovedNotes is { Length: > 0 } ids && unmade.All(p => ids.Contains(p.Id));
+        if (!removed && await PlanReviewNotesLegAsync(flight, unmade, cancellationToken) is { } planned)
         {
             HoldForLeg(flight.Code, planned);
             return;
         }
-        if (ReviewNotesLegsTaken(flight) >= MaxReviewNotesLegs)
+        if (!removed && ReviewNotesLegsTaken(flight) >= MaxReviewNotesLegs)
         {
             // Past the cap the cap's card is the owner's one question: raised once, and once answered (Leave it, the owner plans by hand)
             // not asked again by a notes-unmade card beside it.
@@ -390,7 +392,7 @@ public sealed partial class LegCommander
         // bound above is the rule.
         var title = $"{flight.Code} has review notes nobody has made";
         var card = state.RaiseCard(CardBin.Ring, NotesUnmadeKind, subject, title,
-            $"{why}. Notes without an end: {string.Join("; ", unmade.Select(p => $"{p.Id} {p.Text.ReplaceLineEndings(" ")}"))}. The flight does not merge with them: plan a review-notes leg, or give the owner's word with a reason (flight clear {flight.Code} <why>).",
+            $"{(removed ? "The owner removed the review-notes leg, so the node plans none again for these notes" : why)}. Notes without an end: {string.Join("; ", unmade.Select(p => $"{p.Id} {p.Text.ReplaceLineEndings(" ")}"))}. The flight does not merge with them: plan a review-notes leg by hand (plan-leg), or give the owner's word with a reason (flight clear {flight.Code} <why>).",
             link: flight.PullRequestUrl,
             summary: $"{flight.Code} holds {unmade.Count} review {(unmade.Count == 1 ? "note" : "notes")} nobody is making, and a merge is refused until each is made, not work, the node's own or deferred with a reason. Your word with a reason clears it.",
             cause: $"{title} (ask {asked.Count + 1} of the hold from {since:O})");
