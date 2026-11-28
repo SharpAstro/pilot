@@ -721,7 +721,8 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("59", Notes);
-        F(flight.Code).Holding.ShouldNotBeNull().By.ShouldBe("node");
+        // The hold begun by the pass is the review-notes leg's; here the node holds it (the case under test), as after that leg ended.
+        _state.UpdateFlight(flight.Code, f => f with { Holding = f.Holding! with { By = "node" } });
         // Something moves the hold (a review is running), and every note has an end: moving spares the ring, never the node's own settling.
         _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { State = ReviewState.Reviewing } });
         LegsDone(flight.Code);
