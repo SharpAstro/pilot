@@ -7,12 +7,6 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>
-/// A changes verdict from pilot's review of a PR no flight owns starts a fixer on the PR's branch (#290): on the controller's
-/// own PR in a repo the node tracks, by itself; on anyone else's, from a For-you card's Fix it; never for a design question,
-/// an untracked repo, or a PR a flight owns. GitHub is a fake gh over bare repos; git is the in-memory <see cref="FakeRepoGit"/> (see
-/// <see cref="TestGit"/>), or real git for a class that passes <c>realGit: true</c>, a test that calls <c>RealGit()</c>, or a run with <c>PILOT_TEST_REAL_GIT=1</c>.
-/// </summary>
-/// <summary>
 /// The clock of <see cref="PrFixTestsBase"/>: the wall clock until frozen, then one the test moves. Only the time it reads is fake; timers are the
 /// base class's real ones, so a delay the node takes (a verdict's grace of a millisecond) still ends.
 /// </summary>
@@ -28,6 +22,12 @@ internal sealed class PrFixClock : TimeProvider
     public void Advance(TimeSpan span) => _frozen = (_frozen ?? DateTimeOffset.UtcNow) + span;
 }
 
+/// <summary>
+/// A changes verdict from pilot's review of a PR no flight owns starts a fixer on the PR's branch (#290): on the controller's
+/// own PR in a repo the node tracks, by itself; on anyone else's, from a For-you card's Fix it; never for a design question,
+/// an untracked repo, or a PR a flight owns. GitHub is a fake gh over bare repos; git is the in-memory <see cref="FakeRepoGit"/> (see
+/// <see cref="TestGit"/>), or real git for a class that passes <c>realGit: true</c>, a test that calls <c>RealGit()</c>, or a run with <c>PILOT_TEST_REAL_GIT=1</c>.
+/// </summary>
 public abstract class PrFixTestsBase : IDisposable
 {
     private protected static CancellationToken Ct => TestContext.Current.CancellationToken;
