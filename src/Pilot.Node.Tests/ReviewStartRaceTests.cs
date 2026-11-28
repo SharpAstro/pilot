@@ -54,7 +54,7 @@ public sealed class ReviewStartRaceTests : ReviewTestsBase
         _legs.Starting(flight.Code).ShouldBeTrue();
 
         await Plan(flight.Code, $"{LegCommander.ReviewNotesLeg}-2");
-        _state.OpenLegs(flight.Code).ShouldHaveSingleItem().Name.ShouldBe($"{LegCommander.ReviewNotesLeg}-2");
+        _state.OpenLegs(flight.Code).ShouldHaveSingleItem().ShouldBe($"{LegCommander.ReviewNotesLeg}-2");
 
         gate.SetResult();
         await Started(_legs, flight.Code);
