@@ -224,7 +224,6 @@ public sealed partial class PrReviews
                 }
                 Error.WriteLine($"pr reviews: {pr}'s ended fixer could not be resumed: {refused}");
             }
-            // With the PR's head given, a folder holding work (an owned one or a borrowed one) is kept and remembered in FixLeftWorktree.
             if (!await EndFixerAsync(review, cancellationToken, read.Head))
             {
                 return;
@@ -306,7 +305,7 @@ public sealed partial class PrReviews
     /// </summary>
     private async Task<(string? Line, WorkPast? Work, string? Unread)> LeftWorkAsync(PrReviewRow review, CancellationToken cancellationToken)
     {
-        // A borrowed holder is read as an owned one: it was clean at the PR's head when borrowed, so what it holds past that head is the fixer's (pilot #1439).
+        // A borrowed holder was clean at the PR's head, so what it holds past it is the fixer's (#1439).
         if (review.FixWorktree is not { } worktree)
         {
             return (null, null, null);
@@ -654,11 +653,9 @@ public sealed partial class PrReviews
         var keep = false;
         if (prHead is not null && review.FixWorktree is { } kept)
         {
-            var (work, unread) = await ReadWorkPastAsync(kept, prHead, cancellationToken);
-            keep = work is not null || unread is not null;
+            keep = await ReadWorkPastAsync(kept, prHead, cancellationToken) is (not null, _) or (_, not null);
         }
-        // A borrowed worktree is someone else's: never removed, only the row's fix fields are cleared. What it holds past the head is remembered in
-        // FixLeftWorktree, as is a kept owned folder's, so Push fix and the hold find it.
+        // A borrowed worktree is someone else's: never removed, only the row's fix fields are cleared; a kept folder is remembered in FixLeftWorktree.
         if (!keep && review.FixWorktree is { } worktree && review.FixWorktreeBorrowed != true)
         {
             string? held;
