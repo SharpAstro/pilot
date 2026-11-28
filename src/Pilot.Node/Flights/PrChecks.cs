@@ -936,7 +936,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             // A hold a leg makes the fixes of is covered by that leg's own watch while it flies: no timeout rings for it. A leg still Planned is
             // given HoldingBound to be started, and a hold it never started (nothing flies it) rings like any other hold.
             var holder = holding.By is { Length: > 0 } by && by != "node" ? state.Legs(flight.Code).FirstOrDefault(l => l.Name == by && l.State is LegState.Flying or LegState.Planned) : null;
-            if (holder is { State: LegState.Flying } || (holder is not null && now - holding.Since < HoldingBound))
+            if (holder is { State: LegState.Flying } || (holder is not null && (now - holding.Since < HoldingBound || legs?.GitHubPauseOf(flight.Code) is { } pause && now < pause)))
             {
                 continue;
             }
@@ -950,7 +950,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             }
             // The bound counts from the review. The head is the open PR-ready card's; a card the node closed for a leg wait (PIL1294) leaves
             // the reviewed head on the flight's review. A card a person dismissed rings nothing, as before.
-            if (now - holding.Since < HoldingBound
+            if (now - (legs?.GitHubPauseOf(flight.Code) is { } paused && paused > holding.Since ? paused : holding.Since) < HoldingBound
                 || cards.Any(c => c.Subject == subject)
                 || (_holdingRung.TryGetValue(key, out var rung) && now - rung < HoldingBound)
                 || HoldingHead(subject, flight) is not { } head)

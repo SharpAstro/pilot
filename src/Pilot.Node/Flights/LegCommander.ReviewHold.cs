@@ -232,8 +232,19 @@ public sealed partial class LegCommander
             HoldForLeg(flight.Code, state.Legs(flight.Code).First(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) && l.State is LegState.Planned or LegState.Flying).Name);
             return;
         }
-        if (await PlanReviewNotesLegAsync(flight, [.. unmade.Select(p => p.Text)], cancellationToken) is { } planned)
+        // GitHub's pause holds the plan: it is not asked again before the pause end, and nothing rings (PIL1438).
+        if (_stepHeldUntil.TryGetValue(flight.Code, out var pausedUntil) && time.GetUtcNow() < pausedUntil)
         {
+            return;
+        }
+        var (planned, paused) = await PlanReviewNotesLegAsync(flight, [.. unmade.Select(p => p.Text)], cancellationToken);
+        if (paused)
+        {
+            return;
+        }
+        if (planned is not null)
+        {
+            _stepHeldUntil.TryRemove(flight.Code, out _);
             HoldForLeg(flight.Code, planned);
             return;
         }

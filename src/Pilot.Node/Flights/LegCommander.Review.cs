@@ -415,8 +415,12 @@ public sealed partial class LegCommander
                 }
                 else
                 {
-                var fixer = await PlanReviewNotesLegAsync(flight, notes, cancellationToken);
-                if (fixer is not null)
+                var (fixer, paused) = await PlanReviewNotesLegAsync(flight, notes, cancellationToken);
+                if (paused)
+                {
+                    // GitHub's pause kept the plan: nothing rings, the hold's next look past the pause end plans the leg (PIL1438).
+                }
+                else if (fixer is not null)
                 {
                     // The hold waits on the leg that makes the notes, never on a watchtower that may not be running (PIL815).
                     HoldForLeg(flight.Code, fixer);
@@ -687,24 +691,24 @@ public sealed partial class LegCommander
     /// is armed takes the merge back), so nothing is bypassed. No second leg is planned while one is planned or flying.
     /// Returns the leg's name, or null when none was planned (the node does not advance, or past <see cref="MaxReviewNotesLegs"/>).
     /// </summary>
-    private async Task<string?> PlanReviewNotesLegAsync(FlightRow flight, IReadOnlyList<string> notes, CancellationToken cancellationToken)
+    private async Task<(string? Name, bool Paused)> PlanReviewNotesLegAsync(FlightRow flight, IReadOnlyList<string> notes, CancellationToken cancellationToken)
     {
         // Advances is on for every real node: planning the leg is pilot's normal behaviour (#1271).
         if (!Models.Advances)
         {
-            return null;
+            return (null, false);
         }
         var legs = state.Legs(flight.Code);
         if (legs.FirstOrDefault(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) && l.State is LegState.Planned or LegState.Flying) is { } onWay)
         {
-            return onWay.Name;
+            return (onWay.Name, false);
         }
         var taken = legs.Count(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal));
         // The cap holds on every path that plans one, the hold's grace and release included, not only a verdict's: PIL1252 reached
         // review-notes-12 with the cap at 3, each extra leg planned by the hold after the cap had rung. Past it the owner plans by hand.
         if (taken >= MaxReviewNotesLegs)
         {
-            return null;
+            return (null, false);
         }
         var name = taken == 0 ? ReviewNotesLeg : $"{ReviewNotesLeg}-{taken + 1}";
         var clean = notes.Select(n => n.Trim().TrimStart('-', '*', ' ').ReplaceLineEndings(" ")).Where(n => n.Length > 0).ToList();
@@ -725,12 +729,21 @@ public sealed partial class LegCommander
         try
         {
             await PlanAsync(new CommandRequest { Verb = Verbs.PlanLeg, Target = Verbs.FlightTarget(flight.Code), Who = "node", Args = [.. args] }, cancellationToken);
-            return name;
+            return (name, false);
+        }
+        catch (RateLimitedException ex)
+        {
+            // GitHub's pause is not "no leg could be planned": it is kept on the flight's one pause clock, the sweep's, and the plan is asked again
+            // once it is over (PIL1438).
+            var at = time.GetUtcNow();
+            _stepHeldUntil[flight.Code] = ex.ResetAt is { } reset && reset > at ? reset : at + GhBudget.UnknownReset;
+            await Error.WriteLineAsync($"review: {flight.Code}'s review-notes leg waits for GitHub's pause: {ex.Message}");
+            return (null, true);
         }
         catch (FlightException ex)
         {
             await Error.WriteLineAsync($"review: {flight.Code}'s review-notes leg was not planned, the watchtower is told instead: {ex.Message}");
-            return null;
+            return (null, false);
         }
     }
 
