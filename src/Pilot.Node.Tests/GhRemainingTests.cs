@@ -130,7 +130,7 @@ public sealed class GhRemainingTests
     }
 
     [Fact]
-    public async Task AQueryThatReportsRateLimitUpdatesTheReadingTheStatusLineShows()
+    public void AQueryThatReportsRateLimitUpdatesTheReadingTheStatusLineShows()
     {
         var rig = new Rig();
         // OpenPullRequestsInAsync parses rateLimit { remaining resetAt } and tells the budget, so the status line has it with no read.
