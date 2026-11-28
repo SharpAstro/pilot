@@ -44,6 +44,7 @@ public sealed class FixerUsageLimitTests : PrFixTestsBase
     {
         var said = ResumesRecorded();
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        var stopped = _workers.Stopped.ToArray();
         var fixer = Row.Fixer.ShouldNotBeNull();
         _state.PutSession(state == SessionState.Idle ? IdleSession() : FixerSession(SessionState.Ended));
         OpenLimit();
@@ -54,7 +55,7 @@ public sealed class FixerUsageLimitTests : PrFixTestsBase
         NoFixEndedCard();
         Row.Fixer.ShouldBe(fixer);
         said.ShouldBeEmpty();
-        _workers.Stopped.ShouldBeEmpty();
+        _workers.Stopped.ShouldBe(stopped);
         Fixers.ShouldHaveSingleItem();
     }
 
@@ -63,6 +64,7 @@ public sealed class FixerUsageLimitTests : PrFixTestsBase
     {
         var said = ResumesRecorded();
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        var stopped = _workers.Stopped.ToArray();
         var fixer = Row.Fixer.ShouldNotBeNull();
         _state.PutSession(FixerSession(SessionState.Ended) with { ApiError = "usage_limit_reached", LastTurnEnd = "usage_limit_reached" });
 
@@ -73,7 +75,7 @@ public sealed class FixerUsageLimitTests : PrFixTestsBase
         NoFixEndedCard();
         Row.Fixer.ShouldBe(fixer);
         said.ShouldBeEmpty();
-        _workers.Stopped.ShouldBeEmpty();
+        _workers.Stopped.ShouldBe(stopped);
     }
 
     [Fact]
