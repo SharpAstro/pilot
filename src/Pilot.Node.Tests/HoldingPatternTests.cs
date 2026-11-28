@@ -716,6 +716,27 @@ public sealed class HoldingPatternTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
+    public async Task AMovingHoldTheNodeHoldsIsStillSettledWhenEveryNoteHasAnEnd()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("59", Notes);
+        F(flight.Code).Holding.ShouldNotBeNull().By.ShouldBe("node");
+        // Something moves the hold (a review is running), and every note has an end: moving spares the ring, never the node's own settling.
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { State = ReviewState.Reviewing } });
+        LegsDone(flight.Code);
+        NotesMade(flight.Code);
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+
+        await checks.LookAsync(Ct);
+
+        F(flight.Code).Holding.ShouldBeNull();
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
     public async Task OnceTheLegEndedAndNothingMovesTheHoldTheBoundCountsFromTheLegsEndAlone()
     {
         NodeAdvances();
