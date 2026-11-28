@@ -116,7 +116,21 @@ public sealed partial class LegCommander
         var known = flight.ReviewRounds is { Length: > 0 } rounds && rounds.OrderBy(r => r.Round).Last() is { Verdict: ReviewState.Passed } last
             ? ReviewPoints.Number(rounds).Where(p => p.Round == last.Round && !p.Blocking).ToList() : [];
         static string Plain(string t) => t.Trim().TrimStart('-', '*', ' ').ReplaceLineEndings(" ").Trim();
-        return [.. notes.Select(n => (known.FirstOrDefault(p => Plain(p.Text).Length > 0 && Plain(p.Text) == Plain(n)) ?? known.FirstOrDefault(p => Plain(p.Text).Length > 0 && Plain(n).Contains(Plain(p.Text), StringComparison.Ordinal))) ?? new ReviewPoints.Point("", 0, 0, false, n))];
+        // Each point names one note at most: exact matches are taken first, then a contained text among the points still free, so a
+        // short point inside a longer note cannot give two notes one id.
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        ReviewPoints.Point? Take(ReviewPoints.Point? p)
+        {
+            if (p is not null)
+            {
+                taken.Add(p.Id);
+            }
+            return p;
+        }
+        var exact = notes.Select(n => Take(known.FirstOrDefault(p => !taken.Contains(p.Id) && Plain(p.Text).Length > 0 && Plain(p.Text) == Plain(n)))).ToList();
+        return [.. notes.Select((n, i) => exact[i]
+            ?? Take(known.FirstOrDefault(p => !taken.Contains(p.Id) && Plain(p.Text).Length > 0 && Plain(n).Contains(Plain(p.Text), StringComparison.Ordinal)))
+            ?? new ReviewPoints.Point("", 0, 0, false, n))];
     }
 
     /// <summary>
@@ -451,7 +465,11 @@ public sealed partial class LegCommander
         // ReviewFollowUp.UnmadeNotes reads it), so the leg's report can answer it with a row.
         var clean = notes.Select(n => (n.Id, Text: n.Text.Trim().TrimStart('-', '*', ' ').ReplaceLineEndings(" "))).Where(n => n.Text.Length > 0)
             .Select(n => n.Id.Length > 0 ? $"{n.Id}: {n.Text}" : n.Text).ToList();
-        var rowId = notes.FirstOrDefault(n => n.Id.Length > 0)?.Id ?? "R1.1";
+        // The example row's id: the first note's, else the last round's first not-blocking point, so a later round never shows R1.1.
+        var lastRound = flight.ReviewRounds is { Length: > 0 } rounds ? rounds.Max(r => r.Round) : 1;
+        var rowId = notes.FirstOrDefault(n => n.Id.Length > 0)?.Id
+            ?? (flight.ReviewRounds is { Length: > 0 } all ? ReviewPoints.Number(all).FirstOrDefault(p => p.Round == lastRound && !p.Blocking)?.Id : null)
+            ?? $"R{lastRound}.1";
         var args = new List<string>
         {
             $"name={name}",

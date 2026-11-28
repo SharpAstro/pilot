@@ -94,11 +94,13 @@ public sealed class NotesLegFinishingTests : ReviewTestsBase
     {
         var flight = await PassedWithNote("2");
         var reviewed = F(flight.Code).Review!.ReviewedHead!;
-        // The review-notes leg is taken out by the person's word, so none is on the way: the sweep would plan one for the old head.
+        // The review-notes leg is taken out by the node, so none is on the way and the hold records no owner's remove (#1408):
+        // were the fresh review not due, the sweep would plan one again for the old head's notes.
         foreach (var leg in _state.Legs(flight.Code).Where(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg, StringComparison.Ordinal)))
         {
-            (await Run(Verbs.RemoveLeg, Verbs.LegTarget(flight.Code, leg.Name), "me", "the sweep is under test")).Error.ShouldBeNull();
+            (await Run(Verbs.RemoveLeg, Verbs.LegTarget(flight.Code, leg.Name), "node", "the sweep is under test")).Error.ShouldBeNull();
         }
+        F(flight.Code).Holding!.RemovedNotes.ShouldBeNull();
         // The push done and the review row not yet written: the plane is past the reviewed head, no reviewer is being started.
         CommitNote(flight);
         Git(flight.Worktree, "rev-parse", "HEAD").Trim().ShouldNotBe(reviewed);

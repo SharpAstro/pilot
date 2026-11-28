@@ -100,6 +100,38 @@ public sealed class ReviewStartRaceTests : ReviewTestsBase
     }
 
     [Fact]
+    public async Task AStartDroppedOverAReviewingRowClearsItAndTheNextSweepStartsAReviewerOnTheHead()
+    {
+        var (flight, worker, _) = await NotesLegDoneButNotFinished("4");
+        await FinishNotesLeg(flight, worker);
+        await Started(_legs, flight.Code);
+        var reviewing = F(flight.Code).Review.ShouldNotBeNull();
+        reviewing.State.ShouldBe(ReviewState.Reviewing);
+
+        // The reviewer is started again over the one still reviewing, and a leg of another name is planned while that start is held.
+        var gate = new TaskCompletionSource();
+        _workers.Hold = gate.Task;
+        (await Run(Verbs.StartReview, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        _legs.Starting(flight.Code).ShouldBeTrue();
+        await Plan(flight.Code, "extra");
+        gate.SetResult();
+        await Started(_legs, flight.Code);
+
+        // The start is dropped and the Reviewing row of the reviewer it stopped is cleared: no reviewer is left on it.
+        F(flight.Code).Review.ShouldBeNull();
+        _state.Cards(openOnly: false).ShouldContain(c => c.Subject == Verbs.FlightTarget(flight.Code) && c.Kind == LegCommander.ReviewStartRetriedKind);
+
+        // The change settles, and the next sweep starts a reviewer on the plane's HEAD.
+        (await Run(Verbs.RemoveLeg, Verbs.LegTarget(flight.Code, "extra"), "me", "not needed")).Error.ShouldBeNull();
+        var startedBefore = _workers.Started.Count;
+        await _legs.AdvanceAllAsync(Ct);
+        await Started(_legs, flight.Code);
+        _workers.Started.Count.ShouldBeGreaterThan(startedBefore);
+        var now = F(flight.Code).Review.ShouldNotBeNull();
+        (now.State, now.ReviewedHead).ShouldBe((ReviewState.Reviewing, Git(flight.Worktree, "rev-parse", "HEAD").Trim()));
+    }
+
+    [Fact]
     public async Task ALauncherThatThrowsStillTurnsTheReviewToChangesWithItsCard()
     {
         var (flight, worker, _) = await NotesLegDoneButNotFinished("3");

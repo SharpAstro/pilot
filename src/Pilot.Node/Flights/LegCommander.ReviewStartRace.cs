@@ -23,7 +23,8 @@ public sealed partial class LegCommander
     {
         NoReplacementComes(replacement);
         // A row still Reviewing for the reviewer the start stopped has no reviewer left: clearing it lets the next look start one.
-        if (state.Flights().FirstOrDefault(f => f.Code == flight.Code) is { Review: { State: ReviewState.Reviewing } row } cur && row.ReviewerJob == before)
+        // A landed flight's row is left as it was.
+        if (state.Flights().FirstOrDefault(f => f.Code == flight.Code) is { State: not FlightState.Landed, Review: { State: ReviewState.Reviewing } row } cur && row.ReviewerJob == before)
         {
             state.PutFlight(cur with { Review = null });
         }

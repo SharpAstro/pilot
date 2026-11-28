@@ -606,7 +606,8 @@ public sealed partial class LegCommander
                 call.Dispose();
                 if (UnmadeNotesOf(FlightOf(subject)) is { Count: > 0 } unmade)
                 {
-                    await PlanOrRingForNotesAsync(FlightOf(subject), unmade, "its review passed with notes and the node restarted before they had an end", cancellationToken);
+                    // ReviewDueAsync was checked above, so the core runs no second git rev-parse.
+                    await PlanOrRingForNotesCoreAsync(FlightOf(subject), unmade, "its review passed with notes and the node restarted before they had an end", cancellationToken);
                 }
             }
             if (holds)
