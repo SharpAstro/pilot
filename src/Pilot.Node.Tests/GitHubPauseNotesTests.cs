@@ -102,26 +102,26 @@ public sealed class GitHubPauseNotesTests : ReviewTestsBase
 
         // The sweep's start of the leg meets the pause, which ends well past Since plus the bound.
         _github.ArmedUnknown = true;
-        var until = _clock.GetUtcNow().AddMinutes(40);
+        var until = _clock.GetUtcNow() + bound + TimeSpan.FromMinutes(10);
         _budget.Refused(until);
         await _legs.AdvanceAllAsync(Ct);
         _legs.GitHubPauseOf(flight.Code).ShouldBe(until);
         _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg).State.ShouldBe(LegState.Planned);
 
-        _clock.Advance(TimeSpan.FromMinutes(35));
+        _clock.Advance(bound + TimeSpan.FromMinutes(5));
         (_clock.GetUtcNow() - since).ShouldBeGreaterThan(bound);
         await checks.LookAsync(Ct);
         await checks.LookAsync(Ct);
         Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
 
         // Past the end, within the bound after it: still nothing.
-        _clock.Advance(TimeSpan.FromMinutes(5) + TimeSpan.FromMinutes(25));
+        _clock.Advance((until + bound - TimeSpan.FromMinutes(1)) - _clock.GetUtcNow());
         await checks.LookAsync(Ct);
         await checks.LookAsync(Ct);
         Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
 
         // A bound past the end the leg has still not started: planned and never started, as ever.
-        _clock.Advance(TimeSpan.FromMinutes(6));
+        _clock.Advance((until + bound + TimeSpan.FromMinutes(1)) - _clock.GetUtcNow());
         await checks.LookAsync(Ct);
         await checks.LookAsync(Ct);
         var card = Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind);
