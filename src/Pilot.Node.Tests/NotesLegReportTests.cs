@@ -83,11 +83,7 @@ public sealed class NotesLegReportTests : ReviewTestsBase
         gate.SetResult();
     }
 
-    private static string RowsOf(string row) => "## Earlier points
-| Point | Answer | Where or why |
-|---|---|---|
-" + row + "
-";
+    private static string RowsOf(string row) => "## Earlier points\n| Point | Answer | Where or why |\n|---|---|---|\n" + row + "\n";
 
     [Theory]
     [InlineData("4", "| R1.1 | deferred: another repo | SharpAstro/DIR.Lib: the change belongs there |")]
