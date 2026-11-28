@@ -91,6 +91,8 @@ public sealed class GitHubPauseGuardTests : LegCommanderTestsBase
     public async Task AGoAroundMetByTheHeldBudgetIsRefusedAsThePause()
     {
         await PrOpenNextLegPlanned();
+        // A done leg is sent round only for the node's own reasons; a failed one is the plain case.
+        _state.PutLeg(L("parser") with { State = LegState.Failed });
         _github.ArmedUnknown = true;
         var until = HoldUntil();
 
