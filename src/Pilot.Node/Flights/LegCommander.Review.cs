@@ -411,7 +411,7 @@ public sealed partial class LegCommander
                 }
                 else
                 {
-                var fixer = await PlanReviewNotesLegAsync(flight, notes, cancellationToken);
+                var fixer = await PlanReviewNotesLegAsync(flight, NotePoints(FlightOf(command.Target), notes), cancellationToken);
                 if (fixer is not null)
                 {
                     // The hold waits on the leg that makes the notes, never on a watchtower that may not be running (PIL815).
@@ -673,6 +673,15 @@ public sealed partial class LegCommander
         ]);
     }
 
+    /// <summary>The not-blocking notes as points: the last passed round's points whose text is a note given, else a note with no id.</summary>
+    private static IReadOnlyList<ReviewPoints.Point> NotePoints(FlightRow flight, IReadOnlyList<string> notes)
+    {
+        var known = flight.ReviewRounds is { Length: > 0 } rounds && rounds.OrderBy(r => r.Round).Last() is { Verdict: ReviewState.Passed } last
+            ? ReviewPoints.Number(rounds).Where(p => p.Round == last.Round && !p.Blocking).ToList() : [];
+        static string Plain(string t) => t.Trim().TrimStart('-', '*', ' ').ReplaceLineEndings(" ").Trim();
+        return [.. notes.Select(n => known.FirstOrDefault(p => Plain(p.Text) == Plain(n) || Plain(n).Contains(Plain(p.Text), StringComparison.Ordinal)) ?? new ReviewPoints.Point("", 0, 0, false, n))];
+    }
+
     /// <summary>
     /// A pass with notes plans a review-notes leg by the same path as leg plan: one checklist item per note and a
     /// commit step, the check of the flight's last leg so the rerun covers the same build. The sweep starts it as any planned leg.
@@ -680,7 +689,7 @@ public sealed partial class LegCommander
     /// is armed takes the merge back), so nothing is bypassed. No second leg is planned while one is planned or flying.
     /// Returns the leg's name, or null when none was planned (the node does not advance, or past <see cref="MaxReviewNotesLegs"/>).
     /// </summary>
-    private async Task<string?> PlanReviewNotesLegAsync(FlightRow flight, IReadOnlyList<string> notes, CancellationToken cancellationToken)
+    private async Task<string?> PlanReviewNotesLegAsync(FlightRow flight, IReadOnlyList<ReviewPoints.Point> notes, CancellationToken cancellationToken)
     {
         // Advances is on for every real node: planning the leg is pilot's normal behaviour (#1271).
         if (!Models.Advances)
@@ -700,14 +709,17 @@ public sealed partial class LegCommander
             return null;
         }
         var name = taken == 0 ? ReviewNotesLeg : $"{ReviewNotesLeg}-{taken + 1}";
-        var clean = notes.Select(n => n.Trim().TrimStart('-', '*', ' ').ReplaceLineEndings(" ")).Where(n => n.Length > 0).ToList();
+        // Each note is named by its point id (R<round>.<n>, no flight code: ReviewPoints.ParseAnswers keys a row the same way and
+        // ReviewFollowUp.UnmadeNotes reads it), so the leg's report can answer it with a row.
+        var clean = notes.Select(n => (n.Id, Text: n.Text.Trim().TrimStart('-', '*', ' ').ReplaceLineEndings(" "))).Where(n => n.Text.Length > 0)
+            .Select(n => n.Id.Length > 0 ? $"{n.Id}: {n.Text}" : n.Text).ToList();
         var args = new List<string>
         {
             $"name={name}",
             // Make them, not defer them: "larger than the flight" turned most notes into follow-up issues nobody picked up (65 open in pilot
             // on 2026-11-21; the owner: "I want the fixer to just fix things instead of saying these 4 things need to be done later").
             "goal=make every one of the review's not-blocking notes in this flight",
-            $"done-when=Each of the review's not-blocking notes is made in a commit: {string.Join("; ", clean)}. A note waits only when its change belongs in another repo or is a decision only the owner can make; size is no reason, so a test, a rename, a comment, a doc line or a refactor is made here. A note that waits is reported in the leg's report under ## Earlier points as deferred, with its reason (another repo, or the owner's decision), and needs no commit. The check passes.",
+            $"done-when=Each of the review's not-blocking notes is made in a commit: {string.Join("; ", clean)}. A note waits only when its change belongs in another repo or is a decision only the owner can make; size is no reason, so a test, a rename, a comment, a doc line or a refactor is made here. Answer every note in the leg's report under a ## Earlier points heading, one table row each, keyed by its id: `| R1.2 | addressed | file:line |` for a note made, or `| R1.2 | deferred | another repo: why |` or `| R1.2 | deferred | owner's decision: why |` for one that waits (it needs no commit). A report without a row for every note is refused at finish. The check passes.",
         };
         if (legs.OrderBy(l => l.Order).LastOrDefault(l => l.Check is not null)?.Check is { } check)
         {

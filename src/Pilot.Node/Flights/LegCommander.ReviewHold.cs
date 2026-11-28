@@ -114,6 +114,25 @@ public sealed partial class LegCommander
     /// A flight holding for review notes that have no end gets no PR-ready card (pilot #1400): it had nothing for a person to press (the
     /// merge is refused until each note has an end) and rang the repeat detector twice a round. The release of the hold raises the one card.
     /// </summary>
+    /// <summary>
+    /// Null when a review-notes leg's finish done may go on (#1408): while the flight holds and its last round passed, the leg's report
+    /// plus the done review-notes legs' must give every note of that round an end, or the hold would plan the same notes again.
+    /// </summary>
+    private string? NotesLegRefusal(FlightRow flight, LegRow leg, string report)
+    {
+        if (!leg.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) || flight.Holding is null)
+        {
+            return null;
+        }
+        var reports = state.Legs(flight.Code).Where(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) && l.State == LegState.Done && l.Name != leg.Name).Select(l => l.Report).Append(report);
+        if (ReviewFollowUp.UnmadeNotes(flight.ReviewRounds, reports) is not { Count: > 0 } missing)
+        {
+            return null;
+        }
+        return $"{flight.Code}/{leg.Name} leaves {(missing.Count == 1 ? "a note" : "notes")} of its review without an end: {string.Join("; ", missing.Select(p => $"{p.Id}: {p.Text}"))}. "
+            + "Give each a row under a `## Earlier points` heading and finish again: `| " + missing[0].Id + " | addressed | file:line |` for a note made, or `| " + missing[0].Id + " | deferred | another repo: why |` (or `owner's decision: why`) for one that waits.";
+    }
+
     private bool HoldsForNotes(FlightRow flight) => flight.Holding is not null && UnmadeNotesOf(flight) is { Count: > 0 };
 
     /// <summary>The PR-ready card's words: one place for the raise at a verdict and the raise at a hold's release.</summary>
@@ -326,7 +345,7 @@ public sealed partial class LegCommander
             HoldForLeg(flight.Code, state.Legs(flight.Code).First(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) && l.State is LegState.Planned or LegState.Flying).Name);
             return;
         }
-        if (await PlanReviewNotesLegAsync(flight, [.. unmade.Select(p => p.Text)], cancellationToken) is { } planned)
+        if (await PlanReviewNotesLegAsync(flight, unmade, cancellationToken) is { } planned)
         {
             HoldForLeg(flight.Code, planned);
             return;
