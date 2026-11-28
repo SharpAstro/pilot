@@ -171,6 +171,14 @@ public sealed partial class LegCommander
             SetEntry(flight.Code, MergeEntryState.Checks, $"waiting for checks ({pending} pending)", cardNote: $"waiting for checks ({pending} pending)");
             return await ArmAsync(flight, pr, method, checks, null, command.Who == "node", cancellationToken);
         }
+        if (checks is { IsUnread: true })
+        {
+            // GitHub did not say where the checks stand: not merged blind (the queue would refuse it for a required check it cannot see).
+            // It waits as for pending checks, and the armed path asks again at a later look (#1429).
+            const string unread = "GitHub did not say where the checks stand; the node asks again";
+            SetEntry(flight.Code, MergeEntryState.Checks, unread, cardNote: unread);
+            return await ArmAsync(flight, pr, method, null, unread, command.Who == "node", cancellationToken);
+        }
         if (mergeState is { AwaitsCheck: true })
         {
             // Every check shown is green, GitHub blocks it for a required check not created yet: arm, and the merge goes through once it passes.

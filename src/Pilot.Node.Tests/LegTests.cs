@@ -1047,6 +1047,11 @@ internal sealed class FakeGitHub : IGitHub
         // GitHub's own reader says it, over the checks and queue the fake holds: what the node reads is what ReadMergeState makes of them.
         // The checks are the ones ChecksSummaryAsync answers for this PR, so the two reads cannot disagree: a pending check is 0 of 1 and pending, never 1 of 1 awaiting a check.
         var summary = SummaryOf.TryGetValue(number, out var ownSummary) ? ownSummary : Summary ?? (Checks is { } held ? GhAnswers.ChecksOf(held) : null);
+        if (summary is { IsUnread: true })
+        {
+            // GitHub gave nothing the node could read: no merge state, never a BLOCKED one derived from the unread word.
+            return Task.FromResult<MergeState?>(null);
+        }
         var status = summary?.Status;
         var checks = new List<(string Bucket, string? Name, string? Link)>();
         if (summary is { } s)

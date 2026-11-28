@@ -237,7 +237,7 @@ public sealed class StaleCards(NodeState state, IGitHub github)
     private async Task<(Found? Found, string Note)> CheckChecksAsync(CardRow card, FlightRow flight, int pull, PullRequest pr, string what, CancellationToken cancellationToken)
     {
         var checks = await github.ChecksSummaryAsync(flight.RepoPath, pull, cancellationToken);
-        if (checks is null)
+        if (checks is null or { IsUnread: true })
         {
             return (null, $"GitHub does not say where #{pull}'s checks stand");
         }

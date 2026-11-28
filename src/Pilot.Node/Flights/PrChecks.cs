@@ -643,6 +643,11 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
                 continue;
             }
             var checks = dropped is null ? await github.ChecksSummaryAsync(flight.RepoPath, number, cancellationToken) : null;
+            if (checks is { IsUnread: true })
+            {
+                // GitHub did not say where the checks stand: the merge stays armed as it is, no line is built from the unread read, and the next look asks again.
+                continue;
+            }
             // Armed, but the merge queue threw it out: GitHub queues it again once the checks pass and throws it out again while
             // the cause stands, so "merging when checks pass" alone was a merge that never came (tianwen #1846, three times).
             // The rebase advice is for a conflict under a rebase merge only: one dropped for failed checks, by hand or with the
@@ -1360,6 +1365,12 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
                 continue;
             }
             var status = await github.ChecksAsync(flight.RepoPath, number, cancellationToken);
+            if (status == ChecksSummary.UnreadStatus)
+            {
+                // GitHub did not answer the checks: the node's own wait for this look (#1429). Nothing is asked of GitHub, no card choice
+                // is written with the unread word, no decision is made, nothing rings and the head is not marked as tried; the next look reads again.
+                continue;
+            }
             var showsArmed = card.Choices.Any(c => c.Verb == Verbs.Merge && c.Status is ChoiceStatus.Armed or ChoiceStatus.Queued);
             // Said on the card as GitHub has it, before anything is done about it: queued at its place, checks n of m, blocked on
             // which check, changes requested, ready.
@@ -1454,7 +1465,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
     /// </summary>
     private async Task MergePassedFlightAsync(CardRow card, FlightRow flight, string? status, CancellationToken cancellationToken)
     {
-        if (legs is null || status is ChoiceStatus.Failing or ChoiceStatus.Conflicting
+        if (legs is null || status is ChoiceStatus.Failing or ChoiceStatus.Conflicting or ChecksSummary.UnreadStatus
             || flight.Review is not { State: ReviewState.Passed } || flight.MergeWhenGreen is not null
             // A repo whose PRs the node never merges by itself (no-auto-merge-repos): its PR-ready card is the person's to press.
             || legs.Models.NoAutoMerge(flight.Repo)

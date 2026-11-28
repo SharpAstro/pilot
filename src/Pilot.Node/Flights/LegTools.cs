@@ -89,7 +89,17 @@ public sealed record RunState(int Attempt, bool Completed, DateTimeOffset Update
 /// <paramref name="Done"/> of <paramref name="Total"/> checks finished (a skipped one is finished), and the first that failed by
 /// <paramref name="FailedName"/> and <paramref name="FailedLink"/>, the page of its run.
 /// </summary>
-public sealed record ChecksSummary(string Status, int Done, int Total, string? FailedName = null, string? FailedLink = null);
+public sealed record ChecksSummary(string Status, int Done, int Total, string? FailedName = null, string? FailedLink = null)
+{
+    /// <summary>The node's own word for checks GitHub did not answer; never a <see cref="ChoiceStatus"/>, never on the wire or a card.</summary>
+    public const string UnreadStatus = "unread";
+
+    /// <summary>Checks GitHub gave no answer for: not "no checks" (null), not passing, failing or pending.</summary>
+    public static ChecksSummary Unread { get; } = new(UnreadStatus, 0, 0);
+
+    /// <summary>True for <see cref="Unread"/>.</summary>
+    public bool IsUnread => Status == UnreadStatus;
+}
 
 /// <summary>
 /// A failed GitHub Actions run, read for what it said: its id and page, the jobs that failed, and the log of those jobs
