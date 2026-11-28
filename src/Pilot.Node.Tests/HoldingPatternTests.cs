@@ -632,6 +632,87 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind).Summary.ShouldNotBeNull().ShouldContain("nobody has cleared it");
     }
 
+    /// <summary>The hold's leg done and its push past the reviewed head, the review of that head running, as the leg's finish leaves them (#1437).</summary>
+    private void LegPushedAndReviewRuns(FlightRow flight, DateTimeOffset finished)
+    {
+        var leg = _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg);
+        _state.PutLeg(leg with { State = LegState.Done, FinishedAt = finished });
+        CommitFix(flight);
+        var head = Git(flight.Worktree, "rev-parse", "HEAD").Trim();
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { State = ReviewState.Reviewing, ReviewedHead = head, FinishedAt = null } });
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AHoldWhoseLegPushedAndWhoseReviewIsRunningRingsNoTimeoutCardHoweverLongItRuns()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("55", Notes);
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+        clock.Advance(TimeSpan.FromMinutes(120));
+        LegPushedAndReviewRuns(flight, clock.GetUtcNow());
+
+        foreach (var minutes in new[] { 31, 60 })
+        {
+            clock.Advance(TimeSpan.FromMinutes(minutes));
+            await checks.LookAsync(Ct);
+            await checks.LookAsync(Ct);
+            Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AHoldWhoseLegPushedAndWhoseReviewerIsQueuedByAdmissionRingsNoTimeoutCard()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("56", Notes);
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+        clock.Advance(TimeSpan.FromMinutes(120));
+        LegPushedAndReviewRuns(flight, clock.GetUtcNow());
+        // The reviewer is not up: the review row is not yet Reviewing, the flight waits in admission.
+        _state.UpdateFlight(flight.Code, f => f with { Queued = InLine, Review = f.Review! with { State = ReviewState.Passed } });
+
+        foreach (var minutes in new[] { 31, 60 })
+        {
+            clock.Advance(TimeSpan.FromMinutes(minutes));
+            await checks.LookAsync(Ct);
+            await checks.LookAsync(Ct);
+            Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task OnceTheReviewEndedAndNothingMovesTheHoldTheBoundCountsFromTheLatestEnd()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("57", Notes);
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+        clock.Advance(TimeSpan.FromMinutes(120));
+        LegPushedAndReviewRuns(flight, clock.GetUtcNow());
+        await checks.LookAsync(Ct);
+        clock.Advance(TimeSpan.FromMinutes(40));
+        var reviewEnded = clock.GetUtcNow();
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { State = ReviewState.Passed, FinishedAt = reviewEnded } });
+
+        // The hold is long past the bound from Holding.Since and from the leg's end; only the review's end counts.
+        clock.Advance(TimeSpan.FromMinutes(29));
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+        Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind).Summary.ShouldNotBeNull().ShouldContain("nobody has cleared it");
+    }
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task APrReadyCardAPersonDismissedRingsNoTimeoutCardPastTheBound()
