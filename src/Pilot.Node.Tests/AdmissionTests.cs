@@ -48,6 +48,16 @@ public sealed class AdmissionTests
     }
 
     [Fact]
+    public void TwoCountedSessionsOfOneFlightNameThatFlightOnceInBehind()
+    {
+        // TIA1's planner and worker both hold an Opus slot: the wait is behind TIA1, once.
+        var cap = Cap(2,
+            new FleetSession("DE1", "du1-tia1-plan", "opus") { Identity = "planner:TIA1" },
+            new FleetSession("DE1", "du1-tia1-parser", "opus") { Identity = "worker:TIA1" });
+        Admission.Decide(cap, new AdmissionRequest(AdmissionRole.Worker, "opus", "DE1")).ShouldBeOfType<AdmissionDecision.Wait>().Behind.ShouldBe("TIA1");
+    }
+
+    [Fact]
     public void AFreeSlotAdmitsAndASonnetStartNeverWaitsForOne()
     {
         Admission.Decide(Cap(3, Opus("a"), Opus("b")), new AdmissionRequest(AdmissionRole.Planner, "opus")).ShouldBeOfType<AdmissionDecision.Admit>();

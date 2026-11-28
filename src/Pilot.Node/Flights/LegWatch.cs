@@ -1551,9 +1551,9 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
                 continue;
             }
             // Its planner start is held by the 5-hour gate: waiting, not stalled; the clock starts when the gate lets it go.
-            if (PlannerGateHeld(flight.Code) is not null)
+            if (PlannerGateHeld(flight.Code) is { } gateHeld)
             {
-                state.CloseCardsAbout(subject, "its planner start waits for the usage window", PlanStalled);
+                state.CloseCardsAbout(subject, $"{gateHeld.Why} (since {gateHeld.Since.ToLocalTime():HH:mm})", PlanStalled);
                 continue;
             }
             // A planner that never took a turn: telling it to finish is pointless, so this comes before the idle ladder.
@@ -1679,6 +1679,13 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
             {
                 _planStalls[subject] = (2, now);
                 var restarted = await run(new CommandRequest { Verb = Verbs.PlanFlight, Target = subject, Who = Who }, cancellationToken);
+                // A start the gate held, admission queued or a lock kept waiting answers Ok, but no planner started: a wait, not a fresh
+                // planner (PIL1190). The gate's hold is in memory, so after a node restart this plan-flight is where it first shows.
+                if (restarted.Ok && HeldStart(flight.Code, restarted) is { } waits)
+                {
+                    PlanActed(subject, $"asked for a fresh planner, and its start is held: {waits}");
+                    continue;
+                }
                 if (restarted.Ok)
                 {
                     PlanActed(subject, planner is null ? "started a planner" : "started a fresh planner");
@@ -1707,6 +1714,10 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
             _noFirstTurn.Remove(subject);
         }
     }
+
+    // Why a plan-flight that answered Ok started no planner: the start gate holds it, the command waits for a lock, or admission queued it; null when it started.
+    private string? HeldStart(string code, CommandResult answer) =>
+        PlannerGateHeld(code)?.Why ?? answer.Waiting ?? state.Flights().FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase))?.Queued;
 
     private void PlanActed(string subject, string what)
     {

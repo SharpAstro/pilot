@@ -818,7 +818,7 @@ public static class FlightPhases
     /// <c>planning queued behind TIA1 since 09:01</c> (<c>planning queued since 09:01: why</c> where it names no one); any other keeps
     /// <c>queued: why</c>. Times are shown in <paramref name="zone"/>. Null when <see cref="QueuedWhy"/> is.
     /// </summary>
-    public static string? QueuedText(FlightRow flight, IEnumerable<LegRow> legs, TimeZoneInfo zone, DateTimeOffset? now = null)
+    public static string? QueuedText(FlightRow flight, IEnumerable<LegRow> legs, TimeZoneInfo zone, DateTimeOffset now)
     {
         var all = legs.ToList();
         if (QueuedWhy(flight, all) is not { } why)
@@ -831,7 +831,7 @@ public static class FlightPhases
             if (flight.QueuedSince is { } at)
             {
                 var local = TimeZoneInfo.ConvertTime(at, zone);
-                var today = TimeZoneInfo.ConvertTime(now ?? DateTimeOffset.UtcNow, zone).Date;
+                var today = TimeZoneInfo.ConvertTime(now, zone).Date;
                 // The plain time when the wait began today; the date too when it did not (a wait behind the Opus cap can run overnight).
                 since = " since " + local.ToString(local.Date == today ? "HH:mm" : "yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
             }

@@ -20,6 +20,10 @@ public sealed class PlanQueueStallTests
     private readonly List<CommandRequest> _ran = [];
     private string? _refuse;
 
+    // What a plan-flight does besides answering: a gate's hold the node records, or the waiting words of a command kept behind a lock.
+    private Action? _onPlan;
+    private string? _waiting;
+
     public PlanQueueStallTests()
     {
         _state = new NodeState(new InMemoryJournal(), _time);
@@ -35,7 +39,11 @@ public sealed class PlanQueueStallTests
     private Task<CommandResult> Run(CommandRequest command, CancellationToken cancellationToken)
     {
         _ran.Add(command);
-        return Task.FromResult(_state.Complete(command, _refuse));
+        if (command.Verb == Verbs.PlanFlight)
+        {
+            _onPlan?.Invoke();
+        }
+        return Task.FromResult(_state.Complete(command, _refuse, waiting: _waiting));
     }
 
     private void Flight(string? queued = null, DateTimeOffset? admitted = null) => _state.PutFlight(new FlightRow
@@ -247,22 +255,89 @@ public sealed class PlanQueueStallTests
         Open().Where(c => c.Kind == LegWatch.PlanStalled).ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task AnAnsweredRingWhoseReplanIsHeldIsNotRaisedAgainOnTheNextSweep()
+    // The ring raised once a fresh planner was refused, then answered (closed) by the person.
+    private async Task AnsweredRing()
     {
         Flight();
         _refuse = "PIL9 is planning already";
         _time.Advance(TimeSpan.FromMinutes(11));
         await _watch.LookAsync(Ct);
-        var ring = Open().Where(c => c.Kind == LegWatch.PlanStalled && c.Bin == CardBin.Ring).ShouldHaveSingleItem();
-
-        // Answered (closed); its replan is held by the gate, so no planner is recorded.
+        Open().Where(c => c.Kind == LegWatch.PlanStalled && c.Bin == CardBin.Ring).ShouldHaveSingleItem();
         _state.CloseCardsAbout(Verbs.FlightTarget("PIL9"), "answered", LegWatch.PlanStalled);
-        _time.Advance(TimeSpan.FromMinutes(5));
+        _refuse = null;
+    }
+
+    private async Task NoRingOverLooks()
+    {
+        for (var look = 0; look < 4; look++)
+        {
+            _time.Advance(TimeSpan.FromMinutes(5));
+            await _watch.LookAsync(Ct);
+            Open().Where(c => c.Kind == LegWatch.PlanStalled).ShouldBeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task AnAnsweredRingIsNotRaisedAgainForTheSamePlannerSituationOnTheNextSweeps()
+    {
+        // Nothing holds or queues anything here: the ring is paced from the ring itself, not from the ladder's last act.
+        await AnsweredRing();
+        await NoRingOverLooks();
+        _state.Cards().Count(c => c.Kind == LegWatch.PlanStalled && c.Bin == CardBin.Ring).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AnAnsweredRingWhoseReplanTheGateHoldsIsNotRaisedAgainOnTheNextSweeps()
+    {
+        await AnsweredRing();
+        // The person's "Plan PIL9 again" asked for a planner, and the 5-hour gate holds its start.
+        _watch.PlannerGateHeld = _ => (_time.GetUtcNow(), "PIL9 waits to start its planner: the start gate holds it");
+        var ran = _ran.Count;
+        await NoRingOverLooks();
+        _state.Cards().Count(c => c.Kind == LegWatch.PlanStalled && c.Bin == CardBin.Ring).ShouldBe(1);
+        _ran.Count.ShouldBe(ran);
+    }
+
+    [Fact]
+    public async Task AnAnsweredRingWhoseReplanAdmissionQueuedIsNotRaisedAgainOnTheNextSweeps()
+    {
+        await AnsweredRing();
+        // The person's "Plan PIL9 again" is queued behind the Opus cap.
+        _state.UpdateFlight("PIL9", f => f with { Queued = "waiting for an Opus slot: 1 of 1 flying: du1-pil8-plan" });
+        var ran = _ran.Count;
+        await NoRingOverLooks();
+        _state.Cards().Count(c => c.Kind == LegWatch.PlanStalled && c.Bin == CardBin.Ring).ShouldBe(1);
+        _ran.Count.ShouldBe(ran);
+    }
+
+    [Fact]
+    public async Task AFreshPlannerTheGateHoldsAfterANodeRestartIsNotCalledStartedAfresh()
+    {
+        // After a restart the node has forgotten the gate's hold: the watch's plan-flight is held, and answers Ok with the held words.
+        Flight();
+        (DateTimeOffset, string)? held = null;
+        _watch.PlannerGateHeld = _ => held;
+        _onPlan = () => held = (_time.GetUtcNow(), "PIL9 waits to start its planner: the start gate holds it");
+        _time.Advance(TimeSpan.FromMinutes(11));
         await _watch.LookAsync(Ct);
-        _time.Advance(TimeSpan.FromMinutes(5));
+
+        _ran.Single().Verb.ShouldBe(Verbs.PlanFlight);
+        AnyPlanStall().ShouldBeEmpty();
+        await NoRingOverLooks();
+        _ran.Count.ShouldBe(1);
+        AnyPlanStall().ShouldAllBe(c => c.Title != "PIL9's planner started afresh");
+    }
+
+    [Fact]
+    public async Task AFreshPlannerWhoseCommandWaitsForALockIsNotCalledStartedAfresh()
+    {
+        Flight();
+        _waiting = "waiting for merge flight/PIL8 (since 09:10:00)";
+        _time.Advance(TimeSpan.FromMinutes(11));
         await _watch.LookAsync(Ct);
-        Open().Where(c => c.Kind == LegWatch.PlanStalled).ShouldBeEmpty();
-        ring.ShouldNotBeNull();
+
+        _ran.Single().Verb.ShouldBe(Verbs.PlanFlight);
+        Handled().ShouldBeEmpty();
+        AnyPlanStall().ShouldAllBe(c => c.Title != "PIL9's planner started afresh");
     }
 }
