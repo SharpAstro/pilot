@@ -23,9 +23,12 @@ public sealed class GitHubPauseOpenPrTests : ReviewTestsBase
 
     private CardRow[] StepCards() => [.. _state.Cards().Where(c => c.Kind == LegCommander.NextStepKind)];
 
-    private async Task<string> EveryLegDoneNoPr()
+    // The node advances, so the finished last leg's next step (opening the PR) runs at once, and GitHub answers it as the test says.
+    private async Task<string> EveryLegDoneNoPr(Exception createThrows)
     {
         var flight = await NewFlight("401", "parser");
+        NodeAdvances();
+        _github.CreateThrows = createThrows;
         await Fly(flight, "parser");
         _state.Flights().Single(f => f.Code == flight.Code).PullRequest.ShouldBeNull();
         return flight.Code;
@@ -34,9 +37,8 @@ public sealed class GitHubPauseOpenPrTests : ReviewTestsBase
     [Fact]
     public async Task ARateLimitedExceptionWaitsForTheResetRingsNothingAndOpensOnTheFirstSweepPastIt()
     {
-        var code = await EveryLegDoneNoPr();
         var reset = _clock.GetUtcNow().AddMinutes(25);
-        _github.CreateThrows = new RateLimitedException("gh could not open flight/x's PR: API rate limit already exceeded", reset);
+        var code = await EveryLegDoneNoPr(new RateLimitedException("gh could not open flight/x's PR: API rate limit already exceeded", reset));
 
         await _legs.AdvanceAllAsync(Ct);
         var asked = _github.Created.Count;
@@ -60,8 +62,7 @@ public sealed class GitHubPauseOpenPrTests : ReviewTestsBase
     [Fact]
     public async Task ThePlainTextGhGaveIsHeldTheSameWayWithNoCard()
     {
-        var code = await EveryLegDoneNoPr();
-        _github.CreateThrows = new FlightException(Plain);
+        var code = await EveryLegDoneNoPr(new FlightException(Plain));
 
         await _legs.AdvanceAllAsync(Ct);
         await _legs.AdvanceAllAsync(Ct);
@@ -78,10 +79,7 @@ public sealed class GitHubPauseOpenPrTests : ReviewTestsBase
     [Fact]
     public async Task AnotherRefusalRingsAtTheSecondMissAsBefore()
     {
-        var code = await EveryLegDoneNoPr();
-        _github.CreateThrows = new FlightException("gh could not open flight/x's PR: head branch is behind its base");
-
-        await _legs.AdvanceAllAsync(Ct);
+        var code = await EveryLegDoneNoPr(new FlightException("gh could not open flight/x's PR: head branch is behind its base"));
         StepCards().ShouldBeEmpty();
         await _legs.AdvanceAllAsync(Ct);
         StepCards().ShouldHaveSingleItem().Title.ShouldBe($"{code} could not open its PR");
