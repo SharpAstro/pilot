@@ -721,6 +721,8 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("58", Notes);
+        // The node plans no follow-up leg for the ended one (a node that does not advance), so only the bound is under test.
+        _legs.Models = RoleModels.Unset;
         var clock = new ManualTime(F(flight.Code).Holding!.Since);
         var checks = TimedChecks(clock, live: true);
         clock.Advance(TimeSpan.FromMinutes(120));
@@ -731,7 +733,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
 
         clock.Advance(TimeSpan.FromMinutes(29));
         await checks.LookAsync(Ct);
-        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind, $"DBG now={clock.GetUtcNow():O} since={F(flight.Code).Holding!.Since:O} by={F(flight.Code).Holding!.By} legs={string.Join(',', _state.Legs(flight.Code).Select(l => l.Name + ':' + l.State + ':' + l.FinishedAt))} cards={string.Join(';', Open().Select(c => c.Kind + '/' + c.At.ToString("O")))}");
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
 
         clock.Advance(TimeSpan.FromMinutes(2));
         await checks.LookAsync(Ct);
