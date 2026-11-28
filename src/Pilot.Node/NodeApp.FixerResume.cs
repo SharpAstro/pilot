@@ -8,11 +8,13 @@ public static partial class NodeApp
 {
     /// <summary>
     /// Gives a PrReviews what its fixer resume once needs (pilot #1309): the session ledger, which says whether a fixer ended on its own or was
-    /// stopped, and the resume hook. Set here, beside the hook, so NodeApp.Services.cs keeps one statement per line.
+    /// stopped, and the resume hook. Set here, beside the hook, so NodeApp.Services.cs keeps one statement per line. The node's StartGate too
+    /// (pilot #1439): its outage says whether the account limit is open, so no reviewer or fixer starts on it and a paused fixer is read as paused.
     /// </summary>
     private static PrReviews WithFixerResume(PrReviews reviews, IServiceProvider services)
     {
         reviews.Ledger = services.GetRequiredService<SessionLedger>();
+        reviews.Gate = services.GetRequiredService<StartGate>();
         reviews.ResumeFixer = (id, text, ct) => ResumeFixerAsync(services, id, text, ct);
         return reviews;
     }

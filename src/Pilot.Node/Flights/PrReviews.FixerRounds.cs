@@ -113,7 +113,7 @@ public sealed partial class PrReviews
             var live = lives.FirstOrDefault();
             // An idle fixer that left work past the PR's head is nudged once; a second look ends it with its worktree kept, and the hold pushes or rings for it.
             if (live is { State: SessionState.Idle } && review.FixerJob is { } idleJob && string.Equals(live.Id, idleJob, StringComparison.Ordinal)
-                && review.FixWorktree is { } idleTree && review.FixWorktreeBorrowed != true
+                && review.FixWorktree is { } idleTree
                 && !string.Equals(review.FixerResumedJob, idleJob, StringComparison.Ordinal) && ResumeFixer is { } nudge
                 && await WorkPastAsync(idleTree, read.Head, cancellationToken) is { } idleWork)
             {
@@ -170,7 +170,9 @@ public sealed partial class PrReviews
                 return;
             }
             // An idle one that has taken no turn yet, or whose last turn the API stopped, has not finished: left alone, looked at again next sweep.
-            if (sessions.Any(IdleNotDone))
+            // Under the account usage limit a fixer reads ended or idle because it is paused, not finished (pilot #1439); so does an ended one whose
+            // last turn a limit stopped with its reset ahead. Nothing is ended, resumed or carded; the sweep looks again once the limit lifts.
+            if (sessions.Any(IdleNotDone) || Gate.CheckLimit() is not null || sessions.Any(EndedNotDone))
             {
                 return;
             }
@@ -199,7 +201,7 @@ public sealed partial class PrReviews
             // Ended on its own with the head unmoved: resumed once per fixer job before any card (pilot #1309). Only a second end, or a resume
             // that could not be delivered, falls through to the card.
             // A fixer a person or the watchtower stopped reads Ended too: waking it would undo the stop, so it goes straight to the card.
-            var stoppedOnPurpose = sessions.Any(s => Ledger?.Find([s.SessionId, s.Id, .. s.EarlierSessionIds ?? []]) is { EndReason: not null and not SessionEndReasons.Finished });
+            var stoppedOnPurpose = sessions.Any(s => Ledger?.Find([s.SessionId, s.Id, .. s.EarlierSessionIds ?? []]) is { EndReason: not null and not SessionEndReasons.Finished and not SessionEndReasons.Crashed });
             if (!stoppedOnPurpose && review.FixerJob is { } ended && !string.Equals(review.FixerResumedJob, ended, StringComparison.Ordinal) && ResumeFixer is { } resume)
             {
                 if (Of(PrRef.Parse($"{review.Repo}#{review.Number}")!) is { } latest)
@@ -221,7 +223,7 @@ public sealed partial class PrReviews
                 }
                 Error.WriteLine($"pr reviews: {pr}'s ended fixer could not be resumed: {refused}");
             }
-            if (!await EndFixerAsync(left is null ? review : review with { FixWorktreeBorrowed = true }, cancellationToken))
+            if (!await EndFixerAsync(review, cancellationToken, read.Head))
             {
                 return;
             }
@@ -302,7 +304,8 @@ public sealed partial class PrReviews
     /// </summary>
     private async Task<(string? Line, WorkPast? Work, string? Unread)> LeftWorkAsync(PrReviewRow review, CancellationToken cancellationToken)
     {
-        if (review.FixWorktree is not { } worktree || review.FixWorktreeBorrowed == true)
+        // A borrowed holder was clean at the PR's head, so what it holds past it is the fixer's (#1439).
+        if (review.FixWorktree is not { } worktree)
         {
             return (null, null, null);
         }
@@ -647,12 +650,11 @@ public sealed partial class PrReviews
         // hold (FixerHoldAsync) pushes the commits or rings for it (pilot #1291). So is one git could not read all of (a failed status, say), which
         // may hold commits only its HEAD points to: the hold rings for it with the folder named.
         var keep = false;
-        if (prHead is not null && review.FixWorktree is { } kept && review.FixWorktreeBorrowed != true)
+        if (prHead is not null && review.FixWorktree is { } kept)
         {
-            var (work, unread) = await ReadWorkPastAsync(kept, prHead, cancellationToken);
-            keep = work is not null || unread is not null;
+            keep = await ReadWorkPastAsync(kept, prHead, cancellationToken) is (not null, _) or (_, not null);
         }
-        // A borrowed worktree is someone else's: only the row's fix fields are cleared.
+        // A borrowed worktree is someone else's: never removed, only the row's fix fields are cleared; a kept folder is remembered in FixLeftWorktree.
         if (!keep && review.FixWorktree is { } worktree && review.FixWorktreeBorrowed != true)
         {
             string? held;
@@ -678,7 +680,7 @@ public sealed partial class PrReviews
         state.CloseCardsAbout(Verbs.PrTarget(review.Repo, review.Number), "the fixer ended", FixLeftKind);
         if (Of(PrRef.Parse($"{review.Repo}#{review.Number}")!) is { } latest)
         {
-            state.PutPrReview(latest with { Fixer = null, FixerJob = null, FixerResumedJob = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null });
+            state.PutPrReview(latest with { Fixer = null, FixerJob = null, FixerResumedJob = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null, FixLeftWorktree = keep ? review.FixWorktree : null });
         }
         return true;
     }

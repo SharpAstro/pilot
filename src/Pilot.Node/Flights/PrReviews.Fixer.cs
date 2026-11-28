@@ -248,6 +248,17 @@ public sealed partial class PrReviews
         RaiseOnce(pr, review, CardBin.Ring, NoFixerKind, subject, review.Verdict == "changes" ? $"{pr}: the review asks for changes, and no fixer works on it" : $"{pr}: the review asks a question, and no fixer works on it",
             $"No fixer started: {why}.\n{(review.Report ?? "").Trim()}\n{string.Join('\n', review.Findings.Select(f => f.ToString()))}".TrimEnd());
 
+    /// <summary>Why the node must not press Fix it on a PR now: the account usage limit, else <see cref="WhyNoFixerAsync"/>.</summary>
+    public async Task<string?> WhyNodeNoFixerAsync(PrRef pr, CancellationToken cancellationToken)
+    {
+        // The node's own press (pr-fix-ended): no Fix it while the account is on its usage limit, since the fixer would only pause (pilot #1439).
+        if (Gate.CheckLimit() is { } held)
+        {
+            return $"the account is on its usage limit until {held.Resets:u}";
+        }
+        return Of(pr) is { } review ? await WhyNoFixerAsync(pr, review, cancellationToken) : "no review is known here";
+    }
+
     /// <summary>
     /// Why a fixer must not start on its own for this review, or null when one may: the guards <see cref="FixAfterPostAsync"/> keeps
     /// (an untracked repo, a flight's PR, a design question, the cap on rounds, a PR that is not the controller's own and has not
@@ -569,6 +580,14 @@ public sealed partial class PrReviews
         var plane = $"fix-{name}-{pr.Number}";
         var worktree = Path.Combine(clone, ".claude", "worktrees", plane);
         var borrowed = false;
+        // The folder an earlier fixer left work in, when it is not this plane's own folder (a borrowed holder): continued in, never added over or
+        // removed (pilot #1439).
+        if (review.FixLeftWorktree is { } leftIn && !SamePath(leftIn, worktree) && Directory.Exists(leftIn))
+        {
+            worktree = leftIn;
+            plane = Path.GetFileName(Path.TrimEndingDirectorySeparator(leftIn));
+            borrowed = true;
+        }
         var detached = false;
         string? resumedWork = null;
         var holder = await HolderOfBranchAsync(clone, worktree, branch, cancellationToken);
@@ -591,6 +610,13 @@ public sealed partial class PrReviews
                 state.RaiseCard(CardBin.ForYou, FixHeadMovedKind, Verbs.PrTarget(pr.Repo, pr.Number),
                     $"{pr}: no fixer started, the head moved past the kept fixer worktree",
                     $"No fixer started: {why}. Nothing in it was touched. Bring the PR head into that worktree by hand (git fetch origin, then git merge origin/{branch} there), then Fix it or Push its commits.", link: review.Url);
+                throw new AnnouncedFlightException($"no fixer started: {why}");
+            }
+            if (borrowed && AuthoringSessionIn(worktree) is { } liveAuthor)
+            {
+                // A borrowed folder is someone's plane: a session working in it now is not the earlier fixer, so no second fixer is started beside it.
+                var why = AuthorHoldsReason(liveAuthor, worktree, branch);
+                RaiseOnce(pr, review, CardBin.Handled, FixAuthorHoldsKind, Verbs.PrTarget(pr.Repo, pr.Number), $"{pr}: no fixer started, its authoring session holds the branch", $"No fixer started: {why}.");
                 throw new AnnouncedFlightException($"no fixer started: {why}");
             }
             if (holder is not null && AuthoringSessionIn(holder) is { } resumeAuthor)
@@ -641,7 +667,7 @@ public sealed partial class PrReviews
                 detached = true;
             }
         }
-        else
+        else if (!borrowed)
         {
             await planes.EnsureAsync(clone, worktree, branch, cancellationToken);
         }
@@ -650,7 +676,7 @@ public sealed partial class PrReviews
         var fixing = review with
         {
             Fixer = fixer, FixWorktree = worktree, FixRound = (review.FixRound ?? 0) + 1,
-            FixWorktreeBorrowed = borrowed ? true : null, FixDetached = detached ? true : null, FixResumedWork = resumedWork,
+            FixWorktreeBorrowed = borrowed ? true : null, FixDetached = detached ? true : null, FixResumedWork = resumedWork, FixLeftWorktree = null,
         };
         string job;
         var counting = new object();

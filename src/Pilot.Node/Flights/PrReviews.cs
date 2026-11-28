@@ -76,11 +76,20 @@ public sealed partial class PrReviews(
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (PrRef Pr, bool Fix)> _queued = new(StringComparer.Ordinal);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _queuedSaid = new(StringComparer.Ordinal);
 
+    /// <summary>The start gate, shared with the legs: its account limit holds a review or fixer start while the account is on its usage limit (pilot #1439).</summary>
+    public StartGate Gate { get => field ??= new(state, time); set; }
+
     // True when the start waits: said once per reason by a Handled card (no ring), kept for the sweep. False clears any earlier wait.
+    // Only the account limit (a hard stop: a session started now would just pause) holds here; the 5-hour start limit is a pacing choice for flights
+    // and does not hold a PR reviewer or fixer, which are short and the person asked for.
     private bool WaitsForSlot(PrRef pr, bool fix, string? model, string? replacing = null)
     {
         var target = Verbs.PrTarget(pr.Repo, pr.Number);
-        if (Slots.Ask(fix ? AdmissionRole.Fixer : AdmissionRole.Reviewer, model, null, replacing is null ? null : new HashSet<string>(StringComparer.OrdinalIgnoreCase) { replacing }, subject: target) is not AdmissionDecision.Wait wait)
+        var limit = Gate.CheckLimit();
+        AdmissionDecision.Wait? wait = limit is { } held
+            ? new AdmissionDecision.Wait($"the account is on its usage limit until {held.Resets:u}: {held.Say}")
+            : Slots.Ask(fix ? AdmissionRole.Fixer : AdmissionRole.Reviewer, model, null, replacing is null ? null : new HashSet<string>(StringComparer.OrdinalIgnoreCase) { replacing }, subject: target) as AdmissionDecision.Wait;
+        if (wait is null)
         {
             _queued.TryRemove(target, out _);
             if (_queuedSaid.TryRemove(target, out _))
