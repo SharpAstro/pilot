@@ -121,27 +121,13 @@ public sealed class ReviewStartRaceTests : ReviewTestsBase
         F(flight.Code).Review.ShouldBeNull();
         _state.Cards(openOnly: false).ShouldContain(c => c.Subject == Verbs.FlightTarget(flight.Code) && c.Kind == LegCommander.ReviewStartRetriedKind);
 
-        // The change settles, and the next sweep starts a reviewer on the plane's HEAD.
-        (await Run(Verbs.RemoveLeg, Verbs.LegTarget(flight.Code, "extra"), "me", "not needed")).Error.ShouldBeNull();
+        // The change settles (the other leg goes), and the node's next step starts a reviewer on the plane's HEAD: with the row
+        // cleared, the flight's due step is a review start again.
         var startedBefore = _workers.Started.Count;
+        (await Run(Verbs.RemoveLeg, Verbs.LegTarget(flight.Code, "extra"), "me", "not needed")).Error.ShouldBeNull();
         await _legs.AdvanceAllAsync(Ct);
         await Started(_legs, flight.Code);
-        var after1 = _workers.Started.Count;
-        string Field(string name) => typeof(LegCommander).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(_legs) switch
-        {
-            System.Collections.IEnumerable e => string.Join(";", e.Cast<object>()),
-            var o => o?.ToString() ?? "null",
-        };
-        var due = typeof(LegCommander).GetMethod("Due", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.Invoke(_legs, [F(flight.Code)]);
-        var probe = $"due={due?.ToString() ?? "null"} rung={Field("_rung")} held={Field("_stepHeldUntil")} legEnd={Field("_legEndChecking")} missed={Field("_missedOnce")} onHold={F(flight.Code).OnHold} ";
-        await _legs.AdvanceAllAsync(Ct);
-        await Started(_legs, flight.Code);
-        var after2 = _workers.Started.Count;
-        var err = (await Run(Verbs.StartReview, Verbs.FlightTarget(flight.Code), "node")).Error;
-        await Started(_legs, flight.Code);
-        var why = probe + $"before={startedBefore} sweep1={after1} sweep2={after2} run={_workers.Started.Count} err={err} review={F(flight.Code).Review?.State} legs="
-            + string.Join(",", _state.Legs(flight.Code).Select(l => $"{l.Name}:{l.State}")) + " cards=" + string.Join(" / ", _state.Cards(openOnly: false).Select(c => c.Kind + ":" + c.Title));
-        after1.ShouldBeGreaterThan(startedBefore, why);
+        _workers.Started.Count.ShouldBeGreaterThan(startedBefore);
         var now = F(flight.Code).Review.ShouldNotBeNull();
         (now.State, now.ReviewedHead).ShouldBe((ReviewState.Reviewing, Git(flight.Worktree, "rev-parse", "HEAD").Trim()));
     }
