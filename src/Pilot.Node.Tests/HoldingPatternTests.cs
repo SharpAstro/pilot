@@ -731,7 +731,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
 
         clock.Advance(TimeSpan.FromMinutes(29));
         await checks.LookAsync(Ct);
-        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind, $"DBG now={clock.GetUtcNow():O} since={F(flight.Code).Holding!.Since:O} by={F(flight.Code).Holding!.By} legs={string.Join(',', _state.Legs(flight.Code).Select(l => l.Name + ':' + l.State + ':' + l.FinishedAt))} cards={string.Join(';', Open().Select(c => c.Kind + '/' + c.At.ToString("O")))}");
 
         clock.Advance(TimeSpan.FromMinutes(2));
         await checks.LookAsync(Ct);
