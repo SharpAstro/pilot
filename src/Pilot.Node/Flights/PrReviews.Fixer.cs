@@ -248,6 +248,17 @@ public sealed partial class PrReviews
         RaiseOnce(pr, review, CardBin.Ring, NoFixerKind, subject, review.Verdict == "changes" ? $"{pr}: the review asks for changes, and no fixer works on it" : $"{pr}: the review asks a question, and no fixer works on it",
             $"No fixer started: {why}.\n{(review.Report ?? "").Trim()}\n{string.Join('\n', review.Findings.Select(f => f.ToString()))}".TrimEnd());
 
+    /// <summary>Why the node must not press Fix it on a PR now: the account usage limit, else <see cref="WhyNoFixerAsync"/>.</summary>
+    public async Task<string?> WhyNodeNoFixerAsync(PrRef pr, CancellationToken cancellationToken)
+    {
+        // The node's own press (pr-fix-ended): no Fix it while the account is on its usage limit, since the fixer would only pause (pilot #1439).
+        if (Gate.CheckLimit() is { } held)
+        {
+            return $"the account is on its usage limit until {held.Resets:u}";
+        }
+        return Of(pr) is { } review ? await WhyNoFixerAsync(pr, review, cancellationToken) : "no review is known here";
+    }
+
     /// <summary>
     /// Why a fixer must not start on its own for this review, or null when one may: the guards <see cref="FixAfterPostAsync"/> keeps
     /// (an untracked repo, a flight's PR, a design question, the cap on rounds, a PR that is not the controller's own and has not

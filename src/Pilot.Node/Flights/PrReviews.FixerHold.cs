@@ -39,10 +39,13 @@ public sealed partial class PrReviews
     /// </summary>
     private bool FixerFinished(SessionRow s) => s.State switch
     {
-        SessionState.Ended => !FixerWaitsOnJob(s),
+        SessionState.Ended => !EndedNotDone(s) && !FixerWaitsOnJob(s),
         SessionState.Idle => !IdleNotDone(s) && !FixerWaitsOnJob(s),
         _ => false,
     };
+
+    /// <summary>An ended fixer whose last turn the API stopped (a usage limit, an error: <see cref="SessionRow.ApiError"/>) was paused, not finished (pilot #1439).</summary>
+    private static bool EndedNotDone(SessionRow s) => s.State == SessionState.Ended && s.ApiError is { Length: > 0 };
 
     /// <summary>An idle fixer that is not done: it has taken no first turn, or its last turn died on an API error or a usage-limit pause (pilot #1327).</summary>
     private static bool IdleNotDone(SessionRow s) => s.State == SessionState.Idle && (s.LastResponseAt is null || s.ApiError is { Length: > 0 });

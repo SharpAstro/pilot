@@ -174,6 +174,13 @@ public sealed partial class PrReviews
             {
                 return;
             }
+            // While the account is on its usage limit a fixer reads ended or idle because it is paused, not because it finished (pilot #1439: fixer
+            // 188caac8 was ended 'stopped on land' under a limit): nothing is ended, resumed or carded; the sweep looks again once the limit lifts.
+            // An ended one whose last turn the API stopped is paused too.
+            if (Gate.CheckLimit() is not null || sessions.Any(EndedNotDone))
+            {
+                return;
+            }
             // A second live fixer of the PR (one the row does not name) that is still working keeps the round open: EndFixerAsync stops every live fixer,
             // which mid-turn would cut it off. Looked at again next sweep, as the moved-head path does.
             if (LiveFixersOf(review).Any(l => !FixerFinished(l)))
@@ -199,7 +206,7 @@ public sealed partial class PrReviews
             // Ended on its own with the head unmoved: resumed once per fixer job before any card (pilot #1309). Only a second end, or a resume
             // that could not be delivered, falls through to the card.
             // A fixer a person or the watchtower stopped reads Ended too: waking it would undo the stop, so it goes straight to the card.
-            var stoppedOnPurpose = sessions.Any(s => Ledger?.Find([s.SessionId, s.Id, .. s.EarlierSessionIds ?? []]) is { EndReason: not null and not SessionEndReasons.Finished });
+            var stoppedOnPurpose = sessions.Any(s => Ledger?.Find([s.SessionId, s.Id, .. s.EarlierSessionIds ?? []]) is { EndReason: not null and not SessionEndReasons.Finished and not SessionEndReasons.Crashed });
             if (!stoppedOnPurpose && review.FixerJob is { } ended && !string.Equals(review.FixerResumedJob, ended, StringComparison.Ordinal) && ResumeFixer is { } resume)
             {
                 if (Of(PrRef.Parse($"{review.Repo}#{review.Number}")!) is { } latest)

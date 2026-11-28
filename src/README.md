@@ -627,7 +627,7 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   `FixRound`. That review is queued by the same green-checks path as any approve or comment; a changes verdict starts
   the next fixer with the round plus one and the new findings, and after round 3 (the same cap as a flight's review
   go-arounds) rings a `pr-fix-capped` card with the findings and a link instead of starting a fourth. A fixer whose
-  session ended with the head unmoved leaves a For-you `pr-fix-ended` card with **Fix it**, which resumes in the fixer's kept
+  session ended with the head unmoved (and not paused: while the account is on its usage limit, or when its last turn carries an API or usage-limit error, an ended or idle fixer is left alone and looked at again next sweep, and no review or fixer starts then, but waits with a Handled `pr-review-waiting` line naming the reset; a fixer the ledger records as crashed gets its one resume like a finished one, #1439) leaves a For-you `pr-fix-ended` card with **Fix it**, which resumes in the fixer's kept
   worktree when it holds work the PR lacks. When that work has commits and the PR is not from a fork, the card also offers
   **Push its commits** (`push-fix`): a plain fast-forward push of the worktree's HEAD to the PR's branch, then a review of the new
   head; it is refused when the PR's head moved (the work stays in the worktree). When git cannot read the kept worktree the card offers neither, only **Review the PR again**, since no fixer starts on a folder git cannot read. The node presses Fix it, never the push (unbuilt
