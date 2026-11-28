@@ -159,7 +159,7 @@ public sealed class BorrowedFixerWorkTests : PrFixTestsBase
         (await Run(Verbs.FixPr, "acme/widget#7", "person")).Error.ShouldNotBeNull().ShouldContain("se1-other-seven");
 
         Fixers.Length.ShouldBe(before);
-        var line = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixAuthorHoldsKind).ShouldHaveSingleItem();
+        var line = _state.Cards().Where(c => c.Kind == PrReviews.FixAuthorHoldsKind).ShouldHaveSingleItem();
         line.Bin.ShouldBe(CardBin.Handled);
         line.Detail.ShouldNotBeNull().ShouldContain("se1-other-seven");
         Row.FixLeftWorktree.ShouldBe(Other);
