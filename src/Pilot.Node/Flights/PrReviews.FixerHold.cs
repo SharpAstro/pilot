@@ -81,6 +81,13 @@ public sealed partial class PrReviews
     /// </summary>
     private string? FixWorktreeOf(PrReviewRow review, SessionRow? live)
     {
+        // The folder a fixer's work was kept in wins over the derived path: a borrowed holder is not at fix-slug-number (pilot #1439). The row's
+        // FixWorktree is where the fixer's session was started, so it is the same folder the session worked in; the session's Cwd below is only the
+        // last resort for a row that names neither.
+        if (review.FixLeftWorktree is { } leftIn && Directory.Exists(leftIn))
+        {
+            return leftIn;
+        }
         if (review.FixWorktree is { } named && Directory.Exists(named))
         {
             return named;
@@ -154,8 +161,9 @@ public sealed partial class PrReviews
         {
             return Held($"{review.Fixer ?? review.FixerJob} is its fixer, and its round is not settled yet");
         }
-        var worktree = review.FixWorktree ?? Path.Combine(review.ClonePath, ".claude", "worktrees", $"fix-{Slug(pr.Name)}-{pr.Number}");
-        if (review.FixWorktreeBorrowed == true)
+        var worktree = review.FixLeftWorktree ?? review.FixWorktree ?? Path.Combine(review.ClonePath, ".claude", "worktrees", $"fix-{Slug(pr.Name)}-{pr.Number}");
+        // A borrowed folder is read like an owned one once its fixer's work was kept (FixLeftWorktree); without that it is someone else's.
+        if (review.FixWorktreeBorrowed == true && review.FixLeftWorktree is null)
         {
             return null;
         }

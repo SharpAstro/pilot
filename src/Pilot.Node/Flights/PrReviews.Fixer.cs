@@ -580,6 +580,14 @@ public sealed partial class PrReviews
         var plane = $"fix-{name}-{pr.Number}";
         var worktree = Path.Combine(clone, ".claude", "worktrees", plane);
         var borrowed = false;
+        // The folder an earlier fixer left work in, when it is not this plane's own folder (a borrowed holder): continued in, never added over or
+        // removed (pilot #1439).
+        if (review.FixLeftWorktree is { } leftIn && !SamePath(leftIn, worktree) && Directory.Exists(leftIn))
+        {
+            worktree = leftIn;
+            plane = Path.GetFileName(Path.TrimEndingDirectorySeparator(leftIn));
+            borrowed = true;
+        }
         var detached = false;
         string? resumedWork = null;
         var holder = await HolderOfBranchAsync(clone, worktree, branch, cancellationToken);
@@ -652,7 +660,7 @@ public sealed partial class PrReviews
                 detached = true;
             }
         }
-        else
+        else if (!borrowed)
         {
             await planes.EnsureAsync(clone, worktree, branch, cancellationToken);
         }
@@ -661,7 +669,7 @@ public sealed partial class PrReviews
         var fixing = review with
         {
             Fixer = fixer, FixWorktree = worktree, FixRound = (review.FixRound ?? 0) + 1,
-            FixWorktreeBorrowed = borrowed ? true : null, FixDetached = detached ? true : null, FixResumedWork = resumedWork,
+            FixWorktreeBorrowed = borrowed ? true : null, FixDetached = detached ? true : null, FixResumedWork = resumedWork, FixLeftWorktree = null,
         };
         string job;
         var counting = new object();
