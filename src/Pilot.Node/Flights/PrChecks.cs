@@ -949,6 +949,15 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
                 {
                     state.CloseCard(open.Id, $"{flight.Code}'s hold is moving: {moving}", "node");
                 }
+                // A hold the node holds is still settled while it moves (its notes may all have an end, or its leg still wants planning):
+                // moving only spares the ring below, never the node's own settling.
+                if (holding.By is not { Length: > 0 } movingBy || movingBy == "node")
+                {
+                    if (legs is not null)
+                    {
+                        await legs.SettleNodeHoldAsync(flight.Code, holding.Since, cancellationToken);
+                    }
+                }
                 continue;
             }
             if (holder is not null && now - since < HoldingBound)
@@ -978,7 +987,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             var card = state.RaiseCard(CardBin.Ring, LegCommander.HoldingTimeoutKind, subject, $"{flight.Code}'s PR #{flight.PullRequest} is still on hold",
                 $"{holding.Reason}. Merging lands the PR at the reviewed head, notes and all; waiting keeps it on hold and asks again in {(int)HoldingBound.TotalMinutes} minutes.",
                 link: flight.PullRequestUrl,
-                summary: $"{flight.Code} has been on hold for {(int)HoldingBound.TotalMinutes} minutes because {why}: merge it now with its notes, or hold off and be asked again.");
+                summary: $"{flight.Code} has been on hold for {(int)HoldingBound.TotalMinutes} minutes with nothing moving it, because {why}: merge it now with its notes, or hold off and be asked again.");
             state.UpdateChoices(card.Id,
             [
                 new CardChoice { Label = "Clear the hold and merge", Verb = Verbs.Merge, Target = subject, Args = [head, legs?.Models.MergeMethod ?? "squash", LegCommander.MergeAsIs] },

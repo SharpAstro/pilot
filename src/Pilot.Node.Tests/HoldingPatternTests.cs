@@ -174,7 +174,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         card.Choices.Select(c => c.Label).ShouldBe(["Clear the hold and merge", "Keep waiting"]);
         // The golden card (#797): on hold, not "circled in a holding pattern"; the first line says what to do and why.
         card.Title.ShouldEndWith("is still on hold");
-        card.Summary.ShouldNotBeNull().ShouldContain("has been on hold for 30 minutes because ");
+        card.Summary.ShouldNotBeNull().ShouldContain("has been on hold for 30 minutes with nothing moving it, because ");
         card.Summary.ShouldContain("merge it now with its notes, or hold off and be asked again");
         _github.Merged.ShouldBeEmpty();
 
@@ -670,12 +670,13 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("56", Notes);
+        var reviewedAt = F(flight.Code).Review!.FinishedAt;
         var clock = new ManualTime(F(flight.Code).Holding!.Since);
         var checks = TimedChecks(clock, live: true);
         clock.Advance(TimeSpan.FromMinutes(120));
         LegPushedAndReviewRuns(flight, clock.GetUtcNow());
-        // The reviewer is not up: the review row is not yet Reviewing, the flight waits in admission.
-        _state.UpdateFlight(flight.Code, f => f with { Queued = InLine, Review = f.Review! with { State = ReviewState.Passed } });
+        // The reviewer is not up: the review row is still the earlier verdict (Passed, with the time it ended), the flight waits in admission.
+        _state.UpdateFlight(flight.Code, f => f with { Queued = InLine, Review = f.Review! with { State = ReviewState.Passed, FinishedAt = reviewedAt } });
 
         foreach (var minutes in new[] { 31, 60 })
         {
@@ -703,6 +704,30 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { State = ReviewState.Passed, FinishedAt = reviewEnded } });
 
         // The hold is long past the bound from Holding.Since and from the leg's end; only the review's end counts.
+        clock.Advance(TimeSpan.FromMinutes(29));
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+        Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind).Summary.ShouldNotBeNull().ShouldContain("nobody has cleared it");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task OnceTheLegEndedAndNothingMovesTheHoldTheBoundCountsFromTheLegsEndAlone()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("58", Notes);
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+        clock.Advance(TimeSpan.FromMinutes(120));
+        // The leg ended now; the review's own end (set when the hold began) and Holding.Since are both long past, and nothing runs.
+        var leg = _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg);
+        _state.PutLeg(leg with { State = LegState.Done, FinishedAt = clock.GetUtcNow() });
+
         clock.Advance(TimeSpan.FromMinutes(29));
         await checks.LookAsync(Ct);
         Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
