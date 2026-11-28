@@ -82,4 +82,49 @@ public sealed class NotesLegReportTests : ReviewTestsBase
         _state.Legs(flight.Code).ShouldNotContain(l => l.Name == $"{LegCommander.ReviewNotesLeg}-2");
         gate.SetResult();
     }
+
+    private static string RowsOf(string row) => "## Earlier points
+| Point | Answer | Where or why |
+|---|---|---|
+" + row + "
+";
+
+    [Theory]
+    [InlineData("4", "| R1.1 | deferred: another repo | SharpAstro/DIR.Lib: the change belongs there |")]
+    [InlineData("5", "| R1.1 | deferred: owner decision | only the owner can pick the name |")]
+    public async Task AFinishDoneWhoseOnlyRowIsADeferralIsDoneAndPlansNoSecondLeg(string issue, string row)
+    {
+        var (flight, leg, worker) = await NotesLegFlying(issue);
+        var gate = new TaskCompletionSource();
+        _workers.Hold = gate.Task;
+
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, leg.Name), worker, "done", RowsOf(row))).Error.ShouldBeNull();
+        _state.Legs(flight.Code).Single(l => l.Name == leg.Name).State.ShouldBe(LegState.Done);
+
+        var since = F(flight.Code).Holding?.Since ?? DateTimeOffset.UtcNow;
+        await _legs.SettleNodeHoldAsync(flight.Code, since, Ct);
+        _state.Legs(flight.Code).ShouldNotContain(l => l.Name == $"{LegCommander.ReviewNotesLeg}-2");
+        gate.SetResult();
+    }
+
+    [Fact]
+    public async Task TheDeferredRowsTheNodeWritesAreEndsTheParserReads()
+    {
+        var (flight, leg, worker) = await NotesLegFlying("6");
+        var refused = await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, leg.Name), worker, "done", "made the note");
+        var round = new ReviewRound { Round = 1, Verdict = ReviewState.Passed, Findings = Notes };
+
+        foreach (var text in new[] { leg.DoneWhen, refused.Error.ShouldNotBeNull() })
+        {
+            var rows = System.Text.RegularExpressions.Regex.Matches(text, @"`(\| R1\.1 \| deferred[^`]*)`").Select(m => m.Groups[1].Value).ToList();
+            rows.Count.ShouldBe(2, text);
+            foreach (var row in rows)
+            {
+                // The placeholders ("why", "owner/name: why") are filled as a worker would.
+                var filled = row.Replace("owner/name: why", "SharpAstro/DIR.Lib: why it waits").Replace("| why |", "| why it waits |");
+                ReviewPoints.ParseAnswers(RowsOf(filled)).Single().Reason.ShouldNotBeNull(row);
+                ReviewFollowUp.UnmadeNotes([round], [RowsOf(filled)]).ShouldBeEmpty(row);
+            }
+        }
+    }
 }

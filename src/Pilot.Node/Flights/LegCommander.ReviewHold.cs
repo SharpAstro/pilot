@@ -110,17 +110,13 @@ public sealed partial class LegCommander
         }
     }
 
-    /// <summary>
-    /// A flight holding for review notes that have no end gets no PR-ready card (pilot #1400): it had nothing for a person to press (the
-    /// merge is refused until each note has an end) and rang the repeat detector twice a round. The release of the hold raises the one card.
-    /// </summary>
     /// <summary>The not-blocking notes as points: the last passed round's points whose text is a note given, else a note with no id.</summary>
     private static IReadOnlyList<ReviewPoints.Point> NotePoints(FlightRow flight, IReadOnlyList<string> notes)
     {
         var known = flight.ReviewRounds is { Length: > 0 } rounds && rounds.OrderBy(r => r.Round).Last() is { Verdict: ReviewState.Passed } last
             ? ReviewPoints.Number(rounds).Where(p => p.Round == last.Round && !p.Blocking).ToList() : [];
         static string Plain(string t) => t.Trim().TrimStart('-', '*', ' ').ReplaceLineEndings(" ").Trim();
-        return [.. notes.Select(n => known.FirstOrDefault(p => Plain(p.Text) == Plain(n) || Plain(n).Contains(Plain(p.Text), StringComparison.Ordinal)) ?? new ReviewPoints.Point("", 0, 0, false, n))];
+        return [.. notes.Select(n => (known.FirstOrDefault(p => Plain(p.Text).Length > 0 && Plain(p.Text) == Plain(n)) ?? known.FirstOrDefault(p => Plain(p.Text).Length > 0 && Plain(n).Contains(Plain(p.Text), StringComparison.Ordinal))) ?? new ReviewPoints.Point("", 0, 0, false, n))];
     }
 
     /// <summary>
@@ -139,9 +135,13 @@ public sealed partial class LegCommander
             return null;
         }
         return $"{flight.Code}/{leg.Name} leaves {(missing.Count == 1 ? "a note" : "notes")} of its review without an end: {string.Join("; ", missing.Select(p => $"{p.Id}: {p.Text}"))}. "
-            + "Give each a row under a `## Earlier points` heading and finish again: `| " + missing[0].Id + " | addressed | file:line |` for a note made, or `| " + missing[0].Id + " | deferred | another repo: why |` (or `owner's decision: why`) for one that waits.";
+            + "Give each a row under a `## Earlier points` heading and finish again: `| " + missing[0].Id + " | addressed | file:line |` for a note made, or `| " + missing[0].Id + " | deferred: another repo | owner/name: why |` (or `| " + missing[0].Id + " | deferred: owner decision | why |`) for one that waits.";
     }
 
+    /// <summary>
+    /// A flight holding for review notes that have no end gets no PR-ready card (pilot #1400): it had nothing for a person to press (the
+    /// merge is refused until each note has an end) and rang the repeat detector twice a round. The release of the hold raises the one card.
+    /// </summary>
     private bool HoldsForNotes(FlightRow flight) => flight.Holding is not null && UnmadeNotesOf(flight) is { Count: > 0 };
 
     /// <summary>The PR-ready card's words: one place for the raise at a verdict and the raise at a hold's release.</summary>
@@ -313,7 +313,7 @@ public sealed partial class LegCommander
             {
                 // The flight is let go for the plan, as plan-leg refuses a flight with a call out (Dispose is safe twice).
                 call.Dispose();
-                await PlanOrRingForNotesAsync(flight, unmade, "no review-notes leg is making them", cancellationToken);
+                await PlanOrRingForNotesCoreAsync(flight, unmade, "no review-notes leg is making them", cancellationToken);
                 return false;
             }
             await ReleaseNotesMadeAsync(flight, "every note has an end, so the node released the hold", cancellationToken);
@@ -346,6 +346,12 @@ public sealed partial class LegCommander
         {
             return;
         }
+        await PlanOrRingForNotesCoreAsync(flight, unmade, why, cancellationToken);
+    }
+
+    /// <summary>The plan or ring of <see cref="PlanOrRingForNotesAsync"/> once the caller has checked that no fresh review is due (one git run per look).</summary>
+    private async Task PlanOrRingForNotesCoreAsync(FlightRow flight, IReadOnlyList<ReviewPoints.Point> unmade, string why, CancellationToken cancellationToken)
+    {
         var subject = Verbs.FlightTarget(flight.Code);
         var onWay = state.Legs(flight.Code).Any(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) && l.State is LegState.Planned or LegState.Flying);
         if (onWay)

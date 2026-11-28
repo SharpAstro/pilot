@@ -19,9 +19,14 @@ public sealed partial class LegCommander
     /// A race, not a launcher failure: the earlier review row stays, what the replaced reviewer held is let go, and the next look
     /// (ReviewUnreadHeadAsync, or Due) starts the reviewer again once the change has settled. Returns the start's refusal.
     /// </summary>
-    private string RaceDropped(FlightRow flight, string reviewer, string subject, ReviewerReplacement? replacement)
+    private string RaceDropped(FlightRow flight, string reviewer, string subject, ReviewerReplacement? replacement, string? before)
     {
         NoReplacementComes(replacement);
+        // A row still Reviewing for the reviewer the start stopped has no reviewer left: clearing it lets the next look start one.
+        if (state.Flights().FirstOrDefault(f => f.Code == flight.Code) is { Review: { State: ReviewState.Reviewing } row } cur && row.ReviewerJob == before)
+        {
+            state.PutFlight(cur with { Review = null });
+        }
         state.RaiseCard(CardBin.Handled, ReviewStartRetriedKind, subject, $"{flight.Code}'s review start is retried",
             $"{flight.Code} changed while {reviewer} was being started, so that start was dropped; the earlier review stays as it was and the reviewer is started again once the change settles");
         return $"{flight.Code} changed while {reviewer} was being started";

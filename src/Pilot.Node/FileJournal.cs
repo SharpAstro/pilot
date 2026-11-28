@@ -100,6 +100,8 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// stop of the CI red clock after a queue wait, so the clock counts as it did before; nothing breaks, so there is no reason to refuse the store.
     /// Not bumped for pushedHead and pushedAt on a flight (#1407): both are nullable, and an older node that drops them when it compacts the snapshot only loses the
     /// evidence that a merge-queue removal predates the PR's head, so it judges a removal as it did before; nothing breaks, so there is no reason to refuse the store.
+    /// Not bumped for <c>removedNotes</c> on a flight's holding (#1408): it is nullable, and an older node that drops it when it compacts the snapshot only forgets which notes the
+    /// owner took the review-notes leg out for, so the hold would plan that leg once more for them; nothing breaks, so there is no reason to refuse the store.
     /// </remarks>
     public const int StoreContract = 15;
 
