@@ -42,6 +42,7 @@ public sealed class CheckExpectedTests : ReviewTestsBase
         F(flight.Code).MergeWhenGreen.ShouldNotBeNull();
         Refused().ShouldBeEmpty();
         _github.Merged.ShouldBeEmpty();
+        _state.Decisions(flight.Code, DecisionKinds.Merge).ShouldHaveSingleItem().Choice.ShouldBe("Arm the merge");
 
         _github.OnCall = null;
         _github.MergeAnswers = null;
@@ -76,5 +77,38 @@ public sealed class CheckExpectedTests : ReviewTestsBase
         var card = Refused().ShouldHaveSingleItem();
         card.Bin.ShouldBe(CardBin.Ring);
         card.Detail.ShouldNotBeNull().ShouldContain("Required status check gate is expected");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AnExpectedCheckWithNoChecksAtAllIsNotArmedForGoodAndRingsAtTheThirdTry()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var (_, _) = await Passed("63");
+        _github.MergeAnswers = Expected;
+        // The checks list is empty from the first merge on: the fresh read after the refusal is null, which is no check, not a running one.
+        _github.OnCall = call =>
+        {
+            if (call == nameof(IGitHub.MergeAsync))
+            {
+                _github.Checks = null;
+            }
+            return Task.CompletedTask;
+        };
+        var clock = new ShiftedClock();
+        var checks = Checks(clock);
+
+        await checks.LookAsync(Ct);
+        Refused().ShouldBeEmpty();
+
+        clock.Advance(PrChecks.PassingBackoff[0] + TimeSpan.FromSeconds(1));
+        await checks.LookAsync(Ct);
+        Refused().ShouldBeEmpty();
+
+        clock.Advance(PrChecks.PassingBackoff[1] + TimeSpan.FromSeconds(1));
+        await checks.LookAsync(Ct);
+
+        Refused().ShouldHaveSingleItem().Bin.ShouldBe(CardBin.Ring);
     }
 }

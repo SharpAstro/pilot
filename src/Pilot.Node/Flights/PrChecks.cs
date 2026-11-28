@@ -336,6 +336,12 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
                 legs.EndLeftQueue(flight.Code, $"the node took #{number} out of the merge queue to push new commits");
                 continue;
             }
+            // A removal at or before the node's push of this head belongs to an earlier head (#1407): nothing is done at the new head.
+            if (queue.RemovedAt is { } earlier && legs?.RemovalPredatesHead(flight.Code, queue.Head, earlier) == true)
+            {
+                legs.EndLeftQueue(flight.Code, $"GitHub's removal of #{number} from the merge queue was an earlier head's, not {CommitRefs.Short(queue.Head)}'s", queue.Head);
+                continue;
+            }
             // GitHub's queue let it go unmerged: its merge entry ends, and the repo's later entries move up. Merge asks it again.
             if (queue.RemovedAt is not null && !string.Equals(queue.RemovedReason, "merged", StringComparison.OrdinalIgnoreCase))
             {
@@ -941,7 +947,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             // A hold a leg makes the fixes of is covered by that leg's own watch while it flies: no timeout rings for it. A leg still Planned is
             // given HoldingBound to be started, and a hold it never started (nothing flies it) rings like any other hold.
             var holder = holding.By is { Length: > 0 } by && by != "node" ? state.Legs(flight.Code).FirstOrDefault(l => l.Name == by && l.State is LegState.Flying or LegState.Planned) : null;
-            if (holder is { State: LegState.Flying } || (holder is not null && now - holding.Since < HoldingBound))
+            if (holder is { State: LegState.Flying } || (holder is not null && (now - holding.Since < HoldingBound || legs?.GitHubPauseOf(flight.Code) is { } pause && now < pause)))
             {
                 continue;
             }
@@ -955,7 +961,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             }
             // The bound counts from the review. The head is the open PR-ready card's; a card the node closed for a leg wait (PIL1294) leaves
             // the reviewed head on the flight's review. A card a person dismissed rings nothing, as before.
-            if (now - holding.Since < HoldingBound
+            if (now - (legs?.GitHubPauseOf(flight.Code) is { } paused && paused > holding.Since ? paused : holding.Since) < HoldingBound
                 || cards.Any(c => c.Subject == subject)
                 || (_holdingRung.TryGetValue(key, out var rung) && now - rung < HoldingBound)
                 || HoldingHead(subject, flight) is not { } head)
@@ -1026,7 +1032,8 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
                     // A PR the merge queue holds, or let go unmerged, is LookAtQueuesAsync's (queued, or its drop handled): no new merge card.
                     var queue = await github.MergeQueueAsync(flight.RepoPath, flight.PullRequest!.Value, cancellationToken);
                     if (queue is { State: "OPEN" } && (queue.Queued
-                        || (queue.RemovedAt is not null && !string.Equals(queue.RemovedReason, "merged", StringComparison.OrdinalIgnoreCase))))
+                        || (queue.RemovedAt is { } removed && !string.Equals(queue.RemovedReason, "merged", StringComparison.OrdinalIgnoreCase)
+                            && !legs.RemovalPredatesHead(flight.Code, pr.Head, removed))))
                     {
                         // The queue answered, so the restore is no longer failing: a Ring card for it must not linger while the PR is queued (#1338).
                         _restoreFailing.Remove(flight.Code);

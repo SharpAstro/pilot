@@ -20,6 +20,9 @@ public sealed partial class LegCommander
     // The step each flight's advance was refused once: one miss rings nothing and the next sweep tries again; a second miss of the same step rings.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _missedOnce = new(StringComparer.Ordinal);
 
+    /// <summary>The end of the pause GitHub's rate limit put on a flight's next step (or its review-notes plan), kept until the step has run, even once the time has passed; null when none.</summary>
+    public DateTimeOffset? GitHubPauseOf(string code) => _stepHeldUntil.TryGetValue(code, out var until) ? until : null;
+
     // When each flight's next step may be asked again after GitHub's rate limit refused it (the limit's reset, or UnknownReset past then when unknown).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _stepHeldUntil = new(StringComparer.Ordinal);
 
@@ -193,7 +196,6 @@ public sealed partial class LegCommander
             {
                 return;
             }
-            _stepHeldUntil.TryRemove(current.Code, out _);
         }
         // An open that conflicted was put to a worker (ResolveConflictAsync) and is not tried again at the same plane head and base head: it
         // would only conflict again. Once the worker has merged the base and pushed, or the base moves, the sweep opens the PR itself.
@@ -330,6 +332,14 @@ public sealed partial class LegCommander
         {
             return true;
         }
+        // A push GitHub's pause refused waits for the pause end by itself, on the clock a refused next step uses: no miss, no latch, no card (PIL1438).
+        if (_stepHeldUntil.TryGetValue(current.Code, out var heldUntil))
+        {
+            if (time.GetUtcNow() < heldUntil)
+            {
+                return false;
+            }
+        }
         // The sweep holds no lock, so git is asked plainly here.
         var head = await git.RunAsync(["rev-parse", "HEAD"], current.Worktree, cancellationToken);
         var planeHead = head.Ok && head.Output.Trim() is { Length: > 0 } sha ? sha : current.GitHubHead;
@@ -351,6 +361,13 @@ public sealed partial class LegCommander
         if (result.Ok)
         {
             _missedOnce.TryRemove(current.Code, out _);
+            _stepHeldUntil.TryRemove(current.Code, out _);
+            return false;
+        }
+        if (result.Way == RefusalWays.RateLimited)
+        {
+            var at = time.GetUtcNow();
+            _stepHeldUntil[current.Code] = result.RateLimitResetAt is { } reset && reset > at ? reset : at + GhBudget.UnknownReset;
             return false;
         }
         // A push that met a merged PR was answered by the push itself: the commits go to a follow-up PR, and a start offered again would

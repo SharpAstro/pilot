@@ -13,9 +13,8 @@ public sealed class UnreadChecksTests : ReviewTestsBase
 {
     private const string NoChecks = "no checks reported on the 'flight/x' branch";
 
-    [Theory]
-    [InlineData("[]")]
-    public void AnEmptyArrayIsNoChecks(string json) => GhCli.ParseChecks(json).ShouldBeNull();
+    [Fact]
+    public void AnEmptyArrayIsNoChecks() => GhCli.ParseChecks("[]").ShouldBeNull();
 
     [Fact]
     public void GhsOwnNoChecksAnswerIsNoChecks() => GhCli.ParseChecks("", NoChecks).ShouldBeNull();
@@ -61,6 +60,7 @@ public sealed class UnreadChecksTests : ReviewTestsBase
         _github.Merged.ShouldBeEmpty();
         _state.Cards().Any(c => c.Kind == PrChecks.NodeMergeRefused).ShouldBeFalse();
         _state.Merges().ShouldBeEmpty();
+        _state.Decisions(flight.Code, DecisionKinds.Merge).ShouldBeEmpty();
         foreach (var card in _state.Cards())
         {
             card.Choices.Any(c => c.Status == ChecksSummary.UnreadStatus).ShouldBeFalse();
@@ -70,7 +70,7 @@ public sealed class UnreadChecksTests : ReviewTestsBase
         await checks.LookAsync(Ct);
 
         _github.Merged.ShouldNotBeEmpty();
-        flight.Code.ShouldNotBeNull();
+        _state.Decisions(flight.Code, DecisionKinds.Merge).ShouldHaveSingleItem();
     }
 
     [Fact]
