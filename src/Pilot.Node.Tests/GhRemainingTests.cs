@@ -26,11 +26,13 @@ public sealed class GhRemainingTests
     {
         public Rig()
         {
-            Clock = new Clock(T0.AddMinutes(15).AddSeconds(1));
+            Clock = new Clock(T0.AddMinutes(1));
             Counter = new GhCallCounter(Clock);
             Budget = new GhBudget(Clock);
             Log = new GhCallLog(Counter, Lines.Add, Clock, _ => Task.FromResult(Reader?.Invoke(Budget) ?? false), Budget);
         }
+
+        public static DateTimeOffset NextEdge(DateTimeOffset now) => new DateTimeOffset((now.UtcTicks / GhCallCounter.Window.Ticks + 1) * GhCallCounter.Window.Ticks, TimeSpan.Zero).AddSeconds(1);
 
         public Clock Clock { get; }
         public GhCallCounter Counter { get; }
@@ -48,7 +50,7 @@ public sealed class GhRemainingTests
             {
                 Counter.Record(["pr", "view"], "PrChecks.LookAsync");
             }
-            Clock.Now = Clock.Now.AddMinutes(15);
+            Clock.Now = NextEdge(Clock.Now);
             Reader = reader;
             await Log.RollOnceAsync(Ct);
         }
@@ -65,10 +67,7 @@ public sealed class GhRemainingTests
     {
         var rig = new Rig();
         // The first edge has only itself to say: no spent figure with no earlier reading.
-        rig.Counter.Record(["pr", "view"], "PrChecks.LookAsync");
-        rig.Reader = Says(4000, Reset);
-        rig.Clock.Now = T0.AddMinutes(15).AddSeconds(1);
-        await rig.Log.RollOnceAsync(Ct);
+        await rig.Edge(1, Says(4000, Reset));
 
         rig.Lines.ShouldHaveSingleItem().ShouldEndWith("GitHub: 4000/5000 left, reset 11:00Z");
     }
@@ -77,8 +76,7 @@ public sealed class GhRemainingTests
     public async Task TheSpentFigureIsTheDropAcrossTheWindowBesideTheNodesOwnPoints()
     {
         var rig = new Rig();
-        rig.Reader = Says(4000, Reset);
-        await rig.Log.RollOnceAsync(Ct);
+        await rig.Edge(0, Says(4000, Reset));
         rig.Lines.Clear();
 
         await rig.Edge(3, Says(3900, Reset));
@@ -91,8 +89,7 @@ public sealed class GhRemainingTests
     public async Task AResetInsideTheWindowIsSaidAndNoSpentFigureIsGuessed()
     {
         var rig = new Rig();
-        rig.Reader = Says(200, Reset);
-        await rig.Log.RollOnceAsync(Ct);
+        await rig.Edge(0, Says(200, Reset));
         rig.Lines.Clear();
 
         await rig.Edge(2, Says(4990, Reset.AddHours(1)));
@@ -106,9 +103,7 @@ public sealed class GhRemainingTests
     public async Task AnUnreadableGitHubIsSaidInTheLineAndTheWindowStillRolls()
     {
         var rig = new Rig();
-        rig.Counter.Record(["pr", "view"], "PrChecks.LookAsync");
-        rig.Reader = _ => false;
-        await rig.Log.RollOnceAsync(Ct);
+        await rig.Edge(1, _ => false);
 
         var line = rig.Lines.ShouldHaveSingleItem();
         line.ShouldStartWith("gh calls 2026-11-23 10:00Z (15 min): 1 calls");
@@ -118,11 +113,12 @@ public sealed class GhRemainingTests
     [Fact]
     public async Task AReaderThatThrowsSaysSoAndTheWindowStillRolls()
     {
-        var clock = new Clock(T0.AddMinutes(15).AddSeconds(1));
+        var clock = new Clock(T0.AddMinutes(1));
         var counter = new GhCallCounter(clock);
         var lines = new List<string>();
         var log = new GhCallLog(counter, lines.Add, clock, _ => throw new InvalidOperationException("gh timed out"), new GhBudget(clock));
         counter.Record(["pr", "view"], "PrChecks.LookAsync");
+        clock.Now = T0.AddMinutes(15).AddSeconds(1);
 
         await log.RollOnceAsync(Ct);
 
@@ -147,8 +143,7 @@ public sealed class GhRemainingTests
     public async Task AWindowTheNodeCountedNothingInStillSaysWhatGitHubCounted()
     {
         var rig = new Rig();
-        rig.Reader = Says(4000, Reset);
-        await rig.Log.RollOnceAsync(Ct);
+        await rig.Edge(0, Says(4000, Reset));
         rig.Lines.Clear();
 
         await rig.Edge(0, Says(3800, Reset));
