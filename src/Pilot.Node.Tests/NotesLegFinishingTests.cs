@@ -58,7 +58,11 @@ public sealed class NotesLegFinishingTests : ReviewTestsBase
         await Started(_legs, flight.Code);
         var worker = _state.Legs(flight.Code).Single(l => l.Name == notesLeg.Name).Worker!;
         CommitNote(flight);
-        (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, notesLeg.Name), worker, "1")).Ok.ShouldBeTrue();
+        // Every step the node planned for the leg is ticked, as a worker does before it finishes.
+        for (var step = 1; step <= _state.Legs(flight.Code).Single(l => l.Name == notesLeg.Name).Checklist.Length; step++)
+        {
+            (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, notesLeg.Name), worker, step.ToString())).Ok.ShouldBeTrue();
+        }
         var legs = NotesLegs(flight.Code);
 
         // The reviewer's start is out and held: the leg is recorded done before the review of its head is up.
