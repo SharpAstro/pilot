@@ -415,18 +415,20 @@ public sealed partial class LegCommander
                 }
                 else
                 {
-                var fixer = await PlanReviewNotesLegAsync(flight, notes, cancellationToken);
-                if (fixer is not null)
-                {
-                    // The hold waits on the leg that makes the notes, never on a watchtower that may not be running (PIL815).
-                    HoldForLeg(flight.Code, fixer);
-                    RaiseReviewNotes(FlightOf(command.Target), notes, fixer);
-                }
-                else if (UnmadeNotesOf(FlightOf(command.Target)) is { Count: > 0 } unmade)
-                {
-                    // No leg could be planned (a node that does not advance): the notes ring as notes-unmade.
-                    await PlanOrRingForNotesAsync(FlightOf(command.Target), unmade, "no review-notes leg could be planned", cancellationToken);
-                }
+                    // GitHub's pause kept the plan (paused): nothing rings and nothing holds for a leg, the hold's next look past the pause end
+                    // plans it (PIL1438).
+                    var (fixer, paused) = await PlanReviewNotesLegAsync(flight, notes, cancellationToken);
+                    if (!paused && fixer is not null)
+                    {
+                        // The hold waits on the leg that makes the notes, never on a watchtower that may not be running (PIL815).
+                        HoldForLeg(flight.Code, fixer);
+                        RaiseReviewNotes(FlightOf(command.Target), notes, fixer);
+                    }
+                    else if (!paused && UnmadeNotesOf(FlightOf(command.Target)) is { Count: > 0 } unmade)
+                    {
+                        // No leg could be planned (a node that does not advance): the notes ring as notes-unmade.
+                        await PlanOrRingForNotesAsync(FlightOf(command.Target), unmade, "no review-notes leg could be planned", cancellationToken);
+                    }
                 }
             }
         }
@@ -670,60 +672,6 @@ public sealed partial class LegCommander
             new CardChoice { Label = "Clear the hold, notes unmade", Verb = Verbs.Clear, Target = Verbs.FlightTarget(flight.Code), Args = ["the owner's word, given on the review-notes-cap card"] },
             new CardChoice { Label = "Leave it for now", Verb = Verbs.Dismiss, Target = Verbs.CardTarget(card.Id), Args = ["the owner plans the next leg by hand"] },
         ]);
-    }
-
-    /// <summary>
-    /// A pass with notes plans a review-notes leg by the same path as leg plan: one checklist item per note and a
-    /// commit step, the check of the flight's last leg so the rerun covers the same build. The sweep starts it as any planned leg.
-    /// Planned while the review is Passed and a PR is open: plan-leg has no guard against either (more work on a flight whose merge
-    /// is armed takes the merge back), so nothing is bypassed. No second leg is planned while one is planned or flying.
-    /// Returns the leg's name, or null when none was planned (the node does not advance, or past <see cref="MaxReviewNotesLegs"/>).
-    /// </summary>
-    private async Task<string?> PlanReviewNotesLegAsync(FlightRow flight, IReadOnlyList<string> notes, CancellationToken cancellationToken)
-    {
-        // Advances is on for every real node: planning the leg is pilot's normal behaviour (#1271).
-        if (!Models.Advances)
-        {
-            return null;
-        }
-        var legs = state.Legs(flight.Code);
-        if (legs.FirstOrDefault(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) && l.State is LegState.Planned or LegState.Flying) is { } onWay)
-        {
-            return onWay.Name;
-        }
-        var taken = legs.Count(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal));
-        // The cap holds on every path that plans one, the hold's grace and release included, not only a verdict's: PIL1252 reached
-        // review-notes-12 with the cap at 3, each extra leg planned by the hold after the cap had rung. Past it the owner plans by hand.
-        if (taken >= MaxReviewNotesLegs)
-        {
-            return null;
-        }
-        var name = taken == 0 ? ReviewNotesLeg : $"{ReviewNotesLeg}-{taken + 1}";
-        var clean = notes.Select(n => n.Trim().TrimStart('-', '*', ' ').ReplaceLineEndings(" ")).Where(n => n.Length > 0).ToList();
-        var args = new List<string>
-        {
-            $"name={name}",
-            // Make them, not defer them: "larger than the flight" turned most notes into follow-up issues nobody picked up (65 open in pilot
-            // on 2026-11-21; the owner: "I want the fixer to just fix things instead of saying these 4 things need to be done later").
-            "goal=make every one of the review's not-blocking notes in this flight",
-            $"done-when=Each of the review's not-blocking notes is made in a commit: {string.Join("; ", clean)}. A note waits only when its change belongs in another repo or is a decision only the owner can make; size is no reason, so a test, a rename, a comment, a doc line or a refactor is made here. A note that waits is reported in the leg's report under ## Earlier points as deferred, with its reason (another repo, or the owner's decision), and needs no commit. The check passes.",
-        };
-        if (legs.OrderBy(l => l.Order).LastOrDefault(l => l.Check is not null)?.Check is { } check)
-        {
-            args.Add($"check={check}");
-        }
-        args.AddRange(clean.Select(n => $"item={n}"));
-        args.Add("item=Commit the changes with a message that names the notes");
-        try
-        {
-            await PlanAsync(new CommandRequest { Verb = Verbs.PlanLeg, Target = Verbs.FlightTarget(flight.Code), Who = "node", Args = [.. args] }, cancellationToken);
-            return name;
-        }
-        catch (FlightException ex)
-        {
-            await Error.WriteLineAsync($"review: {flight.Code}'s review-notes leg was not planned, the watchtower is told instead: {ex.Message}");
-            return null;
-        }
     }
 
     // The sentence an earlier release put on a holding flight's PR-ready card. Nothing adds it now (a holding flight gets no such card, #1400);

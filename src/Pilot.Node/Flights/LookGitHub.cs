@@ -258,6 +258,7 @@ internal sealed class LookGitHub(IGitHub inner, PrPollSchedule? schedule = null)
     public Task<MergedPullRequest[]?> MergedPullRequestsAsync(string repoPath, int limit, CancellationToken cancellationToken) => inner.MergedPullRequestsAsync(repoPath, limit, cancellationToken);
     public Task<WorkflowRun[]> WorkflowRunsAsync(string repoPath, string commit, CancellationToken cancellationToken) => inner.WorkflowRunsAsync(repoPath, commit, cancellationToken);
     public Task<CiRun[]> CiRunsAsync(string repoPath, string branch, CancellationToken cancellationToken) => inner.CiRunsAsync(repoPath, branch, cancellationToken);
+    public Task<bool?> AutoMergeSettingAsync(string repoPath, CancellationToken cancellationToken) => inner.AutoMergeSettingAsync(repoPath, cancellationToken);
     public Task<bool> AutoMergeAllowedAsync(string repoPath, CancellationToken cancellationToken) => inner.AutoMergeAllowedAsync(repoPath, cancellationToken);
     public Task<AllowedMergeMethods?> AllowedMergeMethodsAsync(string repoPath, CancellationToken cancellationToken) => inner.AllowedMergeMethodsAsync(repoPath, cancellationToken);
     public Task<bool> BranchUnprotectedAsync(string repoPath, string branch, CancellationToken cancellationToken) => inner.BranchUnprotectedAsync(repoPath, branch, cancellationToken);
