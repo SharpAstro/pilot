@@ -96,6 +96,9 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     /// <summary>The planner this node started for a flight (by flight code): its job and when, for one the session listing never shows; the node sets it.</summary>
     public Func<string, (string Job, DateTimeOffset At)?> StartedPlanner { get; set; } = _ => null;
 
+    /// <summary>Whether the 5-hour start gate holds a flight's planner start, and since when and why; the node sets it. Held is a wait, not a stall (PIL1190).</summary>
+    public Func<string, (DateTimeOffset Since, string Why)?> PlannerGateHeld { get; set; } = _ => null;
+
     /// <summary>Stops a flight's planner (claude stop), forgets it, and starts a fresh one in its place; the node sets it. Throws when the start is refused.</summary>
     public Func<string, CancellationToken, Task> RestartPlanner { get; set; } = (_, _) => Task.CompletedTask;
 
@@ -1373,6 +1376,15 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     // Each flight's planner stalls the node has acted on, as _reviewStalls: an idle planner told once, a gone one replaced once, then rung.
     private readonly Dictionary<string, (int Tries, DateTimeOffset At)> _planStalls = new(StringComparer.Ordinal);
 
+    /// <summary>What the node did about a planner-less flight's stall so far (told the idle planner, started a fresh one, was refused), for the Ring's detail.</summary>
+    private readonly Dictionary<string, List<string>> _planActs = new(StringComparer.Ordinal);
+
+    // The act said of a fresh planner whose start the gate held, admission queued or a lock kept waiting; dropped once a planner is listed (PIL1190).
+    private const string HeldAct = "asked for a fresh planner, and its start is held: ";
+
+    // The planner situation (job) a flight's plan-stalled ring was last raised for: the ring is not raised again for the same one.
+    private readonly Dictionary<string, string> _planRung = new(StringComparer.Ordinal);
+
     // Each flight's planners that never took a first turn: one is started once more, the second rings.
     private readonly Dictionary<string, int> _noFirstTurn = new(StringComparer.Ordinal);
 
@@ -1517,7 +1529,13 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
             var planner = sessions.Where(s => s.Role == SessionRole.Planner && s.Flight == flight.Code).MaxBy(s => s.StartedAt);
             if (planner is { State: SessionState.Working })
             {
+                _planRung.Remove(subject);
                 state.CloseCardsAbout(subject, "planning again", PlanStalled);
+            }
+            // A live planner is listed, so a start the node found held has been let go: a later ring no longer says it is held.
+            if (planner is { Gone: false, State: SessionState.Working or SessionState.Idle or SessionState.Waiting } && _planActs.TryGetValue(subject, out var heldActs))
+            {
+                heldActs.RemoveAll(a => a.StartsWith(HeldAct, StringComparison.Ordinal));
             }
             if (planner is { State: SessionState.Working or SessionState.Idle or SessionState.Waiting, Gone: false }
                 && (planner.ContextTokens > 0 || planner.LastResponseAt is not null))
@@ -1536,11 +1554,19 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
                 state.CloseCardsAbout(subject, "its planner waits for admission", PlanStalled);
                 continue;
             }
+            // Its planner start is held by the 5-hour gate: waiting, not stalled; the clock starts when the gate lets it go.
+            if (PlannerGateHeld(flight.Code) is { } gateHeld)
+            {
+                state.CloseCardsAbout(subject, $"{gateHeld.Why} (since {gateHeld.Since.ToLocalTime():HH:mm})", PlanStalled);
+                continue;
+            }
             // A planner that never took a turn: telling it to finish is pointless, so this comes before the idle ladder.
             var started = StartedPlanner(flight.Code);
-            DateTimeOffset? neverSince = planner is not null && NoTurnYet(planner)
-                ? planner.StartedAt
-                : planner is null && started is { } known ? known.At : null;
+            // A start is pending only while no listed planner row carries the started job's id (by identity, not by comparing clocks; PIL1190).
+            var pending = started is { } fresh && !sessions.Any(r => r.Role == SessionRole.Planner && r.Flight == flight.Code && r.Id == fresh.Job);
+            DateTimeOffset? neverSince = pending
+                ? started!.Value.At
+                : planner is not null && NoTurnYet(planner) ? planner.StartedAt : null;
             var plannerJob = planner?.Id ?? started?.Job ?? "unknown";
             if (neverSince is { } begun && _noFirstTurn.GetValueOrDefault(subject) < 2 && RedoNow(subject, plannerJob, begun, now))
             {
@@ -1607,9 +1633,15 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
                 state.CloseCardsAbout(subject, "its planner waits on its own job", PlanStalled);
                 continue;
             }
-            string? why = planner switch
+            // The no-planner clock starts when the flight could first plan: not while its plan waited in admission.
+            var clock = flight.CreatedAt;
+            if (flight.AdmittedAt is { } admitted && admitted > clock)
             {
-                null when now - flight.CreatedAt > PlanGrace => $"it has had no legs and no planner for {Ago(now, flight.CreatedAt)}",
+                clock = admitted;
+            }
+            string? why = pending ? null : planner switch
+            {
+                null when now - clock > PlanGrace => $"it has had no legs and no planner for {Ago(now, clock)}",
                 null => null,
                 { State: SessionState.Working or SessionState.Waiting } => null,
                 { State: SessionState.Failed } => "its planner failed before planning any legs",
@@ -1619,6 +1651,11 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
                 _ => null,
             };
             if (why is null)
+            {
+                continue;
+            }
+            // Rung already for this planner situation: an answered ring whose replan is held or queued is not raised again; a new planner start is a new situation.
+            if (_planRung.TryGetValue(subject, out var rungFor) && rungFor == plannerJob)
             {
                 continue;
             }
@@ -1635,6 +1672,7 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
                 var told = await SayAsync(planner!.Id, $"You stopped before {flight.Code} has any legs. Finish the plan now: plan each leg and hand them in with the planned command your brief names; if the flight looks like part of another, say so with the overlap command.", cancellationToken);
                 if (told.Ok)
                 {
+                    PlanActed(subject, "told the idle planner to finish");
                     state.RaiseCard(CardBin.Handled, PlanStalled, subject, $"{flight.Code}'s planner was told to hand in its legs", why);
                     continue;
                 }
@@ -1645,13 +1683,31 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
             {
                 _planStalls[subject] = (2, now);
                 var restarted = await run(new CommandRequest { Verb = Verbs.PlanFlight, Target = subject, Who = Who }, cancellationToken);
+                // A start the gate held, admission queued or a lock kept waiting answers Ok, but no planner started: a wait, not a fresh
+                // planner (PIL1190). The gate's hold is in memory, so after a node restart this plan-flight is where it first shows.
+                if (restarted.Ok && HeldStart(flight.Code, restarted) is { } waits)
+                {
+                    // Held by the gate or queued by admission, it is not the ladder's fresh-planner step: the sweeps pass a held or queued planner
+                    // by, and the one started at the release is still told to finish before a ring. A command a lock keeps waiting starts its
+                    // planner by itself once the lock is free, so it keeps the step and its pacing, and the next sweep does not ask again.
+                    if (restarted.Waiting is null)
+                    {
+                        _planStalls[subject] = (tries, now);
+                    }
+                    PlanActed(subject, HeldAct + waits);
+                    continue;
+                }
                 if (restarted.Ok)
                 {
+                    PlanActed(subject, planner is null ? "started a planner" : "started a fresh planner");
                     state.RaiseCard(CardBin.Handled, PlanStalled, subject, $"{flight.Code}'s planner started afresh", why);
                     continue;
                 }
+                PlanActed(subject, $"asked for a fresh planner and was refused: {restarted.Error ?? "no reason given"}");
             }
-            state.RaiseCard(CardBin.Ring, PlanStalled, subject, $"{flight.Code} has no legs and its planning stalled: {why}", "the node told or replaced the planner once and it still has not handed in legs",
+            _planRung[subject] = plannerJob;
+            var did = _planActs.TryGetValue(subject, out var acts) && acts.Count > 0 ? string.Join("; ", acts) : "did nothing to its planner";
+            state.RaiseCard(CardBin.Ring, PlanStalled, subject, $"{flight.Code} has no legs and its planning stalled: {why}", $"the node {did}, and the flight still has no legs",
                 idle
                     ? [new CardChoice { Label = $"Tell {flight.Code}'s planner to finish", Verb = Verbs.Say, Target = Verbs.SessionTarget(planner!.Id), Args = [$"Finish {flight.Code}'s plan now: plan its legs and hand them in."] }]
                     : [new CardChoice { Label = $"Plan {flight.Code} again", Verb = Verbs.PlanFlight, Target = subject }]);
@@ -1660,12 +1716,27 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
         foreach (var subject in _planStalls.Keys.Where(k => !unplanned.Contains(k)).ToArray())
         {
             _planStalls.Remove(subject);
+            _planActs.Remove(subject);
+            _planRung.Remove(subject);
             state.CloseCardsAbout(subject, "it has legs now", PlanStalled);
         }
         foreach (var subject in _noFirstTurn.Keys.Where(k => !unplanned.Contains(k)).ToArray())
         {
             _noFirstTurn.Remove(subject);
         }
+    }
+
+    // Why a plan-flight that answered Ok started no planner: the start gate holds it, the command waits for a lock, or admission queued it; null when it started.
+    private string? HeldStart(string code, CommandResult answer) =>
+        PlannerGateHeld(code)?.Why ?? answer.Waiting ?? state.Flights().FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase))?.Queued;
+
+    private void PlanActed(string subject, string what)
+    {
+        if (!_planActs.TryGetValue(subject, out var acts))
+        {
+            _planActs[subject] = acts = [];
+        }
+        acts.Add(what);
     }
 
     /// <summary>What an idle worker is told: its leg is not finished, and the two ways to finish it.</summary>
