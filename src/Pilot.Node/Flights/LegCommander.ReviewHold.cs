@@ -360,10 +360,21 @@ public sealed partial class LegCommander
             HoldForLeg(flight.Code, state.Legs(flight.Code).First(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) && l.State is LegState.Planned or LegState.Flying).Name);
             return;
         }
+        // GitHub's pause holds the plan: it is not asked again before the pause end, and nothing rings (PIL1438).
+        if (_stepHeldUntil.TryGetValue(flight.Code, out var pausedUntil) && time.GetUtcNow() < pausedUntil)
+        {
+            return;
+        }
         // The owner removed the leg for these notes during this hold (#1408): no leg is planned again for them; the card below asks.
         var removed = flight.Holding?.RemovedNotes is { Length: > 0 } ids && unmade.All(p => ids.Contains(p.Id));
-        if (!removed && await PlanReviewNotesLegAsync(flight, unmade, cancellationToken) is { } planned)
+        var (planned, paused) = removed ? (null, false) : await PlanReviewNotesLegAsync(flight, unmade, cancellationToken);
+        if (paused)
         {
+            return;
+        }
+        if (planned is not null)
+        {
+            _stepHeldUntil.TryRemove(flight.Code, out _);
             HoldForLeg(flight.Code, planned);
             return;
         }
@@ -407,5 +418,72 @@ public sealed partial class LegCommander
             new CardChoice { Label = "Clear the hold, notes unmade", Verb = Verbs.Clear, Target = subject, Args = ["the owner's word, given on the notes-unmade card"] },
             new CardChoice { Label = "Keep waiting", Verb = Verbs.Dismiss, Target = Verbs.CardTarget(card.Id), Args = ["waiting for the review-notes leg"] },
         ]);
+    }
+
+    /// <summary>
+    /// A pass with notes plans a review-notes leg by the same path as leg plan: one checklist item per note and a
+    /// commit step, the check of the flight's last leg so the rerun covers the same build. The sweep starts it as any planned leg.
+    /// Planned while the review is Passed and a PR is open: plan-leg has no guard against either (more work on a flight whose merge
+    /// is armed takes the merge back), so nothing is bypassed. No second leg is planned while one is planned or flying.
+    /// Returns the leg's name, or null when none was planned (the node does not advance, or past <see cref="MaxReviewNotesLegs"/>).
+    /// </summary>
+    private async Task<(string? Name, bool Paused)> PlanReviewNotesLegAsync(FlightRow flight, IReadOnlyList<ReviewPoints.Point> notes, CancellationToken cancellationToken)
+    {
+        // Advances is on for every real node: planning the leg is pilot's normal behaviour (#1271).
+        if (!Models.Advances)
+        {
+            return (null, false);
+        }
+        var legs = state.Legs(flight.Code);
+        if (legs.FirstOrDefault(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) && l.State is LegState.Planned or LegState.Flying) is { } onWay)
+        {
+            return (onWay.Name, false);
+        }
+        var taken = legs.Count(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal));
+        // The cap holds on every path that plans one, the hold's grace and release included, not only a verdict's: PIL1252 reached
+        // review-notes-12 with the cap at 3, each extra leg planned by the hold after the cap had rung. Past it the owner plans by hand.
+        if (taken >= MaxReviewNotesLegs)
+        {
+            return (null, false);
+        }
+        var name = taken == 0 ? ReviewNotesLeg : $"{ReviewNotesLeg}-{taken + 1}";
+        // Each note is named by its point id (R<round>.<n>, no flight code: ReviewPoints.ParseAnswers keys a row the same way and
+        // ReviewFollowUp.UnmadeNotes reads it), so the leg's report can answer it with a row.
+        var clean = notes.Select(n => (n.Id, Text: n.Text.Trim().TrimStart('-', '*', ' ').ReplaceLineEndings(" "))).Where(n => n.Text.Length > 0)
+            .Select(n => n.Id.Length > 0 ? $"{n.Id}: {n.Text}" : n.Text).ToList();
+        var rowId = notes.FirstOrDefault(n => n.Id.Length > 0)?.Id ?? "R1.1";
+        var args = new List<string>
+        {
+            $"name={name}",
+            // Make them, not defer them: "larger than the flight" turned most notes into follow-up issues nobody picked up (65 open in pilot
+            // on 2026-11-21; the owner: "I want the fixer to just fix things instead of saying these 4 things need to be done later").
+            "goal=make every one of the review's not-blocking notes in this flight",
+            $"done-when=Each of the review's not-blocking notes is made in a commit: {string.Join("; ", clean)}. A note waits only when its change belongs in another repo or is a decision only the owner can make; size is no reason, so a test, a rename, a comment, a doc line or a refactor is made here. Answer every note in the leg's report under a ## Earlier points heading, one table row each, keyed by its id: `| {rowId} | addressed | file:line |` for a note made, or `| {rowId} | deferred: another repo | owner/name: why |` or `| {rowId} | deferred: owner decision | why |` for one that waits (it needs no commit). A report without a row for every note is refused at finish. The check passes.",
+        };
+        if (legs.OrderBy(l => l.Order).LastOrDefault(l => l.Check is not null)?.Check is { } check)
+        {
+            args.Add($"check={check}");
+        }
+        args.AddRange(clean.Select(n => $"item={n}"));
+        args.Add("item=Commit the changes with a message that names the notes");
+        try
+        {
+            await PlanAsync(new CommandRequest { Verb = Verbs.PlanLeg, Target = Verbs.FlightTarget(flight.Code), Who = "node", Args = [.. args] }, cancellationToken);
+            return (name, false);
+        }
+        catch (RateLimitedException ex)
+        {
+            // GitHub's pause is not "no leg could be planned": it is kept on the flight's one pause clock, the sweep's, and the plan is asked again
+            // once it is over (PIL1438).
+            var at = time.GetUtcNow();
+            _stepHeldUntil[flight.Code] = ex.ResetAt is { } reset && reset > at ? reset : at + GhBudget.UnknownReset;
+            await Error.WriteLineAsync($"review: {flight.Code}'s review-notes leg waits for GitHub's pause: {ex.Message}");
+            return (null, true);
+        }
+        catch (FlightException ex)
+        {
+            await Error.WriteLineAsync($"review: {flight.Code}'s review-notes leg was not planned, the watchtower is told instead: {ex.Message}");
+            return (null, false);
+        }
     }
 }

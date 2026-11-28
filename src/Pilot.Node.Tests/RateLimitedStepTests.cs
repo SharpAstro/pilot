@@ -110,7 +110,9 @@ public sealed class RateLimitedStepTests : ReviewTestsBase
         if (rateLimit)
         {
             result.Way.ShouldBe(RefusalWays.RateLimited);
-            result.Error.ShouldNotBeNull().ShouldContain("rate limit");
+            // Worded as the pause (PIL1438), never as a PR to switch off by hand.
+            result.Error.ShouldNotBeNull().ShouldContain("GitHub refuses the node");
+            result.Error.ShouldNotContain("switch it off");
             // The reset rides on this command's own result, never on a slot another refusal of the flight could replace.
             result.RateLimitResetAt.ShouldBe(reset);
         }
