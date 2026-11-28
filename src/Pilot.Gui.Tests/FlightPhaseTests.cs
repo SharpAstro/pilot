@@ -14,6 +14,13 @@ public sealed class FlightPhaseTests
 {
     private static readonly DateTimeOffset Now = Live.At.AddHours(1);
 
+    /// <summary>
+    /// Whether a <c>pilot status</c> flight line says the flight waits queued: <c>queued: why</c> for a flight whose leg waits for a
+    /// slot, <c>planning queued[ behind X][ since T]: why</c> for one whose planner waits for admission (pilot #1190). Both are
+    /// <see cref="FlightPhases.QueuedText"/>, and the header's queued count is the number of such lines.
+    /// </summary>
+    internal static bool IsQueuedStatusLine(string line) => line.Contains(", queued: ") || line.Contains(", planning queued");
+
     private static FlightRow Flight(string code, FlightState state = FlightState.Flying, string? queued = null, FlightOnHold? hold = null, ReviewRow? review = null) => new()
     {
         Code = code, Repo = "pilot", RepoPath = "/r/pilot", Issue = 1, Title = $"Flight {code}", Branch = $"flight/{code}",
@@ -99,7 +106,9 @@ public sealed class FlightPhaseTests
         var status = PilotCommand.Status(snapshot);
         status.ShouldContain("queued: waiting for an Opus slot");
         status.Split('\n').Count(l => l.Contains(", flying")).ShouldBe(counts.Flying);
-        status.Split('\n').Count(l => l.Contains(", queued: ")).ShouldBe(counts.Queued);
+        status.Split('\n').Count(IsQueuedStatusLine).ShouldBe(counts.Queued);
+        // The row with no legs waits for its planner, so its line says so: 'planning queued', never a bare 'queued'.
+        status.Split('\n').Single(l => l.StartsWith("QRW ", StringComparison.Ordinal)).ShouldContain(", planning queued");
 
         StatusMarkdown.Build(snapshot).ShouldContain("queued: waiting for an Opus slot");
     }
