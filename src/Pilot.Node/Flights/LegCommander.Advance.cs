@@ -101,7 +101,7 @@ public sealed partial class LegCommander
             }
             if (state.Flights().FirstOrDefault(f => f.Code == code) is { } asking)
             {
-                await PrimeAsync(asking, cancellationToken, "plan-flight");
+                await PrimeAsync(asking, cancellationToken, $"{Verbs.PlanFlight} {Verbs.FlightTarget(code)}");
             }
             if (Gate.Check(Models.StartLimitFor(state.Flights().FirstOrDefault(f => f.Code == code)?.Repo ?? "")) is null)
             {
