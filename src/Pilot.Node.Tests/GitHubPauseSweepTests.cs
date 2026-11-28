@@ -114,6 +114,7 @@ public sealed class GitHubPauseSweepTests : LegCommanderTestsBase
         _budget.Observe(4000, 5000, _clock.GetUtcNow().AddMinutes(50));
         await _legs.AdvanceAllAsync(Ct);
 
+        await _legs.WhenNotStartingAsync("TIA1", TimeSpan.FromMinutes(5), Ct);
         ArmedReads().ShouldBeGreaterThan(asked);
         StepCards().ShouldBeEmpty();
         _workers.Started.Count.ShouldBeGreaterThan(started);
