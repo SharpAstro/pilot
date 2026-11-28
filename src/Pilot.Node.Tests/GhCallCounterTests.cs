@@ -251,7 +251,9 @@ public sealed class GhCallCounterTests
         (await written.WaitAsync(TimeSpan.FromSeconds(5), Ct)).ShouldBeTrue();
         await log.StopAsync(Ct);
 
-        lines.ShouldHaveSingleItem().ShouldStartWith("gh calls ").ShouldEndWith("GitHub: could not be read");
+        var line = lines.ShouldHaveSingleItem();
+        line.ShouldStartWith("gh calls ");
+        line.ShouldEndWith("GitHub: could not be read");
     }
 
     [Fact]
