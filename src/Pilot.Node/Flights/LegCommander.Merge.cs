@@ -776,7 +776,7 @@ public sealed partial class LegCommander
                 catch (RateLimitedException limited)
                 {
                     // A rate limit is GitHub's pause, not a refusal to switch off: the refusal names it (PIL1390, PIL1438).
-                    throw PausedRefusal(refused, number, limited.ResetAt);
+                    throw PausedRefusal(refused, number, limited.ResetAt, PausedAction.DisarmAutoMerge);
                 }
                 catch (FlightException ex)
                 {
@@ -796,7 +796,7 @@ public sealed partial class LegCommander
                 catch (RateLimitedException limited)
                 {
                     // A rate limit is GitHub's pause, not a refusal to switch off: the refusal names it (PIL1390, PIL1438).
-                    throw PausedRefusal(refused, number, limited.ResetAt);
+                    throw PausedRefusal(refused, number, limited.ResetAt, PausedAction.Dequeue);
                 }
                 catch (FlightException ex)
                 {

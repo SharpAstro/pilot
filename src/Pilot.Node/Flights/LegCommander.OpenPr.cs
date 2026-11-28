@@ -180,7 +180,7 @@ public sealed partial class LegCommander
         }
         catch (RateLimitedException limited)
         {
-            throw PausedRefusal(notPushed, pr.Number, limited.ResetAt);
+            throw PausedRefusal(notPushed, pr.Number, limited.ResetAt, PausedAction.DisarmAutoMerge);
         }
         catch (FlightException ex)
         {

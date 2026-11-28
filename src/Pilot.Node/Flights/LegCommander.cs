@@ -361,9 +361,11 @@ public sealed partial class LegCommander(
                 way = RefusalWays.RateLimited;
                 rateLimitResetAt = limited.ResetAt;
             }
-            else if (GhBudget.IsRefusal(ex.Message) && refusal is null)
+            else if (GhBudget.IsRefusal(ex.Message) && refusal is null && ex.Message.Contains("gh could not", StringComparison.Ordinal))
             {
                 // A refusal that only says GitHub's limit in words (thrown as a plain FlightException) is the pause all the same (#1419).
+                // Only a message a gh helper made ("gh could not ..."): a worker's text (a check's output tail, a validator's reason) can say
+                // "rate limit" for another cause, and must not be held with no card.
                 way = RefusalWays.RateLimited;
                 rateLimitResetAt = GhBudget.HeldUntil();
             }

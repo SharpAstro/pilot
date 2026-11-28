@@ -89,15 +89,30 @@ public sealed partial class GhCli
         {
             return known.Allowed;
         }
+        if (_autoMergeUnknownAt.TryGetValue(repoPath, out var unknownAt) && DateTimeOffset.UtcNow - unknownAt < AutoMergeUnknownFor)
+        {
+            return null;
+        }
         var (exit, output, _) = await RunAsync(["api", "repos/{owner}/{repo}", "--jq", ".allow_auto_merge"], repoPath, cancellationToken);
-        var setting = exit == 0 ? ParseAllowAutoMergeSetting(output) : null;
-        // A call that failed, or said null, is no answer: not kept, so the next ask goes again.
+        var setting = SettingOf(exit, output);
+        // A call that failed, or said null, is no answer: not kept as one, but a repo the token cannot read is asked
+        // once a minute, not on every guard.
         if (setting is { } value)
         {
             _autoMerge[repoPath] = (value, DateTimeOffset.UtcNow);
         }
+        else
+        {
+            _autoMergeUnknownAt[repoPath] = DateTimeOffset.UtcNow;
+        }
         return setting;
     }
+
+    private static readonly TimeSpan AutoMergeUnknownFor = TimeSpan.FromMinutes(1);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _autoMergeUnknownAt = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The setting from the call's exit and output: a failed call is unknown whatever it printed.</summary>
+    internal static bool? SettingOf(int exit, string output) => exit == 0 ? ParseAllowAutoMergeSetting(output) : null;
 
     /// <summary><c>gh api repos/{owner}/{repo} --jq .allow_auto_merge</c>'s output: true only for <c>true</c>; <c>false</c>, <c>null</c> (a token that cannot see the setting) and nothing are off.</summary>
     internal static bool ParseAllowAutoMerge(string output) => ParseAllowAutoMergeSetting(output) == true;

@@ -24,13 +24,22 @@ public sealed partial class LegCommander
     }
 
     /// <summary>The refusal for a guard that GitHub's pause kept from reading whether the PR is armed or queued: a <see cref="RateLimitedException"/> at the pause end.</summary>
-    private RateLimitedException PausedRefusal(string refused, int? number, DateTimeOffset? innerResetAt)
+    private RateLimitedException PausedRefusal(string refused, int? number, DateTimeOffset? innerResetAt, PausedAction action = PausedAction.Read)
     {
         var until = GhBudget.HeldUntil() ?? innerResetAt;
         var when = until is { } at ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"until {at.UtcDateTime:HH:mm}Z") : "for now";
         var pr = number is { } n ? $"#{n}" : "the PR";
-        return new RateLimitedException($"{refused}: GitHub refuses the node {when}, so whether {pr} is armed or queued could not be read, and the node tries again after it", until);
+        var could = action switch
+        {
+            PausedAction.DisarmAutoMerge => $"GitHub's auto-merge on {pr} could not be turned off",
+            PausedAction.Dequeue => $"{pr} could not be taken out of the merge queue",
+            _ => $"whether {pr} is armed or queued could not be read",
+        };
+        return new RateLimitedException($"{refused}: GitHub refuses the node {when}, so {could}, and the node tries again after it", until);
     }
+
+    /// <summary>What GitHub's pause kept the node from doing, for the words of <see cref="PausedRefusal"/>.</summary>
+    private enum PausedAction { Read, DisarmAutoMerge, Dequeue }
 
     /// <summary>
     /// When the flight's PR <paramref name="number"/> is queued, takes it out of GitHub's merge queue (a dequeue GitHub refuses refuses the
@@ -61,7 +70,7 @@ public sealed partial class LegCommander
         catch (RateLimitedException limited)
         {
             _dequeuedByNode.TryRemove(flight.Code, out _);
-            throw PausedRefusal(notPushed, number, limited.ResetAt);
+            throw PausedRefusal(notPushed, number, limited.ResetAt, PausedAction.Dequeue);
         }
         catch (FlightException ex)
         {

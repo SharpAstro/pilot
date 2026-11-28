@@ -60,6 +60,108 @@ public sealed class GitHubPauseGuardTests : LegCommanderTestsBase
         _github.AutoMergeDisarmed.ShouldBeEmpty();
         L("render").State.ShouldBe(LegState.Planned);
         _state.Cards().ShouldBeEmpty();
+        AskedNothing();
+    }
+
+    // The pause seen, GitHub is asked nothing more: no PR read, no queue read, no armed read.
+    private void AskedNothing() =>
+        _github.Reads.Where(r => r.Key.Call is nameof(IGitHub.PullRequestAsync) or nameof(IGitHub.MergeQueueAsync) or nameof(IGitHub.AutoMergeArmedAsync))
+            .Sum(r => r.Value).ShouldBe(0);
+
+    private static string[] Plan => ["name=ship", "goal=Ship it", "done-when=It ships", "item=The step"];
+
+    [Fact]
+    public async Task APlanLegMetByTheHeldBudgetIsRefusedAsThePauseAndPlansNothing()
+    {
+        var flight = await PrOpenNextLegPlanned();
+        _github.ArmedUnknown = true;
+        var until = HoldUntil();
+
+        var result = await Leg(Verbs.PlanLeg, Verbs.FlightTarget(flight.Code), Plan);
+
+        result.Ok.ShouldBeFalse();
+        result.Way.ShouldBe(RefusalWays.RateLimited);
+        result.Error.ShouldNotBeNull().ShouldContain(Clock(until));
+        _state.Legs("TIA1").ShouldNotContain(l => l.Name == "ship");
+        _github.AutoMergeDisarmed.ShouldBeEmpty();
+        AskedNothing();
+    }
+
+    [Fact]
+    public async Task AGoAroundMetByTheHeldBudgetIsRefusedAsThePause()
+    {
+        await PrOpenNextLegPlanned();
+        _github.ArmedUnknown = true;
+        var until = HoldUntil();
+
+        var result = await Leg(Verbs.GoAround, "flight/TIA1/parser", "fix", "the", "parser");
+
+        result.Ok.ShouldBeFalse();
+        result.Way.ShouldBe(RefusalWays.RateLimited);
+        result.Error.ShouldNotBeNull().ShouldContain(Clock(until));
+        _github.AutoMergeDisarmed.ShouldBeEmpty();
+        AskedNothing();
+    }
+
+    [Fact]
+    public async Task ADequeueThatMeetsTheRateLimitIsTheSamePauseRefusalWordedAsTheDequeue()
+    {
+        await PrOpenNextLegPlanned();
+        _github.Queue = GhAnswers.MergeQueue("queued", PrHead, 1);
+        var until = _clock.GetUtcNow().AddMinutes(40);
+        _github.DequeueFailure = new RateLimitedException("gh could not take #63 out of the queue: API rate limit exceeded", until);
+
+        var result = await Leg(Verbs.StartLeg, "flight/TIA1/render");
+
+        result.Ok.ShouldBeFalse();
+        result.Way.ShouldBe(RefusalWays.RateLimited);
+        var said = result.Error.ShouldNotBeNull();
+        said.ShouldContain(Clock(until));
+        said.ShouldContain("could not be taken out of the merge queue");
+        said.ShouldNotContain("could not be read");
+        said.ShouldNotContain("on the PR page");
+        L("render").State.ShouldBe(LegState.Planned);
+        _github.Dequeued.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APushWhoseDequeueMeetsTheRateLimitIsRefusedAsThePauseAndNothingIsPushed()
+    {
+        var flight = await PrOpenNextLegPlanned();
+        _state.PutLeg(L("render") with { State = LegState.Done });
+        _github.Queue = GhAnswers.MergeQueue("queued", PrHead, 1);
+        var until = _clock.GetUtcNow().AddMinutes(40);
+        _github.DequeueFailure = new RateLimitedException("gh could not take #63 out of the queue: API rate limit exceeded", until);
+
+        var result = await Leg(Verbs.OpenPr, Verbs.FlightTarget(flight.Code));
+
+        result.Ok.ShouldBeFalse();
+        result.Way.ShouldBe(RefusalWays.RateLimited);
+        var said = result.Error.ShouldNotBeNull();
+        said.ShouldContain($"{flight.Branch} is not pushed");
+        said.ShouldContain(Clock(until));
+        said.ShouldContain("could not be taken out of the merge queue");
+        _github.Dequeued.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APushWhoseDisarmMeetsTheRateLimitIsRefusedAsThePauseWordedAsTheDisarm()
+    {
+        var flight = await PrOpenNextLegPlanned();
+        _state.PutLeg(L("render") with { State = LegState.Done });
+        _github.AutoMergeArmed.Enqueue((63, PrHead, "squash"));
+        var until = _clock.GetUtcNow().AddMinutes(40);
+        _github.DisarmFailure = new RateLimitedException("gh could not turn auto-merge off on #63: API rate limit exceeded", until);
+
+        var result = await Leg(Verbs.OpenPr, Verbs.FlightTarget(flight.Code));
+
+        result.Ok.ShouldBeFalse();
+        result.Way.ShouldBe(RefusalWays.RateLimited);
+        var said = result.Error.ShouldNotBeNull();
+        said.ShouldContain($"{flight.Branch} is not pushed");
+        said.ShouldContain(Clock(until));
+        said.ShouldContain("auto-merge on #63 could not be turned off");
+        said.ShouldNotContain("switch it off");
     }
 
     [Fact]
@@ -150,5 +252,6 @@ public sealed class GitHubPauseGuardTests : LegCommanderTestsBase
         said.ShouldContain(Clock(until));
         said.ShouldNotContain("switch it off");
         _github.AutoMergeDisarmed.Count.ShouldBe(pushes);
+        AskedNothing();
     }
 }

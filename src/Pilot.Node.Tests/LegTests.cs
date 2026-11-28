@@ -1152,11 +1152,18 @@ internal sealed class FakeGitHub : IGitHub
     /// <summary>When set, DequeueAsync fails with it.</summary>
     public string? DequeueFails { get; set; }
 
+    /// <summary>When set, DequeueAsync fails with this exception itself (a RateLimitedException, say), before <see cref="DequeueFails"/>.</summary>
+    public Exception? DequeueFailure { get; set; }
+
     /// <summary>Run as a dequeue is made, before it is recorded: what a test reads of the world at that moment (PIL836: whether the push came first).</summary>
     public Action? OnDequeued { get; set; }
 
     public Task DequeueAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
+        if (DequeueFailure is { } failure)
+        {
+            return Task.FromException(failure);
+        }
         if (DequeueFails is { } why)
         {
             return Task.FromException(new FlightException(why));
@@ -1203,8 +1210,14 @@ internal sealed class FakeGitHub : IGitHub
     /// <summary>When set, <see cref="CreateAsync"/> throws it instead of opening a PR (a refusal of GitHub's); null by default.</summary>
     public Exception? CreateThrows { get; set; }
 
+    /// <summary>How many times <see cref="CreateAsync"/> was asked, a refused ask included.</summary>
+    public int CreateAttempts => Volatile.Read(ref _createAttempts);
+
+    private int _createAttempts;
+
     public async Task<PullRequest> CreateAsync(string repoPath, string branch, string baseBranch, string title, string body, CancellationToken cancellationToken)
     {
+        Interlocked.Increment(ref _createAttempts);
         await Called(nameof(CreateAsync));
         if (CreateThrows is { } thrown)
         {

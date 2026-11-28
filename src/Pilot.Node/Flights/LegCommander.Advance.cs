@@ -20,10 +20,10 @@ public sealed partial class LegCommander
     // The step each flight's advance was refused once: one miss rings nothing and the next sweep tries again; a second miss of the same step rings.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _missedOnce = new(StringComparer.Ordinal);
 
-    // When each flight's next step may be asked again after GitHub's rate limit refused it (the limit's reset, or UnknownReset past then when unknown).
     /// <summary>The end of the pause GitHub's rate limit put on a flight's next step (or its review-notes plan), kept until the step has run, even once the time has passed; null when none.</summary>
     public DateTimeOffset? GitHubPauseOf(string code) => _stepHeldUntil.TryGetValue(code, out var until) ? until : null;
 
+    // When each flight's next step may be asked again after GitHub's rate limit refused it (the limit's reset, or UnknownReset past then when unknown).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _stepHeldUntil = new(StringComparer.Ordinal);
 
     /// <summary>True when this refusal of <paramref name="key"/> is the flight's first (it is noted and nothing rings); false on the second in a row, which rings.</summary>
@@ -361,6 +361,7 @@ public sealed partial class LegCommander
         if (result.Ok)
         {
             _missedOnce.TryRemove(current.Code, out _);
+            _stepHeldUntil.TryRemove(current.Code, out _);
             return false;
         }
         if (result.Way == RefusalWays.RateLimited)

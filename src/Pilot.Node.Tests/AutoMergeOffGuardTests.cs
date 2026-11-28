@@ -130,4 +130,30 @@ public sealed class AutoMergeOffGuardTests : LegCommanderTestsBase
         GhCli.ParseAllowAutoMergeSetting(output).ShouldBe(expected);
         GhCli.ParseAllowAutoMerge(output).ShouldBe(expected == true);
     }
+
+    [Theory]
+    [InlineData(0, "true", true)]
+    [InlineData(0, "false", false)]
+    [InlineData(0, "null", null)]
+    [InlineData(1, "true", null)]
+    [InlineData(1, "false", null)]
+    [InlineData(4, "", null)]
+    public void AFailedCallIsUnknownWhateverItPrinted(int exit, string output, bool? expected) =>
+        GhCli.SettingOf(exit, output).ShouldBe(expected);
+
+    [Theory]
+    [InlineData(0, "", "", false)]
+    [InlineData(1, "", "auto-merge is not enabled for this pull request", false)]
+    [InlineData(1, "not enabled", "", false)]
+    [InlineData(1, "", "HTTP 502 bad gateway", true)]
+    [InlineData(1, "boom on stdout", "", true)]
+    public void ADisarmFailsOnlyWhenItWasNotAlreadyOff(int exit, string output, string error, bool fails)
+    {
+        var said = GhCli.DisarmFailureSaid(exit, output, error);
+        (said is not null).ShouldBe(fails);
+        if (fails)
+        {
+            said.ShouldBe(error.Length > 0 ? error : output);
+        }
+    }
 }

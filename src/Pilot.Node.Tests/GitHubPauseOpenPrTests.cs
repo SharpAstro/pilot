@@ -40,20 +40,24 @@ public sealed class GitHubPauseOpenPrTests : ReviewTestsBase
         var reset = _clock.GetUtcNow().AddMinutes(25);
         var code = await EveryLegDoneNoPr(new RateLimitedException("gh could not open flight/x's PR: API rate limit already exceeded", reset));
 
+        // The step already asked once, as the leg finished; no sweep before the reset asks again.
+        var asked = _github.CreateAttempts;
+        asked.ShouldBe(1);
         await _legs.AdvanceAllAsync(Ct);
-        var asked = _github.Created.Count;
         StepCards().ShouldBeEmpty();
-        _github.Created.Count.ShouldBe(asked);
+        _github.CreateAttempts.ShouldBe(asked);
 
         await _legs.AdvanceAllAsync(Ct);
         _clock.Advance(TimeSpan.FromMinutes(10));
         await _legs.AdvanceAllAsync(Ct);
+        _github.CreateAttempts.ShouldBe(asked);
         _state.Cards().Where(c => c.Kind == LegCommander.NextStepKind).ShouldBeEmpty();
         F(code).PullRequest.ShouldBeNull();
 
         _github.CreateThrows = null;
         _clock.Advance(TimeSpan.FromMinutes(16));
         await _legs.AdvanceAllAsync(Ct);
+        _github.CreateAttempts.ShouldBeGreaterThan(asked);
         _github.Created.ShouldNotBeEmpty();
         F(code).PullRequest.ShouldNotBeNull();
         StepCards().ShouldBeEmpty();
@@ -64,10 +68,13 @@ public sealed class GitHubPauseOpenPrTests : ReviewTestsBase
     {
         var code = await EveryLegDoneNoPr(new FlightException(Plain));
 
+        var asked = _github.CreateAttempts;
+        asked.ShouldBe(1);
         await _legs.AdvanceAllAsync(Ct);
         await _legs.AdvanceAllAsync(Ct);
         StepCards().ShouldBeEmpty();
         F(code).PullRequest.ShouldBeNull();
+        _github.CreateAttempts.ShouldBe(asked);
 
         _github.CreateThrows = null;
         _clock.Advance(GhBudget.UnknownReset + TimeSpan.FromMinutes(1));
