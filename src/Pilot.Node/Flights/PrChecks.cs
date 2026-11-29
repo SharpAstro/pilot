@@ -129,7 +129,10 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             {
                 try
                 {
-                    await LookAsync(stopping);
+                    using (GhCallCounter.Scope("PrChecks"))
+                    {
+                        await LookAsync(stopping);
+                    }
                     _firstLook.TrySetResult();
                     await Task.Delay(Interval, Pacing ?? time, stopping);
                 }

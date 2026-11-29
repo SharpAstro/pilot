@@ -43,6 +43,7 @@ public sealed partial class IdeaCommander
     /// <summary><c>break-up-issue issue/&lt;repo&gt;/#&lt;n&gt; [N]</c>: Claude's proposal, kept for <see cref="AcceptBreakUpAsync"/>. Nothing is written.</summary>
     private async Task<CommandResult> BreakUpIssueAsync(CommandRequest command, CancellationToken cancellationToken)
     {
+        using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("IdeaCommander.BreakUp");
         var (name, path, number) = await IssueTargetAsync(command, cancellationToken);
         var issue = await OpenIssueAsync(name, path, number, cancellationToken);
         if (FlyingNow(name, number) is { } flight)
@@ -121,6 +122,7 @@ public sealed partial class IdeaCommander
                 if (hasField)
                 {
                     await github.SetIssuePriorityAsync(path, issue.Number, now.Priority, cancellationToken);
+                    state.NotePriorityWritten(name, issue.Number);
                 }
             }
         }

@@ -65,7 +65,10 @@ public sealed class StaleWatch(NodeState state, TimeProvider time) : BackgroundS
             try
             {
                 await Task.Delay(MovesEvery < Every ? MovesEvery : Every, time, stopping);
-                await StepAsync(stopping);
+                using (GhCallCounter.Scope("StaleWatch"))
+                {
+                    await StepAsync(stopping);
+                }
             }
             catch (OperationCanceledException) when (stopping.IsCancellationRequested)
             {

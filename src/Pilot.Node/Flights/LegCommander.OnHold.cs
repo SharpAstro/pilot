@@ -108,6 +108,7 @@ public sealed partial class LegCommander
                 using var call = CallingForHold(flight.Code, "putting its hold on its issue");
                 await OffLockAsync(null, async () =>
                 {
+                    ForgetPrime(flight.Code);
                     await tracker.AddLabelAsync(flight.RepoPath, flight.Issue, PilotMarks.Hold, cancellationToken);
                     try
                     {
@@ -211,6 +212,7 @@ public sealed partial class LegCommander
             using var call = Calling(code, hold ? "putting its hold on its issue" : "taking its hold off its issue");
             await OffLockAsync(null, async () =>
             {
+                ForgetPrime(code);
                 if (hold)
                 {
                     await tracker.AddLabelAsync(known.RepoPath, issue, PilotMarks.Hold, cancellationToken);
@@ -273,6 +275,7 @@ public sealed partial class LegCommander
                 using var call = CallingForHold(flight.Code, "taking its hold off its issue");
                 await OffLockAsync(null, async () =>
                 {
+                    ForgetPrime(flight.Code);
                     await tracker.RemoveLabelAsync(flight.RepoPath, flight.Issue, PilotMarks.Hold, cancellationToken);
                     try
                     {

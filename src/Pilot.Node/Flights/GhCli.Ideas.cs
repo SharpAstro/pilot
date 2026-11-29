@@ -345,6 +345,7 @@ public sealed partial class GhCli
         // While GitHub refuses, a call that spends points is answered as refused here, with no gh started (#1403).
         if (NodeTraffic.Shared.GhBudget.Holds(args) is { } held)
         {
+            NodeTraffic.Shared.GhCalls.RecordRefused(args, $"GhCli.{caller}");
             return (1, [], held);
         }
         var (process, counted) = await NodeTraffic.Shared.StartAsync("gh", start, cancellationToken: cancellationToken, caller: $"GhCli.{caller}");

@@ -100,6 +100,8 @@ public static partial class NodeApp
         app.UseNodeAccessGate(LanPolicy);
         // Every request that got past the gate, counted by its caller before any route runs (commands, GETs, hooks, the stream's connect).
         app.UseCommandCallers();
+        // Every gh call a route makes names the route as its outer caller (#1403).
+        UseGhRouteScope(app);
         MapRoutes(app);
         return app;
     }
@@ -246,7 +248,7 @@ public static partial class NodeApp
                 Leases = slots.Fleet.Leases() is { Length: > 0 } leases ? leases : null,
                 Traffic = traffic.LastHourRow(),
                 // The node's own count, and GitHub's word on what is left of the account's budget (#1403).
-                GhCalls = string.Join("; ", new[] { traffic.GhCalls.Last()?.StatusLine(), traffic.GhBudget.Line() }.OfType<string>()) is { Length: > 0 } gh ? gh : null,
+                GhCalls = GhStatusLine(traffic),
                 SendTimings = timings.Rows(),
                 CommandTimings = commandTimings.Rows(),
                 Heap = heap(),
@@ -311,6 +313,7 @@ public static partial class NodeApp
         IdeaImageRoutes.Map(app);
         app.MapGet(NodeWire.AttachmentPattern, async (string id, NodeState state, Attachments attachments, RepoCatalog repos, IGitHub github, CancellationToken cancellationToken) =>
         {
+            using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("NodeApp.Attachment");
             var found = state.Flights().SelectMany(f => state.Legs(f.Code).SelectMany(l => l.Artifacts).Select(a => (Owner: f.Code, Artifact: a)))
                 .Concat(state.Sessions().SelectMany(s => (s.Artifacts ?? []).Select(a => (Owner: s.Id, Artifact: a))))
                 .FirstOrDefault(x => x.Artifact?.Attachment == id);
@@ -388,6 +391,7 @@ public static partial class NodeApp
             Results.Json(ResponseEnvelope<RepoStatus[]>.Ok(await watch.StatusAsync(refresh ?? false, cancellationToken)), PilotJsonContext.Default.ResponseEnvelopeRepoStatusArray));
         app.MapGet(NodeWire.IssuesRoute, async (string? path, IGitHub github, CancellationToken cancellationToken) =>
         {
+            using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("NodeApp.Issues");
             if (path is not { Length: > 0 } || !Directory.Exists(path))
             {
                 return Results.Json(ResponseEnvelope<IssueInfo[]>.Fail("path names no checkout on this machine"), PilotJsonContext.Default.ResponseEnvelopeIssueInfoArray, statusCode: 400);

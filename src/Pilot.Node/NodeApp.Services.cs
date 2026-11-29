@@ -56,7 +56,7 @@ public static partial class NodeApp
         // working set moves between any two calls, so two `pilot status` outputs of one node would never be equal).
         builder.Services.AddSingleton<Func<NodeHeapRow>>(_ => () => NodeHeap.Read());
         builder.Services.AddHostedService(services => new GhCallLog(services.GetRequiredService<NodeTraffic>().GhCalls, line => services.GetRequiredService<RollingLog>().Write(line), services.GetRequiredService<TimeProvider>(),
-            async ct => await GhCli.ReadBudgetAsync(ct) ? NodeTraffic.Shared.GhBudget.Line() : null));
+            GhCli.ReadBudgetAsync, NodeTraffic.Shared.GhBudget));
         builder.Services.AddHostedService(services => new TrafficLog(services.GetRequiredService<NodeTraffic>(), services.GetRequiredService<RollingLog>(), services.GetRequiredService<TimeProvider>()));
     }
 
@@ -74,7 +74,7 @@ public static partial class NodeApp
                 services.GetRequiredService<INodeJournal>(),
                 journal =>
                 {
-                    var state = new NodeState(journal, time, options.RetainedDeltas)
+                    var state = new NodeState(journal, time, options.RetainedDeltas, NodeTraffic.Shared.GhBudget)
                     {
                         Error = logWriter,
                         Designs = () => services.GetRequiredService<Pilot.Node.Designs.DesignStore>().List(),
@@ -290,7 +290,7 @@ public static partial class NodeApp
             var models = services.GetRequiredService<RoleModels>();
             var watch = new PullRequestWatch(services.GetRequiredService<NodeState>(), services.GetRequiredService<RepoCatalog>(), services.GetRequiredService<IGitHub>(), services.GetRequiredService<TimeProvider>())
             {
-                Views = services.GetRequiredService<PageViews>(),
+                Budget = NodeTraffic.Shared.GhBudget, Views = services.GetRequiredService<PageViews>(),
                 Machine = options.Machine,
                 Fleet = services.GetRequiredService<FlightCommander>().Fleet,
                 Held = services.GetRequiredService<PeerPullRequests>(),

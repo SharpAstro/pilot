@@ -27,6 +27,145 @@ public sealed class GhCallCounterTests
     public void TheKindIsTheSubcommandPairWithGraphQlApartFromRest(string args, string kind) =>
         GhCallCounter.KindOf(args.Split(' ')).ShouldBe(kind);
 
+    private static string[] CallersOf(GhCallCounter counter) =>
+        [.. counter.Of(T0).ShouldNotBeNull().Kinds.SelectMany(k => k.Callers.Select(c => c.Caller))];
+
+    [Fact]
+    public void AKindOrCallerThatWasOnlyRefusedIsLeftOutOfTheTopList()
+    {
+        var counter = new GhCallCounter(new Clock(T0));
+        counter.Record(["issue", "view"], "StaleWatch");
+        counter.RecordRefused(["issue", "view"], "RepoWatch");
+        counter.RecordRefused(["pr", "list"], "PrChecks");
+
+        var line = counter.Of(T0).ShouldNotBeNull().LogLine();
+
+        line.ShouldContain("2 refused while GitHub held");
+        line.ShouldNotContain("pr list");
+        line.ShouldNotContain("RepoWatch");
+        line.ShouldContain("issue view x1");
+    }
+
+    [Fact]
+    public void AWindowOnlyRefusedEndsItsLinesWithoutASeparator()
+    {
+        var counter = new GhCallCounter(new Clock(T0));
+        counter.RecordRefused(["pr", "list"], "PrChecks");
+
+        var window = counter.Of(T0).ShouldNotBeNull();
+
+        window.LogLine().ShouldEndWith("1 refused while GitHub held");
+        window.StatusLine().ShouldEndWith("~0 points");
+    }
+
+    [Fact]
+    public void AnHttpRoutesCallsAreCountedUnderTheRoutesPattern()
+    {
+        var counter = new GhCallCounter(new Clock(T0));
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        context.Request.Path = "/repos/pilot/status";
+        Microsoft.AspNetCore.Http.EndpointHttpContextExtensions.SetEndpoint(context, new Microsoft.AspNetCore.Routing.RouteEndpoint(
+            _ => Task.CompletedTask, Microsoft.AspNetCore.Routing.Patterns.RoutePatternFactory.Parse("/repos/{name}/status"), 0, null, null));
+
+        NodeApp.GhOuterOf(context).ShouldBe("NodeApp /repos/{name}/status");
+        using (GhCallCounter.Scope(NodeApp.GhOuterOf(context)))
+        {
+            counter.Record(["issue", "list"], "GhCli.IssuesAsync");
+        }
+        CallersOf(counter).ShouldBe(["NodeApp /repos/{name}/status > GhCli.IssuesAsync"]);
+
+        // A request no route matched is named by its path.
+        NodeApp.GhOuterOf(new Microsoft.AspNetCore.Http.DefaultHttpContext { Request = { Path = "/nowhere" } }).ShouldBe("NodeApp /nowhere");
+    }
+
+    [Fact]
+    public async Task TheRouteScopeMiddlewareNamesTheRouteForCallsMadeBehindItAndLeavesNoScopeAfter()
+    {
+        var counter = new GhCallCounter(new Clock(T0));
+        var pipeline = new Microsoft.AspNetCore.Builder.ApplicationBuilder(Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(new Microsoft.Extensions.DependencyInjection.ServiceCollection()));
+        NodeApp.UseGhRouteScope(pipeline);
+        Microsoft.AspNetCore.Builder.RunExtensions.Run(pipeline, async _ =>
+        {
+            await Task.Yield();
+            counter.Record(["issue", "list"], "GhCli.IssuesAsync");
+        });
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        Microsoft.AspNetCore.Http.EndpointHttpContextExtensions.SetEndpoint(context, new Microsoft.AspNetCore.Routing.RouteEndpoint(
+            _ => Task.CompletedTask, Microsoft.AspNetCore.Routing.Patterns.RoutePatternFactory.Parse("/repos/{name}/status"), 0, null, null));
+
+        await pipeline.Build()(context);
+
+        CallersOf(counter).ShouldBe(["NodeApp /repos/{name}/status > GhCli.IssuesAsync"]);
+        GhCallCounter.CallerOf("GhCli.X").ShouldBe("GhCli.X", "the scope ends with the request");
+    }
+
+    [Fact]
+    public void AScopedCallIsCountedUnderItsOuterCallerAndAnUnscopedOneAsBefore()
+    {
+        var counter = new GhCallCounter(new Clock(T0));
+        using (GhCallCounter.Scope("StaleWatch"))
+        {
+            counter.Record(["issue", "view"], "GhCli.IssueLabelsAsync");
+        }
+        counter.Record(["issue", "view"], "GhCli.IssueLabelsAsync");
+        CallersOf(counter).ShouldBe(["GhCli.IssueLabelsAsync", "StaleWatch > GhCli.IssueLabelsAsync"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void ScopesNestToTheInnermostAndRestoreTheOuterOnDispose()
+    {
+        var counter = new GhCallCounter(new Clock(T0));
+        using (GhCallCounter.Scope("A"))
+        {
+            using (GhCallCounter.Scope("B"))
+            {
+                counter.Record(["pr", "view"], "M");
+            }
+            counter.Record(["pr", "view"], "M");
+        }
+        CallersOf(counter).ShouldBe(["B > M", "A > M"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task AScopeSurvivesAwaitsAndTaskRun()
+    {
+        var counter = new GhCallCounter(new Clock(T0));
+        using (GhCallCounter.Scope("Outer"))
+        {
+            await Task.Yield();
+            await Task.Run(() => counter.Record(["pr", "view"], "M"), TestContext.Current.CancellationToken);
+        }
+        CallersOf(counter).ShouldBe(["Outer > M"]);
+    }
+
+    [Fact]
+    public void ACostIsKeptUnderTheSameScopedCallerAsItsCall()
+    {
+        var counter = new GhCallCounter(new Clock(T0));
+        using (GhCallCounter.Scope("RepoWatch"))
+        {
+            counter.Record(["api", "graphql"], "GhCli.X");
+            counter.RecordCost("api graphql", "GhCli.X", 7, T0);
+        }
+        var window = counter.Of(T0).ShouldNotBeNull();
+        window.KnownPoints.ShouldBe(7);
+        window.EstimatedPoints.ShouldBe(0);
+        CallersOf(counter).ShouldBe(["RepoWatch > GhCli.X"]);
+    }
+
+    [Fact]
+    public void TheLogAndStatusLinesNameTheOuterCaller()
+    {
+        var counter = new GhCallCounter(new Clock(T0));
+        using (GhCallCounter.Scope("LegCommander.Prime"))
+        {
+            counter.Record(["api", "graphql"], "GhCli.ReadPriorityShapeAsync");
+        }
+        var window = counter.Of(T0).ShouldNotBeNull();
+        window.LogLine().ShouldContain("LegCommander.Prime > GhCli.ReadPriorityShapeAsync");
+        window.StatusLine().ShouldContain("LegCommander.Prime > GhCli.ReadPriorityShapeAsync");
+    }
+
     [Fact]
     public void CallsAndPointsAreSummedPerKindAndCaller()
     {
@@ -158,13 +297,13 @@ public sealed class GhCallCounterTests
     }
 
     // The log, started on a clock a test moves, waiting for its first window edge: the readBudget it is given is asked once per window.
-    private async Task<(GhCallLog Log, TimerClock Clock, System.Collections.Concurrent.ConcurrentQueue<string> Lines, SemaphoreSlim Written)> StartedLog(Func<CancellationToken, Task<string?>> readBudget)
+    private async Task<(GhCallLog Log, TimerClock Clock, System.Collections.Concurrent.ConcurrentQueue<string> Lines, SemaphoreSlim Written)> StartedLog(Func<CancellationToken, Task<bool>> readBudget)
     {
         var clock = new TimerClock(T0.AddMinutes(3));
         var counter = new GhCallCounter(clock);
         var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var written = new SemaphoreSlim(0);
-        var log = new GhCallLog(counter, line => { lines.Enqueue(line); written.Release(); }, clock, readBudget);
+        var log = new GhCallLog(counter, line => { lines.Enqueue(line); written.Release(); }, clock, readBudget, new GhBudget(clock));
         counter.Record(["pr", "view"], "PrChecks.LookAsync");
         await log.StartAsync(Ct);
         (await clock.TimerSet.WaitAsync(TimeSpan.FromSeconds(5), Ct)).ShouldBeTrue("the log set its wait on the clock");
@@ -172,37 +311,18 @@ public sealed class GhCallCounterTests
     }
 
     [Fact]
-    public async Task TheLogWritesGitHubsBudgetLineAfterTheWindowLine()
+    public async Task TheWindowLineCarriesWhatGitHubSaysWhenItCouldNotBeRead()
     {
-        var (log, clock, lines, written) = await StartedLog(_ => Task.FromResult<string?>("github budget: 4000/5000 left"));
+        var (log, clock, lines, written) = await StartedLog(_ => Task.FromResult(false));
         using var _ = log;
 
         clock.Advance(TimeSpan.FromMinutes(12) + TimeSpan.FromSeconds(1));
         (await written.WaitAsync(TimeSpan.FromSeconds(5), Ct)).ShouldBeTrue();
-        (await written.WaitAsync(TimeSpan.FromSeconds(5), Ct)).ShouldBeTrue("the budget line follows the window's");
         await log.StopAsync(Ct);
 
-        lines.Count.ShouldBe(2);
-        lines.First().ShouldStartWith("gh calls ");
-        lines.Last().ShouldBe("github budget: 4000/5000 left");
-    }
-
-    [Fact]
-    public async Task ABudgetReadThatSaysNothingWritesNoLine()
-    {
-        var asked = new SemaphoreSlim(0);
-        var (log, clock, lines, _) = await StartedLog(_ =>
-        {
-            asked.Release();
-            return Task.FromResult<string?>(null);
-        });
-        using var _ = log;
-
-        clock.Advance(TimeSpan.FromMinutes(12) + TimeSpan.FromSeconds(1));
-        (await asked.WaitAsync(TimeSpan.FromSeconds(5), Ct)).ShouldBeTrue("the budget was asked");
-        await log.StopAsync(Ct);
-
-        lines.ShouldHaveSingleItem().ShouldStartWith("gh calls ");
+        var line = lines.ShouldHaveSingleItem();
+        line.ShouldStartWith("gh calls ");
+        line.ShouldEndWith("GitHub: could not be read");
     }
 
     [Fact]
@@ -235,7 +355,7 @@ public sealed class GhCallCounterTests
         {
             asked.Release();
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
-            return null;
+            return false;
         });
         using var _ = log;
 

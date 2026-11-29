@@ -18,6 +18,9 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
     /// <summary>How long a rate-limited watch waits when GitHub does not say when its points come back.</summary>
     public static readonly TimeSpan UnknownReset = TimeSpan.FromMinutes(5);
 
+    /// <summary>The node's view of GitHub's GraphQL budget, which a rate limit met by a search marks refused until its reset (#1403). Its own on the watch's clock by default, so a test never marks the process-wide one; the node wires the shared budget.</summary>
+    public GhBudget Budget { get; init; } = new GhBudget(time);
+
     private readonly object _gate = new();
     private Task<PullRequestsRow?>? _running;
     private bool _runningAsked;
@@ -176,7 +179,10 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                 {
                     try
                     {
-                        await RunAsync(opened ? "page opened" : _lastRead is null ? "node started" : viewed ? "page open" : "idle interval").WaitAsync(stopping);
+                        using (GhCallCounter.Scope("PullRequestWatch"))
+                        {
+                            await RunAsync(opened ? "page opened" : _lastRead is null ? "node started" : viewed ? "page open" : "idle interval").WaitAsync(stopping);
+                        }
                     }
                     catch (Exception ex) when (!stopping.IsCancellationRequested)
                     {
@@ -319,6 +325,8 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                 {
                     limitedUntil = ex.ResetAt ?? now + UnknownReset;
                     remaining = 0;
+                    // The refusal is the whole node's to heed, not only this watch's: every gh call that spends points waits for the reset too (#1403).
+                    Budget.Refused(ex.ResetAt);
                     await Error.WriteLineAsync($"pull request watch: rate-limited, not reading again until {limitedUntil:u}: {ex.Message}");
                 }
                 catch (Exception ex) when (ex is FlightException or HttpRequestException or IOException or System.ComponentModel.Win32Exception)

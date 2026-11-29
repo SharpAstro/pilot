@@ -249,6 +249,7 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
     /// <summary>Writes the result of every merged flight that is not written yet (a failed call earlier, or a restart between): the timer's round.</summary>
     public async Task SweepAsync(CancellationToken cancellationToken)
     {
+        using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("DesignRecord");
         await _one.WaitAsync(cancellationToken);
         try
         {
