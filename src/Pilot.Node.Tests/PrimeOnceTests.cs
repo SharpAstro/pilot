@@ -177,16 +177,28 @@ public sealed class PrimeOnceTests : LegCommanderTestsBase
     [Fact]
     public async Task AnArchivedFlightKeepsNoPrime()
     {
-        var flight = await FlightWithTwoLegs();
-        await _legs.AdvanceAllAsync(Ct);
-        _legs.HoldsPrime(flight.Code).ShouldBeTrue();
+        var folder = Path.Combine(Path.GetTempPath(), "p2po-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            var flight = await FlightWithTwoLegs();
+            await _legs.AdvanceAllAsync(Ct);
+            _legs.HoldsPrime(flight.Code).ShouldBeTrue();
 
-        _state.UpdateFlight(flight.Code, f => f with { State = FlightState.Landed });
-        _state.ArchiveFlight(flight.Code);
-        _state.Flights().ShouldNotContain(f => f.Code == flight.Code, "an archived flight leaves the live list");
-        await _legs.AdvanceAllAsync(Ct);
+            _state.Archive = new FlightArchive(folder);
+            _state.UpdateFlight(flight.Code, f => f with { State = FlightState.Landed });
+            _state.ArchiveFlight(flight.Code);
+            _state.Flights().ShouldNotContain(f => f.Code == flight.Code, "an archived flight leaves the live list");
+            await _legs.AdvanceAllAsync(Ct);
 
-        _legs.HoldsPrime(flight.Code).ShouldBeFalse("an archived flight's kept read and its time are both dropped");
+            _legs.HoldsPrime(flight.Code).ShouldBeFalse("an archived flight's kept read and its time are both dropped");
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, true);
+            }
+        }
     }
 
     [Fact]
