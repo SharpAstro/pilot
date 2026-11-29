@@ -1036,7 +1036,7 @@ its samples (its peak is only shown), and the estimate is the median of the last
 and verb, project or solution, and `--no-build`, `-c` and whether a `--filter` is given), falling back to the same
 target with other flags, the same verb in the repo, then 1 GB. A run whose median is above the estimate raises it at
 once; a short spike never does. `--job-memory <GB>` (0 by default) is a floor: a second job waits for its kind's measured need, or this when that is less. The rest wait in
-the order they came, each saying what it needs (median and peak) and the memory free now. A job's log is kept in the node's data folder
+the order they came, each saying what it needs (median and peak) and the memory free now. A run its owner queues again (same command, same folder) while the first still waits replaces it: the older ends cancelled, naming the newer, and wakes nobody, so a burst of fixes runs once (never a running job, a check or a bench). A job's log is kept in the node's data folder
 (`jobs/<id>.log`), and its end is served for the GUI (`GET /api/v1/jobs/<id>/log`, a grant's on the LAN).
 
 Sessions are admitted the same way. Reviews and PR fixers wait in a queue: at most `review-limit` of them run on a node at once

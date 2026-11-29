@@ -1576,6 +1576,15 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 // To a VM at once when the cloud settings say so (a job of its own, no slot, no wait), else into the queue for this machine.
                 HandBench(handed.Job);
                 break;
+            case HandedOver { Job: { Kind: JobKind.Run, Owner: not null } } handed
+                when _queue.FindIndex(j => Coalesces(j, handed.Job)) is var older and >= 0:
+                // PIL1396: the owner queued the same command in the same folder again while the first still waits: the newer
+                // replaces it, so a burst of fixes runs once. The newer takes the older's place in the line (it has waited that
+                // long). The older leaves as a dropped job, told: nobody is woken for it, and its row names the newer.
+                var replaced = _queue[older];
+                _queue[older] = handed.Job;
+                CancelBeforeItsTurn(replaced, "the node", $"replaced by {handed.Job.Id}, queued again by its owner");
+                break;
             case HandedOver handed:
                 _queue.Add(handed.Job);
                 break;
@@ -2002,6 +2011,13 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         _cpuMarks[id] = mark with { Last = cpu };
         return true;
     }
+
+    /// <summary>A waiting run of the same owner with the same command and folder as <paramref name="newer"/>; never a check or a bench, never one that started.</summary>
+    private static bool Coalesces(JobRow waiting, JobRow newer) =>
+        waiting is { Kind: JobKind.Run, State: JobState.Queued, Owner: not null }
+        && waiting.Owner == newer.Owner
+        && waiting.Command == newer.Command
+        && string.Equals(waiting.Cwd, newer.Cwd, StringComparison.OrdinalIgnoreCase);
 
     private void CancelBeforeItsTurn(JobRow job, string who, string? dropped = null)
     {
