@@ -256,6 +256,13 @@ public sealed record FlightRow
     public DateTimeOffset? AdmittedAt { get; init; }
 
     /// <summary>
+    /// PIL1458: when the flight last went from Held to Flying (the flights it connects from landed, a disconnect, its package waits met, a peer said its flight landed),
+    /// so the stale clock counts from then. Null for a flight never held, or a row written before it. Nullable, so a store written before it reads as never released;
+    /// optional, so the wire version does not move.
+    /// </summary>
+    public DateTimeOffset? ReleasedAt { get; init; }
+
+    /// <summary>
     /// PIL1190: when the flight's own admission wait (<see cref="Queued"/>) began; kept while it goes on, though its text changes between
     /// sweeps, and cleared when it ends. Null when it waits for nothing. Nullable, so a store written before it reads as no wait.
     /// </summary>
