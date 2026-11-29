@@ -37,7 +37,10 @@ public sealed class PeerPresenceTests
 
         public string Endpoint => name.ToLowerInvariant() + ".local:47731";
 
-        public bool HasGrant => true;
+        public bool HasGrant { get; set; } = true;
+
+        /// <summary>What a failed node read says, as the transport phrases it.</summary>
+        public string FailMessage { get; set; } = "Unable to connect to the remote server";
 
         /// <summary>Its node read never answers: it ends only when its token is cancelled, as a host that is off and drops the connect.</summary>
         public bool Hangs { get; set; }
@@ -65,7 +68,7 @@ public sealed class PeerPresenceTests
             }
             if (Down)
             {
-                return Task.FromException<NodeInfo>(new WebSocketException("Unable to connect to the remote server"));
+                return Task.FromException<NodeInfo>(new WebSocketException(FailMessage));
             }
             return Task.FromResult(new NodeInfo
             {
@@ -114,6 +117,26 @@ public sealed class PeerPresenceTests
         var presence = new PeerPresence(_clock, () => Bound, (kind, title, _) => _said.Add((kind, title)));
         var fleet = new PresenceFleet(new OneFleet(peer), presence);
         return (peer, fleet, presence, new FleetAdmission("AA1", _clock) { Fleet = fleet });
+    }
+
+    private sealed class ManyFleet(params IFleetPeer[] peers) : IFleet
+    {
+        public IReadOnlyList<IFleetPeer> Peers() => peers;
+    }
+
+    [Fact]
+    public async Task NotCountedNames_are_those_of_the_peers_that_did_not_answer_whatever_their_failure_says()
+    {
+        // Peers and reads are zipped by index: LE1 answers, DE1 has no grant, PIL2 fails with a message that reads like a wait's own reason.
+        var answers = new FakePeer("LE1") { Down = false };
+        var nameless = new FakePeer("DE1") { HasGrant = false };
+        var failing = new FakePeer("PIL2") { FailMessage = "refused; PIL1 busy" };
+        var admission = new FleetAdmission("AA1", _clock) { Fleet = new ManyFleet(answers, nameless, failing) };
+
+        var view = await admission.RefreshAsync(Ct);
+
+        view.NotCounted.Count.ShouldBe(2);
+        view.NotCountedNames.ShouldBe(["DE1", "PIL2"]);
     }
 
     [Fact]
