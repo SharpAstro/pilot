@@ -63,7 +63,8 @@ public sealed class JobSlotTests : JobTestsBase
         var freed = new ConcurrentDictionary<string, TaskCompletionSource>(StringComparer.Ordinal);
         jobs.SlotFreed = id => freed.GetOrAdd(id, _ => new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
 
-        var ids = Enumerable.Range(0, 4).Select(_ => Hand(jobs, Sleep(30))).ToList();
+        // Distinct commands: the same one queued again by its owner would replace the waiting one (PIL1396).
+        var ids = Enumerable.Range(0, 4).Select(n => Hand(jobs, Sleep(30 + n))).ToList();
         foreach (var id in ids)
         {
             // The one before has ended and its slot is free (the row is put first, the slot frees after it): a look starts this one.

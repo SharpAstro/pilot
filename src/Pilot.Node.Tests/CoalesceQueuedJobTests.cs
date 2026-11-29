@@ -35,9 +35,9 @@ public sealed class CoalesceQueuedJobTests : JobTestsBase
         var c = Hand(jobs, "echo fix");
 
         Row(a).State.ShouldBe(JobState.Cancelled);
-        Row(a).Error.ShouldContain($"replaced by {b}");
+        Row(a).Error.ShouldNotBeNull().ShouldContain($"replaced by {b}");
         Row(b).State.ShouldBe(JobState.Cancelled);
-        Row(b).Error.ShouldContain($"replaced by {c}");
+        Row(b).Error.ShouldNotBeNull().ShouldContain($"replaced by {c}");
         Row(a).Told.ShouldBeTrue("a replaced job wakes nobody");
         Row(b).Told.ShouldBeTrue();
         Row(c).State.ShouldBe(JobState.Queued);
