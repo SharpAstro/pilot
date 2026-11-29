@@ -380,6 +380,68 @@ public sealed class HoldingPatternTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
+    public async Task AHoldEndsAtTheFreshReviewWhenTheWindowHeldTheReviewerStartAndLetTheReviewGo()
+    {
+        var flight = await Reviewed("24", Notes);
+        var worker = await StartedNotesLeg(flight);
+        CommitFix(flight);
+        (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "1")).Ok.ShouldBeTrue();
+        Window(95, TimeSpan.FromHours(1));
+
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "done", NotesAnswered)).Error.ShouldBeNull();
+
+        // The start is held by the window: the review is let go, and the hold still names the leg.
+        var held = F(flight.Code);
+        held.Review.ShouldBeNull();
+        held.Holding.ShouldNotBeNull().By.ShouldBe(LegCommander.ReviewNotesLeg);
+        var since = held.Holding.Since;
+
+        Window(4, TimeSpan.FromHours(6));
+        NodeAdvances();
+        await _legs.AdvanceAllAsync(Ct);
+        await Started(_legs, flight.Code);
+
+        var head = Git(flight.Worktree, "rev-parse", "HEAD");
+        var now = F(flight.Code);
+        now.Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+        now.Review.ReviewedHead.ShouldBe(head);
+        now.Holding.ShouldBeNull();
+        var clock = new ManualTime(since);
+        clock.Advance(TimeSpan.FromMinutes(31));
+        await TimedChecks(clock, live: true).LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AHoldEndsAtTheFreshReviewWhenAdmissionHeldTheReviewerStartAndTheFlightStaysQueuedMeanwhile()
+    {
+        var flight = await Reviewed("25", Notes);
+        var worker = await StartedNotesLeg(flight);
+        CommitFix(flight);
+        (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "1")).Ok.ShouldBeTrue();
+        _legs.Models = AdmissionHeld.CapOfOne();
+        _state.PutSession(AdmissionHeld.Opus("du1-other-worker"));
+
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "done", NotesAnswered)).Error.ShouldBeNull();
+
+        var waiting = F(flight.Code);
+        waiting.Review.ShouldBeNull();
+        waiting.Queued.ShouldNotBeNull().ShouldStartWith("waiting for an Opus slot");
+        waiting.Holding.ShouldNotBeNull();
+
+        _state.PutSession(AdmissionHeld.Opus("du1-other-worker", SessionState.Ended));
+        await _legs.AdvanceAllAsync(Ct);
+        await Started(_legs, flight.Code);
+
+        var now = F(flight.Code);
+        now.Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+        now.Review.ReviewedHead.ShouldBe(Git(flight.Worktree, "rev-parse", "HEAD"));
+        now.Holding.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
     public async Task AReviewNotesLegThatEndsWithNoNewCommitButAnswersItsNotesStartsNoReviewerAndEndsTheHold()
     {
         var flight = await Reviewed("22", Notes);
