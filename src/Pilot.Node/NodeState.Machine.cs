@@ -42,16 +42,17 @@ public sealed partial class NodeState
     /// file once, dropping rows older than <see cref="ReadingsKept"/>, from the future, of a passed window or of another account than the held usage's.
     /// After that every reading added, or cleared by an account change, is written to it, outside the lock. It is on no stored or wire type.
     /// </summary>
-    public FiveHourReadingsFile? ReadingsFile
+    public FiveHourReadingsFile? ReadingsFile => _readingsFile;
+
+    /// <summary>
+    /// Keeps the readings in <paramref name="file"/> from now on and seeds them from it, once (called by the node's wiring at start): rows older
+    /// than <see cref="ReadingsKept"/>, from the future, of a passed window or of another account than the held usage's are dropped.
+    /// </summary>
+    public void KeepReadingsIn(FiveHourReadingsFile file)
     {
-        get => _readingsFile;
-        init
         {
+            var value = file;
             _readingsFile = value;
-            if (value is null)
-            {
-                return;
-            }
             var (account, rows) = value.Read();
             var now = _time.GetUtcNow();
             lock (_gate)
@@ -62,9 +63,14 @@ public sealed partial class NodeState
                     return;
                 }
                 _readingsAccount ??= account;
-                _fiveHourReadings.AddRange(rows
-                    .Where(r => r.At >= now - ReadingsKept && r.At <= now && r.ResetsAt > now)
-                    .OrderBy(r => r.At));
+                // Oldest first, as RecordFiveHour keeps them; a reading the held usage already added is not doubled.
+                var merged = _fiveHourReadings
+                    .Concat(rows.Where(r => r.At >= now - ReadingsKept && r.At <= now && r.ResetsAt > now))
+                    .GroupBy(r => r.At).Select(g => g.First())
+                    .OrderBy(r => r.At)
+                    .ToArray();
+                _fiveHourReadings.Clear();
+                _fiveHourReadings.AddRange(merged);
             }
         }
     }

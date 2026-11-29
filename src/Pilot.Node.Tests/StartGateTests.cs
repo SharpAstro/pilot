@@ -93,6 +93,112 @@ public sealed class StartGateTests : IDisposable
         held.Say.ShouldContain("it goes on when the pace drops, or after ");
     }
 
+    private string ReadingsPath => FiveHourReadingsFile.FileIn(_data);
+
+    // 72, 75 and 78 % five minutes apart on a node that keeps its readings in the file; the window resets an hour after the last (0.6 % a minute).
+    private DateTimeOffset ClimbOnAFileNode(string? email = null)
+    {
+        var first = new NodeState(new InMemoryJournal(), _time);
+        first.KeepReadingsIn(new FiveHourReadingsFile(ReadingsPath));
+        var resets = _time.GetUtcNow() + TimeSpan.FromMinutes(70);
+        foreach (var used in new[] { 72.0, 75.0, 78.0 })
+        {
+            first.PutUsage(new UsageRow
+            {
+                ReadAt = _time.GetUtcNow(),
+                Account = email is null ? null : new AccountRow { Email = email },
+                FiveHour = new UsageWindow { UsedPercent = used, ResetsAt = resets },
+            });
+            if (used < 78)
+            {
+                _time.Advance(TimeSpan.FromMinutes(5));
+            }
+        }
+        return resets;
+    }
+
+    // A node started after the climb: its journal restored the held usage, and it seeds its readings from the file.
+    private NodeState Restarted(UsageRow held, bool withFile = true)
+    {
+        var restarted = new NodeState(new InMemoryJournal(), _time);
+        restarted.PutUsage(held);
+        if (withFile)
+        {
+            restarted.KeepReadingsIn(new FiveHourReadingsFile(ReadingsPath));
+        }
+        return restarted;
+    }
+
+    private UsageRow Held78(DateTimeOffset resets, string? email = null) => new()
+    {
+        ReadAt = _time.GetUtcNow(),
+        Account = email is null ? null : new AccountRow { Email = email },
+        FiveHour = new UsageWindow { UsedPercent = 78, ResetsAt = resets },
+    };
+
+    [Fact]
+    public void ARestartedNodeKeepsThePaceItReadBeforeTheRestart()
+    {
+        var resets = ClimbOnAFileNode();
+
+        var restarted = Restarted(Held78(resets));
+
+        restarted.FiveHourReadings().Count.ShouldBe(3);
+        var held = new StartGate(restarted, _time).Check(90).ShouldNotBeNull();
+        held.Projected.ShouldBeTrue();
+        held.Say.ShouldContain("heading for");
+    }
+
+    [Fact]
+    public void ARestartedNodeWithNoFileReadsBlind()
+    {
+        var resets = ClimbOnAFileNode();
+
+        var restarted = Restarted(Held78(resets), withFile: false);
+
+        restarted.FiveHourReadings().Count.ShouldBe(1);
+        new StartGate(restarted, _time).Check(90).ShouldBeNull();
+    }
+
+    [Fact]
+    public void ReadingsOfAnotherAccountAreNotSeeded()
+    {
+        var resets = ClimbOnAFileNode("a@example.com");
+
+        var restarted = Restarted(Held78(resets, "B@example.com"));
+
+        restarted.FiveHourReadings().Count.ShouldBe(1);
+        new StartGate(restarted, _time).Check(90).ShouldBeNull();
+        // The same account in another case keeps them.
+        Restarted(Held78(resets, "A@Example.com")).FiveHourReadings().Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public void ReadingsOfAWindowThatHasResetAreNotSeeded()
+    {
+        var resets = ClimbOnAFileNode();
+        _time.Advance(TimeSpan.FromMinutes(61));
+
+        var restarted = new NodeState(new InMemoryJournal(), _time);
+        restarted.KeepReadingsIn(new FiveHourReadingsFile(ReadingsPath));
+
+        resets.ShouldBeLessThan(_time.GetUtcNow());
+        restarted.FiveHourReadings().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ReadingsOlderThanTheKeepAreNotSeeded()
+    {
+        ClimbOnAFileNode();
+        _time.Advance(NodeState.ReadingsKept - TimeSpan.FromMinutes(7));
+
+        var restarted = new NodeState(new InMemoryJournal(), _time);
+        restarted.KeepReadingsIn(new FiveHourReadingsFile(ReadingsPath));
+
+        // The first reading (72 %) is 33 minutes old by now, the second 28 and the third 23.
+        restarted.FiveHourReadings().Select(r => r.UsedPercent).ShouldBe([75.0, 78.0]);
+    }
+
     [Fact]
     public void ALowRateLetsAStartGo()
     {
