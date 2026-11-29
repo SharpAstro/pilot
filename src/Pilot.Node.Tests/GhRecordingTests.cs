@@ -364,6 +364,6 @@ public sealed class GhRecordingTests
         const string runs = """{"check_runs":[{"id":9,"name":"build","status":"completed","conclusion":"success","html_url":"https://github.com/o/r/actions/runs/2/job/9"},{"id":3,"name":"build","status":"completed","conclusion":"failure","html_url":"https://github.com/o/r/actions/runs/1/job/3"}]}""";
         GhCli.ParseChecks(GhCli.ParseRestChecks(runs, """{"statuses":[]}""")).ShouldNotBeNull().Status.ShouldBe(Pilot.Contracts.ChoiceStatus.Passing);
         GhCli.ParseChecks(GhCli.ParseRestChecks("""{"check_runs":[]}""", """{"statuses":[]}""")).ShouldBeNull();
-        GhCli.ParseChecks(GhCli.ParseRestChecks("not json", "{}")).ShouldBe(Pilot.Contracts.ChecksSummary.Unread);
+        GhCli.ParseChecks(GhCli.ParseRestChecks("not json", "{}")).ShouldBe(ChecksSummary.Unread);
     }
 }
