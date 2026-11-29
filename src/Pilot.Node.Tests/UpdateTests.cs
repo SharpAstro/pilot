@@ -586,7 +586,7 @@ public sealed class UpdateTests : IDisposable
         };
 
         await updater.StartAsync(stop.Token);
-        await updater.ExecuteTask.ShouldNotBeNull().WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await updater.ExecuteTask.ShouldNotBeNull().WaitAsync(TimeSpan.FromSeconds(5), Ct);
 
         feed.Downloads.ShouldBe(2);
         clock.Delays.ShouldBe(new[] { updater.FirstCheckAfter, reset });
