@@ -208,6 +208,20 @@ public sealed class LegWaitTests : IDisposable
     }
 
     [Fact]
+    public async Task AWaitOnALegWithAHeldFinishIsRefusedSayingWhenTheNodeFinishesIt()
+    {
+        var until = Start.AddMinutes(30);
+        _state.PutLeg(Parser with { HeldFinish = new HeldFinish { By = "w", Report = "in", Since = Start, Until = until } });
+
+        var result = await Leg(Verbs.WaitLeg, "flight/TIA1/parser", $"path={Flag}");
+
+        result.Ok.ShouldBeFalse();
+        result.Error.ShouldNotBeNull().ShouldContain("the node finishes");
+        result.Error.ShouldContain(until.UtcDateTime.ToString("yyyy-MM-dd HH:mm") + "Z");
+        Parser.Wait.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task AGoAroundClearsTheWait()
     {
         (await Leg(Verbs.WaitLeg, "flight/TIA1/parser", $"path={Flag}")).Ok.ShouldBeTrue();
