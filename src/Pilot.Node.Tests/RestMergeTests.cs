@@ -197,8 +197,8 @@ public sealed class RestMergeTests
         var script = new Script();
         await script.Gh().CloseIssueAsync("repo", 12, "Landed in #7.", CancellationToken.None);
 
-        script.Calls.ShouldContain(c => c is ["api", "-X", "POST", "repos/{owner}/{repo}/issues/12/comments", "-f", "body=Landed in #7."]);
-        script.Calls.ShouldContain(c => c is ["api", "-X", "PATCH", "repos/{owner}/{repo}/issues/12", "-f", "state=closed", "-f", "state_reason=completed"]);
+        script.Calls.Any(c => c is ["api", "-X", "POST", "repos/{owner}/{repo}/issues/12/comments", "-f", "body=Landed in #7."]).ShouldBeTrue();
+        script.Calls.Any(c => c is ["api", "-X", "PATCH", "repos/{owner}/{repo}/issues/12", "-f", "state=closed", "-f", "state_reason=completed"]).ShouldBeTrue();
     }
 
     [Fact]
