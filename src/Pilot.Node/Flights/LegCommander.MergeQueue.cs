@@ -534,7 +534,7 @@ public sealed partial class LegCommander
                     {
                         break;
                     }
-                    await RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = Verbs.FlightTarget(flight.Code), Args = [reviewed, entry.Method], Who = "node" }, cancellationToken);
+                    await RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = Verbs.FlightTarget(flight.Code), Args = [reviewed, entry.Method], Who = "node" }, cancellationToken).ToEndAsync();
                     break;
             }
         }

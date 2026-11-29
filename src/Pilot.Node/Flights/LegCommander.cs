@@ -123,11 +123,14 @@ public sealed partial class LegCommander(
             or Verbs.OpenPr or Verbs.AddArtifact or Verbs.ExtendBudget or Verbs.StartReview or Verbs.Review or Verbs.AllowRound or Verbs.CiBudget or Verbs.Clear or Verbs.Hold or Verbs.Ground or Verbs.Unground
             or Verbs.PlanFlight or Verbs.DesignReplan or Verbs.Planned or Verbs.Overlap or Verbs.Touches or Verbs.FlightChanges or Verbs.Fold or Verbs.Separate or Verbs.ConnectOverlap;
 
+    /// <summary>How long a command waits for this commander's lock before it is answered as queued; a test sets it to milliseconds.</summary>
+    public TimeSpan LockPatience { get; set; } = LockWait.Patience;
+
     /// <summary>Runs <paramref name="command"/>; one that waits for the lock past <see cref="LockWait.Patience"/> is answered as queued, saying what holds it, and runs once it frees.</summary>
     public Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken) =>
         command.Verb is Verbs.Touches or Verbs.FlightChanges
             ? RunTouchesAsync(command, cancellationToken)
-            : LockWait.RunAsync(_one, state, time, command, token => RunQueuedAsync(command, token), cancellationToken);
+            : LockWait.RunAsync(_one, state, time, command, token => RunQueuedAsync(command, token), cancellationToken, LockPatience);
 
     // A read of git, the peers and GitHub that changes nothing: it takes no lock, so a busy node answers it, and it holds none while it waits.
     // flight-changes is the same kind of read, of one flight's plane.
