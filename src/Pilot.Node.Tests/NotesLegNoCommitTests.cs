@@ -123,10 +123,11 @@ public sealed class NotesLegNoCommitTests : ReviewTestsBase
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Notes)).Error.ShouldBeNull();
         _github.Pr = _github.Pr! with { Head = F(flight.Code).Review!.ReviewedHead! };
-        // The notes leg is taken out and every card closed: no leg on the way, the cap not reached, no card open.
+        // The notes leg is taken out by the node (the owner's remove is not planned again, #1408) and every card closed: no leg on the way,
+        // the cap not reached, no card open.
         foreach (var l in _state.Legs(flight.Code).Where(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg, StringComparison.Ordinal)))
         {
-            (await Run(Verbs.RemoveLeg, Verbs.LegTarget(flight.Code, l.Name), "me", "taken out")).Error.ShouldBeNull();
+            (await Run(Verbs.RemoveLeg, Verbs.LegTarget(flight.Code, l.Name), "node", "taken out")).Error.ShouldBeNull();
         }
         foreach (var card in Open().Where(c => c.Subject == Verbs.FlightTarget(flight.Code)).ToList())
         {

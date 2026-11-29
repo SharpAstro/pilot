@@ -534,6 +534,14 @@ public sealed record FlightHolding
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? TakenAt { get; init; }
+
+    /// <summary>
+    /// The ids of the notes unmade when the owner removed the review-notes leg during this hold (#1408): the node plans no review-notes
+    /// leg for them again in this hold, and asks with the notes-unmade card instead. A new hold (a new pass) starts without it. Null
+    /// when no leg was removed, and for a stored row that predates it.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? RemovedNotes { get; init; }
 }
 
 /// <summary>The owner's hold on a flight (<see cref="FlightRow.OnHold"/>): why, since when, and who put it on.</summary>
