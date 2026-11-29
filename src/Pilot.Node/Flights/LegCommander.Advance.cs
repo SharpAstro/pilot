@@ -114,7 +114,7 @@ public sealed partial class LegCommander
             }
             if (Gate.Check(Models.StartLimitFor(state.Flights().FirstOrDefault(f => f.Code == code)?.Repo ?? "")) is null)
             {
-                await RunAsync(new CommandRequest { Verb = Verbs.PlanFlight, Target = Verbs.FlightTarget(code), Who = LegWatch.Who }, cancellationToken).ToEndAsync();
+                await RunAsync(new CommandRequest { Verb = Verbs.PlanFlight, Target = Verbs.FlightTarget(code), Who = LegWatch.Who }, cancellationToken).ToEndAsync(cancellationToken);
             }
             else
             {
@@ -212,7 +212,7 @@ public sealed partial class LegCommander
         {
             return;
         }
-        var result = await RunAsync(step, cancellationToken).ToEndAsync();
+        var result = await RunAsync(step, cancellationToken).ToEndAsync(cancellationToken);
         if (result.Ok)
         {
             _rung.TryRemove(current.Code, out _);
@@ -360,7 +360,7 @@ public sealed partial class LegCommander
         {
             return false;
         }
-        var result = await RunAsync(new CommandRequest { Verb = Verbs.StartReview, Target = Verbs.FlightTarget(current.Code), Args = [UnreadHeadArg], Who = "node" }, cancellationToken).ToEndAsync();
+        var result = await RunAsync(new CommandRequest { Verb = Verbs.StartReview, Target = Verbs.FlightTarget(current.Code), Args = [UnreadHeadArg], Who = "node" }, cancellationToken).ToEndAsync(cancellationToken);
         if (result.Ok)
         {
             _missedOnce.TryRemove(current.Code, out _);

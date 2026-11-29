@@ -807,7 +807,7 @@ public sealed partial class LegCommander
                 Args = [why],
                 Who = who is { Length: > 0 } ? who : "node",
                 PersonsWord = personsWord,
-            }, cancellationToken).ToEndAsync();
+            }, cancellationToken).ToEndAsync(cancellationToken);
             return result.Error;
         }
         finally

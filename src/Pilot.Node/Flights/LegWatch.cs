@@ -521,7 +521,7 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
             CommandResult result;
             try
             {
-                result = await run(command, cancellationToken).ToEndAsync();
+                result = await run(command, cancellationToken).ToEndAsync(cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -613,7 +613,7 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
             var busy = false;
             try
             {
-                var result = await run(command, cancellationToken).ToEndAsync();
+                var result = await run(command, cancellationToken).ToEndAsync(cancellationToken);
                 error = result.Ok ? null : result.Error ?? "refused";
                 busy = !result.Ok && result.Way == RefusalWays.Busy;
             }
@@ -1006,7 +1006,7 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
         {
             var named = string.Join("; ", unticked.Select(s => $"step {s.number}: {s.item.Text}"));
             var reason = $"{TickerRoundLead} ({why}); unticked: {named}";
-            var sent = await run(new CommandRequest { Verb = Verbs.GoAround, Target = subject, Args = [reason], Who = Who }, cancellationToken).ToEndAsync();
+            var sent = await run(new CommandRequest { Verb = Verbs.GoAround, Target = subject, Args = [reason], Who = Who }, cancellationToken).ToEndAsync(cancellationToken);
             if (sent.Ok)
             {
                 state.RaiseCard(CardBin.Handled, TickerSentRound, subject, $"{leg.Flight} flies again: its worker ended with steps still open",
@@ -1046,7 +1046,7 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     {
         try
         {
-            var done = await run(new CommandRequest { Verb = Verbs.FinishLeg, Target = subject, Args = ["done", "finished by the node: its ticker stopped with every step ticked"], Who = Who }, cancellationToken).ToEndAsync();
+            var done = await run(new CommandRequest { Verb = Verbs.FinishLeg, Target = subject, Args = ["done", "finished by the node: its ticker stopped with every step ticked"], Who = Who }, cancellationToken).ToEndAsync(cancellationToken);
             if (!done.Ok)
             {
                 var refusal = done.Error ?? "refused";

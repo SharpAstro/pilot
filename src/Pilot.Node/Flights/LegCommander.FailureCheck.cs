@@ -24,7 +24,7 @@ public sealed partial class LegCommander
         {
             return "no failed leg of it needs its check run again";
         }
-        var result = await RunAsync(new CommandRequest { Verb = Verbs.FinishLeg, Target = Verbs.LegTarget(code, leg.Name), Args = ["verified", "its check run again once the investigation it was held for landed"], Who = "node" }, cancellationToken).ToEndAsync();
+        var result = await RunAsync(new CommandRequest { Verb = Verbs.FinishLeg, Target = Verbs.LegTarget(code, leg.Name), Args = ["verified", "its check run again once the investigation it was held for landed"], Who = "node" }, cancellationToken).ToEndAsync(cancellationToken);
         return result.Ok ? $"{leg.Name}'s check passed and the leg is done" : $"{leg.Name}'s check was run again and the leg stays failed: {LegCommander.OneLine(result.Error ?? "no reason given")}";
     }
 

@@ -158,10 +158,10 @@ public static class LockWait
     /// records a merge that has not run (#1462, DOT242 1158354 then 1158372, DOT249 1162640 then 1162661, DOT236 1178012 then 1178036).
     /// Never call it while holding the commander's own lock: the queued command waits for that lock, so the wait would never end.
     /// </summary>
-    public static async Task<CommandResult> ToEndAsync(this Task<CommandResult> run)
+    public static async Task<CommandResult> ToEndAsync(this Task<CommandResult> run, CancellationToken cancellationToken)
     {
         var result = await run;
-        return result.Later is { } later ? await later : result;
+        return result.Later is { } later ? await later.WaitAsync(cancellationToken) : result;
     }
 
     private static async Task<CommandResult> FinishAsync(NodeState state, CommandRequest command, Task<CommandResult> work, CancellationTokenSource own)

@@ -150,4 +150,19 @@ public sealed class MergeLogTests : ReviewTestsBase
         lines[1].ShouldContain(Limit);
         lines.ShouldNotContain(l => l.Contains("merged by GitHub", StringComparison.Ordinal) || l.Contains("the flight lands", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public async Task AMergeThatDiesOnAnUnexpectedExceptionSaysSoAndRethrows()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var (flight, pr) = await Passed("9");
+        _github.OnCall = call => call == nameof(IGitHub.MergeAsync) ? throw new InvalidOperationException("gh exploded") : Task.CompletedTask;
+
+        await Should.ThrowAsync<InvalidOperationException>(() => MergeAsync(flight));
+
+        var line = Only(flight, pr);
+        line.ShouldContain("refused (unexpected InvalidOperationException)");
+        line.ShouldContain("gh exploded");
+    }
 }

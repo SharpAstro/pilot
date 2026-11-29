@@ -760,7 +760,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
                 {
                     continue;
                 }
-                var result = await legs.RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = subject, Args = [head, method], Who = "node" }, cancellationToken).ToEndAsync();
+                var result = await legs.RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = subject, Args = [head, method], Who = "node" }, cancellationToken).ToEndAsync(cancellationToken);
                 var refusal = MergeRefusals.Of(result);
                 if (refusal is { Class: MergeRefusalClass.NodeWait })
                 {
@@ -1595,7 +1595,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
         {
             return;
         }
-        var result = await legs.RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = merge.Target, Args = merge.Args ?? [], Who = "node" }, cancellationToken).ToEndAsync();
+        var result = await legs.RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = merge.Target, Args = merge.Args ?? [], Who = "node" }, cancellationToken).ToEndAsync(cancellationToken);
         var refusal = MergeRefusals.Of(result);
         if (refusal is { Class: MergeRefusalClass.NodeWait })
         {

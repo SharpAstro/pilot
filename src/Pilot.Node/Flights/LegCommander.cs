@@ -165,7 +165,16 @@ public sealed partial class LegCommander(
         var held = _held.Value = new HeldTurn();
         try
         {
-            return await RunQueuedCoreAsync(command, cancellationToken);
+            try
+            {
+                return await RunQueuedCoreAsync(command, cancellationToken);
+            }
+            catch (Exception ex) when (command.Verb == Verbs.Merge && ex is not OperationCanceledException)
+            {
+                // The one merge outcome with no line otherwise: it died on an exception the command flow does not answer (#1460).
+                MergeLine(command, $"refused (unexpected {ex.GetType().Name}): {LogText(ex.Message)}");
+                throw;
+            }
         }
         catch (Exception ex) when (held.Code is { } code)
         {
