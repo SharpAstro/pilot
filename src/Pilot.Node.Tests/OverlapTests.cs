@@ -548,14 +548,35 @@ public sealed class OverlapTests2 : OverlapTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task APlannedRefusedOnAFlightWithNoLegsAndNoFoldKeepsNoLegCap()
+    public async Task APlannedRefusedOnAFoldedFlightWithNoLegsRecordsNoPlan()
     {
+        // Half one of the restore guard: a fold is there, but no leg, so there is no count to take.
         await TwoFlights();
+        (await Leg(Verbs.Fold, "flight/TIA2", "TIA1")).Ok.ShouldBeTrue();
+        F("TIA1").FoldedIn.ShouldNotBeEmpty();
+        _state.Legs("TIA1").ShouldBeEmpty();
+        F("TIA1").PlannedLegs.ShouldBeNull();
+
         (await Leg(Verbs.Planned, "flight/TIA1", "too early")).Ok.ShouldBeFalse();
         F("TIA1").PlannedLegs.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task APlannedRefusedOnAnUnfoldedFlightWithFlownLegsAndNoRecordedPlanKeepsNoLegCap()
+    {
+        // Half two of the restore guard: legs are there (all flown, no plan recorded, as a flight journaled before PIL795), but no fold.
+        await TwoFlights();
         await PlanOn("TIA1", "a");
+        _state.PutLeg(_state.Legs("TIA1").OrderBy(l => l.Order).First() with { State = LegState.Done });
+        F("TIA1").PlannedLegs.ShouldBeNull();
+        F("TIA1").FoldedIn.ShouldBeEmpty();
+
+        (await Leg(Verbs.Planned, "flight/TIA1", "nothing waiting")).Ok.ShouldBeFalse();
+        F("TIA1").PlannedLegs.ShouldBeNull();
         await PlanOn("TIA1", "b");
         await PlanOn("TIA1", "c");
+        await PlanOn("TIA1", "d");
         _state.Cards().Where(c => c.Kind == LegCommander.LegCapKind).ShouldBeEmpty();
     }
 
