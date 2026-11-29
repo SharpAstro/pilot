@@ -415,6 +415,7 @@ public sealed class StartGateTests : IDisposable
         var jitter = new[] { ".016", ".424914", ".008767" };
         var untils = new List<DateTimeOffset?>();
         // A pace needs five minutes of readings: one first, then the three jittered ones.
+        _state.HoldSource = _gate.CurrentHold;
         Reading(77, resets);
         _time.Advance(TimeSpan.FromMinutes(6));
         for (var i = 0; i < 3; i++)
