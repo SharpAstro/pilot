@@ -59,6 +59,8 @@ public sealed class LowMemoryHeavyTests : JobTestsBase
     {
         var (first, other, gone) = await TwoRepos(2 * Gb, 4);
 
+        // The started runner's loop takes the job a moment after it is handed in: wait for the step it sets, not for the clock.
+        await Until(other, j => j.Step is not null);
         Row(other).State.ShouldBe(JobState.Queued);
         var step = Row(other).Step.ShouldNotBeNull();
         step.ShouldContain(first);
