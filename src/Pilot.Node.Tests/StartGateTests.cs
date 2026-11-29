@@ -1,5 +1,6 @@
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Sessions;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
@@ -404,6 +405,32 @@ public sealed class StartGateTests : IDisposable
 
         Cards("kind").ShouldHaveSingleItem().Title.ShouldContain("no pace");
         gate.HeldAnswer(held).ShouldStartWith("held, at the latest until ");
+    }
+
+    [Fact]
+    public void ServerReadsWhoseResetJittersRaiseOneHandledCardAndKeepTheHoldsUntilSteady()
+    {
+        // A climbing window read three times, as the server answers it: the same reset, a fraction of a second apart.
+        var resets = _time.GetUtcNow() + TimeSpan.FromMinutes(70);
+        var jitter = new[] { ".016", ".424914", ".008767" };
+        var untils = new List<DateTimeOffset?>();
+        // A pace needs five minutes of readings: one first, then the three jittered ones.
+        _state.HoldSource = _gate.CurrentHold;
+        Reading(77, resets);
+        _time.Advance(TimeSpan.FromMinutes(6));
+        for (var i = 0; i < 3; i++)
+        {
+            var stamp = resets.ToString("yyyy-MM-dd'T'HH:mm:00", System.Globalization.CultureInfo.InvariantCulture) + jitter[i] + "+00:00";
+            var row = UsageApi.Parse($$$"""{"five_hour":{"utilization":{{{80 + i * 3}}},"resets_at":"{{{stamp}}}"}}""", _time.GetUtcNow()).ShouldNotBeNull();
+            _state.PutUsage(row, authoritative: true);
+            _gate.HoldBecause("k", 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldNotBeNull();
+            untils.Add(_state.Usage()!.Hold?.Until);
+            _time.Advance(TimeSpan.FromMinutes(2));
+        }
+
+        Cards("kind").ShouldHaveSingleItem();
+        untils[0].ShouldNotBeNull();
+        untils.Distinct().Count().ShouldBe(1);
     }
 
     [Fact]
