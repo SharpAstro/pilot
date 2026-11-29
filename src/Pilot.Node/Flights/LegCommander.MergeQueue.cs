@@ -27,6 +27,9 @@ public sealed partial class LegCommander
         public string? Code { get; set; }
 
         public bool Answered { get; set; }
+
+        /// <summary>How the merge that merged did it (by GitHub, found merged already, with a batch), for the one node.log line the command ends with.</summary>
+        public string? How { get; set; }
     }
 
     private readonly AsyncLocal<HeldTurn?> _held = new();
