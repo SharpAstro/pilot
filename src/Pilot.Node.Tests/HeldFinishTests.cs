@@ -228,9 +228,9 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
 
         _clock.Advance(TimeSpan.FromMinutes(26));
         _github.ArmedUnknown = false;
-        // Now the finish is refused for a cause of its own: a step of the leg is not ticked.
+        // Now the finish is refused for a cause of its own: a step added meanwhile is not ticked.
         var open = L("render");
-        _state.PutLeg(open with { Checklist = [.. open.Checklist.Select((item, n) => n == 0 ? item with { Done = false } : item)] });
+        _state.PutLeg(open with { Checklist = [.. open.Checklist, new CheckItem { Text = "Tick the late step" }] });
         await LetTheWatchRunAsync();
 
         L("render").State.ShouldBe(LegState.Flying);
