@@ -414,6 +414,9 @@ public sealed class StartGateTests : IDisposable
         var resets = _time.GetUtcNow() + TimeSpan.FromMinutes(70);
         var jitter = new[] { ".016", ".424914", ".008767" };
         var untils = new List<DateTimeOffset?>();
+        // A pace needs two readings: one first, then the three jittered ones.
+        Reading(77, resets);
+        _time.Advance(TimeSpan.FromMinutes(2));
         for (var i = 0; i < 3; i++)
         {
             var stamp = resets.ToString("yyyy-MM-dd'T'HH:mm:00", System.Globalization.CultureInfo.InvariantCulture) + jitter[i] + "+00:00";
