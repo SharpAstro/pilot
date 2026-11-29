@@ -600,7 +600,8 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   it, so a restart does not redo it). A base with no merge queue raises a For-you `pr-review-merge` card with a
   **Merge** choice (`merge pr/<owner>/<repo>#<n> <head>`); GitHub refusing to queue is a `pr-review-queue-refused`
   card with the same choice. A repo in `no-auto-merge-repos` is never queued by the node by itself: its green review
-  raises the same `pr-review-merge` card instead.
+  raises the same `pr-review-merge` card instead. A hand PR's merge or read that waits for GitHub's rate limit (REST out too) is said with its reset on the review's
+  note and in one Handled line (*merges after the reset at HH:MMZ*), not as a refusal; the first sweep after the reset asks again.
 - **While GitHub refuses GraphQL (#1464).** GraphQL and REST are separate buckets, and the node holds every gh call that spends GraphQL points
   once GitHub's limit (or the node's own hold, #1403) says "rate limit". The merge path's PR and checks reads (`PullRequestAsync`,
   `PullRequestOfAsync`, `ChecksSummaryAsync`, `FailedChecksAsync` and the two reads of a rerun or a failed run) then answer over REST
