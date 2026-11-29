@@ -110,7 +110,7 @@ public sealed class QueuedMergeAnswerTests : ReviewTestsBase
         await LookWhileTheLockIsHeldAsync(checks);
 
         thrown().ShouldBeGreaterThanOrEqualTo(1);
-        F(flight.Code).MergeWhenGreen.ShouldNotBeNull();
+        F(flight.Code).MergeWhenGreen.ShouldNotBeNull(string.Join(" | ", _state.Cards().Select(c => $"{c.Kind}: {c.Title}")) + " :: " + string.Join(" | ", _state.Decisions().Select(d => $"{d.Kind} {d.Choice} {d.Reason}")));
         _state.Cards().Any(c => c.Kind == LegCommander.MergeFailed || c.Kind == PrChecks.MergeDropped || c.Kind == PrChecks.NodeMergeRefused).ShouldBeFalse();
         _state.Cards(openOnly: true).ShouldContain(c => c.Kind == LegCommander.PrReady);
         _state.Cards().Count(c => c.Kind == LockWait.QueuedKind).ShouldBeGreaterThanOrEqualTo(1);
