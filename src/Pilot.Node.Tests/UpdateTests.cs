@@ -527,8 +527,12 @@ public sealed class UpdateTests : IDisposable
 
         var reason = await updater.RunAsync(Command(UpdateArgs.Install), Ct);
 
+        // A manual install has nothing that retries: it records no retry time and tells the person when to install again, never "the node tries again".
+        updater.RetryAt.ShouldBeNull();
+        reason.Error.ShouldNotBeNull().ShouldContain("install again after");
+        reason.Error.ShouldNotContain("tries again");
+        await updater.CheckAsync(Ct);
         updater.RetryAt.ShouldBe(clock.Now + Pilot.Node.Flights.GhBudget.UnknownReset);
-        reason.Error.ShouldNotBeNull().ShouldContain("tries again at");
         state.Cards(openOnly: true).ShouldNotContain(c => c.Bin == CardBin.ForYou && c.Kind == NodeUpdater.Kind);
 
         var held = clock.Now.AddMinutes(11);

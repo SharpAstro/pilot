@@ -157,7 +157,7 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
         }
         if (options.UpdatePolicy == UpdatePolicy.Auto)
         {
-            await InstallAsync(latest, "node", cancellationToken);
+            await InstallAsync(latest, "node", cancellationToken, automatic: true);
         }
         else if (options.UpdatePolicy == UpdatePolicy.Ask && _offered != latest.Version)
         {
@@ -195,13 +195,13 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
             return state.Complete(command, null, way: $"{latest.Version} is out; this is {Version}");
         }
         var carrying = Carrying();
-        var error = await InstallAsync(latest, command.Who, cancellationToken);
+        var error = await InstallAsync(latest, command.Who, cancellationToken, automatic: false);
         return state.Complete(command, error, way: error is null ? $"{Version} -> {latest.Version}; the node restarts{carrying}" : null);
     }
 
     /// <summary>Installs <paramref name="release"/> and hands over to it at once, jobs running or waiting or not. Returns
     /// why not, or null once the node is stopping for its successor.</summary>
-    private async Task<string?> InstallAsync(Release release, string who, CancellationToken cancellationToken)
+    private async Task<string?> InstallAsync(Release release, string who, CancellationToken cancellationToken, bool automatic)
     {
         if (!await _installing.WaitAsync(0, cancellationToken))
         {
@@ -256,13 +256,19 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
             var retry = limited.ResetAt is { } reset && reset > now ? reset
                 : HeldUntil() is { } held && held > now ? held
                 : now + GhBudget.UnknownReset;
-            _retryAt = retry;
+            if (automatic)
+            {
+                // Only the check loop comes back; a manual install (RunAsync) has nothing that retries, so it records no time.
+                _retryAt = retry;
+            }
             if (_toldWaiting != (release.Version, retry))
             {
                 _toldWaiting = (release.Version, retry);
                 logger.LogInformation(limited, "update: {Version} not downloaded, GitHub's rate limit is reached; trying again at {At:HH:mm:ss}Z", release.Version, retry);
             }
-            return $"GitHub's rate limit refused the download of {release.Version}; the node tries again at {retry:HH:mm:ss}Z";
+            return automatic
+                ? $"GitHub's rate limit refused the download of {release.Version}; the node tries again at {retry:HH:mm:ss}Z"
+                : $"GitHub's rate limit refused the download of {release.Version}; install again after {retry:HH:mm:ss}Z";
         }
         catch (ReleaseInstallException ex)
         {
