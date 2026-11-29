@@ -996,7 +996,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         catch (Exception ex)
         {
-            state.RaiseCard(CardBin.Handled, LockWait.QueuedKind, command.Target, $"{choice.Label} on card {card.Id} could not be settled after it waited for the lock", ex.Message);
+            state.RaiseCard(CardBin.Handled, LockWait.QueuedKind, command.Target, $"Card {card.Id} could not be settled after the wait", ex.Message);
         }
         finally
         {

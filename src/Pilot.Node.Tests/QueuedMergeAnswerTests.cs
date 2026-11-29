@@ -50,7 +50,7 @@ public sealed class QueuedMergeAnswerTests : ReviewTestsBase
     private static async Task UntilAsync(Func<bool> done)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        deadline.CancelAfter(TimeSpan.FromSeconds(60));
+        deadline.CancelAfter(TimeSpan.FromSeconds(20));
         while (!done())
         {
             await Task.Delay(1, deadline.Token);
