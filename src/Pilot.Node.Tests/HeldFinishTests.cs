@@ -172,7 +172,11 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         _clock.Advance(TimeSpan.FromMinutes(6));
         _budget.HeldUntil().ShouldBeNull();
         _github.ArmedUnknown = false;
-        await LetTheWatchRunAsync();
+        // Three looks in a row while the hold is still on the leg and none has been awaited: only the first may start the finish.
+        await _watch.LookAsync(Ct);
+        await _watch.LookAsync(Ct);
+        await _watch.LookAsync(Ct);
+        await _watch.WhenHeldFinishesEndAsync();
 
         L("render").State.ShouldBe(LegState.Done);
         L("render").Report.ShouldBe("render in");
@@ -274,9 +278,19 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
     {
         var render = await RenderFlying();
         var until = Hold(25);
+        var flightBefore = _state.Flights().Single();
+        _checks.Runs.Clear();
 
         (await FinishAs(render.Worker!)).Ok.ShouldBeTrue();
 
+        // Nothing advances: the flight stays as it was (no state change, no review round, no PR change), no check ran, no card rang.
+        var flightAfter = _state.Flights().Single();
+        flightAfter.State.ShouldBe(flightBefore.State);
+        flightAfter.Review.ShouldBe(flightBefore.Review);
+        flightAfter.PullRequest.ShouldBe(flightBefore.PullRequest);
+        flightAfter.ReviewRounds.ShouldBe(flightBefore.ReviewRounds);
+        _checks.Runs.ShouldBeEmpty();
+        _state.Cards(openOnly: true).ShouldBeEmpty();
         L("parser").State.ShouldBe(LegState.Done);
         L("render").State.ShouldBe(LegState.Flying);
         FlightWaiting.LegState(L("render")).ShouldBe($"finish held until {until.ToLocalTime():yyyy-MM-dd HH:mm}");

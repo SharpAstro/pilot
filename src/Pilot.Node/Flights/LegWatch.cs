@@ -464,24 +464,43 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
         {
             return;
         }
+        // The runs that ended are dropped on every look, so the list holds only runs in flight, never a task per finish since the node started.
+        lock (_heldRuns)
+        {
+            _heldRuns.RemoveAll(t => t.IsCompleted);
+        }
         foreach (var leg in LegsInPlay().Where(l => l is { State: LegState.Flying, HeldFinish: { } held } && held.Until <= now))
         {
             if (!OnHold(leg.Flight) && _resuming.TryAdd(Subject(leg), 0))
             {
-                _heldRuns.Enqueue(Task.Run(() => RunHeldFinishAsync(leg, cancellationToken), CancellationToken.None));
+                var run = Task.Run(() => RunHeldFinishAsync(leg, cancellationToken), CancellationToken.None);
+                lock (_heldRuns)
+                {
+                    _heldRuns.Add(run);
+                }
             }
         }
     }
 
     // The detached runs of held finishes, so a caller can await their end instead of polling for it.
-    private readonly System.Collections.Concurrent.ConcurrentQueue<Task> _heldRuns = new();
+    private readonly List<Task> _heldRuns = [];
 
     /// <summary>Completes once every held finish started so far has ended (each run catches its own failures, so this never throws).</summary>
     public async Task WhenHeldFinishesEndAsync()
     {
-        while (_heldRuns.TryDequeue(out var run))
+        while (true)
         {
-            await run;
+            Task[] runs;
+            lock (_heldRuns)
+            {
+                runs = [.. _heldRuns];
+                _heldRuns.Clear();
+            }
+            if (runs.Length == 0)
+            {
+                return;
+            }
+            await Task.WhenAll(runs);
         }
     }
 
