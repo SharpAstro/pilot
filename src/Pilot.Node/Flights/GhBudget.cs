@@ -15,11 +15,17 @@ namespace Pilot.Node.Flights;
 /// </remarks>
 public sealed class GhBudget(TimeProvider time)
 {
-    /// <summary>Below this share of the limit left, the periodic readers go at a quarter of their pace.</summary>
-    public const double LowShare = 0.25;
+    /// <summary>Below this share of the limit left, the periodic readers go at half their pace (<see cref="LowFactor"/>).</summary>
+    public const double LowShare = 0.30;
 
-    /// <summary>How much slower a periodic reader goes while the budget is low.</summary>
-    public const int LowFactor = 4;
+    /// <summary>Below this share of the limit left, the periodic readers go at a quarter of their pace (<see cref="VeryLowFactor"/>).</summary>
+    public const double VeryLowShare = 0.10;
+
+    /// <summary>How much slower a periodic reader goes while less than <see cref="LowShare"/> is left.</summary>
+    public const int LowFactor = 2;
+
+    /// <summary>How much slower a periodic reader goes while less than <see cref="VeryLowShare"/> is left, or the budget is exhausted (held).</summary>
+    public const int VeryLowFactor = 4;
 
     /// <summary>The account's hourly GraphQL points, assumed until <c>gh api rate_limit</c> has said.</summary>
     public const int DefaultLimit = 5000;
@@ -83,24 +89,34 @@ public sealed class GhBudget(TimeProvider time)
     }
 
     /// <summary>Whether less than <see cref="LowShare"/> of the limit is left, by GitHub's last word within the hour.</summary>
-    public bool Low
+    public bool Low => Factor > 1;
+
+    /// <summary>
+    /// How many times slower a periodic reader goes: 1 with enough left, <see cref="LowFactor"/> below <see cref="LowShare"/>, and
+    /// <see cref="VeryLowFactor"/> below <see cref="VeryLowShare"/> or while a refusal holds (exhausted), by GitHub's last word within the hour.
+    /// </summary>
+    public int Factor
     {
         get
         {
             var s = Current;
             if (HeldUntil() is not null)
             {
-                return true;
+                return VeryLowFactor;
             }
-            return s is { Remaining: { } left, ReadAt: { } read }
-                && time.GetUtcNow() - read < TimeSpan.FromHours(1)
-                && (s.ResetAt is not { } reset || reset > time.GetUtcNow())
-                && left < (s.Limit is > 0 and var limit ? limit : DefaultLimit) * LowShare;
+            if (s is not { Remaining: { } left, ReadAt: { } read }
+                || time.GetUtcNow() - read >= TimeSpan.FromHours(1)
+                || (s.ResetAt is { } reset && reset <= time.GetUtcNow()))
+            {
+                return 1;
+            }
+            var limit = s.Limit is > 0 and var l ? l : DefaultLimit;
+            return left < limit * VeryLowShare ? VeryLowFactor : left < limit * LowShare ? LowFactor : 1;
         }
     }
 
-    /// <summary>A periodic reader's wait: <paramref name="interval"/>, or <see cref="LowFactor"/> times it while the budget is low.</summary>
-    public TimeSpan Stretch(TimeSpan interval) => Low ? interval * LowFactor : interval;
+    /// <summary>A periodic reader's wait: <paramref name="interval"/> times <see cref="Factor"/> (x2 below 30% left, x4 below 10% or exhausted).</summary>
+    public TimeSpan Stretch(TimeSpan interval) => interval * Factor;
 
     /// <summary>Whether a gh call with <paramref name="args"/> spends GraphQL points (and so waits out a refusal).</summary>
     public static bool Spends(IReadOnlyList<string> args) =>
@@ -145,7 +161,7 @@ public sealed class GhBudget(TimeProvider time)
         }
         var held = HeldUntil() is { } until ? string.Create(CultureInfo.InvariantCulture, $", refused until {until:HH:mm}Z") : "";
         var reset = s.ResetAt is { } r ? string.Create(CultureInfo.InvariantCulture, $", resets {r:HH:mm}Z") : "";
-        var low = Low && held.Length == 0 ? ", low: polling at a quarter pace" : "";
+        var low = Low && held.Length == 0 ? (Factor >= VeryLowFactor ? ", low: polling at a quarter pace" : ", low: polling at half pace") : "";
         return string.Create(CultureInfo.InvariantCulture, $"GitHub says {left}{(s.Limit is { } l ? $"/{l}" : "")} GraphQL points left{reset}{held}{low}");
     }
 

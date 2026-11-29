@@ -60,7 +60,7 @@ public sealed partial class NodeState
         ArgumentOutOfRangeException.ThrowIfLessThan(retainedDeltas, 1);
         _journal = journal;
         _time = time;
-        PrPolls = new Flights.PrPollSchedule(time);
+        PrPolls = new Flights.PrPollSchedule(time, NodeTraffic.Shared.GhBudget);
         _retainedDeltas = retainedDeltas;
 
         var history = journal.Load();

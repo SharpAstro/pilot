@@ -31,20 +31,20 @@ public sealed class GhCallCounter(TimeProvider time)
 
     private sealed class Cell
     {
-        public long Calls, Known, Estimated, Rest;
+        public long Calls, Known, Estimated, Rest, Refused;
     }
 
     /// <summary>One kind of call in a window, with its callers (most calls first).</summary>
     public sealed record KindTotals(string Kind, long Calls, long Points, long Rest, (string Caller, long Calls)[] Callers);
 
     /// <summary>A closed window: its start, totals and kinds, most points first, then most calls.</summary>
-    public sealed record Summary(DateTimeOffset Start, long Calls, long KnownPoints, long EstimatedPoints, long RestCalls, KindTotals[] Kinds)
+    public sealed record Summary(DateTimeOffset Start, long Calls, long KnownPoints, long EstimatedPoints, long RestCalls, KindTotals[] Kinds, long Refused = 0)
     {
         public long Points => KnownPoints + EstimatedPoints;
 
         /// <summary>The line of node.log for this window.</summary>
         public string LogLine() => string.Create(CultureInfo.InvariantCulture,
-            $"gh calls {Start:yyyy-MM-dd HH:mm}Z (15 min): {Calls} calls, {Points} GraphQL points ({KnownPoints} known, {EstimatedPoints} estimated), {RestCalls} REST; {Top()}");
+            $"gh calls {Start:yyyy-MM-dd HH:mm}Z (15 min): {Calls} calls, {Points} GraphQL points ({KnownPoints} known, {EstimatedPoints} estimated), {RestCalls} REST{(Refused > 0 ? $", {Refused} refused while GitHub held" : "")}; {Top()}");
 
         /// <summary>The short line of <c>pilot status</c>.</summary>
         public string StatusLine() => string.Create(CultureInfo.InvariantCulture, $"gh, last 15 min: {Calls} calls, ~{Points} points; {Top()}");
@@ -131,6 +131,12 @@ public sealed class GhCallCounter(TimeProvider time)
     }
 
     /// <summary>
+    /// A gh call was refused by the node's own hold (<see cref="GhBudget.Holds"/>) and never started: counted apart from the calls, so the
+    /// window line says how many the hold kept from GitHub (#1403). Not a call, not a point.
+    /// </summary>
+    public void RecordRefused(IReadOnlyList<string> args, string? caller) => Interlocked.Increment(ref CellOf(KindOf(args), CallerOf(caller)).Refused);
+
+    /// <summary>
     /// A call reported its real cost (<c>rateLimit { cost }</c>): the known points replace the 1 point estimated when it was counted.
     /// <paramref name="countedAt"/> is when the call was started and counted (<see cref="Now"/> before it), so a call that ends past a
     /// window's edge puts its points on the window that holds its call, never on one where it has no call.
@@ -152,7 +158,7 @@ public sealed class GhCallCounter(TimeProvider time)
         {
             return null;
         }
-        var rows = cells.Select(c => (c.Key.Kind, c.Key.Caller, Calls: Interlocked.Read(ref c.Value.Calls), Known: Interlocked.Read(ref c.Value.Known), Est: Interlocked.Read(ref c.Value.Estimated), RestCalls: Interlocked.Read(ref c.Value.Rest))).ToArray();
+        var rows = cells.Select(c => (c.Key.Kind, c.Key.Caller, Calls: Interlocked.Read(ref c.Value.Calls), Known: Interlocked.Read(ref c.Value.Known), Est: Interlocked.Read(ref c.Value.Estimated), RestCalls: Interlocked.Read(ref c.Value.Rest), Refused: Interlocked.Read(ref c.Value.Refused))).ToArray();
         if (rows.Length == 0)
         {
             return null;
@@ -160,7 +166,7 @@ public sealed class GhCallCounter(TimeProvider time)
         var kinds = rows.GroupBy(r => r.Kind).Select(g => new KindTotals(g.Key, g.Sum(r => r.Calls), g.Sum(r => r.Known + r.Est), g.Sum(r => r.RestCalls),
                 [.. g.OrderByDescending(r => r.Calls).ThenBy(r => r.Caller, StringComparer.Ordinal).Select(r => (r.Caller, r.Calls))]))
             .OrderByDescending(k => k.Points).ThenByDescending(k => k.Calls).ThenBy(k => k.Kind, StringComparer.Ordinal).ToArray();
-        return new Summary(start, rows.Sum(r => r.Calls), rows.Sum(r => r.Known), rows.Sum(r => r.Est), rows.Sum(r => r.RestCalls), kinds);
+        return new Summary(start, rows.Sum(r => r.Calls), rows.Sum(r => r.Known), rows.Sum(r => r.Est), rows.Sum(r => r.RestCalls), kinds, rows.Sum(r => r.Refused));
     }
 
     private DateTimeOffset LastClosedStart() => new((Index(time.GetUtcNow()) - 1) * Window.Ticks, TimeSpan.Zero);
