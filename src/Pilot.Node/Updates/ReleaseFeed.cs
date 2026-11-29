@@ -205,13 +205,25 @@ public sealed class GhReleaseFeed(string repo, string gh = "gh", UpdateChannel c
     }
 
     /// <summary>What a failed download's stderr means: a rate limit (<c>GhBudget.IsRefusal</c>) is a
-    /// <see cref="ReleaseRateLimitedException"/>, anything else a plain <see cref="IOException"/>.</summary>
-    public static IOException DownloadFailure(string assetName, string error)
+    /// <see cref="ReleaseRateLimitedException"/>, anything else a plain <see cref="IOException"/>. The reset is the ISO time the
+    /// text names; failing that, <paramref name="coreReset"/>, the answer to <see cref="CoreResetArgs"/> (epoch seconds); else null.</summary>
+    public static IOException DownloadFailure(string assetName, string error, string? coreReset = null)
     {
         var text = error.Trim();
         var message = $"gh could not download {assetName}: {text}";
-        return Flights.GhBudget.IsRefusal(text) ? new ReleaseRateLimitedException(message, ResetAtIn(text)) : new IOException(message);
+        return Flights.GhBudget.IsRefusal(text) ? new ReleaseRateLimitedException(message, ResetAtIn(text) ?? ResetAtEpoch(coreReset)) : new IOException(message);
     }
+
+    /// <summary>The gh arguments that read when the REST core limit resets, as epoch seconds. <c>gh api</c> prints a REST
+    /// refusal with no reset time (it is only in the <c>x-ratelimit-reset</c> header), and GitHub does not count a
+    /// <c>rate_limit</c> read against the limit.</summary>
+    public static IReadOnlyList<string> CoreResetArgs { get; } = ["api", "rate_limit", "--jq", ".resources.core.reset"];
+
+    // The reset CoreResetArgs answered, in epoch seconds ("1764424800"); null when there is no such answer.
+    private static DateTimeOffset? ResetAtEpoch(string? answer)
+        => long.TryParse(answer?.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var seconds) && seconds > 0
+            ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+            : null;
 
     // A reset time the text names as an ISO time ("2026-11-29T14:05:00Z"); null otherwise.
     private static DateTimeOffset? ResetAtIn(string text)
@@ -254,19 +266,37 @@ public sealed class GhReleaseFeed(string repo, string gh = "gh", UpdateChannel c
                     }
                     await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                catch (Exception ex)
                 {
-                    process.Kill(entireProcessTree: true);
-                    throw new IOException($"gh took longer than 600 s to download {asset.Name}");
-                }
-                catch (OperationCanceledException)
-                {
-                    process.Kill(entireProcessTree: true);
+                    // Whatever broke the copy or the wait (a cancel, a full disk, a read of gh's stdout), gh does not run on
+                    // after it, and the stderr read's own fault is observed rather than left unobserved.
+                    try
+                    {
+                        if (!process.HasExited)
+                        {
+                            process.Kill(entireProcessTree: true);
+                        }
+                    }
+                    catch (Exception kill) when (kill is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+                    {
+                        // It exited between the look and the kill, or cannot be killed from here: nothing more to end.
+                    }
+                    _ = error.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
+                        TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                    if (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+                    {
+                        throw new IOException($"gh took longer than 600 s to download {asset.Name}");
+                    }
                     throw;
                 }
                 if (process.ExitCode != 0)
                 {
-                    throw DownloadFailure(asset.Name, await error.ConfigureAwait(false));
+                    var text = await error.ConfigureAwait(false);
+                    // A REST refusal names no reset: ask for it once, so the wait ends when GitHub's limit does.
+                    var coreReset = Flights.GhBudget.IsRefusal(text) && ResetAtIn(text) is null
+                        ? await CoreResetAsync(cancellationToken).ConfigureAwait(false)
+                        : null;
+                    throw DownloadFailure(asset.Name, text, coreReset);
                 }
             }
             File.Move(partial, target, overwrite: true);
@@ -351,6 +381,13 @@ public sealed class GhReleaseFeed(string repo, string gh = "gh", UpdateChannel c
         start.Environment["GH_PROMPT_DISABLED"] = "1";
         start.Environment["GH_NO_UPDATE_NOTIFIER"] = "1";
         return start;
+    }
+
+    // The core limit's reset as gh answered CoreResetArgs; null when it did not answer.
+    private async Task<string?> CoreResetAsync(CancellationToken cancellationToken)
+    {
+        var (exit, output, _) = await RunAsync([.. CoreResetArgs], TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
+        return exit == 0 ? output : null;
     }
 
     private async Task<(int Exit, string Output, string Error)> RunAsync(string[] args, TimeSpan budget, CancellationToken cancellationToken)
