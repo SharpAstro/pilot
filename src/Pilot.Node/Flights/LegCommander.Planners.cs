@@ -185,7 +185,8 @@ public sealed partial class LegCommander
         var summary = string.Join(' ', command.Args ?? []).Trim();
         var lines = legs.Select(l => $"{l.Order}. {l.Name}: {l.Goal}");
         // PIL795: the plan's leg count is kept, so a flight that grows past it (TIA2000 absorbed five unrelated fixes as legs) is noticed.
-        // Only while no leg has flown: a planned line said later would otherwise move the cap with the growth it measures.
+        // Taken while no leg has flown, or when no count is recorded: a fold clears the count so its plan is taken afresh (pilot #1453).
+        // A planned line said later would otherwise move the cap with the growth it measures.
         if (flight.PlannedLegs is null || legs.All(l => l.State == LegState.Planned))
         {
             state.PutFlight(flight with { PlannedLegs = legs.Count });

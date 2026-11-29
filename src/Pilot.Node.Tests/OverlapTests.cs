@@ -525,6 +525,40 @@ public sealed class OverlapTests1 : OverlapTestsBase
 /// <summary>Part 2 of OverlapTests: the class is split so its tests run side by side, not one after another.</summary>
 public sealed class OverlapTests2 : OverlapTestsBase
 {
+    private async Task PlanOn(string flight, string name) =>
+        (await Leg(Verbs.PlanLeg, $"flight/{flight}", $"name={name}", $"goal=Do the {name} part", "done-when=Its tests pass")).Ok.ShouldBeTrue();
+
+    private IEnumerable<CardRow> CapCards() => _state.Cards(openOnly: true).Where(c => c.Kind == LegCommander.LegCapKind);
+
+    [Fact]
+    public async Task AFoldIntoAFlightWhoseFirstLegHasFlownClearsThePlanSoTheLegsItAddsRingNoLegCapCard()
+    {
+        await TwoFlights();
+        await PlanOn("TIA1", "parser");
+        await PlanOn("TIA1", "render");
+        (await Leg(Verbs.Planned, "flight/TIA1", "two legs")).Ok.ShouldBeTrue();
+        F("TIA1").PlannedLegs.ShouldBe(2);
+        _state.PutLeg(_state.Legs("TIA1").OrderBy(l => l.Order).First() with { State = LegState.Done });
+        await Ask();
+        (await Leg(Verbs.Fold, "flight/TIA2", "TIA1")).Ok.ShouldBeTrue();
+        F("TIA1").PlannedLegs.ShouldBeNull();
+
+        await PlanOn("TIA1", "a");
+        await PlanOn("TIA1", "b");
+        await PlanOn("TIA1", "c");
+
+        _state.Cards(openOnly: false).Where(c => c.Kind == LegCommander.LegCapKind).ShouldBeEmpty();
+        (await Leg(Verbs.Planned, "flight/TIA1", "five legs")).Ok.ShouldBeTrue();
+        F("TIA1").PlannedLegs.ShouldBe(5);
+
+        await PlanOn("TIA1", "d");
+        CapCards().ShouldBeEmpty();
+
+        await PlanOn("TIA1", "e");
+        var card = CapCards().ShouldHaveSingleItem();
+        (card.Bin, card.Title).ShouldBe((CardBin.ForYou, "TIA1: 7 legs, 5 planned (2 extra)"));
+    }
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task FoldingIntoAFlightWhosePrIsOpenIsRefusedForThePrWouldNotCloseTheIssue()
