@@ -232,7 +232,6 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
                     // The keeper cannot be asked: this node's own count stands, and says so.
                     Fleet.Forget();
                     var unreached = $"{owner.Name} (did not answer: {FirstLine(ex.Message)})";
-                    silent.AddRange(FleetAdmission.NamesOf(owner.Name));
                     note = note is null ? $"peers not counted: {unreached}" : $"{note}; {unreached}";
                 }
             }

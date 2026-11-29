@@ -25,7 +25,7 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
         public IReadOnlyList<string> NotCountedNames { get; init; } = [];
     }
 
-    /// <summary>The names a peer goes by: its grant key (the machine name, or the address of an old grant with no name) and, for an address like <c>DE1.local:47731</c>, the machine prefix <c>DE1</c> a lease label says.</summary>
+    /// <summary>The names a peer goes by: its grant key (the machine name, or the address of an old grant with no name) and, for a DNS host like <c>DE1.local:47731</c>, its first label <c>DE1</c>, which is the machine prefix a lease label says only when the host is named by it. An address keyed by IP has no prefix to learn from a node that never answered, so a lease label does not match it.</summary>
     public static IEnumerable<string> NamesOf(string peerName)
     {
         yield return peerName;

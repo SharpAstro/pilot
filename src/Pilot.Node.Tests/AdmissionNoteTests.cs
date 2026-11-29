@@ -30,7 +30,12 @@ public sealed class AdmissionNoteTests
     }
 
     [Fact]
-    public void AWaitBehindAFlightHereDropsTheNoteWhateverTheFreeTextOfTheReasonSays()
-        // A reason with "; " in it used to put its fragments among the names: the silent peers are a list now, not text read back.
+    public void ANamelessGrantKeyedByAnAddressIsNotMatchedByALeaseLabelsMachine()
+        // Accepted limit: a node that never answered gives no machine prefix, so an IP-keyed grant is only known by its address and 'on DE1' does not name it.
+        => AdmissionGate.Concerns(new AdmissionDecision.Wait("waiting for an Opus slot: 2/2 counted (PIL1 on DE1)"), [.. FleetAdmission.NamesOf("192.168.1.5:47731")]).ShouldBeFalse();
+
+    [Fact]
+    public void AWaitBehindAFlightHereDropsTheNoteForASilentPeerNamedElsewhere()
+        // The silent peers are a list of names, not text read back, so a peer's own failure text cannot reach it (PeerPresenceTests pins that at RefreshAsync).
         => AdmissionGate.Concerns(new AdmissionDecision.Wait("waiting for the repo tianwen: PIL1 holds it (a leg is flying)", "PIL1"), ["LE1"]).ShouldBeFalse();
 }
