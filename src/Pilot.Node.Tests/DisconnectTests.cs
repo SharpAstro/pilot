@@ -35,6 +35,7 @@ public sealed class DisconnectTests : OverlapTestsBase
         result.Made.ShouldNotBeNull().ShouldContain("flies now");
         var flight = F("TIA2");
         flight.State.ShouldBe(FlightState.Flying);
+        flight.ReleasedAt.ShouldNotBeNull().ShouldBeInRange(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(1));
         flight.Connections.ShouldBeEmpty();
         var card = Handled().ShouldHaveSingleItem();
         (card.Bin, card.Subject, card.Title).ShouldBe((CardBin.Handled, "flight/TIA2", "sender disconnected TIA2 from TIA1"));
@@ -67,6 +68,7 @@ public sealed class DisconnectTests : OverlapTestsBase
         result.Made.ShouldNotBeNull().ShouldContain("still held: it waits for TIA3");
         F("TIA2").State.ShouldBe(FlightState.Held);
         F("TIA2").Connections.ShouldBe(["TIA3"]);
+        F("TIA2").ReleasedAt.ShouldBeNull();
     }
 
     [Fact]
