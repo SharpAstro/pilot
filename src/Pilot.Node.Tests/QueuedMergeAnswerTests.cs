@@ -111,7 +111,7 @@ public sealed class QueuedMergeAnswerTests : ReviewTestsBase
 
         thrown().ShouldBeGreaterThanOrEqualTo(1);
         F(flight.Code).MergeWhenGreen.ShouldNotBeNull();
-        _state.Cards().ShouldNotContain(c => c.Kind is LegCommander.MergeFailed or PrChecks.MergeDropped or PrChecks.NodeMergeRefused);
+        _state.Cards().Any(c => c.Kind == LegCommander.MergeFailed || c.Kind == PrChecks.MergeDropped || c.Kind == PrChecks.NodeMergeRefused).ShouldBeFalse();
         _state.Cards(openOnly: true).ShouldContain(c => c.Kind == LegCommander.PrReady);
         _state.Cards().Count(c => c.Kind == LockWait.QueuedKind).ShouldBeGreaterThanOrEqualTo(1);
     }
