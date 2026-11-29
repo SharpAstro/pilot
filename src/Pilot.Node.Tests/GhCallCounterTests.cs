@@ -82,9 +82,9 @@ public sealed class GhCallCounterTests
     public async Task TheRouteScopeMiddlewareNamesTheRouteForCallsMadeBehindItAndLeavesNoScopeAfter()
     {
         var counter = new GhCallCounter(new Clock(T0));
-        var pipeline = new Microsoft.AspNetCore.Builder.ApplicationBuilder(new Microsoft.Extensions.DependencyInjection.ServiceCollection().BuildServiceProvider());
+        var pipeline = new Microsoft.AspNetCore.Builder.ApplicationBuilder(Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(new Microsoft.Extensions.DependencyInjection.ServiceCollection()));
         NodeApp.UseGhRouteScope(pipeline);
-        pipeline.Run(async _ =>
+        Microsoft.AspNetCore.Builder.RunExtensions.Run(pipeline, async _ =>
         {
             await Task.Yield();
             counter.Record(["issue", "list"], "GhCli.IssuesAsync");
