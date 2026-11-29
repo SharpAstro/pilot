@@ -150,6 +150,26 @@ public sealed class FileJournalTests : IDisposable
     }
 
     [Fact]
+    public void ABlackBoxLineOfAQueuedCommandCarriesItsWaitingTextAndADoneOneDoesNot()
+    {
+        Run(state =>
+        {
+            var queued = Note("queued", who: "gui");
+            state.Complete(queued, null, waiting: "waiting for merge flight/DOT242 (since 17:00:57)");
+            state.Execute(Note("done", who: "cli"));
+        });
+
+        var raw = File.ReadAllLines(Path.Combine(_folder, FileJournal.BlackBoxFile));
+        var lines = raw.Select(l => JsonSerializer.Deserialize(l, PilotJsonContext.Default.BlackBoxLine)!).ToList();
+
+        lines[0].Ok.ShouldBeTrue();
+        lines[0].Way.ShouldBeNull();
+        lines[0].Waiting.ShouldBe("waiting for merge flight/DOT242 (since 17:00:57)");
+        lines[1].Waiting.ShouldBeNull();
+        raw[1].ShouldNotContain("Waiting", Case.Insensitive);
+    }
+
+    [Fact]
     public void ALineACrashCutShortIsDroppedAndTheJournalCarriesOn()
     {
         var was = Run(state =>
