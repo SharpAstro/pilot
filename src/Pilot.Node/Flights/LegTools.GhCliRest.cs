@@ -38,7 +38,7 @@ public sealed partial class GhCli
         return RestPullRequestOf(doc.RootElement);
     }
 
-    /// <summary>The PR of <paramref name="branch"/> in <c>pulls?head=...&amp;state=all</c>'s answer: an open one first, else the newest (the highest number); null with none.</summary>
+    /// <summary>The PR of a branch in <c>pulls?head=...&amp;state=all</c>'s answer: an open one first, else the newest (the highest number); null with none.</summary>
     internal static PullRequest? ParseRestPullRequestList(string json)
     {
         using var doc = JsonDocument.Parse(json);
@@ -136,7 +136,22 @@ public sealed partial class GhCli
                     checks.AddRange(statuses.EnumerateArray().Select(s => (StatusBucket(TextOf(s, "state")), TextOf(s, "context") ?? "", TextOf(s, "target_url"))));
                 }
             }
-            return JsonSerializer.Serialize(checks.Select(c => new Dictionary<string, string?> { ["bucket"] = c.Bucket, ["name"] = c.Name, ["link"] = c.Link }));
+            // Written by hand: reflection serialization is not AOT-safe.
+            using var buffer = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(buffer))
+            {
+                writer.WriteStartArray();
+                foreach (var (bucket, name, link) in checks)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("bucket", bucket);
+                    writer.WriteString("name", name);
+                    writer.WriteString("link", link);
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+            }
+            return System.Text.Encoding.UTF8.GetString(buffer.ToArray());
         }
         catch (JsonException)
         {
