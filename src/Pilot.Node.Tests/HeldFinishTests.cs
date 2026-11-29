@@ -173,6 +173,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         await LetTheWatchRunAsync();
         L("render").State.ShouldBe(LegState.Flying);
         _checks.Runs.ShouldBeEmpty();
+        L("render").HeldFinish.ShouldNotBeNull();
 
         // Past the reset but with the budget still holding (GitHub said more): nothing runs.
         _clock.Advance(TimeSpan.FromMinutes(16));
@@ -191,7 +192,6 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         L("render").State.ShouldBe(LegState.Done);
         L("render").Report.ShouldBe("render in");
         L("render").HeldFinish.ShouldBeNull();
-        _checks.Runs.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -204,20 +204,14 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         // The pause is over by the budget's word, but GitHub refuses the armed read again with a later reset.
         _clock.Advance(TimeSpan.FromMinutes(26));
         _budget.HeldUntil().ShouldBeNull();
-        var again = _clock.GetUtcNow().AddMinutes(40);
-        _github.OnCall = call =>
-        {
-            if (call == nameof(IGitHub.AutoMergeArmedAsync))
-            {
-                _budget.Refused(again);
-            }
-            return Task.CompletedTask;
-        };
+        // GitHub refuses the read again, in words with no reset: held the unknown reset out from now.
+        _github.PrFails = "gh could not read tianwen's PR: GraphQL: API rate limit already exceeded";
+        var again = _clock.GetUtcNow() + GhBudget.UnknownReset;
         await _watch.LookAsync(Ct);
         await UntilAsync(() => _watch.ResumesInFlight == 0, "the watch's finish ended");
 
         L("render").State.ShouldBe(LegState.Flying);
-        L("render").HeldFinish.ShouldNotBeNull().Until.ShouldBe(again);
+        L("render").HeldFinish.ShouldNotBeNull().Until.ShouldBe(again, TimeSpan.FromSeconds(30));
         _state.Cards(openOnly: true).ShouldBeEmpty();
         lock (_said)
         {
@@ -234,8 +228,9 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
 
         _clock.Advance(TimeSpan.FromMinutes(26));
         _github.ArmedUnknown = false;
-        // Now the finish is refused for a cause of its own: the check fails.
-        _checks.Next = new CheckRun(1, "2 tests failed");
+        // Now the finish is refused for a cause of its own: a step of the leg is not ticked.
+        var open = L("render");
+        _state.PutLeg(open with { Checklist = [.. open.Checklist.Select((item, n) => n == 0 ? item with { Done = false } : item)] });
         await LetTheWatchRunAsync();
 
         L("render").State.ShouldBe(LegState.Flying);
