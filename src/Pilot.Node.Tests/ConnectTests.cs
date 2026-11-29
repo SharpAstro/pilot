@@ -69,12 +69,14 @@ public sealed class ConnectTests : OverlapTestsBase
         // Still flying there: still held.
         (await _flights.LookAtPeerConnectionsAsync(Ct)).ShouldBe(0);
         F("TIA2").State.ShouldBe(FlightState.Held);
+        F("TIA2").ReleasedAt.ShouldBeNull();
 
         // The node says it landed: the wait is over and the flight flies.
         peer.Flights = [Theirs("PIL294", 294, FlightState.Landed)];
         (await _flights.LookAtPeerConnectionsAsync(Ct)).ShouldBe(1);
         var released = F("TIA2");
         released.State.ShouldBe(FlightState.Flying);
+        released.ReleasedAt.ShouldNotBeNull().ShouldBeInRange(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(1));
         released.PeerConnections.ShouldBeEmpty();
     }
 

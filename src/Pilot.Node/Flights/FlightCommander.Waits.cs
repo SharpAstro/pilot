@@ -124,7 +124,11 @@ public sealed partial class FlightCommander
             ? other.State != FlightState.Landed || other.MovedTo is not null
             // Not live: an archived flight is a landed one (unless it moved to another node); any other code is a flight not seen yet.
             : state.ArchivedRow(c) is not { MovedTo: null });
-        return flight with { State = held ? FlightState.Held : FlightState.Flying };
+        var state2 = held ? FlightState.Held : FlightState.Flying;
+        // PIL1458: the one place a Held flight turns Flying, so the stale clock can count from its release.
+        return flight.State == FlightState.Held && state2 == FlightState.Flying
+            ? flight with { State = state2, ReleasedAt = time.GetUtcNow() }
+            : flight with { State = state2 };
     }
 
     /// <summary>The flight with each wait for a flight on this very node (a moved flight's waits, or a waited-for flight that moved here) made a wait of its own node's.</summary>

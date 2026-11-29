@@ -312,7 +312,7 @@ public class StalenessTests
         var holding = new FlightHolding { Reason = "small fixes", Since = Now - TimeSpan.FromHours(7) };
         Read([Flight(age: TimeSpan.FromHours(13), holding: holding)]).Stale.Single().WaitsOn.ShouldContain("a hold");
 
-        Read([Flight(age: TimeSpan.FromHours(13), state: FlightState.Held, connections: ["PIL9"])]).Stale.Single().WaitsOn.ShouldBe("a connected flight (PIL9)");
+        Read([Flight(age: TimeSpan.FromHours(13), state: FlightState.Held, connections: ["PIL9"])]).Stale.Single().WaitsOn.ShouldContain("never released");
 
         Read([Flight(age: TimeSpan.FromHours(13))], [Leg("DIR178", state: LegState.Done)], [Card("c7", "flight/DIR178", age: TimeSpan.FromMinutes(10))])
             .Stale.Single().WaitsOn.ShouldContain("a ringing card (c7");
@@ -432,7 +432,7 @@ public class StalenessTests
     public void AFlightWaitingItsTurnWaitsOnAdmissionsOwnWords()
     {
         var flight = Flight(age: TimeSpan.FromHours(20)) with { Queued = Held };
-        Staleness.WaitsOn(flight, [], [], [], null).ShouldBe("the repo dotcc: DOT242 holds it (a leg is flying)");
+        Staleness.WaitsOn(flight, [], [], [], null, []).ShouldBe("the repo dotcc: DOT242 holds it (a leg is flying)");
         Staleness.WaitsItsTurn(flight, []).ShouldBeTrue();
     }
 
@@ -470,5 +470,96 @@ public class StalenessTests
         var move = Staleness.LastMove(flight, [], [], null, TimeZoneInfo.Utc)!.Value;
         move.At.ShouldBe(Now - TimeSpan.FromHours(2));
         move.Text.ShouldBe("got its turn (admission wait ended)");
+    }
+
+    [Fact]
+    public void AFlightHeldOnAConnectedFlightStillInTheAirIsNeitherStaleNorNearing()
+    {
+        var reading = Read([Flight(age: TimeSpan.FromHours(30), state: FlightState.Held, connections: ["PIL9"], pr: 5), Flight("PIL9", TimeSpan.FromHours(2))],
+            prs: Prs(Pr("DIR178", 5, TimeSpan.FromHours(30))));
+        reading.Stale.ShouldBeEmpty();
+        reading.Nearing.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AReleasedFlightsClockCountsFromItsRelease()
+    {
+        var recent = Flight(age: TimeSpan.FromHours(20)) with { ReleasedAt = Now - TimeSpan.FromHours(3) };
+        var reading = Read([recent]);
+        reading.Stale.ShouldBeEmpty();
+        reading.Nearing.ShouldBeEmpty();
+        var move = Staleness.LastMove(recent, [], [], null, TimeZoneInfo.Utc)!.Value;
+        move.At.ShouldBe(Now - TimeSpan.FromHours(3));
+        move.Text.ShouldContain("released");
+
+        var old = Read([Flight(age: TimeSpan.FromHours(20)) with { ReleasedAt = Now - TimeSpan.FromHours(13) }]);
+        old.Stale.ShouldHaveSingleItem().Cause.ShouldContain("since it was released");
+    }
+
+    [Fact]
+    public void AFlightHeldOnALandedOrGoneConnectionIsStaleAndSaysItWasNeverReleased()
+    {
+        var landed = Flight("PIL9", TimeSpan.FromHours(30), state: FlightState.Landed) with { LandedAt = Now - TimeSpan.FromHours(20) };
+        var held = Flight(age: TimeSpan.FromHours(30), state: FlightState.Held, connections: ["PIL9"]);
+        foreach (var flights in new[] { new[] { held, landed }, new[] { held } })
+        {
+            var item = Read(flights).Stale.ShouldHaveSingleItem();
+            item.WaitsOn.ShouldContain("never released");
+            item.Action.ShouldContain("pilot flight disconnect DIR178 PIL9");
+        }
+    }
+
+    [Fact]
+    public void AFlightHeldOnlyOnAPackageWaitIsStaleWithoutANeverReleasedDiagnosis()
+    {
+        var wait = new PackageWait { Id = "Drawboard.Core", Line = "1.2", Producer = "PIL9", Since = Now - TimeSpan.FromHours(30) };
+        var held = Flight(age: TimeSpan.FromHours(30), state: FlightState.Held) with { PackageWaits = [wait] };
+        var item = Read([held]).Stale.ShouldHaveSingleItem();
+        item.WaitsOn.ShouldContain("Drawboard.Core");
+        item.WaitsOn.ShouldNotContain("never released");
+        item.Action.ShouldNotContain("<code>");
+        item.Action.ShouldNotContain("disconnect");
+    }
+
+    [Fact]
+    public void AFlightHeldOnlyOnAPackageWaitKeepsThePackageWording()
+    {
+        var wait = new PackageWait { Id = "Drawboard.Core", Line = "1.2", Producer = "PIL9", Since = Now - TimeSpan.FromHours(30) };
+        var held = Flight(age: TimeSpan.FromHours(30), state: FlightState.Held) with { PackageWaits = [wait] };
+        var item = Read([held]).Stale.ShouldHaveSingleItem();
+        item.WaitsOn.ShouldBe("a package (Drawboard.Core 1.2 on nuget.org) to be listed on nuget.org");
+        item.Action.ShouldContain("wait for the package to be published");
+    }
+
+    [Fact]
+    public void AHeldFlightWithNoConnectionAndNoPackageWaitIsNotCalledAPackageOrAConnectedFlight()
+    {
+        var item = Read([Flight(age: TimeSpan.FromHours(30), state: FlightState.Held)]).Stale.ShouldHaveSingleItem();
+        item.WaitsOn.ShouldNotContain("package");
+        item.WaitsOn.ShouldNotContain("connected flight");
+        item.WaitsOn.ShouldNotContain("never released");
+    }
+
+    [Fact]
+    public void ANeverReleasedHoldNamesEveryConnectionAndSaysWhichHasNoRow()
+    {
+        var landed = Flight("PIL9", TimeSpan.FromHours(30), state: FlightState.Landed) with { LandedAt = Now - TimeSpan.FromHours(20) };
+        var held = Flight(age: TimeSpan.FromHours(30), state: FlightState.Held, connections: ["PIL9", "PIL8"]);
+        var item = Read([held, landed]).Stale.ShouldHaveSingleItem();
+        item.WaitsOn.ShouldContain("PIL9 landed");
+        item.WaitsOn.ShouldContain("PIL8 has no row on this node");
+        item.WaitsOn.ShouldNotContain("left the node");
+        item.Action.ShouldContain("one disconnect per connection");
+        item.Action.ShouldContain("pilot flight disconnect DIR178 PIL9");
+        item.Action.ShouldContain("pilot flight disconnect DIR178 PIL8");
+    }
+
+    [Fact]
+    public void AFlightHeldOnAnUnreachablePeerStillGetsTheUnreachableItem()
+    {
+        var peer = new PeerConnection { Code = "DE1-1", Node = "DE1", UnreachableSince = Now - TimeSpan.FromHours(30), Since = Now - TimeSpan.FromHours(40) };
+        var reading = Read([Flight(age: TimeSpan.FromHours(30), state: FlightState.Held, peers: [peer])]);
+        reading.Stale.ShouldContain(i => i.Kind == StaleKind.Unreachable);
+        reading.Stale.ShouldNotContain(i => i.Kind == StaleKind.Flight);
     }
 }

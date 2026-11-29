@@ -167,6 +167,18 @@ public sealed class InvestigatorTests
     }
 
     [Fact]
+    public void AFlightHeldOnAConnectedFlightStillFlyingStartsNoInvestigator()
+    {
+        _state.PutFlight(Flight("PIL2", TimeSpan.FromHours(1)));
+        _state.PutFlight(Flight("PIL1", TimeSpan.FromDays(4)) with { State = FlightState.Held, Connections = ["PIL2"] });
+
+        _investigator.Look();
+
+        _workers.Started.ShouldBeEmpty();
+        _investigator.Runs.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void TheDigestStartsOneThatReadsIt()
     {
         var digest = _state.RaiseCard(CardBin.ForYou, Digest.Kind, Verbs.NodeTarget, "Digest: 2 landed", "Landed: PIL1, PIL2\nParked: PIL3 held");
