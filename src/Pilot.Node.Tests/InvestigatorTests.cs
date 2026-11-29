@@ -169,7 +169,7 @@ public sealed class InvestigatorTests
     [Fact]
     public void AFlightHeldOnAConnectedFlightStillFlyingStartsNoInvestigator()
     {
-        _state.PutFlight(Flight("PIL2", TimeSpan.FromDays(1)));
+        _state.PutFlight(Flight("PIL2", TimeSpan.FromHours(1)));
         _state.PutFlight(Flight("PIL1", TimeSpan.FromDays(4)) with { State = FlightState.Held, Connections = ["PIL2"] });
 
         _investigator.Look();
