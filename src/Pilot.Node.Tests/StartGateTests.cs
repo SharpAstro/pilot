@@ -269,6 +269,104 @@ public sealed class StartGateTests : IDisposable
         _gate.Check(90).ShouldBeNull();
     }
 
+    // A gate whose node started now: it has no pace of the window until its readings span RateNeedsSpan.
+    private StartGate Blind() => new(_state, _time) { StartedAt = _time.GetUtcNow() };
+
+    [Fact]
+    public void ANodeJustStartedWithOneReadingNearTheLimitHoldsUntilItsBlindTimeEnds()
+    {
+        var gate = Blind();
+        Reading(78, _time.GetUtcNow() + TimeSpan.FromHours(2));
+
+        var held = gate.Check(90).ShouldNotBeNull();
+
+        held.Projected.ShouldBeTrue();
+        held.Resets.ShouldBe(Start + StartGate.BlindFor);
+        held.Say.ShouldContain("the node started at");
+        held.Say.ShouldContain("no pace");
+    }
+
+    [Fact]
+    public void AWindowMoreThanTheMarginUnderTheLimitHoldsNothingBlind()
+    {
+        var gate = Blind();
+        Reading(60, _time.GetUtcNow() + TimeSpan.FromHours(2));
+
+        gate.Check(90).ShouldBeNull();
+    }
+
+    [Fact]
+    public void ReadingsThatSpanFiveMinutesWithALowRiseLiftTheBlindHold()
+    {
+        var gate = Blind();
+        var resets = _time.GetUtcNow() + TimeSpan.FromHours(2);
+        Reading(78, resets);
+        gate.Check(90).ShouldNotBeNull();
+
+        _time.Advance(StartGate.RateNeedsSpan + TimeSpan.FromSeconds(30));
+        Reading(79, resets);
+
+        gate.Check(90).ShouldBeNull();
+    }
+
+    [Fact]
+    public void ReadingsThatSpanFiveMinutesWithAFastRiseHoldAsAProjectionNotAsTheBlindHold()
+    {
+        var gate = Blind();
+        var resets = _time.GetUtcNow() + TimeSpan.FromHours(2);
+        Reading(78, resets);
+        _time.Advance(StartGate.RateNeedsSpan + TimeSpan.FromSeconds(30));
+        Reading(84, resets);
+
+        var held = gate.Check(90).ShouldNotBeNull();
+
+        held.Say.ShouldContain("heading for");
+        held.Say.ShouldNotContain("no pace");
+    }
+
+    [Fact]
+    public void PastTheBlindTimeASingleReadingHoldsNothingButThePlainLimit()
+    {
+        var gate = Blind();
+        _time.Advance(StartGate.BlindFor + TimeSpan.FromSeconds(1));
+        Reading(78, _time.GetUtcNow() + TimeSpan.FromHours(2));
+
+        gate.Check(90).ShouldBeNull();
+    }
+
+    [Fact]
+    public void AGateWithNoStartedAtHoldsNothingOnTheSameSingleReading()
+    {
+        Reading(78, _time.GetUtcNow() + TimeSpan.FromHours(2));
+
+        _gate.Check(90).ShouldBeNull();
+    }
+
+    [Fact]
+    public void AtTheLimitThePlainHoldWinsOverTheBlindOne()
+    {
+        var gate = Blind();
+        Reading(91, _time.GetUtcNow() + TimeSpan.FromHours(2));
+
+        var held = gate.Check(90).ShouldNotBeNull();
+
+        held.Projected.ShouldBeFalse();
+        held.Say.ShouldContain("is 91 % spent (the limit is 90 %)");
+    }
+
+    [Fact]
+    public void TheBlindHoldRaisesOneHandledCardAndIsAnsweredAsAtTheLatest()
+    {
+        var gate = Blind();
+        Reading(78, _time.GetUtcNow() + TimeSpan.FromHours(2));
+
+        var held = gate.HoldBecause("k", 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldNotBeNull();
+        gate.HoldBecause("k", 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldNotBeNull();
+
+        Cards("kind").ShouldHaveSingleItem().Title.ShouldContain("no pace");
+        gate.HeldAnswer(held).ShouldStartWith("held, at the latest until ");
+    }
+
     [Fact]
     public void AHoldOnTheProjectionRaisesItsCardWithTheHeadingTextOncePerWindow()
     {

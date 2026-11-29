@@ -81,6 +81,15 @@ public sealed class StartGate(NodeState state, TimeProvider time)
     /// </summary>
     public const double RateNeedsRise = 2;
 
+    /// <summary>When the node started, so a gate with no pace of the window yet holds starts for <see cref="BlindFor"/> (#1459); null holds no blind start.</summary>
+    public DateTimeOffset? StartedAt { get; init; }
+
+    /// <summary>How long after <see cref="StartedAt"/> the gate holds for want of a pace: the usage is read every 2 minutes, so 5 minutes of readings come at about the 6-minute read; 10 leaves room for a missed one and bounds the hold if reads fail.</summary>
+    public static readonly TimeSpan BlindFor = TimeSpan.FromMinutes(10);
+
+    /// <summary>How many points under the limit the blind hold starts: the restarts of 2026-11-28 that released held starts were at 78 % and 94 to 96 %, inside 65 % for a 90 % limit and 73 % for 98 %.</summary>
+    public const double BlindMargin = 25;
+
     /// <summary>Why the 5-hour window holds a start at <paramref name="limit"/> percent, now or at its recent pace before its reset, and until when; null when it does not.</summary>
     public StartHeld? Check(double limit)
     {
@@ -96,18 +105,31 @@ public sealed class StartGate(NodeState state, TimeProvider time)
                 resets);
         }
         var readings = state.FiveHourReadings();
-        if (readings.Count == 0)
+        FiveHourReading? from = null;
+        var span = TimeSpan.Zero;
+        if (readings.Count > 0)
+        {
+            var newest = readings[^1];
+            from = readings.Where(r => newest.At - r.At <= RateLooksBack && (r.ResetsAt - resets).Duration() <= TurnOutage.WindowTolerance)
+                .Cast<FiveHourReading?>().FirstOrDefault();
+            span = from is { } first ? newest.At - first.At : TimeSpan.Zero;
+        }
+        if (span < RateNeedsSpan)
+        {
+            // No pace yet. A node just started, with the window near its limit, holds until the readings give one, for BlindFor at most.
+            return StartedAt is { } started && now - started < BlindFor && window.UsedPercent >= limit - BlindMargin
+                ? new StartHeld(
+                    string.Create(CultureInfo.InvariantCulture, $"the node started at {started.ToLocalTime():HH:mm} and has no pace of the 5-hour window yet ({window.UsedPercent:0} % spent, the limit is {limit:0} %); it goes on once it has {RateNeedsSpan.TotalMinutes:0} minutes of readings, by {(started + BlindFor).ToLocalTime():HH:mm} at the latest"),
+                    started + BlindFor,
+                    Projected: true)
+                : null;
+        }
+        var newestReading = readings[^1];
+        if (from is not { } begin || newestReading.UsedPercent - begin.UsedPercent < RateNeedsRise)
         {
             return null;
         }
-        var newest = readings[^1];
-        var oldest = readings.Where(r => newest.At - r.At <= RateLooksBack && (r.ResetsAt - resets).Duration() <= TurnOutage.WindowTolerance)
-            .Cast<FiveHourReading?>().FirstOrDefault();
-        if (oldest is not { } from || newest.At - from.At < RateNeedsSpan || newest.UsedPercent - from.UsedPercent < RateNeedsRise)
-        {
-            return null;
-        }
-        var rate = Math.Max(0, (newest.UsedPercent - from.UsedPercent) / (newest.At - from.At).TotalMinutes);
+        var rate = Math.Max(0, (newestReading.UsedPercent - begin.UsedPercent) / span.TotalMinutes);
         var projected = window.UsedPercent + rate * Math.Max(0, (resets - now).TotalMinutes);
         return projected >= limit
             ? new StartHeld(
