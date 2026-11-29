@@ -497,7 +497,9 @@ public sealed partial class LegCommander
         other = FlightOf(Verbs.FlightTarget(other.Code));
         if (!other.FoldedIn.Any(f => f.Number == flight.Issue))
         {
-            other = other with { FoldedIn = [.. other.FoldedIn, new FoldedIssue { Number = flight.Issue, From = flight.Code }] };
+            // A fold's points are planned work, not growth (pilot #1453): the recorded plan is cleared, so the leg cap is off while the
+            // fold's planner lays its legs, and its planned takes the count afresh.
+            other = other with { FoldedIn = [.. other.FoldedIn, new FoldedIssue { Number = flight.Issue, From = flight.Code }], PlannedLegs = null };
             state.PutFlight(other);
         }
 
