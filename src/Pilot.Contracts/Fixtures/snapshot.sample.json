@@ -440,6 +440,7 @@
       "fixerResumedJob": null,
       "fixWorktree": null,
       "fixWorktreeBorrowed": null,
+      "fixLeftWorktree": null,
       "fixDetached": null,
       "fixResumedWork": null,
       "fixRound": null,

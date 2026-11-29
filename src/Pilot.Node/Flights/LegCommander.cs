@@ -133,6 +133,7 @@ public sealed partial class LegCommander(
     // flight-changes is the same kind of read, of one flight's plane.
     private async Task<CommandResult> RunTouchesAsync(CommandRequest command, CancellationToken cancellationToken)
     {
+        using var ghScope = GhCallCounter.Scope("LegCommander.Touches");
         try
         {
             return state.Complete(command, null, made: command.Verb == Verbs.FlightChanges
@@ -170,6 +171,7 @@ public sealed partial class LegCommander(
 
     private async Task<CommandResult> RunQueuedCoreAsync(CommandRequest command, CancellationToken cancellationToken)
     {
+        using var ghScope = GhCallCounter.Scope("LegCommander.RunQueued");
         var launches = _launched.Value = [];
         // Asked of the peers before the lock is taken: a slow one holds up this command, not the others.
         var peerRefusal = await PeerRefusalAsync(command, cancellationToken);
@@ -178,9 +180,9 @@ public sealed partial class LegCommander(
         if (command.Verb is Verbs.StartLeg or Verbs.ValidateLeg or Verbs.PlanFlight or Verbs.StartReview or Verbs.OpenPr or Verbs.Merge
             && state.Flights().FirstOrDefault(f => string.Equals(f.Code, CodeOf(command.Target), StringComparison.OrdinalIgnoreCase)) is { } starting)
         {
-            // The node's own starts (a start a slot may refuse again, every minute) take the sweep's freshness; a person's, and any PR opened or merge (the
-            // outward step that matters most), read afresh (#1403).
-            await PrimeAsync(starting, cancellationToken, command.Who == LegWatch.Who && command.Verb is not (Verbs.Merge or Verbs.OpenPr) ? PrimeFresh : null);
+            // The node's own step (the sweep primed this very step a moment ago, and asks again every minute while a gate holds it) reads once per
+            // step and change; a person's command reads afresh (#1403).
+            await PrimeAsync(starting, cancellationToken, command.Who == LegWatch.Who ? $"{command.Verb} {command.Target}" : null);
         }
         await _one.WaitAsync(cancellationToken);
         string? error = null;

@@ -9,7 +9,7 @@ namespace Pilot.Node.Flights;
 /// restarted node reads everything at its first look. What the node does to a PR itself (a push, a merge queued or armed, a close) marks
 /// it due at once (<see cref="MarkDue"/>), so nothing the node did waits out a long interval to be seen.
 /// </summary>
-internal sealed class PrPollSchedule(TimeProvider time)
+internal sealed class PrPollSchedule(TimeProvider time, GhBudget? budget = null)
 {
     /// <summary>Right after the node pushed the branch, queued or armed the merge, or the head changed: the PR's state is moving fast and a person is waiting on it.</summary>
     public static readonly TimeSpan JustChanged = TimeSpan.FromSeconds(30);
@@ -116,11 +116,14 @@ internal sealed class PrPollSchedule(TimeProvider time)
         return lengths.Length == 0 ? null : lengths[(lengths.Length - 1) / 2];
     }
 
+    // A wait that is only a poll stretches while GitHub's budget is low (#1403, tiers in GhBudget.Stretch); JustChanged, what the node did to the PR itself, never does.
+    private TimeSpan Wait(TimeSpan wait) => budget?.Stretch(wait) ?? wait;
+
     private Entry Next(Entry? before, OpenPullRequest? pr, DateTimeOffset now, TimeSpan usual)
     {
         if (pr is null)
         {
-            return new Entry(now + StuckWait, "", null, 0);
+            return new Entry(now + Wait(StuckWait), "", null, 0);
         }
         var head = pr.Pull.Head;
         var changed = before is { Head.Length: > 0 } && before.Head != head;
@@ -131,7 +134,7 @@ internal sealed class PrPollSchedule(TimeProvider time)
         var queued = pr.Queue is { Queued: true } || pr.Merge?.Kind == MergeKinds.Queued;
         if (queued)
         {
-            return new Entry(now + QueuedWait, head, null, 0);
+            return new Entry(now + Wait(QueuedWait), head, null, 0);
         }
         switch (pr.Checks?.Status)
         {
@@ -140,12 +143,12 @@ internal sealed class PrPollSchedule(TimeProvider time)
                 var since = pr.CiStartedAt is { } started && started <= now ? started : before?.PendingSince ?? now;
                 var remaining = usual - (now - since);
                 var wait = remaining > TimeSpan.Zero ? (remaining < MinCiWait ? MinCiWait : remaining) : CiOverrunWait;
-                return new Entry(now + wait, head, since, 0);
+                return new Entry(now + Wait(wait), head, since, 0);
             case ChoiceStatus.Passing:
                 var reads = (before?.PassingReads ?? 0) + 1;
-                return new Entry(now + PrChecks.PassingBackoff[Math.Min(reads, PrChecks.PassingBackoff.Length) - 1], head, null, reads);
+                return new Entry(now + Wait(PrChecks.PassingBackoff[Math.Min(reads, PrChecks.PassingBackoff.Length) - 1]), head, null, reads);
             default:
-                return new Entry(now + StuckWait, head, null, 0);
+                return new Entry(now + Wait(StuckWait), head, null, 0);
         }
     }
 }

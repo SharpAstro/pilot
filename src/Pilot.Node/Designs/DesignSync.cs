@@ -71,6 +71,7 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
     /// <summary>The timer's round: every design with a version not sent is sent, then the issues are read for other nodes' designs when <see cref="MirrorEvery"/> has passed.</summary>
     public async Task SweepAsync(CancellationToken cancellationToken)
     {
+        using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("DesignSync");
         foreach (var design in store.List().Where(d => d.MadeOn is null && Unsent(d)))
         {
             // One design's failure (a store file that cannot be written, say) must not skip the designs after it.

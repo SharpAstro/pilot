@@ -151,6 +151,7 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
 
     public async Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken)
     {
+        using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("Ideas");
         // Proposing, checking and suggesting write nothing to GitHub, so they must not queue behind (or hold up) the verbs that do: they run Claude for minutes.
         if (command.Verb is Verbs.ProposeMilestone or Verbs.CheckReady or Verbs.SuggestMilestones or Verbs.BreakUpIssue)
         {
@@ -949,6 +950,7 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
             throw new FlightException($"{name} has no Priority field (or the token cannot read it), so #{number} has none to set");
         }
         await github.SetIssuePriorityAsync(path, number, level, cancellationToken);
+        state.NotePriorityWritten(name, number);
         await RefreshBoardAsync(name, path, cancellationToken);
         return state.Complete(command, null, made: $"{name} #{number.ToString(CultureInfo.InvariantCulture)}");
     }

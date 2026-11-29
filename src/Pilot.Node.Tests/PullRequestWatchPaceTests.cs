@@ -52,6 +52,33 @@ public sealed class PullRequestWatchPaceTests : IDisposable
 
     private sealed class IdleBox { public TimeSpan Value { get; set; } }
 
+    // The budget the last NewRig gave its watch, on the rig's own clock (never the node's shared one).
+    private GhBudget? _budget;
+
+    [Fact]
+    public async Task ARateLimitedSearchMarksTheBudgetRefusedUntilItsResetSoNoGhCallSpendsPointsMeanwhile()
+    {
+        var rig = NewRig();
+        var reset = Noon.AddMinutes(20);
+        rig.GitHub.RateLimited = (true, reset);
+        await rig.Watch.StartAsync(Ct);
+        try
+        {
+            await rig.SettledAsync(1);
+
+            _budget!.HeldUntil().ShouldBe(reset);
+            _budget.Holds(["pr", "view", "1"]).ShouldNotBeNull().ShouldContain("rate limit");
+            _budget.Holds(["api", "rate_limit"]).ShouldBeNull("the free rate_limit read is never held");
+
+            rig.Time.Advance(TimeSpan.FromMinutes(21));
+            _budget.HeldUntil().ShouldBeNull();
+        }
+        finally
+        {
+            await rig.Watch.StopAsync(CancellationToken.None);
+        }
+    }
+
     private Rig NewRig(TimeSpan? idle = null)
     {
         Directory.CreateDirectory(Path.Combine(_root, "pilot", ".git"));
@@ -65,8 +92,10 @@ public sealed class PullRequestWatchPaceTests : IDisposable
         var views = new PageViews();
         var log = new StringWriter();
         var box = new IdleBox { Value = idle ?? NodeSettings.DefaultPrWatchIdle };
+        _budget = new GhBudget(time);
         var watch = new PullRequestWatch(state, new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root])), github, time)
         {
+            Budget = _budget,
             Views = views,
             Idle = () => box.Value,
         };

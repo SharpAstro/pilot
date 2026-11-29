@@ -75,6 +75,9 @@ public sealed partial class LegCommander
     /// <summary>Every flying flight's next step, where it has one: what the node's sweep runs every minute.</summary>
     public async Task AdvanceAllAsync(CancellationToken cancellationToken)
     {
+        using var ghScope = GhCallCounter.Scope("LegCommander.AdvanceAll");
+        // A landed or archived flight is never primed again: its kept read goes (#1403), so the maps do not grow with every flight ever flown.
+        ForgetLandedPrimes();
         // The peers are read and the node that keeps the Opus count is told what this one runs, so a slot freed anywhere is seen before the starts below ask.
         try
         {
@@ -107,7 +110,7 @@ public sealed partial class LegCommander
             }
             if (state.Flights().FirstOrDefault(f => f.Code == code) is { } asking)
             {
-                await PrimeAsync(asking, cancellationToken, PrimeFresh);
+                await PrimeAsync(asking, cancellationToken, $"{Verbs.PlanFlight} {Verbs.FlightTarget(code)}");
             }
             if (Gate.Check(Models.StartLimitFor(state.Flights().FirstOrDefault(f => f.Code == code)?.Repo ?? "")) is null)
             {
@@ -173,7 +176,7 @@ public sealed partial class LegCommander
         }
         if (step.Verb is Verbs.StartLeg or Verbs.StartReview or Verbs.OpenPr or Verbs.Merge)
         {
-            await PrimeAsync(current, cancellationToken, PrimeFresh);
+            await PrimeAsync(current, cancellationToken, $"{step.Verb} {step.Target}");
             // The prime reads the issue's labels, and a hold on GitHub it found is the owner's hold now (#771): nothing to gate or ring about.
             if (state.Flights().FirstOrDefault(f => f.Code == current.Code) is { OnHold: not null })
             {

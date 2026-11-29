@@ -79,6 +79,9 @@ public sealed class IssueBreakUpTests : IssueBoardFixture
         Now(9).Body.ShouldContain("Split from #2; siblings #2, #8");
         Now(9).Milestone.ShouldBe("v1");
         GitHub.PrioritySets.ShouldBe([(8, IssuePriority.High), (9, IssuePriority.High)]);
+        // The node's own writes are noted, so a flight on a part reads its Priority again at the next prime (#1403).
+        State.PriorityWrites("pilot", 8).ShouldBe(1);
+        State.PriorityWrites("pilot", 9).ShouldBe(1);
         State.Issues().Select(i => i.Number).ShouldContain(8);
     }
 

@@ -7,6 +7,22 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>
+/// The clock of <see cref="PrFixTestsBase"/>: the wall clock until frozen, then one the test moves. Only the time it reads is fake; timers are the
+/// base class's real ones, so a delay the node takes (a verdict's grace of a millisecond) still ends.
+/// </summary>
+internal sealed class PrFixClock : TimeProvider
+{
+    private DateTimeOffset? _frozen;
+
+    public override DateTimeOffset GetUtcNow() => _frozen ?? DateTimeOffset.UtcNow;
+
+    /// <summary>Stops the clock at the wall clock's now; from here it moves only by <see cref="Advance"/>.</summary>
+    public void Freeze() => _frozen ??= DateTimeOffset.UtcNow;
+
+    public void Advance(TimeSpan span) => _frozen = (_frozen ?? DateTimeOffset.UtcNow) + span;
+}
+
+/// <summary>
 /// A changes verdict from pilot's review of a PR no flight owns starts a fixer on the PR's branch (#290): on the controller's
 /// own PR in a repo the node tracks, by itself; on anyone else's, from a For-you card's Fix it; never for a design question,
 /// an untracked repo, or a PR a flight owns. GitHub is a fake gh over bare repos; git is the in-memory <see cref="FakeRepoGit"/> (see
@@ -18,6 +34,13 @@ public abstract class PrFixTestsBase : IDisposable
 
     private protected readonly string _root = Path.Combine(Path.GetTempPath(), "p2f-" + Guid.NewGuid().ToString("N")[..8]);
     private protected readonly InMemoryJournal _journal = new();
+
+    /// <summary>
+    /// The node's clock in these tests: it follows the wall clock until a test calls <see cref="PrFixClock.Freeze"/>, and from then on moves only by
+    /// <see cref="PrFixClock.Advance"/>. Timers stay real (a verdict's millisecond grace still fires), so freezing it never makes a test wait.
+    /// </summary>
+    private protected readonly PrFixClock _clock = new();
+
     private protected readonly NodeState _state;
     private protected readonly FakeWorkers _workers = new();
     private protected readonly FakeGitHub _github = new();
@@ -50,7 +73,7 @@ public abstract class PrFixTestsBase : IDisposable
     /// <param name="realGit">The class is about git itself, or needs a git behaviour the model lacks: it runs on real git (say which in a comment at the class).</param>
     protected PrFixTestsBase(bool realGit = false)
     {
-        _state = new NodeState(_journal, TimeProvider.System);
+        _state = new NodeState(_journal, _clock);
         // The model builds the fixture in memory; on real git the seed is built once a run and copied in.
         FakePrOrigins.Shape? shape = null;
         _git = _testGit = new TestGit(_root, realGit, () => SeedRepo.CopyTree(Seed.Value.Root, _root), makeFake: () => (shape = FakePrOrigins.Build(_root)).Git);
@@ -63,7 +86,7 @@ public abstract class PrFixTestsBase : IDisposable
 
         var git = _git;
         _options = new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1", RepoRootsGiven: [Roots]);
-        _reviews = new PrReviews(_state, _workers, _github, git, new Planes(git), new RepoCatalog(_state, _options), _options, TimeProvider.System)
+        _reviews = new PrReviews(_state, _workers, _github, git, new Planes(git), new RepoCatalog(_state, _options), _options, _clock)
         {
             SelfFinishGrace = TimeSpan.FromMilliseconds(1),
         };

@@ -496,6 +496,7 @@ public sealed class PackageCachePrune : IMaintenanceStep
         // While GitHub refuses, this read waits with every other gh caller (#1403); a refusal it meets holds them too.
         if (NodeTraffic.Shared.GhBudget.Holds(list) is { } held)
         {
+            NodeTraffic.Shared.GhCalls.RecordRefused(list, "PackageCachePrune");
             return new RepoPins(new HashSet<(string, string)>(), new HashSet<string>(), false, $"gh could not list the PRs: {held}");
         }
         var listing = await run("gh", list, repo, cancellationToken);

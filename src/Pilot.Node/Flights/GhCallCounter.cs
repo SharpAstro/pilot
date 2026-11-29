@@ -31,26 +31,30 @@ public sealed class GhCallCounter(TimeProvider time)
 
     private sealed class Cell
     {
-        public long Calls, Known, Estimated, Rest;
+        public long Calls, Known, Estimated, Rest, Refused;
     }
 
     /// <summary>One kind of call in a window, with its callers (most calls first).</summary>
     public sealed record KindTotals(string Kind, long Calls, long Points, long Rest, (string Caller, long Calls)[] Callers);
 
     /// <summary>A closed window: its start, totals and kinds, most points first, then most calls.</summary>
-    public sealed record Summary(DateTimeOffset Start, long Calls, long KnownPoints, long EstimatedPoints, long RestCalls, KindTotals[] Kinds)
+    public sealed record Summary(DateTimeOffset Start, long Calls, long KnownPoints, long EstimatedPoints, long RestCalls, KindTotals[] Kinds, long Refused = 0)
     {
         public long Points => KnownPoints + EstimatedPoints;
 
         /// <summary>The line of node.log for this window.</summary>
         public string LogLine() => string.Create(CultureInfo.InvariantCulture,
-            $"gh calls {Start:yyyy-MM-dd HH:mm}Z (15 min): {Calls} calls, {Points} GraphQL points ({KnownPoints} known, {EstimatedPoints} estimated), {RestCalls} REST; {Top()}");
+            $"gh calls {Start:yyyy-MM-dd HH:mm}Z (15 min): {Calls} calls, {Points} GraphQL points ({KnownPoints} known, {EstimatedPoints} estimated), {RestCalls} REST{(Refused > 0 ? $", {Refused} refused while GitHub held" : "")}{TopPart()}");
 
         /// <summary>The short line of <c>pilot status</c>.</summary>
-        public string StatusLine() => string.Create(CultureInfo.InvariantCulture, $"gh, last 15 min: {Calls} calls, ~{Points} points; {Top()}");
+        public string StatusLine() => string.Create(CultureInfo.InvariantCulture, $"gh, last 15 min: {Calls} calls, ~{Points} points{TopPart()}");
 
-        private string Top() => string.Join(", ", Kinds.Take(TopKinds).Select(k =>
-            $"{k.Kind} x{k.Calls} ({string.Join(", ", k.Callers.Take(TopCallers).Select(c => c.Calls == k.Calls ? c.Caller : $"{c.Caller} x{c.Calls}"))})"));
+        // A window where every kind was only refused has no top list, and no separator before it.
+        private string TopPart() => Top() is { Length: > 0 } top ? $"; {top}" : "";
+
+        // A kind or caller that was only refused made no call and is left out: its count would read as every call of the kind.
+        private string Top() => string.Join(", ", Kinds.Where(k => k.Calls > 0).Take(TopKinds).Select(k =>
+            $"{k.Kind} x{k.Calls} ({string.Join(", ", k.Callers.Where(c => c.Calls > 0).Take(TopCallers).Select(c => c.Calls == k.Calls ? c.Caller : $"{c.Caller} x{c.Calls}"))})"));
     }
 
     private readonly ConcurrentDictionary<long, ConcurrentDictionary<(string Kind, string Caller), Cell>> _windows = new();
@@ -95,7 +99,7 @@ public sealed class GhCallCounter(TimeProvider time)
 
     /// <summary>
     /// Names the part of the node a run of gh calls is made for (#1403: a loop of <c>GhCli.ReadPriorityShapeAsync</c> could not be traced
-    /// to who asked). Every call counted inside the returned scope is counted as <c>&lt;outer&gt;&gt;&lt;caller&gt;</c>; an inner scope
+    /// to who asked). Every call counted inside the returned scope is counted as <c>&lt;outer&gt; &gt; &lt;caller&gt;</c>; an inner scope
     /// replaces an outer one while it lasts. Flows across awaits.
     /// </summary>
     public static IDisposable Scope(string outer)
@@ -111,7 +115,7 @@ public sealed class GhCallCounter(TimeProvider time)
     }
 
     /// <summary>The caller a call is counted under: <paramref name="caller"/>, behind the scope's outer name when there is one.</summary>
-    public static string CallerOf(string? caller) => Outer.Value is { } outer ? $"{outer}>{caller ?? "unknown"}" : caller ?? "unknown";
+    public static string CallerOf(string? caller) => Outer.Value is { } outer ? $"{outer} > {caller ?? "unknown"}" : caller ?? "unknown";
 
     /// <summary>Counts one gh call whose arguments are <paramref name="args"/>, made by <paramref name="caller"/>.</summary>
     public void Record(IReadOnlyList<string> args, string? caller) => Record(KindOf(args), caller);
@@ -129,6 +133,12 @@ public sealed class GhCallCounter(TimeProvider time)
             Interlocked.Increment(ref cell.Estimated);
         }
     }
+
+    /// <summary>
+    /// A gh call was refused by the node's own hold (<see cref="GhBudget.Holds"/>) and never started: counted apart from the calls, so the
+    /// window line says how many the hold kept from GitHub (#1403). Not a call, not a point.
+    /// </summary>
+    public void RecordRefused(IReadOnlyList<string> args, string? caller) => Interlocked.Increment(ref CellOf(KindOf(args), CallerOf(caller)).Refused);
 
     /// <summary>
     /// A call reported its real cost (<c>rateLimit { cost }</c>): the known points replace the 1 point estimated when it was counted.
@@ -152,7 +162,7 @@ public sealed class GhCallCounter(TimeProvider time)
         {
             return null;
         }
-        var rows = cells.Select(c => (c.Key.Kind, c.Key.Caller, Calls: Interlocked.Read(ref c.Value.Calls), Known: Interlocked.Read(ref c.Value.Known), Est: Interlocked.Read(ref c.Value.Estimated), RestCalls: Interlocked.Read(ref c.Value.Rest))).ToArray();
+        var rows = cells.Select(c => (c.Key.Kind, c.Key.Caller, Calls: Interlocked.Read(ref c.Value.Calls), Known: Interlocked.Read(ref c.Value.Known), Est: Interlocked.Read(ref c.Value.Estimated), RestCalls: Interlocked.Read(ref c.Value.Rest), Refused: Interlocked.Read(ref c.Value.Refused))).ToArray();
         if (rows.Length == 0)
         {
             return null;
@@ -160,7 +170,7 @@ public sealed class GhCallCounter(TimeProvider time)
         var kinds = rows.GroupBy(r => r.Kind).Select(g => new KindTotals(g.Key, g.Sum(r => r.Calls), g.Sum(r => r.Known + r.Est), g.Sum(r => r.RestCalls),
                 [.. g.OrderByDescending(r => r.Calls).ThenBy(r => r.Caller, StringComparer.Ordinal).Select(r => (r.Caller, r.Calls))]))
             .OrderByDescending(k => k.Points).ThenByDescending(k => k.Calls).ThenBy(k => k.Kind, StringComparer.Ordinal).ToArray();
-        return new Summary(start, rows.Sum(r => r.Calls), rows.Sum(r => r.Known), rows.Sum(r => r.Est), rows.Sum(r => r.RestCalls), kinds);
+        return new Summary(start, rows.Sum(r => r.Calls), rows.Sum(r => r.Known), rows.Sum(r => r.Est), rows.Sum(r => r.RestCalls), kinds, rows.Sum(r => r.Refused));
     }
 
     private DateTimeOffset LastClosedStart() => new((Index(time.GetUtcNow()) - 1) * Window.Ticks, TimeSpan.Zero);
@@ -172,7 +182,7 @@ public sealed class GhCallCounter(TimeProvider time)
     /// Writes one line for the last closed window when it has not been written yet and counted something; true when it wrote.
     /// Called every window by <see cref="GhCallLog"/>.
     /// </summary>
-    public bool Roll(Action<string> write)
+    public bool Roll(Action<string> write, string? github = null)
     {
         var closed = Index(time.GetUtcNow()) - 1;
         long seen;
@@ -189,15 +199,23 @@ public sealed class GhCallCounter(TimeProvider time)
         {
             return false;
         }
-        write(summary.LogLine());
+        write(github is null ? summary.LogLine() : $"{summary.LogLine()}; {github}");
         return true;
     }
 }
 
 /// <summary>Writes the gh call counter's line to node.log (<paramref name="write"/>) once per 15-minute window, a second past its edge.</summary>
-/// <remarks>Beside it, what GitHub itself says is left (#1403), read by <paramref name="readBudget"/> (<c>gh api rate_limit</c>, no point) when given.</remarks>
-public sealed class GhCallLog(GhCallCounter counter, Action<string> write, TimeProvider time, Func<CancellationToken, Task<string?>>? readBudget = null) : BackgroundService
+/// <remarks>
+/// Beside it, what GitHub itself says is left (#1403): <paramref name="readBudget"/> (<c>gh api rate_limit</c>, REST, no GraphQL point; true when
+/// GitHub answered) writes into <paramref name="budget"/> just past each edge, before the window rolls, so the window's line carries GitHub's
+/// remaining and, when no reset fell inside the window, the points GitHub counted spent by every spender against the node's own. The difference
+/// is what sessions, workers and the owner's own gh spent.
+/// </remarks>
+public sealed class GhCallLog(GhCallCounter counter, Action<string> write, TimeProvider time, Func<CancellationToken, Task<bool>>? readBudget = null, GhBudget? budget = null) : BackgroundService
 {
+    // GitHub's reading at the previous edge: the window's start, for the spent figure. Only the one loop touches it.
+    private GhBudget.Snapshot? _atLastEdge;
+
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
         while (!stopping.IsCancellationRequested)
@@ -211,22 +229,57 @@ public sealed class GhCallLog(GhCallCounter counter, Action<string> write, TimeP
             {
                 return;
             }
-            counter.Roll(write);
-            if (readBudget is not null)
-            {
-                try
-                {
-                    if (await readBudget(stopping) is { } said)
-                    {
-                        write(said);
-                    }
-                }
-                catch (Exception) when (!stopping.IsCancellationRequested)
-                {
-                    // GitHub's word is a check on the count, never a reason to stop counting (a gh that timed out included: a fault here
-                    // would stop the host).
-                }
-            }
+            await RollOnceAsync(stopping);
         }
+    }
+
+    /// <summary>One window edge: read GitHub's budget (a failure is said in the line and never blocks the roll), then write the closed window's line.</summary>
+    internal async Task RollOnceAsync(CancellationToken stopping)
+    {
+        string? github = null;
+        var spent = 0L;
+        if (readBudget is not null && budget is not null)
+        {
+            var read = false;
+            try
+            {
+                read = await readBudget(stopping);
+            }
+            catch (Exception) when (!stopping.IsCancellationRequested)
+            {
+                // GitHub's word is a check on the count, never a reason to stop counting (a gh that timed out included: a fault here
+                // would stop the host).
+            }
+            (github, spent) = Describe(read);
+        }
+        if (!counter.Roll(write, github) && github is not null && spent > 0)
+        {
+            // The node counted nothing in the window but GitHub did: that is the difference this line exists to show.
+            write(string.Create(CultureInfo.InvariantCulture, $"gh calls (15 min): 0 calls; {github}"));
+        }
+    }
+
+    private (string Text, long Spent) Describe(bool read)
+    {
+        if (!read || budget!.Current is not { Remaining: { } left } now)
+        {
+            // The last edge is kept: the next read can still tell what the span spent, unless a reset came between.
+            return ("GitHub: could not be read", 0);
+        }
+        var limit = now.Limit is { } l ? $"/{l}" : "";
+        var reset = now.ResetAt is { } r ? string.Create(CultureInfo.InvariantCulture, $", reset {r:HH:mm}Z") : "";
+        var text = string.Create(CultureInfo.InvariantCulture, $"GitHub: {left}{limit} left{reset}");
+        var before = _atLastEdge;
+        _atLastEdge = now;
+        if (before?.Remaining is not { } was)
+        {
+            return (text, 0);
+        }
+        if (before.ResetAt != now.ResetAt || left > was)
+        {
+            return ($"{text}; a GitHub reset fell inside the window", 0);
+        }
+        var nodePoints = counter.Last()?.Points ?? 0;
+        return (string.Create(CultureInfo.InvariantCulture, $"{text}; GitHub counted {was - left} spent, node {nodePoints}"), was - left);
     }
 }

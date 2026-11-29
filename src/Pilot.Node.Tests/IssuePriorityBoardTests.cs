@@ -18,6 +18,9 @@ public sealed class IssuePriorityBoardTests : IssueBoardFixture
         (await Run(Verbs.SetPriority, IdeaIds.Target("pilot", 1), "Urgent")).Ok.ShouldBeTrue();
 
         GitHub.PrioritySets.ShouldBe([(2, IssuePriority.High), (1, IssuePriority.Urgent)]);
+        // The node's own write is noted, so a flight on either issue reads its Priority again at the next prime (#1403).
+        State.PriorityWrites("pilot", 2).ShouldBe(1);
+        State.PriorityWrites("pilot", 1).ShouldBe(1);
         State.Issues().Single(i => i.Number == 2).Priority.ShouldBe(IssuePriority.High);
         State.Issues().Single(i => i.Number == 3).Priority.ShouldBeNull();
         State.Ideas().Single(i => i.Id == "I1").Priority.ShouldBe(IssuePriority.Urgent);

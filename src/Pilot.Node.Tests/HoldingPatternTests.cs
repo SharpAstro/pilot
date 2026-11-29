@@ -175,7 +175,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         card.Choices.Select(c => c.Label).ShouldBe(["Clear the hold and merge", "Keep waiting"]);
         // The golden card (#797): on hold, not "circled in a holding pattern"; the first line says what to do and why.
         card.Title.ShouldEndWith("is still on hold");
-        card.Summary.ShouldNotBeNull().ShouldContain("has been on hold for 30 minutes because ");
+        card.Summary.ShouldNotBeNull().ShouldContain("has been on hold for 30 minutes with nothing moving it, because ");
         card.Summary.ShouldContain("merge it now with its notes, or hold off and be asked again");
         _github.Merged.ShouldBeEmpty();
 
@@ -539,6 +539,230 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         var ring = Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind);
         ring.Summary.ShouldNotBeNull().ShouldContain($"{LegCommander.ReviewNotesLeg} leg was planned and never started");
         _github.Merged.ShouldBeEmpty();
+    }
+
+    private const string InLine = "waiting for the repo pilot: PIL9 holds it (a leg is flying)";
+
+    private void QueueNotesLeg(string code, string? queued) =>
+        _state.PutLeg(_state.Legs(code).Single(l => l.Name == LegCommander.ReviewNotesLeg) with { Queued = queued });
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AReviewNotesLegQueuedByAdmissionRingsNoTimeoutCardHoweverLongItWaits()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("51", Notes);
+        QueueNotesLeg(flight.Code, InLine);
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+
+        foreach (var minutes in new[] { 30, 30, 60 })
+        {
+            clock.Advance(TimeSpan.FromMinutes(minutes));
+            await checks.LookAsync(Ct);
+            await checks.LookAsync(Ct);
+            Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ABoundCountsFromAdmissionOnceAQueuedReviewNotesLegIsLetGo()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("52", Notes);
+        QueueNotesLeg(flight.Code, InLine);
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+        clock.Advance(TimeSpan.FromMinutes(120));
+        await checks.LookAsync(Ct);
+
+        // Admission lets the leg go now: it is given the whole bound from here, not from the review.
+        QueueNotesLeg(flight.Code, null);
+        _state.UpdateFlight(flight.Code, f => f with { AdmittedAt = clock.GetUtcNow() });
+        clock.Advance(TimeSpan.FromMinutes(29));
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+        var ring = Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        ring.Summary.ShouldNotBeNull().ShouldContain($"{LegCommander.ReviewNotesLeg} leg was planned and never started");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ATimeoutCardOpenWhenTheLegIsFoundQueuedIsClosedByTheNodeNamingTheQueue()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("53", Notes);
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+        clock.Advance(TimeSpan.FromMinutes(31));
+        await checks.LookAsync(Ct);
+        var card = Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        QueueNotesLeg(flight.Code, InLine);
+        await checks.LookAsync(Ct);
+
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        var closed = _state.Cards(openOnly: false).Single(c => c.Id == card.Id);
+        closed.ClosedBy.ShouldBe("node");
+        closed.Outcome.ShouldNotBeNull().ShouldContain("is queued");
+        closed.Outcome.ShouldContain(InLine);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AHoldWhoseLegFailedWithNothingQueuedStillRingsNobodyHasClearedIt()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("54", Notes);
+        _state.PutLeg(_state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg) with { State = LegState.Failed });
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+
+        clock.Advance(TimeSpan.FromMinutes(31));
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+
+        Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind).Summary.ShouldNotBeNull().ShouldContain("nobody has cleared it");
+    }
+
+    /// <summary>The hold's leg done and its push past the reviewed head, the review of that head running, as the leg's finish leaves them (#1437).</summary>
+    private void LegPushedAndReviewRuns(FlightRow flight, DateTimeOffset finished)
+    {
+        var leg = _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg);
+        _state.PutLeg(leg with { State = LegState.Done, FinishedAt = finished });
+        CommitFix(flight);
+        var head = Git(flight.Worktree, "rev-parse", "HEAD").Trim();
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { State = ReviewState.Reviewing, ReviewedHead = head, FinishedAt = null } });
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AHoldWhoseLegPushedAndWhoseReviewIsRunningRingsNoTimeoutCardHoweverLongItRuns()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("55", Notes);
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+        clock.Advance(TimeSpan.FromMinutes(120));
+        LegPushedAndReviewRuns(flight, clock.GetUtcNow());
+
+        foreach (var minutes in new[] { 31, 60 })
+        {
+            clock.Advance(TimeSpan.FromMinutes(minutes));
+            await checks.LookAsync(Ct);
+            await checks.LookAsync(Ct);
+            Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AHoldWhoseLegPushedAndWhoseReviewerIsQueuedByAdmissionRingsNoTimeoutCard()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("56", Notes);
+        var reviewedAt = F(flight.Code).Review!.FinishedAt;
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+        clock.Advance(TimeSpan.FromMinutes(120));
+        LegPushedAndReviewRuns(flight, clock.GetUtcNow());
+        // The reviewer is not up: the review row is still the earlier verdict (Passed, with the time it ended), the flight waits in admission.
+        _state.UpdateFlight(flight.Code, f => f with { Queued = InLine, Review = f.Review! with { State = ReviewState.Passed, FinishedAt = reviewedAt } });
+
+        foreach (var minutes in new[] { 31, 60 })
+        {
+            clock.Advance(TimeSpan.FromMinutes(minutes));
+            await checks.LookAsync(Ct);
+            await checks.LookAsync(Ct);
+            Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task OnceTheReviewEndedAndNothingMovesTheHoldTheBoundCountsFromTheLatestEnd()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("57", Notes);
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+        clock.Advance(TimeSpan.FromMinutes(120));
+        LegPushedAndReviewRuns(flight, clock.GetUtcNow());
+        await checks.LookAsync(Ct);
+        clock.Advance(TimeSpan.FromMinutes(40));
+        var reviewEnded = clock.GetUtcNow();
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { State = ReviewState.Passed, FinishedAt = reviewEnded } });
+
+        // The hold is long past the bound from Holding.Since and from the leg's end; only the review's end counts.
+        clock.Advance(TimeSpan.FromMinutes(29));
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+        Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind).Summary.ShouldNotBeNull().ShouldContain("nobody has cleared it");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AMovingHoldTheNodeHoldsIsStillSettledWhenEveryNoteHasAnEnd()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("59", Notes);
+        // The hold begun by the pass is the review-notes leg's; here the node holds it (the case under test), as after that leg ended.
+        _state.UpdateFlight(flight.Code, f => f with { Holding = f.Holding! with { By = "node" } });
+        // Something moves the hold (a review is running), and every note has an end: moving spares the ring, never the node's own settling.
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { State = ReviewState.Reviewing } });
+        LegsDone(flight.Code);
+        NotesMade(flight.Code);
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+
+        await checks.LookAsync(Ct);
+
+        F(flight.Code).Holding.ShouldBeNull();
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task OnceTheLegEndedAndNothingMovesTheHoldTheBoundCountsFromTheLegsEndAlone()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("58", Notes);
+        // The node plans no follow-up leg for the ended one (a node that does not advance), so only the bound is under test.
+        _legs.Models = RoleModels.Unset;
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+        clock.Advance(TimeSpan.FromMinutes(120));
+        // The leg ended now; the review's own end (set when the hold began) and Holding.Since are both long past, and nothing runs.
+        var leg = _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg);
+        _state.PutLeg(leg with { State = LegState.Done, FinishedAt = clock.GetUtcNow() });
+        _state.UpdateFlight(flight.Code, f => f with { Holding = f.Holding! with { By = leg.Name } });
+
+        clock.Advance(TimeSpan.FromMinutes(29));
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+        Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind).Summary.ShouldNotBeNull().ShouldContain("nobody has cleared it");
     }
 
     [Fact]

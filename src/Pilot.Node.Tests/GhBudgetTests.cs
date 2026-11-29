@@ -128,6 +128,73 @@ public sealed class GhBudgetTests
     }
 
     [Fact]
+    public void TheStretchIsTieredX2Below30PercentX4Below10PercentAndX4WhileExhaustedAndHeld()
+    {
+        var clock = new Clock(T0);
+        var budget = new GhBudget(clock);
+        var wait = TimeSpan.FromMinutes(2);
+
+        budget.Observe(1600, 5000, T0.AddMinutes(30));
+        budget.Stretch(wait).ShouldBe(wait, "32% left is not low");
+        budget.Observe(1400, 5000, T0.AddMinutes(30));
+        budget.Stretch(wait).ShouldBe(wait * 2, "28% left");
+        budget.Observe(600, 5000, T0.AddMinutes(30));
+        budget.Stretch(wait).ShouldBe(wait * 2, "12% left");
+        budget.Observe(400, 5000, T0.AddMinutes(30));
+        budget.Stretch(wait).ShouldBe(wait * 4, "8% left");
+        budget.Observe(0, 5000, T0.AddMinutes(30));
+        budget.HeldUntil().ShouldNotBeNull();
+        budget.Stretch(wait).ShouldBe(wait * 4, "exhausted: held");
+        // The free read that says when the points come back is never held, even then.
+        budget.Holds(["api", "rate_limit"]).ShouldBeNull();
+        budget.Holds(["pr", "list"]).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void ThePrPollWaitsStretchThroughTheBudgetAndWhatTheNodeDidItselfDoesNot()
+    {
+        var clock = new Clock(T0);
+        var budget = new GhBudget(clock);
+        var schedule = new PrPollSchedule(clock, budget);
+        const string Repo = "/r/pilot";
+
+        schedule.Read(Repo, ["flight/a"], []);
+        schedule.NextRead(Repo, "flight/a").ShouldBe(T0 + PrPollSchedule.StuckWait, "a full budget polls at the usual pace");
+
+        budget.Observe(1000, 5000, T0.AddMinutes(30));
+        schedule.Read(Repo, ["flight/a"], []);
+        schedule.NextRead(Repo, "flight/a").ShouldBe(T0 + PrPollSchedule.StuckWait * 2, "20% left");
+
+        budget.Observe(100, 5000, T0.AddMinutes(30));
+        schedule.Read(Repo, ["flight/a"], []);
+        schedule.NextRead(Repo, "flight/a").ShouldBe(T0 + PrPollSchedule.StuckWait * 4, "2% left");
+
+        // A push or a queued merge is a person waiting: due within 30 s however little is left.
+        schedule.MarkDue(Repo, "flight/a");
+        schedule.NextRead(Repo, "flight/a").ShouldBe(T0 + PrPollSchedule.JustChanged);
+    }
+
+    [Fact]
+    public void ACallTheHoldRefusedIsCountedBesideTheCallsAndOnTheWindowLine()
+    {
+        var clock = new Clock(T0);
+        var counter = new GhCallCounter(clock);
+        counter.Record(["pr", "view", "1"], "GhCli.A");
+        counter.RecordRefused(["pr", "view", "2"], "GhCli.A");
+        counter.RecordRefused(["pr", "view", "3"], "GhCli.B");
+
+        clock.Now = T0.AddMinutes(16);
+        var window = counter.Of(T0).ShouldNotBeNull();
+        window.Calls.ShouldBe(1, "a refused call is never started, so never a call");
+        window.Refused.ShouldBe(2);
+        window.LogLine().ShouldContain("2 refused while GitHub held");
+
+        var lines = new List<string>();
+        counter.Roll(lines.Add).ShouldBeTrue();
+        lines.Single().ShouldContain("2 refused");
+    }
+
+    [Fact]
     public void ACallInsideAScopeIsCountedUnderItsOuterNameAndOneOutsideIsNot()
     {
         var counter = new GhCallCounter(new Clock(T0));
@@ -138,38 +205,6 @@ public sealed class GhBudgetTests
         counter.Record(["api", "graphql"], "GhCli.ReadPriorityShapeAsync");
 
         var window = counter.Of(T0).ShouldNotBeNull();
-        window.Kinds.Single().Callers.Select(c => c.Caller).ShouldBe(["GhCli.ReadPriorityShapeAsync", "LegCommander.Prime>GhCli.ReadPriorityShapeAsync"], ignoreOrder: true);
-    }
-}
-
-/// <summary>The minute sweep reads a waiting flight's issue (priority and labels) at most once per <see cref="LegCommander.PrimeFresh"/>; a command reads it every time (#1403).</summary>
-public sealed class PrimeFreshTests : LegCommanderTestsBase
-{
-    public PrimeFreshTests()
-    {
-        _github.Issues[1] = "Planets";
-        _flights.Trackers = new Trackers([new GitHubTracker(_github)]);
-    }
-
-    [Fact]
-    public async Task TheSweepReadsAFlightsIssueOncePerFreshSpanAndACommandReadsItEveryTime()
-    {
-        var flight = await FlightWithTwoLegs();
-        var reads = (Priority: _github.PriorityReads, Labels: _github.IssueLabelListReads);
-
-        await _legs.PrimeAsync(flight, Ct, _legs.PrimeFresh);
-        await _legs.PrimeAsync(flight, Ct, _legs.PrimeFresh);
-        _clock.Advance(_legs.PrimeFresh - TimeSpan.FromMinutes(1));
-        await _legs.PrimeAsync(flight, Ct, _legs.PrimeFresh);
-
-        _github.PriorityReads.ShouldBe(reads.Priority + 1);
-        _github.IssueLabelListReads.ShouldBe(reads.Labels + 1);
-
-        _clock.Advance(TimeSpan.FromMinutes(2));
-        await _legs.PrimeAsync(flight, Ct, _legs.PrimeFresh);
-        _github.PriorityReads.ShouldBe(reads.Priority + 2);
-
-        await _legs.PrimeAsync(flight, Ct);
-        _github.PriorityReads.ShouldBe(reads.Priority + 3, "a command reads afresh");
+        window.Kinds.Single().Callers.Select(c => c.Caller).ShouldBe(["GhCli.ReadPriorityShapeAsync", "LegCommander.Prime > GhCli.ReadPriorityShapeAsync"], ignoreOrder: true);
     }
 }
