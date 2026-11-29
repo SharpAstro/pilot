@@ -176,6 +176,28 @@ public sealed class AdmissionFleetTests : IAsyncLifetime
         TryStart(_b, GateB, "PIL2").Decision.ShouldBeOfType<AdmissionDecision.Admit>();
     }
 
+    [Fact]
+    public void AWaitForARepoAFlightHereHoldsDoesNotSayASilentPeerWasNotCounted()
+    {
+        // DE1's queue, 2026-11-29: LE1 switched off, and every flight waiting for the pilot repo behind PIL1414 (on DE1) said "peers not counted: LE1".
+        Cap(_a, 0, onePerRepo: true);
+        Flight(_a, "PIL1");
+        var live = FlyOnA("PIL1");
+        Flight(_a, "PIL2");
+        ToB.Down = true;
+
+        var held = TryStart(_a, GateA, "PIL2").Decision.ShouldBeOfType<AdmissionDecision.Wait>();
+
+        held.Why.ShouldBe("waiting for the repo tianwen: PIL1 holds it (a leg is flying)");
+        GateA.End("leg:PIL1", live);
+    }
+
+    [Theory]
+    [InlineData("peers not counted: LE1 (did not answer: A task was canceled.)", "LE1")]
+    [InlineData("peers not counted: LE1 (did not answer: x); DE1.local:47731 (no grant is held for it)", "LE1,DE1.local:47731")]
+    public void TheNoteNamesEachPeerItDidNotCount(string note, string names)
+        => AdmissionGate.NamedIn(note).ShouldBe(names.Split(','));
+
     // A flight of node A flying: a start out, which counts as holding its repo.
     private object FlyOnA(string code)
     {
