@@ -36,14 +36,21 @@ public sealed class UpdateTests : IDisposable
     {
         var json = $$"""
             {"tag_name":"v2.0.12","html_url":"{{Page}}tag/v2.0.12","assets":[
-              {"name":"pilot-2.0.12-win-arm64.zip","browser_download_url":"{{Page}}download/v2.0.12/pilot-2.0.12-win-arm64.zip","digest":"sha256:ABCDEF"},
+              {"name":"pilot-2.0.12-win-arm64.zip","browser_download_url":"{{Page}}download/v2.0.12/pilot-2.0.12-win-arm64.zip","digest":"sha256:ABCDEF","url":"https://api.github.com/repos/SharpAstro/pilot/releases/assets/42"},
+              {"name":"foreign-api.zip","browser_download_url":"{{Page}}download/v2.0.12/foreign-api.zip","url":"https://example.com/repos/SharpAstro/pilot/releases/assets/7"},
               {"name":"elsewhere.zip","browser_download_url":"https://example.com/elsewhere.zip"}]}
             """;
 
         var release = GhReleaseFeed.ParseLatest(json, Page).ShouldNotBeNull();
 
         (release.Version, release.Tag).ShouldBe(("2.0.12", "v2.0.12"));
-        release.Assets.ShouldHaveSingleItem().ShouldBe(new ReleaseAsset("pilot-2.0.12-win-arm64.zip", $"{Page}download/v2.0.12/pilot-2.0.12-win-arm64.zip", "abcdef"));
+        release.Assets.Count.ShouldBe(2);
+        release.Assets[0].ShouldBe(new ReleaseAsset("pilot-2.0.12-win-arm64.zip", $"{Page}download/v2.0.12/pilot-2.0.12-win-arm64.zip", "abcdef")
+        {
+            ApiUrl = "https://api.github.com/repos/SharpAstro/pilot/releases/assets/42",
+        });
+        // An API url that is not under this repo's assets is left null.
+        release.Assets[1].ApiUrl.ShouldBeNull();
         GhReleaseFeed.ParseLatest(json.Replace(Page, "https://github.com/someone/else/releases/"), Page).ShouldBeNull();
         GhReleaseFeed.ParseLatest("""{"message":"Not Found"}""", Page).ShouldBeNull();
     }
@@ -69,14 +76,53 @@ public sealed class UpdateTests : IDisposable
     {
         var json = $$"""
             {"tag_name":"beta","name":"v2.0.4-beta.57","prerelease":true,"html_url":"{{Page}}tag/beta",
-             "assets":[{"name":"pilot-2.0.4-beta.57-win-x64.zip","browser_download_url":"{{Page}}download/beta/pilot-2.0.4-beta.57-win-x64.zip","digest":"sha256:ABC"}]}
+             "assets":[{"name":"pilot-2.0.4-beta.57-win-x64.zip","browser_download_url":"{{Page}}download/beta/pilot-2.0.4-beta.57-win-x64.zip","digest":"sha256:ABC","url":"https://api.github.com/repos/SharpAstro/pilot/releases/assets/99"}]}
             """;
 
         var beta = GhReleaseFeed.ParseBeta(json, Page).ShouldNotBeNull();
 
         (beta.Version, beta.Tag).ShouldBe(("2.0.4-beta.57", "beta"));
-        ReleaseInstall.AssetFor(beta, "win-x64", NodeUpdater.Layout).ShouldNotBeNull().Sha256.ShouldBe("abc");
+        ReleaseInstall.AssetFor(beta, "win-x64", NodeUpdater.Layout).ShouldNotBeNull().ApiUrl.ShouldBe("https://api.github.com/repos/SharpAstro/pilot/releases/assets/99");
         GhReleaseFeed.ParseBeta(json.Replace("\"tag_name\":\"beta\"", "\"tag_name\":\"v2.0.4\""), Page).ShouldBeNull();
+    }
+
+    [Fact]
+    public void ADownloadGoesOverRestAndSpendsNoGraphQlPoints()
+    {
+        var asset = new ReleaseAsset("pilot.zip", Page + "download/v1/pilot.zip", "abc") { ApiUrl = "https://api.github.com/repos/SharpAstro/pilot/releases/assets/42" };
+
+        var args = GhReleaseFeed.DownloadArgs("SharpAstro/pilot", asset);
+
+        args.ShouldBe(["api", "-H", "Accept: application/octet-stream", "repos/SharpAstro/pilot/releases/assets/42"]);
+        args.ShouldNotContain("release");
+        args.ShouldNotContain("download");
+        args.ShouldNotContain("graphql");
+        Pilot.Node.Flights.GhBudget.Spends(args).ShouldBeFalse();
+        Should.Throw<IOException>(() => GhReleaseFeed.DownloadArgs("SharpAstro/pilot", asset with { ApiUrl = null })).Message.ShouldContain("no REST API address");
+    }
+
+    [Theory]
+    [InlineData("GraphQL: API rate limit already exceeded for user ID 1", true)]
+    [InlineData("API rate limit exceeded (HTTP 403)", true)]
+    [InlineData("HTTP 404: Not Found", false)]
+    public void ARateLimitedDownloadIsToldApartFromAFailedOne(string stderr, bool rateLimited)
+    {
+        var failure = GhReleaseFeed.DownloadFailure("pilot.zip", stderr);
+
+        (failure is ReleaseRateLimitedException).ShouldBe(rateLimited);
+        failure.Message.ShouldContain("pilot.zip");
+    }
+
+    [Fact]
+    public async Task ARateLimitedDownloadStaysTheInstallFailuresCause()
+    {
+        var feed = Feed("2.0.2", new() { ["pilot-node.exe"] = "x" });
+        var release = (await feed.LatestAsync(Ct)).ShouldNotBeNull();
+        var limited = new ReleaseRateLimitedException("rate limit", null);
+
+        var ex = await Should.ThrowAsync<ReleaseInstallException>(() => ReleaseInstall.StageAsync(new FailingFeed(release, limited), release, _install, "win-arm64", Layout, Ct));
+
+        ex.InnerException.ShouldBeSameAs(limited);
     }
 
     [Fact]
