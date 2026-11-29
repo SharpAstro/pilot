@@ -103,6 +103,30 @@ public sealed partial class TestFailures
         return null;
     }
 
+    /// <summary>
+    /// The compiler errors (<c>error CSnnnn</c>) of a whole log, each distinct one once as <c>file(line,col): error CSnnnn: message</c>:
+    /// MSBuild prints an error again in its summary and once per project, and the live reader's pattern decides what is one.
+    /// </summary>
+    public static List<string> CompilerErrors(IEnumerable<string> lines)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var found = new List<string>();
+        foreach (var line in lines)
+        {
+            if (line.Length < 8 || !line.Contains("error CS", StringComparison.Ordinal) || BuildError().Match(line.Trim()) is not { Success: true } m)
+            {
+                continue;
+            }
+            var where = m.Groups["file"].Success ? $"{m.Groups["file"].Value}({m.Groups["pos"].Value}): " : "";
+            var text = $"{where}error {m.Groups["code"].Value}: {m.Groups["msg"].Value.Trim()}";
+            if (seen.Add(text))
+            {
+                found.Add(text);
+            }
+        }
+        return found;
+    }
+
     /// <summary>A test's name as <c>Class.Method</c>: its namespace and any arguments dropped.</summary>
     public static string Short(string full)
     {

@@ -3267,6 +3267,37 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
     }
 
+    /// <summary>The most compiler errors a tell lists before it says how many more there are.</summary>
+    internal const int CompileErrorCap = 30;
+
+    /// <summary>
+    /// For a failed heavy job whose log holds compiler errors: each distinct one, capped, and the rule to fix all of them and compile
+    /// the project before the next full run (#1396). Empty for any other job, or when the log cannot be read.
+    /// </summary>
+    private static string CompileErrorBlock(JobRow job)
+    {
+        if (!IsHeavy(job.Command) || job.LogPath is not { Length: > 0 } path)
+        {
+            return "";
+        }
+        List<string> errors;
+        try
+        {
+            errors = TestFailures.CompilerErrors(File.ReadLines(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "";
+        }
+        if (errors.Count == 0)
+        {
+            return "";
+        }
+        var listed = string.Join('\n', errors.Take(CompileErrorCap));
+        var more = errors.Count > CompileErrorCap ? $"\nand {errors.Count - CompileErrorCap} more" : "";
+        return $"\nThe compiler errors ({errors.Count} distinct):\n{listed}{more}\nYou must fix all of them and compile the project before the next full run (a light compile: build the test project with -p:BuildProjectReferences=false), not one error per full run.";
+    }
+
     /// <summary>Says how the job ended to its owner, a real turn for an idle worker; a wake that fails rings, so the result is never lost in silence.</summary>
     internal async Task TellAsync(JobRow job, CancellationToken cancellationToken, string[]? last = null)
     {
@@ -3298,7 +3329,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             how += printed ? $" (it printed a failed-test line, the first: {firstTest}; the exit code was 0)" : $" (first failed test: {firstTest})";
         }
-        var lines = last is { Length: > 0 } ? "\nIts last lines:\n" + string.Join('\n', last.TakeLast(12)) : "";
+        var lines = (job.State == JobState.Failed ? CompileErrorBlock(job) : "") + (last is { Length: > 0 } ? "\nIts last lines:\n" + string.Join('\n', last.TakeLast(12)) : "");
         var rerun = _rerunNotes.TryGetValue(job.Id, out var note) ? $" ({note})" : "";
         var text = $"Your job {job.Id} (`{job.Command}`, in {job.Cwd}) {how}{rerun}, after {Took(took)}.{lines}\nThe whole output is in {job.LogPath}. Carry on from here.";
         if (Ready is not null)
