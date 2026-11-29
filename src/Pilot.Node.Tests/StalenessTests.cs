@@ -471,4 +471,50 @@ public class StalenessTests
         move.At.ShouldBe(Now - TimeSpan.FromHours(2));
         move.Text.ShouldBe("got its turn (admission wait ended)");
     }
+
+    [Fact]
+    public void AFlightHeldOnAConnectedFlightStillInTheAirIsNeitherStaleNorNearing()
+    {
+        var reading = Read([Flight(age: TimeSpan.FromHours(30), state: FlightState.Held, connections: ["PIL9"], pr: 5), Flight("PIL9", TimeSpan.FromHours(2))],
+            prs: Prs(Pr("DIR178", 5, TimeSpan.FromHours(30))));
+        reading.Stale.ShouldBeEmpty();
+        reading.Nearing.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AReleasedFlightsClockCountsFromItsRelease()
+    {
+        var recent = Flight(age: TimeSpan.FromHours(20)) with { ReleasedAt = Now - TimeSpan.FromHours(3) };
+        var reading = Read([recent]);
+        reading.Stale.ShouldBeEmpty();
+        reading.Nearing.ShouldBeEmpty();
+        var move = Staleness.LastMove(recent, [], [], null, TimeZoneInfo.Utc)!.Value;
+        move.At.ShouldBe(Now - TimeSpan.FromHours(3));
+        move.Text.ShouldContain("released");
+
+        var old = Read([Flight(age: TimeSpan.FromHours(20)) with { ReleasedAt = Now - TimeSpan.FromHours(13) }]);
+        old.Stale.ShouldHaveSingleItem().Cause.ShouldContain("since it was released");
+    }
+
+    [Fact]
+    public void AFlightHeldOnALandedOrGoneConnectionIsStaleAndSaysItWasNeverReleased()
+    {
+        var landed = Flight("PIL9", TimeSpan.FromHours(30), state: FlightState.Landed) with { LandedAt = Now - TimeSpan.FromHours(20) };
+        var held = Flight(age: TimeSpan.FromHours(30), state: FlightState.Held, connections: ["PIL9"]);
+        foreach (var flights in new[] { new[] { held, landed }, new[] { held } })
+        {
+            var item = Read(flights).Stale.ShouldHaveSingleItem();
+            item.WaitsOn.ShouldContain("never released");
+            item.Action.ShouldContain("pilot flight disconnect DIR178 PIL9");
+        }
+    }
+
+    [Fact]
+    public void AFlightHeldOnAnUnreachablePeerStillGetsTheUnreachableItem()
+    {
+        var peer = new PeerConnection { Code = "DE1-1", Node = "DE1", UnreachableSince = Now - TimeSpan.FromHours(30) };
+        var reading = Read([Flight(age: TimeSpan.FromHours(30), state: FlightState.Held, peers: [peer])]);
+        reading.Stale.ShouldContain(i => i.Kind == StaleKind.Unreachable);
+        reading.Stale.ShouldNotContain(i => i.Kind == StaleKind.Flight);
+    }
 }

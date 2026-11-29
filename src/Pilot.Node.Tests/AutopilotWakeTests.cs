@@ -89,6 +89,17 @@ public sealed class AutopilotWakeTests : IDisposable
     }
 
     [Fact]
+    public void AFlightHeldOnAConnectedFlightStillFlyingWakesNothing()
+    {
+        var held = _state.Flights().Single(f => f.Code == "TIA9");
+        _state.PutFlight(held with { Code = "TIA8", State = FlightState.Flying });
+        _state.PutFlight(held with { State = FlightState.Held, Connections = ["TIA8"] });
+        _time.Advance(TimeSpan.FromMinutes(300));
+        _wakes.Look();
+        _wakes.Pending.Where(p => p.Key.Contains("TIA9")).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task AFlightWithNoProgressForTheBoundWakesTheWatchtowerOnceWithTheFlightAndWhatItWaitsOn()
     {
         await RunningTowerAsync();
