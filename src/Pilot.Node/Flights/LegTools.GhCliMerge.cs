@@ -64,15 +64,115 @@ public sealed partial class GhCli
     {
         // gh pr merge reaches a merge queue only through auto-merge, which the repos keep off: "Auto merge is not allowed for
         // this repository" (pilot#212, 2026-10-24). The queue is joined by the API itself, as its web page's button does.
-        if (await QueuedPullRequestAsync(repoPath, number, cancellationToken) is { } id)
+        // A base with no queue merges by REST (#1464): GraphQL's bucket stays empty for hours while REST's has room.
+        if (await QueueOfAsync(repoPath, number, cancellationToken) is { } id)
         {
             await EnqueueAsync(repoPath, number, id, head, cancellationToken);
             return true;
         }
         var answer = await AnswerAsync(
-            ["pr", "merge", number.ToString(System.Globalization.CultureInfo.InvariantCulture), $"--{method}", "--match-head-commit", head], repoPath, cancellationToken);
+            ["api", "-X", "PUT", $"{RestPullRequestEndpoint(number)}/merge", "-f", $"merge_method={method.ToLowerInvariant()}", "-f", $"sha={head}"], repoPath, cancellationToken);
+        if (answer.Kind != MergeAnswerKind.Done && answer.Kind != MergeAnswerKind.RateLimited && await MergedOverRestAsync(repoPath, number, cancellationToken))
+        {
+            return false;
+        }
         await RequireAsync(answer, $"merge #{number}", cancellationToken);
         return false;
+    }
+
+    // A refused merge of a PR that reads merged is the state wanted, as gh's "already merged" is.
+    private async Task<bool> MergedOverRestAsync(string repoPath, int number, CancellationToken cancellationToken)
+    {
+        var (exit, output, _) = await GhAsync(["api", RestPullRequestEndpoint(number)], repoPath, cancellationToken);
+        try
+        {
+            return exit == 0 && ParseRestPullRequest(output).MergedAt is not null;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    // What GraphQL last said of whether a base has a merge queue, per repo folder and base.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _queueBases = new(StringComparer.OrdinalIgnoreCase);
+
+    // The PR's node id when its base has a merge queue, else null. With GraphQL refused: the kept answer for the repo and base, else
+    // the base's rules over REST (no merge_queue rule is no queue). A queue base then fails as the rate limit it is: the enqueue has no REST form.
+    private async Task<string?> QueueOfAsync(string repoPath, int number, CancellationToken cancellationToken)
+    {
+        var (exit, output, error) = await GhAsync(
+            ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", $"number={number.ToString(System.Globalization.CultureInfo.InvariantCulture)}", "-f", $"query={QueueQuery}"],
+            repoPath, cancellationToken);
+        if (exit == 0 || !GhBudget.IsRefusal(error + output))
+        {
+            var id = exit == 0 ? QueuedPullRequest(output) : null;
+            if (exit == 0 && QueueBaseOf(output) is { } baseRef)
+            {
+                _queueBases[$"{repoPath}\n{baseRef}"] = id is not null;
+            }
+            return id;
+        }
+        var (prExit, pr, _) = await GhAsync(["api", RestPullRequestEndpoint(number)], repoPath, cancellationToken);
+        string? baseBranch = null;
+        try
+        {
+            baseBranch = prExit == 0 ? ParseRestPullRequest(pr).Base : null;
+        }
+        catch (JsonException)
+        {
+            // No base read: the PR is taken for a queue-less one, and the merge says what is wrong.
+        }
+        if (string.IsNullOrEmpty(baseBranch))
+        {
+            return null;
+        }
+        var queued = _queueBases.TryGetValue($"{repoPath}\n{baseBranch}", out var kept) ? kept : await BaseHasQueueRuleAsync(repoPath, baseBranch, cancellationToken);
+        if (!queued)
+        {
+            return null;
+        }
+        throw await FailedAsync($"gh could not queue #{number} to merge: {(error.Trim().Length > 0 ? error : output).Trim()}", error + output, cancellationToken);
+    }
+
+    private async Task<bool> BaseHasQueueRuleAsync(string repoPath, string branch, CancellationToken cancellationToken)
+    {
+        var (exit, rules, _) = await GhAsync(["api", $"repos/{{owner}}/{{repo}}/rules/branches/{branch}"], repoPath, cancellationToken);
+        return exit == 0 && ParseHasMergeQueueRule(rules);
+    }
+
+    /// <summary>Whether the rules array holds a <c>merge_queue</c> rule (with or without a method).</summary>
+    internal static bool ParseHasMergeQueueRule(string rulesJson)
+    {
+        try
+        {
+            using var rules = JsonDocument.Parse(rulesJson);
+            return rules.RootElement is { ValueKind: JsonValueKind.Array } array
+                && array.EnumerateArray().Any(rule => rule.ValueKind == JsonValueKind.Object && TextOf(rule, "type") == "merge_queue");
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The PR's base branch from <see cref="QueueQuery"/>'s answer; null when it says none.</summary>
+    internal static string? QueueBaseOf(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.TryGetProperty("data", out var data)
+                && data.TryGetProperty("repository", out var repo) && repo.ValueKind == JsonValueKind.Object
+                && repo.TryGetProperty("pullRequest", out var pr) && pr.ValueKind == JsonValueKind.Object
+                && TextOf(pr, "baseRefName") is { Length: > 0 } baseRef
+                ? baseRef
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static readonly TimeSpan AutoMergeAllowedFor = TimeSpan.FromMinutes(10);
@@ -405,7 +505,7 @@ public sealed partial class GhCli
     private static string? TextOf(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    private const string QueueQuery = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){id isMergeQueueEnabled}}}";
+    private const string QueueQuery = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){id baseRefName isMergeQueueEnabled}}}";
 
     private const string EnqueueMutation = "mutation($id:ID!,$head:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$head}){mergeQueueEntry{position}}}";
 
