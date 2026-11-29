@@ -223,7 +223,7 @@ public sealed class LegWaitTests : IDisposable
     public async Task AWaitOverWhoseWorkerCannotBeWokenRingsSayingNothingElseWakesTheLeg()
     {
         (await Leg(Verbs.WaitLeg, "flight/TIA1/parser", $"until={Start.AddMinutes(10):o}")).Ok.ShouldBeTrue();
-        var failing = new LegWatch(_state, (c, _) => Task.FromResult(new CommandResult { Verb = c.Verb, Target = c.Target, Who = "tests", Ok = false, Error = "no session" }), _time);
+        var failing = new LegWatch(_state, (c, _) => Task.FromResult(new CommandResult { Verb = c.Verb, Target = c.Target, Who = "tests", Seq = 0, Ok = false, Error = "no session" }), _time);
 
         _time.Advance(TimeSpan.FromMinutes(11));
         await failing.LookAsync(Ct);
