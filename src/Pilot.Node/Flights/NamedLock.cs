@@ -24,6 +24,10 @@ public sealed class NamedLock(TimeProvider time)
     private readonly SemaphoreSlim _one = new(1, 1);
     private readonly Lock _gate = new();
     private LockHolder? _holder;
+    private int _waiting;
+
+    /// <summary>How many callers wait for the lock now (a test waits for a queued command to be one of them).</summary>
+    public int Waiting => Volatile.Read(ref _waiting);
 
     /// <summary>What holds the lock now; null when nothing does.</summary>
     public LockHolder? Holder
@@ -44,7 +48,16 @@ public sealed class NamedLock(TimeProvider time)
     /// <summary>Takes the lock, named as held by <paramref name="verb"/> on <paramref name="target"/>.</summary>
     public async Task WaitAsync(string verb, string target, CancellationToken cancellationToken)
     {
-        await _one.WaitAsync(cancellationToken);
+        Interlocked.Increment(ref _waiting);
+        try
+        {
+            await _one.WaitAsync(cancellationToken);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _waiting);
+        }
+
         lock (_gate)
         {
             _holder = new LockHolder(verb, target, time.GetUtcNow());
