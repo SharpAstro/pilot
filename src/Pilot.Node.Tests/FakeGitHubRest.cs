@@ -41,15 +41,17 @@ internal sealed partial class FakeGitHub
         }
         if (args is ["api", "rate_limit", ..])
         {
-            return (0, "1900000000\t1800000000\n", "");
+            return (0, args.Contains("[.resources.graphql.reset, .resources.core.reset] | @tsv") ? "1900000000\t1800000000\n" : "1900000000\n", "");
         }
         if (args is ["api", "-X", "PUT", var merge, ..] && merge.EndsWith("/merge", StringComparison.Ordinal))
         {
             var sha = args.Where(a => a.StartsWith("sha=", StringComparison.Ordinal)).Select(a => a[4..]).FirstOrDefault() ?? "";
             var method = args.Where(a => a.StartsWith("merge_method=", StringComparison.Ordinal)).Select(a => a[13..]).FirstOrDefault() ?? "";
-            var number = NumberOf(merge);
+            var number = NumberOf(merge[..^"/merge".Length]);
             Merged.Enqueue((number, sha, method));
-            Update(number, pr => pr with { State = "MERGED", MergedAt = DateTimeOffset.UtcNow, MergeCommit = "9d3b0f9f0a4c5e5a8d6b4f6c0f0b8e7a4a1c2d3e" });
+            // The merged PR is read back from the recording of a merged one (GhFakeGuardTests: a gh-read record is built through GhAnswers).
+            Update(number, pr => GhAnswers.PullRequestByBranch("merged", number: pr.Number, head: pr.Head, url: pr.Url, labels: pr.Labels,
+                mergeCommit: "9d3b0f9f0a4c5e5a8d6b4f6c0f0b8e7a4a1c2d3e", mergedAt: DateTimeOffset.UtcNow) with { Base = pr.Base, HeadRef = pr.HeadRef, Title = pr.Title, Author = pr.Author });
             return (0, "{\"sha\":\"9d3b0f9f0a4c5e5a8d6b4f6c0f0b8e7a4a1c2d3e\",\"merged\":true,\"message\":\"Pull Request successfully merged\"}", "");
         }
         if (args is ["api", "-X", "POST", var comments, "-f", var body] && comments.EndsWith("/comments", StringComparison.Ordinal))

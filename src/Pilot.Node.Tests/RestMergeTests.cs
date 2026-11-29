@@ -55,7 +55,7 @@ public sealed class RestMergeTests
                 case ["api", "graphql", ..]:
                     return (0, "{}", "");
                 case ["api", "rate_limit", ..]:
-                    return (0, "1900000000\t1800000000\n", "");
+                    return (0, args.Contains("[.resources.graphql.reset, .resources.core.reset] | @tsv") ? "1900000000\t1800000000\n" : "1900000000\n", "");
                 case ["api", "-X", "PUT", ..]:
                     return Puts.TryDequeue(out var put) ? put : (0, "{\"merged\":true}", "");
                 case ["api", var path, ..] when path.Contains("/rules/branches/", StringComparison.Ordinal):
