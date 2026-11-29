@@ -1587,7 +1587,7 @@ it shows even where no status line writes figures, and a login changed to anothe
 rather than merging them. `pilot status`, the Sessions header (`ada@example.org (Example, team) · usage …`) and the
 `?` card say it, so on a fleet of machines on different accounts it is plain whose node, sessions and usage these are. Every open session's status line writes that file from its own last response, so the node keeps only the newest
 figures per window: a later reset is a new window, an earlier one is a stale writer and is ignored, and within one
-window the higher share wins (v1's figures flipped between whoever repainted last). `pilot status` and the GUI's
+window the higher share wins (v1's figures flipped between whoever repainted last). A window's reset is kept to the nearest whole minute by both readers (the server's `resets_at` jitters by up to a second on every read, which re-raised the start gate's hold card and moved the hold's until each time, and made the status line's whole-second stand-in read as an older window than the server's). `pilot status` and the GUI's
 header show it (`5h 42% (resets 14:00) · 7d 64% (resets Sat 10:00)`, with its age once it is old); past 90% of the
 5-hour window a For-you card says workers will stop, once per window.
 

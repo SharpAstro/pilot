@@ -159,15 +159,22 @@ public sealed record UsageRow
 
     private static UsageWindow? Newest(UsageWindow? held, UsageWindow? read, out bool taken)
     {
-        taken = read is not null && (held is null
-            || (read.ResetsAt, held.ResetsAt) switch
-            {
-                ({ } r, { } h) when r > h => true,
-                ({ } r, { } h) when r < h => false,
-                _ => read.UsedPercent >= held.UsedPercent,
-            });
+        // Both resets on the same grain: a row stored before resets were kept to the minute (fractional, restored from the snapshot) is one window with a read at the whole minute.
+        taken = read is not null && (held is null || IsNewer(read, held));
         return taken ? read : held;
     }
+
+    private static bool IsNewer(UsageWindow read, UsageWindow held)
+    {
+        // A later window wins, an earlier one loses; the same window (or one with no reset) goes by the higher figure.
+        if (Minute(read) is { } r && Minute(held) is { } h && r != h)
+        {
+            return r > h;
+        }
+        return read.UsedPercent >= held.UsedPercent;
+    }
+
+    private static DateTimeOffset? Minute(UsageWindow w) => w.ResetsAt is { } at ? UsageWindow.ToMinute(at) : null;
 
     /// <summary>
     /// The figures in a line, as every client shows them: <c>5h 42% (resets 14:00) · 7d 64% (resets Wed 10:00)</c>, and
@@ -244,6 +251,19 @@ public sealed record UsageWindow
     public required double UsedPercent { get; init; }
 
     public DateTimeOffset? ResetsAt { get; init; }
+
+    /// <summary>
+    /// A reset put on the nearest whole minute. The server's <c>resets_at</c> jitters on every read (DE1, 2026-11-29: 17:20:00.016 to
+    /// 17:20:01.008 for one window, 0.0 to 1.0 s past the minute), and the status line writes the same window to the second. A window's
+    /// reset is on the minute, so the nearest minute (not the second: the jitter crosses a second boundary) makes every read of one
+    /// window the same instant, which keeps the start gate's said-once key and the hold's until steady across reads.
+    /// </summary>
+    public static DateTimeOffset ToMinute(DateTimeOffset reset)
+    {
+        var ticks = TimeSpan.TicksPerMinute;
+        var rounded = (reset.UtcTicks + ticks / 2) / ticks * ticks;
+        return new DateTimeOffset(rounded, TimeSpan.Zero).ToOffset(reset.Offset);
+    }
 }
 
 /// <summary>The usage changed: new figures, or the same ones read again much later.</summary>
