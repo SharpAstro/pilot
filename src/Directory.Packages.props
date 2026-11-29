@@ -33,22 +33,26 @@
   <ItemGroup>
     <!-- The SharpAstro pins below are exact, each for the release that first brought a feature this repo uses:
          - Console.Lib 5.38.3031: built against DIR.Lib 11.98; it keeps CON84 (EmptyRows skips a declared border row).
-         - DIR.Lib and DIR.Lib.Debug 11.106.10471: what SdlVulkan.Renderer 7.122 builds against (11.103) and since. It keeps 11.95's broken or ellipsised word
+         - DIR.Lib and DIR.Lib.Debug 11.108.10851: layout keeps its per-node facts in two generations of strong references, not weak tables
+           (11.107, SharpAstro/DIR.Lib#342), and a scrolled stack keeps its rows' resolved extents on its controller (11.108, SharpAstro/DIR.Lib#338); both cut the
+           Ideas page's cost (pilot #1443). SdlVulkan.Renderer 7.123 builds against 11.103. It keeps 11.95's broken or ellipsised word
            with its whole text on hover (SharpAstro/DIR.Lib#275), 11.94's wrapping toast buttons (SharpAstro/DIR.Lib#318), 11.91's icon controls
            (SharpAstro/DIR.Lib#290), #282 (toasts at the bottom right, a surface taking the pointer from what it covers) and the DIR_INSPECTOR opt-in in Release builds.
-         - SdlVulkan.Renderer and SdlVulkan.Renderer.Debug 7.122.6201: the window rests while nothing is owed (7.110: the redraw check paced to the refresh,
-           IdleCheckInterval and Wake), a generation-0 collection between frames (7.115: BetweenFramesCollector) and frame damage (AddFrameDamage), which
-           pilot-gui's frame schedule uses (pilot #1443). It keeps 7.106's caret blink handover (SharpAstro/.github#13) and 7.107's GPU Y'CbCr conversion. -->
+         - SdlVulkan.Renderer and SdlVulkan.Renderer.Debug 7.123.6281: a focused field's caret rests, drawn, 5 s after the last input and owes no more
+           frames (7.123, SharpAstro/SdlVulkan.Renderer#220), so an idle page with a focused search box stops redrawing twice a second. It keeps the window
+           resting while nothing is owed (7.110: the redraw check paced to the refresh, IdleCheckInterval and Wake), a generation-0 collection between frames
+           (7.115: BetweenFramesCollector) and frame damage (AddFrameDamage), which pilot-gui's frame schedule uses (pilot #1443), with
+           7.106's caret blink handover (SharpAstro/.github#13) and 7.107's GPU Y'CbCr conversion. -->
     <PackageVersion Include="Console.Lib" Version="5.38.3031" />
     <PackageVersion Include="Console.Lib.Debug" Version="5.38.3031" />
-    <PackageVersion Include="DIR.Lib" Version="11.106.10471" />
-    <PackageVersion Include="DIR.Lib.Debug" Version="11.106.10471" />
+    <PackageVersion Include="DIR.Lib" Version="11.108.10851" />
+    <PackageVersion Include="DIR.Lib.Debug" Version="11.108.10851" />
     <PackageVersion Include="LAN.Lib" Version="2.4.*" />
     <!-- The per-user node's socket location, lock, Kestrel hosting, event queue and ring buffer (SharpAstro/Node.Lib), shared with tianwen. -->
     <PackageVersion Include="Node.Lib" Version="1.2.*" />
     <PackageVersion Include="Node.Lib.Hosting" Version="1.2.*" />
-    <PackageVersion Include="SdlVulkan.Renderer" Version="7.122.6201" />
-    <PackageVersion Include="SdlVulkan.Renderer.Debug" Version="7.122.6201" />
+    <PackageVersion Include="SdlVulkan.Renderer" Version="7.123.6281" />
+    <PackageVersion Include="SdlVulkan.Renderer.Debug" Version="7.123.6281" />
     <PackageVersion Include="SharpAstro.AppShell" Version="1.7.*" />
     <PackageVersion Include="SharpAstro.Png" Version="3.41.*" />
     <PackageVersion Include="SharpAstro.Jpeg" Version="3.41.*" />
