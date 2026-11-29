@@ -680,6 +680,7 @@ public static partial class NodeApp
                 GuiSlots = nodeOptions.Saved?.GuiSlots ?? NodeSettings.GuiSlotsDefault,
                 DesktopProbe = services.GetService<IDesktopProbe>() is { } probe ? probe.Why : DesktopCapability.Why,
                 MinFreeMemory = (long)(Math.Max(0, nodeOptions.JobMemoryGigabytes) * (1L << 30)),
+                HeavyMemoryFloor = (long)((nodeOptions.Saved?.HeavyMemoryGigabytes ?? NodeSettings.HeavyMemoryDefault) * (1L << 30)),
                 Priority = nodeOptions.JobPriority,
                 PlaneOutput = nodeOptions.Saved?.JobPlaneOutput ?? NodeSettings.JobPlaneOutputDefault,
                 CloudBench = services.GetRequiredService<ICloudBench>(),

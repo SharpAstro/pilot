@@ -208,6 +208,13 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// </summary>
     public long MinFreeMemory { get; set; }
 
+    /// <summary>
+    /// Below this much free memory, in bytes, one heavy job runs on the whole machine, not one per repo (#1396, <c>set node heavy-memory</c>):
+    /// the per-repo rule let three repos' test runs share a machine already short of memory. 0 turns it off; memory that cannot be read
+    /// (<see cref="FreeMemory"/> null) never holds anything. Live.
+    /// </summary>
+    public long HeavyMemoryFloor { get; set; }
+
     /// <summary>The memory, in bytes, the processes of a job's tree hold now; null when it cannot be read. Null reads each from <see cref="ProcessTable"/>; a test puts its own.</summary>
     public Func<JobProcessInfo[], long?>? MemorySample { get; init; }
 
@@ -2360,6 +2367,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
         foreach (var id in _running.Keys.Order(StringComparer.Ordinal))
         {
+            // Machine-wide while memory is low (#1396): below the floor one heavy job of any repo runs.
+            if (id != job.Id && HeavyMemoryFloor > 0 && FreeMemory() is { } lowFree && lowFree < HeavyMemoryFloor
+                && state.Jobs().FirstOrDefault(j => j.Id == id) is { } other && IsHeavy(other.Command))
+            {
+                return $"one heavy job on the machine while memory is low: {id} is running a test run or a solution build, {MemoryEstimate.Gigabytes(lowFree)} free is under heavy-memory {MemoryEstimate.Gigabytes(HeavyMemoryFloor)}";
+            }
             // Per repo only: another repo's heavy job runs beside it (owner, 2026-11-10: "we can run 4 jobs of diff repos in parallel, the
             // rule was only that it shouldn't run 4 pilot heavies or 4 tianwen heavies"); one pilot build held nine jobs of three repos.
             if (id != job.Id && state.Jobs().FirstOrDefault(j => j.Id == id) is { } row && IsHeavy(row.Command)
