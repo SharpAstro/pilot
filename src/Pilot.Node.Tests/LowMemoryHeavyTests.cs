@@ -37,7 +37,13 @@ public sealed class LowMemoryHeavyTests : JobTestsBase
     /// <summary>Runs a pilot heavy, hands in a LAN.Lib heavy, and returns both ids once the first runs.</summary>
     private async Task<(string First, string Other, Func<string, Task> Gone)> TwoRepos(long? free, long floorGb)
     {
-        var (jobs, _, _, gone) = Idle();
+        // The base's runner, not Idle(): it reads the free memory from _free.
+        var jobs = _jobs;
+        Task Gone(string id)
+        {
+            jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id), Who = "controller" });
+            return Until(id, j => j.EndedAt is not null);
+        }
         jobs.MaxRunning = 4;
         jobs.SiblingsOf = _ => [];
         jobs.HeavyMemoryFloor = floorGb * Gb;
@@ -45,7 +51,7 @@ public sealed class LowMemoryHeavyTests : JobTestsBase
         var first = HandIn(jobs, Repo("pilot"), $"{Sleep(30)}; dotnet build Pilot.slnx -c Release");
         await Until(first, j => j.State == JobState.Running);
         var other = HandIn(jobs, Repo("LAN.Lib"), $"{Sleep(30)}; dotnet build LAN.Lib.slnx -c Release");
-        return (first, other, gone);
+        return (first, other, Gone);
     }
 
     [Fact]
