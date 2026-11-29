@@ -61,6 +61,16 @@ public sealed class NotePointsTests
     }
 
     [Fact]
+    public void TheExampleRowIdTakesTheFirstNotBlockingPointOfTheLastRoundWhenNoNoteMatched()
+    {
+        // Round 2 has a blocking point first, so its first not-blocking point is R2.2: the last resort would say R2.1.
+        var round2 = new ReviewRound { Round = 2, Verdict = ReviewState.Changes, Findings = "## Blocking\n- fix it\n\n## Not blocking\n- tidy it" };
+        var flight = Flight(Passed(1, "- old note"), round2);
+
+        LegCommander.ExampleRowId(flight, [new ReviewPoints.Point("", 0, 0, false, "unmatched")]).ShouldBe("R2.2");
+    }
+
+    [Fact]
     public void TheExampleRowIdFallsBackToR1WithNoRounds()
     {
         LegCommander.ExampleRowId(Flight(), [new ReviewPoints.Point("", 0, 0, false, "x")]).ShouldBe("R1.1");

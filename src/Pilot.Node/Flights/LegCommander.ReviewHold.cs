@@ -434,13 +434,7 @@ public sealed partial class LegCommander
         ]);
     }
 
-    /// <summary>
-    /// A pass with notes plans a review-notes leg by the same path as leg plan: one checklist item per note and a
-    /// commit step, the check of the flight's last leg so the rerun covers the same build. The sweep starts it as any planned leg.
-    /// Planned while the review is Passed and a PR is open: plan-leg has no guard against either (more work on a flight whose merge
-    /// is armed takes the merge back), so nothing is bypassed. No second leg is planned while one is planned or flying.
-    /// Returns the leg's name, or null when none was planned (the node does not advance, or past <see cref="MaxReviewNotesLegs"/>).
-    /// </summary>
+    /// <summary>The id the review-notes leg's example row shows: a matched note's, else the last round's first not-blocking point, else the last round's first row.</summary>
     internal static string ExampleRowId(FlightRow flight, IReadOnlyList<ReviewPoints.Point> notes)
     {
         var lastRound = flight.ReviewRounds is { Length: > 0 } rounds ? rounds.Max(r => r.Round) : 1;
@@ -449,6 +443,13 @@ public sealed partial class LegCommander
             ?? $"R{lastRound}.1";
     }
 
+    /// <summary>
+    /// A pass with notes plans a review-notes leg by the same path as leg plan: one checklist item per note and a
+    /// commit step, the check of the flight's last leg so the rerun covers the same build. The sweep starts it as any planned leg.
+    /// Planned while the review is Passed and a PR is open: plan-leg has no guard against either (more work on a flight whose merge
+    /// is armed takes the merge back), so nothing is bypassed. No second leg is planned while one is planned or flying.
+    /// Returns the leg's name, or null when none was planned (the node does not advance, or past <see cref="MaxReviewNotesLegs"/>).
+    /// </summary>
     private async Task<(string? Name, bool Paused)> PlanReviewNotesLegAsync(FlightRow flight, IReadOnlyList<ReviewPoints.Point> notes, CancellationToken cancellationToken)
     {
         // Advances is on for every real node: planning the leg is pilot's normal behaviour (#1271).
