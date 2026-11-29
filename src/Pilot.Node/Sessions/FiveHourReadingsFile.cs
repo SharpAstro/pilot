@@ -9,7 +9,7 @@ namespace Pilot.Node;
 /// </summary>
 public sealed class FiveHourReadingsFile(string file)
 {
-    /// <summary>The most rows written: the node keeps 30 minutes of readings, a few a minute at most.</summary>
+    /// <summary>The most rows written: the node keeps 30 minutes of readings and the server read is paced at one per UsageApi.Every (2 minutes), so about 15 rows; with the file stand-in at one a minute 15 rows is 15 minutes, as long as RateLooksBack. Do not raise or lower it by guess.</summary>
     public const int MaxRows = 15;
 
     private readonly object _lock = new();

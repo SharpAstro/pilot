@@ -96,11 +96,11 @@ public sealed class StartGateTests : IDisposable
     private string ReadingsPath => FiveHourReadingsFile.FileIn(_data);
 
     // 72, 75 and 78 % five minutes apart on a node that keeps its readings in the file; the window resets an hour after the last (0.6 % a minute).
-    private DateTimeOffset ClimbOnAFileNode(string? email = null)
+    private DateTimeOffset ClimbOnAFileNode(string? email = null, int resetsAfterMinutes = 70)
     {
         var first = new NodeState(new InMemoryJournal(), _time);
         first.KeepReadingsIn(new FiveHourReadingsFile(ReadingsPath));
-        var resets = _time.GetUtcNow() + TimeSpan.FromMinutes(70);
+        var resets = _time.GetUtcNow() + TimeSpan.FromMinutes(resetsAfterMinutes);
         foreach (var used in new[] { 72.0, 75.0, 78.0 })
         {
             first.PutUsage(new UsageRow
@@ -176,14 +176,33 @@ public sealed class StartGateTests : IDisposable
     [Fact]
     public void ReadingsOfAWindowThatHasResetAreNotSeeded()
     {
-        var resets = ClimbOnAFileNode();
-        _time.Advance(TimeSpan.FromMinutes(61));
+        // The window resets 12 minutes after the first read; the restart is at 13 minutes, so the rows are 3 to 13 minutes old
+        // (well inside ReadingsKept) and only the passed window can drop them.
+        var resets = ClimbOnAFileNode(resetsAfterMinutes: 12);
+        _time.Advance(TimeSpan.FromMinutes(3));
 
         var restarted = new NodeState(new InMemoryJournal(), _time);
         restarted.KeepReadingsIn(new FiveHourReadingsFile(ReadingsPath));
 
         resets.ShouldBeLessThan(_time.GetUtcNow());
         restarted.FiveHourReadings().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ReadingsFromTheFutureAreNotSeeded()
+    {
+        var now = _time.GetUtcNow();
+        var resets = now + TimeSpan.FromMinutes(70);
+        new FiveHourReadingsFile(ReadingsPath).Save(null,
+        [
+            new FiveHourReading(now - TimeSpan.FromMinutes(5), 75, resets),
+            new FiveHourReading(now + TimeSpan.FromMinutes(5), 78, resets),
+        ]);
+
+        var restarted = new NodeState(new InMemoryJournal(), _time);
+        restarted.KeepReadingsIn(new FiveHourReadingsFile(ReadingsPath));
+
+        restarted.FiveHourReadings().Select(r => r.UsedPercent).ShouldBe([75.0]);
     }
 
     [Fact]
@@ -330,6 +349,26 @@ public sealed class StartGateTests : IDisposable
         var gate = Blind();
         _time.Advance(StartGate.BlindFor + TimeSpan.FromSeconds(1));
         Reading(78, _time.GetUtcNow() + TimeSpan.FromHours(2));
+
+        gate.Check(90).ShouldBeNull();
+    }
+
+    [Fact]
+    public void AWindowExactlyTheMarginUnderTheLimitHoldsBlind()
+    {
+        var gate = Blind();
+        Reading(90 - StartGate.BlindMargin, _time.GetUtcNow() + TimeSpan.FromHours(2));
+
+        gate.Check(90).ShouldNotBeNull().Say.ShouldContain("no pace");
+    }
+
+    [Fact]
+    public void StaleFiguresHoldNothingBlindEvenInsideTheBlindTime()
+    {
+        // The node "started" 25 minutes after the reading, so the blind time is still running when the figures are 31 minutes old.
+        var gate = new StartGate(_state, _time) { StartedAt = _time.GetUtcNow() + TimeSpan.FromMinutes(25) };
+        Reading(78, _time.GetUtcNow() + TimeSpan.FromHours(3));
+        _time.Advance(StartGate.FreshFor + TimeSpan.FromMinutes(1));
 
         gate.Check(90).ShouldBeNull();
     }

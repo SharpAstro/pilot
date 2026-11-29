@@ -37,11 +37,7 @@ public sealed partial class NodeState
 
     private FiveHourReadingsFile? _readingsFile;
 
-    /// <summary>
-    /// Where the readings are kept across a restart (#1459): null (the default) keeps them in memory only. Setting it seeds the readings from the
-    /// file once, dropping rows older than <see cref="ReadingsKept"/>, from the future, of a passed window or of another account than the held usage's.
-    /// After that every reading added, or cleared by an account change, is written to it, outside the lock. It is on no stored or wire type.
-    /// </summary>
+    /// <summary>The file the readings are kept in, set by <see cref="KeepReadingsIn"/>; null (the default) keeps them in memory only. It is on no stored or wire type.</summary>
     public FiveHourReadingsFile? ReadingsFile => _readingsFile;
 
     /// <summary>
@@ -50,28 +46,25 @@ public sealed partial class NodeState
     /// </summary>
     public void KeepReadingsIn(FiveHourReadingsFile file)
     {
+        _readingsFile = file;
+        var (account, rows) = file.Read();
+        var now = _time.GetUtcNow();
+        lock (_gate)
         {
-            var value = file;
-            _readingsFile = value;
-            var (account, rows) = value.Read();
-            var now = _time.GetUtcNow();
-            lock (_gate)
+            var held = _usage?.Account?.Email;
+            if (held is not null && account is not null && !string.Equals(held, account, StringComparison.OrdinalIgnoreCase))
             {
-                var held = _usage?.Account?.Email;
-                if (held is not null && account is not null && !string.Equals(held, account, StringComparison.OrdinalIgnoreCase))
-                {
-                    return;
-                }
-                _readingsAccount ??= account;
-                // Oldest first, as RecordFiveHour keeps them; a reading the held usage already added is not doubled.
-                var merged = _fiveHourReadings
-                    .Concat(rows.Where(r => r.At >= now - ReadingsKept && r.At <= now && r.ResetsAt > now))
-                    .GroupBy(r => r.At).Select(g => g.First())
-                    .OrderBy(r => r.At)
-                    .ToArray();
-                _fiveHourReadings.Clear();
-                _fiveHourReadings.AddRange(merged);
+                return;
             }
+            _readingsAccount ??= account;
+            // Oldest first, as RecordFiveHour keeps them; a reading the held usage already added is not doubled.
+            var merged = _fiveHourReadings
+                .Concat(rows.Where(r => r.At >= now - ReadingsKept && r.At <= now && r.ResetsAt > now))
+                .GroupBy(r => r.At).Select(g => g.First())
+                .OrderBy(r => r.At)
+                .ToArray();
+            _fiveHourReadings.Clear();
+            _fiveHourReadings.AddRange(merged);
         }
     }
 
@@ -141,23 +134,21 @@ public sealed partial class NodeState
 
     private (string? Account, FiveHourReading[] Rows)? PutUsageLocked(UsageRow read, bool authoritative)
     {
+        var usage = authoritative ? UsageRow.Replace(_usage, read) : UsageRow.Newest(_usage, read);
+        (string? Account, FiveHourReading[] Rows)? pending = RecordFiveHour(usage) && _readingsFile is not null ? (_readingsAccount, [.. _fiveHourReadings]) : null;
+        if (_usage is { } held && held.Account == usage.Account && held.FiveHour == usage.FiveHour && held.SevenDay == usage.SevenDay && held.Source == usage.Source
+            && held.LoginChangedAt == usage.LoginChangedAt && usage.ReadAt - held.ReadAt < TimeSpan.FromMinutes(10))
         {
-            var usage = authoritative ? UsageRow.Replace(_usage, read) : UsageRow.Newest(_usage, read);
-            (string? Account, FiveHourReading[] Rows)? pending = RecordFiveHour(usage) && _readingsFile is not null ? (_readingsAccount, [.. _fiveHourReadings]) : null;
-            if (_usage is { } held && held.Account == usage.Account && held.FiveHour == usage.FiveHour && held.SevenDay == usage.SevenDay && held.Source == usage.Source
-                && held.LoginChangedAt == usage.LoginChangedAt && usage.ReadAt - held.ReadAt < TimeSpan.FromMinutes(10))
+            // Not journalled, but the write itself is remembered: a limit seen after the first write is ended by a rewrite (#1141).
+            if (_usageWrittenAt is not { } w || usage.ReadAt > w)
             {
-                // Not journalled, but the write itself is remembered: a limit seen after the first write is ended by a rewrite (#1141).
-                if (_usageWrittenAt is not { } w || usage.ReadAt > w)
-                {
-                    _usageWrittenAt = usage.ReadAt;
-                }
-                return pending;
+                _usageWrittenAt = usage.ReadAt;
             }
-            _usageWrittenAt = null;
-            Publish(new UsageChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Usage = WithHold(usage)! });
             return pending;
         }
+        _usageWrittenAt = null;
+        Publish(new UsageChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Usage = WithHold(usage)! });
+        return pending;
     }
 
     /// <summary>
