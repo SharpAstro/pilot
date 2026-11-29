@@ -632,8 +632,9 @@ public sealed class UpdateTests : IDisposable
     [Trait("Category", "Slow")]
     public async Task TheCoreResetFilterAnswersOnlyWhileTheCorePointsAreSpent()
     {
-        // Runs the real jq (the one gh embeds) on the filter CoreResetArgs hands to gh, so the secondary case (points left,
-        // so no answer) is proved by the filter's own output, not by comparing its text. A real process: hence Slow.
+        // Runs the jq found on PATH (a standalone jq; gh embeds gojq instead, which may differ at the edges) on the filter
+        // CoreResetArgs hands to gh, so the secondary case (points left, so no answer) is proved by the filter's own
+        // output, not by comparing its text. A real process: hence Slow.
         var filter = GhReleaseFeed.CoreResetArgs[GhReleaseFeed.CoreResetArgs.ToList().IndexOf("--jq") + 1];
         var jq = Environment.GetEnvironmentVariable("PATH")?.Split(Path.PathSeparator)
             .SelectMany(d => new[] { Path.Combine(d, "jq"), Path.Combine(d, "jq.exe") })
