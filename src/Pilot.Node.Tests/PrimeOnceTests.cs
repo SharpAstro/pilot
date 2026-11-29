@@ -160,4 +160,29 @@ public sealed class PrimeOnceTests : LegCommanderTestsBase
         await _legs.AdvanceAllAsync(Ct);
         Reads.ShouldBe(whole, "a whole read is kept");
     }
+
+    [Fact]
+    public async Task ALandedOrArchivedFlightKeepsNoPrime()
+    {
+        var flight = await FlightWithTwoLegs();
+        await _legs.AdvanceAllAsync(Ct);
+        _legs.HoldsPrime(flight.Code).ShouldBeTrue();
+
+        _state.UpdateFlight(flight.Code, f => f with { State = FlightState.Landed });
+        await _legs.AdvanceAllAsync(Ct);
+
+        _legs.HoldsPrime(flight.Code).ShouldBeFalse("a landed flight's kept read and its time are both dropped");
+    }
+
+    [Fact]
+    public async Task ForgetPrimeDropsTheReadAndItsTime()
+    {
+        var flight = await FlightWithTwoLegs();
+        await _legs.AdvanceAllAsync(Ct);
+        _legs.HoldsPrime(flight.Code).ShouldBeTrue();
+
+        _legs.ForgetPrime(flight.Code);
+
+        _legs.HoldsPrime(flight.Code).ShouldBeFalse();
+    }
 }

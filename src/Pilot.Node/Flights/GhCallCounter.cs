@@ -44,10 +44,13 @@ public sealed class GhCallCounter(TimeProvider time)
 
         /// <summary>The line of node.log for this window.</summary>
         public string LogLine() => string.Create(CultureInfo.InvariantCulture,
-            $"gh calls {Start:yyyy-MM-dd HH:mm}Z (15 min): {Calls} calls, {Points} GraphQL points ({KnownPoints} known, {EstimatedPoints} estimated), {RestCalls} REST{(Refused > 0 ? $", {Refused} refused while GitHub held" : "")}; {Top()}");
+            $"gh calls {Start:yyyy-MM-dd HH:mm}Z (15 min): {Calls} calls, {Points} GraphQL points ({KnownPoints} known, {EstimatedPoints} estimated), {RestCalls} REST{(Refused > 0 ? $", {Refused} refused while GitHub held" : "")}{TopPart()}");
 
         /// <summary>The short line of <c>pilot status</c>.</summary>
-        public string StatusLine() => string.Create(CultureInfo.InvariantCulture, $"gh, last 15 min: {Calls} calls, ~{Points} points; {Top()}");
+        public string StatusLine() => string.Create(CultureInfo.InvariantCulture, $"gh, last 15 min: {Calls} calls, ~{Points} points{TopPart()}");
+
+        // A window where every kind was only refused has no top list, and no separator before it.
+        private string TopPart() => Top() is { Length: > 0 } top ? $"; {top}" : "";
 
         // A kind or caller that was only refused made no call and is left out: its count would read as every call of the kind.
         private string Top() => string.Join(", ", Kinds.Where(k => k.Calls > 0).Take(TopKinds).Select(k =>

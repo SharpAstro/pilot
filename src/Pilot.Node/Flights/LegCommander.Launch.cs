@@ -404,7 +404,24 @@ public sealed partial class LegCommander
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _primedAt = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The node's own write to a flight's issue (a hold or its label): the next prime reads again instead of trusting the kept read.</summary>
-    internal void ForgetPrime(string code) => _primed.TryRemove(code, out _);
+    internal void ForgetPrime(string code)
+    {
+        _primed.TryRemove(code, out _);
+        _primedAt.TryRemove(code, out _);
+    }
+
+    /// <summary>Whether a read of the flight's issue is kept (either half of it): a landed or archived flight keeps none.</summary>
+    internal bool HoldsPrime(string code) => _primed.ContainsKey(code) || _primedAt.ContainsKey(code);
+
+    /// <summary>Drops the kept read of every flight that landed or is gone (archived), so the two maps hold only flights still in the air.</summary>
+    private void ForgetLandedPrimes()
+    {
+        var live = state.Flights().Where(f => f.State != FlightState.Landed).Select(f => f.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var code in _primed.Keys.Concat(_primedAt.Keys).Where(c => !live.Contains(c)).ToList())
+        {
+            ForgetPrime(code);
+        }
+    }
 
     /// <summary>The longest a kept read of a flight's issue is trusted: a Priority edited on the board in GitHub does not touch the issue's updatedAt, so it is seen within this.</summary>
     internal static readonly TimeSpan PrimeMaxAge = TimeSpan.FromMinutes(45);

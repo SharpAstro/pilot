@@ -100,6 +100,8 @@ public static partial class NodeApp
         app.UseNodeAccessGate(LanPolicy);
         // Every request that got past the gate, counted by its caller before any route runs (commands, GETs, hooks, the stream's connect).
         app.UseCommandCallers();
+        // Every gh call a route makes names the route as its outer caller (#1403).
+        UseGhRouteScope(app);
         MapRoutes(app);
         return app;
     }
@@ -246,7 +248,7 @@ public static partial class NodeApp
                 Leases = slots.Fleet.Leases() is { Length: > 0 } leases ? leases : null,
                 Traffic = traffic.LastHourRow(),
                 // The node's own count, and GitHub's word on what is left of the account's budget (#1403).
-                GhCalls = string.Join("; ", new[] { traffic.GhCalls.Last()?.StatusLine(), traffic.GhBudget.Line() }.OfType<string>()) is { Length: > 0 } gh ? gh : null,
+                GhCalls = GhStatusLine(traffic),
                 SendTimings = timings.Rows(),
                 CommandTimings = commandTimings.Rows(),
                 Heap = heap(),

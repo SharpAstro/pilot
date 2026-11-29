@@ -47,6 +47,38 @@ public sealed class GhCallCounterTests
     }
 
     [Fact]
+    public void AWindowOnlyRefusedEndsItsLinesWithoutASeparator()
+    {
+        var counter = new GhCallCounter(new Clock(T0));
+        counter.RecordRefused(["pr", "list"], "PrChecks");
+
+        var window = counter.Of(T0).ShouldNotBeNull();
+
+        window.LogLine().ShouldEndWith("1 refused while GitHub held");
+        window.StatusLine().ShouldEndWith("~0 points");
+    }
+
+    [Fact]
+    public void AnHttpRoutesCallsAreCountedUnderTheRoutesPattern()
+    {
+        var counter = new GhCallCounter(new Clock(T0));
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        context.Request.Path = "/repos/pilot/status";
+        Microsoft.AspNetCore.Http.EndpointHttpContextExtensions.SetEndpoint(context, new Microsoft.AspNetCore.Routing.RouteEndpoint(
+            _ => Task.CompletedTask, Microsoft.AspNetCore.Routing.Patterns.RoutePatternFactory.Parse("/repos/{name}/status"), 0, null, null));
+
+        NodeApp.GhOuterOf(context).ShouldBe("NodeApp /repos/{name}/status");
+        using (GhCallCounter.Scope(NodeApp.GhOuterOf(context)))
+        {
+            counter.Record(["issue", "list"], "GhCli.IssuesAsync");
+        }
+        CallersOf(counter).ShouldBe(["NodeApp /repos/{name}/status > GhCli.IssuesAsync"]);
+
+        // A request no route matched is named by its path.
+        NodeApp.GhOuterOf(new Microsoft.AspNetCore.Http.DefaultHttpContext { Request = { Path = "/nowhere" } }).ShouldBe("NodeApp /nowhere");
+    }
+
+    [Fact]
     public void AScopedCallIsCountedUnderItsOuterCallerAndAnUnscopedOneAsBefore()
     {
         var counter = new GhCallCounter(new Clock(T0));

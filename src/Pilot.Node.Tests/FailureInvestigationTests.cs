@@ -85,6 +85,8 @@ public sealed class FailureInvestigationTests
         body.ShouldContain(Message);
         body.ShouldContain(pr);
         _github.PrioritySets.ShouldHaveSingleItem().ShouldBe((1, IssuePriority.High));
+        // The node's own write is noted, so the investigation's flight reads its Priority again at the next prime (#1403).
+        _state.PriorityWrites("/r/tianwen", 1).ShouldBe(1);
         var flight = _flights.ShouldHaveSingleItem();
         (flight.Verb, flight.Target, flight.Args![0]).ShouldBe((Verbs.CreateFlight, "repo//r/tianwen", "1"));
         var card = _state.Cards().Where(c => c.Kind == FailureInvestigations.CardKind).ShouldHaveSingleItem();

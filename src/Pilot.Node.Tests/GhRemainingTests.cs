@@ -126,6 +126,24 @@ public sealed class GhRemainingTests
     }
 
     [Fact]
+    public void ThePilotStatusGhLineJoinsTheWindowCountAndWhatGitHubSaysAndIsNullWithNeither()
+    {
+        // NodeInfo.GhCalls as a client reads it: built by the same helper the status route calls, on a traffic of its own clock.
+        var clock = new Clock(T0.AddMinutes(1));
+        var traffic = new NodeTraffic { Time = clock };
+        NodeApp.GhStatusLine(traffic).ShouldBeNull("nothing counted, nothing read");
+
+        traffic.GhBudget.Observe(4321, null, Reset);
+        NodeApp.GhStatusLine(traffic).ShouldBe("GitHub says 4321 GraphQL points left, resets 11:00Z");
+
+        traffic.GhCalls.Record(["pr", "view"], "PrChecks.LookAsync");
+        clock.Now = Rig.NextEdge(clock.Now);
+        var line = NodeApp.GhStatusLine(traffic).ShouldNotBeNull();
+        line.ShouldStartWith("gh, last 15 min: 1 calls, ~1 points; pr view x1 (PrChecks.LookAsync)");
+        line.ShouldEndWith("; GitHub says 4321 GraphQL points left, resets 11:00Z");
+    }
+
+    [Fact]
     public void AQueryThatReportsRateLimitUpdatesTheReadingTheStatusLineShows()
     {
         var rig = new Rig();

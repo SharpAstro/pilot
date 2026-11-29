@@ -76,6 +76,8 @@ public sealed partial class LegCommander
     public async Task AdvanceAllAsync(CancellationToken cancellationToken)
     {
         using var ghScope = GhCallCounter.Scope("LegCommander.AdvanceAll");
+        // A landed or archived flight is never primed again: its kept read goes (#1403), so the maps do not grow with every flight ever flown.
+        ForgetLandedPrimes();
         // The peers are read and the node that keeps the Opus count is told what this one runs, so a slot freed anywhere is seen before the starts below ask.
         try
         {
