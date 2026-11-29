@@ -478,7 +478,7 @@ public sealed partial class LegCommander
                     return $"{(UnknownSwitch.In(run.Tail) is { } wrongHere ? wrongHere.Text + "\n\n" : "")}{flight.Code}/{leg.Name}'s check `{check}` failed ({run.ExitCode}); nothing was pushed. Last of its output:\n{run.Tail}";
                 }
                 await EnsureNotArmedAsync(flight, cancellationToken);
-                var push = await git.RunAsync(leased is null ? ["push", "-u", "origin", flight.Branch] : ["push", "-u", $"--force-with-lease={flight.Branch}:{leased}", "origin", flight.Branch], flight.Worktree, cancellationToken);
+                var push = await PushRecordedAsync(flight, leased is null ? ["push", "-u", "origin", flight.Branch] : ["push", "-u", $"--force-with-lease={flight.Branch}:{leased}", "origin", flight.Branch], cancellationToken);
                 return push.Ok ? null : $"git could not push {flight.Branch}: {push.Why}";
             });
         }
@@ -605,7 +605,7 @@ public sealed partial class LegCommander
         var behind = await ReviewBehindPlaneAsync(flight, cancellationToken);
         if (!behind)
         {
-            SettleHoldOfFinishedLeg(flight.Code, leg.Name);
+            await SettleHoldOfFinishedLegAsync(flight.Code, leg.Name, cancellationToken);
         }
         // On the owner's hold (#771) the fixed branch is neither pushed nor reviewed: the leg is recorded done and nothing follows.
         if (behind && state.Legs(flight.Code).All(l => l.State == LegState.Done) && OnHoldRefusal(flight) is null)

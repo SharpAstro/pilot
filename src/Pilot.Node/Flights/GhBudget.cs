@@ -129,9 +129,11 @@ public sealed class GhBudget(TimeProvider time)
         return true;
     }
 
-    /// <summary>Whether gh's error is GitHub's rate limit, primary or secondary.</summary>
-    public static bool IsRefusal(string error) =>
-        error.Contains("API rate limit", StringComparison.OrdinalIgnoreCase) || error.Contains("secondary rate limit", StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Whether a text is GitHub's rate limit, primary or secondary (REST, GraphQL, or the node's own held answer): the one reader every
+    /// caller shares (GhCli.FailedAsync, MergeAnswers, LegCommander's backstop, <see cref="Saw"/>), so none misses a limit another sees (#1419).
+    /// </summary>
+    public static bool IsRefusal(string error) => error.Contains("rate limit", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A line for node.log and <c>pilot status</c>: what GitHub said is left; null when it has said nothing yet.</summary>
     public string? Line()

@@ -112,7 +112,7 @@ public sealed class RebaseLayFlightTests() : ReviewTestsBase(realGit: true)
     {
         // The PR-ready card offers the merge itself while it is open; a dropped PR is looked at once it is closed.
         _state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), "test", LegCommander.PrReady);
-        _github.Queue = GhAnswers.MergeQueue("dropped", head, removedAt: DateTimeOffset.UtcNow, removedReason: "MERGE_CONFLICT");
+        _github.Queue = GhAnswers.MergeQueue("dropped", head, removedAt: _clock.GetUtcNow().AddSeconds(1), removedReason: "MERGE_CONFLICT");
     }
 
     [Fact]
@@ -234,6 +234,9 @@ public sealed class RebaseLayFlightTests() : ReviewTestsBase(realGit: true)
         _github.MergeRefusesLaid = true;
         var (flight, old) = await KeepOursFlight();
         Drop(flight, old);
+        // The lay comes after the drop on the test clock, so its recorded push is later than the removal however fast git is
+        // (Drop dates the removal one second ahead; Linux git lays in well under that, Windows git in seconds).
+        _clock.Advance(TimeSpan.FromSeconds(2));
         var checks = Checks();
 
         await checks.LookAsync(Ct);

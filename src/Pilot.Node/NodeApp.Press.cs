@@ -18,7 +18,7 @@ public static partial class NodeApp
                 WhyNoFixer = async (pr, cancellationToken) =>
                 {
                     var reviews = services.GetRequiredService<PrReviews>();
-                    return reviews.Of(pr) is { } review ? await reviews.WhyNoFixerAsync(pr, review, cancellationToken) : "no review is known here";
+                    return await reviews.WhyNodeNoFixerAsync(pr, cancellationToken);
                 },
                 WhyNoReview = (pr, cancellationToken) => services.GetRequiredService<PrReviews>().WhyNoReviewAsync(pr, cancellationToken),
                 Stale = new StaleRefused(services.GetRequiredService<NodeState>())

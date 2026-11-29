@@ -189,6 +189,8 @@ public sealed partial class LegCommander(
         MergeRefusal? refusal = null;
         string? made = null;
         string? way = null;
+        // The reset of the GitHub rate limit that refused this command, carried on its own result (PIL1390).
+        DateTimeOffset? rateLimitResetAt = null;
         // A start the gate held says so in the answer (PIL1123): the sites that ask the gate write here, for the verbs that start a session.
         var heldBox = new System.Runtime.CompilerServices.StrongBox<string?>();
         _heldAnswer.Value = heldBox;
@@ -314,7 +316,7 @@ public sealed partial class LegCommander(
                     made = AnswerCiBudget(command);
                     break;
                 case Verbs.Clear:
-                    ClearHolding(command);
+                    await ClearHoldingAsync(command, cancellationToken);
                     break;
                 case Verbs.Hold:
                     throw new FlightException($"the node plans a review-notes leg itself for a review that passed with notes, so there is no hold to take on {FlightOf(command.Target).Code}: make the fixes in a leg, or give the owner's word with flight clear");
@@ -354,6 +356,21 @@ public sealed partial class LegCommander(
             error = ex.Message;
             // The class a merge refusal was given where it was made; the merge verb's result carries it for PrChecks.
             refusal = command.Verb is Verbs.Merge or Verbs.RerunChecks ? MergeRefusals.Of(ex) : null;
+            if (ex is RateLimitedException limited)
+            {
+                // Said in the way for the node's own callers (the next step holds until the reset, PIL1390), and the reset rides on this
+                // command's own result, so a merge or step of the same flight refused meanwhile cannot replace it (PrChecks, Advance).
+                way = RefusalWays.RateLimited;
+                rateLimitResetAt = limited.ResetAt;
+            }
+            else if (GhBudget.IsRefusal(ex.Message) && refusal is null && ex.Message.Contains("gh could not", StringComparison.Ordinal))
+            {
+                // A refusal that only says GitHub's limit in words (thrown as a plain FlightException) is the pause all the same (#1419).
+                // Only a message a gh helper made ("gh could not ..."): a worker's text (a check's output tail, a validator's reason) can say
+                // "rate limit" for another cause, and must not be held with no card.
+                way = RefusalWays.RateLimited;
+                rateLimitResetAt = GhBudget.HeldUntil();
+            }
         }
         catch (Exception) when (DropLegEndMarkOnThrow())
         {
@@ -534,7 +551,7 @@ public sealed partial class LegCommander(
         {
             ShowMerge(command.Target, made, way);
         }
-        return state.Complete(command, error, way, made: made, refusal: refusal);
+        return state.Complete(command, error, way, made: made, refusal: refusal, rateLimitResetAt: rateLimitResetAt);
     }
 
     /// <summary>Whether a reason <see cref="BringUpToDateAsync"/> gave is a merge that conflicted: the only one put to a worker to resolve.</summary>

@@ -24,6 +24,24 @@ public partial class FrameWatchTests
     private static readonly DateTimeOffset T0 = new(2026, 10, 28, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public void The_frame_line_says_what_asked_for_frames_and_counts_afresh_after_it()
+    {
+        // What keeps a page drawing is read from gui.log: the caret blink drew ten of twelve frames of an idle Ideas page, and
+        // nothing pilot asked for said so (pilot #1443).
+        var log = new Capture();
+        var watch = new FrameWatch(log, lineEvery: TimeSpan.Zero);
+        watch.Asked(FrameCause.Build);
+        watch.Asked(FrameCause.Build);
+        watch.Asked(FrameCause.Glyphs);
+
+        watch.Frame(TimeSpan.FromMilliseconds(12), PilotPage.Ideas, () => "x");
+        watch.Frame(TimeSpan.FromMilliseconds(12), PilotPage.Ideas, () => "x");
+
+        log.Lines[0].Message.ShouldContain("asked by build 2, glyphs 1");
+        log.Lines[1].Message.ShouldContain("asked by nothing");
+    }
+
+    [Fact]
     public void Unchanged_build_asks_no_frame()
     {
         var watch = new FrameWatch(new Capture());
@@ -173,6 +191,22 @@ public partial class FrameWatchTests
         // The Sessions page's fingerprint is not whole, so the version is part of it: the same event redraws it.
         var same = Busy(T0);
         FrameWatch.Fingerprint(same, fleet, T0, PilotPage.Sessions, 1).ShouldNotBe(FrameWatch.Fingerprint(same, fleet, T0, PilotPage.Sessions, 2));
+    }
+
+    [Fact]
+    public void A_busy_node_s_events_draw_no_frame_of_an_open_chat_while_the_panel_stays_as_it_was()
+    {
+        // The chat draws nothing from the pages but the header, the rail and the cards panel: its conversation asks for its own
+        // frames. Every node event used to redraw it in full, through the version and every session row (129 to 738 ms a frame
+        // on DE1, 2026-11-28, pilot #1443).
+        var watch = new FrameWatch(new Capture());
+        var fleet = new FleetScreen([], T0);
+        long Chat(long version, FleetPages pages) => FrameWatch.Fingerprint(pages, fleet, T0, PilotPage.Chat, version);
+        var card = new CardRow { Id = "c1", Bin = CardBin.ForYou, Kind = "landed", Subject = "flight:PIL1", Title = "PIL1 landed", At = T0, State = CardState.Open };
+
+        watch.WorthAFrame(0, Chat(1, Busy(T0 - TimeSpan.FromSeconds(5)))).ShouldBeTrue();
+        watch.WorthAFrame(0, Chat(2, Busy(T0 - TimeSpan.FromSeconds(1)))).ShouldBeFalse("a worker's last response moved the version and a session row; the chat shows neither");
+        watch.WorthAFrame(0, Chat(3, Busy(T0, card))).ShouldBeTrue("a card was raised, and the panel beside the chat shows it");
     }
 
     [Fact]

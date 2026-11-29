@@ -839,8 +839,14 @@ internal sealed class FakeGitHub : IGitHub
     /// <summary>When set, ArmAutoMergeAsync fails with it, as GitHub refusing a PR with nothing to wait for.</summary>
     public string? ArmFails { get; set; }
 
+    /// <summary>When set, AutoMergeArmedAsync cannot say (null), as when GitHub refuses the read.</summary>
+    public bool ArmedUnknown { get; set; }
+
     /// <summary>When set, DisarmAutoMergeAsync fails with it.</summary>
     public string? DisarmFails { get; set; }
+
+    /// <summary>When set, DisarmAutoMergeAsync throws it (a rate limit, say), ahead of <see cref="DisarmFails"/>.</summary>
+    public Exception? DisarmFailure { get; set; }
 
     /// <summary>Every auto-merge armed, as (PR number, head, method).</summary>
     public ConcurrentQueue<(int Number, string Head, string Method)> AutoMergeArmed { get; } = [];
@@ -849,6 +855,11 @@ internal sealed class FakeGitHub : IGitHub
     public ConcurrentQueue<int> AutoMergeDisarmed { get; } = [];
 
     public Task<bool> AutoMergeAllowedAsync(string repoPath, CancellationToken cancellationToken) => Task.FromResult(AutoMergeAllowed);
+
+    /// <summary>The repo's setting as AutoMergeSettingAsync answers: null (unknown) unless a test sets it, so every other test keeps today's check.</summary>
+    public bool? AutoMergeSetting { get; set; }
+
+    public Task<bool?> AutoMergeSettingAsync(string repoPath, CancellationToken cancellationToken) => Task.FromResult(AutoMergeSetting);
 
     /// <summary>Base branches GitHub protects (branch protection or a ruleset rule), by name; any other is open to a plain push.</summary>
     public HashSet<string> ProtectedBranches { get; } = new(StringComparer.Ordinal);
@@ -899,11 +910,25 @@ internal sealed class FakeGitHub : IGitHub
     public Task<bool?> AutoMergeArmedAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
         Counted(repoPath, nameof(AutoMergeArmedAsync));
+        if (ArmedUnknown)
+        {
+            return Task.FromResult<bool?>(null);
+        }
         return Task.FromResult<bool?>(AutoMergeArmed.Any(a => a.Number == number) && !AutoMergeDisarmed.Contains(number));
     }
 
+    /// <summary>How many times DisarmAutoMergeAsync was called, a failed call included (counted before it throws).</summary>
+    public int DisarmAttempts => _disarmAttempts;
+
+    private int _disarmAttempts;
+
     public Task DisarmAutoMergeAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
+        Interlocked.Increment(ref _disarmAttempts);
+        if (DisarmFailure is { } failure)
+        {
+            return Task.FromException(failure);
+        }
         if (DisarmFails is { } why)
         {
             return Task.FromException(new FlightException(why));
@@ -1133,11 +1158,18 @@ internal sealed class FakeGitHub : IGitHub
     /// <summary>When set, DequeueAsync fails with it.</summary>
     public string? DequeueFails { get; set; }
 
+    /// <summary>When set, DequeueAsync fails with this exception itself (a RateLimitedException, say), before <see cref="DequeueFails"/>.</summary>
+    public Exception? DequeueFailure { get; set; }
+
     /// <summary>Run as a dequeue is made, before it is recorded: what a test reads of the world at that moment (PIL836: whether the push came first).</summary>
     public Action? OnDequeued { get; set; }
 
     public Task DequeueAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
+        if (DequeueFailure is { } failure)
+        {
+            return Task.FromException(failure);
+        }
         if (DequeueFails is { } why)
         {
             return Task.FromException(new FlightException(why));
@@ -1181,9 +1213,22 @@ internal sealed class FakeGitHub : IGitHub
 
     public ConcurrentQueue<(string Branch, string Base, string Title, string Body)> Created { get; } = [];
 
+    /// <summary>When set, <see cref="CreateAsync"/> throws it instead of opening a PR (a refusal of GitHub's); null by default.</summary>
+    public Exception? CreateThrows { get; set; }
+
+    /// <summary>How many times <see cref="CreateAsync"/> was asked, a refused ask included.</summary>
+    public int CreateAttempts => Volatile.Read(ref _createAttempts);
+
+    private int _createAttempts;
+
     public async Task<PullRequest> CreateAsync(string repoPath, string branch, string baseBranch, string title, string body, CancellationToken cancellationToken)
     {
+        Interlocked.Increment(ref _createAttempts);
         await Called(nameof(CreateAsync));
+        if (CreateThrows is { } thrown)
+        {
+            throw thrown;
+        }
         Created.Enqueue((branch, baseBranch, title, body));
         Pr = GhAnswers.PullRequestByBranch(number: 70 + Created.Count, head: "cafe0000cafe0000", url: $"https://github.com/x/tianwen/pull/{70 + Created.Count}");
         return Pr;

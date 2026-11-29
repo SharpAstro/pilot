@@ -197,7 +197,8 @@ public sealed partial class LegCommander
             case LandKind.RetryLater:
                 // GitHub did not answer: the merge waits on the flight and the node asks again at its next look, with no card.
                 return await ArmAsync(flight, pr with { Head = outcome.Head }, method, null, $"GitHub did not answer the merge ({OneLine(outcome.Said ?? "no answer")}); the node asks again", command.Who == "node", cancellationToken);
-            case LandKind.Refused when laid && outcome.Answer is not (MergeAnswerKind.Behind or MergeAnswerKind.Conflicts or MergeAnswerKind.HeadMoved):
+            // A rate limit is no queue refusal of the laid head: it falls to the default, so the merge waits out the reset with no card (PIL1390).
+            case LandKind.Refused when laid && outcome.Answer is not (MergeAnswerKind.Behind or MergeAnswerKind.Conflicts or MergeAnswerKind.HeadMoved or MergeAnswerKind.RateLimited):
                 // Just laid: its checks have not run on the new head, so the queue refuses it. A Merge card at the laid head stays and the
                 // merge waits for the checks there, as for any head whose checks run.
                 RaiseReadyAtLaid(flight, outcome.Head, outcome.Said ?? "");
@@ -570,6 +571,13 @@ public sealed partial class LegCommander
         {
             return;
         }
+        // A flight holding for unmade notes gets no "ready to merge" (#1400): a card still open from before the hold is closed, the
+        // node's own close, and the release raises the one ready card.
+        if (flight is not null && card.Kind == PrReady && card.Choices.Any(c => c.Verb == Verbs.Merge) && HoldsForNotes(flight))
+        {
+            state.CloseCard(card.Id, HoldingCloseOutcome + "the flight holds until every review note has an end", "node");
+            return;
+        }
         // The PR's page, not the card's link: a card that showed a failed check's page turns back to the PR's.
         var link = flight?.PullRequestUrl ?? card.Link;
         // The card's own words (the review, the head) stay while the Merge only changes its colour; a state that wrote its own
@@ -734,16 +742,32 @@ public sealed partial class LegCommander
         using var call = Calling(flight.Code, "taking its merge back");
         var (mergedHead, queued, armedSaid, took) = await OffLockAsync(flight, async () =>
         {
+            var refused = $"{verb} is refused";
+            // GitHub's pause is no armed PR: nothing is asked while it holds, and what stands is not guessed (PIL1438).
+            PauseCheck(refused, number, null);
             var pr = await github.PullRequestAsync(flight.RepoPath, flight.Branch, cancellationToken);
+            if (pr is null)
+            {
+                PauseCheck(refused, number, null);
+            }
             // Too late: GitHub merged it already. The new leg's work is not lost: it goes to a new PR from the merged base, and the node rings at once.
             if (pr is { State: "MERGED" } && pr.Number == number)
             {
                 return (pr.Head, false, (bool?)false, new List<string>());
             }
             var open = pr is { State: "OPEN" };
-            var queued = open && await github.MergeQueueAsync(flight.RepoPath, number, cancellationToken) is { State: "OPEN", Queued: true };
+            var queueRead = open ? await github.MergeQueueAsync(flight.RepoPath, number, cancellationToken) : null;
+            if (open && queueRead is null)
+            {
+                PauseCheck(refused, number, null);
+            }
+            var queued = queueRead is { State: "OPEN", Queued: true };
             // Unknown is treated as armed, as EnsureNotArmedAsync does: the disarm is no error when it was not on.
-            var armedSaid = open ? await github.AutoMergeArmedAsync(flight.RepoPath, number, cancellationToken) : false;
+            var armedSaid = open ? await ArmedReadAsync(flight, number, cancellationToken) : false;
+            if (armedSaid is null)
+            {
+                PauseCheck(refused, number, null);
+            }
             var armedOnGitHub = armedSaid != false;
             var took = new List<string>();
             if (flight.MergeWhenGreen is null && !queued && !armedOnGitHub)
@@ -755,6 +779,11 @@ public sealed partial class LegCommander
                 try
                 {
                     await github.DisarmAutoMergeAsync(flight.RepoPath, number, cancellationToken);
+                }
+                catch (RateLimitedException limited)
+                {
+                    // A rate limit is GitHub's pause, not a refusal to switch off: the refusal names it (PIL1390, PIL1438).
+                    throw PausedRefusal(refused, number, limited.ResetAt, PausedAction.DisarmAutoMerge);
                 }
                 catch (FlightException ex)
                 {
@@ -770,6 +799,11 @@ public sealed partial class LegCommander
                 try
                 {
                     await github.DequeueAsync(flight.RepoPath, number, cancellationToken);
+                }
+                catch (RateLimitedException limited)
+                {
+                    // A rate limit is GitHub's pause, not a refusal to switch off: the refusal names it (PIL1390, PIL1438).
+                    throw PausedRefusal(refused, number, limited.ResetAt, PausedAction.Dequeue);
                 }
                 catch (FlightException ex)
                 {

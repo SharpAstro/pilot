@@ -195,6 +195,15 @@ public sealed record FlightRow
     public string? GitHubHead { get; init; }
 
     /// <summary>
+    /// The head the node last pushed to the flight's branch (#1407). With <see cref="PushedAt"/> it says that a merge-queue removal at or
+    /// before that time is an earlier head's, not a drop of the PR's current head. Null before the node's first push, and on a store written before it.
+    /// </summary>
+    public string? PushedHead { get; init; }
+
+    /// <summary>The time taken just before the push that first put <see cref="PushedHead"/> up (#1407); a later push of the same head leaves it. Null as that is.</summary>
+    public DateTimeOffset? PushedAt { get; init; }
+
+    /// <summary>
     /// Whether the PR is a draft as GitHub had it at the node's last look at it, which it keeps for a flight with a review (the
     /// pages' PR state: draft, open, queued, merged); null before a look, where the pages say open.
     /// </summary>
@@ -245,6 +254,15 @@ public sealed record FlightRow
     /// Null before any wait ended. Nullable, so a store written before it reads as no wait.
     /// </summary>
     public DateTimeOffset? AdmittedAt { get; init; }
+
+    /// <summary>
+    /// PIL1190: when the flight's own admission wait (<see cref="Queued"/>) began; kept while it goes on, though its text changes between
+    /// sweeps, and cleared when it ends. Null when it waits for nothing. Nullable, so a store written before it reads as no wait.
+    /// </summary>
+    public DateTimeOffset? QueuedSince { get; init; }
+
+    /// <summary>PIL1190: who the flight's own wait is behind (<c>TIA1</c>, <c>TIA1 on SE1</c>, the flights of the Opus sessions counted); null when the wait names no one or there is none.</summary>
+    public string? QueuedBehind { get; init; }
 
     /// <summary>
     /// Where GitHub disagrees with what the node set or read (<c>pilot: passed was removed on GitHub</c>, <c>the head moved to
@@ -802,6 +820,33 @@ public static class FlightPhases
         var own = legs.Where(l => l.Flight == flight.Code).ToList();
         return own.Any(l => l.State == LegState.Flying) ? null
             : flight.Queued ?? own.Where(l => l.State == LegState.Planned && l.Queued is not null).OrderBy(l => l.Order).Select(l => l.Queued).FirstOrDefault();
+    }
+
+    /// <summary>
+    /// PIL1190: what <c>pilot status</c> says of a queued flight: for one with no legs whose own <see cref="FlightRow.Queued"/> is set,
+    /// <c>planning queued behind TIA1 since 09:01</c> (<c>planning queued since 09:01: why</c> where it names no one); any other keeps
+    /// <c>queued: why</c>. Times are shown in <paramref name="zone"/>. Null when <see cref="QueuedWhy"/> is.
+    /// </summary>
+    public static string? QueuedText(FlightRow flight, IEnumerable<LegRow> legs, TimeZoneInfo zone, DateTimeOffset now)
+    {
+        var all = legs.ToList();
+        if (QueuedWhy(flight, all) is not { } why)
+        {
+            return null;
+        }
+        if (flight.Queued is not null && !all.Any(l => l.Flight == flight.Code))
+        {
+            var since = "";
+            if (flight.QueuedSince is { } at)
+            {
+                var local = TimeZoneInfo.ConvertTime(at, zone);
+                var today = TimeZoneInfo.ConvertTime(now, zone).Date;
+                // The plain time when the wait began today; the date too when it did not (a wait behind the Opus cap can run overnight).
+                since = " since " + local.ToString(local.Date == today ? "HH:mm" : "yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+            }
+            return flight.QueuedBehind is { } behind ? $"planning queued behind {behind}{since}" : $"planning queued{since}: {why}";
+        }
+        return $"queued: {why}";
     }
 }
 

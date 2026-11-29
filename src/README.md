@@ -627,7 +627,7 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   `FixRound`. That review is queued by the same green-checks path as any approve or comment; a changes verdict starts
   the next fixer with the round plus one and the new findings, and after round 3 (the same cap as a flight's review
   go-arounds) rings a `pr-fix-capped` card with the findings and a link instead of starting a fourth. A fixer whose
-  session ended with the head unmoved leaves a For-you `pr-fix-ended` card with **Fix it**, which resumes in the fixer's kept
+  session ended with the head unmoved (and not paused: while the account is on its usage limit, or when its last turn carries an API or usage-limit error, an ended or idle fixer is left alone and looked at again next sweep, and no review or fixer starts then, but waits with a Handled `pr-review-waiting` line naming the reset; a fixer the ledger records as crashed gets its one resume like a finished one, #1439) leaves a For-you `pr-fix-ended` card with **Fix it**, which resumes in the fixer's kept
   worktree when it holds work the PR lacks. When that work has commits and the PR is not from a fork, the card also offers
   **Push its commits** (`push-fix`): a plain fast-forward push of the worktree's HEAD to the PR's branch, then a review of the new
   head; it is refused when the PR's head moved (the work stays in the worktree). When git cannot read the kept worktree the card offers neither, only **Review the PR again**, since no fixer starts on a folder git cannot read. The node presses Fix it, never the push (unbuilt
@@ -746,8 +746,9 @@ whole width collapses (`CollapseBelow`), and nothing multiplies by the DPI or me
 tianwen's own checks do.
 
 Holding pattern (#1338): a review that passes with Not blocking notes holds the flight. A finished leg the hold waits on (review-notes
-or another name) that leaves the reviewed head, with a report that leaves no note unmade, ends the hold at once: the PR-ready card
-loses its held tail and the node merges. A leg that moved the head ends the hold through a push and a review runs on the new head.
+or another name) that leaves the reviewed head, with a report that leaves no note unmade, ends the hold at once: the release raises
+the PR-ready card, titled ready to merge, and the node merges from it (#1400: a holding flight with unmade notes has no PR-ready card, not
+at the pass, not between review-notes rounds, not at the cap; the hold's wait on its review-notes leg is a Handled line). A leg that moved the head ends the hold through a push and a review runs on the new head.
 A hold with no leg on the way always has an open card: the cap's card, else a notes-unmade Ring card. The release by a leg's report needs
 that report to answer every note (an `## Earlier points` row per point id, as a review round's answers); a report that answers some leaves
 the hold, and the notes-unmade card asks about the rest.
@@ -755,8 +756,9 @@ the hold, and the notes-unmade card asks about the rest.
 The restore sweep (#1338): a flight with every leg done, a passed review at its PR head and no merge card gets its PR-ready card at every
 look. A restore that fails (gh could not reach api.github.com, any exception) is logged, marks the PR due so the next look reads it
 afresh, and is tried again at the next look. Past `PrChecks.HoldingBound` of failing, one Ring card (`pr-ready-restore-failed`) names the
-error; it closes when the restore works or the flight leaves that state (a queued PR included). For a holding flight the card offers only
-Keep trying, as its merge would be refused.
+error; it closes when the restore works or the flight leaves that state (a queued PR included). A holding flight with unmade notes is left
+to the settle (#1400): the sweep raises it no card and no restored line, and only hands its notes to the next review-notes leg or the cap or
+notes-unmade card. The holding-timeout card still rings past `HoldingBound` and merges the reviewed head.
 
 ## Designs
 
@@ -1026,7 +1028,7 @@ nothing. Only the node `--node` names is used, else this machine's. The picking 
 A full test suite, a build or a training run is a job, not a worker's turn: `pilot run -- dotnet test` hands it to
 the node, which runs it in the folder it was handed from, and the worker ends its turn instead of sitting in a poll
 loop. When it ends (by itself, on its timeout, 2 h by default and 8 h at most, or cancelled) the node wakes the session
-that handed it over with how it ended, its last lines and the path of its whole log. A session stopped on a usage or spend limit is not retold or rung for until its reset, also right after a node restart (it is read from the session's stored row), and the retell waits `RetellAfter` from the reset; a retell spent into the limit is void and goes once after it. Jobs from every flight share the
+that handed it over with how it ended, its last lines and the path of its whole log. A session stopped on a usage or spend limit is not retold or rung for until its reset, also right after a node restart (it is read from the session's stored row), and the retell waits `RetellAfter` from the reset; a retell spent into the limit is void and goes once after it. Three rules hold the retell to a turn that can act on it: a told job that a later job of the same owner, command and cwd supersedes is settled with no retell or card; the limit is judged from the stored rows at every tick, so a node restart opens no gap; and the retell clock restarts at the later of the limit's reset and the end of the last outage window. Jobs from every flight share the
 machine: `pilot-node --max-jobs <n>` run at once (1 by default). The head of the queue with nothing running starts
 whatever the free memory (so the queue never deadlocks on it); a second or later job starts only when the machine has
 free what its kind of command needs: the node samples a job's process tree every 2 s, a run's value is the median of
@@ -1766,7 +1768,7 @@ thinks**: the `investigator` role (`investigator-range`, `opus..opus-high` unles
 session the node starts with the evidence in its brief, on a find-the-cause task, a flight past its stale bound, a card about to ring the
 person, and the digest. A run ends with exactly one outcome: an issue plus a flight (`pilot investigated <subject> issue`), an action
 recorded with its reason (`action`), or one notification to the person that says what was tried (`ring`). With autopilot on nothing rings
-the person unless a run decided it (a card waiting for a run when the node restarts rings at the next node's first look, saying so; the day's
+the person unless a run decided it (a run live when the node restarts is taken up again by the next node from its start line and its live session, its outcome accepted and its time counted from its start; a session whose outcome was in already is ended; a card waiting with no live run still rings at the next node's first look, saying so; the day's
 count and the triggers taken are read back from the start lines the runs leave). An investigator runs `create-issue`, `create-flight`, `go-around` and
 `rerun-checks` on a `--why` naming evidence, never `ci-budget`. `autopilot-investigations` (8 unless set) bounds the runs per local day; past it one card says so.
 There is one autopilot per node: each node's own setting and its own watchtower, with no fleet-wide switch.

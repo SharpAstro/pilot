@@ -132,6 +132,17 @@ public sealed partial class LegCommander
         }
     }
 
+    private async Task<bool?> ArmedReadAsync(FlightRow flight, int number, CancellationToken cancellationToken)
+    {
+        // The setting off: no PR there can be armed, so GitHub is not asked, unless the node armed this one itself (PIL1438).
+        if (flight.MergeWhenGreen?.ElementAtOrDefault(2) != ArmedByGitHub
+            && await github.AutoMergeSettingAsync(flight.RepoPath, cancellationToken) == false)
+        {
+            return false;
+        }
+        return await github.AutoMergeArmedAsync(flight.RepoPath, number, cancellationToken);
+    }
+
     /// <summary>
     /// GitHub's auto-merge, armed on the flight's open PR, merges whatever head the PR has once its checks pass (its
     /// <c>--match-head-commit</c> is only checked when it is armed): a push must never reach a PR while it is armed. Turned off
@@ -139,7 +150,14 @@ public sealed partial class LegCommander
     /// </summary>
     private async Task EnsureNotArmedAsync(FlightRow flight, CancellationToken cancellationToken)
     {
+        var notPushed = $"{flight.Branch} is not pushed";
+        // GitHub's pause is no armed PR, and a push met by it is refused as the pause (PIL1438).
+        PauseCheck(notPushed, flight.PullRequest, null);
         var pr = await github.PullRequestAsync(flight.RepoPath, flight.Branch, cancellationToken);
+        if (pr is null)
+        {
+            PauseCheck(notPushed, flight.PullRequest, null);
+        }
         if (pr is not { State: "OPEN" })
         {
             return;
@@ -147,13 +165,22 @@ public sealed partial class LegCommander
         // A PR in the merge queue locks its branch (GH006) and merges whatever head it had when it was queued: out first.
         await EnsureNotQueuedAsync(flight, pr.Number, cancellationToken);
         // Unknown is treated as armed: the disarm is no error when it was not on.
-        if (await github.AutoMergeArmedAsync(flight.RepoPath, pr.Number, cancellationToken) == false)
+        var armedSaid = await ArmedReadAsync(flight, pr.Number, cancellationToken);
+        if (armedSaid == false)
         {
             return;
+        }
+        if (armedSaid is null)
+        {
+            PauseCheck(notPushed, pr.Number, null);
         }
         try
         {
             await github.DisarmAutoMergeAsync(flight.RepoPath, pr.Number, cancellationToken);
+        }
+        catch (RateLimitedException limited)
+        {
+            throw PausedRefusal(notPushed, pr.Number, limited.ResetAt, PausedAction.DisarmAutoMerge);
         }
         catch (FlightException ex)
         {
@@ -215,6 +242,27 @@ public sealed partial class LegCommander
     }
 
     /// <summary>
+    /// Runs a git push of the flight's branch from its plane and, when it succeeded, records on the flight the head pushed and the time
+    /// taken just before the push (#1407). The head and the time are read first, so a removal from the merge queue made before the push
+    /// is not later than the record; a refused push leaves the earlier record as it was, and so does a push of the head already recorded (the time is when the head first went up).
+    /// </summary>
+    private async Task<GitRun> PushRecordedAsync(FlightRow flight, string[] args, CancellationToken cancellationToken)
+    {
+        var head = await git.RunAsync(["rev-parse", "HEAD"], flight.Worktree, cancellationToken);
+        var at = time.GetUtcNow();
+        var push = await git.RunAsync(args, flight.Worktree, cancellationToken);
+        if (push.Ok && head.Ok && head.Output.Trim() is { Length: > 0 } pushed)
+        {
+            // A push of the head already on record changes nothing on origin, so the time the head first went up stays: moving it
+            // forward would read a real drop of that head, made between the two pushes, as an earlier head's removal.
+            state.UpdateFlight(flight.Code, f => string.Equals(f.PushedHead, pushed, StringComparison.OrdinalIgnoreCase) && f.PushedAt is not null
+                ? f
+                : f with { PushedHead = pushed, PushedAt = at });
+        }
+        return push;
+    }
+
+    /// <summary>
     /// Pushes the flight's branch plain (<c>git push -u origin &lt;branch&gt;</c>), never with --force or --force-with-lease: the PIL294 work
     /// was lost to a force push on 2026-10-27. A head that still lacks its base, or whose pushed history is not an ancestor of it, is
     /// refused, and git itself refuses a push that is no fast-forward.
@@ -246,7 +294,7 @@ public sealed partial class LegCommander
         {
             throw new FlightException($"{flight.Branch} is not pushed: origin/{flight.Branch} holds commits its head lacks, and the node never overwrites a pushed branch");
         }
-        var push = await git.RunAsync(["push", "-u", "origin", flight.Branch], flight.Worktree, cancellationToken);
+        var push = await PushRecordedAsync(flight, ["push", "-u", "origin", flight.Branch], cancellationToken);
         // Git's whole text is read: GitHub's GH006 line is not always the first of its stderr.
         if (!push.Ok && PushRefusals.IsProtectedBranch($"{push.Error}\n{push.Output}"))
         {

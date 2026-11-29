@@ -1,4 +1,5 @@
 using System.Net.WebSockets;
+using System.Text.Json;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Tests.Sessions;
@@ -10,6 +11,7 @@ namespace Pilot.Node.Tests;
 /// <summary>
 /// A peer that has not answered for longer than the bound is away (PIL1312): every call on it is skipped with no network attempt, it is said once,
 /// and the probe's first answer makes it a peer again. The peers are fakes that count their calls, and the clock is the test's own; nothing waits.
+/// The same fake peer carries a claim to the node that keeps the Opus count, so who a refused claim waits behind is held here too (PIL1190).
 /// </summary>
 public sealed class PeerPresenceTests
 {
@@ -82,7 +84,13 @@ public sealed class PeerPresenceTests
 
         public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) => Task.FromResult(new FleetLoad(null, []));
 
-        public Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken) => throw new NotSupportedException();
+        /// <summary>Answers a command as the node behind it would; unset, no command is sent to this peer in the test.</summary>
+        public Func<CommandRequest, CommandResult>? Answers { get; set; }
+
+        // The answer goes through the wire's JSON, as the LAN carries it.
+        public Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken) => Answers is { } answers
+            ? Task.FromResult(JsonSerializer.Deserialize(JsonSerializer.Serialize(answers(command), PilotJsonContext.Default.CommandResult), PilotJsonContext.Default.CommandResult)!)
+            : throw new NotSupportedException();
 
         public async IAsyncEnumerable<PullRequestsRow> PullRequestsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
         {
@@ -308,5 +316,83 @@ public sealed class PeerPresenceTests
             ("peer-away", CardBin.Handled, Verbs.NodeTarget, "LE1 away since 2026-11-24 12:00 UTC: skipped until it answers"),
             ("peer-back", CardBin.Handled, Verbs.NodeTarget, "LE1 answers again"),
         ]);
+    }
+
+    // PIL1190: who a refused claim waits behind rides from the keeper of the Opus count to the asking node, after a marker in the refusal's error.
+
+    private static RoleModels OpusCap(int cap) => new(NodeSettings.With(new NodeSettings(), "opus-cap", [cap.ToString()]).Settings!);
+
+    private const string Refused = "waiting for an Opus slot: 1 of 1 flying: TIA1 planner on SE1";
+
+    // AA1 keeps the count with the cap at one, and SE1's planner of TIA1 holds the slot; its fake peer hands a command to AA1's gate and keeps each answer.
+    private (FakePeer Keeper, List<CommandResult> Answered) KeeperWithItsSlotTaken()
+    {
+        var gate = new AdmissionGate(new NodeState(new InMemoryJournal(), _clock), () => OpusCap(1), "AA1", _clock);
+        gate.Fleet.Claim("SE1", "planner:TIA1", "TIA1 planner", "opus", 1, []).ShouldBeOfType<AdmissionDecision.Admit>();
+        var answered = new List<CommandResult>();
+        var keeper = new FakePeer("AA1")
+        {
+            Down = false,
+            Answers = command =>
+            {
+                var answer = gate.Handle(command);
+                answered.Add(answer);
+                return answer;
+            },
+        };
+        return (keeper, answered);
+    }
+
+    [Fact]
+    public async Task A_claim_the_keeper_refuses_carries_who_it_waits_behind_to_the_asking_node()
+    {
+        var (keeper, answered) = KeeperWithItsSlotTaken();
+        var asking = new FleetAdmission("DE1", _clock) { Fleet = new OneFleet(keeper) };
+        var owner = (await asking.RefreshAsync(Ct)).Peers.ShouldHaveSingleItem();
+        asking.IsOwner(asking.Cached).ShouldBeFalse();
+
+        var wait = asking.SendClaim(owner, "worker:PIL5", "PIL5 worker", "opus", AdmissionRole.Worker, "PIL5", force: false).ShouldNotBeNull();
+
+        // The keeper's refusal is its why, then the marker and who: a real newline, not the two characters of an escape.
+        answered.ShouldHaveSingleItem().Error.ShouldBe(Refused + "\nbehind: TIA1 on SE1");
+        wait.Why.ShouldBe(Refused);
+        wait.Behind.ShouldBe("TIA1 on SE1");
+    }
+
+    [Fact]
+    public void A_start_the_keeper_refuses_waits_behind_the_flight_the_keeper_named()
+    {
+        var (keeper, _) = KeeperWithItsSlotTaken();
+        var state = new NodeState(new InMemoryJournal(), _clock);
+        var flight = new FlightRow
+        {
+            Code = "PIL5", Repo = "pilot", RepoPath = "/r", Issue = 5, Branch = "flight/pil5", Worktree = "/r/pil5", Base = "origin/main",
+            State = FlightState.Flying, CreatedAt = Noon,
+        };
+        state.PutFlight(flight);
+        var asking = new AdmissionGate(state, () => OpusCap(1), "DE1", _clock);
+        asking.Fleet.Fleet = new OneFleet(keeper);
+
+        var wait = asking.Ask(AdmissionRole.Worker, "opus", flight).ShouldBeOfType<AdmissionDecision.Wait>();
+
+        wait.Why.ShouldBe(Refused);
+        wait.Behind.ShouldBe("TIA1 on SE1");
+    }
+
+    [Fact]
+    public async Task A_refusal_with_no_marker_from_an_older_keeper_is_a_wait_behind_nobody()
+    {
+        var keeper = new FakePeer("AA1")
+        {
+            Down = false,
+            Answers = command => new CommandResult { Verb = command.Verb, Target = command.Target, Who = command.Who, Seq = 1, Ok = false, Error = Refused },
+        };
+        var asking = new FleetAdmission("DE1", _clock) { Fleet = new OneFleet(keeper) };
+        var owner = (await asking.RefreshAsync(Ct)).Peers.ShouldHaveSingleItem();
+
+        var wait = asking.SendClaim(owner, "worker:PIL5", "PIL5 worker", "opus", AdmissionRole.Worker, "PIL5", force: false).ShouldNotBeNull();
+
+        wait.Why.ShouldBe(Refused);
+        wait.Behind.ShouldBeNull();
     }
 }

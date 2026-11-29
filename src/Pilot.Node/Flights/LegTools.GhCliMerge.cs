@@ -47,8 +47,13 @@ public sealed partial class GhCli
         }
     }
 
-    private static void Require(MergeAnswer answer, string what)
+    // A rate limit is the one answer that says when to ask again: it comes back as a RateLimitedException with its reset.
+    private async Task RequireAsync(MergeAnswer answer, string what, CancellationToken cancellationToken)
     {
+        if (answer.Kind == MergeAnswerKind.RateLimited)
+        {
+            throw await FailedAsync($"gh could not {what}: {answer.Message}", answer.Message, cancellationToken);
+        }
         if (answer.Kind != MergeAnswerKind.Done)
         {
             throw new MergeRefusedException(answer.Kind, answer.Message, $"gh could not {what}: {answer.Message}");
@@ -66,33 +71,70 @@ public sealed partial class GhCli
         }
         var answer = await AnswerAsync(
             ["pr", "merge", number.ToString(System.Globalization.CultureInfo.InvariantCulture), $"--{method}", "--match-head-commit", head], repoPath, cancellationToken);
-        Require(answer, $"merge #{number}");
+        await RequireAsync(answer, $"merge #{number}", cancellationToken);
         return false;
     }
 
     private static readonly TimeSpan AutoMergeAllowedFor = TimeSpan.FromMinutes(10);
 
     // Per repo folder: what GitHub said and when, so a Merge pressed twice does not ask twice.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (bool Allowed, DateTimeOffset At)> _autoMerge = new(StringComparer.OrdinalIgnoreCase);
+    private readonly AutoMergeSettingCache _autoMerge = new();
 
-    public async Task<bool> AutoMergeAllowedAsync(string repoPath, CancellationToken cancellationToken)
+    public async Task<bool> AutoMergeAllowedAsync(string repoPath, CancellationToken cancellationToken) =>
+        await AutoMergeSettingAsync(repoPath, cancellationToken) == true;
+
+    public async Task<bool?> AutoMergeSettingAsync(string repoPath, CancellationToken cancellationToken)
     {
-        if (_autoMerge.TryGetValue(repoPath, out var known) && DateTimeOffset.UtcNow - known.At < AutoMergeAllowedFor)
+        if (_autoMerge.TryGet(repoPath, DateTimeOffset.UtcNow, out var known))
         {
-            return known.Allowed;
+            return known;
         }
         var (exit, output, _) = await RunAsync(["api", "repos/{owner}/{repo}", "--jq", ".allow_auto_merge"], repoPath, cancellationToken);
-        var allowed = exit == 0 && ParseAllowAutoMerge(output);
-        // A call that failed is no answer: not kept, so the next Merge asks again.
-        if (exit == 0)
-        {
-            _autoMerge[repoPath] = (allowed, DateTimeOffset.UtcNow);
-        }
-        return allowed;
+        var setting = SettingOf(exit, output);
+        _autoMerge.Put(repoPath, setting, DateTimeOffset.UtcNow);
+        return setting;
     }
 
+    /// <summary>
+    /// What the repo's <c>allow_auto_merge</c> read last, per repo folder: an answer (on or off) is kept <see cref="AutoMergeAllowedFor"/>. A call
+    /// that failed, or said null, is no answer and is not kept as one, but it is remembered as unknown for <see cref="UnknownFor"/>, so a repo
+    /// the token cannot read is asked once a minute rather than on every guard.
+    /// </summary>
+    internal sealed class AutoMergeSettingCache
+    {
+        internal static readonly TimeSpan UnknownFor = TimeSpan.FromMinutes(1);
+
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (bool? Setting, DateTimeOffset At)> _read = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>True with the remembered setting (null for unknown) while it is fresh; false when GitHub must be asked.</summary>
+        public bool TryGet(string repoPath, DateTimeOffset now, out bool? setting)
+        {
+            setting = null;
+            if (!_read.TryGetValue(repoPath, out var read) || now - read.At >= (read.Setting is null ? UnknownFor : AutoMergeAllowedFor))
+            {
+                return false;
+            }
+            setting = read.Setting;
+            return true;
+        }
+
+        public void Put(string repoPath, bool? setting, DateTimeOffset now) => _read[repoPath] = (setting, now);
+    }
+
+    /// <summary>The setting from the call's exit and output: a failed call is unknown whatever it printed.</summary>
+    internal static bool? SettingOf(int exit, string output) => exit == 0 ? ParseAllowAutoMergeSetting(output) : null;
+
     /// <summary><c>gh api repos/{owner}/{repo} --jq .allow_auto_merge</c>'s output: true only for <c>true</c>; <c>false</c>, <c>null</c> (a token that cannot see the setting) and nothing are off.</summary>
-    internal static bool ParseAllowAutoMerge(string output) => output.Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
+    internal static bool ParseAllowAutoMerge(string output) => ParseAllowAutoMergeSetting(output) == true;
+
+    /// <summary>The same output three ways: <c>true</c> is on, <c>false</c> is off, anything else (<c>null</c>, nothing) is unknown.</summary>
+    internal static bool? ParseAllowAutoMergeSetting(string output)
+    {
+        var text = output.Trim();
+        return text.Equals("true", StringComparison.OrdinalIgnoreCase) ? true
+            : text.Equals("false", StringComparison.OrdinalIgnoreCase) ? false
+            : null;
+    }
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (AllowedMergeMethods Methods, DateTimeOffset At)> _methods = new(StringComparer.OrdinalIgnoreCase);
 
@@ -233,10 +275,11 @@ public sealed partial class GhCli
     public async Task ArmAutoMergeAsync(string repoPath, int number, string head, string method, CancellationToken cancellationToken)
     {
         var numberText = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var (exit, output, error) = await RunAsync(["pr", "view", numberText, "--json", "id,mergeStateStatus"], repoPath, cancellationToken);
+        var (exit, output, error) = await GhAsync(["pr", "view", numberText, "--json", "id,mergeStateStatus"], repoPath, cancellationToken);
         if (exit != 0)
         {
-            throw new FlightException($"gh could not read #{number} to arm auto-merge: {(error.Trim().Length > 0 ? error : output).Trim()}");
+            var said = (error.Trim().Length > 0 ? error : output).Trim();
+            throw await FailedAsync($"gh could not read #{number} to arm auto-merge: {said}", said, cancellationToken);
         }
         var (id, status) = ParseArmable(output);
         if (id is null)
@@ -249,7 +292,7 @@ public sealed partial class GhCli
         }
         var armed = await AnswerAsync(
             ["api", "graphql", "-f", $"query={EnableAutoMergeMutation}", "-f", $"id={id}", "-f", $"method={method.ToUpperInvariant()}", "-f", $"head={head}"], repoPath, cancellationToken);
-        Require(armed, $"arm auto-merge on #{number}");
+        await RequireAsync(armed, $"arm auto-merge on #{number}", cancellationToken);
     }
 
     private const string EnableAutoMergeMutation =
@@ -300,12 +343,18 @@ public sealed partial class GhCli
     public async Task DisarmAutoMergeAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
         var (exit, output, error) = await RunAsync(["pr", "merge", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--disable-auto"], repoPath, cancellationToken);
-        // Not armed (or merged, or closed) already is the state wanted.
-        if (exit != 0 && !(error + output).Contains("not enabled", StringComparison.OrdinalIgnoreCase))
+        if (DisarmFailureSaid(exit, output, error) is { } said)
         {
-            throw new FlightException($"gh could not turn auto-merge off on #{number}: {(error.Trim().Length > 0 ? error : output).Trim()}");
+            // Through FailedAsync: GitHub's rate limit (or the node's own held answer) is a RateLimitedException with its reset.
+            throw await FailedAsync($"gh could not turn auto-merge off on #{number}: {said}", said, cancellationToken);
         }
     }
+
+    /// <summary>What a failed <c>pr merge --disable-auto</c> said, or null when it did not fail: "not enabled" (not armed, merged or closed already) is the state wanted.</summary>
+    internal static string? DisarmFailureSaid(int exit, string output, string error) =>
+        exit == 0 || (error + output).Contains("not enabled", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : (error.Trim().Length > 0 ? error : output).Trim();
 
     internal const string QueueStateQuery ="query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){"
         + "state headRefOid isMergeQueueEnabled isInMergeQueue mergeQueueEntry{position} "
@@ -393,7 +442,7 @@ public sealed partial class GhCli
     // Joins the queue, refused by GitHub unless the PR's head is still the one reviewed (expectedHeadOid, as
     // --match-head-commit is for gh pr merge).
     private async Task EnqueueAsync(string repoPath, int number, string id, string head, CancellationToken cancellationToken) =>
-        Require(await AnswerAsync(["api", "graphql", "-f", $"id={id}", "-f", $"head={head}", "-f", $"query={EnqueueMutation}"], repoPath, cancellationToken), $"queue #{number} to merge");
+        await RequireAsync(await AnswerAsync(["api", "graphql", "-f", $"id={id}", "-f", $"head={head}", "-f", $"query={EnqueueMutation}"], repoPath, cancellationToken), $"queue #{number} to merge", cancellationToken);
 
     private const string DequeueMutation = "mutation($id:ID!){dequeuePullRequest(input:{id:$id}){mergeQueueEntry{id}}}";
 
@@ -405,7 +454,7 @@ public sealed partial class GhCli
             return;
         }
         // Not queued (or merged, or closed) already is the state wanted: the table's leave-the-queue row, read for this call only.
-        Require(await AnswerAsync(["api", "graphql", "-f", $"id={id}", "-f", $"query={DequeueMutation}"], repoPath, cancellationToken, leavingQueue: true), $"take #{number} out of the merge queue");
+        await RequireAsync(await AnswerAsync(["api", "graphql", "-f", $"id={id}", "-f", $"query={DequeueMutation}"], repoPath, cancellationToken, leavingQueue: true), $"take #{number} out of the merge queue", cancellationToken);
     }
 
     public async Task SetDraftAsync(string repoPath, int number, bool draft, CancellationToken cancellationToken)

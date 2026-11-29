@@ -357,6 +357,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 Pump();
                 try
                 {
+                    Outage?.JudgeLimit(state.Sessions(), time.GetUtcNow());
                     await TellUntoldAsync(null, stopping);
                     await RetellSilentAsync(stopping);
                 }
@@ -413,38 +414,89 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
         // A tell that fell in an outage that has ended is redone first, and its retell starts from the redo; while an outage is open a session
         // cannot act on any tell, so a silent owner is neither told again nor rung for.
+        // One read for the limit and the sweep here: the sweep below reuses it unless a redo said something (its say can resume a session).
+        // Each read copies and sorts every session under the state lock, a tick cost (told jobs) x (sessions) and a quarter of a core
+        // (4,378 x 2,532, DE1, 2026-11-26). A tick reads twice in all: once in TickAsync to judge the limit before TellUntoldAsync, once
+        // here, and again only after a redo or a retell.
+        var sessions = state.Sessions();
+        Outage?.JudgeLimit(sessions, time.GetUtcNow());
         var retold = await RedoToldInOutageAsync(cancellationToken);
-        if (Outage is { IsOpen: true })
+        if (Outage is { IsOpen: true } && !(Outage.LimitUntil is { } resetAt && resetAt <= time.GetUtcNow()))
         {
             return retold;
         }
         var now = time.GetUtcNow();
-        // The sessions once per tick, and again after a retell (its say can resume a session). Read for every told job, each read copying and
-        // sorting every session under the state lock, a tick cost (told jobs) x (sessions) and a quarter of a core (4,378 x 2,532, DE1, 2026-11-26).
-        var sessions = state.Sessions();
-        foreach (var row in state.Jobs().Where(j => j is { Owner: not null, Told: true, ToldAt: not null, EndedAt: not null, RetellRung: null } && j.Kind != JobKind.Check).ToList())
+        if (retold)
         {
-            if (row.ToldWay is "owner-ended" or "gone")
+            sessions = state.Sessions();
+        }
+        var index = new SessionIndex(sessions);
+        var allJobs = state.Jobs();
+        var told = allJobs.Where(j => j is { Owner: not null, Told: true, ToldAt: not null, EndedAt: not null, RetellRung: null } && j.Kind != JobKind.Check).ToList();
+        var handOvers = told.Count == 0 ? null : new HandOvers(allJobs);
+        // Rows told owner-ended or gone are settled: not visited, their baselines forgotten once. A mark goes with its job row, or once it is rung.
+        var candidates = new List<JobRow>(told.Count);
+        var open = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var j in told)
+        {
+            if (j.ToldWay is "owner-ended" or "gone")
             {
-                ForgetTell(row.Id);
+                if (_tellForgotten.TryAdd(j.Id, 0))
+                {
+                    ForgetTell(j.Id);
+                }
                 continue;
             }
-            var ownerRow = OwnerRow(row.Owner!, sessions);
+            open.Add(j.Id);
+            candidates.Add(j);
+        }
+        var toldIds = told.Select(j => j.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var id in _settledOwner.Keys.Where(id => !open.Contains(id)).ToList())
+        {
+            _settledOwner.TryRemove(id, out _);
+        }
+        foreach (var id in _tellForgotten.Keys.Where(id => !toldIds.Contains(id)).ToList())
+        {
+            _tellForgotten.TryRemove(id, out _);
+        }
+        foreach (var row in candidates)
+        {
+            if (_settledOwner.TryGetValue(row.Id, out var settledOn))
+            {
+                // Settled: its owner ended for good with nothing replacing it. Skipped while the owner's row is the very instance it was
+                // judged on (rows are records the state replaces on change) and no live session of its name and role started since; a later
+                // live replacement is still retold to, as before, because the row is then judged afresh below.
+                if (ReferenceEquals(index.OwnerRow(row.Owner!), settledOn) && !index.HasLiveReplacement(settledOn))
+                {
+                    continue;
+                }
+                _settledOwner.TryRemove(row.Id, out _);
+            }
+            var ownerRow = index.OwnerRow(row.Owner!);
             if (ownerRow is null)
             {
                 continue;
             }
-            var candidates = ownerRow.Role == SessionRole.Worker ? sessions.Where(s => s.Flight == ownerRow.Flight && s.Leg == ownerRow.Leg).ToArray() : sessions;
-            var replacement = Sessions.SessionMessenger.ReplacedBy(ownerRow, candidates);
+            var replacement = Sessions.SessionMessenger.ReplacedBy(ownerRow, index.CandidatesOf(ownerRow));
             if (replacement is null && OwnerEnded(ownerRow, row))
             {
                 ForgetTell(row.Id);
+                _settledOwner[row.Id] = ownerRow;
                 continue;
             }
             // The wake target once, from the rows already read: inside the lambda it ran for every row compared, each run copying every
             // session under the state lock, so a tick cost (told jobs) x (sessions)^2 and held one core and the lock flat out (DE1, 2026-11-25).
-            var wakeId = WakeTarget(row.Owner!, sessions);
-            var target = replacement ?? sessions.FirstOrDefault(s => s.Id == wakeId) ?? ownerRow;
+            var wakeId = index.WakeTarget(row.Owner!);
+            var target = replacement ?? index.ById(wakeId) ?? ownerRow;
+            if (handOvers!.SupersededBy(row, target.Id) is { } later)
+            {
+                // A later job of the same command and cwd was handed over after this tell: the worker moved on, so the tell is settled
+                // with no retell and no card (#1415). RetellRung is the mark of a row settled without one.
+                state.PutJob(row with { RetellRung = true });
+                ForgetTell(row.Id);
+                LogTell(row, target.Id, target, $"settled: superseded by {later}");
+                continue;
+            }
             if (target.State != SessionState.Idle)
             {
                 continue;
@@ -460,13 +512,6 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 continue;
             }
             var limitReset = AccountLimit.StoppedUntil(target, loginChanged, account);
-            if (row.RetoldAt is { } retoldAt && limitReset is { } spentInto && spentInto > retoldAt)
-            {
-                // A retell spent into the limit is void: the ladder starts again, so the row is retold once RetellAfter after the reset.
-                ForgetTell(row.Id);
-                state.PutJob(row with { RetoldAt = null, RetoldWay = null });
-                continue;
-            }
             var waits = WhatWaits(row, ownerRow);
             if (waits is null && row.RetoldAt is null && !FailedOfLeggedOwner(row, ownerRow))
             {
@@ -490,11 +535,6 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 }
                 silentSince = _busyTurnEnd[row.Id];
             }
-            if (limitReset is { } resetAt && resetAt > silentSince)
-            {
-                // The silence clock starts at the reset: before it the session could not act.
-                silentSince = resetAt;
-            }
             if (target.LastResponseAt is { } last && last > silentSince)
             {
                 continue;
@@ -511,11 +551,24 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             {
                 continue;
             }
-            if (now - silentSince < RetellAfter)
+            // The clock starts again at the latest of the tell, the limit's reset and the end of the last outage window: before it the session
+            // could not act, so the acts above are judged from the tell, and only the time to wait moves (#1415).
+            var clockFrom = silentSince;
+            if (limitReset is { } limitResetAt && limitResetAt > clockFrom)
+            {
+                clockFrom = limitResetAt;
+            }
+            if (Outage?.LastWindow is { } window && window.Until > clockFrom)
+            {
+                clockFrom = window.Until;
+            }
+            if (now - clockFrom < RetellAfter)
             {
                 continue;
             }
-            if (row.RetoldAt is not null)
+            // A retell the limit answered (the target's limit resets after it) did not land: it is retold once more rather than rung.
+            var retellLanded = row.RetoldAt is { } retoldStamp && !(limitReset is { } spentInto && spentInto > retoldStamp);
+            if (retellLanded)
             {
                 state.PutJob(row with { RetellRung = true });
                 // Rung or settled, the row is not looked at again: its baselines go with it (#1147: they were kept for the node's life).
@@ -554,6 +607,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             state.PutJob(row with { RetoldAt = now, RetoldWay = way });
             retold = true;
             sessions = state.Sessions();
+            index = new SessionIndex(sessions);
         }
         return retold;
     }
@@ -568,6 +622,59 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     private static bool FailedOfLeggedOwner(JobRow row, SessionRow owner) =>
         row.State == JobState.Failed && owner.Role is SessionRole.Worker or SessionRole.Reviewer or SessionRole.Fixer or SessionRole.Planner or SessionRole.Designer;
 
+    /// <summary>
+    /// The latest hand-over of each (owner, command, cwd), built once per sweep from the job rows, so asking whether a told row was
+    /// superseded costs a lookup, not a scan of every job (#1415, #1365).
+    /// </summary>
+    private sealed class HandOvers
+    {
+        private readonly Dictionary<(string Owner, string Command), List<(string Cwd, DateTimeOffset At, string Id)>> _by = [];
+
+        public HandOvers(IEnumerable<JobRow> jobs)
+        {
+            foreach (var j in jobs)
+            {
+                if (j.Owner is null)
+                {
+                    continue;
+                }
+                var at = j.QueuedAt ?? j.StartedAt;
+                if (!_by.TryGetValue((j.Owner, j.Command), out var list))
+                {
+                    _by[(j.Owner, j.Command)] = list = [];
+                }
+                var i = list.FindIndex(e => FlightCommander.SamePath(e.Cwd, j.Cwd));
+                if (i < 0)
+                {
+                    list.Add((j.Cwd, at, j.Id));
+                }
+                else if (at > list[i].At)
+                {
+                    list[i] = (list[i].Cwd, at, j.Id);
+                }
+            }
+        }
+
+        /// <summary>The id of a later job of the same owner (or the session the retell goes to), command and cwd, handed over after the row was told; null if none.</summary>
+        public string? SupersededBy(JobRow row, string? targetId)
+        {
+            if (row.ToldAt is not { } toldAt)
+            {
+                return null;
+            }
+            foreach (var owner in targetId is not null && !string.Equals(targetId, row.Owner, StringComparison.Ordinal) ? new[] { row.Owner!, targetId } : [row.Owner!])
+            {
+                if (_by.TryGetValue((owner, row.Command), out var list)
+                    && list.FindIndex(e => FlightCommander.SamePath(e.Cwd, row.Cwd)) is var i and >= 0
+                    && list[i].At > toldAt && list[i].Id != row.Id)
+                {
+                    return list[i].Id;
+                }
+            }
+            return null;
+        }
+    }
+
     /// <summary>Drops a job's retell baselines (<see cref="_contextAtTell"/>, <see cref="_busyTurnEnd"/>) once the sweep no longer looks at it.</summary>
     private void ForgetTell(string id)
     {
@@ -577,6 +684,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
     /// <summary>How many jobs have retell baselines kept: what a test reads to see they are pruned.</summary>
     internal int TellBaselines => _contextAtTell.Count + _busyTurnEnd.Count;
+
+    /// <summary>Sets a job's context baseline as a tell does: what a test uses to see a settled row's baselines are dropped once, not every sweep.</summary>
+    internal void KeepTellBaseline(string id, long tokens) => _contextAtTell[id] = tokens;
 
     // A job of a flight that has landed gets no For-you or Ring card: the landing closed its cards and nothing is left to act on (pilot #1270).
     private bool OfLandedFlight(JobRow row) =>
@@ -640,7 +750,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             _redoWindows.Clear();
         }
         var redone = false;
-        foreach (var row in state.Jobs().Where(j => j is { Owner: not null, Told: true, ToldAt: not null, EndedAt: not null } && j.Kind != JobKind.Check).ToList())
+        var allJobs = state.Jobs();
+        var handOvers = new HandOvers(allJobs);
+        foreach (var row in allJobs.Where(j => j is { Owner: not null, Told: true, ToldAt: not null, EndedAt: not null } && j.Kind != JobKind.Check).ToList())
         {
             // Half-open: a tell stamped at the very moment the outage ended was sent after it, and is not one to redo.
             if (row.ToldWay is "owner-ended" or "gone"
@@ -664,6 +776,11 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             // session under the state lock, so a tick cost (told jobs) x (sessions)^2 and held one core and the lock flat out (DE1, 2026-11-25).
             var wakeId = WakeTarget(row.Owner!, sessions);
             var target = replacement ?? sessions.FirstOrDefault(s => s.Id == wakeId) ?? ownerRow;
+            if (handOvers.SupersededBy(row, target.Id) is not null)
+            {
+                // Superseded by a later job of the same command and cwd: settled by the retell sweep, not told again (#1415).
+                continue;
+            }
             var window = windows.First(w => InWindow(row.ToldAt!.Value, w) || row.RetoldAt is { } at && InWindow(at, w));
             var how = row.State switch { JobState.Succeeded => "succeeded", JobState.Cancelled => row.Error ?? "was cancelled", _ => $"failed: {row.Error}" };
             var took = row.EndedAt!.Value - row.StartedAt;
@@ -3346,6 +3463,82 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             {
                 waiter.TrySetCanceled();
             }
+        }
+    }
+
+    // Told job id to the owner row it was judged ended for good on (RetellSilentAsync); in memory, empty at each node start.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SessionRow> _settledOwner = new(StringComparer.Ordinal);
+
+    // Told job ids whose baselines were forgotten because the tell was owner-ended or gone, so that is done once, not every tick.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _tellForgotten = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The session rows of one sweep, indexed once: by id, by session id and each earlier id (newest start first), live background rows
+    /// by name and role, and the rows of a worker's flight and leg. Each lookup finds the row OwnerRow and WakeTarget find over the same rows.
+    /// </summary>
+    private sealed class SessionIndex
+    {
+        private readonly SessionRow[] _all;
+        private readonly Dictionary<string, SessionRow> _byId = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, SessionRow> _byAnyId = new(StringComparer.Ordinal);
+        private readonly Dictionary<(string, SessionRole), DateTimeOffset> _liveStart = [];
+        private Dictionary<(string?, string?), SessionRow[]>? _byLeg;
+        private Dictionary<(string, SessionRole), SessionRow[]>? _byNameRole;
+
+        public SessionIndex(SessionRow[] all)
+        {
+            _all = all;
+            foreach (var s in all)
+            {
+                _byId.TryAdd(s.Id, s);
+                Newest(s.SessionId, s);
+                foreach (var earlier in s.EarlierSessionIds ?? [])
+                {
+                    Newest(earlier, s);
+                }
+                if (s.Kind == SessionKind.Background && s.State is SessionState.Working or SessionState.Waiting or SessionState.Idle)
+                {
+                    var key = (s.Name, s.Role);
+                    if (!_liveStart.TryGetValue(key, out var at) || s.StartedAt > at)
+                    {
+                        _liveStart[key] = s.StartedAt;
+                    }
+                }
+            }
+        }
+
+        // The first of equal starts wins, as OrderByDescending(StartedAt).FirstOrDefault() does over the same order.
+        private void Newest(string id, SessionRow s)
+        {
+            if (!_byAnyId.TryGetValue(id, out var known) || s.StartedAt > known.StartedAt)
+            {
+                _byAnyId[id] = s;
+            }
+        }
+
+        public SessionRow? ById(string id) => _byId.GetValueOrDefault(id);
+
+        public SessionRow? OwnerRow(string owner) => ById(owner) ?? _byAnyId.GetValueOrDefault(owner);
+
+        public string WakeTarget(string owner) => _byId.ContainsKey(owner) ? owner : _byAnyId.GetValueOrDefault(owner)?.Id ?? owner;
+
+        /// <summary>Whether a live background row of the row's name and role started after it: a superset of the rows ReplacedBy can pick.</summary>
+        public bool HasLiveReplacement(SessionRow row) => _liveStart.TryGetValue((row.Name, row.Role), out var at) && at > row.StartedAt;
+
+        /// <summary>
+        /// The rows ReplacedBy picks a non-watchtower replacement among: for a worker the rows of its flight and leg, as before; for any other
+        /// owner the rows of its name and role, the only ones ReplacedByNewest can take (it is asked with no watchtower here), in the order of the
+        /// whole list, so its newest-first pick with ties to the first finds the same row. Not every session per told row.
+        /// </summary>
+        public SessionRow[] CandidatesOf(SessionRow owner)
+        {
+            if (owner.Role != SessionRole.Worker)
+            {
+                _byNameRole ??= _all.GroupBy(s => (s.Name, s.Role)).ToDictionary(g => g.Key, g => g.ToArray());
+                return _byNameRole.GetValueOrDefault((owner.Name, owner.Role)) ?? [];
+            }
+            _byLeg ??= _all.GroupBy(s => (s.Flight, s.Leg)).ToDictionary(g => g.Key, g => g.ToArray());
+            return _byLeg.GetValueOrDefault((owner.Flight, owner.Leg)) ?? [];
         }
     }
 

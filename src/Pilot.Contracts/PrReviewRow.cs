@@ -68,6 +68,9 @@ public sealed record PrReviewRow
     /// <summary>When the post went to GitHub; set before the call, so a post that never came back is not made again.</summary>
     public DateTimeOffset? PostingAt { get; init; }
 
+    /// <summary>When the node posts the review itself after GitHub's rate limit stopped its PR read (the limit's reset); null when no post waits for one.</summary>
+    public DateTimeOffset? PostRetryAt { get; init; }
+
     /// <summary>The review GitHub made of it, by its id: posted, and never again.</summary>
     public long? PostedId { get; init; }
 
@@ -100,6 +103,13 @@ public sealed record PrReviewRow
 
     /// <summary>True when the fixer works in a worktree that was already there (the PR's branch was checked out in it); the node never removes it. Null otherwise; optional on the wire.</summary>
     public bool? FixWorktreeBorrowed { get; init; }
+
+    /// <summary>
+    /// The folder an ended fixer left work in that the node keeps (never removes), set when the fix fields are cleared while it holds commits or files
+    /// the PR does not have. It is what Push fix and a Fix it that continues in it read for a borrowed folder, which the derived fix-slug-number path
+    /// does not name (pilot #1439). Null otherwise; optional on the wire.
+    /// </summary>
+    public string? FixLeftWorktree { get; init; }
 
     /// <summary>True when the fixer's worktree is detached at the branch head, the branch being checked out in another worktree. Null otherwise; optional on the wire.</summary>
     public bool? FixDetached { get; init; }

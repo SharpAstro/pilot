@@ -339,6 +339,12 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
                 legs.EndLeftQueue(flight.Code, $"the node took #{number} out of the merge queue to push new commits");
                 continue;
             }
+            // A removal at or before the node's push of this head belongs to an earlier head (#1407): nothing is done at the new head.
+            if (queue.RemovedAt is { } earlier && legs?.RemovalPredatesHead(flight.Code, queue.Head, earlier) == true)
+            {
+                legs.EndLeftQueue(flight.Code, $"GitHub's removal of #{number} from the merge queue was an earlier head's, not {CommitRefs.Short(queue.Head)}'s", queue.Head);
+                continue;
+            }
             // GitHub's queue let it go unmerged: its merge entry ends, and the repo's later entries move up. Merge asks it again.
             if (queue.RemovedAt is not null && !string.Equals(queue.RemovedReason, "merged", StringComparison.OrdinalIgnoreCase))
             {
@@ -764,7 +770,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
                     tries.Add(time.GetUtcNow());
                     if (tries.Count < PassingTriesBeforeRing)
                     {
-                        _mergeTries[armedKey] = new MergeTries(tries, time.GetUtcNow() + PassingBackoff[tries.Count - 1]);
+                        _mergeTries[armedKey] = new MergeTries(tries, NextTry(refusal, result, tries.Count));
                         continue;
                     }
                     _mergeTries.Remove(armedKey);
@@ -917,6 +923,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
     /// (<see cref="LegCommander.SettleNodeHoldAsync"/>): it plans the leg, rings the owner, or releases a hold whose notes all have an end. A hold
     /// whose leg was planned and never started, or that nobody clears, rings once it is older than <see cref="HoldingBound"/>: a Ring card asks
     /// the person to merge as it is or wait. Closed when the hold ends. A flight on the owner's hold (#771) is left alone until it is released.
+    /// A leg in line for admission is not neglect (#1437): no card rings for it, and the bound counts from its admission.
     /// </summary>
     private async Task LookAtHoldsAsync(CancellationToken cancellationToken)
     {
@@ -936,10 +943,27 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             var holding = flight.Holding!;
             var key = $"{flight.Code} {holding.Since.UtcTicks}";
             var subject = Verbs.FlightTarget(flight.Code);
-            // A hold a leg makes the fixes of is covered by that leg's own watch while it flies: no timeout rings for it. A leg still Planned is
-            // given HoldingBound to be started, and a hold it never started (nothing flies it) rings like any other hold.
-            var holder = holding.By is { Length: > 0 } by && by != "node" ? state.Legs(flight.Code).FirstOrDefault(l => l.Name == by && l.State is LegState.Flying or LegState.Planned) : null;
-            if (holder is { State: LegState.Flying } || (holder is not null && now - holding.Since < HoldingBound))
+            // What moves this hold now, and since when nothing has (#1437): a leg flying it or in line for admission, a review running, a
+            // reviewer start out or queued by admission. A moving hold rings nothing, and an open card is closed as the node's.
+            var (moving, since, holder) = HoldProgress(flight, holding, now);
+            if (moving is not null)
+            {
+                foreach (var open in cards.Where(c => c.Subject == subject))
+                {
+                    state.CloseCard(open.Id, $"{flight.Code}'s hold is moving: {moving}", "node");
+                }
+                // A hold the node holds is still settled while it moves (its notes may all have an end, or its leg still wants planning):
+                // moving only spares the ring below, never the node's own settling.
+                if (holding.By is not { Length: > 0 } movingBy || movingBy == "node")
+                {
+                    if (legs is not null)
+                    {
+                        await legs.SettleNodeHoldAsync(flight.Code, holding.Since, cancellationToken);
+                    }
+                }
+                continue;
+            }
+            if (holder is not null && now - since < HoldingBound)
             {
                 continue;
             }
@@ -951,9 +975,9 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
                 await legs.SettleNodeHoldAsync(flight.Code, holding.Since, cancellationToken);
                 continue;
             }
-            // The bound counts from the review. The head is the open PR-ready card's; a card the node closed for a leg wait (PIL1294) leaves
+            // The bound counts from when nothing last moved the hold. The head is the open PR-ready card's; a card the node closed for a leg wait (PIL1294) leaves
             // the reviewed head on the flight's review. A card a person dismissed rings nothing, as before.
-            if (now - holding.Since < HoldingBound
+            if (now - since < HoldingBound
                 || cards.Any(c => c.Subject == subject)
                 || (_holdingRung.TryGetValue(key, out var rung) && now - rung < HoldingBound)
                 || HoldingHead(subject, flight) is not { } head)
@@ -966,13 +990,45 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             var card = state.RaiseCard(CardBin.Ring, LegCommander.HoldingTimeoutKind, subject, $"{flight.Code}'s PR #{flight.PullRequest} is still on hold",
                 $"{holding.Reason}. Merging lands the PR at the reviewed head, notes and all; waiting keeps it on hold and asks again in {(int)HoldingBound.TotalMinutes} minutes.",
                 link: flight.PullRequestUrl,
-                summary: $"{flight.Code} has been on hold for {(int)HoldingBound.TotalMinutes} minutes because {why}: merge it now with its notes, or hold off and be asked again.");
+                summary: $"{flight.Code} has been on hold for {(int)HoldingBound.TotalMinutes} minutes with nothing moving it, because {why}: merge it now with its notes, or hold off and be asked again.");
             state.UpdateChoices(card.Id,
             [
                 new CardChoice { Label = "Clear the hold and merge", Verb = Verbs.Merge, Target = subject, Args = [head, legs?.Models.MergeMethod ?? "squash", LegCommander.MergeAsIs] },
                 new CardChoice { Label = "Keep waiting", Verb = Verbs.Dismiss, Target = Verbs.CardTarget(card.Id), Args = ["waiting for the watchtower"] },
             ]);
         }
+    }
+
+    /// <summary>
+    /// What moves a hold now, and since when nothing has. Moving (a reason, else null): the hold's leg is Flying or Planned and queued by admission,
+    /// the flight's review is Reviewing, a reviewer start is out, or the flight itself waits in admission. Quiet since the latest of the hold's start,
+    /// the flight's last admission, the hold's leg's end and the review's end, so the leg's own flying and waiting is not counted. The holder is the
+    /// hold's leg while it is still Planned or Flying (the ring's why is then 'planned and never started').
+    /// </summary>
+    private (string? Moving, DateTimeOffset Since, LegRow? Holder) HoldProgress(FlightRow flight, FlightHolding holding, DateTimeOffset now)
+    {
+        var leg = holding.By is { Length: > 0 } by && by != "node" ? state.Legs(flight.Code).FirstOrDefault(l => l.Name == by) : null;
+        var holder = leg is { State: LegState.Flying or LegState.Planned } ? leg : null;
+        var since = holding.Since;
+        var pause = legs?.GitHubPauseOf(flight.Code);
+        foreach (var at in new[] { flight.AdmittedAt, leg?.FinishedAt, flight.Review?.FinishedAt, pause })
+        {
+            if (at is { } t && t > since)
+            {
+                since = t;
+            }
+        }
+        string? moving = holder switch
+        {
+            { State: LegState.Flying } => $"its {holder.Name} leg is flying",
+            { State: LegState.Planned } when pause is { } until && now < until => $"its {holder.Name} leg waits for GitHub's pause to end",
+            { State: LegState.Planned, Queued: { } queued } => $"its {holder.Name} leg is queued: {queued}",
+            _ when flight.Review is { State: ReviewState.Reviewing } => "its review is running",
+            _ when legs?.Starting(flight.Code) == true => "a start is out",
+            _ when flight.Queued is { } waits => $"the flight waits in admission: {waits}",
+            _ => null,
+        };
+        return (moving, since, holder);
     }
 
     /// <summary>
@@ -986,7 +1042,12 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             return open.Choices.FirstOrDefault(c => c.Verb == Verbs.Merge) is { Args: [{ } cardHead, ..] } ? cardHead : null;
         }
         var latest = state.Cards(openOnly: false).Where(c => c.Kind == LegCommander.PrReady && c.Subject == subject).OrderByDescending(c => c.ClosedAt ?? c.At).FirstOrDefault();
-        return latest?.Outcome?.StartsWith(LegCommander.LegWaitOutcome, StringComparison.Ordinal) == true ? flight.Review?.ReviewedHead : null;
+        // A holding flight is given no PR-ready card (#1400): with none raised since the hold began, the reviewed head is what it merges.
+        if (flight.Holding is { } hold && (latest is null || latest.At < hold.Since))
+        {
+            return flight.Review?.ReviewedHead;
+        }
+        return LegCommander.IsNodeWaitOutcome(latest?.Outcome) ? flight.Review?.ReviewedHead : null;
     }
 
     /// <summary>
@@ -1019,7 +1080,8 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
                     // A PR the merge queue holds, or let go unmerged, is LookAtQueuesAsync's (queued, or its drop handled): no new merge card.
                     var queue = await github.MergeQueueAsync(flight.RepoPath, flight.PullRequest!.Value, cancellationToken);
                     if (queue is { State: "OPEN" } && (queue.Queued
-                        || (queue.RemovedAt is not null && !string.Equals(queue.RemovedReason, "merged", StringComparison.OrdinalIgnoreCase))))
+                        || (queue.RemovedAt is { } removed && !string.Equals(queue.RemovedReason, "merged", StringComparison.OrdinalIgnoreCase)
+                            && !legs.RemovalPredatesHead(flight.Code, pr.Head, removed))))
                     {
                         // The queue answered, so the restore is no longer failing: a Ring card for it must not linger while the PR is queued (#1338).
                         _restoreFailing.Remove(flight.Code);
@@ -1504,12 +1566,14 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             asked.Add(time.GetUtcNow());
         }
         var retry = refusal is { Class: MergeRefusalClass.Passing } && asked.Count < PassingTriesBeforeRing;
+        // Worked out once: the words of the decision and the stored time of the next try cannot differ by the clock between two calls.
+        var nextTry = retry ? NextTry(refusal!, result, asked.Count) : default;
         // One row per attempt, its choice saying what happened; a merge already running is no new attempt.
         if (!result.Ok || result.Way != MergeWays.InProgress)
         {
             var (choice, reason) = !result.Ok
                 ? ("Wait", $"{rule}; the merge was refused: {LegCommander.OneLine(result.Error ?? "no reason given")}"
-                    + (retry ? $"; it passes by itself, so the node asks again in {PassingBackoff[asked.Count - 1].TotalMinutes:0} min (try {asked.Count} of {PassingTriesBeforeRing})" : ""))
+                    + (retry ? $"; {RetryWords(refusal!, result, asked.Count, nextTry)} (try {asked.Count} of {PassingTriesBeforeRing})" : ""))
                 : result.Way switch
                 {
                     MergeWays.Armed => ("Arm the merge", $"{rule}: armed to merge when they pass"),
@@ -1523,7 +1587,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
         if (retry)
         {
             // Passes by itself: the node asks again on its backoff, no card until the third try fails.
-            _mergeTries[key] = new MergeTries(asked, time.GetUtcNow() + PassingBackoff[asked.Count - 1]);
+            _mergeTries[key] = new MergeTries(asked, nextTry);
             _autoMerged.Remove(key);
             return;
         }
@@ -1554,6 +1618,33 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
         }
         _mergeTries[key] = new MergeTries(asked, time.GetUtcNow());
         RaiseMergeRefused(flight, merge, result, refusal!, asked, key, "by the node");
+    }
+
+    /// <summary>
+    /// When a passing refusal is asked again: <see cref="PassingBackoff"/> after the <paramref name="tries"/>th failure, except GitHub's rate
+    /// limit, which is asked again once it resets (<see cref="GhBudget.UnknownReset"/> from now when GitHub gave no reset, or one
+    /// already past, which the limit evidently outlived).
+    /// </summary>
+    private DateTimeOffset NextTry(MergeRefusal refusal, CommandResult result, int tries)
+    {
+        var now = time.GetUtcNow();
+        if (refusal.Action != MergeAction.WaitForRateLimit)
+        {
+            return now + PassingBackoff[tries - 1];
+        }
+        return result.RateLimitResetAt is { } reset && reset > now ? reset : now + GhBudget.UnknownReset;
+    }
+
+    /// <summary>What a decision says of the next try of a passing refusal: when the node asks again, and for a rate limit, that it is GitHub's and when it resets.</summary>
+    private string RetryWords(MergeRefusal refusal, CommandResult result, int tries, DateTimeOffset next)
+    {
+        if (refusal.Action != MergeAction.WaitForRateLimit)
+        {
+            return $"it passes by itself, so the node asks again in {PassingBackoff[tries - 1].TotalMinutes:0} min";
+        }
+        return result.RateLimitResetAt is { } reset && reset > time.GetUtcNow()
+            ? $"GitHub's rate limit stopped it and resets at {reset.ToLocalTime():HH:mm}, so the node asks again then"
+            : $"GitHub's rate limit stopped it and gave no reset, so the node asks again at {next.ToLocalTime():HH:mm}";
     }
 
     /// <summary>
@@ -1597,6 +1688,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             MergeAction.MarkReadyOnGitHub => "The PR is a draft: mark it ready for review on GitHub; the node asks again once you say you did.",
             MergeAction.ResolveConflict => "The PR conflicts with its base and the node's update of the branch did not clear it, so this is no failure of GitHub's: resolve the conflict in the plane (merge the base in), push, and review it again. Merging again does not help while the conflict stands.",
             MergeAction.PrClosed => "Nothing to merge: the PR is closed. Open a new PR from the plane if the work is still wanted.",
+            MergeAction.WaitForRateLimit => "GitHub's rate limit stopped every try, each asked again after its reset. Look at when the limit resets (GitHub's words are below) and merge again after it.",
             _ when passing => "Look at GitHub, and merge again once it answers.",
             _ => "Read what GitHub or the node said below; nothing the node can press fixes it.",
         };
