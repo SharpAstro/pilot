@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Pilot.Node.Flights;
 
@@ -10,7 +11,7 @@ public static partial class NodeApp
     /// can be traced from node.log as <c>NodeApp &lt;route&gt; &gt; GhCli.&lt;Method&gt;</c>. A route or a commander that names a narrower scope of its
     /// own replaces this one while it lasts.
     /// </summary>
-    private static void UseGhRouteScope(WebApplication app) => app.Use(async (context, next) =>
+    internal static void UseGhRouteScope(IApplicationBuilder app) => app.Use(async (context, next) =>
     {
         using var ghScope = GhCallCounter.Scope(GhOuterOf(context));
         await next(context);

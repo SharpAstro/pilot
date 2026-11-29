@@ -79,6 +79,27 @@ public sealed class GhCallCounterTests
     }
 
     [Fact]
+    public async Task TheRouteScopeMiddlewareNamesTheRouteForCallsMadeBehindItAndLeavesNoScopeAfter()
+    {
+        var counter = new GhCallCounter(new Clock(T0));
+        var pipeline = new Microsoft.AspNetCore.Builder.ApplicationBuilder(new Microsoft.Extensions.DependencyInjection.ServiceCollection().BuildServiceProvider());
+        NodeApp.UseGhRouteScope(pipeline);
+        pipeline.Run(async _ =>
+        {
+            await Task.Yield();
+            counter.Record(["issue", "list"], "GhCli.IssuesAsync");
+        });
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        Microsoft.AspNetCore.Http.EndpointHttpContextExtensions.SetEndpoint(context, new Microsoft.AspNetCore.Routing.RouteEndpoint(
+            _ => Task.CompletedTask, Microsoft.AspNetCore.Routing.Patterns.RoutePatternFactory.Parse("/repos/{name}/status"), 0, null, null));
+
+        await pipeline.Build()(context);
+
+        CallersOf(counter).ShouldBe(["NodeApp /repos/{name}/status > GhCli.IssuesAsync"]);
+        GhCallCounter.CallerOf("GhCli.X").ShouldBe("GhCli.X", "the scope ends with the request");
+    }
+
+    [Fact]
     public void AScopedCallIsCountedUnderItsOuterCallerAndAnUnscopedOneAsBefore()
     {
         var counter = new GhCallCounter(new Clock(T0));
