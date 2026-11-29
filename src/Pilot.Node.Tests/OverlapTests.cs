@@ -531,6 +531,23 @@ public sealed class OverlapTests2 : OverlapTestsBase
     private IEnumerable<CardRow> CapCards() => _state.Cards(openOnly: true).Where(c => c.Kind == LegCommander.LegCapKind);
 
     [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AFoldWhosePlannerAddsNoLegRestoresTheLegCapWhenItSaysPlanned()
+    {
+        await TwoFlights();
+        await PlanOn("TIA1", "parser");
+        (await Leg(Verbs.Planned, "flight/TIA1", "one leg")).Ok.ShouldBeTrue();
+        _state.PutLeg(_state.Legs("TIA1").OrderBy(l => l.Order).First() with { State = LegState.Done });
+        await Ask();
+        (await Leg(Verbs.Fold, "flight/TIA2", "TIA1")).Ok.ShouldBeTrue();
+        F("TIA1").PlannedLegs.ShouldBeNull();
+
+        (await Leg(Verbs.Planned, "flight/TIA1", "nothing to add")).Ok.ShouldBeFalse();
+        F("TIA1").PlannedLegs.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
     public async Task AFoldIntoAFlightWhoseFirstLegHasFlownClearsThePlanSoTheLegsItAddsRingNoLegCapCard()
     {
         await TwoFlights();

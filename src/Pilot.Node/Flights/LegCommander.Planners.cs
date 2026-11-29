@@ -180,6 +180,12 @@ public sealed partial class LegCommander
         var legs = state.Legs(flight.Code).OrderBy(l => l.Order).ToList();
         if (legs.FirstOrDefault(l => l.State == LegState.Planned) is not { } first)
         {
+            // A fold whose planner adds no leg still ends its plan here: the cleared count is taken afresh, so the flight is not left
+            // with no leg cap for the rest of its life (pilot #1453).
+            if (flight.PlannedLegs is null)
+            {
+                state.PutFlight(flight with { PlannedLegs = legs.Count });
+            }
             throw new FlightException($"{flight.Code} has no leg waiting to start: plan them with plan-leg first");
         }
         var summary = string.Join(' ', command.Args ?? []).Trim();
