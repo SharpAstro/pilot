@@ -552,6 +552,7 @@ public sealed class OverlapTests2 : OverlapTestsBase
     {
         // Half one of the restore guard: a fold is there, but no leg, so there is no count to take.
         await TwoFlights();
+        await Ask();
         (await Leg(Verbs.Fold, "flight/TIA2", "TIA1")).Ok.ShouldBeTrue();
         F("TIA1").FoldedIn.ShouldNotBeEmpty();
         _state.Legs("TIA1").ShouldBeEmpty();
