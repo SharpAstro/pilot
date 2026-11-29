@@ -93,6 +93,131 @@ public sealed class StartGateTests : IDisposable
         held.Say.ShouldContain("it goes on when the pace drops, or after ");
     }
 
+    private string ReadingsPath => FiveHourReadingsFile.FileIn(_data);
+
+    // 72, 75 and 78 % five minutes apart on a node that keeps its readings in the file; the window resets an hour after the last (0.6 % a minute).
+    private DateTimeOffset ClimbOnAFileNode(string? email = null, int resetsAfterMinutes = 70)
+    {
+        var first = new NodeState(new InMemoryJournal(), _time);
+        first.KeepReadingsIn(new FiveHourReadingsFile(ReadingsPath));
+        var resets = _time.GetUtcNow() + TimeSpan.FromMinutes(resetsAfterMinutes);
+        foreach (var used in new[] { 72.0, 75.0, 78.0 })
+        {
+            first.PutUsage(new UsageRow
+            {
+                ReadAt = _time.GetUtcNow(),
+                Account = email is null ? null : new AccountRow { Email = email },
+                FiveHour = new UsageWindow { UsedPercent = used, ResetsAt = resets },
+            });
+            if (used < 78)
+            {
+                _time.Advance(TimeSpan.FromMinutes(5));
+            }
+        }
+        return resets;
+    }
+
+    // A node started after the climb: its journal restored the held usage, and it seeds its readings from the file.
+    private NodeState Restarted(UsageRow held, bool withFile = true)
+    {
+        var restarted = new NodeState(new InMemoryJournal(), _time);
+        restarted.PutUsage(held);
+        if (withFile)
+        {
+            restarted.KeepReadingsIn(new FiveHourReadingsFile(ReadingsPath));
+        }
+        return restarted;
+    }
+
+    private UsageRow Held78(DateTimeOffset resets, string? email = null) => new()
+    {
+        ReadAt = _time.GetUtcNow(),
+        Account = email is null ? null : new AccountRow { Email = email },
+        FiveHour = new UsageWindow { UsedPercent = 78, ResetsAt = resets },
+    };
+
+    [Fact]
+    public void ARestartedNodeKeepsThePaceItReadBeforeTheRestart()
+    {
+        var resets = ClimbOnAFileNode();
+
+        var restarted = Restarted(Held78(resets));
+
+        restarted.FiveHourReadings().Count.ShouldBe(3);
+        var held = new StartGate(restarted, _time).Check(90).ShouldNotBeNull();
+        held.Projected.ShouldBeTrue();
+        held.Say.ShouldContain("heading for");
+    }
+
+    [Fact]
+    public void ARestartedNodeWithNoFileReadsBlind()
+    {
+        var resets = ClimbOnAFileNode();
+
+        var restarted = Restarted(Held78(resets), withFile: false);
+
+        restarted.FiveHourReadings().Count.ShouldBe(1);
+        new StartGate(restarted, _time).Check(90).ShouldBeNull();
+    }
+
+    [Fact]
+    public void ReadingsOfAnotherAccountAreNotSeeded()
+    {
+        var resets = ClimbOnAFileNode("a@example.com");
+
+        var restarted = Restarted(Held78(resets, "B@example.com"));
+
+        restarted.FiveHourReadings().Count.ShouldBe(1);
+        new StartGate(restarted, _time).Check(90).ShouldBeNull();
+        // The same account in another case keeps them.
+        Restarted(Held78(resets, "A@Example.com")).FiveHourReadings().Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public void ReadingsOfAWindowThatHasResetAreNotSeeded()
+    {
+        // The window resets 12 minutes after the first read; the restart is at 13 minutes, so the rows are 3 to 13 minutes old
+        // (well inside ReadingsKept) and only the passed window can drop them.
+        var resets = ClimbOnAFileNode(resetsAfterMinutes: 12);
+        _time.Advance(TimeSpan.FromMinutes(3));
+
+        var restarted = new NodeState(new InMemoryJournal(), _time);
+        restarted.KeepReadingsIn(new FiveHourReadingsFile(ReadingsPath));
+
+        resets.ShouldBeLessThan(_time.GetUtcNow());
+        restarted.FiveHourReadings().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ReadingsFromTheFutureAreNotSeeded()
+    {
+        var now = _time.GetUtcNow();
+        var resets = now + TimeSpan.FromMinutes(70);
+        new FiveHourReadingsFile(ReadingsPath).Save(null,
+        [
+            new FiveHourReading(now - TimeSpan.FromMinutes(5), 75, resets),
+            new FiveHourReading(now + TimeSpan.FromMinutes(5), 78, resets),
+        ]);
+
+        var restarted = new NodeState(new InMemoryJournal(), _time);
+        restarted.KeepReadingsIn(new FiveHourReadingsFile(ReadingsPath));
+
+        restarted.FiveHourReadings().Select(r => r.UsedPercent).ShouldBe([75.0]);
+    }
+
+    [Fact]
+    public void ReadingsOlderThanTheKeepAreNotSeeded()
+    {
+        ClimbOnAFileNode();
+        _time.Advance(NodeState.ReadingsKept - TimeSpan.FromMinutes(7));
+
+        var restarted = new NodeState(new InMemoryJournal(), _time);
+        restarted.KeepReadingsIn(new FiveHourReadingsFile(ReadingsPath));
+
+        // The first reading (72 %) is 33 minutes old by now, the second 28 and the third 23.
+        restarted.FiveHourReadings().Select(r => r.UsedPercent).ShouldBe([75.0, 78.0]);
+    }
+
     [Fact]
     public void ALowRateLetsAStartGo()
     {
@@ -161,6 +286,124 @@ public sealed class StartGateTests : IDisposable
         }
 
         _gate.Check(90).ShouldBeNull();
+    }
+
+    // A gate whose node started now: it has no pace of the window until its readings span RateNeedsSpan.
+    private StartGate Blind() => new(_state, _time) { StartedAt = _time.GetUtcNow() };
+
+    [Fact]
+    public void ANodeJustStartedWithOneReadingNearTheLimitHoldsUntilItsBlindTimeEnds()
+    {
+        var gate = Blind();
+        Reading(78, _time.GetUtcNow() + TimeSpan.FromHours(2));
+
+        var held = gate.Check(90).ShouldNotBeNull();
+
+        held.Projected.ShouldBeTrue();
+        held.Resets.ShouldBe(Start + StartGate.BlindFor);
+        held.Say.ShouldContain("the node started at");
+        held.Say.ShouldContain("no pace");
+    }
+
+    [Fact]
+    public void AWindowMoreThanTheMarginUnderTheLimitHoldsNothingBlind()
+    {
+        var gate = Blind();
+        Reading(60, _time.GetUtcNow() + TimeSpan.FromHours(2));
+
+        gate.Check(90).ShouldBeNull();
+    }
+
+    [Fact]
+    public void ReadingsThatSpanFiveMinutesWithALowRiseLiftTheBlindHold()
+    {
+        var gate = Blind();
+        var resets = _time.GetUtcNow() + TimeSpan.FromHours(2);
+        Reading(78, resets);
+        gate.Check(90).ShouldNotBeNull();
+
+        _time.Advance(StartGate.RateNeedsSpan + TimeSpan.FromSeconds(30));
+        Reading(79, resets);
+
+        gate.Check(90).ShouldBeNull();
+    }
+
+    [Fact]
+    public void ReadingsThatSpanFiveMinutesWithAFastRiseHoldAsAProjectionNotAsTheBlindHold()
+    {
+        var gate = Blind();
+        var resets = _time.GetUtcNow() + TimeSpan.FromHours(2);
+        Reading(78, resets);
+        _time.Advance(StartGate.RateNeedsSpan + TimeSpan.FromSeconds(30));
+        Reading(84, resets);
+
+        var held = gate.Check(90).ShouldNotBeNull();
+
+        held.Say.ShouldContain("heading for");
+        held.Say.ShouldNotContain("no pace");
+    }
+
+    [Fact]
+    public void PastTheBlindTimeASingleReadingHoldsNothingButThePlainLimit()
+    {
+        var gate = Blind();
+        _time.Advance(StartGate.BlindFor + TimeSpan.FromSeconds(1));
+        Reading(78, _time.GetUtcNow() + TimeSpan.FromHours(2));
+
+        gate.Check(90).ShouldBeNull();
+    }
+
+    [Fact]
+    public void AWindowExactlyTheMarginUnderTheLimitHoldsBlind()
+    {
+        var gate = Blind();
+        Reading(90 - StartGate.BlindMargin, _time.GetUtcNow() + TimeSpan.FromHours(2));
+
+        gate.Check(90).ShouldNotBeNull().Say.ShouldContain("no pace");
+    }
+
+    [Fact]
+    public void StaleFiguresHoldNothingBlindEvenInsideTheBlindTime()
+    {
+        // The node "started" 25 minutes after the reading, so the blind time is still running when the figures are 31 minutes old.
+        var gate = new StartGate(_state, _time) { StartedAt = _time.GetUtcNow() + TimeSpan.FromMinutes(25) };
+        Reading(78, _time.GetUtcNow() + TimeSpan.FromHours(3));
+        _time.Advance(StartGate.FreshFor + TimeSpan.FromMinutes(1));
+
+        gate.Check(90).ShouldBeNull();
+    }
+
+    [Fact]
+    public void AGateWithNoStartedAtHoldsNothingOnTheSameSingleReading()
+    {
+        Reading(78, _time.GetUtcNow() + TimeSpan.FromHours(2));
+
+        _gate.Check(90).ShouldBeNull();
+    }
+
+    [Fact]
+    public void AtTheLimitThePlainHoldWinsOverTheBlindOne()
+    {
+        var gate = Blind();
+        Reading(91, _time.GetUtcNow() + TimeSpan.FromHours(2));
+
+        var held = gate.Check(90).ShouldNotBeNull();
+
+        held.Projected.ShouldBeFalse();
+        held.Say.ShouldContain("is 91 % spent (the limit is 90 %)");
+    }
+
+    [Fact]
+    public void TheBlindHoldRaisesOneHandledCardAndIsAnsweredAsAtTheLatest()
+    {
+        var gate = Blind();
+        Reading(78, _time.GetUtcNow() + TimeSpan.FromHours(2));
+
+        var held = gate.HoldBecause("k", 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldNotBeNull();
+        gate.HoldBecause("k", 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldNotBeNull();
+
+        Cards("kind").ShouldHaveSingleItem().Title.ShouldContain("no pace");
+        gate.HeldAnswer(held).ShouldStartWith("held, at the latest until ");
     }
 
     [Fact]
