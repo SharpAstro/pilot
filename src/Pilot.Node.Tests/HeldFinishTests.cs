@@ -125,7 +125,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
     {
         var render = await RenderFlying();
         // DIR329's: a read that failed in words only, with the budget not holding.
-        _github.PullRequestFailure = new FlightException("gh could not read tianwen's PR: GraphQL: API rate limit already exceeded");
+        _github.PrFails = "gh could not read tianwen's PR: GraphQL: API rate limit already exceeded";
         var now = _clock.GetUtcNow();
 
         var result = await FinishAs(render.Worker!);
@@ -252,20 +252,21 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         var render = await RenderFlying();
         Hold(25);
         (await FinishAs(render.Worker!)).Ok.ShouldBeTrue();
-        _workers.Sessions.Clear();
-        _workers.Sessions.Add(Idle(render));
+        var session = Idle(render);
+        _state.PutSession(session);
 
-        _clock.Advance(TimeSpan.FromMinutes(5));
-        await _watch.LookAsync(Ct);
-        _clock.Advance(TimeSpan.FromMinutes(5));
-        await _watch.LookAsync(Ct);
+        foreach (var _ in Enumerable.Range(0, 5))
+        {
+            _clock.Advance(TimeSpan.FromMinutes(4));
+            await _watch.LookAsync(Ct);
+        }
 
         lock (_said)
         {
             _said.ShouldBeEmpty();
         }
         _state.Cards(openOnly: true).ShouldBeEmpty();
-        _watch.WaitsOnOwnWork(L("render"), Idle(render)).ShouldBe(LegWatch.OwnWait.HeldFinish);
+        _watch.WaitsOnOwnWork(L("render"), session).ShouldBe(LegWatch.OwnWait.HeldFinish);
     }
 
     [Fact]
@@ -283,9 +284,19 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
 
     private SessionRow Idle(LegRow leg) => new()
     {
+        Id = leg.WorkerJob!,
+        SessionId = leg.WorkerJob! + "-0000-4000-8000-000000000000",
         Name = leg.Worker!,
-        Job = leg.WorkerJob!,
+        Kind = SessionKind.Background,
+        Cwd = "/work/tia1",
+        Role = SessionRole.Worker,
+        Flight = "TIA1",
+        Leg = leg.Name,
+        ContextTokens = 0,
+        ContextWindow = 200_000,
         State = SessionState.Idle,
-        Updated = _clock.GetUtcNow(),
+        SpendWeighted = 0,
+        LastResponseAt = _clock.GetUtcNow(),
+        StartedAt = _clock.GetUtcNow(),
     };
 }
