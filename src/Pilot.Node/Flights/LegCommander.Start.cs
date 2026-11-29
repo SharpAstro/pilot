@@ -494,7 +494,7 @@ public sealed partial class LegCommander
         state.PutLeg(leg with { Checklist = checklist });
     }
 
-    /// <summary>The ring a wait left past its <c>--until</c> raises.</summary>
+    /// <summary>The ring an older wait left past its <c>--until</c> raised; kept for cards already raised.</summary>
     public const string WaitLateKind = "leg-wait-late";
 
     /// <summary>
@@ -545,9 +545,24 @@ public sealed partial class LegCommander
         {
             throw new FlightException($"--until {at.ToLocalTime():yyyy-MM-dd HH:mm} is in the past");
         }
-        var wait = new LegWait { Path = path, Until = until, Why = string.Join(' ', why).Trim(), Since = now };
+        if (until is { } far && far - now > LegWait.MaxUntilAhead)
+        {
+            throw new FlightException($"--until {far.ToLocalTime():yyyy-MM-dd HH:mm} is {HowFar(far - now)} out, more than {LegWait.MaxUntilAhead.TotalHours:0} h: it is now {now.ToLocalTime():yyyy-MM-dd HH:mm} local, so check the date; wait for a nearer time and wait again");
+        }
+        var wait = new LegWait { Path = path, Until = until ?? now + LegWait.DefaultFileWait, Why = string.Join(' ', why).Trim(), Since = now };
         state.PutLeg(leg with { Wait = wait });
         state.CloseCardsAbout(Verbs.LegTarget(flight.Code, leg.Name), "it waits on something it said", LegWatch.Idle, WaitLateKind);
-        return $"{flight.Code}/{leg.Name} {FlightWaiting.WaitText(wait)}{(wait.Path is not null && wait.Until is { } limit ? $" (rings past {limit.ToLocalTime():yyyy-MM-dd HH:mm})" : "")}: end your turn now, the node wakes you once it comes";
+        var wake = wait.WakeAt;
+        var wakeText = $"{wake.ToLocalTime():yyyy-MM-dd HH:mm} local, in {HowFar(wake - now)}";
+        return wait.Path is { } waited
+            ? $"{flight.Code}/{leg.Name} waits: the node wakes you at {wakeText}, or when {waited} appears, whichever is first: end your turn now"
+            : $"{flight.Code}/{leg.Name} waits: the node wakes you at {wakeText}: end your turn now";
+    }
+
+    /// <summary>A span as <c>2 h 5 min</c>.</summary>
+    private static string HowFar(TimeSpan span)
+    {
+        var minutes = (int)Math.Ceiling(span.TotalMinutes);
+        return $"{minutes / 60} h {minutes % 60} min";
     }
 }

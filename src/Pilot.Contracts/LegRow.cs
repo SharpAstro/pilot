@@ -266,18 +266,27 @@ public sealed record LegWait
     /// <summary>The file whose appearance wakes the worker; null for a wait on a time alone.</summary>
     public string? Path { get; init; }
 
+    /// <summary>How long a file wait with no <c>--until</c> lasts before the worker is woken.</summary>
+    public static readonly TimeSpan DefaultFileWait = TimeSpan.FromHours(2);
+
+    /// <summary>How far out an <c>--until</c> may be; a later one is refused.</summary>
+    public static readonly TimeSpan MaxUntilAhead = TimeSpan.FromHours(24);
+
     /// <summary>
-    /// The time that wakes the worker (a wait on a time alone), or, with a <see cref="Path"/>, the time past which the wait rings
-    /// the person once and goes on waiting. Null for a file wait with no limit.
+    /// The time that wakes the worker, with or without a <see cref="Path"/>. Null only on a stored older file wait with no limit,
+    /// which <see cref="WakeAt"/> reads as <see cref="Since"/> plus <see cref="DefaultFileWait"/>.
     /// </summary>
     public DateTimeOffset? Until { get; init; }
+
+    /// <summary>When the worker is woken whatever happens: <see cref="Until"/>, or for an older row without one <see cref="Since"/> plus <see cref="DefaultFileWait"/>.</summary>
+    public DateTimeOffset WakeAt => Until ?? Since + DefaultFileWait;
 
     /// <summary>Why the worker waits, in its words; empty when it said nothing.</summary>
     public string Why { get; init; } = "";
 
     public required DateTimeOffset Since { get; init; }
 
-    /// <summary>Whether the wait past its <see cref="Until"/> has rung already.</summary>
+    /// <summary>Kept readable on stored rows: whether an older wait past its <see cref="Until"/> had rung already. No longer set.</summary>
     public bool Rung { get; init; }
 }
 

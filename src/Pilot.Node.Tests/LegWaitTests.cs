@@ -95,7 +95,7 @@ public sealed class LegWaitTests : IDisposable
         result.Ok.ShouldBeTrue();
         result.Made.ShouldNotBeNull().ShouldContain("end your turn");
         Parser.Wait.ShouldNotBeNull().Why.ShouldBe("the render to land");
-        FlightWaiting.LegState(Parser).ShouldBe($"waiting for {Flag}");
+        FlightWaiting.LegState(Parser).ShouldStartWith($"waiting for {Flag}, or until ");
 
         _time.Advance(TimeSpan.FromMinutes(1));
         await _watch.LookAsync(Ct);
@@ -139,7 +139,7 @@ public sealed class LegWaitTests : IDisposable
     }
 
     [Fact]
-    public async Task AFileWaitPastItsUntilRingsOnceAndKeepsWaiting()
+    public async Task AFileWaitPastItsUntilWakesTheWorkerOnceSayingTheFileHasNotCome()
     {
         (await Leg(Verbs.WaitLeg, "flight/TIA1/parser", $"path={Flag}", $"until={Start.AddMinutes(10):o}")).Ok.ShouldBeTrue();
 
@@ -147,16 +147,88 @@ public sealed class LegWaitTests : IDisposable
         await _watch.LookAsync(Ct);
         await _watch.LookAsync(Ct);
 
-        var ring = Late().ShouldHaveSingleItem();
-        (ring.Bin, ring.Kind, ring.Subject).ShouldBe((CardBin.Ring, LegCommander.WaitLateKind, "flight/TIA1/parser"));
-        _said.ShouldBeEmpty();
-        Parser.Wait.ShouldNotBeNull().Rung.ShouldBeTrue();
+        var say = _said.ShouldHaveSingleItem();
+        say.Args[0].ShouldContain("the time you gave");
+        say.Args[0].ShouldContain($"`{Flag}` has not come");
+        Late().ShouldBeEmpty();
+        Parser.Wait.ShouldBeNull();
+    }
 
-        // The file comes late: the worker is woken all the same, and the ring closes.
+    [Fact]
+    public async Task AFileThatComesBeforeItsUntilWakesTheWorkerAsBefore()
+    {
+        (await Leg(Verbs.WaitLeg, "flight/TIA1/parser", $"path={Flag}", $"until={Start.AddMinutes(10):o}")).Ok.ShouldBeTrue();
         await File.WriteAllTextAsync(Flag, "x", Ct);
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await _watch.LookAsync(Ct);
+
+        _said.ShouldHaveSingleItem().Args[0].ShouldContain("now exists");
+        Late().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AFileWaitWithNoUntilWakesTheWorkerTwoHoursAfterItBegan()
+    {
+        var result = await Leg(Verbs.WaitLeg, "flight/TIA1/parser", $"path={Flag}");
+        Parser.Wait.ShouldNotBeNull().Until.ShouldBe(Start.AddHours(2));
+        result.Made.ShouldNotBeNull().ShouldContain($"or when {Flag} appears, whichever is first");
+
+        _time.Advance(TimeSpan.FromMinutes(119));
+        await _watch.LookAsync(Ct);
+        _said.ShouldBeEmpty();
+
+        _time.Advance(TimeSpan.FromMinutes(2));
+        await _watch.LookAsync(Ct);
+        _said.ShouldHaveSingleItem().Args[0].ShouldContain("has not come");
+    }
+
+    [Fact]
+    public async Task AStoredFileWaitWithNoUntilIsReadAsSincePlusTwoHours()
+    {
+        _state.PutLeg(Parser with { Wait = new LegWait { Path = Flag, Since = Start } });
+
+        _time.Advance(TimeSpan.FromMinutes(119));
+        await _watch.LookAsync(Ct);
+        _said.ShouldBeEmpty();
+
+        _time.Advance(TimeSpan.FromMinutes(2));
         await _watch.LookAsync(Ct);
         _said.ShouldHaveSingleItem();
-        Late().ShouldBeEmpty();
+        Parser.Wait.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task AnUntilMoreThanADayOutIsRefusedNamingTheDateItRead()
+    {
+        var far = Start.AddHours(25);
+        var result = await Leg(Verbs.WaitLeg, "flight/TIA1/parser", $"until={far:o}");
+
+        result.Ok.ShouldBeFalse();
+        result.Error.ShouldNotBeNull().ShouldContain(far.ToLocalTime().ToString("yyyy-MM-dd HH:mm"));
+        result.Error.ShouldContain("25 h 0 min out");
+        Parser.Wait.ShouldBeNull();
+
+        (await Leg(Verbs.WaitLeg, "flight/TIA1/parser", $"until={Start.AddHours(23):o}")).Ok.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task TheAnswerToAWaitNamesTheWakeAsADateAndHowFarOut()
+    {
+        var result = await Leg(Verbs.WaitLeg, "flight/TIA1/parser", $"until={Start.AddMinutes(90):o}");
+
+        result.Made.ShouldNotBeNull().ShouldContain($"{Start.AddMinutes(90).ToLocalTime():yyyy-MM-dd HH:mm} local, in 1 h 30 min");
+    }
+
+    [Fact]
+    public async Task AWaitOverWhoseWorkerCannotBeWokenRingsSayingNothingElseWakesTheLeg()
+    {
+        (await Leg(Verbs.WaitLeg, "flight/TIA1/parser", $"until={Start.AddMinutes(10):o}")).Ok.ShouldBeTrue();
+        var failing = new LegWatch(_state, (c, _) => Task.FromResult(new CommandResult { Verb = c.Verb, Target = c.Target, Who = "tests", Ok = false, Error = "no session" }), _time);
+
+        _time.Advance(TimeSpan.FromMinutes(11));
+        await failing.LookAsync(Ct);
+
+        Open().Single(c => c.Title.Contains("cannot be woken")).Detail.ShouldNotBeNull().ShouldContain("nothing else will wake the leg");
     }
 
     [Fact]

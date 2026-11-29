@@ -370,8 +370,8 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
 
     /// <summary>
     /// A flying leg whose worker waits on a file or a time (<see cref="LegRow.Wait"/>): once the file exists or the time comes the
-    /// wait is cleared first, so it fires once, and the worker is woken with a say naming what came. A file wait past its
-    /// <c>--until</c> rings once and goes on waiting.
+    /// wait is cleared first, so it fires once, and the worker is woken with a say naming what came. Every wait ends by waking the
+    /// worker: at its <c>--until</c> with or without a file, and a file wait with none at <see cref="LegWait.DefaultFileWait"/>.
     /// </summary>
     private async Task LookAtLegWaitsAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -383,20 +383,17 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
                 continue;
             }
             var wait = leg.Wait!;
-            var came = wait.Path is { } path
-                ? (File.Exists(path) || Directory.Exists(path) ? $"`{path}` now exists" : null)
-                : wait.Until is { } at && now >= at ? $"it is {at.ToLocalTime():HH:mm}, the time you waited until" : null;
+            var wakeAt = wait.WakeAt;
+            var came = wait.Path is { } path && (File.Exists(path) || Directory.Exists(path))
+                ? $"`{path}` now exists"
+                : now >= wakeAt
+                    ? (wait.Path is { } missing
+                        ? $"it is {wakeAt.ToLocalTime():HH:mm}, the time you gave, and `{missing}` has not come"
+                        : $"it is {wakeAt.ToLocalTime():HH:mm}, the time you waited until")
+                    : null;
             var subject = Subject(leg);
             if (came is null)
             {
-                if (wait.Path is not null && wait.Until is { } limit && now > limit && !wait.Rung)
-                {
-                    state.PutLeg(leg with { Wait = wait with { Rung = true } });
-                    // Needs someone: the file the worker waits for is another tool's, and only a person can say whether it is still coming.
-                    state.RaiseCard(CardBin.Ring, LegCommander.WaitLateKind, subject, $"{Name(leg)} still waits for {wait.Path}, past {limit.ToLocalTime():HH:mm}",
-                        $"waiting since {Ago(now, wait.Since)} ago{(wait.Why.Length > 0 ? $": {wait.Why}" : "")}; it keeps waiting, and the node cannot tell whether the file is coming",
-                        Choices(leg, null, LegCommander.WaitLateKind));
-                }
                 continue;
             }
             state.PutLeg(leg with { Wait = null });
@@ -406,10 +403,10 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
                 continue;
             }
             _wokenAt[job] = now;
-            var result = await SayAsync(job, $"What you waited for has come: {came}.{(wait.Why.Length > 0 ? $" You waited because: {wait.Why}." : "")} Carry on with your leg `{leg.Name}` of {leg.Flight}.", cancellationToken);
+            var result = await SayAsync(job, $"Your wait is over: {came}.{(wait.Why.Length > 0 ? $" You waited because: {wait.Why}." : "")} Carry on with your leg `{leg.Name}` of {leg.Flight}.", cancellationToken);
             if (!result.Ok)
             {
-                Ring(leg, Idle, $"{leg.Flight} is stuck: its wait is over but its worker cannot be woken", $"the node tried to tell it what came: {result.Error ?? "no reason given"}");
+                Ring(leg, Idle, $"{leg.Flight} is stuck: its wait is over but its worker cannot be woken", $"the node tried to tell it what came: {result.Error ?? "no reason given"}; nothing else will wake the leg, so start a fresh worker for it");
             }
         }
     }
