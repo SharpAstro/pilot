@@ -48,13 +48,13 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
     {
         await FlightWithTwoLegs();
         _state.PutLeg(L("parser") with { State = LegState.Done });
+        (await Leg(Verbs.StartLeg, "flight/TIA1/render")).Ok.ShouldBeTrue();
         _state.PutFlight(_state.Flights().Single() with
         {
             PullRequest = 63, PullRequestUrl = PrUrl,
             Review = new ReviewRow { State = ReviewState.Passed, Reviewer = "du1-tia1-review", ReviewedHead = PrHead, StartedAt = DateTimeOffset.UtcNow },
         });
         _github.Pr = GhAnswers.PullRequestByBranch(number: 63, head: PrHead, url: PrUrl);
-        (await Leg(Verbs.StartLeg, "flight/TIA1/render")).Ok.ShouldBeTrue();
         var render = L("render");
         _state.PutLeg(render with
         {
