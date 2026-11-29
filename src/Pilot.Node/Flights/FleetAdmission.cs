@@ -20,6 +20,21 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
     {
         /// <summary>Peers that are away (PIL1312): named with since when, not asked, and not said again as not counted.</summary>
         public IReadOnlyList<string> Away { get; init; } = [];
+
+        /// <summary>The names the peers in <see cref="NotCounted"/> go by (each peer's grant key and its machine prefix), so a wait can be matched to a silent peer without parsing the note text.</summary>
+        public IReadOnlyList<string> NotCountedNames { get; init; } = [];
+    }
+
+    /// <summary>The names a peer goes by: its grant key (the machine name, or the address of an old grant with no name) and, for an address like <c>DE1.local:47731</c>, the machine prefix <c>DE1</c> a lease label says.</summary>
+    public static IEnumerable<string> NamesOf(string peerName)
+    {
+        yield return peerName;
+        var host = peerName.Split(':', 2)[0];
+        var label = host.Split('.', 2)[0];
+        if (label.Length > 0 && label != peerName && label.Any(char.IsLetter))
+        {
+            yield return label;
+        }
     }
 
     private sealed record Lease(string Node, string Identity, string Label, string? Model, DateTimeOffset Expires, DateTimeOffset Since);
@@ -80,6 +95,7 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
         var view = new View(time.GetUtcNow(), [.. reads.Select(r => r.Reached).OfType<Reached>()], [.. reads.Select(r => r.Why).OfType<string>()], peers.Count)
         {
             Away = [.. reads.Select(r => r.Away).OfType<string>()],
+            NotCountedNames = [.. peers.Zip(reads, (peer, read) => (peer, read)).Where(x => x.read.Why is not null).SelectMany(x => NamesOf(x.peer.Name))],
         };
         _view = view;
         return view;

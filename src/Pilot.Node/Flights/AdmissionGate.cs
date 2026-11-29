@@ -205,9 +205,10 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
         var input = Input(flight?.Code, ignoring, view);
         var decision = Admission.Decide(input, new AdmissionRequest(role, model, machine, flight?.Code));
         var note = FleetAdmission.Note(view);
+        List<string> silent = [.. view.NotCountedNames];
         if (decision is AdmissionDecision.Wait)
         {
-            return Noted(decision, note);
+            return Noted(decision, note, silent);
         }
         // Peers known but silent still count through the leases they hold here, until those expire.
         if (view.Known > 0 && input.OpusCap > 0 && Admission.IsOpus(model))
@@ -231,42 +232,35 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
                     // The keeper cannot be asked: this node's own count stands, and says so.
                     Fleet.Forget();
                     var unreached = $"{owner.Name} (did not answer: {FirstLine(ex.Message)})";
+                    silent.AddRange(FleetAdmission.NamesOf(owner.Name));
                     note = note is null ? $"peers not counted: {unreached}" : $"{note}; {unreached}";
                 }
             }
             if (refused is not null)
             {
-                return Noted(refused, note);
+                return Noted(refused, note, silent);
             }
         }
-        return Noted(decision, note);
+        return Noted(decision, note, silent);
     }
 
     private static string FirstLine(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "no reason given";
 
     // A wait carries the note only when it is behind a peer the note names (a silent node's lease holds the slot): a wait for a repo a flight here
     // holds, or for memory, waits whatever the silent peer would say, and the note on it only repeats a node being off on every queued line.
-    private static AdmissionDecision Noted(AdmissionDecision decision, string? note) => note is null ? decision : decision switch
+    private static AdmissionDecision Noted(AdmissionDecision decision, string? note, IReadOnlyList<string> silent) => note is null ? decision : decision switch
     {
-        AdmissionDecision.Wait wait when Concerns(wait, note) => wait with { Why = $"{wait.Why}; {note}" }, // Behind passes on unchanged
+        AdmissionDecision.Wait wait when Concerns(wait, silent) => wait with { Why = $"{wait.Why}; {note}" }, // Behind passes on unchanged
         AdmissionDecision.Wait => decision,
         AdmissionDecision.Admit admit => admit with { Note = note },
         _ => decision,
     };
 
-    private const string NotePrefix = "peers not counted: ";
-
-    // The peers a note names: "peers not counted: LE1 (did not answer: ...); DE1 (unreachable)" names LE1 and DE1.
-    internal static IReadOnlyList<string> NamedIn(string note) =>
-        [.. (note.StartsWith(NotePrefix, StringComparison.Ordinal) ? note[NotePrefix.Length..] : note)
-            .Split("; ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(part => part.Split(' ', 2)[0])
-            .Where(name => name.Length > 0)];
-
-    private static bool Concerns(AdmissionDecision.Wait wait, string note)
+    // Whether the wait's Why or Behind names one of the silent peers, by its grant key or its machine prefix (a lease label says 'on DE1' for a grant keyed 'DE1.local:47731').
+    internal static bool Concerns(AdmissionDecision.Wait wait, IReadOnlyList<string> silent)
     {
         var said = $"{wait.Why} {wait.Behind}";
-        return NamedIn(note).Any(name => System.Text.RegularExpressions.Regex.IsMatch(said, $@"(?<![\w.-]){System.Text.RegularExpressions.Regex.Escape(name)}(?![\w-])", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+        return silent.Any(name => System.Text.RegularExpressions.Regex.IsMatch(said, $@"(?<![\w.-]){System.Text.RegularExpressions.Regex.Escape(name)}(?![\w-])", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
     }
 
     /// <summary>Reads the peers and tells the node that keeps the Opus count which Opus sessions this node has now, so a session that ended frees its slot and a live one renews its lease.</summary>

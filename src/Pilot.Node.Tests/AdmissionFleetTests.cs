@@ -192,12 +192,6 @@ public sealed class AdmissionFleetTests : IAsyncLifetime
         GateA.End("leg:PIL1", live);
     }
 
-    [Theory]
-    [InlineData("peers not counted: LE1 (did not answer: A task was canceled.)", "LE1")]
-    [InlineData("peers not counted: LE1 (did not answer: x); DE1.local:47731 (no grant is held for it)", "LE1,DE1.local:47731")]
-    public void TheNoteNamesEachPeerItDidNotCount(string note, string names)
-        => AdmissionGate.NamedIn(note).ShouldBe(names.Split(','));
-
     // A flight of node A flying: a start out, which counts as holding its repo.
     private object FlyOnA(string code)
     {
