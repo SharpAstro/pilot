@@ -517,7 +517,7 @@ public sealed class UpdateTests : IDisposable
     [Fact]
     public async Task ARateLimitWithNoResetIsTriedAgainAfterTheUnknownResetOrTheHold()
     {
-        var zipFeed = Feed("2.0.2", Binaries("new"));
+        var zipFeed = Feed("2.0.2", Binaries("new"), rid: System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier, layout: NodeUpdater.Layout);
         var release = (await zipFeed.LatestAsync(Ct)).ShouldNotBeNull();
         var clock = new ManualClock(new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero));
         var feed = new SwitchFeed(release, zipFeed) { Failure = new ReleaseRateLimitedException("rate limit") };
@@ -539,7 +539,7 @@ public sealed class UpdateTests : IDisposable
     [Fact]
     public async Task APlainIOFailureStillRaisesTheCouldNotBeInstalledCard()
     {
-        var zipFeed = Feed("2.0.2", Binaries("new"));
+        var zipFeed = Feed("2.0.2", Binaries("new"), rid: System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier, layout: NodeUpdater.Layout);
         var release = (await zipFeed.LatestAsync(Ct)).ShouldNotBeNull();
         var feed = new SwitchFeed(release, zipFeed) { Failure = new IOException("disk full") };
         var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
