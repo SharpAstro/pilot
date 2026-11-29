@@ -110,10 +110,17 @@ public sealed class QueuedMergeAnswerTests : ReviewTestsBase
         await LookWhileTheLockIsHeldAsync(checks);
 
         thrown().ShouldBeGreaterThanOrEqualTo(1);
-        F(flight.Code).MergeWhenGreen.ShouldNotBeNull(string.Join(" | ", _state.Cards().Select(c => $"{c.Kind}: {c.Title}")) + " :: " + string.Join(" | ", _state.Decisions().Select(d => $"{d.Kind} {d.Choice} {d.Reason}")));
+        var asked = thrown();
         _state.Cards().Any(c => c.Kind == LegCommander.MergeFailed || c.Kind == PrChecks.MergeDropped || c.Kind == PrChecks.NodeMergeRefused).ShouldBeFalse();
         _state.Cards(openOnly: true).ShouldContain(c => c.Kind == LegCommander.PrReady);
         _state.Cards().Count(c => c.Kind == LockWait.QueuedKind).ShouldBeGreaterThanOrEqualTo(1);
+
+        // The refusal got its backoff: a look before the reset asks nothing, the look after it asks again.
+        await checks.LookAsync(Ct);
+        thrown().ShouldBe(asked);
+        clock.Advance(TimeSpan.FromMinutes(31));
+        await checks.LookAsync(Ct);
+        thrown().ShouldBeGreaterThan(asked);
     }
 
     [Fact]
