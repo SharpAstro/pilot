@@ -325,7 +325,8 @@ public sealed record FlightRow
     /// <summary>
     /// How many legs the flight had when its planner said <c>planned</c> (PIL795): a later <c>leg plan</c> may take it one past this
     /// without a word, and a leg beyond that raises a card to the owner. Null until the plan is said, so a flight journaled before
-    /// it has no cap. Optional and additive, so the wire version does not move.
+    /// it has no cap. Null again from a fold into the flight until that fold's plan is said (pilot #1453), so the legs the fold adds
+    /// ring no card. Optional and additive, so the wire version does not move.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? PlannedLegs { get; init; }

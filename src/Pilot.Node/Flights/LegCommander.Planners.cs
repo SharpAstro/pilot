@@ -180,12 +180,21 @@ public sealed partial class LegCommander
         var legs = state.Legs(flight.Code).OrderBy(l => l.Order).ToList();
         if (legs.FirstOrDefault(l => l.State == LegState.Planned) is not { } first)
         {
+            // A fold whose planner adds no leg still ends its plan here: the cleared count is taken afresh, so the flight is not left
+            // with no leg cap for the rest of its life (pilot #1453). Only a flight a fold cleared and that has legs: a fresh flight, or
+            // one journaled before PIL795, has no cap by design. A fold's planner that says planned before it plans any leg is capped at
+            // the old count, as the fold's later legs then count past it.
+            if (flight.PlannedLegs is null && flight.FoldedIn.Length > 0 && legs.Count > 0)
+            {
+                state.PutFlight(flight with { PlannedLegs = legs.Count });
+            }
             throw new FlightException($"{flight.Code} has no leg waiting to start: plan them with plan-leg first");
         }
         var summary = string.Join(' ', command.Args ?? []).Trim();
         var lines = legs.Select(l => $"{l.Order}. {l.Name}: {l.Goal}");
         // PIL795: the plan's leg count is kept, so a flight that grows past it (TIA2000 absorbed five unrelated fixes as legs) is noticed.
-        // Only while no leg has flown: a planned line said later would otherwise move the cap with the growth it measures.
+        // Taken while no leg has flown, or when no count is recorded: a fold clears the count so its plan is taken afresh (pilot #1453).
+        // A planned line said later would otherwise move the cap with the growth it measures.
         if (flight.PlannedLegs is null || legs.All(l => l.State == LegState.Planned))
         {
             state.PutFlight(flight with { PlannedLegs = legs.Count });
