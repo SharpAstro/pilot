@@ -22,6 +22,10 @@ One folder per method, one file per state the method can return. The csproj copi
 | `checks/` | `ChecksSummaryAsync` | `ChecksFields` | `passed`, `failed` recorded |
 | `merge-state/` | `MergeStateAsync` | `MergeStateFields` | `merged`, `draft`, `closed` recorded; the files directly in `gh/` (`ready.json`, `armed.json`, `behind.json` and the rest, used by `MergeStateTests`) are the earlier set: `pending` and `merged` of those were recorded (#249, #242), the others shaped |
 | `auto-merge-armed/` | `AutoMergeArmedAsync` | `AutoMergeArmedFields` | `not-armed` recorded; `armed` shaped (its object cut from `gh/armed.json`) |
+| `rest-pull-request/` | `ParseRestPullRequest` (the REST route of `PullRequestAsync` and `PullRequestOfAsync`, #1464) | `RestPullRequestKeys` | `open`, `merged`, `closed` recorded from `gh api repos/SharpAstro/pilot/pulls/<n>` |
+| `rest-pull-request-list/` | `ParseRestPullRequestList` | `RestPullRequestListKeys` | `merged` recorded (the one PR of its branch); `none` is `[]` |
+| `rest-check-runs/` | `ParseRestChecks` (REST route of `ChecksSummaryAsync`, `FailedChecksAsync`) | `RestCheckRunKeys` | `green` and `red` recorded (red is PR #1451's 25a3feffa, a failed ubuntu slow shard) |
+| `rest-commit-status/` | `ParseRestChecks` | `RestCommitStatusKeys` | `green` and `red` recorded (each carries `pilot/review`) |
 | `gh/queue-*.json` | `MergeQueueAsync` | `QueueStateQuery` (GraphQL) | `queue-queued`, `queue-idle`, `queue-dropped` shaped as GitHub answers them |
 
 A recording keeps gh's keys and value shapes exactly. A GraphQL recording is compared the other way: every key it has must be in
@@ -40,6 +44,17 @@ gh run list -R SharpAstro/pilot --commit <sha> --limit 30 --json databaseId,work
 gh pr checks <n> -R SharpAstro/pilot --json bucket,name,link   # checks (exits non-zero on a failed check; the JSON is still printed)
 gh pr view <n> -R SharpAstro/pilot --json state,isDraft,mergeStateStatus,mergeable,reviewDecision,autoMergeRequest,statusCheckRollup   # merge-state
 gh pr view <n> -R SharpAstro/pilot --json autoMergeRequest   # auto-merge-armed
+```
+
+The REST recordings (#1464) have no `--json` list: `gh api` answers every key, so each is trimmed by hand to the keys its parser reads (the `Rest*Keys`
+constants; `GhFieldListTests.EveryRestRecordingCarriesExactlyTheKeysItsParserReads` pins them), nested objects to the sub-keys read (`head.sha`, `head.ref`,
+`head.repo.full_name`, `base.ref`, `user.login`, `labels[].name`):
+
+```
+gh api repos/SharpAstro/pilot/pulls/<n>   # rest-pull-request (an open, a merged and a closed PR)
+gh api "repos/SharpAstro/pilot/pulls?head=SharpAstro:<branch>&state=all"   # rest-pull-request-list (entries lack mergeable and mergeable_state)
+gh api "repos/SharpAstro/pilot/commits/<sha>/check-runs?per_page=100"   # rest-check-runs: {"check_runs":[...]}
+gh api repos/SharpAstro/pilot/commits/<sha>/status   # rest-commit-status: {"statuses":[...]}
 ```
 
 The cross-repository recording is `gh pr view <n> -R <any public repo> --json <the by-number list>` on a PR from a fork.

@@ -601,6 +601,11 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   **Merge** choice (`merge pr/<owner>/<repo>#<n> <head>`); GitHub refusing to queue is a `pr-review-queue-refused`
   card with the same choice. A repo in `no-auto-merge-repos` is never queued by the node by itself: its green review
   raises the same `pr-review-merge` card instead.
+- **While GitHub refuses GraphQL (#1464).** GraphQL and REST are separate buckets, and the node holds every gh call that spends GraphQL points
+  once GitHub's limit (or the node's own hold, #1403) says "rate limit". The merge path's PR and checks reads (`PullRequestAsync`,
+  `PullRequestOfAsync`, `ChecksSummaryAsync`, `FailedChecksAsync` and the two reads of a rerun or a failed run) then answer over REST
+  (`LegTools.GhCliRest.cs`: the PR, its head's check runs and commit statuses, bucketed as `gh pr checks` does), so a red check reads as failing,
+  never as unknown; a refusal of REST too fails the read as before, its reset the earlier of GraphQL's and core's. The merge state stays GraphQL only.
 - **Nothing left behind.** Once that card closes (dismissed, or answered), the reviewer is stopped if it still runs and
   the worktree is removed, whatever it holds (a build's output is nobody's work), at once and by a sweep every 30 s
   that a node restart cannot skip. One held open is said on a For-you `pr-review-left` card and tried again. A fresh

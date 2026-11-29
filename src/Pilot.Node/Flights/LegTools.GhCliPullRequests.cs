@@ -123,16 +123,20 @@ public sealed partial class GhCli
 
     // A secondary limit is a short pause that has nothing to do with the hourly points, so its reset is unknown (the watch then waits
     // GhBudget.UnknownReset); only the primary limit comes back at the hourly reset.
-    private async Task<DateTimeOffset?> ResetOfAsync(string said, CancellationToken cancellationToken) =>
-        said.Contains("secondary", StringComparison.OrdinalIgnoreCase) ? null : await GraphQlResetAsync(cancellationToken);
+    private async Task<DateTimeOffset?> ResetOfAsync(string said, CancellationToken cancellationToken, bool alsoCore = false) =>
+        said.Contains("secondary", StringComparison.OrdinalIgnoreCase) ? null : await GraphQlResetAsync(cancellationToken, alsoCore);
 
     // When GraphQL's points come back: the rate-limit endpoint, which costs no point; null when it cannot say.
-    private async Task<DateTimeOffset?> GraphQlResetAsync(CancellationToken cancellationToken)
+    // With alsoCore (a read that tried REST after GraphQL refused), the earlier of GraphQL's and core's reset: either route answers again then.
+    private async Task<DateTimeOffset?> GraphQlResetAsync(CancellationToken cancellationToken, bool alsoCore = false)
     {
         try
         {
-            var (exit, output, _) = await GhAsync(["api", "rate_limit", "--jq", ".resources.graphql.reset"], AppContext.BaseDirectory, cancellationToken);
-            return exit == 0 && long.TryParse(output.Trim(), out var epoch) ? DateTimeOffset.FromUnixTimeSeconds(epoch) : null;
+            var jq = alsoCore ? "[.resources.graphql.reset, .resources.core.reset] | @tsv" : ".resources.graphql.reset";
+            var (exit, output, _) = await GhAsync(["api", "rate_limit", "--jq", jq], AppContext.BaseDirectory, cancellationToken);
+            var resets = output.Split([' ', '	', '
+', ''], StringSplitOptions.RemoveEmptyEntries).Select(t => long.TryParse(t, out var e) ? (long?)e : null).ToList();
+            return exit == 0 && resets.Count > 0 && resets.All(e => e is not null) ? DateTimeOffset.FromUnixTimeSeconds(resets.Min()!.Value) : null;
         }
         catch (Exception ex) when (ex is FlightException or IOException or System.ComponentModel.Win32Exception)
         {
@@ -256,7 +260,10 @@ public sealed partial class GhCli
         if (exit != 0)
         {
             var said = (error.Trim().Length > 0 ? error : output).Trim();
-            throw await FailedAsync($"gh could not read {repo}#{number}: {said}", said, cancellationToken);
+            // GraphQL refused: REST answers the same PR; a refusal there too fails as it does today.
+            return GhBudget.IsRefusal(said)
+                ? await RestPullRequestOfAsync(repo, number, said, cancellationToken)
+                : throw await FailedAsync($"gh could not read {repo}#{number}: {said}", said, cancellationToken);
         }
         return ParsePullRequestByNumber(output);
     }

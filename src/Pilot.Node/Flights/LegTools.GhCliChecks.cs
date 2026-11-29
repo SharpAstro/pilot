@@ -12,8 +12,13 @@ public sealed partial class GhCli
         var (exit, output, error) = await GhAsync(["pr", "view", branch, "--json", PullRequestByBranchFields], repoPath, cancellationToken);
         if (exit != 0)
         {
-            return error.Contains("no pull requests found", StringComparison.OrdinalIgnoreCase)
-                ? null
+            if (error.Contains("no pull requests found", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+            // GraphQL refused: REST (its own bucket) answers the PR, and canBeRebased, GraphQL's alone, stays unknown.
+            return GhBudget.IsRefusal(error)
+                ? await RestPullRequestAsync(repoPath, branch, error, cancellationToken)
                 : throw await FailedAsync($"gh could not read {branch}'s PR: {error.Trim()}", error, cancellationToken);
         }
         var pr = ParsePullRequestByBranch(output);
@@ -211,7 +216,7 @@ public sealed partial class GhCli
     public async Task<ChecksSummary?> ChecksSummaryAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
         // gh exits non-zero while checks run or after one failed, and prints the JSON all the same: read it either way.
-        var (_, output, error) = await RunAsync(["pr", "checks", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--json", ChecksFields], repoPath, cancellationToken);
+        var (output, error) = await ChecksJsonAsync(repoPath, number, ChecksFields, cancellationToken);
         return ParseChecks(output, error);
     }
 
@@ -238,9 +243,11 @@ public sealed partial class GhCli
         }
     }
 
+    // MergeStateAsync stays GraphQL only: no REST route says mergeStateStatus, the review decision or the queue, and its null already means
+    // "GitHub has not said", which every caller waits out. A guess from REST here could let a merge go ahead on a state nobody read (#1464).
     public async Task<MergeState?> MergeStateAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
-        var (exit, output, _) = await RunAsync(
+        var (exit, output, _) = await GhAsync(
             ["pr", "view", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--json", MergeStateFields],
             repoPath, cancellationToken);
         if (exit != 0)
@@ -286,7 +293,7 @@ public sealed partial class GhCli
     /// <summary>GraphQL's <c>canBeRebased</c> of PR <paramref name="number"/>; null when GitHub would not say.</summary>
     private async Task<bool?> CanBeRebasedAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
-        var (exit, output, _) = await RunAsync(
+        var (exit, output, _) = await GhAsync(
             ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", $"number={number.ToString(System.Globalization.CultureInfo.InvariantCulture)}", "-f", $"query={CanBeRebasedQuery}"],
             repoPath, cancellationToken);
         return exit == 0 ? ParseCanBeRebased(output) : null;
@@ -468,7 +475,7 @@ public sealed partial class GhCli
 
     public async Task<FailedCheck[]> FailedChecksAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
-        var (_, output, _) = await RunAsync(["pr", "checks", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--json", ChecksFields], repoPath, cancellationToken);
+        var (output, _) = await ChecksJsonAsync(repoPath, number, ChecksFields, cancellationToken);
         return ParseFailedChecks(output);
     }
 
@@ -517,7 +524,7 @@ public sealed partial class GhCli
 
     public async Task<int> RerunFailedChecksAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
-        var (_, output, _) = await RunAsync(["pr", "checks", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--json", "bucket,link"], repoPath, cancellationToken);
+        var (output, _) = await ChecksJsonAsync(repoPath, number, "bucket,link", cancellationToken);
         var runs = FailedRuns(output);
         if (runs.Count == 0)
         {
@@ -525,7 +532,7 @@ public sealed partial class GhCli
         }
         foreach (var run in runs)
         {
-            var (exit, runOutput, error) = await RunAsync(["run", "rerun", run, "--failed"], repoPath, cancellationToken);
+            var (exit, runOutput, error) = await GhAsync(["run", "rerun", run, "--failed"], repoPath, cancellationToken);
             if (exit != 0)
             {
                 throw new FlightException($"gh could not run {run} again: {(error.Trim().Length > 0 ? error : runOutput).Trim()}");
@@ -544,7 +551,7 @@ public sealed partial class GhCli
             var ids = new List<long>();
             if (mergeGroup)
             {
-                var (exit, output, _) = await RunAsync(["run", "list", "--event", "merge_group", "--limit", "40", "--json", "databaseId,headBranch,conclusion"], repoPath, cancellationToken);
+                var (exit, output, _) = await GhAsync(["run", "list", "--event", "merge_group", "--limit", "40", "--json", "databaseId,headBranch,conclusion"], repoPath, cancellationToken);
                 if (exit == 0 && QueueRun(output, number) is { } queued)
                 {
                     ids.Add(queued);
@@ -552,7 +559,7 @@ public sealed partial class GhCli
             }
             else
             {
-                var (_, output, _) = await RunAsync(["pr", "checks", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--json", "bucket,link"], repoPath, cancellationToken);
+                var (output, _) = await ChecksJsonAsync(repoPath, number, "bucket,link", cancellationToken);
                 ids.AddRange(FailedRuns(output).Select(r => long.Parse(r, System.Globalization.CultureInfo.InvariantCulture)));
             }
             foreach (var id in ids)
@@ -573,8 +580,8 @@ public sealed partial class GhCli
     private async Task<FailedRun?> ReadFailedRunAsync(string repoPath, long id, CancellationToken cancellationToken)
     {
         var run = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var (jobsExit, jobsOutput, _) = await RunAsync(["run", "view", run, "--json", "url,jobs,workflowName"], repoPath, cancellationToken);
-        var (logExit, log, _) = await RunAsync(["run", "view", run, "--log-failed"], repoPath, cancellationToken);
+        var (jobsExit, jobsOutput, _) = await GhAsync(["run", "view", run, "--json", "url,jobs,workflowName"], repoPath, cancellationToken);
+        var (logExit, log, _) = await GhAsync(["run", "view", run, "--log-failed"], repoPath, cancellationToken);
         if (logExit != 0 || log.Trim().Length == 0)
         {
             return null;

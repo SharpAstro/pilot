@@ -1,0 +1,255 @@
+using Pilot.Contracts;
+using Pilot.Node.Flights;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Node.Tests;
+
+/// <summary>
+/// #1464: while GitHub refuses GraphQL (its rate limit, or the node's own hold of #1403) the merge path still reads a PR and its CI, over
+/// REST, which is a bucket of its own. A scripted gh answers every <c>pr ...</c> and <c>api graphql</c> call with the limit and the REST
+/// endpoints from the recordings under Fixtures/gh; no gh runs.
+/// </summary>
+public sealed class RestFallbackReadTests
+{
+    private const string Limit = "GraphQL: API rate limit already exceeded for user ID 1.";
+
+    private const string Held = "GraphQL: API rate limit already exceeded; pilot asks GitHub nothing more until 2026-11-30 20:00Z";
+
+    private const string Head = "25a3feffa49762fd6ccf9fba770b2cdabe6de79c";
+
+    private static readonly DateTimeOffset GraphQlReset = DateTimeOffset.FromUnixTimeSeconds(1_900_000_000);
+
+    private static readonly DateTimeOffset CoreReset = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+
+    /// <summary>A gh whose GraphQL answers <paramref name="graphQl"/> and whose REST answers come from the recordings (<paramref name="pull"/> for a PR, <paramref name="runs"/> for check runs).</summary>
+    private sealed class Script(string graphQl = Limit, string pull = "open", string runs = "red", string status = "red", string? restRefused = null, string? restFails = null)
+    {
+        public List<IReadOnlyList<string>> Calls { get; } = [];
+
+        public IEnumerable<IReadOnlyList<string>> Rest => Calls.Where(c => c is ["api", var path, ..] && (path.Contains("/pulls", StringComparison.Ordinal) || path.Contains("/commits/", StringComparison.Ordinal)));
+
+        public GhCli Gh => new()
+        {
+            Runner = (args, _, _) =>
+            {
+                Calls.Add(args);
+                return Task.FromResult(Answer(args));
+            },
+            Delay = (_, _) => Task.CompletedTask,
+        };
+
+        private (int, string, string) Answer(IReadOnlyList<string> args)
+        {
+            if (args is ["pr", ..] or ["api", "graphql", ..])
+            {
+                return (1, "", graphQl);
+            }
+            if (args is ["api", "rate_limit", ..])
+            {
+                return (0, "1900000000\t1800000000\n", "");
+            }
+            if (args is ["api", var path, ..])
+            {
+                if (restRefused is not null)
+                {
+                    return (1, "", restRefused);
+                }
+                if (restFails is not null)
+                {
+                    return (1, "", restFails);
+                }
+                if (path.Contains("/pulls?head=", StringComparison.Ordinal))
+                {
+                    return (0, GhRecordingTests.Recording("rest-pull-request-list", "merged"), "");
+                }
+                if (path.Contains("/pulls/", StringComparison.Ordinal))
+                {
+                    return (0, GhRecordingTests.Recording("rest-pull-request", pull).Replace("\"sha\":\"4613281f1bcb4967232574ed4df0a6e2773488b6\"", $"\"sha\":\"{Head}\"", StringComparison.Ordinal), "");
+                }
+                if (path.Contains("/check-runs", StringComparison.Ordinal))
+                {
+                    return (0, GhRecordingTests.Recording("rest-check-runs", runs), "");
+                }
+                if (path.Contains("/status", StringComparison.Ordinal))
+                {
+                    return (0, GhRecordingTests.Recording("rest-commit-status", status), "");
+                }
+            }
+            if (args is ["run", "rerun", ..])
+            {
+                return (0, "", "");
+            }
+            if (args is ["run", "view", _, "--log-failed"])
+            {
+                return (0, "the failed log", "");
+            }
+            if (args is ["run", "view", _, "--json", ..])
+            {
+                return (0, """{"url":"https://github.com/SharpAstro/pilot/actions/runs/46160107966","jobs":[{"name":"gate","conclusion":"failure"}],"workflowName":"dotnet"}""", "");
+            }
+            throw new InvalidOperationException($"unscripted gh call: {string.Join(' ', args)}");
+        }
+    }
+
+    [Theory]
+    [InlineData(Limit)]
+    [InlineData(Held)]
+    [InlineData("You have exceeded a secondary rate limit")]
+    public async Task TheBranchReadAnswersOverRestWhileGraphQlIsRefused(string said)
+    {
+        var script = new Script(said, pull: "merged");
+        var pr = await script.Gh.PullRequestAsync("repo", "flight/pil1461", CancellationToken.None);
+        pr.ShouldNotBeNull();
+        pr.Number.ShouldBe(1496);
+        pr.State.ShouldBe("MERGED");
+        pr.MergeCommit.ShouldBe("957d5d4a254d57740ed2fb343d8041536237d474");
+        pr.MergedAt.ShouldNotBeNull();
+        pr.Base.ShouldBe("main");
+        script.Calls.ShouldContain(c => c.Count == 2 && c[0] == "api" && c[1] == "repos/{owner}/{repo}/pulls?head={owner}:flight%2Fpil1461&state=all&per_page=100");
+    }
+
+    [Theory]
+    [InlineData("open", "OPEN", "MERGEABLE")]
+    [InlineData("merged", "MERGED", "UNKNOWN")]
+    [InlineData("closed", "CLOSED", "CONFLICTING")]
+    public async Task TheBranchReadSaysOpenMergedAndClosedWithItsMergeability(string recording, string state, string mergeable)
+    {
+        var script = new Script(pull: recording);
+        var pr = (await script.Gh.PullRequestAsync("repo", "flight/pil1461", CancellationToken.None)).ShouldNotBeNull();
+        pr.State.ShouldBe(state);
+        pr.Mergeable.ShouldBe(mergeable);
+        pr.Draft.ShouldBeFalse();
+        pr.Rebaseable.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("open", "OPEN", "MERGEABLE", "main", "pilot node: SE1")]
+    [InlineData("merged", "MERGED", "UNKNOWN", "main", "pilot: queued")]
+    [InlineData("closed", "CLOSED", "CONFLICTING", "main", null)]
+    public async Task TheReadByNumberAnswersOverRestWithStateHeadUrlMergeabilityBaseAndLabels(string recording, string state, string mergeable, string baseRef, string? label)
+    {
+        var script = new Script(Held, pull: recording);
+        var pr = await script.Gh.PullRequestOfAsync("SharpAstro/pilot", 1482, CancellationToken.None);
+        pr.State.ShouldBe(state);
+        pr.Mergeable.ShouldBe(mergeable);
+        pr.Base.ShouldBe(baseRef);
+        pr.Head.Length.ShouldBe(40);
+        pr.Url.ShouldStartWith("https://github.com/SharpAstro/pilot/pull/");
+        pr.Draft.ShouldBeFalse();
+        (pr.Labels ?? []).FirstOrDefault().ShouldBe(label);
+        script.Calls.ShouldContain(c => c.Count == 2 && c[1] == "repos/SharpAstro/pilot/pulls/1482");
+    }
+
+    [Fact]
+    public async Task AFailedCheckRunReadsFailingWithItsNameAndNoCheckIsUnreadOverRest()
+    {
+        var script = new Script();
+        var summary = (await script.Gh.ChecksSummaryAsync("repo", 1451, CancellationToken.None)).ShouldNotBeNull();
+        summary.Status.ShouldBe(ChoiceStatus.Failing);
+        summary.FailedName.ShouldBe("gate");
+        summary.FailedLink.ShouldBe("https://github.com/SharpAstro/pilot/actions/runs/46160107966/job/141028731948");
+        summary.Total.ShouldBe(12);
+        summary.Done.ShouldBe(12);
+        (await script.Gh.ChecksAsync("repo", 1451, CancellationToken.None)).ShouldBe(ChoiceStatus.Failing);
+        script.Calls.ShouldContain(c => c.Count == 2 && c[1] == $"repos/{{owner}}/{{repo}}/commits/{Head}/check-runs?per_page=100");
+        script.Calls.ShouldContain(c => c.Count == 2 && c[1] == $"repos/{{owner}}/{{repo}}/commits/{Head}/status");
+    }
+
+    [Fact]
+    public async Task AGreenHeadReadsPassingAndARunNotCompletedReadsPending()
+    {
+        (await new Script(runs: "green", status: "green").Gh.ChecksAsync("repo", 1496, CancellationToken.None)).ShouldBe(ChoiceStatus.Passing);
+        var pending = new Script(runs: "green", status: "green").Gh;
+        var running = new GhCli
+        {
+            Runner = async (args, cwd, token) => args is ["api", var path, ..] && path.Contains("/check-runs", StringComparison.Ordinal)
+                ? (0, (await pending.Runner!(args, cwd, token)).Output.Replace("\"status\":\"completed\",\"conclusion\":\"success\"", "\"status\":\"in_progress\",\"conclusion\":null", StringComparison.Ordinal), "")
+                : await pending.Runner!(args, cwd, token),
+        };
+        (await running.ChecksAsync("repo", 1496, CancellationToken.None)).ShouldBe(ChoiceStatus.Pending);
+    }
+
+    [Fact]
+    public async Task TheFailedChecksAreListedWithTheirRunAndJobIdsOverRest()
+    {
+        var failed = await new Script().Gh.FailedChecksAsync("repo", 1451, CancellationToken.None);
+        failed.Select(f => (f.Name, f.RunId, f.JobId)).ShouldBe(
+        [
+            ("gate", 46160107966L, 141028731948L),
+            ("slow (ubuntu-latest, all)", 46160107966L, 141025377391L),
+        ]);
+    }
+
+    [Fact]
+    public async Task TheRerunAndTheFailedRunReadTheFailedChecksOverRestToo()
+    {
+        var script = new Script();
+        (await script.Gh.RerunFailedChecksAsync("repo", 1451, CancellationToken.None)).ShouldBe(1);
+        script.Calls.ShouldContain(c => c.SequenceEqual(new[] { "run", "rerun", "46160107966", "--failed" }));
+        var run = (await new Script().Gh.FailedRunAsync("repo", 1451, mergeGroup: false, CancellationToken.None)).ShouldNotBeNull();
+        run.Id.ShouldBe(46160107966L);
+        run.Log.ShouldBe("the failed log");
+    }
+
+    [Fact]
+    public async Task AGhAnsweringGraphQlIsAskedNothingOverRest()
+    {
+        var calls = new List<IReadOnlyList<string>>();
+        var gh = new GhCli
+        {
+            Runner = (args, _, _) =>
+            {
+                calls.Add(args);
+                return Task.FromResult(args switch
+                {
+                    ["pr", "view", ..] => (0, GhRecordingTests.Recording("pull-request-by-branch", "merged"), ""),
+                    ["pr", "checks", ..] => (0, GhRecordingTests.Recording("checks", "failed"), ""),
+                    _ => throw new InvalidOperationException($"unscripted gh call: {string.Join(' ', args)}"),
+                });
+            },
+        };
+        (await gh.PullRequestAsync("repo", "flight/x", CancellationToken.None)).ShouldNotBeNull().State.ShouldBe("MERGED");
+        (await gh.ChecksAsync("repo", 1, CancellationToken.None)).ShouldBe(ChoiceStatus.Failing);
+        (await gh.FailedChecksAsync("repo", 1, CancellationToken.None)).ShouldNotBeEmpty();
+        calls.ShouldAllBe(c => c[0] == "pr");
+    }
+
+    [Fact]
+    public async Task AnotherGraphQlFailureIsNotAskedOverRest()
+    {
+        var script = new Script("HTTP 404: Not Found");
+        var ex = await Should.ThrowAsync<FlightException>(() => script.Gh.PullRequestOfAsync("o/r", 5, CancellationToken.None));
+        ex.ShouldNotBeOfType<RateLimitedException>();
+        script.Rest.ShouldBeEmpty();
+        (await script.Gh.ChecksSummaryAsync("repo", 5, CancellationToken.None)).ShouldBe(ChecksSummary.Unread);
+        script.Rest.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(Limit)]
+    [InlineData("You have exceeded a secondary rate limit")]
+    public async Task RestRefusedTooFailsAsTheReadersFailTodayWithTheEarlierReset(string restSaid)
+    {
+        var script = new Script(restRefused: restSaid);
+        var byBranch = await Should.ThrowAsync<RateLimitedException>(() => script.Gh.PullRequestAsync("repo", "flight/x", CancellationToken.None));
+        byBranch.Message.ShouldBe($"gh could not read flight/x's PR: {Limit}");
+        var byNumber = await Should.ThrowAsync<RateLimitedException>(() => script.Gh.PullRequestOfAsync("o/r", 5, CancellationToken.None));
+        byNumber.Message.ShouldBe($"gh could not read o/r#5: {Limit}");
+        // GraphQL comes back at 1_900_000_000 and core at 1_800_000_000: either route answers again at the earlier.
+        CoreReset.ShouldBeLessThan(GraphQlReset);
+        byNumber.ResetAt.ShouldBe(CoreReset);
+        byBranch.ResetAt.ShouldBe(CoreReset);
+        (await script.Gh.ChecksSummaryAsync("repo", 5, CancellationToken.None)).ShouldBe(ChecksSummary.Unread);
+        (await script.Gh.FailedChecksAsync("repo", 5, CancellationToken.None)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RestFailingForAnotherReasonSaysWhatItSaid()
+    {
+        var script = new Script(restFails: "HTTP 404: Not Found");
+        var ex = await Should.ThrowAsync<FlightException>(() => script.Gh.PullRequestOfAsync("o/r", 5, CancellationToken.None));
+        ex.ShouldNotBeOfType<RateLimitedException>();
+        ex.Message.ShouldContain("HTTP 404");
+    }
+}

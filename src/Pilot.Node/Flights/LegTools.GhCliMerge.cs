@@ -14,7 +14,7 @@ public sealed partial class GhCli
 
     private const int MergeAttempts = 4;
 
-    private async Task<(int Exit, string Output, string Error)> GhAsync(IReadOnlyList<string> args, string repoPath, CancellationToken cancellationToken)
+    private async Task<(int Exit, string Output, string Error)> GhAsync(IReadOnlyList<string> args, string repoPath, CancellationToken cancellationToken, [System.Runtime.CompilerServices.CallerMemberName] string? caller = null)
     {
         if (Runner is { } run)
         {
@@ -22,7 +22,7 @@ public sealed partial class GhCli
         }
         try
         {
-            return await RunAsync(args, repoPath, cancellationToken);
+            return await RunAsync(args, repoPath, cancellationToken, caller: caller);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -189,7 +189,7 @@ public sealed partial class GhCli
         {
             return known.Rebases;
         }
-        var (rulesExit, rules, _) = await RunAsync(["api", $"repos/{{owner}}/{{repo}}/rules/branches/{branch}"], repoPath, cancellationToken);
+        var (rulesExit, rules, _) = await GhAsync(["api", $"repos/{{owner}}/{{repo}}/rules/branches/{branch}"], repoPath, cancellationToken);
         var allowed = await AllowedMergeMethodsAsync(repoPath, cancellationToken);
         var rebases = MergeMethods.Rebases(rulesExit == 0 ? ParseMergeQueueMethod(rules) : null, allowed);
         // An answer GitHub did not give is no answer: not kept.
@@ -224,7 +224,7 @@ public sealed partial class GhCli
 
     public async Task<string?> MergeQueueMethodAsync(string repoPath, string branch, CancellationToken cancellationToken)
     {
-        var (exit, rules, _) = await RunAsync(["api", $"repos/{{owner}}/{{repo}}/rules/branches/{branch}"], repoPath, cancellationToken);
+        var (exit, rules, _) = await GhAsync(["api", $"repos/{{owner}}/{{repo}}/rules/branches/{branch}"], repoPath, cancellationToken);
         return exit == 0 ? ParseMergeQueueMethod(rules) : null;
     }
 
@@ -362,7 +362,7 @@ public sealed partial class GhCli
 
     public async Task<MergeQueueState?> MergeQueueAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
-        var (exit, output, _) = await RunAsync(
+        var (exit, output, _) = await GhAsync(
             ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", $"number={number.ToString(System.Globalization.CultureInfo.InvariantCulture)}", "-f", $"query={QueueStateQuery}"],
             repoPath, cancellationToken);
         return exit == 0 ? ParseMergeQueue(output) : null;

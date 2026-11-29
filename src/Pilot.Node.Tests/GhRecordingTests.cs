@@ -223,4 +223,147 @@ public sealed class GhRecordingTests
         var state = GhCli.ParseMergeQueue(json).ShouldNotBeNull();
         state.Queued.ShouldBe(queued);
     }
+
+    [Fact]
+    public void AnOpenPullRequestOverRestIsMergeableWithItsHeadBaseAndLabelsAndNoMergeCommit()
+    {
+        var pr = GhCli.ParseRestPullRequest(Recording("rest-pull-request", "open"));
+        pr.Number.ShouldBe(1482);
+        pr.State.ShouldBe("OPEN");
+        pr.Head.ShouldBe("4613281f1bcb4967232574ed4df0a6e2773488b6");
+        pr.Url.ShouldBe("https://github.com/SharpAstro/pilot/pull/1482");
+        pr.Mergeable.ShouldBe("MERGEABLE");
+        pr.Base.ShouldBe("main");
+        pr.Draft.ShouldBeFalse();
+        pr.Labels.ShouldBe(["pilot node: SE1"]);
+        // REST's merge_commit_sha of an open PR is its test merge: GraphQL's mergeCommit is never set before the merge.
+        pr.MergeCommit.ShouldBe("");
+        pr.MergedAt.ShouldBeNull();
+        pr.Author.ShouldBe("sebgod");
+        pr.HeadRef.ShouldBe("flight/pil1396");
+        pr.Title.ShouldStartWith("PIL1396");
+        pr.Fork.ShouldBeFalse();
+        pr.Rebaseable.ShouldBeNull();
+    }
+
+    [Fact]
+    public void AMergedPullRequestOverRestIsMergedWithItsMergeCommitAndUnknownMergeability()
+    {
+        var pr = GhCli.ParseRestPullRequest(Recording("rest-pull-request", "merged"));
+        pr.State.ShouldBe("MERGED");
+        pr.MergeCommit.ShouldBe("957d5d4a254d57740ed2fb343d8041536237d474");
+        pr.MergedAt.ShouldBe(DateTimeOffset.Parse("2026-11-29T17:57:38Z", System.Globalization.CultureInfo.InvariantCulture));
+        pr.Mergeable.ShouldBe("UNKNOWN");
+    }
+
+    [Fact]
+    public void AClosedPullRequestOverRestIsClosedAndAConflictIsConflicting()
+    {
+        var pr = GhCli.ParseRestPullRequest(Recording("rest-pull-request", "closed"));
+        pr.State.ShouldBe("CLOSED");
+        pr.MergedAt.ShouldBeNull();
+        pr.MergeCommit.ShouldBe("");
+        pr.Mergeable.ShouldBe("CONFLICTING");
+    }
+
+    [Fact]
+    public void ADirtyMergeableStateIsConflictingWhateverMergeableSays()
+    {
+        var unknown = Recording("rest-pull-request", "open").Replace("\"mergeable\":true", "\"mergeable\":null", StringComparison.Ordinal);
+        GhCli.ParseRestPullRequest(unknown).Mergeable.ShouldBe("UNKNOWN");
+        GhCli.ParseRestPullRequest(unknown.Replace("\"blocked\"", "\"dirty\"", StringComparison.Ordinal)).Mergeable.ShouldBe("CONFLICTING");
+    }
+
+    [Fact]
+    public void AHeadFromAnotherRepoOrOneThatIsGoneIsAFork()
+    {
+        var json = Recording("rest-pull-request", "open");
+        const string headRepo = "\"repo\":{\"full_name\":\"SharpAstro/pilot\"}},\"base\"";
+        json.ShouldContain(headRepo);
+        GhCli.ParseRestPullRequest(json.Replace(headRepo, "\"repo\":{\"full_name\":\"some-user/pilot\"}},\"base\"", StringComparison.Ordinal)).Fork.ShouldBeTrue();
+        GhCli.ParseRestPullRequest(json.Replace(headRepo, "\"repo\":null},\"base\"", StringComparison.Ordinal)).Fork.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void TheListOfABranchGivesItsPullRequestAndNoneGivesNull()
+    {
+        var pr = GhCli.ParseRestPullRequestList(Recording("rest-pull-request-list", "merged")).ShouldNotBeNull();
+        pr.Number.ShouldBe(1496);
+        pr.State.ShouldBe("MERGED");
+        pr.Head.ShouldBe("a0d1a2f58561a9e058c5f32b0902fe25a5509924");
+        pr.Labels.ShouldBe(["pilot: queued", "pilot node: DE1"]);
+        GhCli.ParseRestPullRequestList(Recording("rest-pull-request-list", "none")).ShouldBeNull();
+    }
+
+    [Fact]
+    public void AnOpenPullRequestOfTheBranchComesBeforeANewerClosedOneAndElseTheNewestWins()
+    {
+        var open = Recording("rest-pull-request", "open").Trim();
+        var closed = Recording("rest-pull-request", "closed").Trim().Replace("\"number\":833", "\"number\":2000", StringComparison.Ordinal);
+        GhCli.ParseRestPullRequestList($"[{closed},{open}]").ShouldNotBeNull().Number.ShouldBe(1482);
+        var older = closed.Replace("\"number\":2000", "\"number\":7", StringComparison.Ordinal);
+        GhCli.ParseRestPullRequestList($"[{older},{closed}]").ShouldNotBeNull().Number.ShouldBe(2000);
+    }
+
+    [Fact]
+    public void AGreenHeadsRestChecksAreAllPassOrSkippingAndTheStatusIsOneOfThem()
+    {
+        var json = GhCli.ParseRestChecks(Recording("rest-check-runs", "green"), Recording("rest-commit-status", "green"));
+        var summary = GhCli.ParseChecks(json).ShouldNotBeNull();
+        summary.Status.ShouldBe(Pilot.Contracts.ChoiceStatus.Passing);
+        summary.FailedName.ShouldBeNull();
+        GhCli.ParseFailedChecks(json).ShouldBeEmpty();
+        json.ShouldContain("\"name\":\"pilot/review\"");
+    }
+
+    [Fact]
+    public void ARedHeadsRestChecksReadFailingAndListTheFailedOnesWithRunAndJobIds()
+    {
+        var json = GhCli.ParseRestChecks(Recording("rest-check-runs", "red"), Recording("rest-commit-status", "red"));
+        var summary = GhCli.ParseChecks(json).ShouldNotBeNull();
+        summary.Status.ShouldBe(Pilot.Contracts.ChoiceStatus.Failing);
+        summary.FailedName.ShouldBe("gate");
+        var failed = GhCli.ParseFailedChecks(json);
+        failed.Select(f => f.Name).ShouldBe(["gate", "slow (ubuntu-latest, all)"]);
+        failed.ShouldAllBe(f => f.RunId == 46160107966);
+        failed.Select(f => f.JobId).ShouldBe([141028731948L, 141025377391L]);
+        GhCli.FailedRuns(json).ShouldBe(["46160107966"]);
+    }
+
+    [Theory]
+    [InlineData("completed", "success", "pass")]
+    [InlineData("completed", "failure", "fail")]
+    [InlineData("completed", "timed_out", "fail")]
+    [InlineData("completed", "action_required", "fail")]
+    [InlineData("completed", "startup_failure", "fail")]
+    [InlineData("completed", "cancelled", "cancel")]
+    [InlineData("completed", "skipped", "skipping")]
+    [InlineData("completed", "neutral", "skipping")]
+    [InlineData("in_progress", null, "pending")]
+    [InlineData("queued", null, "pending")]
+    public void ACheckRunIsBucketedByItsConclusionAndARunNotCompletedIsPending(string status, string? conclusion, string bucket)
+    {
+        var run = $$"""{"check_runs":[{"id":1,"name":"x","status":"{{status}}","conclusion":{{(conclusion is null ? "null" : $"\"{conclusion}\"")}},"html_url":"https://github.com/o/r/actions/runs/5/job/6"}]}""";
+        GhCli.ParseRestChecks(run, """{"statuses":[]}""").ShouldContain($"\"bucket\":\"{bucket}\"");
+    }
+
+    [Theory]
+    [InlineData("success", "pass")]
+    [InlineData("failure", "fail")]
+    [InlineData("error", "fail")]
+    [InlineData("pending", "pending")]
+    public void ACommitStatusIsBucketedByItsStateAndKeepsItsTarget(string state, string bucket)
+    {
+        var json = GhCli.ParseRestChecks("""{"check_runs":[]}""", $$"""{"statuses":[{"context":"c","state":"{{state}}","target_url":"https://ci/1"}]}""");
+        json.ShouldBe($$"""[{"bucket":"{{bucket}}","name":"c","link":"https://ci/1"}]""");
+    }
+
+    [Fact]
+    public void OnlyTheLatestRunOfANameCountsAndNoChecksIsNoSummary()
+    {
+        const string runs = """{"check_runs":[{"id":9,"name":"build","status":"completed","conclusion":"success","html_url":"https://github.com/o/r/actions/runs/2/job/9"},{"id":3,"name":"build","status":"completed","conclusion":"failure","html_url":"https://github.com/o/r/actions/runs/1/job/3"}]}""";
+        GhCli.ParseChecks(GhCli.ParseRestChecks(runs, """{"statuses":[]}""")).ShouldNotBeNull().Status.ShouldBe(Pilot.Contracts.ChoiceStatus.Passing);
+        GhCli.ParseChecks(GhCli.ParseRestChecks("""{"check_runs":[]}""", """{"statuses":[]}""")).ShouldBeNull();
+        GhCli.ParseChecks(GhCli.ParseRestChecks("not json", "{}")).ShouldBe(Pilot.Contracts.ChecksSummary.Unread);
+    }
 }
