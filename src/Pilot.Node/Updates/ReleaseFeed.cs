@@ -216,8 +216,11 @@ public sealed class GhReleaseFeed(string repo, string gh = "gh", UpdateChannel c
 
     /// <summary>The gh arguments that read when the REST core limit resets, as epoch seconds. <c>gh api</c> prints a REST
     /// refusal with no reset time (it is only in the <c>x-ratelimit-reset</c> header), and GitHub does not count a
-    /// <c>rate_limit</c> read against the limit.</summary>
-    public static IReadOnlyList<string> CoreResetArgs { get; } = ["api", "rate_limit", "--jq", ".resources.core.reset"];
+    /// <c>rate_limit</c> read against the limit. It answers only while the core points are spent: the reset is the end of
+    /// the hourly window whether or not they are, so a secondary refusal (points left) gets no answer and keeps the
+    /// updater's short hold (<c>GhBudget.UnknownReset</c>) instead of waiting up to an hour.</summary>
+    public static IReadOnlyList<string> CoreResetArgs { get; } =
+        ["api", "rate_limit", "--jq", "if .resources.core.remaining == 0 then .resources.core.reset else empty end"];
 
     // The reset CoreResetArgs answered, in epoch seconds ("1764424800"); null when there is no such answer.
     private static DateTimeOffset? ResetAtEpoch(string? answer)

@@ -585,14 +585,25 @@ public sealed class UpdateTests : IDisposable
             }
         };
 
-        await updater.StartAsync(stop.Token);
-        await updater.ExecuteTask.ShouldNotBeNull().WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        try
+        {
+            await updater.StartAsync(stop.Token);
+            await updater.ExecuteTask.ShouldNotBeNull().WaitAsync(TimeSpan.FromSeconds(5), Ct);
 
-        feed.Downloads.ShouldBe(2);
-        clock.Delays.ShouldBe(new[] { updater.FirstCheckAfter, reset });
-        (clock.Now - start).ShouldBeLessThan(updater.CheckEvery);
-        state.Cards(openOnly: true).ShouldNotContain(c => c.Bin == CardBin.ForYou && c.Kind == NodeUpdater.Kind);
-        ReleaseInstall.ReadMarker(_install).ShouldNotBeNull().Version.ShouldBe("2.0.2");
+            feed.Downloads.ShouldBe(2);
+            clock.Delays.ShouldBe(new[] { updater.FirstCheckAfter, reset });
+            (clock.Now - start).ShouldBeLessThan(updater.CheckEvery);
+            state.Cards(openOnly: true).ShouldNotContain(c => c.Bin == CardBin.ForYou && c.Kind == NodeUpdater.Kind);
+            ReleaseInstall.ReadMarker(_install).ShouldNotBeNull().Version.ShouldBe("2.0.2");
+        }
+        finally
+        {
+            // The loop ends with its owner on every path: a failed assertion or a timed-out wait must not leave it running
+            // on a clock whose timers cost no wall clock.
+            await stop.CancelAsync();
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await updater.StopAsync(deadline.Token);
+        }
     }
 
     [Fact]
@@ -611,7 +622,10 @@ public sealed class UpdateTests : IDisposable
         garbled.ShouldBeOfType<ReleaseRateLimitedException>().ResetAt.ShouldBeNull();
         // A time the refusal names itself wins over the read.
         named.ShouldBeOfType<ReleaseRateLimitedException>().ResetAt.ShouldBe(new DateTimeOffset(2026, 11, 29, 12, 30, 0, TimeSpan.Zero));
-        GhReleaseFeed.CoreResetArgs.ShouldBe(new[] { "api", "rate_limit", "--jq", ".resources.core.reset" });
+        // A secondary refusal leaves core points, so the read answers nothing (jq's empty) and the short hold stands.
+        var secondary = GhReleaseFeed.DownloadFailure("pilot.zip", "You have exceeded a secondary rate limit. (HTTP 403)", "");
+        secondary.ShouldBeOfType<ReleaseRateLimitedException>().ResetAt.ShouldBeNull();
+        GhReleaseFeed.CoreResetArgs.ShouldBe(new[] { "api", "rate_limit", "--jq", "if .resources.core.remaining == 0 then .resources.core.reset else empty end" });
         Pilot.Node.Flights.GhBudget.Spends([.. GhReleaseFeed.CoreResetArgs]).ShouldBeFalse();
     }
 
@@ -623,10 +637,13 @@ public sealed class UpdateTests : IDisposable
     }
 
     // A clock whose timers fire at once and move it by their due time: a Task.Delay costs no wall clock and is recorded.
+    // A loop on it has no real wait, so it refuses a timer past MaxTimers: a runaway loop ends in a failed test, not a spin.
     private sealed class FiringClock(DateTimeOffset start) : TimeProvider
     {
+        private const int MaxTimers = 20;
         private readonly System.Collections.Concurrent.ConcurrentQueue<TimeSpan> _delays = new();
         private long _ticks = start.UtcTicks;
+        private int _timers;
 
         public DateTimeOffset Now => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
 
@@ -637,6 +654,11 @@ public sealed class UpdateTests : IDisposable
         // Task.Delay(.., TimeProvider, ..) hands its due time to CreateTimer, so the timer fires from there.
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
+            if (Interlocked.Increment(ref _timers) > MaxTimers)
+            {
+                // Thrown out of the loop's Task.Delay, it faults the loop, so the test's wait fails at once with this.
+                throw new InvalidOperationException($"FiringClock: more than {MaxTimers} timers; the loop under test runs away");
+            }
             var timer = new Timer(this, callback, state);
             timer.Change(dueTime, period);
             return timer;
