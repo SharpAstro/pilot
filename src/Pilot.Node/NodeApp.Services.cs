@@ -290,8 +290,7 @@ public static partial class NodeApp
             var models = services.GetRequiredService<RoleModels>();
             var watch = new PullRequestWatch(services.GetRequiredService<NodeState>(), services.GetRequiredService<RepoCatalog>(), services.GetRequiredService<IGitHub>(), services.GetRequiredService<TimeProvider>())
             {
-                Budget = NodeTraffic.Shared.GhBudget,
-                Views = services.GetRequiredService<PageViews>(),
+                Budget = NodeTraffic.Shared.GhBudget, Views = services.GetRequiredService<PageViews>(),
                 Machine = options.Machine,
                 Fleet = services.GetRequiredService<FlightCommander>().Fleet,
                 Held = services.GetRequiredService<PeerPullRequests>(),

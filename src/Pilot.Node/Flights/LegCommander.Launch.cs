@@ -401,6 +401,7 @@ public sealed partial class LegCommander
     // What each flight's issue was last read for by PrimeAsync: the step (or planner ask) and the issue's UpdatedAt the repo sweep had then.
     // Lock-free: one writer per flight code at a time in practice, and a lost update only costs one extra read.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _primed = new(StringComparer.OrdinalIgnoreCase);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _primedAt = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The node's own write to a flight's issue (a hold or its label): the next prime reads again instead of trusting the kept read.</summary>
     internal void ForgetPrime(string code) => _primed.TryRemove(code, out _);
@@ -412,9 +413,8 @@ public sealed partial class LegCommander
     {
         // The repo sweep's read of the issue (its UpdatedAt) is what tells this node the issue changed, at no GitHub cost of its own.
         var seen = state.Issues().FirstOrDefault(i => i.Number == flight.Issue && string.Equals(i.Repo, flight.Repo, StringComparison.OrdinalIgnoreCase))?.UpdatedAt;
-        // The node's own Priority writes (which leave updatedAt alone) and a bound of PrimeMaxAge (a board edit in GitHub) read the issue again too.
-        var bucket = time.GetUtcNow().Ticks / PrimeMaxAge.Ticks;
-        return $"{step}|{seen?.UtcTicks}|{state.PriorityWrites(flight.Repo, flight.Issue)}|{bucket}";
+        // The node's own Priority writes (which leave updatedAt alone) read the issue again too; the age bound is checked in PrimeAsync.
+        return $"{step}|{seen?.UtcTicks}|{state.PriorityWrites(flight.Repo, flight.Issue)}";
     }
 
     /// <summary>
@@ -425,7 +425,8 @@ public sealed partial class LegCommander
     internal async Task PrimeAsync(FlightRow flight, CancellationToken cancellationToken, string? step = null)
     {
         var key = step is null ? null : PrimeKey(flight, step);
-        if (key is not null && _primed.TryGetValue(flight.Code, out var last) && last == key)
+        if (key is not null && _primed.TryGetValue(flight.Code, out var last) && last == key
+            && _primedAt.TryGetValue(flight.Code, out var at) && time.GetUtcNow() - at < PrimeMaxAge)
         {
             return;
         }
@@ -455,6 +456,7 @@ public sealed partial class LegCommander
                 if (key is not null)
                 {
                     _primed[flight.Code] = key;
+                    _primedAt[flight.Code] = time.GetUtcNow();
                 }
                 else
                 {
