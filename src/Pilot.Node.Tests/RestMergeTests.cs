@@ -210,6 +210,24 @@ public sealed class RestMergeTests
         failed.Message.ShouldContain("Could not resolve");
     }
 
+    /// <summary>A reviewed hand PR on a queue-less base, merged by the node with every GraphQL call refused.</summary>
+    [Trait("Category", "Slow")]
+    public sealed class HandPr : PrReviewTestsBase
+    {
+        [Fact]
+        public async Task AReviewedGreenHandPrMergesOverRestWithAHandledLineAndNoRefusalCard()
+        {
+            _reviews.Models = new RoleModels(new NodeSettings { MergeMethod = "squash" });
+            _github.RefuseGraphQl();
+            await ReviewedWidget("comment", queue: false);
+
+            _github.Merged.ShouldBe([(7, _widgetHead, "squash")]);
+            _github.GhCalls.Count(c => c is ["api", "-X", "PUT", ..]).ShouldBe(1);
+            _state.Cards().ShouldContain(c => c.Kind == PrReviews.QueuedKind && c.Bin == CardBin.Handled && c.Title.Contains("Merged acme/widget#7"));
+            _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.MergeKind);
+        }
+    }
+
     /// <summary>A passed flight on a queue-less base, merged by the node's look with every GraphQL call refused.</summary>
     public sealed class Flight : ReviewTestsBase
     {
