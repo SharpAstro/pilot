@@ -75,7 +75,7 @@ public sealed partial class PrReviews
         state.PutPrReview(review with { QueueNote = note });
         _pausedUntil[Verbs.PrTarget(review.Repo, review.Number)] = until ?? now + GhBudget.UnknownReset;
         var subject = Verbs.PrTarget(review.Repo, review.Number);
-        state.RaiseCard(CardBin.Handled, QueuedKind, subject, $"{review.Repo}#{review.Number} waits for GitHub's rate limit; the node merges it after the reset {when}",
+        state.RaiseCard(CardBin.Handled, QueuedKind, subject, $"{review.Repo}#{review.Number} merges after GitHub's limit resets {when}",
             "Reviewed and green; GitHub refuses the node's calls until then, so nothing was refused of the PR itself.", link: review.Url, cause: $"rate-limit {review.Head} {when}");
     }
 }
