@@ -25,13 +25,16 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
         public IReadOnlyList<string> NotCountedNames { get; init; } = [];
     }
 
+    /// <summary>A machine prefix is letters then digits (DE1, SE2, LE1); a host label like <c>pilot</c> in <c>pilot.lan</c> is not one and must not match a repo or role word.</summary>
+    private static readonly System.Text.RegularExpressions.Regex MachinePrefixShape = new("^[A-Za-z]+[0-9]+$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
     /// <summary>The names a peer goes by: its grant key (the machine name, or the address of an old grant with no name) and, for a DNS host like <c>DE1.local:47731</c>, its first label <c>DE1</c>, which is the machine prefix a lease label says only when the host is named by it. An address keyed by IP has no prefix to learn from a node that never answered, so a lease label does not match it.</summary>
     public static IEnumerable<string> NamesOf(string peerName)
     {
         yield return peerName;
         var host = peerName.Split(':', 2)[0];
         var label = host.Split('.', 2)[0];
-        if (label.Length > 0 && label != peerName && label.Any(char.IsLetter))
+        if (label != peerName && MachinePrefixShape.IsMatch(label))
         {
             yield return label;
         }

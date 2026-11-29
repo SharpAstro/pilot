@@ -11,6 +11,7 @@ public sealed class AdmissionNoteTests
     [InlineData("LE1", "LE1")]
     [InlineData("DE1.local:47731", "DE1.local:47731,DE1")]
     [InlineData("192.168.1.5:47731", "192.168.1.5:47731")]
+    [InlineData("pilot.lan:47731", "pilot.lan:47731")]
     public void APeerGoesByItsGrantKeyAndItsMachinePrefix(string peer, string names)
         => FleetAdmission.NamesOf(peer).ShouldBe(names.Split(','));
 
@@ -21,6 +22,10 @@ public sealed class AdmissionNoteTests
     [Fact]
     public void AWaitBehindASilentPeerKeepsTheNoteThroughBehindAlone()
         => AdmissionGate.Concerns(new AdmissionDecision.Wait("waiting for the repo tianwen", "TIA2 on LE1"), ["LE1"]).ShouldBeTrue();
+
+    [Fact]
+    public void AWaitForARepoNamedLikeASilentPeersHostLabelDropsTheNote()
+        => AdmissionGate.Concerns(new AdmissionDecision.Wait("waiting for the repo pilot: PIL1 holds it (a leg is flying)", "PIL1"), [.. FleetAdmission.NamesOf("pilot.lan:47731")]).ShouldBeFalse();
 
     [Fact]
     public void AWaitForMemoryOrAReviewSlotDropsTheNote()

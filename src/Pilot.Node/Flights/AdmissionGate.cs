@@ -205,10 +205,9 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
         var input = Input(flight?.Code, ignoring, view);
         var decision = Admission.Decide(input, new AdmissionRequest(role, model, machine, flight?.Code));
         var note = FleetAdmission.Note(view);
-        List<string> silent = [.. view.NotCountedNames];
         if (decision is AdmissionDecision.Wait)
         {
-            return Noted(decision, note, silent);
+            return Noted(decision, note, view.NotCountedNames);
         }
         // Peers known but silent still count through the leases they hold here, until those expire.
         if (view.Known > 0 && input.OpusCap > 0 && Admission.IsOpus(model))
@@ -237,10 +236,10 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
             }
             if (refused is not null)
             {
-                return Noted(refused, note, silent);
+                return Noted(refused, note, view.NotCountedNames);
             }
         }
-        return Noted(decision, note, silent);
+        return Noted(decision, note, view.NotCountedNames);
     }
 
     private static string FirstLine(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "no reason given";
