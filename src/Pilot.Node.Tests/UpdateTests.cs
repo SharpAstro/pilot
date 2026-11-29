@@ -487,12 +487,100 @@ public sealed class UpdateTests : IDisposable
         ReleaseInstall.ReadMarker(_install).ShouldNotBeNull().Version.ShouldBe("2.0.2");
     }
 
-    private NodeUpdater Updater(NodeState state, IReleaseFeed feed, UpdatePolicy policy, out List<string> successors, out FakeLifetime lifetime, string version = "2.0.1", bool systemd = false)
+    [Fact]
+    public async Task ARateLimitedInstallRaisesNoCardAndIsTriedAgainAfterTheReset()
+    {
+        var zipFeed = Feed("2.0.2", Binaries("new"), rid: System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier, layout: NodeUpdater.Layout);
+        var release = (await zipFeed.LatestAsync(Ct)).ShouldNotBeNull();
+        var clock = new ManualClock(new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero));
+        var reset = clock.Now.AddMinutes(20);
+        var feed = new SwitchFeed(release, zipFeed) { Failure = new ReleaseRateLimitedException("rate limit", reset) };
+        var state = new NodeState(new InMemoryJournal(), clock);
+        var updater = Updater(state, feed, UpdatePolicy.Auto, out var successors, out _, clock: clock);
+
+        await updater.CheckAsync(Ct);
+
+        feed.Downloads.ShouldBe(1);
+        updater.RetryAt.ShouldBe(reset);
+        updater.NextCheck(clock.Now.AddHours(6)).ShouldBe(reset);
+        updater.NextCheck(clock.Now.AddMinutes(5)).ShouldBe(clock.Now.AddMinutes(5));
+        state.Cards(openOnly: true).ShouldNotContain(c => c.Bin == CardBin.ForYou && c.Kind == NodeUpdater.Kind);
+
+        clock.Now = reset.AddSeconds(1);
+        feed.Failure = null;
+        await updater.CheckAsync(Ct);
+
+        feed.Downloads.ShouldBe(2);
+        successors.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ARateLimitWithNoResetIsTriedAgainAfterTheUnknownResetOrTheHold()
+    {
+        var zipFeed = Feed("2.0.2", Binaries("new"));
+        var release = (await zipFeed.LatestAsync(Ct)).ShouldNotBeNull();
+        var clock = new ManualClock(new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero));
+        var feed = new SwitchFeed(release, zipFeed) { Failure = new ReleaseRateLimitedException("rate limit") };
+        var state = new NodeState(new InMemoryJournal(), clock);
+        var updater = Updater(state, feed, UpdatePolicy.Auto, out _, out _, clock: clock);
+
+        var reason = await updater.RunAsync(Command(UpdateArgs.Install), Ct);
+
+        updater.RetryAt.ShouldBe(clock.Now + GhBudget.UnknownReset);
+        reason.Error.ShouldNotBeNull().ShouldContain("tries again at");
+        state.Cards(openOnly: true).ShouldNotContain(c => c.Bin == CardBin.ForYou && c.Kind == NodeUpdater.Kind);
+
+        var held = clock.Now.AddMinutes(11);
+        var withHold = Updater(state, feed, UpdatePolicy.Auto, out _, out _, clock: clock, heldUntil: () => held);
+        await withHold.CheckAsync(Ct);
+        withHold.RetryAt.ShouldBe(held);
+    }
+
+    [Fact]
+    public async Task APlainIOFailureStillRaisesTheCouldNotBeInstalledCard()
+    {
+        var zipFeed = Feed("2.0.2", Binaries("new"));
+        var release = (await zipFeed.LatestAsync(Ct)).ShouldNotBeNull();
+        var feed = new SwitchFeed(release, zipFeed) { Failure = new IOException("disk full") };
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        var updater = Updater(state, feed, UpdatePolicy.Auto, out _, out _);
+
+        await updater.CheckAsync(Ct);
+        await updater.CheckAsync(Ct);
+
+        updater.RetryAt.ShouldBeNull();
+        state.Cards(openOnly: true).Count(c => c.Bin == CardBin.ForYou && c.Title.Contains("could not be installed")).ShouldBe(1);
+    }
+
+    private sealed class ManualClock(DateTimeOffset start) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = start;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    // A feed that fails its download with Failure while one is set, and serves the zip after.
+    private sealed class SwitchFeed(Release release, ZipFeed inner) : IReleaseFeed
+    {
+        public Exception? Failure { get; set; }
+
+        public int Downloads { get; private set; }
+
+        public Task<Release?> LatestAsync(CancellationToken cancellationToken) => Task.FromResult<Release?>(release);
+
+        public Task DownloadAsync(Release release, ReleaseAsset asset, string file, CancellationToken cancellationToken)
+        {
+            Downloads++;
+            return Failure is { } failure ? Task.FromException(failure) : inner.DownloadAsync(release, asset, file, cancellationToken);
+        }
+    }
+
+    private NodeUpdater Updater(NodeState state, IReleaseFeed feed, UpdatePolicy policy, out List<string> successors, out FakeLifetime lifetime, string version = "2.0.1", bool systemd = false, TimeProvider? clock = null, Func<DateTimeOffset?>? heldUntil = null)
     {
         var started = new List<string>();
         successors = started;
         lifetime = new FakeLifetime();
-        return new NodeUpdater(state, new NodeOptions(Path.Combine(_root, "node.sock"), _root, UpdatePolicy: policy), feed, TimeProvider.System, lifetime,
+        return new NodeUpdater(state, new NodeOptions(Path.Combine(_root, "node.sock"), _root, UpdatePolicy: policy), feed, clock ?? TimeProvider.System, lifetime,
             NullLogger<NodeUpdater>.Instance)
         {
             InstallFolder = _install,
@@ -504,6 +592,7 @@ public sealed class UpdateTests : IDisposable
                 return true;
             },
             Smoke = (_, _, _) => Task.FromResult<string?>(null),
+            HeldUntil = heldUntil ?? (() => null),
         };
     }
 
