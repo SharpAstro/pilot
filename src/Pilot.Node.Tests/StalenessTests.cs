@@ -312,7 +312,7 @@ public class StalenessTests
         var holding = new FlightHolding { Reason = "small fixes", Since = Now - TimeSpan.FromHours(7) };
         Read([Flight(age: TimeSpan.FromHours(13), holding: holding)]).Stale.Single().WaitsOn.ShouldContain("a hold");
 
-        Read([Flight(age: TimeSpan.FromHours(13), state: FlightState.Held, connections: ["PIL9"])]).Stale.Single().WaitsOn.ShouldBe("a connected flight (PIL9)");
+        Read([Flight(age: TimeSpan.FromHours(13), state: FlightState.Held, connections: ["PIL9"])]).Stale.Single().WaitsOn.ShouldContain("never released");
 
         Read([Flight(age: TimeSpan.FromHours(13))], [Leg("DIR178", state: LegState.Done)], [Card("c7", "flight/DIR178", age: TimeSpan.FromMinutes(10))])
             .Stale.Single().WaitsOn.ShouldContain("a ringing card (c7");
@@ -432,7 +432,7 @@ public class StalenessTests
     public void AFlightWaitingItsTurnWaitsOnAdmissionsOwnWords()
     {
         var flight = Flight(age: TimeSpan.FromHours(20)) with { Queued = Held };
-        Staleness.WaitsOn(flight, [], [], [], null).ShouldBe("the repo dotcc: DOT242 holds it (a leg is flying)");
+        Staleness.WaitsOn(flight, [], [], [], null, []).ShouldBe("the repo dotcc: DOT242 holds it (a leg is flying)");
         Staleness.WaitsItsTurn(flight, []).ShouldBeTrue();
     }
 

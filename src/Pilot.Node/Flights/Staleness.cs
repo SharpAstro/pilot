@@ -101,7 +101,8 @@ public sealed record StaleItem
 public sealed record StalenessReading(IReadOnlyList<StaleItem> Stale, IReadOnlyList<StaleItem> Nearing);
 
 /// <summary>
-/// A pure reading of what has gone stale (#736; a flight on the owner's hold is skipped, it is parked on purpose and the digest and summary say so): no I/O, the time passed in. A flight open too long, a PR with green CI open too long, a
+/// A pure reading of what has gone stale (#736; a flight on the owner's hold is skipped, it is parked on purpose and the digest and summary say so; a flight
+/// waiting its turn (PIL1422) or held on a connected flight still waited on (PIL1458, <see cref="HeldOnLiveConnection"/>) gets no flight or PR item): no I/O, the time passed in. A flight open too long, a PR with green CI open too long, a
 /// leg rechecking too long, a card ringing too long, a hold that passed its timeout more than once.
 /// </summary>
 public static class Staleness
@@ -141,25 +142,29 @@ public static class Staleness
             // flying again (SE1, 2026-11-09): a mark that says it moved in the same breath as it says it is stuck.
             // The clock starts at the later of its creation and its admission (PIL1422, like CiBudgets' red clock): AdmittedAt is the latest
             // admission, so a later wait (an Opus-cap wait mid-flight) overwrites it, which errs toward fewer stale readings.
-            var clockStart = flight.AdmittedAt is { } admitted && admitted > flight.CreatedAt ? admitted : flight.CreatedAt;
+            // PIL1458: a release from a Held state (ReleasedAt) restarts it too, the latest of the three.
+            var clockStart = new[] { flight.CreatedAt, flight.AdmittedAt ?? flight.CreatedAt, flight.ReleasedAt ?? flight.CreatedAt }.Max();
             var openFor = now - clockStart;
-            var (waits, action) = Waits(flight, mine, flightCards, jobs, pullRequests);
-            // A flight waiting its turn for admission is in line, not stuck: no flight item (a stuck holder has its own).
-            if (!WaitsItsTurn(flight, mine) && idle >= TimeSpan.FromHours(bounds.FlightHours) / 2)
+            var (waits, action) = Waits(flight, mine, flightCards, jobs, pullRequests, flights);
+            // A flight waiting its turn for admission is in line, not stuck: no flight item (a stuck holder has its own). Nor is one held on
+            // a connected flight still waited on (PIL1458): the flight it connects from has its own line when stuck.
+            var parked = WaitsItsTurn(flight, mine) || HeldOnLiveConnection(flight, flights);
+            if (!parked && idle >= TimeSpan.FromHours(bounds.FlightHours) / 2)
             {
                 Add(new StaleItem
                 {
                     Kind = StaleKind.Flight, Subject = flight.Code, Flight = flight.Code, Age = openFor, AgeText = Say(openFor), WaitsOn = waits, Action = action,
                     Timeline = Timeline(), Cause = clockStart > flight.CreatedAt
-                        ? $"open {Say(openFor)} since its turn came, created {Say(now - flight.CreatedAt)} ago, waiting on {waits}"
+                        ? $"open {Say(openFor)} since {(flight.ReleasedAt is { } rel && rel >= clockStart ? "it was released" : "its turn came")}, created {Say(now - flight.CreatedAt)} ago, waiting on {waits}"
                         : $"open {Say(openFor)}, waiting on {waits}", Bound = Hours(bounds.FlightHours), Idle = idle,
                 }, TimeSpan.FromHours(bounds.FlightHours));
             }
 
             // Its PR open with green CI (not while the flight waits its turn: in line, nothing is stuck).
-            if (!WaitsItsTurn(flight, mine) && flight.PullRequest is { } number && PullRequestFor(flight, pullRequests) is var pr && IsGreen(pr) && OpenSince(flight, pr, flightCards) is { } opened)
+            if (!parked && flight.PullRequest is { } number && PullRequestFor(flight, pullRequests) is var pr && IsGreen(pr) && OpenSince(flight, pr, flightCards) is { } opened)
             {
-                var prAge = now - opened;
+                // A PR that waited out a hold is not stale the moment it is released: it counts from the later of its opening and the release.
+                var prAge = now - (flight.ReleasedAt is { } released && released > opened ? released : opened);
                 Add(new StaleItem
                 {
                     Kind = StaleKind.PullRequest, Subject = $"{flight.Code} PR #{number}", Flight = flight.Code, Age = prAge, AgeText = Say(prAge), WaitsOn = waits, Action = action,
@@ -295,6 +300,16 @@ public static class Staleness
     public static bool WaitsItsTurn(FlightRow flight, IReadOnlyList<LegRow> legs) =>
         FlightPhases.Of(flight, legs.Where(l => l.Flight == flight.Code)) == FlightPhase.Queued;
 
+    /// <summary>
+    /// PIL1458: whether the flight is Held on a connected flight that is still waited on: a connected code whose row here is in the air (not landed, folded or moved),
+    /// or any peer wait (a peer that does not answer keeps its #753 Unreachable item). A connection with no row or a row not in the air does not count, nor does a package
+    /// wait (PackageWatch has its own late card), so those keep the stale reading.
+    /// </summary>
+    public static bool HeldOnLiveConnection(FlightRow flight, IReadOnlyList<FlightRow> flights) =>
+        flight.State == FlightState.Held
+        && (flight.PeerConnections.Length > 0
+            || flight.Connections.Any(code => flights.Any(f => f.Code == code && InAir(f))));
+
     private sealed record Event(DateTimeOffset At, string Text);
 
     /// <summary>A flight that has not landed, folded into another or moved to another node: the only kind staleness and last moves read.</summary>
@@ -338,6 +353,10 @@ public static class Staleness
         if (flight.AdmittedAt is { } admitted && admitted > flight.CreatedAt)
         {
             Move(admitted, "got its turn (admission wait ended)");
+        }
+        if (flight.ReleasedAt is { } releasedAt && releasedAt > flight.CreatedAt)
+        {
+            Move(releasedAt, "released: no longer held on a connected flight");
         }
         foreach (var leg in legs)
         {
@@ -386,14 +405,14 @@ public static class Staleness
 
     // What a flight waits on now, and the one action that moves it, in the order of what is nearest to hand.
     /// <summary>What a flight waits on now, in a line, as a stale item says it.</summary>
-    public static string WaitsOn(FlightRow flight, IReadOnlyList<LegRow> legs, IReadOnlyList<CardRow> cards, IReadOnlyList<JobRow> jobs, PullRequestsRow? pullRequests)
+    public static string WaitsOn(FlightRow flight, IReadOnlyList<LegRow> legs, IReadOnlyList<CardRow> cards, IReadOnlyList<JobRow> jobs, PullRequestsRow? pullRequests, IReadOnlyList<FlightRow> flights)
     {
         var target = Verbs.FlightTarget(flight.Code);
         return Waits(flight, [.. legs.Where(l => l.Flight == flight.Code).OrderBy(l => l.Order)],
-            [.. cards.Where(c => c.Subject == target || c.Subject.StartsWith(target + "/", StringComparison.Ordinal))], jobs, pullRequests).Waits;
+            [.. cards.Where(c => c.Subject == target || c.Subject.StartsWith(target + "/", StringComparison.Ordinal))], jobs, pullRequests, flights).Waits;
     }
 
-    private static (string Waits, string Action) Waits(FlightRow flight, List<LegRow> legs, List<CardRow> cards, IReadOnlyList<JobRow> jobs, PullRequestsRow? pullRequests)
+    private static (string Waits, string Action) Waits(FlightRow flight, List<LegRow> legs, List<CardRow> cards, IReadOnlyList<JobRow> jobs, PullRequestsRow? pullRequests, IReadOnlyList<FlightRow> flights)
     {
         if (legs.FirstOrDefault(l => l is { State: LegState.Flying, Recheck: { Outcome: null } }) is { } rechecking)
         {
@@ -412,7 +431,18 @@ public static class Staleness
         if (flight.State == FlightState.Held)
         {
             var waiting = FlightWaiting.For(flight);
-            return ($"a connected flight ({(waiting.Length > 0 ? waiting : "none named")})", "land the flight it connects from, or disconnect it (pilot flight disconnect)");
+            if (HeldOnLiveConnection(flight, flights))
+            {
+                return ($"a connected flight ({(waiting.Length > 0 ? waiting : "none named")})",
+                    "wait for it to land (its own stale line says if it is stuck), or disconnect it if the connection is no longer needed (pilot flight disconnect)");
+            }
+            // No live connection: each flight it connects from landed or is gone, yet this one was never released.
+            var gone = flight.Connections.Select(code => flights.FirstOrDefault(f => f.Code == code) is { } row
+                ? row.LandedAt is { } at ? $"{code} landed {at.ToUniversalTime():yyyy-MM-dd HH:mm} UTC" : $"{code} is no longer in the air"
+                : $"{code} is no longer on this node").ToList();
+            var first = flight.Connections.FirstOrDefault() ?? "<code>";
+            return ($"a connected flight ({(waiting.Length > 0 ? waiting : "none named")}): {(gone.Count > 0 ? string.Join(", ", gone) : "none named")}, but the flight was never released",
+                $"release it with pilot flight disconnect {flight.Code} {first}");
         }
         if (cards.FirstOrDefault(c => c is { Bin: CardBin.Ring, State: CardState.Open }) is { } ringing)
         {
