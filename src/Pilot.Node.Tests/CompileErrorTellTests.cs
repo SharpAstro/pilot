@@ -79,8 +79,10 @@ public sealed class CompileErrorTellTests : IDisposable
         text.ShouldContain("2 distinct");
         text.ShouldContain(@"C:\w\src\F1.cs(1,5): error CS1001: Problem 1");
         text.ShouldContain(@"C:\w\src\F2.cs(2,5): error CS1002: Problem 2");
-        text.Split("error CS1001").Length.ShouldBe(2);
-        text.Split("error CS1002").Length.ShouldBe(2);
+        // The last lines of the log are quoted after the block, so each error is counted in the block alone.
+        var block = text[..text.IndexOf("Its last lines", StringComparison.Ordinal)];
+        block.Split("error CS1001").Length.ShouldBe(2);
+        block.Split("error CS1002").Length.ShouldBe(2);
         text.ShouldContain(Rule);
         text.IndexOf("error CS1001", StringComparison.Ordinal).ShouldBeLessThan(text.IndexOf("Its last lines", StringComparison.Ordinal));
     }
