@@ -56,7 +56,12 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         _github.Pr = GhAnswers.PullRequestByBranch(number: 63, head: PrHead, url: PrUrl);
         (await Leg(Verbs.StartLeg, "flight/TIA1/render")).Ok.ShouldBeTrue();
         var render = L("render");
-        _state.PutLeg(render with { Checklist = [.. render.Checklist.Select(i => i with { Done = true })] });
+        _state.PutLeg(render with
+        {
+            Checklist = [.. render.Checklist.Select(i => i with { Done = true })],
+            Worker = render.Worker ?? "du1-tia1-render",
+            WorkerJob = render.WorkerJob ?? "job00002",
+        });
         return L("render");
     }
 

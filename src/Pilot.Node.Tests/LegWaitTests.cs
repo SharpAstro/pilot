@@ -210,7 +210,7 @@ public sealed class LegWaitTests : IDisposable
     [Fact]
     public async Task AWaitOnALegWithAHeldFinishIsRefusedSayingWhenTheNodeFinishesIt()
     {
-        var until = Start.AddMinutes(30);
+        var until = Start.AddSeconds(20);
         _state.PutLeg(Parser with { HeldFinish = new HeldFinish { By = "w", Report = "in", Since = Start, Until = until } });
 
         var result = await Leg(Verbs.WaitLeg, "flight/TIA1/parser", $"path={Flag}");
