@@ -305,7 +305,7 @@ public sealed class RateLimitedMergeTests : ReviewTestsBase
             ex.ResetAt.ShouldBe(Reset);
             // With every route answering the limit the base reads as queue-less (#1464), so the merge is one REST PUT, asked once, and never `gh pr merge`.
             calls.Count(c => c is ["api", "-X", "PUT", ..]).ShouldBe(1);
-            calls.ShouldNotContain(c => c is ["pr", "merge", ..]);
+            calls.Any(c => c is ["pr", "merge", ..]).ShouldBeFalse();
         }
     }
 }
