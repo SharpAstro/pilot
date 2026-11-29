@@ -67,6 +67,7 @@ public sealed partial class LegCommander
             if (TakeLanded(asked.Code) is { } batch)
             {
                 holder.Answered = true;
+                holder.How = $"merged with batch {batch}";
                 SetEntry(asked.Code, MergeEntryState.Merging, $"merged with {batch}: the flight lands");
                 return (true, null, null);
             }
@@ -135,6 +136,7 @@ public sealed partial class LegCommander
         {
             // GitHub merged it before this merge asked (the queue, a person, the node's earlier look): the state wanted. The
             // command's end lands the flight as any merge does, and nothing is refused or rung (#799 rule 6, row c17100).
+            MergedBy("found merged already");
             return (true, null, null);
         }
         // A head re-pinned by the look (moved only by its base or by whitespace or documentation) is the review's head now.
@@ -189,6 +191,7 @@ public sealed partial class LegCommander
         switch (outcome.Kind)
         {
             case LandKind.Merged:
+                MergedBy("merged by GitHub");
                 return (true, null, null);
             case LandKind.Queued:
                 return (false, QueuedLine(flight.Code), MergeWays.Queued);
@@ -422,7 +425,7 @@ public sealed partial class LegCommander
         }
         var reason = $"the head moved to {CommitRefs.Short(pr.Head)} past the reviewed {CommitRefs.Short(reviewed)}: a review of it starts, and the merge is offered again once it passes";
         DropMerge(flight.Code, reason);
-        var started = await RunAsync(new CommandRequest { Verb = Verbs.StartReview, Target = Verbs.FlightTarget(flight.Code), Args = [UnreadHeadArg], Who = "node" }, cancellationToken);
+        var started = await RunAsync(new CommandRequest { Verb = Verbs.StartReview, Target = Verbs.FlightTarget(flight.Code), Args = [UnreadHeadArg], Who = "node" }, cancellationToken).ToEndAsync(cancellationToken);
         return started.Ok ? $"{error}; {reason}" : $"{error}; {reason}, but the review did not start: {started.Error ?? "no reason given"}";
     }
 

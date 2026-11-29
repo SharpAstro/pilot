@@ -89,6 +89,10 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
     // The card of a refusal a person acts on outside the node (approve on GitHub), by the key above: once it is closed the node asks again.
     private readonly Dictionary<string, string> _refusedCards = new(StringComparer.Ordinal);
 
+    // For tests: the keys above, so a test that the restore forgets them fails naming what it found, not on a reflection null.
+    internal HashSet<string> AutoMergedKeys => _autoMerged;
+    internal IReadOnlyCollection<string> RefusedCardKeys => _refusedCards.Keys;
+
     private sealed record MergeTries(List<DateTimeOffset> At, DateTimeOffset NextTry);
 
     /// <summary>
@@ -760,7 +764,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
                 {
                     continue;
                 }
-                var result = await legs.RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = subject, Args = [head, method], Who = "node" }, cancellationToken);
+                var result = await legs.RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = subject, Args = [head, method], Who = "node" }, cancellationToken).ToEndAsync(cancellationToken);
                 var refusal = MergeRefusals.Of(result);
                 if (refusal is { Class: MergeRefusalClass.NodeWait })
                 {
@@ -1092,7 +1096,11 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
                         _restoreFailing.Remove(flight.Code);
                         continue;
                     }
-                    await legs.RestorePrReadyAsync(flight.Code, pr.Head, cancellationToken);
+                    var stale = legs.StaleMergeAnswers(flight.Code, pr.Head);
+                    if (await legs.RestorePrReadyAsync(flight.Code, pr.Head, cancellationToken) && stale.Count > 0)
+                    {
+                        await ForgetMergedButOpenAsync(flight, stale[^1], cancellationToken);
+                    }
                 }
                 _restoreFailing.Remove(flight.Code);
             }
@@ -1114,6 +1122,36 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
         {
             state.CloseCard(card.Id, "the PR-ready card was restored, or the flight left that state", "node");
         }
+    }
+
+    /// <summary>
+    /// A PR-ready card was closed as an answered merge, yet GitHub shows the PR OPEN at that head, unqueued, past
+    /// <see cref="LegCommander.MergedButOpenBound"/> (#1462): the card is raised again, and the node's memory of having asked (the keys of
+    /// _autoMerged, _mergeTries and _refusedCards, and a merged merge entry of the head) is dropped so it asks again.
+    /// </summary>
+    private async Task ForgetMergedButOpenAsync(FlightRow flight, CardRow answered, CancellationToken cancellationToken)
+    {
+        var prefix = $"{flight.Code} ";
+        foreach (var key in _autoMerged.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList())
+        {
+            _autoMerged.Remove(key);
+        }
+        foreach (var key in _mergeTries.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList())
+        {
+            _mergeTries.Remove(key);
+        }
+        foreach (var key in _refusedCards.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList())
+        {
+            _refusedCards.Remove(key);
+        }
+        if (state.Merges().FirstOrDefault(m => m.Flight == flight.Code) is { State: MergeEntryState.Merged })
+        {
+            state.RemoveMerge(flight.Code);
+        }
+        var said = $"{flight.Code}'s PR #{flight.PullRequest} was answered as merged ({answered.Outcome}) at {answered.ClosedAt?.ToLocalTime():HH:mm}, but GitHub still shows it open at head {CommitRefs.Short(flight.Review!.ReviewedHead!)}";
+        await Error.WriteLineAsync($"pr checks: {said}: its PR-ready card is raised again and the node asks for the merge again");
+        state.RaiseCard(CardBin.Handled, CardKinds.NodeRan, Verbs.FlightTarget(flight.Code), $"{flight.Code}'s merge was answered but the PR is still open",
+            $"{said}. No merge is under way, armed or queued, so the node raised the PR-ready card again and asks for the merge again.");
     }
 
     /// <summary>The Ring card kind for a passed flight whose PR-ready card has failed to restore for longer than <see cref="HoldingBound"/> (#1338).</summary>
@@ -1561,7 +1599,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
         {
             return;
         }
-        var result = await legs.RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = merge.Target, Args = merge.Args ?? [], Who = "node" }, cancellationToken);
+        var result = await legs.RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = merge.Target, Args = merge.Args ?? [], Who = "node" }, cancellationToken).ToEndAsync(cancellationToken);
         var refusal = MergeRefusals.Of(result);
         if (refusal is { Class: MergeRefusalClass.NodeWait })
         {

@@ -333,9 +333,9 @@ public sealed class PrRecheck : IHostedService
         var parts = entry.Repo.Split('/');
         if (legs is not null && reviews.FlightOwner(new PrRef(parts[0], parts[1], entry.Number), pr.HeadRef, pr.Fork) is { } owner)
         {
-            return legs.RunAsync(new CommandRequest { Verb = Verbs.StartReview, Target = Verbs.FlightTarget(owner.Code), Who = "node" }, cancellationToken);
+            return legs.RunAsync(new CommandRequest { Verb = Verbs.StartReview, Target = Verbs.FlightTarget(owner.Code), Who = "node" }, cancellationToken).ToEndAsync(cancellationToken);
         }
-        return reviews.RunAsync(new CommandRequest { Verb = Verbs.ReviewPr, Target = subject, Who = "node" }, cancellationToken);
+        return reviews.RunAsync(new CommandRequest { Verb = Verbs.ReviewPr, Target = subject, Who = "node" }, cancellationToken).ToEndAsync(cancellationToken);
     }
 
     private FlightRow? Now(string code) => state.Flights().FirstOrDefault(f => f.Code == code);
@@ -450,7 +450,7 @@ public sealed class PrRecheck : IHostedService
         var review = flight.Review;
         if (review is null || review.ReviewedHead is { Length: > 0 } reviewed && pr.Head.Length > 0 && !string.Equals(reviewed, pr.Head, StringComparison.OrdinalIgnoreCase))
         {
-            var started = await legs.RunAsync(new CommandRequest { Verb = Verbs.StartReview, Target = subject, Who = "node" }, cancellationToken);
+            var started = await legs.RunAsync(new CommandRequest { Verb = Verbs.StartReview, Target = subject, Who = "node" }, cancellationToken).ToEndAsync(cancellationToken);
             if (!started.Ok)
             {
                 Fail(entry, started.Error ?? "the review did not start", pr.Url);
@@ -466,7 +466,7 @@ public sealed class PrRecheck : IHostedService
             {
                 return await FinishAsync(entry, pr, $"passed and green at {head}, but {flight.Repo} is never merged by the node: left to you", PilotMarks.Passed, cancellationToken);
             }
-            var merged = await legs.RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = subject, Args = [pr.Head], Who = "node" }, cancellationToken);
+            var merged = await legs.RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = subject, Args = [pr.Head], Who = "node" }, cancellationToken).ToEndAsync(cancellationToken);
             if (!merged.Ok)
             {
                 Fail(entry, $"passed and green, but the merge was refused: {merged.Error}", pr.Url);
