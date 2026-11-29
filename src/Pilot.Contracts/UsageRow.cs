@@ -159,8 +159,9 @@ public sealed record UsageRow
 
     private static UsageWindow? Newest(UsageWindow? held, UsageWindow? read, out bool taken)
     {
+        // Both resets on the same grain: a row stored before resets were kept to the minute (fractional, restored from the snapshot) is one window with a read at the whole minute.
         taken = read is not null && (held is null
-            || (read.ResetsAt, held.ResetsAt) switch
+            || (read.ResetsAt is { } rr ? UsageWindow.ToMinute(rr) : (DateTimeOffset?)null, held.ResetsAt is { } hh ? UsageWindow.ToMinute(hh) : (DateTimeOffset?)null) switch
             {
                 ({ } r, { } h) when r > h => true,
                 ({ } r, { } h) when r < h => false,
@@ -244,6 +245,19 @@ public sealed record UsageWindow
     public required double UsedPercent { get; init; }
 
     public DateTimeOffset? ResetsAt { get; init; }
+
+    /// <summary>
+    /// A reset put on the nearest whole minute. The server's <c>resets_at</c> jitters on every read (DE1, 2026-11-29: 17:20:00.016 to
+    /// 17:20:01.008 for one window, 0.0 to 1.0 s past the minute), and the status line writes the same window to the second. A window's
+    /// reset is on the minute, so the nearest minute (not the second: the jitter crosses a second boundary) makes every read of one
+    /// window the same instant, which keeps the start gate's said-once key and the hold's until steady across reads.
+    /// </summary>
+    public static DateTimeOffset ToMinute(DateTimeOffset reset)
+    {
+        var ticks = TimeSpan.TicksPerMinute;
+        var rounded = (reset.UtcTicks + ticks / 2) / ticks * ticks;
+        return new DateTimeOffset(rounded, TimeSpan.Zero).ToOffset(reset.Offset);
+    }
 }
 
 /// <summary>The usage changed: new figures, or the same ones read again much later.</summary>

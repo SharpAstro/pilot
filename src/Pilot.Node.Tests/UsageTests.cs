@@ -34,6 +34,33 @@ public sealed class UsageTests : IDisposable
         new() { FiveHour = new UsageWindow { UsedPercent = five, ResetsAt = reset }, ReadAt = readAt };
 
     [Fact]
+    public void TheStatusLineKeepsAnIsoResetWithFractionsToTheMinuteAndAnEpochOneAsItIs()
+    {
+        System.IO.File.WriteAllText(File,
+            """{"rate_limits":{"five_hour":{"used_percentage":42,"resets_at":"2026-11-29T17:20:00.424914+00:00"},"seven_day":{"used_percentage":10,"resets_at":1796000400}},"written_at":1}""");
+
+        var usage = UsageReader.Parse(File).ShouldNotBeNull();
+
+        usage.FiveHour!.ResetsAt.ShouldBe(new DateTimeOffset(2026, 11, 29, 17, 20, 0, TimeSpan.Zero));
+        usage.SevenDay!.ResetsAt.ShouldBe(DateTimeOffset.FromUnixTimeSeconds(1796000400));
+    }
+
+    [Fact]
+    public void TheStandInsHigherShareBeatsAnOldFractionalServerRowOfTheSameWindow()
+    {
+        var fractional = new DateTimeOffset(2026, 11, 29, 17, 20, 0, 424, TimeSpan.Zero);
+        var whole = new DateTimeOffset(2026, 11, 29, 17, 20, 0, TimeSpan.Zero);
+        var held = Row(40, fractional, Now) with { Source = "server" };
+        var read = Row(47, whole, Now.AddMinutes(2)) with { Source = "status line" };
+
+        var newest = UsageRow.Newest(held, read);
+
+        newest.FiveHour!.UsedPercent.ShouldBe(47);
+        newest.ReadAt.ShouldBe(Now.AddMinutes(2));
+        newest.Source.ShouldBe("status line");
+    }
+
+    [Fact]
     public void TheStatusLinesFileIsReadWithBothWindows()
     {
         Write(42, Reset);

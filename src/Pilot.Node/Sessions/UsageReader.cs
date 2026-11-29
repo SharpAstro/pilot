@@ -192,11 +192,11 @@ public sealed class UsageReader(NodeState state, string file, TimeProvider time)
         {
             if (at.ValueKind == JsonValueKind.Number && at.TryGetInt64(out var epoch))
             {
-                resets = DateTimeOffset.FromUnixTimeSeconds(epoch);
+                resets = UsageWindow.ToMinute(DateTimeOffset.FromUnixTimeSeconds(epoch));
             }
             else if (at.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(at.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var parsed))
             {
-                resets = parsed;
+                resets = UsageWindow.ToMinute(parsed);
             }
         }
         return new UsageWindow { UsedPercent = used.GetDouble(), ResetsAt = resets };
