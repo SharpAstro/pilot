@@ -625,8 +625,36 @@ public sealed class UpdateTests : IDisposable
         // A secondary refusal leaves core points, so the read answers nothing (jq's empty) and the short hold stands.
         var secondary = GhReleaseFeed.DownloadFailure("pilot.zip", "You have exceeded a secondary rate limit. (HTTP 403)", "");
         secondary.ShouldBeOfType<ReleaseRateLimitedException>().ResetAt.ShouldBeNull();
-        GhReleaseFeed.CoreResetArgs.ShouldBe(new[] { "api", "rate_limit", "--jq", "if .resources.core.remaining == 0 then .resources.core.reset else empty end" });
         Pilot.Node.Flights.GhBudget.Spends([.. GhReleaseFeed.CoreResetArgs]).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task TheCoreResetFilterAnswersOnlyWhileTheCorePointsAreSpent()
+    {
+        // Runs the real jq (the one gh embeds) on the filter CoreResetArgs hands to gh, so the secondary case (points left,
+        // so no answer) is proved by the filter's own output, not by comparing its text. A real process: hence Slow.
+        var filter = GhReleaseFeed.CoreResetArgs[GhReleaseFeed.CoreResetArgs.ToList().IndexOf("--jq") + 1];
+        var jq = Environment.GetEnvironmentVariable("PATH")?.Split(Path.PathSeparator)
+            .SelectMany(d => new[] { Path.Combine(d, "jq"), Path.Combine(d, "jq.exe") })
+            .FirstOrDefault(File.Exists);
+        Assert.SkipUnless(jq is not null, "jq is not installed on this machine");
+
+        async Task<string> Run(string json)
+        {
+            var info = new System.Diagnostics.ProcessStartInfo(jq!) { RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false };
+            info.ArgumentList.Add("-r");
+            info.ArgumentList.Add(filter);
+            using var process = System.Diagnostics.Process.Start(info)!;
+            await process.StandardInput.WriteAsync(json);
+            process.StandardInput.Close();
+            var output = await process.StandardOutput.ReadToEndAsync(Ct);
+            await process.WaitForExitAsync(Ct);
+            return output.Trim();
+        }
+
+        (await Run("""{"resources":{"core":{"remaining":0,"reset":1764424800}}}""")).ShouldBe("1764424800");
+        (await Run("""{"resources":{"core":{"remaining":4200,"reset":1764424800}}}""")).ShouldBeEmpty();
     }
 
     private sealed class ManualClock(DateTimeOffset start) : TimeProvider
