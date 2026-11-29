@@ -526,7 +526,7 @@ public sealed class UpdateTests : IDisposable
 
         var reason = await updater.RunAsync(Command(UpdateArgs.Install), Ct);
 
-        updater.RetryAt.ShouldBe(clock.Now + GhBudget.UnknownReset);
+        updater.RetryAt.ShouldBe(clock.Now + Pilot.Node.Flights.GhBudget.UnknownReset);
         reason.Error.ShouldNotBeNull().ShouldContain("tries again at");
         state.Cards(openOnly: true).ShouldNotContain(c => c.Bin == CardBin.ForYou && c.Kind == NodeUpdater.Kind);
 
