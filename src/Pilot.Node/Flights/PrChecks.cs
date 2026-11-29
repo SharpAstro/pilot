@@ -826,7 +826,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
                 ? ($"{flight.Code}'s PR #{number}: check {name} failed", $"The merge waited for the checks to pass, and {name} failed on {CommitRefs.Short(head)}. Redo the leg to fix it, re-run the checks, or merge again.{autoMergeNote}", checks.FailedLink)
                 : ($"{flight.Code}'s merge did not go through: {(dropped.Split('\n')[0].Length > 70 ? dropped.Split('\n')[0][..67].TrimEnd() + "..." : dropped.Split('\n')[0])}", dropped + autoMergeNote, null);
             if (legs is null || !legs.ShowMergeFailed(flight.Code, headNow, method, title, detail, link ?? flight.PullRequestUrl, rerun: failed,
-                    goAroundWhy: failed ? $"the PR's checks failed{(checks?.FailedName is { } n ? $" ({n})" : "")} on {CommitRefs.Short(head)}: read them (gh pr checks {number}, then gh run view <run> --log-failed), make them pass on every runner, and push" : dropped,
+                    goAroundWhy: failed ? $"the PR's checks failed{(checks?.FailedName is { } n ? $" ({n})" : "")} on {CommitRefs.Short(head)}: read them (gh pr checks {number}, then gh run view <run> --log-failed; when gh pr checks meets GitHub's rate limit, over REST: gh api repos/{{owner}}/{{repo}}/commits/<head>/check-runs for each run's name, conclusion and html_url, then gh api repos/{{owner}}/{{repo}}/actions/jobs/<id>/logs for a failed job's log), make them pass on every runner, and push" : dropped,
                     because: failed ? (checks?.FailedName is { } failedCheck ? $"because check {failedCheck} failed" : "because the PR's checks failed") : $"({LegCommander.OneLine(dropped)})"))
             {
                 state.RaiseCard(CardBin.ForYou, MergeDropped, subject, $"{flight.Code}'s merge did not go through: {LegCommander.OneLine(dropped)}", dropped,
@@ -1482,7 +1482,8 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
                 if (await legs.ChecksFailedAsync(flight.Code, failed.Head, cancellationToken) is { } why)
                 {
                     var failChoices = legs.ChecksFailedChoices(flight.Code, failed.Head, number);
-                    state.RaiseCard(CardBin.Ring, "pr-checks-failed", Verbs.FlightTarget(flight.Code), LegCommander.ChecksFailedTitle(flight.Code, number, null, why), why, failChoices, link: failed.Url,
+                    var failedCheck = (await github.ChecksSummaryAsync(flight.RepoPath, number, cancellationToken))?.FailedName;
+                    state.RaiseCard(CardBin.Ring, "pr-checks-failed", Verbs.FlightTarget(flight.Code), LegCommander.ChecksFailedTitle(flight.Code, number, failedCheck, why), why, failChoices, link: failed.Url,
                         summary: legs.ChecksFailedSummary(flight.Code, number, why, failChoices));
                 }
                 continue;

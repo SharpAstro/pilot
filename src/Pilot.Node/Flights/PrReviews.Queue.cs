@@ -29,6 +29,11 @@ public sealed partial class PrReviews
         {
             read = await github.PullRequestOfAsync(review.Repo, review.Number, cancellationToken);
         }
+        catch (RateLimitedException limited)
+        {
+            SayPaused(review, limited.ResetAt);
+            return null;
+        }
         catch (FlightException)
         {
             return null;

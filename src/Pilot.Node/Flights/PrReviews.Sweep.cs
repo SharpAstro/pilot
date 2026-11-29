@@ -142,7 +142,7 @@ public sealed partial class PrReviews
                 await EndAsync(review, "its card closed", cancellationToken);
             }
             // Also a review whose card closed: the queue watch goes on until the review is decided.
-            foreach (var review in state.PrReviews().Where(r => r is { Verdict: "approve" or "comment", QueuedAt: null, QueueNote: null, State: not PrReviewState.Reviewing }))
+            foreach (var review in state.PrReviews().Where(r => r is { Verdict: "approve" or "comment", QueuedAt: null, State: not PrReviewState.Reviewing } && PausedReady(r)))
             {
                 await QueueWhenGreenAsync(review, cancellationToken);
             }
