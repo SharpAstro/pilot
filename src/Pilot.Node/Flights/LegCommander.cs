@@ -172,7 +172,8 @@ public sealed partial class LegCommander(
             catch (Exception ex) when (command.Verb == Verbs.Merge && ex is not OperationCanceledException)
             {
                 // The one merge outcome with no line otherwise: it died on an exception the command flow does not answer (#1460).
-                MergeLine(command, $"refused (unexpected {ex.GetType().Name}): {LogText(ex.Message)}");
+                // Failed, not refused: the exception may come from landing a flight GitHub already merged.
+                MergeLine(command, $"failed (unexpected {ex.GetType().Name}), the merge may have gone through: {LogText(ex.Message)}");
                 throw;
             }
         }

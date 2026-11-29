@@ -162,7 +162,7 @@ public sealed class MergeLogTests : ReviewTestsBase
         await Should.ThrowAsync<InvalidOperationException>(() => MergeAsync(flight));
 
         var line = Only(flight, pr);
-        line.ShouldContain("refused (unexpected InvalidOperationException)");
+        line.ShouldContain("failed (unexpected InvalidOperationException), the merge may have gone through");
         line.ShouldContain("gh exploded");
     }
 }

@@ -89,6 +89,10 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
     // The card of a refusal a person acts on outside the node (approve on GitHub), by the key above: once it is closed the node asks again.
     private readonly Dictionary<string, string> _refusedCards = new(StringComparer.Ordinal);
 
+    // For tests: the keys above, so a test that the restore forgets them fails naming what it found, not on a reflection null.
+    internal HashSet<string> AutoMergedKeys => _autoMerged;
+    internal IReadOnlyCollection<string> RefusedCardKeys => _refusedCards.Keys;
+
     private sealed record MergeTries(List<DateTimeOffset> At, DateTimeOffset NextTry);
 
     /// <summary>

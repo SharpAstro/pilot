@@ -41,20 +41,10 @@ public sealed class QueuedMergeAnswerTests : ReviewTestsBase
         _legs.LockPatience = TimeSpan.Zero;
         await _legs.Lock.WaitAsync(Verbs.Merge, "flight/other", Ct);
         var look = checks.LookAsync(Ct);
-        await UntilAsync(() => _legs.Lock.Waiting == 1 || look.IsCompleted);
+        await Eventually.Holds(() => _legs.Lock.Waiting == 1 || look.IsCompleted, () => $"the merge never waited for the lock (waiting {_legs.Lock.Waiting})", Ct);
         look.IsCompleted.ShouldBeFalse("the look waits for the merge's real result, not the queued answer");
         _legs.Lock.Release();
         await look;
-    }
-
-    private static async Task UntilAsync(Func<bool> done)
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        deadline.CancelAfter(TimeSpan.FromSeconds(20));
-        while (!done())
-        {
-            await Task.Delay(1, deadline.Token);
-        }
     }
 
     private void QueuedThenRefused()
@@ -163,7 +153,7 @@ public sealed class QueuedMergeAnswerTests : ReviewTestsBase
         node.State.Cards().Single(c => c.Id == ready.Id).Answering.ShouldNotBeNull();
 
         legs.Lock.Release();
-        await UntilAsync(() => node.State.Cards().Single(c => c.Id == ready.Id).Answering is null);
+        await Eventually.Holds(() => node.State.Cards().Single(c => c.Id == ready.Id).Answering is null, () => "the pressed Merge's answer never ended", Ct);
 
         thrown.ShouldBe(1);
         var card = node.State.Cards().Single(c => c.Id == ready.Id);
