@@ -436,19 +436,23 @@ public static class Staleness
                 return ($"a connected flight ({(waiting.Length > 0 ? waiting : "none named")})",
                     "wait for it to land (its own stale line says if it is stuck), or disconnect it if the connection is no longer needed (pilot flight disconnect)");
             }
-            if (flight.Connections.Length == 0)
+            if (flight.Connections.Length == 0 && flight.PackageWaits.Length > 0)
             {
                 // Held on package waits only (the producer landed and left Connections): the hold is right until nuget.org lists the package.
-                return ($"a package ({(waiting.Length > 0 ? waiting : "none named")}) to be listed on nuget.org",
+                return ($"a package ({waiting}) to be listed on nuget.org",
                     $"wait for the package to be published (PackageWatch raises its own card when it is late), or look at the flight (pilot status {flight.Code})");
             }
-            // No live connection: each flight it connects from landed or is gone, yet this one was never released.
-            var gone = flight.Connections.Select(code => flights.FirstOrDefault(f => f.Code == code) is { } row
-                ? row.LandedAt is { } at ? $"{code} landed {at.ToUniversalTime():yyyy-MM-dd HH:mm} UTC" : $"{code} is no longer in the air"
-                : $"{code} has no row on this node").ToList();
-            var disconnects = string.Join("; ", flight.Connections.Select(code => $"pilot flight disconnect {flight.Code} {code}"));
-            return ($"a connected flight ({(waiting.Length > 0 ? waiting : "none named")}): {string.Join(", ", gone)}, but the flight was never released",
-                flight.Connections.Length == 1 ? $"release it with {disconnects}" : $"release it with one disconnect per connection: {disconnects}");
+            if (flight.Connections.Length > 0)
+            {
+                // No live connection: each flight it connects from landed or is gone, yet this one was never released.
+                var gone = flight.Connections.Select(code => flights.FirstOrDefault(f => f.Code == code) is { } row
+                    ? row.LandedAt is { } at ? $"{code} landed {at.ToUniversalTime():yyyy-MM-dd HH:mm} UTC" : $"{code} is no longer in the air"
+                    : $"{code} has no row on this node").ToList();
+                var disconnects = string.Join("; ", flight.Connections.Select(code => $"pilot flight disconnect {flight.Code} {code}"));
+                return ($"a connected flight ({(waiting.Length > 0 ? waiting : "none named")}): {string.Join(", ", gone)}, but the flight was never released",
+                    flight.Connections.Length == 1 ? $"release it with {disconnects}" : $"release it with one disconnect per connection: {disconnects}");
+            }
+            // Held with no connection and no package wait: nothing to name here, so the later waits (a card, a PR) answer.
         }
         if (cards.FirstOrDefault(c => c is { Bin: CardBin.Ring, State: CardState.Open }) is { } ringing)
         {

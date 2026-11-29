@@ -522,6 +522,39 @@ public class StalenessTests
     }
 
     [Fact]
+    public void AFlightHeldOnlyOnAPackageWaitKeepsThePackageWording()
+    {
+        var wait = new PackageWait { Id = "Drawboard.Core", Line = "1.2", Producer = "PIL9", Since = Now - TimeSpan.FromHours(30) };
+        var held = Flight(age: TimeSpan.FromHours(30), state: FlightState.Held) with { PackageWaits = [wait] };
+        var item = Read([held]).Stale.ShouldHaveSingleItem();
+        item.WaitsOn.ShouldBe("a package (Drawboard.Core 1.2 on nuget.org) to be listed on nuget.org");
+        item.Action.ShouldContain("wait for the package to be published");
+    }
+
+    [Fact]
+    public void AHeldFlightWithNoConnectionAndNoPackageWaitIsNotCalledAPackageOrAConnectedFlight()
+    {
+        var item = Read([Flight(age: TimeSpan.FromHours(30), state: FlightState.Held)]).Stale.ShouldHaveSingleItem();
+        item.WaitsOn.ShouldNotContain("package");
+        item.WaitsOn.ShouldNotContain("connected flight");
+        item.WaitsOn.ShouldNotContain("never released");
+    }
+
+    [Fact]
+    public void ANeverReleasedHoldNamesEveryConnectionAndSaysWhichHasNoRow()
+    {
+        var landed = Flight("PIL9", TimeSpan.FromHours(30), state: FlightState.Landed) with { LandedAt = Now - TimeSpan.FromHours(20) };
+        var held = Flight(age: TimeSpan.FromHours(30), state: FlightState.Held, connections: ["PIL9", "PIL8"]);
+        var item = Read([held, landed]).Stale.ShouldHaveSingleItem();
+        item.WaitsOn.ShouldContain("PIL9 landed");
+        item.WaitsOn.ShouldContain("PIL8 has no row on this node");
+        item.WaitsOn.ShouldNotContain("left the node");
+        item.Action.ShouldContain("one disconnect per connection");
+        item.Action.ShouldContain("pilot flight disconnect DIR178 PIL9");
+        item.Action.ShouldContain("pilot flight disconnect DIR178 PIL8");
+    }
+
+    [Fact]
     public void AFlightHeldOnAnUnreachablePeerStillGetsTheUnreachableItem()
     {
         var peer = new PeerConnection { Code = "DE1-1", Node = "DE1", UnreachableSince = Now - TimeSpan.FromHours(30), Since = Now - TimeSpan.FromHours(40) };
