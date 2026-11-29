@@ -122,6 +122,7 @@ public sealed partial class IdeaCommander
                 if (hasField)
                 {
                     await github.SetIssuePriorityAsync(path, issue.Number, now.Priority, cancellationToken);
+                    state.NotePriorityWritten(name, issue.Number);
                 }
             }
         }

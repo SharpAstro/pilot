@@ -312,6 +312,7 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         try
         {
             await github.SetIssuePriorityAsync(site.RepoPath, issue.Number, IssuePriority.High, cancellationToken);
+            state.NotePriorityWritten(site.Name, issue.Number);
         }
         catch (FlightException ex)
         {

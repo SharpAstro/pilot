@@ -28,6 +28,18 @@ public sealed partial class NodeState
 
     /// <summary>When each flight PR is read next (pilot #1293): shared by the PR checks' looks and by what the node itself does to a PR, which marks it due.</summary>
     internal Flights.PrPollSchedule PrPolls { get; }
+
+    // How often the node itself wrote an issue's Priority field, per repo and issue (#1403): a Projects v2 field edit leaves the issue's updatedAt
+    // alone, so the prime key of a flight on that issue carries this count, and the node's own write is read again at the next sweep.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Repo, int Issue), int> _priorityWrites = new();
+
+    /// <summary>The node wrote the Priority of issue <paramref name="issue"/> of <paramref name="repo"/> (a name or owner/name): a flight on it reads its issue again.</summary>
+    internal void NotePriorityWritten(string repo, int issue) =>
+        _priorityWrites.AddOrUpdate((ShortRepo(repo), issue), 1, (_, n) => n + 1);
+
+    internal int PriorityWrites(string repo, int issue) => _priorityWrites.TryGetValue((ShortRepo(repo), issue), out var n) ? n : 0;
+
+    private static string ShortRepo(string repo) => repo[(repo.LastIndexOfAny(['/', (char)92]) + 1)..].ToLowerInvariant();
     private readonly int _retainedDeltas;
     private readonly Dictionary<string, SessionRow> _sessions = new Dictionary<string, SessionRow>(StringComparer.Ordinal);
     private readonly List<NodeNote> _notes = [];
@@ -55,12 +67,12 @@ public sealed partial class NodeState
     private readonly List<INodeEventSink> _sinks = [];
     private long _seq;
 
-    public NodeState(INodeJournal journal, TimeProvider time, int retainedDeltas = DefaultRetainedDeltas)
+    public NodeState(INodeJournal journal, TimeProvider time, int retainedDeltas = DefaultRetainedDeltas, GhBudget? budget = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(retainedDeltas, 1);
         _journal = journal;
         _time = time;
-        PrPolls = new Flights.PrPollSchedule(time, NodeTraffic.Shared.GhBudget);
+        PrPolls = new Flights.PrPollSchedule(time, budget ?? new GhBudget(time));
         _retainedDeltas = retainedDeltas;
 
         var history = journal.Load();

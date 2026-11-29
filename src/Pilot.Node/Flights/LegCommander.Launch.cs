@@ -405,11 +405,16 @@ public sealed partial class LegCommander
     /// <summary>The node's own write to a flight's issue (a hold or its label): the next prime reads again instead of trusting the kept read.</summary>
     internal void ForgetPrime(string code) => _primed.TryRemove(code, out _);
 
+    /// <summary>The longest a kept read of a flight's issue is trusted: a Priority edited on the board in GitHub does not touch the issue's updatedAt, so it is seen within this.</summary>
+    internal static readonly TimeSpan PrimeMaxAge = TimeSpan.FromMinutes(45);
+
     private string PrimeKey(FlightRow flight, string step)
     {
         // The repo sweep's read of the issue (its UpdatedAt) is what tells this node the issue changed, at no GitHub cost of its own.
         var seen = state.Issues().FirstOrDefault(i => i.Number == flight.Issue && string.Equals(i.Repo, flight.Repo, StringComparison.OrdinalIgnoreCase))?.UpdatedAt;
-        return $"{step}|{seen?.UtcTicks}";
+        // The node's own Priority writes (which leave updatedAt alone) and a bound of PrimeMaxAge (a board edit in GitHub) read the issue again too.
+        var bucket = time.GetUtcNow().Ticks / PrimeMaxAge.Ticks;
+        return $"{step}|{seen?.UtcTicks}|{state.PriorityWrites(flight.Repo, flight.Issue)}|{bucket}";
     }
 
     /// <summary>

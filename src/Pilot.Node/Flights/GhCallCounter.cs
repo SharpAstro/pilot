@@ -49,8 +49,9 @@ public sealed class GhCallCounter(TimeProvider time)
         /// <summary>The short line of <c>pilot status</c>.</summary>
         public string StatusLine() => string.Create(CultureInfo.InvariantCulture, $"gh, last 15 min: {Calls} calls, ~{Points} points; {Top()}");
 
-        private string Top() => string.Join(", ", Kinds.Take(TopKinds).Select(k =>
-            $"{k.Kind} x{k.Calls} ({string.Join(", ", k.Callers.Take(TopCallers).Select(c => c.Calls == k.Calls ? c.Caller : $"{c.Caller} x{c.Calls}"))})"));
+        // A kind or caller that was only refused made no call and is left out: its count would read as every call of the kind.
+        private string Top() => string.Join(", ", Kinds.Where(k => k.Calls > 0).Take(TopKinds).Select(k =>
+            $"{k.Kind} x{k.Calls} ({string.Join(", ", k.Callers.Where(c => c.Calls > 0).Take(TopCallers).Select(c => c.Calls == k.Calls ? c.Caller : $"{c.Caller} x{c.Calls}"))})"));
     }
 
     private readonly ConcurrentDictionary<long, ConcurrentDictionary<(string Kind, string Caller), Cell>> _windows = new();

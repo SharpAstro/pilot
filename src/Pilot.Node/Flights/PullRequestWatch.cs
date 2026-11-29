@@ -18,8 +18,8 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
     /// <summary>How long a rate-limited watch waits when GitHub does not say when its points come back.</summary>
     public static readonly TimeSpan UnknownReset = TimeSpan.FromMinutes(5);
 
-    /// <summary>The node's view of GitHub's GraphQL budget, which a rate limit met by a search marks refused until its reset (#1403).</summary>
-    public GhBudget Budget { get; init; } = NodeTraffic.Shared.GhBudget;
+    /// <summary>The node's view of GitHub's GraphQL budget, which a rate limit met by a search marks refused until its reset (#1403). Its own on the watch's clock by default, so a test never marks the process-wide one; the node wires the shared budget.</summary>
+    public GhBudget Budget { get; init; } = new GhBudget(time);
 
     private readonly object _gate = new();
     private Task<PullRequestsRow?>? _running;

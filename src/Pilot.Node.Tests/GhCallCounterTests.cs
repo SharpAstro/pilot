@@ -31,6 +31,22 @@ public sealed class GhCallCounterTests
         [.. counter.Of(T0).ShouldNotBeNull().Kinds.SelectMany(k => k.Callers.Select(c => c.Caller))];
 
     [Fact]
+    public void AKindOrCallerThatWasOnlyRefusedIsLeftOutOfTheTopList()
+    {
+        var counter = new GhCallCounter(new Clock(T0));
+        counter.Record(["issue", "view"], "StaleWatch");
+        counter.RecordRefused(["issue", "view"], "RepoWatch");
+        counter.RecordRefused(["pr", "list"], "PrChecks");
+
+        var line = counter.Of(T0).ShouldNotBeNull().LogLine();
+
+        line.ShouldContain("2 refused while GitHub held");
+        line.ShouldNotContain("pr list");
+        line.ShouldNotContain("RepoWatch");
+        line.ShouldContain("issue view x1");
+    }
+
+    [Fact]
     public void AScopedCallIsCountedUnderItsOuterCallerAndAnUnscopedOneAsBefore()
     {
         var counter = new GhCallCounter(new Clock(T0));

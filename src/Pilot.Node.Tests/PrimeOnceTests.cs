@@ -105,6 +105,39 @@ public sealed class PrimeOnceTests : LegCommanderTestsBase
     }
 
     [Fact]
+    public async Task APriorityTheNodeWroteItselfIsReadAgainAtTheNextSweep()
+    {
+        var flight = await FlightWithTwoLegs();
+        await _legs.AdvanceAllAsync(Ct);
+        var first = Reads;
+        await _legs.AdvanceAllAsync(Ct);
+        Reads.ShouldBe(first, "kept while nothing changed");
+
+        // A Projects v2 field edit leaves the issue's updatedAt alone: only the node's own note of the write tells the prime.
+        _state.NotePriorityWritten(flight.Repo, flight.Issue);
+        await _legs.AdvanceAllAsync(Ct);
+        var second = Reads;
+        second.ShouldBeGreaterThan(first);
+        await _legs.AdvanceAllAsync(Ct);
+        Reads.ShouldBe(second, "the write is read once");
+    }
+
+    [Fact]
+    public async Task AKeptReadIsTrustedForAtMostPrimeMaxAgeSoABoardEditInGitHubIsSeen()
+    {
+        await FlightWithTwoLegs();
+        await _legs.AdvanceAllAsync(Ct);
+        var first = Reads;
+
+        _clock.Advance(LegCommander.PrimeMaxAge + TimeSpan.FromMinutes(1));
+        await _legs.AdvanceAllAsync(Ct);
+        var second = Reads;
+        second.ShouldBeGreaterThan(first);
+        await _legs.AdvanceAllAsync(Ct);
+        Reads.ShouldBe(second, "read once per bound, not per sweep");
+    }
+
+    [Fact]
     public async Task AReadMadeWhileGitHubRefusesIsNotKeptAndTheRowKeepsWhatItHad()
     {
         var flight = await FlightWithTwoLegs();

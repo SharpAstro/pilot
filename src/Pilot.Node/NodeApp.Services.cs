@@ -74,7 +74,7 @@ public static partial class NodeApp
                 services.GetRequiredService<INodeJournal>(),
                 journal =>
                 {
-                    var state = new NodeState(journal, time, options.RetainedDeltas)
+                    var state = new NodeState(journal, time, options.RetainedDeltas, NodeTraffic.Shared.GhBudget)
                     {
                         Error = logWriter,
                         Designs = () => services.GetRequiredService<Pilot.Node.Designs.DesignStore>().List(),
@@ -290,6 +290,7 @@ public static partial class NodeApp
             var models = services.GetRequiredService<RoleModels>();
             var watch = new PullRequestWatch(services.GetRequiredService<NodeState>(), services.GetRequiredService<RepoCatalog>(), services.GetRequiredService<IGitHub>(), services.GetRequiredService<TimeProvider>())
             {
+                Budget = NodeTraffic.Shared.GhBudget,
                 Views = services.GetRequiredService<PageViews>(),
                 Machine = options.Machine,
                 Fleet = services.GetRequiredService<FlightCommander>().Fleet,
