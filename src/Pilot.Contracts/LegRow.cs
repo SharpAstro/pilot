@@ -126,6 +126,13 @@ public sealed record LegRow
     /// </summary>
     public LegRecheck? Recheck { get; init; }
 
+    /// <summary>
+    /// A <c>leg finish done</c> that only GitHub's pause refused, held by the node (pilot #1414): the node runs that same finish itself once
+    /// the pause is over, so its worker has nothing to schedule. Null when no finish is held.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HeldFinish? HeldFinish { get; init; }
+
     public DateTimeOffset? StartedAt { get; init; }
 
     /// <summary>
@@ -146,6 +153,21 @@ public sealed record LegRow
     public string? TickerJob { get; init; }
 
     public DateTimeOffset? FinishedAt { get; init; }
+}
+
+/// <summary>A leg's finish held for GitHub's pause: who asked it, what they said, since when, and until when the node waits before running it.</summary>
+public sealed record HeldFinish
+{
+    /// <summary>Who asked for the finish (its command's <c>Who</c>): the leg's worker or ticker.</summary>
+    public required string By { get; init; }
+
+    /// <summary>What the worker said with <c>done</c>; empty for none.</summary>
+    public string Report { get; init; } = "";
+
+    public required DateTimeOffset Since { get; init; }
+
+    /// <summary>When the pause was expected to end; the node runs the finish after it, once GitHub's budget no longer holds.</summary>
+    public required DateTimeOffset Until { get; init; }
 }
 
 /// <summary>A leg's check being rerun by its finish: which, since when, and how it ended once it has.</summary>

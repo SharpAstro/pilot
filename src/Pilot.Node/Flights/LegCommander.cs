@@ -371,6 +371,14 @@ public sealed partial class LegCommander(
                 way = RefusalWays.RateLimited;
                 rateLimitResetAt = GhBudget.HeldUntil();
             }
+            if (way == RefusalWays.RateLimited && HoldFinish(command, rateLimitResetAt) is { } heldAnswer)
+            {
+                // A worker's finish only GitHub's pause refused is the node's to run once the pause is over (pilot #1414).
+                made = heldAnswer;
+                error = null;
+                way = null;
+                rateLimitResetAt = null;
+            }
         }
         catch (Exception) when (DropLegEndMarkOnThrow())
         {

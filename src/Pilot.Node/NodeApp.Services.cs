@@ -484,6 +484,7 @@ public static partial class NodeApp
                 Gate = services.GetRequiredService<StartGate>(),
                 Outage = services.GetRequiredService<TurnOutage>(),
                 Error = logWriter,
+                GhBudget = NodeTraffic.Shared.GhBudget,
                 Ready = services.GetRequiredService<JobRunner>().Recovered,
                 StartedPlanner = legs.StartedPlanner, PlannerGateHeld = legs.PlannerGateHeld,
                 RestartPlanner = legs.RestartPlannerAsync,

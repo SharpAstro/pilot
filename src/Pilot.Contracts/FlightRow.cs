@@ -926,6 +926,7 @@ public static class FlightWaiting
     public static string LegState(LegRow leg) =>
         leg.Hold is { } hold ? $"holding for {hold.Id} {hold.Wanted ?? hold.Line}"
         : leg.Queued is { } queued && leg.State == Pilot.Contracts.LegState.Planned ? "queued: " + queued
+        : leg.HeldFinish is { } held && leg.State == Pilot.Contracts.LegState.Flying ? $"finish held until {held.Until.ToLocalTime():HH:mm}"
         : leg.Recheck is { Outcome: null } recheck && leg.State == Pilot.Contracts.LegState.Flying ? RecheckText(recheck)
         : leg.Wait is { } wait && leg.State == Pilot.Contracts.LegState.Flying ? WaitText(wait)
         : leg.State.ToString().ToLowerInvariant();

@@ -304,7 +304,7 @@ public sealed partial class LegCommander
                 }
                 // A flight in a holding pattern waits on this leg now: the hold says so, and its watch covers the wait.
                 HoldForLeg(flight.Code, leg.Name);
-                state.PutLeg(now with { State = LegState.Flying, AttemptModel = attemptModel, AttemptEffort = attemptEffort, Worker = worker, WorkerJob = job, StartedAt = time.GetUtcNow(), StartHead = startHead, TickerJob = null, Report = resumed, Wait = null, Queued = null });
+                state.PutLeg(now with { State = LegState.Flying, AttemptModel = attemptModel, AttemptEffort = attemptEffort, Worker = worker, WorkerJob = job, StartedAt = time.GetUtcNow(), StartHead = startHead, TickerJob = null, Report = resumed, Wait = null, HeldFinish = null, Queued = null });
                 // No StampAdmitted here: the admission pass in LegCommander.Launch stamps when it clears a leg's Queued, before a worker is started.
                 state.CloseCardsAbout(target, $"{flight.Code}/{leg.Name} started", NoGoKind, ValidatingKind);
                 // A ring that this step could not be taken by itself is moot once it is.
@@ -507,6 +507,10 @@ public sealed partial class LegCommander
         if (leg.State != LegState.Flying)
         {
             throw new FlightException($"{flight.Code}/{leg.Name} is {leg.State.ToString().ToLowerInvariant()}, not flying: only a flying leg waits");
+        }
+        if (leg.HeldFinish is { } heldFinish)
+        {
+            throw new FlightException($"the node finishes {flight.Code}/{leg.Name} itself at {heldFinish.Until.UtcDateTime:yyyy-MM-dd HH:mm}Z, once GitHub's pause is over: there is nothing to wait for, end your turn");
         }
         string? path = null;
         DateTimeOffset? until = null;

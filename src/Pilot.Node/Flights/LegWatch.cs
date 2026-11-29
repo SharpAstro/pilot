@@ -21,6 +21,9 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     /// <summary>Where this says what it would have said on stderr: the node's log (pilot #416), nothing for one built without.</summary>
     public TextWriter Error { get; set; } = TextWriter.Null;
 
+    /// <summary>GitHub's budget: a held finish (<see cref="LegRow.HeldFinish"/>) is not run while it holds.</summary>
+    public GhBudget GhBudget { get; set; } = NodeTraffic.Shared.GhBudget;
+
     /// <summary>The kinds of card the watch raises, all about a leg; the watch closes them when its worker works again.</summary>
     public static readonly string[] Kinds = [Stopped, Idle, Waiting, Failed, Missing, NeverTurned];
 
@@ -224,6 +227,7 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
         LookAtWaiting(sessions, now);
         await LookAtLegWaitsAsync(now, cancellationToken);
         await LookAtLegRechecksAsync(now, cancellationToken);
+        LookAtHeldFinishes(now, cancellationToken);
         await LookAtStaleLegsAsync(now, cancellationToken);
         await LookAtPlannersAsync(sessions, now, cancellationToken);
         foreach (var leg in LegsInPlay().Where(l => l.State == LegState.Flying && l.WorkerJob is not null))
@@ -450,6 +454,102 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
             {
                 Ring(leg, Idle, $"{leg.Flight} is stuck: its worker cannot be told its checks ended", $"the node tried to tell it how the check rerun ended: {result.Error ?? "no reason given"}");
             }
+        }
+    }
+
+    /// <summary>
+    /// A flying leg whose finish GitHub's pause refused (<see cref="LegRow.HeldFinish"/>): once its time has passed and GitHub's budget no longer
+    /// holds, the node runs that same finish itself, detached and under its own token, one at a time per leg (pilot #1414).
+    /// </summary>
+    private void LookAtHeldFinishes(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (GhBudget.HeldUntil() is not null)
+        {
+            return;
+        }
+        foreach (var leg in LegsInPlay().Where(l => l is { State: LegState.Flying, HeldFinish: { } held } && held.Until <= now))
+        {
+            if (!OnHold(leg.Flight) && _resuming.TryAdd(Subject(leg), 0))
+            {
+                _ = Task.Run(() => RunHeldFinishAsync(leg, cancellationToken), CancellationToken.None);
+            }
+        }
+    }
+
+    private async Task RunHeldFinishAsync(LegRow leg, CancellationToken cancellationToken)
+    {
+        var subject = Subject(leg);
+        var held = leg.HeldFinish!;
+        try
+        {
+            await Ready.WaitAsync(cancellationToken);
+            var command = new CommandRequest
+            {
+                Verb = Verbs.FinishLeg,
+                Target = subject,
+                Args = held.Report.Length > 0 ? ["done", held.Report] : ["done"],
+                Who = held.By,
+            };
+            CommandResult result;
+            try
+            {
+                result = await run(command, cancellationToken);
+                if (result.Later is { } later)
+                {
+                    result = await later;
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                result = state.Complete(command, ex.Message);
+            }
+            if (state.Legs(leg.Flight).FirstOrDefault(l => l.Name == leg.Name) is not { State: LegState.Flying, HeldFinish: { } still } now)
+            {
+                // Done (the finish ends the worker as any finish does), or the leg ended or went round meanwhile: nothing more.
+                return;
+            }
+            if (result.Ok || result.Way == RefusalWays.Busy)
+            {
+                // Ok with the leg still flying is a finish held again (by the command, at the new reset); busy is tried at the next look.
+                return;
+            }
+            if (result.Way == RefusalWays.RateLimited)
+            {
+                // Refused by the limit again and not re-held by the command (the caller was not the worker): held again here, nothing said.
+                if (still == held)
+                {
+                    var at = time.GetUtcNow();
+                    var until = result.RateLimitResetAt is { } reset && reset > at ? reset : GhBudget.HeldUntil() is { } budget ? budget : at + GhBudget.UnknownReset;
+                    state.PutLeg(now with { HeldFinish = held with { Until = until } });
+                }
+                return;
+            }
+            // Refused for another cause: the hold is cleared and the worker told once, in words of its own.
+            state.PutLeg(now with { HeldFinish = null });
+            if ((now.TickerJob ?? now.WorkerJob) is { } job)
+            {
+                _wokenAt[job] = time.GetUtcNow();
+                var told = await SayAsync(job, $"Your `leg finish done` was held for GitHub's pause, and the node ran it itself once the pause was over, but it was refused: {result.Error ?? "no reason given"}. Fix what it says, then run `leg finish done` again.", cancellationToken);
+                if (!told.Ok)
+                {
+                    Ring(now, Idle, $"{now.Flight} is stuck: its worker cannot be told its held finish was refused", $"the node tried to tell it: {told.Error ?? "no reason given"}");
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            await Error.WriteLineAsync($"leg watch: running the held finish of {subject} failed: {ex.Message}");
+        }
+        finally
+        {
+            _resuming.TryRemove(subject, out _);
         }
     }
 
@@ -998,6 +1098,8 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
         Recorded,
         /// <summary>The leg's check rerun, or its outcome not yet told to the worker (<see cref="LegRecheck"/>).</summary>
         Recheck,
+        /// <summary>A finish GitHub's pause refused, which the node runs itself once the pause is over (<see cref="LegRow.HeldFinish"/>).</summary>
+        HeldFinish,
         /// <summary>A check job of the leg, queued or running: it has the flight and leg but no owner, and its end wakes the worker.</summary>
         CheckJob,
         /// <summary>A job of the worker's own or of its leg (<see cref="IdleCause.OwnJob"/>), queued or running.</summary>
@@ -1010,6 +1112,7 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     /// </summary>
     private OwnWait LegWait(LegRow leg) =>
         leg.Wait is not null ? OwnWait.Recorded
+        : leg.HeldFinish is not null ? OwnWait.HeldFinish
         : leg.Recheck is not null ? OwnWait.Recheck
         : state.Jobs().Any(j => j.Kind == JobKind.Check && j.State is JobState.Running or JobState.Queued
             && string.Equals(j.Flight, leg.Flight, StringComparison.OrdinalIgnoreCase) && string.Equals(j.Leg, leg.Name, StringComparison.OrdinalIgnoreCase)) ? OwnWait.CheckJob
@@ -1048,6 +1151,7 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
         {
             OwnWait.Recorded => "a wait it recorded",
             OwnWait.Recheck => "its leg's check rerun",
+            OwnWait.HeldFinish => "its finish, which the node runs once GitHub's pause is over",
             OwnWait.CheckJob => "its leg's check job",
             _ => "a job of its own or of its leg",
         };
