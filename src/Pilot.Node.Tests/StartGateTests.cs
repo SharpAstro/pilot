@@ -416,7 +416,7 @@ public sealed class StartGateTests : IDisposable
         for (var i = 0; i < 3; i++)
         {
             var stamp = resets.ToString("yyyy-MM-dd'T'HH:mm:00", System.Globalization.CultureInfo.InvariantCulture) + jitter[i] + "+00:00";
-            var row = UsageApi.Parse($$"""{"five_hour":{"utilization":{{80 + i * 3}},"resets_at":"{{stamp}}"}}""", _time.GetUtcNow()).ShouldNotBeNull();
+            var row = UsageApi.Parse($$$"""{"five_hour":{"utilization":{{{80 + i * 3}}},"resets_at":"{{{stamp}}}"}}""", _time.GetUtcNow()).ShouldNotBeNull();
             _state.PutUsage(row, authoritative: true);
             _gate.HoldBecause("k", 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldNotBeNull();
             untils.Add(_state.Usage()!.Hold?.Until);

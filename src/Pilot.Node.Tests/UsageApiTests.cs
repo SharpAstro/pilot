@@ -37,7 +37,7 @@ public sealed class UsageApiTests : IDisposable
     [InlineData("2026-11-29T17:19:59.6+00:00")]
     public void AResetThatJittersUnderASecondIsKeptToTheWholeMinute(string resetsAt)
     {
-        var row = UsageApi.Parse($$"""{"five_hour":{"utilization":15.0,"resets_at":"{{resetsAt}}"}}""", Now).ShouldNotBeNull();
+        var row = UsageApi.Parse($$$"""{"five_hour":{"utilization":15.0,"resets_at":"{{{resetsAt}}}"}}""", Now).ShouldNotBeNull();
 
         row.FiveHour!.ResetsAt.ShouldBe(new DateTimeOffset(2026, 11, 29, 17, 20, 0, TimeSpan.Zero));
     }
