@@ -303,8 +303,9 @@ public sealed class RateLimitedMergeTests : ReviewTestsBase
             var calls = new List<IReadOnlyList<string>>();
             var ex = await Should.ThrowAsync<RateLimitedException>(() => Gh(Limit, calls).MergeAsync("repo", 7, "abc", "squash", CancellationToken.None));
             ex.ResetAt.ShouldBe(Reset);
-            // The queue cannot be decided while every route answers the limit (#1464), so no merge is tried: not `gh pr merge`, not the REST PUT.
-            calls.Count(c => c.Contains("merge") || c.Contains("-X")).ShouldBe(0);
+            // With every route answering the limit the base reads as queue-less (#1464), so the merge is one REST PUT, asked once, and never `gh pr merge`.
+            calls.Count(c => c is ["api", "-X", "PUT", ..]).ShouldBe(1);
+            calls.ShouldNotContain(c => c is ["pr", "merge", ..]);
         }
     }
 }
