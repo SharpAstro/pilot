@@ -468,8 +468,20 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
         {
             if (!OnHold(leg.Flight) && _resuming.TryAdd(Subject(leg), 0))
             {
-                _ = Task.Run(() => RunHeldFinishAsync(leg, cancellationToken), CancellationToken.None);
+                _heldRuns.Enqueue(Task.Run(() => RunHeldFinishAsync(leg, cancellationToken), CancellationToken.None));
             }
+        }
+    }
+
+    // The detached runs of held finishes, so a caller can await their end instead of polling for it.
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Task> _heldRuns = new();
+
+    /// <summary>Completes once every held finish started so far has ended (each run catches its own failures, so this never throws).</summary>
+    public async Task WhenHeldFinishesEndAsync()
+    {
+        while (_heldRuns.TryDequeue(out var run))
+        {
+            await run;
         }
     }
 

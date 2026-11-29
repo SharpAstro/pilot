@@ -279,6 +279,7 @@ public sealed record LegWait
     public DateTimeOffset? Until { get; init; }
 
     /// <summary>When the worker is woken whatever happens: <see cref="Until"/>, or for an older row without one <see cref="Since"/> plus <see cref="DefaultFileWait"/>.</summary>
+    [JsonIgnore]
     public DateTimeOffset WakeAt => Until ?? Since + DefaultFileWait;
 
     /// <summary>Why the worker waits, in its words; empty when it said nothing.</summary>

@@ -199,6 +199,8 @@ public sealed partial class LegCommander(
         SubTask? removedSubTask = null;
         // Set when this command marked its flight's leg-end check, so it clears only its own mark (a refused finish set none).
         var markedLegEnd = false;
+        // A finish the node holds for GitHub's pause is no leg end: the leg still flies, so no sub-task, overlap or advance follows it.
+        var heldFinish = false;
         // Any other exception leaves the command with its mark held: the filter drops it and never catches.
         bool DropLegEndMarkOnThrow()
         {
@@ -375,6 +377,7 @@ public sealed partial class LegCommander(
             {
                 // A worker's finish only GitHub's pause refused is the node's to run once the pause is over (pilot #1414).
                 made = heldAnswer;
+                heldFinish = true;
                 error = null;
                 way = null;
                 rateLimitResetAt = null;
@@ -401,7 +404,7 @@ public sealed partial class LegCommander(
         error ??= notStarted;
 
         // The legs' sub-tasks in the work item follow the verb, outside the lock: the tracker takes as long as it takes, and a refusal is logged, never the verb's.
-        if (error is null && (command.Verb is Verbs.PlanLeg or Verbs.RemoveLeg || command.Verb == Verbs.FinishLeg && (command.Args ?? []).FirstOrDefault() is "done" or "accepted" or "verified" or RetiredOutcome
+        if (error is null && !heldFinish && (command.Verb is Verbs.PlanLeg or Verbs.RemoveLeg || command.Verb == Verbs.FinishLeg && (command.Args ?? []).FirstOrDefault() is "done" or "accepted" or "verified" or RetiredOutcome
             || command.Verb == Verbs.FinishLeg && (command.Args ?? []).FirstOrDefault() is "failed" && LegOf(command.Target).Leg.State == LegState.Done))
         {
             await SyncSubTasksAsync(CodeOf(command.Target), removedSubTask, command.Verb == Verbs.FinishLeg ? LegOf(command.Target).Leg.Name : null, cancellationToken);
@@ -425,7 +428,7 @@ public sealed partial class LegCommander(
         // A leg done (or a failed one marked done anyway): the flight goes on by itself to what needs no person, its next leg or
         // its PR (which starts its review), after this lock is let go. Off, a card offers it, so a flight never just sits.
         // A worker's "failed" that the node finished as done (its plane matched its pushed branch and its check passed) goes on too.
-        if (error is null && command.Verb == Verbs.FinishLeg
+        if (error is null && !heldFinish && command.Verb == Verbs.FinishLeg
             && ((command.Args ?? []).FirstOrDefault() is "done" or "accepted" or "verified" or RetiredOutcome or PushedWithLease or MergedWithOrigin
                 || ((command.Args ?? []).FirstOrDefault() is "failed" && LegOf(command.Target).Leg.State == LegState.Done)))
         {

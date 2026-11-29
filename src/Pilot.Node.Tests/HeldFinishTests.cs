@@ -15,10 +15,9 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
     private const string PrHead = "cafe0000aaaabbbbccccdddd";
     private const string PrUrl = "https://github.com/x/tianwen/pull/63";
 
-    private static readonly TimeSpan Ceiling = TimeSpan.FromSeconds(25);
-
     private readonly GhBudget _budget;
     private readonly List<CommandRequest> _said = [];
+    private int _finishRuns;
     private readonly LegWatch _watch;
 
     public HeldFinishTests()
@@ -35,6 +34,10 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
                     _said.Add(command);
                 }
                 return Task.FromResult(_state.Complete(command, null));
+            }
+            if (command.Verb == Verbs.FinishLeg)
+            {
+                Interlocked.Increment(ref _finishRuns);
             }
             return _legs.RunAsync(command, token);
         }, _clock)
@@ -84,29 +87,11 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
 
     private static string Date(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) + "Z";
 
-    private async Task UntilAsync(Func<bool> done, string what)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!done())
-        {
-            clock.Elapsed.ShouldBeLessThan(Ceiling, what);
-            await Task.Delay(10, Ct);
-        }
-    }
-
-    // The watch's finish is detached: looks until the leg has left the held state it was in, or has been told.
-    private async Task LookUntilAsync(Func<bool> done, string what) =>
-        await UntilAsync(() =>
-        {
-            _watch.LookAsync(Ct).GetAwaiter().GetResult();
-            return done();
-        }, what);
-
     private async Task LetTheWatchRunAsync()
     {
         await _watch.LookAsync(Ct);
-        // The run is detached; the watch counts it until it ends.
-        await UntilAsync(() => _watch.ResumesInFlight == 0, "the watch's finish ended");
+        // The run is detached; the watch hands back its end.
+        await _watch.WhenHeldFinishesEndAsync();
     }
 
     [Fact]
@@ -192,6 +177,117 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         L("render").State.ShouldBe(LegState.Done);
         L("render").Report.ShouldBe("render in");
         L("render").HeldFinish.ShouldBeNull();
+        _finishRuns.ShouldBe(1);
+
+        // Once: later looks run no second finish and tell the worker nothing.
+        foreach (var _ in Enumerable.Range(0, 3))
+        {
+            _clock.Advance(TimeSpan.FromMinutes(5));
+            await LetTheWatchRunAsync();
+        }
+        _finishRuns.ShouldBe(1);
+        lock (_said)
+        {
+            _said.ShouldBeEmpty();
+        }
+    }
+
+    // A watch whose run delegate answers the finish as the test says first, then lets the commander answer.
+    private LegWatch WatchAnswering(Func<CommandRequest, CommandResult?> first)
+    {
+        var watch = new LegWatch(_state, (command, token) =>
+        {
+            if (command.Verb == Verbs.FinishLeg && first(command) is { } answer)
+            {
+                return Task.FromResult(answer);
+            }
+            if (command.Verb == Verbs.Say)
+            {
+                lock (_said)
+                {
+                    _said.Add(command);
+                }
+                return Task.FromResult(_state.Complete(command, null));
+            }
+            return _legs.RunAsync(command, token);
+        }, _clock)
+        {
+            GhBudget = _budget,
+        };
+        return watch;
+    }
+
+    [Fact]
+    public async Task AFinishRefusedAsBusyKeepsTheHoldSaysNothingAndIsTriedAtTheNextLook()
+    {
+        var render = await RenderFlying();
+        Hold(25);
+        (await FinishAs(render.Worker!)).Ok.ShouldBeTrue();
+        _clock.Advance(TimeSpan.FromMinutes(26));
+        _github.ArmedUnknown = false;
+        var tries = 0;
+        var watch = WatchAnswering(c => ++tries == 1 ? _state.Complete(c, "flight TIA1 has calls out", RefusalWays.Busy) : null);
+
+        await watch.LookAsync(Ct);
+        await watch.WhenHeldFinishesEndAsync();
+
+        L("render").State.ShouldBe(LegState.Flying);
+        L("render").HeldFinish.ShouldNotBeNull();
+        tries.ShouldBe(1);
+        lock (_said)
+        {
+            _said.ShouldBeEmpty();
+        }
+
+        await watch.LookAsync(Ct);
+        await watch.WhenHeldFinishesEndAsync();
+
+        tries.ShouldBe(2);
+        L("render").State.ShouldBe(LegState.Done);
+    }
+
+    [Fact]
+    public async Task ARateLimitedRefusalTheCommandDidNotHoldIsHeldAgainByTheWatchAtTheNewReset()
+    {
+        var render = await RenderFlying();
+        Hold(25);
+        (await FinishAs(render.Worker!)).Ok.ShouldBeTrue();
+        _clock.Advance(TimeSpan.FromMinutes(26));
+        _github.ArmedUnknown = false;
+        var reset = _clock.GetUtcNow().AddMinutes(40);
+        var watch = WatchAnswering(c => _state.Complete(c, "gh could not read tianwen's PR: API rate limit already exceeded", RefusalWays.RateLimited, rateLimitResetAt: reset));
+
+        await watch.LookAsync(Ct);
+        await watch.WhenHeldFinishesEndAsync();
+
+        L("render").State.ShouldBe(LegState.Flying);
+        L("render").HeldFinish.ShouldNotBeNull().Until.ShouldBe(reset);
+        _state.Cards(openOnly: true).ShouldBeEmpty();
+        lock (_said)
+        {
+            _said.ShouldBeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task AHeldFinishIsNoLegEndSoNothingAdvancesAndTheStatusLineCarriesTheDate()
+    {
+        var render = await RenderFlying();
+        var until = Hold(25);
+
+        (await FinishAs(render.Worker!)).Ok.ShouldBeTrue();
+
+        L("parser").State.ShouldBe(LegState.Done);
+        L("render").State.ShouldBe(LegState.Flying);
+        FlightWaiting.LegState(L("render")).ShouldBe($"finish held until {until.ToLocalTime():yyyy-MM-dd HH:mm}");
+    }
+
+    [Fact]
+    public void ALegWaitsWakeTimeIsNotWrittenToTheStore()
+    {
+        var wait = new LegWait { Path = "x", Since = DateTimeOffset.UnixEpoch };
+
+        System.Text.Json.JsonSerializer.Serialize(wait).ToLowerInvariant().ShouldNotContain("wakeat");
     }
 
     [Fact]
@@ -207,8 +303,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         // GitHub refuses the read again, in words with no reset: held the unknown reset out from now.
         _github.PrFails = "gh could not read tianwen's PR: GraphQL: API rate limit already exceeded";
         var again = _clock.GetUtcNow() + GhBudget.UnknownReset;
-        await _watch.LookAsync(Ct);
-        await UntilAsync(() => _watch.ResumesInFlight == 0, "the watch's finish ended");
+        await LetTheWatchRunAsync();
 
         L("render").State.ShouldBe(LegState.Flying);
         L("render").HeldFinish.ShouldNotBeNull().Until.ShouldBe(again, TimeSpan.FromSeconds(30));
