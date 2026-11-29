@@ -36,14 +36,21 @@ public sealed class UpdateTests : IDisposable
     {
         var json = $$"""
             {"tag_name":"v2.0.12","html_url":"{{Page}}tag/v2.0.12","assets":[
-              {"name":"pilot-2.0.12-win-arm64.zip","browser_download_url":"{{Page}}download/v2.0.12/pilot-2.0.12-win-arm64.zip","digest":"sha256:ABCDEF"},
+              {"name":"pilot-2.0.12-win-arm64.zip","browser_download_url":"{{Page}}download/v2.0.12/pilot-2.0.12-win-arm64.zip","digest":"sha256:ABCDEF","url":"https://api.github.com/repos/SharpAstro/pilot/releases/assets/42"},
+              {"name":"foreign-api.zip","browser_download_url":"{{Page}}download/v2.0.12/foreign-api.zip","url":"https://example.com/repos/SharpAstro/pilot/releases/assets/7"},
               {"name":"elsewhere.zip","browser_download_url":"https://example.com/elsewhere.zip"}]}
             """;
 
         var release = GhReleaseFeed.ParseLatest(json, Page).ShouldNotBeNull();
 
         (release.Version, release.Tag).ShouldBe(("2.0.12", "v2.0.12"));
-        release.Assets.ShouldHaveSingleItem().ShouldBe(new ReleaseAsset("pilot-2.0.12-win-arm64.zip", $"{Page}download/v2.0.12/pilot-2.0.12-win-arm64.zip", "abcdef"));
+        release.Assets.Count.ShouldBe(2);
+        release.Assets[0].ShouldBe(new ReleaseAsset("pilot-2.0.12-win-arm64.zip", $"{Page}download/v2.0.12/pilot-2.0.12-win-arm64.zip", "abcdef")
+        {
+            ApiUrl = "https://api.github.com/repos/SharpAstro/pilot/releases/assets/42",
+        });
+        // An API url that is not under this repo's assets is left null.
+        release.Assets[1].ApiUrl.ShouldBeNull();
         GhReleaseFeed.ParseLatest(json.Replace(Page, "https://github.com/someone/else/releases/"), Page).ShouldBeNull();
         GhReleaseFeed.ParseLatest("""{"message":"Not Found"}""", Page).ShouldBeNull();
     }
@@ -69,14 +76,53 @@ public sealed class UpdateTests : IDisposable
     {
         var json = $$"""
             {"tag_name":"beta","name":"v2.0.4-beta.57","prerelease":true,"html_url":"{{Page}}tag/beta",
-             "assets":[{"name":"pilot-2.0.4-beta.57-win-x64.zip","browser_download_url":"{{Page}}download/beta/pilot-2.0.4-beta.57-win-x64.zip","digest":"sha256:ABC"}]}
+             "assets":[{"name":"pilot-2.0.4-beta.57-win-x64.zip","browser_download_url":"{{Page}}download/beta/pilot-2.0.4-beta.57-win-x64.zip","digest":"sha256:ABC","url":"https://api.github.com/repos/SharpAstro/pilot/releases/assets/99"}]}
             """;
 
         var beta = GhReleaseFeed.ParseBeta(json, Page).ShouldNotBeNull();
 
         (beta.Version, beta.Tag).ShouldBe(("2.0.4-beta.57", "beta"));
-        ReleaseInstall.AssetFor(beta, "win-x64", NodeUpdater.Layout).ShouldNotBeNull().Sha256.ShouldBe("abc");
+        ReleaseInstall.AssetFor(beta, "win-x64", NodeUpdater.Layout).ShouldNotBeNull().ApiUrl.ShouldBe("https://api.github.com/repos/SharpAstro/pilot/releases/assets/99");
         GhReleaseFeed.ParseBeta(json.Replace("\"tag_name\":\"beta\"", "\"tag_name\":\"v2.0.4\""), Page).ShouldBeNull();
+    }
+
+    [Fact]
+    public void ADownloadGoesOverRestAndSpendsNoGraphQlPoints()
+    {
+        var asset = new ReleaseAsset("pilot.zip", Page + "download/v1/pilot.zip", "abc") { ApiUrl = "https://api.github.com/repos/SharpAstro/pilot/releases/assets/42" };
+
+        var args = GhReleaseFeed.DownloadArgs("SharpAstro/pilot", asset);
+
+        args.ShouldBe(["api", "-H", "Accept: application/octet-stream", "repos/SharpAstro/pilot/releases/assets/42"]);
+        args.ShouldNotContain("release");
+        args.ShouldNotContain("download");
+        args.ShouldNotContain("graphql");
+        Pilot.Node.Flights.GhBudget.Spends(args).ShouldBeFalse();
+        Should.Throw<IOException>(() => GhReleaseFeed.DownloadArgs("SharpAstro/pilot", asset with { ApiUrl = null })).Message.ShouldContain("no REST API address");
+    }
+
+    [Theory]
+    [InlineData("GraphQL: API rate limit already exceeded for user ID 1", true)]
+    [InlineData("API rate limit exceeded (HTTP 403)", true)]
+    [InlineData("HTTP 404: Not Found", false)]
+    public void ARateLimitedDownloadIsToldApartFromAFailedOne(string stderr, bool rateLimited)
+    {
+        var failure = GhReleaseFeed.DownloadFailure("pilot.zip", stderr);
+
+        (failure is ReleaseRateLimitedException).ShouldBe(rateLimited);
+        failure.Message.ShouldContain("pilot.zip");
+    }
+
+    [Fact]
+    public async Task ARateLimitedDownloadStaysTheInstallFailuresCause()
+    {
+        var feed = Feed("2.0.2", new() { ["pilot-node.exe"] = "x" });
+        var release = (await feed.LatestAsync(Ct)).ShouldNotBeNull();
+        var limited = new ReleaseRateLimitedException("rate limit", null);
+
+        var ex = await Should.ThrowAsync<ReleaseInstallException>(() => ReleaseInstall.StageAsync(new FailingFeed(release, limited), release, _install, "win-arm64", Layout, Ct));
+
+        ex.InnerException.ShouldBeSameAs(limited);
     }
 
     [Fact]
@@ -441,12 +487,259 @@ public sealed class UpdateTests : IDisposable
         ReleaseInstall.ReadMarker(_install).ShouldNotBeNull().Version.ShouldBe("2.0.2");
     }
 
-    private NodeUpdater Updater(NodeState state, IReleaseFeed feed, UpdatePolicy policy, out List<string> successors, out FakeLifetime lifetime, string version = "2.0.1", bool systemd = false)
+    [Fact]
+    public async Task ARateLimitedInstallRaisesNoCardAndIsTriedAgainAfterTheReset()
+    {
+        var zipFeed = Feed("2.0.2", Binaries("new"), rid: System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier, layout: NodeUpdater.Layout);
+        var release = (await zipFeed.LatestAsync(Ct)).ShouldNotBeNull();
+        var clock = new ManualClock(new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero));
+        var reset = clock.Now.AddMinutes(20);
+        var feed = new SwitchFeed(release, zipFeed) { Failure = new ReleaseRateLimitedException("rate limit", reset) };
+        var state = new NodeState(new InMemoryJournal(), clock);
+        var updater = Updater(state, feed, UpdatePolicy.Auto, out var successors, out _, clock: clock);
+
+        await updater.CheckAsync(Ct);
+
+        feed.Downloads.ShouldBe(1);
+        updater.RetryAt.ShouldBe(reset);
+        updater.NextCheck(clock.Now.AddHours(6)).ShouldBe(reset);
+        updater.NextCheck(clock.Now.AddMinutes(5)).ShouldBe(clock.Now.AddMinutes(5));
+        state.Cards(openOnly: true).ShouldNotContain(c => c.Bin == CardBin.ForYou && c.Kind == NodeUpdater.Kind);
+
+        clock.Now = reset.AddSeconds(1);
+        feed.Failure = null;
+        await updater.CheckAsync(Ct);
+
+        feed.Downloads.ShouldBe(2);
+        successors.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ARateLimitWithNoResetIsTriedAgainAfterTheUnknownResetOrTheHold()
+    {
+        Install("2.0.1", Binaries("old"), System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier);
+        var zipFeed = Feed("2.0.2", Binaries("new"), rid: System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier, layout: NodeUpdater.Layout);
+        var release = (await zipFeed.LatestAsync(Ct)).ShouldNotBeNull();
+        var clock = new ManualClock(new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero));
+        var feed = new SwitchFeed(release, zipFeed) { Failure = new ReleaseRateLimitedException("rate limit") };
+        var state = new NodeState(new InMemoryJournal(), clock);
+        var updater = Updater(state, feed, UpdatePolicy.Auto, out _, out _, clock: clock);
+
+        var reason = await updater.RunAsync(Command(UpdateArgs.Install), Ct);
+
+        // A manual install has nothing that retries: it records no retry time and tells the person when to install again, never "the node tries again".
+        updater.RetryAt.ShouldBeNull();
+        reason.Error.ShouldNotBeNull().ShouldContain("install again after");
+        reason.Error.ShouldNotContain("tries again");
+        await updater.CheckAsync(Ct);
+        updater.RetryAt.ShouldBe(clock.Now + Pilot.Node.Flights.GhBudget.UnknownReset);
+        state.Cards(openOnly: true).ShouldNotContain(c => c.Bin == CardBin.ForYou && c.Kind == NodeUpdater.Kind);
+
+        var held = clock.Now.AddMinutes(11);
+        var withHold = Updater(state, feed, UpdatePolicy.Auto, out _, out _, clock: clock, heldUntil: () => held);
+        await withHold.CheckAsync(Ct);
+        withHold.RetryAt.ShouldBe(held);
+    }
+
+    [Fact]
+    public async Task APlainIOFailureStillRaisesTheCouldNotBeInstalledCard()
+    {
+        var zipFeed = Feed("2.0.2", Binaries("new"), rid: System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier, layout: NodeUpdater.Layout);
+        var release = (await zipFeed.LatestAsync(Ct)).ShouldNotBeNull();
+        var feed = new SwitchFeed(release, zipFeed) { Failure = new IOException("disk full") };
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        var updater = Updater(state, feed, UpdatePolicy.Auto, out _, out _);
+
+        await updater.CheckAsync(Ct);
+        await updater.CheckAsync(Ct);
+
+        updater.RetryAt.ShouldBeNull();
+        state.Cards(openOnly: true).Count(c => c.Bin == CardBin.ForYou && c.Title.Contains("could not be installed")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task TheCheckLoopComesBackAtTheResetNotAfterTheNormalInterval()
+    {
+        Install("2.0.1", Binaries("old"), System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier);
+        var zipFeed = Feed("2.0.2", Binaries("new"), rid: System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier, layout: NodeUpdater.Layout);
+        var release = (await zipFeed.LatestAsync(Ct)).ShouldNotBeNull();
+        var clock = new FiringClock(new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero));
+        var start = clock.Now;
+        var feed = new SwitchFeed(release, zipFeed);
+        var state = new NodeState(new InMemoryJournal(), clock);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var updater = Updater(state, feed, UpdatePolicy.Auto, out _, out _, clock: clock, startSuccessor: _ =>
+        {
+            // The successor is the end of this node's loop, as it is of the real one.
+            stop.Cancel();
+            return true;
+        });
+        var reset = TimeSpan.FromMinutes(20);
+        // The first check (after FirstCheckAfter) is refused with a reset 20 minutes on; the second, at the reset, gets the zip.
+        feed.Failure = new ReleaseRateLimitedException("rate limit", start + updater.FirstCheckAfter + reset);
+        feed.OnDownload = n =>
+        {
+            if (n == 2)
+            {
+                feed.Failure = null;
+            }
+        };
+
+        try
+        {
+            await updater.StartAsync(stop.Token);
+            await updater.ExecuteTask.ShouldNotBeNull().WaitAsync(TimeSpan.FromSeconds(5), Ct);
+
+            feed.Downloads.ShouldBe(2);
+            clock.Delays.ShouldBe(new[] { updater.FirstCheckAfter, reset });
+            (clock.Now - start).ShouldBeLessThan(updater.CheckEvery);
+            state.Cards(openOnly: true).ShouldNotContain(c => c.Bin == CardBin.ForYou && c.Kind == NodeUpdater.Kind);
+            ReleaseInstall.ReadMarker(_install).ShouldNotBeNull().Version.ShouldBe("2.0.2");
+        }
+        finally
+        {
+            // The loop ends with its owner on every path: a failed assertion or a timed-out wait must not leave it running
+            // on a clock whose timers cost no wall clock.
+            await stop.CancelAsync();
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await updater.StopAsync(deadline.Token);
+        }
+    }
+
+    [Fact]
+    public void ARestRefusalNamingNoResetTakesItFromTheCoreLimitRead()
+    {
+        var reset = new DateTimeOffset(2026, 11, 29, 11, 0, 0, TimeSpan.Zero);
+        const string rest = "API rate limit exceeded for user ID 1. (HTTP 403)";
+
+        var read = GhReleaseFeed.DownloadFailure("pilot.zip", rest, reset.ToUnixTimeSeconds() + "\n");
+        var unread = GhReleaseFeed.DownloadFailure("pilot.zip", rest, null);
+        var garbled = GhReleaseFeed.DownloadFailure("pilot.zip", rest, "null");
+        var named = GhReleaseFeed.DownloadFailure("pilot.zip", "rate limit, resets 2026-11-29T12:30:00Z", reset.ToUnixTimeSeconds().ToString());
+
+        read.ShouldBeOfType<ReleaseRateLimitedException>().ResetAt.ShouldBe(reset);
+        unread.ShouldBeOfType<ReleaseRateLimitedException>().ResetAt.ShouldBeNull();
+        garbled.ShouldBeOfType<ReleaseRateLimitedException>().ResetAt.ShouldBeNull();
+        // A time the refusal names itself wins over the read.
+        named.ShouldBeOfType<ReleaseRateLimitedException>().ResetAt.ShouldBe(new DateTimeOffset(2026, 11, 29, 12, 30, 0, TimeSpan.Zero));
+        // A secondary refusal leaves core points, so the read answers nothing (jq's empty) and the short hold stands.
+        var secondary = GhReleaseFeed.DownloadFailure("pilot.zip", "You have exceeded a secondary rate limit. (HTTP 403)", "");
+        secondary.ShouldBeOfType<ReleaseRateLimitedException>().ResetAt.ShouldBeNull();
+        Pilot.Node.Flights.GhBudget.Spends([.. GhReleaseFeed.CoreResetArgs]).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task TheCoreResetFilterAnswersOnlyWhileTheCorePointsAreSpent()
+    {
+        // Runs the jq found on PATH (a standalone jq; gh embeds gojq instead, which may differ at the edges) on the filter
+        // CoreResetArgs hands to gh, so the secondary case (points left, so no answer) is proved by the filter's own
+        // output, not by comparing its text. A real process: hence Slow.
+        var filter = GhReleaseFeed.CoreResetArgs[GhReleaseFeed.CoreResetArgs.ToList().IndexOf("--jq") + 1];
+        var jq = Environment.GetEnvironmentVariable("PATH")?.Split(Path.PathSeparator)
+            .SelectMany(d => new[] { Path.Combine(d, "jq"), Path.Combine(d, "jq.exe") })
+            .FirstOrDefault(File.Exists);
+        Assert.SkipUnless(jq is not null, "jq is not installed on this machine");
+
+        async Task<string> Run(string json)
+        {
+            var info = new System.Diagnostics.ProcessStartInfo(jq!) { RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false };
+            info.ArgumentList.Add("-r");
+            info.ArgumentList.Add(filter);
+            using var process = System.Diagnostics.Process.Start(info)!;
+            await process.StandardInput.WriteAsync(json);
+            process.StandardInput.Close();
+            var output = await process.StandardOutput.ReadToEndAsync(Ct);
+            await process.WaitForExitAsync(Ct);
+            return output.Trim();
+        }
+
+        (await Run("""{"resources":{"core":{"remaining":0,"reset":1764424800}}}""")).ShouldBe("1764424800");
+        (await Run("""{"resources":{"core":{"remaining":4200,"reset":1764424800}}}""")).ShouldBeEmpty();
+    }
+
+    private sealed class ManualClock(DateTimeOffset start) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = start;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    // A clock whose timers fire at once and move it by their due time: a Task.Delay costs no wall clock and is recorded.
+    // A loop on it has no real wait, so it refuses a timer past MaxTimers: a runaway loop ends in a failed test, not a spin.
+    private sealed class FiringClock(DateTimeOffset start) : TimeProvider
+    {
+        private const int MaxTimers = 20;
+        private readonly System.Collections.Concurrent.ConcurrentQueue<TimeSpan> _delays = new();
+        private long _ticks = start.UtcTicks;
+        private int _timers;
+
+        public DateTimeOffset Now => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
+
+        public TimeSpan[] Delays => [.. _delays];
+
+        public override DateTimeOffset GetUtcNow() => Now;
+
+        // Task.Delay(.., TimeProvider, ..) hands its due time to CreateTimer, so the timer fires from there.
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            if (Interlocked.Increment(ref _timers) > MaxTimers)
+            {
+                // Thrown out of the loop's Task.Delay, it faults the loop, so the test's wait fails at once with this.
+                throw new InvalidOperationException($"FiringClock: more than {MaxTimers} timers; the loop under test runs away");
+            }
+            var timer = new Timer(this, callback, state);
+            timer.Change(dueTime, period);
+            return timer;
+        }
+
+        private sealed class Timer(FiringClock clock, TimerCallback callback, object? state) : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                if (dueTime != Timeout.InfiniteTimeSpan)
+                {
+                    clock._delays.Enqueue(dueTime);
+                    Interlocked.Add(ref clock._ticks, dueTime.Ticks);
+                    ThreadPool.QueueUserWorkItem(_ => callback(state));
+                }
+                return true;
+            }
+
+            public void Dispose()
+            {
+            }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
+    // A feed that fails its download with Failure while one is set, and serves the zip after.
+    private sealed class SwitchFeed(Release release, ZipFeed inner) : IReleaseFeed
+    {
+        public Exception? Failure { get; set; }
+
+        public int Downloads { get; private set; }
+
+        /// <summary>Told each download's number before it runs, so a test can change Failure for it.</summary>
+        public Action<int>? OnDownload { get; set; }
+
+        public Task<Release?> LatestAsync(CancellationToken cancellationToken) => Task.FromResult<Release?>(release);
+
+        public Task DownloadAsync(Release release, ReleaseAsset asset, string file, CancellationToken cancellationToken)
+        {
+            Downloads++;
+            OnDownload?.Invoke(Downloads);
+            return Failure is { } failure ? Task.FromException(failure) : inner.DownloadAsync(release, asset, file, cancellationToken);
+        }
+    }
+
+    private NodeUpdater Updater(NodeState state, IReleaseFeed feed, UpdatePolicy policy, out List<string> successors, out FakeLifetime lifetime, string version = "2.0.1", bool systemd = false, TimeProvider? clock = null, Func<DateTimeOffset?>? heldUntil = null, Func<string, bool>? startSuccessor = null)
     {
         var started = new List<string>();
         successors = started;
         lifetime = new FakeLifetime();
-        return new NodeUpdater(state, new NodeOptions(Path.Combine(_root, "node.sock"), _root, UpdatePolicy: policy), feed, TimeProvider.System, lifetime,
+        return new NodeUpdater(state, new NodeOptions(Path.Combine(_root, "node.sock"), _root, UpdatePolicy: policy), feed, clock ?? TimeProvider.System, lifetime,
             NullLogger<NodeUpdater>.Instance)
         {
             InstallFolder = _install,
@@ -455,9 +748,10 @@ public sealed class UpdateTests : IDisposable
             StartSuccessor = path =>
             {
                 started.Add(path);
-                return true;
+                return startSuccessor?.Invoke(path) ?? true;
             },
             Smoke = (_, _, _) => Task.FromResult<string?>(null),
+            HeldUntil = heldUntil ?? (() => null),
         };
     }
 

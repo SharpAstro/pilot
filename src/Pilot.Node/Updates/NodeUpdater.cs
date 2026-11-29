@@ -62,7 +62,14 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
     /// installed. A test replaces it.</summary>
     public Func<string, string, CancellationToken, Task<string?>> Smoke { get; init; } = SmokeAsync;
 
+    /// <summary>When GitHub's GraphQL hold ends, if one is in force; read when a refusal does not say when its limit resets. A test replaces it.</summary>
+    public Func<DateTimeOffset?> HeldUntil { get; init; } = () => NodeTraffic.Shared.GhBudget.HeldUntil();
+
     private readonly SemaphoreSlim _installing = new(1, 1);
+    // When an install refused for GitHub's rate limit is tried again; null when none waits.
+    private DateTimeOffset? _retryAt;
+    // The version and retry time the log last said a rate-limit wait for, so each says it once.
+    private (string Version, DateTimeOffset At)? _toldWaiting;
     // The version a card was last raised for, and the one an install last failed for.
     private string? _offered;
     private string? _failed;
@@ -111,8 +118,10 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
                 }
                 if (time.GetUtcNow() >= next)
                 {
+                    _retryAt = null;
                     next = time.GetUtcNow() + (options.UpdateChannel == UpdateChannel.Beta ? BetaCheckEvery : CheckEvery);
                     await CheckAsync(stopping);
+                    next = NextCheck(next);
                 }
             }
             catch (OperationCanceledException) when (stopping.IsCancellationRequested)
@@ -121,6 +130,12 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
             }
         }
     }
+
+    /// <summary>The next check: the retry time of an install GitHub's rate limit refused when it is sooner than <paramref name="normal"/>, else <paramref name="normal"/>.</summary>
+    internal DateTimeOffset NextCheck(DateTimeOffset normal) => _retryAt is { } retry && retry < normal ? retry : normal;
+
+    /// <summary>When an install GitHub's rate limit refused is tried again; null when none waits.</summary>
+    internal DateTimeOffset? RetryAt => _retryAt;
 
     /// <summary>Looks for a newer release and does what the policy says with it.</summary>
     public async Task CheckAsync(CancellationToken cancellationToken)
@@ -142,7 +157,7 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
         }
         if (options.UpdatePolicy == UpdatePolicy.Auto)
         {
-            await InstallAsync(latest, "node", cancellationToken);
+            await InstallAsync(latest, "node", cancellationToken, automatic: true);
         }
         else if (options.UpdatePolicy == UpdatePolicy.Ask && _offered != latest.Version)
         {
@@ -180,13 +195,13 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
             return state.Complete(command, null, way: $"{latest.Version} is out; this is {Version}");
         }
         var carrying = Carrying();
-        var error = await InstallAsync(latest, command.Who, cancellationToken);
+        var error = await InstallAsync(latest, command.Who, cancellationToken, automatic: false);
         return state.Complete(command, error, way: error is null ? $"{Version} -> {latest.Version}; the node restarts{carrying}" : null);
     }
 
     /// <summary>Installs <paramref name="release"/> and hands over to it at once, jobs running or waiting or not. Returns
     /// why not, or null once the node is stopping for its successor.</summary>
-    private async Task<string?> InstallAsync(Release release, string who, CancellationToken cancellationToken)
+    private async Task<string?> InstallAsync(Release release, string who, CancellationToken cancellationToken, bool automatic)
     {
         if (!await _installing.WaitAsync(0, cancellationToken))
         {
@@ -233,6 +248,27 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
             Exit?.Planned($"update swap: {line}");
             lifetime.StopApplication();
             return null;
+        }
+        catch (ReleaseInstallException ex) when (ex.InnerException is ReleaseRateLimitedException limited)
+        {
+            // GitHub's limit is a wait, not a failure: no card, _failed untouched, and the check loop comes back once it resets.
+            var now = time.GetUtcNow();
+            var retry = limited.ResetAt is { } reset && reset > now ? reset
+                : HeldUntil() is { } held && held > now ? held
+                : now + GhBudget.UnknownReset;
+            if (automatic)
+            {
+                // Only the check loop comes back; a manual install (RunAsync) has nothing that retries, so it records no time.
+                _retryAt = retry;
+            }
+            if (_toldWaiting != (release.Version, retry))
+            {
+                _toldWaiting = (release.Version, retry);
+                logger.LogInformation(limited, "update: {Version} not downloaded, GitHub's rate limit is reached; trying again at {At:HH:mm:ss}Z", release.Version, retry);
+            }
+            return automatic
+                ? $"GitHub's rate limit refused the download of {release.Version}; the node tries again at {retry:HH:mm:ss}Z"
+                : $"GitHub's rate limit refused the download of {release.Version}; install again after {retry:HH:mm:ss}Z";
         }
         catch (ReleaseInstallException ex)
         {
