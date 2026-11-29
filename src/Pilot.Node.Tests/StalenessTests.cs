@@ -510,6 +510,18 @@ public class StalenessTests
     }
 
     [Fact]
+    public void AFlightHeldOnlyOnAPackageWaitIsStaleWithoutANeverReleasedDiagnosis()
+    {
+        var wait = new PackageWait { Id = "Drawboard.Core", Line = "1.2", Producer = "PIL9", Since = Now - TimeSpan.FromHours(30) };
+        var held = Flight(age: TimeSpan.FromHours(30), state: FlightState.Held) with { PackageWaits = [wait] };
+        var item = Read([held]).Stale.ShouldHaveSingleItem();
+        item.WaitsOn.ShouldContain("Drawboard.Core");
+        item.WaitsOn.ShouldNotContain("never released");
+        item.Action.ShouldNotContain("<code>");
+        item.Action.ShouldNotContain("disconnect");
+    }
+
+    [Fact]
     public void AFlightHeldOnAnUnreachablePeerStillGetsTheUnreachableItem()
     {
         var peer = new PeerConnection { Code = "DE1-1", Node = "DE1", UnreachableSince = Now - TimeSpan.FromHours(30), Since = Now - TimeSpan.FromHours(40) };
