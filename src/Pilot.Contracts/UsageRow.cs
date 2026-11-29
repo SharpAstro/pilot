@@ -160,15 +160,21 @@ public sealed record UsageRow
     private static UsageWindow? Newest(UsageWindow? held, UsageWindow? read, out bool taken)
     {
         // Both resets on the same grain: a row stored before resets were kept to the minute (fractional, restored from the snapshot) is one window with a read at the whole minute.
-        taken = read is not null && (held is null
-            || (read.ResetsAt is { } rr ? UsageWindow.ToMinute(rr) : (DateTimeOffset?)null, held.ResetsAt is { } hh ? UsageWindow.ToMinute(hh) : (DateTimeOffset?)null) switch
-            {
-                ({ } r, { } h) when r > h => true,
-                ({ } r, { } h) when r < h => false,
-                _ => read.UsedPercent >= held.UsedPercent,
-            });
+        taken = read is not null && (held is null || IsNewer(read, held));
         return taken ? read : held;
     }
+
+    private static bool IsNewer(UsageWindow read, UsageWindow held)
+    {
+        // A later window wins, an earlier one loses; the same window (or one with no reset) goes by the higher figure.
+        if (Minute(read) is { } r && Minute(held) is { } h && r != h)
+        {
+            return r > h;
+        }
+        return read.UsedPercent >= held.UsedPercent;
+    }
+
+    private static DateTimeOffset? Minute(UsageWindow w) => w.ResetsAt is { } at ? UsageWindow.ToMinute(at) : null;
 
     /// <summary>
     /// The figures in a line, as every client shows them: <c>5h 42% (resets 14:00) · 7d 64% (resets Wed 10:00)</c>, and

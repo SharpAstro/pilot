@@ -42,6 +42,17 @@ public sealed class UsageApiTests : IDisposable
         row.FiveHour!.ResetsAt.ShouldBe(new DateTimeOffset(2026, 11, 29, 17, 20, 0, TimeSpan.Zero));
     }
 
+    [Theory]
+    [InlineData("2026-11-24T10:00:00.016+00:00")]
+    [InlineData("2026-11-24T10:00:01.008767+00:00")]
+    [InlineData("2026-11-24T09:59:59.6+00:00")]
+    public void ASevenDayResetThatJittersIsKeptToTheWholeMinuteToo(string resetsAt)
+    {
+        var row = UsageApi.Parse($$$"""{"seven_day":{"utilization":44.5,"resets_at":"{{{resetsAt}}}"}}""", Now).ShouldNotBeNull();
+
+        row.SevenDay!.ResetsAt.ShouldBe(new DateTimeOffset(2026, 11, 24, 10, 0, 0, TimeSpan.Zero));
+    }
+
     [Fact]
     public async Task TheAnswerIsParsedIntoBothWindowsAndTheRequestIsAsUsageMakesIt()
     {
