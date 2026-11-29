@@ -23,6 +23,8 @@ public sealed class WaitBriefTests
         {
             brief.ShouldContain("leg wait --for-file <path>");
             brief.ShouldContain("Never wait with a `run` job that sleeps");
+            brief.ShouldContain("--until always wakes you");
+            brief.ShouldContain("held by the node, never");
         }
     }
 }

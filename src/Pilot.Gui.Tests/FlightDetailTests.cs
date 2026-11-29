@@ -938,10 +938,12 @@ public sealed class FlightDetailTests
     public void AFlyingLegWaitingOnAFileSaysWhatItWaitsFor()
     {
         var legs = Legs();
-        legs[0] = legs[0] with { Wait = new LegWait { Path = @"C:\x\done.txt", Since = Live.At } };
+        legs[0] = legs[0] with { Wait = new LegWait { Path = @"C:\x\done.txt", Since = Live.At, Until = Live.At.AddHours(2) } };
         var line = FlightLine.Build([Flight()], [], Now, legs).Single();
 
-        FlightDetail.From(line, Now).Legs.Single(l => l.Name == "render").State.ShouldBe(@"waiting for C:\x\done.txt");
+        // Every file wait is bounded (#1414), so the state names the wake as a dated time, in local time as the GUI shows it.
+        var wake = Live.At.AddHours(2).ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        FlightDetail.From(line, Now).Legs.Single(l => l.Name == "render").State.ShouldBe($@"waiting for C:\x\done.txt, or until {wake}");
     }
 
     private const string SubTaskBase = "https://github.com/x/tianwen/issues/";

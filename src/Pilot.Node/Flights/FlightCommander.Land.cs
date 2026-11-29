@@ -703,7 +703,7 @@ public sealed partial class FlightCommander
         foreach (var leg in legs)
         {
             var now = state.Legs(flight.Code).FirstOrDefault(l => l.Name == leg.Name) ?? leg;
-            state.PutLeg(now with { State = LegState.Done, FinishedAt = time.GetUtcNow(), Wait = null, Report = now.Report is { Length: > 0 } was ? $"{report}\n{was}" : report });
+            state.PutLeg(now with { State = LegState.Done, FinishedAt = time.GetUtcNow(), Wait = null, HeldFinish = null, Report = now.Report is { Length: > 0 } was ? $"{report}\n{was}" : report });
         }
     }
 

@@ -99,7 +99,7 @@ public static partial class PilotCommand
                 (p, client, ct) => OnLeg(p, client, Verbs.GoAround, _ => [Join(p, goAroundReason)], ct, p.GetValue(actingOn)));
 
             var forFile = new Option<string?>("--for-file") { Description = "A file whose appearance wakes the worker (a relative path is from here)" };
-            var until = new Option<string?>("--until") { Description = "A time: alone it wakes the worker then; with --for-file it rings once past it and goes on waiting (14:30, or 2026-10-27T09:00)" };
+            var until = new Option<string?>("--until") { Description = "A time: always wakes the worker then, with or without --for-file; at most 24 h out, and a file wait with none wakes after 2 h (14:30, or 2026-10-27T09:00)" };
             var waitWhy = Words("why", "Why it waits: the wake-up says it back", required: false);
             var wait = Action(new Command("wait", "Wait on a file or a time with no job: end your turn after it, the node wakes you once it comes") { Arguments = { waitWhy }, Options = { forFile, until, leg } },
                 (p, client, ct) =>
