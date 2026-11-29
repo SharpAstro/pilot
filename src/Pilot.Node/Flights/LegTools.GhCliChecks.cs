@@ -211,25 +211,30 @@ public sealed partial class GhCli
     public async Task<ChecksSummary?> ChecksSummaryAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
         // gh exits non-zero while checks run or after one failed, and prints the JSON all the same: read it either way.
-        var (_, output, _) = await RunAsync(["pr", "checks", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--json", ChecksFields], repoPath, cancellationToken);
-        return ParseChecks(output);
+        var (_, output, error) = await RunAsync(["pr", "checks", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--json", ChecksFields], repoPath, cancellationToken);
+        return ParseChecks(output, error);
     }
 
     /// <summary>The <c>--json</c> list of <c>gh pr checks</c> (<see cref="ChecksSummaryAsync"/>).</summary>
     internal const string ChecksFields = "bucket,name,link";
 
-    /// <summary><c>gh pr checks --json bucket,name,link</c>'s answer as a <see cref="ChecksSummary"/>; null with no checks or no answer.</summary>
-    internal static ChecksSummary? ParseChecks(string json)
+    /// <summary><c>gh pr checks --json bucket,name,link</c>'s answer as a <see cref="ChecksSummary"/>; null with no checks, and <see cref="ChecksSummary.Unread"/> when GitHub gave no answer (empty output, a rate limit, the node's held answer, an error text).</summary>
+    internal static ChecksSummary? ParseChecks(string json, string error = "")
     {
         try
         {
             using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return ChecksSummary.Unread;
+            }
             var checks = doc.RootElement.EnumerateArray().Select(c => (Bucket: TextOf(c, "bucket"), Name: TextOf(c, "name"), Link: TextOf(c, "link"))).Where(c => c.Bucket is not null).Select(c => (Bucket: c.Bucket!, c.Name, c.Link)).ToList();
             return SummariseChecks(checks);
         }
         catch (JsonException)
         {
-            return null;
+            // gh's own answer for a PR with no checks has no JSON; any other answer without a JSON array is no answer.
+            return error.Contains("no checks reported", StringComparison.OrdinalIgnoreCase) ? null : ChecksSummary.Unread;
         }
     }
 

@@ -351,14 +351,14 @@ public sealed class AutopilotMergeRefusalTests : ReviewTestsBase
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
         var (_, _) = await Passed("57");
-        _github.MergeAnswers = "gh: Required status check build is expected";
+        _github.MergeAnswers = "GraphQL: Merging is not currently allowed (mergePullRequest)";
 
         await Checks().LookAsync(Ct);
 
         var card = Refused().ShouldHaveSingleItem();
         card.Bin.ShouldBe(CardBin.Ring);
         card.Choices.ShouldBeEmpty();
-        card.Detail.ShouldNotBeNull().ShouldContain("Required status check build is expected");
+        card.Detail.ShouldNotBeNull().ShouldContain("GraphQL: Merging is not currently allowed (mergePullRequest)");
     }
 
     [Fact]
