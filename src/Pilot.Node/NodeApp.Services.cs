@@ -80,6 +80,8 @@ public static partial class NodeApp
                         Designs = () => services.GetRequiredService<Pilot.Node.Designs.DesignStore>().List(),
                         TokensByFlight = () => services.GetRequiredService<SpendLedger>().TokensByFlight(),
                         Archive = new FlightArchive(options.DataFolder) { Error = logWriter },
+                        // The 5-hour readings survive a restart (#1459): seeded from the data folder once, here.
+                        ReadingsFile = new FiveHourReadingsFile(FiveHourReadingsFile.FileIn(options.DataFolder)) { Error = logWriter },
                     };
                     // A card about to ring goes to the brain first (PIL855); resolved at the first ring, as the brain needs the watchtower, which needs this state.
                     state.RingJudge = new RingJudge(state, () => services.GetRequiredService<IBrain>()) { Log = line => logWriter.WriteLine(line) };

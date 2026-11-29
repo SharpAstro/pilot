@@ -71,8 +71,7 @@ public sealed class StartGate(NodeState state, TimeProvider time)
     public static readonly TimeSpan RateLooksBack = TimeSpan.FromMinutes(15);
 
     /// <summary>
-    /// The least the two readings of a rate may be apart: a percent step over a minute or two is no pace, so a node just started (it keeps
-    /// readings in memory only) holds on the current figure alone until it has this much.
+    /// The least the two readings of a rate may be apart: a percent step over a minute or two is no pace, so a node just started with no readings kept (a restart reads them back from its data folder, #1459) holds on the current figure alone until it has this much.
     /// </summary>
     public static readonly TimeSpan RateNeedsSpan = TimeSpan.FromMinutes(5);
 

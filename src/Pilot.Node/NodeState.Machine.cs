@@ -32,33 +32,71 @@ public sealed partial class NodeState
     private readonly List<FiveHourReading> _fiveHourReadings = [];
     private string? _readingsAccount;
 
-    /// <summary>How long the 5-hour window's readings are kept in memory, for the start gate's burn rate.</summary>
+    /// <summary>How long the 5-hour window's readings are kept (in memory, and in the data folder across a restart, #1459), for the start gate's burn rate.</summary>
     public static readonly TimeSpan ReadingsKept = TimeSpan.FromMinutes(30);
 
-    // Under the lock. Memory only (not journalled, on no stored or wire type): a restarted node has no readings until it reads again.
-    private void RecordFiveHour(UsageRow usage)
+    private FiveHourReadingsFile? _readingsFile;
+
+    /// <summary>
+    /// Where the readings are kept across a restart (#1459): null (the default) keeps them in memory only. Setting it seeds the readings from the
+    /// file once, dropping rows older than <see cref="ReadingsKept"/>, from the future, of a passed window or of another account than the held usage's.
+    /// After that every reading added, or cleared by an account change, is written to it, outside the lock. It is on no stored or wire type.
+    /// </summary>
+    public FiveHourReadingsFile? ReadingsFile
     {
+        get => _readingsFile;
+        init
+        {
+            _readingsFile = value;
+            if (value is null)
+            {
+                return;
+            }
+            var (account, rows) = value.Read();
+            var now = _time.GetUtcNow();
+            lock (_gate)
+            {
+                var held = _usage?.Account?.Email;
+                if (held is not null && account is not null && !string.Equals(held, account, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+                _readingsAccount ??= account;
+                _fiveHourReadings.AddRange(rows
+                    .Where(r => r.At >= now - ReadingsKept && r.At <= now && r.ResetsAt > now)
+                    .OrderBy(r => r.At));
+            }
+        }
+    }
+
+    // Under the lock. Returns true when the account or the readings changed, so the caller writes the file after releasing the lock.
+    private bool RecordFiveHour(UsageRow usage)
+    {
+        var changed = false;
         if (usage.Account?.Email is { } email)
         {
             if (_readingsAccount is not null && !string.Equals(_readingsAccount, email, StringComparison.OrdinalIgnoreCase))
             {
+                changed = _fiveHourReadings.Count > 0;
                 _fiveHourReadings.Clear();
             }
+            changed |= !string.Equals(_readingsAccount, email, StringComparison.Ordinal);
             _readingsAccount = email;
         }
         if (usage.FiveHour is not { ResetsAt: { } resets } window)
         {
-            return;
+            return changed;
         }
         if (_fiveHourReadings.Count > 0 && usage.ReadAt <= _fiveHourReadings[^1].At)
         {
-            return;
+            return changed;
         }
         _fiveHourReadings.Add(new FiveHourReading(usage.ReadAt, window.UsedPercent, resets));
         _fiveHourReadings.RemoveAll(r => r.At < usage.ReadAt - ReadingsKept);
+        return true;
     }
 
-    /// <summary>The 5-hour window's recent readings, oldest first, in one read under the lock; memory only.</summary>
+    /// <summary>The 5-hour window's recent readings, oldest first, in one read under the lock (kept in the data folder across a restart, #1459).</summary>
     public IReadOnlyList<FiveHourReading> FiveHourReadings()
     {
         lock (_gate)
@@ -83,10 +121,23 @@ public sealed partial class NodeState
     /// </summary>
     public void PutUsage(UsageRow read, bool authoritative = false)
     {
+        (string? Account, FiveHourReading[] Rows)? pending;
         lock (_gate)
         {
+            pending = PutUsageLocked(read, authoritative);
+        }
+        // The file is written outside the lock: no file I/O runs under _gate.
+        if (pending is { } p)
+        {
+            _readingsFile?.Save(p.Account, p.Rows);
+        }
+    }
+
+    private (string? Account, FiveHourReading[] Rows)? PutUsageLocked(UsageRow read, bool authoritative)
+    {
+        {
             var usage = authoritative ? UsageRow.Replace(_usage, read) : UsageRow.Newest(_usage, read);
-            RecordFiveHour(usage);
+            (string? Account, FiveHourReading[] Rows)? pending = RecordFiveHour(usage) && _readingsFile is not null ? (_readingsAccount, [.. _fiveHourReadings]) : null;
             if (_usage is { } held && held.Account == usage.Account && held.FiveHour == usage.FiveHour && held.SevenDay == usage.SevenDay && held.Source == usage.Source
                 && held.LoginChangedAt == usage.LoginChangedAt && usage.ReadAt - held.ReadAt < TimeSpan.FromMinutes(10))
             {
@@ -95,10 +146,11 @@ public sealed partial class NodeState
                 {
                     _usageWrittenAt = usage.ReadAt;
                 }
-                return;
+                return pending;
             }
             _usageWrittenAt = null;
             Publish(new UsageChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Usage = WithHold(usage)! });
+            return pending;
         }
     }
 
