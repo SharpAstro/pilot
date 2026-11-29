@@ -70,7 +70,7 @@ public static partial class NodeApp
         builder.Services.AddSingleton(services =>
         {
             var time = services.GetRequiredService<TimeProvider>();
-            var opened = StoreRecovery.Open(
+            return StoreRecovery.Open(
                 services.GetRequiredService<INodeJournal>(),
                 journal =>
                 {
@@ -81,14 +81,12 @@ public static partial class NodeApp
                         TokensByFlight = () => services.GetRequiredService<SpendLedger>().TokensByFlight(),
                         Archive = new FlightArchive(options.DataFolder) { Error = logWriter },
                     };
-                    // The 5-hour readings survive a restart (#1459): seeded from the data folder once, here.
-                    state.KeepReadingsIn(new FiveHourReadingsFile(FiveHourReadingsFile.FileIn(options.DataFolder)) { Error = logWriter });
+                    state.KeepReadingsIn(new FiveHourReadingsFile(FiveHourReadingsFile.FileIn(options.DataFolder)) { Error = logWriter }); // the 5-hour readings survive a restart (#1459)
                     // A card about to ring goes to the brain first (PIL855); resolved at the first ring, as the brain needs the watchtower, which needs this state.
                     state.RingJudge = new RingJudge(state, () => services.GetRequiredService<IBrain>()) { Log = line => logWriter.WriteLine(line) };
                     return state;
                 },
                 time);
-            return opened;
         });
         // The line in node.log and node-start.log and the card, when the start was from a backup: said when the host starts, with every service
         // there to resolve (the card goes to the brain before it rings, which needs the watchtower, which needs the state built just above).
