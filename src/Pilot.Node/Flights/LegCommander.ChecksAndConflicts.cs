@@ -207,11 +207,11 @@ public sealed partial class LegCommander
             {
                 return false;
             }
-            state.PutLeg(leg with { State = LegState.Failed, FinishedAt = time.GetUtcNow(), Report = report, Wait = null, Recheck = null });
+            state.PutLeg(leg with { State = LegState.Failed, FinishedAt = time.GetUtcNow(), Report = report, Wait = null, HeldFinish = null, Recheck = null });
             RaiseConflictDecision(flight, leg, decision);
             return true;
         }
-        var failed = leg with { State = LegState.Failed, FinishedAt = time.GetUtcNow(), Report = report.Length > 0 ? report : "failed", Wait = null, Recheck = null };
+        var failed = leg with { State = LegState.Failed, FinishedAt = time.GetUtcNow(), Report = report.Length > 0 ? report : "failed", Wait = null, HeldFinish = null, Recheck = null };
         state.PutLeg(failed);
         var why = ladder.BaseHead == head
             ? $"the last conflict worker (rung {ladder.Rung}) did not resolve it"

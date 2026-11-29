@@ -926,6 +926,7 @@ public static class FlightWaiting
     public static string LegState(LegRow leg) =>
         leg.Hold is { } hold ? $"holding for {hold.Id} {hold.Wanted ?? hold.Line}"
         : leg.Queued is { } queued && leg.State == Pilot.Contracts.LegState.Planned ? "queued: " + queued
+        : leg.HeldFinish is { } held && leg.State == Pilot.Contracts.LegState.Flying ? $"finish held until {held.Until.ToLocalTime():yyyy-MM-dd HH:mm}"
         : leg.Recheck is { Outcome: null } recheck && leg.State == Pilot.Contracts.LegState.Flying ? RecheckText(recheck)
         : leg.Wait is { } wait && leg.State == Pilot.Contracts.LegState.Flying ? WaitText(wait)
         : leg.State.ToString().ToLowerInvariant();
@@ -936,7 +937,7 @@ public static class FlightWaiting
 
     /// <summary>What a leg's worker waits on: <c>waiting for C:\x\done.txt</c>, or <c>waiting until 14:30</c> for a time alone.</summary>
     public static string WaitText(LegWait wait) =>
-        wait.Path is { } path ? $"waiting for {path}" : $"waiting until {wait.Until!.Value.ToLocalTime():yyyy-MM-dd HH:mm}";
+        wait.Path is { } path ? $"waiting for {path}, or until {wait.WakeAt.ToLocalTime():yyyy-MM-dd HH:mm}" : $"waiting until {wait.WakeAt.ToLocalTime():yyyy-MM-dd HH:mm}";
 
     /// <summary>
     /// Its connections, then its packages (each once), joined by a comma. A flight that has landed and left packages to wait

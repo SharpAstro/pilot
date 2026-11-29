@@ -226,10 +226,12 @@ public sealed class FlightsViewsTests
         var leg = new LegRow
         {
             Flight = "A", Name = "render", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Flying,
-            Wait = new LegWait { Path = @"C:\x\done.txt", Since = Live.At },
+            Wait = new LegWait { Path = @"C:\x\done.txt", Since = Live.At, Until = Live.At.AddHours(2) },
         };
 
-        FlightLine.Build([Flight("A")], [], Live.At, [leg]).Single().Legs.ShouldBe(@"1 leg · 0 done · render waiting for C:\x\done.txt");
+        // Every file wait is bounded (#1414), so the line names the wake as a dated time, in local time as the GUI shows it.
+        var wake = Live.At.AddHours(2).ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        FlightLine.Build([Flight("A")], [], Live.At, [leg]).Single().Legs.ShouldBe($@"1 leg · 0 done · render waiting for C:\x\done.txt, or until {wake}");
     }
 
     private static void ClickTitle(FlightsView<RgbaImage> view, FlightsScreen screen, string title, int width = 1400)

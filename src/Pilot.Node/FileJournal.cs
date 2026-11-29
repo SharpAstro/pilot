@@ -102,6 +102,8 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// the "planning queued behind X since T" line of <c>pilot status</c>, which falls back to the queued reason; nothing breaks, so there is no reason to refuse the store.
     /// Not bumped for pushedHead and pushedAt on a flight (#1407): both are nullable, and an older node that drops them when it compacts the snapshot only loses the
     /// evidence that a merge-queue removal predates the PR's head, so it judges a removal as it did before; nothing breaks, so there is no reason to refuse the store.
+    /// Not bumped for <c>heldFinish</c> on a leg (pilot #1414): it is nullable, and an older node that drops it when it compacts the snapshot only loses the
+    /// node's hold of a finish GitHub's pause refused, so that worker's finish is not run for it; nothing breaks, so there is no reason to refuse the store.
     /// </remarks>
     public const int StoreContract = 15;
 

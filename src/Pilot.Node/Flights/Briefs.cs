@@ -93,7 +93,9 @@ public static partial class Briefs
     /// </summary>
     internal static string WaitRule(string run) =>
         $"- Outside work to wait for (a file another tool writes, a time of day): `{run} leg wait --for-file <path> [--until <time>] [why...]`, then end\n" +
-        "  your turn; the node wakes you once when the file exists or the time comes. Never wait with a `run` job that sleeps or polls:\n" +
+        "  your turn; the node wakes you once when the file exists or the time comes. --until always wakes you at that time, with or without\n" +
+        "  a file (at most 24 h out; a file wait with none wakes after 2 h). A `leg finish` refused by GitHub's limit is held by the node, never\n" +
+        "  waited out with leg wait. Never wait with a `run` job that sleeps or polls:\n" +
         "  it holds a slot of the queue and blocks every job behind it.";
 
     /// <summary>What every pilot-started session is told about saying it needs the person: it reports blocked, so every client shows it so.</summary>
