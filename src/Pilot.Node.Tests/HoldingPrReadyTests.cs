@@ -32,6 +32,16 @@ public sealed class HoldingPrReadyTests : ReviewTestsBase
         return flight;
     }
 
+    /// <summary>
+    /// A review-notes leg's finish done is refused while a note has no row (#1408), so a leg that ends with a note unmade cannot come
+    /// from the verb any more: assert the refusal, then end the leg as it stood, with the report it gave.
+    /// </summary>
+    private async Task FinishLeavingTheNoteUnmade(FlightRow flight, string leg, string worker)
+    {
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, leg), worker, "done", "looked, nothing changed")).Error.ShouldNotBeNull().ShouldContain("without an end");
+        _state.PutLeg(_state.Legs(flight.Code).Single(l => l.Name == leg) with { State = LegState.Done, FinishedAt = DateTimeOffset.UtcNow, Report = "looked, nothing changed" });
+    }
+
     /// <summary>Starts the review-notes leg the node planned, as the sweep would, and returns its worker.</summary>
     private async Task<string> StartedNotesLeg(FlightRow flight)
     {
@@ -67,7 +77,7 @@ public sealed class HoldingPrReadyTests : ReviewTestsBase
         var flight = await PassedWithNotes("2");
         var worker = await StartedNotesLeg(flight);
 
-        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "done", "looked, nothing changed")).Error.ShouldBeNull();
+        await FinishLeavingTheNoteUnmade(flight, LegCommander.ReviewNotesLeg, worker);
         await Checks().LookAsync(Ct);
 
         PrReadyCards(flight.Code).ShouldBeEmpty();
@@ -102,7 +112,7 @@ public sealed class HoldingPrReadyTests : ReviewTestsBase
     {
         var flight = await PassedWithNotes(issue);
         var worker = await StartedNotesLeg(flight);
-        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "done", "looked, nothing changed")).Error.ShouldBeNull();
+        await FinishLeavingTheNoteUnmade(flight, LegCommander.ReviewNotesLeg, worker);
         return flight;
     }
 
@@ -177,7 +187,7 @@ public sealed class HoldingPrReadyTests : ReviewTestsBase
     {
         var flight = await PassedWithNotes("4");
         var worker = await StartedNotesLeg(flight);
-        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "done", "looked, nothing changed")).Error.ShouldBeNull();
+        await FinishLeavingTheNoteUnmade(flight, LegCommander.ReviewNotesLeg, worker);
         await Checks().LookAsync(Ct);
 
         // A later round passes with the first note answered and one new note: the node plans the next leg, and nothing asks the person.
