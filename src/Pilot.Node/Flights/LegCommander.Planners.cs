@@ -181,8 +181,10 @@ public sealed partial class LegCommander
         if (legs.FirstOrDefault(l => l.State == LegState.Planned) is not { } first)
         {
             // A fold whose planner adds no leg still ends its plan here: the cleared count is taken afresh, so the flight is not left
-            // with no leg cap for the rest of its life (pilot #1453).
-            if (flight.PlannedLegs is null)
+            // with no leg cap for the rest of its life (pilot #1453). Only a flight a fold cleared and that has legs: a fresh flight, or
+            // one journaled before PIL795, has no cap by design. A fold's planner that says planned before it plans any leg is capped at
+            // the old count, as the fold's later legs then count past it.
+            if (flight.PlannedLegs is null && flight.FoldedIn.Length > 0 && legs.Count > 0)
             {
                 state.PutFlight(flight with { PlannedLegs = legs.Count });
             }

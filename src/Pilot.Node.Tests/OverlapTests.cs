@@ -548,6 +548,19 @@ public sealed class OverlapTests2 : OverlapTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
+    public async Task APlannedRefusedOnAFlightWithNoLegsAndNoFoldKeepsNoLegCap()
+    {
+        await TwoFlights();
+        (await Leg(Verbs.Planned, "flight/TIA1", "too early")).Ok.ShouldBeFalse();
+        F("TIA1").PlannedLegs.ShouldBeNull();
+        await PlanOn("TIA1", "a");
+        await PlanOn("TIA1", "b");
+        await PlanOn("TIA1", "c");
+        _state.Cards().Where(c => c.Kind == LegCommander.LegCapKind).ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
     public async Task AFoldIntoAFlightWhoseFirstLegHasFlownClearsThePlanSoTheLegsItAddsRingNoLegCapCard()
     {
         await TwoFlights();
