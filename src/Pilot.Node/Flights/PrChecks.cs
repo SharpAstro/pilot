@@ -935,14 +935,23 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
         var now = time.GetUtcNow();
         var cards = state.Cards(openOnly: true).Where(c => c.Kind == LegCommander.HoldingTimeoutKind).ToList();
         var flights = state.Flights();
+        var closedHere = new HashSet<string>(StringComparer.Ordinal);
         foreach (var card in cards)
         {
             var code = Verbs.FlightCodeOf(card.Subject);
-            if (flights.FirstOrDefault(f => f.Code == code) is not { State: not FlightState.Landed, Holding: not null })
+            var held = flights.FirstOrDefault(f => f.Code == code);
+            if (held is not { State: not FlightState.Landed, Holding: not null })
             {
                 state.CloseCard(card.Id, "the hold ended", "node");
             }
+            else if (card.At < held.Holding.Since)
+            {
+                // The card asked about an earlier hold; a verdict replaced it with a fresh one (#1468).
+                state.CloseCard(card.Id, "a verdict replaced the hold this card asked about", "node");
+                closedHere.Add(card.Id);
+            }
         }
+        cards.RemoveAll(c => closedHere.Contains(c.Id));
         foreach (var flight in flights.Where(f => f is { State: not FlightState.Landed and not FlightState.Held, Holding: not null, PullRequest: not null, OnHold: null }))
         {
             var holding = flight.Holding!;
@@ -1031,6 +1040,13 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             _ when flight.Review is { State: ReviewState.Reviewing } => "its review is running",
             _ when legs?.Starting(flight.Code) == true => "a start is out",
             _ when flight.Queued is { } waits => $"the flight waits in admission: {waits}",
+            // The leg is done and the fresh review is due: the sweep's reviewer start waits on the 5-hour window or a slot (#1468).
+            _ when flight.Review is null && flight.PullRequest is not null && state.Legs(flight.Code) is { Length: > 0 } all && all.All(l => l.State == LegState.Done)
+                => "the fresh review waits to start (the 5-hour window or a slot holds the reviewer)",
+            // The blocker is already an owner's card: the CI budget stop or the review-notes cap (#1468).
+            _ when flight.Ci is { CappedWhy: { Length: > 0 } capped } => $"the CI budget stopped its pushes and the owner is asked ({capped})",
+            _ when state.CardsOf(LegCommander.ReviewNotesCapKind, Verbs.FlightTarget(flight.Code)).Any(c => c.State == CardState.Open)
+                => "the review-notes cap card asks the owner",
             _ => null,
         };
         return (moving, since, holder);
