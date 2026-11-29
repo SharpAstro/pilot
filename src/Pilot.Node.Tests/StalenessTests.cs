@@ -512,7 +512,7 @@ public class StalenessTests
     [Fact]
     public void AFlightHeldOnAnUnreachablePeerStillGetsTheUnreachableItem()
     {
-        var peer = new PeerConnection { Code = "DE1-1", Node = "DE1", UnreachableSince = Now - TimeSpan.FromHours(30) };
+        var peer = new PeerConnection { Code = "DE1-1", Node = "DE1", UnreachableSince = Now - TimeSpan.FromHours(30), Since = Now - TimeSpan.FromHours(40) };
         var reading = Read([Flight(age: TimeSpan.FromHours(30), state: FlightState.Held, peers: [peer])]);
         reading.Stale.ShouldContain(i => i.Kind == StaleKind.Unreachable);
         reading.Stale.ShouldNotContain(i => i.Kind == StaleKind.Flight);
