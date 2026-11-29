@@ -49,6 +49,11 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         await FlightWithTwoLegs();
         _state.PutLeg(L("parser") with { State = LegState.Done });
         (await Leg(Verbs.StartLeg, "flight/TIA1/render")).Ok.ShouldBeTrue();
+        if (L("render").State == LegState.Planned)
+        {
+            (await Leg(Verbs.ValidateLeg, "flight/TIA1/render", "go")).Ok.ShouldBeTrue();
+        }
+        L("render").State.ShouldBe(LegState.Flying);
         _state.PutFlight(_state.Flights().Single() with
         {
             PullRequest = 63, PullRequestUrl = PrUrl,
