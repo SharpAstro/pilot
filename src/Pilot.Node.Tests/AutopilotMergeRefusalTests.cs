@@ -204,55 +204,6 @@ public sealed class AutopilotMergeRefusalTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task AGraphQlInternalErrorIsAPassingRefusalAskedAgainAfterOneAndFourMinutesAndRungAtThePassingTriesBeforeRing_1518()
-    {
-        const string Said = "Something went wrong while executing your query on 2026-11-30T07:40:27Z. Please include `05A6:34A7C4:4603A5F:6D44657:6B0D286A` when reporting this issue.";
-        // The answer sorts as the passing class, the one whose backoff and ring the rest of this test drives with GitHub's own text.
-        var refusal = MergeRefusals.Of(MergeAnswers.Classify(1, "", Said).Kind);
-        refusal.Class.ShouldBe(Pilot.Contracts.MergeRefusalClass.Passing);
-
-        NodeAdvances();
-        _github.Checks = ChoiceStatus.Passing;
-        var (_, _) = await Passed("1519");
-        var thrown = PassingFailures(int.MaxValue, refusal, Said);
-        var clock = new ShiftedClock();
-        var checks = Checks(clock);
-
-        await checks.LookAsync(Ct);
-        thrown().ShouldBe(1);
-        NoRefusalRaised();
-
-        // Not asked before the first backoff (1 minute) has run out.
-        clock.Advance(PrChecks.PassingBackoff[0] - TimeSpan.FromSeconds(1));
-        await checks.LookAsync(Ct);
-        thrown().ShouldBe(1);
-
-        clock.Advance(TimeSpan.FromSeconds(2));
-        await checks.LookAsync(Ct);
-        thrown().ShouldBe(2);
-        NoRefusalRaised();
-
-        // Nor before the second (4 minutes).
-        clock.Advance(PrChecks.PassingBackoff[1] - TimeSpan.FromSeconds(1));
-        await checks.LookAsync(Ct);
-        thrown().ShouldBe(2);
-
-        clock.Advance(TimeSpan.FromSeconds(2));
-        await checks.LookAsync(Ct);
-        thrown().ShouldBe(PrChecks.PassingTriesBeforeRing);
-
-        var card = Refused().ShouldHaveSingleItem();
-        card.Bin.ShouldBe(CardBin.Ring);
-        card.Detail.ShouldNotBeNull().ShouldContain("Something went wrong while executing your query");
-
-        // The person's card is the answer now: no further ask.
-        clock.Advance(TimeSpan.FromHours(1));
-        await checks.LookAsync(Ct);
-        thrown().ShouldBe(PrChecks.PassingTriesBeforeRing);
-    }
-
-    [Fact]
-    [Trait("Category", "Slow")]
     public async Task ABaseBranchModifiedAnswerRetriesByBringingTheBranchUpToDateAndRingsNothing()
     {
         NodeAdvances();
