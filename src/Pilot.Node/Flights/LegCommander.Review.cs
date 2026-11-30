@@ -37,6 +37,16 @@ public sealed partial class LegCommander
 
     private string ReviewerName(FlightRow flight) => $"{options.Machine.ToLowerInvariant()}-{flight.Code.ToLowerInvariant()}-{ReviewLeg}";
 
+    /// <summary>The flight's planner session name, <c>&lt;machine&gt;-&lt;flight&gt;-plan</c> in lower case.</summary>
+    private string PlannerName(FlightRow flight) => $"{options.Machine.ToLowerInvariant()}-{flight.Code.ToLowerInvariant()}-{PlanLeg}";
+
+    /// <summary>
+    /// The start every session the node starts for this flight shares, <c>&lt;machine&gt;-&lt;flight&gt;-</c> in lower case: its
+    /// planner, reviewer, workers and their validators and tickers (<see cref="PlannerName"/>, <see cref="ReviewerName"/>,
+    /// <see cref="WorkerName"/>).
+    /// </summary>
+    private string FlightSessionPrefix(FlightRow flight) => $"{options.Machine.ToLowerInvariant()}-{flight.Code.ToLowerInvariant()}-";
+
     /// <summary>A fresh reviewer on the flight's branch, the last one stopped; any earlier verdict's cards close.</summary>
     /// <param name="quiet">The caller is no command to tell: a reviewer that cannot start turns the review to Changes, with a card, as OpenPr always did.</param>
     private async Task StartReviewAsync(FlightRow flight, CancellationToken cancellationToken, bool quiet = false, string? who = null)

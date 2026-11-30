@@ -15,10 +15,10 @@ public sealed record Repeat(string Key, CardRow Task, string Told, string? Secon
 /// A third occurrence pairs with the second, so it has a task of its own (the first task's cause was not found). A look raises at most
 /// one task per kind and subject (or signature and flight), for the newest pair, so a backlog found at once is one task. The investigator's
 /// own rings are no occurrence of anything, and neither is a <see cref="RoutineKinds">routine kind</see> (a scheduled card, a
-/// PR's lifecycle card, a wait): those recur by design, so only fault kinds on one subject make a task (#1386). A pair whose first card was closed as
-/// superseded by the second (<see cref="LegCommander.SupersededOutcome"/>: a leg-cap card closed by its leg's removal or by a further
-/// leg's card) is one decision and makes no task (#1493). The second
-/// occurrence's card is told to the watchtower with the task, once (the node's wakes).
+/// PR's lifecycle card, a wait): those recur by design, so only fault kinds on one subject make a task (#1386). A pair whose first
+/// card was closed as superseded by the second (<see cref="LegCommander.SupersededOutcome"/>: a leg-cap card closed by its leg's
+/// removal or by a further leg's card) is one decision and makes no task (#1493). The second occurrence's card is told to the
+/// watchtower with the task, once (the node's wakes).
 /// </summary>
 public sealed class RepeatDetector(NodeState state, FailureLedger failures, TimeProvider time)
 {

@@ -220,7 +220,19 @@ public sealed partial class LegCommander
     /// </summary>
     private void RaiseLegCapCard(FlightRow flight, string leg, int count, string? who)
     {
-        if (state.Flights().FirstOrDefault(f => f.Code == flight.Code)?.PlannedLegs is not { } planned || count <= planned + ExtraLegsFree)
+        if (state.Flights().FirstOrDefault(f => f.Code == flight.Code)?.PlannedLegs is not { } planned)
+        {
+            return;
+        }
+        // PIL1493: a leg the person (or their own controller session) plans is part of the plan, not the flight's own growth, so the
+        // plan's count takes it: the next leg a worker plans is counted against the legs the flight itself added, and the person's
+        // leg uses none of its free extra. A person's leg removed later leaves the count one higher; that errs towards no card.
+        var byPerson = PlannedByPerson(flight, who);
+        if (byPerson)
+        {
+            Record(flight.Code, f => f with { PlannedLegs = (f.PlannedLegs ?? planned) + 1 });
+        }
+        if (count <= planned + ExtraLegsFree)
         {
             return;
         }
@@ -232,15 +244,16 @@ public sealed partial class LegCommander
                 $"{leg} makes the review's notes, one of at most {MaxReviewNotesLegs} review-notes legs a flight is given, so it is not an extra leg to ask about.");
             return;
         }
+        // The open card asked about the count before this leg; the line or card raised next is about the count now (PIL1493: closed as
+        // superseded, so the two are one decision to RepeatDetector).
+        state.CloseCardsAbout(subject, SupersededOutcome + "a further leg was planned", LegCapKind);
         // PIL1493: a leg the person (or their own controller session) plans past the plan is their decision already, so no question is owed.
-        if (PlannedByPerson(flight, who))
+        if (byPerson)
         {
-            state.CloseCardsAbout(subject, SupersededOutcome + "a further leg was planned", LegCapKind);
             state.RaiseCard(CardBin.Handled, LegCapKind, subject, $"{flight.Code}: {who} planned {leg} past the plan",
                 $"{who} planned {leg}, which makes {count} legs where the plan said {planned}. The person has decided, so no question is owed.");
             return;
         }
-        state.CloseCardsAbout(subject, SupersededOutcome + "a further leg was planned", LegCapKind);
         state.RaiseCard(CardBin.ForYou, LegCapKind, subject,
             $"{flight.Code}: {count} legs, {planned} planned ({count - planned} extra)",
             $"The plan said {planned} {(planned == 1 ? "leg" : "legs")} and {leg} makes it {count}: more than {ExtraLegsFree} extra. {leg} is planned and flies in its turn; Remove it takes it out, or leave it if the issue needs it.",
@@ -248,13 +261,17 @@ public sealed partial class LegCommander
     }
 
     /// <summary>
-    /// PIL1493: whether the sender of a plan-leg is the person (a client or a controller session), not the flight's planner or an
-    /// investigator session, which <see cref="IsPerson"/> lets through by name.
+    /// PIL1493: whether the sender of a plan-leg is the person: a client (the CLI, the GUI) or a session the node did not start, such as
+    /// the person's own controller session. Not the person, named in this one place: whoever <see cref="IsPerson"/> refuses (the node,
+    /// the watchtower, the leg watch, the flight's reviewer and workers); any session named for this flight
+    /// (<see cref="FlightSessionPrefix"/>: its planner, workers, validators, tickers and reviewer, and any kind added later under that
+    /// name); and any session the node keeps a row for with a role of its own (<see cref="SessionRole.AdHoc"/> is the only role of a
+    /// session the node did not start), which covers investigators, fixers, designers and other flights' sessions.
     /// </summary>
     private bool PlannedByPerson(FlightRow flight, string? who) =>
         IsPerson(flight, who)
-        && !string.Equals(who, $"{options.Machine.ToLowerInvariant()}-{flight.Code.ToLowerInvariant()}-{PlanLeg}", StringComparison.OrdinalIgnoreCase)
-        && !state.Sessions().Any(s => s.Role == SessionRole.Investigator && string.Equals(s.Name, who, StringComparison.OrdinalIgnoreCase));
+        && !who!.StartsWith(FlightSessionPrefix(flight), StringComparison.OrdinalIgnoreCase)
+        && !state.Sessions().Any(s => s.Role != SessionRole.AdHoc && string.Equals(s.Name, who, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The card a removed leg leaves, a line saying it went and why.</summary>
     public const string LegRemovedKind = "leg-removed";
@@ -300,12 +317,12 @@ public sealed partial class LegCommander
         // What was offered or said about the leg is moot, and so is a plan card that offered its start.
         state.CloseCardsAbout(Verbs.LegTarget(flight.Code, leg.Name), $"{flight.Code}/{leg.Name} was removed");
         state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), $"{flight.Code}/{leg.Name} was removed", PlannedKind);
-        // PIL1493: the leg-cap card that offered to remove this leg does not outlive it.
+        // PIL1493: the leg-cap card that offered to remove this leg does not outlive it. Only that card closes; another leg's stays.
         var removeTarget = Verbs.LegTarget(flight.Code, leg.Name);
         foreach (var cap in state.Cards(openOnly: true).Where(c => c.Kind == LegCapKind && c.Subject == Verbs.FlightTarget(flight.Code)
-            && c.Choices.Any(ch => ch.Verb == Verbs.RemoveLeg && ch.Target == removeTarget)))
+            && c.Choices.Any(ch => ch.Verb == Verbs.RemoveLeg && ch.Target == removeTarget)).ToList())
         {
-            state.CloseCardsAbout(cap.Subject, $"{SupersededOutcome}{flight.Code}/{leg.Name} was removed", LegCapKind);
+            state.CloseCard(cap.Id, $"{SupersededOutcome}{flight.Code}/{leg.Name} was removed", "node");
         }
         state.RaiseCard(CardBin.Handled, LegRemovedKind, Verbs.FlightTarget(flight.Code),
             $"{flight.Code}/{leg.Name} removed by {command.Who}", why.Length > 0 ? why : null);
