@@ -752,6 +752,11 @@ at the pass, not between review-notes rounds, not at the cap; the hold's wait on
 A hold with no leg on the way always has an open card: the cap's card, else a notes-unmade Ring card. The release by a leg's report needs
 that report to answer every note (an `## Earlier points` row per point id, as a review round's answers); a report that answers some leaves
 the hold, and the notes-unmade card asks about the rest.
+The review-notes leg names each note by its point id (`R1.2: <note>`) and its report answers each with a row under `## Earlier points`, `| R1.2 | addressed | file:line |` or `| R1.2 | deferred | another repo: why |` (#1408); a finish done of it that leaves one of the last passed round's notes without an end is refused, naming the ids and the row form, and the leg stays flying.
+While the fresh review of a moved head is due (its reviewer is being started, or the plane is past the reviewed head) the hold is not settled (#1410): no leg, no card, no release; the fresh review answers the notes.
+The hold ends when the fresh reviewer starts on a head past the last round's, even if a start held by the 5-hour window or by admission let the review go meanwhile (#1468). The holding-timeout card stays quiet while the fresh review waits to start (every leg done, no review, the window or a slot holds the reviewer), and while the CI stop (`Ci.CappedWhy`) or an open review-notes-cap card already asks the owner; an open timeout card is closed naming that. A timeout card raised for an earlier hold is closed when a verdict replaces the hold with a fresh one.
+A review dropped because the flight changed while it started keeps the earlier review and is started again by the next look (#1408); a review-notes leg planned meanwhile is removed by the node when the start records, the fresh review answering its notes (#1410).
+A review-notes leg the owner removes during a hold is not planned again for the same notes in that hold (#1408): the hold records the removed notes' ids (`FlightHolding.RemovedNotes`) and the notes-unmade card asks instead (plan a leg by hand, or clear the hold); a note not among them, or a new hold from a new pass, plans as before.
 
 The restore sweep (#1338): a flight with every leg done, a passed review at its PR head and no merge card gets its PR-ready card at every
 look. A restore that fails (gh could not reach api.github.com, any exception) is logged, marks the PR due so the next look reads it
@@ -1583,7 +1588,7 @@ it shows even where no status line writes figures, and a login changed to anothe
 rather than merging them. `pilot status`, the Sessions header (`ada@example.org (Example, team) · usage …`) and the
 `?` card say it, so on a fleet of machines on different accounts it is plain whose node, sessions and usage these are. Every open session's status line writes that file from its own last response, so the node keeps only the newest
 figures per window: a later reset is a new window, an earlier one is a stale writer and is ignored, and within one
-window the higher share wins (v1's figures flipped between whoever repainted last). `pilot status` and the GUI's
+window the higher share wins (v1's figures flipped between whoever repainted last). A window's reset is kept to the nearest whole minute by both readers (the server's `resets_at` jitters by up to a second on every read, which re-raised the start gate's hold card and moved the hold's until each time, and made the status line's whole-second stand-in read as an older window than the server's). `pilot status` and the GUI's
 header show it (`5h 42% (resets 14:00) · 7d 64% (resets Sat 10:00)`, with its age once it is old); past 90% of the
 5-hour window a For-you card says workers will stop, once per window.
 
@@ -1597,8 +1602,9 @@ heading past the limit before its reset (`the 5-hour window is 92 % spent and he
 minute (the limit is 98 %); it goes on when the pace drops, or after 23:20`), so a fast burn early in a window holds
 starts too, and the hold lifts by itself at the next ask once the pace falls (#1416). The rate needs two readings of the
 same window at least 5 minutes apart that rose by at least 2 points (the figure moves in whole percents, so one step is
-no pace), kept in memory only, so a node just started holds only on the current figure until it has 5 minutes of
-readings. A verb held on the pace answers `held, at the latest until 23:20:` rather than `held until`, and so do the hold line of `pilot status` and the design chat status, and the card is
+no pace). The readings are kept in `five-hour-readings.json` in the data folder and read back on start (rows older than
+30 minutes, of a passed window or of another account dropped), so a restart keeps the pace (#1459); a node with no file
+holds only on the current figure until it has 5 minutes of readings. A node just started with no pace yet (its readings older than 30 minutes, or none) holds every start while the window is within 25 points of the limit, until it has 5 minutes of readings and at most 10 minutes after it started (#1459). A verb held on the pace answers `held, at the latest until 23:20:` rather than `held until`, and so do the hold line of `pilot status` and the design chat status, and the card is
 raised again when a hold on the pace becomes a hold at the limit in the same window. The node's sweep (every minute; the watchtower's and compactor's looks too)
 takes the start once the window has reset, with no one asking again. A flight of a repo in `priority-repos` uses
 `priority-start-limit` (98 % unless set) for all of these, a session of no flight (the watchtower) the plain limit. The

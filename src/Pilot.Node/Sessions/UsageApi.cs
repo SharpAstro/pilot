@@ -118,7 +118,7 @@ public sealed class UsageApi(HttpClient http, string credentialsFile, TimeProvid
             return null;
         }
         DateTimeOffset? resets = window.TryGetProperty("resets_at", out var at) && at.ValueKind == JsonValueKind.String
-            && DateTimeOffset.TryParse(at.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ? parsed : null;
+            && DateTimeOffset.TryParse(at.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ? UsageWindow.ToMinute(parsed) : null;
         return new UsageWindow { UsedPercent = used.GetDouble(), ResetsAt = resets };
     }
 }

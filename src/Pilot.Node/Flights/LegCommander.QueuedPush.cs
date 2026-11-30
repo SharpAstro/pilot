@@ -27,7 +27,7 @@ public sealed partial class LegCommander
     private RateLimitedException PausedRefusal(string refused, int? number, DateTimeOffset? innerResetAt, PausedAction action = PausedAction.Read)
     {
         var until = GhBudget.HeldUntil() ?? innerResetAt;
-        var when = until is { } at ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"until {at.UtcDateTime:HH:mm}Z") : "for now";
+        var when = until is { } at ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"until {at.UtcDateTime:yyyy-MM-dd HH:mm}Z") : "for now";
         var pr = number is { } n ? $"#{n}" : "the PR";
         var could = action switch
         {

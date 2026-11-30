@@ -256,6 +256,13 @@ public sealed record FlightRow
     public DateTimeOffset? AdmittedAt { get; init; }
 
     /// <summary>
+    /// PIL1458: when the flight last went from Held to Flying (the flights it connects from landed, a disconnect, its package waits met, a peer said its flight landed),
+    /// so the stale clock counts from then. Null for a flight never held, or a row written before it. Nullable, so a store written before it reads as never released;
+    /// optional, so the wire version does not move.
+    /// </summary>
+    public DateTimeOffset? ReleasedAt { get; init; }
+
+    /// <summary>
     /// PIL1190: when the flight's own admission wait (<see cref="Queued"/>) began; kept while it goes on, though its text changes between
     /// sweeps, and cleared when it ends. Null when it waits for nothing. Nullable, so a store written before it reads as no wait.
     /// </summary>
@@ -318,7 +325,8 @@ public sealed record FlightRow
     /// <summary>
     /// How many legs the flight had when its planner said <c>planned</c> (PIL795): a later <c>leg plan</c> may take it one past this
     /// without a word, and a leg beyond that raises a card to the owner. Null until the plan is said, so a flight journaled before
-    /// it has no cap. Optional and additive, so the wire version does not move.
+    /// it has no cap. Null again from a fold into the flight until that fold's plan is said (pilot #1453), so the legs the fold adds
+    /// ring no card. Optional and additive, so the wire version does not move.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? PlannedLegs { get; init; }
@@ -534,6 +542,14 @@ public sealed record FlightHolding
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? TakenAt { get; init; }
+
+    /// <summary>
+    /// The ids of the notes unmade when the owner removed the review-notes leg during this hold (#1408): the node plans no review-notes
+    /// leg for them again in this hold, and asks with the notes-unmade card instead. A new hold (a new pass) starts without it. Null
+    /// when no leg was removed, and for a stored row that predates it.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? RemovedNotes { get; init; }
 }
 
 /// <summary>The owner's hold on a flight (<see cref="FlightRow.OnHold"/>): why, since when, and who put it on.</summary>
@@ -926,6 +942,7 @@ public static class FlightWaiting
     public static string LegState(LegRow leg) =>
         leg.Hold is { } hold ? $"holding for {hold.Id} {hold.Wanted ?? hold.Line}"
         : leg.Queued is { } queued && leg.State == Pilot.Contracts.LegState.Planned ? "queued: " + queued
+        : leg.HeldFinish is { } held && leg.State == Pilot.Contracts.LegState.Flying ? $"finish held until {held.Until.ToLocalTime():yyyy-MM-dd HH:mm}"
         : leg.Recheck is { Outcome: null } recheck && leg.State == Pilot.Contracts.LegState.Flying ? RecheckText(recheck)
         : leg.Wait is { } wait && leg.State == Pilot.Contracts.LegState.Flying ? WaitText(wait)
         : leg.State.ToString().ToLowerInvariant();
@@ -936,7 +953,7 @@ public static class FlightWaiting
 
     /// <summary>What a leg's worker waits on: <c>waiting for C:\x\done.txt</c>, or <c>waiting until 14:30</c> for a time alone.</summary>
     public static string WaitText(LegWait wait) =>
-        wait.Path is { } path ? $"waiting for {path}" : $"waiting until {wait.Until!.Value.ToLocalTime():yyyy-MM-dd HH:mm}";
+        wait.Path is { } path ? $"waiting for {path}, or until {wait.WakeAt.ToLocalTime():yyyy-MM-dd HH:mm}" : $"waiting until {wait.WakeAt.ToLocalTime():yyyy-MM-dd HH:mm}";
 
     /// <summary>
     /// Its connections, then its packages (each once), joined by a comma. A flight that has landed and left packages to wait

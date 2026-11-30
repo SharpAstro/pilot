@@ -42,6 +42,7 @@ public sealed class ConnectReleaseTests : OverlapTestsBase
         var a = F("TIA3");
         a.Connections.ShouldBe(["TIA2"]);
         a.State.ShouldBe(FlightState.Held);
+        a.ReleasedAt.ShouldBeNull();
         FlightWaiting.For(a).ShouldBe("TIA2");
         var card = Released("TIA3").ShouldHaveSingleItem();
         card.Bin.ShouldBe(CardBin.Handled);
@@ -54,6 +55,8 @@ public sealed class ConnectReleaseTests : OverlapTestsBase
 
         F("TIA3").Connections.ShouldBeEmpty();
         F("TIA3").State.ShouldBe(FlightState.Flying);
+        // PIL1458: the last landing stamps the release.
+        F("TIA3").ReleasedAt.ShouldNotBeNull().ShouldBeInRange(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(1));
         Released("TIA3").Length.ShouldBe(2);
         Released("TIA3").Any(c => c.Detail != null && c.Detail.Contains("flies now")).ShouldBeTrue();
     }

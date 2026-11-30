@@ -208,7 +208,8 @@ public sealed partial class LegCommander
 
     /// <summary>
     /// PIL795: a flight's legs grow by at most <see cref="ExtraLegsFree"/> past what was laid when it was planned without a card to the
-    /// owner. The leg is planned all the same; the card says so and offers to take it out. A flight with no recorded plan has no cap.
+    /// owner. The leg is planned all the same; the card says so and offers to take it out. A flight with no recorded plan has no cap;
+    /// that includes one a fold cleared, from the fold until its plan is said (pilot #1453).
     /// </summary>
     private void RaiseLegCapCard(FlightRow flight, string leg, int count)
     {
@@ -252,6 +253,12 @@ public sealed partial class LegCommander
         if (leg.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) && flight.Holding is not null)
         {
             RefuseWithoutOwnersWord(flight, command, why, $"remove the {leg.Name} leg");
+        }
+        // The owner's remove holds until there is a new reason (#1408): the notes unmade now are not planned again in this hold.
+        if (leg.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) && flight.Holding is not null && command.Who != "node"
+            && UnmadeNotesOf(flight) is { Count: > 0 } removedNotes)
+        {
+            Record(flight.Code, f => f.Holding is { } h ? f with { Holding = h with { RemovedNotes = [.. (h.RemovedNotes ?? []).Union(removedNotes.Select(p => p.Id))] } } : f);
         }
         state.RemoveLeg(flight.Code, leg.Name);
         // A hold that named the leg waits on it no more: it is the watchtower's again (or the node's, with none running).

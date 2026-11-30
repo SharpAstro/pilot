@@ -106,6 +106,7 @@ public sealed partial class LegCommander
                     throw new FlightException($"{flight.Code}/{leg.Name} has steps not ticked: {string.Join("; ", open)}");
                 }
                 if (await UntouchedRefusalAsync(flight, leg, report, cancellationToken) is { } untouchedWhy) { throw new FlightException(untouchedWhy); }
+                if (NotesLegRefusal(flight, leg, report) is { } notesWhy) { throw new FlightException(notesWhy); }
                 // A conflict worker that says it is done while a test merge of the base still conflicts has not resolved it: that counts as
                 // failed and the next rung starts (PIL846), where the bring-up below would only refuse it and leave the same worker flying.
                 if (await ConflictStillAsync(flight, leg, cancellationToken)
@@ -229,7 +230,7 @@ public sealed partial class LegCommander
                 var failure = LegFailure.Read(leg.Report, report, flight.Worktree);
                 var (outside, mainCommits) = await FailureContextAsync(flight, failure, cancellationToken);
                 leg = state.Legs(flight.Code).FirstOrDefault(l => l.Name == leg.Name) ?? leg;
-                state.PutLeg(leg with { State = LegState.Failed, FinishedAt = time.GetUtcNow(), Report = report.Length > 0 ? report : "failed", Wait = null, Recheck = null });
+                state.PutLeg(leg with { State = LegState.Failed, FinishedAt = time.GetUtcNow(), Report = report.Length > 0 ? report : "failed", Wait = null, HeldFinish = null, Recheck = null });
                 var reason = failure.Cause;
                 var name = $"{flight.Code}/{leg.Name}";
                 var outsideWords = outside ? " The flight changed none of the failing files or their projects." : "";
@@ -423,7 +424,7 @@ public sealed partial class LegCommander
             ? current
             : throw new FlightException($"{flight.Code}/{seen.Name} changed while its branch was looked at: nothing was recorded, look again and finish again");
         var target = Verbs.LegTarget(flight.Code, leg.Name);
-        state.PutLeg(leg with { State = LegState.Failed, FinishedAt = time.GetUtcNow(), Report = report.Length > 0 ? report : "branch needs a force push", Wait = null });
+        state.PutLeg(leg with { State = LegState.Failed, FinishedAt = time.GetUtcNow(), Report = report.Length > 0 ? report : "branch needs a force push", Wait = null, HeldFinish = null });
         state.RaiseCard(CardBin.Ring, PushBlockedKind, target,
             $"{flight.Code}/{leg.Name} is done, but its branch was rebased and is not pushed",
             $"Check passed at {CommitRefs.Short(blocked.Head)}, origin/{flight.Branch} at {CommitRefs.Short(blocked.Origin)} is not an ancestor of it, so a plain push is refused. Nothing was pushed or overwritten.\nOverwriting is a push with lease; the other way merges origin/{flight.Branch} into the plane and pushes plain.{(report.Length > 0 ? $"\nThe worker said: {report}" : "")}",
@@ -597,7 +598,7 @@ public sealed partial class LegCommander
     /// </summary>
     private async Task RecordDoneAsync(FlightRow flight, LegRow leg, string? report, bool push, CancellationToken cancellationToken)
     {
-        state.PutLeg(leg with { State = LegState.Done, FinishedAt = time.GetUtcNow(), Report = report, Wait = null });
+        state.PutLeg(leg with { State = LegState.Done, FinishedAt = time.GetUtcNow(), Report = report, Wait = null, HeldFinish = null });
         // The leg-end mark's leak guard counts from here, not from when the finish began: the leg's own check can outlast it (#564).
         RefreshLegEndChecking(flight.Code);
         state.CloseCardsAbout(Verbs.LegTarget(flight.Code, leg.Name), $"{flight.Code}/{leg.Name} done");
@@ -806,12 +807,7 @@ public sealed partial class LegCommander
                 Args = [why],
                 Who = who is { Length: > 0 } ? who : "node",
                 PersonsWord = personsWord,
-            }, cancellationToken);
-            // A command queued behind the lock runs later, and still needs the mark.
-            if (result.Later is { } later)
-            {
-                result = await later;
-            }
+            }, cancellationToken).ToEndAsync(cancellationToken);
             return result.Error;
         }
         finally

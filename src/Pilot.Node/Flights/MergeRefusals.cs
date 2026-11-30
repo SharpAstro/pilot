@@ -62,6 +62,8 @@ public static class MergeRefusals
         // GitHub 5xx or a timeout: asked again.
         MergeAnswerKind.Transient => Passing,
         MergeAnswerKind.RateLimited => RateLimited,
+        // A required check GitHub expects but has not seen: its gate job is created after the builds end, so asked again, rung at the PassingTriesBeforeRing-th try.
+        MergeAnswerKind.CheckExpected => Passing,
         // Behind or conflicting (named, so a conflict that stays is said): the node brings the branch up to date (and the watchtower resolves a real conflict in the plane).
         MergeAnswerKind.Behind => Passing,
         MergeAnswerKind.Conflicts => Conflicting,

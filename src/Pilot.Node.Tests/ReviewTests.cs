@@ -600,7 +600,7 @@ public sealed class ReviewTests1 : ReviewTestsBase
         _github.Checks = ChoiceStatus.Passing;
         _legs.Models = new RoleModels(new NodeSettings());
         // GitHub refuses the merge in words only a person can clear (a head that moved is the node's own wait now, and rings nothing: PIL864).
-        _github.MergeAnswers = "gh: Required status check build is expected";
+        _github.MergeAnswers = "GraphQL: Merging is not currently allowed (mergePullRequest)";
         var checks = new PrChecks(_state, _github, TimeProvider.System, _flights, _legs);
 
         await checks.LookAsync(Ct);

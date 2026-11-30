@@ -123,11 +123,24 @@ public sealed partial class LegCommander(
             or Verbs.OpenPr or Verbs.AddArtifact or Verbs.ExtendBudget or Verbs.StartReview or Verbs.Review or Verbs.AllowRound or Verbs.CiBudget or Verbs.Clear or Verbs.Hold or Verbs.Ground or Verbs.Unground
             or Verbs.PlanFlight or Verbs.DesignReplan or Verbs.Planned or Verbs.Overlap or Verbs.Touches or Verbs.FlightChanges or Verbs.Fold or Verbs.Separate or Verbs.ConnectOverlap;
 
+    /// <summary>How long a command waits for this commander's lock before it is answered as queued; a test sets it to milliseconds.</summary>
+    public TimeSpan LockPatience { get; set; } = LockWait.Patience;
+
     /// <summary>Runs <paramref name="command"/>; one that waits for the lock past <see cref="LockWait.Patience"/> is answered as queued, saying what holds it, and runs once it frees.</summary>
-    public Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken) =>
-        command.Verb is Verbs.Touches or Verbs.FlightChanges
-            ? RunTouchesAsync(command, cancellationToken)
-            : LockWait.RunAsync(_one, state, time, command, token => RunQueuedAsync(command, token), cancellationToken);
+    public async Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken)
+    {
+        if (command.Verb is Verbs.Touches or Verbs.FlightChanges)
+        {
+            return await RunTouchesAsync(command, cancellationToken);
+        }
+        var result = await LockWait.RunAsync(_one, state, time, command, token => RunQueuedAsync(command, token), cancellationToken, LockPatience);
+        if (command.Verb == Verbs.Merge && result.Waiting is { } waiting)
+        {
+            // The queued answer is Ok with no way: it says nothing of the merge. The real result follows on its own line, when the command runs.
+            MergeLine(command, $"queued behind the commander's lock, {waiting}; its result follows");
+        }
+        return result;
+    }
 
     // A read of git, the peers and GitHub that changes nothing: it takes no lock, so a busy node answers it, and it holds none while it waits.
     // flight-changes is the same kind of read, of one flight's plane.
@@ -152,7 +165,17 @@ public sealed partial class LegCommander(
         var held = _held.Value = new HeldTurn();
         try
         {
-            return await RunQueuedCoreAsync(command, cancellationToken);
+            try
+            {
+                return await RunQueuedCoreAsync(command, cancellationToken);
+            }
+            catch (Exception ex) when (command.Verb == Verbs.Merge && ex is not OperationCanceledException)
+            {
+                // The one merge outcome with no line otherwise: it died on an exception the command flow does not answer (#1460).
+                // Failed, not refused: the exception may come from landing a flight GitHub already merged.
+                MergeLine(command, $"failed (unexpected {ex.GetType().Name}), the merge may have gone through: {LogText(ex.Message)}");
+                throw;
+            }
         }
         catch (Exception ex) when (held.Code is { } code)
         {
@@ -199,6 +222,8 @@ public sealed partial class LegCommander(
         SubTask? removedSubTask = null;
         // Set when this command marked its flight's leg-end check, so it clears only its own mark (a refused finish set none).
         var markedLegEnd = false;
+        // A finish the node holds for GitHub's pause is no leg end: the leg still flies, so no sub-task, overlap or advance follows it.
+        var heldFinish = false;
         // Any other exception leaves the command with its mark held: the filter drops it and never catches.
         bool DropLegEndMarkOnThrow()
         {
@@ -371,6 +396,15 @@ public sealed partial class LegCommander(
                 way = RefusalWays.RateLimited;
                 rateLimitResetAt = GhBudget.HeldUntil();
             }
+            if (way == RefusalWays.RateLimited && HoldFinish(command, rateLimitResetAt) is { } heldAnswer)
+            {
+                // A worker's finish only GitHub's pause refused is the node's to run once the pause is over (pilot #1414).
+                made = heldAnswer;
+                heldFinish = true;
+                error = null;
+                way = null;
+                rateLimitResetAt = null;
+            }
         }
         catch (Exception) when (DropLegEndMarkOnThrow())
         {
@@ -393,7 +427,7 @@ public sealed partial class LegCommander(
         error ??= notStarted;
 
         // The legs' sub-tasks in the work item follow the verb, outside the lock: the tracker takes as long as it takes, and a refusal is logged, never the verb's.
-        if (error is null && (command.Verb is Verbs.PlanLeg or Verbs.RemoveLeg || command.Verb == Verbs.FinishLeg && (command.Args ?? []).FirstOrDefault() is "done" or "accepted" or "verified" or RetiredOutcome
+        if (error is null && !heldFinish && (command.Verb is Verbs.PlanLeg or Verbs.RemoveLeg || command.Verb == Verbs.FinishLeg && (command.Args ?? []).FirstOrDefault() is "done" or "accepted" or "verified" or RetiredOutcome
             || command.Verb == Verbs.FinishLeg && (command.Args ?? []).FirstOrDefault() is "failed" && LegOf(command.Target).Leg.State == LegState.Done))
         {
             await SyncSubTasksAsync(CodeOf(command.Target), removedSubTask, command.Verb == Verbs.FinishLeg ? LegOf(command.Target).Leg.Name : null, cancellationToken);
@@ -417,7 +451,7 @@ public sealed partial class LegCommander(
         // A leg done (or a failed one marked done anyway): the flight goes on by itself to what needs no person, its next leg or
         // its PR (which starts its review), after this lock is let go. Off, a card offers it, so a flight never just sits.
         // A worker's "failed" that the node finished as done (its plane matched its pushed branch and its check passed) goes on too.
-        if (error is null && command.Verb == Verbs.FinishLeg
+        if (error is null && !heldFinish && command.Verb == Verbs.FinishLeg
             && ((command.Args ?? []).FirstOrDefault() is "done" or "accepted" or "verified" or RetiredOutcome or PushedWithLease or MergedWithOrigin
                 || ((command.Args ?? []).FirstOrDefault() is "failed" && LegOf(command.Target).Leg.State == LegState.Done)))
         {
@@ -550,6 +584,10 @@ public sealed partial class LegCommander(
         if (error is null && way is (MergeWays.Armed or MergeWays.Queued))
         {
             ShowMerge(command.Target, made, way);
+        }
+        if (command.Verb == Verbs.Merge)
+        {
+            LogMerge(command, merged, way, made, error, refusal, _held.Value?.How);
         }
         return state.Complete(command, error, way, made: made, refusal: refusal, rateLimitResetAt: rateLimitResetAt);
     }

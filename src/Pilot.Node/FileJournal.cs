@@ -98,10 +98,16 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// record that a fix round touched none of the files its findings name, so the loop is judged on the other facts; nothing breaks, so there is no reason to refuse the store.
     /// Not bumped for <c>admittedAt</c> on a flight (PIL1321): it is nullable, and an older node that drops it when it compacts the snapshot only loses the
     /// stop of the CI red clock after a queue wait, so the clock counts as it did before; nothing breaks, so there is no reason to refuse the store.
+    /// Not bumped for <c>releasedAt</c> on a flight (PIL1458): it is nullable, and an older node that drops it when it compacts the snapshot only loses where a released flight's
+    /// stale clock starts, so it reads that flight from its creation as before; nothing breaks, so there is no reason to refuse the store.
     /// Not bumped for <c>queuedSince</c> and <c>queuedBehind</c> on a flight (PIL1190): both are nullable, and an older node that drops them when it compacts the snapshot only loses
     /// the "planning queued behind X since T" line of <c>pilot status</c>, which falls back to the queued reason; nothing breaks, so there is no reason to refuse the store.
     /// Not bumped for pushedHead and pushedAt on a flight (#1407): both are nullable, and an older node that drops them when it compacts the snapshot only loses the
     /// evidence that a merge-queue removal predates the PR's head, so it judges a removal as it did before; nothing breaks, so there is no reason to refuse the store.
+    /// Not bumped for <c>removedNotes</c> on a flight's holding (#1408): it is nullable, and an older node that drops it when it compacts the snapshot only forgets which notes the
+    /// owner took the review-notes leg out for, so the hold would plan that leg once more for them; nothing breaks, so there is no reason to refuse the store.
+    /// Not bumped for <c>heldFinish</c> on a leg (pilot #1414): it is nullable, and an older node that drops it when it compacts the snapshot only loses the
+    /// node's hold of a finish GitHub's pause refused, so that worker's finish is not run for it; nothing breaks, so there is no reason to refuse the store.
     /// </remarks>
     public const int StoreContract = 15;
 
@@ -506,6 +512,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
             Error = result.Result.Error,
             Autopilot = result.Result.Autopilot,
             Why = result.Result.Why,
+            Waiting = result.Result.Waiting,
         };
         box.Write(JsonSerializer.SerializeToUtf8Bytes(line, PilotJsonContext.Default.BlackBoxLine));
         box.Write(NewLine);

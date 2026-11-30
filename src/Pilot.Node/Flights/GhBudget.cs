@@ -129,8 +129,8 @@ public sealed class GhBudget(TimeProvider time)
     public string? Holds(IReadOnlyList<string> args) =>
         Spends(args) && HeldUntil() is { } until
             ? Current.Secondary
-                ? string.Create(CultureInfo.InvariantCulture, $"GraphQL: secondary rate limit; pilot asks GitHub nothing more until {until:HH:mm}Z")
-                : string.Create(CultureInfo.InvariantCulture, $"GraphQL: API rate limit already exceeded; pilot asks GitHub nothing more until {until:HH:mm}Z")
+                ? string.Create(CultureInfo.InvariantCulture, $"GraphQL: secondary rate limit; pilot asks GitHub nothing more until {until.UtcDateTime:yyyy-MM-dd HH:mm}Z")
+                : string.Create(CultureInfo.InvariantCulture, $"GraphQL: API rate limit already exceeded; pilot asks GitHub nothing more until {until.UtcDateTime:yyyy-MM-dd HH:mm}Z")
             : null;
 
     /// <summary>Reads what a finished gh call said: a refusal of the primary or secondary limit holds the calls that spend points.</summary>

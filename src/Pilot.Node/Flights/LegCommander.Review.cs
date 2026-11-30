@@ -96,7 +96,8 @@ public sealed partial class LegCommander
             NoReplacementComes(replacement);
             if (flight.Review is not null)
             {
-                state.PutFlight(flight with { Review = null });
+                // On the stored row: AdmissionWaits just wrote Queued on it, and the row read before would put those back.
+                Record(flight.Code, f => f with { Review = null });
                 state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), held ? "its review waits for the 5-hour window" : "its review waits for a slot", ReviewChanges, PrReady, MergeFailed, PrChecks.NodeMergeRefused, LegWatch.ReviewStalled);
             }
             return;
@@ -108,6 +109,7 @@ public sealed partial class LegCommander
         ReviewPlan? plan = null;
         var baseMergeOnly = false;
         string? model = null;
+        var raced = false;
         Launching(ReviewKey(flight.Code), $"{reviewer}, to review {flight.Code}", subject,
             new CardChoice { Label = "Start the reviewer again", Verb = Verbs.StartReview, Target = subject },
             async entering =>
@@ -144,10 +146,12 @@ public sealed partial class LegCommander
             {
                 // The flight as it is now: landed, or its review replaced meanwhile (a fresh start, a verdict), is no flight this
                 // reviewer was started for.
+                var open = state.OpenLegs(flight.Code);
                 if (state.Flights().FirstOrDefault(f => f.Code == flight.Code) is not { State: not FlightState.Landed } now
-                    || now.Review?.ReviewerJob != before || state.OpenLegs(flight.Code).Count > 0 || plan is null)
+                    || now.Review?.ReviewerJob != before || (open.Count > 0 && !OnlyPlannedNotesLegs(flight.Code, open)) || plan is null)
                 {
-                    return $"{flight.Code} changed while {reviewer} was being started";
+                    raced = true;
+                    return RaceDropped(flight, reviewer, subject, replacement, before);
                 }
                 Unmark(replacement);
                 // A fresh review of a head past the reviewed one is a push that ends a hold (a pass kept over a base that only came in
@@ -166,6 +170,7 @@ public sealed partial class LegCommander
                     },
                 });
                 state.CloseCardsAbout(subject, "a fresh review started", ReviewChanges, ReviewLoopKind, PrReady, MergeFailed, PrChecks.NodeMergeRefused, LegWatch.ReviewStalled);
+                RemoveNotesLegsAnswered(flight, reviewer, subject, open, reviewedHead);
                 if (baseMergeOnly)
                 {
                     Ledger?.Mark(new WasteMark(WasteKinds.BaseMergeReview, flight.Code, null, null, null, 0, "head changed only by a base merge", time.GetUtcNow()));
@@ -177,7 +182,7 @@ public sealed partial class LegCommander
                 await MarkReadyForReviewAsync(flight);
                 await _marks.ApplyAsync(flight.Code, CancellationToken.None);
             },
-            quietFailure: quiet ? why => { ReviewNotStarted(flight.Code, $"the reviewer did not start: {why}"); return Task.CompletedTask; } : null,
+            quietFailure: quiet ? why => { if (raced) { return Task.CompletedTask; } ReviewNotStarted(flight.Code, $"the reviewer did not start: {why}"); return Task.CompletedTask; } : null,
             model: reviewModel);
     }
 
@@ -242,14 +247,6 @@ public sealed partial class LegCommander
         }
         var kept = diff.Output.Split('\n').Where(l => !l.StartsWith("index ", StringComparison.Ordinal)).Select(l => l.StartsWith("@@", StringComparison.Ordinal) ? "@@" : l.TrimEnd('\r'));
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', kept))));
-    }
-
-    /// <summary>A reviewer that could not start costs the flight its review, not its merge: the card says so and the controller decides.</summary>
-    private void ReviewNotStarted(string code, string why)
-    {
-        var row = FlightOf(Verbs.FlightTarget(code));
-        state.PutFlight(row with { Review = new ReviewRow { State = ReviewState.Changes, Reviewer = ReviewerName(row), Report = why, StartedAt = time.GetUtcNow(), FinishedAt = time.GetUtcNow() } });
-        RaiseReviewChanges(FlightOf(Verbs.FlightTarget(code)), why, SendBackReason.ReviewNotStarted);
     }
 
     /// <summary>
@@ -417,7 +414,7 @@ public sealed partial class LegCommander
                 {
                     // GitHub's pause kept the plan (paused): nothing rings and nothing holds for a leg, the hold's next look past the pause end
                     // plans it (PIL1438).
-                    var (fixer, paused) = await PlanReviewNotesLegAsync(flight, notes, cancellationToken);
+                    var (fixer, paused) = await PlanReviewNotesLegAsync(flight, NotePoints(FlightOf(command.Target), notes), cancellationToken);
                     if (!paused && fixer is not null)
                     {
                         // The hold waits on the leg that makes the notes, never on a watchtower that may not be running (PIL815).
@@ -589,8 +586,13 @@ public sealed partial class LegCommander
             var subject = Verbs.FlightTarget(code);
             if (state.Flights().FirstOrDefault(f => f.Code == code) is not { State: FlightState.Flying, PullRequest: not null, Review: { State: ReviewState.Passed, ReviewedHead: { } reviewed } review, MergeWhenGreen: null } flight
                 || !string.Equals(reviewed, head, StringComparison.OrdinalIgnoreCase)
-                || !PrReadyWanted(flight, head, out var waited))
+                || !PrReadyWanted(flight, head, out var waited, githubStillOpen: true))
             {
+                return false;
+            }
+            if (await ReviewDueAsync(flight, cancellationToken))
+            {
+                // The fresh review of the moved head is due (#1410): no card for the old head.
                 return false;
             }
             var report = flight.ReviewRounds is { Length: > 0 } rounds && !string.IsNullOrWhiteSpace(rounds[^1].Findings) ? rounds[^1].Findings : review.Report ?? "passed";
@@ -605,7 +607,8 @@ public sealed partial class LegCommander
                 call.Dispose();
                 if (UnmadeNotesOf(FlightOf(subject)) is { Count: > 0 } unmade)
                 {
-                    await PlanOrRingForNotesAsync(FlightOf(subject), unmade, "its review passed with notes and the node restarted before they had an end", cancellationToken);
+                    // ReviewDueAsync was checked above, so the core runs no second git rev-parse.
+                    await PlanOrRingForNotesCoreAsync(FlightOf(subject), unmade, "its review passed with notes and the node restarted before they had an end", cancellationToken);
                 }
             }
             if (holds)

@@ -24,6 +24,10 @@ public sealed class NamedLock(TimeProvider time)
     private readonly SemaphoreSlim _one = new(1, 1);
     private readonly Lock _gate = new();
     private LockHolder? _holder;
+    private int _waiting;
+
+    /// <summary>How many callers wait for the lock now (a test waits for a queued command to be one of them).</summary>
+    public int Waiting => Volatile.Read(ref _waiting);
 
     /// <summary>What holds the lock now; null when nothing does.</summary>
     public LockHolder? Holder
@@ -44,7 +48,16 @@ public sealed class NamedLock(TimeProvider time)
     /// <summary>Takes the lock, named as held by <paramref name="verb"/> on <paramref name="target"/>.</summary>
     public async Task WaitAsync(string verb, string target, CancellationToken cancellationToken)
     {
-        await _one.WaitAsync(cancellationToken);
+        Interlocked.Increment(ref _waiting);
+        try
+        {
+            await _one.WaitAsync(cancellationToken);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _waiting);
+        }
+
         lock (_gate)
         {
             _holder = new LockHolder(verb, target, time.GetUtcNow());
@@ -98,7 +111,7 @@ public static class LockWait
     /// Runs <paramref name="run"/>, the command's work, which takes <paramref name="gate"/> itself, and answers with its result,
     /// or as queued if the lock is not had within <see cref="Patience"/>; the work goes on, on a token that the caller's cancelling no longer reaches.
     /// </summary>
-    internal static async Task<CommandResult> RunAsync(NamedLock gate, NodeState state, TimeProvider time, CommandRequest command, Func<CancellationToken, Task<CommandResult>> run, CancellationToken cancellationToken)
+    internal static async Task<CommandResult> RunAsync(NamedLock gate, NodeState state, TimeProvider time, CommandRequest command, Func<CancellationToken, Task<CommandResult>> run, CancellationToken cancellationToken, TimeSpan? patience = null)
     {
         var waiter = new LockWaiter(gate, command);
         var own = new CancellationTokenSource();
@@ -116,7 +129,7 @@ public static class LockWait
         }
 
         using var stopTimer = new CancellationTokenSource();
-        var timer = Task.Delay(Patience, time, stopTimer.Token);
+        var timer = Task.Delay(patience ?? Patience, time, stopTimer.Token);
         await Task.WhenAny(work, waiter.Acquired.Task, timer);
         await stopTimer.CancelAsync();
         if (work.IsCompleted || waiter.Acquired.Task.IsCompleted)
@@ -137,6 +150,18 @@ public static class LockWait
         await reaches.DisposeAsync();
         var waiting = gate.Holder is { } holder ? $"waiting for {holder}" : "waiting for the lock";
         return state.Complete(command, null, waiting: waiting) with { Later = FinishAsync(state, command, work, own) };
+    }
+
+    /// <summary>
+    /// A command run to its end: one answered as queued (it waited past the patience for the commander's lock) is awaited to its real
+    /// result, which is what a caller that reads the result needs. The queued answer says Ok with no way, so reading it as the outcome
+    /// records a merge that has not run (#1462, DOT242 1158354 then 1158372, DOT249 1162640 then 1162661, DOT236 1178012 then 1178036).
+    /// Never call it while holding the commander's own lock: the queued command waits for that lock, so the wait would never end.
+    /// </summary>
+    public static async Task<CommandResult> ToEndAsync(this Task<CommandResult> run, CancellationToken cancellationToken)
+    {
+        var result = await run;
+        return result.Later is { } later ? await later.WaitAsync(cancellationToken) : result;
     }
 
     private static async Task<CommandResult> FinishAsync(NodeState state, CommandRequest command, Task<CommandResult> work, CancellationTokenSource own)

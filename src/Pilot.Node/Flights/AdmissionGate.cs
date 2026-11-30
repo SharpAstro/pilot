@@ -207,7 +207,7 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
         var note = FleetAdmission.Note(view);
         if (decision is AdmissionDecision.Wait)
         {
-            return Noted(decision, note);
+            return Noted(decision, note, view.NotCountedNames);
         }
         // Peers known but silent still count through the leases they hold here, until those expire.
         if (view.Known > 0 && input.OpusCap > 0 && Admission.IsOpus(model))
@@ -236,20 +236,30 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
             }
             if (refused is not null)
             {
-                return Noted(refused, note);
+                return Noted(refused, note, view.NotCountedNames);
             }
         }
-        return Noted(decision, note);
+        return Noted(decision, note, view.NotCountedNames);
     }
 
     private static string FirstLine(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "no reason given";
 
-    private static AdmissionDecision Noted(AdmissionDecision decision, string? note) => note is null ? decision : decision switch
+    // A wait carries the note only when it is behind a peer the note names (a silent node's lease holds the slot): a wait for a repo a flight here
+    // holds, or for memory, waits whatever the silent peer would say, and the note on it only repeats a node being off on every queued line.
+    private static AdmissionDecision Noted(AdmissionDecision decision, string? note, IReadOnlyList<string> silent) => note is null ? decision : decision switch
     {
-        AdmissionDecision.Wait wait => wait with { Why = $"{wait.Why}; {note}" }, // Behind passes on unchanged
+        AdmissionDecision.Wait wait when Concerns(wait, silent) => wait with { Why = $"{wait.Why}; {note}" }, // Behind passes on unchanged
+        AdmissionDecision.Wait => decision,
         AdmissionDecision.Admit admit => admit with { Note = note },
         _ => decision,
     };
+
+    // Whether the wait's Why or Behind names one of the silent peers, by its grant key or its machine prefix (a lease label says 'on DE1' for a grant keyed 'DE1.local:47731').
+    internal static bool Concerns(AdmissionDecision.Wait wait, IReadOnlyList<string> silent)
+    {
+        var said = $"{wait.Why} {wait.Behind}";
+        return silent.Any(name => System.Text.RegularExpressions.Regex.IsMatch(said, $@"(?<![\w.-]){System.Text.RegularExpressions.Regex.Escape(name)}(?![\w-])", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+    }
 
     /// <summary>Reads the peers and tells the node that keeps the Opus count which Opus sessions this node has now, so a session that ended frees its slot and a live one renews its lease.</summary>
     public async Task SweepAsync(CancellationToken cancellationToken)

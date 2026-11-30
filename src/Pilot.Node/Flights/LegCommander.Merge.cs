@@ -67,6 +67,7 @@ public sealed partial class LegCommander
             if (TakeLanded(asked.Code) is { } batch)
             {
                 holder.Answered = true;
+                holder.How = $"merged with batch {batch}";
                 SetEntry(asked.Code, MergeEntryState.Merging, $"merged with {batch}: the flight lands");
                 return (true, null, null);
             }
@@ -135,6 +136,7 @@ public sealed partial class LegCommander
         {
             // GitHub merged it before this merge asked (the queue, a person, the node's earlier look): the state wanted. The
             // command's end lands the flight as any merge does, and nothing is refused or rung (#799 rule 6, row c17100).
+            MergedBy("found merged already");
             return (true, null, null);
         }
         // A head re-pinned by the look (moved only by its base or by whitespace or documentation) is the review's head now.
@@ -165,11 +167,9 @@ public sealed partial class LegCommander
                 // protection waits for is an approval.
                 throw new MergeBlockedException(mergeState.Draft || pr.Draft ? MergeRefusals.Draft : MergeRefusals.NeedsApproval, $"#{pr.Number} is blocked on GitHub: {why}");
         }
-        if (checks?.Status == ChoiceStatus.Pending)
+        if (checks?.Status == ChoiceStatus.Pending || checks is { IsUnread: true })
         {
-            var pending = Math.Max(checks.Total - checks.Done, 0);
-            SetEntry(flight.Code, MergeEntryState.Checks, $"waiting for checks ({pending} pending)", cardNote: $"waiting for checks ({pending} pending)");
-            return await ArmAsync(flight, pr, method, checks, null, command.Who == "node", cancellationToken);
+            return await ArmForChecksAsync(flight, pr, method, checks, command.Who == "node", cancellationToken);
         }
         if (mergeState is { AwaitsCheck: true })
         {
@@ -191,6 +191,7 @@ public sealed partial class LegCommander
         switch (outcome.Kind)
         {
             case LandKind.Merged:
+                MergedBy("merged by GitHub");
                 return (true, null, null);
             case LandKind.Queued:
                 return (false, QueuedLine(flight.Code), MergeWays.Queued);
@@ -203,13 +204,12 @@ public sealed partial class LegCommander
                 // merge waits for the checks there, as for any head whose checks run.
                 RaiseReadyAtLaid(flight, outcome.Head, outcome.Said ?? "");
                 return await ArmAsync(flight, pr with { Head = outcome.Head }, method, null, "laid on its base; merging when checks pass on the new head", command.Who == "node", cancellationToken);
+            case LandKind.Refused when outcome.Answer is MergeAnswerKind.CheckExpected:
+                return await CheckExpectedAsync(flight, pr with { Head = outcome.Head }, method, outcome, command.Who == "node", cancellationToken);
             default:
                 throw RefusalOf(pr.Number, outcome);
         }
     }
-
-    /// <summary>What an armed merge says while every check shown is green and one GitHub requires has yet to be created.</summary>
-    public const string AwaitingCheckLine = "merging when checks pass: a required check has yet to report";
 
     /// <summary>The third element of <see cref="FlightRow.MergeWhenGreen"/> when GitHub's own auto-merge waits for the checks.</summary>
     public const string ArmedByGitHub = "github";
@@ -425,7 +425,7 @@ public sealed partial class LegCommander
         }
         var reason = $"the head moved to {CommitRefs.Short(pr.Head)} past the reviewed {CommitRefs.Short(reviewed)}: a review of it starts, and the merge is offered again once it passes";
         DropMerge(flight.Code, reason);
-        var started = await RunAsync(new CommandRequest { Verb = Verbs.StartReview, Target = Verbs.FlightTarget(flight.Code), Args = [UnreadHeadArg], Who = "node" }, cancellationToken);
+        var started = await RunAsync(new CommandRequest { Verb = Verbs.StartReview, Target = Verbs.FlightTarget(flight.Code), Args = [UnreadHeadArg], Who = "node" }, cancellationToken).ToEndAsync(cancellationToken);
         return started.Ok ? $"{error}; {reason}" : $"{error}; {reason}, but the review did not start: {started.Error ?? "no reason given"}";
     }
 

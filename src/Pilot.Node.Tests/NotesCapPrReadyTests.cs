@@ -30,6 +30,16 @@ public sealed class NotesCapPrReadyTests : ReviewTestsBase
         return flight;
     }
 
+    /// <summary>
+    /// A review-notes leg's finish done is refused while a note has no row (#1408), so a leg that ends with a note unmade cannot come
+    /// from the verb any more: assert the refusal, then end the leg as it stood, with the report it gave.
+    /// </summary>
+    private async Task FinishLeavingTheNoteUnmade(FlightRow flight, string leg, string worker)
+    {
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, leg), worker, "done", "looked, nothing changed")).Error.ShouldNotBeNull().ShouldContain("without an end");
+        _state.PutLeg(_state.Legs(flight.Code).Single(l => l.Name == leg) with { State = LegState.Done, FinishedAt = DateTimeOffset.UtcNow, Report = "looked, nothing changed" });
+    }
+
     private async Task<string> StartedNotesLeg(FlightRow flight, string leg)
     {
         (await Run(Verbs.StartLeg, Verbs.LegTarget(flight.Code, leg), "controller", "anyway")).Error.ShouldBeNull();
@@ -69,7 +79,7 @@ public sealed class NotesCapPrReadyTests : ReviewTestsBase
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Notes)).Error.ShouldBeNull();
         _github.Pr = _github.Pr! with { Head = F(flight.Code).Review!.ReviewedHead! };
         var worker = await StartedNotesLeg(flight, LegCommander.ReviewNotesLeg);
-        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "done", "looked, nothing changed")).Error.ShouldBeNull();
+        await FinishLeavingTheNoteUnmade(flight, LegCommander.ReviewNotesLeg, worker);
         await Checks().LookAsync(Ct);
         var second = $"{LegCommander.ReviewNotesLeg}-2";
         _state.Legs(flight.Code).ShouldContain(l => l.Name == second);

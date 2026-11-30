@@ -111,7 +111,7 @@ public sealed partial class LegCommander
         {
             return;
         }
-        var made = await OffLockAsync(null, () => flights.RunAsync(new CommandRequest { Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(flight.RepoPath), Args = [issue.ToString(CultureInfo.InvariantCulture)], Who = "node" }, cancellationToken));
+        var made = await OffLockAsync(null, () => flights.RunAsync(new CommandRequest { Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(flight.RepoPath), Args = [issue.ToString(CultureInfo.InvariantCulture)], Who = "node" }, cancellationToken).ToEndAsync(cancellationToken));
         if (made is not { Ok: true, Made: { Length: > 0 } code })
         {
             throw new FlightException($"no flight was created on follow-up issue #{issue}: {made.Error ?? "refused"}");

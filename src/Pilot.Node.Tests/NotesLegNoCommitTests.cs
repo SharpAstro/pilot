@@ -52,8 +52,11 @@ public sealed class NotesLegNoCommitTests : ReviewTestsBase
         _github.Pr = _github.Pr! with { Head = head };
         // A holding flight has no PR-ready card to patch (#1400): the release raises the one, at the reviewed head the plane and the PR agree on.
         _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.PrReady);
+        var stale = _state.RaiseCard(CardBin.Ring, LegCommander.HoldingTimeoutKind, Verbs.FlightTarget(flight.Code), "still on hold", "asks");
         (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "retake-captures"), worker, "done", Made)).Error.ShouldBeNull();
 
+        // The release closes a holding-timeout card of the hold it ended (#1468).
+        _state.Cards(openOnly: false).Single(c => c.Id == stale.Id).Outcome.ShouldNotBeNull().ShouldContain("the hold was released");
         var now = F(flight.Code);
         now.Holding.ShouldBeNull();
         now.Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
@@ -123,10 +126,11 @@ public sealed class NotesLegNoCommitTests : ReviewTestsBase
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Notes)).Error.ShouldBeNull();
         _github.Pr = _github.Pr! with { Head = F(flight.Code).Review!.ReviewedHead! };
-        // The notes leg is taken out and every card closed: no leg on the way, the cap not reached, no card open.
+        // The notes leg is taken out by the node (the owner's remove is not planned again, #1408) and every card closed: no leg on the way,
+        // the cap not reached, no card open.
         foreach (var l in _state.Legs(flight.Code).Where(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg, StringComparison.Ordinal)))
         {
-            (await Run(Verbs.RemoveLeg, Verbs.LegTarget(flight.Code, l.Name), "me", "taken out")).Error.ShouldBeNull();
+            (await Run(Verbs.RemoveLeg, Verbs.LegTarget(flight.Code, l.Name), "node", "taken out")).Error.ShouldBeNull();
         }
         foreach (var card in Open().Where(c => c.Subject == Verbs.FlightTarget(flight.Code)).ToList())
         {

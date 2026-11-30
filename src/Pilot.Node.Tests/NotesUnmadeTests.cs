@@ -142,23 +142,43 @@ public sealed class NotesUnmadeTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task ARemovedReviewNotesLegIsPlannedAgainAndTheFlightNeverMergesWithTheNote()
+    public async Task ARemovedReviewNotesLegIsNotPlannedAgainForTheSameNotesAndTheNodeAsksInstead()
     {
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("7", Notes);
-        (await Run(Verbs.RemoveLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), "me", "taking the leg out to see the node plan it again")).Error.ShouldBeNull();
+        (await Run(Verbs.RemoveLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), "me", "I will make the note myself")).Error.ShouldBeNull();
+        F(flight.Code).Holding.ShouldNotBeNull().RemovedNotes.ShouldBe(["R1.1"]);
         var clock = new ManualTime(F(flight.Code).Holding!.Since);
         clock.Advance(TimeSpan.FromMinutes(6));
 
         await TimedChecks(clock).LookAsync(Ct);
         await TimedChecks(clock).LookAsync(Ct);
+        clock.Advance(LegCommander.DefaultHoldingBound + TimeSpan.FromMinutes(1));
+        await TimedChecks(clock).LookAsync(Ct);
+        await TimedChecks(clock).LookAsync(Ct);
 
-        var hold = F(flight.Code).Holding.ShouldNotBeNull();
-        hold.By.ShouldBe(LegCommander.ReviewNotesLeg);
-        _state.Legs(flight.Code).Count(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg)).ShouldBe(1);
+        F(flight.Code).Holding.ShouldNotBeNull();
+        _state.Legs(flight.Code).ShouldNotContain(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg));
+        Open().Count(c => c.Kind == LegCommander.NotesUnmadeKind).ShouldBe(1);
+        Open().Single(c => c.Kind == LegCommander.NotesUnmadeKind).Detail.ShouldNotBeNull().ShouldContain("owner removed");
         _github.Merged.ShouldBeEmpty();
-        Open().ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ALaterRoundPassingWithANewNotePlansAReviewNotesLegAgainAfterARemove()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("13", Notes);
+        (await Run(Verbs.RemoveLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), "me", "I will make the note myself")).Error.ShouldBeNull();
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { State = ReviewState.Reviewing }, Holding = null });
+
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", EarlierAnswered + "Round 2.\n\n## Not blocking\n- a log line could name the job")).Error.ShouldBeNull();
+
+        _state.Legs(flight.Code).ShouldContain(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg));
+        F(flight.Code).Holding.ShouldNotBeNull().RemovedNotes.ShouldBeNull();
     }
 
     [Fact]

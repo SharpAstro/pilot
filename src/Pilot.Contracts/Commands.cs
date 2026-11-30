@@ -1384,4 +1384,11 @@ public sealed record BlackBoxLine
     /// <summary>The message the sender acted on (<see cref="CommandRequest.Why"/>), when it gave one.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Why { get; init; }
+
+    /// <summary>
+    /// What a command answered as queued waits for (<see cref="CommandResult.Waiting"/>): its Ok with no way is no result yet, and the
+    /// line says so (#1460). Null, and left out of the line, for a command that ran.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Waiting { get; init; }
 }

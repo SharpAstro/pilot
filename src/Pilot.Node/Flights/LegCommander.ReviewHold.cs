@@ -110,6 +110,48 @@ public sealed partial class LegCommander
         }
     }
 
+    /// <summary>The not-blocking notes as points: the last passed round's points whose text is a note given, else a note with no id.</summary>
+    internal static IReadOnlyList<ReviewPoints.Point> NotePoints(FlightRow flight, IReadOnlyList<string> notes)
+    {
+        var known = flight.ReviewRounds is { Length: > 0 } rounds && rounds.OrderBy(r => r.Round).Last() is { Verdict: ReviewState.Passed } last
+            ? ReviewPoints.Number(rounds).Where(p => p.Round == last.Round && !p.Blocking).ToList() : [];
+        static string Plain(string t) => t.Trim().TrimStart('-', '*', ' ').ReplaceLineEndings(" ").Trim();
+        // Each point names one note at most: exact matches are taken first, then a contained text among the points still free, so a
+        // short point inside a longer note cannot give two notes one id.
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        ReviewPoints.Point? Take(ReviewPoints.Point? p)
+        {
+            if (p is not null)
+            {
+                taken.Add(p.Id);
+            }
+            return p;
+        }
+        var exact = notes.Select(n => Take(known.FirstOrDefault(p => !taken.Contains(p.Id) && Plain(p.Text).Length > 0 && Plain(p.Text) == Plain(n)))).ToList();
+        return [.. notes.Select((n, i) => exact[i]
+            ?? Take(known.FirstOrDefault(p => !taken.Contains(p.Id) && Plain(p.Text).Length > 0 && Plain(n).Contains(Plain(p.Text), StringComparison.Ordinal)))
+            ?? new ReviewPoints.Point("", 0, 0, false, n))];
+    }
+
+    /// <summary>
+    /// Null when a review-notes leg's finish done may go on (#1408): while the flight holds and its last round passed, the leg's report
+    /// plus the done review-notes legs' must give every note of that round an end, or the hold would plan the same notes again.
+    /// </summary>
+    private string? NotesLegRefusal(FlightRow flight, LegRow leg, string report)
+    {
+        if (!leg.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) || flight.Holding is null)
+        {
+            return null;
+        }
+        var reports = state.Legs(flight.Code).Where(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) && l.State == LegState.Done && l.Name != leg.Name).Select(l => l.Report).Append(report);
+        if (ReviewFollowUp.UnmadeNotes(flight.ReviewRounds, reports) is not { Count: > 0 } missing)
+        {
+            return null;
+        }
+        return $"{flight.Code}/{leg.Name} leaves {(missing.Count == 1 ? "a note" : "notes")} of its review without an end: {string.Join("; ", missing.Select(p => $"{p.Id}: {p.Text}"))}. "
+            + "Give each a row under a `## Earlier points` heading and finish again: `| " + missing[0].Id + " | addressed | file:line |` for a note made, or `| " + missing[0].Id + " | deferred: another repo | owner/name: why |` (or `| " + missing[0].Id + " | deferred: owner decision | why |`) for one that waits.";
+    }
+
     /// <summary>
     /// A flight holding for review notes that have no end gets no PR-ready card (pilot #1400): it had nothing for a person to press (the
     /// merge is refused until each note has an end) and rang the repeat detector twice a round. The release of the hold raises the one card.
@@ -136,6 +178,7 @@ public sealed partial class LegCommander
         var code = flight.Code;
         var subject = Verbs.FlightTarget(code);
         Record(code, f => f with { Holding = null });
+        state.CloseCardsAbout(subject, "the hold was released", HoldingTimeoutKind);
         state.RaiseCard(CardBin.Handled, HoldingClearedKind, subject, $"{code}'s hold was released", detail);
         // A card still open from before the hold (an older release raised one) is updated in place to say ready; the notes card says the flight merges with them.
         if (state.Cards(openOnly: true).FirstOrDefault(c => c.Kind == PrReady && c.Subject == subject) is { } ready && flight.PullRequest is { } number)
@@ -176,7 +219,7 @@ public sealed partial class LegCommander
     /// as a person's dismissal or an answered merge (one the node closed for a leg wait or a hold is not). <paramref name="waited"/> is those
     /// node-closed cards.
     /// </summary>
-    private bool PrReadyWanted(FlightRow flight, string head, out List<CardRow> waited)
+    private bool PrReadyWanted(FlightRow flight, string head, out List<CardRow> waited, bool githubStillOpen = false)
     {
         waited = [];
         var code = flight.Code;
@@ -189,9 +232,30 @@ public sealed partial class LegCommander
         }
         // Any merge card of this head, open or closed, is a person's dismissal or an answered merge, not undone; but not one closed for a leg wait (PIL1294).
         waited = [.. state.Cards(openOnly: false).Where(c => c.Subject == subject && c.Kind is PrReady && IsNodeWaitOutcome(c.Outcome))];
-        var kept = waited;
+        var kept = githubStillOpen ? [.. waited, .. StaleMergeAnswers(flight.Code, head)] : waited;
         return !state.Cards(openOnly: false).Except(kept).Any(c => c.Subject == subject && c.Kind is PrReady or MergeFailed
             && (c.ClosedAt is null || c.Choices.Any(ch => ch.Verb == Verbs.Merge && ch.Args.FirstOrDefault() is { } h && string.Equals(h, head, StringComparison.OrdinalIgnoreCase))));
+    }
+
+    /// <summary>How long a PR-ready card closed as an answered merge may stand for a PR GitHub still shows open, with no merge under way, before it is no answer (#1462).</summary>
+    public static readonly TimeSpan MergedButOpenBound = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// The PR-ready cards of <paramref name="code"/>'s <paramref name="head"/> closed as an answered merge (the node's "merged", or a
+    /// person's press of the Merge choice) longer ago than <see cref="MergedButOpenBound"/>, with no merge entry open. The caller found the PR
+    /// OPEN at that head and not queued, so no merge stands behind them. A dismissal, a leg wait or a node arm or queue close is not one.
+    /// </summary>
+    internal List<CardRow> StaleMergeAnswers(string code, string head)
+    {
+        var subject = Verbs.FlightTarget(code);
+        if (state.Merges().FirstOrDefault(m => m.Flight == code) is { Open: true })
+        {
+            return [];
+        }
+        var now = time.GetUtcNow();
+        return [.. state.Cards(openOnly: false).Where(c => c.Subject == subject && c.Kind is PrReady && c.ClosedAt is { } closed && now - closed >= MergedButOpenBound
+            && (c.Outcome == "merged" || c.Outcome == MergeLabel)
+            && c.Choices.Any(ch => ch.Verb == Verbs.Merge && ch.Args.FirstOrDefault() is { } h && string.Equals(h, head, StringComparison.OrdinalIgnoreCase)))];
     }
 
     /// <summary>A hold whose leg ended with nothing pushed goes back to the watchtower's own reason.</summary>
@@ -210,13 +274,16 @@ public sealed partial class LegCommander
     /// </summary>
     private bool EndHoldPastReview(FlightRow before, string? pushedHead, string by)
     {
-        if (before is not { Holding: not null, Review.ReviewedHead: { Length: > 0 } reviewedHead } || string.IsNullOrEmpty(pushedHead)
+        // A reviewer start held by the window or by admission lets the review go (Review null, #1468): the last round's head is then what was read.
+        var reviewedHead = before.Review?.ReviewedHead is { Length: > 0 } kept ? kept
+            : before.ReviewRounds?.Where(r => r.Head is { Length: > 0 }).OrderByDescending(r => r.Round).FirstOrDefault()?.Head;
+        if (before.Holding is null || string.IsNullOrEmpty(reviewedHead) || string.IsNullOrEmpty(pushedHead)
             || string.Equals(reviewedHead, pushedHead, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
         Record(before.Code, f => f with { Holding = null });
-        state.CloseCardsAbout(Verbs.FlightTarget(before.Code), $"the fixes were pushed by {by}", ReviewNotesKind);
+        state.CloseCardsAbout(Verbs.FlightTarget(before.Code), $"the fixes were pushed by {by}", ReviewNotesKind, HoldingTimeoutKind);
         return true;
     }
 
@@ -242,6 +309,16 @@ public sealed partial class LegCommander
         return head.Ok && head.Output.Trim() is { Length: > 0 } sha && !string.Equals(sha, read, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// Whether the fresh review of the flight's head is due (pilot #1410): a reviewer of the flight is being started, or the plane's HEAD
+    /// is past the head the review read (a review-notes leg committed, and its push and review start are still on the way). While it is,
+    /// the notes read as unmade only because the old head is the one looked at: the fresh review answers them, and its start ends the
+    /// hold (<see cref="EndHoldPastReview"/>); <see cref="ReviewUnreadHeadAsync"/> starts it if nothing else does. So no leg is planned,
+    /// no card raised and no hold released for the old head.
+    /// </summary>
+    private async Task<bool> ReviewDueAsync(FlightRow flight, CancellationToken cancellationToken) =>
+        IsStarting(ReviewKey(flight.Code)) || await ReviewBehindPlaneAsync(flight, cancellationToken);
+
     private void ReleaseHolding(FlightRow flight, string? who, string why)
     {
         Record(flight.Code, f => f with { Holding = null });
@@ -266,11 +343,16 @@ public sealed partial class LegCommander
             {
                 return false;
             }
+            if (await ReviewDueAsync(flight, cancellationToken))
+            {
+                // The fresh review answers the notes (#1410): the hold stays, nothing is planned or released.
+                return false;
+            }
             if (UnmadeNotesOf(flight) is { Count: > 0 } unmade)
             {
                 // The flight is let go for the plan, as plan-leg refuses a flight with a call out (Dispose is safe twice).
                 call.Dispose();
-                await PlanOrRingForNotesAsync(flight, unmade, "no review-notes leg is making them", cancellationToken);
+                await PlanOrRingForNotesCoreAsync(flight, unmade, "no review-notes leg is making them", cancellationToken);
                 return false;
             }
             await ReleaseNotesMadeAsync(flight, "every note has an end, so the node released the hold", cancellationToken);
@@ -299,6 +381,16 @@ public sealed partial class LegCommander
     /// </summary>
     internal async Task PlanOrRingForNotesAsync(FlightRow flight, IReadOnlyList<ReviewPoints.Point> unmade, string why, CancellationToken cancellationToken)
     {
+        if (await ReviewDueAsync(flight, cancellationToken))
+        {
+            return;
+        }
+        await PlanOrRingForNotesCoreAsync(flight, unmade, why, cancellationToken);
+    }
+
+    /// <summary>The plan or ring of <see cref="PlanOrRingForNotesAsync"/> once the caller has checked that no fresh review is due (one git run per look).</summary>
+    private async Task PlanOrRingForNotesCoreAsync(FlightRow flight, IReadOnlyList<ReviewPoints.Point> unmade, string why, CancellationToken cancellationToken)
+    {
         var subject = Verbs.FlightTarget(flight.Code);
         var onWay = state.Legs(flight.Code).Any(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) && l.State is LegState.Planned or LegState.Flying);
         if (onWay)
@@ -312,7 +404,9 @@ public sealed partial class LegCommander
         {
             return;
         }
-        var (planned, paused) = await PlanReviewNotesLegAsync(flight, [.. unmade.Select(p => p.Text)], cancellationToken);
+        // The owner removed the leg for these notes during this hold (#1408): no leg is planned again for them; the card below asks.
+        var removed = flight.Holding?.RemovedNotes is { Length: > 0 } ids && unmade.All(p => ids.Contains(p.Id));
+        var (planned, paused) = removed ? (null, false) : await PlanReviewNotesLegAsync(flight, unmade, cancellationToken);
         if (paused)
         {
             return;
@@ -323,7 +417,7 @@ public sealed partial class LegCommander
             HoldForLeg(flight.Code, planned);
             return;
         }
-        if (ReviewNotesLegsTaken(flight) >= MaxReviewNotesLegs)
+        if (!removed && ReviewNotesLegsTaken(flight) >= MaxReviewNotesLegs)
         {
             // Past the cap the cap's card is the owner's one question: raised once, and once answered (Leave it, the owner plans by hand)
             // not asked again by a notes-unmade card beside it.
@@ -354,7 +448,7 @@ public sealed partial class LegCommander
         // bound above is the rule.
         var title = $"{flight.Code} has review notes nobody has made";
         var card = state.RaiseCard(CardBin.Ring, NotesUnmadeKind, subject, title,
-            $"{why}. Notes without an end: {string.Join("; ", unmade.Select(p => $"{p.Id} {p.Text.ReplaceLineEndings(" ")}"))}. The flight does not merge with them: plan a review-notes leg, or give the owner's word with a reason (flight clear {flight.Code} <why>).",
+            $"{(removed ? "The owner removed the review-notes leg, so the node plans none again for these notes" : why)}. Notes without an end: {string.Join("; ", unmade.Select(p => $"{p.Id} {p.Text.ReplaceLineEndings(" ")}"))}. The flight does not merge with them: plan a review-notes leg by hand (plan-leg), or give the owner's word with a reason (flight clear {flight.Code} <why>).",
             link: flight.PullRequestUrl,
             summary: $"{flight.Code} holds {unmade.Count} review {(unmade.Count == 1 ? "note" : "notes")} nobody is making, and a merge is refused until each is made, not work, the node's own or deferred with a reason. Your word with a reason clears it.",
             cause: $"{title} (ask {asked.Count + 1} of the hold from {since:O})");
@@ -365,6 +459,15 @@ public sealed partial class LegCommander
         ]);
     }
 
+    /// <summary>The id the review-notes leg's example row shows: a matched note's, else the last round's first not-blocking point, else the last round's first row.</summary>
+    internal static string ExampleRowId(FlightRow flight, IReadOnlyList<ReviewPoints.Point> notes)
+    {
+        var lastRound = flight.ReviewRounds is { Length: > 0 } rounds ? rounds.Max(r => r.Round) : 1;
+        return notes.FirstOrDefault(n => n.Id.Length > 0)?.Id
+            ?? (flight.ReviewRounds is { Length: > 0 } all ? ReviewPoints.Number(all).FirstOrDefault(p => p.Round == lastRound && !p.Blocking)?.Id : null)
+            ?? $"R{lastRound}.1";
+    }
+
     /// <summary>
     /// A pass with notes plans a review-notes leg by the same path as leg plan: one checklist item per note and a
     /// commit step, the check of the flight's last leg so the rerun covers the same build. The sweep starts it as any planned leg.
@@ -372,7 +475,7 @@ public sealed partial class LegCommander
     /// is armed takes the merge back), so nothing is bypassed. No second leg is planned while one is planned or flying.
     /// Returns the leg's name, or null when none was planned (the node does not advance, or past <see cref="MaxReviewNotesLegs"/>).
     /// </summary>
-    private async Task<(string? Name, bool Paused)> PlanReviewNotesLegAsync(FlightRow flight, IReadOnlyList<string> notes, CancellationToken cancellationToken)
+    private async Task<(string? Name, bool Paused)> PlanReviewNotesLegAsync(FlightRow flight, IReadOnlyList<ReviewPoints.Point> notes, CancellationToken cancellationToken)
     {
         // Advances is on for every real node: planning the leg is pilot's normal behaviour (#1271).
         if (!Models.Advances)
@@ -392,14 +495,19 @@ public sealed partial class LegCommander
             return (null, false);
         }
         var name = taken == 0 ? ReviewNotesLeg : $"{ReviewNotesLeg}-{taken + 1}";
-        var clean = notes.Select(n => n.Trim().TrimStart('-', '*', ' ').ReplaceLineEndings(" ")).Where(n => n.Length > 0).ToList();
+        // Each note is named by its point id (R<round>.<n>, no flight code: ReviewPoints.ParseAnswers keys a row the same way and
+        // ReviewFollowUp.UnmadeNotes reads it), so the leg's report can answer it with a row.
+        var clean = notes.Select(n => (n.Id, Text: n.Text.Trim().TrimStart('-', '*', ' ').ReplaceLineEndings(" "))).Where(n => n.Text.Length > 0)
+            .Select(n => n.Id.Length > 0 ? $"{n.Id}: {n.Text}" : n.Text).ToList();
+        // The example row's id: the first note's, else the last round's first not-blocking point, so a later round never shows R1.1.
+        var rowId = ExampleRowId(flight, notes);
         var args = new List<string>
         {
             $"name={name}",
             // Make them, not defer them: "larger than the flight" turned most notes into follow-up issues nobody picked up (65 open in pilot
             // on 2026-11-21; the owner: "I want the fixer to just fix things instead of saying these 4 things need to be done later").
             "goal=make every one of the review's not-blocking notes in this flight",
-            $"done-when=Each of the review's not-blocking notes is made in a commit: {string.Join("; ", clean)}. A note waits only when its change belongs in another repo or is a decision only the owner can make; size is no reason, so a test, a rename, a comment, a doc line or a refactor is made here. A note that waits is reported in the leg's report under ## Earlier points as deferred, with its reason (another repo, or the owner's decision), and needs no commit. The check passes.",
+            $"done-when=Each of the review's not-blocking notes is made in a commit: {string.Join("; ", clean)}. A note waits only when its change belongs in another repo or is a decision only the owner can make; size is no reason, so a test, a rename, a comment, a doc line or a refactor is made here. Answer every note in the leg's report under a ## Earlier points heading, one table row each, keyed by its id: `| {rowId} | addressed | file:line |` for a note made, or `| {rowId} | deferred: another repo | owner/name: why |` or `| {rowId} | deferred: owner decision | why |` for one that waits (it needs no commit). A report without a row for every note is refused at finish. The check passes.",
         };
         if (legs.OrderBy(l => l.Order).LastOrDefault(l => l.Check is not null)?.Check is { } check)
         {
