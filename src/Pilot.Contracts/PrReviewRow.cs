@@ -111,6 +111,15 @@ public sealed record PrReviewRow
     /// </summary>
     public string? FixLeftWorktree { get; init; }
 
+    /// <summary>
+    /// The patch an earlier fixer's leftover work was saved as (under the node's fix-patches folder), carried to the PR's next fixer, whose brief names it
+    /// and then clears it; also cleared when the PR merges or closes. Null otherwise; optional on the wire (pilot #1513).
+    /// </summary>
+    public string? FixCarriedPatch { get; init; }
+
+    /// <summary>The commit <see cref="FixCarriedPatch"/> was made on (the head its fixer worked on); null with it.</summary>
+    public string? FixCarriedPatchBase { get; init; }
+
     /// <summary>True when the fixer's worktree is detached at the branch head, the branch being checked out in another worktree. Null otherwise; optional on the wire.</summary>
     public bool? FixDetached { get; init; }
 

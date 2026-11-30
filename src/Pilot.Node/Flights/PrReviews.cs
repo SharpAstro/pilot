@@ -209,7 +209,7 @@ public sealed partial class PrReviews(
                     made = await PushFixAsync(pr, cancellationToken);
                     break;
                 case Verbs.KeepFixPatch:
-                    made = await KeepFixPatchAsync(pr, cancellationToken);
+                    made = await KeepFixPatchAsync(pr, command, cancellationToken);
                     break;
                 case Verbs.AllowRound:
                     made = await AllowFixRoundAsync(pr, cancellationToken);

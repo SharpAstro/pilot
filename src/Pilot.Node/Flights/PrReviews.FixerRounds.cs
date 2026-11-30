@@ -103,11 +103,52 @@ public sealed partial class PrReviews
                 {
                     await StopQuietly(l.Id, cancellationToken);
                 }
-                var kept = !await EndFixerAsync(review, cancellationToken, read.Head);
+                // What the fixer's worktree holds past the head it worked on (review.Head) is saved as a patch and the node's own worktree removed, so
+                // nothing is kept for the hold; a patch that cannot be saved keeps the folder as it was and the hold rings (pilot #1513). A borrowed folder is
+                // never removed: its patch is saved and the row forgets it.
+                var fixerName = review.Fixer;
+                (string Patch, string Base)? saved = null;
+                string? notSaved = null;
+                var (leftover, unreadLeft) = await ReadWorkPastAsync(movedTree, review.Head, cancellationToken);
+                if (unreadLeft is null && leftover is { } toSave)
+                {
+                    var own = review.FixWorktreeBorrowed != true;
+                    try
+                    {
+                        saved = await SaveWorkPatchAsync(pr, movedTree, review.Head, toSave, own, cancellationToken);
+                        if (own)
+                        {
+                            await RemoveOwnFixWorktreeAsync(review, movedTree, cancellationToken);
+                        }
+                        review = review with { FixWorktree = null, FixWorktreeBorrowed = null, FixLeftWorktree = null };
+                        if (Of(pr) is { } current)
+                        {
+                            state.PutPrReview(current with { FixWorktree = null, FixWorktreeBorrowed = null, FixLeftWorktree = null });
+                        }
+                    }
+                    catch (FlightException ex)
+                    {
+                        notSaved = ex.Message;
+                        saved = null;
+                    }
+                }
+                var kept = !await EndFixerAsync(review, cancellationToken, saved is null ? read.Head : null);
+                string patchWords;
+                if (saved is { } made)
+                {
+                    RecordCarriedPatch(pr, made.Patch, made.Base);
+                    patchWords = $"What it committed or left uncommitted ({leftover!.Line}) is saved as the patch {made.Patch}, made on {CommitRefs.Short(made.Base)}, and its worktree is gone: the PR is not held for it, and its next fixer is told of the patch.";
+                }
+                else
+                {
+                    patchWords = $"Whatever it committed or left uncommitted is kept{(kept ? "" : " in its worktree")} for the hold to push or ring about{(notSaved is null ? "" : $" (no patch could be saved: {LegCommander.OneLine(notSaved)})")}.";
+                }
                 state.RaiseCard(CardBin.ForYou, FixHeadMovedKind, subject,
-                    $"{pr}: the head moved under {review.Fixer}, from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)}",
-                    $"Someone else pushed {pr}'s branch while {review.Fixer} worked on {CommitRefs.Short(review.Head)}, and its worktree does not have the new head {CommitRefs.Short(read.Head)}. It was stopped; whatever it committed or left uncommitted is kept{(kept ? "" : " in its worktree")} for the hold to push or ring about. A review of the new head comes first; Fix it then starts a fixer on that.",
-                    link: review.Url, summary: $"{pr}'s head moved from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)} under its fixer, which was stopped; review the new head first.");
+                    $"{pr}: the head moved under {fixerName}, from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)}",
+                    $"Someone else pushed {pr}'s branch while {fixerName} worked on {CommitRefs.Short(review.Head)}, and its worktree does not have the new head {CommitRefs.Short(read.Head)}. It was stopped. {patchWords} A review of the new head comes first; Fix it then starts a fixer on that.",
+                    link: review.Url, summary: saved is null
+                        ? $"{pr}'s head moved from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)} under its fixer, which was stopped; review the new head first."
+                        : $"{pr}'s head moved from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)} under its fixer, which was stopped; its work is the patch {Path.GetFileName(saved.Value.Patch)} and the PR is not held for it; review the new head first.");
                 return;
             }
             var lives = LiveFixersOf(review);
@@ -673,7 +714,7 @@ public sealed partial class PrReviews
         state.CloseCardsAbout(Verbs.PrTarget(review.Repo, review.Number), "the fixer ended", FixLeftKind);
         if (Of(PrRef.Parse($"{review.Repo}#{review.Number}")!) is { } latest)
         {
-            state.PutPrReview(latest with { Fixer = null, FixerJob = null, FixerResumedJob = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null, FixLeftWorktree = keep ? review.FixWorktree : null });
+            state.PutPrReview(latest with { Fixer = null, FixerJob = null, FixerResumedJob = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null, FixLeftWorktree = keep ? review.FixWorktree : null, FixCarriedPatch = null, FixCarriedPatchBase = null });
         }
         return true;
     }

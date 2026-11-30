@@ -682,6 +682,9 @@ public sealed partial class PrReviews
         {
             Fixer = fixer, FixWorktree = worktree, FixRound = (review.FixRound ?? 0) + 1,
             FixWorktreeBorrowed = borrowed ? true : null, FixDetached = detached ? true : null, FixResumedWork = resumedWork, FixLeftWorktree = null,
+            // An earlier fixer's patch (pilot #1513) goes into this fixer's brief and is cleared with it, so no later fixer is told of it again.
+            FixCarriedPatch = (Of(pr) ?? review) is { FixCarriedPatch: { } carried } && File.Exists(carried) ? carried : null,
+            FixCarriedPatchBase = (Of(pr) ?? review).FixCarriedPatchBase,
         };
         string job;
         var counting = new object();
@@ -704,7 +707,7 @@ public sealed partial class PrReviews
         {
             Slots.End("fix-pr:" + fixer, counting);
         }
-        state.PutPrReview(fixing with { FixerJob = job });
+        state.PutPrReview(fixing with { FixerJob = job, FixCarriedPatch = null, FixCarriedPatchBase = null });
         var answered = chose ?? StoredChoice(review);
         SettleDesign(pr.Repo, pr.Number, AnsweredCause(answered, "the fixer started on it"), review.Url, $"{fixer} is making the changes the answer calls for", answered);
         state.CloseCardsAbout(Verbs.PrTarget(pr.Repo, pr.Number), "a fixer started", FixOfferKind, NoFixerKind, DesignKind, FixCappedKind, FixFailedKind, FixEndedKind);
