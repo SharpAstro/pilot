@@ -152,7 +152,18 @@ internal static class ProcessContainment
     private static async Task WaitOnHandleAsync(Process process, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using var exit = new ExitHandle(process.SafeHandle);
+        ExitHandle exit;
+        try
+        {
+            exit = new ExitHandle(process.SafeHandle);
+        }
+        catch (InvalidOperationException)
+        {
+            // A Process that exited before it held a handle (one from GetProcessById, or one killed at once) cannot give one: it has exited, which is the answer.
+            return;
+        }
+
+        using var _ = exit;
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var registration = ThreadPool.RegisterWaitForSingleObject(exit, static (state, _) => ((TaskCompletionSource)state!).TrySetResult(), ended, Timeout.Infinite, executeOnlyOnce: true);
         try
