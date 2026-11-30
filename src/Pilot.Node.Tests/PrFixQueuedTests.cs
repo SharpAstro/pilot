@@ -19,8 +19,11 @@ public sealed class PrFixQueuedTests : PrFixTestsBase
     private void Commit(string message) =>
         PrOrigins.Git(FixWorktree, "-c", "user.name=fixer", "-c", "user.email=fixer@example.com", "commit", "-q", "--allow-empty", "-m", message);
 
-    /// <summary>The git calls the node makes from now on that push, so a test says nothing was pushed.</summary>
-    private System.Collections.Concurrent.ConcurrentQueue<string> Pushes(string? refuse = null)
+    /// <summary>
+    /// The git calls the node makes from now on that push, so a test says nothing was pushed. <paramref name="onPush"/> runs at each push, so a test
+    /// can have GitHub queue the PR between the node's read and its push.
+    /// </summary>
+    private System.Collections.Concurrent.ConcurrentQueue<string> Pushes(string? refuse = null, Action? onPush = null)
     {
         var pushes = new System.Collections.Concurrent.ConcurrentQueue<string>();
         _testGit.Intercept = (args, _) =>
@@ -28,6 +31,7 @@ public sealed class PrFixQueuedTests : PrFixTestsBase
             if (args is ["push", ..])
             {
                 pushes.Enqueue(string.Join(' ', args));
+                onPush?.Invoke();
                 return refuse is null ? null : new GitRun(1, "", refuse);
             }
             return null;
@@ -121,7 +125,23 @@ public sealed class PrFixQueuedTests : PrFixTestsBase
         ring.Detail.ShouldNotBeNull().ShouldContain("scratch.txt");
         ring.Detail.ShouldContain(FixWorktree);
         ring.Detail.ShouldNotContain("goes to a follow-up PR");
+        ring.Detail.ShouldContain("removed when");
         Directory.Exists(FixWorktree).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task AFixerOfAQueuedPrThatLeftACommitAndAnUncommittedFileSaysOnlyTheCommitGoesToTheFollowUp()
+    {
+        await EndedFixerWithACommitAsync();
+        File.WriteAllText(Path.Combine(FixWorktree, "scratch.txt"), "not committed");
+        Queued();
+
+        await _reviews.SweepAsync(Ct);
+
+        var ring = Cards(PrReviews.FixerWorkHeldKind).ShouldHaveSingleItem();
+        ring.Detail.ShouldNotBeNull().ShouldContain("Its commits go to a follow-up PR");
+        ring.Detail.ShouldContain("files that are not committed do not");
+        ring.Detail.ShouldContain("removed when");
     }
 
     [Fact]
@@ -165,9 +185,9 @@ public sealed class PrFixQueuedTests : PrFixTestsBase
         await EndedFixerWithACommitAsync();
         Queued();
         await _reviews.SweepAsync(Ct);
-        // GitHub queued the PR between the read and the push: the read said not queued, the push says GH006.
+        // GitHub queued the PR between the read and the push: the read said not queued, the push says GH006, and the fresh read after it finds it queued.
         NotQueued();
-        var pushes = Pushes("remote: error: GH006: Protected branch update failed for refs/heads/feature/seven.");
+        var pushes = Pushes("remote: error: GH006: Protected branch update failed for refs/heads/feature/seven.", Queued);
         var read = _github.Prs["acme/widget#7"];
 
         var held = await _reviews.FixerHoldAsync(Row, read, Ct);
@@ -175,6 +195,42 @@ public sealed class PrFixQueuedTests : PrFixTestsBase
         pushes.ShouldHaveSingleItem();
         held.ShouldNotBeNull().ShouldContain("merge queue");
         Cards(PrReviews.FixerWorkHeldKind).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APushRefusedAsProtectedWhileThePrIsNotQueuedRingsOneHeldCardAndSaysNothingOfTheQueue()
+    {
+        await EndedFixerWithACommitAsync();
+        Queued();
+        await _reviews.SweepAsync(Ct);
+        // A ruleset on the head branch refuses the push with GH006 too: the PR is not queued before the push or after it.
+        NotQueued();
+        var pushes = Pushes("remote: error: GH006: Protected branch update failed for refs/heads/feature/seven.");
+        var read = _github.Prs["acme/widget#7"];
+
+        var held = await _reviews.FixerHoldAsync(Row, read, Ct);
+
+        pushes.ShouldHaveSingleItem();
+        held.ShouldNotBeNull().ShouldNotContain("merge queue");
+        var card = Cards(PrReviews.FixerWorkHeldKind).ShouldHaveSingleItem();
+        card.Detail.ShouldNotBeNull().ShouldContain("GH006");
+        card.Detail.ShouldNotContain("merge queue");
+    }
+
+    [Fact]
+    public async Task PushFixRefusedAsProtectedWhileThePrIsNotQueuedNamesTheRefusalNotTheQueue()
+    {
+        await EndedFixerWithACommitAsync();
+        Queued();
+        await _reviews.SweepAsync(Ct);
+        NotQueued();
+        var pushes = Pushes("remote: error: GH006: Protected branch update failed for refs/heads/feature/seven.");
+
+        var refused = await Run(Verbs.PushFix, "acme/widget#7", "person");
+
+        pushes.ShouldHaveSingleItem();
+        refused.Error.ShouldNotBeNull().ShouldContain("GH006");
+        refused.Error.ShouldNotContain("merge queue");
     }
 
     [Fact]

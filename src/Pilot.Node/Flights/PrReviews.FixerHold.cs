@@ -200,8 +200,9 @@ public sealed partial class PrReviews
         if (work.Commits > 0 && read.HeadRef.Length > 0 && !read.Fork)
         {
             var cause = await PushWorktreeAndReviewAsync(pr, review, read, worktree, work, cancellationToken);
-            // GitHub can queue the PR between the read and the push: that refusal is the queue's, not a held card.
-            if (cause is not null && IsQueueRefusal(cause))
+            // GitHub can queue the PR between the read and the push: that refusal is the queue's, not a held card. GH006 is any protected-branch refusal,
+            // so a fresh read of the queue confirms it; a PR not queued takes the usual card with the refusal named.
+            if (cause is not null && IsQueueRefusal(cause) && await IsQueuedAsync(review, cancellationToken))
             {
                 return Held($"{QueuedWhy(pr)} (its push was refused: {LegCommander.OneLine(cause)}), so its fixer's work in {worktree} is not pushed until then");
             }
@@ -329,8 +330,11 @@ public sealed partial class PrReviews
             throw new FlightException($"{pr}'s head {CommitRefs.Short(read.Head)} is not an ancestor of the HEAD in {worktree}: the head moved, so a plain push would be refused. The work stays in {worktree}: bring the PR head into it by hand (git fetch origin, then git merge origin/{read.HeadRef} there), then Fix it or Push its commits");
         }
         var cause = await PushWorktreeAndReviewAsync(pr, review, read, worktree, work, cancellationToken);
-        return cause is null ? $"pushed {work.Line} from {worktree}; the moved head gets a review"
-            : IsQueueRefusal(cause) ? throw new FlightException($"{QueuedWhy(pr)}: {cause}")
-            : throw new FlightException(cause);
+        if (cause is null)
+        {
+            return $"pushed {work.Line} from {worktree}; the moved head gets a review";
+        }
+        // GH006 is any protected-branch refusal: only a fresh read that finds the PR queued names the queue as its cause.
+        throw IsQueueRefusal(cause) && await IsQueuedAsync(review, cancellationToken) ? new FlightException($"{QueuedWhy(pr)}: {cause}") : new FlightException(cause);
     }
 }

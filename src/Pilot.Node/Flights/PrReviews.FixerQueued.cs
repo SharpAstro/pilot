@@ -52,7 +52,10 @@ public sealed partial class PrReviews
     private static string QueuedWhy(PrRef pr) =>
         $"{pr} is in the merge queue and GitHub takes no push to it until it lands or leaves the queue";
 
-    /// <summary>True when git's refusal of a push is GitHub's protected-branch refusal (GH006), which a PR in the merge queue gets.</summary>
+    /// <summary>
+    /// True when git's refusal of a push is GitHub's protected-branch refusal (GH006), which a PR in the merge queue gets. A ruleset or protection on the
+    /// head branch gives the same text, so a caller confirms the queue with <see cref="IsQueuedAsync"/> before it calls the refusal the queue's.
+    /// </summary>
     private static bool IsQueueRefusal(string why) =>
         why.Contains("GH006", StringComparison.Ordinal) || why.Contains("Protected branch update failed", StringComparison.OrdinalIgnoreCase);
 
@@ -60,7 +63,7 @@ public sealed partial class PrReviews
     /// An ended or idle fixer of a queued PR: ended with its worktree kept (as the left-work path does), and one Handled line, once per PR and fixer job,
     /// naming the commits it left and where they go. No resume, no pr-fix-ended card, no Push its commits.
     /// </summary>
-    private async Task EndQueuedFixerAsync(PrRef pr, PrReviewRow review, PullRequest read, string subject, string? left, bool committedOnly, CancellationToken cancellationToken)
+    private async Task EndQueuedFixerAsync(PrRef pr, PrReviewRow review, PullRequest read, string subject, string? left, bool committedOnly, bool withCommits, CancellationToken cancellationToken)
     {
         if (!await EndFixerAsync(review, cancellationToken, read.Head))
         {
@@ -72,12 +75,15 @@ public sealed partial class PrReviews
             return;
         }
         // Uncommitted files (or a folder git could not read) are no commit a follow-up PR can carry, and the worktree is removed once the PR lands: the
-        // person is rung, naming the files and the folder, and no follow-up PR is promised for them.
+        // person is rung, naming the files and the folder, and no follow-up PR is promised for them. Commits beside the files do go to the follow-up.
         if (!committedOnly)
         {
+            var carried = withCommits
+                ? "Its commits go to a follow-up PR once the PR lands, but the files that are not committed do not"
+                : "No follow-up PR carries it, since nothing of it is committed";
             RaiseOnce(pr, review, CardBin.ForYou, FixerWorkHeldKind, subject, $"{pr} is in the merge queue: {review.Fixer} left work that is not committed",
-                $"{QueuedWhy(pr)}, and {review.Fixer} ended leaving work that is not a commit: {left}. It is kept in {review.FixWorktree} and no follow-up PR carries it, so commit it from there or remove the folder once its work is safe.",
-                [], summary: $"Commit or remove the uncommitted work in {review.FixWorktree}: {left}.");
+                $"{QueuedWhy(pr)}, and {review.Fixer} ended leaving work that is not all committed: {left}. {carried}. The folder {review.FixWorktree} is removed when {pr} lands, so commit that work from there first, or remove the folder once its work is safe.",
+                [], summary: $"Commit or remove the uncommitted work in {review.FixWorktree} before {pr} lands: {left}.");
             return;
         }
         var job = review.FixerJob ?? review.Fixer ?? "fixer";

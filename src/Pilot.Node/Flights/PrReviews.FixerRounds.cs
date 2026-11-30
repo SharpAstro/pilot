@@ -208,7 +208,7 @@ public sealed partial class PrReviews
             // Only committed work takes the quiet path: files never committed go to no follow-up PR, so they ring a For-you card instead.
             if (await IsQueuedAsync(review, cancellationToken))
             {
-                await EndQueuedFixerAsync(pr, review, read, subject, left, leftWork is { Commits: > 0, Files: 0 } && leftUnread is null, cancellationToken);
+                await EndQueuedFixerAsync(pr, review, read, subject, left, leftWork is { Commits: > 0, Files: 0 } && leftUnread is null, leftWork is { Commits: > 0 }, cancellationToken);
                 return;
             }
             // Ended on its own with the head unmoved: resumed once per fixer job before any card (pilot #1309). Only a second end, or a resume
