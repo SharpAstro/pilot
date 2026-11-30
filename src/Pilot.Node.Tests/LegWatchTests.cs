@@ -1160,8 +1160,7 @@ public sealed class LegWatchTests
         Open().Where(c => c.Bin == CardBin.Ring).ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task AValidatorThatStopsWithoutItsAnswerRingsWithGoAnywayAndRemove()
+    private void PendingValidation()
     {
         _state.PutLeg(_state.Legs().Single() with { State = LegState.Done });
         _state.PutLeg(new LegRow
@@ -1170,6 +1169,11 @@ public sealed class LegWatchTests
             Validation = LegValidation.Pending, Validator = "du1-tia1-render-validator", ValidatorJob = "a1b2c3d4",
         });
         _state.RaiseCard(CardBin.Handled, LegCommander.ValidatingKind, "flight/TIA1/render", "Validating TIA1/render");
+    }
+
+    private async Task IdleValidatorTold()
+    {
+        PendingValidation();
         Worker(SessionState.Working);
         _time.Advance(TimeSpan.FromMinutes(10));
         await _watch.LookAsync(Ct);
@@ -1178,12 +1182,65 @@ public sealed class LegWatchTests
         Worker(SessionState.Idle, lastResponse: _time.GetUtcNow());
         _time.Advance(TimeSpan.FromMinutes(4));
         await _watch.LookAsync(Ct);
+    }
 
+    [Fact]
+    public async Task AnIdleValidatorWithoutAnAnswerIsToldOnceAndNotRungAtIdleGrace()
+    {
+        await IdleValidatorTold();
+
+        var say = _said.ShouldHaveSingleItem();
+        (say.Verb, say.Target).ShouldBe((Verbs.Say, "session/a1b2c3d4"));
+        Open().Where(c => c.Kind == LegWatch.ValidationStalled).ShouldBeEmpty();
+
+        // Still inside the grace after the tell: nothing yet, and no second tell.
+        _time.Advance(TimeSpan.FromMinutes(2));
+        await _watch.LookAsync(Ct);
+        _said.Count.ShouldBe(1);
+        Open().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AValidatorThatStopsWithoutItsAnswerRingsWithGoAnywayAndRemove()
+    {
+        await IdleValidatorTold();
+        _time.Advance(TimeSpan.FromMinutes(4));
+        await _watch.LookAsync(Ct);
+
+        _said.Count.ShouldBe(1);
         var card = Open().ShouldHaveSingleItem();
         (card.Kind, card.Subject, card.Title).ShouldBe((LegWatch.ValidationStalled, "flight/TIA1/render", "TIA1 cannot start: its validator stopped without an answer"));
         card.Summary.ShouldBe("The check of TIA1/render against the tree never answered, so the leg cannot start. Fly it unchecked, or take the leg off the flight.");
-        card.Detail.ShouldNotBeNull().ShouldStartWith("it stopped 4 min ago without its GO or NO-GO;");
+        card.Detail.ShouldNotBeNull().ShouldStartWith("it stopped 8 min ago without its GO or NO-GO;");
         card.Choices.Select(c => (c.Label, c.Verb, c.Args.FirstOrDefault())).ShouldBe([("Start without validation", Verbs.StartLeg, "anyway"), ("Remove the leg", Verbs.RemoveLeg, "its validation stalled")]);
+    }
+
+    [Fact]
+    public async Task AValidatorThatAnswersAfterTheTellRaisesNoCard()
+    {
+        await IdleValidatorTold();
+        _state.PutLeg(_state.Legs().Single(l => l.Name == "render") with { Validation = LegValidation.Go });
+        _time.Advance(TimeSpan.FromMinutes(10));
+        await _watch.LookAsync(Ct);
+
+        Open().ShouldBeEmpty();
+        _said.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AnAnsweredValidationStalledCardIsNotRaisedAgainWhileTheLegStaysPending()
+    {
+        await IdleValidatorTold();
+        _time.Advance(TimeSpan.FromMinutes(4));
+        await _watch.LookAsync(Ct);
+        var card = Open().ShouldHaveSingleItem();
+
+        // Start without validation closes the card at once, but the leg leaves Planned/Pending only after the validator is stopped.
+        _state.CloseCard(card.Id, "started without validation", "watchtower").ShouldBeTrue();
+        _time.Advance(TimeSpan.FromSeconds(40));
+        await _watch.LookAsync(Ct);
+
+        Open().Where(c => c.Kind == LegWatch.ValidationStalled).ShouldBeEmpty();
     }
 
     [Fact]

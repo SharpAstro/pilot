@@ -55,8 +55,11 @@ namespace Pilot.Commands;
 /// <param name="sessionId">The Claude session the calls come from, where the host knows it (the node's HTTP endpoint, #1385); null reads <c>CLAUDE_CODE_SESSION_ID</c> from the environment, as a stdio server started by that session has it.</param>
 internal sealed partial class McpServer(string cwd, string? node, string? socket,
     Func<CancellationToken, Task<string?>>? installed = null, TimeSpan? watch = null, TextWriter? log = null,
-    Func<string[], McpChild>? startChild = null, bool handedOver = false, Func<bool>? parentIsMcp = null, string? sessionId = null, bool notices = true)
+    Func<string[], McpChild>? startChild = null, bool handedOver = false, Func<bool>? parentIsMcp = null, string? sessionId = null, bool notices = true, TimeSpan? nodeWait = null)
 {
+    /// <summary>How long a tool call or a resource read waits for a node that refuses the connect (it is restarting): <see cref="NodeWait"/>'s budget, which a test shortens.</summary>
+    private readonly NodeWait _nodeWait = new(nodeWait ?? NodeWait.DefaultBudget);
+
     /// <summary>The version this process runs as, without the commit after it (2.0.12+3969354 is 2.0.12).</summary>
     internal static string Running { get; } = Plain(typeof(McpServer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0");
 
@@ -440,7 +443,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
     private const string Restarting = "the node is restarting (or not running): try again in a moment";
 
     /// <summary>The command a tool call runs, with the arguments <see cref="PilotCommand.InvokeAsync"/> takes: a test's stand-in sees what the real command would get, the session's own folder and id among them.</summary>
-    internal delegate Task<int> ToolInvoker(string[] args, string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool console, CancellationToken cancellationToken, bool? agent = null, string? sessionId = null, RichOutput? rich = null, string? requestId = null, TimeSpan? commandTimeout = null, PictureSink? pictures = null);
+    internal delegate Task<int> ToolInvoker(string[] args, string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool console, CancellationToken cancellationToken, bool? agent = null, string? sessionId = null, RichOutput? rich = null, string? requestId = null, TimeSpan? commandTimeout = null, PictureSink? pictures = null, TimeSpan? nodeWait = null, TimeProvider? nodeClock = null, NodeWaitSink? waiting = null);
 
     internal ToolInvoker? Invoker { get; set; }
 
@@ -492,6 +495,8 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
         }
         var output = new StringWriter();
         var error = new StringWriter();
+        // The node wait's "waiting for it" line, kept apart from the command's stderr (#1470).
+        var waited = new StringWriter();
         var (target, here, unknown) = named is null ? await ResolvedAsync(cancellationToken) : await ResolvedNamedAsync(named, cancellationToken);
         if (unknown is not null)
         {
@@ -502,8 +507,12 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
         List<(byte[] Bytes, string Mime, string Line)> pictures = [];
         // One call path, with or without a test's stand-in: the arguments below are the ones the real command gets.
         var exit = await (Invoker ?? PilotCommand.InvokeAsync)([.. NodeArgs(target, here), .. args], cwd, output, error, Who, bySession: true, console: false, cancellationToken, agent: true, sessionId: sessionId,
-            pictures: (mime, bytes, line) => { pictures.Add((bytes, mime, line)); return Task.CompletedTask; });
-        var said = (output.ToString() + error.ToString()).TrimEnd();
+            pictures: (mime, bytes, line) => { pictures.Add((bytes, mime, line)); return Task.CompletedTask; }, nodeWait: _nodeWait.Budget,
+            waiting: line => waited.WriteLineAsync(line));
+        // The command's stderr is always part of the result: a command can exit 0 and still say on stderr why something did not happen
+        // (gui_overlaps when the node refused the card). The wait line is not: once the call went through it says nothing, and on a
+        // failure it goes where stderr would have had it, ahead of the command's own error, to say how long the call waited.
+        var said = (exit == 0 ? output.ToString() + error.ToString() : output.ToString() + waited.ToString() + error.ToString()).TrimEnd();
         if (exit == 3)
         {
             // The CLI's "no node answers": for a server that stays up, the node is coming back, not to be started by hand.
@@ -544,11 +553,20 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
         SnapshotEvent snapshot;
         try
         {
-            if (design)
+            // A refused connect is waited on (a node restarting) before it is the error below; a read is safe to send again.
+            var (designRead, taken) = await _nodeWait.RunAsync(client.SocketPath, client.IsRemote, async token =>
             {
-                return await McpDesigns.ReadAsync(read.Uri!, client, remote: !here && target is not null, target, Who, cancellationToken);
+                if (design)
+                {
+                    return (await McpDesigns.ReadAsync(read.Uri!, client, remote: !here && target is not null, target, Who, token), (SnapshotEvent?)null);
+                }
+                return ((ResourceReadResult?)null, await PilotCommand.SnapshotAsync(client, token));
+            }, _ => Task.CompletedTask, cancellationToken);
+            if (designRead is not null)
+            {
+                return designRead;
             }
-            snapshot = await PilotCommand.SnapshotAsync(client, cancellationToken);
+            snapshot = taken!;
         }
         catch (Exception ex) when (ex is HttpRequestException or SocketException or IOException or WebSocketException or ObjectDisposedException
             || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
