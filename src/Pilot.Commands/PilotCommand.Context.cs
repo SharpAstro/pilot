@@ -37,10 +37,10 @@ public static partial class PilotCommand
         // The flight's code: the flight commands and the leg commands add this one argument to each of theirs.
         private readonly Argument<string> code = new("code") { Description = "The flight's code, as TIA1611" };
 
-        public BuildContext(string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool? agent, string? sessionId, RichOutput? rich, string? requestId, TimeSpan? commandTimeout, PictureSink? pictures = null, TimeSpan? nodeWait = null)
+        public BuildContext(string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool? agent, string? sessionId, RichOutput? rich, string? requestId, TimeSpan? commandTimeout, PictureSink? pictures = null, TimeSpan? nodeWait = null, TimeProvider? nodeClock = null)
         {
             this.pictures = pictures;
-            this.nodeWait = new NodeWait(nodeWait ?? NodeWait.DefaultBudget);
+            this.nodeWait = new NodeWait(nodeWait ?? NodeWait.DefaultBudget, time: nodeClock);
             this.cwd = cwd;
             this.output = output;
             this.error = error;

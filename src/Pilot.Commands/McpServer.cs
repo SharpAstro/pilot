@@ -506,7 +506,8 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
         // One call path, with or without a test's stand-in: the arguments below are the ones the real command gets.
         var exit = await (Invoker ?? PilotCommand.InvokeAsync)([.. NodeArgs(target, here), .. args], cwd, output, error, Who, bySession: true, console: false, cancellationToken, agent: true, sessionId: sessionId,
             pictures: (mime, bytes, line) => { pictures.Add((bytes, mime, line)); return Task.CompletedTask; }, nodeWait: _nodeWait.Budget);
-        var said = (output.ToString() + error.ToString()).TrimEnd();
+        // A success leaves its stderr out: the node wait's "waiting for it" line there is no failure once the call went through (#1470).
+        var said = (exit == 0 ? output.ToString() : output.ToString() + error.ToString()).TrimEnd();
         if (exit == 3)
         {
             // The CLI's "no node answers": for a server that stays up, the node is coming back, not to be started by hand.

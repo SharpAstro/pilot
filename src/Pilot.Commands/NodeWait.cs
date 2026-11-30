@@ -9,6 +9,8 @@ namespace Pilot.Commands;
 /// down for seconds, and a command sent in that gap used to fail with "no node answers". A refused connect (the request never
 /// left) is tried again with a short backoff until the node answers or the budget ends; a drop in the middle of a request is not,
 /// since the node's request-id dedupe lives in memory and does not outlive a restart, so a command that may have run is never sent twice.
+/// The retry wraps a command's whole action, not one request: a command that sends several requests (<c>flight archive --landed</c>) and is
+/// refused part way runs again from its start, repeating the lines it printed and the requests that went through before the refusal.
 /// </summary>
 internal sealed class NodeWait(TimeSpan budget, TimeSpan? restartBudget = null, TimeProvider? time = null)
 {
@@ -58,6 +60,9 @@ internal sealed class NodeWait(TimeSpan budget, TimeSpan? restartBudget = null, 
     /// reason starting <c>restart</c> or <c>update swap</c> with its end time, and its successor's start replaces that record with one that has
     /// no reason. Null when the record says anything else (a plain stop, a signal), has no reason (a successor is up or the node vanished),
     /// is too old, or cannot be read.
+    /// The record is looked for beside the socket only, where a node started with defaults keeps both. Where they part (the socket under
+    /// <c>$XDG_RUNTIME_DIR</c> and the data under <c>$XDG_DATA_HOME</c>, or a node run with <c>--data</c> apart from <c>--node-socket</c>) no
+    /// record is found, so a restart is not seen and the wait stays at the plain budget.
     /// </summary>
     public static string? RestartOnRecord(string socketPath, DateTimeOffset now)
     {

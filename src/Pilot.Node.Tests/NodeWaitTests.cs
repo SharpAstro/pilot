@@ -21,8 +21,8 @@ public sealed class NodeWaitTests : IDisposable
 
     private string Socket => Path.Combine(_folder, "node.sock");
 
-    /// <summary>A clock whose timers fire at once and move it by their due time: a wait of minutes takes no time, and its length reads off <see cref="Elapsed"/>.</summary>
-    private sealed class JumpingClock : TimeProvider
+    /// <summary>A clock whose timers fire at once and move it by their due time: a wait of minutes takes no time, and its length reads off <see cref="Elapsed"/>. CliTests runs a whole command's wait on it too.</summary>
+    internal sealed class JumpingClock : TimeProvider
     {
         private long _ticks;
 

@@ -1340,16 +1340,18 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
                 continue;
             }
             var idleSince = row is null ? startedAt : new[] { row.LastResponseAt ?? row.StartedAt, wait.Spoken ?? DateTimeOffset.MinValue }.Max();
+            // Only the idle arm (a validator that took its turns and stopped without an answer) gets the tell; it is decided here, not read back from the text.
+            var idleWithoutAnswer = false;
             string? why = twice is not null ? $"its validator never took a turn after two starts: {twice}" : row switch
             {
                 null when now - startedAt > ShowUpGrace => $"started {Ago(now, startedAt)} ago and never showed up",
                 null => null,
                 { State: SessionState.Working or SessionState.Waiting } => null,
                 { State: SessionState.Failed } => "it failed",
-                _ when now - idleSince >= IdleGrace => $"it stopped {Ago(now, idleSince)} ago without its GO or NO-GO",
+                _ when now - idleSince >= IdleGrace => Idle($"it stopped {Ago(now, idleSince)} ago without its GO or NO-GO", out idleWithoutAnswer),
                 _ => null,
             };
-            if (why is not null && twice is null && row is { State: not SessionState.Failed } && why.StartsWith("it stopped", StringComparison.Ordinal))
+            if (idleWithoutAnswer && row is not null)
             {
                 // The tell: a GO sent while the node restarted may have been refused, so the validator is asked once before anyone rings.
                 if (!_validatorTold.TryGetValue(subject, out var told) || told.Job != leg.ValidatorJob)
@@ -2404,6 +2406,13 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     private static string Subject(LegRow leg) => Verbs.LegTarget(leg.Flight, leg.Name);
 
     private static string Name(LegRow leg) => $"{leg.Flight}/{leg.Name}";
+
+    /// <summary>Hands back <paramref name="why"/> and marks it as the idle arm of the validator's switch.</summary>
+    private static string Idle(string why, out bool idle)
+    {
+        idle = true;
+        return why;
+    }
 
     private static string Ago(DateTimeOffset now, DateTimeOffset then)
     {

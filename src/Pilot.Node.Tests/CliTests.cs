@@ -741,16 +741,21 @@ public sealed class CliTests : IAsyncLifetime
         error.ToString().ShouldContain("no node answers");
     }
 
-    /// <summary>A budget that ends before any node comes still says "no node answers" and exits 3, after waiting for it (and saying so on stderr).</summary>
+    /// <summary>A budget that ends before any node comes still says "no node answers" and exits 3, after waiting for it (and saying so on stderr).
+    /// The wait runs on NodeWaitTests' jumping clock, so the default minute's backoff takes no wall-clock time.</summary>
     [Fact]
     public async Task ABudgetThatEndsWithNoNodeStillSaysNoNodeAnswersAndExits3()
     {
         var output = new StringWriter();
         var error = new StringWriter();
+        var clock = new NodeWaitTests.JumpingClock();
 
-        var exit = await PilotCommand.RunAsync(["--node-socket", Path.Combine(_root, "none.sock"), "status"], _root, output, error, Ct, nodeWait: TimeSpan.FromMilliseconds(600));
+        var exit = await PilotCommand.InvokeAsync(["--node-socket", Path.Combine(_root, "none.sock"), "status"], _root, output, error, "cli", bySession: true, console: false, Ct,
+            nodeWait: NodeWait.DefaultBudget, nodeClock: clock);
 
         exit.ShouldBe(3);
+        clock.Elapsed.ShouldBeGreaterThan(TimeSpan.FromSeconds(50));
+        clock.Elapsed.ShouldBeLessThanOrEqualTo(NodeWait.DefaultBudget);
         error.ToString().ShouldContain("waiting for it");
         error.ToString().ShouldContain("no node answers on");
         error.ToString().ShouldContain("start it with pilot-gui or pilot-node");
@@ -769,6 +774,7 @@ public sealed class CliTests : IAsyncLifetime
 
         var (exit, output, error) = await sending.WaitAsync(TimeSpan.FromSeconds(20), Ct);
         exit.ShouldBe(0, output + error);
+        // The command runs synchronously up to its first connect, which is refused before NodeHarness.StartAsync binds the socket, so it always waits once.
         error.ShouldContain("waiting for it");
         _node.State.Legs("TIA1470").Single(l => l.Name == "render").Validation.ShouldBe(LegValidation.Go);
     }

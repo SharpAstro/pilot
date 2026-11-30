@@ -625,7 +625,10 @@ public sealed class McpTests : IAsyncLifetime
 
             second = await NodeHarness.StartAsync(Ct, folder: folder);
             second.SocketPath.ShouldBe(socket);
-            Result(await output.NextAsync()).IsError.ShouldBeFalse();
+            var status = Result(await output.NextAsync());
+            status.IsError.ShouldBeFalse();
+            // The wait's own line goes to stderr, which a successful call leaves out: it reads as no failure.
+            status.Text.ShouldNotContain("waiting for it");
             (await output.NextAsync()).GetProperty("result").GetProperty("contents")[0].GetProperty("text").GetString().ShouldBe("[]");
             running.IsCompleted.ShouldBeFalse();
             input.Feed(Call(5, "note", """{"text":["after"]}"""));
