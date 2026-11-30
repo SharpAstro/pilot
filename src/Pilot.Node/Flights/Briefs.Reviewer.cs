@@ -103,6 +103,9 @@ public static partial class Briefs
         text.AppendLine();
         // TIA1814's reviewers ran tianwen's whole suite themselves (10,127 tests, 40 minutes on a busy machine) while CI had it
         // green, filled their context waiting and reading, and stopped without a verdict three times (2026-10-26).
+        text.AppendLine("When `gh pr checks` answers with GitHub's rate limit, read CI over REST, outside the GraphQL bucket: `gh api repos/{owner}/{repo}/commits/<head>/check-runs`");
+        text.AppendLine("(each run's name, conclusion and html_url) and `gh api repos/{owner}/{repo}/actions/jobs/<id>/logs` for a failed job's log. A review never passes");
+        text.AppendLine("or asks for changes on CI it did not read: CI you could not read is said in the verdict.");
         text.AppendLine("Do not run the whole test suite: the full suite is CI's, and `gh pr checks` says how it went (pilot #752). Your own run is");
         text.AppendLine("the Release build, the tests the flight added or changed, and `Category=Invariant`; rerun the legs' checks only where they");
         text.AppendLine($"say more than that. Each goes through `{run} run -- <command>` so the node holds the job and wakes you with its end.");

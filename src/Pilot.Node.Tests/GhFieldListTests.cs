@@ -154,6 +154,48 @@ public sealed class GhFieldListTests
         }
     }
 
+    /// <summary>
+    /// The REST answers have no <c>--json</c> list either, so each recording is kept to the keys its parser reads (the constants beside the parsers
+    /// in LegTools.GhCliRest.cs): a PR and each entry of a PR list carry exactly theirs, a check run and a commit status theirs (#1464).
+    /// </summary>
+    [Fact]
+    public void EveryRestRecordingCarriesExactlyTheKeysItsParserReads()
+    {
+        static string[] Keys(string list) => [.. list.Split(',').Order()];
+        static string[] KeysOf(JsonElement e) => [.. e.EnumerateObject().Select(p => p.Name).Order()];
+        foreach (var file in Directory.GetFiles(Path.Combine(Root, "rest-pull-request"), "*.json"))
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            KeysOf(doc.RootElement).ShouldBe(Keys(GhCli.RestPullRequestKeys), Path.GetFileName(file));
+        }
+        foreach (var file in Directory.GetFiles(Path.Combine(Root, "rest-pull-request-list"), "*.json"))
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            foreach (var pr in doc.RootElement.EnumerateArray())
+            {
+                KeysOf(pr).ShouldBe(Keys(GhCli.RestPullRequestListKeys), Path.GetFileName(file));
+            }
+        }
+        foreach (var file in Directory.GetFiles(Path.Combine(Root, "rest-check-runs"), "*.json"))
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            doc.RootElement.GetProperty("check_runs").GetArrayLength().ShouldBeGreaterThan(0);
+            foreach (var run in doc.RootElement.GetProperty("check_runs").EnumerateArray())
+            {
+                KeysOf(run).ShouldBe(Keys(GhCli.RestCheckRunKeys), Path.GetFileName(file));
+            }
+        }
+        foreach (var file in Directory.GetFiles(Path.Combine(Root, "rest-commit-status"), "*.json"))
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            doc.RootElement.GetProperty("statuses").GetArrayLength().ShouldBeGreaterThan(0);
+            foreach (var status in doc.RootElement.GetProperty("statuses").EnumerateArray())
+            {
+                KeysOf(status).ShouldBe(Keys(GhCli.RestCommitStatusKeys), Path.GetFileName(file));
+            }
+        }
+    }
+
     /// <summary>The field names a GraphQL query selects: its words, less the operation, the variables, the arguments and the type conditions.</summary>
     private static HashSet<string> QueryFields(string query)
     {

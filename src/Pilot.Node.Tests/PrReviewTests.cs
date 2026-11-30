@@ -87,6 +87,9 @@ public abstract class PrReviewTestsBase : IDisposable
     private protected readonly NodeOptions _options;
     private protected readonly PrReviews _reviews;
 
+    /// <summary>The node's clock: real time until a test advances it (a wait for GitHub's reset is passed by advancing, never by sleeping).</summary>
+    private protected readonly ShiftedClock _clock = new();
+
     /// <summary>acme/widget has a clone under the repo roots; acme/gadget has none.</summary>
     private protected string _widgetHead;
     private protected string _gadgetHead;
@@ -129,7 +132,7 @@ public abstract class PrReviewTestsBase : IDisposable
         _state = new NodeState(_journal, TimeProvider.System);
         var git = _git;
         _options = new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1", RepoRootsGiven: [Roots]);
-        _reviews = new PrReviews(_state, _workers, _github, git, new Planes(git), new RepoCatalog(_state, _options), _options, TimeProvider.System)
+        _reviews = new PrReviews(_state, _workers, _github, git, new Planes(git), new RepoCatalog(_state, _options), _options, _clock)
         {
             SelfFinishGrace = TimeSpan.FromMilliseconds(1),
             // The Post path is what these tests are about; PostsItselfOnAnOpenPr covers the node posting it.

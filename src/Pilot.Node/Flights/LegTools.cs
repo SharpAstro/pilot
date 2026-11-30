@@ -418,6 +418,12 @@ public interface IGitHub
     /// <summary>Where PR <paramref name="number"/> stands in its base's merge queue; null when its base has none, or GitHub would not say.</summary>
     Task<MergeQueueState?> MergeQueueAsync(string repoPath, int number, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// As <see cref="MergeQueueAsync"/>, but GitHub's rate limit is a <see cref="RateLimitedException"/> rather than null, so a caller that reads null as
+    /// "no merge queue" is never told so by a refused read (#1464). The default is the plain read, as a gh with no limit.
+    /// </summary>
+    Task<MergeQueueState?> MergeQueueOrLimitAsync(string repoPath, int number, CancellationToken cancellationToken) => MergeQueueAsync(repoPath, number, cancellationToken);
+
     /// <summary>The repo's open issues, most recently updated first.</summary>
     /// <exception cref="FlightException">gh could not list them.</exception>
     Task<IssueInfo[]> IssuesAsync(string repoPath, CancellationToken cancellationToken);

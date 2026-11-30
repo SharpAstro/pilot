@@ -42,6 +42,9 @@ public sealed partial class PrReviews
                 };
                 state.RaiseCard(CardBin.Handled, QueuedKind, subject, title, $"Reviewed {review.Verdict}, checks green.", link: review.Url);
                 return true;
+            case LandKind.Refused when outcome.Answer == MergeAnswerKind.RateLimited:
+                SayPaused(review, outcome.ResetAt, merging: true);
+                return true;
             default:
                 var said = outcome.Said ?? "GitHub refused";
                 state.PutPrReview(review with { QueueNote = $"GitHub refused to merge it: {said}" });
@@ -49,5 +52,36 @@ public sealed partial class PrReviews
                     [new CardChoice { Label = $"Merge {review.Repo}#{review.Number} once more", Note = $"at {at}", Verb = Verbs.Merge, Target = subject, Args = [review.Head] }], link: review.Url);
                 return true;
         }
+    }
+
+    // Pilot #1464: a merge or a read that waits for GitHub's rate limit is said with its reset, never as a refusal. The review's note and one
+    // Handled line per PR and reset say it; the next sweep after the reset asks again (the note is not a stop: nothing reads it as a decision).
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _pausedUntil = new(StringComparer.Ordinal);
+
+    private const string PausedNotePrefix = "it waits for GitHub's rate limit";
+
+    /// <summary>True for a review with no note, or one whose note says it waits for GitHub's limit and whose reset has passed (or is not known, after a restart).</summary>
+    private bool PausedReady(PrReviewRow review) =>
+        review.QueueNote is null
+        || review.QueueNote.StartsWith(PausedNotePrefix, StringComparison.Ordinal)
+        && (!_pausedUntil.TryGetValue(Verbs.PrTarget(review.Repo, review.Number), out var until) || until <= time.GetUtcNow());
+
+    /// <summary>
+    /// Says a wait for GitHub's limit. <paramref name="merging"/> is true only from the merge path, where the checks were read and passed, and the line
+    /// then says "reviewed and green"; from the PR read nothing is known of the PR, so it says only that the read waited and is asked again.
+    /// </summary>
+    private void SayPaused(PrReviewRow review, DateTimeOffset? resetAt, bool merging)
+    {
+        var now = time.GetUtcNow();
+        var until = resetAt is { } r && r > now ? r : NodeTraffic.Shared.GhBudget.HeldUntil() is { } held && held > now ? held : (DateTimeOffset?)null;
+        var when = until is { } u ? $"at {u.UtcDateTime.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)}Z" : "in a few minutes";
+        var note = merging ? $"{PausedNotePrefix}, and the node merges it after the reset {when}" : $"{PausedNotePrefix}, and the node reads it again after the reset {when}";
+        state.PutPrReview(review with { QueueNote = note });
+        _pausedUntil[Verbs.PrTarget(review.Repo, review.Number)] = until ?? now + GhBudget.UnknownReset;
+        var subject = Verbs.PrTarget(review.Repo, review.Number);
+        state.RaiseCard(CardBin.Handled, QueuedKind, subject, merging ? $"{review.Repo}#{review.Number} merges after GitHub's limit resets {when}" : $"{review.Repo}#{review.Number} is read again after GitHub's limit resets {when}",
+            merging ? "Reviewed and green; GitHub refuses the node's calls until then, so nothing was refused of the PR itself."
+                : "GitHub refuses the node's reads until then, so the PR's state is not known yet; the node looks again after the reset.",
+            link: review.Url, cause: $"rate-limit {review.Head} {when} {merging}");
     }
 }
