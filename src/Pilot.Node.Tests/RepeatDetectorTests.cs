@@ -30,6 +30,7 @@ public sealed class RepeatDetectorTests
     [Theory]
     [InlineData("digest", "flight/PIL1")]
     [InlineData("usage-week", "node")]
+    [InlineData("model-cap", "node")]
     [InlineData("session-waiting", "session/s1")]
     public void TwoCardsOfARoutineKindOnOneSubjectRaiseNoTask(string kind, string subject)
     {

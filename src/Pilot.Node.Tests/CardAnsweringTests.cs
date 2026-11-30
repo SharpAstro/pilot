@@ -67,6 +67,7 @@ public sealed class CardAnsweringTests
     [InlineData("branch-kept", "Mark it read")]
     [InlineData("turns-outage", "Mark it read")]
     [InlineData("account-limit", "Mark it read")]
+    [InlineData("model-cap", "Mark it read")]
     [InlineData("store", "I will fix it")]
     [InlineData("duplicate", "Keep both")]
     [InlineData("branch-sweep", "Leave them")]

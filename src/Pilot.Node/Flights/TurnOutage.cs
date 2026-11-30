@@ -12,7 +12,7 @@ namespace Pilot.Node.Flights;
 // The outage is kept in memory only, on purpose: a node restart forgets it, and the next stalled sessions or account change open it again.
 // The one thing that is not: when the login changed (or a person lifted a limit) is stored with the usage (#1123), since a restart that
 // forgot it took the old login's usage limit for this one's and held every start until that limit's reset.
-public sealed class TurnOutage(NodeState state)
+public sealed partial class TurnOutage(NodeState state)
 {
     /// <summary>The kind of the one card an outage raises.</summary>
     public const string CardKind = "turns-outage";
@@ -104,6 +104,7 @@ public sealed class TurnOutage(NodeState state)
         lock (_gate)
         {
             _loginChangedAt = at;
+            EndCaps(at, "the account changed, so the old login's cap no longer holds");
             if (_since is { } since && _limitUntil is not null)
             {
                 Close(since, at, "the account changed, so the old login's usage limit no longer holds");
@@ -111,6 +112,7 @@ public sealed class TurnOutage(NodeState state)
             }
         }
         state.PutLoginChanged(at);
+        RaiseCapsEnded();
         if (limitEnded)
         {
             LimitEnded?.Invoke();
@@ -127,17 +129,29 @@ public sealed class TurnOutage(NodeState state)
     /// </summary>
     public bool Lift(DateTimeOffset at, string who, string? why)
     {
+        var limitEnded = false;
         lock (_gate)
         {
-            if (_since is not { } since || _limitUntil is null)
+            var reason = $"lifted by {who}: {(string.IsNullOrWhiteSpace(why) ? "the limit is not this login's" : why.Trim())}";
+            // A model's cap is lifted with the limit (PIL1510): the same verb and the same cut, so its rows do not reopen it.
+            var capped = EndCaps(at, reason) > 0;
+            if (_since is { } since && _limitUntil is not null)
+            {
+                Close(since, at, reason);
+                limitEnded = true;
+            }
+            else if (!capped)
             {
                 return false;
             }
             _loginChangedAt = at;
-            Close(since, at, $"lifted by {who}: {(string.IsNullOrWhiteSpace(why) ? "the limit is not this login's" : why.Trim())}");
         }
         state.PutLoginChanged(at);
-        LimitEnded?.Invoke();
+        RaiseCapsEnded();
+        if (limitEnded)
+        {
+            LimitEnded?.Invoke();
+        }
         return true;
     }
 
@@ -197,7 +211,9 @@ public sealed class TurnOutage(NodeState state)
         lock (_gate)
         {
             limitEnded = LookLocked(sessions, now, usage);
+            LookCaps(sessions, now, usage);
         }
+        RaiseCapsEnded();
         if (limitEnded)
         {
             // Outside the lock: what waited for the reset (the node's held says) runs its own code.
@@ -228,10 +244,17 @@ public sealed class TurnOutage(NodeState state)
                 if (FiguresEnd(usage, until) is { } figures)
                 {
                     var age = Math.Max(0, (int)(now - figures.ReadAt).TotalMinutes);
+                    var (family, fiveHour, account) = (_limitFamily, _limitWindowFiveHour, _limitAccount);
                     _loginChangedAt = now;
                     _evidenceEndedAt = now;
                     Close(since, now, $"the account's usage reads {figures.UsedPercent:0}% since {figures.ReadAt.ToLocalTime():HH:mm} (figures {age} min old), so the usage limit no longer holds");
                     state.PutLoginChanged(now);
+                    if (!figures.Reset && family is not null && fiveHour is { } five)
+                    {
+                        // The window was not reset, it only reads under 90 %: what stopped was the model's own cap (PIL1510), which holds
+                        // that family's starts until the same reset.
+                        OpenCapLocked(family, until, five, figures.UsedPercent, $"the usage limit's window reads {figures.UsedPercent:0} % with the same reset", now, account);
+                    }
                     return true;
                 }
                 // Evidence ends it (#1123): a session of the limit's account and family whose turn was answered after the limit was seen,
@@ -283,12 +306,17 @@ public sealed class TurnOutage(NodeState state)
         return null;
     }
 
-    private (double UsedPercent, DateTimeOffset ReadAt)? FiguresEnd(UsageRow? usage, DateTimeOffset until)
+    // The write time of the figures, rewrites included: the held row's ReadAt moves only when they change. Read with the held figures in
+    // one call and taken only when they are the figures judged here (#1145: two reads could pair one write's figures with another's time).
+    private DateTimeOffset? WrittenAt(UsageRow? usage)
     {
-        // The write time of the figures, rewrites included: the held row's ReadAt moves only when they change. Read with the held figures in
-        // one call and taken only when they are the figures judged here (#1145: two reads could pair one write's figures with another's time).
         var (held, heldWrittenAt) = state.UsageAndWrittenAt();
-        var written = held is not null && usage is not null && held.ReadAt == usage.ReadAt ? heldWrittenAt ?? usage.ReadAt : usage?.ReadAt;
+        return held is not null && usage is not null && held.ReadAt == usage.ReadAt ? heldWrittenAt ?? usage.ReadAt : usage?.ReadAt;
+    }
+
+    private (double UsedPercent, DateTimeOffset ReadAt, bool Reset)? FiguresEnd(UsageRow? usage, DateTimeOffset until)
+    {
+        var written = WrittenAt(usage);
         if (_limitWindowFiveHour is not { } fiveHour || _limitSeenAt is not { } seen || _limitAccount is not { } account
             || usage is not { HasFigures: true, Account: { } who } || written is not { } wroteAt
             || !string.Equals(who.Email, account, StringComparison.OrdinalIgnoreCase) || wroteAt <= seen)
@@ -296,11 +324,12 @@ public sealed class TurnOutage(NodeState state)
             return null;
         }
         var window = fiveHour ? usage.FiveHour : usage.SevenDay;
-        if (window is null || !(window.UsedPercent < LimitEndsBelow || window.ResetsAt > until + WindowTolerance))
+        var reset = window?.ResetsAt > until + WindowTolerance;
+        if (window is null || !(window.UsedPercent < LimitEndsBelow || reset))
         {
             return null;
         }
-        return (window.UsedPercent, wroteAt);
+        return (window.UsedPercent, wroteAt, reset);
     }
 
     private void NoteWindow(DateTimeOffset until)
@@ -394,12 +423,49 @@ public sealed class TurnOutage(NodeState state)
     /// and opens it. One source for the leg watch and the job runner: the runner calls it at the start of each tick, so the first tick
     /// after a node restart, before the watch's first look, already knows a limit the rows show (#1415).
     /// </summary>
+    /// <remarks>
+    /// Each row is judged (PIL1510): a row whose model family is known, stopped on a reset that matches a window the account's fresh figures
+    /// read under <see cref="LimitEndsBelow"/>, is that family's own cap (<see cref="CapOf"/>), not the account's limit. Two families
+    /// stopped in one such window make it the account's after all. Every other row opens the account limit as before.
+    /// </remarks>
     public void JudgeLimit(IEnumerable<SessionRow> sessions, DateTimeOffset now)
     {
         var loginChanged = LoginChangedAt;
-        if (AccountLimit.FromRows(sessions, now, loginChanged, state.Usage()?.Account?.Email, LimitEvidenceEndedAt) is { } limit)
+        var usage = state.Usage();
+        var written = WrittenAt(usage);
+        var evidence = LimitEvidenceEndedAt;
+        (DateTimeOffset Until, string Why, string? Family)? limit = null;
+        var caps = new List<CapSighting>();
+        foreach (var row in sessions)
         {
-            OpenJudgedLimit(limit.Until, limit.Why, now, loginChanged, limit.Family);
+            if (AccountLimit.ResetOf(row, now, loginChanged, usage?.Account?.Email, evidence) is not { } resets)
+            {
+                continue;
+            }
+            var family = Verbs.ModelFamily(row.Model);
+            if (family is not null && CapEndedAt(family) is { } capEnded && row.StartedAt < capEnded)
+            {
+                // The family's cap ended by evidence or by figures: a row that began before that is stale, as for the limit.
+                continue;
+            }
+            var why = $"{row.Name} stopped on {row.ApiError}";
+            if (family is not null && CapReading(row, resets, usage, written, now) is { } reading)
+            {
+                caps.Add(new CapSighting(family, resets, reading.FiveHour, reading.UsedPercent, why));
+                continue;
+            }
+            if (limit is null || resets > limit.Value.Until)
+            {
+                limit = (resets, why, family);
+            }
+        }
+        if (limit is { } found)
+        {
+            OpenJudgedLimit(found.Until, found.Why, now, loginChanged, found.Family);
+        }
+        if (caps.Count > 0)
+        {
+            OpenJudgedCaps(caps, now, loginChanged, usage?.Account?.Email);
         }
     }
 
