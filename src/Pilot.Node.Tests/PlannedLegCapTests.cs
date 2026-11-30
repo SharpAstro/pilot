@@ -135,15 +135,15 @@ public sealed class PlannedLegCapTests : LegCommanderTestsBase
     }
 
     [Theory]
-    [InlineData(1, true)]
-    [InlineData(-1, false)]
+    [InlineData(-1, true)]
+    [InlineData(1, false)]
     public async Task ACapCardClosedDuringTheCurrentHoldCountsAndOneClosedBeforeItDoesNot(int holdStartsHoursAfterClose, bool counts)
     {
         await PastTheReviewNotesCap();
         var asked = Raise(LegCommander.ReviewNotesCapKind);
         _state.CloseCard(asked.Id, "Leave it for now", "owner");
         var closedAt = _state.Cards(openOnly: false).Single(c => c.Id == asked.Id).ClosedAt!.Value;
-        _state.UpdateFlight("TIA1", f => f with { Holding = new FlightHolding { Reason = "notes", Since = closedAt.AddHours(-holdStartsHoursAfterClose), By = "node" } });
+        _state.UpdateFlight("TIA1", f => f with { Holding = new FlightHolding { Reason = "notes", Since = closedAt.AddHours(holdStartsHoursAfterClose), By = "node" } });
 
         await PlanAs(Investigator, "review-notes-4");
 
@@ -164,6 +164,12 @@ public sealed class PlannedLegCapTests : LegCommanderTestsBase
         await PastTheReviewNotesCap();
         Raise(LegCommander.ReviewNotesCapKind);
         await PlanAs(Investigator, "review-notes-4");
+        // The owner answers whatever leg-cap card the first leg raised (none with the fix), so the second leg's card
+        // would not be a superseding one: without the fix the two are a repeat, and the detector would raise its task.
+        foreach (var open in CapCards().ToList())
+        {
+            _state.CloseCard(open.Id, "Leave it", "owner");
+        }
         Raise(LegCommander.NotesUnmadeKind);
         await PlanAs(Investigator, "review-notes-5");
 
