@@ -178,6 +178,7 @@ public sealed partial class LegCommander
         var code = flight.Code;
         var subject = Verbs.FlightTarget(code);
         Record(code, f => f with { Holding = null });
+        state.CloseCardsAbout(subject, "the hold was released", HoldingTimeoutKind);
         state.RaiseCard(CardBin.Handled, HoldingClearedKind, subject, $"{code}'s hold was released", detail);
         // A card still open from before the hold (an older release raised one) is updated in place to say ready; the notes card says the flight merges with them.
         if (state.Cards(openOnly: true).FirstOrDefault(c => c.Kind == PrReady && c.Subject == subject) is { } ready && flight.PullRequest is { } number)
@@ -273,13 +274,16 @@ public sealed partial class LegCommander
     /// </summary>
     private bool EndHoldPastReview(FlightRow before, string? pushedHead, string by)
     {
-        if (before is not { Holding: not null, Review.ReviewedHead: { Length: > 0 } reviewedHead } || string.IsNullOrEmpty(pushedHead)
+        // A reviewer start held by the window or by admission lets the review go (Review null, #1468): the last round's head is then what was read.
+        var reviewedHead = before.Review?.ReviewedHead is { Length: > 0 } kept ? kept
+            : before.ReviewRounds?.Where(r => r.Head is { Length: > 0 }).OrderByDescending(r => r.Round).FirstOrDefault()?.Head;
+        if (before.Holding is null || string.IsNullOrEmpty(reviewedHead) || string.IsNullOrEmpty(pushedHead)
             || string.Equals(reviewedHead, pushedHead, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
         Record(before.Code, f => f with { Holding = null });
-        state.CloseCardsAbout(Verbs.FlightTarget(before.Code), $"the fixes were pushed by {by}", ReviewNotesKind);
+        state.CloseCardsAbout(Verbs.FlightTarget(before.Code), $"the fixes were pushed by {by}", ReviewNotesKind, HoldingTimeoutKind);
         return true;
     }
 
