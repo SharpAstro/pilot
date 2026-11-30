@@ -109,7 +109,7 @@ public sealed class PlannedLegCapTests : LegCommanderTestsBase
         var line = LegCapLine();
         line.Bin.ShouldBe(CardBin.Handled);
         line.Title.ShouldBe($"TIA1: {leg} answers the {kind} card {asked.Id}");
-        line.Detail.ShouldContain("by hand");
+        line.Detail.ShouldNotBeNull().ShouldContain("by hand");
     }
 
     [Fact]
