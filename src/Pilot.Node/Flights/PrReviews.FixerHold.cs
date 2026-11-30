@@ -160,6 +160,20 @@ public sealed partial class PrReviews
     /// </summary>
     internal async Task<string?> FixerHoldAsync(PrReviewRow review, PullRequest read, CancellationToken cancellationToken)
     {
+        var held = await FixerHoldCoreAsync(review, read, cancellationToken);
+        if (held is null)
+        {
+            // No longer held: the next hold of this PR is news again.
+            _heldLogged.TryRemove($"{review.Repo}#{review.Number}", out _);
+        }
+        return held;
+    }
+
+    /// <summary>The 'is not queued or merged' line is written once per PR for one cause and head (pilot #1513): the value is head|why, keyed by repo#number.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _heldLogged = new(StringComparer.Ordinal);
+
+    private async Task<string?> FixerHoldCoreAsync(PrReviewRow review, PullRequest read, CancellationToken cancellationToken)
+    {
         var pr = new PrRef(review.Repo[..review.Repo.IndexOf('/')], review.Repo[(review.Repo.IndexOf('/') + 1)..], review.Number);
         if (LiveFixerOf(review) is { } live)
         {
@@ -214,6 +228,12 @@ public sealed partial class PrReviews
 
         string Held(string why)
         {
+            var seen = $"{read.Head}|{why}";
+            if (_heldLogged.TryGetValue($"{review.Repo}#{review.Number}", out var was) && was == seen)
+            {
+                return why;
+            }
+            _heldLogged[$"{review.Repo}#{review.Number}"] = seen;
             try
             {
                 NodeApp.NodeLog(options).Write($"pr-review: {review.Repo}#{review.Number} is not queued or merged: {why}");
@@ -226,8 +246,33 @@ public sealed partial class PrReviews
 
         string Ring(string why, string cause, bool unreadable = false)
         {
-            RaiseOnce(pr, review, CardBin.ForYou, FixerWorkHeldKind, subject, unreadable ? $"{pr} is held: git cannot read its fixer's worktree" : $"{pr} is held: its fixer left work not pushed",
-                $"{why}. {cause}.\nThe PR is not queued or merged until that work is pushed or removed.", [new CardChoice { Label = ReviewAgainLabel, Verb = Verbs.ReviewPr, Target = subject }], summary: $"Push or remove the work in {worktree}: {LegCommander.OneLine(cause)}.");
+            // A folder git reads offers the patch (it clears the hold, which Review the PR again cannot); one it cannot read offers only the review.
+            var key = $"{worktree}|{read.Head}|{why}";
+            var current = Of(pr) ?? review;
+            if (current.FixHeldKey == key && current.FixHeldCard is { } cardId && state.Cards().FirstOrDefault(c => c.Id == cardId) is { } earlier)
+            {
+                // The same work at the same head, found again: the earlier card says it, once (pilot #1513). A person's dismissal stays; the node's
+                // own stale-sweep close does not, and the reopening is no refused answer, so no card it closed opens with it.
+                if (earlier.State != CardState.Open && !NodeState.IsPersonsDismissal(earlier))
+                {
+                    state.ReopenCard(cardId, refusedAnswer: false);
+                    state.PutWordsOnCard(cardId, "node", "the same hold",
+                        $"{cardId} held {pr} for this same work at this same head, and the review or press since did not change the folder {worktree}, so this card is open again instead of a second one. {(unreadable ? "See to the folder by hand, then Review the PR again." : $"{KeepPatchLabel} clears it.")}", null);
+                }
+                return Held(why);
+            }
+            var raised = state.RaiseCard(CardBin.ForYou, FixerWorkHeldKind, subject, unreadable ? $"{pr} is held: git cannot read its fixer's worktree" : $"{pr} is held: its fixer left work not pushed",
+                $"{why}. {cause}.\nThe PR is not queued or merged until that work is kept or removed. {(unreadable ? "See to the folder by hand, then Review the PR again." : $"{KeepPatchLabel} writes it to a patch file and clears the folder, or see to the folder by hand.")}",
+                unreadable ? [new CardChoice { Label = ReviewAgainLabel, Verb = Verbs.ReviewPr, Target = subject }]
+                    : FixerMayStart(review)
+                        ? [new CardChoice { Label = KeepPatchLabel, Verb = Verbs.KeepFixPatch, Target = subject }, new CardChoice { Label = HandOnLabel, Verb = Verbs.KeepFixPatch, Target = subject, Args = [HandOnArg] }]
+                        : [new CardChoice { Label = KeepPatchLabel, Verb = Verbs.KeepFixPatch, Target = subject }],
+                link: review.Url,
+                summary: unreadable ? $"See to the work in {worktree} by hand: {LegCommander.OneLine(cause)}." : $"Keep the work in {worktree} as a patch and clear it, or see to the folder by hand: {LegCommander.OneLine(cause)}.");
+            if (Of(pr) is { } latest)
+            {
+                state.PutPrReview(latest with { FixHeldCard = raised.Id, FixHeldKey = key });
+            }
             return Held(why);
         }
     }
@@ -281,9 +326,10 @@ public sealed partial class PrReviews
     /// <summary>The kept folder's work is pushed or gone: the row stops naming it, so a later commit of the folder's real owner is not read as the fixer's.</summary>
     private void ForgetLeftWorktree(PrReviewRow review)
     {
-        if (review.FixLeftWorktree is not null && Of(PrRef.Parse($"{review.Repo}#{review.Number}")!) is { FixLeftWorktree: not null } latest)
+        if ((review.FixLeftWorktree is not null || review.FixHeldKey is not null) && Of(PrRef.Parse($"{review.Repo}#{review.Number}")!) is { } latest
+            && (latest.FixLeftWorktree is not null || latest.FixHeldKey is not null))
         {
-            state.PutPrReview(latest with { FixLeftWorktree = null });
+            state.PutPrReview(latest with { FixLeftWorktree = null, FixHeldCard = null, FixHeldKey = null });
         }
     }
 
@@ -336,5 +382,226 @@ public sealed partial class PrReviews
         }
         // GH006 is any protected-branch refusal: only a fresh read that finds the PR queued names the queue as its cause.
         throw IsQueueRefusal(cause) && await IsQueuedAsync(review, cancellationToken) ? new FlightException($"{QueuedWhy(pr)}: {cause}") : new FlightException(cause);
+    }
+
+    /// <summary>The label of the work-held card's choice that keeps the folder's work as a patch and clears it.</summary>
+    public const string KeepPatchLabel = "Keep as a patch";
+
+    /// <summary>The Handled notice naming the patch a person kept a fixer's work in.</summary>
+    public const string FixerWorkPatchedKind = "pr-fixer-work-patched";
+
+    /// <summary>
+    /// keep-fix-patch: writes everything the PR's fix worktree holds past the PR's head (changed and untracked files, and any commits) to a patch file
+    /// under <c>&lt;data&gt;/fix-patches</c>, then removes the node's own folder (a borrowed one is left in place) and forgets it, so the PR is no longer
+    /// held. Refused while a fixer is live, for a folder git cannot read, or when no base can be found; the folder is untouched then. Never a git stash:
+    /// the stash stack is shared by every worktree of the clone.
+    /// </summary>
+    private async Task<string> KeepFixPatchAsync(PrRef pr, CommandRequest command, CancellationToken cancellationToken)
+    {
+        var review = Of(pr) ?? throw new FlightException($"{pr} has no review on this node");
+        var handOn = command.Args.Contains(HandOnArg, StringComparer.OrdinalIgnoreCase);
+        if (handOn && !FixerMayStart(review))
+        {
+            throw new FlightException($"{pr}'s review did not ask for changes and left no points to make, so no fixer starts; nothing was kept or removed");
+        }
+        if (LiveFixerOf(review) is { } live)
+        {
+            throw new FlightException($"{pr}'s fixer {live.Name} is still working on it; its work is kept once it ends");
+        }
+        if (review.Fixer is not null || review.FixerJob is not null)
+        {
+            throw new FlightException($"{review.Fixer ?? review.FixerJob} is {pr}'s fixer, and its round is not settled yet");
+        }
+        var read = await github.PullRequestOfAsync(review.Repo, review.Number, cancellationToken);
+        var worktree = FixWorktreeOf(review, null) ?? throw new FlightException($"{pr} has no fix worktree on disk to keep");
+        var (work, unread) = await ReadWorkPastAsync(worktree, read.Head, cancellationToken);
+        if (unread is not null)
+        {
+            throw new FlightException($"git could not read {worktree} ({unread}), so nothing is kept or removed; see to the folder by hand");
+        }
+        var subject = Verbs.PrTarget(review.Repo, review.Number);
+        var derivedOwn = Path.Combine(review.ClonePath, ".claude", "worktrees", $"fix-{Slug(pr.Name)}-{pr.Number}");
+        var own = SamePath(worktree, derivedOwn);
+        if (work is not { } held)
+        {
+            if (own)
+            {
+                await RemoveOwnFixWorktreeAsync(review, worktree, cancellationToken);
+            }
+            ForgetLeftWorktree(review);
+            state.CloseCardsAbout(subject, "the folder holds nothing past the PR's head", FixerWorkHeldKind);
+            var nothing = $"{worktree} holds nothing past {pr}'s head {CommitRefs.Short(read.Head)}, so there is nothing to keep; the hold is cleared";
+            return handOn ? $"{nothing}; {await StartCarryingAsync(pr, cancellationToken)}" : nothing;
+        }
+        var (patch, baseCommit) = await SaveWorkPatchAsync(pr, worktree, read.Head, held, own, cancellationToken);
+        string folderNote;
+        if (own)
+        {
+            await RemoveOwnFixWorktreeAsync(review, worktree, cancellationToken);
+            folderNote = $"{worktree} is removed";
+        }
+        else
+        {
+            folderNote = $"{worktree} is a borrowed folder and is left in place";
+        }
+        ForgetLeftWorktree(review);
+        state.CloseCardsAbout(subject, $"its work was kept as {patch}", FixerWorkHeldKind);
+        state.RaiseCard(CardBin.Handled, FixerWorkPatchedKind, subject, $"{pr}: its fixer's work is kept as a patch",
+            $"{held.Line}\nPatch: {patch}\nBase: {baseCommit} (apply with git apply --3way on that commit). {folderNote}. The patch is removed by a later save after {FixPatchKeep.TotalDays:0} days unless a PR still carries it.");
+        var kept = $"kept {held.Line} as {patch} (base {CommitRefs.Short(baseCommit)}); {folderNote}";
+        if (!handOn)
+        {
+            return kept;
+        }
+        RecordCarriedPatch(pr, patch, baseCommit);
+        return $"{kept}; {await StartCarryingAsync(pr, cancellationToken)}";
+    }
+
+    /// <summary>The argument of keep-fix-patch that hands the work on: after the patch is kept the PR's next fixer starts on the new head, its brief naming the patch.</summary>
+    public const string HandOnArg = "fix";
+
+    /// <summary>The label of the work-held card's choice that keeps the work as a patch and starts a fixer on the head the PR has now.</summary>
+    public const string HandOnLabel = "Hand to a new fixer";
+
+    /// <summary>Whether a fixer may start on this review now, as <c>FixAsync</c> requires: it asked for changes, or left points a fixer makes.</summary>
+    private static bool FixerMayStart(PrReviewRow review) =>
+        string.Equals(review.Verdict, "changes", StringComparison.OrdinalIgnoreCase) || ReviewFollowUp.ToMake(review).Count > 0;
+
+    /// <summary>Records the patch on the PR's row, for the next fixer's brief; the fixer start clears it.</summary>
+    private void RecordCarriedPatch(PrRef pr, string patch, string baseCommit)
+    {
+        if (Of(pr) is { } latest)
+        {
+            state.PutPrReview(latest with { FixCarriedPatch = patch, FixCarriedPatchBase = baseCommit });
+        }
+    }
+
+    /// <summary>Starts the fixer after a kept patch; a start that fails keeps the patch recorded, and the result says so.</summary>
+    private async Task<string> StartCarryingAsync(PrRef pr, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await StartFixerAsync(pr, Of(pr)!, cancellationToken);
+        }
+        catch (FlightException ex)
+        {
+            return $"no fixer started ({ex.Message}); the patch stays recorded for the next one";
+        }
+    }
+
+    /// <summary>
+    /// The one save both paths call (the person's keep-fix-patch and the moved-head stop): writes everything <paramref name="worktree"/> holds past
+    /// <paramref name="head"/> (the PR's head for the hold, the reviewed head for the moved-head stop) to a patch under <c>&lt;data&gt;/fix-patches</c>.
+    /// Returns the patch's path and the commit it applies on; throws a <see cref="FlightException"/> saying why it could not be saved, the folder untouched
+    /// (a borrowed folder's staging is undone). Never a git stash: the stash stack is shared by every worktree of the clone.
+    /// </summary>
+    private async Task<(string Patch, string Base)> SaveWorkPatchAsync(PrRef pr, string worktree, string head, WorkPast held, bool own, CancellationToken cancellationToken)
+    {
+        // The base: HEAD when the work is files only; else the PR's head when HEAD contains it, else the merge base of the two.
+        string baseCommit;
+        if (held.Commits == 0)
+        {
+            var headRun = await git.RunAsync(["rev-parse", "HEAD"], worktree, cancellationToken);
+            baseCommit = headRun.Ok ? headRun.Output.Trim() : throw new FlightException($"git could not read HEAD of {worktree}: {headRun.Why}; the folder is left as it is");
+        }
+        else if ((await git.RunAsync(["merge-base", "--is-ancestor", head, "HEAD"], worktree, cancellationToken)).Ok)
+        {
+            baseCommit = head;
+        }
+        else
+        {
+            var mergeBase = await git.RunAsync(["merge-base", "HEAD", head], worktree, cancellationToken);
+            baseCommit = mergeBase.Ok && mergeBase.Output.Trim().Length > 0
+                ? mergeBase.Output.Trim()
+                : throw new FlightException($"{worktree} shares no base with {pr}'s head {CommitRefs.Short(head)} that git can find, so no patch is made; the folder is left as it is");
+        }
+        var folder = Path.Combine(Path.GetFullPath(options.DataFolder), "fix-patches", pr.Owner);
+        var stamp = time.GetUtcNow().UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        var patch = Path.Combine(folder, $"{pr.Name}-{pr.Number}-{CommitRefs.Short(baseCommit)}-{stamp}.patch");
+        var raw = patch + ".diff";
+        PruneOldPatches(Path.GetDirectoryName(folder)!);
+        try
+        {
+            Directory.CreateDirectory(folder);
+            // The index is the folder's own: what it staged before is written to a tree first and read back after the diff, so the staging made for the
+            // diff leaves no trace (a plain reset would also unstage what the folder's owner had staged). A conflicted index writes no tree: a borrowed
+            // folder is then refused untouched, and an owned one (removed next) goes on.
+            var tree = await git.RunAsync(["write-tree"], worktree, cancellationToken);
+            if (!tree.Ok && !own)
+            {
+                throw new FlightException($"git could not read the index of {worktree}: {tree.Why}; the borrowed folder is left as it is");
+            }
+            var add = await git.RunAsync(["add", "-A"], worktree, cancellationToken);
+            if (!add.Ok)
+            {
+                throw new FlightException($"git could not stage the work of {worktree}: {add.Why}; the folder is left as it is");
+            }
+            var diff = await git.RunAsync(["diff", "--cached", "--binary", $"--output={raw}", baseCommit], worktree, cancellationToken);
+            if (tree.Ok && tree.Output.Trim().Length > 0)
+            {
+                await git.RunAsync(["read-tree", tree.Output.Trim()], worktree, cancellationToken);
+            }
+            if (!diff.Ok || !File.Exists(raw) || new FileInfo(raw).Length == 0)
+            {
+                throw new FlightException($"git made no patch of {worktree}: {(diff.Ok ? "it came out empty" : diff.Why)}; the folder is left as it is");
+            }
+            var header = $"# Patch kept by pilot from the fix worktree of {pr}.\n# PR head: {head}\n# Base commit: {baseCommit}\n# Folder: {worktree}\n# Work: {held.Line}\n# Apply: git checkout {baseCommit}, then git apply --3way <this file>\n\n";
+            await File.WriteAllBytesAsync(patch, [.. System.Text.Encoding.UTF8.GetBytes(header), .. await File.ReadAllBytesAsync(raw, cancellationToken)], cancellationToken);
+            File.Delete(raw);
+            if ((await File.ReadAllBytesAsync(patch, cancellationToken)).Length == 0)
+            {
+                throw new FlightException($"the patch {patch} read back empty; the folder is left as it is");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new FlightException($"the patch could not be written to {patch}: {ex.Message}; the folder is left as it is");
+        }
+        return (patch, baseCommit);
+    }
+
+    /// <summary>How long a kept patch stays in <c>&lt;data&gt;/fix-patches</c> before the next save removes it (pilot #1513); one a PR's row still carries is never removed.</summary>
+    public TimeSpan FixPatchKeep { get; init; } = TimeSpan.FromDays(30);
+
+    private void PruneOldPatches(string root)
+    {
+        try
+        {
+            if (!Directory.Exists(root))
+            {
+                return;
+            }
+            var carried = state.PrReviews().Select(r => r.FixCarriedPatch).Where(p => p is { Length: > 0 }).Select(p => Path.GetFullPath(p!)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var cut = time.GetUtcNow().UtcDateTime - FixPatchKeep;
+            foreach (var file in Directory.EnumerateFiles(root, "*.patch", SearchOption.AllDirectories))
+            {
+                if (File.GetLastWriteTimeUtc(file) < cut && !carried.Contains(Path.GetFullPath(file)))
+                {
+                    File.Delete(file);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A patch that will not go is tried again at the next save; it never stops a save.
+        }
+    }
+
+    /// <summary>Removes the node's own fix worktree after its work is safe in a patch; a folder git will not let go is refused, with why.</summary>
+    private async Task RemoveOwnFixWorktreeAsync(PrReviewRow review, string worktree, CancellationToken cancellationToken)
+    {
+        string? held;
+        try
+        {
+            held = await planes.RemoveAsync(review.ClonePath, worktree, cancellationToken, force: true);
+        }
+        catch (FlightException ex)
+        {
+            held = ex.Message;
+        }
+        if (held is not null)
+        {
+            throw new FlightException($"the patch is written, but {worktree} could not be removed: {held}; the hold stays as it was");
+        }
     }
 }

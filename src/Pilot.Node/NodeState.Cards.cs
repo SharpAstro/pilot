@@ -413,7 +413,7 @@ public sealed partial class NodeState
     /// A card a person dismissed (<c>dismissed</c> or <c>dismissed: why</c>, closed by a client or a session): not one the node closed
     /// itself, whether its stale sweep (<see cref="StaleCards.ClosedBy"/>) or a landing, which say <c>node</c>.
     /// </summary>
-    private static bool IsPersonsDismissal(CardRow card) =>
+    internal static bool IsPersonsDismissal(CardRow card) =>
         card.State == CardState.Closed && card.Outcome is { } outcome && outcome.StartsWith("dismissed", StringComparison.Ordinal)
         && !string.IsNullOrEmpty(card.ClosedBy) && card.ClosedBy != StaleCards.ClosedBy;
 
@@ -652,7 +652,13 @@ public sealed partial class NodeState
     /// that closed with them, as the close unwinds chains (outcome <c>&lt;id&gt; closed: ...</c>, by the node) open again too, since the answer they were closed by never stood, and a Handled
     /// line says so beside the one that said they closed.
     /// </summary>
-    public void ReopenCard(string id)
+    public void ReopenCard(string id) => ReopenCard(id, refusedAnswer: true);
+
+    /// <summary>
+    /// <paramref name="refusedAnswer"/> false opens only the card: no card it closed opens with it and no Handled line says an answer was refused,
+    /// for a card the node reopens for a reason of its own (a hold found again, pilot #1513), where no answer was refused.
+    /// </summary>
+    public void ReopenCard(string id, bool refusedAnswer)
     {
         lock (_gate)
         {
@@ -665,7 +671,10 @@ public sealed partial class NodeState
                 }
                 var now = _time.GetUtcNow();
                 Publish(new CardChangedEvent { Seq = _seq + 1, At = now, Card = card with { State = CardState.Open, Outcome = null, ClosedBy = null, ClosedAt = null, Answering = null } });
-                ReopenCardsAbout(card, now);
+                if (refusedAnswer)
+                {
+                    ReopenCardsAbout(card, now);
+                }
             }
         }
     }

@@ -98,6 +98,9 @@ public sealed class StandingTests
         (await Error(node, Command(Verbs.PushFix, target, lookout, true))).ShouldNotBeNull().ShouldContain("not the watchtower's");
         (await Error(node, Command(Verbs.PushFix, target, worker, true))).ShouldNotBeNull().ShouldContain("not a flight session's");
 
+        (await Error(node, Command(Verbs.KeepFixPatch, target, lookout, true))).ShouldNotBeNull().ShouldContain("not the watchtower's");
+        (await Error(node, Command(Verbs.KeepFixPatch, target, worker, true))).ShouldNotBeNull().ShouldContain("not a flight session's");
+
         // Answering the push choice of an open pr-fix-ended card re-runs its verb as the answerer: refused, the card left open.
         var choices = new[]
         {
