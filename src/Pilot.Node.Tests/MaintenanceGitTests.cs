@@ -383,10 +383,28 @@ public sealed class MaintenanceGitTests : IDisposable
             }, CancellationToken.None);
 
             var watch = Stopwatch.StartNew();
+            var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
             MaintenanceResult? result = null;
             try
             {
-                result = await new MaintenanceGit(MaintenanceGit.Kind.Git, _state, () => [work]).RunAsync(deadline.Token);
+                // The real runner, timed per command, so a run over names the command it was in.
+                MaintenanceProcess.Runner timed = async (file, args, folder, token) =>
+                {
+                    var began = watch.Elapsed.TotalSeconds;
+                    log.Enqueue($"{file} {string.Join(' ', args)} started at {began:0.0} s");
+                    try
+                    {
+                        var outcome = await MaintenanceProcess.RunAsync(file, args, folder, JobPriority.BelowNormal, token);
+                        log.Enqueue($"  ended at {watch.Elapsed.TotalSeconds:0.0} s, exit {outcome.ExitCode}, held-open note: {outcome.Error.Contains(MaintenanceProcess.HeldOpenNote)}");
+                        return outcome;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        log.Enqueue($"  cancelled at {watch.Elapsed.TotalSeconds:0.0} s");
+                        throw;
+                    }
+                };
+                result = await new MaintenanceGit(MaintenanceGit.Kind.Git, _state, () => [work]) { Run = timed }.RunAsync(deadline.Token);
             }
             catch (OperationCanceledException) when (!Ct.IsCancellationRequested)
             {
@@ -398,7 +416,7 @@ public sealed class MaintenanceGitTests : IDisposable
                 await starter.WaitAsync(roundBudget, CancellationToken.None);
             }
 
-            result.ShouldNotBeNull($"round {round}: the git step did not finish within {roundBudget.TotalSeconds:0} s ({Volatile.Read(ref starts)} concurrent children had run, {watch.Elapsed.TotalSeconds:0.0} s)");
+            result.ShouldNotBeNull($"round {round}: the git step did not finish within {roundBudget.TotalSeconds:0} s ({Volatile.Read(ref starts)} concurrent children had run, {watch.Elapsed.TotalSeconds:0.0} s):{Environment.NewLine}{string.Join(Environment.NewLine, log)}");
             result.Untouched.ShouldBeNull($"round {round}");
             Volatile.Read(ref starts).ShouldBeGreaterThan(0, $"round {round} ran no concurrent child");
             Git(work, "rev-parse", "--verify", "HEAD");
