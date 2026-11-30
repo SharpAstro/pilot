@@ -268,7 +268,7 @@ public sealed class WatchtowerTests : IDisposable
     public async Task AWatchtowerHeldStartedEndedAndHeldAgainInTheSameWindowSaysItsSecondWait()
     {
         var resets = Start + TimeSpan.FromHours(3);
-        void Read(double used) => _state.PutUsage(new UsageRow { ReadAt = _time.GetUtcNow(), FiveHour = new UsageWindow { UsedPercent = used, ResetsAt = resets } });
+        void Read(double used) => _state.PutUsage(new UsageRow { ReadAt = _time.GetUtcNow(), FiveHour = new UsageWindow { UsedPercent = used, ResetsAt = resets } }, authoritative: true);
         Read(95);
         await _tower.LookAsync(Ct);
         await _tower.LookAsync(Ct);

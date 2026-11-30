@@ -1165,7 +1165,7 @@ public sealed class ReviewTests2 : ReviewTestsBase
         _legs.Models = new RoleModels(null);
         // One window, one reset, for the whole test: a flicker of the pace under the limit lets the start go, a later round holds it again.
         var resets = DateTimeOffset.UtcNow + TimeSpan.FromHours(1);
-        void Read(double used) => _state.PutUsage(new UsageRow { ReadAt = DateTimeOffset.UtcNow, FiveHour = new UsageWindow { UsedPercent = used, ResetsAt = resets } });
+        void Read(double used) => _state.PutUsage(new UsageRow { ReadAt = DateTimeOffset.UtcNow, FiveHour = new UsageWindow { UsedPercent = used, ResetsAt = resets } }, authoritative: true);
         Read(95);
 
         (await Run(Verbs.OpenPr, Verbs.FlightTarget("TIA11"), "controller")).Error.ShouldBeNull();
