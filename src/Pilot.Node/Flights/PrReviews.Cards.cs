@@ -261,12 +261,14 @@ public sealed partial class PrReviews
     /// </summary>
     private static readonly string[] PrActingCardKinds = [.. ReviewCardKinds, MergeKind, QueueRefusedKind, FixEndedKind, FixerWorkHeldKind, FixHeadMovedKind, PushedUnreviewedKind];
 
+    /// <summary>Closes every <see cref="PrActingCardKinds"/> card of a PR read as merged or closed, naming the state, whether or not its row still names a fixer (pilot #1514).</summary>
+    private void ClosePrActingCardsOfGonePr(PrReviewRow review, string subject, string state_)
+        => state.CloseCardsAbout(subject, $"{review.Repo}#{review.Number} is {state_.ToLowerInvariant()}", PrActingCardKinds);
+
     /// <summary>
     /// Reads GitHub once per PR with a card of theirs open. A PR read as MERGED or CLOSED closes those cards, naming the state, and ends
     /// its review if still open; otherwise the review's cards are closed once the head moved past the reviewed commit.
     /// </summary>
-    private void ClosePrActingCardsOfGonePr(PrReviewRow review, string subject, string state_)
-        => state.CloseCardsAbout(subject, $"{review.Repo}#{review.Number} is {state_.ToLowerInvariant()}", PrActingCardKinds);
 
     private async Task CloseCardsOfOvertakenReviewsAsync(CancellationToken cancellationToken)
     {
