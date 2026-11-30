@@ -246,7 +246,7 @@ public sealed partial class PrReviews
         }
         try
         {
-            await workers.StopAsync(job, SessionEndReasons.Landed, "pr reviews", cancellationToken);
+            await workers.StopAsync(job, SessionEndReasons.PrRoundEnded, "pr reviews", cancellationToken);
         }
         catch (Exception ex) when (ex is FlightException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {

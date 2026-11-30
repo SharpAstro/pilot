@@ -550,6 +550,11 @@ public sealed partial class PrReviews
         {
             throw new FlightException($"{pr} is {read.State.ToLowerInvariant()}, not open");
         }
+        // A PR in the merge queue takes no push (GH006), so no fixer starts on it. Announced: the refusal is logged, never a pr-fix-failed card (pilot #1488).
+        if (await IsQueuedAsync(review, cancellationToken))
+        {
+            throw new AnnouncedFlightException($"no fixer started: {QueuedWhy(pr)}");
+        }
         var branch = read.HeadRef.Length > 0 ? read.HeadRef : throw new FlightException($"gh did not say {pr}'s branch");
         // The review was of review.Head: a fixer on a head the review did not read answers findings that may no longer hold (tianwen#2480/#2483).
         if (read.Head.Length > 0 && review.Head.Length > 0 && !string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase))

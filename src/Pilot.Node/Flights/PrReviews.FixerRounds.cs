@@ -47,6 +47,9 @@ public sealed partial class PrReviews
     /// <summary>The Handled notice of an idle fixer of an approved PR that finished with nothing left and was ended (pilot #1327).</summary>
     public const string FixerFinishedKind = "pr-fixer-finished";
 
+    /// <summary>The Handled line of a fixer ended on a PR that sits in the merge queue: GitHub takes no push to it (GH006), so its commits wait for the PR to land (pilot #1488).</summary>
+    public const string FixQueuedKind = "pr-fix-queued";
+
     /// <summary>The Handled notice of a merged PR's fixer commits that are already on the base, or on the follow-up branch, so no PR was opened (pilot #1327).</summary>
     public const string FixFollowUpSettledKind = "pr-fix-follow-up-settled";
 
@@ -79,6 +82,8 @@ public sealed partial class PrReviews
             {
                 await FollowUpAsync(pr, review, read, cancellationToken);
             }
+            // A card offering a push or a second fixer is of no use once the PR landed: closed, the follow-up's one Handled line stays the only word (pilot #1488).
+            state.CloseCardsAbout(subject, $"{review.Repo}#{review.Number} is {read.State.ToLowerInvariant()}", FixEndedKind, FixerWorkHeldKind);
             await EndFixerAsync(review, cancellationToken);
             return;
         }
@@ -198,6 +203,14 @@ public sealed partial class PrReviews
                 }
                 return;
             }
+            // A PR in the merge queue takes no push (GH006): no resume, no ended card and no Push its commits. The fixer is ended with its worktree kept and one
+            // line says what waits; FollowUpAsync carries the commits to a follow-up PR once the PR lands, and a PR that leaves the queue takes the path below.
+            // Only committed work takes the quiet path: files never committed go to no follow-up PR, so they ring a For-you card instead.
+            if (await IsQueuedAsync(review, cancellationToken))
+            {
+                await EndQueuedFixerAsync(pr, review, read, subject, left, leftWork is { Commits: > 0, Files: 0 } && leftUnread is null, leftWork is { Commits: > 0 }, cancellationToken);
+                return;
+            }
             // Ended on its own with the head unmoved: resumed once per fixer job before any card (pilot #1309). Only a second end, or a resume
             // that could not be delivered, falls through to the card.
             // A fixer a person or the watchtower stopped reads Ended too: waking it would undo the stop, so it goes straight to the card.
@@ -222,6 +235,12 @@ public sealed partial class PrReviews
                     return;
                 }
                 Error.WriteLine($"pr reviews: {pr}'s ended fixer could not be resumed: {refused}");
+            }
+            // A fixer that ends in the seconds before a merge: one fresh read just before the card, and a PR that now reads MERGED takes the merged path
+            // (the follow-up once per worktree, then the end) instead of a card for a commit that can never be pushed (pilot #1488).
+            if (left is not null && await TakeMergedPathAsync(pr, review, cancellationToken))
+            {
+                return;
             }
             if (!await EndFixerAsync(review, cancellationToken, read.Head))
             {
@@ -266,32 +285,6 @@ public sealed partial class PrReviews
                 : $"The answer to its design question was \"{answer}\", but its fixer ended without pushing the fix (head {at}). Fix it starts another fixer with the answer.",
             noCode ? [] : [new CardChoice { Label = FixLabel, Verb = Verbs.FixPr, Target = subject }], link: review.Url);
     }
-
-    /// <summary>
-    /// True when a design answer asks for no change to the code: it names the PR itself ("close it", "close the PR", "this PR is superseded",
-    /// "superseded by #N", "drop the PR") or says to leave things as they are ("leave it as is", "keep main as it is"). "Close the handle in Dispose"
-    /// or "drop the cache layer" are code and do not match. A bare "it" or "this" counts only where it ends the clause ("close it.", "drop it"), or
-    /// where the next words are one of two named tails: "as superseded", "as a duplicate", "as obsolete" or "as answered" (the issue's "close it as
-    /// superseded by #N"), and "or the PR" / "or this pull request" (the brief's "close it or the PR"). Any other words after it keep it code, so
-    /// "close this connection", "close it in the finally block", "close it as soon as the response is read", "close it and reopen on error",
-    /// "drop it and use a plain list" and "drop this cache layer" stay code; "is closed" counts only for the PR ("this PR is closed"), so "before it
-    /// is closed" stays code. The fixer brief's no-change list says the same.
-    /// </summary>
-    internal static bool AsksForNoCode(string answer) => NoCodeAnswer().IsMatch(answer);
-
-    private const string ThePr = @"(?:the|this)\s+(?:pr|pull\s+request)";
-
-    private const string BareIt = @"(?:it|this)(?=\s*(?:[.,;:!]|$)|\s+as\s+(?:superseded|a\s+duplicate|obsolete|answered)\b|\s+or\s+" + ThePr + @"\b)";
-
-    [System.Text.RegularExpressions.GeneratedRegex(
-        @"\b(?:close[ds]?\s+(?:" + ThePr + "|" + BareIt + ")"
-        + @"|" + ThePr + @"\s+(?:is|can\s+be|should\s+be|to\s+be)\s+(?:closed|superseded|dropped|abandoned|withdrawn)"
-        + @"|it\s+is\s+superseded"
-        + @"|supersede[ds]?\s+by\s+(?:#|pr)"
-        + @"|(?:drop|abandon|withdraw)\s+(?:" + ThePr + "|" + BareIt + ")"
-        + @"|(?:leave|keep)\s+(?:it|main|this|things|everything)?\s*(?:as\s+(?:it\s+is|is)|unchanged))\b",
-        System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
-    private static partial System.Text.RegularExpressions.Regex NoCodeAnswer();
 
     /// <summary>What the node says to a fixer that ended its turn with the PR's head unmoved: what is left, then what to do about it.</summary>
     private static string ResumeText(PrReviewRow review, string? left) =>
