@@ -108,6 +108,25 @@ public sealed class StaleRefusedCardTests
         StateOf(command).ShouldBe(CardState.Open);
     }
 
+    [Theory]
+    [InlineData("PIL1410c3")]
+    [InlineData("pil1410c3")]
+    public async Task ARefusedAnswerOnAFlightRelativeCardIsReadAsThatCardNotAsAFlight(string typed)
+    {
+        // PIL1410c3 is a card; LooksLikeCode would read it as no flight at all, and the flight PIL1410 (still flying) must not be what it waits on.
+        var time = new ManualTime(Began);
+        var pressed = CardSeeds.Card("PIL1410c3", Began, CardState.Closed);
+        var state = CardSeeds.State(time, pressed);
+        state.PutFlight(new FlightRow { Code = "PIL1410", Repo = "pilot", RepoPath = @"C:\r", Issue = 1410, Branch = "flight/pil1410", Worktree = @"C:\r", Base = "main", State = FlightState.Flying, CreatedAt = Began });
+        var card = state.RaiseCard(CardBin.Ring, Watchtower.RefusedKind, $"{Verbs.WatchtowerTarget}/refused/answer/{typed}", "The watchtower could not run pilot answer", null);
+
+        var stale = new StaleRefused(state) { Time = time, PrState = (_, _) => Task.FromResult<string?>("OPEN"), StrayGone = _ => false, Tell = (_, _) => Task.CompletedTask };
+        (await stale.CloseAsync(CancellationToken.None)).ShouldBe(1);
+
+        state.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Closed);
+        state.Cards().Single(c => c.Id == card.Id).Outcome.ShouldNotBeNull().ShouldContain("PIL1410c3");
+    }
+
     [Fact]
     public async Task ARefusedAnswerClosesOnceTheCardItPressedIsClosed()
     {

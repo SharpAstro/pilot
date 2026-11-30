@@ -60,7 +60,7 @@ public sealed partial class NodeState
                     // The line is matched by the reason it ends with, never by the caller's detail, which may change per call (an age, a count).
                     var reasonLine = $"Nothing to press: {selfClearing}.";
                     var said = $"{detail}{(detail is { Length: > 0 } ? " " : "")}{reasonLine}";
-                    if (_cards.Values.Where(c => c.Kind == kind && c.Subject == subject).OrderByDescending(c => CardNumber(c.Id)).FirstOrDefault() is
+                    if (_cards.Values.Where(c => c.Kind == kind && c.Subject == subject).OrderByDescending(c => c.At).ThenBy(c => c.Id, Comparer<string>.Create((a, b) => -CardIds.CompareWithinShape(a, b))).FirstOrDefault() is
                         { State: CardState.Closed, ClosedBy: "node" } newest
                         && (newest.Bin == CardBin.Handled && newest.Detail is { } line && line.EndsWith(reasonLine, StringComparison.Ordinal) || newest.Outcome == selfClearing))
                     {
@@ -114,9 +114,6 @@ public sealed partial class NodeState
     /// </summary>
     public Func<string, string, string?, IReadOnlyList<CardChoice>?, bool>? NodePresses { get; set; }
 
-    // A card's number from its id (c12 is 12): the order the node raised them in.
-    private static int CardNumber(string id) => int.TryParse(id.AsSpan(1), out var n) ? n : 0;
-
     private CardRow RaiseCardCore(CardBin bin, string kind, string subject, string title, string? detail, IReadOnlyList<CardChoice>? choices, string? link, string? askedBy, string? why, string? summary, string? attachment, string? attachmentExt, string? cause, string? aboutCard, out bool created)
     {
         created = false;
@@ -160,7 +157,8 @@ public sealed partial class NodeState
                     State = CardState.Closed, Outcome = $"{landedCode} landed already", ClosedBy = "node", ClosedAt = now,
                 };
             }
-            var number = _cards.Count == 0 ? 1 : _cards.Keys.Max(k => int.TryParse(k.AsSpan(1), out var n) ? n : 0) + 1;
+            // The id, minted once: <CODE>c<n> for a card about a flight this node holds, the node-wide c<n> for every other (PIL1486).
+            var id = NextCardId(HeldFlightCodeOf(subject));
             // One PR, one merge card: a pr-ready card replaces an older open merge card of the same subject, however it got there.
             // The cards about a replaced card close once the new card exists (_deferredCloses): a Handled line raised in between would take
             // the id this card is about to take.
@@ -172,7 +170,7 @@ public sealed partial class NodeState
                 {
                     foreach (var older in _cards.Values.Where(c => c.State == CardState.Open && IsMergeKind(c.Kind) && c.Subject == subject).ToList())
                     {
-                        Publish(new CardChangedEvent { Seq = _seq + 1, At = now, Card = older with { State = CardState.Closed, Outcome = $"replaced by c{number}", ClosedBy = "node", ClosedAt = now, Answering = null } });
+                        Publish(new CardChangedEvent { Seq = _seq + 1, At = now, Card = older with { State = CardState.Closed, Outcome = $"replaced by {id}", ClosedBy = "node", ClosedAt = now, Answering = null } });
                     }
                 }
                 finally
@@ -182,7 +180,7 @@ public sealed partial class NodeState
             }
             var card = new CardRow
             {
-                Id = $"c{number}",
+                Id = id,
                 Bin = bin,
                 Kind = kind,
                 Subject = subject,
@@ -217,8 +215,124 @@ public sealed partial class NodeState
         }
     }
 
+    /// <summary>
+    /// The next card id: <paramref name="code"/> null is the node-wide <c>c&lt;n&gt;</c>, else the flight's <c>&lt;code&gt;c&lt;n&gt;</c>. One pass over the
+    /// cards. The node-wide count is one past the highest c&lt;n&gt; among the live cards and the archive's: archiving a flight takes its Handled
+    /// cards out of <c>_cards</c> and can lower the live maximum, so the archive's own highest keeps an id from coming back. A flight's count
+    /// is one past the highest of its number among the live cards, the archive's, and the one a withdrawal of that code named (a withdrawal
+    /// drops every card about the flight and frees the code, so its count would else restart at 1). Under the lock.
+    /// </summary>
+    private string NextCardId(string? code)
+    {
+        var max = 0;
+        foreach (var card in _cards.Values)
+        {
+            var key = card.Id;
+            if (code is null && key.Length > 1 && key[0] == 'c' && int.TryParse(key.AsSpan(1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var plain))
+            {
+                max = Math.Max(max, plain);
+            }
+            else if (code is not null && key.Length > 1 && !(key[0] == 'c' && char.IsAsciiDigit(key[1]))
+                && CardIds.TryParse(key, out var of, out var number) && string.Equals(of, code, StringComparison.OrdinalIgnoreCase))
+            {
+                max = Math.Max(max, number);
+            }
+            if (code is not null && card.Kind == FlightCommander.WithdrawnKind && card.Detail is { } detail
+                && card.Title.StartsWith(code + " withdrawn by ", StringComparison.OrdinalIgnoreCase))
+            {
+                max = Math.Max(max, FlightCommander.WithdrawnRanTo(detail, code));
+            }
+        }
+        var archived = code is null ? Archive?.HighestNodeWideCard() : Archive?.HighestFlightCard(code);
+        return code is null ? CardIds.NodeWide(Math.Max(max, archived ?? 0) + 1) : CardIds.ForFlight(code, Math.Max(max, archived ?? 0) + 1);
+    }
+
+    /// <summary>The highest card id of flight <paramref name="code"/> among the live cards (null when none): what a withdrawal names before it drops them.</summary>
+    public string? HighestFlightCardId(string code)
+    {
+        lock (_gate)
+        {
+            string? best = null;
+            var max = 0;
+            foreach (var card in _cards.Values)
+            {
+                if (CardIds.TryParse(card.Id, out var of, out var number) && of is not null && number > max && string.Equals(of, code, StringComparison.OrdinalIgnoreCase))
+                {
+                    max = number;
+                    best = card.Id;
+                }
+            }
+            return best;
+        }
+    }
+
+    /// <summary>
+    /// The code, written as the node's own flight writes it, of the flight a card with <paramref name="subject"/> is about; null when it is about none
+    /// this node holds (a peer's flight, a typo, node, a session, a hand PR), so the card stays node-wide. Live or archived. Under the lock.
+    /// </summary>
+    private string? HeldFlightCodeOf(string subject)
+    {
+        string? written = null;
+        if (subject.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal))
+        {
+            written = subject[Verbs.FlightTargetPrefix.Length..].Split('/')[0];
+        }
+        else if (subject.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal))
+        {
+            written = CardIds.TryParse(subject[Verbs.CardTargetPrefix.Length..], out var of, out _) ? of : null;
+        }
+        else if (subject.StartsWith(Verbs.PrTargetPrefix, StringComparison.Ordinal))
+        {
+            var rest = subject[Verbs.PrTargetPrefix.Length..];
+            var hash = rest.LastIndexOf('#');
+            if (hash > 0 && int.TryParse(rest.AsSpan(hash + 1), out var pr))
+            {
+                var repo = rest[..hash];
+                return _flights.Values.FirstOrDefault(f => f.PullRequest == pr && string.Equals(PrMarks.RepoOf(f.PullRequestUrl), repo, StringComparison.OrdinalIgnoreCase))?.Code;
+            }
+        }
+        if (string.IsNullOrEmpty(written))
+        {
+            return null;
+        }
+        return _flights.Values.FirstOrDefault(f => string.Equals(f.Code, written, StringComparison.OrdinalIgnoreCase))?.Code
+            ?? (Archive?.Find(written) is { } row ? row.Code : null);
+    }
+
     /// <summary>Cards closed while a raise is still to add its own card: the cards about them close after it (PIL1290). Under the lock.</summary>
     private List<CardRow>? _deferredCloses;
+
+    /// <summary>
+    /// The card a typed id names: the exact id first, else the one card whose id differs only in case (<c>pil1410c3</c> is <c>PIL1410c3</c>,
+    /// as flight codes are read elsewhere). Two cards that differ only in case name none. Null when there is no such card.
+    /// </summary>
+    public CardRow? FindCard(string? id)
+    {
+        if (string.IsNullOrEmpty(id))
+        {
+            return null;
+        }
+        lock (_gate)
+        {
+            if (_cards.TryGetValue(id, out var exact))
+            {
+                return exact;
+            }
+            CardRow? found = null;
+            foreach (var card in _cards.Values)
+            {
+                if (string.Equals(card.Id, id, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (found is not null)
+                    {
+                        return null;
+                    }
+                    found = card;
+                }
+            }
+            return found;
+        }
+    }
 
     /// <summary>True when the card with <paramref name="id"/> is open (PIL1290: what a raise that names a card links to).</summary>
     public bool IsCardOpen(string id)

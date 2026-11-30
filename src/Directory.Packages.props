@@ -48,9 +48,9 @@
     <PackageVersion Include="DIR.Lib" Version="11.108.10851" />
     <PackageVersion Include="DIR.Lib.Debug" Version="11.108.10851" />
     <PackageVersion Include="LAN.Lib" Version="2.4.*" />
-    <!-- The per-user node's socket location, lock, Kestrel hosting, event queue and ring buffer (SharpAstro/Node.Lib), shared with tianwen. -->
-    <PackageVersion Include="Node.Lib" Version="1.3.*" />
-    <PackageVersion Include="Node.Lib.Hosting" Version="1.3.*" />
+    <!-- Pinned to 1.3.261 (NuGet resolves a range to its lowest version, so this does not float): it carries the ended-after-exit read stream (1.3.231) and the process-creation-lock fix NOD7. The per-user node's socket location, lock, Kestrel hosting, event queue and ring buffer (SharpAstro/Node.Lib), shared with tianwen. -->
+    <PackageVersion Include="Node.Lib" Version="[1.3.261,1.4)" />
+    <PackageVersion Include="Node.Lib.Hosting" Version="[1.3.261,1.4)" />
     <PackageVersion Include="SdlVulkan.Renderer" Version="7.123.6281" />
     <PackageVersion Include="SdlVulkan.Renderer.Debug" Version="7.123.6281" />
     <PackageVersion Include="SharpAstro.AppShell" Version="1.7.*" />

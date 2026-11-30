@@ -55,6 +55,19 @@ public sealed class RepeatDetectorTests
         _detector.Look().ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("c12854", "c12854")]
+    [InlineData("PIL1410c3", "PIL1410c3")]
+    [InlineData("TIA1611cc1", "TIA1611cc1")]
+    [InlineData("PIL1410", null)]
+    [InlineData("cx1", null)]
+    [InlineData("flight failed", null)]
+    public void TheSecondCardOfAPairIsReadInEitherShapeAndNothingElseIsACard(string second, string? expected)
+    {
+        var task = CardSeeds.Card("c9", DateTimeOffset.UnixEpoch, detail: $"Twice. [pair: c1 + {second}]");
+        RepeatDetector.SecondCardOf(task).ShouldBe(expected);
+    }
+
     [Fact]
     public void ARoutineKindSetNamesTheFourKinds()
     {
@@ -195,6 +208,25 @@ public sealed class RepeatDetectorTests
         found.Task.Detail.ShouldNotBeNull().ShouldNotContain($"[pair: {cards[0].Id} +");
         _detector.Look().ShouldBeEmpty();
         _state.Cards().Count(c => c.Kind == CardKinds.RepeatTask).ShouldBe(1);
+    }
+
+    /// <summary>
+    /// PIL1486: cards of one flight raised at the same moment are told apart by their count, not by their text, so PIL1c10 is newer than
+    /// PIL1c9 (ordinal order would put it first and pair PIL1c2 with PIL1c9).
+    /// </summary>
+    [Fact]
+    public void SameMomentCardsOfOneFlightPairByTheirCountNotTheirText()
+    {
+        var state = CardSeeds.State(_time,
+            CardSeeds.Card("PIL1c10", Start, CardState.Closed, kind: "pr-red", subject: "flight/PIL1"),
+            CardSeeds.Card("PIL1c2", Start, CardState.Closed, kind: "pr-red", subject: "flight/PIL1"),
+            CardSeeds.Card("PIL1c9", Start, CardState.Closed, kind: "pr-red", subject: "flight/PIL1"));
+        var detector = new RepeatDetector(state, new FailureLedger(), _time);
+
+        var found = detector.Look().ShouldHaveSingleItem();
+
+        found.Second.ShouldBe("PIL1c10");
+        found.Task.Detail.ShouldNotBeNull().ShouldContain("[pair: PIL1c9 + PIL1c10]");
     }
 
     [Fact]

@@ -224,7 +224,7 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
 
     private static CardRow? CardOf(CommandRequest command, NodeState state) =>
         command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal)
-            ? state.Cards().FirstOrDefault(c => c.Id == command.Target[Verbs.CardTargetPrefix.Length..])
+            ? state.FindCard(command.Target[Verbs.CardTargetPrefix.Length..])
             : null;
 
     /// <summary>Why this standing may not send <paramref name="command"/>; null when it may, as far as who it is goes.</summary>

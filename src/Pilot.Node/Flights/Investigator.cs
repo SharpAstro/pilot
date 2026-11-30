@@ -46,7 +46,7 @@ public sealed class InvestigationRun
     /// <summary>The subject's key: a flight code (<c>PIL12</c>), a card id (<c>c2737</c>) or <c>digest</c>.</summary>
     public required string Key { get; init; }
 
-    /// <summary>What the subject is as a target (<c>flight/PIL12</c>, <c>card/c2737</c>, <c>node</c>): where its Handled line and decision go.</summary>
+    /// <summary>What the subject is as a target (<c>flight/PIL12</c>, <c>card/c2737</c> or <c>card/PIL12c3</c>, <c>node</c>): where its Handled line and decision go.</summary>
     public required string Target { get; init; }
 
     /// <summary>The session's name, <c>&lt;machine&gt;-investigate-&lt;subject&gt;</c>.</summary>
@@ -288,8 +288,6 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         }
     }
 
-    private static long IdNumber(string id) => long.TryParse(id.AsSpan().TrimStart('c'), out var n) ? n : 0;
-
     private const string StartedOn = " started on ";
 
     // Reads back the title Begin writes ("An investigator of {key} started on {trigger}"); keep the two in step.
@@ -311,7 +309,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         {
             return;
         }
-        var cards = state.Cards().OrderBy(c => c.At).ThenBy(c => IdNumber(c.Id)).ToArray();
+        var cards = state.Cards().OrderBy(c => c.At).ThenBy(c => c.Id, Comparer<string>.Create(CardIds.CompareWithinShape)).ToArray();
         var newest = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < cards.Length; i++)
         {

@@ -17,7 +17,7 @@ public static partial class StaleCardProposal
     /// <summary>The most ids one answer may propose; a longer list is not one the node believes.</summary>
     public const int MaxProposed = 40;
 
-    [GeneratedRegex(@"^(?:[-*]\s+)?(c\d{1,9})$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?:[-*]\s+)?(" + CardIds.Pattern + @")$", RegexOptions.CultureInvariant)]
     private static partial Regex Id();
 
     /// <summary><paramref name="answer"/> without its resolved section(s), and the card ids it proposed, in order and once each.</summary>
