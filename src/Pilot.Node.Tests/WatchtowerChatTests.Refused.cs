@@ -55,6 +55,21 @@ public sealed partial class WatchtowerChatTests
         _state.Cards(openOnly: true).Single(c => c.Id == card.Id).Title.ShouldBe(Watchtower.RefusedPrefix + "COD70's review found things to fix");
     }
 
+    [Theory]
+    [InlineData("PIL1410c3")]
+    [InlineData("pil1410c3")]
+    public async Task ARefusedAnswerOnAFlightRelativeCardIdIsReadAsThatCard(string typed)
+    {
+        var process = await StreamIdleAsync();
+        process.Emit(ShellCall("f1", $"pilot answer {typed} 1 --why round-3"));
+        process.Emit(ShellResult("f1", AutoModeRefusal, error: true));
+        await UntilAsync(() => _state.Cards(openOnly: true).Single(c => c.Id == FlightCardId).Bin == CardBin.Ring, "the flight card to ring");
+
+        var rung = _state.Cards(openOnly: true).Single(c => c.Id == FlightCardId);
+        rung.Title.ShouldBe(Watchtower.RefusedPrefix + "PIL1410 needs an answer");
+        rung.Detail.ShouldNotBeNull().ShouldStartWith("What to do: press \"Fix it\" yourself.");
+    }
+
     [Fact]
     public async Task ARefusedMcpCallsLineKeepsItsWhyAndTheCardsSubjectIsUnchanged()
     {

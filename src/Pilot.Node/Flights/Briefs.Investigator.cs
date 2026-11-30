@@ -12,7 +12,7 @@ public static partial class Briefs
     /// </summary>
     /// <param name="name">The session's name, <c>&lt;machine&gt;-investigate-&lt;subject&gt;</c>.</param>
     /// <param name="key">The subject's key: a flight code, a card id or <c>digest</c>.</param>
-    /// <param name="target">The subject as a target (<c>flight/PIL12</c>, <c>card/c2737</c>, <c>node</c>).</param>
+    /// <param name="target">The subject as a target (<c>flight/PIL12</c>, <c>card/c2737</c> or <c>card/PIL12c3</c>, <c>node</c>).</param>
     /// <param name="triggers">What started the run, and any trigger that joined it before it started.</param>
     /// <param name="evidence">The cards whole, the repeat task's occurrences, the failure ledger's records, the flight's status lines and job ids.</param>
     /// <param name="run">The pilot command the commands are written with.</param>

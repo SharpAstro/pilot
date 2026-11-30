@@ -41,7 +41,7 @@ public sealed partial class Watchtower
         var rest = OwnWords(call.Groups["rest"].Value);
         var at = TimeZoneInfo.ConvertTime(time.GetUtcNow(), TimeZoneInfo.Local).ToString("HH:mm", CultureInfo.InvariantCulture);
         if (verb == "answer" && AnswerArgs().Match(rest) is { Success: true } answer
-            && state.Cards(openOnly: true).FirstOrDefault(c => c.Id == answer.Groups["card"].Value) is { } card)
+            && state.FindCard(answer.Groups["card"].Value) is { State: CardState.Open } card)
         {
             // The choice by its number or its label, as pilot answer takes it; words that name no button name the buttons there are.
             var choice = answer.Groups["choice"].Value.Trim().Trim('"', '\'');
@@ -212,6 +212,6 @@ public sealed partial class Watchtower
     private static partial Regex SubVerb();
 
     // The card and the choice, by its number or its label (quoted or not), before any option.
-    [GeneratedRegex(@"^\s+(?<card>c\d+)\s+(?<choice>""[^""]*""|'[^']*'|\d+\b|[^-\s][^\r\n]*?)(?=\s+--|\s*$)")]
+    [GeneratedRegex(@"^\s+(?<card>" + CardIds.Pattern + @")(?![A-Za-z0-9])\s+(?<choice>""[^""]*""|'[^']*'|\d+\b|[^-\s][^\r\n]*?)(?=\s+--|\s*$)")]
     private static partial Regex AnswerArgs();
 }

@@ -90,6 +90,38 @@ public sealed class CardAnsweringTests
         dismissed.Error.ShouldNotBeNull().ShouldContain("closed already");
     }
 
+    [Theory]
+    [InlineData(Verbs.Answer)]
+    [InlineData(Verbs.Dismiss)]
+    public async Task AFlightRelativeCardIsFoundByItsIdInEitherCase(string verb)
+    {
+        var journal = CardSeeds.Journal(TimeProvider.System, CardSeeds.Card("PIL1410c3", DateTimeOffset.UtcNow, subject: "flight/PIL1410",
+            choices: [new CardChoice { Label = "Fine", Verb = Verbs.Dismiss, Target = "" }]));
+        await using var node = await NodeHarness.StartAsync(Ct, journal: journal);
+
+        var done = await node.App.Services.GetRequiredService<NodeCommands>().RunAsync(
+            new CommandRequest { Verb = verb, Target = Verbs.CardTarget("pil1410c3"), Args = verb == Verbs.Answer ? ["Fine"] : [], Who = "cli" }, Ct);
+
+        done.Ok.ShouldBeTrue(done.Error);
+        node.State.Cards().Single(c => c.Id == "PIL1410c3").State.ShouldBe(CardState.Closed);
+    }
+
+    [Fact]
+    public async Task AnIdThatNamesNoCardIsStillSaidSoAndOneInTheOtherCaseOfTwoCardsIsAmbiguousSoNamesNone()
+    {
+        var at = DateTimeOffset.UtcNow;
+        var journal = CardSeeds.Journal(TimeProvider.System, CardSeeds.Card("PIL1410c3", at), CardSeeds.Card("pil1410c3", at));
+        await using var node = await NodeHarness.StartAsync(Ct, journal: journal);
+
+        node.State.FindCard("PIL1410c3").ShouldNotBeNull().Id.ShouldBe("PIL1410c3");
+        node.State.FindCard("Pil1410c3").ShouldBeNull();
+        node.State.FindCard("PIL1410c4").ShouldBeNull();
+        var missing = await node.App.Services.GetRequiredService<NodeCommands>().RunAsync(
+            new CommandRequest { Verb = Verbs.Dismiss, Target = Verbs.CardTarget("PIL1410c4"), Who = "cli" }, Ct);
+        missing.Ok.ShouldBeFalse();
+        missing.Error.ShouldNotBeNull().ShouldContain("PIL1410c4");
+    }
+
     // ---- the card's own state, no node around it ----
 
     [Fact]

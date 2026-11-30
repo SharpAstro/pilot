@@ -191,6 +191,31 @@ public sealed class WithdrawFlightTests : LegCommanderTestsBase
         card.Detail.ShouldNotContain("#1 #1");
     }
 
+    /// <summary>
+    /// PIL1486: the real withdrawal names the flight's highest card id in its card, and a flight created again with the freed code reads it
+    /// there and numbers on past it, so the writer and the reader are held to each other.
+    /// </summary>
+    [Fact]
+    public async Task AFlightCreatedAgainWithAWithdrawnOnesCodeNumbersItsCardsPastTheWithdrawnOnesHighest()
+    {
+        await Fresh();
+        _state.RaiseCard(CardBin.Ring, "a", "flight/TIA1", "one");
+        var last = _state.RaiseCard(CardBin.Ring, "b", "flight/TIA1/leg-one", "two");
+        CardIds.TryParse(last.Id, out var of, out var ranTo).ShouldBeTrue();
+        of.ShouldBe("TIA1");
+
+        (await Withdraw("TIA1", "mistake")).Ok.ShouldBeTrue();
+        _state.Cards().ShouldNotContain(c => c.Subject.StartsWith("flight/TIA1", StringComparison.Ordinal));
+        _state.Cards().Single(c => c.Kind == FlightCommander.WithdrawnKind).Detail.ShouldNotBeNull().ShouldEndWith($"Its cards ran to {last.Id}.");
+        (await Fresh()).Code.ShouldBe("TIA1");
+
+        var next = _state.RaiseCard(CardBin.Ring, "c", "flight/TIA1", "three");
+
+        CardIds.TryParse(next.Id, out of, out var n).ShouldBeTrue();
+        of.ShouldBe("TIA1");
+        n.ShouldBeGreaterThan(ranTo);
+    }
+
     [Fact]
     public async Task ADuplicateMadeAnywayRaisesOneCardOfferingToWithdrawTheNewer()
     {

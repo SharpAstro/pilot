@@ -17,6 +17,7 @@ public sealed class PilotLinkTests
     [Theory]
     [InlineData("pilot://card/c1", "c1")]
     [InlineData("pilot://card/c1/", "c1")]
+    [InlineData("pilot://card/PIL1410c3", "PIL1410c3")]
     [InlineData("PILOT://CARD/c%2F9", "c/9")]
     [InlineData("pilot://card/card-42%20x", "card-42 x")]
     public void ACardLinkParsesToItsId(string text, string id)
@@ -27,6 +28,7 @@ public sealed class PilotLinkTests
 
     [Theory]
     [InlineData("pilot:card%2Fc1", "c1")]
+    [InlineData("pilot:card%2FPIL1410c3", "PIL1410c3")]
     [InlineData("PILOT:card%2Fc1", "c1")]
     [InlineData("pilot:card%2Fcard-42%20x%26y", "card-42 x&y")]
     [InlineData("pilot:card%2Fc1/", "c1")]
@@ -201,6 +203,30 @@ public sealed class PilotLinkTests
         chrome.Page.ShouldBe(PilotPage.Home);
         chrome.Notifications.Open.ShouldBeTrue("a card about no PR opens in the For you bar");
         chrome.Cards.Focus.ShouldBe("PIL900");
+    }
+
+    [Fact]
+    public void AFlightRelativeCardIdOpensItsCardInTheForYouBar()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 520);
+        var chrome = Window(renderer);
+        var flightCard = Card("PIL1410c3", Verbs.FlightTarget("PIL1410"), "PIL1410 needs an answer", null);
+        var cards = new Pilot.Ui.CardsScreen([flightCard], []);
+        var screen = Prs(new PullRequestRow
+        {
+            Repo = "SharpAstro/pilot", Number = 1, Title = "t", Url = "https://github.com/SharpAstro/pilot/pull/1", Author = "ada", Kind = PullRequestKind.Draft,
+            Label = "Draft", UpdatedAt = Now, CreatedAt = Now, Head = "x", Base = "main",
+        });
+        Draw(chrome, cards, screen);
+        Draw(chrome, cards, screen);
+        chrome.Show(PilotPage.Home);
+        chrome.Notifications.Open = false;
+
+        Pilot.Ui.PilotLink.TryParse(Contract("PIL1410c3"), out var link).ShouldBeTrue();
+        link.CardId.ShouldBe("PIL1410c3");
+        chrome.OpenCardLink(link).ShouldBeNull();
+        chrome.Notifications.Open.ShouldBeTrue();
+        chrome.Cards.Focus.ShouldBe("PIL1410");
     }
 
     [Fact]

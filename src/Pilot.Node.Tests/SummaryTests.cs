@@ -160,11 +160,11 @@ public sealed class SummaryTests
         records.ShouldContain("[x] Wire the solver in");
         records.ShouldContain("[ ] Add GuiderTests");
         records.ShouldContain("atlas: planned");
-        records.ShouldContain("c1 (ring, pr-ready): TIA1611's PR #63 is ready to merge");
+        records.ShouldContain("TIA1611c1 (ring, pr-ready): TIA1611's PR #63 is ready to merge");
         // The flight's guide leg is still flying, so its Merge is refused by the node and the card says so; the summary reads the card's status.
         records.ShouldContain("Choices: Merge (unavailable)");
-        records.ShouldContain("c2 (ring, leg-stalled): The guide worker went quiet");
-        records.ShouldContain("c3 (ring, pr-ready): DIR7 is asking for a decision");
+        records.ShouldContain("TIA1611c2 (ring, leg-stalled): The guide worker went quiet");
+        records.ShouldContain("DIR7c1 (ring, pr-ready): DIR7 is asking for a decision");
         records.ShouldContain("se1-tia1611-guide (worker, leg guide): waiting on Bash: dotnet test");
         records.ShouldContain("se1-dir7-plan (worker): working");
 
@@ -370,7 +370,7 @@ public sealed class SummaryTests
 
             ## Resolved
             - One line per open card in the records whose cause is gone (its PR merged or closed, its checks green
-              again, its conflict gone, its review given, its flight landed), written as its id alone, such as c12,
+              again, its conflict gone, its review given, its flight landed), written as its id alone, such as c12 or PIL1410c3,
               never a card that waits for the person's decision. The node checks each against what it holds before it
               closes anything. If there is none, write the single word: None
 

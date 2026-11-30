@@ -92,6 +92,26 @@ public sealed class StaleCardTests
     }
 
     [Fact]
+    public void AResolvedSectionMayListFlightRelativeIdsBesideNodeWideOnes()
+    {
+        var (prose, ids) = StaleCardProposal.Split("## Needs you\nNothing.\n\n## Resolved\n- PIL1410c3\n- c2\nTIA1611cc1\n");
+
+        ids.ShouldBe(["PIL1410c3", "c2", "TIA1611cc1"]);
+        prose.ShouldBe("## Needs you\nNothing.");
+    }
+
+    [Theory]
+    [InlineData("PIL1410")]
+    [InlineData("1410c3")]
+    [InlineData("PIL1410c")]
+    public void AResolvedSectionHoldingAFlightCodeThatIsNotACardIdProposesNothing(string said)
+    {
+        var (_, ids) = StaleCardProposal.Split($"## Needs you\nNothing.\n\n## Resolved\n- c1\n- {said}\n");
+
+        ids.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void AResolvedSectionInTheMiddleLeavesTheSectionsAfterIt()
     {
         var (prose, ids) = StaleCardProposal.Split("## Needs you\nNothing.\r\n\r\n## Resolved\r\nc7\r\n\r\n## Where it is\r\nAll quiet.");

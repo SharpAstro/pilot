@@ -241,4 +241,45 @@ public sealed class PrClosedIssueTests : PrFixTestsBase
         Fixers.ShouldBeEmpty();
         (await _reviews.WhyNoFixerAsync(Seven, Row, Ct)).ShouldNotBeNull().ShouldContain("#31");
     }
+
+    /// <summary>
+    /// The PR watch's read answers for a PR it did not find open: no call of its own, as after a node start, when the in-memory
+    /// not-open marks are gone and every review row was read again (DE1, 2026-11-30: ClosingIssuesAsync x238 in one quarter). A read
+    /// made before the review started, or none of the repo, says nothing, and a PR the read lists is looked at as before.
+    /// </summary>
+    [Fact]
+    public async Task APrThePrWatchFoundNotOpenCostsNoCallAndOneItListsIsReadAsBefore()
+    {
+        Looking();
+        var row = await ReviewedWith(31);
+        _github.IssuesClosedOnGitHub.Add(31);
+        PullRequestRow Open(int number) => new()
+        {
+            Repo = "acme/widget", Number = number, Title = "t", Url = $"https://github.com/acme/widget/pull/{number}", Kind = PullRequestKind.Ready, Label = "Ready",
+        };
+        void WatchRead(DateTimeOffset at, string repo, params PullRequestRow[] open) =>
+            _state.PutPullRequests(new PullRequestsRow { Orgs = ["acme"], ReadAt = at, PullRequests = open, RepoReads = [new PullRequestRepoRead(repo, at, "DU1")] });
+
+        // Read after the review started, #7 not among the open ones: nothing asked, nothing flagged.
+        WatchRead(row.StartedAt.AddMinutes(1), "acme/widget", Open(8));
+        await _reviews.SweepAsync(Ct);
+        _github.ClosingIssueReads.GetValueOrDefault(Target).ShouldBe(0);
+        Flags.ShouldBeEmpty();
+
+        // A read of another repo only, or one made before the review started, says nothing of #7: GitHub is asked, and the
+        // open PR whose issue is closed is flagged as before. (Each read lists other PRs, as one the same as the last is not put.)
+        WatchRead(row.StartedAt.AddMinutes(3), "acme/other");
+        await _reviews.SweepAsync(Ct);
+        _github.ClosingIssueReads.GetValueOrDefault(Target).ShouldBe(1);
+        Flags.ShouldHaveSingleItem();
+        WatchRead(row.StartedAt.AddMinutes(-1), "acme/widget", Open(9));
+        await _reviews.SweepAsync(Ct);
+        _github.ClosingIssueReads.GetValueOrDefault(Target).ShouldBe(2);
+
+        // Listed open: read as before, and flagged only once.
+        WatchRead(row.StartedAt.AddMinutes(5), "acme/widget", Open(7));
+        await _reviews.SweepAsync(Ct);
+        _github.ClosingIssueReads.GetValueOrDefault(Target).ShouldBe(3);
+        Flags.ShouldHaveSingleItem();
+    }
 }

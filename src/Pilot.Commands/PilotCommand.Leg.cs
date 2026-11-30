@@ -124,9 +124,9 @@ public static partial class PilotCommand
             var legCommand = new Command("leg", "Legs: plan, remove, start, validate, finish, wait, go around, extend") { Subcommands = { plan, remove, start, validate, finish, wait, goAround, extend } };
 
             // check, artifact
-            var step = Words("step", "The step's number, or the start of its text");
+            var step = Words("step", "The step's number (several numbers tick each at once: 2 3 4), or the start of its text");
             var undo = new Option<bool>("--undo") { Description = "Untick it instead" };
-            var checkCommand = Action(new Command("check", "Tick a step of the leg's checklist") { Arguments = { step }, Options = { undo, leg } },
+            var checkCommand = Action(new Command("check", "Tick steps of the leg's checklist: one or more numbers, or the start of a step's text") { Arguments = { step }, Options = { undo, leg } },
                 (p, client, ct) => OnLeg(p, client, Verbs.Check, _ => p.GetValue(undo) ? [Join(p, step), "undo"] : [Join(p, step)], ct));
 
             var location = Arg("location", "A path or a URL");
