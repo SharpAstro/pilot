@@ -1068,13 +1068,12 @@ shell writes stdout and stderr straight to the log and its exit code to `jobs/<i
 follows the log file for the tail and step, takes the end from the process exit plus the exit file (no file: failed, no
 exit recorded), and stopping the node leaves running jobs alone. Cancel and timeout kill by pid, process tree included.
 
-What each OS does with a node's children when the node ends (PIL1494; Node.Lib's `ContainedProcess` replaced the node's own kill-on-close job, and what holds is what its `ContainmentReport` says, logged as `containment:` lines for each limit not applied):
+What each OS does with a node's children when the node ends (PIL1494; Node.Lib's `ContainedProcess` replaced the node's own kill-on-close job, and what holds is what its `ContainmentReport` says; a check's report is logged as `containment:` lines for each limit not applied, a maintenance step's and a stream session's is not):
 
 - **Windows:** a check (started directly or adopted by `JobRunner`), a maintenance step and a stream session sit in a job object that kills its members when the node's handle closes, a crash included. A graceful stop calls `Release` on a check's hold, so a running check outlives it and the next node adopts it.
-- **Linux:** a check started directly (`ShellCheckRunner`), a maintenance step and a stream session die with the node through `PR_SET_PDEATHSIG`, for the direct child only (its own children are not covered). `Release` cannot clear that there, so a graceful stop does not let such a check finish. A check job the node adopts after launch (`JobRunner`) is held on Windows only, as before; on Linux it runs detached in its own systemd scope and outlives the node.
-- **macOS:** the same as Linux for what the report says is applied; read the `containment:` lines for the rest.
+- **Linux:** a check started directly (`ShellCheckRunner`), a maintenance step and a stream session die with the node through `PR_SET_PDEATHSIG`, for the direct child only (its own children are not covered). `Release` cannot clear that there, so a graceful stop does not let such a check finish. A check job the node adopts after launch (`JobRunner`) is held on Windows and macOS only, as before: on Linux it runs detached in its own systemd scope and outlives the node, and is not contained (no `PR_SET_PDEATHSIG` on a running process, and no extra idle I/O class). A below-normal check or maintenance step on Linux also gets `ionice -c3` from `Background`, a change from the nice-only hold before.
+- **macOS:** there is no `PR_SET_PDEATHSIG`. Node.Lib kills the child itself when the node exits in order; a crash of the node leaves it running. A check the node adopts (`JobRunner`) is held there too, unlike Linux.
 
-Release note: on Linux a check started directly (`ShellCheckRunner`) and a maintenance step now die with the node (`PR_SET_PDEATHSIG`, the direct child only), and a graceful stop cannot release that there; a check job the node adopts after launch (`JobRunner`) is held on Windows only, as before.
 
 While a job runs, its log (the GET above, which the Background tasks page polls) also carries the wrapper's `pid` and
 the process `tree` under it (name, pid, depth), read from the OS every 2 s; the node remembers the descendants it has
