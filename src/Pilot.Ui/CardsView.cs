@@ -420,8 +420,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             return null;
         }
-        return Layout.Builder.HStack([.. found.Select(link => Layout.Builder.Text(link.FlightCode is { } code ? $"{link.Text} → {code}" : link.Text + Followable.Away, 11f, Link)
-                .BgHover(CardHover).Follows(new HitResult.ButtonHit($"{key}:idea:{link.Text}"), _ => OnIdeaLink?.Invoke(link)).Pad(0f, 1f).WAuto())]).WithGap(10f).RowH(18f);
+        return Layout.Builder.WrapH([.. found.Select(link => Layout.Builder.Text(link.FlightCode is { } code ? $"{link.Text} → {code}" : link.Text + Followable.Away, 11f, Link)
+                .BgHover(CardHover).Follows(new HitResult.ButtonHit($"{key}:idea:{link.Text}"), _ => OnIdeaLink?.Invoke(link)).Pad(0f, 1f).WAuto())]).WithGap(10f).WithLineGap(4f).WStar();
     }
 
     /// <summary>The commits a card's text names (<see cref="CardRow.Commits"/>) as a row of links, each opening its commit page (Copy URL on the right-click menu); null when it names none.</summary>
@@ -431,9 +431,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             return null;
         }
-        return Layout.Builder.HStack([.. card.Commits.Select(commit => _links.OnLink(
+        return Layout.Builder.WrapH([.. card.Commits.Select(commit => _links.OnLink(
                 Layout.Builder.Text(commit.Key + Followable.Away, 11f, Link).BgHover(CardHover)
-                    .Follows(new HitResult.ButtonHit($"{key}:commit:{commit.Key}"), _ => OnOpen?.Invoke(commit.Value)).Pad(0f, 1f).WAuto(), commit.Value))]).WithGap(10f).RowH(18f);
+                    .Follows(new HitResult.ButtonHit($"{key}:commit:{commit.Key}"), _ => OnOpen?.Invoke(commit.Value)).Pad(0f, 1f).WAuto(), commit.Value))]).WithGap(10f).WithLineGap(4f).WStar();
     }
 
     /// <summary>Whether the Handled list is open under In play; a click on its line flips it.</summary>
