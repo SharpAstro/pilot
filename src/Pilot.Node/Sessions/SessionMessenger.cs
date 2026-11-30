@@ -90,7 +90,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
                         if (DroppedWhy(held, heldAt) is { } dropped)
                         {
                             // Its first result went out as held, so nothing is completed: one line says it was not acted on (PIL1479).
-                            await log.WriteLineAsync($"say: who={held.Who} from=node target={held.Target} way=none dropped: {held.Target} {dropped} since the say was held");
+                            await log.WriteLineAsync($"say: who={held.Who} from=node target={held.Target} way=none dropped: {held.Target} {dropped}");
                             await log.FlushAsync(CancellationToken.None);
                             continue;
                         }
@@ -118,13 +118,15 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         {
             return null;
         }
-        if (Flights.WindDown.Why(state, ledger, row) is { } why)
+        var entry = ledger?.Find([row.SessionId, row.Id, .. row.EarlierSessionIds ?? []]);
+        if (Flights.WindDown.Why(state, entry, row) is { } why)
         {
-            return why;
+            // It may have been wound down already when the say was held; the line does not claim when.
+            return $"is wound down ({why})";
         }
-        return ledger?.Find([row.SessionId, row.Id, .. row.EarlierSessionIds ?? []]) is { EndedAt: { } at, EndReason: { } reason, EndedBy: { } by }
-            && at >= heldAt && by != "claude" && reason != SessionEndReasons.DesignerIdle
-            ? reason
+        return entry is { EndedAt: { } at, EndReason: { } reason, EndedBy: { } by }
+            && at >= heldAt && by != SessionLedger.ClaudeEnded && reason != SessionEndReasons.DesignerIdle
+            ? $"was stopped since the say was held ({reason})"
             : null;
     }
 

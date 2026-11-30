@@ -1938,7 +1938,7 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
             }
             else if (gone is not null && Ledger?.Find([gone.SessionId, gone.Id, .. gone.EarlierSessionIds ?? []]) is { EndedAt: not null } entry)
             {
-                outcome += entry.EndedBy == "claude"
+                outcome += entry.EndedBy == SessionLedger.ClaudeEnded
                     ? ": it finished by itself"
                     : $": stopped by {entry.EndedBy}" + (string.IsNullOrEmpty(entry.EndReason) ? "" : $" ({entry.EndReason})");
             }
@@ -2080,7 +2080,7 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
 
     private bool NodeIsEnding(SessionRow row, DateTimeOffset now)
     {
-        if (Ledger?.Find([row.SessionId, row.Id, .. row.EarlierSessionIds ?? []]) is { EndedAt: { } endedAt, EndedBy: not "claude" } && now - endedAt < StopGrace)
+        if (Ledger?.Find([row.SessionId, row.Id, .. row.EarlierSessionIds ?? []]) is { EndedAt: { } endedAt, EndedBy: not SessionLedger.ClaudeEnded } && now - endedAt < StopGrace)
         {
             return true;
         }

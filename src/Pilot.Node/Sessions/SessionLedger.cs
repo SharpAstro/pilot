@@ -138,6 +138,9 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
     }
 
     /// <summary>The entry of the session known by one of <paramref name="ids"/> (job, row or session ids), else null.</summary>
+    /// <summary>The <c>EndedBy</c> of a session that finished or crashed on its own: Claude Code ended it, not the node or a person.</summary>
+    public const string ClaudeEnded = "claude";
+
     public SessionLedgerEntry? Find(IEnumerable<string> ids)
     {
         lock (_lock)
@@ -226,7 +229,7 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
             if (ended && !resumedOn && next.EndReason is null)
             {
                 var at = endedAt ?? _time.GetUtcNow();
-                next = next with { EndedAt = at, EndReason = row.State == SessionState.Failed ? SessionEndReasons.Crashed : SessionEndReasons.Finished, EndedBy = "claude", WallSeconds = Wall(next, at) };
+                next = next with { EndedAt = at, EndReason = row.State == SessionState.Failed ? SessionEndReasons.Crashed : SessionEndReasons.Finished, EndedBy = ClaudeEnded, WallSeconds = Wall(next, at) };
             }
             else if (!ended && next.EndReason is not null && row.State is SessionState.Working or SessionState.Waiting)
             {

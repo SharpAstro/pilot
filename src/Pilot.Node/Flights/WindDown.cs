@@ -5,19 +5,22 @@ namespace Pilot.Node.Flights;
 
 /// <summary>
 /// Whether a session has outlived its purpose: its flight landed, or the node stopped it for a land or merge. The node's resumes,
-/// nudges and compactions skip such a session, and the sweep rings for one still running. The messenger checks a held say again when the limit ends and refuses the node's own
-/// resume of a wound-down session.
+/// nudges and compactions skip such a session, and the sweep rings for one still running. The messenger checks a held say again
+/// when the limit ends and refuses the node's own resume of a wound-down session.
 /// </summary>
 public static class WindDown
 {
     /// <summary>Why <paramref name="row"/> is wound down, or null when it is not.</summary>
-    public static string? Why(NodeState state, SessionLedger? ledger, SessionRow row)
+    public static string? Why(NodeState state, SessionLedger? ledger, SessionRow row) => Why(state, ledger?.Find([row.SessionId, row.Id, .. row.EarlierSessionIds ?? []]), row);
+
+    /// <summary>Why <paramref name="row"/> is wound down, given its ledger <paramref name="entry"/> already looked up, or null when it is not.</summary>
+    public static string? Why(NodeState state, SessionLedgerEntry? entry, SessionRow row)
     {
         if (row.Flight is { } code && state.Flights().FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.Ordinal)) is { State: FlightState.Landed })
         {
             return $"{code} has landed";
         }
-        if (ledger?.Find([row.SessionId, row.Id, .. row.EarlierSessionIds ?? []]) is { EndReason: SessionEndReasons.Landed or SessionEndReasons.Merged or SessionEndReasons.Planned } entry)
+        if (entry is { EndReason: SessionEndReasons.Landed or SessionEndReasons.Merged or SessionEndReasons.Planned })
         {
             return entry.EndReason;
         }

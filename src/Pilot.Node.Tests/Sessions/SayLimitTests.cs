@@ -164,7 +164,11 @@ public sealed class SayLimitTests : IDisposable
 
         _delivery.Resumes.ShouldBeEmpty();
         _delivery.Relays.ShouldBeEmpty();
-        _log.ToString().Split((char)10).Count(l => l.Contains("way=none dropped:", StringComparison.Ordinal)).ShouldBe(1);
+        var dropped = _log.ToString().Split((char)10).Where(l => l.Contains("way=none dropped:", StringComparison.Ordinal)).ToArray();
+        var line = dropped.ShouldHaveSingleItem();
+        line.ShouldContain("session/b2c3d4e5");
+        line.ShouldContain("stopped by a person: done with it");
+        line.ShouldContain("since the say was held");
     }
 
     [Fact]
@@ -197,5 +201,41 @@ public sealed class SayLimitTests : IDisposable
 
         owner.Ok.ShouldBeTrue(owner.Error);
         _delivery.Resumes.ShouldHaveSingleItem().Text.ShouldContain("are you there");
+    }
+
+    [Fact]
+    public async Task TheNodeDoesNotResumeASessionOfALandedFlightButAnOwnersSayStillDoes()
+    {
+        _state.PutFlight(new FlightRow
+        {
+            Code = "PIL5", Repo = "pilot", RepoPath = "/r", Issue = 5, Title = "t", Branch = "flight/pil5", Worktree = "/nowhere/pil5", Base = "main",
+            State = FlightState.Landed, CreatedAt = _time.GetUtcNow(), LandedAt = _time.GetUtcNow(), ReviewRounds = [],
+        });
+        await IdleReviewerAsync();
+        _state.Sessions().Single(s => s.Id == "b2c3d4e5").Flight.ShouldBe("PIL5");
+
+        var node = await _messenger.SayAsync(Say(LegWatch.Who, "wake up"), Ct);
+
+        node.Ok.ShouldBeFalse();
+        node.Error.ShouldNotBeNull().ShouldContain("PIL5 has landed");
+        _delivery.Resumes.ShouldBeEmpty();
+
+        var owner = await _messenger.SayAsync(Say("gui", "are you there"), Ct);
+
+        owner.Ok.ShouldBeTrue(owner.Error);
+        _delivery.Resumes.ShouldHaveSingleItem().Text.ShouldContain("are you there");
+    }
+
+    [Fact]
+    public async Task TheNodeDoesNotCompactAWoundDownSession()
+    {
+        await IdleReviewerAsync();
+        _ledger.Stopped([AgentRows.SessionB, "b2c3d4e5"], SessionEndReasons.Merged, LegWatch.Who);
+
+        var result = await _messenger.CompactAsync(new CommandRequest { Verb = Verbs.Compact, Target = Verbs.SessionTarget("b2c3d4e5"), Args = [], Who = LegWatch.Who }, Ct);
+
+        result.Ok.ShouldBeFalse();
+        result.Error.ShouldNotBeNull().ShouldContain("the node does not wake a wound-down session");
+        _delivery.Resumes.ShouldBeEmpty();
     }
 }
