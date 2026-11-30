@@ -251,10 +251,11 @@ public sealed partial class PrReviews
             var current = Of(pr) ?? review;
             if (current.FixHeldKey == key && current.FixHeldCard is { } cardId && state.Cards().FirstOrDefault(c => c.Id == cardId) is { } earlier)
             {
-                // The same work at the same head, found again: the earlier card says it, once (pilot #1513). A dismissal stays.
-                if (earlier.State != CardState.Open && earlier.Outcome?.StartsWith("dismissed", StringComparison.OrdinalIgnoreCase) != true)
+                // The same work at the same head, found again: the earlier card says it, once (pilot #1513). A person's dismissal stays; the node's
+                // own stale-sweep close does not, and the reopening is no refused answer, so no card it closed opens with it.
+                if (earlier.State != CardState.Open && !NodeState.IsPersonsDismissal(earlier))
                 {
-                    state.ReopenCard(cardId);
+                    state.ReopenCard(cardId, refusedAnswer: false);
                     state.PutWordsOnCard(cardId, "node", "the same hold",
                         $"{cardId} held {pr} for this same work at this same head, and the review or press since did not change the folder {worktree}, so this card is open again instead of a second one. {(unreadable ? "See to the folder by hand, then Review the PR again." : $"{KeepPatchLabel} clears it.")}", null);
                 }
@@ -518,19 +519,27 @@ public sealed partial class PrReviews
         var stamp = time.GetUtcNow().UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture);
         var patch = Path.Combine(folder, $"{pr.Name}-{pr.Number}-{CommitRefs.Short(baseCommit)}-{stamp}.patch");
         var raw = patch + ".diff";
+        PruneOldPatches(Path.GetDirectoryName(folder)!);
         try
         {
             Directory.CreateDirectory(folder);
+            // The index is the folder's own: what it staged before is written to a tree first and read back after the diff, so the staging made for the
+            // diff leaves no trace (a plain reset would also unstage what the folder's owner had staged). A conflicted index writes no tree: a borrowed
+            // folder is then refused untouched, and an owned one (removed next) goes on.
+            var tree = await git.RunAsync(["write-tree"], worktree, cancellationToken);
+            if (!tree.Ok && !own)
+            {
+                throw new FlightException($"git could not read the index of {worktree}: {tree.Why}; the borrowed folder is left as it is");
+            }
             var add = await git.RunAsync(["add", "-A"], worktree, cancellationToken);
             if (!add.Ok)
             {
                 throw new FlightException($"git could not stage the work of {worktree}: {add.Why}; the folder is left as it is");
             }
             var diff = await git.RunAsync(["diff", "--cached", "--binary", $"--output={raw}", baseCommit], worktree, cancellationToken);
-            if (!own)
+            if (tree.Ok && tree.Output.Trim().Length > 0)
             {
-                // A borrowed folder is left as it was found: the staging made for the diff is undone (the files themselves are not touched).
-                await git.RunAsync(["reset", "-q"], worktree, cancellationToken);
+                await git.RunAsync(["read-tree", tree.Output.Trim()], worktree, cancellationToken);
             }
             if (!diff.Ok || !File.Exists(raw) || new FileInfo(raw).Length == 0)
             {
@@ -549,6 +558,33 @@ public sealed partial class PrReviews
             throw new FlightException($"the patch could not be written to {patch}: {ex.Message}; the folder is left as it is");
         }
         return (patch, baseCommit);
+    }
+
+    /// <summary>How long a kept patch stays in <c>&lt;data&gt;/fix-patches</c> before the next save removes it (pilot #1513); one a PR's row still carries is never removed.</summary>
+    public TimeSpan FixPatchKeep { get; init; } = TimeSpan.FromDays(30);
+
+    private void PruneOldPatches(string root)
+    {
+        try
+        {
+            if (!Directory.Exists(root))
+            {
+                return;
+            }
+            var carried = state.PrReviews().Select(r => r.FixCarriedPatch).Where(p => p is { Length: > 0 }).Select(p => Path.GetFullPath(p!)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var cut = time.GetUtcNow().UtcDateTime - FixPatchKeep;
+            foreach (var file in Directory.EnumerateFiles(root, "*.patch", SearchOption.AllDirectories))
+            {
+                if (File.GetLastWriteTimeUtc(file) < cut && !carried.Contains(Path.GetFullPath(file)))
+                {
+                    File.Delete(file);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A patch that will not go is tried again at the next save; it never stops a save.
+        }
     }
 
     /// <summary>Removes the node's own fix worktree after its work is safe in a patch; a folder git will not let go is refused, with why.</summary>

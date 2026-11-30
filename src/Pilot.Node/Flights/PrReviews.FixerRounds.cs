@@ -109,6 +109,7 @@ public sealed partial class PrReviews
                 var fixerName = review.Fixer;
                 (string Patch, string Base)? saved = null;
                 string? notSaved = null;
+                string? notRemoved = null;
                 var (leftover, unreadLeft) = await ReadWorkPastAsync(movedTree, review.Head, cancellationToken);
                 if (unreadLeft is null && leftover is { } toSave)
                 {
@@ -116,28 +117,43 @@ public sealed partial class PrReviews
                     try
                     {
                         saved = await SaveWorkPatchAsync(pr, movedTree, review.Head, toSave, own, cancellationToken);
-                        if (own)
-                        {
-                            await RemoveOwnFixWorktreeAsync(review, movedTree, cancellationToken);
-                        }
-                        review = review with { FixWorktree = null, FixWorktreeBorrowed = null, FixLeftWorktree = null, FixHeldCard = null, FixHeldKey = null };
-                        if (Of(pr) is { } current)
-                        {
-                            state.PutPrReview(current with { FixWorktree = null, FixWorktreeBorrowed = null, FixLeftWorktree = null, FixHeldCard = null, FixHeldKey = null });
-                        }
                     }
                     catch (FlightException ex)
                     {
                         notSaved = ex.Message;
-                        saved = null;
+                    }
+                    if (saved is not null)
+                    {
+                        // The patch exists from here: a folder that will not go leaves the patch saved and carried, and the card says both.
+                        try
+                        {
+                            if (own)
+                            {
+                                await RemoveOwnFixWorktreeAsync(review, movedTree, cancellationToken);
+                            }
+                            review = review with { FixWorktree = null, FixWorktreeBorrowed = null, FixLeftWorktree = null, FixHeldCard = null, FixHeldKey = null };
+                            if (Of(pr) is { } current)
+                            {
+                                state.PutPrReview(current with { FixWorktree = null, FixWorktreeBorrowed = null, FixLeftWorktree = null, FixHeldCard = null, FixHeldKey = null });
+                            }
+                        }
+                        catch (FlightException ex)
+                        {
+                            notRemoved = ex.Message;
+                        }
                     }
                 }
-                var kept = !await EndFixerAsync(review, cancellationToken, saved is null ? read.Head : null);
+                var kept = !await EndFixerAsync(review, cancellationToken, saved is null || notRemoved is not null ? read.Head : null);
                 string patchWords;
-                if (saved is { } made)
+                if (saved is { } made && notRemoved is not null)
                 {
                     RecordCarriedPatch(pr, made.Patch, made.Base);
-                    patchWords = $"What it committed or left uncommitted ({leftover!.Line}) is saved as the patch {made.Patch}, made on {CommitRefs.Short(made.Base)}, and its worktree is gone: the PR is not held for it, and its next fixer is told of the patch.";
+                    patchWords = $"What it committed or left uncommitted ({leftover!.Line}) is saved as the patch {made.Patch}, made on {CommitRefs.Short(made.Base)}, and its next fixer is told of the patch, but its worktree could not be removed ({LegCommander.OneLine(notRemoved)}), so the work is still in it and the hold rings about it.";
+                }
+                else if (saved is { } madeGone)
+                {
+                    RecordCarriedPatch(pr, madeGone.Patch, madeGone.Base);
+                    patchWords = $"What it committed or left uncommitted ({leftover!.Line}) is saved as the patch {madeGone.Patch}, made on {CommitRefs.Short(madeGone.Base)}, and its worktree is gone: the PR is not held for it, and its next fixer is told of the patch.";
                 }
                 else
                 {
