@@ -443,7 +443,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
     private const string Restarting = "the node is restarting (or not running): try again in a moment";
 
     /// <summary>The command a tool call runs, with the arguments <see cref="PilotCommand.InvokeAsync"/> takes: a test's stand-in sees what the real command would get, the session's own folder and id among them.</summary>
-    internal delegate Task<int> ToolInvoker(string[] args, string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool console, CancellationToken cancellationToken, bool? agent = null, string? sessionId = null, RichOutput? rich = null, string? requestId = null, TimeSpan? commandTimeout = null, PictureSink? pictures = null, TimeSpan? nodeWait = null, TimeProvider? nodeClock = null);
+    internal delegate Task<int> ToolInvoker(string[] args, string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool console, CancellationToken cancellationToken, bool? agent = null, string? sessionId = null, RichOutput? rich = null, string? requestId = null, TimeSpan? commandTimeout = null, PictureSink? pictures = null, TimeSpan? nodeWait = null, TimeProvider? nodeClock = null, NodeWaitSink? waiting = null);
 
     internal ToolInvoker? Invoker { get; set; }
 
@@ -495,6 +495,8 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
         }
         var output = new StringWriter();
         var error = new StringWriter();
+        // The node wait's "waiting for it" line, kept apart from the command's stderr (#1470).
+        var waited = new StringWriter();
         var (target, here, unknown) = named is null ? await ResolvedAsync(cancellationToken) : await ResolvedNamedAsync(named, cancellationToken);
         if (unknown is not null)
         {
@@ -505,9 +507,12 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
         List<(byte[] Bytes, string Mime, string Line)> pictures = [];
         // One call path, with or without a test's stand-in: the arguments below are the ones the real command gets.
         var exit = await (Invoker ?? PilotCommand.InvokeAsync)([.. NodeArgs(target, here), .. args], cwd, output, error, Who, bySession: true, console: false, cancellationToken, agent: true, sessionId: sessionId,
-            pictures: (mime, bytes, line) => { pictures.Add((bytes, mime, line)); return Task.CompletedTask; }, nodeWait: _nodeWait.Budget);
-        // A success leaves its stderr out: the node wait's "waiting for it" line there is no failure once the call went through (#1470).
-        var said = (exit == 0 ? output.ToString() : output.ToString() + error.ToString()).TrimEnd();
+            pictures: (mime, bytes, line) => { pictures.Add((bytes, mime, line)); return Task.CompletedTask; }, nodeWait: _nodeWait.Budget,
+            waiting: line => waited.WriteLineAsync(line));
+        // The command's stderr is always part of the result: a command can exit 0 and still say on stderr why something did not happen
+        // (gui_overlaps when the node refused the card). The wait line is not: once the call went through it says nothing, and on a
+        // failure it goes where stderr would have had it, ahead of the command's own error, to say how long the call waited.
+        var said = (exit == 0 ? output.ToString() + error.ToString() : output.ToString() + waited.ToString() + error.ToString()).TrimEnd();
         if (exit == 3)
         {
             // The CLI's "no node answers": for a server that stays up, the node is coming back, not to be started by hand.

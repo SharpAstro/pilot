@@ -5,6 +5,13 @@ using System.Text.Json;
 namespace Pilot.Commands;
 
 /// <summary>
+/// Where a command says it is waiting for a node that refuses the connect (<see cref="NodeWait"/>), apart from its stderr: null writes the
+/// line to the command's error writer, as the CLI shows it; the MCP server collects it, so a call that went through does not carry it and
+/// one that failed still says how long it waited, while the command's own stderr stays in the result either way (#1470).
+/// </summary>
+internal delegate Task NodeWaitSink(string line);
+
+/// <summary>
 /// The wait a command makes for a node that is not there yet (pilot #1470): a node restarting or swapping itself for an update is
 /// down for seconds, and a command sent in that gap used to fail with "no node answers". A refused connect (the request never
 /// left) is tried again with a short backoff until the node answers or the budget ends; a drop in the middle of a request is not,
@@ -60,9 +67,10 @@ internal sealed class NodeWait(TimeSpan budget, TimeSpan? restartBudget = null, 
     /// reason starting <c>restart</c> or <c>update swap</c> with its end time, and its successor's start replaces that record with one that has
     /// no reason. Null when the record says anything else (a plain stop, a signal), has no reason (a successor is up or the node vanished),
     /// is too old, or cannot be read.
-    /// The record is looked for beside the socket only, where a node started with defaults keeps both. Where they part (the socket under
-    /// <c>$XDG_RUNTIME_DIR</c> and the data under <c>$XDG_DATA_HOME</c>, or a node run with <c>--data</c> apart from <c>--node-socket</c>) no
-    /// record is found, so a restart is not seen and the wait stays at the plain budget.
+    /// The record is looked for beside the socket only. On Windows a node started with defaults keeps both in <c>%LOCALAPPDATA%\pilot2</c>, so
+    /// it is found there. Where they part (on Linux by default, the socket under <c>$XDG_RUNTIME_DIR/pilot2</c> and the data under
+    /// <c>$XDG_DATA_HOME/pilot2</c>; anywhere a node is run with <c>--data</c> apart from <c>--node-socket</c>) no record is found, so a restart is
+    /// not seen and the wait stays at the plain budget.
     /// </summary>
     public static string? RestartOnRecord(string socketPath, DateTimeOffset now)
     {

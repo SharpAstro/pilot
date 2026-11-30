@@ -28,6 +28,8 @@ public static partial class PilotCommand
         private readonly TimeSpan deadline;
         // How long a refused connect is waited on (a node restarting); the command's own deadline counts from the attempt that is answered.
         private readonly NodeWait nodeWait;
+        // Where the wait's "waiting for it" line goes: the error writer, unless the host keeps it apart (the MCP server does).
+        private readonly Func<string, Task> waitingSaid;
         // This machine's node socket as given (--node-socket), where a command sent to another node names its sender. Set by the
         // action that runs, and read by every command group's Send, so it is held here and never copied.
         private string? hereSocket;
@@ -37,10 +39,11 @@ public static partial class PilotCommand
         // The flight's code: the flight commands and the leg commands add this one argument to each of theirs.
         private readonly Argument<string> code = new("code") { Description = "The flight's code, as TIA1611" };
 
-        public BuildContext(string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool? agent, string? sessionId, RichOutput? rich, string? requestId, TimeSpan? commandTimeout, PictureSink? pictures = null, TimeSpan? nodeWait = null, TimeProvider? nodeClock = null)
+        public BuildContext(string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool? agent, string? sessionId, RichOutput? rich, string? requestId, TimeSpan? commandTimeout, PictureSink? pictures = null, TimeSpan? nodeWait = null, TimeProvider? nodeClock = null, NodeWaitSink? waiting = null)
         {
             this.pictures = pictures;
             this.nodeWait = new NodeWait(nodeWait ?? NodeWait.DefaultBudget, time: nodeClock);
+            waitingSaid = waiting is null ? line => error.WriteLineAsync(line) : line => waiting(line);
             this.cwd = cwd;
             this.output = output;
             this.error = error;
@@ -91,8 +94,7 @@ public static partial class PilotCommand
                 try
                 {
                     // A refused connect is waited on with the same request id; the deadline of each attempt counts from its own start.
-                    return await nodeWait.RunAsync(client.SocketPath, client.IsRemote, token => run(parseResult, client, token),
-                        line => error.WriteLineAsync(line), ct);
+                    return await nodeWait.RunAsync(client.SocketPath, client.IsRemote, token => run(parseResult, client, token), waitingSaid, ct);
                 }
                 catch (UsageException ex)
                 {

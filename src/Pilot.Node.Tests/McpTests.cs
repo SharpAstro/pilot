@@ -627,7 +627,8 @@ public sealed class McpTests : IAsyncLifetime
             second.SocketPath.ShouldBe(socket);
             var status = Result(await output.NextAsync());
             status.IsError.ShouldBeFalse();
-            // The wait's own line goes to stderr, which a successful call leaves out: it reads as no failure.
+            // The wait's own line goes to its own sink, which a successful call leaves out: it reads as no failure (stderr stays; see
+            // ASuccessKeepsItsStderrButNotTheWaitLineAndAFailureKeepsBoth).
             status.Text.ShouldNotContain("waiting for it");
             (await output.NextAsync()).GetProperty("result").GetProperty("contents")[0].GetProperty("text").GetString().ShouldBe("[]");
             running.IsCompleted.ShouldBeFalse();
@@ -646,6 +647,44 @@ public sealed class McpTests : IAsyncLifetime
                 await second.DisposeAsync();
             }
         }
+    }
+
+    /// <summary>
+    /// A command that exits 0 and says something on stderr (gui_overlaps when the node refused its card) keeps that line in the result, while
+    /// the node wait's "waiting for it" line goes through its own sink and is left out of a call that went through (#1470). A call that fails
+    /// after waiting still says it waited, ahead of the command's own error.
+    /// </summary>
+    [Fact]
+    public async Task ASuccessKeepsItsStderrButNotTheWaitLineAndAFailureKeepsBoth()
+    {
+        const string wait = "pilot: no node answers on there.sock; waiting for it (up to 60 s)";
+        var server = Server();
+        server.Invoker = async (args, _, output, error, _, _, _, _, _, _, _, _, _, _, _, _, waiting) =>
+        {
+            waiting.ShouldNotBeNull();
+            await waiting(wait);
+            if (args.Contains("overlaps"))
+            {
+                await output.WriteLineAsync("1 visits; 3 faults found; 0 cards raised, 0 already open");
+                await error.WriteLineAsync("pilot: the node refused the card for the Fleet page");
+                return 0;
+            }
+            await error.WriteLineAsync("pilot: no node answers on there.sock (refused)");
+            return 3;
+        };
+        var replies = await Serve(server, Initialize, Call(2, "gui_overlaps", "{}"), Call(3, "status", "{}"));
+
+        var swept = Result(replies.Single(r => r.TryGetProperty("id", out var id) && id.GetInt32() == 2));
+        swept.IsError.ShouldBeFalse();
+        swept.Text.ShouldContain("0 cards raised");
+        swept.Text.ShouldContain("the node refused the card for the Fleet page");
+        swept.Text.ShouldNotContain("waiting for it");
+
+        var failed = Result(replies.Single(r => r.TryGetProperty("id", out var id) && id.GetInt32() == 3));
+        failed.IsError.ShouldBeTrue();
+        failed.Text.ShouldContain(Restarting);
+        failed.Text.ShouldContain("waiting for it (up to 60 s)");
+        failed.Text.IndexOf("waiting for it", StringComparison.Ordinal).ShouldBeLessThan(failed.Text.IndexOf("(refused)", StringComparison.Ordinal));
     }
 
     [Fact]
