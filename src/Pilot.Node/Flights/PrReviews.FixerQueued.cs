@@ -20,6 +20,34 @@ public sealed partial class PrReviews
         }
     }
 
+    /// <summary>
+    /// One fresh read of the PR just before a pr-fix-ended card for a fixer that left commits. When it now reads MERGED the merged path runs (the follow-up
+    /// once per worktree, the cards of a push or a second fixer closed, the fixer ended) and this returns true; a failed read is no merge (pilot #1488).
+    /// </summary>
+    private async Task<bool> TakeMergedPathAsync(PrRef pr, PrReviewRow review, CancellationToken cancellationToken)
+    {
+        PullRequest again;
+        try
+        {
+            again = await github.PullRequestOfAsync(review.Repo, review.Number, cancellationToken);
+        }
+        catch (FlightException)
+        {
+            return false;
+        }
+        if (!string.Equals(again.State, "MERGED", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        if (review.FixWorktree is not null && _followedUp.TryAdd($"{review.Repo}#{review.Number}:{review.FixWorktree}", 0))
+        {
+            await FollowUpAsync(pr, review, again, cancellationToken);
+        }
+        state.CloseCardsAbout(Verbs.PrTarget(review.Repo, review.Number), $"{review.Repo}#{review.Number} is merged", FixEndedKind, FixerWorkHeldKind);
+        await EndFixerAsync(review, cancellationToken);
+        return true;
+    }
+
     /// <summary>The words of a push or a start refused because the PR is in the merge queue.</summary>
     private static string QueuedWhy(PrRef pr) =>
         $"{pr} is in the merge queue and GitHub takes no push to it until it lands or leaves the queue";

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Pilot.Commands;
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 using Pilot.Node.Sessions;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
@@ -173,6 +174,24 @@ public sealed class SessionLedgerTests : IDisposable
         row.EndReason.ShouldBe(SessionEndReasons.Landed);
         row.EndedAt.ShouldBe(Start.AddMinutes(20));
         _ledger.Find(["a1b2c3d4"])!.EndedBy.ShouldBe("land");
+    }
+
+    [Fact]
+    public async Task APrReviewersOrFixersStopByTheNodeRecordsThePrRoundEndedReasonNotALand()
+    {
+        Launch(AgentRows.SessionA, "PIL5 node", SessionStartReasons.PrFix);
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionA, "PIL5 node", "working", pid: 1, status: "busy"));
+        await _tracker.PollAsync(Ct);
+
+        _ledger.Stopped([AgentRows.SessionA], SessionEndReasons.PrRoundEnded, "pr reviews");
+        _agents.Json = "[]";
+        await _tracker.PollAsync(Ct);
+
+        var entry = _ledger.Find(["a1b2c3d4"]).ShouldNotBeNull();
+        entry.EndReason.ShouldBe(SessionEndReasons.PrRoundEnded);
+        entry.EndReason.ShouldNotBe(SessionEndReasons.Landed);
+        // Read as a land is: wound down, so nothing compacts or resumes it.
+        WindDown.Why(_state, entry, new SessionRow { Id = "a1b2c3d4", Name = "PIL5 node" }).ShouldBe(SessionEndReasons.PrRoundEnded);
     }
 
     [Fact]

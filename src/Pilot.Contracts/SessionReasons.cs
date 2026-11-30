@@ -29,6 +29,8 @@ public static class SessionEndReasons
     public const string Finished = "finished";
     public const string Landed = "stopped on land";
     public const string Merged = "stopped on merge";
+    /// <summary>The node ended a PR's reviewer or fixer because its round was over (the PR read merged or closed, the review was answered): not a flight landing, so a fixer's end never reads as a land (pilot #1488). Read as <see cref="Landed"/> is: wound down, never compacted, a stop on purpose.</summary>
+    public const string PrRoundEnded = "stopped when its PR round ended";
     /// <summary>A flight withdrawn as a mistake (PIL1111): its sessions end with it, its plane and branch go.</summary>
     public const string Withdrawn = "stopped on withdraw";
     public const string Watchtower = "stopped by the watchtower";

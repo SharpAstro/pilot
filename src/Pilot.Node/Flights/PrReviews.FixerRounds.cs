@@ -82,6 +82,8 @@ public sealed partial class PrReviews
             {
                 await FollowUpAsync(pr, review, read, cancellationToken);
             }
+            // A card offering a push or a second fixer is of no use once the PR landed: closed, the follow-up's one Handled line stays the only word (pilot #1488).
+            state.CloseCardsAbout(subject, $"{review.Repo}#{review.Number} is {read.State.ToLowerInvariant()}", FixEndedKind, FixerWorkHeldKind);
             await EndFixerAsync(review, cancellationToken);
             return;
         }
@@ -232,6 +234,12 @@ public sealed partial class PrReviews
                     return;
                 }
                 Error.WriteLine($"pr reviews: {pr}'s ended fixer could not be resumed: {refused}");
+            }
+            // A fixer that ends in the seconds before a merge: one fresh read just before the card, and a PR that now reads MERGED takes the merged path
+            // (the follow-up once per worktree, then the end) instead of a card for a commit that can never be pushed (pilot #1488).
+            if (left is not null && await TakeMergedPathAsync(pr, review, cancellationToken))
+            {
+                return;
             }
             if (!await EndFixerAsync(review, cancellationToken, read.Head))
             {

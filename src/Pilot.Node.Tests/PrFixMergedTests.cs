@@ -1,0 +1,84 @@
+using Pilot.Contracts;
+using Pilot.Node.Flights;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Node.Tests;
+
+/// <summary>
+/// Once a PR landed, nothing about its fixer offers a push or a second fixer (pilot #1488; pilot#1487, where a fixer ended three seconds before the
+/// merge and rang 'ended without a push' for a commit that could never be pushed). The follow-up's one Handled line is the only word left.
+/// </summary>
+public sealed class PrFixMergedTests : PrFixTestsBase
+{
+    private string Origin => Path.Combine(_root, "github", "widget.git");
+
+    private string FixerCommits()
+    {
+        File.WriteAllText(Path.Combine(FixWorktree, "fixed.txt"), "fixed\n");
+        PrOrigins.Git(FixWorktree, "add", ".");
+        PrOrigins.Git(FixWorktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "the fix");
+        return PrOrigins.Git(FixWorktree, "rev-parse", "HEAD");
+    }
+
+    /// <summary>The fake gh creates the follow-up PR 71 as GitHub would, once CreateAsync is called.</summary>
+    private void CreatingMakesPr71(string tip, Action<string>? also = null)
+    {
+        _github.OnCall = call =>
+        {
+            if (call == nameof(IGitHub.CreateAsync))
+            {
+                PrOrigins.Git(Origin, "update-ref", "refs/pull/71/head", tip);
+                _github.Prs["acme/widget#71"] = Pr("acme/widget", 71, tip, "ada") with { HeadRef = "feature/seven-followup-7" };
+            }
+            also?.Invoke(call);
+            return Task.CompletedTask;
+        };
+    }
+
+    private IEnumerable<CardRow> Cards(string kind) => _state.Cards().Where(c => c.Kind == kind);
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ASweepThatReadsThePrMergedClosesItsFixEndedAndHeldCardsAndLeavesOnlyTheFollowUpLine()
+    {
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        var tip = FixerCommits();
+        CreatingMakesPr71(tip);
+        var subject = Verbs.PrTarget("acme", "widget", 7);
+        _state.RaiseCard(CardBin.ForYou, PrReviews.FixEndedKind, subject, "acme/widget#7: the fixer ended without a push", "left a commit",
+            [new CardChoice { Label = "Push its commits", Verb = Verbs.PushFix, Target = subject }]);
+        _state.RaiseCard(CardBin.ForYou, PrReviews.FixerWorkHeldKind, subject, "acme/widget#7 is held: its fixer left work not pushed", "held");
+        _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { State = "MERGED" };
+
+        await _reviews.SweepAsync(Ct);
+
+        Cards(PrReviews.FixEndedKind).ShouldAllBe(c => c.State == CardState.Closed);
+        Cards(PrReviews.FixerWorkHeldKind).ShouldAllBe(c => c.State == CardState.Closed);
+        Cards(PrReviews.FixFollowUpKind).ShouldHaveSingleItem().Bin.ShouldBe(CardBin.Handled);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AFixerThatEndsWithACommitWhileTheFirstReadSaysOpenAndTheReReadSaysMergedRingsNoFixEndedCardAndFollowsUp()
+    {
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        var tip = FixerCommits();
+        _state.PutSession(FixerSession(SessionState.Ended));
+        // GitHub says OPEN on the sweep's first read of the PR and MERGED on every read after it.
+        var reads = 0;
+        CreatingMakesPr71(tip, call =>
+        {
+            if (call == nameof(IGitHub.PullRequestOfAsync) && Interlocked.Increment(ref reads) > 1)
+            {
+                _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { State = "MERGED" };
+            }
+        });
+
+        await _reviews.SweepAsync(Ct);
+
+        Cards(PrReviews.FixEndedKind).ShouldBeEmpty();
+        Cards(PrReviews.FixFollowUpKind).ShouldHaveSingleItem().Bin.ShouldBe(CardBin.Handled);
+        _github.Created.ShouldHaveSingleItem();
+    }
+}
