@@ -177,6 +177,13 @@ public sealed partial class PrReviews
         }
         var subject = Verbs.PrTarget(review.Repo, review.Number);
         var (found, unread) = await ReadWorkPastAsync(worktree, read.Head, cancellationToken);
+        // A PR in the merge queue takes no push (GH006): the work is pushed from nowhere and no card rings; the hold is logged only. It goes to a follow-up PR
+        // once the PR lands, or takes the usual path below once the PR leaves the queue (pilot #1488). Asked only when the folder holds something.
+        // Only committed work waits quietly: uncommitted files, or a folder git cannot read, fall through to the card below.
+        if (unread is null && found is { Commits: > 0, Files: 0 } && read.State.Equals("OPEN", StringComparison.OrdinalIgnoreCase) && await IsQueuedAsync(review, cancellationToken))
+        {
+            return Held($"{QueuedWhy(pr)}, so its fixer's work in {worktree} is not pushed until then");
+        }
         if (unread is not null)
         {
             // A folder git could not read all of may hold work (commits only its HEAD points to): nothing is pushed from it, and the PR is held, with
@@ -193,6 +200,12 @@ public sealed partial class PrReviews
         if (work.Commits > 0 && read.HeadRef.Length > 0 && !read.Fork)
         {
             var cause = await PushWorktreeAndReviewAsync(pr, review, read, worktree, work, cancellationToken);
+            // GitHub can queue the PR between the read and the push: that refusal is the queue's, not a held card. GH006 is any protected-branch refusal,
+            // so a fresh read of the queue confirms it; a PR not queued takes the usual card with the refusal named.
+            if (cause is not null && IsQueueRefusal(cause) && await IsQueuedAsync(review, cancellationToken))
+            {
+                return Held($"{QueuedWhy(pr)} (its push was refused: {LegCommander.OneLine(cause)}), so its fixer's work in {worktree} is not pushed until then");
+            }
             return cause is null
                 ? Held($"its fixer's work in {worktree} was pushed ({work.Line}); the moved head gets a fresh review")
                 : Ring(why, cause);
@@ -301,6 +314,10 @@ public sealed partial class PrReviews
         {
             throw new FlightException($"{pr}'s branch is on a fork, so the node cannot push to it");
         }
+        if (await IsQueuedAsync(review, cancellationToken))
+        {
+            throw new FlightException($"{QueuedWhy(pr)}: nothing is pushed to it now, and its fixer's commits go to a follow-up PR once it lands");
+        }
         var worktree = FixWorktreeOf(review, null) ?? throw new FlightException($"{pr} has no kept fix worktree on disk to push from");
         var work = await WorkPastAsync(worktree, read.Head, cancellationToken);
         if (work is not { Commits: > 0 })
@@ -313,6 +330,11 @@ public sealed partial class PrReviews
             throw new FlightException($"{pr}'s head {CommitRefs.Short(read.Head)} is not an ancestor of the HEAD in {worktree}: the head moved, so a plain push would be refused. The work stays in {worktree}: bring the PR head into it by hand (git fetch origin, then git merge origin/{read.HeadRef} there), then Fix it or Push its commits");
         }
         var cause = await PushWorktreeAndReviewAsync(pr, review, read, worktree, work, cancellationToken);
-        return cause is null ? $"pushed {work.Line} from {worktree}; the moved head gets a review" : throw new FlightException(cause);
+        if (cause is null)
+        {
+            return $"pushed {work.Line} from {worktree}; the moved head gets a review";
+        }
+        // GH006 is any protected-branch refusal: only a fresh read that finds the PR queued names the queue as its cause.
+        throw IsQueueRefusal(cause) && await IsQueuedAsync(review, cancellationToken) ? new FlightException($"{QueuedWhy(pr)}: {cause}") : new FlightException(cause);
     }
 }

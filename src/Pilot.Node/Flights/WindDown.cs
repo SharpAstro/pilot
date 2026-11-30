@@ -20,7 +20,7 @@ public static class WindDown
         {
             return $"{code} has landed";
         }
-        if (entry is { EndReason: SessionEndReasons.Landed or SessionEndReasons.Merged or SessionEndReasons.Planned })
+        if (entry is { EndReason: SessionEndReasons.Landed or SessionEndReasons.Merged or SessionEndReasons.PrRoundEnded or SessionEndReasons.Planned })
         {
             return entry.EndReason;
         }
