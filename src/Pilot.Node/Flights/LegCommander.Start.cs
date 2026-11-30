@@ -21,6 +21,20 @@ public sealed partial class LegCommander
             throw new FlightException(refused.Why);
         }
 
+        // The 5-hour start gate holds every start the node or a session it started asks for (#1505), as it holds the sweep's: the
+        // watchtower answering a planned card's Start must not start a worker the gate is holding. The same key, limit and words as the
+        // sweep's own step, so the card is said once per window across both, and `anyway` gets no node session past it. A held start
+        // takes no merge back (it sits before TakeMergeBackAsync). The person's start, by hand or at their word, goes on over a spent
+        // window, and only the week rings.
+        Gate.RingWeek(Models.WeekLimit);
+        if (!IsPersonsStart(flight, command))
+        {
+            if (Gate.HoldBecause($"{Verbs.StartLeg} {Verbs.LegTarget(flight.Code, leg.Name)}", Models.StartLimitFor(flight.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(flight.Code), $"{flight.Code} waits to start {leg.Name}", Models.WeekPaceFor(flight.Repo)) is { } held)
+            {
+                throw new FlightException($"{Gate.HeldAnswer(held)}; the node starts {flight.Code}/{leg.Name} by itself once the gate lets it");
+            }
+        }
+
         // A new leg on a flight whose merge is armed or queued takes the merge back first, a refusal refusing the start.
         await TakeMergeBackAsync(flight, Verbs.StartLeg, $"{leg.Name} started", cancellationToken);
         // The lock was let go for GitHub: the leg is read again, as it is now, so one that moved meanwhile is refused here.
@@ -30,8 +44,6 @@ public sealed partial class LegCommander
             throw new FlightException($"{flight.Code}/{leg.Name} moved while its merge was taken back ({leg.State.ToString().ToLowerInvariant()}); start it again");
         }
 
-        // A person's start, or the sweep's once the 5-hour window allows it: the week only rings.
-        Gate.RingWeek(Models.WeekLimit);
         var anyway = (command.Args ?? []).Contains("anyway", StringComparer.OrdinalIgnoreCase);
         var earlier = legs.Any(l => l.Order < leg.Order);
         if (leg.Hold is { } hold)
@@ -60,6 +72,43 @@ public sealed partial class LegCommander
             await StopQuietly(validating, cancellationToken);
         }
         StartWorker(flight, leg, legs);
+    }
+
+    /// <summary>
+    /// Whether a start-leg is the person's for the 5-hour start gate (#1505): a command carrying their word
+    /// (<see cref="CommandRequest.PersonsWord"/>), or any sender that is not the node's own. Not the person's: the node, this node's
+    /// watchtower, a session row of a node role (or one with a start reason), and, before a session's first poll, the names the node
+    /// gives its sessions (investigators, fixers, designers, the flight's planner, reviewer, workers, validators and tickers). cli, gui, mcp, a LAN grant and a
+    /// hand-started ad-hoc session are the person's. Separate from <see cref="IsPerson"/>, whose rules are the review loop's.
+    /// </summary>
+    private bool IsPersonsStart(FlightRow flight, CommandRequest command)
+    {
+        if (command.PersonsWord is not null)
+        {
+            return true;
+        }
+        var who = command.Who;
+        if (string.IsNullOrWhiteSpace(who))
+        {
+            return true;
+        }
+        if (who == "node" || IsWatchtower(who) || Pilot.Node.Sessions.SessionRoles.IsInvestigatorName(who) || Pilot.Node.Sessions.SessionRoles.IsFixerName(who) || Pilot.Node.Sessions.SessionRoles.IsDesignerName(who))
+        {
+            return false;
+        }
+        if (state.Sessions().Any(s => string.Equals(s.Name, who, StringComparison.Ordinal)
+            && (s.StartReason is not null || s.Role is SessionRole.Watchtower or SessionRole.Worker or SessionRole.Reviewer or SessionRole.Planner or SessionRole.Fixer or SessionRole.Designer or SessionRole.Investigator)))
+        {
+            return false;
+        }
+        return string.Equals(who, ReviewerName(flight), StringComparison.Ordinal) is false
+            && string.Equals(who, PlannerName(flight), StringComparison.Ordinal) is false
+            && !string.Equals(who, flight.Review?.Reviewer, StringComparison.Ordinal)
+            && !state.Legs(flight.Code).Any(l => string.Equals(who, WorkerName(flight, l), StringComparison.Ordinal)
+                || string.Equals(who, ValidatorName(flight, l), StringComparison.Ordinal)
+                || string.Equals(who, l.Worker, StringComparison.Ordinal)
+                || string.Equals(who, l.Validator, StringComparison.Ordinal)
+                || string.Equals(who, TickerName(flight, l), StringComparison.Ordinal));
     }
 
     /// <summary>The Handled line the node writes when it starts a leg's ticking pass in place of ringing for a go-around.</summary>
