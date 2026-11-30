@@ -23,6 +23,7 @@ public sealed class SayLimitTests : IDisposable
     private readonly SynchronizedLog _log = new SynchronizedLog();
     private readonly SessionMessenger _messenger;
     private readonly SessionTracker _tracker;
+    private readonly SessionLedger _ledger;
 
     public SayLimitTests()
     {
@@ -30,7 +31,8 @@ public sealed class SayLimitTests : IDisposable
         _outage = new TurnOutage(_state);
         _tracker = new SessionTracker(_state, _agents, _profile.Options(), () => false, _time, NullLogger<SessionTracker>.Instance);
         _delivery = new FakeSessionDelivery(_agents);
-        _messenger = new SessionMessenger(_state, _tracker, _delivery, _log) { Outage = _outage, Clock = _time };
+        _ledger = new SessionLedger(null, _time);
+        _messenger = new SessionMessenger(_state, _tracker, _delivery, _log, ledger: _ledger) { Outage = _outage, Clock = _time };
     }
 
     public void Dispose() => _profile.Dispose();
@@ -120,5 +122,123 @@ public sealed class SayLimitTests : IDisposable
         ex.Message.ShouldContain("usage limit");
         ex.Message.ShouldContain($"{until.ToLocalTime():HH:mm}");
         touched.ShouldBeFalse();
+    }
+
+    private async Task IdleReviewerAsync()
+    {
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "pil5-say-rev", "done", pid: 4343, status: "idle", cwd: Cwd));
+        _delivery.ListingAfterStop = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "pil5-say-rev", "done", cwd: Cwd));
+        await _tracker.PollAsync(Ct);
+        _ledger.Started("b2c3d4e5", "pil5-say-rev", SessionRoles.Resolve("pil5-say-rev", background: true), SessionStartReasons.FlightReview, "opus");
+    }
+
+    private async Task HeldThenStoppedAsync(string reason, string by)
+    {
+        await IdleReviewerAsync();
+        var until = OpenLimit();
+        var held = await _messenger.SayAsync(Say(LegWatch.Who, "Finish now"), Ct);
+        held.Waiting.ShouldNotBeNull();
+        _time.Advance(TimeSpan.FromSeconds(14));
+        _ledger.Stopped([AgentRows.SessionB, "b2c3d4e5"], reason, by);
+
+        PassReset(until);
+        await _messenger.HeldDelivery;
+    }
+
+    [Fact]
+    public async Task ASayHeldToASessionThenStoppedOnMergeIsDroppedAtTheReset()
+    {
+        await HeldThenStoppedAsync(SessionEndReasons.Merged, LegWatch.Who);
+
+        _delivery.Resumes.ShouldBeEmpty();
+        _delivery.Relays.ShouldBeEmpty();
+        var dropped = _log.ToString().Split((char)10).Where(l => l.Contains("way=none dropped:", StringComparison.Ordinal)).ToArray();
+        dropped.ShouldHaveSingleItem().ShouldContain("stopped on merge");
+        dropped[0].ShouldContain("session/b2c3d4e5");
+    }
+
+    [Fact]
+    public async Task ASayHeldToASessionAPersonStoppedSinceIsDroppedAtTheReset()
+    {
+        await HeldThenStoppedAsync($"{SessionEndReasons.Person}: done with it", "person");
+
+        _delivery.Resumes.ShouldBeEmpty();
+        _delivery.Relays.ShouldBeEmpty();
+        var dropped = _log.ToString().Split((char)10).Where(l => l.Contains("way=none dropped:", StringComparison.Ordinal)).ToArray();
+        var line = dropped.ShouldHaveSingleItem();
+        line.ShouldContain("session/b2c3d4e5");
+        line.ShouldContain("stopped by a person: done with it");
+        line.ShouldContain("since the say was held");
+    }
+
+    [Fact]
+    public async Task ASayHeldToAnIdleSessionNobodyStoppedIsStillResumedAtTheReset()
+    {
+        await IdleReviewerAsync();
+        var until = OpenLimit();
+        (await _messenger.SayAsync(Say(LegWatch.Who, "keep going"), Ct)).Waiting.ShouldNotBeNull();
+
+        PassReset(until);
+        await _messenger.HeldDelivery;
+
+        _delivery.Resumes.ShouldHaveSingleItem().Text.ShouldContain("keep going");
+        _log.ToString().ShouldNotContain("dropped:");
+    }
+
+    [Fact]
+    public async Task TheNodeDoesNotResumeAWoundDownSessionButAnOwnersSayStillDoes()
+    {
+        await IdleReviewerAsync();
+        _ledger.Stopped([AgentRows.SessionB, "b2c3d4e5"], SessionEndReasons.Merged, LegWatch.Who);
+
+        var node = await _messenger.SayAsync(Say(LegWatch.Who, "wake up"), Ct);
+
+        node.Ok.ShouldBeFalse();
+        node.Error.ShouldNotBeNull().ShouldContain("the node does not wake a wound-down session");
+        _delivery.Resumes.ShouldBeEmpty();
+
+        var owner = await _messenger.SayAsync(Say("gui", "are you there"), Ct);
+
+        owner.Ok.ShouldBeTrue(owner.Error);
+        _delivery.Resumes.ShouldHaveSingleItem().Text.ShouldContain("are you there");
+    }
+
+    [Fact]
+    public async Task TheNodeDoesNotResumeASessionOfALandedFlightButAnOwnersSayStillDoes()
+    {
+        _state.PutFlight(new FlightRow
+        {
+            Code = "PIL5", Repo = "pilot", RepoPath = "/r", Issue = 5, Title = "t", Branch = "flight/pil5", Worktree = "/nowhere/pil5", Base = "main",
+            State = FlightState.Landed, CreatedAt = _time.GetUtcNow(), LandedAt = _time.GetUtcNow(), ReviewRounds = [],
+        });
+        // The flight reviewer's name carries the flight, so the session keeps it once the flight landed.
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "de1-pil5-review", "done", pid: 4343, status: "idle", cwd: Cwd));
+        _delivery.ListingAfterStop = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "de1-pil5-review", "done", cwd: Cwd));
+        await _tracker.PollAsync(Ct);
+        _state.Sessions().Single(s => s.Id == "b2c3d4e5").Flight.ShouldBe("PIL5");
+
+        var node = await _messenger.SayAsync(Say(LegWatch.Who, "wake up"), Ct);
+
+        node.Ok.ShouldBeFalse();
+        node.Error.ShouldNotBeNull().ShouldContain("PIL5 has landed");
+        _delivery.Resumes.ShouldBeEmpty();
+
+        var owner = await _messenger.SayAsync(Say("gui", "are you there"), Ct);
+
+        owner.Ok.ShouldBeTrue(owner.Error);
+        _delivery.Resumes.ShouldHaveSingleItem().Text.ShouldContain("are you there");
+    }
+
+    [Fact]
+    public async Task TheNodeDoesNotCompactAWoundDownSession()
+    {
+        await IdleReviewerAsync();
+        _ledger.Stopped([AgentRows.SessionB, "b2c3d4e5"], SessionEndReasons.Merged, LegWatch.Who);
+
+        var result = await _messenger.CompactAsync(new CommandRequest { Verb = Verbs.Compact, Target = Verbs.SessionTarget("b2c3d4e5"), Args = [], Who = LegWatch.Who }, Ct);
+
+        result.Ok.ShouldBeFalse();
+        result.Error.ShouldNotBeNull().ShouldContain("the node does not wake a wound-down session");
+        _delivery.Resumes.ShouldBeEmpty();
     }
 }
