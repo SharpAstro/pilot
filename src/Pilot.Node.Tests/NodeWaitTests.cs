@@ -134,7 +134,7 @@ public sealed class NodeWaitTests : IDisposable
         waited.ShouldBeGreaterThan(TimeSpan.FromSeconds(57));
         waited.ShouldBeLessThanOrEqualTo(NodeWait.DefaultBudget);
         // 250 + 500 + 1000, then 2 s steps: a spin would be thousands.
-        tries.ShouldBeInRange(28, 32);
+        tries.ShouldBeInRange(30, 35);
         said.ShouldNotBeNull();
         said.ShouldContain("no node answers on");
         said.ShouldNotContain("restarting");

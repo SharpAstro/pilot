@@ -767,7 +767,7 @@ public sealed class CliTests : IAsyncLifetime
         var sending = Pilot(plane, "leg", "validate", "go", "--leg", "TIA1470/render", "files", "and", "types", "all", "there");
         _node = await NodeHarness.StartAsync(Ct, git: _repos.Git, folder: folder);
 
-        var (exit, output, error) = await sending.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        var (exit, output, error) = await sending.WaitAsync(TimeSpan.FromSeconds(20), Ct);
         exit.ShouldBe(0, output + error);
         error.ShouldContain("waiting for it");
         _node.State.Legs("TIA1470").Single(l => l.Name == "render").Validation.ShouldBe(LegValidation.Go);
