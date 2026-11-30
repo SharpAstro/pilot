@@ -12,8 +12,22 @@ namespace Pilot.Node.Tests;
 /// </summary>
 public sealed class PlannedLegCapTests : LegCommanderTestsBase
 {
-    private async Task Plan(string name) =>
-        (await Leg(Verbs.PlanLeg, "flight/TIA1", $"name={name}", $"goal=Do the {name} part", "done-when=Its tests pass")).Ok.ShouldBeTrue();
+    // The flight's own planner session: the tests' default sender ("tests") is a person to IsPerson, who owes no card (PIL1493).
+    private Task Plan(string name) => PlanAs("du1-tia1-plan", name);
+
+    private async Task PlanAs(string who, string name) =>
+        (await _legs.RunAsync(new CommandRequest
+        {
+            Verb = Verbs.PlanLeg, Target = "flight/TIA1", Who = who,
+            Args = [$"name={name}", $"goal=Do the {name} part", "done-when=Its tests pass"],
+        }, Ct)).Ok.ShouldBeTrue();
+
+    private async Task PastThePlan()
+    {
+        await FlightWithTwoLegs();
+        (await Leg(Verbs.Planned, "flight/TIA1", "two legs")).Ok.ShouldBeTrue();
+        await Plan("extra");
+    }
 
     private IEnumerable<CardRow> CapCards() => _state.Cards(openOnly: true).Where(c => c.Kind == LegCommander.LegCapKind);
 
@@ -91,5 +105,47 @@ public sealed class PlannedLegCapTests : LegCommanderTestsBase
         CapCards().ShouldHaveSingleItem().Title.ShouldBe("TIA1: 5 legs, 2 planned (3 extra)");
         await Plan("another");
         CapCards().ShouldHaveSingleItem().Title.ShouldBe("TIA1: 5 legs, 2 planned (3 extra)");
+    }
+
+    [Theory]
+    [InlineData("cli")]
+    [InlineData("tests")]
+    public async Task ALegThePersonPlansPastThePlanRaisesOnlyAHandledLine(string who)
+    {
+        await PastThePlan();
+
+        await PlanAs(who, "another");
+
+        _state.Legs("TIA1").Select(l => l.Name).ShouldBe(["parser", "render", "extra", "another"]);
+        CapCards().ShouldBeEmpty();
+        var line = _state.Cards(openOnly: false).Single(c => c.Kind == LegCommander.LegCapKind);
+        (line.Bin, line.Title).ShouldBe((CardBin.Handled, $"TIA1: {who} planned another past the plan"));
+    }
+
+    [Theory]
+    [InlineData("du1-tia1-parser")]
+    [InlineData("du1-tia1-review")]
+    [InlineData("du1-tia1-plan")]
+    [InlineData("du1-watchtower")]
+    [InlineData("node")]
+    public async Task ALegAWorkerReviewerPlannerOrTheNodePlansStillRaisesTheForYouCard(string who)
+    {
+        await PastThePlan();
+
+        await PlanAs(who, "another");
+
+        CapCards().ShouldHaveSingleItem().Bin.ShouldBe(CardBin.ForYou);
+    }
+
+    [Fact]
+    public async Task RemovingTheLegACapCardNamesClosesTheCard()
+    {
+        await PastThePlan();
+        await Plan("another");
+        CapCards().ShouldHaveSingleItem();
+
+        (await Leg(Verbs.RemoveLeg, Verbs.LegTarget("TIA1", "another"))).Ok.ShouldBeTrue();
+
+        CapCards().ShouldBeEmpty();
     }
 }

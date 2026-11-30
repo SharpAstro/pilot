@@ -193,7 +193,7 @@ public sealed partial class LegCommander
         });
         if (known is null)
         {
-            RaiseLegCapCard(flight, name, legs.Length + 1);
+            RaiseLegCapCard(flight, name, legs.Length + 1, command.Who);
         }
     }
 
@@ -211,7 +211,7 @@ public sealed partial class LegCommander
     /// owner. The leg is planned all the same; the card says so and offers to take it out. A flight with no recorded plan has no cap;
     /// that includes one a fold cleared, from the fold until its plan is said (pilot #1453).
     /// </summary>
-    private void RaiseLegCapCard(FlightRow flight, string leg, int count)
+    private void RaiseLegCapCard(FlightRow flight, string leg, int count, string? who)
     {
         if (state.Flights().FirstOrDefault(f => f.Code == flight.Code)?.PlannedLegs is not { } planned || count <= planned + ExtraLegsFree)
         {
@@ -225,12 +225,29 @@ public sealed partial class LegCommander
                 $"{leg} makes the review's notes, one of at most {MaxReviewNotesLegs} review-notes legs a flight is given, so it is not an extra leg to ask about.");
             return;
         }
+        // PIL1493: a leg the person (or their own controller session) plans past the plan is their decision already, so no question is owed.
+        if (PlannedByPerson(flight, who))
+        {
+            state.CloseCardsAbout(subject, "a further leg was planned", LegCapKind);
+            state.RaiseCard(CardBin.Handled, LegCapKind, subject, $"{flight.Code}: {who} planned {leg} past the plan",
+                $"{who} planned {leg}, which makes {count} legs where the plan said {planned}. The person has decided, so no question is owed.");
+            return;
+        }
         state.CloseCardsAbout(subject, "a further leg was planned", LegCapKind);
         state.RaiseCard(CardBin.ForYou, LegCapKind, subject,
             $"{flight.Code}: {count} legs, {planned} planned ({count - planned} extra)",
             $"The plan said {planned} {(planned == 1 ? "leg" : "legs")} and {leg} makes it {count}: more than {ExtraLegsFree} extra. {leg} is planned and flies in its turn; Remove it takes it out, or leave it if the issue needs it.",
             [new CardChoice { Label = $"Remove {leg}", Verb = Verbs.RemoveLeg, Target = Verbs.LegTarget(flight.Code, leg) }]);
     }
+
+    /// <summary>
+    /// PIL1493: whether the sender of a plan-leg is the person (a client or a controller session), not the flight's planner or an
+    /// investigator session, which <see cref="IsPerson"/> lets through by name.
+    /// </summary>
+    private bool PlannedByPerson(FlightRow flight, string? who) =>
+        IsPerson(flight, who)
+        && !string.Equals(who, $"{options.Machine.ToLowerInvariant()}-{flight.Code.ToLowerInvariant()}-{PlanLeg}", StringComparison.OrdinalIgnoreCase)
+        && !state.Sessions().Any(s => s.Role == SessionRole.Investigator && string.Equals(s.Name, who, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The card a removed leg leaves, a line saying it went and why.</summary>
     public const string LegRemovedKind = "leg-removed";
@@ -276,6 +293,13 @@ public sealed partial class LegCommander
         // What was offered or said about the leg is moot, and so is a plan card that offered its start.
         state.CloseCardsAbout(Verbs.LegTarget(flight.Code, leg.Name), $"{flight.Code}/{leg.Name} was removed");
         state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), $"{flight.Code}/{leg.Name} was removed", PlannedKind);
+        // PIL1493: the leg-cap card that offered to remove this leg does not outlive it.
+        var removeTarget = Verbs.LegTarget(flight.Code, leg.Name);
+        foreach (var cap in state.Cards(openOnly: true).Where(c => c.Kind == LegCapKind && c.Subject == Verbs.FlightTarget(flight.Code)
+            && c.Choices.Any(ch => ch.Verb == Verbs.RemoveLeg && ch.Target == removeTarget)))
+        {
+            state.CloseCardsAbout(cap.Subject, $"{flight.Code}/{leg.Name} was removed", LegCapKind);
+        }
         state.RaiseCard(CardBin.Handled, LegRemovedKind, Verbs.FlightTarget(flight.Code),
             $"{flight.Code}/{leg.Name} removed by {command.Who}", why.Length > 0 ? why : null);
         return leg.SubTask;
