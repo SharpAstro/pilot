@@ -220,7 +220,8 @@ public sealed partial class LegCommander
     /// </summary>
     private void RaiseLegCapCard(FlightRow flight, string leg, int count, string? who)
     {
-        if (state.Flights().FirstOrDefault(f => f.Code == flight.Code)?.PlannedLegs is not { } planned)
+        var fresh = state.Flights().FirstOrDefault(f => f.Code == flight.Code);
+        if (fresh?.PlannedLegs is not { } planned)
         {
             return;
         }
@@ -244,6 +245,16 @@ public sealed partial class LegCommander
                 $"{leg} makes the review's notes, one of at most {MaxReviewNotesLegs} review-notes legs a flight is given, so it is not an extra leg to ask about.");
             return;
         }
+        // PIL1539: past the cap, a review-notes leg is what the flight's review-notes-cap or notes-unmade card asks the owner (or an
+        // investigator) to plan by hand, so it is that card's answer, not growth to ask about. The node itself plans none past the cap.
+        // A card still open counts, and so does one closed during the flight's current hold (answered 'Leave it for now' or closed by
+        // this very plan). Whoever planned it; the card is read fresh from the state.
+        if (leg.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) && CardAskingForByHandNotesLeg(fresh, subject) is { } asked)
+        {
+            state.RaiseCard(CardBin.Handled, LegCapKind, subject, $"{flight.Code}: {leg} answers the {asked.Kind} card {asked.Id}",
+                $"{leg} was planned by hand as the {asked.Kind} card {asked.Id} asks; the node itself plans no review-notes leg past the cap of {MaxReviewNotesLegs}, so it is not an extra leg to ask about.");
+            return;
+        }
         // The open card asked about the count before this leg; the line or card raised next is about the count now (PIL1493: closed as
         // superseded, so the two are one decision to RepeatDetector).
         state.CloseCardsAbout(subject, SupersededOutcome + "a further leg was planned", LegCapKind);
@@ -259,6 +270,17 @@ public sealed partial class LegCommander
             $"The plan said {planned} {(planned == 1 ? "leg" : "legs")} and {leg} makes it {count}: more than {ExtraLegsFree} extra. {leg} is planned and flies in its turn; Remove it takes it out, or leave it if the issue needs it.",
             [new CardChoice { Label = $"Remove {leg}", Verb = Verbs.RemoveLeg, Target = Verbs.LegTarget(flight.Code, leg) }]);
     }
+
+    /// <summary>
+    /// PIL1539: the newest review-notes-cap or notes-unmade card on the subject that asks for a review-notes leg by hand: one still open,
+    /// or one closed during the flight's current hold. Null when there is none.
+    /// </summary>
+    private CardRow? CardAskingForByHandNotesLeg(FlightRow flight, string subject) =>
+        new[] { ReviewNotesCapKind, NotesUnmadeKind }
+            .SelectMany(kind => state.CardsOf(kind, subject))
+            .Where(c => c.State == CardState.Open || (flight.Holding is { } hold && c.ClosedAt >= hold.Since))
+            .OrderByDescending(c => c.At)
+            .FirstOrDefault();
 
     /// <summary>
     /// PIL1493: whether the sender of a plan-leg is the person: a client (the CLI, the GUI) or a session the node did not start, such as
