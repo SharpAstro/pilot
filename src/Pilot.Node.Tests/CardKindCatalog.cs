@@ -51,6 +51,7 @@ internal static class CardKindCatalog
     private const string PrReviewsFixer = "Flights/PrReviews.Fixer.cs";
     private const string PrReviewsFixerRounds = "Flights/PrReviews.FixerRounds.cs";
     private const string PrReviewsFixerUnderReview = "Flights/PrReviews.FixerUnderReview.cs";
+    private const string PrReviewsFixerDesign = "Flights/PrReviews.FixerDesign.cs";
     private const string PrReviewsFixerQueued = "Flights/PrReviews.FixerQueued.cs";
     private const string PrReviewsFixerHold = "Flights/PrReviews.FixerHold.cs";
     private const string PrReviewsQueue = "Flights/PrReviews.Queue.cs";
@@ -220,6 +221,7 @@ internal static class CardKindCatalog
         new("pr-review-waiting", "Handled|ForYou", [Reviews, PrReviewsSweep], "AdmissionReviewTests.APrReviewAtTheOpusCapAnswersQueuedLeavesOneHandledCardAndStartsOnTheSweepAndSaysItOnce"),
         new("pr-fix-pushed-unreviewed", "ForYou", [PrReviewsFixerRounds, PrReviewsFixerHold], "PrRecheckTests.TheFixersPushWhoseReviewCouldNotStartStaysAnOpenCardAfterTheSweep", NodePressed: true),
         new("pr-fixer-work-held", "ForYou", [PrReviewsFixerHold, PrReviewsFixerQueued], "FixerHoldTests.FilesLeftUncommittedInTheFixWorktreeHoldThePrWithOneCard"),
+        new("pr-fixer-work-patched", "Handled", [PrReviewsFixerHold], "FixerWorkPatchTests.TheHeldCardOffersKeepAsAPatchAndTheVerbWritesBothFilesRemovesTheFolderAndTheNextSweepsQueueThePr"),
         new("pr-review-started", "Handled", [PrReviewsStart], "PrReviewTests.APrInARepoWithACloneIsReviewedInThatClonePinnedAtItsHead"),
         new("pr-review-left", "Handled", [PrReviewsSweep], "RemovalQueueTests.AReviewWhoseWorktreeIsHeldClosesAtOnceWithOneHandledLineAndAQueueEntry"),
         new("pr-review-restarted", "Handled", [PrReviewsSweep], "PrReviewTests.AReviewingRowWhoseSessionIsGoneAfterARestartIsStartedAfreshAtTheFirstSweepOnce"),
@@ -229,11 +231,11 @@ internal static class CardKindCatalog
         new("pr-review-merge", "ForYou", [PrReviewsQueue], "PrReviewTests.ABaseWithoutAMergeQueueIsMergedDirectlyByTheNodeOnce"),
         new("pr-review-queue-refused", "ForYou", [PrReviewsQueue, PrReviewsLand], SourcePinned),
         new("pr-review-design", "Ring", [PrReviewsFixer], "PrFixTests.ADesignQuestionRingsAndStartsNoFixer", "the reviewer's verdict on the PR names a design question, read from its review", [nameof(Verbs.FixPr)]),
-        new("pr-review-design-settled", "Handled", [PrReviewsFixerRounds], "DesignSettledTests.AMergedPrDowngradesItsRingingDesignCardToANoticeNamingIt"),
+        new("pr-review-design-settled", "Handled", [PrReviewsFixerDesign], "DesignSettledTests.AMergedPrDowngradesItsRingingDesignCardToANoticeNamingIt"),
         new("pr-review-no-fixer", "Ring", [PrReviewsFixer], "PrRecheckTests.ARecheckOfAChangesReviewWithNoFixerRingsTheOwnerOnceAndADismissalSticksUntilTheHeadMoves", "the review of the PR asks for changes and no fixer can start", [nameof(Verbs.FixPr)]),
         new("pr-fix-started", "Handled", [PrReviewsFixer], "PrFixTests.AChangesVerdictOnAnOwnPrInATrackedRepoStartsOneFixerOnThePrsBranch"),
         new("pr-fix-offer", "ForYou", [PrReviewsFixer], "PrFixTests.APrByAnotherLoginRaisesAForYouCardWhoseFixItStartsTheSameFixer"),
-        new("pr-fix-failed", "ForYou", [PrReviewsFixer, PrReviewsFixerRounds, "Flights/PrReviews.FollowUp.cs"], SourcePinned),
+        new("pr-fix-failed", "ForYou", [PrReviewsFixer, PrReviewsFixerDesign, "Flights/PrReviews.FollowUp.cs"], SourcePinned),
         new("pr-fix-capped", "Ring", [PrReviewsFixer], "RingCountTests.ThePrRingTitlesTheRoundsInAllAndListsThePointsInThreeGroups", "the PR's fix rounds have reached the cap with changes still asked", [nameof(Verbs.AllowRound)]),
         new("pr-fix-ended", "ForYou", [PrReviewsFixerRounds], "PrFixTests.AFixerThatEndsWithoutPushingLeavesACardWithFixItAndNoReview", NodePressed: true),
         new("pr-fix-left", "Handled", [PrReviewsFixerRounds], SourcePinned),
@@ -363,7 +365,7 @@ internal static class CardKindCatalog
         ["pr-fix-capped"] = "the round cap: only the person allows another round",
         ["pr-fix-follow-up-failed"] = "a push GitHub refused: the person looks at it before any new review",
         ["pr-fix-follow-up-conflict"] = "commits that conflict with the base: the person takes what is still needed by hand",
-        ["pr-fixer-work-held"] = "work left in the fixer's worktree: only a person says whether to push it or let it go",
+        ["pr-fixer-work-held"] = "work left in the fixer's worktree: only a person says whether to keep it as a patch or see to the folder by hand",
         ["pr-recheck-conflicts"] = "a PR that conflicts: the person settles it",
         ["pr-review-waiting"] = "a review waiting on a cap: the node starts it itself on its sweep",
     };

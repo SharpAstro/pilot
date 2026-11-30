@@ -607,6 +607,13 @@ public static class Verbs
     /// </summary>
     public const string PushFix = "push-fix";
 
+    /// <summary>
+    /// <c>keep-fix-patch pr/&lt;owner&gt;/&lt;repo&gt;#&lt;n&gt;</c>: writes everything a fix worktree holds past the PR's head (changed and untracked files, and any
+    /// commits) to a patch file in the node's data folder and removes the node's own folder (a borrowed one is left as it is), so the PR is no longer held.
+    /// The choice on the <c>pr-fixer-work-held</c> card of a folder git can read; the person's, never the node's.
+    /// </summary>
+    public const string KeepFixPatch = "keep-fix-patch";
+
     /// <summary><c>extend-budget flight/&lt;code&gt;/&lt;leg&gt; &lt;tokens&gt;</c>: raises the leg's budget, in weighted tokens, to the new figure.</summary>
     public const string ExtendBudget = "extend-budget";
 

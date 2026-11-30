@@ -48,6 +48,12 @@ public static partial class Briefs
             text.AppendLine($"This worktree holds an earlier fixer's work that is not on the PR yet: {resumed}.");
             text.AppendLine("Read it first, build and test it, finish the review's points from there and push plainly (a fast-forward, never force). Never discard, reset or clean it: it is the work.");
         }
+        if (review.FixCarriedPatch is { Length: > 0 } carried)
+        {
+            text.AppendLine();
+            text.AppendLine($"An earlier fixer's leftover, made on {(review.FixCarriedPatchBase is { Length: > 0 } made ? CommitRefs.Short(made) : "an earlier head of this branch")}, is saved as a patch at {carried}.");
+            text.AppendLine("Read it first. Apply it with `git apply --3way` only what still answers the review's points on the head you are on now, never what this head already does, and leave the patch file where it is.");
+        }
         if (review.Findings.Length > 0)
         {
             text.AppendLine();

@@ -103,11 +103,70 @@ public sealed partial class PrReviews
                 {
                     await StopQuietly(l.Id, cancellationToken);
                 }
-                var kept = !await EndFixerAsync(review, cancellationToken, read.Head);
+                // What the fixer's worktree holds past the head it worked on (review.Head) is saved as a patch and the node's own worktree removed, so
+                // nothing is kept for the hold; a patch that cannot be saved keeps the folder as it was and the hold rings (pilot #1513). A borrowed folder is
+                // never removed: its patch is saved and the row forgets it.
+                var fixerName = review.Fixer;
+                (string Patch, string Base)? saved = null;
+                string? notSaved = null;
+                string? notRemoved = null;
+                var (leftover, unreadLeft) = await ReadWorkPastAsync(movedTree, review.Head, cancellationToken);
+                if (unreadLeft is null && leftover is { } toSave)
+                {
+                    var own = review.FixWorktreeBorrowed != true;
+                    try
+                    {
+                        saved = await SaveWorkPatchAsync(pr, movedTree, review.Head, toSave, own, cancellationToken);
+                    }
+                    catch (FlightException ex)
+                    {
+                        notSaved = ex.Message;
+                    }
+                    if (saved is not null)
+                    {
+                        // The patch exists from here: a folder that will not go leaves the patch saved and carried, and the card says both.
+                        try
+                        {
+                            if (own)
+                            {
+                                await RemoveOwnFixWorktreeAsync(review, movedTree, cancellationToken);
+                            }
+                            review = review with { FixWorktree = null, FixWorktreeBorrowed = null, FixLeftWorktree = null, FixHeldCard = null, FixHeldKey = null };
+                            if (Of(pr) is { } current)
+                            {
+                                state.PutPrReview(current with { FixWorktree = null, FixWorktreeBorrowed = null, FixLeftWorktree = null, FixHeldCard = null, FixHeldKey = null });
+                            }
+                        }
+                        catch (FlightException ex)
+                        {
+                            notRemoved = ex.Message;
+                        }
+                    }
+                }
+                var kept = !await EndFixerAsync(review, cancellationToken, saved is null || notRemoved is not null ? read.Head : null);
+                string patchWords;
+                if (saved is { } made && notRemoved is not null)
+                {
+                    RecordCarriedPatch(pr, made.Patch, made.Base);
+                    patchWords = $"What it committed or left uncommitted ({leftover!.Line}) is saved as the patch {made.Patch}, made on {CommitRefs.Short(made.Base)}, and its next fixer is told of the patch, but its worktree could not be removed ({LegCommander.OneLine(notRemoved)}), so the work is still in it and the hold rings about it.";
+                }
+                else if (saved is { } madeGone)
+                {
+                    RecordCarriedPatch(pr, madeGone.Patch, madeGone.Base);
+                    patchWords = $"What it committed or left uncommitted ({leftover!.Line}) is saved as the patch {madeGone.Patch}, made on {CommitRefs.Short(madeGone.Base)}, and its worktree is gone: the PR is not held for it, and its next fixer is told of the patch.";
+                }
+                else
+                {
+                    patchWords = $"Whatever it committed or left uncommitted is kept{(kept ? "" : " in its worktree")} for the hold to push or ring about{(notSaved is null ? "" : $" (no patch could be saved: {LegCommander.OneLine(notSaved)})")}.";
+                }
                 state.RaiseCard(CardBin.ForYou, FixHeadMovedKind, subject,
-                    $"{pr}: the head moved under {review.Fixer}, from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)}",
-                    $"Someone else pushed {pr}'s branch while {review.Fixer} worked on {CommitRefs.Short(review.Head)}, and its worktree does not have the new head {CommitRefs.Short(read.Head)}. It was stopped; whatever it committed or left uncommitted is kept{(kept ? "" : " in its worktree")} for the hold to push or ring about. A review of the new head comes first; Fix it then starts a fixer on that.",
-                    link: review.Url, summary: $"{pr}'s head moved from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)} under its fixer, which was stopped; review the new head first.");
+                    $"{pr}: the head moved under {fixerName}, from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)}",
+                    $"Someone else pushed {pr}'s branch while {fixerName} worked on {CommitRefs.Short(review.Head)}, and its worktree does not have the new head {CommitRefs.Short(read.Head)}. It was stopped. {patchWords} A review of the new head comes first; Fix it then starts a fixer on that.",
+                    link: review.Url, summary: saved is null
+                        ? $"{pr}'s head moved from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)} under its fixer, which was stopped; review the new head first."
+                        : notRemoved is not null
+                            ? $"{pr}'s head moved from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)} under its fixer, which was stopped; its work is the patch {Path.GetFileName(saved.Value.Patch)} but its worktree could not be removed, so the hold rings about it; review the new head first."
+                            : $"{pr}'s head moved from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)} under its fixer, which was stopped; its work is the patch {Path.GetFileName(saved.Value.Patch)} and the PR is not held for it; review the new head first.");
                 return;
             }
             var lives = LiveFixersOf(review);
@@ -677,170 +736,11 @@ public sealed partial class PrReviews
         state.CloseCardsAbout(Verbs.PrTarget(review.Repo, review.Number), "the fixer ended", FixLeftKind);
         if (Of(PrRef.Parse($"{review.Repo}#{review.Number}")!) is { } latest)
         {
-            state.PutPrReview(latest with { Fixer = null, FixerJob = null, FixerResumedJob = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null, FixLeftWorktree = keep ? review.FixWorktree : null });
+            state.PutPrReview(latest with { Fixer = null, FixerJob = null, FixerResumedJob = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null, FixLeftWorktree = keep ? review.FixWorktree : null, FixCarriedPatch = null, FixCarriedPatchBase = null });
         }
         return true;
     }
 
     /// <summary>The Handled notice a settled design question leaves in place of its ringing card.</summary>
     public const string DesignSettledKind = "pr-review-design-settled";
-
-    /// <summary>
-    /// What a design question was answered with: the choice taken, why, and who took it (null when it is not known). The settled notice
-    /// names the choice and the reason, whichever way the answer came: the card, the watchtower's review fix, the PR's conversation or the node.
-    /// </summary>
-    private sealed record DesignChoice(string Choice, string Reason, string? By = null);
-
-    /// <summary>The words of the settled notice's cause for an answer: <c>answered by &lt;who&gt; with &lt;choice&gt;: &lt;what followed&gt;</c>, as far as it is known.</summary>
-    private static string AnsweredCause(DesignChoice? chose, string followed) =>
-        chose is null ? $"answered: {followed}"
-            : $"answered{(chose.By is { Length: > 0 } by ? $" by {by}" : "")} with {Clean(chose.Choice, 80)}: {followed}";
-
-    /// <summary>
-    /// Downgrades the open design card of a PR to a Handled notice naming what settled it (the PR merged or closed, the question
-    /// answered, a later review that decides it or no longer asks it, a flight that follows it landed); false when no design card is
-    /// open. A settled question rings no more, and the watchtower, which reads the open cards, never asks about it. When the choice
-    /// is known (<paramref name="chose"/>) the notice names it and why; <paramref name="closing"/> says what is left in place of the
-    /// default line, for a question that was settled without a fix under way.
-    /// </summary>
-    private bool SettleDesign(string repo, int number, string cause, string? link, string? underway = null, DesignChoice? chose = null, string? closing = null)
-    {
-        var subject = Verbs.PrTarget(repo, number);
-        if (!state.Cards(openOnly: true).Any(c => c.Kind == DesignKind && c.Subject == subject))
-        {
-            return false;
-        }
-        state.CloseCardsAbout(subject, $"settled: {cause}", DesignKind);
-        var ending = closing ?? (underway is null
-            ? "The card stopped ringing; nothing is left to answer."
-            : $"The card stopped ringing: the question is answered and a fix is under way ({underway}).");
-        var named = chose is null ? "" : $"Chosen: {Clean(chose.Choice, 300)}\nWhy: {Clean(chose.Reason, 600)}\n";
-        state.RaiseCard(CardBin.Handled, DesignSettledKind, subject, $"{repo}#{number}: the design question is settled, {cause}", named + ending, link: link);
-        return true;
-    }
-
-    /// <summary>
-    /// The choice the PR's stored answer stands for, read off the decision recorded for it (who chose and why); the answer alone when none
-    /// is recorded yet, as for one given while the fixer waited for a free slot. Null when no answer is stored.
-    /// </summary>
-    private DesignChoice? StoredChoice(PrReviewRow review)
-    {
-        if (review.DesignAnswer is not { Length: > 0 } stored)
-        {
-            return null;
-        }
-        var target = Verbs.PrTarget(review.Repo, review.Number);
-        var said = stored.Trim();
-        var recorded = state.Decisions(kind: DecisionKinds.Design).LastOrDefault(d => d.Subject == target && d.Choice == said);
-        return recorded is null
-            ? new DesignChoice(stored, "it was answered before the fixer could start", null)
-            : new DesignChoice(stored, recorded.Reason.Length > 0 ? recorded.Reason : "answered", recorded.By.Length > 0 ? recorded.By : null);
-    }
-
-    /// <summary>The name an answer given by the PR's conversation carries, as the person's or the node's own do.</summary>
-    private const string CommentWho = "the PR's comment";
-
-    /// <summary>Why an answer was taken, in words: the node's decision says its own reason; the others say who answered and how.</summary>
-    private static string AnswerReason(DesignDecided? decision, string? who, bool autopilot) =>
-        decision is not null ? decision.Reason
-        : who == CommentWho ? "the PR's author, or the controller, answered it in a comment on the PR"
-        : autopilot ? $"the watchtower answered it with review fix ({who})"
-        : $"{who} answered it, on the card or with review fix";
-
-    /// <summary>
-    /// Looks at each PR with a design card open and downgrades it when the PR is merged or closed, when a flight that names it as its
-    /// follow-up has landed, or when the PR's conversation holds the answer. An open PR nobody has answered keeps ringing.
-    /// </summary>
-    private async Task SettleDesignCardsAsync(CancellationToken cancellationToken)
-    {
-        foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == DesignKind).ToList())
-        {
-            if (PrRef.Parse(card.Subject) is not { } pr || Of(pr) is not { } review)
-            {
-                continue;
-            }
-            try
-            {
-                var read = await github.PullRequestOfAsync(pr.Repo, pr.Number, cancellationToken);
-                if (!string.Equals(read.State, "OPEN", StringComparison.OrdinalIgnoreCase))
-                {
-                    SettleDesign(pr.Repo, pr.Number, $"{pr} is {read.State.ToLowerInvariant()}", review.Url);
-                    continue;
-                }
-                if (LandedFollowUp(pr) is { } landed)
-                {
-                    SettleDesign(pr.Repo, pr.Number, $"{landed.Code} landed as its follow-up", review.Url);
-                    continue;
-                }
-                if (await AnswerCommentAsync(pr, review, cancellationToken) is { Length: > 0 } comment)
-                {
-                    await ActOnCommentAnswerAsync(pr, review, comment, cancellationToken);
-                }
-            }
-            catch (FlightException)
-            {
-                // GitHub not answering settles nothing: the next sweep looks again.
-            }
-        }
-    }
-
-    /// <summary>
-    /// A comment on the PR answered the design question: it goes the way the card's Answer goes. A fixer already on, one held for a slot
-    /// or an answer already stored starts nothing more; a start that fails leaves the failed-start card, not a settled notice.
-    /// </summary>
-    private async Task ActOnCommentAnswerAsync(PrRef pr, PrReviewRow review, string comment, CancellationToken cancellationToken)
-    {
-        var target = Verbs.PrTarget(pr.Repo, pr.Number);
-        var flight = FlightOf(pr);
-        // A stored answer alone proves nothing: it is stored before the start, so a start that failed leaves it set. Only a fixer on or queued counts.
-        if (flight is null && (review.Fixer is not null || _queued.ContainsKey(target)))
-        {
-            var by = review.Fixer is { } fixer ? $"{fixer} is making the changes the answer calls for" : "the fixer waits for a free Opus slot and starts with the answer";
-            // The answer already acted on is the stored one (a card's, say); the comment is the choice only when none is stored.
-            var acted = StoredChoice(review) ?? new DesignChoice(comment, AnswerReason(null, CommentWho, false), CommentWho);
-            SettleDesign(pr.Repo, pr.Number, "the PR's conversation answers it", review.Url, by, acted);
-            return;
-        }
-        try
-        {
-            await ActOnAnswerAsync(pr, review, comment, CommentWho, null, false, null, cancellationToken);
-        }
-        catch (FlightException ex) when (flight is null && ex is not AnnouncedFlightException)
-        {
-            RaiseOnce(pr, review, CardBin.ForYou, FixFailedKind, target, $"{pr}: the fixer could not start: {LegCommander.OneLine(ex.Message)}", ex.Message,
-                [new CardChoice { Label = "Start the fixer again", Verb = Verbs.FixPr, Target = target }]);
-            return;
-        }
-        catch (AnnouncedFlightException) when (flight is null)
-        {
-            // The refusal raised its own card (an author-held branch, say): a second FixFailed card would ring twice.
-            return;
-        }
-        // Say only what is true: a fixer running, one queued for a slot, or the flight's leg sent round.
-        var now = Of(pr) ?? review;
-        var how = flight is not null ? "the flight's last leg goes round with the answer"
-            : now.Fixer is { } started ? $"{started} is making the changes the answer calls for"
-            : _queued.ContainsKey(target) ? "the fixer waits for a free Opus slot and starts with the answer"
-            : null;
-        if (how is null) return;
-        SettleDesign(pr.Repo, pr.Number, "the PR's conversation answers it", review.Url, how, new DesignChoice(comment, AnswerReason(null, CommentWho, false), CommentWho));
-    }
-
-    /// <summary>A landed flight in the PR's repo whose title names the PR (<c>#n</c>) and that is not the PR's own flight, or null.</summary>
-    private FlightRow? LandedFollowUp(PrRef pr)
-    {
-        var own = FlightOf(pr);
-        var named = new System.Text.RegularExpressions.Regex($@"#{pr.Number}\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-        // Only a flight that landed after the review was posted can have followed it up; one that landed before answered nothing.
-        var asked = Of(pr) is { } review ? review.PostingAt ?? review.FinishedAt ?? review.StartedAt : (DateTimeOffset?)null;
-        return state.Flights().FirstOrDefault(f => f.State == FlightState.Landed && f.Code != own?.Code
-            && f.LandedAt is { } landedAt && (asked is null || landedAt > asked)
-            && (string.Equals(f.Repo, pr.Name, StringComparison.OrdinalIgnoreCase) || string.Equals(f.Repo, pr.Repo, StringComparison.OrdinalIgnoreCase))
-            && named.IsMatch(f.Title ?? ""));
-    }
-
-    /// <summary>The prefix that marks a finding as a question of design, not a defect to fix.</summary>
-    public const string DesignPrefix = "design:";
-
-    private static bool IsDesign(PrFinding finding) => finding.Body.StartsWith(DesignPrefix, StringComparison.OrdinalIgnoreCase);
 }
