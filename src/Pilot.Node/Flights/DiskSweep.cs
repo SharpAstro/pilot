@@ -553,11 +553,11 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
         var now = time.GetUtcNow();
         // A person's dismissal holds for the day whatever the free size in the title: a card dismissed before the stable cause existed was
         // kept by its title (which carried the size), so the cause match alone would let it ring once more (R1.3).
-        // It is a dismissal of this alert only: a changed alert is a new cause (R2.1), so the cause must match; a legacy card without one is matched
-        // by the alert its title names.
+        // It is a dismissal of this alert only: a changed alert is a new cause (R2.1), so the cause must match; a legacy card (no cause stored, so the cause is
+        // its title) is matched by the alert its title names.
         var cause = $"{space.Name} below {Size(threshold)}";
         if (earlier.Any(c => NodeState.IsPersonsDismissal(c) && c.ClosedAt is { } dismissedAt && now - dismissedAt < state.DismissalHolds
-            && (c.Cause is { } dismissedCause ? dismissedCause == cause : c.Title.EndsWith($"below the {Size(threshold)} alert", StringComparison.Ordinal))))
+            && (c.Cause is { } dismissedCause && dismissedCause != c.Title ? dismissedCause == cause : c.Title.EndsWith($"below the {Size(threshold)} alert", StringComparison.Ordinal))))
         {
             return;
         }
