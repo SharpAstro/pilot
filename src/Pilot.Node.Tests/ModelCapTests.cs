@@ -282,7 +282,7 @@ public sealed class ModelCapTests
         _gate.CheckLimit().ShouldBeNull();
         _outage.Caps.Select(c => c.Family).ShouldBe(["Fable", "Opus"]);
         _state.Cards().Single(c => c.Id == card.Id).Outcome.ShouldBeNull();
-        Open(TurnOutage.ModelCapCardKind).Length.ShouldBe(2);
+        Open(TurnOutage.ModelCapCardKind).Select(c => c.Subject).ShouldBe(["node/Fable", "node/Opus"], ignoreOrder: true);
         Open(TurnOutage.LimitCardKind).ShouldBeEmpty();
         _gate.HoldBecause("fable", 95, 100, "worker-start", "flight/TIA1", "TIA1 waits", model: Fable).ShouldNotBeNull();
         _gate.HoldBecause("opus", 95, 100, "worker-start", "flight/TIA2", "TIA2 waits", model: "claude-opus-5-5").ShouldNotBeNull();
