@@ -569,7 +569,7 @@ public static class Autostart
         }
         catch (TimeoutException)
         {
-            return "systemctl closed its output no later than the bound after it exited";
+            return $"systemctl exited but kept its output open for more than {Flights.MaintenanceProcess.ReadGrace.TotalSeconds:0} s";
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
         {

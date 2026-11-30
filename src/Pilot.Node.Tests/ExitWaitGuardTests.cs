@@ -52,6 +52,11 @@ public sealed class ExitWaitGuardTests
         ProcessWaits($"return inner.{Wait}(pid, max, cancellationToken);").ShouldBeEmpty();
         ProcessWaits($"public Task<WatchdogExit?> {Wait}(int pid, TimeSpan max, CancellationToken cancellationToken)").ShouldBeEmpty();
         ProcessWaits($"await Flights.ProcessContainment.{Wait}(process, max, TimeProvider.System, token);").ShouldBeEmpty();
+        // Verbatim, raw and char literals holding a comma or a quote must not change the argument count (PIL1516:R1.4).
+        // The samples are verbatim strings here, so a quote is doubled in them.
+        ProcessWaits("await p." + Wait + "(@\"a, \"\"b\"\", c\");").ToArray().ShouldBe([1]);
+        ProcessWaits("await p." + Wait + "(\"\"\"a, b\"\"\", ',');").ShouldBeEmpty();
+        ProcessWaits("await host." + Wait + "(pid, '\"', ct);").ShouldBeEmpty();
         ProcessWaits($"// await process.{Wait}(Ct);{Environment.NewLine}/// see X.{Wait}(Process)").ShouldBeEmpty();
     }
 
@@ -84,14 +89,8 @@ public sealed class ExitWaitGuardTests
             var c = source[i];
             switch (c)
             {
-                case '"':
-                    for (i++; i < source.Length && source[i] != '"'; i++)
-                    {
-                        if (source[i] == '\\')
-                        {
-                            i++;
-                        }
-                    }
+                case '"' or '\'':
+                    i = SkipLiteral(source, i);
                     any = true;
                     break;
                 case '(' or '[' or '{':
@@ -115,5 +114,69 @@ public sealed class ExitWaitGuardTests
         }
 
         return int.MaxValue;
+    }
+
+    /// <summary>
+    /// The index of the last character of the literal opening at <paramref name="open"/>: a plain string, a verbatim one (<c>@"..."</c>, where a doubled quote is one),
+    /// a raw one (three or more quotes) or a char such as <c>'"'</c> (PIL1516:R1.4). An interpolated string is read as its plain or verbatim kind.
+    /// </summary>
+    private static int SkipLiteral(string source, int open)
+    {
+        var last = source.Length - 1;
+        if (source[open] == '\'')
+        {
+            for (var i = open + 1; i < source.Length; i++)
+            {
+                if (source[i] == '\\')
+                {
+                    i++;
+                }
+                else if (source[i] == '\'')
+                {
+                    return i;
+                }
+            }
+
+            return last;
+        }
+
+        var quotes = 1;
+        while (open + quotes < source.Length && source[open + quotes] == '"')
+        {
+            quotes++;
+        }
+
+        if (quotes >= 3)
+        {
+            var end = source.IndexOf(new string('"', quotes), open + quotes, StringComparison.Ordinal);
+            return end < 0 ? last : end + quotes - 1;
+        }
+
+        if (quotes == 2)
+        {
+            return open + 1; // an empty string
+        }
+
+        var verbatim = open > 0 && (source[open - 1] == '@' || (open > 1 && source[open - 1] == '$' && source[open - 2] == '@'));
+        for (var i = open + 1; i < source.Length; i++)
+        {
+            if (source[i] == '\\' && !verbatim)
+            {
+                i++;
+            }
+            else if (source[i] == '"')
+            {
+                if (verbatim && i + 1 < source.Length && source[i + 1] == '"')
+                {
+                    i++;
+                }
+                else
+                {
+                    return i;
+                }
+            }
+        }
+
+        return last;
     }
 }

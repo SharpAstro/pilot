@@ -96,8 +96,10 @@ internal static class HelperGit
 
         // Bounded: the exit and both reads are awaited on tasks with one deadline, so a pipe held by a stray grandchild fails this
         // one test instead of hanging the whole host (#1511).
-        var all = Task.WhenAll(Flights.ProcessContainment.WaitForExitAsync(process, WaitBudget, TimeProvider.System, CancellationToken.None), output, error);
-        if (!all.Wait(WaitBudget))
+        var exited = Flights.ProcessContainment.WaitForExitAsync(process, WaitBudget, TimeProvider.System, CancellationToken.None);
+        var all = Task.WhenAll(exited, output, error);
+        // The exit wait's answer counts (PIL1516:R1.1): false means it gave up and ended the tree, which is a timeout here too.
+        if (!all.Wait(WaitBudget) || !exited.Result)
         {
             try
             {
