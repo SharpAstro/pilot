@@ -95,7 +95,8 @@ public sealed class IdleFixerTests : PrFixTestsBase
 
         (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
         var started = Row;
-        (await Run(Verbs.PrVerdict, "acme/widget#7", started.Reviewer, "approve", "Fine.")).Error.ShouldBeNull();
+        (await Run(Verbs.PrVerdict, "acme/widget#7", started.Reviewer, "approve",
+            "Fine.\n\n## Earlier points\n| Point | Answer | Where or why |\n|---|---|---|\n| R1.1 | addressed | README.md:1 |\n")).Error.ShouldBeNull();
         Row.PostedId.ShouldBeNull();
         var card = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixHeadMovedKind).ShouldHaveSingleItem();
 
