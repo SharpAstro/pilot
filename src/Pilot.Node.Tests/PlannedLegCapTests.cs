@@ -1,5 +1,8 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Sessions;
+using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
 
@@ -12,8 +15,17 @@ namespace Pilot.Node.Tests;
 /// </summary>
 public sealed class PlannedLegCapTests : LegCommanderTestsBase
 {
-    private async Task Plan(string name) =>
-        (await Leg(Verbs.PlanLeg, "flight/TIA1", $"name={name}", $"goal=Do the {name} part", "done-when=Its tests pass")).Ok.ShouldBeTrue();
+    // The flight's own planner session: the tests' default sender ("tests") is a person to IsPerson, who owes no card (PIL1493).
+    private Task Plan(string name) => PlanAs(LegPlanning.PlannerOf("TIA1"), name);
+
+    private Task PlanAs(string who, string name) => _legs.PlanAs(who, "TIA1", name);
+
+    private async Task PastThePlan()
+    {
+        await FlightWithTwoLegs();
+        (await Leg(Verbs.Planned, "flight/TIA1", "two legs")).Ok.ShouldBeTrue();
+        await Plan("extra");
+    }
 
     private IEnumerable<CardRow> CapCards() => _state.Cards(openOnly: true).Where(c => c.Kind == LegCommander.LegCapKind);
 
@@ -91,5 +103,131 @@ public sealed class PlannedLegCapTests : LegCommanderTestsBase
         CapCards().ShouldHaveSingleItem().Title.ShouldBe("TIA1: 5 legs, 2 planned (3 extra)");
         await Plan("another");
         CapCards().ShouldHaveSingleItem().Title.ShouldBe("TIA1: 5 legs, 2 planned (3 extra)");
+    }
+
+    [Theory]
+    [InlineData("cli")]
+    [InlineData("tests")]
+    public async Task ALegThePersonPlansPastThePlanRaisesOnlyAHandledLine(string who)
+    {
+        await PastThePlan();
+
+        await PlanAs(who, "another");
+
+        _state.Legs("TIA1").Select(l => l.Name).ShouldBe(["parser", "render", "extra", "another"]);
+        CapCards().ShouldBeEmpty();
+        var line = _state.Cards(openOnly: false).Single(c => c.Kind == LegCommander.LegCapKind);
+        (line.Bin, line.Title).ShouldBe((CardBin.Handled, $"TIA1: {who} planned another past the plan"));
+    }
+
+    [Theory]
+    [InlineData("du1-tia1-parser")]
+    [InlineData("du1-tia1-review")]
+    [InlineData("du1-tia1-plan")]
+    [InlineData("du1-tia1-parser-validator")]
+    [InlineData("du1-tia1-parser-ticker")]
+    [InlineData("du1-tia1-some-later-kind")]
+    [InlineData("du1-watchtower")]
+    [InlineData("node")]
+    public async Task ALegAWorkerReviewerPlannerOrTheNodePlansStillRaisesTheForYouCard(string who)
+    {
+        await PastThePlan();
+
+        await PlanAs(who, "another");
+
+        CapCards().ShouldHaveSingleItem().Bin.ShouldBe(CardBin.ForYou);
+    }
+
+    // A session the node started is known by the name it gave it, so one the tracker has not listed yet (it polls every 2 s) still
+    // rings: no session row is put here.
+    [Theory]
+    [InlineData("du1-investigate-tia1")]
+    [InlineData("du1-fix-tianwen-12")]
+    [InlineData("du1-review-tianwen-12")]
+    [InlineData("du1-dsn3-designer")]
+    [InlineData("du1-tia2-parser")]
+    [InlineData("du1-tia2-plan")]
+    public async Task ALegASessionTheNodeStartedPlansStillRaisesTheForYouCardBeforeItIsListed(string name)
+    {
+        await PastThePlan();
+        _state.Sessions().ShouldBeEmpty();
+
+        await PlanAs(name, "another");
+
+        CapCards().ShouldHaveSingleItem().Bin.ShouldBe(CardBin.ForYou);
+    }
+
+    [Fact]
+    public async Task ALegThePersonsOwnSessionInThePlanePlansRaisesOnlyAHandledLine()
+    {
+        await PastThePlan();
+        // The person's controller session opened in the flight's plane: the tracker lists it as the flight's worker (its JoinFlight).
+        var plane = _state.Flights().Single().Worktree.Replace("\\", "\\\\", StringComparison.Ordinal);
+        var agents = new FakeClaudeAgents { Json = AgentRows.List(AgentRows.Interactive(AgentRows.SessionA, 4242, "my-controller", cwd: plane)) };
+        using var profile = new TempProfile();
+        await new SessionTracker(_state, agents, profile.Options(), () => false, TimeProvider.System, NullLogger<SessionTracker>.Instance).PollAsync(Ct);
+        _state.Sessions().ShouldHaveSingleItem().Role.ShouldBe(SessionRole.Worker);
+
+        await PlanAs("my-controller", "another");
+
+        CapCards().ShouldBeEmpty();
+        var line = _state.Cards(openOnly: false).Single(c => c.Kind == LegCommander.LegCapKind);
+        (line.Bin, line.Title).ShouldBe((CardBin.Handled, "TIA1: my-controller planned another past the plan"));
+    }
+
+    [Fact]
+    public async Task ALegThePersonPlansIsPartOfThePlanSoTheFlightKeepsItsOneFreeExtra()
+    {
+        await FlightWithTwoLegs();
+        (await Leg(Verbs.Planned, "flight/TIA1", "two legs")).Ok.ShouldBeTrue();
+
+        await PlanAs("cli", "mine");
+        _state.Flights().Single().PlannedLegs.ShouldBe(3);
+
+        // The flight's own first extra leg is still free: the person's leg used none of it.
+        await Plan("extra");
+        CapCards().ShouldBeEmpty();
+
+        // Its second extra leg rings, counted against the plan with the person's leg in it.
+        await Plan("another");
+        CapCards().ShouldHaveSingleItem().Title.ShouldBe("TIA1: 5 legs, 3 planned (2 extra)");
+    }
+
+    [Fact]
+    public async Task RemovingTheLegACapCardNamesClosesTheCardAsSuperseded()
+    {
+        await PastThePlan();
+        await Plan("another");
+        var card = CapCards().ShouldHaveSingleItem();
+
+        (await Leg(Verbs.RemoveLeg, Verbs.LegTarget("TIA1", "another"))).Ok.ShouldBeTrue();
+
+        CapCards().ShouldBeEmpty();
+        var closed = _state.Cards(openOnly: false).Single(c => c.Id == card.Id);
+        closed.Outcome.ShouldNotBeNull().ShouldStartWith(LegCommander.SupersededOutcome);
+    }
+
+    [Fact]
+    public async Task RemovingALegTheCapCardDoesNotNameLeavesTheCardOpen()
+    {
+        await PastThePlan();
+        await Plan("another");
+        var card = CapCards().ShouldHaveSingleItem();
+
+        (await Leg(Verbs.RemoveLeg, Verbs.LegTarget("TIA1", "extra"))).Ok.ShouldBeTrue();
+
+        CapCards().ShouldHaveSingleItem().Id.ShouldBe(card.Id);
+    }
+
+    [Fact]
+    public async Task AFurtherLegsCardClosesTheEarlierOneAsSuperseded()
+    {
+        await PastThePlan();
+        await Plan("another");
+        var first = CapCards().ShouldHaveSingleItem();
+
+        await Plan("yet-another");
+
+        _state.Cards(openOnly: false).Single(c => c.Id == first.Id).Outcome.ShouldNotBeNull().ShouldStartWith(LegCommander.SupersededOutcome);
     }
 }

@@ -23,7 +23,7 @@ public sealed partial class LegCommander
             {
                 continue;
             }
-            var planner = $"{options.Machine.ToLowerInvariant()}-{flight.Code.ToLowerInvariant()}-{PlanLeg}";
+            var planner = PlannerName(flight);
             var rows = state.Sessions().Where(s => string.Equals(s.Name, planner, StringComparison.OrdinalIgnoreCase) && !s.Gone
                 && s.State is SessionState.Working or SessionState.Waiting or SessionState.Idle && !_plannersEnded.ContainsKey(s.Id)).ToList();
             if (rows.Count == 0 || rows.Any(r => r.State == SessionState.Working))
@@ -65,7 +65,7 @@ public sealed partial class LegCommander
             throw new FlightException($"{flight.Code} has landed");
         }
         RefuseIfOnHold(flight.Code);
-        var planner = $"{options.Machine.ToLowerInvariant()}-{flight.Code.ToLowerInvariant()}-{PlanLeg}";
+        var planner = PlannerName(flight);
         // One planner a flight: a second would plan the same legs over the first's. Live by its row, started here so
         // lately that the tracker has not listed it yet (PIL118's plan-flight, sent twice two seconds apart, 2026-10-23), or
         // still being started: its start is out and not recorded yet (PIL338). Before the held wait below: a held flight with a planner

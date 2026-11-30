@@ -419,7 +419,7 @@ public sealed partial class LegCommander
     /// <summary>Stops the flight's planner, by its row or the job this node started, and forgets it was started.</summary>
     private async Task StopPlannerAsync(FlightRow flight, CancellationToken cancellationToken)
     {
-        var planner = $"{options.Machine.ToLowerInvariant()}-{flight.Code.ToLowerInvariant()}-{PlanLeg}";
+        var planner = PlannerName(flight);
         var jobs = state.Sessions().Where(s => string.Equals(s.Name, planner, StringComparison.OrdinalIgnoreCase)
                 && s.State is SessionState.Working or SessionState.Waiting or SessionState.Idle).Select(s => s.Id)
             .Concat(_plannerJobs.TryGetValue(flight.Code, out var job) ? new[] { job } : []).Distinct().ToList();

@@ -75,6 +75,43 @@ public sealed class RepeatDetectorTests
     }
 
     [Fact]
+    public void ALegCapCardClosedByItsLegsRemovalAndTheRenamedLegsCardRaiseNoTask()
+    {
+        var first = _state.RaiseCard(CardBin.ForYou, LegCommander.LegCapKind, "flight/TIA1", "A past the plan");
+        _state.CloseCardsAbout("flight/TIA1", LegCommander.SupersededOutcome + "TIA1/A was removed", LegCommander.LegCapKind);
+        _time.Advance(TimeSpan.FromSeconds(5));
+        _state.RaiseCard(CardBin.ForYou, LegCommander.LegCapKind, "flight/TIA1", "B past the plan");
+
+        _state.Cards().Single(c => c.Id == first.Id).State.ShouldBe(CardState.Closed);
+        _detector.Look().ShouldBeEmpty();
+        _state.Cards().ShouldNotContain(c => c.Kind == CardKinds.RepeatTask);
+    }
+
+    [Fact]
+    public void ALegCapCardClosedByAFurtherLegsCardRaisesNoTask()
+    {
+        _state.RaiseCard(CardBin.ForYou, LegCommander.LegCapKind, "flight/TIA1", "A past the plan");
+        _state.CloseCardsAbout("flight/TIA1", LegCommander.SupersededOutcome + "a further leg was planned", LegCommander.LegCapKind);
+        _state.RaiseCard(CardBin.ForYou, LegCommander.LegCapKind, "flight/TIA1", "B past the plan");
+
+        _detector.Look().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Remove A")]
+    [InlineData("dismissed")]
+    [InlineData("TIA1 landed")]
+    public void ALegCapCardClosedForAnotherReasonAndAnotherStillRaisesOneTask(string outcome)
+    {
+        var first = _state.RaiseCard(CardBin.ForYou, LegCommander.LegCapKind, "flight/TIA1", "A past the plan");
+        _state.CloseCard(first.Id, outcome, "owner");
+        _time.Advance(TimeSpan.FromHours(1));
+        _state.RaiseCard(CardBin.ForYou, LegCommander.LegCapKind, "flight/TIA1", "B past the plan");
+
+        _detector.Look().ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public void AFaultKindTwiceOnOneFlightStillRaisesExactlyOneTask()
     {
         var first = _state.RaiseCard(CardBin.Ring, "worker-failed", "flight/PIL1", "worker failed");
@@ -273,5 +310,59 @@ public sealed class RepeatDetectorTests
 
         _detector.Look().ShouldBeEmpty();
         _state.Cards().ShouldNotContain(c => c.Kind == CardKinds.RepeatTask);
+    }
+}
+
+/// <summary>
+/// PIL1493, driven through <see cref="LegCommander"/>: the closures that mark a leg-cap card superseded are the ones the leg verbs
+/// write, so the detector's reading of them holds for the cards the node really raises (TIA2576: leg A past the plan, A removed, a
+/// renamed leg B planned seconds later).
+/// </summary>
+public sealed class RepeatDetectorTestsThroughLegCommander : LegCommanderTestsBase
+{
+    // The flight's own planner: a leg the person plans owes no card (PIL1493's first fault).
+    private Task Plan(string name) => _legs.PlanAs(LegPlanning.PlannerOf("TIA1"), "TIA1", name);
+
+    // The plan said two legs and the flight's one free extra is taken, so the next leg its planner adds raises the leg-cap card.
+    private async Task PastTheFreeExtra()
+    {
+        await FlightWithTwoLegs();
+        (await Leg(Verbs.Planned, "flight/TIA1", "two legs")).Ok.ShouldBeTrue();
+        await Plan("extra");
+    }
+
+    private IEnumerable<CardRow> CapCards(bool openOnly) =>
+        _state.Cards(openOnly).Where(c => c.Kind == LegCommander.LegCapKind && c.Bin != CardBin.Handled);
+
+    [Fact]
+    public async Task TheReplacedLegSequenceRaisesNoRepeatTask()
+    {
+        await PastTheFreeExtra();
+        await Plan("a");
+        var first = CapCards(openOnly: true).ShouldHaveSingleItem();
+
+        (await Leg(Verbs.RemoveLeg, Verbs.LegTarget("TIA1", "a"))).Ok.ShouldBeTrue();
+        await Plan("b");
+
+        _state.Cards(openOnly: false).Single(c => c.Id == first.Id).Outcome.ShouldNotBeNull().ShouldStartWith(LegCommander.SupersededOutcome);
+        CapCards(openOnly: true).ShouldHaveSingleItem().Choices.ShouldHaveSingleItem().Target.ShouldBe(Verbs.LegTarget("TIA1", "b"));
+        CapCards(openOnly: false).Count().ShouldBe(2);
+        new RepeatDetector(_state, new FailureLedger(), TimeProvider.System).Look().ShouldBeEmpty();
+        _state.Cards().ShouldNotContain(c => c.Kind == CardKinds.RepeatTask);
+    }
+
+    [Fact]
+    public async Task ALegCapCardTheOwnerAnsweredAndAnotherStillRaiseOneRepeatTask()
+    {
+        await PastTheFreeExtra();
+        await Plan("a");
+        var first = CapCards(openOnly: true).ShouldHaveSingleItem();
+        _state.CloseCard(first.Id, "Leave it", "owner").ShouldBeTrue();
+
+        await Plan("b");
+
+        CapCards(openOnly: false).Count().ShouldBe(2);
+        new RepeatDetector(_state, new FailureLedger(), TimeProvider.System).Look().ShouldHaveSingleItem();
+        _state.Cards().Count(c => c.Kind == CardKinds.RepeatTask).ShouldBe(1);
     }
 }

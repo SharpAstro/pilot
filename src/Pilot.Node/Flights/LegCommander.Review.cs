@@ -35,7 +35,18 @@ public sealed partial class LegCommander
     /// <summary>The Handled line a leg's start leaves for a sibling clone it pulled up to its origin.</summary>
     public const string SiblingPulledKind = "sibling-pulled";
 
-    private string ReviewerName(FlightRow flight) => $"{options.Machine.ToLowerInvariant()}-{flight.Code.ToLowerInvariant()}-{ReviewLeg}";
+    /// <summary>The flight's reviewer session name, <c>&lt;machine&gt;-&lt;flight&gt;-review</c> in lower case.</summary>
+    private string ReviewerName(FlightRow flight) => FlightSessionPrefix(flight) + ReviewLeg;
+
+    /// <summary>The flight's planner session name, <c>&lt;machine&gt;-&lt;flight&gt;-plan</c> in lower case.</summary>
+    private string PlannerName(FlightRow flight) => FlightSessionPrefix(flight) + PlanLeg;
+
+    /// <summary>
+    /// The start every session the node starts for this flight shares, <c>&lt;machine&gt;-&lt;flight&gt;-</c> in lower case: its
+    /// planner, reviewer, workers and their validators and tickers (<see cref="PlannerName"/>, <see cref="ReviewerName"/>,
+    /// <see cref="WorkerName"/>), each built from it, so the start is spelt in this one place.
+    /// </summary>
+    private string FlightSessionPrefix(FlightRow flight) => $"{options.Machine.ToLowerInvariant()}-{flight.Code.ToLowerInvariant()}-";
 
     /// <summary>A fresh reviewer on the flight's branch, the last one stopped; any earlier verdict's cards close.</summary>
     /// <param name="quiet">The caller is no command to tell: a reviewer that cannot start turns the review to Changes, with a card, as OpenPr always did.</param>
