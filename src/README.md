@@ -897,7 +897,7 @@ The steps:
 It never touches hibernate or page files, shadow copies, WSL or Docker disks, or anything outside the node's repos, store and
 caches. A folder that cannot be deleted now (held open) is left and named in the step's note; the next run tries it again. Every child process of a step (git, gh, fsutil) starts through one helper at the job priority (`job-priority`) held by Node.Lib's ContainedProcess (it dies with the node). When free space falls below
 `disk-alert-gb`, the disk-low card says when the last maintenance run happened, what each step freed and what it could not touch; with
-no run yet it says so and names `pilot node maintenance --dry-run`.
+no run yet it says so and names `pilot node maintenance --dry-run`. The card closes only once free space is the alert plus a margin (a tenth of the alert, at least 1 GB), and a dip below the alert within a day of the node closing it reopens that same card with words saying it is the same shortage; a person's dismissal holds for the day whatever the free size.
 
 ## Repo status
 

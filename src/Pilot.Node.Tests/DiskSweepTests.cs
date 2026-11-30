@@ -771,4 +771,97 @@ public sealed class DiskSweepTests : IDisposable
         Directory.Exists(plane).ShouldBeFalse();
         Directory.Exists(Path.Combine(plane, "artifacts")).ShouldBeFalse();
     }
+
+    private static long Gb(double gb) => (long)(gb * (1L << 30));
+
+    private (DiskSweep Sweep, Action<double> Free) HoverSweep()
+    {
+        var free = Gb(12.6);
+        var sweep = new DiskSweep(Jobs, Temp, _state, _time) { DiskAlertGb = () => 14, FreeSpace = _ => (free, 476L << 30, "C:"), Repos = () => [Repo] };
+        return (sweep, gb => free = Gb(gb));
+    }
+
+    private async Task Sweep(DiskSweep sweep, Action<double> set, double gb)
+    {
+        set(gb);
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+    }
+
+    private CardRow[] DiskCards() => _state.CardsOf(DiskSweep.DiskLowKind, "C:");
+
+    [Fact]
+    public async Task ADriveHoveringAtTheAlertKeepsOneOpenCardAndNoRepeat()
+    {
+        var (sweep, set) = HoverSweep();
+        await Sweep(sweep, set, 12.6);
+        var id = DiskCards().Single().Id;
+        foreach (var gb in new[] { 14.1, 13.7 })
+        {
+            await Sweep(sweep, set, gb);
+            var card = DiskCards().ShouldHaveSingleItem();
+            card.State.ShouldBe(CardState.Open);
+            card.Id.ShouldBe(id);
+        }
+        new RepeatDetector(_state, new FailureLedger(), _time).Look().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void TheCloseMarkIsTheAlertPlusATenthOrOneGbWhicheverIsMore()
+    {
+        DiskSweep.CloseMark(Gb(14)).ShouldBe(Gb(15.4));
+        DiskSweep.CloseMark(Gb(5)).ShouldBe(Gb(6));
+    }
+
+    [Fact]
+    public async Task FreeSpaceClearlyBackClosesTheCardByTheNode()
+    {
+        var (sweep, set) = HoverSweep();
+        await Sweep(sweep, set, 12.6);
+        await Sweep(sweep, set, 15.5);
+        var card = DiskCards().ShouldHaveSingleItem();
+        card.State.ShouldBe(CardState.Closed);
+        card.ClosedBy.ShouldBe("node");
+    }
+
+    [Fact]
+    public async Task ADipWithinADayOfTheNodeClosingTheCardReopensTheSameCardSayingSo()
+    {
+        var (sweep, set) = HoverSweep();
+        await Sweep(sweep, set, 12.6);
+        var id = DiskCards().Single().Id;
+        await Sweep(sweep, set, 15.5);
+        await Sweep(sweep, set, 13.7);
+        var card = DiskCards().ShouldHaveSingleItem();
+        card.Id.ShouldBe(id);
+        card.State.ShouldBe(CardState.Open);
+        card.Title.ShouldContain("13.7 GB");
+        card.Detail.ShouldNotBeNull().ShouldContain("the same shortage");
+        new RepeatDetector(_state, new FailureLedger(), _time).Look().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APersonsDismissalHoldsForTheDayWhateverTheFreeSize()
+    {
+        var (sweep, set) = HoverSweep();
+        await Sweep(sweep, set, 12.6);
+        _state.CloseCard(DiskCards().Single().Id, "dismissed", "gui").ShouldBeTrue();
+        await Sweep(sweep, set, 13.7);
+        DiskCards().ShouldHaveSingleItem().State.ShouldBe(CardState.Closed);
+        _time.Advance(TimeSpan.FromHours(25));
+        await Sweep(sweep, set, 13.7);
+        DiskCards().Count(c => c.State == CardState.Open).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ACardTheNodeClosedMoreThanADayAgoGivesAFreshCard()
+    {
+        var (sweep, set) = HoverSweep();
+        await Sweep(sweep, set, 12.6);
+        var id = DiskCards().Single().Id;
+        await Sweep(sweep, set, 15.5);
+        _time.Advance(TimeSpan.FromHours(25));
+        await Sweep(sweep, set, 13.7);
+        var open = DiskCards().Single(c => c.State == CardState.Open);
+        open.Id.ShouldNotBe(id);
+    }
 }
