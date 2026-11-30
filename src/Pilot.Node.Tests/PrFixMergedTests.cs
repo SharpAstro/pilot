@@ -45,7 +45,7 @@ public sealed class PrFixMergedTests : PrFixTestsBase
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
         var tip = FixerCommits();
         CreatingMakesPr71(tip);
-        var subject = Verbs.PrTarget("acme", "widget", 7);
+        var subject = Verbs.PrTarget("acme/widget", 7);
         _state.RaiseCard(CardBin.ForYou, PrReviews.FixEndedKind, subject, "acme/widget#7: the fixer ended without a push", "left a commit",
             [new CardChoice { Label = "Push its commits", Verb = Verbs.PushFix, Target = subject }]);
         _state.RaiseCard(CardBin.ForYou, PrReviews.FixerWorkHeldKind, subject, "acme/widget#7 is held: its fixer left work not pushed", "held");

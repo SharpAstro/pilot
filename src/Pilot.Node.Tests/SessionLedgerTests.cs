@@ -191,7 +191,11 @@ public sealed class SessionLedgerTests : IDisposable
         entry.EndReason.ShouldBe(SessionEndReasons.PrRoundEnded);
         entry.EndReason.ShouldNotBe(SessionEndReasons.Landed);
         // Read as a land is: wound down, so nothing compacts or resumes it.
-        WindDown.Why(_state, entry, new SessionRow { Id = "a1b2c3d4", Name = "PIL5 node" }).ShouldBe(SessionEndReasons.PrRoundEnded);
+        WindDown.Why(_state, entry, new SessionRow
+        {
+            Id = "a1b2c3d4", SessionId = AgentRows.SessionA, Name = "PIL5 node", Kind = SessionKind.Background, Cwd = "/r", Role = SessionRole.Worker,
+            ContextTokens = 0, ContextWindow = 1, State = SessionState.Ended, SpendWeighted = 0, StartedAt = Start,
+        }).ShouldBe(SessionEndReasons.PrRoundEnded);
     }
 
     [Fact]
