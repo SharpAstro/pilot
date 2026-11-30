@@ -347,6 +347,52 @@ public sealed class MaintenanceGitTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Slow")] // Real git steps run for five rounds while plain Process.Start children run beside them: the handle-inheritance case of #1511.
+    public async Task TheGitStepFinishesEveryRoundWhilePlainProcessStartsRunConcurrently()
+    {
+        const int rounds = 5;
+        var roundBudget = TimeSpan.FromSeconds(60);
+        var work = Clone();
+        Git(Path.Combine(_root, "origin.git"), "branch", "-D", "feature");
+
+        for (var round = 0; round < rounds; round++)
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            deadline.CancelAfter(roundBudget);
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+            var starts = 0;
+            // Each child is awaited to its exit (no spin); the loop ends when the step does.
+            var starter = Task.Run(async () =>
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    using var child = Process.Start(new ProcessStartInfo("git", "--version") { RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, UseShellExecute = false })!;
+                    var output = child.StandardOutput.ReadToEndAsync(deadline.Token);
+                    var error = child.StandardError.ReadToEndAsync(deadline.Token);
+                    await child.WaitForExitAsync(deadline.Token);
+                    await Task.WhenAll(output, error);
+                    Interlocked.Increment(ref starts);
+                }
+            }, CancellationToken.None);
+
+            MaintenanceResult result;
+            try
+            {
+                result = await new MaintenanceGit(MaintenanceGit.Kind.Git, _state, () => [work]).RunAsync(deadline.Token);
+            }
+            finally
+            {
+                await stop.CancelAsync();
+                await starter.WaitAsync(roundBudget, CancellationToken.None);
+            }
+
+            result.Untouched.ShouldBeNull($"round {round}");
+            Volatile.Read(ref starts).ShouldBeGreaterThan(0, $"round {round} ran no concurrent child");
+            Git(work, "rev-parse", "--verify", "HEAD");
+        }
+    }
+
+    [Fact]
     [Trait("Category", "Slow")] // Real git: the measure path must be shown to change nothing in a real repo.
     public async Task TheDryRunMeasuresAndChangesNothingInTheRepo()
     {
