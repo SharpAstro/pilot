@@ -38,6 +38,31 @@ public sealed class MaintenanceProcessTests
         MaintenanceProcess.CollectAsync(_ => exit, () => 7, output, error, kill ?? (() => { }), release ?? (() => { }), time, Ct);
 
     [Fact]
+    public async Task AnExitTheAsyncWaitNeverSeesIsConfirmedOnTheHandleOnceBothPipesEnded()
+    {
+        // #1511: WaitForExitAsync was seen never completing for a child already gone; the pipes ended, so the handle wait settles it.
+        var output = new FakeCapture();
+        var error = new FakeCapture();
+        var never = new TaskCompletionSource();
+        var run = MaintenanceProcess.WaitForExitAsync(_ => never.Task, () => true, output, error, Ct);
+
+        run.IsCompleted.ShouldBeFalse();
+        output.Finish();
+        error.Finish();
+        await run.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+    }
+
+    [Fact]
+    public async Task AnExitTheAsyncWaitSeesEndsTheWaitWithoutTheHandle()
+    {
+        var exit = new TaskCompletionSource();
+        var run = MaintenanceProcess.WaitForExitAsync(_ => exit.Task, () => throw new InvalidOperationException("the handle must not be asked"), new FakeCapture(), new FakeCapture(), Ct);
+
+        exit.SetResult();
+        await run.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+    }
+
+    [Fact]
     public async Task ReadsThatFinishAfterTheExitReturnTheirText()
     {
         var time = new TimerTime(Start);
