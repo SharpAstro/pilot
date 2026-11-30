@@ -1,3 +1,4 @@
+using System.Globalization;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Sessions;
@@ -646,6 +647,26 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 ? state.Complete(command, null, way: "the usage limit is lifted: the node starts sessions again, and a limit of a session that began before now no longer counts")
                 // Not a refusal: a refused choice reopens its card, and with no limit open nothing would ever close that card again.
                 : state.Complete(command, null, way: "no usage limit holds the node's starts, so there was nothing to lift");
+        }
+        if (command.Verb == Verbs.AllowInvestigations)
+        {
+            var form = $"{Verbs.AllowInvestigations} node <more> [<yyyy-MM-dd>], with <more> a positive whole number";
+            var given = command.Args ?? [];
+            if (given.Length is < 1 or > 2 || !int.TryParse(given[0], NumberStyles.None, CultureInfo.InvariantCulture, out var more) || more < 1)
+            {
+                return state.Complete(command, $"the form is {form}");
+            }
+            DateOnly? day = null;
+            if (given.Length == 2)
+            {
+                if (!DateOnly.TryParseExact(given[1], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+                {
+                    return state.Complete(command, $"the day does not parse; the form is {form}");
+                }
+                day = parsed;
+            }
+            // A day that is over is not a refusal: a refused choice reopens its card, and the card closes with the day anyway.
+            return state.Complete(command, null, way: Get<Investigator>().Allow(more, day, command.Who));
         }
         if (command.Verb == Verbs.Reboot)
         {

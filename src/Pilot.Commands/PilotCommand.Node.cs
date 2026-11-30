@@ -76,7 +76,15 @@ public static partial class PilotCommand
             var liftLimit = Action(new Command("lift-limit", "End the usage limit the node holds its starts for, when the limit is not this login's (you logged in again and sessions take turns): the node starts sessions again, and a limit of a session that began before now no longer counts")
                 { Arguments = { liftWhy }, Options = { actingOn } },
                 (p, client, ct) => Send(client, Verbs.LiftLimit, Verbs.NodeTarget, p.GetValue(liftWhy) ?? [], who, ct, p.GetValue(actingOn)));
-            var nodeCommand = new Command("node", "This machine's pilot node") { Subcommands = { nodeRestart, reboot, maintenance, liftLimit } };
+            // node allow-investigations: what the investigator bound card's button does (PIL1480), for a card marked read.
+            var allowMore = new Argument<int>("more") { Description = "How many more investigator runs to allow, a positive whole number" };
+            var allowDay = new Argument<string?>("day") { Description = "The local day, yyyy-MM-dd; today when left out. Only today records anything", Arity = ArgumentArity.ZeroOrOne };
+            var allowInvestigations = Action(new Command("allow-investigations", "Let the node start more investigator runs for the rest of this local day only: it lapses at local midnight, survives a restart and leaves the autopilot-investigations setting as it is")
+                { Arguments = { allowMore, allowDay }, Options = { actingOn } },
+                (p, client, ct) => Send(client, Verbs.AllowInvestigations, Verbs.NodeTarget,
+                    p.GetValue(allowDay) is { Length: > 0 } day ? [p.GetValue(allowMore).ToString(System.Globalization.CultureInfo.InvariantCulture), day] : [p.GetValue(allowMore).ToString(System.Globalization.CultureInfo.InvariantCulture)],
+                    who, ct, p.GetValue(actingOn)));
+            var nodeCommand = new Command("node", "This machine's pilot node") { Subcommands = { nodeRestart, reboot, maintenance, liftLimit, allowInvestigations } };
 
             // the LAN: find nodes, ask one for control, and see or take back what this node has granted
             var nodes = new Command("nodes", "The pilot nodes announcing themselves on the LAN");
