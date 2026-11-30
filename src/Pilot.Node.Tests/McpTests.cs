@@ -475,9 +475,70 @@ public sealed class McpTests : IAsyncLifetime
 
         public bool Disposed => Volatile.Read(ref _disposed);
 
+        /// <summary>Completes when the server disposes the child, so a test waits on the event rather than polling for it.</summary>
+        public Task WasDisposed => _wasDisposed.Task;
+
         private bool _disposed;
 
-        public McpChild Start(string[] args) => new(new FeedWriter(ToChild), FromChild, () => { Volatile.Write(ref _disposed, true); ToChild.Dispose(); });
+        private readonly TaskCompletionSource _wasDisposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public McpChild Start(string[] args) => new(new FeedWriter(ToChild), FromChild, () => { Volatile.Write(ref _disposed, true); _wasDisposed.TrySetResult(); ToChild.Dispose(); });
+    }
+
+    /// <summary>A clock the test moves.</summary>
+    private sealed class MovableClock : TimeProvider
+    {
+        private long _ticks = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero).UtcTicks;
+
+        public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
+
+        public void Advance(TimeSpan by) => Interlocked.Add(ref _ticks, by.Ticks);
+    }
+
+    /// <summary>
+    /// A call that never answers holds a swap back only for the owed limit: past it the session moves to the newest server and the
+    /// unanswered call is dropped with the old child, so one hung call cannot pin a session to an old binary for good.
+    /// </summary>
+    [Fact]
+    public async Task AnUpdateSwapsOnceTheUnansweredCallIsOlderThanTheOwedLimit()
+    {
+        var held = new HeldChild();
+        var later = new TrackedChildren(_node.Folder, _node.SocketPath);
+        var clock = new MovableClock();
+        var starts = 0;
+        McpChild Start(string[] args) => Interlocked.Increment(ref starts) == 1 ? held.Start(args) : later.Start(args);
+        var version = McpServer.Running;
+        var input = new FedReader();
+        var output = new LineWriter();
+        var server = new McpServer(_node.Folder, node: null, socket: _node.SocketPath,
+            installed: _ => Task.FromResult<string?>(Volatile.Read(ref version)), watch: TimeSpan.FromMilliseconds(20), log: new StringWriter(), startChild: Start, time: clock);
+        var running = server.RunAsync(input, output, Ct);
+
+        input.Feed(Initialize);
+        (await output.NextAsync()).GetProperty("id").GetInt32().ShouldBe(1);
+        Volatile.Write(ref version, "91.0.0");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("\"initialize\"");
+        held.FromChild.Feed("""{"jsonrpc":"2.0","id":1,"result":{}}""");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("notifications/initialized");
+        (await output.NextAsync()).GetProperty("method").GetString().ShouldBe("notifications/tools/list_changed");
+
+        input.Feed("""{"jsonrpc":"2.0","id":20,"method":"ping"}""");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("\"id\":20");
+        Volatile.Write(ref version, "92.0.0");
+
+        // Just inside the limit it still waits; the clock moving is seen on the next 20 ms look.
+        clock.Advance(TimeSpan.FromHours(8) - TimeSpan.FromMinutes(1));
+        await Task.Delay(300, Ct);
+        (Volatile.Read(ref starts), held.Disposed).ShouldBe((1, false));
+
+        // Past it, the call no longer holds the swap back.
+        clock.Advance(TimeSpan.FromMinutes(2));
+        (await output.NextAsync()).GetProperty("method").GetString().ShouldBe("notifications/tools/list_changed");
+        await held.WasDisposed.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        later.Started.ShouldBe(1);
+
+        input.Dispose();
+        await running.WaitAsync(TimeSpan.FromSeconds(25), Ct);
     }
 
     /// <summary>
@@ -510,7 +571,7 @@ public sealed class McpTests : IAsyncLifetime
         (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("notifications/initialized");
         (await output.NextAsync()).GetProperty("method").GetString().ShouldBe("notifications/tools/list_changed");
 
-        // A call goes to it and is not answered yet; a newer binary lands meanwhile, and fifteen looks on the 20 ms timer pass.
+        // A call goes to it and is not answered yet; a newer binary lands meanwhile, and the 20 ms timer looks for 300 ms without a swap (about fifteen looks; the wait is real, as there is no event for "nothing happened").
         input.Feed("""{"jsonrpc":"2.0","id":20,"method":"ping"}""");
         (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("\"id\":20");
         Volatile.Write(ref version, "92.0.0");
@@ -522,11 +583,7 @@ public sealed class McpTests : IAsyncLifetime
         (await output.NextAsync()).GetProperty("id").GetInt32().ShouldBe(20);
         (await output.NextAsync()).GetProperty("method").GetString().ShouldBe("notifications/tools/list_changed");
         later.Started.ShouldBe(1);
-        for (var i = 0; i < 300 && !held.Disposed; i++)
-        {
-            await Task.Delay(10, Ct);
-        }
-        held.Disposed.ShouldBeTrue();
+        await held.WasDisposed.WaitAsync(TimeSpan.FromSeconds(30), Ct);
         input.Feed("""{"jsonrpc":"2.0","id":21,"method":"ping"}""");
         (await output.NextAsync()).GetProperty("id").GetInt32().ShouldBe(21);
 

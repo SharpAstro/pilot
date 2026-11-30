@@ -40,7 +40,9 @@ namespace Pilot.Commands;
 /// itself a <c>pilot mcp</c> counts as a hand-over child too, whatever flags it was started with, so a root from before the
 /// flag existed cannot grow a chain; the remedy for a chain already running is <c>/mcp</c> reconnect in the owning session. On a later update it swaps: it
 /// starts the newest binary's server the same way, sends the client's lines to it from then on, still passes on the old
-/// child's replies to requests already sent to it (for a bounded wait), then disposes the old child. A swap that fails (the
+/// child's replies to requests already sent to it (for a bounded wait), then disposes the old child. A swap is not started
+/// while the current child owes a reply to a request sent within <c>OwedLimit</c> (8 h): it waits for the last reply, so a
+/// call in flight across an update is answered; the bounded wait only drains requests older than that. A swap that fails (the
 /// binary cannot start, or the new child ends or does not answer <c>initialize</c>) disposes the half-started child, keeps
 /// the current one serving and logs why once; the same version is not tried again, a later one is. An install moves running
 /// binaries aside, so a process staying alive blocks nothing.</para>
@@ -55,8 +57,10 @@ namespace Pilot.Commands;
 /// <param name="sessionId">The Claude session the calls come from, where the host knows it (the node's HTTP endpoint, #1385); null reads <c>CLAUDE_CODE_SESSION_ID</c> from the environment, as a stdio server started by that session has it.</param>
 internal sealed partial class McpServer(string cwd, string? node, string? socket,
     Func<CancellationToken, Task<string?>>? installed = null, TimeSpan? watch = null, TextWriter? log = null,
-    Func<string[], McpChild>? startChild = null, bool handedOver = false, Func<bool>? parentIsMcp = null, string? sessionId = null, bool notices = true, TimeSpan? nodeWait = null)
+    Func<string[], McpChild>? startChild = null, bool handedOver = false, Func<bool>? parentIsMcp = null, string? sessionId = null, bool notices = true, TimeSpan? nodeWait = null, TimeProvider? time = null)
 {
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+
     /// <summary>How long a tool call or a resource read waits for a node that refuses the connect (it is restarting): <see cref="NodeWait"/>'s budget, which a test shortens.</summary>
     private readonly NodeWait _nodeWait = new(nodeWait ?? NodeWait.DefaultBudget);
 
@@ -103,9 +107,10 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
     /// <summary>
     /// How long a reply the current child owes holds a swap back. A swap waits until the child owes none, as a call it is still
     /// running would otherwise outlast <see cref="DrainWait"/> and be dropped with the child; past this it swaps all the same, so one
-    /// call that never answers cannot keep a session on an old binary for good.
+    /// call that never answers cannot keep a session on an old binary for good. Eight hours is the longest a tool call may ask for
+    /// (<c>run</c>'s cap; <c>session wait --timeout 2h</c> is shorter), so no call a person can ask for outlives it.
     /// </summary>
-    private static readonly TimeSpan OwedLimit = TimeSpan.FromHours(1);
+    private static readonly TimeSpan OwedLimit = TimeSpan.FromHours(8);
 
     /// <summary>A hand-over child: its stdio ends, its pending requests, and the version it runs.</summary>
     private sealed class Link(McpChild child, string version)
@@ -167,7 +172,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
                         {
                             if (Ids(line) is { Id: { } id, HasMethod: true })
                             {
-                                link.Pending[id] = DateTime.UtcNow;
+                                link.Pending[id] = _time.GetUtcNow().UtcDateTime;
                             }
                             await link.Child.Input.WriteLineAsync(line);
                             await link.Child.Input.FlushAsync(cancellationToken);
@@ -214,7 +219,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
     private void Say(string message) => (log ?? Console.Error).WriteLine($"pilot mcp: {message}");
 
     /// <summary>Whether the current child owes a reply sent less than <see cref="OwedLimit"/> ago, which holds a swap back.</summary>
-    private static bool Owes(Link? link) => link is { Pending.Count: > 0 } && link.Pending.Values.Max() > DateTime.UtcNow - OwedLimit;
+    private bool Owes(Link? link) => link is { Pending.Count: > 0 } && link.Pending.Values.Max() > _time.GetUtcNow().UtcDateTime - OwedLimit;
 
     /// <summary>Writes a line of a child's to the client, and settles the request it answers.</summary>
     private async Task PassOnAsync(Link link, string line, TextWriter output, CancellationToken cancellationToken)
