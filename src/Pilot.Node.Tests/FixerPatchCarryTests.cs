@@ -89,8 +89,8 @@ public sealed class FixerPatchCarryTests : PrFixTestsBase
         Directory.Exists(FixWorktree).ShouldBeTrue();
         File.Exists(Path.Combine(FixWorktree, "half.txt")).ShouldBeTrue();
         Row.FixCarriedPatch.ShouldBeNull();
-        var moved = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixHeadMovedKind).ShouldHaveSingleItem();
-        moved.Detail.ShouldNotBeNull().ShouldContain("no patch could be saved");
+        var movedCard = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixHeadMovedKind).ShouldHaveSingleItem();
+        movedCard.Detail.ShouldNotBeNull().ShouldContain("no patch could be saved");
 
         (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
         Row.Head.ShouldBe(moved);
