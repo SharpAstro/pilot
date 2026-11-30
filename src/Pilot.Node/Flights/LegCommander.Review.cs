@@ -154,6 +154,7 @@ public sealed partial class LegCommander
                     return RaceDropped(flight, reviewer, subject, replacement, before);
                 }
                 Unmark(replacement);
+                Gate.Taken($"{Verbs.StartReview} {subject}");
                 // A fresh review of a head past the reviewed one is a push that ends a hold (a pass kept over a base that only came in
                 // starts no reviewer and keeps it): the hold's leg, or flight pr, is who pushed.
                 var endsHold = EndHoldPastReview(now, reviewedHead, now.Holding?.By is { } leg && leg != "node" ? $"the {leg} leg" : "a push");

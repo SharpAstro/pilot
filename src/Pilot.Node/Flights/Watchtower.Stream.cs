@@ -397,7 +397,7 @@ public sealed partial class Watchtower : IStreamRoute
             }
             return;
         }
-        if (Gate.Hold("watchtower", Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to start"))
+        if (Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to start"))
         {
             return;
         }
@@ -416,6 +416,7 @@ public sealed partial class Watchtower : IStreamRoute
             _resumedAfter = null;
             await Error.WriteLineAsync($"watchtower: resumed the stream session {dead.RowId} after it ended ({watching})");
             state.CloseCardsAbout(Verbs.WatchtowerTarget, "it runs again", Down);
+            Gate.Taken(WatchtowerGateKey);
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
@@ -504,6 +505,7 @@ public sealed partial class Watchtower : IStreamRoute
             await session.DisposeAsync();
             var fresh = await ResumeLockedAsync(new StreamResume(entry.RowId, session.SessionId, entry.StartedAt, [.. entry.Earlier], entry), why, cancellationToken);
             // Its brief names the model it started on ("You run on ..."): say the new one, so what it knows of itself is true.
+            Gate.Taken(WatchtowerGateKey);
             await fresh.Session!.SendAsync($"The node restarted you on {fresh.Start.Model}{(fresh.Start.Effort is null ? "" : " at effort " + fresh.Start.Effort)}, as Settings now say. Carry on; nothing else changed.", cancellationToken);
             return true;
         }

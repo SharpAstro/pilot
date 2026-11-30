@@ -266,6 +266,7 @@ public sealed class Designers(NodeState state, DesignStore store, IWorkerLaunche
         }
         Locks?.Want(row.Id);
         var job = await workers.StartAsync(new WorkerStart(name, store.FolderOf(row.Id), null, brief, models.Model(RoleModels.Designer), models.Effort(RoleModels.Designer), Reason: SessionStartReasons.Designer, Settings: GuardSettings), CancellationToken.None).ConfigureAwait(false);
+        gate.Taken($"design-ask {row.Id}");
         store.Update(row.Id, r => r with { DesignerName = name, DesignerJob = job, DesignerState = DesignerStates.Working, DesignerIdleSince = null, DesignerHeldUntil = null, DesignerHeldProjected = null, DesignerWhy = null, DesignerPending = [], DesignerTyped = [], DesignerStartedAt = time.GetUtcNow(), DesignerTurnStartedAt = time.GetUtcNow(), DesignerTurnPublished = null, DesignerPhase = DesignerPhases.Drafting });
     }
 

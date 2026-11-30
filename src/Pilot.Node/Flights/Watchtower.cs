@@ -84,6 +84,9 @@ public sealed partial class Watchtower(
     /// <summary>The Handled card that says its start waits for the 5-hour window.</summary>
     public const string Waits = "watchtower-waits";
 
+    /// <summary>The key the start gate says the watchtower's held start under, and the key its start ends the line of.</summary>
+    internal const string WatchtowerGateKey = "watchtower";
+
     /// <summary>What its own raises are: a card it raised is never said back to it.</summary>
     public const string RaisedKind = "watchtower";
 
@@ -920,7 +923,7 @@ public sealed partial class Watchtower(
                 }
                 // Kept by the node by itself, so held while the 5-hour window is spent, and started by the next look once it has reset;
                 // a restart asked for (restart-watchtower, or the card's Try now) is a person's, and goes ahead.
-                if (now >= _nextTry && !Gate.Hold("watchtower", Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to start"))
+                if (now >= _nextTry && !Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to start"))
                 {
                     var lost = _transientWhy is { } cause && row is not null && row.Id == _resumeRefused ? $"{watching}, and the last one ended and {cause}" : null;
                     _transientWhy = null;
@@ -948,7 +951,7 @@ public sealed partial class Watchtower(
             {
                 // The brain's model or effort changed in Settings: at its next idle it restarts on the new ones, in the same conversation.
                 var change = $"the settings now say {drift.Model ?? "its model"}{(drift.Effort is null ? "" : " at " + drift.Effort)}, it ran on {row.Model}{(row.Effort is null ? "" : " at " + row.Effort)}";
-                if (!Gate.Hold("watchtower", Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to restart on its new model"))
+                if (!Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to restart on its new model"))
                 {
                     try
                     {
@@ -1211,6 +1214,7 @@ public sealed partial class Watchtower(
                 RememberStart(came.Id, why);
                 RecordBrief(BriefFingerprint());
                 await Error.WriteLineAsync($"watchtower: the launcher failed ({ex.Message}) but session {came.Id} came up, adopted");
+                Gate.Taken(WatchtowerGateKey);
                 return true;
             }
             _nextTry = attempted + RetryAfter;
@@ -1243,6 +1247,7 @@ public sealed partial class Watchtower(
         CountSummaryAsRetell(alreadyTold);
         state.CloseCardsAbout(Verbs.WatchtowerTarget, "a fresh one started", Down, Stopped);
         state.RaiseCard(CardBin.Handled, "watchtower-started", Verbs.WatchtowerTarget, $"Started a fresh watchtower: {why}");
+        Gate.Taken(WatchtowerGateKey);
         await StopOthersAsync(_job, cancellationToken);
         return true;
     }
