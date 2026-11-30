@@ -60,7 +60,7 @@ public sealed partial class PrReviews
     /// An ended or idle fixer of a queued PR: ended with its worktree kept (as the left-work path does), and one Handled line, once per PR and fixer job,
     /// naming the commits it left and where they go. No resume, no pr-fix-ended card, no Push its commits.
     /// </summary>
-    private async Task EndQueuedFixerAsync(PrRef pr, PrReviewRow review, PullRequest read, string subject, string? left, CancellationToken cancellationToken)
+    private async Task EndQueuedFixerAsync(PrRef pr, PrReviewRow review, PullRequest read, string subject, string? left, bool committedOnly, CancellationToken cancellationToken)
     {
         if (!await EndFixerAsync(review, cancellationToken, read.Head))
         {
@@ -69,6 +69,15 @@ public sealed partial class PrReviews
         // Nothing left: nothing waits, so there is nothing to say.
         if (left is null)
         {
+            return;
+        }
+        // Uncommitted files (or a folder git could not read) are no commit a follow-up PR can carry, and the worktree is removed once the PR lands: the
+        // person is rung, naming the files and the folder, and no follow-up PR is promised for them.
+        if (!committedOnly)
+        {
+            RaiseOnce(pr, review, CardBin.ForYou, FixerWorkHeldKind, subject, $"{pr} is in the merge queue: {review.Fixer} left work that is not committed",
+                $"{QueuedWhy(pr)}, and {review.Fixer} ended leaving work that is not a commit: {left}. It is kept in {review.FixWorktree} and no follow-up PR carries it, so commit it from there or remove the folder once its work is safe.",
+                [], summary: $"Commit or remove the uncommitted work in {review.FixWorktree}: {left}.");
             return;
         }
         var job = review.FixerJob ?? review.Fixer ?? "fixer";

@@ -205,9 +205,10 @@ public sealed partial class PrReviews
             }
             // A PR in the merge queue takes no push (GH006): no resume, no ended card and no Push its commits. The fixer is ended with its worktree kept and one
             // line says what waits; FollowUpAsync carries the commits to a follow-up PR once the PR lands, and a PR that leaves the queue takes the path below.
+            // Only committed work takes the quiet path: files never committed go to no follow-up PR, so they ring a For-you card instead.
             if (await IsQueuedAsync(review, cancellationToken))
             {
-                await EndQueuedFixerAsync(pr, review, read, subject, left, cancellationToken);
+                await EndQueuedFixerAsync(pr, review, read, subject, left, leftWork is { Commits: > 0, Files: 0 } && leftUnread is null, cancellationToken);
                 return;
             }
             // Ended on its own with the head unmoved: resumed once per fixer job before any card (pilot #1309). Only a second end, or a resume

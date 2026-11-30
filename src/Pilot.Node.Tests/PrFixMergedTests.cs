@@ -50,12 +50,15 @@ public sealed class PrFixMergedTests : PrFixTestsBase
             [new CardChoice { Label = "Push its commits", Verb = Verbs.PushFix, Target = subject }]);
         _state.RaiseCard(CardBin.ForYou, PrReviews.FixerWorkHeldKind, subject, "acme/widget#7 is held: its fixer left work not pushed", "held");
         _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { State = "MERGED" };
+        var before = _state.Cards().Select(c => c.Id).ToHashSet();
 
         await _reviews.SweepAsync(Ct);
 
         Cards(PrReviews.FixEndedKind).ShouldAllBe(c => c.State == CardState.Closed);
         Cards(PrReviews.FixerWorkHeldKind).ShouldAllBe(c => c.State == CardState.Closed);
         Cards(PrReviews.FixFollowUpKind).ShouldHaveSingleItem().Bin.ShouldBe(CardBin.Handled);
+        // The only new card is the follow-up's one line.
+        _state.Cards().Where(c => !before.Contains(c.Id)).ShouldHaveSingleItem().Kind.ShouldBe(PrReviews.FixFollowUpKind);
     }
 
     [Fact]

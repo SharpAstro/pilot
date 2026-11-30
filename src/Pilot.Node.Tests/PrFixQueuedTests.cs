@@ -100,6 +100,31 @@ public sealed class PrFixQueuedTests : PrFixTestsBase
     }
 
     [Fact]
+    public async Task AFixerOfAQueuedPrThatLeftOnlyAnUncommittedFileRingsThePersonAndPromisesNoFollowUp()
+    {
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        Fixers.ShouldHaveSingleItem();
+        File.WriteAllText(Path.Combine(FixWorktree, "scratch.txt"), "not committed");
+        _state.PutSession(FixerSession(SessionState.Ended));
+        var resumed = Resumes();
+        var pushes = Pushes();
+        Queued();
+
+        await _reviews.SweepAsync(Ct);
+        await _reviews.SweepAsync(Ct);
+
+        resumed.ShouldBeEmpty();
+        pushes.ShouldBeEmpty();
+        Cards(PrReviews.FixQueuedKind).ShouldBeEmpty();
+        var ring = Cards(PrReviews.FixerWorkHeldKind).ShouldHaveSingleItem();
+        ring.Bin.ShouldBe(CardBin.ForYou);
+        ring.Detail.ShouldNotBeNull().ShouldContain("scratch.txt");
+        ring.Detail.ShouldContain(FixWorktree);
+        ring.Detail.ShouldNotContain("goes to a follow-up PR");
+        Directory.Exists(FixWorktree).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task OnceTheFakeReadsThePrOutOfTheQueueTheEndedPathRunsAgain()
     {
         await EndedFixerWithACommitAsync();

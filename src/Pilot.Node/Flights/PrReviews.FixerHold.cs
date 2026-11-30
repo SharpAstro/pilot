@@ -179,7 +179,8 @@ public sealed partial class PrReviews
         var (found, unread) = await ReadWorkPastAsync(worktree, read.Head, cancellationToken);
         // A PR in the merge queue takes no push (GH006): the work is pushed from nowhere and no card rings; the hold is logged only. It goes to a follow-up PR
         // once the PR lands, or takes the usual path below once the PR leaves the queue (pilot #1488). Asked only when the folder holds something.
-        if ((unread is not null || found is not null) && read.State.Equals("OPEN", StringComparison.OrdinalIgnoreCase) && await IsQueuedAsync(review, cancellationToken))
+        // Only committed work waits quietly: uncommitted files, or a folder git cannot read, fall through to the card below.
+        if (unread is null && found is { Commits: > 0, Files: 0 } && read.State.Equals("OPEN", StringComparison.OrdinalIgnoreCase) && await IsQueuedAsync(review, cancellationToken))
         {
             return Held($"{QueuedWhy(pr)}, so its fixer's work in {worktree} is not pushed until then");
         }
