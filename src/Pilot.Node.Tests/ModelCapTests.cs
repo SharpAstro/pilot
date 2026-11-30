@@ -292,7 +292,8 @@ public sealed class ModelCapTests
         _outage.LimitUntil.ShouldBe(Week);
 
         _time.Advance(TimeSpan.FromMinutes(5));
-        _state.PutUsage(Figures(Now, 84));
+        // The source says the week reads 84 % on the same reset (a lower reading of one window is taken only from it).
+        _state.PutUsage(Figures(Now, 84), authoritative: true);
         _time.Advance(TimeSpan.FromMinutes(1));
         Judge();
 

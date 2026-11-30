@@ -70,9 +70,9 @@ public sealed class RepeatDetectorTests
     }
 
     [Fact]
-    public void ARoutineKindSetNamesTheFourKinds()
+    public void ARoutineKindSetNamesTheFiveKinds()
     {
-        RepeatDetector.RoutineKinds.ShouldBe([Digest.Kind, StartGate.WeekKind, LegCommander.PrReady, CardKinds.SessionWaiting], ignoreOrder: true);
+        RepeatDetector.RoutineKinds.ShouldBe([Digest.Kind, StartGate.WeekKind, TurnOutage.ModelCapCardKind, LegCommander.PrReady, CardKinds.SessionWaiting], ignoreOrder: true);
     }
 
     [Fact]

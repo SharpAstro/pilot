@@ -65,6 +65,11 @@ public sealed partial class TurnOutage
 
     private static string ReadingWord(bool fiveHour) => fiveHour ? "5-hour window" : "week";
 
+    private bool CapCovers(string family, DateTimeOffset resets)
+    {
+        lock (_gate) { return _caps.TryGetValue(family, out var cap) && resets <= cap.Until + WindowTolerance; }
+    }
+
     private DateTimeOffset? CapEndedAt(string family)
     {
         lock (_gate) { return _capEndedAt.TryGetValue(family, out var at) ? at : null; }

@@ -448,6 +448,11 @@ public sealed partial class TurnOutage(NodeState state)
                 // The family's cap ended by evidence or by figures: a row that began before that is stale, as for the limit.
                 continue;
             }
+            if (family is not null && CapCovers(family, resets))
+            {
+                // The family's open cap owns this stop: the look at the caps ends or widens it, so the figures are not judged twice.
+                continue;
+            }
             var why = $"{row.Name} stopped on {row.ApiError}";
             if (family is not null && CapReading(row, resets, usage, written, now) is { } reading)
             {
