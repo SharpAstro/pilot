@@ -39,6 +39,7 @@ public sealed class SweepHoldGapTests : LegCommanderTestsBase
 
         await _legs.AdvanceAllAsync(Ct);
         spent.ShouldBe(1, "the first hold landed inside the gap");
+        _legs.MissedOnceOf("TIA1").ShouldBeNull("a gap hold is a wait, so the step's first miss is not noted");
         _state.Cards().Where(c => c.Kind == LegCommander.NextStepKind && c.Bin == CardBin.Ring).ShouldBeEmpty();
         // The limit lifts and the sweep tries the same step again, and the window is spent in the gap a second time. Without the wait in
         // AdvanceAsync's failure branch this second refusal of the same step would be its second miss, and ring 'could not start'.
