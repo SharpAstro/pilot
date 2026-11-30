@@ -47,6 +47,130 @@ public sealed class RepoWatchTests : IDisposable
         return watch.RefreshAsync(Ct);
     }
 
+    /// <summary>
+    /// A repo with no flight of this node in the air is read on GitHub every third pass, not every pass (#1503: every node read every
+    /// repo's GitHub half each pass, and the account's GraphQL hour ran out); an explicit refresh reads it whatever, and a repo this node
+    /// flies in is read every pass. Slow: the git half runs real git on the clone.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ARepoWithNoFlightHereInTheAirIsReadOnGitHubEveryThirdPassAndOneItFliesInEveryPass()
+    {
+        var repo = Clone();
+        var github = new FakeGitHub();
+        var clock = new PrFixClock();
+        clock.Freeze();
+        var state = new NodeState(new InMemoryJournal(), clock);
+        state.PutFlight(Flight(repo, 4, FlightState.Landed));
+        var watch = new RepoWatch(state, new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root])), new Planes(new GitCli()), github, clock)
+        {
+            Machine = "DE1",
+            Parallelism = 1,
+        };
+        async Task Pass()
+        {
+            await watch.RefreshAsync(Ct);
+            // A pass that lasts two minutes: the cadence is passes, not minutes, so it is still every third.
+            clock.Advance(watch.Interval + TimeSpan.FromMinutes(2));
+        }
+
+        for (var i = 0; i < 6; i++)
+        {
+            await Pass();
+        }
+        github.OpenPrCalls.ShouldBe(2, "passes 1 and 4 read GitHub; 2, 3, 5 and 6 keep the last read");
+
+        await watch.RefreshAsync(Ct, strict: true);
+        github.OpenPrCalls.ShouldBe(3, "an explicit refresh reads it");
+
+        state.PutFlight(Flight(repo, 5, FlightState.Flying));
+        await Pass();
+        await Pass();
+        github.OpenPrCalls.ShouldBe(5, "a flight of this node in the air has it read every pass");
+    }
+
+    private (RepoWatch Watch, PrFixClock Clock, NodeState State) Quiet(FakeGitHub github)
+    {
+        var clock = new PrFixClock();
+        clock.Freeze();
+        var state = new NodeState(new InMemoryJournal(), clock);
+        var watch = new RepoWatch(state, new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root])), new Planes(new GitCli()), github, clock)
+        {
+            Machine = "DE1",
+            Parallelism = 1,
+        };
+        return (watch, clock, state);
+    }
+
+    /// <summary>The passes between two reads give the PRs the last read made, and a read that failed is made again next pass, not kept.</summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AQuietPassGivesTheKeptPrsAndAReadThatFailedIsNotKept()
+    {
+        var repo = Clone();
+        var github = new FakeGitHub();
+        github.OpenPrs[repo] = [GhAnswers.OpenPullRequest(number: 11, title: "someone's", head: "feat/other")];
+        var (watch, clock, _) = Quiet(github);
+
+        for (var i = 0; i < 3; i++)
+        {
+            var pass = await watch.RefreshAsync(Ct);
+            pass.Single().PullRequests.Select(p => p.Number).ShouldBe([11], $"pass {i + 1}");
+            clock.Advance(watch.Interval);
+        }
+        github.OpenPrCalls.ShouldBe(1);
+
+        // The fourth pass reads, and fails: nothing is kept of it, so the next one reads again.
+        github.OpenPrsFail.Add(repo);
+        await watch.RefreshAsync(Ct);
+        clock.Advance(watch.Interval);
+        github.OpenPrCalls.ShouldBe(2);
+        github.OpenPrsFail.Clear();
+        (await watch.RefreshAsync(Ct)).Single().PullRequests.Select(p => p.Number).ShouldBe([11]);
+        github.OpenPrCalls.ShouldBe(3, "the failed read was not kept");
+    }
+
+    /// <summary>A stretched pace cannot leave a read older than the cap, and a repo that is untracked and tracked again is read at once.</summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AKeptReadIsNotServedPastItsCapOrAfterTheRepoWasUntracked()
+    {
+        var repo = Clone();
+        var github = new FakeGitHub();
+        var (watch, clock, _) = Quiet(github);
+
+        await watch.RefreshAsync(Ct);
+        clock.Advance(watch.Interval * 7);
+        await watch.RefreshAsync(Ct);
+        github.OpenPrCalls.ShouldBe(2, "a read over the cap is made again at the second pass");
+
+        var marker = Path.Combine(repo, RepoCatalog.MarkerFile);
+        var kept = File.ReadAllText(marker);
+        File.Delete(marker);
+        await watch.RefreshAsync(Ct, strict: true);
+        File.WriteAllText(marker, kept);
+        github.OpenPrCalls.ShouldBe(2, "an untracked repo asks GitHub nothing");
+        await watch.RefreshAsync(Ct);
+        github.OpenPrCalls.ShouldBe(3, "tracked again, the kept read is gone, so it is read");
+    }
+
+    /// <summary>The repo watch takes its open issues from the one open-issue read and makes no second list, even when that read failed (#1503).</summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task TheSweepsListTheOpenIssuesOnceAndMakeNoSecondListWhenItFails()
+    {
+        var repo = Clone();
+        var github = new FakeGitHub();
+        github.Issues[1] = "an issue";
+
+        await Look(repo, github);
+        github.IssuesCalls.ShouldBe(0);
+
+        github.OpenIssuesFail = "gh is down";
+        await Look(repo, github);
+        github.IssuesCalls.ShouldBe(0);
+    }
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task ThisNodesLabelOnAnOpenIssueNoFlightOfItsIsOnIsTakenOffAndNothingElseIs()
