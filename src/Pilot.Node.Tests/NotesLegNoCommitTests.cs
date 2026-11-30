@@ -52,8 +52,11 @@ public sealed class NotesLegNoCommitTests : ReviewTestsBase
         _github.Pr = _github.Pr! with { Head = head };
         // A holding flight has no PR-ready card to patch (#1400): the release raises the one, at the reviewed head the plane and the PR agree on.
         _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.PrReady);
+        var stale = _state.RaiseCard(CardBin.Ring, LegCommander.HoldingTimeoutKind, Verbs.FlightTarget(flight.Code), "still on hold", "asks");
         (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "retake-captures"), worker, "done", Made)).Error.ShouldBeNull();
 
+        // The release closes a holding-timeout card of the hold it ended (#1468).
+        _state.Cards(openOnly: false).Single(c => c.Id == stale.Id).Outcome.ShouldNotBeNull().ShouldContain("the hold was released");
         var now = F(flight.Code);
         now.Holding.ShouldBeNull();
         now.Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);

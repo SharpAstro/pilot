@@ -96,7 +96,8 @@ public sealed partial class LegCommander
             NoReplacementComes(replacement);
             if (flight.Review is not null)
             {
-                state.PutFlight(flight with { Review = null });
+                // On the stored row: AdmissionWaits just wrote Queued on it, and the row read before would put those back.
+                Record(flight.Code, f => f with { Review = null });
                 state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), held ? "its review waits for the 5-hour window" : "its review waits for a slot", ReviewChanges, PrReady, MergeFailed, PrChecks.NodeMergeRefused, LegWatch.ReviewStalled);
             }
             return;
