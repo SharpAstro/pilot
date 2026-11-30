@@ -2406,6 +2406,26 @@ public sealed class LegCommanderTests1 : LegCommanderTestsBase
         (await Leg(Verbs.Check, "flight/TIA1/parser", "9")).Error.ShouldNotBeNull().ShouldContain("steps 1 to 2");
         (await Leg(Verbs.Check, "flight/TIA1/render", "1")).Error.ShouldNotBeNull().ShouldContain("no checklist");
     }
+
+    /// <summary>
+    /// Several step numbers tick each in one call, as the CLI joins them ("1 2") or as separate words, and undo the same way;
+    /// one number past the checklist refuses the whole call and ticks none (PIL1486's worker, 2026-11-30, was refused 2 to 11
+    /// as one text and ticked them one call at a time).
+    /// </summary>
+    [Fact]
+    public async Task SeveralStepNumbersTickEachOrNoneAtAll()
+    {
+        await FlightWithTwoLegs();
+
+        (await Leg(Verbs.Check, "flight/TIA1/parser", "1 9")).Error.ShouldNotBeNull().ShouldContain("steps 1 to 2, not 9");
+        L("parser").Checklist.Select(i => i.Done).ShouldBe([false, false]);
+        (await Leg(Verbs.Check, "flight/TIA1/parser", "1 2")).Ok.ShouldBeTrue();
+        L("parser").Checklist.Select(i => i.Done).ShouldBe([true, true]);
+        (await Leg(Verbs.Check, "flight/TIA1/parser", "2,1", "undo")).Ok.ShouldBeTrue();
+        L("parser").Checklist.Select(i => i.Done).ShouldBe([false, false]);
+        (await Leg(Verbs.Check, "flight/TIA1/parser", "1", "2")).Ok.ShouldBeTrue();
+        L("parser").Checklist.Select(i => i.Done).ShouldBe([true, true]);
+    }
 }
 
 /// <summary>Part 2 of LegCommanderTests: the class is split so its tests run side by side, not one after another.</summary>

@@ -960,7 +960,7 @@ pilot leg go-around <why…>
 pilot review pass|changes <report…>            # a flight's reviewer, from its plane (--flight <code> elsewhere)
 pilot review pr <owner>/<repo>#<n>|<url>       # a reviewer on any PR, pinned at its head (see Any PR's review)
 pilot review approve|changes|comment <report…> [--finding "<path:line> <body>"]…   # a PR's reviewer, from its worktree (--pr <owner>/<repo>#<n> elsewhere)
-pilot check <step number or text> [--undo]
+pilot check <step numbers or text> [--undo]
 pilot artifact <path or URL> [title…]
 pilot say <session> <text…>
 pilot say-all <text…> [--all] [--role worker|planner|reviewer|fixer|pilot|adHoc|watchtower|validator]… [--flight <code>]… [--repo <name or checkout>]… [--dry-run]

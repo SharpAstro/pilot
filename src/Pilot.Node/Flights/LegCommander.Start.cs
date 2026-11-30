@@ -473,24 +473,35 @@ public sealed partial class LegCommander
             throw new FlightException(leg.Checklist.Length == 0 ? $"{flight.Code}/{leg.Name} has no checklist" : "check needs the step's number or its text");
         }
 
-        int index;
-        if (int.TryParse(which, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+        // Several numbers ("2 3 4", "2,3" or the mcp tool's step list, which the CLI joins with spaces) tick each, in one write and
+        // only when every one is a step: PIL1486's worker asked for 2 to 11 at once (2026-11-30), was refused as the text
+        // '2 3 4 5 6 7 8 9 10 11', and spent a turn ticking them one call at a time.
+        var words = which.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries);
+        List<int> indexes = [];
+        if (words.All(w => int.TryParse(w, NumberStyles.None, CultureInfo.InvariantCulture, out _)))
         {
-            index = number - 1;
-            if (index < 0 || index >= leg.Checklist.Length)
+            foreach (var word in words)
             {
-                throw new FlightException($"{flight.Code}/{leg.Name} has steps 1 to {leg.Checklist.Length}, not {number}");
+                var number = int.Parse(word, NumberStyles.None, CultureInfo.InvariantCulture);
+                if (number < 1 || number > leg.Checklist.Length)
+                {
+                    throw new FlightException($"{flight.Code}/{leg.Name} has steps 1 to {leg.Checklist.Length}, not {number}");
+                }
+                indexes.Add(number - 1);
             }
         }
         else
         {
             var matches = leg.Checklist.Select((item, i) => (item, i)).Where(x => x.item.Text.StartsWith(which, StringComparison.OrdinalIgnoreCase)).ToList();
-            index = matches.Count == 1 ? matches[0].i
-                : throw new FlightException(matches.Count == 0 ? $"no step of {flight.Code}/{leg.Name} starts with '{which}'" : $"{matches.Count} steps start with '{which}'; give its number");
+            indexes.Add(matches.Count == 1 ? matches[0].i
+                : throw new FlightException(matches.Count == 0 ? $"no step of {flight.Code}/{leg.Name} starts with '{which}'" : $"{matches.Count} steps start with '{which}'; give its number"));
         }
 
         var checklist = leg.Checklist.ToArray();
-        checklist[index] = checklist[index] with { Done = !undo };
+        foreach (var index in indexes)
+        {
+            checklist[index] = checklist[index] with { Done = !undo };
+        }
         state.PutLeg(leg with { Checklist = checklist });
     }
 
