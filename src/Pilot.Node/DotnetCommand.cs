@@ -52,6 +52,11 @@ public static class DotnetCommand
         for (var k = verbAt + 1; verbAt >= 0 && k < args.Count; k++)
         {
             var w = args[k];
+            // MSBuild's slash form of a property (/p:Name=value) is a switch, not a target.
+            if (w.StartsWith("/p:", StringComparison.OrdinalIgnoreCase) || w.StartsWith("/property:", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
             if (w.StartsWith('-'))
             {
                 if (Flights.TestFilters.IsFilterOption(w))
@@ -90,9 +95,26 @@ public static class DotnetCommand
         Verb(args) switch
         {
             "test" => true,
-            "build" => Targets(args) is var targets && (targets.Count == 0 || targets.Any(t => KindOf(t) is not TargetKind.Project)),
+            "build" => Targets(args) is var targets && (targets.Count == 0 || targets.Any(t => KindOf(t) is not TargetKind.Project) && !IsLightTestBuild(args, targets)),
             _ => false,
         };
+
+    /// <summary>
+    /// Whether a build is the cheap compile of test projects only: every target is a test project (a <c>*Tests*.csproj</c>, or a folder
+    /// named for one) and <c>BuildProjectReferences=false</c> is set, so the references are not rebuilt. It is light (not one heavy slot);
+    /// <see cref="TestGuard"/> still refuses it run directly, since it reads targets alone.
+    /// </summary>
+    private static bool IsLightTestBuild(IReadOnlyList<string> args, List<string> targets) =>
+        targets.Count > 0
+        && targets.All(t => KindOf(t) is TargetKind.TestProject
+            || KindOf(t) is TargetKind.Folder && Path.GetFileName(t.TrimEnd('/', '\\')).Contains("Tests", StringComparison.OrdinalIgnoreCase))
+        && args.Any(IsNoProjectReferences);
+
+    private static bool IsNoProjectReferences(string arg) =>
+        (arg.StartsWith("-p:", StringComparison.OrdinalIgnoreCase) || arg.StartsWith("/p:", StringComparison.OrdinalIgnoreCase)
+            || arg.StartsWith("-property:", StringComparison.OrdinalIgnoreCase) || arg.StartsWith("/property:", StringComparison.OrdinalIgnoreCase)
+            || arg.StartsWith("--property:", StringComparison.OrdinalIgnoreCase))
+        && arg[(arg.IndexOf(':') + 1)..].Equals("BuildProjectReferences=false", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether any <c>dotnet</c> part of a command line (parts joined by <c>&amp;&amp;</c>, <c>||</c>, <c>;</c> or <c>|</c>) is heavy.</summary>
     public static bool IsHeavyLine(string command)

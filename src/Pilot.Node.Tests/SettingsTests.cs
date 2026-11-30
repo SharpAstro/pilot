@@ -52,6 +52,21 @@ public sealed class SettingsTests : IDisposable
     }
 
     [Fact]
+    public void HeavyMemoryIsNullableRoundTripsAndTakesZeroToTurnItOff()
+    {
+        var file = Path.Combine(_root, NodeSettings.FileName);
+        new NodeSettings().Write(file);
+        NodeSettings.Read(file).HeavyMemoryGigabytes.ShouldBeNull();
+
+        var set = NodeSettings.With(new NodeSettings(), NodeSettings.HeavyMemoryKey, ["6"]).Settings.ShouldNotBeNull();
+        set.Write(file);
+        NodeSettings.Read(file).HeavyMemoryGigabytes.ShouldBe(6);
+
+        NodeSettings.With(set, NodeSettings.HeavyMemoryKey, ["0"]).Settings.ShouldNotBeNull().HeavyMemoryGigabytes.ShouldBe(0);
+        NodeSettings.With(set, NodeSettings.HeavyMemoryKey, ["lots"]).Settings.ShouldBeNull();
+    }
+
+    [Fact]
     public void TheWatchtowerCompactionKeysRoundTripAndTakeTheirValues()
     {
         var file = Path.Combine(_root, NodeSettings.FileName);
@@ -126,7 +141,7 @@ public sealed class SettingsTests : IDisposable
     [InlineData("machine", "DESKTOP", "machine takes two letters and a number, as in DE1")]
     [InlineData("update-channel", "nightly", "update-channel takes stable or beta")]
     [InlineData("max-jobs", "0", "max-jobs takes a number, 1 to 64")]
-    [InlineData("colour", "blue", "there is no setting colour; there are lan, machine, repo-roots, update-channel, update-policy, max-jobs, jobs-per-repo, gui-slots, job-memory, job-priority, job-plane-output, job-build-cache, lan-port, start-limit, priority-repos, priority-start-limit, week-limit, week-pace, spend-alert, watchtower-compact-share, watchtower-chat-messages, watchtower-compact-idle, watchtower-compact-above, merge-method, toasts, mcp-transport, maintenance, accept-fleet-flights, autopilot, review-deep-first, user-skills, shortcut-token, repo-trackers, no-auto-merge-repos, opus-cap, review-limit, one-flight-per-repo, sub-task-repos, merge-batch, pr-watch-idle, adopt-after, archive-landed-after, maintenance-every, maintenance-idle, package-age-days, git-prune-days, maintenance-prune-hours, delete-landed-branches, max-go-arounds, scratch-days, designer-keep, disk-alert-gb, flight-ci-budget, autopilot-ci-grants, autopilot-stall-minutes, autopilot-investigations, stale-flight-hours, stale-pr-hours, stale-recheck-hours, stale-card-hours, stale-holds, stale-unreachable-hours, bench-subscription, bench-resource-group, bench-region, bench-vm-size, bench-image, bench-spot-price, bench-monthly-cap, bench-auth, bench-sp-app-id, bench-sp-tenant, bench-sp-secret, watchtower-range, worker-range, planner-range, reviewer-range, designer-range, investigator-range, summary-model, worker-ladder")]
+    [InlineData("colour", "blue", "there is no setting colour; there are lan, machine, repo-roots, update-channel, update-policy, max-jobs, jobs-per-repo, gui-slots, job-memory, heavy-memory, job-priority, job-plane-output, job-build-cache, lan-port, start-limit, priority-repos, priority-start-limit, week-limit, week-pace, spend-alert, watchtower-compact-share, watchtower-chat-messages, watchtower-compact-idle, watchtower-compact-above, merge-method, toasts, mcp-transport, maintenance, accept-fleet-flights, autopilot, review-deep-first, user-skills, shortcut-token, repo-trackers, no-auto-merge-repos, opus-cap, review-limit, one-flight-per-repo, sub-task-repos, merge-batch, pr-watch-idle, adopt-after, archive-landed-after, maintenance-every, maintenance-idle, package-age-days, git-prune-days, maintenance-prune-hours, delete-landed-branches, max-go-arounds, scratch-days, designer-keep, disk-alert-gb, flight-ci-budget, autopilot-ci-grants, autopilot-stall-minutes, autopilot-investigations, stale-flight-hours, stale-pr-hours, stale-recheck-hours, stale-card-hours, stale-holds, stale-unreachable-hours, bench-subscription, bench-resource-group, bench-region, bench-vm-size, bench-image, bench-spot-price, bench-monthly-cap, bench-auth, bench-sp-app-id, bench-sp-tenant, bench-sp-secret, watchtower-range, worker-range, planner-range, reviewer-range, designer-range, investigator-range, summary-model, worker-ladder")]
     // Invariant: the "colour" case spells out every key, so a filtered check that adds a setting runs it too.
     [Trait("Category", InvariantTraitTests.Invariant)]
     public void ASettingRefusesWhatItDoesNotTake(string key, string value, string error)
@@ -328,6 +343,22 @@ public sealed class SettingsTests : IDisposable
         var on = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["job-plane-output", "on"], Who = "tests" }, Ct)).Response.ShouldNotBeNull();
         on.Way.ShouldNotBeNull().ShouldStartWith("job-plane-output saved as on, and in force now");
         runner.PlaneOutput.ShouldBeTrue();
+    }
+
+    /// <summary>PIL1396: a node with nothing saved holds the heavy-memory floor at 4 GB; a set is in force at once and saved.</summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task HeavyMemoryDefaultsToFourGigabytesAndASetIsInForceAtOnce()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        var runner = node.App.Services.GetRequiredService<Pilot.Node.Flights.JobRunner>();
+        runner.HeavyMemoryFloor.ShouldBe(4L << 30);
+
+        var set = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["heavy-memory", "8"], Who = "tests" }, Ct)).Response.ShouldNotBeNull();
+        set.Way.ShouldNotBeNull().ShouldStartWith("heavy-memory saved as 8, and in force now");
+        runner.HeavyMemoryFloor.ShouldBe(8L << 30);
+        NodeSettings.Read(node.Options.SettingsFile).HeavyMemoryGigabytes.ShouldBe(8);
+        (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Single(s => s.Key == NodeSettings.HeavyMemoryKey).Saved.ShouldNotBeNull();
     }
 
     [Fact]

@@ -17,10 +17,11 @@ internal static class DashboardCommands
     /// <param name="who">The host, as the commands say who sent them.</param>
     public static async Task<string> RunAsync(string line, string[] node, string who, CancellationToken cancellationToken)
     {
+        // nodeWait zero (here and in TryRunAsync): a press must answer at once, as the dashboard's own reconnect shows a node that is down; the CLI and MCP wait (#1470).
         var args = CommandLineParser.SplitCommandLine(line).ToList();
         var output = new StringWriter();
         var error = new StringWriter();
-        var exit = await PilotCommand.RunAsync([.. node, .. args], Environment.CurrentDirectory, output, error, cancellationToken, who);
+        var exit = await PilotCommand.RunAsync([.. node, .. args], Environment.CurrentDirectory, output, error, cancellationToken, who, nodeWait: TimeSpan.Zero);
         var said = (output.ToString() + error.ToString()).TrimEnd();
         return said.Length > 0 ? said : exit == 0 ? "ok" : $"exit {exit}";
     }
@@ -118,7 +119,7 @@ internal static class DashboardCommands
         var args = CommandLineParser.SplitCommandLine(line).ToList();
         var output = new StringWriter();
         var error = new StringWriter();
-        var exit = await PilotCommand.RunAsync([.. node, .. args], Environment.CurrentDirectory, output, error, cancellationToken, who);
+        var exit = await PilotCommand.RunAsync([.. node, .. args], Environment.CurrentDirectory, output, error, cancellationToken, who, nodeWait: TimeSpan.Zero);
         var said = (output.ToString() + error.ToString()).TrimEnd();
         return (exit == 0, said.Length > 0 ? said : exit == 0 ? "ok" : $"exit {exit}");
     }

@@ -209,6 +209,13 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// </summary>
     public long MinFreeMemory { get; set; }
 
+    /// <summary>
+    /// Below this much free memory, in bytes, one heavy job runs on the whole machine, not one per repo (#1396, <c>set node heavy-memory</c>):
+    /// the per-repo rule let three repos' test runs share a machine already short of memory. 0 turns it off; memory that cannot be read
+    /// (<see cref="FreeMemory"/> null) never holds anything. Live.
+    /// </summary>
+    public long HeavyMemoryFloor { get; set; }
+
     /// <summary>The memory, in bytes, the processes of a job's tree hold now; null when it cannot be read. Null reads each from <see cref="ProcessTable"/>; a test puts its own.</summary>
     public Func<JobProcessInfo[], long?>? MemorySample { get; init; }
 
@@ -1576,6 +1583,15 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 // To a VM at once when the cloud settings say so (a job of its own, no slot, no wait), else into the queue for this machine.
                 HandBench(handed.Job);
                 break;
+            case HandedOver { Job: { Kind: JobKind.Run, Owner: not null } } handed
+                when _queue.FindIndex(j => Coalesces(j, handed.Job)) is var older and >= 0:
+                // PIL1396: the owner queued the same command in the same folder again while the first still waits: the newer
+                // replaces it, so a burst of fixes runs once. The newer takes the older's place in the line (it has waited that
+                // long). The older leaves as a dropped job, told: nobody is woken for it, and its row names the newer.
+                var replaced = _queue[older];
+                _queue[older] = handed.Job with { QueuedAt = replaced.QueuedAt, StartedAt = replaced.StartedAt };
+                CancelBeforeItsTurn(replaced, "the node", $"replaced by {handed.Job.Id}, queued again by its owner");
+                break;
             case HandedOver handed:
                 _queue.Add(handed.Job);
                 break;
@@ -2003,6 +2019,13 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         return true;
     }
 
+    /// <summary>A waiting run of the same owner with the same command and folder as <paramref name="newer"/>; never a check or a bench, never one that started.</summary>
+    private static bool Coalesces(JobRow waiting, JobRow newer) =>
+        waiting is { Kind: JobKind.Run, State: JobState.Queued, Owner: not null }
+        && waiting.Owner == newer.Owner
+        && waiting.Command == newer.Command
+        && string.Equals(waiting.Cwd, newer.Cwd, StringComparison.OrdinalIgnoreCase);
+
     private void CancelBeforeItsTurn(JobRow job, string who, string? dropped = null)
     {
         // A dropped job (its worker went around or ended) leaves the queue told: nobody is woken for it (#327).
@@ -2342,8 +2365,16 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             return null;
         }
+        // One reading for the whole decision (it reads /proc/meminfo on Linux, and this runs per queued heavy job on every pump).
+        var free = HeavyMemoryFloor > 0 ? FreeMemory() : null;
         foreach (var id in _running.Keys.Order(StringComparer.Ordinal))
         {
+            // Machine-wide while memory is low (#1396): below the floor one heavy job of any repo runs.
+            if (id != job.Id && free is { } lowFree && lowFree < HeavyMemoryFloor
+                && state.Jobs().FirstOrDefault(j => j.Id == id) is { } other && IsHeavy(other.Command))
+            {
+                return $"one heavy job on the machine while memory is low: {id} is running a test run or a solution build, {MemoryEstimate.Gigabytes(lowFree)} free is under heavy-memory {MemoryEstimate.Gigabytes(HeavyMemoryFloor)}";
+            }
             // Per repo only: another repo's heavy job runs beside it (owner, 2026-11-10: "we can run 4 jobs of diff repos in parallel, the
             // rule was only that it shouldn't run 4 pilot heavies or 4 tianwen heavies"); one pilot build held nine jobs of three repos.
             if (id != job.Id && state.Jobs().FirstOrDefault(j => j.Id == id) is { } row && IsHeavy(row.Command)
@@ -3276,6 +3307,37 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
     }
 
+    /// <summary>The most compiler errors a tell lists before it says how many more there are.</summary>
+    internal const int CompileErrorCap = 30;
+
+    /// <summary>
+    /// For a failed heavy job whose log holds compiler errors: each distinct one, capped, and the rule to fix all of them and compile
+    /// the project before the next full run (#1396). Empty for any other job, or when the log cannot be read.
+    /// </summary>
+    private static string CompileErrorBlock(JobRow job)
+    {
+        if (!IsHeavy(job.Command) || job.LogPath is not { Length: > 0 } path)
+        {
+            return "";
+        }
+        List<string> errors;
+        try
+        {
+            errors = TestFailures.CompilerErrors(File.ReadLines(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "";
+        }
+        if (errors.Count == 0)
+        {
+            return "";
+        }
+        var listed = string.Join('\n', errors.Take(CompileErrorCap));
+        var more = errors.Count > CompileErrorCap ? $"\nand {errors.Count - CompileErrorCap} more" : "";
+        return $"\nThe compiler errors ({errors.Count} distinct):\n{listed}{more}\nYou must fix all of them and compile the project before the next full run (a light compile: build the test project with -p:BuildProjectReferences=false), not one error per full run.";
+    }
+
     /// <summary>Says how the job ended to its owner, a real turn for an idle worker; a wake that fails rings, so the result is never lost in silence.</summary>
     internal async Task TellAsync(JobRow job, CancellationToken cancellationToken, string[]? last = null)
     {
@@ -3307,7 +3369,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             how += printed ? $" (it printed a failed-test line, the first: {firstTest}; the exit code was 0)" : $" (first failed test: {firstTest})";
         }
-        var lines = last is { Length: > 0 } ? "\nIts last lines:\n" + string.Join('\n', last.TakeLast(12)) : "";
+        var lines = (job.State == JobState.Failed ? CompileErrorBlock(job) : "") + (last is { Length: > 0 } ? "\nIts last lines:\n" + string.Join('\n', last.TakeLast(12)) : "");
         var rerun = _rerunNotes.TryGetValue(job.Id, out var note) ? $" ({note})" : "";
         var text = $"Your job {job.Id} (`{job.Command}`, in {job.Cwd}) {how}{rerun}, after {Took(took)}.{lines}\nThe whole output is in {job.LogPath}. Carry on from here.";
         if (Ready is not null)

@@ -12,7 +12,7 @@ namespace Pilot.Commands;
 public sealed class McpEndpointSession(string cwd, string? socket, string? sessionId)
 {
     // This machine's own name as the node, so a PILOT_NODE in the node process's environment never sends a session's tools to another node.
-    private readonly McpServer _server = new(cwd, node: Environment.MachineName, socket, installed: _ => Task.FromResult<string?>(null), handedOver: true, parentIsMcp: () => true, sessionId: sessionId ?? "", notices: false);
+    private readonly McpServer _server = new(cwd, node: Environment.MachineName, socket, installed: _ => Task.FromResult<string?>(null), handedOver: true, parentIsMcp: () => true, sessionId: sessionId ?? "", notices: false, nodeWait: TimeSpan.Zero);
 
     /// <summary>The folder the calls are made in.</summary>
     internal string Cwd { get; } = cwd;

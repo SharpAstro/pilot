@@ -20,12 +20,21 @@ public sealed class HeavyJobTests
     [InlineData("dotnet build")]
     [InlineData("dotnet build -c Release")]
     [InlineData("dotnet build src -c Release")]
+    [InlineData("dotnet build src/Pilot.slnx -c Release -p:BuildProjectReferences=false")]
+    [InlineData("dotnet build src -c Release -p:BuildProjectReferences=false")]
+    [InlineData("dotnet build -c Release -p:BuildProjectReferences=false")]
+    [InlineData("dotnet build src/Pilot.Node.Tests/Pilot.Node.Tests.csproj -c Release -p:BuildProjectReferences=true")]
+    [InlineData("dotnet test src/Pilot.Node.Tests -c Release -p:BuildProjectReferences=false")]
     public void ATestRunOrASolutionBuildIsHeavy(string command) => JobRunner.IsHeavy(command).ShouldBeTrue();
 
     [Theory]
     [InlineData("dotnet build src/SdlVulkan.Renderer.WebView/SdlVulkan.Renderer.WebView.csproj -c Release")]
     [InlineData("dotnet run --project C:\\scratch\\Scratch204.csproj -c Release")]
     [InlineData("dotnet build -c Release src/Pilot.Node/Pilot.Node.csproj")]
+    [InlineData("dotnet build src/Pilot.Node.Tests/Pilot.Node.Tests.csproj -c Release -p:BuildProjectReferences=false")]
+    [InlineData("dotnet build src/Pilot.Node.Tests/Pilot.Node.Tests.csproj -c Release /p:BuildProjectReferences=false")]
+    [InlineData("dotnet build src/Pilot.Node.Tests/Pilot.Node.Tests.csproj -c Release -p:buildprojectreferences=FALSE")]
+    [InlineData("dotnet build Pilot.Node.Tests -c Release -p:BuildProjectReferences=false")]
     [InlineData("git status")]
     [InlineData("pwsh -File tools/fetch.ps1")]
     public void AOneProjectBuildOrAnythingElseIsLight(string command) => JobRunner.IsHeavy(command).ShouldBeFalse();

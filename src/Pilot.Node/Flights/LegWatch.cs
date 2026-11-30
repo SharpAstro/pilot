@@ -1308,7 +1308,16 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     /// </summary>
     private async Task LookAtValidatorsAsync(SessionRow[] sessions, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        foreach (var leg in LegsInPlay().Where(l => l is { State: LegState.Planned, Validation: LegValidation.Pending, ValidatorJob: not null }))
+        var validating = LegsInPlay().Where(l => l is { State: LegState.Planned, Validation: LegValidation.Pending, ValidatorJob: not null }).ToArray();
+        // A told state belongs to a subject and validator job: dropped once the leg leaves Planned/Pending or gets a new validator.
+        foreach (var subject in _validatorTold.Keys.ToArray())
+        {
+            if (!validating.Any(l => Subject(l) == subject && l.ValidatorJob == _validatorTold[subject].Job))
+            {
+                _validatorTold.Remove(subject);
+            }
+        }
+        foreach (var leg in validating)
         {
             if (OnHold(leg.Flight))
             {
@@ -1331,16 +1340,40 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
                 continue;
             }
             var idleSince = row is null ? startedAt : new[] { row.LastResponseAt ?? row.StartedAt, wait.Spoken ?? DateTimeOffset.MinValue }.Max();
+            // Only the idle arm (a validator that took its turns and stopped without an answer) gets the tell; it is decided here, not read back from the text.
+            var idleWithoutAnswer = false;
             string? why = twice is not null ? $"its validator never took a turn after two starts: {twice}" : row switch
             {
                 null when now - startedAt > ShowUpGrace => $"started {Ago(now, startedAt)} ago and never showed up",
                 null => null,
                 { State: SessionState.Working or SessionState.Waiting } => null,
                 { State: SessionState.Failed } => "it failed",
-                _ when now - idleSince >= IdleGrace => $"it stopped {Ago(now, idleSince)} ago without its GO or NO-GO",
+                _ when now - idleSince >= IdleGrace => IdleArm($"it stopped {Ago(now, idleSince)} ago without its GO or NO-GO", out idleWithoutAnswer),
                 _ => null,
             };
-            if (why is not null)
+            if (idleWithoutAnswer && row is not null)
+            {
+                // The tell: a GO sent while the node restarted may have been refused, so the validator is asked once before anyone rings.
+                if (!_validatorTold.TryGetValue(subject, out var told) || told.Job != leg.ValidatorJob)
+                {
+                    var said = await SayAsync(row.Id, "The node has no GO or NO-GO recorded from you (a command you sent may have been refused while the node restarted). File one now: pilot leg validate go \"<why>\" or pilot leg validate no-go \"<why>\".", cancellationToken);
+                    if (said.Ok)
+                    {
+                        _validatorTold[subject] = (leg.ValidatorJob!, now);
+                        state.RaiseCard(CardBin.Handled, ValidationStalled, subject, $"{Name(leg)}'s validator was told to file its GO or NO-GO", why);
+                        continue;
+                    }
+                }
+                else if (now - told.At < IdleGrace)
+                {
+                    continue;
+                }
+            }
+            // An answered card (Start without validation, a dismissal) is not raised again for this validation round: the leg stays
+            // Planned/Pending until its validator is stopped and the worker starts, and a tick in that window found no open card (PIL1437).
+            var answered = why is not null && state.Cards().Any(c => c is { Kind: ValidationStalled, State: CardState.Closed } && c.Subject == subject && c.At >= startedAt
+                && !string.IsNullOrEmpty(c.ClosedBy) && c.ClosedBy != "node");
+            if (why is not null && !answered)
             {
                 // Needs someone: whether to fly a leg nobody checked against the tree is the controller's.
                 state.RaiseCard(CardBin.Ring, ValidationStalled, subject, $"{leg.Flight} cannot start: its validator stopped without an answer", $"{why}; the leg waits for a GO or NO-GO that is not coming, so it cannot start by itself",
@@ -1406,6 +1439,9 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     // Each review subject's stalls the node has acted on, and when it last did: told once, restarted once, then rung. A review
     // stalled "3 min ago without its verdict" only rang, and nobody pressed Review again (PIL274, SE1, 2026-10-27).
     private readonly Dictionary<string, (int Tries, DateTimeOffset At)> _reviewStalls = new(StringComparer.Ordinal);
+
+    // Each validator the node told once to file its GO or NO-GO, by subject and job. In memory: after a node restart it is told once more, which is right, since a restart is when a GO may have been refused.
+    private readonly Dictionary<string, (string Job, DateTimeOffset At)> _validatorTold = new(StringComparer.Ordinal);
 
     private async Task LookAtReviewerAsync(SessionRow[] sessions, DateTimeOffset now, string job, DateTimeOffset startedAt, string subject, string name, string again, CancellationToken cancellationToken)
     {
@@ -2370,6 +2406,13 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     private static string Subject(LegRow leg) => Verbs.LegTarget(leg.Flight, leg.Name);
 
     private static string Name(LegRow leg) => $"{leg.Flight}/{leg.Name}";
+
+    /// <summary>Hands back <paramref name="why"/> and marks it as the idle arm of the validator's switch.</summary>
+    private static string IdleArm(string why, out bool idle)
+    {
+        idle = true;
+        return why;
+    }
 
     private static string Ago(DateTimeOffset now, DateTimeOffset then)
     {

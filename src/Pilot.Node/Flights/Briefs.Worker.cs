@@ -223,7 +223,10 @@ public static partial class Briefs
         text.AppendLine($"- A full build or test run, or anything else long: `{run} run -- <command>`, then end your turn. The node");
         text.AppendLine("  runs it as a job and wakes you with how it ended and its last lines; do not wait for it or poll it. The machine");
         text.AppendLine("  is shared with other flights, so it may wait its turn first; that costs you nothing. Short commands (one test,"
-            + " a quick build of one project) you run yourself, as usual."); 
+            + " a quick build of one project) you run yourself, as usual.");
+        text.AppendLine("  Compile first: make every edit the leg asks for, then compile cheaply: build the changed library project directly, or, for a change"
+            + " only in a test project, `" + run + " run -- dotnet build <Tests> -c Release -p:BuildProjectReferences=false` (light, not a heavy slot; after the library has been built once in this plane, since a fresh plane has no output of the referenced projects yet). Fix every error,"
+            + " and only then queue the full build-and-test job; one small fix is never its own full run.");
         text.AppendLine("  A test suite or any other long run goes through `" + run + " run --`, and you read what the node says when it ends (the failures and the totals),"
             + " never the full log, so a suite's output cannot fill your context.");
         text.AppendLine("  A run goes on to its end unless you hand it over as `" + run + " run --fail-fast -- <command>`, which the node ends at its first failed test; use it when the first failure is all you need.");
