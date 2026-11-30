@@ -480,6 +480,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             var brief = Briefs.Investigator(run.Name, run.Key, run.Target, run.Triggers, evidence, Pilot);
             var job = await workers.StartAsync(new WorkerStart(run.Name, folder, null, brief, models.Model(RoleModels.Investigator), models.Effort(RoleModels.Investigator),
                 Reason: SessionStartReasons.Investigator), CancellationToken.None).ConfigureAwait(false);
+            gate.Taken($"investigate {run.Key}");
             bool live;
             lock (_lock)
             {

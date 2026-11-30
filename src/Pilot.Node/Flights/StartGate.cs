@@ -35,6 +35,9 @@ public sealed class StartGate(NodeState state, TimeProvider time)
     // early costs only the card read, never a second line.
     private readonly ConcurrentDictionary<string, Said> _said = new(StringComparer.Ordinal);
 
+    // By key: the ids of the cards rung before the start was taken. The restart fallback ignores them.
+    private readonly ConcurrentDictionary<string, HashSet<string>> _taken = new(StringComparer.Ordinal);
+
     private readonly record struct Said(long Identity, int Rank, DateTimeOffset Ends, bool Outage);
     private DateTimeOffset? _weekRung;
 
@@ -227,13 +230,44 @@ public sealed class StartGate(NodeState state, TimeProvider time)
         return held;
     }
 
+    /// <summary>
+    /// The start asked under <paramref name="key"/> went ahead: its line ends, so the same key held again later in the same window (a second
+    /// review round, a replan, another restart of the watchtower) is said as a new wait. Call it once the start succeeded, never for one a later
+    /// guard held or that failed. Kept in memory only: a start taken before a node restart and held again after it in the same window is not
+    /// said again, as the cards a restart reads back do not say which of them the start came after.
+    /// </summary>
+    public void Taken(string key)
+    {
+        _said.TryRemove(key, out _);
+        var prefix = key + ":";
+        var rung = state.Cards().Where(c => c.Cause is { } cause && cause.StartsWith(prefix, StringComparison.Ordinal)).Select(c => c.Id);
+        lock (_taken)
+        {
+            if (!_taken.TryGetValue(key, out var ids))
+            {
+                _taken[key] = ids = new HashSet<string>(StringComparer.Ordinal);
+            }
+            ids.UnionWith(rung);
+        }
+    }
+
     // The highest rank a Handled card of this key and identity says, or -1.
     private int SaidRank(string key, string kind, string subject, long identity)
     {
         var prefix = $"{key}:{identity.ToString(CultureInfo.InvariantCulture)}:";
         var best = -1;
+        HashSet<string>? before;
+        lock (_taken)
+        {
+            _taken.TryGetValue(key, out before);
+            before = before is null ? null : [.. before];
+        }
         foreach (var card in state.CardsOf(kind, subject))
         {
+            if (before?.Contains(card.Id) == true)
+            {
+                continue;
+            }
             if (card.Cause is { } cause && cause.StartsWith(prefix, StringComparison.Ordinal)
                 && int.TryParse(cause.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var rank))
             {

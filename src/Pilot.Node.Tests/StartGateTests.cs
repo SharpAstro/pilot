@@ -501,6 +501,39 @@ public sealed class StartGateTests : IDisposable
     }
 
     [Fact]
+    public void AStartHeldTakenAndHeldAgainInTheSameWindowRaisesTwoCards()
+    {
+        Usage(95, resetsIn: TimeSpan.FromHours(2));
+        Held().ShouldBeTrue();
+
+        // The start went ahead (the window let it go, a later round asks again): the next hold is a new wait.
+        _gate.Taken("k");
+        Held().ShouldBeTrue();
+        Held().ShouldBeTrue();
+
+        Cards("kind").Length.ShouldBe(2);
+    }
+
+    [Fact]
+    public void ATakenStartHeldAgainAfterANodeRestartInTheSameWindowIsSaidOnceMoreFromTheCardsNotTwice()
+    {
+        var journal = new InMemoryJournal();
+        var first = new NodeState(journal, _time);
+        var resets = _time.GetUtcNow() + TimeSpan.FromHours(2);
+        first.PutUsage(new UsageRow { ReadAt = _time.GetUtcNow(), FiveHour = new UsageWindow { UsedPercent = 95, ResetsAt = resets } });
+        var gate = new StartGate(first, _time);
+        gate.HoldBecause("k", 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldNotBeNull();
+        gate.Taken("k");
+
+        // The take is in memory only: a restarted node reads the card back and does not say the wait again.
+        var restarted = new NodeState(journal, _time);
+        restarted.PutUsage(new UsageRow { ReadAt = _time.GetUtcNow(), FiveHour = new UsageWindow { UsedPercent = 95, ResetsAt = resets } });
+        new StartGate(restarted, _time).HoldBecause("k", 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldNotBeNull();
+
+        restarted.CardsOf("kind", "flight/TIA9").ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public void ARestartInsideTheSameResetRaisesNoSecondCardTheBlindHoldIncluded()
     {
         var journal = new InMemoryJournal();

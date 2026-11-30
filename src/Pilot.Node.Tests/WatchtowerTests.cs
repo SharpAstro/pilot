@@ -265,6 +265,34 @@ public sealed class WatchtowerTests : IDisposable
     }
 
     [Fact]
+    public async Task AWatchtowerHeldStartedEndedAndHeldAgainInTheSameWindowSaysItsSecondWait()
+    {
+        var resets = Start + TimeSpan.FromHours(3);
+        void Read(double used) => _state.PutUsage(new UsageRow { ReadAt = _time.GetUtcNow(), FiveHour = new UsageWindow { UsedPercent = used, ResetsAt = resets } });
+        Read(95);
+        await _tower.LookAsync(Ct);
+        await _tower.LookAsync(Ct);
+        _workers.Started.ShouldBeEmpty();
+        _state.Cards().Count(c => c.Kind == Watchtower.Waits).ShouldBe(1);
+
+        // The pace drops under the limit and it starts; its turn over, it ends.
+        _time.Advance(TimeSpan.FromMinutes(3));
+        Read(50);
+        await _tower.LookAsync(Ct);
+        _workers.Started.ShouldHaveSingleItem();
+        _time.Advance(TimeSpan.FromMinutes(3));
+        Row("job00001", SessionState.Ended);
+
+        // The same window spent again: a new wait, said as one.
+        Read(95);
+        await _tower.LookAsync(Ct);
+        await _tower.LookAsync(Ct);
+
+        _workers.Started.ShouldHaveSingleItem();
+        _state.Cards().Count(c => c.Kind == Watchtower.Waits).ShouldBe(2);
+    }
+
+    [Fact]
     public async Task OneThatEndedWithNothingToSayIsStartedAgainWhileAFlightIsInTheAir()
     {
         await _tower.LookAsync(Ct);

@@ -1158,6 +1158,33 @@ public sealed class ReviewTests2 : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
+    public async Task AReviewerStartedAfterTheWindowLetGoAndHeldAgainInTheSameWindowSaysItsNewWait()
+    {
+        var flight = await NewFlight("11", "parser");
+        await Fly(flight, "parser");
+        _legs.Models = new RoleModels(null);
+        // One window, one reset, for the whole test: a flicker of the pace under the limit lets the start go, a later round holds it again.
+        var resets = DateTimeOffset.UtcNow + TimeSpan.FromHours(1);
+        void Read(double used) => _state.PutUsage(new UsageRow { ReadAt = DateTimeOffset.UtcNow, FiveHour = new UsageWindow { UsedPercent = used, ResetsAt = resets } });
+        Read(95);
+
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget("TIA11"), "controller")).Error.ShouldBeNull();
+        _state.Cards().Count(c => c.Kind == LegCommander.NextStepKind).ShouldBe(1);
+
+        // The window lets the reviewer go (a pace that dropped), and it starts.
+        Read(50);
+        await _legs.AdvanceAllAsync(Ct);
+        F("TIA11").Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+
+        // A later round in the same window is held again: its own card, not the silence of the first line.
+        Read(95);
+        (await Run(Verbs.StartReview, Verbs.FlightTarget("TIA11"), "controller")).Error.ShouldBeNull();
+        F("TIA11").Review.ShouldBeNull();
+        _state.Cards().Count(c => c.Kind == LegCommander.NextStepKind && c.Title.Contains("waits to start its reviewer")).ShouldBe(2);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
     public async Task AReviewerOfAPriorityReposFlightUsesItsOwnLimit()
     {
         var flight = await NewFlight("9", "parser");
