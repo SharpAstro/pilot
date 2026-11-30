@@ -10,7 +10,7 @@ namespace Pilot.Node.Flights;
 /// <see cref="DiskSweep.Repos"/> uses) the git step runs <c>git worktree prune</c>, <c>git fetch --prune</c> and
 /// <c>git gc --prune=&lt;N&gt;.days.ago</c> (N is <c>git-prune-days</c>, one day by default; a squash-merged landed branch leaves every commit unreachable) after <c>git config --local gc.auto 0</c>; the lfs step runs <c>git lfs prune</c> where the repo uses LFS. Never <c>--aggressive</c>, and nothing
 /// that rewrites refs. A repo is skipped, and the report says so, while a flight of it has a plane with a live session or a running or
-/// queued job. Every run goes through <see cref="MaintenanceProcess"/> (job priority, kill-on-close job object, cancellable). The bytes freed
+/// queued job. Every run goes through <see cref="MaintenanceProcess"/> (job priority, ContainedProcess, cancellable). The bytes freed
 /// are the <c>.git</c> folder's size (<see cref="DiskUsage.UniqueBytes"/>) before and after.
 /// </summary>
 public sealed partial class MaintenanceGit : IMaintenanceStep

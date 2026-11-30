@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Threading.Channels;
 using Node.Lib;
+using Node.Lib.Processes;
 using Pilot.Contracts;
 using Pilot.Node.Sessions;
 
@@ -287,8 +288,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     private readonly ConcurrentDictionary<string, TaskCompletionSource<CheckRun>> _checkWaiters = new(StringComparer.Ordinal);
     // The benchmarks a caller awaits (QueueBench), by job id: completed with the ended row when the job ends however it ends.
     private readonly ConcurrentDictionary<string, TaskCompletionSource<JobRow>> _benchWaiters = new(StringComparer.Ordinal);
-    // The running checks' kill-on-close job objects (Windows): a node that crashes ends them, as a check never outlives its node.
-    private readonly ConcurrentDictionary<string, KillOnCloseJob> _holds = new(StringComparer.Ordinal);
+    // The running checks' ContainedProcess holds (a kill-on-close job object on Windows): a node that crashes ends them, as a check never outlives its node.
+    private readonly ConcurrentDictionary<string, ContainedProcess> _holds = new(StringComparer.Ordinal);
     // The share of looks at a running check at which the machine's CPU was above 90%, kept until its row ends.
     private readonly ConcurrentDictionary<string, double> _saturation = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _checkBasis = new(StringComparer.Ordinal);
@@ -844,7 +845,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         // first poll (see TellAsync), and no live job's follow or queued job's turn waits behind it.
         var toTell = new List<(JobRow Ended, string[] Last)>();
         var lostCloud = new List<JobRow>();
-        // A running check is followed like a running job: the stop let go of its kill-on-close hold, so it outlived the node, and the
+        // A running check is followed like a running job: the stop released its ContainedProcess hold, so it outlived the node, and the
         // finish that comes back waits on it by id (RunCheckAsync). One with no pid or start time cannot be found again, so it is ended.
         // A queued one has not started, so it stays queued, in its place with the other carried jobs (below) (pilot #737).
         foreach (var check in left.Where(j => j.Kind == JobKind.Check && j.State == JobState.Running && j is not { Pid: not null, ProcessStartedAt: not null }).ToList())
@@ -944,21 +945,20 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         if (process is not null && process.IsAlive())
         {
             _running[job.Id] = process;
-            if (job.Kind == JobKind.Check)
+            if (job.Kind == JobKind.Check && !OperatingSystem.IsLinux())
             {
-                // A crash of this node must end it again, as for a check it started: the wrapper is held where it can still be
+                // Not on Linux: Contain cannot set PR_SET_PDEATHSIG on a running process, and Background would add the idle I/O class to a wrapper DetachedShell already niced. A crash of this node must end it again, as for a check it started: the wrapper is held where it can still be
                 // assigned (it sits in its own job, and nesting is allowed from Windows 8); else it is only followed. The hold covers
                 // the wrapper and what it starts from now on. Children it started before the re-hold (a test host already running)
                 // stay only in the first node's job, which the graceful stop let go, so a crash of this node leaves those alive.
                 try
                 {
-                    using var found = System.Diagnostics.Process.GetProcessById(job.Pid!.Value);
-                    if (KillOnCloseJob.Hold(found, Priority) is { } hold)
-                    {
-                        _holds[job.Id] = hold;
-                    }
+                    // Contain takes the Process over and disposes it, so it is one of its own, never the launcher's.
+                    var contained = ContainedProcess.Contain(System.Diagnostics.Process.GetProcessById(job.Pid!.Value), ProcessContainment.LimitsFor(Priority));
+                    ProcessContainment.Log(Log, $"recovered check {job.Id}", contained.Report);
+                    _holds[job.Id] = contained;
                 }
-                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or PlatformNotSupportedException)
                 {
                     // Gone since the look: the watch finds it so.
                 }
@@ -967,7 +967,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             return null;
         }
 
-        // A check gone with no exit recorded was ended by the kill-on-close hold of a node that crashed (a graceful stop lets it go,
+        // A check gone with no exit recorded was ended by the ContainedProcess hold (a kill-on-close job on Windows) of a node that crashed (a graceful stop lets it go,
         // and the wrapper writes an exit however the command ends). That run is not the check's verdict: it is ended as orphaned,
         // with no kept result, so the next finish runs the check afresh as it did before checks carried over (pilot #737).
         if (job.Kind == JobKind.Check && ReadExit(exitPath) is null)
@@ -2494,10 +2494,19 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             var id = job.Id;
             _ = exited.ContinueWith(_ => Nudge(id), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
-        // A check never outlives the node, a crash included: its wrapper (and so whatever it starts) is held by a kill-on-close job.
-        if (job.Kind == JobKind.Check && process.Child is { } wrapper && KillOnCloseJob.Hold(wrapper, Priority) is { } hold)
+        // A check never outlives the node, a crash included: its wrapper (and so whatever it starts) is held by a ContainedProcess.
+        if (job.Kind == JobKind.Check && !OperatingSystem.IsLinux() && process.Child is { } wrapper)
         {
-            _holds[job.Id] = hold;
+            try
+            {
+                var contained = ContainedProcess.Contain(System.Diagnostics.Process.GetProcessById(wrapper.Id), ProcessContainment.LimitsFor(Priority));
+                ProcessContainment.Log(Log, $"check {job.Id}", contained.Report);
+                _holds[job.Id] = contained;
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or PlatformNotSupportedException)
+            {
+                // Gone since the launch, or not containable here: the watch follows it and the caller's own kill still applies.
+            }
         }
         // What a later node needs to find it again, on the row before it is put. The scripts stay until the job has ended.
         job = job with { ExitPath = exitPath, Pid = process.Pid, ProcessStartedAt = process.StartedAt, ScriptPath = launched.Script, Shell = launched.Shell };
@@ -2953,7 +2962,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             {
                 if (job.Kind == JobKind.Check)
                 {
-                    // A check outlives a graceful stop as a job does: its hold lets go of kill-on-close (a crash still kills), and the next
+                    // A check outlives a graceful stop as a job does: its ContainedProcess is released, so it no longer dies with the node (a crash still kills), and the next
                     // node follows it and the leg's finish waits on it by id (pilot #737).
                     if (_holds.TryRemove(job.Id, out var held))
                     {

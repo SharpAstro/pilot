@@ -241,7 +241,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
     // The sweep ends almost nothing: it names a stray on a card, with its kill command, and the person decides. It used to end what it
     // attributed to an ended job, and an attribution through a reused pid ended Explorer, Edge, RuntimeBroker and TabTip (SE1,
     // 2026-11-09 22:04). The owner: "I NEVER MEANT FOR YOU TO KILL NOTHING YOU DIDN'T LAUNCH". What a job starts dies with the job
-    // already, through its kill-on-close Job Object (KillOnCloseJob), which knows its members exactly; nothing here guesses.
+    // already, through its ContainedProcess (Node.Lib), which knows its members exactly; nothing here guesses.
     // The one exception (pilot #1270): a stray of a node-launched session of a flight that has LANDED, or one working in a landed flight's
     // plane folder, once its owner has ended. Once the flight landed and its plane is removed, nothing of a person's runs there: a person's
     // own session is never an owner here (the finder skips it), and a process of a flight still flying stays name-only. A stray whose start

@@ -2135,57 +2135,6 @@ public sealed class JobTests3 : JobTestsBase
         }
     }
 
-    private static System.Diagnostics.Process SpawnSleeper()
-    {
-        var start = OperatingSystem.IsWindows()
-            ? new System.Diagnostics.ProcessStartInfo("pwsh") { ArgumentList = { "-NoProfile", "-Command", "Start-Sleep 60" } }
-            : new System.Diagnostics.ProcessStartInfo("sleep") { ArgumentList = { "60" } };
-        start.UseShellExecute = false;
-        start.CreateNoWindow = true;
-        return System.Diagnostics.Process.Start(start)!;
-    }
-
-    [Fact(Timeout = 240_000)]
-    [Trait("Category", "Slow")] // starts a real sleeping process (kill-on-close job object / process table)
-    public async Task ADisposedKillOnCloseHoldWithoutTheReleaseStillEndsTheProcess()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "kill-on-close is a Windows job object");
-        using var process = SpawnSleeper();
-        try
-        {
-            var hold = KillOnCloseJob.Hold(process).ShouldNotBeNull();
-            hold.Dispose();
-            await process.WaitForExitAsync(Ct).WaitAsync(WaitCeiling, Ct);
-        }
-        finally
-        {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-            }
-        }
-    }
-
-    [Fact(Timeout = 240_000)]
-    [Trait("Category", "Slow")] // starts a real sleeping process (kill-on-close job object / process table)
-    public async Task AReleasedKillOnCloseHoldLetsTheProcessOutliveItsDisposal()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "kill-on-close is a Windows job object");
-        using var process = SpawnSleeper();
-        try
-        {
-            var hold = KillOnCloseJob.Hold(process).ShouldNotBeNull();
-            hold.Release();
-            hold.Dispose();
-            await Task.Delay(1500, Ct);
-            process.HasExited.ShouldBeFalse();
-        }
-        finally
-        {
-            process.Kill(entireProcessTree: true);
-        }
-    }
-
     [Fact(Timeout = 240_000)]
     [Trait("Category", "Slow")] // starts a real sleeping process (kill-on-close job object / process table)
     public async Task RecoveryFollowsACheckRowItFindsRunningLikeAJobEndsOneWithNoProcessKeepsAQueuedOneAndFollowsAnOrdinaryJob()

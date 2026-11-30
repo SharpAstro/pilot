@@ -35,7 +35,7 @@ public sealed record MaintenanceResult(long Bytes, string? Untouched = null);
 
 /// <summary>
 /// One step of the idle-time maintenance sweep (PIL1102): <c>packages</c>, <c>git</c>, <c>lfs</c>, <c>jobs</c>. A step that starts a child
-/// process starts it through <see cref="MaintenanceProcess"/>, so it runs at the job priority inside a kill-on-close job object and
+/// process starts it through <see cref="MaintenanceProcess"/>, so it runs at the job priority held by Node.Lib's ContainedProcess (a kill-on-close job on Windows) and
 /// its tree ends when the token is cancelled (work arrived).
 /// </summary>
 public interface IMaintenanceStep

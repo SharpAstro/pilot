@@ -1064,34 +1064,42 @@ public sealed class StreamSession : IAsyncDisposable
     }
 }
 
-/// <summary><see cref="IStreamProcessLauncher"/> by the claude CLI, windowless, held in a kill-on-close job so the node's end is its end.</summary>
+/// <summary><see cref="IStreamProcessLauncher"/> by the claude CLI, windowless, held by Node.Lib's ContainedProcess so the node's end is its end.</summary>
 public sealed class ClaudeStreamProcessLauncher : IStreamProcessLauncher
 {
     public IStreamProcess Start(IReadOnlyList<string> arguments, string workingFolder)
     {
         var exe = ClaudeCli.FindOnPath() ?? throw new FileNotFoundException("claude is not on PATH");
-        var process = System.Diagnostics.Process.Start(ClaudeCli.StartInfo(exe, arguments, workingFolder)) ?? throw new InvalidOperationException("claude did not start");
-        return new RealStreamProcess(process);
+        // ContainedProcess.Start (Normal priority, DiesWithParent) carries stdin, stdout and stderr as streams, so the plumbing moves over
+        // as it is. No Release: a session dies with the node, as it did in the old job.
+        var contained = global::Node.Lib.Processes.ContainedProcess.Start(ClaudeCli.StartInfo(exe, arguments, workingFolder), new global::Node.Lib.Processes.ProcessLimits { DiesWithParent = true });
+        return new RealStreamProcess(contained);
     }
 
     private sealed class RealStreamProcess : IStreamProcess
     {
         private readonly System.Diagnostics.Process _process;
-        private readonly KillOnCloseJob? _job;
+        private readonly global::Node.Lib.Processes.ContainedProcess _contained;
+        private readonly StreamWriter _stdin;
+        private readonly StreamReader _stdout;
+        private readonly StreamReader _stderr;
         private readonly Lock _lock = new();
         private readonly Queue<string> _errors = new();
         private readonly Task<int> _exited;
 
-        public RealStreamProcess(System.Diagnostics.Process process)
+        public RealStreamProcess(global::Node.Lib.Processes.ContainedProcess contained)
         {
-            _process = process;
-            _job = KillOnCloseJob.Hold(process);
+            _contained = contained;
+            var process = _process = contained.Process;
+            _stdin = new StreamWriter(contained.StandardInput!, new System.Text.UTF8Encoding(false));
+            _stdout = new StreamReader(contained.StandardOutput!, System.Text.Encoding.UTF8);
+            _stderr = new StreamReader(contained.StandardError!, System.Text.Encoding.UTF8);
             // Standard error is drained, or a chatty claude would block on a full pipe; the last lines are kept for an exit report.
             _ = Task.Run(async () =>
             {
                 try
                 {
-                    while (await process.StandardError.ReadLineAsync() is { } line)
+                    while (await _stderr.ReadLineAsync() is { } line)
                     {
                         lock (_lock)
                         {
@@ -1116,12 +1124,12 @@ public sealed class ClaudeStreamProcessLauncher : IStreamProcessLauncher
 
         public async Task WriteLineAsync(string line, CancellationToken cancellationToken)
         {
-            await _process.StandardInput.WriteLineAsync(line.AsMemory(), cancellationToken);
-            await _process.StandardInput.FlushAsync(cancellationToken);
+            await _stdin.WriteLineAsync(line.AsMemory(), cancellationToken);
+            await _stdin.FlushAsync(cancellationToken);
         }
 
         public async Task<string?> ReadLineAsync(CancellationToken cancellationToken) =>
-            await _process.StandardOutput.ReadLineAsync(cancellationToken);
+            await _stdout.ReadLineAsync(cancellationToken);
 
         public Task<int> Exited => _exited;
 
@@ -1140,8 +1148,7 @@ public sealed class ClaudeStreamProcessLauncher : IStreamProcessLauncher
 
         public ValueTask DisposeAsync()
         {
-            _job?.Dispose();
-            _process.Dispose();
+            _contained.Dispose();
             return ValueTask.CompletedTask;
         }
     }
