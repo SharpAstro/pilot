@@ -123,7 +123,7 @@ public static class MaintenanceProcess
                         }
                     }
                 }
-                catch (Exception ex) when (ex is ObjectDisposedException or IOException or InvalidOperationException)
+                catch (Exception ex) when (ex is ObjectDisposedException or IOException or InvalidOperationException or OperationCanceledException)
                 {
                     // The pipe was closed under the read (the contained process was disposed): the text so far stands.
                 }

@@ -351,7 +351,10 @@ public sealed class MaintenanceGitTests : IDisposable
     public async Task TheGitStepFinishesEveryRoundWhilePlainProcessStartsRunConcurrently()
     {
         const int rounds = 5;
-        var roundBudget = TimeSpan.FromSeconds(20);
+        // By design the step runs four commands (config, worktree prune, fetch, gc), each allowed about 2 s after exit by Node.Lib's ending read stream plus
+        // MaintenanceProcess.ReadGrace; plus 10 s of slack for git's own work. A round over this is a hang, not a slow step; a command that used the
+        // grace shows as held-open in the log and fails the round too, so a pass means every command ended on its own.
+        var roundBudget = TimeSpan.FromSeconds(4 * (2 + MaintenanceProcess.ReadGrace.TotalSeconds) + 10);
         var work = Clone();
         Git(Path.Combine(_root, "origin.git"), "branch", "-D", "feature");
 
@@ -374,6 +377,8 @@ public sealed class MaintenanceGitTests : IDisposable
                         await child.WaitForExitAsync(deadline.Token);
                         await Task.WhenAll(output, error);
                         Interlocked.Increment(ref starts);
+                        // Paced, so the starter is a steady neighbour at Normal priority and not a loop that starves the step's BelowNormal children.
+                        await Task.Delay(TimeSpan.FromMilliseconds(50), deadline.Token);
                     }
                 }
                 catch (OperationCanceledException)
@@ -418,6 +423,7 @@ public sealed class MaintenanceGitTests : IDisposable
 
             result.ShouldNotBeNull($"round {round}: the git step did not finish within {roundBudget.TotalSeconds:0} s ({Volatile.Read(ref starts)} concurrent children had run, {watch.Elapsed.TotalSeconds:0.0} s):{Environment.NewLine}{string.Join(Environment.NewLine, log)}");
             result.Untouched.ShouldBeNull($"round {round}");
+            log.ShouldNotContain(l => l.Contains("held-open note: True"), $"round {round}: a command's output was held open until the grace:{Environment.NewLine}{string.Join(Environment.NewLine, log)}");
             Volatile.Read(ref starts).ShouldBeGreaterThan(0, $"round {round} ran no concurrent child");
             Git(work, "rev-parse", "--verify", "HEAD");
         }

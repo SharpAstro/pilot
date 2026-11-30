@@ -165,6 +165,12 @@ public sealed class MaintenanceProcessTests
             outcome.ExitCode.ShouldBe(0);
             outcome.Output.ShouldContain("held");
             watch.Elapsed.ShouldBeLessThan(MaintenanceProcess.ReadGrace + TimeSpan.FromSeconds(20));
+            // Windows: Node.Lib's ending read stream closes the read about 2 s after exit, so pilot's grace is never reached and this proves only the bound.
+            // Linux and macOS: the grace is the only thing that frees the read (sleep 30 against the 25 s bound), so the held-open note must be there.
+            if (!OperatingSystem.IsWindows())
+            {
+                outcome.Error.ShouldContain(MaintenanceProcess.HeldOpenNote);
+            }
         }
         finally
         {
