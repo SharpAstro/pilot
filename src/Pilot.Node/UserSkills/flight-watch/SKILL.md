@@ -30,7 +30,8 @@ hand PR, and a command only the person may give takes its `why` (say whose brief
 5. A PR's place in a merge queue only through the merge-queue skill (`mq.sh status <pr>`), never `gh pr view`.
 
 A wait of your own between sweeps (a PR landing, a job ending) reads over REST: `gh api repos/<owner>/<repo>/pulls/<n>` for
-merged or closed, its head's `check-runs` for a failure, the node's job log for a job. Not `mq.sh` or `gh pr checks` every
+merged or closed (`--jq '{state,merged}'`), `gh api repos/<owner>/<repo>/commits/<sha>/check-runs` for a failure (the sha is
+`.head.sha` of that pulls call), the node's job log for a job. Not `mq.sh` or `gh pr checks` every
 minute: those are GraphQL, and every node and session spends the account's one GraphQL hour (#1503; it ran out on 2026-11-30).
 
 ## Unblocking
@@ -40,7 +41,7 @@ Decide each one from the facts, not from the card's wording.
 - **By design, leave it:** queued for its repo under `one-flight-per-repo`, a hold on the 5-hour or 7-day window, a job
   waiting for a slot, a review behind the reviewer cap. Say so once; never press around a gate.
 - **Stale, clear it:** a card whose PR merged or closed, whose worktree or session is gone, or whose flight landed. Check
-  the fact first (`gh pr view <n> --json state,mergedAt`, the folder), then `pilot dismiss <card>` with the fact as its
+  the fact first (`gh api repos/<owner>/<repo>/pulls/<n> --jq '{state,merged,merged_at}'`, the folder), then `pilot dismiss <card>` with the fact as its
   reason. Do not hand a stale card to the person.
 - **Stuck, press the step:** a flight whose legs are done with no PR, a reviewer not started half an hour after its repo
   freed, a session idle with its leg unfinished and nothing told it. Press the one command that moves it (`pilot flight

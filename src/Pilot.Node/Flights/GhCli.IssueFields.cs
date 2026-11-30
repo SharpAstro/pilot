@@ -87,14 +87,17 @@ public sealed partial class GhCli
     }
 
     /// <summary>
-    /// How long a repo's priority read serves (#1403, #1503): three repo watch passes. Kept 90 s, it served only the second read within
+    /// How long a repo's priority read serves (#1403, #1503): three repo watch passes. A pass comes every Interval plus the pass's own duration
+    /// (the watch sleeps after a pass, RepoWatch.ExecuteAsync), and the read is stamped when it began, so the third pass is served only while
+    /// 2 x (Interval + duration) is under this: three Intervals and a minute of slack hold for a pass under two minutes. While the GitHub budget
+    /// stretches the pace (GhBudget factor 2 or 4) the period is longer than this, and each pass reads afresh again, at the slower pace. Kept 90 s, it served only the second read within
     /// one pass, as a pass comes every 3 minutes, so every pass read every repo's priorities afresh (ReadOpenPrioritiesAsync x64 a quarter
     /// on DE1, 2026-11-30, with the account's GraphQL hour running out). A priority set through the node drops the read at once; one set
     /// on GitHub by hand shows within this.
     /// </summary>
-    internal static readonly TimeSpan PriorityFresh = RepoWatch.DefaultInterval * 3;
+    internal static readonly TimeSpan PriorityFresh = RepoWatch.DefaultInterval * 3 + TimeSpan.FromMinutes(1);
 
-    private static readonly PriorityReadCache Priorities = new(PriorityFresh);
+    internal static readonly PriorityReadCache Priorities = new(PriorityFresh);
 
     private async Task<(Dictionary<int, IssuePriority> Levels, bool Whole)> ReadOpenPrioritiesAsync(string repoPath, CancellationToken cancellationToken)
     {

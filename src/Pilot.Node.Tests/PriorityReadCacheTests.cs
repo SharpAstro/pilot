@@ -42,23 +42,24 @@ public sealed class PriorityReadCacheTests
     }
 
     /// <summary>
-    /// The node's read is kept across repo watch passes, not only within one (#1503): at 90 s against a 3-minute pass every pass read every
-    /// repo's priorities again. Three passes on the watch's default interval read once.
+    /// The node's own cache (GhCli.Priorities) carries PriorityFresh, and a read serves three repo watch passes (#1503) where a pass is the
+    /// watch's Interval plus the pass's duration (it sleeps after the pass), here 100 s (under the two minutes the slack holds for): the third pass still reads from the first.
     /// </summary>
     [Fact]
     public async Task TheNodesReadServesThreeRepoWatchPasses()
     {
-        GhCli.PriorityFresh.ShouldBe(RepoWatch.DefaultInterval * 3);
-        var cache = new PriorityReadCache(GhCli.PriorityFresh);
+        GhCli.Priorities.Fresh.ShouldBe(GhCli.PriorityFresh);
+        var cache = new PriorityReadCache(GhCli.Priorities.Fresh);
         var reader = new Reader();
+        var period = RepoWatch.DefaultInterval + TimeSpan.FromSeconds(100);
 
         for (var pass = 0; pass < 3; pass++)
         {
-            await cache.GetAsync("r", T0 + RepoWatch.DefaultInterval * pass, reader.Read);
-            await cache.GetAsync("r", T0 + RepoWatch.DefaultInterval * pass + TimeSpan.FromSeconds(20), reader.Read);
+            await cache.GetAsync("r", T0 + period * pass, reader.Read);
+            await cache.GetAsync("r", T0 + period * pass + TimeSpan.FromSeconds(20), reader.Read);
         }
         reader.Calls.ShouldBe(1);
-        await cache.GetAsync("r", T0 + RepoWatch.DefaultInterval * 3, reader.Read);
+        await cache.GetAsync("r", T0 + period * 3, reader.Read);
         reader.Calls.ShouldBe(2);
     }
 
