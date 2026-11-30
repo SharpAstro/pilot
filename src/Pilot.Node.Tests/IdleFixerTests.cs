@@ -101,13 +101,7 @@ public sealed class IdleFixerTests : PrFixTestsBase
         // The verdict posts the review (the node posts an approve at once), which is what closes the card.
         _github.Login = "ada";
         (await Run(Verbs.PrVerdict, "acme/widget#7", started.Reviewer, "approve",
-            "Fine.
-
-## Earlier points
-| Point | Answer | Where or why |
-|---|---|---|
-| R1.1 | addressed | README.md:1 |
-")).Error.ShouldBeNull();
+            "Fine.\n\n## Earlier points\n| Point | Answer | Where or why |\n|---|---|---|\n| R1.1 | addressed | README.md:1 |\n")).Error.ShouldBeNull();
 
         var posted = Row.PostedId.ShouldNotBeNull();
         _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == PrReviews.FixHeadMovedKind);
