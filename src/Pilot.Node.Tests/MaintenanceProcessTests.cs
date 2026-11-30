@@ -147,9 +147,7 @@ public sealed class MaintenanceProcessTests
         {
             // The grandchild writes its pid, then sleeps holding the stdout it inherited from cmd.
             var script = Path.Combine(folder, "sleeper.ps1");
-            await File.WriteAllTextAsync(script, $"$PID | Set-Content -LiteralPath '{pidFile}'
-Start-Sleep -Seconds 30
-", Ct);
+            await File.WriteAllTextAsync(script, $"$PID | Set-Content -LiteralPath '{pidFile}'\r\nStart-Sleep -Seconds 30\r\n", Ct);
             file = "cmd.exe";
             args = ["/c", $"start /b pwsh -NoProfile -File \"{script}\" & echo held"];
         }
