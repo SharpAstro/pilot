@@ -1142,6 +1142,15 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             return state.Complete(command, $"{WholeSuiteRefusal(wholeAsked, owner)}. A flight's session can't approve its own whole suite: its leg must be planned with {CheckScope.WholeSuiteKey}=<why>, or the owner runs it");
         }
 
+        // A PR's fixer has no check of its own for the node to widen (InvariantChecks widens a leg's), and its runs are filtered (the
+        // whole suite is refused above), so the repo-wide guards never ran before it pushed: on DE1 on 2026-12-01 #1534's fixer pushed
+        // two 30 s waits that WaitBudgetTests, an Invariant guard, refused in CI, a red round the run could have caught in seconds.
+        // Its filtered dotnet test runs take the guards as a leg's check does.
+        if (owner is { Role: SessionRole.Fixer })
+        {
+            line = InvariantChecks.With(line);
+        }
+
         // A session that replaced another of its name and role takes up the predecessor's queued job of the same command in the
         // same folder, rather than queueing the same work twice (its end already goes to the replacement, #601). A running one only
         // for a reviewer, which reads the head it was started on: a replacement worker edits the plane, so a run started before

@@ -48,6 +48,29 @@ public sealed class WholeSuiteJobTests : IDisposable
             Args = [.. why is null ? [] : new[] { Verbs.WholeSuiteArg, why }, _root, "0", command],
         });
 
+    /// <summary>
+    /// A PR fixer's filtered test run takes the repo's Invariant guards, as a leg's check does: a fixer has no check for the node to
+    /// widen, and #1534's pushed two 30 s waits that WaitBudgetTests refused in CI (DE1, 2026-12-01). A worker's run is left as asked.
+    /// </summary>
+    [Fact]
+    public void AFixersFilteredTestRunTakesTheInvariantGuardsAndAWorkersIsLeftAsAsked()
+    {
+        _state.PutSession(new SessionRow
+        {
+            Id = "f1x2e3r4", SessionId = "f1x2e3r4-0000-4000-8000-000000000000", Name = "de1-fix-pilot-1534", Kind = SessionKind.Background, Cwd = _root,
+            Role = SessionRole.Fixer, ContextTokens = 0, ContextWindow = 200_000, State = SessionState.Idle, SpendWeighted = 0, StartedAt = DateTimeOffset.UtcNow,
+        });
+        const string filtered = "dotnet test Pilot.Node.Tests -c Release --filter FullyQualifiedName~McpTests";
+
+        _jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/f1x2e3r4", Who = "de1-fix-pilot-1534", Args = [_root, "0", filtered] }).Ok.ShouldBeTrue();
+        Run(filtered).Ok.ShouldBeTrue();
+
+        var jobs = _state.Jobs();
+        jobs.Single(j => j.Owner == "f1x2e3r4").Command.ShouldBe(InvariantChecks.With(filtered));
+        jobs.Single(j => j.Owner == "f1x2e3r4").Command.ShouldContain("Category=Invariant");
+        jobs.Single(j => j.Owner == "a1b2c3d4").Command.ShouldBe(filtered);
+    }
+
     [Fact]
     public void AnUnfilteredTestRunIsRefusedWithCheckScopesRefusalAndTheFilterOfTheFlightsChanges()
     {
