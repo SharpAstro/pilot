@@ -653,7 +653,8 @@ public sealed class McpTests : IAsyncLifetime
         var socket = Path.Combine(folder, NodeSocket.DefaultFileName);
         var input = new FedReader();
         var output = new LineWriter();
-        var running = new McpServer(folder, node: null, socket: socket).RunAsync(input, output, Ct);
+        // No wait: the early call is meant to fail at once; the waiting is tested in ANodeThatGoesDown...
+        var running = new McpServer(folder, node: null, socket: socket, nodeWait: TimeSpan.Zero).RunAsync(input, output, Ct);
         NodeHarness? node = null;
         try
         {
