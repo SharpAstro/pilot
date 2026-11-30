@@ -351,7 +351,7 @@ public sealed class MaintenanceGitTests : IDisposable
     public async Task TheGitStepFinishesEveryRoundWhilePlainProcessStartsRunConcurrently()
     {
         const int rounds = 5;
-        var roundBudget = TimeSpan.FromSeconds(60);
+        var roundBudget = TimeSpan.FromSeconds(20);
         var work = Clone();
         Git(Path.Combine(_root, "origin.git"), "branch", "-D", "feature");
 

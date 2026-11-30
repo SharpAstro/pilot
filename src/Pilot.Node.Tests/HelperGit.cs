@@ -114,6 +114,6 @@ internal static class HelperGit
         return (process.ExitCode, output.Result, error.Result);
     }
 
-    /// <summary>The deadline for one git run's exit and output reads: well above a slow Windows git run (100 to 400 ms typical).</summary>
-    internal static readonly TimeSpan WaitBudget = TimeSpan.FromSeconds(60);
+    /// <summary>The deadline for one git run's exit and output reads: well above a slow Windows git run (100 to 400 ms typical), under WaitBudgetTests' 30 s ceiling.</summary>
+    internal static readonly TimeSpan WaitBudget = TimeSpan.FromSeconds(20);
 }
