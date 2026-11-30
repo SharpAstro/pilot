@@ -23,9 +23,14 @@ public sealed class SweepHoldGapTests : LegCommanderTestsBase
         var started = _workers.Started.Count;
         var spent = false;
         // The sweep's first read comes before its gate ask; the command's own read comes after it, and spends the window there.
-        _github.OnPriorityRead = _ =>
+        // A Priority write noted during the first read changes the prime key, so the command's own prime reads the issue again.
+        _github.OnPriorityRead = reads =>
         {
-            if (_github.PriorityReads >= 2 && !spent)
+            if (reads == 1)
+            {
+                _state.NotePriorityWritten(Repo, 1);
+            }
+            else if (!spent)
             {
                 spent = true;
                 outage.OpenLimit(_clock.GetUtcNow().AddHours(2), "the account's usage limit", _clock.GetUtcNow());
