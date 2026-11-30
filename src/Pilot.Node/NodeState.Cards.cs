@@ -60,7 +60,7 @@ public sealed partial class NodeState
                     // The line is matched by the reason it ends with, never by the caller's detail, which may change per call (an age, a count).
                     var reasonLine = $"Nothing to press: {selfClearing}.";
                     var said = $"{detail}{(detail is { Length: > 0 } ? " " : "")}{reasonLine}";
-                    if (_cards.Values.Where(c => c.Kind == kind && c.Subject == subject).OrderByDescending(c => CardNumber(c.Id)).FirstOrDefault() is
+                    if (_cards.Values.Where(c => c.Kind == kind && c.Subject == subject).OrderByDescending(c => c.At).ThenBy(c => c.Id, Comparer<string>.Create((a, b) => -CardIds.CompareWithinShape(a, b))).FirstOrDefault() is
                         { State: CardState.Closed, ClosedBy: "node" } newest
                         && (newest.Bin == CardBin.Handled && newest.Detail is { } line && line.EndsWith(reasonLine, StringComparison.Ordinal) || newest.Outcome == selfClearing))
                     {
@@ -113,9 +113,6 @@ public sealed partial class NodeState
     /// (<see cref="Flights.NodePress.WouldPress"/>): such a card is never sent to the ring judge.
     /// </summary>
     public Func<string, string, string?, IReadOnlyList<CardChoice>?, bool>? NodePresses { get; set; }
-
-    // A card's number from its id (c12 is 12): the order the node raised them in.
-    private static int CardNumber(string id) => int.TryParse(id.AsSpan(1), out var n) ? n : 0;
 
     private CardRow RaiseCardCore(CardBin bin, string kind, string subject, string title, string? detail, IReadOnlyList<CardChoice>? choices, string? link, string? askedBy, string? why, string? summary, string? attachment, string? attachmentExt, string? cause, string? aboutCard, out bool created)
     {
@@ -219,6 +216,38 @@ public sealed partial class NodeState
 
     /// <summary>Cards closed while a raise is still to add its own card: the cards about them close after it (PIL1290). Under the lock.</summary>
     private List<CardRow>? _deferredCloses;
+
+    /// <summary>
+    /// The card a typed id names: the exact id first, else the one card whose id differs only in case (<c>pil1410c3</c> is <c>PIL1410c3</c>,
+    /// as flight codes are read elsewhere). Two cards that differ only in case name none. Null when there is no such card.
+    /// </summary>
+    public CardRow? FindCard(string? id)
+    {
+        if (string.IsNullOrEmpty(id))
+        {
+            return null;
+        }
+        lock (_gate)
+        {
+            if (_cards.TryGetValue(id, out var exact))
+            {
+                return exact;
+            }
+            CardRow? found = null;
+            foreach (var card in _cards.Values)
+            {
+                if (string.Equals(card.Id, id, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (found is not null)
+                    {
+                        return null;
+                    }
+                    found = card;
+                }
+            }
+            return found;
+        }
+    }
 
     /// <summary>True when the card with <paramref name="id"/> is open (PIL1290: what a raise that names a card links to).</summary>
     public bool IsCardOpen(string id)

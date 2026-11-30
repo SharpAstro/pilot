@@ -224,7 +224,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         var wordRecord = default((CardRow Card, string Chosen, string Words)?);
         if (command.PersonsWord is null && command.Who == watchtower.Name && command.Verb is Verbs.Answer or Verbs.Dismiss
             && command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal)
-            && state.Cards().FirstOrDefault(c => c.Id == command.Target[Verbs.CardTargetPrefix.Length..]) is { State: CardState.Open } named
+            && state.FindCard(command.Target[Verbs.CardTargetPrefix.Length..]) is { State: CardState.Open } named
             && watchtower.PersonsWord(command) is { } words)
         {
             command = command with { PersonsWord = words };
@@ -471,7 +471,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             if (command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal))
             {
                 var id = command.Target[Verbs.CardTargetPrefix.Length..];
-                var card = state.Cards().FirstOrDefault(c => c.Id == id);
+                var card = state.FindCard(id);
                 if (card is null)
                 {
                     return state.Complete(command, $"There is no card {id}");
@@ -784,7 +784,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     private async Task<CommandResult> AnswerAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         var id = command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal) ? command.Target[Verbs.CardTargetPrefix.Length..] : null;
-        var card = id is null ? null : state.Cards().FirstOrDefault(c => c.Id == id);
+        var card = state.FindCard(id);
         var args = command.Args ?? [];
         if (card is null)
         {
@@ -1129,7 +1129,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         return state.Complete(command, null);
     }
 
-    [System.Text.RegularExpressions.GeneratedRegex(@"\bc\d+\b")]
+    [System.Text.RegularExpressions.GeneratedRegex(CardIds.WordPattern)]
     private static partial System.Text.RegularExpressions.Regex CardIdWord();
 
     /// <summary><c>raise &lt;subject&gt; ring|for-you|handled &lt;title&gt; [detail…]</c>: a card from whoever raises it.</summary>
@@ -1159,7 +1159,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             {
                 return state.Complete(command, "an attachment cannot go on a ring about an existing card; ring it with the words only");
             }
-            var target = state.Cards().FirstOrDefault(c => c.Id == id);
+            var target = state.FindCard(id);
             if (target is null)
             {
                 return state.Complete(command, $"There is no card {id}");

@@ -70,7 +70,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
             return null;
         }
         var id = detail[(plus + 3)..end];
-        return id.Length > 1 && id[0] == 'c' && id.Skip(1).All(char.IsAsciiDigit) ? id : null;
+        return CardIds.IsCardId(id) ? id : null;
     }
 
     /// <summary>One look: raises a task for each group whose newest pair has none yet, and returns them.</summary>

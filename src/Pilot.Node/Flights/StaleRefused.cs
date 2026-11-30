@@ -107,10 +107,11 @@ public sealed class StaleRefused(NodeState state)
         {
             return PrRef.Parse(on) is { } pr ? await PrGoneAsync(pr, prs, cancellationToken) : null;
         }
-        if (IsCardId(on))
+        if (CardIds.IsCardId(on))
         {
-            // 'pilot answer c12854 ...' refused: the card it pressed is the target, gone once that card is closed (by anyone).
-            return state.Cards().FirstOrDefault(c => c.Id == on) is { State: CardState.Closed } pressed ? $"card {pressed.Id} it pressed is closed" : null;
+            // 'pilot answer c12854 ...' (or PIL1410c3) refused: the card it pressed is the target, gone once that card is closed (by anyone).
+            // The card check stays ahead of LooksLikeCode, which would read PIL1410c3 as a flight.
+            return state.FindCard(on) is { State: CardState.Closed } pressed ? $"card {pressed.Id} it pressed is closed" : null;
         }
         if (on.StartsWith("flight/", StringComparison.Ordinal))
         {
@@ -118,9 +119,6 @@ public sealed class StaleRefused(NodeState state)
         }
         return LooksLikeCode(on) ? FlightGone(on) : null;
     }
-
-    /// <summary>A card's id as the node writes it: <c>c</c> and its number (<c>c12854</c>).</summary>
-    private static bool IsCardId(string text) => text.Length >= 2 && text[0] == 'c' && text[1..].All(char.IsAsciiDigit);
 
     // A flight code, as written in either case (PIL1269, pil1269): letters, then digits.
     private static bool LooksLikeCode(string text) =>
