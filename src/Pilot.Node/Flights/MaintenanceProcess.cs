@@ -65,7 +65,8 @@ public static class MaintenanceProcess
         var output = new PipeCapture(contained.StandardOutput!);
         var error = new PipeCapture(contained.StandardError!);
         return await CollectAsync(
-            token => WaitForExitAsync(process.WaitForExitAsync, () => process.WaitForExit(ExitConfirm), output, error, token),
+            // Not process.WaitForExitAsync: on Windows it races ContainedProcess's own exit watchers for the Exited event and could miss the exit for good (#1511).
+            token => ProcessContainment.WaitForExitAsync(process, token),
             () => process.ExitCode,
             output,
             error,
@@ -83,32 +84,6 @@ public static class MaintenanceProcess
             contained.Dispose,
             TimeProvider.System,
             cancellationToken);
-    }
-
-    /// <summary>How long a handle wait for the exit may take once both pipes have ended: the child has closed its output, so its exit follows at once.</summary>
-    public static readonly TimeSpan ExitConfirm = TimeSpan.FromSeconds(5);
-
-    /// <summary>
-    /// Waits for the exit. <c>Process.WaitForExitAsync</c> has been seen never to complete for a child already gone while plain Process.Start calls ran beside it (#1511: the
-    /// concurrent git test stalled with no git of the step alive). So once both pipes have ended, the exit is also waited for on the process handle itself
-    /// (<paramref name="waitHandle"/>, bounded by <see cref="ExitConfirm"/>), and whichever sees it first wins. No polling: both are waits on a handle or a task.
-    /// </summary>
-    public static async Task WaitForExitAsync(Func<CancellationToken, Task> waitAsync, Func<bool> waitHandle, IOutputCapture output, IOutputCapture error, CancellationToken cancellationToken)
-    {
-        var exit = waitAsync(cancellationToken);
-        var reads = Task.WhenAll(output.Done, error.Done);
-        if (await Task.WhenAny(exit, reads) == exit)
-        {
-            await exit;
-            return;
-        }
-        // Both pipes ended before the exit was seen: the exit should be immediate, so ask the handle itself.
-        var confirmed = Task.Run(waitHandle, CancellationToken.None);
-        if (await Task.WhenAny(exit, confirmed) == confirmed && await confirmed)
-        {
-            return;
-        }
-        await exit;
     }
 
     /// <summary>How long the output and error reads may outlive the child's exit. A grandchild that kept a pipe end open (a detached helper git left running) would otherwise hold the read forever (#1511).</summary>
