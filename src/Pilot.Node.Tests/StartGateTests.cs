@@ -474,14 +474,13 @@ public sealed class StartGateTests : IDisposable
         Held().ShouldBeTrue();
 
         // The pace drops under the limit for a sweep (the no-hold branch used to forget the line), then climbs again in the same window.
-        _time.Advance(TimeSpan.FromMinutes(6));
-        Reading(80, resets);
-        _time.Advance(TimeSpan.FromMinutes(6));
-        Reading(80, resets);
+        for (var i = 0; i < 3; i++)
+        {
+            _time.Advance(TimeSpan.FromMinutes(4));
+            Reading(86, resets);
+        }
         Held().ShouldBeFalse();
-        _time.Advance(TimeSpan.FromMinutes(6));
-        Reading(84, resets);
-        _time.Advance(TimeSpan.FromMinutes(6));
+        _time.Advance(TimeSpan.FromMinutes(4));
         Reading(88, resets);
         Held().ShouldBeTrue();
 
@@ -535,7 +534,8 @@ public sealed class StartGateTests : IDisposable
 
         // Back under the limit but still climbing fast: a projection again, lower than the plain line already said.
         _time.Advance(TimeSpan.FromMinutes(2));
-        Reading(86, resets);
+        _state.PutUsage(new UsageRow { ReadAt = _time.GetUtcNow(), FiveHour = new UsageWindow { UsedPercent = 86, ResetsAt = resets } }, authoritative: true);
+        _gate.Check(90).ShouldNotBeNull().Projected.ShouldBeTrue();
         Held().ShouldBeTrue();
 
         Cards("kind").Length.ShouldBe(2);
