@@ -265,13 +265,15 @@ public sealed partial class LegCommander
     /// the person's own controller session. Not the person, named in this one place: whoever <see cref="IsPerson"/> refuses (the node,
     /// the watchtower, the leg watch, the flight's reviewer and workers); any session named for this flight
     /// (<see cref="FlightSessionPrefix"/>: its planner, workers, validators, tickers and reviewer, and any kind added later under that
-    /// name); and any session the node keeps a row for with a role of its own (<see cref="SessionRole.AdHoc"/> is the only role of a
-    /// session the node did not start), which covers investigators, fixers, designers and other flights' sessions.
+    /// name); and any name the node's own naming gives a role (<see cref="SessionRoles.Resolve"/>: workers and planners of any flight,
+    /// reviewers, fixers, designers, investigators, watchtowers). The name is read, not the session's row: the tracker lists a session
+    /// only on its next poll, and it makes an ad hoc session opened in a flight's plane that flight's worker
+    /// (<see cref="SessionTracker"/>'s JoinFlight), so the person's own controller session there has a worker's row.
     /// </summary>
     private bool PlannedByPerson(FlightRow flight, string? who) =>
         IsPerson(flight, who)
         && !who!.StartsWith(FlightSessionPrefix(flight), StringComparison.OrdinalIgnoreCase)
-        && !state.Sessions().Any(s => s.Role != SessionRole.AdHoc && string.Equals(s.Name, who, StringComparison.OrdinalIgnoreCase));
+        && SessionRoles.Resolve(who).Role == SessionRole.AdHoc;
 
     /// <summary>The card a removed leg leaves, a line saying it went and why.</summary>
     public const string LegRemovedKind = "leg-removed";

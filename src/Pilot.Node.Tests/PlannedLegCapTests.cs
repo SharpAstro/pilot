@@ -1,5 +1,8 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Sessions;
+using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
 
@@ -13,14 +16,9 @@ namespace Pilot.Node.Tests;
 public sealed class PlannedLegCapTests : LegCommanderTestsBase
 {
     // The flight's own planner session: the tests' default sender ("tests") is a person to IsPerson, who owes no card (PIL1493).
-    private Task Plan(string name) => PlanAs("du1-tia1-plan", name);
+    private Task Plan(string name) => PlanAs(LegPlanning.PlannerOf("TIA1"), name);
 
-    private async Task PlanAs(string who, string name) =>
-        (await _legs.RunAsync(new CommandRequest
-        {
-            Verb = Verbs.PlanLeg, Target = "flight/TIA1", Who = who,
-            Args = [$"name={name}", $"goal=Do the {name} part", "done-when=Its tests pass"],
-        }, Ct)).Ok.ShouldBeTrue();
+    private Task PlanAs(string who, string name) => _legs.PlanAs(who, "TIA1", name);
 
     private async Task PastThePlan()
     {
@@ -140,21 +138,19 @@ public sealed class PlannedLegCapTests : LegCommanderTestsBase
         CapCards().ShouldHaveSingleItem().Bin.ShouldBe(CardBin.ForYou);
     }
 
-    // A session row the node keeps, as its listing shows one.
-    private void Session(string name, SessionRole role) => _state.PutSession(new SessionRow
-    {
-        Id = "1a000000", SessionId = "1a000000-0000-4000-8000-000000000000", Name = name, Kind = SessionKind.Background, Cwd = "C:/x", Role = role,
-        ContextTokens = 1, ContextWindow = 200_000, State = SessionState.Working, SpendWeighted = 0, StartedAt = DateTimeOffset.UtcNow,
-    });
-
+    // A session the node started is known by the name it gave it, so one the tracker has not listed yet (it polls every 2 s) still
+    // rings: no session row is put here.
     [Theory]
-    [InlineData("du1-investigate-tia1", SessionRole.Investigator)]
-    [InlineData("du1-fix-tianwen-12", SessionRole.Fixer)]
-    [InlineData("du1-tia2-parser", SessionRole.Worker)]
-    public async Task ALegASessionTheNodeStartedPlansStillRaisesTheForYouCard(string name, SessionRole role)
+    [InlineData("du1-investigate-tia1")]
+    [InlineData("du1-fix-tianwen-12")]
+    [InlineData("du1-review-tianwen-12")]
+    [InlineData("du1-dsn3-designer")]
+    [InlineData("du1-tia2-parser")]
+    [InlineData("du1-tia2-plan")]
+    public async Task ALegASessionTheNodeStartedPlansStillRaisesTheForYouCardBeforeItIsListed(string name)
     {
         await PastThePlan();
-        Session(name, role);
+        _state.Sessions().ShouldBeEmpty();
 
         await PlanAs(name, "another");
 
@@ -162,14 +158,21 @@ public sealed class PlannedLegCapTests : LegCommanderTestsBase
     }
 
     [Fact]
-    public async Task ALegThePersonsOwnSessionPlansRaisesOnlyAHandledLine()
+    public async Task ALegThePersonsOwnSessionInThePlanePlansRaisesOnlyAHandledLine()
     {
         await PastThePlan();
-        Session("my-controller", SessionRole.AdHoc);
+        // The person's controller session opened in the flight's plane: the tracker lists it as the flight's worker (its JoinFlight).
+        var plane = _state.Flights().Single().Worktree.Replace("\\", "\\\\", StringComparison.Ordinal);
+        var agents = new FakeClaudeAgents { Json = AgentRows.List(AgentRows.Interactive(AgentRows.SessionA, 4242, "my-controller", cwd: plane)) };
+        using var profile = new TempProfile();
+        await new SessionTracker(_state, agents, profile.Options(), () => false, TimeProvider.System, NullLogger<SessionTracker>.Instance).PollAsync(Ct);
+        _state.Sessions().ShouldHaveSingleItem().Role.ShouldBe(SessionRole.Worker);
 
         await PlanAs("my-controller", "another");
 
         CapCards().ShouldBeEmpty();
+        var line = _state.Cards(openOnly: false).Single(c => c.Kind == LegCommander.LegCapKind);
+        (line.Bin, line.Title).ShouldBe((CardBin.Handled, "TIA1: my-controller planned another past the plan"));
     }
 
     [Fact]

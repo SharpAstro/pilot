@@ -321,12 +321,7 @@ public sealed class RepeatDetectorTests
 public sealed class RepeatDetectorTestsThroughLegCommander : LegCommanderTestsBase
 {
     // The flight's own planner: a leg the person plans owes no card (PIL1493's first fault).
-    private async Task Plan(string name) =>
-        (await _legs.RunAsync(new CommandRequest
-        {
-            Verb = Verbs.PlanLeg, Target = "flight/TIA1", Who = "du1-tia1-plan",
-            Args = [$"name={name}", $"goal=Do the {name} part", "done-when=Its tests pass"],
-        }, Ct)).Ok.ShouldBeTrue();
+    private Task Plan(string name) => _legs.PlanAs(LegPlanning.PlannerOf("TIA1"), "TIA1", name);
 
     // The plan said two legs and the flight's one free extra is taken, so the next leg its planner adds raises the leg-cap card.
     private async Task PastTheFreeExtra()
