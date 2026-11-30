@@ -526,7 +526,12 @@ public sealed class OverlapTests1 : OverlapTestsBase
 public sealed class OverlapTests2 : OverlapTestsBase
 {
     private async Task PlanOn(string flight, string name) =>
-        (await Leg(Verbs.PlanLeg, $"flight/{flight}", $"name={name}", $"goal=Do the {name} part", "done-when=Its tests pass")).Ok.ShouldBeTrue();
+        (await _legs.RunAsync(new CommandRequest
+        {
+            // PIL1493: the flight's planner still owes the leg-cap question; a "tests" sender counts as the person and rings nothing.
+            Verb = Verbs.PlanLeg, Target = $"flight/{flight}", Who = $"du1-{flight.ToLowerInvariant()}-plan",
+            Args = [$"name={name}", $"goal=Do the {name} part", "done-when=Its tests pass"],
+        }, Ct)).Ok.ShouldBeTrue();
 
     private IEnumerable<CardRow> CapCards() => _state.Cards(openOnly: true).Where(c => c.Kind == LegCommander.LegCapKind);
 
