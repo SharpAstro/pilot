@@ -15,11 +15,14 @@ public sealed class FixerPatchCarryTests : PrFixTestsBase
 
     private CardRow? HeldCard() => _state.Cards(openOnly: true).SingleOrDefault(c => c.Kind == PrReviews.FixerWorkHeldKind);
 
-    private void FixerLeavesACommitAndAFile()
+    private void FixerLeavesACommitAndAFile(bool commit = true)
     {
-        File.WriteAllText(Path.Combine(FixWorktree, "committed.txt"), "the fixer's commit\n");
-        PrOrigins.Git(FixWorktree, "add", "committed.txt");
-        PrOrigins.Git(FixWorktree, "-c", "user.name=fixer", "-c", "user.email=fixer@example.com", "commit", "-q", "-m", "the fixer's own commit");
+        if (commit)
+        {
+            File.WriteAllText(Path.Combine(FixWorktree, "committed.txt"), "the fixer's commit\n");
+            PrOrigins.Git(FixWorktree, "add", "committed.txt");
+            PrOrigins.Git(FixWorktree, "-c", "user.name=fixer", "-c", "user.email=fixer@example.com", "commit", "-q", "-m", "the fixer's own commit");
+        }
         File.WriteAllText(Path.Combine(FixWorktree, "half.txt"), "not committed\n");
     }
 
@@ -31,12 +34,12 @@ public sealed class FixerPatchCarryTests : PrFixTestsBase
     }
 
     /// <summary>The fixer works, leaves a commit and a file, and someone else moves the head; the sweep stops it. Returns the reviewed head and the new one.</summary>
-    private async Task<(string Reviewed, string Moved)> HeadMovesUnderTheFixerAsync()
+    private async Task<(string Reviewed, string Moved)> HeadMovesUnderTheFixerAsync(bool commit = true)
     {
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
         var reviewed = Row.Head;
         _state.PutSession(FixerSession(SessionState.Working));
-        FixerLeavesACommitAndAFile();
+        FixerLeavesACommitAndAFile(commit);
         var moved = SomeoneElsePushes("the author rebuilt the branch");
         await _reviews.SweepAsync(Ct);
         return (reviewed, moved);
@@ -84,9 +87,8 @@ public sealed class FixerPatchCarryTests : PrFixTestsBase
         // The patch folder's parent is a file, so no folder can be made under it.
         Directory.CreateDirectory(Path.Combine(_root, "data"));
         File.WriteAllText(Path.Combine(_root, "data", "fix-patches"), "in the way");
-        // Like GitHub, the origin takes no push that drops the head someone else pushed, so the hold cannot push the kept work and rings.
-        PrOrigins.Git(Path.Combine(_root, "github", "widget.git"), "config", "receive.denyNonFastForwards", "true");
-        var (_, moved) = await HeadMovesUnderTheFixerAsync();
+        // Only an uncommitted file is left, so the hold has nothing to push and rings.
+        var (_, moved) = await HeadMovesUnderTheFixerAsync(commit: false);
 
         Directory.Exists(FixWorktree).ShouldBeTrue();
         File.Exists(Path.Combine(FixWorktree, "half.txt")).ShouldBeTrue();
