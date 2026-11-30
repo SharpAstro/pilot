@@ -133,12 +133,13 @@ public sealed class ShellCheckRunner : ICheckRunner
                 }
             }
         }
-        async Task Pump(StreamReader? reader)
+        async Task Pump(Stream? stream)
         {
-            if (reader is null)
+            if (stream is null)
             {
                 return;
             }
+            using var reader = new StreamReader(stream);
             while (await reader.ReadLineAsync() is { } line)
             {
                 Keep(line);
