@@ -50,7 +50,8 @@ public sealed class PrFixQueuedTests : PrFixTestsBase
         Fixers.ShouldHaveSingleItem();
         Commit("the queued fix");
         _state.PutSession(FixerSession(SessionState.Ended));
-        return PrOrigins.Git(FixWorktree, "rev-parse", "--short", "HEAD");
+        // The fake git answers no `--short` form; the first seven characters are the short id the card names.
+        return PrOrigins.Git(FixWorktree, "rev-parse", "HEAD").Trim()[..7];
     }
 
     private IEnumerable<CardRow> Cards(string kind) => _state.Cards().Where(c => c.Kind == kind);
