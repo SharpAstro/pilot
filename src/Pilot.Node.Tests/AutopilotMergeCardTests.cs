@@ -132,8 +132,11 @@ public sealed class AutopilotMergeCardTests : ReviewTestsBase
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 3, 3);
         var (_, _) = await Passed("48");
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Failing, 2, 3, "build (ubuntu slow shard)", "https://github.com/x/tianwen/actions/runs/1/job/2");
-        var checks = new PrChecks(_state, _github, TimeProvider.System, _flights, _legs);
+        var checks = new PrChecks(_state, _github, _clock, _flights, _legs);
 
+        // A red head is run again once first; the look raises its card once that rerun's grace has passed.
+        await checks.LookAsync(Ct);
+        _clock.Advance(checks.RerunGrace + TimeSpan.FromMinutes(1));
         await checks.LookAsync(Ct);
         await checks.LookAsync(Ct);
 
