@@ -443,7 +443,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
     private const string Restarting = "the node is restarting (or not running): try again in a moment";
 
     /// <summary>The command a tool call runs, with the arguments <see cref="PilotCommand.InvokeAsync"/> takes: a test's stand-in sees what the real command would get, the session's own folder and id among them.</summary>
-    internal delegate Task<int> ToolInvoker(string[] args, string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool console, CancellationToken cancellationToken, bool? agent = null, string? sessionId = null, RichOutput? rich = null, string? requestId = null, TimeSpan? commandTimeout = null, PictureSink? pictures = null, TimeSpan? nodeWait = null);
+    internal delegate Task<int> ToolInvoker(string[] args, string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool console, CancellationToken cancellationToken, bool? agent = null, string? sessionId = null, RichOutput? rich = null, string? requestId = null, TimeSpan? commandTimeout = null, PictureSink? pictures = null, TimeSpan? nodeWait = null, TimeProvider? nodeClock = null);
 
     internal ToolInvoker? Invoker { get; set; }
 

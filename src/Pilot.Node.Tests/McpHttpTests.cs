@@ -237,7 +237,7 @@ public sealed class McpHttpTests : IDisposable
         var seen = new List<(string Cwd, string? Id)>();
         foreach (var name in new[] { "se1-has-row", "se1-no-row" })
         {
-            _http.SessionFor(name).Invoker = (_, cwd, _, _, _, _, _, _, _, id, _, _, _, _, _) => { seen.Add((cwd, id)); return Task.FromResult(0); };
+            _http.SessionFor(name).Invoker = (_, cwd, _, _, _, _, _, _, _, id, _, _, _, _, _, _) => { seen.Add((cwd, id)); return Task.FromResult(0); };
             var (_, body) = await AnswerAsync(Request("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"status","arguments":{}}}""", _http.TokenFor(name)));
             body.ShouldContain("result");
         }
