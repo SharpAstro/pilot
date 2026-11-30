@@ -347,6 +347,120 @@ public sealed class MaintenanceGitTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Slow")] // Real git steps run for five rounds while plain Process.Start children run beside them: the handle-inheritance case of #1511.
+    public async Task TheGitStepFinishesEveryRoundWhilePlainProcessStartsRunConcurrently()
+    {
+        const int rounds = 5;
+        // By design the step runs four commands (config, worktree prune, fetch, gc), each allowed about 2 s after exit by Node.Lib's ending read stream plus
+        // MaintenanceProcess.ReadGrace; plus 10 s of slack for git's own work. A round over this is a hang, not a slow step; a command that used the
+        // grace shows as held-open in the log and fails the round too, so a pass means every command ended on its own.
+        var roundBudget = TimeSpan.FromSeconds(4 * (2 + MaintenanceProcess.ReadGrace.TotalSeconds) + 10);
+        var work = Clone();
+        Git(Path.Combine(_root, "origin.git"), "branch", "-D", "feature");
+
+        for (var round = 0; round < rounds; round++)
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            deadline.CancelAfter(roundBudget);
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+            var starts = 0;
+            // Each child is awaited to its exit (no spin); the loop ends when the step does.
+            var starter = Task.Run(async () =>
+            {
+                try
+                {
+                    while (!stop.IsCancellationRequested)
+                    {
+                        using var child = Process.Start(new ProcessStartInfo("git", "--version") { RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, UseShellExecute = false })!;
+                        var output = child.StandardOutput.ReadToEndAsync(deadline.Token);
+                        var error = child.StandardError.ReadToEndAsync(deadline.Token);
+                        await child.WaitForExitAsync(deadline.Token);
+                        await Task.WhenAll(output, error);
+                        Interlocked.Increment(ref starts);
+                        // Paced, so the starter is a steady neighbour at Normal priority and not a loop that starves the step's BelowNormal children.
+                        await Task.Delay(TimeSpan.FromMilliseconds(50), deadline.Token);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    // The round's deadline: the step's own result below says whether it was the step that ran over.
+                }
+            }, CancellationToken.None);
+
+            var watch = Stopwatch.StartNew();
+            var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            MaintenanceResult? result = null;
+            // Diagnostic (#1511): 12 s in, if the step is still running, name every live git process with its age and CPU, so a run over says whether git itself had not exited.
+            var snapshot = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(12), stop.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                var gits = Process.GetProcessesByName("git");
+                log.Enqueue($"  at {watch.Elapsed.TotalSeconds:0.0} s: {gits.Length} git processes alive");
+                foreach (var git in gits)
+                {
+                    try
+                    {
+                        log.Enqueue($"  at {watch.Elapsed.TotalSeconds:0.0} s git pid {git.Id}: started {(DateTime.Now - git.StartTime).TotalSeconds:0.0} s ago, cpu {git.TotalProcessorTime.TotalMilliseconds:0} ms, exited {git.HasExited}");
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+                    {
+                        log.Enqueue($"  git pid {git.Id}: {ex.GetType().Name} {ex.Message}");
+                        // Gone while looking.
+                    }
+                    finally
+                    {
+                        git.Dispose();
+                    }
+                }
+            }, CancellationToken.None);
+            try
+            {
+                // The real runner, timed per command, so a run over names the command it was in.
+                MaintenanceProcess.Runner timed = async (file, args, folder, token) =>
+                {
+                    var began = watch.Elapsed.TotalSeconds;
+                    log.Enqueue($"{file} {string.Join(' ', args)} started at {began:0.0} s");
+                    try
+                    {
+                        var outcome = await MaintenanceProcess.RunAsync(file, args, folder, JobPriority.BelowNormal, token);
+                        log.Enqueue($"  ended at {watch.Elapsed.TotalSeconds:0.0} s, exit {outcome.ExitCode}, held-open note: {outcome.Error.Contains(MaintenanceProcess.HeldOpenNote)}");
+                        return outcome;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        log.Enqueue($"  cancelled at {watch.Elapsed.TotalSeconds:0.0} s");
+                        throw;
+                    }
+                };
+                result = await new MaintenanceGit(MaintenanceGit.Kind.Git, _state, () => [work]) { Run = timed }.RunAsync(deadline.Token);
+            }
+            catch (OperationCanceledException) when (!Ct.IsCancellationRequested)
+            {
+                // Reported below, after the starter has ended, naming the round.
+            }
+            finally
+            {
+                await stop.CancelAsync();
+                await starter.WaitAsync(roundBudget, CancellationToken.None);
+                await snapshot;
+            }
+
+            result.ShouldNotBeNull($"round {round}: the git step did not finish within {roundBudget.TotalSeconds:0} s ({Volatile.Read(ref starts)} concurrent children had run, {watch.Elapsed.TotalSeconds:0.0} s):{Environment.NewLine}{string.Join(Environment.NewLine, log)}");
+            result.Untouched.ShouldBeNull($"round {round}");
+            log.ShouldNotContain(l => l.Contains("held-open note: True"), $"round {round}: a command's output was held open until the grace:{Environment.NewLine}{string.Join(Environment.NewLine, log)}");
+            Volatile.Read(ref starts).ShouldBeGreaterThan(0, $"round {round} ran no concurrent child");
+            Git(work, "rev-parse", "--verify", "HEAD");
+        }
+    }
+
+    [Fact]
     [Trait("Category", "Slow")] // Real git: the measure path must be shown to change nothing in a real repo.
     public async Task TheDryRunMeasuresAndChangesNothingInTheRepo()
     {

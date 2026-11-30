@@ -94,7 +94,26 @@ internal static class HelperGit
             process.StandardInput.Close();
         }
 
-        process.WaitForExit();
-        return (process.ExitCode, output.GetAwaiter().GetResult(), error.GetAwaiter().GetResult());
+        // Bounded: the exit and both reads are awaited on tasks with one deadline, so a pipe held by a stray grandchild fails this
+        // one test instead of hanging the whole host (#1511).
+        var all = Task.WhenAll(process.WaitForExitAsync(), output, error);
+        if (!all.Wait(WaitBudget))
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // Already gone: nothing to kill.
+            }
+
+            throw new TimeoutException($"git {string.Join(' ', args)} in '{cwd}' did not finish within {WaitBudget.TotalSeconds:0} s (exit and output reads); its process tree was killed.");
+        }
+
+        return (process.ExitCode, output.Result, error.Result);
     }
+
+    /// <summary>The deadline for one git run's exit and output reads: well above a slow Windows git run (100 to 400 ms typical), under WaitBudgetTests' 30 s ceiling.</summary>
+    internal static readonly TimeSpan WaitBudget = TimeSpan.FromSeconds(20);
 }
