@@ -58,7 +58,7 @@ running far past its usual time, the same card raised again.
   owns it, steer that one (a note, its priority); do not write a second fix beside it.
 - **Otherwise fix it here, by hand, not as a flight:** a worktree on a new branch from `origin/main` (never the shared
   checkout's main), the change and its test, the Release build and the named tests (through `pilot run` so they take their
-  turn with the flights' jobs), a PR, then `pilot review pr <owner/repo#n>`. The node lands it on an approving review once
+  turn with the flights' jobs), a PR, then `pilot review pr <owner/repo#n>`. The node lands it on a passing review once
   its checks are green (its merge queue, or a merge where there is none). Do not also run `mq.sh ready` or enqueue it:
   that races the node and can land the PR before its review.
 - Too large to fix inside the watch: an issue with the evidence (card ids, log lines with their times, job ids, numbers),
