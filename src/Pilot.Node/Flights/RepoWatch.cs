@@ -10,7 +10,7 @@ namespace Pilot.Node.Flights;
 /// repos the catalog knows, each marked <see cref="RepoStatus.Unread"/>. Refreshed every <see cref="Interval"/> from boot, and on demand; never more than one refresh runs at once, and one asked
 /// for while another runs gets that one's answer. A git or gh call that fails leaves its part of the repo's status empty
 /// and says so in its <see cref="RepoStatus.Errors"/>, never failing the rest. The git half of a round is skipped for whatever
-/// the files git keeps say has not moved since the last round (RepoWatch.Git.cs); the GitHub half is read every round.
+/// the files git keeps say has not moved since the last round (RepoWatch.Git.cs); the GitHub half of a repo with no flight of this node in the air is read every <see cref="QuietPasses"/>th round (#1503), that of any other repo every round.
 /// </summary>
 public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes planes, IGitHub github, TimeProvider time) : BackgroundService
 {
@@ -25,7 +25,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     private RepoStatus[]? _latest;
     private CancellationToken _stopping;
 
-    /// <summary>How often a pass reads every repo, unless the GitHub budget stretches it; what <see cref="GhCli.PriorityFresh"/> is set against.</summary>
+    /// <summary>How often a pass runs (every repo's git half; its GitHub half too, but see <see cref="QuietPasses"/>), unless the GitHub budget stretches it; what <see cref="GhCli.PriorityFresh"/> is set against.</summary>
     public static readonly TimeSpan DefaultInterval = TimeSpan.FromMinutes(3);
 
     public TimeSpan Interval { get; init; } = DefaultInterval;
@@ -35,6 +35,26 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
 
     /// <summary>How many repos are read at once.</summary>
     public int Parallelism { get; init; } = 4;
+
+    /// <summary>
+    /// Every how many passes a repo with no flight of this node in the air is read on GitHub (#1503); 1 reads every repo every pass.
+    /// A repo this node flies in is read every pass, and an explicit refresh reads them all. Counted in passes, not time, so a long pass
+    /// does not make it every second one; a read is never kept longer than <see cref="KeptLongest"/> times <see cref="Interval"/> times
+    /// <see cref="QuietPasses"/>, so a stretched pace (GhBudget.Stretch) cannot leave a page far older than that.
+    /// </summary>
+    public int QuietPasses { get; init; } = 3;
+
+    /// <summary>The most a kept GitHub read ages, as a multiple of <see cref="QuietPasses"/> intervals.</summary>
+    private const int KeptLongest = 2;
+
+    // Each repo's last whole GitHub read: when, and the PRs and ideas it gave, kept for the passes between (#1503).
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, KeptHalf> _gitHubHalf = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A repo's last whole GitHub read; <see cref="Served"/> counts the quiet passes that have served it since (one repo is read by one task a pass).</summary>
+    private sealed record KeptHalf(DateTimeOffset At, PullRequestStatus[] Prs, IdeaRow[] Ideas)
+    {
+        public int Served { get; set; }
+    }
 
     /// <summary>
     /// The cached statuses, or a first read when there is none yet; a fresh read when <paramref name="refresh"/>.
@@ -169,6 +189,10 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             {
                 _memory.TryRemove(gone, out _);
             }
+            foreach (var gone in _gitHubHalf.Keys.Where(k => !catalog.Any(r => r.Path == k)))
+            {
+                _gitHubHalf.TryRemove(gone, out _);
+            }
             _latest = statuses;
             state.PutRepos(new ReposRow { Repos = statuses, ReadAt = time.GetUtcNow() });
             return statuses;
@@ -214,13 +238,32 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
 
         var prs = new List<PullRequestStatus>();
         var ideas = new List<IdeaRow>();
+        // A repo with no flight of this node in the air is read on GitHub every QuietPasses passes, not every pass (#1503): its rows are
+        // for the pages, where a few minutes are nothing, while every node read every repo's GitHub half each pass (DE1, 2026-11-30:
+        // about 300 repo watch calls a quarter, and the account's GraphQL hour ran out at 23:54). A pass between keeps the last whole
+        // read's PRs and ideas and leaves the issue, milestone and idea rows as they are; an explicit refresh reads it.
+        // Counted in passes (QuietPasses - 1 quiet ones between two reads), with an age cap for a stretched pace.
+        var keptHalf = repo.GitHub is not null && onGitHub && !_runningStrict && QuietPasses > 1
+            && !flights.Any(f => f.State != FlightState.Landed)
+            && _gitHubHalf.TryGetValue(repo.Path, out var kept) && kept.Served < QuietPasses - 1 && now - kept.At < Interval * QuietPasses * KeptLongest
+            ? kept
+            : null;
+        var quiet = keptHalf is not null;
+        if (keptHalf is { } half)
+        {
+            half.Served++;
+            prs.AddRange(half.Prs);
+            ideas.AddRange(half.Ideas);
+        }
+        var errorsBefore = errors.Count;
         if (repo.GitHub is not null && !onGitHub)
         {
             // A clone pilot does not work in (RepoCatalog.Tracked) asks GitHub nothing, and what an earlier read kept of it goes.
             state.PutMilestones(repo.Name, []);
             state.PutIssues(repo.Name, []);
+            _gitHubHalf.TryRemove(repo.Path, out _);
         }
-        if (repo.GitHub is not null && onGitHub)
+        if (repo.GitHub is not null && onGitHub && !quiet)
         {
             // Its Ideas milestone, as the issues are read: a read that fails leaves the node's rows of the repo as they were.
             if (await Ref("ideas", async () => await github.MilestoneIssuesAsync(repo.Path, IdeaIds.Milestone, cancellationToken)) is { } milestone)
@@ -235,7 +278,8 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             {
                 state.PutMilestones(repo.Name, IssueRows.OfMilestones(repo.Name, openMilestones));
             }
-            if (await Ref("open issues with their milestones", async () => await github.OpenMilestoneIssuesAsync(repo.Path, cancellationToken)) is { } openIssues)
+            var openIssues = await Ref("open issues with their milestones", async () => await github.OpenMilestoneIssuesAsync(repo.Path, cancellationToken));
+            if (openIssues is not null)
             {
                 state.PutIssues(repo.Name, IssueRows.OfIssues(repo.Name, openIssues, allFlights, now));
             }
@@ -245,7 +289,13 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
 
             // This node's label on an open issue no flight of this node (flying or held) is on is stale, left by a flight that
             // went without landing: taken off. Another node's label is never touched. Shortcut stories are covered by landing.
-            var issues = await Ref("open issues", async () => await github.IssuesAsync(repo.Path, cancellationToken));
+            // The open issues are the read above's (#1503): a second open-issue list of the repo each pass was a third of the repo
+            // watch's issue reads (IssuesAsync x44 to x55 a quarter on DE1, 2026-11-30). When that read failed there is no second list:
+            // it is the same gh issue list (limit 500, and its priorities step never throws), so a second try would fail the same way;
+            // the sweeps wait for the next pass.
+            IssueInfo[]? issues = openIssues is not null
+                ? [.. openIssues.Select(i => new IssueInfo { Number = i.Number, Title = i.Title, Labels = i.Labels ?? [], UpdatedAt = i.UpdatedAt }).OrderByDescending(i => i.UpdatedAt)]
+                : null;
             if (issues is not null)
             {
                 await SweepHoldsAsync(repo, flights, issues, Ref<string[]>, cancellationToken);
@@ -277,6 +327,15 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
                         return Array.Empty<int>();
                     });
                 }
+            }
+            // Kept for the quiet passes only when whole: a read that failed is made again next pass, never stood in for by empty lists.
+            if (errors.Count == errorsBefore)
+            {
+                _gitHubHalf[repo.Path] = new KeptHalf(now, [.. prs], [.. ideas]);
+            }
+            else
+            {
+                _gitHubHalf.TryRemove(repo.Path, out _);
             }
         }
 

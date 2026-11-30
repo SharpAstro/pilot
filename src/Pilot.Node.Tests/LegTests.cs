@@ -171,11 +171,14 @@ internal sealed partial class FakeGitHub : IGitHub
         }
     }
 
-    /// <summary>When set, IssuesAsync fails with it, as a gh that could not reach GitHub.</summary>
+    /// <summary>When set, IssuesAsync and OpenMilestoneIssuesAsync fail with it, as a gh that could not reach GitHub.</summary>
     public string? OpenIssuesFail { get; set; }
 
+    /// <summary>How many times IssuesAsync was called.</summary>
+    public int IssuesCalls;
+
     public Task<IssueInfo[]> IssuesAsync(string repoPath, CancellationToken cancellationToken) =>
-        OpenIssuesFail is { } why ? Task.FromException<IssueInfo[]>(new FlightException(why)) : Task.FromResult<IssueInfo[]>([.. Issues.Select(i => new IssueInfo { Number = i.Key, Title = i.Value, Labels = IssueLabels.TryGetValue(i.Key, out var labels) ? [.. InOrder(labels)] : [] })]);
+        Interlocked.Increment(ref IssuesCalls) > 0 && OpenIssuesFail is { } why ? Task.FromException<IssueInfo[]>(new FlightException(why)) : Task.FromResult<IssueInfo[]>([.. Issues.Select(i => new IssueInfo { Number = i.Key, Title = i.Value, Labels = IssueLabels.TryGetValue(i.Key, out var labels) ? [.. InOrder(labels)] : [] })]);
 
     /// <summary>Each repo's open PRs, by repo folder path; a repo with none listed has none.</summary>
     public Dictionary<string, PullRequestStatus[]> OpenPrs { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -522,8 +525,30 @@ internal sealed partial class FakeGitHub : IGitHub
         return MilestoneIssuesOf[RepoKey(repoPath)][number].UpdatedAt == ifUpdatedAt;
     }
 
-    public Task<MilestoneIssue[]> OpenMilestoneIssuesAsync(string repoPath, CancellationToken cancellationToken) =>
-        Task.FromResult<MilestoneIssue[]>(MilestoneIssuesOf.TryGetValue(RepoKey(repoPath), out var list) ? [.. list.Values.Where(i => i.Open).OrderByDescending(i => i.Number).Select(Labelled)] : []);
+    /// <summary>
+    /// The repo's open issues, as GitHub's one open-issue list has them: those of <see cref="MilestoneIssuesOf"/>, and the open issues
+    /// <see cref="IssuesAsync"/> lists (any repo's, as it does, unless <see cref="IssueRepos"/> places one elsewhere), so the repo watch can
+    /// take its open issues from this one read (#1503). <see cref="OpenIssuesFail"/> fails it as it fails that one.
+    /// </summary>
+    public Task<MilestoneIssue[]> OpenMilestoneIssuesAsync(string repoPath, CancellationToken cancellationToken)
+    {
+        if (OpenIssuesFail is { } why)
+        {
+            return Task.FromException<MilestoneIssue[]>(new FlightException(why));
+        }
+        var key = RepoKey(repoPath);
+        List<MilestoneIssue> open = MilestoneIssuesOf.TryGetValue(key, out var list) ? [.. list.Values.Where(i => i.Open)] : [];
+        foreach (var (number, title) in Issues)
+        {
+            // One the repo's milestone list knows, open or closed, is as that list has it.
+            if ((list is null || !list.ContainsKey(number)) && (!IssueRepos.TryGetValue(number, out var madeIn) || RepoKey(madeIn) == key))
+            {
+                open.Add(new MilestoneIssue(number, title, IssueBodies.GetValueOrDefault(number, ""), true, null, IdeaClock, IdeaClock, "sebgod",
+                    $"https://github.com/SharpAstro/{Path.GetFileName(key)}/issues/{number}"));
+            }
+        }
+        return Task.FromResult<MilestoneIssue[]>([.. open.OrderByDescending(i => i.Number).Select(Labelled)]);
+    }
 
     public Task<bool> SetIssueMilestoneAsync(string repoPath, int number, string? milestone, DateTimeOffset ifUpdatedAt, CancellationToken cancellationToken)
     {
