@@ -154,10 +154,10 @@ public sealed class RepoWatchTests : IDisposable
         github.OpenPrCalls.ShouldBe(3, "tracked again, the kept read is gone, so it is read");
     }
 
-    /// <summary>The repo watch takes its open issues from the one open-issue read; the plain list is made only when that read failed (#1503).</summary>
+    /// <summary>The repo watch takes its open issues from the one open-issue read and makes no second list, even when that read failed (#1503).</summary>
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task TheSweepsListTheOpenIssuesOnceAndTheSecondListIsOnlyAFallback()
+    public async Task TheSweepsListTheOpenIssuesOnceAndMakeNoSecondListWhenItFails()
     {
         var repo = Clone();
         var github = new FakeGitHub();
@@ -166,9 +166,9 @@ public sealed class RepoWatchTests : IDisposable
         await Look(repo, github);
         github.IssuesCalls.ShouldBe(0);
 
-        github.OpenMilestoneIssuesFail = "priorities refused";
+        github.OpenIssuesFail = "gh is down";
         await Look(repo, github);
-        github.IssuesCalls.ShouldBe(1);
+        github.IssuesCalls.ShouldBe(0);
     }
 
     [Fact]

@@ -174,9 +174,6 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>When set, IssuesAsync and OpenMilestoneIssuesAsync fail with it, as a gh that could not reach GitHub.</summary>
     public string? OpenIssuesFail { get; set; }
 
-    /// <summary>When set, only OpenMilestoneIssuesAsync fails with it (IssuesAsync still answers), as the priorities read behind it failing.</summary>
-    public string? OpenMilestoneIssuesFail { get; set; }
-
     /// <summary>How many times IssuesAsync was called.</summary>
     public int IssuesCalls;
 
@@ -535,7 +532,7 @@ internal sealed partial class FakeGitHub : IGitHub
     /// </summary>
     public Task<MilestoneIssue[]> OpenMilestoneIssuesAsync(string repoPath, CancellationToken cancellationToken)
     {
-        if ((OpenIssuesFail ?? OpenMilestoneIssuesFail) is { } why)
+        if (OpenIssuesFail is { } why)
         {
             return Task.FromException<MilestoneIssue[]>(new FlightException(why));
         }

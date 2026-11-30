@@ -290,10 +290,12 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             // This node's label on an open issue no flight of this node (flying or held) is on is stale, left by a flight that
             // went without landing: taken off. Another node's label is never touched. Shortcut stories are covered by landing.
             // The open issues are the read above's (#1503): a second open-issue list of the repo each pass was a third of the repo
-            // watch's issue reads (IssuesAsync x44 to x55 a quarter on DE1, 2026-11-30); it is made only when that read failed.
+            // watch's issue reads (IssuesAsync x44 to x55 a quarter on DE1, 2026-11-30). When that read failed there is no second list:
+            // it is the same gh issue list (limit 500, and its priorities step never throws), so a second try would fail the same way;
+            // the sweeps wait for the next pass.
             IssueInfo[]? issues = openIssues is not null
                 ? [.. openIssues.Select(i => new IssueInfo { Number = i.Number, Title = i.Title, Labels = i.Labels ?? [], UpdatedAt = i.UpdatedAt }).OrderByDescending(i => i.UpdatedAt)]
-                : await Ref("open issues", async () => await github.IssuesAsync(repo.Path, cancellationToken));
+                : null;
             if (issues is not null)
             {
                 await SweepHoldsAsync(repo, flights, issues, Ref<string[]>, cancellationToken);

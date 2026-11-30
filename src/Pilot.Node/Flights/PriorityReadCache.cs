@@ -4,8 +4,9 @@ using Pilot.Contracts;
 namespace Pilot.Node.Flights;
 
 /// <summary>
-/// A repo's read of its open issues' priorities, kept for <see cref="Fresh"/> (#1403): the repo watch reads the open issues twice a pass,
-/// each wanting the priorities, and one read serves both and the passes after it while it is fresh (GhCli.PriorityFresh). A priority set through the node drops the repo's read, so it never shows the old
+/// A repo's read of its open issues' priorities, kept for <see cref="Fresh"/> (#1403): the repo watch reads a repo's open issues once on a read
+/// pass (none on a quiet pass of a repo with no flight here, which is read every third pass), wanting the priorities, and the read serves the asks after it while it
+/// is fresh (GhCli.PriorityFresh, set for the 3 x (Interval + pass) between a quiet repo's reads, so a pass under about 20 s). A priority set through the node drops the repo's read, so it never shows the old
 /// level; a read that was not whole (failed, held, unparsable), or that began before a drop, is not kept.
 /// </summary>
 internal sealed class PriorityReadCache(TimeSpan fresh)
