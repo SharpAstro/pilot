@@ -163,6 +163,10 @@ internal sealed class LookGitHub(IGitHub inner, PrPollSchedule? schedule = null)
             ? entry.Queue
             : await inner.MergeQueueAsync(repoPath, number, cancellationToken);
 
+    // A refused read must reach the caller as the rate limit, which the look's snapshot cannot say: asked of the inner gh.
+    public Task<MergeQueueState?> MergeQueueOrLimitAsync(string repoPath, int number, CancellationToken cancellationToken) =>
+        inner.MergeQueueOrLimitAsync(repoPath, number, cancellationToken);
+
     public Task<OpenPullRequest[]?> OpenPullRequestsByHeadAsync(string repoPath, CancellationToken cancellationToken) =>
         inner.OpenPullRequestsByHeadAsync(repoPath, cancellationToken);
 

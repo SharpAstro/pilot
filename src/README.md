@@ -600,7 +600,20 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   it, so a restart does not redo it). A base with no merge queue raises a For-you `pr-review-merge` card with a
   **Merge** choice (`merge pr/<owner>/<repo>#<n> <head>`); GitHub refusing to queue is a `pr-review-queue-refused`
   card with the same choice. A repo in `no-auto-merge-repos` is never queued by the node by itself: its green review
-  raises the same `pr-review-merge` card instead.
+  raises the same `pr-review-merge` card instead. A hand PR's merge or read that waits for GitHub's rate limit (REST out too) is said with its reset on the review's
+  note and in one Handled line (*merges after the reset at HH:MMZ*), not as a refusal; the first sweep after the reset asks again.
+- **While GitHub refuses GraphQL (#1464).** GraphQL and REST are separate buckets, and the node holds every gh call that spends GraphQL points
+  once GitHub's limit (or the node's own hold, #1403) says "rate limit". The merge path's PR and checks reads (`PullRequestAsync`,
+  `PullRequestOfAsync`, `ChecksSummaryAsync`, `FailedChecksAsync` and the two reads of a rerun or a failed run) then answer over REST
+  (`LegTools.GhCliRest.cs`: the PR, its head's check runs and commit statuses, bucketed as `gh pr checks` does), so a red check reads as failing,
+  never as unknown; a refusal of REST too fails the read as before, its reset the earlier of GraphQL's and core's. The merge state stays GraphQL only.
+  **The merge itself** (`GhCli.MergeAsync`) goes over REST where the base has no merge queue: `PUT repos/{owner}/{repo}/pulls/<n>/merge` with
+  `merge_method` and `sha` (the reviewed head), never `gh pr merge`, so a rate-limited GraphQL no longer holds a green PR. The queue decision
+  is kept per repo and base: GraphQL's `isMergeQueueEnabled` while it answers, else the last answer, else the base's `merge_queue` rule read
+  over REST (`rules/branches/<base>`). Joining a merge queue has no REST form and stays GraphQL, so a queue base still waits for the reset.
+  REST's refusals sort through the same `MergeAnswers` table, and a rate limit is a `RateLimitedException` with its reset. A landed flight's
+  issue is closed over REST (a comment, then `state=closed`) when `gh issue close` is rate limited. `FakeGitHub.RefuseGraphQl()` hands a test
+  a real `GhCli` whose GraphQL answers the rate limit (`RestMergeTests`).
 - **Nothing left behind.** Once that card closes (dismissed, or answered), the reviewer is stopped if it still runs and
   the worktree is removed, whatever it holds (a build's output is nobody's work), at once and by a sweep every 30 s
   that a node restart cannot skip. One held open is said on a For-you `pr-review-left` card and tried again. A fresh
@@ -838,7 +851,7 @@ designer that is working is never ended, and a designer never stops itself (the 
 When the node is running but idle it gets disk space back on a schedule. The sweep starts only when the node has been idle for
 `maintenance-idle` (default 15 minutes: no leg flying, no job running or queued, no PR review or fix round live), at most once per
 `maintenance-every` (default 24 hours; `off` turns it away). It runs its steps one at a time; each step's child processes start at
-the job priority inside a kill-on-close job object, and work arriving cancels the running step within a second (its process tree
+the job priority held by Node.Lib's ContainedProcess (it dies with the node), and work arriving cancels the running step within a second (its process tree
 ends, the rest do not start). One Handled line says what each step freed, the free space before and after, and what it could not
 touch. `pilot node maintenance [--dry-run]` runs it now through the node and prints the same report; `--dry-run` measures and
 removes nothing. A dry run started by hand is the exception to the cancelling: legs flying and jobs running or starting neither
@@ -882,7 +895,7 @@ The steps:
   takes only a job's `tmp`.
 
 It never touches hibernate or page files, shadow copies, WSL or Docker disks, or anything outside the node's repos, store and
-caches. A folder that cannot be deleted now (held open) is left and named in the step's note; the next run tries it again. Every child process of a step (git, gh, fsutil) starts through one helper at the job priority (`job-priority`) inside a kill-on-close job object. When free space falls below
+caches. A folder that cannot be deleted now (held open) is left and named in the step's note; the next run tries it again. Every child process of a step (git, gh, fsutil) starts through one helper at the job priority (`job-priority`) held by Node.Lib's ContainedProcess (it dies with the node). When free space falls below
 `disk-alert-gb`, the disk-low card says when the last maintenance run happened, what each step freed and what it could not touch; with
 no run yet it says so and names `pilot node maintenance --dry-run`.
 
@@ -1054,6 +1067,13 @@ node's job object, in a named job object of its own, inheriting only the log and
 shell writes stdout and stderr straight to the log and its exit code to `jobs/<id>.log.exit` when it ends. The Running row carries `Pid`, `ProcessStartedAt` and `ExitPath`; the node
 follows the log file for the tail and step, takes the end from the process exit plus the exit file (no file: failed, no
 exit recorded), and stopping the node leaves running jobs alone. Cancel and timeout kill by pid, process tree included.
+
+What each OS does with a node's children when the node ends (PIL1494; Node.Lib's `ContainedProcess` replaced the node's own kill-on-close job, and what holds is what its `ContainmentReport` says; a check's report is logged as `containment:` lines for each limit not applied, a maintenance step's and a stream session's is not):
+
+- **Windows:** a check (started directly or adopted by `JobRunner`), a maintenance step and a stream session sit in a job object that kills its members when the node's handle closes, a crash included. A graceful stop calls `Release` on a check's hold, so a running check outlives it and the next node adopts it.
+- **Linux:** a check started directly (`ShellCheckRunner`), a maintenance step and a stream session die with the node through `PR_SET_PDEATHSIG`, for the direct child only (its own children are not covered). `Release` cannot clear that there, so a graceful stop does not let such a check finish. A check job the node adopts after launch (`JobRunner`) is held on Windows as before, and on macOS now: on Linux it runs detached in its own systemd scope and outlives the node, and is not contained (no `PR_SET_PDEATHSIG` on a running process, and no extra idle I/O class). A below-normal check or maintenance step on Linux also gets `ionice -c3` from `Background`, a change from the nice-only hold before.
+- **macOS:** there is no `PR_SET_PDEATHSIG`. Node.Lib kills the child itself when the node exits in order; a crash of the node leaves it running. A check the node adopts (`JobRunner`) is held there too, unlike Linux.
+
 
 While a job runs, its log (the GET above, which the Background tasks page polls) also carries the wrapper's `pid` and
 the process `tree` under it (name, pid, depth), read from the OS every 2 s; the node remembers the descendants it has
