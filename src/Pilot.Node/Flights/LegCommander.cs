@@ -798,7 +798,7 @@ public sealed partial class LegCommander(
     private static string PlaneOf(FlightRow flight) => Path.GetFileName(Path.TrimEndingDirectorySeparator(flight.Worktree));
 
     /// <summary>A leg's validator session name, <c>&lt;machine&gt;-&lt;flight&gt;-&lt;leg&gt;-validator</c> in lower case.</summary>
-    private string ValidatorName(FlightRow flight, LegRow leg) => $"{WorkerName(flight, leg)}-validator";
+    internal string ValidatorName(FlightRow flight, LegRow leg) => $"{WorkerName(flight, leg)}-validator";
 
     /// <summary>The ticking pass's session name, <c>&lt;machine&gt;-&lt;flight&gt;-&lt;leg&gt;-ticker</c> in lower case.</summary>
     internal string TickerName(FlightRow flight, LegRow leg) => $"{WorkerName(flight, leg)}-ticker";
@@ -818,7 +818,7 @@ public sealed partial class LegCommander(
     }
 
     /// <summary>A leg's worker name, <c>&lt;machine&gt;-&lt;flight&gt;-&lt;leg&gt;</c> in lower case: <c>du1-tia1611-parser</c>.</summary>
-    private string WorkerName(FlightRow flight, LegRow leg) => FlightSessionPrefix(flight) + leg.Name;
+    internal string WorkerName(FlightRow flight, LegRow leg) => FlightSessionPrefix(flight) + leg.Name;
 
     private FlightRow FlightOf(string target)
     {
