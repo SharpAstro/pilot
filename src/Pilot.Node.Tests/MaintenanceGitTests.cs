@@ -401,7 +401,9 @@ public sealed class MaintenanceGitTests : IDisposable
                 {
                     return;
                 }
-                foreach (var git in Process.GetProcessesByName("git"))
+                var gits = Process.GetProcessesByName("git");
+                log.Enqueue($"  at {watch.Elapsed.TotalSeconds:0.0} s: {gits.Length} git processes alive");
+                foreach (var git in gits)
                 {
                     try
                     {
@@ -409,6 +411,7 @@ public sealed class MaintenanceGitTests : IDisposable
                     }
                     catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
                     {
+                        log.Enqueue($"  git pid {git.Id}: {ex.GetType().Name} {ex.Message}");
                         // Gone while looking.
                     }
                     finally
