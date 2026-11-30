@@ -282,7 +282,8 @@ public sealed class McpTests : IAsyncLifetime
     [Fact]
     public async Task WithNoNodeACallAndARead_SaySo()
     {
-        var server = new McpServer(_node.Folder, node: null, socket: Path.Combine(_node.Folder, "none.sock"));
+        // No wait: a node that is not coming says so at once; the waiting is tested beside it (ANodeThatGoesDown...).
+        var server = new McpServer(_node.Folder, node: null, socket: Path.Combine(_node.Folder, "none.sock"), nodeWait: TimeSpan.Zero);
         var replies = await Serve(server,
             Call(1, "status", "{}"),
             """{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"pilot://sessions"}}""");
@@ -616,18 +617,21 @@ public sealed class McpTests : IAsyncLifetime
 
             await first.DisposeAsync();
 
+            // A tool call and a resource read fed while the node is down wait for it (#1470): both are answered with success once a
+            // second node is up on the same folder.
             input.Feed(Call(3, "status", "{}"));
-            var down = Result(await output.NextAsync());
-            down.IsError.ShouldBeTrue();
-            down.Text.ShouldContain(Restarting);
             input.Feed("""{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"pilot://cards"}}""");
-            var read = await output.NextAsync();
-            read.GetProperty("error").GetProperty("code").GetInt32().ShouldBe(-32603);
-            read.GetProperty("error").GetProperty("message").GetString()!.ShouldContain(Restarting);
             running.IsCompleted.ShouldBeFalse();
 
             second = await NodeHarness.StartAsync(Ct, folder: folder);
             second.SocketPath.ShouldBe(socket);
+            var status = Result(await output.NextAsync());
+            status.IsError.ShouldBeFalse();
+            // The wait's own line goes to its own sink, which a successful call leaves out: it reads as no failure (stderr stays; see
+            // ASuccessKeepsItsStderrButNotTheWaitLineAndAFailureKeepsBoth).
+            status.Text.ShouldNotContain("waiting for it");
+            (await output.NextAsync()).GetProperty("result").GetProperty("contents")[0].GetProperty("text").GetString().ShouldBe("[]");
+            running.IsCompleted.ShouldBeFalse();
             input.Feed(Call(5, "note", """{"text":["after"]}"""));
             Result(await output.NextAsync()).ShouldBe((false, "ok: note node"));
             input.Feed("""{"jsonrpc":"2.0","id":6,"method":"resources/read","params":{"uri":"pilot://cards"}}""");
@@ -645,6 +649,44 @@ public sealed class McpTests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// A command that exits 0 and says something on stderr (gui_overlaps when the node refused its card) keeps that line in the result, while
+    /// the node wait's "waiting for it" line goes through its own sink and is left out of a call that went through (#1470). A call that fails
+    /// after waiting still says it waited, ahead of the command's own error.
+    /// </summary>
+    [Fact]
+    public async Task ASuccessKeepsItsStderrButNotTheWaitLineAndAFailureKeepsBoth()
+    {
+        const string wait = "pilot: no node answers on there.sock; waiting for it (up to 60 s)";
+        var server = Server();
+        server.Invoker = async (args, _, output, error, _, _, _, _, _, _, _, _, _, _, _, _, waiting) =>
+        {
+            waiting.ShouldNotBeNull();
+            await waiting(wait);
+            if (args.Contains("overlaps"))
+            {
+                await output.WriteLineAsync("1 visits; 3 faults found; 0 cards raised, 0 already open");
+                await error.WriteLineAsync("pilot: the node refused the card for the Fleet page");
+                return 0;
+            }
+            await error.WriteLineAsync("pilot: no node answers on there.sock (refused)");
+            return 3;
+        };
+        var replies = await Serve(server, Initialize, Call(2, "gui_overlaps", "{}"), Call(3, "status", "{}"));
+
+        var swept = Result(replies.Single(r => r.TryGetProperty("id", out var id) && id.GetInt32() == 2));
+        swept.IsError.ShouldBeFalse();
+        swept.Text.ShouldContain("0 cards raised");
+        swept.Text.ShouldContain("the node refused the card for the Fleet page");
+        swept.Text.ShouldNotContain("waiting for it");
+
+        var failed = Result(replies.Single(r => r.TryGetProperty("id", out var id) && id.GetInt32() == 3));
+        failed.IsError.ShouldBeTrue();
+        failed.Text.ShouldContain(Restarting);
+        failed.Text.ShouldContain("waiting for it (up to 60 s)");
+        failed.Text.IndexOf("waiting for it", StringComparison.Ordinal).ShouldBeLessThan(failed.Text.IndexOf("(refused)", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task TheToolsComeFromTheCommandTreeNotTheNode_ANodeStartedLaterAnswersTheNextCall()
     {
@@ -653,7 +695,8 @@ public sealed class McpTests : IAsyncLifetime
         var socket = Path.Combine(folder, NodeSocket.DefaultFileName);
         var input = new FedReader();
         var output = new LineWriter();
-        var running = new McpServer(folder, node: null, socket: socket).RunAsync(input, output, Ct);
+        // No wait: the early call is meant to fail at once; the waiting is tested in ANodeThatGoesDown...
+        var running = new McpServer(folder, node: null, socket: socket, nodeWait: TimeSpan.Zero).RunAsync(input, output, Ct);
         NodeHarness? node = null;
         try
         {
