@@ -278,6 +278,13 @@ public sealed class HandPrLandingTests : PrReviewTestsBase
         var waiting = Row("acme/widget", 7).QueueNote.ShouldNotBeNull();
         waiting.ShouldContain(Z(reset));
         waiting.ShouldNotContain("no merge queue");
+        // A flight-owned review is looked at again, never told "the node merges it" (R2.3).
+        waiting.ShouldContain("reads it again");
+        waiting.ShouldNotContain("merges");
+        var line = Said().ShouldHaveSingleItem();
+        line.Title.ShouldContain(Z(reset));
+        line.Title.ShouldContain("is read again after");
+        line.Title.ShouldNotContain("merges after");
         _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.MergeKind);
         _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.QueueRefusedKind);
 
