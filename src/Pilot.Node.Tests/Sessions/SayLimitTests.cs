@@ -152,8 +152,7 @@ public sealed class SayLimitTests : IDisposable
 
         _delivery.Resumes.ShouldBeEmpty();
         _delivery.Relays.ShouldBeEmpty();
-        var dropped = _log.ToString().Split('
-').Where(l => l.Contains("way=none dropped:", StringComparison.Ordinal)).ToArray();
+        var dropped = _log.ToString().Split((char)10).Where(l => l.Contains("way=none dropped:", StringComparison.Ordinal)).ToArray();
         dropped.ShouldHaveSingleItem().ShouldContain("stopped on merge");
         dropped[0].ShouldContain("session/b2c3d4e5");
     }
@@ -165,8 +164,7 @@ public sealed class SayLimitTests : IDisposable
 
         _delivery.Resumes.ShouldBeEmpty();
         _delivery.Relays.ShouldBeEmpty();
-        _log.ToString().Split('
-').Count(l => l.Contains("way=none dropped:", StringComparison.Ordinal)).ShouldBe(1);
+        _log.ToString().Split((char)10).Count(l => l.Contains("way=none dropped:", StringComparison.Ordinal)).ShouldBe(1);
     }
 
     [Fact]
