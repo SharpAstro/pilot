@@ -400,7 +400,7 @@ public sealed class AccountLimitTests
     {
         // The reset a minute after the local day's start of "now", so the same local day in any zone.
         var now = new DateTimeOffset(Start.ToLocalTime().Date.AddHours(1), Start.ToLocalTime().Offset);
-        var until = now.AddMinutes(30);
+        var until = now.AddTicks(TimeSpan.TicksPerMinute * 30);
         _outage.OpenLimit(until, "one", now);
 
         var clock = until.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
