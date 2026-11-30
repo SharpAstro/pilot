@@ -383,6 +383,32 @@ public sealed class AccountLimitTests
     }
 
     [Fact]
+    public void AResetDaysAwayNamesItsDayInTheTitleTheSummaryAndTheSay()
+    {
+        var until = Start.AddDays(6);
+        _outage.OpenLimit(until, "the week's cap", Start);
+
+        var day = until.ToLocalTime().ToString("ddd d MMM HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        var card = Open().ShouldHaveSingleItem();
+        card.Title.ShouldBe($"On the usage limit until {day}");
+        card.Summary.ShouldNotBeNull().ShouldStartWith($"The account is on its usage limit until {day} (the week's cap).");
+        _outage.LimitSayAt(Start).ShouldBe($"the account is on its usage limit until {day}, so it waits until then");
+    }
+
+    [Fact]
+    public void AResetLaterTheSameLocalDayReadsTheClockAlone()
+    {
+        // The reset a minute after the local day's start of "now", so the same local day in any zone.
+        var now = new DateTimeOffset(Start.ToLocalTime().Date.AddHours(1), Start.ToLocalTime().Offset);
+        var until = now.AddTicks(TimeSpan.TicksPerMinute * 30);
+        _outage.OpenLimit(until, "one", now);
+
+        var clock = until.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        Open().ShouldHaveSingleItem().Title.ShouldBe($"On the usage limit until {clock}");
+        _outage.LimitSayAt(now).ShouldBe($"the account is on its usage limit until {clock}, so it waits until then");
+    }
+
+    [Fact]
     public void OneCardNamesTheLimitAndTAndClosesAtT()
     {
         var until = Start.AddHours(1);
@@ -391,7 +417,7 @@ public sealed class AccountLimitTests
 
         var card = Open().ShouldHaveSingleItem();
         (card.Bin, card.Kind).ShouldBe((CardBin.ForYou, TurnOutage.LimitCardKind));
-        card.Title.ShouldBe($"On the usage limit until {until.ToLocalTime():HH:mm}");
+        card.Title.ShouldBe($"On the usage limit until {LocalMoment.Of(until, Start)}");
 
         // A stray turn before T does not close it.
         _time.Advance(TimeSpan.FromMinutes(10));
@@ -736,7 +762,7 @@ public sealed class AccountLimitTests
         _outage.OpenLimit(until, "one", Start);
 
         var card = Open().ShouldHaveSingleItem();
-        card.Summary.ShouldBe($"The account is on its usage limit until {until.ToLocalTime():HH:mm} (one). The node holds no usage figures. The node starts nothing and rings nothing for a session that took no turn; what waited starts at the reset, or sooner when a session of the account takes a turn or fresh figures show the window was reset, and this card closes then. Marking it read leaves the hold. If the limit is another login's (you logged in again and sessions take turns), lift it.");
+        card.Summary.ShouldBe($"The account is on its usage limit until {LocalMoment.Of(until, Start)} (one). The node holds no usage figures. The node starts nothing and rings nothing for a session that took no turn; what waited starts at the reset, or sooner when a session of the account takes a turn or fresh figures show the window was reset, and this card closes then. Marking it read leaves the hold. If the limit is another login's (you logged in again and sessions take turns), lift it.");
         CardSummaries.For(TurnOutage.LimitCardKind, "node", card.Title, card.Choices).ShouldBe("The account is on a usage or spend limit, so the node starts no session of its own and rings nothing for a session that took no turn. Nothing to do; what waited starts at the reset, when the account's figures show the window was reset, or when a person lifts the hold, and this card closes by itself.");
     }
 

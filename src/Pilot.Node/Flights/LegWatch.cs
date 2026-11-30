@@ -1239,7 +1239,7 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
         if (!compacted)
         {
             var limit = Models.StartLimitFor(state.Flights().FirstOrDefault(f => f.Code == leg.Flight)?.Repo ?? "");
-            if (Gate?.Hold($"{Verbs.Compact} {worker.Id}", limit, Models.WeekLimit, "worker-compacted", subject, $"{leg.Flight}'s worker waits to be compacted") == true)
+            if (Gate?.Hold($"{Verbs.Compact} {worker.Id}", limit, Models.WeekLimit, "worker-compacted", subject, $"{leg.Flight}'s worker waits to be compacted", model: worker.Model) == true)
             {
                 return;
             }

@@ -212,7 +212,7 @@ public sealed class Designers(NodeState state, DesignStore store, IWorkerLaunche
         string[] pending = piece is { Length: > 0 } ? [.. row.DesignerTyped, .. row.DesignerPending, piece] : [.. row.DesignerTyped, .. row.DesignerPending];
 
         if (gate.HoldBecause($"design-ask {row.Id}", models.StartLimitFor(row.Repo ?? ""), models.WeekLimit, HeldKind, Verbs.DesignTarget(row.Id),
-                $"{row.Id} waits to start its designer", models.WeekPaceFor(row.Repo ?? "")) is { } held)
+                $"{row.Id} waits to start its designer", models.WeekPaceFor(row.Repo ?? ""), models.Model(RoleModels.Designer)) is { } held)
         {
             store.Update(row.Id, r => r with { DesignerName = name, DesignerState = DesignerStates.Held, DesignerHeldUntil = held.Resets, DesignerHeldProjected = held.Projected ? true : null, DesignerWhy = gate.HeldAnswer(held), DesignerPending = pending, DesignerTyped = [] });
             return;
