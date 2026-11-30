@@ -1115,9 +1115,12 @@ public sealed class ClaudeStreamProcessLauncher : IStreamProcessLauncher
                 {
                 }
             });
+            // Not process.WaitForExitAsync: on Windows it races ContainedProcess's own exit watchers for the Exited event, and a lost handler
+            // would leave the session's end unseen for good (#1511). The wait is registered here, before the constructor returns.
+            var exit = ProcessContainment.WaitForExitAsync(process, CancellationToken.None);
             _exited = Task.Run(async () =>
             {
-                await process.WaitForExitAsync();
+                await exit;
                 return process.ExitCode;
             });
         }
