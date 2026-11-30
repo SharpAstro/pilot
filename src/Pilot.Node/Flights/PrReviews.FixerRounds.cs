@@ -44,7 +44,7 @@ public sealed partial class PrReviews
     /// <summary>The Handled card of a fixer not started because the PR's authoring session holds its branch in a worktree (pilot #1341).</summary>
     public const string FixAuthorHoldsKind = "pr-fix-author-holds";
 
-    /// <summary>The Handled notice of an idle fixer of an approved PR that finished with nothing left and was ended (pilot #1327).</summary>
+    /// <summary>The Handled notice of an idle fixer of an approved PR that finished with nothing left and was ended (pilot #1327); also the notice of a fixer that ended with nothing left under a running review of a head no completed round read (pilot #1541).</summary>
     public const string FixerFinishedKind = "pr-fixer-finished";
 
     /// <summary>The Handled line of a fixer ended on a PR that sits in the merge queue: GitHub takes no push to it (GH006), so its commits wait for the PR to land (pilot #1488).</summary>
@@ -250,6 +250,10 @@ public sealed partial class PrReviews
             // force-removed with the work in it (pilot #1247: tianwen#2435's fix sat in a commit nothing pointed to). Its worktree is kept then, and the card
             // says where the work is and what it is.
             var (left, leftWork, leftUnread) = await LeftWorkAsync(review, cancellationToken);
+            if (left is null && await EndedUnderARunningReviewAsync(pr, review, subject, cancellationToken))
+            {
+                return;
+            }
             // An idle fixer of an approved review with nothing left has done its part (its push was reviewed and passed): ended quietly, no card, since it did
             // not end 'without a push'. Idle with the head unmoved on a changes verdict, or with work left, takes the path of an ended one (pilot #1327).
             if (left is null && string.Equals(review.Verdict, "approve", StringComparison.OrdinalIgnoreCase) && sessions.All(s => s.State == SessionState.Idle))

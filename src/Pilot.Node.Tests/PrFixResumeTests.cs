@@ -100,6 +100,64 @@ public sealed class PrFixResumeTests : PrFixTestsBase
         PrOrigins.Git(FixWorktree, "rev-parse", "HEAD").ShouldBe(commit);
     }
 
+    /// <summary>
+    /// A fixer that ends while a review of the PR's head is already running (one asked while it worked, which moved the row's head to its
+    /// push: tianwen#2607, 2026-12-01) is ended quietly, with no 'ended without a push' card offering a second fixer on findings already made.
+    /// </summary>
+    [Fact]
+    public async Task AFixerEndedUnderARunningReviewOfThePrsHeadGetsNoEndedCard()
+    {
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        var fixer = Row.Fixer.ShouldNotBeNull();
+        // The review asked meanwhile runs at the head the fixer pushed, which GitHub reads too: from the row's side the head did not move.
+        const string pushed = "ad3eec145ad3eec145ad3eec145ad3eec145ad3e";
+        _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { Head = pushed };
+        // As StartAsync writes a row for a new round: running, no verdict yet.
+        _state.PutPrReview(Row with { State = PrReviewState.Reviewing, Head = pushed, Verdict = null });
+        _state.PutSession(FixerSession(SessionState.Ended));
+
+        await _reviews.SweepAsync(Ct);
+
+        Row.Fixer.ShouldBeNull("the fixer is ended");
+        _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == PrReviews.FixEndedKind);
+        _state.Cards().ShouldContain(c => c.Kind == PrReviews.FixerFinishedKind && c.Title.Contains(fixer, StringComparison.Ordinal));
+    }
+
+    /// <summary>A review running at the head the last round already read means no push explains it: the fixer ended with nothing pushed, and the card stays.</summary>
+    [Fact]
+    public async Task AFixerEndedUnderAReviewAtTheUnchangedHeadStillGetsTheEndedCard()
+    {
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        _state.PutPrReview(Row with { State = PrReviewState.Reviewing, Verdict = null });
+        _state.PutSession(FixerSession(SessionState.Ended));
+
+        await _reviews.SweepAsync(Ct);
+
+        Row.Fixer.ShouldBeNull();
+        _state.Cards(openOnly: true).ShouldContain(c => c.Kind == PrReviews.FixEndedKind);
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.FixerFinishedKind);
+    }
+
+    /// <summary>Work left in the fixer's worktree is never covered by the running review: the ended card takes it, with the worktree kept.</summary>
+    [Fact]
+    [Trait("Category", "Slow")] // real git: the uncommitted file in the fixer's worktree is git's to report
+    public async Task AFixerEndedUnderARunningReviewWithWorkLeftBehindStillGetsTheEndedCard()
+    {
+        RealGit();
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        const string pushed = "ad3eec145ad3eec145ad3eec145ad3eec145ad3e";
+        _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { Head = pushed };
+        _state.PutPrReview(Row with { State = PrReviewState.Reviewing, Head = pushed, Verdict = null });
+        File.WriteAllText(Path.Combine(FixWorktree, "left.txt"), "not committed");
+        _state.PutSession(FixerSession(SessionState.Ended));
+
+        await _reviews.SweepAsync(Ct);
+
+        _state.Cards(openOnly: true).ShouldContain(c => c.Kind == PrReviews.FixEndedKind);
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.FixerFinishedKind);
+        File.Exists(Path.Combine(FixWorktree, "left.txt")).ShouldBeTrue("the worktree with the work is kept");
+    }
+
     [Fact]
     public async Task AnEndedFixerWhoseWorktreeGitCannotReadKeepsItAndTheCardNamesIt()
     {
