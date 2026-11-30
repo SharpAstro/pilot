@@ -48,13 +48,13 @@ gh pr view <n> -R SharpAstro/pilot --json autoMergeRequest   # auto-merge-armed
 
 The REST recordings (#1464) have no `--json` list: `gh api` answers every key, so each is trimmed by hand to the keys its parser reads (the `Rest*Keys`
 constants; `GhFieldListTests.EveryRestRecordingCarriesExactlyTheKeysItsParserReads` pins them), nested objects to the sub-keys read (`head.sha`, `head.ref`,
-`head.repo.full_name`, `base.ref`, `user.login`, `labels[].name`):
+`head.repo.full_name`, `base.ref`, `user.login`, `labels[].name`); the checks keep their top-level `total_count`, which `ParseRestChecks` reads to refuse a list cut short:
 
 ```
 gh api repos/SharpAstro/pilot/pulls/<n>   # rest-pull-request (an open, a merged and a closed PR)
 gh api "repos/SharpAstro/pilot/pulls?head=SharpAstro:<branch>&state=all"   # rest-pull-request-list (entries lack mergeable and mergeable_state)
-gh api "repos/SharpAstro/pilot/commits/<sha>/check-runs?per_page=100"   # rest-check-runs: {"check_runs":[...]}
-gh api repos/SharpAstro/pilot/commits/<sha>/status   # rest-commit-status: {"statuses":[...]}
+gh api "repos/SharpAstro/pilot/commits/<sha>/check-runs?per_page=100"   # rest-check-runs: {"total_count":n,"check_runs":[...]}
+gh api "repos/SharpAstro/pilot/commits/<sha>/status?per_page=100"   # rest-commit-status: {"total_count":n,"statuses":[...]}
 ```
 
 The cross-repository recording is `gh pr view <n> -R <any public repo> --json <the by-number list>` on a PR from a fork.

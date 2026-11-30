@@ -153,7 +153,7 @@ public sealed class RestFallbackReadTests
         summary.Done.ShouldBe(12);
         (await script.Gh.ChecksAsync("repo", 1451, CancellationToken.None)).ShouldBe(ChoiceStatus.Failing);
         script.Calls.ShouldContain(c => c.Count == 2 && c[1] == $"repos/{{owner}}/{{repo}}/commits/{Head}/check-runs?per_page=100");
-        script.Calls.ShouldContain(c => c.Count == 2 && c[1] == $"repos/{{owner}}/{{repo}}/commits/{Head}/status");
+        script.Calls.ShouldContain(c => c.Count == 2 && c[1] == $"repos/{{owner}}/{{repo}}/commits/{Head}/status?per_page=100");
     }
 
     [Fact]
@@ -168,6 +168,31 @@ public sealed class RestFallbackReadTests
                 : await pending.Runner!(args, cwd, token),
         };
         (await running.ChecksAsync("repo", 1496, CancellationToken.None)).ShouldBe(ChoiceStatus.Pending);
+    }
+
+    [Theory]
+    [InlineData("runs")]
+    [InlineData("statuses")]
+    public async Task AListLongerThanItsPageIsNoAnswerSoARedCheckOnALaterPageIsNeverReadAsGreen(string cut)
+    {
+        var green = new Script(runs: "green", status: "green").Gh;
+        var paged = new GhCli
+        {
+            Runner = async (args, cwd, token) =>
+            {
+                var answer = await green.Runner!(args, cwd, token);
+                if (args is ["api", var path, ..] && (cut == "runs" ? path.Contains("/check-runs", StringComparison.Ordinal) : path.Contains("/status", StringComparison.Ordinal)))
+                {
+                    // GitHub says there are more than the page holds.
+                    return (0, System.Text.RegularExpressions.Regex.Replace(answer.Output, "\"total_count\":\\d+", "\"total_count\":250"), "");
+                }
+                return answer;
+            },
+        };
+        (await paged.ChecksSummaryAsync("repo", 1496, CancellationToken.None)).ShouldBe(ChecksSummary.Unread);
+        (await paged.ChecksAsync("repo", 1496, CancellationToken.None)).ShouldNotBe(ChoiceStatus.Passing);
+        // The whole list on its page reads as before.
+        (await new Script(runs: "green", status: "green").Gh.ChecksAsync("repo", 1496, CancellationToken.None)).ShouldBe(ChoiceStatus.Passing);
     }
 
     [Fact]

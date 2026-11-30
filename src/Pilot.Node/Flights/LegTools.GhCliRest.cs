@@ -87,7 +87,7 @@ public sealed partial class GhCli
     internal static string RestCheckRunsEndpoint(string sha) => $"repos/{{owner}}/{{repo}}/commits/{sha}/check-runs?per_page=100";
 
     /// <summary>The endpoint of a commit's combined status (its latest status of each context).</summary>
-    internal static string RestCommitStatusEndpoint(string sha) => $"repos/{{owner}}/{{repo}}/commits/{sha}/status";
+    internal static string RestCommitStatusEndpoint(string sha) => $"repos/{{owner}}/{{repo}}/commits/{sha}/status?per_page=100";
 
     /// <summary>The keys of each entry of <c>check_runs</c> that <see cref="ParseRestChecks"/> reads.</summary>
     internal const string RestCheckRunKeys = "id,name,status,conclusion,html_url";
@@ -99,7 +99,8 @@ public sealed partial class GhCli
     /// The checks of a commit as <c>gh pr checks --json bucket,name,link</c> would list them (so <see cref="ParseChecks"/>,
     /// <see cref="ParseFailedChecks"/> and <see cref="FailedRuns"/> read both routes alike): each check run by its bucket, its name and its
     /// page (<c>.../actions/runs/&lt;run&gt;/job/&lt;job&gt;</c>), then each commit status by its state and target. Only the latest run of a
-    /// name counts (the highest id). Empty (<c>[]</c>) with no checks; empty text when an answer is no JSON, which reads as no answer.
+    /// name counts (the highest id). Empty (<c>[]</c>) with no checks; empty text when an answer is no JSON, or when either list is cut short (its
+    /// <c>total_count</c> above the entries returned, more than a page), which reads as no answer: a check on a later page could be red.
     /// </summary>
     internal static string ParseRestChecks(string checkRunsJson, string statusJson)
     {
@@ -112,6 +113,10 @@ public sealed partial class GhCli
                 var order = new List<string>();
                 if (runs.RootElement.TryGetProperty("check_runs", out var listed) && listed.ValueKind == JsonValueKind.Array)
                 {
+                    if (CutShort(runs.RootElement, listed))
+                    {
+                        return "";
+                    }
                     foreach (var run in listed.EnumerateArray())
                     {
                         var name = TextOf(run, "name") ?? "";
@@ -133,6 +138,10 @@ public sealed partial class GhCli
             {
                 if (combined.RootElement.TryGetProperty("statuses", out var statuses) && statuses.ValueKind == JsonValueKind.Array)
                 {
+                    if (CutShort(combined.RootElement, statuses))
+                    {
+                        return "";
+                    }
                     checks.AddRange(statuses.EnumerateArray().Select(s => (StatusBucket(TextOf(s, "state")), TextOf(s, "context") ?? "", TextOf(s, "target_url"))));
                 }
             }
@@ -158,6 +167,10 @@ public sealed partial class GhCli
             return "";
         }
     }
+
+    // Whether a list's total_count says it has more entries than the page returned.
+    private static bool CutShort(JsonElement root, JsonElement listed) =>
+        root.TryGetProperty("total_count", out var total) && total.TryGetInt32(out var count) && count > listed.GetArrayLength();
 
     // A completed run by its conclusion, any run not completed pending: gh pr checks' buckets.
     private static string RunBucket(string? status, string? conclusion) =>

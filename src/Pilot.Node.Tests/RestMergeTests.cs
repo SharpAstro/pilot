@@ -34,6 +34,9 @@ public sealed class RestMergeTests
 
         public string Rules { get; set; } = "[]";
 
+        /// <summary>When set, the rules read over REST answers this refusal instead of <see cref="Rules"/>.</summary>
+        public string? RulesRefused { get; set; }
+
         public List<IReadOnlyList<string>> Calls { get; } = [];
 
         public GhCli Gh() => new()
@@ -59,7 +62,7 @@ public sealed class RestMergeTests
                 case ["api", "-X", "PUT", ..]:
                     return Puts.TryDequeue(out var put) ? put : (0, "{\"merged\":true}", "");
                 case ["api", var path, ..] when path.Contains("/rules/branches/", StringComparison.Ordinal):
-                    return (0, Rules, "");
+                    return RulesRefused is { } refused ? (1, "", refused) : (0, Rules, "");
                 case ["api", var path, ..] when path.Contains("/pulls/", StringComparison.Ordinal):
                     return (0, Pull, "");
                 case ["api", "-X", "POST", ..] or ["api", "-X", "PATCH", ..]:
@@ -144,6 +147,40 @@ public sealed class RestMergeTests
         script.Rules = QueueRule;
         await Should.ThrowAsync<RateLimitedException>(() => script.Gh().MergeAsync("repo", 7, Head, "squash", CancellationToken.None));
         script.PutCalls.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task WithGraphQlRefusedTheQueueReadOfAKeptQueueBaseFailsAsTheLimit()
+    {
+        var script = new Script();
+        var gh = script.Gh();
+        script.GraphQl.Enqueue(Queue);
+        (await gh.MergeAsync("repo", 7, Head, "squash", CancellationToken.None)).ShouldBeTrue();
+
+        var limited = await Should.ThrowAsync<RateLimitedException>(() => gh.MergeQueueOrLimitAsync("repo", 7, CancellationToken.None));
+        limited.ResetAt.ShouldBe(DateTimeOffset.FromUnixTimeSeconds(1_900_000_000));
+        script.Read("/rules/branches/").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task WithGraphQlRefusedTheQueueReadOfABaseWithNoMergeQueueRuleIsNoQueue()
+    {
+        var script = new Script();
+        (await script.Gh().MergeQueueOrLimitAsync("repo", 7, CancellationToken.None)).ShouldBeNull();
+        script.Read("/pulls/7").ShouldBeTrue();
+        script.Read("/rules/branches/main").ShouldBeTrue();
+
+        // A merge_queue rule is a queue: it waits for the reset.
+        script.Rules = QueueRule;
+        await Should.ThrowAsync<RateLimitedException>(() => script.Gh().MergeQueueOrLimitAsync("repo", 7, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task WithGraphQlAndTheRulesReadRefusedTheQueueReadFailsAsTheLimit()
+    {
+        var script = new Script { RulesRefused = Limit };
+        await Should.ThrowAsync<RateLimitedException>(() => script.Gh().MergeQueueOrLimitAsync("repo", 7, CancellationToken.None));
+        script.Read("/rules/branches/main").ShouldBeTrue();
     }
 
     [Theory]

@@ -113,6 +113,20 @@ public sealed partial class GhCli
             }
             return id;
         }
+        if (await QueuedWhileRefusedAsync(repoPath, number, cancellationToken) != true)
+        {
+            // No queue, or REST could not say: the PR is taken for a queue-less one, and the merge says what is wrong.
+            return null;
+        }
+        throw await FailedAsync($"gh could not queue #{number} to merge: {(error.Trim().Length > 0 ? error : output).Trim()}", error + output, cancellationToken);
+    }
+
+    /// <summary>
+    /// With GraphQL refused, whether PR <paramref name="number"/>'s base has a merge queue: the kept GraphQL answer for the repo and base, else the
+    /// base's rules over REST (no merge_queue rule is no queue). Null when REST cannot say (the PR or the rules unread).
+    /// </summary>
+    private async Task<bool?> QueuedWhileRefusedAsync(string repoPath, int number, CancellationToken cancellationToken)
+    {
         var (prExit, pr, _) = await GhAsync(["api", RestPullRequestEndpoint(number)], repoPath, cancellationToken);
         string? baseBranch = null;
         try
@@ -121,24 +135,19 @@ public sealed partial class GhCli
         }
         catch (JsonException)
         {
-            // No base read: the PR is taken for a queue-less one, and the merge says what is wrong.
+            // No base read: REST cannot say.
         }
         if (string.IsNullOrEmpty(baseBranch))
         {
             return null;
         }
-        var queued = _queueBases.TryGetValue($"{repoPath}\n{baseBranch}", out var kept) ? kept : await BaseHasQueueRuleAsync(repoPath, baseBranch, cancellationToken);
-        if (!queued)
+        if (_queueBases.TryGetValue($"{repoPath}\n{baseBranch}", out var kept))
         {
-            return null;
+            return kept;
         }
-        throw await FailedAsync($"gh could not queue #{number} to merge: {(error.Trim().Length > 0 ? error : output).Trim()}", error + output, cancellationToken);
-    }
-
-    private async Task<bool> BaseHasQueueRuleAsync(string repoPath, string branch, CancellationToken cancellationToken)
-    {
-        var (exit, rules, _) = await GhAsync(["api", $"repos/{{owner}}/{{repo}}/rules/branches/{branch}"], repoPath, cancellationToken);
-        return exit == 0 && ParseHasMergeQueueRule(rules);
+        var (exit, rules, _) = await GhAsync(["api", $"repos/{{owner}}/{{repo}}/rules/branches/{baseBranch}"], repoPath, cancellationToken);
+        // Rules that are no array are no answer either.
+        return exit == 0 && rules.TrimStart().StartsWith('[') ? ParseHasMergeQueueRule(rules) : null;
     }
 
     /// <summary>Whether the rules array holds a <c>merge_queue</c> rule (with or without a method).</summary>
@@ -473,8 +482,14 @@ public sealed partial class GhCli
         var (exit, output, error) = await GhAsync(
             ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", $"number={number.ToString(System.Globalization.CultureInfo.InvariantCulture)}", "-f", $"query={QueueStateQuery}"],
             repoPath, cancellationToken);
+        // A refused read answers as the merge does (#1464): a base with no queue is null, so a hand PR goes on to merge over REST; only a queue
+        // base, or REST unable to say, fails as the rate limit and waits for the reset.
         if (exit != 0 && GhBudget.IsRefusal(error + output))
         {
+            if (await QueuedWhileRefusedAsync(repoPath, number, cancellationToken) == false)
+            {
+                return null;
+            }
             throw await FailedAsync($"gh could not read the merge queue of #{number}: {(error.Trim().Length > 0 ? error : output).Trim()}", error + output, cancellationToken);
         }
         return exit == 0 ? ParseMergeQueue(output) : null;

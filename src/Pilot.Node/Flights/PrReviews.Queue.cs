@@ -125,8 +125,9 @@ public sealed partial class PrReviews
         }
         catch (RateLimitedException limited)
         {
-            // A refused read is not "no queue" (#1464): the checks came over REST, the queue is GraphQL's, so the sweep after the reset asks again.
-            SayPaused(review, limited.ResetAt, merging: true);
+            // A queue base (or one REST could not say) with GraphQL refused (#1464): the enqueue is GraphQL's, so the sweep after the reset asks again.
+            // A flight's own review is only looked at again then (its merge is PrChecks'); a hand PR is merged by the node.
+            SayPaused(review, limited.ResetAt, merging: !FlightOwns(review));
             return null;
         }
         if (queueRead is null)

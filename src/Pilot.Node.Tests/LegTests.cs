@@ -1137,6 +1137,18 @@ internal sealed partial class FakeGitHub : IGitHub
         return Queue;
     }
 
+    /// <summary>The limit-aware queue read: the opted-in <see cref="Gh"/>'s own (so a refused GraphQL read answers as GhCli does), else <see cref="MergeQueueAsync"/>.</summary>
+    public async Task<MergeQueueState?> MergeQueueOrLimitAsync(string repoPath, int number, CancellationToken cancellationToken)
+    {
+        if (Gh is { } gh)
+        {
+            Counted(repoPath, nameof(MergeQueueAsync));
+            await Called(nameof(MergeQueueAsync));
+            return await gh.MergeQueueOrLimitAsync(repoPath, number, cancellationToken);
+        }
+        return await MergeQueueAsync(repoPath, number, cancellationToken);
+    }
+
     /// <summary>
     /// What the GitHub reads this fake answered, by repo path and call (<c>PullRequestAsync</c>, <c>MergeStateAsync</c>, <c>OpenPullRequestsByHeadAsync</c>…):
     /// a look's cost, as pilot #1293 counts it. Reads made for a batch answer are not counted: the batch is the one call.
