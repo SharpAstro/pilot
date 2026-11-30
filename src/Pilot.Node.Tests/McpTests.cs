@@ -466,6 +466,192 @@ public sealed class McpTests : IAsyncLifetime
         children.Disposed(2).ShouldBeTrue();
     }
 
+    /// <summary>A hand-over child whose replies the test gives: what the server wrote to it is read from <see cref="ToChild"/>, a reply fed into <see cref="FromChild"/>.</summary>
+    private sealed class HeldChild
+    {
+        public FedReader ToChild { get; } = new();
+
+        public FedReader FromChild { get; } = new();
+
+        public bool Disposed => Volatile.Read(ref _disposed);
+
+        /// <summary>Completes when the server disposes the child, so a test waits on the event rather than polling for it.</summary>
+        public Task WasDisposed => _wasDisposed.Task;
+
+        private bool _disposed;
+
+        private readonly TaskCompletionSource _wasDisposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public McpChild Start(string[] args) => new(new FeedWriter(ToChild), FromChild, () => { Volatile.Write(ref _disposed, true); _wasDisposed.TrySetResult(); ToChild.Dispose(); });
+    }
+
+    /// <summary>
+    /// Proves no swap has happened, without waiting on the wall clock: a notification (it has no id, so what is owed does not change)
+    /// is sent through to the held child, then a second. The loop does its swap check after the first before it reads the second,
+    /// so the second arriving means the check ran and held.
+    /// </summary>
+    private async Task NoSwapYetAsync(FedReader input, HeldChild held)
+    {
+        for (var i = 0; i < 2; i++)
+        {
+            input.Feed("""{"jsonrpc":"2.0","method":"notifications/progress"}""");
+            (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("notifications/progress");
+        }
+    }
+
+    /// <summary>A clock the test moves.</summary>
+    private sealed class MovableClock : TimeProvider
+    {
+        private long _ticks = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero).UtcTicks;
+
+        public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
+
+        public void Advance(TimeSpan by) => Interlocked.Add(ref _ticks, by.Ticks);
+    }
+
+    /// <summary>
+    /// A call that never answers holds a swap back only for the owed limit: past it the session moves to the newest server and the
+    /// unanswered call is dropped with the old child, so one hung call cannot pin a session to an old binary for good.
+    /// </summary>
+    [Fact]
+    public async Task AnUpdateSwapsOnceTheUnansweredCallIsOlderThanTheOwedLimit()
+    {
+        var held = new HeldChild();
+        var later = new TrackedChildren(_node.Folder, _node.SocketPath);
+        var clock = new MovableClock();
+        var starts = 0;
+        McpChild Start(string[] args) => Interlocked.Increment(ref starts) == 1 ? held.Start(args) : later.Start(args);
+        var version = McpServer.Running;
+        var input = new FedReader();
+        var output = new LineWriter();
+        var server = new McpServer(_node.Folder, node: null, socket: _node.SocketPath,
+            installed: _ => Task.FromResult<string?>(Volatile.Read(ref version)), watch: TimeSpan.FromMilliseconds(20), log: new StringWriter(), startChild: Start, time: clock, drainWait: TimeSpan.FromMilliseconds(50));
+        var running = server.RunAsync(input, output, Ct);
+
+        input.Feed(Initialize);
+        (await output.NextAsync()).GetProperty("id").GetInt32().ShouldBe(1);
+        Volatile.Write(ref version, "91.0.0");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("\"initialize\"");
+        held.FromChild.Feed("""{"jsonrpc":"2.0","id":1,"result":{}}""");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("notifications/initialized");
+        (await output.NextAsync()).GetProperty("method").GetString().ShouldBe("notifications/tools/list_changed");
+
+        input.Feed("""{"jsonrpc":"2.0","id":20,"method":"ping"}""");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("\"id\":20");
+        Volatile.Write(ref version, "92.0.0");
+
+        // Just inside the limit it still waits; the clock moving is seen on the next 20 ms look.
+        clock.Advance(TimeSpan.FromHours(8) - TimeSpan.FromMinutes(1));
+        await NoSwapYetAsync(input, held);
+        (Volatile.Read(ref starts), held.Disposed).ShouldBe((1, false));
+
+        // Past it, the call no longer holds the swap back.
+        clock.Advance(TimeSpan.FromMinutes(2));
+        (await output.NextAsync()).GetProperty("method").GetString().ShouldBe("notifications/tools/list_changed");
+        await held.WasDisposed.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        later.Started.ShouldBe(1);
+
+        input.Dispose();
+        await running.WaitAsync(TimeSpan.FromSeconds(25), Ct);
+    }
+
+    /// <summary>
+    /// A stale call beside a fresh one does not let a swap drop the fresh one: the freshest owed call decides, so the swap waits
+    /// for it even though the stale one is past the owed limit.
+    /// </summary>
+    [Fact]
+    public async Task AStaleUnansweredCallDoesNotLetASwapDropAFreshOneStillOwed()
+    {
+        var held = new HeldChild();
+        var later = new TrackedChildren(_node.Folder, _node.SocketPath);
+        var clock = new MovableClock();
+        var starts = 0;
+        McpChild Start(string[] args) => Interlocked.Increment(ref starts) == 1 ? held.Start(args) : later.Start(args);
+        var version = McpServer.Running;
+        var input = new FedReader();
+        var output = new LineWriter();
+        var server = new McpServer(_node.Folder, node: null, socket: _node.SocketPath,
+            installed: _ => Task.FromResult<string?>(Volatile.Read(ref version)), watch: TimeSpan.FromMilliseconds(20), log: new StringWriter(), startChild: Start, time: clock, drainWait: TimeSpan.FromMilliseconds(50));
+        var running = server.RunAsync(input, output, Ct);
+
+        input.Feed(Initialize);
+        (await output.NextAsync()).GetProperty("id").GetInt32().ShouldBe(1);
+        Volatile.Write(ref version, "91.0.0");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("\"initialize\"");
+        held.FromChild.Feed("""{"jsonrpc":"2.0","id":1,"result":{}}""");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("notifications/initialized");
+        (await output.NextAsync()).GetProperty("method").GetString().ShouldBe("notifications/tools/list_changed");
+
+        // A stale call (id 20, never answered) and a fresh one (id 21) are owed: the freshest decides, so nothing swaps until 21 is answered.
+        input.Feed("""{"jsonrpc":"2.0","id":20,"method":"ping"}""");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("\"id\":20");
+        clock.Advance(TimeSpan.FromHours(9));
+        input.Feed("""{"jsonrpc":"2.0","id":21,"method":"ping"}""");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("\"id\":21");
+        Volatile.Write(ref version, "92.0.0");
+        await NoSwapYetAsync(input, held);
+        (Volatile.Read(ref starts), held.Disposed).ShouldBe((1, false));
+
+        // Once the fresh one is answered only the stale one is owed, and the swap goes ahead.
+        held.FromChild.Feed("""{"jsonrpc":"2.0","id":21,"result":{}}""");
+        (await output.NextAsync()).GetProperty("id").GetInt32().ShouldBe(21);
+        (await output.NextAsync()).GetProperty("method").GetString().ShouldBe("notifications/tools/list_changed");
+        await held.WasDisposed.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        input.Dispose();
+        await running.WaitAsync(TimeSpan.FromSeconds(25), Ct);
+    }
+
+    /// <summary>
+    /// An update while the current child still runs a call is not swapped to until that call is answered. The swap drained the
+    /// old child for 3 s and disposed it, so a call still waiting out a node restart or running a long command was never answered
+    /// (DE1, 2026-12-01: a review-pr sent across the 02:39 update; the client gave up after 1,800 s). The reply reaches the client,
+    /// then the session moves to the newest server.
+    /// </summary>
+    [Fact]
+    public async Task AnUpdateWaitsForTheRepliesTheCurrentChildStillOwes()
+    {
+        var held = new HeldChild();
+        var later = new TrackedChildren(_node.Folder, _node.SocketPath);
+        var starts = 0;
+        McpChild Start(string[] args) => Interlocked.Increment(ref starts) == 1 ? held.Start(args) : later.Start(args);
+        var version = McpServer.Running;
+        var input = new FedReader();
+        var output = new LineWriter();
+        var server = new McpServer(_node.Folder, node: null, socket: _node.SocketPath,
+            installed: _ => Task.FromResult<string?>(Volatile.Read(ref version)), watch: TimeSpan.FromMilliseconds(20), log: new StringWriter(), startChild: Start);
+        var running = server.RunAsync(input, output, Ct);
+
+        input.Feed(Initialize);
+        (await output.NextAsync()).GetProperty("id").GetInt32().ShouldBe(1);
+
+        // The first update hands the session to the held child: it is sent the client's initialize, answers it, and is told initialized.
+        Volatile.Write(ref version, "91.0.0");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("\"initialize\"");
+        held.FromChild.Feed("""{"jsonrpc":"2.0","id":1,"result":{}}""");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("notifications/initialized");
+        (await output.NextAsync()).GetProperty("method").GetString().ShouldBe("notifications/tools/list_changed");
+
+        // A call goes to it and is not answered yet; a newer binary lands meanwhile, and the swap check runs after each message, and two notes sent through (neither is owed a reply) prove it ran without a swap.
+        input.Feed("""{"jsonrpc":"2.0","id":20,"method":"ping"}""");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("\"id\":20");
+        Volatile.Write(ref version, "92.0.0");
+        await NoSwapYetAsync(input, held);
+        (Volatile.Read(ref starts), held.Disposed).ShouldBe((1, false));
+
+        // Its reply reaches the client, and only then the session moves on to the newest server.
+        held.FromChild.Feed("""{"jsonrpc":"2.0","id":20,"result":{}}""");
+        (await output.NextAsync()).GetProperty("id").GetInt32().ShouldBe(20);
+        (await output.NextAsync()).GetProperty("method").GetString().ShouldBe("notifications/tools/list_changed");
+        later.Started.ShouldBe(1);
+        await held.WasDisposed.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        input.Feed("""{"jsonrpc":"2.0","id":21,"method":"ping"}""");
+        (await output.NextAsync()).GetProperty("id").GetInt32().ShouldBe(21);
+
+        input.Dispose();
+        await running.WaitAsync(TimeSpan.FromSeconds(25), Ct);
+    }
+
     [Fact]
     public async Task AServerStartedAsAHandOverChildNeverStartsAChildWhateverTheInstalledVersion()
     {
