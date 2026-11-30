@@ -1,8 +1,10 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Pilot.Contracts;
 using Pilot.Node.Sessions;
 using Shouldly;
+using Xunit;
 
-namespace Pilot.Node.Tests;
+namespace Pilot.Node.Tests.Sessions;
 
 /// <summary>A node stop never cuts a say's stop-and-resume of a background session in half (PIL1543).</summary>
 public sealed class ResumeAcrossNodeStopTests : IDisposable
