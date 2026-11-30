@@ -32,12 +32,45 @@ public sealed class ProcessContainmentTests
     [Fact]
     public void OnlyAnAppliedLimitCountsAsHeldAndAnUnheldOneIsSaidWithWhatItWas()
     {
-        // Node.Lib's report types cannot be built outside it; the real report is read in the Slow tests below.
         ProcessContainment.Held(LimitStatus.Applied).ShouldBeTrue();
         ProcessContainment.Held(LimitStatus.NotApplied).ShouldBeFalse();
         ProcessContainment.Held(LimitStatus.NotAvailable).ShouldBeFalse();
         ProcessContainment.Line("check x", "background: not available (no nice)")
             .ShouldBe("containment: check x: background: not available (no nice)");
+    }
+
+    private static ContainmentReport Report(params LimitOutcome[] outcomes) => new() { Outcomes = outcomes };
+
+    private static readonly LimitOutcome Applied = new() { Limit = ContainedLimit.DiesWithParent, Status = LimitStatus.Applied };
+    private static readonly LimitOutcome NotApplied = new() { Limit = ContainedLimit.DiesWithParent, Status = LimitStatus.NotApplied, Reason = "refused" };
+    private static readonly LimitOutcome NotAvailable = new() { Limit = ContainedLimit.Background, Status = LimitStatus.NotAvailable, Reason = "no nice" };
+
+    [Fact]
+    public void AReportGivesOneLinePerUnheldLimitAndNoneForAnAppliedOne()
+    {
+        var lines = ProcessContainment.UnheldLines("check x", Report(Applied, NotApplied, NotAvailable));
+        lines.Count.ShouldBe(2);
+        lines.ShouldAllBe(l => l.StartsWith("containment: check x: "));
+        lines[0].ShouldBe(ProcessContainment.Line("check x", NotApplied.ToString()));
+        lines[1].ShouldBe(ProcessContainment.Line("check x", NotAvailable.ToString()));
+    }
+
+    [Fact]
+    public void AnAllAppliedReportGivesNoLines()
+    {
+        ProcessContainment.UnheldLines("check x", Report(Applied)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void LogWritesTheUnheldLinesAndNothingWithoutALog()
+    {
+        var report = Report(Applied, NotApplied, NotAvailable);
+        using var writer = new StringWriter();
+        ProcessContainment.Log(writer, "check x", report);
+        writer.ToString().Split(writer.NewLine, StringSplitOptions.RemoveEmptyEntries)
+            .ShouldBe(ProcessContainment.UnheldLines("check x", report));
+
+        Should.NotThrow(() => ProcessContainment.Log(null, "check x", report));
     }
 
     private static Process SpawnSleeper()
