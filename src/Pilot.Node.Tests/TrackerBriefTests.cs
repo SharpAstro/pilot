@@ -111,4 +111,15 @@ public class TrackerBriefTests
         brief.ShouldContain("Category=Invariant");
         brief.ShouldContain("the full suite is CI's");
     }
+
+    [Fact]
+    public void AReviewerReadsCiOverRestWhenGhPrChecksMeetsTheRateLimitAndSaysCiItCouldNotRead()
+    {
+        // #1464: PR #1451's red ubuntu slow shard went unseen for three review rounds while GraphQL was refused.
+        var brief = Briefs.Review(Row(TrackerKind.GitHub), [Leg()], Plane, "pilot");
+        brief.ShouldContain("commits/<head>/check-runs");
+        brief.ShouldContain("actions/jobs/<id>/logs");
+        brief.ShouldContain("rate limit");
+        brief.ShouldContain("CI you could not read is said in the verdict");
+    }
 }

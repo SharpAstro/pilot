@@ -32,11 +32,35 @@ public sealed partial class GhCli
 
     public async Task CloseIssueAsync(string repoPath, int number, string comment, CancellationToken cancellationToken)
     {
-        var (exit, output, error) = await RunAsync(["issue", "close", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--reason", "completed", "--comment", comment], repoPath, cancellationToken);
+        var (exit, output, error) = await GhAsync(["issue", "close", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--reason", "completed", "--comment", comment], repoPath, cancellationToken);
         // gh says so, and exits 0, for an issue closed already; anything else that failed is said.
         if (exit != 0)
         {
-            throw new FlightException($"gh could not close issue #{number}: {(error.Trim().Length > 0 ? error : output).Trim()}");
+            var said = (error.Trim().Length > 0 ? error : output).Trim();
+            // gh issue close is GraphQL; with GraphQL refused the REST form (comment, then state) has room (#1464).
+            if (GhBudget.IsRefusal(said))
+            {
+                await CloseIssueOverRestAsync(repoPath, number, comment, said, cancellationToken);
+                return;
+            }
+            throw new FlightException($"gh could not close issue #{number}: {said}");
+        }
+    }
+
+    private async Task CloseIssueOverRestAsync(string repoPath, int number, string comment, string refused, CancellationToken cancellationToken)
+    {
+        var endpoint = $"repos/{{owner}}/{{repo}}/issues/{number.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        var (commentExit, commentOut, commentError) = await GhAsync(["api", "-X", "POST", $"{endpoint}/comments", "-f", $"body={comment}"], repoPath, cancellationToken);
+        if (commentExit != 0)
+        {
+            var said = (commentError.Trim().Length > 0 ? commentError : commentOut).Trim();
+            throw await FailedAsync($"gh could not close issue #{number}: {refused} (REST: {said})", said, cancellationToken);
+        }
+        var (exit, output, error) = await GhAsync(["api", "-X", "PATCH", endpoint, "-f", "state=closed", "-f", "state_reason=completed"], repoPath, cancellationToken);
+        if (exit != 0)
+        {
+            var said = (error.Trim().Length > 0 ? error : output).Trim();
+            throw await FailedAsync($"gh could not close issue #{number}: {refused} (REST: {said})", said, cancellationToken);
         }
     }
 

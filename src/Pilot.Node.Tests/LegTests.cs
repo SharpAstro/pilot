@@ -136,9 +136,16 @@ internal sealed class FakeChecks : ICheckRunner
     }
 }
 
-internal sealed class FakeGitHub : IGitHub
+internal sealed partial class FakeGitHub : IGitHub
 {
     public PullRequest? Pr { get; set; }
+
+    /// <summary>
+    /// Opt-in, off by default: the real <see cref="GhCli"/> the merge path's calls go to (PullRequestAsync, PullRequestOfAsync, ChecksAsync,
+    /// ChecksSummaryAsync, MergeStateAsync, MergeQueueAsync, MergeQueueMethodAsync, AllowedMergeMethodsAsync, BaseMergesByRebaseAsync, MergeAsync,
+    /// CloseIssueAsync), over a scripted gh whose GraphQL answers the rate limit (<see cref="RefuseGraphQl"/>, in FakeGitHubRest.cs).
+    /// </summary>
+    public GhCli? Gh { get; private set; }
 
     /// <summary>
     /// Awaited by PullRequestAsync, MergeAsync, CreateAsync, SetDraftAsync and RerunFailedChecksAsync as each begins, with the call's
@@ -340,6 +347,10 @@ internal sealed class FakeGitHub : IGitHub
 
     public Task CloseIssueAsync(string repoPath, int number, string comment, CancellationToken cancellationToken)
     {
+        if (Gh is { } gh)
+        {
+            return gh.CloseIssueAsync(repoPath, number, comment, cancellationToken);
+        }
         if (CloseIssueFails is { } why)
         {
             return Task.FromException(new FlightException(why));
@@ -746,6 +757,10 @@ internal sealed class FakeGitHub : IGitHub
     {
         Counted(repoPath, nameof(PullRequestAsync));
         await Called(nameof(PullRequestAsync));
+        if (Gh is { } gh)
+        {
+            return await gh.PullRequestAsync(repoPath, branch, cancellationToken);
+        }
         if (PrFails is { } why)
         {
             throw new FlightException(why);
@@ -773,7 +788,8 @@ internal sealed class FakeGitHub : IGitHub
     /// <summary>What AllowedMergeMethodsAsync answers; all three by default.</summary>
     public AllowedMergeMethods? AllowedMethods { get; set; } = new(true, true, true);
 
-    public Task<AllowedMergeMethods?> AllowedMergeMethodsAsync(string repoPath, CancellationToken cancellationToken) => Task.FromResult(AllowedMethods);
+    public Task<AllowedMergeMethods?> AllowedMergeMethodsAsync(string repoPath, CancellationToken cancellationToken) =>
+        Gh is { } gh ? gh.AllowedMergeMethodsAsync(repoPath, cancellationToken) : Task.FromResult(AllowedMethods);
 
     /// <summary>When set, MergeAsync waits for it first, so a test can hold a merge at the forge.</summary>
     public Task? MergeHold { get; set; }
@@ -784,6 +800,10 @@ internal sealed class FakeGitHub : IGitHub
     public async Task<bool> MergeAsync(string repoPath, int number, string head, string method, CancellationToken cancellationToken)
     {
         await Called(nameof(MergeAsync));
+        if (Gh is { } gh)
+        {
+            return await gh.MergeAsync(repoPath, number, head, method, cancellationToken);
+        }
         if (MergeHold is { } held)
         {
             MergeHoldReached.TrySetResult();
@@ -824,12 +844,20 @@ internal sealed class FakeGitHub : IGitHub
     public Task<string?> ChecksAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
         Counted(repoPath, nameof(ChecksAsync));
+        if (Gh is { } gh)
+        {
+            return gh.ChecksAsync(repoPath, number, cancellationToken);
+        }
         return Task.FromResult(SummaryOf.TryGetValue(number, out var own) ? own?.Status : Summary?.Status ?? Checks);
     }
 
     public Task<ChecksSummary?> ChecksSummaryAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
         Counted(repoPath, nameof(ChecksSummaryAsync));
+        if (Gh is { } gh)
+        {
+            return gh.ChecksSummaryAsync(repoPath, number, cancellationToken);
+        }
         return Task.FromResult(SummaryOf.TryGetValue(number, out var own) ? own : Summary ?? (Checks is { } status ? GhAnswers.ChecksOf(status) : null));
     }
 
@@ -870,7 +898,8 @@ internal sealed class FakeGitHub : IGitHub
     /// <summary>The merge method of the base's merge queue (REBASE, SQUASH, MERGE); null is no merge queue rule.</summary>
     public string? MergeQueueMethod { get; set; }
 
-    public Task<string?> MergeQueueMethodAsync(string repoPath, string branch, CancellationToken cancellationToken) => Task.FromResult(MergeQueueMethod);
+    public Task<string?> MergeQueueMethodAsync(string repoPath, string branch, CancellationToken cancellationToken) =>
+        Gh is { } gh ? gh.MergeQueueMethodAsync(repoPath, branch, cancellationToken) : Task.FromResult(MergeQueueMethod);
 
     /// <summary>GraphQL's canBeRebased for every PR the fake answers: null is not read, as on a base that does not merge by rebase.</summary>
     public bool? CanBeRebased { get; set; }
@@ -878,7 +907,8 @@ internal sealed class FakeGitHub : IGitHub
     /// <summary>The base merges by rebase as the real helper reads it: the queue's <see cref="MergeQueueMethod"/>, else the repo's <see cref="AllowedMethods"/>.</summary>
     public bool BaseRebases => MergeMethods.Rebases(MergeQueueMethod, AllowedMethods);
 
-    public Task<bool> BaseMergesByRebaseAsync(string repoPath, string branch, CancellationToken cancellationToken) => Task.FromResult(BaseRebases);
+    public Task<bool> BaseMergesByRebaseAsync(string repoPath, string branch, CancellationToken cancellationToken) =>
+        Gh is { } gh ? gh.BaseMergesByRebaseAsync(repoPath, branch, cancellationToken) : Task.FromResult(BaseRebases);
 
     public Task<bool> BranchUnprotectedAsync(string repoPath, string branch, CancellationToken cancellationToken)
     {
@@ -1054,6 +1084,10 @@ internal sealed class FakeGitHub : IGitHub
     public Task<MergeState?> MergeStateAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
         Counted(repoPath, nameof(MergeStateAsync));
+        if (Gh is { } gh)
+        {
+            return gh.MergeStateAsync(repoPath, number, cancellationToken);
+        }
         if (MergeOf.TryGetValue(number, out var own))
         {
             return Task.FromResult(own);
@@ -1096,7 +1130,23 @@ internal sealed class FakeGitHub : IGitHub
     {
         Counted(repoPath, nameof(MergeQueueAsync));
         await Called(nameof(MergeQueueAsync));
+        if (Gh is { } gh)
+        {
+            return await gh.MergeQueueAsync(repoPath, number, cancellationToken);
+        }
         return Queue;
+    }
+
+    /// <summary>The limit-aware queue read: the opted-in <see cref="Gh"/>'s own (so a refused GraphQL read answers as GhCli does), else <see cref="MergeQueueAsync"/>.</summary>
+    public async Task<MergeQueueState?> MergeQueueOrLimitAsync(string repoPath, int number, CancellationToken cancellationToken)
+    {
+        if (Gh is { } gh)
+        {
+            Counted(repoPath, nameof(MergeQueueAsync));
+            await Called(nameof(MergeQueueAsync));
+            return await gh.MergeQueueOrLimitAsync(repoPath, number, cancellationToken);
+        }
+        return await MergeQueueAsync(repoPath, number, cancellationToken);
     }
 
     /// <summary>
@@ -1276,6 +1326,10 @@ internal sealed class FakeGitHub : IGitHub
     public Task<PullRequest> PullRequestOfAsync(string repo, int number, CancellationToken cancellationToken)
     {
         PrReads.AddOrUpdate($"{repo}#{number}", 1, (_, n) => n + 1);
+        if (Gh is { } gh)
+        {
+            return gh.PullRequestOfAsync(repo, number, cancellationToken);
+        }
         OnPullRequestRead?.Invoke($"{repo}#{number}");
         return Prs.TryGetValue($"{repo}#{number}", out var pr) ? Task.FromResult(pr) : Task.FromException<PullRequest>(new FlightException($"gh could not read {repo}#{number}: not found"));
     }

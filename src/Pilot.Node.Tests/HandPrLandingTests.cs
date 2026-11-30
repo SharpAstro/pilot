@@ -141,4 +141,156 @@ public sealed class HandPrLandingTests : PrReviewTestsBase
         _github.Merged.ShouldBeEmpty();
         _state.Cards().Count(c => c.Kind == PrReviews.QueueRefusedKind).ShouldBe(1);
     }
+
+    private const string Limit = "GraphQL: API rate limit already exceeded for user ID 1.";
+
+    private static string Z(DateTimeOffset at) => $"{at.UtcDateTime:HH:mm}Z";
+
+    private CardRow[] Said() => [.. _state.Cards().Where(c => c.Kind == PrReviews.QueuedKind && c.Bin == CardBin.Handled)];
+
+    private async Task StartReview()
+    {
+        _github.Login = "ada";
+        (await Run(Verbs.ReviewPr, "pr/acme/widget#7", "controller")).Error.ShouldBeNull();
+    }
+
+    private async Task Verdict(string verdict = "approve") =>
+        (await Run(Verbs.PrVerdict, "pr/acme/widget#7", Row("acme/widget", 7).Reviewer, verdict, "Fine.")).Error.ShouldBeNull();
+
+    [Fact]
+    public async Task AMergeThatMeetsTheRateLimitIsSaidWithItsResetNotRefusedAndMergesAtTheFirstSweepAfterIt()
+    {
+        _reviews.Models = NodeModels();
+        var reset = _clock.GetUtcNow() + TimeSpan.FromMinutes(30);
+        var asked = 0;
+        var limited = true;
+        _github.OnCall = call =>
+        {
+            if (call == nameof(FakeGitHub.MergeAsync) && limited)
+            {
+                Interlocked.Increment(ref asked);
+                throw new RateLimitedException($"gh could not merge #7: {Limit}", reset);
+            }
+            return Task.CompletedTask;
+        };
+        await ReviewedWidget("approve", queue: false);
+
+        var row = Row("acme/widget", 7);
+        row.QueueNote.ShouldNotBeNull().ShouldContain(Z(reset));
+        row.QueuedAt.ShouldBeNull();
+        var line = Said().ShouldHaveSingleItem();
+        line.Title.ShouldContain(Z(reset));
+        line.Title.ShouldContain("merges after");
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.QueueRefusedKind);
+        _github.Merged.ShouldBeEmpty();
+        var first = asked;
+
+        // Before the reset a sweep asks GitHub nothing, and says nothing again.
+        await _reviews.SweepAsync(Ct);
+        asked.ShouldBe(first);
+        Said().Length.ShouldBe(1);
+
+        _clock.Advance(TimeSpan.FromMinutes(31));
+        limited = false;
+        await _reviews.SweepAsync(Ct);
+        _github.Merged.ShouldBe([(7, _widgetHead, "squash")]);
+        Row("acme/widget", 7).QueuedAt.ShouldNotBeNull();
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.QueueRefusedKind);
+    }
+
+    [Fact]
+    public async Task APrReadThatMeetsTheRateLimitIsSaidWithItsResetAsAReadNotAsGreenAndMergesAfterIt()
+    {
+        _reviews.Models = NodeModels();
+        var reset = _clock.GetUtcNow() + TimeSpan.FromMinutes(30);
+        _github.Queue = null;
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 1, 1);
+        await StartReview();
+        var limited = true;
+        _github.OnPullRequestRead = _ => { if (limited) { throw new RateLimitedException($"gh could not read acme/widget#7: {Limit}", reset); } };
+        await Verdict();
+        await _reviews.SweepAsync(Ct);
+
+        Row("acme/widget", 7).QueueNote.ShouldNotBeNull().ShouldContain(Z(reset));
+        var line = Said().ShouldHaveSingleItem();
+        line.Title.ShouldContain(Z(reset));
+        // The read said nothing of the PR: the line never calls it green or says it merges.
+        line.Title.ShouldNotContain("merges");
+        $"{line.Title} {line.Detail}".ShouldNotContain("green");
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.QueueRefusedKind);
+        _github.Merged.ShouldBeEmpty();
+
+        _clock.Advance(TimeSpan.FromMinutes(31));
+        limited = false;
+        await _reviews.SweepAsync(Ct);
+        _github.Merged.ShouldBe([(7, _widgetHead, "squash")]);
+        Row("acme/widget", 7).QueuedAt.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task ARedPrWhoseReadMeetsTheLimitIsNeverCalledGreenAndItsNoteIsReplacedWhenTheSweepAsksAgain()
+    {
+        _reviews.Models = NodeModels();
+        var reset = _clock.GetUtcNow() + TimeSpan.FromMinutes(30);
+        _github.Queue = null;
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Failing, 1, 1);
+        await StartReview();
+        var limited = true;
+        _github.OnPullRequestRead = _ => { if (limited) { throw new RateLimitedException($"gh could not read acme/widget#7: {Limit}", reset); } };
+        await Verdict();
+        await _reviews.SweepAsync(Ct);
+
+        var line = Said().ShouldHaveSingleItem();
+        $"{line.Title} {line.Detail}".ShouldNotContain("green");
+        line.Title.ShouldNotContain("merges");
+
+        _clock.Advance(TimeSpan.FromMinutes(31));
+        limited = false;
+        await _reviews.SweepAsync(Ct);
+        var note = Row("acme/widget", 7).QueueNote.ShouldNotBeNull();
+        note.ShouldContain("checks fail");
+        note.ShouldNotContain("rate limit");
+        _github.Merged.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AFlightsReviewWhoseMergeQueueReadMeetsTheLimitWaitsForItNotSaysThereIsNoQueue()
+    {
+        _reviews.Models = NodeModels();
+        var reset = _clock.GetUtcNow() + TimeSpan.FromMinutes(30);
+        _github.Queue = GhAnswers.MergeQueue("idle", _widgetHead);
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 1, 1);
+        await StartReview();
+        _state.PutFlight(new FlightRow
+        {
+            Code = "WID1", Repo = "widget", RepoPath = WidgetClone, Issue = 1, Branch = "feature/seven", Worktree = Path.Combine(_root, "plane-WID1"),
+            Base = "main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UtcNow, PullRequest = 7, PullRequestUrl = "https://github.com/acme/widget/pull/7",
+        });
+        var limited = true;
+        _github.OnCall = call =>
+            call == nameof(FakeGitHub.MergeQueueAsync) && limited
+                ? throw new RateLimitedException($"gh could not read the queue: {Limit}", reset)
+                : Task.CompletedTask;
+        await Verdict();
+        await _reviews.SweepAsync(Ct);
+
+        // The wait is told by its reset; whatever the note's wording, it never says the base has no queue (PrReviews.Queue's "has no merge queue").
+        var waiting = Row("acme/widget", 7).QueueNote.ShouldNotBeNull();
+        waiting.ShouldContain(Z(reset));
+        waiting.ShouldNotContain("no merge queue");
+        // A flight-owned review is looked at again, never told "the node merges it" (R2.3).
+        waiting.ShouldContain("reads it again");
+        waiting.ShouldNotContain("merges");
+        var line = Said().ShouldHaveSingleItem();
+        line.Title.ShouldContain(Z(reset));
+        line.Title.ShouldContain("is read again after");
+        line.Title.ShouldNotContain("merges after");
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.MergeKind);
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.QueueRefusedKind);
+
+        _clock.Advance(TimeSpan.FromMinutes(31));
+        limited = false;
+        await _reviews.SweepAsync(Ct);
+        _github.Merged.ShouldBe([(7, _widgetHead, "squash")]);
+    }
 }
