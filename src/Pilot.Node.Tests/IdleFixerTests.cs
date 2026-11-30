@@ -95,13 +95,19 @@ public sealed class IdleFixerTests : PrFixTestsBase
 
         (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
         var started = Row;
-        (await Run(Verbs.PrVerdict, "acme/widget#7", started.Reviewer, "approve",
-            "Fine.\n\n## Earlier points\n| Point | Answer | Where or why |\n|---|---|---|\n| R1.1 | addressed | README.md:1 |\n")).Error.ShouldBeNull();
-        Row.PostedId.ShouldBeNull();
+        started.PostedId.ShouldBeNull();
         var card = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixHeadMovedKind).ShouldHaveSingleItem();
 
+        // The verdict posts the review (the node posts an approve at once), which is what closes the card.
         _github.Login = "ada";
-        (await Run(Verbs.PostReview, "acme/widget#7", "controller")).Error.ShouldBeNull();
+        (await Run(Verbs.PrVerdict, "acme/widget#7", started.Reviewer, "approve",
+            "Fine.
+
+## Earlier points
+| Point | Answer | Where or why |
+|---|---|---|
+| R1.1 | addressed | README.md:1 |
+")).Error.ShouldBeNull();
 
         var posted = Row.PostedId.ShouldNotBeNull();
         _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == PrReviews.FixHeadMovedKind);
