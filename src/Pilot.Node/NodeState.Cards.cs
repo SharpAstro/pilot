@@ -692,7 +692,8 @@ public sealed partial class NodeState
             {
                 return false;
             }
-            var merged = WithRungWords(detail, who, wordsTitle, wordsSaid);
+            // The words other senders put on the card stay through the reopen, as UpdateCard kept them (R2.2); the sender's own paragraph is replaced.
+            var merged = WithRungWords(KeepRungWords(card.Detail, detail), who, wordsTitle, wordsSaid);
             var next = card with
             {
                 State = CardState.Open, Outcome = null, ClosedBy = null, ClosedAt = null, Answering = null,

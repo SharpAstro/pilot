@@ -913,6 +913,39 @@ public sealed class DiskSweepTests : IDisposable
     }
 
     [Fact]
+    public async Task ADismissalOfOneAlertDoesNotHoldBackACardForALoweredAlert()
+    {
+        var alert = 14;
+        var free = Gb(12.6);
+        var sweep = new DiskSweep(Jobs, Temp, _state, _time) { DiskAlertGb = () => alert, FreeSpace = _ => (free, 476L << 30, "C:"), Repos = () => [Repo] };
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+        _state.CloseCard(DiskCards().Single().Id, "dismissed", "gui").ShouldBeTrue();
+        // Same alert: held. A changed alert is a new cause (R2.1), so the shortage under it rings.
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+        DiskCards().Count(c => c.State == CardState.Open).ShouldBe(0);
+        alert = 13;
+        free = Gb(11.5);
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+        DiskCards().Count(c => c.State == CardState.Open).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task TheReopenKeepsTheWordsAnotherSenderPutOnTheCard()
+    {
+        var (sweep, set) = HoverSweep();
+        await Sweep(sweep, set, 12.6);
+        var id = DiskCards().Single().Id;
+        _state.PutWordsOnCard(id, "alice", "look", "the drive is filling", null).ShouldBe(NodeState.RungWordsResult.Put);
+        await Sweep(sweep, set, 15.5);
+        await Sweep(sweep, set, 13.7);
+        var card = DiskCards().ShouldHaveSingleItem();
+        card.State.ShouldBe(CardState.Open);
+        var detail = card.Detail.ShouldNotBeNull();
+        detail.ShouldContain("From alice: look.");
+        detail.ShouldContain("the same shortage");
+    }
+
+    [Fact]
     public async Task TheReopenWindowIsItsOwnKnobNotTheDismissalHold()
     {
         var free = Gb(12.6);
