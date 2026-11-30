@@ -144,7 +144,7 @@ public sealed class HeldStartAnswerTests : ReviewTestsBase
         var result = await StartBy(flight, who2, null, anyway ? ["anyway"] : []);
 
         AssertRefusedAndHeld(result, flight, started);
-        result.Error.ShouldContain("by itself");
+        result.Error.ShouldNotBeNull().ShouldContain("by itself");
         // Asked again by the watchtower with anyway: held too, and the card is not said twice.
         AssertRefusedAndHeld(await StartBy(flight, "du1-watchtower", null, "anyway"), flight, started);
     }
