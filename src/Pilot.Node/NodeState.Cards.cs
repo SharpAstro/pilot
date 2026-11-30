@@ -232,7 +232,8 @@ public sealed partial class NodeState
             {
                 max = Math.Max(max, plain);
             }
-            else if (CardIds.TryParse(key, out var of, out var number) && (code is null ? of is null : string.Equals(of, code, StringComparison.OrdinalIgnoreCase)))
+            else if (code is not null && key.Length > 1 && !(key[0] == 'c' && char.IsAsciiDigit(key[1]))
+                && CardIds.TryParse(key, out var of, out var number) && string.Equals(of, code, StringComparison.OrdinalIgnoreCase))
             {
                 max = Math.Max(max, number);
             }

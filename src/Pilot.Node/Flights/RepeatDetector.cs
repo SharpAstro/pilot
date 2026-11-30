@@ -86,7 +86,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
                 && c.Kind is not (Investigator.RingKind or Investigator.BoundKind or Investigator.GateKind) && c.At >= since)
             .GroupBy(c => (c.Kind, c.Subject)))
         {
-            var two = Newest(group.OrderBy(c => c.At).ThenBy(c => c.Id, StringComparer.Ordinal));
+            var two = Newest(group.OrderBy(c => c.At).ThenBy(c => c.Id, Comparer<string>.Create(CardIds.CompareWithinShape)));
             if (two is null || Has(tasks, two[0].Id, two[1].Id))
             {
                 continue;

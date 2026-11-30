@@ -1166,19 +1166,19 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             }
             if (target.State != CardState.Open)
             {
-                return state.Complete(command, $"Card {id} is closed ({target.Outcome ?? "no outcome recorded"}): it cannot be raised again");
+                return state.Complete(command, $"Card {target.Id} is closed ({target.Outcome ?? "no outcome recorded"}): it cannot be raised again");
             }
             // One paragraph per sender, replaced by their next ring and capped; the node's own rewrites of the detail keep it (UpdateCard).
             // Closed between the check above and the update is a refusal; the same words again (nothing changed) is not.
-            if (state.PutWordsOnCard(id, command.Who, title, detail, bin.Value == CardBin.Ring ? CardBin.Ring : null) == NodeState.RungWordsResult.Closed)
+            if (state.PutWordsOnCard(target.Id, command.Who, title, detail, bin.Value == CardBin.Ring ? CardBin.Ring : null) == NodeState.RungWordsResult.Closed)
             {
-                return state.Complete(command, $"Card {id} closed meanwhile: it cannot be raised again");
+                return state.Complete(command, $"Card {target.Id} closed meanwhile: it cannot be raised again");
             }
             if (bin.Value == CardBin.Ring)
             {
-                state.RingAgain(id);
+                state.RingAgain(target.Id);
             }
-            return state.Complete(command, null, made: id);
+            return state.Complete(command, null, made: target.Id);
         }
         // PIL1290: a ring or for-you card that names exactly one open card (c27881) is about it, and closes when it does.
         string? aboutCard = null;

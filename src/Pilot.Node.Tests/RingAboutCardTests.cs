@@ -55,6 +55,23 @@ public sealed class RingAboutCardTests
         Open(node).ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("pil1410c3")]
+    [InlineData("PIL1410c3")]
+    public async Task ARingOnACardTypedInAnyCaseLandsOnThatCardAndRingsItAgain(string typed)
+    {
+        var journal = CardSeeds.Journal(TimeProvider.System, CardSeeds.Card("PIL1410c3", DateTimeOffset.UtcNow, subject: "flight/PIL1410", kind: "pr-ready"));
+        await using var node = await NodeHarness.StartAsync(Ct, journal: journal);
+
+        var response = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Raise, Target = Verbs.CardTarget(typed), Args = ["ring", "Look again"], Who = "cli" }, Ct)).Response.ShouldNotBeNull();
+
+        response.Error.ShouldBeNull();
+        var card = node.State.Cards().Single();
+        card.Id.ShouldBe("PIL1410c3");
+        card.Detail.ShouldNotBeNull().ShouldContain("Look again");
+        card.Bin.ShouldBe(CardBin.Ring);
+    }
+
     [Fact]
     public async Task ARingNamingACardInsideALongerWordIsAboutNoCard()
     {

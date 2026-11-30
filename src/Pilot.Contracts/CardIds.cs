@@ -20,7 +20,7 @@ public static partial class CardIds
     /// <summary><see cref="Pattern"/> as a whole word: not inside a longer run of letters or digits.</summary>
     public const string WordPattern = @"(?<![A-Za-z0-9])" + Pattern + @"(?![A-Za-z0-9])";
 
-    [GeneratedRegex(@"^(?<flight>[A-Za-z]+[0-9]+[a-eA-E]?)?c(?<number>[0-9]+)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?<flight>[A-Za-z]+[0-9]+[a-eA-E]?)?c(?<number>[0-9]+)\z", RegexOptions.CultureInvariant)]
     private static partial Regex Whole();
 
     /// <summary>Whether <paramref name="text"/> is exactly one card id, of either shape.</summary>
@@ -52,7 +52,7 @@ public static partial class CardIds
 
     /// <summary>
     /// The order of two cards raised at the same moment: by their count when both ids are of one shape (the same flight, or both
-    /// node-wide), else equal, since a number of one shape says nothing of the other's. Use after ordering by when they were raised.
+    /// node-wide), else equal, since a number of one shape says nothing of the other's (so for same-moment cards of mixed shapes this is not a strict ordering). Use after ordering by when they were raised.
     /// </summary>
     public static int CompareWithinShape(string a, string b)
     {

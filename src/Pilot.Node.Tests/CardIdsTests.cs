@@ -37,6 +37,7 @@ public sealed class CardIdsTests
     [InlineData("c1 ")]
     [InlineData("xc1")]
     [InlineData("c99999999999")]
+    [InlineData("c1\n")]
     public void ANonIdIsRejected(string text)
     {
         CardIds.IsCardId(text).ShouldBeFalse();
