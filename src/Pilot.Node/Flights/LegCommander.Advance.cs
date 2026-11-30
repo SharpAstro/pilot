@@ -330,6 +330,13 @@ public sealed partial class LegCommander
         {
             return false;
         }
+        // PIL1478: while the CI budget stop is in force the budget card owns the decision, and a start offered here can only be refused by
+        // the push stop: no miss, no latch, no card. A miss from before the stop is dropped, so it does not ring on the first sweep after it lifts.
+        if (CiStop(current) is not null)
+        {
+            _missedOnce.TryRemove(current.Code, out _);
+            return false;
+        }
         var key = $"failed {Verbs.FlightTarget(current.Code)} {UnreadHeadArg}";
         if (_rung.TryGetValue(current.Code, out var failed) && failed == key)
         {

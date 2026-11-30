@@ -65,6 +65,33 @@ public sealed class UnreadHeadTests : ReviewTestsBase
         Git(flight.Worktree, "ls-remote", "origin", $"flight/{flight.Code.ToLowerInvariant()}").ShouldStartWith(head);
     }
 
+    /// <summary>PIL1478: a flight stopped by its CI budget raises no start-the-reviewer card and starts nothing; once the stop lifts, the next sweep starts one.</summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task UnreadHeadOfAFlightStoppedByItsCiBudgetRingsNothingAndStartsTheReviewerOnceTheStopLifts()
+    {
+        var (flight, read) = await ReviewedWithChanges("1478");
+        CommitInPlane(flight, "capped.txt");
+        var head = Git(flight.Worktree, "rev-parse", "HEAD");
+        head.ShouldNotBe(read);
+        _state.PutFlight(F(flight.Code) with { Ci = new FlightCi { CappedWhy = "4.8 runner-hours, past the budget of 4" } });
+        var started = _workers.Started.Count;
+
+        await _legs.AdvanceAllAsync(Ct);
+        await _legs.AdvanceAllAsync(Ct);
+
+        Open().ShouldNotContain(c => c.Kind == LegCommander.NextStepKind);
+        _workers.Started.Count.ShouldBe(started);
+        F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(read);
+
+        (await Run(Verbs.CiBudget, Verbs.FlightTarget(flight.Code), "controller", Verbs.CiContinue)).Error.ShouldBeNull();
+        await _legs.AdvanceAllAsync(Ct);
+        await Started(_legs, flight.Code);
+
+        _workers.Started.Count.ShouldBe(started + 1);
+        F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(head);
+    }
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task UnreadHeadOnTheSweepOfACommitAfterAChangesReviewStartsOneReviewer()
