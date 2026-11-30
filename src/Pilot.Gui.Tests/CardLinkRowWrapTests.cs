@@ -3,6 +3,7 @@ using Layout = DIR.Lib.Layout;
 using Pilot.Contracts;
 using Pilot.Ui;
 using Shouldly;
+using SharpAstro.Png;
 using Xunit;
 
 namespace Pilot.Gui.Tests;
@@ -82,4 +83,53 @@ public sealed class CardLinkRowWrapTests
     [InlineData(1.5f)]
     public void SeveralIdeaLinksWrapInsideTheScroll(float dpi) =>
         AssertWraps(IdeaCard(), t => t.StartsWith("tianwen I", StringComparison.Ordinal) && t.EndsWith(Followable.Away, StringComparison.Ordinal), dpi, $"ideas at {dpi}x");
+
+    /// <summary>R1.2: the Handled list's rows carry the same link rows, so they wrap too.</summary>
+    private static CardRow Handled(CardRow card) => card with { Bin = CardBin.Handled, State = CardState.Closed, ClosedAt = At };
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public void HandledCommitLinksWrapInsideTheScroll(float dpi) =>
+        AssertWraps(Handled(CommitCard()), t => t.EndsWith(Followable.Away, StringComparison.Ordinal) && t.Length == 9 + Followable.Away.Length, dpi, $"handled commits at {dpi}x");
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public void HandledIdeaLinksWrapInsideTheScroll(float dpi) =>
+        AssertWraps(Handled(IdeaCard()), t => t.StartsWith("tianwen I", StringComparison.Ordinal) && t.EndsWith(Followable.Away, StringComparison.Ordinal), dpi, $"handled ideas at {dpi}x");
+
+    /// <summary>R1.3: the fixed 18 high row is gone; a one-line link row is the 11 pt text plus the 1 px padding above and below.</summary>
+    [Fact]
+    public void ALinkRowIsTheTextHeightPlusTwoNotTheOldFixed18()
+    {
+        var card = CommitCard() with { Commits = new Dictionary<string, string> { ["bc32366a1"] = "https://github.com/SharpAstro/pilot/commit/bc32366a1" } };
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var view = View(renderer, 1f);
+        var arranged = Layout.Engine.Arrange(view.Tree(CardsScreen.From([card])), new Rect<float>(0, 0, PanelWidth, 6000),
+            new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+        var link = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.StartsWith("bc32366a1", StringComparison.Ordinal));
+        var text = renderer.MeasureText("bc32366a1".AsSpan(), SessionsCapture.FontPath, 11f);
+        link.Bounds.Height.ShouldBe(text.Height + 2f, 0.6f);
+        link.Bounds.Height.ShouldBeLessThan(18f);
+    }
+
+    /// <summary>R1.1: PILOT_TEST_CAPTURE names a file; the panel with wrapped commit, idea and Handled link rows is written beside it at a narrow and a wide size.</summary>
+    [Fact]
+    public void CapturesOfTheWrappedLinkRowsAtNarrowAndWideWidths()
+    {
+        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is not { Length: > 0 } capture)
+        {
+            return;
+        }
+        var dir = Path.GetDirectoryName(capture) ?? ".";
+        foreach (var width in new[] { PanelWidth, 900 })
+        {
+            const int height = 900;
+            using var renderer = new RgbaImageRenderer((uint)width, height);
+            var view = View(renderer, 1f);
+            view.Render(CardsScreen.From([CommitCard(), IdeaCard(), Handled(CommitCard() with { Id = "c7" }), Handled(IdeaCard() with { Id = "c6" })]), new RectF32(0, 0, width, height));
+            File.WriteAllBytes(Path.Combine(dir, $"card-link-rows-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
+        }
+    }
 }
