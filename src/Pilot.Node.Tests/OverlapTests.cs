@@ -525,8 +525,8 @@ public sealed class OverlapTests1 : OverlapTestsBase
 /// <summary>Part 2 of OverlapTests: the class is split so its tests run side by side, not one after another.</summary>
 public sealed class OverlapTests2 : OverlapTestsBase
 {
-    private async Task PlanOn(string flight, string name) =>
-        (await Leg(Verbs.PlanLeg, $"flight/{flight}", $"name={name}", $"goal=Do the {name} part", "done-when=Its tests pass")).Ok.ShouldBeTrue();
+    // PIL1493: the flight's planner still owes the leg-cap question; a "tests" sender counts as the person and rings nothing.
+    private Task PlanOn(string flight, string name) => _legs.PlanAs(LegPlanning.PlannerOf(flight), flight, name);
 
     private IEnumerable<CardRow> CapCards() => _state.Cards(openOnly: true).Where(c => c.Kind == LegCommander.LegCapKind);
 
