@@ -7,6 +7,25 @@ public sealed partial class FlightCommander
     /// <summary>The Handled card that says a flight was withdrawn as a mistake, by whom and why.</summary>
     public const string WithdrawnKind = "withdrawn";
 
+    private const string RanToLead = "Its cards ran to ";
+
+    /// <summary>The highest number of flight <paramref name="code"/>'s card ids a withdrawn card's <paramref name="detail"/> names (<c>Its cards ran to PIL1486c4.</c>); 0 when none.</summary>
+    public static int WithdrawnRanTo(string detail, string code)
+    {
+        var max = 0;
+        for (var at = detail.IndexOf(RanToLead, StringComparison.Ordinal); at >= 0; at = detail.IndexOf(RanToLead, at + RanToLead.Length, StringComparison.Ordinal))
+        {
+            var rest = detail.AsSpan(at + RanToLead.Length);
+            var end = rest.IndexOfAny(' ', '.', ';', ',');
+            var word = end < 0 ? rest : rest[..end];
+            if (CardIds.TryParse(word.ToString(), out var of, out var n) && string.Equals(of, code, StringComparison.OrdinalIgnoreCase))
+            {
+                max = Math.Max(max, n);
+            }
+        }
+        return max;
+    }
+
     /// <summary>
     /// <c>withdraw-flight flight/&lt;code&gt; &lt;why…&gt;</c> (PIL1111): ends a mistaken flight that never did any work. Refused, before anything
     /// changes, when it has landed, has a PR or a merged PR, has commits past its base (in its plane or on origin) or its plane holds changes
@@ -170,6 +189,8 @@ public sealed partial class FlightCommander
             originNote += $"; the plane folder is still there ({leftover}): delete it by hand";
         }
         Attachments?.Remove(flight.Code);
+        // Read before the withdrawal drops them: the code is free for a later flight on the issue, whose card count must go on past this one's.
+        var cardsRanTo = state.HighestFlightCardId(flight.Code) is { } highest ? $" {RanToLead}{highest}." : "";
         state.WithdrawFlight(flight.Code);
         // Flights that waited on it do not wait for a flight that is gone.
         foreach (var waiting in state.Flights().Where(f => f.State != FlightState.Landed && f.Connections.Contains(flight.Code, StringComparer.Ordinal)).ToList())
@@ -204,7 +225,7 @@ public sealed partial class FlightCommander
         }
         // The card's subject is the issue, not flight/<code>: the code is free again and a later flight may take it.
         state.RaiseCard(CardBin.Handled, WithdrawnKind, $"{flight.Item.Noun}", $"{flight.Code} withdrawn by {who}: {LegCommander.OneLine(why)}",
-            $"{(flight.Title is { } title ? $"{title} ({flight.Item.Display})" : flight.Item.Noun)}: {who} withdrew {flight.Code} as a mistake that did no work. Why: {why}{originNote}{(labelNote is null ? "" : $"; {labelNote}")}");
+            $"{(flight.Title is { } title ? $"{title} ({flight.Item.Display})" : flight.Item.Noun)}: {who} withdrew {flight.Code} as a mistake that did no work. Why: {why}{originNote}{(labelNote is null ? "" : $"; {labelNote}")}{cardsRanTo}");
         return flight.Code;
     }
 
