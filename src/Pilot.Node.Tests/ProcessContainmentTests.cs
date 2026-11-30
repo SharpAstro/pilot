@@ -62,7 +62,7 @@ public sealed class ProcessContainmentTests
             var contained = ContainedProcess.Contain(Process.GetProcessById(process.Id), ProcessContainment.LimitsFor(JobPriority.BelowNormal));
             contained.Report.Of(ContainedLimit.DiesWithParent)!.Status.ShouldBe(LimitStatus.Applied);
             contained.Dispose();
-            await process.WaitForExitAsync(Ct).WaitAsync(TimeSpan.FromSeconds(60), Ct);
+            await process.WaitForExitAsync(Ct).WaitAsync(TimeSpan.FromSeconds(60), Ct); // budget: a real pwsh sleeper ended by the job's kill on a loaded machine
         }
         finally
         {
