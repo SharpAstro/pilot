@@ -864,4 +864,67 @@ public sealed class DiskSweepTests : IDisposable
         var open = DiskCards().Single(c => c.State == CardState.Open);
         open.Id.ShouldNotBe(id);
     }
+
+    private sealed class EventSink(List<NodeEvent> events) : INodeEventSink
+    {
+        public int Capacity => 1024;
+
+        public bool TryWrite(byte[] message)
+        {
+            lock (events)
+            {
+                events.Add(System.Text.Json.JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent)!);
+            }
+            return true;
+        }
+
+        public void Overflowed()
+        {
+        }
+    }
+
+    [Fact]
+    public async Task TheReopenIsOneCardEventCarryingTheNewTextAndTheWords()
+    {
+        var (sweep, set) = HoverSweep();
+        await Sweep(sweep, set, 12.6);
+        await Sweep(sweep, set, 15.5);
+        var events = new List<NodeEvent>();
+        using var subscription = _state.Subscribe(_state.Seq, _state.Stream, new EventSink(events));
+        await Sweep(sweep, set, 13.7);
+        var changed = events.OfType<CardChangedEvent>().Where(e => e.Card.Kind == DiskSweep.DiskLowKind).ShouldHaveSingleItem();
+        changed.Card.State.ShouldBe(CardState.Open);
+        changed.Card.Title.ShouldContain("13.7 GB");
+        changed.Card.Detail.ShouldNotBeNull().ShouldContain("the same shortage");
+    }
+
+    [Fact]
+    public async Task ADismissalMadeBeforeTheStableCauseStillHoldsForTheDay()
+    {
+        var (sweep, set) = HoverSweep();
+        // As the earlier release raised it: no cause, the free size in the title, so its dismissal was kept by that title.
+        var old = _state.RaiseCard(CardBin.ForYou, DiskSweep.DiskLowKind, "C:", "Drive C: has 12.9 GB free, below the 14.0 GB alert");
+        _state.CloseCard(old.Id, "dismissed", "gui").ShouldBeTrue();
+        await Sweep(sweep, set, 12.6);
+        DiskCards().ShouldHaveSingleItem().State.ShouldBe(CardState.Closed);
+        _time.Advance(TimeSpan.FromHours(25));
+        await Sweep(sweep, set, 12.6);
+        DiskCards().Count(c => c.State == CardState.Open).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task TheReopenWindowIsItsOwnKnobNotTheDismissalHold()
+    {
+        var free = Gb(12.6);
+        var sweep = new DiskSweep(Jobs, Temp, _state, _time) { DiskAlertGb = () => 14, FreeSpace = _ => (free, 476L << 30, "C:"), Repos = () => [Repo], ReopenWithin = TimeSpan.FromHours(2) };
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+        var id = DiskCards().Single().Id;
+        free = Gb(15.5);
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+        // Past the reopen window but well inside the dismissal hold: a fresh card, not the old one.
+        _time.Advance(TimeSpan.FromHours(3));
+        free = Gb(13.7);
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+        DiskCards().Single(c => c.State == CardState.Open).Id.ShouldNotBe(id);
+    }
 }

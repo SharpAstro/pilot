@@ -679,6 +679,32 @@ public sealed partial class NodeState
         }
     }
 
+    /// <summary>
+    /// Opens the closed card <paramref name="id"/> again as what its thing is now (new title, detail, choices and summary, with <paramref name="who"/>'s words
+    /// on it) in ONE <see cref="CardChangedEvent"/>, so no client sees it open with the old text or updated without its words (pilot #1540, R1.1).
+    /// No card it closed opens with it. False when the card is not closed.
+    /// </summary>
+    internal bool ReopenCardAs(string id, string title, string detail, IReadOnlyList<CardChoice> choices, string? summary, string who, string wordsTitle, string wordsSaid)
+    {
+        lock (_gate)
+        {
+            if (!_cards.TryGetValue(id, out var card) || card.State != CardState.Closed)
+            {
+                return false;
+            }
+            var merged = WithRungWords(detail, who, wordsTitle, wordsSaid);
+            var next = card with
+            {
+                State = CardState.Open, Outcome = null, ClosedBy = null, ClosedAt = null, Answering = null,
+                Title = title, Detail = merged, Choices = Available(choices, card.Kind),
+            };
+            next = next with { Summary = CardSummaries.Resolve(summary, merged, next.Kind, next.Subject, next.Title, next.Choices) };
+            next = next with { Commits = CommitsOf(next, next.Link) };
+            Publish(new CardChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Card = next });
+            return true;
+        }
+    }
+
     // Unwinds the cascade the close of `closed` ran, a chain as the close does: each card it closed opens, then those that closed with that one.
     // A card opens once (only a closed one is read), so a cycle ends.
     private void ReopenCardsAbout(CardRow closed, DateTimeOffset now)
