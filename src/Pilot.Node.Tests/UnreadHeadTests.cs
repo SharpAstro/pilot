@@ -271,24 +271,37 @@ public sealed class UnreadHeadTests : ReviewTestsBase
     {
         var (flight, _) = await ReviewedWithChanges("1479");
         CommitInPlane(flight, "missed.txt");
-        _workers.Fail = new FlightException("claude --bg did not start: folder not trusted");
+        // A commander whose git refuses the push, as a remote that rejects it: the refusal is the sweep's miss.
+        var refusing = new PushRefusingGit(_git) { Refuse = "! [remote rejected] (hook declined)" };
+        var legs = new LegCommander(_state, _workers, new FakeChecks(), _github, refusing, new Planes(refusing), _flights,
+            new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1"), _clock)
+        { SelfFinishGrace = TimeSpan.FromMilliseconds(1), Models = new RoleModels(new NodeSettings()) };
+        bool Rung() => Open().Any(c => c.Kind == LegCommander.NextStepKind && c.Title == $"{flight.Code} could not start its reviewer at its new head");
 
         // The first refusal is noted and rings nothing.
-        await _legs.AdvanceAllAsync(Ct);
-        Open().ShouldNotContain(c => c.Kind == LegCommander.NextStepKind);
+        await legs.AdvanceAllAsync(Ct);
+        Rung().ShouldBeFalse();
 
         // The stop drops the noted miss; the sweeps under it try nothing.
         _state.PutFlight(F(flight.Code) with { Ci = new FlightCi { CappedWhy = "4.8 runner-hours, past the budget of 4" } });
-        await _legs.AdvanceAllAsync(Ct);
+        await legs.AdvanceAllAsync(Ct);
 
         // The stop lifts: this refusal is a first miss again (no card); had the old miss stayed, it would be the second and ring.
         _state.PutFlight(F(flight.Code) with { Ci = new FlightCi() });
-        await _legs.AdvanceAllAsync(Ct);
-        Open().ShouldNotContain(c => c.Kind == LegCommander.NextStepKind);
+        await legs.AdvanceAllAsync(Ct);
+        Rung().ShouldBeFalse();
 
         // A second refusal in a row rings, so the miss is counted afresh rather than lost.
-        await _legs.AdvanceAllAsync(Ct);
-        Open().ShouldContain(c => c.Kind == LegCommander.NextStepKind && c.Title == $"{flight.Code} could not start its reviewer at its new head");
+        await legs.AdvanceAllAsync(Ct);
+        Rung().ShouldBeTrue();
+    }
+
+    private sealed class PushRefusingGit(IGit inner) : IGit
+    {
+        public string? Refuse { get; init; }
+
+        public Task<GitRun> RunAsync(IReadOnlyList<string> args, string cwd, CancellationToken cancellationToken) =>
+            Refuse is { } refused && args.Count > 0 && args[0] == "push" ? Task.FromResult(new GitRun(1, "", refused)) : inner.RunAsync(args, cwd, cancellationToken);
     }
 
     [Fact]
