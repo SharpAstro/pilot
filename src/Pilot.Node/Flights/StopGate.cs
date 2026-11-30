@@ -8,7 +8,13 @@ namespace Pilot.Node.Flights;
 /// <summary>
 /// The node's answer to a Stop hook: a session ending its turn in a flight's plane with files not committed there is
 /// told to commit them, or delete them if they are scratch, and carries on, once per turn; a second stop is let through and rings, so a
-/// session that will not commit cannot loop. The files are charged to the flying leg's own worker: another session of the plane (a Done leg's) stopping while the flying leg has a live worker or a queued or running job is let through with no nudge and no ring (#1392). The ring offers 'Tell it to commit', and 'Tell it to delete them' too when every file is untracked. Nothing is left behind starts here, before a leg finishes or a flight lands.
+/// session that will not commit cannot loop.
+/// The files are charged to the flying leg's own worker: another session of the plane (a Done leg's) stopping while the flying
+/// leg has a live worker or a queued or running job is let through with no nudge and no ring (#1392).
+/// The flying leg's own worker or ticker stopping while a job of that leg is live is let through too, and an open card is left
+/// as it is, even when the plane is clean, until the next stop after the job ends (#1533).
+/// The ring offers 'Tell it to commit', and 'Tell it to delete them' too when every file is untracked.
+/// Nothing is left behind starts here, before a leg finishes or a flight lands.
 /// </summary>
 /// <remarks>
 /// Only a plane the node flies counts: Claude Code makes its own worktrees under <c>.claude/worktrees</c> too, and a
@@ -40,6 +46,14 @@ public sealed class StopGate(NodeState state, Planes planes)
         // The files are charged to the flying leg's worker. A session that is not it (a Done leg's worker, a redone leg's old one)
         // stopping while that leg's work is live is not told to commit it, and rings nothing: the work is in progress (#1392).
         if (IsBystander(flight, sessionId))
+        {
+            return null;
+        }
+
+        // The flying leg's own worker or ticker stopping while a job of that leg is queued or running: the dirty plane is that job's
+        // edit in progress (a mutation test, say), and the job's end wakes the session. No nudge, no card, and an open card is neither
+        // closed nor rung again; the next stop after the job ends is checked as before (#1533).
+        if (IsOwnerOfLiveWork(flight, sessionId))
         {
             return null;
         }
@@ -84,21 +98,44 @@ public sealed class StopGate(NodeState state, Planes planes)
     /// </summary>
     private bool IsBystander(FlightRow flight, string sessionId)
     {
-        var leg = state.Legs(flight.Code).FirstOrDefault(l => l.State == LegState.Flying);
-        var row = state.Sessions().FirstOrDefault(s => s.SessionId == sessionId || s.Id == sessionId
-            || (s.EarlierSessionIds?.Contains(sessionId, StringComparer.Ordinal) ?? false));
-        if (leg is null || row is null)
+        if (Lookup(flight, sessionId) is not var (leg, row, current))
         {
             return false;
         }
-        var current = new[] { leg.WorkerJob, leg.TickerJob }.Where(j => !string.IsNullOrEmpty(j)).ToArray();
         if (current.Contains(row.Id, StringComparer.Ordinal))
         {
             return false;
         }
         var liveWorker = state.Sessions().Any(s => s.State is SessionState.Working or SessionState.Waiting or SessionState.Idle
             && s.Id != row.Id && current.Contains(s.Id, StringComparer.Ordinal));
-        return liveWorker || state.Jobs().Any(j => j.Flight == flight.Code && j.Leg == leg.Name && j.State is JobState.Queued or JobState.Running);
+        return liveWorker || HasLiveJob(state, flight.Code, leg.Name);
+    }
+
+    /// <summary>Whether a job of this leg is queued or running: the one test for 'this leg has live work' (#1392, #1533).</summary>
+    internal static bool HasLiveJob(NodeState state, string flight, string leg) =>
+        state.Jobs().Any(j => j.Flight == flight && j.Leg == leg && j.State is JobState.Queued or JobState.Running);
+
+    /// <summary>Whether the session is the flying leg's current worker or ticker and a job of that leg is live (#1533).</summary>
+    private bool IsOwnerOfLiveWork(FlightRow flight, string sessionId)
+    {
+        return Lookup(flight, sessionId) is var (leg, row, current)
+            && current.Contains(row.Id, StringComparer.Ordinal) && HasLiveJob(state, flight.Code, leg.Name);
+    }
+
+    /// <summary>
+    /// The flying leg, the session's row and the leg's current worker and ticker ids, or null when the plane has no flying leg or the
+    /// node has no row for the session: the one lookup behind <see cref="IsBystander"/> and <see cref="IsOwnerOfLiveWork"/>.
+    /// </summary>
+    private (LegRow Leg, SessionRow Row, string[] Current)? Lookup(FlightRow flight, string sessionId)
+    {
+        var leg = state.Legs(flight.Code).FirstOrDefault(l => l.State == LegState.Flying);
+        var row = state.Sessions().FirstOrDefault(s => s.SessionId == sessionId || s.Id == sessionId
+            || (s.EarlierSessionIds?.Contains(sessionId, StringComparer.Ordinal) ?? false));
+        if (leg is null || row is null)
+        {
+            return null;
+        }
+        return (leg, row, new[] { leg.WorkerJob, leg.TickerJob }.Where(j => !string.IsNullOrEmpty(j)).Select(j => j!).ToArray());
     }
 
     /// <summary>
