@@ -301,17 +301,13 @@ public static class NodeCommandLine
         try
         {
             using var process = System.Diagnostics.Process.GetProcessById(pid);
-            using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            budget.CancelAfter(AfterBudget);
-            await process.WaitForExitAsync(budget.Token);
+            // The predecessor is not this node's child: it is waited for, never ended. Still running after the budget: the lock says so,
+            // and this node exits with who holds it.
+            await Flights.ProcessContainment.WaitForExitAsync(process, AfterBudget, TimeProvider.System, cancellationToken, killTree: false);
         }
         catch (ArgumentException)
         {
             // gone already
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            // Still running after the budget: the lock says so, and this node exits with who holds it.
         }
     }
 }

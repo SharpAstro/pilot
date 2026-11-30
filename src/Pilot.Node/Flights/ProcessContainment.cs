@@ -93,6 +93,56 @@ internal static class ProcessContainment
     public static Task WaitForExitAsync(Process process, CancellationToken cancellationToken) =>
         OperatingSystem.IsWindows() ? WaitOnHandleAsync(process, cancellationToken) : SharedExit(process).WaitAsync(cancellationToken);
 
+    /// <summary>
+    /// The shared bounded wait for a child's exit (#1516): <see cref="WaitForExitAsync(Process, CancellationToken)"/> (so safe beside ContainedProcess's own exit
+    /// watchers, for a contained child and a plain Process alike) with a deadline of its own, timed by <paramref name="time"/>, as well as the caller's token.
+    /// True when the process exited in time. False when <paramref name="max"/> passed first: the whole tree is killed then (unless <paramref name="killTree"/> is false,
+    /// for a process that is not this node's child to end, such as a predecessor node) and the caller says what the timeout means. When the caller's token is cancelled
+    /// the tree is killed the same way and <see cref="OperationCanceledException"/> is thrown. Never a TimeoutException.
+    /// </summary>
+    public static Task<bool> WaitForExitAsync(Process process, TimeSpan max, TimeProvider time, CancellationToken cancellationToken, bool killTree = true) =>
+        WaitBoundedAsync(token => WaitForExitAsync(process, token), killTree ? () => KillTree(process) : static () => { }, max, time, cancellationToken);
+
+    /// <summary>The core of the bounded wait over a seam: an exit wait and a kill action. See <see cref="WaitForExitAsync(Process, TimeSpan, TimeProvider, CancellationToken, bool)"/>.</summary>
+    public static async Task<bool> WaitBoundedAsync(Func<CancellationToken, Task> waitForExit, Action kill, TimeSpan max, TimeProvider time, CancellationToken cancellationToken)
+    {
+        // The wait itself is cancelled once this returns, so a timed-out wait leaves no handle registration behind.
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        try
+        {
+            await waitForExit(stop.Token).WaitAsync(max, time, cancellationToken);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            kill();
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+            kill();
+            throw;
+        }
+        finally
+        {
+            await stop.CancelAsync();
+        }
+    }
+
+    /// <summary>Ends a process and what it started; false when it was already gone.</summary>
+    public static bool KillTree(Process process)
+    {
+        try
+        {
+            process.Kill(entireProcessTree: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+        {
+            return false; // already gone
+        }
+    }
+
     // One exit wait per Process off Windows. Lazy, so a Process two threads add at once still starts only the winner's WaitForExitAsync.
     private static readonly ConditionalWeakTable<Process, Lazy<Task>> Exits = new();
 

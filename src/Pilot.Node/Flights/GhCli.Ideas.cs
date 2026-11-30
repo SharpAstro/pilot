@@ -362,7 +362,10 @@ public sealed partial class GhCli
             process.StandardInput.Close();
         }
         await read;
-        await process.WaitForExitAsync(budget.Token);
+        if (!await ProcessContainment.WaitForExitAsync(process, TimeSpan.FromMinutes(5), TimeProvider.System, cancellationToken))
+        {
+            throw new OperationCanceledException(budget.Token);
+        }
         var said = await error;
         NodeTraffic.Shared.GhBudget.Saw(args, process.ExitCode, said);
         return (process.ExitCode, output.ToArray(), said);

@@ -267,7 +267,10 @@ public sealed class GhReleaseFeed(string repo, string gh = "gh", UpdateChannel c
                         // Bytes, not text: the zip goes from gh's stdout to the file untouched.
                         await process.StandardOutput.BaseStream.CopyToAsync(output, timeout.Token).ConfigureAwait(false);
                     }
-                    await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+                    if (!await Flights.ProcessContainment.WaitForExitAsync(process, TimeSpan.FromMinutes(10), TimeProvider.System, cancellationToken).ConfigureAwait(false))
+                    {
+                        throw new OperationCanceledException(timeout.Token);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -415,7 +418,10 @@ public sealed class GhReleaseFeed(string repo, string gh = "gh", UpdateChannel c
             var error = process.StandardError.ReadToEndAsync(timeout.Token);
             try
             {
-                await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+                if (!await Flights.ProcessContainment.WaitForExitAsync(process, budget, TimeProvider.System, cancellationToken).ConfigureAwait(false))
+                {
+                    throw new OperationCanceledException(timeout.Token);
+                }
                 return (process.ExitCode, await output.ConfigureAwait(false), await error.ConfigureAwait(false));
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
