@@ -41,6 +41,27 @@ public sealed class PriorityReadCacheTests
         reader.Calls.ShouldBe(3, "another repo has its own read");
     }
 
+    /// <summary>
+    /// The node's read is kept across repo watch passes, not only within one (#1503): at 90 s against a 3-minute pass every pass read every
+    /// repo's priorities again. Three passes on the watch's default interval read once.
+    /// </summary>
+    [Fact]
+    public async Task TheNodesReadServesThreeRepoWatchPasses()
+    {
+        GhCli.PriorityFresh.ShouldBe(RepoWatch.DefaultInterval * 3);
+        var cache = new PriorityReadCache(GhCli.PriorityFresh);
+        var reader = new Reader();
+
+        for (var pass = 0; pass < 3; pass++)
+        {
+            await cache.GetAsync("r", T0 + RepoWatch.DefaultInterval * pass, reader.Read);
+            await cache.GetAsync("r", T0 + RepoWatch.DefaultInterval * pass + TimeSpan.FromSeconds(20), reader.Read);
+        }
+        reader.Calls.ShouldBe(1);
+        await cache.GetAsync("r", T0 + RepoWatch.DefaultInterval * 3, reader.Read);
+        reader.Calls.ShouldBe(2);
+    }
+
     [Fact]
     public async Task APrioritySetDropsTheKeptReadSoTheNextAskReads()
     {

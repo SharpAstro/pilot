@@ -29,6 +29,10 @@ hand PR, and a command only the person may give takes its `why` (say whose brief
    flight codes, and `ran [0-9]{6,} ms` for a command that ran for minutes.
 5. A PR's place in a merge queue only through the merge-queue skill (`mq.sh status <pr>`), never `gh pr view`.
 
+A wait of your own between sweeps (a PR landing, a job ending) reads over REST: `gh api repos/<owner>/<repo>/pulls/<n>` for
+merged or closed, its head's `check-runs` for a failure, the node's job log for a job. Not `mq.sh` or `gh pr checks` every
+minute: those are GraphQL, and every node and session spends the account's one GraphQL hour (#1503; it ran out on 2026-11-30).
+
 ## Unblocking
 
 Decide each one from the facts, not from the card's wording.
