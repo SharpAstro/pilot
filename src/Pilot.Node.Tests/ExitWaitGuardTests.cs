@@ -57,8 +57,8 @@ public sealed class ExitWaitGuardTests
         ProcessWaits("await p." + Wait + "(@\"a, \"\"b\"\", c\");").ToArray().ShouldBe([1]);
         ProcessWaits("await p." + Wait + "(\"\"\"a, b\"\"\", ',');").ShouldBeEmpty();
         ProcessWaits("await host." + Wait + "(pid, '\"', ct);").ShouldBeEmpty();
-        // These four differ between the fixed scan and a plain-string-only one (PIL1516:R2.1, R2.2): the old scan counted a second argument or read to the end of the source.
-        ProcessWaits("await p." + Wait + "(@\"C:\\dir\\\", ct);").ShouldBeEmpty();
+        // These four differ between the fixed scan and a plain-string-only one (PIL1516:R2.1, R2.2, R3.1): the old scan read a verbatim string's closing quote after a backslash as escaped, so it ran to the end of the source (the call was never found) or counted a second argument.
+        ProcessWaits("await p." + Wait + "(@\"C:\\dir\\\");").ToArray().ShouldBe([1]);
         ProcessWaits("await p." + Wait + "(\"\"\"a \" , b\"\"\");").ToArray().ShouldBe([1]);
         ProcessWaits("await p." + Wait + "('\"');").ToArray().ShouldBe([1]);
         ProcessWaits("await p." + Wait + "(@\"\"\"a\");").ToArray().ShouldBe([1]);
