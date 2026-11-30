@@ -25,7 +25,10 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     private RepoStatus[]? _latest;
     private CancellationToken _stopping;
 
-    public TimeSpan Interval { get; init; } = TimeSpan.FromMinutes(3);
+    /// <summary>How often a pass reads every repo, unless the GitHub budget stretches it; what <see cref="GhCli.PriorityFresh"/> is set against.</summary>
+    public static readonly TimeSpan DefaultInterval = TimeSpan.FromMinutes(3);
+
+    public TimeSpan Interval { get; init; } = DefaultInterval;
 
     /// <summary>This node's code, whose label a look sweeps off issues it does not fly; empty sweeps nothing.</summary>
     public string Machine { get; init; } = "";

@@ -5,7 +5,7 @@ namespace Pilot.Node.Flights;
 
 /// <summary>
 /// A repo's read of its open issues' priorities, kept for <see cref="Fresh"/> (#1403): the repo watch reads the open issues twice a pass,
-/// each wanting the priorities, and one read serves both. A priority set through the node drops the repo's read, so it never shows the old
+/// each wanting the priorities, and one read serves both and the passes after it while it is fresh (GhCli.PriorityFresh). A priority set through the node drops the repo's read, so it never shows the old
 /// level; a read that was not whole (failed, held, unparsable), or that began before a drop, is not kept.
 /// </summary>
 internal sealed class PriorityReadCache(TimeSpan fresh)
