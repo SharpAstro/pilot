@@ -251,6 +251,7 @@ public sealed class FixerHoldTests : PrFixTestsBase
         var card = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixerWorkHeldKind).ShouldHaveSingleItem();
         card.Detail.ShouldNotBeNull().ShouldContain(FixWorktree);
         card.Detail.ShouldContain("1 file not committed (half.txt)");
+        card.Choices.Select(c => (c.Label, c.Verb)).ShouldBe([(PrReviews.KeepPatchLabel, Verbs.KeepFixPatch)]);
         File.Exists(Path.Combine(FixWorktree, "half.txt")).ShouldBeTrue();
     }
 
