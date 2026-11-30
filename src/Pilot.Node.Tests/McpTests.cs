@@ -466,6 +466,74 @@ public sealed class McpTests : IAsyncLifetime
         children.Disposed(2).ShouldBeTrue();
     }
 
+    /// <summary>A hand-over child whose replies the test gives: what the server wrote to it is read from <see cref="ToChild"/>, a reply fed into <see cref="FromChild"/>.</summary>
+    private sealed class HeldChild
+    {
+        public FedReader ToChild { get; } = new();
+
+        public FedReader FromChild { get; } = new();
+
+        public bool Disposed => Volatile.Read(ref _disposed);
+
+        private bool _disposed;
+
+        public McpChild Start(string[] args) => new(new FeedWriter(ToChild), FromChild, () => { Volatile.Write(ref _disposed, true); ToChild.Dispose(); });
+    }
+
+    /// <summary>
+    /// An update while the current child still runs a call is not swapped to until that call is answered. The swap drained the
+    /// old child for 3 s and disposed it, so a call still waiting out a node restart or running a long command was never answered
+    /// (DE1, 2026-12-01: a review-pr sent across the 02:39 update; the client gave up after 1,800 s). The reply reaches the client,
+    /// then the session moves to the newest server.
+    /// </summary>
+    [Fact]
+    public async Task AnUpdateWaitsForTheRepliesTheCurrentChildStillOwes()
+    {
+        var held = new HeldChild();
+        var later = new TrackedChildren(_node.Folder, _node.SocketPath);
+        var starts = 0;
+        McpChild Start(string[] args) => Interlocked.Increment(ref starts) == 1 ? held.Start(args) : later.Start(args);
+        var version = McpServer.Running;
+        var input = new FedReader();
+        var output = new LineWriter();
+        var server = new McpServer(_node.Folder, node: null, socket: _node.SocketPath,
+            installed: _ => Task.FromResult<string?>(Volatile.Read(ref version)), watch: TimeSpan.FromMilliseconds(20), log: new StringWriter(), startChild: Start);
+        var running = server.RunAsync(input, output, Ct);
+
+        input.Feed(Initialize);
+        (await output.NextAsync()).GetProperty("id").GetInt32().ShouldBe(1);
+
+        // The first update hands the session to the held child: it is sent the client's initialize, answers it, and is told initialized.
+        Volatile.Write(ref version, "91.0.0");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("\"initialize\"");
+        held.FromChild.Feed("""{"jsonrpc":"2.0","id":1,"result":{}}""");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("notifications/initialized");
+        (await output.NextAsync()).GetProperty("method").GetString().ShouldBe("notifications/tools/list_changed");
+
+        // A call goes to it and is not answered yet; a newer binary lands meanwhile, and fifteen looks on the 20 ms timer pass.
+        input.Feed("""{"jsonrpc":"2.0","id":20,"method":"ping"}""");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("\"id\":20");
+        Volatile.Write(ref version, "92.0.0");
+        await Task.Delay(300, Ct);
+        (Volatile.Read(ref starts), held.Disposed).ShouldBe((1, false));
+
+        // Its reply reaches the client, and only then the session moves on to the newest server.
+        held.FromChild.Feed("""{"jsonrpc":"2.0","id":20,"result":{}}""");
+        (await output.NextAsync()).GetProperty("id").GetInt32().ShouldBe(20);
+        (await output.NextAsync()).GetProperty("method").GetString().ShouldBe("notifications/tools/list_changed");
+        later.Started.ShouldBe(1);
+        for (var i = 0; i < 300 && !held.Disposed; i++)
+        {
+            await Task.Delay(10, Ct);
+        }
+        held.Disposed.ShouldBeTrue();
+        input.Feed("""{"jsonrpc":"2.0","id":21,"method":"ping"}""");
+        (await output.NextAsync()).GetProperty("id").GetInt32().ShouldBe(21);
+
+        input.Dispose();
+        await running.WaitAsync(TimeSpan.FromSeconds(25), Ct);
+    }
+
     [Fact]
     public async Task AServerStartedAsAHandOverChildNeverStartsAChildWhateverTheInstalledVersion()
     {

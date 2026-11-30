@@ -100,12 +100,20 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
     private static readonly TimeSpan InitializeWait = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan DrainWait = TimeSpan.FromSeconds(3);
 
+    /// <summary>
+    /// How long a reply the current child owes holds a swap back. A swap waits until the child owes none, as a call it is still
+    /// running would otherwise outlast <see cref="DrainWait"/> and be dropped with the child; past this it swaps all the same, so one
+    /// call that never answers cannot keep a session on an old binary for good.
+    /// </summary>
+    private static readonly TimeSpan OwedLimit = TimeSpan.FromHours(1);
+
     /// <summary>A hand-over child: its stdio ends, its pending requests, and the version it runs.</summary>
     private sealed class Link(McpChild child, string version)
     {
         public McpChild Child { get; } = child;
         public string Version { get; } = version;
-        public HashSet<string> Pending { get; } = [];
+        /// <summary>The requests sent to it that it has not answered yet, by id, with when each was sent.</summary>
+        public Dictionary<string, DateTime> Pending { get; } = [];
         public Task<string?> Reading { get; set; } = Task.FromResult<string?>(null);
     }
 
@@ -159,7 +167,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
                         {
                             if (Ids(line) is { Id: { } id, HasMethod: true })
                             {
-                                link.Pending.Add(id);
+                                link.Pending[id] = DateTime.UtcNow;
                             }
                             await link.Child.Input.WriteLineAsync(line);
                             await link.Child.Input.FlushAsync(cancellationToken);
@@ -179,7 +187,11 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
                     await PassOnAsync(link, line, output, cancellationToken);
                     link.Reading = link.Child.Output.ReadLineAsync(cancellationToken).AsTask();
                 }
-                if (!isChild && await ReplacedAsync(source, link?.Version ?? Running, cancellationToken) is { } now && now != _failed)
+                // Not while the child owes a reply: the swap drains it for DrainWait only, then disposes it, and a call still waiting out
+                // a node restart or running a long command was dropped, its caller left hanging until its own MCP timeout (DE1,
+                // 2026-12-01: a review-pr sent across the 02:39 update was answered by the node in 13.7 s and never by this server; the
+                // client gave up after 1,800 s). The look after the last reply swaps.
+                if (!isChild && !Owes(link) && await ReplacedAsync(source, link?.Version ?? Running, cancellationToken) is { } now && now != _failed)
                 {
                     if (await SwapAsync(now, link, output, cancellationToken) is { } swapped)
                     {
@@ -200,6 +212,9 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
     }
 
     private void Say(string message) => (log ?? Console.Error).WriteLine($"pilot mcp: {message}");
+
+    /// <summary>Whether the current child owes a reply sent less than <see cref="OwedLimit"/> ago, which holds a swap back.</summary>
+    private static bool Owes(Link? link) => link is { Pending.Count: > 0 } && link.Pending.Values.Max() > DateTime.UtcNow - OwedLimit;
 
     /// <summary>Writes a line of a child's to the client, and settles the request it answers.</summary>
     private async Task PassOnAsync(Link link, string line, TextWriter output, CancellationToken cancellationToken)
