@@ -843,7 +843,6 @@ public static partial class NodeApp
         builder.Services.AddSingleton<ISessionDelivery>(services => new ClaudeCliDelivery(
             services.GetRequiredService<IClaudeAgents>(), relayFolder, services.GetRequiredService<SessionTrackerOptions>().Profile) { RosterFile = SessionRoster.FileIn(options.DataFolder) });
         AddSessionMessenger(builder, logWriter);
-        builder.Services.AddHostedService(services => new Pilot.Node.Sessions.ResumeDrain(services.GetRequiredService<SessionMessenger>()));
     }
 
     /// <summary>The relay's throwaway session runs in this folder of the node's own, as v1's runs in its state folder.</summary>

@@ -31,5 +31,7 @@ public static partial class NodeApp
             Watchers = new SessionWatchers(OsProcessTable.Instance),
             Streams = () => services.GetRequiredService<Watchtower>(),
         });
+        // The node's stop waits for the resumes in flight, so a handover does not cut one in half (PIL1543).
+        builder.Services.AddHostedService(services => new Pilot.Node.Sessions.ResumeDrain(services.GetRequiredService<SessionMessenger>()));
     }
 }
