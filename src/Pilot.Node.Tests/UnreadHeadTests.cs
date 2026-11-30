@@ -264,6 +264,33 @@ public sealed class UnreadHeadTests : ReviewTestsBase
         return F(flight.Code);
     }
 
+    /// <summary>PIL1478 (R1.1): the one miss noted before a CI budget stop is dropped by the stop, so the first refusal after it lifts is a first miss again and rings nothing.</summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task UnreadHeadMissNotedBeforeACiBudgetStopIsDroppedSoTheFirstRefusalAfterItLiftsRingsNothing()
+    {
+        var (flight, _) = await ReviewedWithChanges("1479");
+        CommitInPlane(flight, "missed.txt");
+        _workers.Fail = new FlightException("claude --bg did not start: folder not trusted");
+
+        // The first refusal is noted and rings nothing.
+        await _legs.AdvanceAllAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.NextStepKind);
+
+        // The stop drops the noted miss; the sweeps under it try nothing.
+        _state.PutFlight(F(flight.Code) with { Ci = new FlightCi { CappedWhy = "4.8 runner-hours, past the budget of 4" } });
+        await _legs.AdvanceAllAsync(Ct);
+
+        // The stop lifts: this refusal is a first miss again (no card); had the old miss stayed, it would be the second and ring.
+        _state.PutFlight(F(flight.Code) with { Ci = new FlightCi() });
+        await _legs.AdvanceAllAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.NextStepKind);
+
+        // A second refusal in a row rings, so the miss is counted afresh rather than lost.
+        await _legs.AdvanceAllAsync(Ct);
+        Open().ShouldContain(c => c.Kind == LegCommander.NextStepKind && c.Title == $"{flight.Code} could not start its reviewer at its new head");
+    }
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task UnreadHeadOfAReviewerThatDidNotStartIsNotRetriedBySweepsAndKeepsItsCard()
