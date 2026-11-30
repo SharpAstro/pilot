@@ -117,18 +117,11 @@ public sealed class ShellCheckRunner : ICheckRunner
         using var contained = ContainedProcess.Start(start, ProcessContainment.LimitsFor(Priority));
         ProcessContainment.Log(Log, $"check `{command}`", contained.Report);
         var process = contained.Process;
-        // Background is off for Idle (it would raise the shell to below normal), and the old job object set the idle class itself, so on
-        // Windows the shell is put to idle here, before it starts what the check runs; its children inherit the class.
-        if (Priority == JobPriority.Idle && OperatingSystem.IsWindows())
+        // Background is off for Idle (it would raise the shell to below normal), and the old job object set the idle class itself: on
+        // Windows the shell is put to idle by a job of its own here, before it starts what the check runs; its children follow.
+        if (Priority == JobPriority.Idle && !ProcessContainment.LimitToIdle(process) && OperatingSystem.IsWindows())
         {
-            try
-            {
-                process.PriorityClass = ProcessPriorityClass.Idle;
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                // Gone already: the wait below sees it end.
-            }
+            Log?.WriteLine(ProcessContainment.Line($"check `{command}`", "idle priority: not applied"));
         }
         var lines = new Queue<string>();
         void Keep(string? line)

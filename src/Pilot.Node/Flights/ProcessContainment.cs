@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Node.Lib.Processes;
 
 namespace Pilot.Node.Flights;
@@ -41,4 +43,70 @@ internal static class ProcessContainment
             log.WriteLine(line);
         }
     }
+
+    /// <summary>
+    /// Puts a running process and what it starts to the idle class on Windows, which ContainedProcess cannot: its Background only goes to
+    /// below normal, and a process cannot lower itself under a job (the node's own job runs its tests at below normal) but a job object
+    /// of its own with a priority limit does it, as the check's old job did. The job is made with no kill limit and its handle let go at
+    /// once: the limit stays with the processes in it. False off Windows, or where the job could not be made (the check then runs at the class it was started with).
+    /// </summary>
+    public static bool LimitToIdle(Process process)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+        var job = CreateJobObjectW(0, null);
+        if (job == 0)
+        {
+            return false;
+        }
+        try
+        {
+            var limits = new BasicLimits { LimitFlags = LimitPriorityClass, PriorityClass = JobPriority.Idle.WindowsClass() };
+            return SetInformationJobObject(job, BasicLimitInformation, ref limits, (uint)Marshal.SizeOf<BasicLimits>())
+                && AssignProcessToJobObject(job, process.Handle);
+        }
+        catch (InvalidOperationException)
+        {
+            return false; // ended already
+        }
+        finally
+        {
+            CloseHandle(job);
+        }
+    }
+
+    private const uint LimitPriorityClass = 0x20;
+    private const int BasicLimitInformation = 2;
+
+    // JOBOBJECT_BASIC_LIMIT_INFORMATION
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BasicLimits
+    {
+        public long PerProcessUserTimeLimit;
+        public long PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public nuint MinimumWorkingSetSize;
+        public nuint MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public nuint Affinity;
+        public uint PriorityClass;
+        public uint SchedulingClass;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern nint CreateJobObjectW(nint attributes, string? name);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetInformationJobObject(nint job, int infoClass, ref BasicLimits info, uint length);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AssignProcessToJobObject(nint job, nint process);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(nint handle);
 }
