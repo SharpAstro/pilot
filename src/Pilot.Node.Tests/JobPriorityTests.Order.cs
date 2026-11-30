@@ -10,6 +10,8 @@ public sealed partial class JobPriorityTests
 {
     private double? _cpu = 5;
 
+    private int _handed;
+
     private static readonly TimeSpan Eight = TimeSpan.FromHours(8);
 
     /// <summary>A flight whose repo has the Priority field, at <paramref name="level"/> (null is unset), with a session of the same name flying it.</summary>
@@ -36,9 +38,12 @@ public sealed partial class JobPriorityTests
     {
         // A second apart, so first come is a strict order whatever the ids sort as.
         clock.Advance(TimeSpan.FromSeconds(1));
+        // A command of its own each time: the same owner queuing the same command in the same folder while the first still waits
+        // is coalesced (PIL1396), and these tests are about the order of distinct jobs, not about a burst replacing itself.
+        var command = Sleep(30 + _handed++);
         string[] args = alone
-            ? [Verbs.AloneArg, _root, ((long)(timeout ?? TimeSpan.Zero).TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture), Sleep(30)]
-            : [_root, ((long)(timeout ?? TimeSpan.Zero).TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture), Sleep(30)];
+            ? [Verbs.AloneArg, _root, ((long)(timeout ?? TimeSpan.Zero).TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture), command]
+            : [_root, ((long)(timeout ?? TimeSpan.Zero).TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture), command];
         var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = Verbs.SessionTargetPrefix + session, Args = args, Who = "se1-tia1-parser" }).Made!;
         jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == id)));
         return id;
