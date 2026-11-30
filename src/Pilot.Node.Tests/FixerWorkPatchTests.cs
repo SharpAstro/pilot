@@ -130,19 +130,19 @@ public sealed class FixerWorkPatchTests : PrFixTestsBase
     public async Task ASaveLeavesTheFoldersStagedFilesAsItFoundThemAndTheCardSaysHowLongThePatchStays()
     {
         RealGit();
+        PrOrigins.Git(WidgetClone, "worktree", "add", "-q", "--track", "-b", "feature/seven", Other, "origin/feature/seven");
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
-        File.WriteAllText(Path.Combine(FixWorktree, "staged.txt"), "staged\n");
-        PrOrigins.Git(FixWorktree, "add", "staged.txt");
-        File.WriteAllText(Path.Combine(FixWorktree, "half.txt"), "not committed\n");
-        PassedWithNoFixerOnTheRow();
-        var before = PrOrigins.Git(FixWorktree, "diff", "--cached", "--name-only");
+        File.WriteAllText(Path.Combine(Other, "staged.txt"), "staged\n");
+        PrOrigins.Git(Other, "add", "staged.txt");
+        File.WriteAllText(Path.Combine(Other, "half.txt"), "not committed\n");
+        var before = PrOrigins.Git(Other, "diff", "--cached", "--name-only");
         before.ShouldBe("staged.txt");
-        _state.PutPrReview(Row with { FixWorktreeBorrowed = true, FixLeftWorktree = FixWorktree, FixWorktree = null });
+        _state.PutPrReview(Row with { Verdict = "approve", Findings = [], Fixer = null, FixerJob = null, FixWorktree = null, FixWorktreeBorrowed = true, FixLeftWorktree = Other });
 
         var result = await Run(Verbs.KeepFixPatch, "acme/widget#7", "person");
 
         result.Error.ShouldBeNull();
-        PrOrigins.Git(FixWorktree, "diff", "--cached", "--name-only").ShouldBe(before);
+        PrOrigins.Git(Other, "diff", "--cached", "--name-only").ShouldBe(before);
         _state.Cards().Single(c => c.Kind == PrReviews.FixerWorkPatchedKind).Detail.ShouldNotBeNull().ShouldContain("30 days");
     }
 
