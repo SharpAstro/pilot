@@ -21,7 +21,13 @@ internal static class ProcessContainment
 
     /// <summary>The lines to log for the limits that did not hold: one per limit not applied, none when all held.</summary>
     public static IReadOnlyList<string> UnheldLines(string what, ContainmentReport report) =>
-        [.. report.Outcomes.Where(o => o.Status != LimitStatus.Applied).Select(o => $"containment: {what}: {o}")];
+        [.. report.Outcomes.Where(o => !Held(o.Status)).Select(o => Line(what, o.ToString()))];
+
+    /// <summary>Whether a limit's status counts as held.</summary>
+    public static bool Held(LimitStatus status) => status == LimitStatus.Applied;
+
+    /// <summary>The node-log line for one limit that did not hold; <paramref name="outcome"/> is the outcome's own text, such as "memory ceiling: not available (no systemd)".</summary>
+    public static string Line(string what, string outcome) => $"containment: {what}: {outcome}";
 
     /// <summary>Writes <see cref="UnheldLines"/> to the node log.</summary>
     public static void Log(TextWriter? log, string what, ContainmentReport report)

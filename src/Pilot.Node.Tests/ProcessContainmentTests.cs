@@ -30,22 +30,14 @@ public sealed class ProcessContainmentTests
     }
 
     [Fact]
-    public void OnlyTheLimitsThatDidNotHoldAreSaidAndTheNodeLogCarriesThem()
+    public void OnlyAnAppliedLimitCountsAsHeldAndAnUnheldOneIsSaidWithWhatItWas()
     {
-        var report = new ContainmentReport(
-            [
-                new LimitOutcome(ContainedLimit.DiesWithParent, LimitStatus.Applied, null),
-                new LimitOutcome(ContainedLimit.Background, LimitStatus.NotAvailable, "no nice"),
-            ], false, false);
-        var lines = ProcessContainment.UnheldLines("check x", report);
-        lines.Count.ShouldBe(1);
-        lines[0].ShouldStartWith("containment: check x: ");
-        lines[0].ShouldContain("no nice");
-
-        var log = new StringWriter();
-        ProcessContainment.Log(log, "check x", report);
-        log.ToString().ShouldContain("no nice");
-        ProcessContainment.Log(null, "check x", report);
+        // Node.Lib's report types cannot be built outside it; the real report is read in the Slow tests below.
+        ProcessContainment.Held(LimitStatus.Applied).ShouldBeTrue();
+        ProcessContainment.Held(LimitStatus.NotApplied).ShouldBeFalse();
+        ProcessContainment.Held(LimitStatus.NotAvailable).ShouldBeFalse();
+        ProcessContainment.Line("check x", "background: not available (no nice)")
+            .ShouldBe("containment: check x: background: not available (no nice)");
     }
 
     private static Process SpawnSleeper()
