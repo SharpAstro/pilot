@@ -59,7 +59,7 @@ public static class MergeRefusals
     /// <summary>The refusal GitHub's sorted answer comes to (a kind <see cref="MergeAnswers"/> decided, never its words read again).</summary>
     public static MergeRefusal Of(MergeAnswerKind kind) => kind switch
     {
-        // GitHub 5xx or a timeout: asked again.
+        // GitHub 5xx, a timeout, or GitHub's GraphQL internal error: asked again.
         MergeAnswerKind.Transient => Passing,
         MergeAnswerKind.RateLimited => RateLimited,
         // A required check GitHub expects but has not seen: its gate job is created after the builds end, so asked again, rung at the PassingTriesBeforeRing-th try.

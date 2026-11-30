@@ -182,6 +182,28 @@ public sealed class AutopilotMergeRefusalTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
+    public async Task AGraphQlInternalErrorAnswerIsAskedAgainAtTheNextLookAndRingsNothing_1518()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var (flight, _) = await Passed("1518");
+        _github.MergeScript.Enqueue("Something went wrong while executing your query on 2026-11-30T07:40:27Z. Please include `05A6:34A7C4:4603A5F:6D44657:6B0D286A` when reporting this issue.");
+        var checks = Checks();
+
+        await checks.LookAsync(Ct);
+
+        NoRefusalRaised();
+        _github.Merged.ShouldBeEmpty();
+        F(flight.Code).MergeWhenGreen.ShouldNotBeNull();
+
+        await checks.LookAsync(Ct);
+
+        _github.Merged.ShouldHaveSingleItem();
+        NoRefusalRaised();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
     public async Task ABaseBranchModifiedAnswerRetriesByBringingTheBranchUpToDateAndRingsNothing()
     {
         NodeAdvances();
