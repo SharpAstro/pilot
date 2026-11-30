@@ -438,7 +438,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
                 }
                 return InvestigationStart.Bound;
             }
-            if (gate.HoldBecause($"investigate {key}", models.StartLimit, models.WeekLimit, GateKind, target, $"An investigator of {key} waits to start") is { } heldBy)
+            if (gate.HoldBecause($"investigate {key}", models.StartLimit, models.WeekLimit, GateKind, target, $"An investigator of {key} waits to start", model: models.Model(RoleModels.Investigator)) is { } heldBy)
             {
                 Log?.Invoke($"investigator: {trigger} on {key} held ({heldBy.Say})");
                 return InvestigationStart.Held;

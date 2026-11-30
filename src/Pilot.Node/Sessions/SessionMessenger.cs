@@ -52,6 +52,8 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             if (value is not null)
             {
                 value.LimitEnded += OnLimitEnded;
+                // A model's cap ending delivers the says it held; one the account limit still holds is held again by DoAsync.
+                value.CapEnded += _ => OnLimitEnded();
             }
         }
     }
@@ -133,7 +135,25 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
     private bool TryHold(CommandRequest command, bool compact, out CommandResult? result)
     {
         result = null;
-        if (compact || SenderKind(command.Who) != "node" || Outage?.LimitUntil is not { } until || Clock.GetUtcNow() >= until)
+        if (compact || SenderKind(command.Who) != "node" || Outage is null)
+        {
+            return false;
+        }
+        var now = Clock.GetUtcNow();
+        string why;
+        DateTimeOffset until;
+        if (Outage.LimitUntil is { } limit && now < limit)
+        {
+            (until, why) = (limit, "the account is on its usage limit");
+        }
+        else if (command.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal)
+            && Find(state.Sessions(), command.Target[Verbs.SessionTargetPrefix.Length..]) is { } target
+            && Outage.CapOf(Verbs.ModelFamily(target.Model), now) is { } cap)
+        {
+            // A model's own cap (PIL1510) holds the say to a session on that family only.
+            (until, why) = (cap.Until, $"{Verbs.ModelFamily(target.Model)} is on its cap");
+        }
+        else
         {
             return false;
         }
@@ -145,7 +165,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
                 _held.Add((command, Clock.GetUtcNow()));
             }
         }
-        var line = $"held until {LocalMoment.Of(until, Clock.GetUtcNow())}: the account is on its usage limit, so the node's say is delivered then";
+        var line = $"held until {LocalMoment.Of(until, now)}: {why}, so the node's say is delivered then";
         result = state.Complete(command, null, waiting: line);
         _ = log.WriteLineAsync($"say: who={command.Who} from=node target={command.Target} way=none {line}");
         return true;

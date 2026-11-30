@@ -184,7 +184,8 @@ public sealed partial class LegCommander
             }
         }
         var label =step.Verb == Verbs.StartLeg ? $"start {step.Target.Split('/')[^1]}" : step.Verb == Verbs.StartReview ? "start its reviewer" : "open its PR";
-        if (Gate.Hold($"{step.Verb} {step.Target}", Models.StartLimitFor(current.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} waits to {label}", Models.WeekPaceFor(current.Repo)))
+        var stepModel = StepModel(step);
+        if (Gate.Hold($"{step.Verb} {step.Target}", Models.StartLimitFor(current.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} waits to {label}", Models.WeekPaceFor(current.Repo), stepModel))
         {
             return;
         }
@@ -254,7 +255,7 @@ public sealed partial class LegCommander
         }
         // PrimeAsync and the lock wait sit between the gate's ask and StartAsync's, so a reading can land in that gap (#1505): the start the
         // gate now holds is a wait, not a miss, and rings no 'could not start'.
-        if (step.Verb == Verbs.StartLeg && Gate.HoldBecause($"{step.Verb} {step.Target}", Models.StartLimitFor(current.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} waits to {label}", Models.WeekPaceFor(current.Repo)) is not null)
+        if (step.Verb == Verbs.StartLeg && Gate.HoldBecause($"{step.Verb} {step.Target}", Models.StartLimitFor(current.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} waits to {label}", Models.WeekPaceFor(current.Repo), StepModel(step)) is not null)
         {
             return;
         }
@@ -321,6 +322,17 @@ public sealed partial class LegCommander
 
     private sealed record DueStep(CommandRequest? Step);
 
+    // The model the sweep's next step runs on, for the gate's model cap (PIL1510). The sweep cannot know it before the step picks it (the
+    // leg's own plan, the ladder, the review's depth), so it asks with the step's role default: a leg's worker is the leg's planned model
+    // or the worker role's, a review is the reviewer's, and opening a PR starts no session, so no cap holds it. Start itself asks again
+    // with the exact model.
+    private string? StepModel(CommandRequest step) => step.Verb switch
+    {
+        Verbs.StartLeg => Models.Model(RoleModels.Worker),
+        Verbs.StartReview => Models.ReviewerModel(ReviewDepth.Standard),
+        _ => null,
+    };
+
     /// <summary>What a flight is <see cref="Calling"/> while its PR is opened.</summary>
     private const string OpeningPr = "having its PR opened";
 
@@ -374,7 +386,7 @@ public sealed partial class LegCommander
         {
             return false;
         }
-        if (Gate.Hold($"{Verbs.StartReview} {Verbs.FlightTarget(current.Code)}", Models.StartLimitFor(current.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} waits to start its reviewer", Models.WeekPaceFor(current.Repo)))
+        if (Gate.Hold($"{Verbs.StartReview} {Verbs.FlightTarget(current.Code)}", Models.StartLimitFor(current.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} waits to start its reviewer", Models.WeekPaceFor(current.Repo), Models.ReviewerModel(ReviewDepth.Standard)))
         {
             return false;
         }

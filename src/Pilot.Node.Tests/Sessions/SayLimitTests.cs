@@ -124,6 +124,84 @@ public sealed class SayLimitTests : IDisposable
         touched.ShouldBeFalse();
     }
 
+    // A Fable cap (PIL1510): a stopped Fable session whose weekly reset the account's fresh figures read at 84 %, so it is the family's cap.
+    private DateTimeOffset OpenFableCap()
+    {
+        var now = _time.GetUtcNow();
+        var week = now.AddDays(6).AddHours(11);
+        _state.PutUsage(new UsageRow
+        {
+            Account = new AccountRow { Email = "b@example.org" },
+            FiveHour = new UsageWindow { UsedPercent = 30, ResetsAt = now.AddHours(3) },
+            SevenDay = new UsageWindow { UsedPercent = 84, ResetsAt = week },
+            ReadAt = now.AddMinutes(-1),
+        });
+        _state.PutSession(new SessionRow
+        {
+            Id = "c3000000", SessionId = "c3000000-0000-4000-8000-000000000000", Name = "de1-c3000000", Kind = SessionKind.Background, Cwd = "/work/tw",
+            Role = SessionRole.Worker, Flight = "TIA3", ContextTokens = 1_000, ContextWindow = 200_000, State = SessionState.Idle, SpendWeighted = 0,
+            StartedAt = now.AddHours(-1), Model = "claude-fable-5-2", Account = "b@example.org", Gone = true,
+            ApiError = "usage_limit_reached", ApiErrorResetsAt = week,
+        });
+        var sessions = _state.Sessions();
+        _outage.JudgeLimit(sessions, now);
+        _outage.Look(sessions, now, _state.Usage());
+        _outage.CapOf("Fable", now).ShouldNotBeNull();
+        return week;
+    }
+
+    private void RunOn(string model) =>
+        _state.PutSession(_state.Sessions().Single(s => s.Id.StartsWith("b2c3d4e5", StringComparison.Ordinal)) with { Model = model });
+
+    [Fact]
+    public async Task ANodeSayToASessionOnFableIsHeldWhileItsCapLastsAndDeliveredWhenItEnds()
+    {
+        await BusySessionAsync();
+        RunOn("claude-fable-5-2");
+        var week = OpenFableCap();
+
+        var held = await _messenger.SayAsync(Say(LegWatch.Who, "wake up"), Ct);
+
+        _delivery.Relays.ShouldBeEmpty();
+        held.Waiting.ShouldNotBeNull().ShouldContain("Fable is on its cap");
+        held.Waiting.ShouldContain(LocalMoment.Of(week, _time.GetUtcNow()));
+
+        PassReset(week);
+        await _messenger.HeldDelivery;
+
+        _delivery.Relays.ShouldHaveSingleItem().Text.ShouldContain("wake up");
+    }
+
+    [Fact]
+    public async Task ANodeSayToASessionOnOpusIsDeliveredWhileFablesCapLasts()
+    {
+        await BusySessionAsync();
+        RunOn("claude-opus-5-5");
+        OpenFableCap();
+
+        var result = await _messenger.SayAsync(Say(LegWatch.Who, "wake up"), Ct);
+
+        result.Ok.ShouldBeTrue(result.Error);
+        _delivery.Relays.ShouldHaveSingleItem().Text.ShouldContain("wake up");
+    }
+
+    [Fact]
+    public async Task TheBrainIsAskedUnlessItRunsOnTheCappedFamily()
+    {
+        OpenFableCap();
+        var asked = false;
+        var onOpus = new BrainClient(() => { asked = true; return null; }, _time) { Outage = _outage, Model = () => "sonnet" };
+        var onFable = new BrainClient(() => { asked = true; return null; }, _time) { Outage = _outage, Model = () => "claude-fable-5-2" };
+
+        var ex = await Should.ThrowAsync<BrainDownException>(() => onFable.AskAsync("summary", "x", TimeSpan.FromSeconds(30), Ct));
+        ex.Message.ShouldContain("Fable");
+        asked.ShouldBeFalse();
+
+        // The other family is let through to the stream (here none is up, so it is that, not the cap, that refuses).
+        var other = await Should.ThrowAsync<BrainDownException>(() => onOpus.AskAsync("summary", "x", TimeSpan.FromSeconds(30), Ct));
+        other.Message.ShouldNotContain("cap");
+    }
+
     private async Task IdleReviewerAsync()
     {
         _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "pil5-say-rev", "done", pid: 4343, status: "idle", cwd: Cwd));

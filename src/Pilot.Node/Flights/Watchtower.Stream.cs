@@ -397,7 +397,7 @@ public sealed partial class Watchtower : IStreamRoute
             }
             return;
         }
-        if (Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to start"))
+        if (Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to start", model: Models.Model(RoleModels.Watchtower)))
         {
             return;
         }

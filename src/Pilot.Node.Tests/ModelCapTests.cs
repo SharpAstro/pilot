@@ -303,6 +303,57 @@ public sealed class ModelCapTests
     }
 
     [Fact]
+    public void AFableCapHoldsAStartOnFableWithADatedSayKeyedSoItIsSaidOnceAndNoOtherFamily()
+    {
+        OpenFableCap();
+        var say = $"Fable is on its weekly cap until {LocalMoment.Of(Week, Now)}, so a start on Fable waits until then";
+
+        var held = _gate.HoldBecause("fable-start", 95, 100, "worker-start", "flight/TIA1", "TIA1 waits", model: Fable).ShouldNotBeNull();
+        held.Say.ShouldBe(say);
+        held.Resets.ShouldBe(Week);
+        _gate.HoldBecause("fable-start", 95, 100, "worker-start", "flight/TIA1", "TIA1 waits", model: Fable).ShouldNotBeNull();
+        _state.Cards().Count(c => c.Kind == "worker-start" && c.Cause == $"fable-start:{Week.ToUnixTimeSeconds()}:2").ShouldBe(1);
+        _gate.Hold("fable-alias", 95, 100, "worker-start", "flight/TIA1", "TIA1 waits", model: "claude-fable-5-2[1m]").ShouldBeTrue();
+        _gate.HeldAnswer(held).ShouldContain(say);
+
+        _gate.HoldBecause("opus", 95, 100, "worker-start", "flight/TIA1", "TIA1 waits", model: "claude-opus-5-5").ShouldBeNull();
+        _gate.HoldBecause("sonnet", 95, 100, "worker-start", "flight/TIA1", "TIA1 waits", model: "sonnet").ShouldBeNull();
+        // A start that names no model is held by no cap, and the snapshot's hold stays the account's.
+        _gate.HoldBecause("none", 95, 100, "worker-start", "flight/TIA1", "TIA1 waits").ShouldBeNull();
+        _gate.CheckLimit(null).ShouldBeNull();
+        _gate.CurrentHold().ShouldBeNull();
+    }
+
+    [Fact]
+    public void TheAccountLimitStillHoldsEveryStartWhateverItsModel()
+    {
+        _outage.OpenLimit(Week, "test", Now);
+
+        _gate.HoldBecause("opus", 95, 100, "worker-start", "flight/TIA1", "TIA1 waits", model: "opus").ShouldNotBeNull();
+        _gate.HoldBecause("none", 95, 100, "worker-start", "flight/TIA2", "TIA2 waits").ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void TheCardSaysWhatTheCapHoldsOnThisNode()
+    {
+        var roles = new RoleModels(null);
+        roles.HoldsOnFamily("Fable").ShouldBeFalse();
+        roles.HoldsOnFamily("Opus").ShouldBeTrue();
+        roles.HoldsOnFamily("Sonnet").ShouldBeTrue();
+
+        var here = new NodeState(new InMemoryJournal(), _time);
+        var outage = new TurnOutage(here) { Holds = roles.HoldsOnFamily };
+        here.PutUsage(Figures(Start.AddMinutes(-1), 84));
+        here.PutSession(Stopped("c3000000", Fable, Week));
+        outage.JudgeLimit(here.Sessions(), Now);
+        outage.Look(here.Sessions(), Now, here.Usage());
+
+        var card = here.Cards(openOnly: true).Single(c => c.Kind == TurnOutage.ModelCapCardKind);
+        card.Summary.ShouldNotBeNull().ShouldContain("No role on this node runs on Fable, so it holds nothing here");
+        card.Summary.ShouldNotContain("Only starts on Fable wait");
+    }
+
+    [Fact]
     public void LiftingEndsAnOpenCap()
     {
         var card = OpenFableCap();

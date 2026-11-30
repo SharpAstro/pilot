@@ -923,7 +923,7 @@ public sealed partial class Watchtower(
                 }
                 // Kept by the node by itself, so held while the 5-hour window is spent, and started by the next look once it has reset;
                 // a restart asked for (restart-watchtower, or the card's Try now) is a person's, and goes ahead.
-                if (now >= _nextTry && !Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to start"))
+                if (now >= _nextTry && !Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to start", model: Models.Model(RoleModels.Watchtower)))
                 {
                     var lost = _transientWhy is { } cause && row is not null && row.Id == _resumeRefused ? $"{watching}, and the last one ended and {cause}" : null;
                     _transientWhy = null;
@@ -951,7 +951,7 @@ public sealed partial class Watchtower(
             {
                 // The brain's model or effort changed in Settings: at its next idle it restarts on the new ones, in the same conversation.
                 var change = $"the settings now say {drift.Model ?? "its model"}{(drift.Effort is null ? "" : " at " + drift.Effort)}, it ran on {row.Model}{(row.Effort is null ? "" : " at " + row.Effort)}";
-                if (!Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to restart on its new model"))
+                if (!Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to restart on its new model", model: drift.Model ?? Models.Model(RoleModels.Watchtower)))
                 {
                     try
                     {

@@ -78,6 +78,9 @@ public sealed partial class BrainClient(Func<StreamSession?> session, TimeProvid
     /// <summary>The account's limit (PIL1035): while it is on, nothing is asked of the brain, so the old path runs. Null: none known.</summary>
     public Flights.TurnOutage? Outage { get; init; }
 
+    /// <summary>The model the brain (the watchtower) runs on, read at each ask; a model's cap stops the brain only when it is of the capped family. Null: none known, no cap stops it.</summary>
+    public Func<string?>? Model { get; init; }
+
     public async Task<BrainReply> AskAsync(string kind, string request, TimeSpan timeout, CancellationToken cancellationToken)
     {
         var started = time.GetTimestamp();
@@ -86,6 +89,11 @@ public sealed partial class BrainClient(Func<StreamSession?> session, TimeProvid
             if (Outage?.LimitUntil is { } until && time.GetUtcNow() < until)
             {
                 throw new BrainDownException($"the account is on a usage limit until {LocalMoment.Of(until, time.GetUtcNow())}");
+            }
+            // A model's own cap (PIL1510) stops the brain only when it runs on the capped family.
+            if (Outage?.CapOf(Verbs.ModelFamily(Model?.Invoke()), time.GetUtcNow()) is { } cap)
+            {
+                throw new BrainDownException(cap.Say);
             }
             var reply = await AskCoreAsync(kind, request, timeout, cancellationToken);
             Note(kind, time.GetElapsedTime(started), null);

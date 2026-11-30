@@ -83,8 +83,15 @@ public sealed class StartGate(NodeState state, TimeProvider time)
         : Check(StatusLimit) is { } five ? new HoldRow { Kind = GateHoldKind, Until = five.Resets, Why = five.Say, Projected = five.Projected ? true : null } : null;
 
     /// <summary>Why a known account limit (<see cref="TurnOutage.OpenLimit"/>) holds every start until its reset, keyed on that reset so it is said once; null when none is open.</summary>
-    public StartHeld? CheckLimit() =>
-        Outage is { LimitUntil: { } until } o && o.LimitSayAt(time.GetUtcNow()) is { } say ? new StartHeld(say, until) : null;
+    public StartHeld? CheckLimit(string? model = null)
+    {
+        if (Outage is { LimitUntil: { } until } o && o.LimitSayAt(time.GetUtcNow()) is { } say)
+        {
+            return new StartHeld(say, until);
+        }
+        // A model's own cap (PIL1510) holds only a start on the capped family; a start that names no model is held by no cap.
+        return model is not null && Outage?.CapOf(Verbs.ModelFamily(model), time.GetUtcNow()) is { } cap ? new StartHeld(cap.Say, cap.Until) : null;
+    }
 
     /// <summary>
     /// How far back the burn rate looks: the oldest reading of the same window in this span to the newest. Long enough to smooth the status line's
@@ -196,15 +203,15 @@ public sealed class StartGate(NodeState state, TimeProvider time)
     /// often it is asked, whether the hold flickers off between asks, a later guard lets the start go for a sweep, or the node restarts
     /// (the line is read back from the Handled cards); the start is the caller's to take again once the window has reset. The week's ring is rung either way.
     /// </summary>
-    public bool Hold(string key, double limit, double weekLimit, string kind, string subject, string what, double? paceMargin = null) =>
-        HoldBecause(key, limit, weekLimit, kind, subject, what, paceMargin) is not null;
+    public bool Hold(string key, double limit, double weekLimit, string kind, string subject, string what, double? paceMargin = null, string? model = null) =>
+        HoldBecause(key, limit, weekLimit, kind, subject, what, paceMargin, model) is not null;
 
     /// <summary>
     /// <see cref="Hold"/> that says why: the <see cref="StartHeld"/> that holds the start, or null when it goes ahead. The Handled card is
     /// raised once per start and window as for <see cref="Hold"/>: a hold of the same identity says itself again only when it rises in rank
     /// (blind, then projection, then plain), and a start is taken only when the caller says so (<see cref="Taken"/>), as a later guard may still hold what the gate let through.
     /// </summary>
-    public StartHeld? HoldBecause(string key, double limit, double weekLimit, string kind, string subject, string what, double? paceMargin = null)
+    public StartHeld? HoldBecause(string key, double limit, double weekLimit, string kind, string subject, string what, double? paceMargin = null, string? model = null)
     {
         RingWeek(weekLimit);
         // The windows first: they say a time they end; the outage is asked last so its probe is only used up by a start nothing else holds.
@@ -213,7 +220,7 @@ public sealed class StartGate(NodeState state, TimeProvider time)
         var five = Check(limit);
         Prune(time.GetUtcNow());
         var outage = false;
-        var held = CheckLimit() ?? five ?? CheckPace(paceMargin);
+        var held = CheckLimit(model) ?? five ?? CheckPace(paceMargin);
         if (held is null && (held = CheckOutage(key)) is not null)
         {
             outage = true;

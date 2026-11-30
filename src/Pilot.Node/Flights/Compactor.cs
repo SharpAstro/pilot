@@ -376,7 +376,7 @@ public sealed class Compactor(NodeState state, Watchtower watchtower, Func<Comma
         // A compaction resumes a session for a turn of its own, so a spent 5-hour window holds it as it holds any start: not marked
         // compacted, so the next look takes it once the window has reset. The flight's repo may have runway, as for its legs.
         var limit = row.Flight is { } code && state.Flights().FirstOrDefault(f => f.Code == code) is { } owner ? Models.StartLimitFor(owner.Repo) : Models.StartLimit;
-        if (Gate.Hold($"{Verbs.Compact} {row.Id}", limit, Models.WeekLimit, Kind, subject, $"Compaction of {row.Name} waits ({why})"))
+        if (Gate.Hold($"{Verbs.Compact} {row.Id}", limit, Models.WeekLimit, Kind, subject, $"Compaction of {row.Name} waits ({why})", model: row.Model))
         {
             return false;
         }

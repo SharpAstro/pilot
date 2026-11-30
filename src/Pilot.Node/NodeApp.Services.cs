@@ -534,6 +534,7 @@ public static partial class NodeApp
         builder.Services.AddSingleton<IBrain>(services => new BrainClient(() => services.GetRequiredService<Watchtower>().CurrentStream(), services.GetRequiredService<TimeProvider>())
         {
             Outage = services.GetRequiredService<TurnOutage>(),
+            Model = () => services.GetRequiredService<RoleModels>().Model(RoleModels.Watchtower),
             Log = line => logWriter.WriteLine(line),
         });
         builder.Services.AddSingleton<SendLog>();
@@ -569,7 +570,10 @@ public static partial class NodeApp
                 services.GetRequiredService<TimeProvider>(),
                 services.GetRequiredService<ILoggerFactory>().CreateLogger<UsageApi>()),
         });
-        builder.Services.AddSingleton(services => new TurnOutage(services.GetRequiredService<NodeState>()));
+        builder.Services.AddSingleton(services => new TurnOutage(services.GetRequiredService<NodeState>())
+        {
+            Holds = family => services.GetRequiredService<RoleModels>().HoldsOnFamily(family),
+        });
         builder.Services.AddHostedService(services => services.GetRequiredService<UsageReader>());
     }
 

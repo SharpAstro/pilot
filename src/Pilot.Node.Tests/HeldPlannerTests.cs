@@ -100,6 +100,38 @@ public sealed class HeldPlannerTests : LegCommanderTestsBase
     }
 
     [Fact]
+    public async Task AFableCapHoldsNoPlannerOnTheDefaultRoleModels()
+    {
+        // PIL1510: Fable is on its own weekly cap while the account's week reads 84 %; the planner runs on Opus by default, so it starts.
+        var now = _clock.GetUtcNow();
+        var week = now.AddDays(6).AddHours(11);
+        _state.PutUsage(new UsageRow
+        {
+            Account = new AccountRow { Email = "b@example.org" },
+            FiveHour = new UsageWindow { UsedPercent = 30, ResetsAt = now.AddHours(3) },
+            SevenDay = new UsageWindow { UsedPercent = 84, ResetsAt = week },
+            ReadAt = now.AddMinutes(-1),
+        });
+        _state.PutSession(new SessionRow
+        {
+            Id = "c3000000", SessionId = "c3000000-0000-4000-8000-000000000000", Name = "de1-c3000000", Kind = SessionKind.Background, Cwd = "/work/tw",
+            Role = SessionRole.Worker, Flight = "TIA9", ContextTokens = 1_000, ContextWindow = 200_000, State = SessionState.Idle, SpendWeighted = 0,
+            StartedAt = now.AddHours(-1), Model = "claude-fable-5-2", Account = "b@example.org", Gone = true,
+            ApiError = "usage_limit_reached", ApiErrorResetsAt = week,
+        });
+        var outage = new TurnOutage(_state);
+        outage.JudgeLimit(_state.Sessions(), now);
+        outage.Look(_state.Sessions(), now, _state.Usage());
+        outage.CapOf("Fable", now).ShouldNotBeNull();
+        _legs.Gate = new StartGate(_state, _clock) { Outage = outage };
+        _legs.Models = new RoleModels(null);
+
+        await CreateAsync(1);
+
+        _workers.Started.ShouldContain(w => w.Name == "du1-tia1-plan");
+    }
+
+    [Fact]
     public async Task AHeldFlightWithAPlannerGoingIsRefusedAsPlanningAlreadyAndRecordsNoWait()
     {
         await CreateAsync(1);

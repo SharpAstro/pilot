@@ -13,6 +13,12 @@ public sealed partial class TurnOutage
     /// <summary>The kind of the one card a model's cap raises.</summary>
     public const string ModelCapCardKind = "model-cap";
 
+    /// <summary>
+    /// Whether this node can start a session on a model family (<see cref="Verbs.ModelFamily"/>): the node sets it from its role ranges
+    /// (<see cref="RoleModels.HoldsOnFamily"/>) so a cap's card says what it holds here. Null reads as "may", so the card names the starts.
+    /// </summary>
+    public Func<string, bool>? Holds { get; init; }
+
     private sealed class Cap
     {
         public required string Family { get; init; }
@@ -169,13 +175,18 @@ public sealed partial class TurnOutage
         }
         var window = WindowWord(cap.FiveHour);
         var reading = $"the account's {ReadingWord(cap.FiveHour)} reads {cap.UsedPercent:0} %";
+        var holdsHere = Holds?.Invoke(cap.Family) ?? true;
+        var holdSay = holdsHere ? $"only starts on {cap.Family} wait" : $"no start on this node runs on {cap.Family}, so nothing waits";
+        var holdLong = holdsHere
+            ? $"Only starts on {cap.Family} wait; other models start as usual."
+            : $"No role on this node runs on {cap.Family}, so it holds nothing here; every start goes as usual.";
         var card = state.RaiseCard(CardBin.ForYou, ModelCapCardKind, Verbs.NodeTarget, $"{cap.Family}'s {window} cap until {moment}",
-            $"cap seen at {at:O}: {cap.Why}; resets {cap.Until:O}; {reading}; only starts on {cap.Family} wait",
+            $"cap seen at {at:O}: {cap.Why}; resets {cap.Until:O}; {reading}; {holdSay}",
             [
                 new CardChoice { Label = "Mark it read", Verb = Verbs.Dismiss, Target = "" },
                 new CardChoice { Label = "Lift the cap", Verb = Verbs.LiftLimit, Target = Verbs.NodeTarget },
             ],
-            summary: $"{cap.Why}, but {reading}, so it is {cap.Family}'s own {window} cap until {moment}, not the account's limit. {FiguresSay(at)} Only starts on {cap.Family} wait; other models start as usual, and this card closes at the reset, when a {cap.Family} session takes a turn, or when fresh figures show the window was reset. If the cap does not hold, lift it.",
+            summary: $"{cap.Why}, but {reading}, so it is {cap.Family}'s own {window} cap until {moment}, not the account's limit. {FiguresSay(at)} {holdLong} This card closes at the reset, when a {cap.Family} session takes a turn, or when fresh figures show the window was reset. If the cap does not hold, lift it.",
             cause: $"{cap.Family}:{cap.Until.ToUnixTimeSeconds()}");
         cap.CardId = card.Id;
     }
