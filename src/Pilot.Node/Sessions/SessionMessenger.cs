@@ -224,7 +224,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         var outcome = duplicate ? $"skipped: request id {command.RequestId} was already sent{(sessionId is null ? "" : $" as {sessionId}")}"
             : error is null ? (parts.Note ?? "delivered") + (sessionId is null ? "" : $" as {sessionId}") : $"refused: {error}";
         await log.WriteLineAsync($"{(compact ? "compact" : "say")}: who={command.Who} from={SenderKind(command.Who)} target={command.Target} way={way ?? "none"}{(route is null ? "" : $" route={route}")} {outcome} ({parts.Line(clock.Elapsed)})");
-        await log.FlushAsync(cancellationToken);
+        await log.FlushAsync(CancellationToken.None);
         return result;
     }
 
@@ -748,6 +748,59 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             throw new SessionDeliveryException(FolderGone(row.Name, row.Cwd));
         }
 
+        // From here a stop and a resume run to their end on their own bounds (each delivery step keeps its limit), not on the caller's
+        // token: a node stop cancelling it would kill the claude child halfway and leave the worker stopped (PIL1543).
+        var started = Clock.GetUtcNow();
+        var task = Task.Run(() => ResumeToEndAsync(row, text));
+        var key = new object();
+        _resuming[key] = (row.Name ?? row.Id, started, task);
+        try
+        {
+            return await task;
+        }
+        finally
+        {
+            _resuming.TryRemove(key, out _);
+        }
+    }
+
+    private readonly ConcurrentDictionary<object, (string Name, DateTimeOffset Started, Task Task)> _resuming = new();
+
+    /// <summary>The resumes in flight: session name, when each began and its task.</summary>
+    internal IReadOnlyList<(string Name, DateTimeOffset Started, Task Task)> ResumesInFlight => [.. _resuming.Values];
+
+    /// <summary>
+    /// Waits for the resumes in flight to end, up to <paramref name="budget"/> on <see cref="Clock"/> or the <paramref name="cancellationToken"/>,
+    /// whichever comes first; a resume still running then is left for the next node to take up.
+    /// </summary>
+    public async Task DrainResumesAsync(TimeSpan budget, CancellationToken cancellationToken)
+    {
+        var pending = ResumesInFlight;
+        if (pending.Count == 0)
+        {
+            return;
+        }
+        var drained = Task.WhenAll(pending.Select(p => p.Task.ContinueWith(static _ => { }, TaskScheduler.Default)));
+        try
+        {
+            await drained.WaitAsync(budget, Clock, cancellationToken);
+        }
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
+        {
+        }
+        var now = Clock.GetUtcNow();
+        foreach (var (name, started, task) in pending)
+        {
+            await log.WriteLineAsync(task.IsCompleted
+                ? $"node stop: waited for the resume of {name} ({(now - started).TotalMilliseconds:0} ms)"
+                : $"node stop: gave up on the resume of {name} after {(now - started).TotalMilliseconds:0} ms; the next node takes it up");
+        }
+        await log.FlushAsync(CancellationToken.None);
+    }
+
+    private async Task<string?> ResumeToEndAsync(SessionRow row, string text)
+    {
+        var cancellationToken = CancellationToken.None;
         using (tracker.BeginResume(row))
         {
             if (row.State == SessionState.Idle)

@@ -107,18 +107,36 @@ internal sealed class FakeSessionDelivery(FakeClaudeAgents agents) : ISessionDel
     /// <summary>What the relay answers, or the failure it throws.</summary>
     public SessionDeliveryException? RelayFailure { get; set; }
 
-    public Task StopAsync(string sessionId, CancellationToken cancellationToken)
+    /// <summary>Run during the stop, before it returns: a node stop landing in the middle of a say's stop.</summary>
+    public Func<Task>? DuringStop { get; set; }
+
+    /// <summary>True once any token handed to a delivery call was already cancelled when the call ran or ended.</summary>
+    public bool AnyTokenCancelled { get; private set; }
+
+    public async Task StopAsync(string sessionId, CancellationToken cancellationToken)
     {
         Record($"stop {sessionId}");
+        if (DuringStop is { } duringStop)
+        {
+            await duringStop();
+        }
+        Watch(cancellationToken);
         if (StopFailure is { } failure)
         {
-            return Task.FromException(failure);
+            throw failure;
         }
         if (ListingAfterStop is { } listing)
         {
             agents.Json = listing;
         }
-        return Task.CompletedTask;
+    }
+
+    private void Watch(CancellationToken token)
+    {
+        if (token.IsCancellationRequested)
+        {
+            AnyTokenCancelled = true;
+        }
     }
 
     /// <summary>Run once the copy is listed and before the resume returns: a poll that lands mid-resume.</summary>
@@ -127,6 +145,7 @@ internal sealed class FakeSessionDelivery(FakeClaudeAgents agents) : ISessionDel
     public async Task<string> ResumeAsync(ResumeRequest request, CancellationToken cancellationToken)
     {
         Record($"resume {request.SessionId}");
+        Watch(cancellationToken);
         lock (_calls)
         {
             _resumes.Add(request);
@@ -139,6 +158,7 @@ internal sealed class FakeSessionDelivery(FakeClaudeAgents agents) : ISessionDel
         {
             await during();
         }
+        Watch(cancellationToken);
         return ResumesAs ?? Copy;
     }
 
