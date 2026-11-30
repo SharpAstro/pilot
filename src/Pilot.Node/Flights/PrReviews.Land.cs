@@ -43,7 +43,7 @@ public sealed partial class PrReviews
                 state.RaiseCard(CardBin.Handled, QueuedKind, subject, title, $"Reviewed {review.Verdict}, checks green.", link: review.Url);
                 return true;
             case LandKind.Refused when outcome.Answer == MergeAnswerKind.RateLimited:
-                SayPaused(review, outcome.ResetAt);
+                SayPaused(review, outcome.ResetAt, merging: true);
                 return true;
             default:
                 var said = outcome.Said ?? "GitHub refused";
@@ -66,16 +66,22 @@ public sealed partial class PrReviews
         || review.QueueNote.StartsWith(PausedNotePrefix, StringComparison.Ordinal)
         && (!_pausedUntil.TryGetValue(Verbs.PrTarget(review.Repo, review.Number), out var until) || until <= time.GetUtcNow());
 
-    private void SayPaused(PrReviewRow review, DateTimeOffset? resetAt)
+    /// <summary>
+    /// Says a wait for GitHub's limit. <paramref name="merging"/> is true only from the merge path, where the checks were read and passed, and the line
+    /// then says "reviewed and green"; from the PR read nothing is known of the PR, so it says only that the read waited and is asked again.
+    /// </summary>
+    private void SayPaused(PrReviewRow review, DateTimeOffset? resetAt, bool merging)
     {
         var now = time.GetUtcNow();
         var until = resetAt is { } r && r > now ? r : NodeTraffic.Shared.GhBudget.HeldUntil() is { } held && held > now ? held : (DateTimeOffset?)null;
         var when = until is { } u ? $"at {u.UtcDateTime.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)}Z" : "in a few minutes";
-        var note = $"{PausedNotePrefix}, and the node merges it after the reset {when}";
+        var note = merging ? $"{PausedNotePrefix}, and the node merges it after the reset {when}" : $"{PausedNotePrefix}, and the node reads it again after the reset {when}";
         state.PutPrReview(review with { QueueNote = note });
         _pausedUntil[Verbs.PrTarget(review.Repo, review.Number)] = until ?? now + GhBudget.UnknownReset;
         var subject = Verbs.PrTarget(review.Repo, review.Number);
-        state.RaiseCard(CardBin.Handled, QueuedKind, subject, $"{review.Repo}#{review.Number} merges after GitHub's limit resets {when}",
-            "Reviewed and green; GitHub refuses the node's calls until then, so nothing was refused of the PR itself.", link: review.Url, cause: $"rate-limit {review.Head} {when}");
+        state.RaiseCard(CardBin.Handled, QueuedKind, subject, merging ? $"{review.Repo}#{review.Number} merges after GitHub's limit resets {when}" : $"{review.Repo}#{review.Number} is read again after GitHub's limit resets {when}",
+            merging ? "Reviewed and green; GitHub refuses the node's calls until then, so nothing was refused of the PR itself."
+                : "GitHub refuses the node's reads until then, so the PR's state is not known yet; the node looks again after the reset.",
+            link: review.Url, cause: $"rate-limit {review.Head} {when} {merging}");
     }
 }

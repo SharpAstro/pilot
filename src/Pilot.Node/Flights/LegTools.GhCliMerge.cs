@@ -468,6 +468,18 @@ public sealed partial class GhCli
         return exit == 0 ? ParseMergeQueue(output) : null;
     }
 
+    public async Task<MergeQueueState?> MergeQueueOrLimitAsync(string repoPath, int number, CancellationToken cancellationToken)
+    {
+        var (exit, output, error) = await GhAsync(
+            ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", $"number={number.ToString(System.Globalization.CultureInfo.InvariantCulture)}", "-f", $"query={QueueStateQuery}"],
+            repoPath, cancellationToken);
+        if (exit != 0 && GhBudget.IsRefusal(error + output))
+        {
+            throw await FailedAsync($"gh could not read the merge queue of #{number}: {(error.Trim().Length > 0 ? error : output).Trim()}", error + output, cancellationToken);
+        }
+        return exit == 0 ? ParseMergeQueue(output) : null;
+    }
+
     /// <summary><see cref="QueueStateQuery"/>'s answer as a <see cref="MergeQueueState"/>; null when the base has no queue or the answer says nothing.</summary>
     internal static MergeQueueState? ParseMergeQueue(string json)
     {

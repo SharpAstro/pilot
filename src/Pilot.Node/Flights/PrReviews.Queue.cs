@@ -31,7 +31,7 @@ public sealed partial class PrReviews
         }
         catch (RateLimitedException limited)
         {
-            SayPaused(review, limited.ResetAt);
+            SayPaused(review, limited.ResetAt, merging: false);
             return null;
         }
         catch (FlightException)
@@ -118,7 +118,18 @@ public sealed partial class PrReviews
             }
             review = filed;
         }
-        if (await github.MergeQueueAsync(review.ClonePath, review.Number, cancellationToken) is null)
+        MergeQueueState? queueRead;
+        try
+        {
+            queueRead = await github.MergeQueueOrLimitAsync(review.ClonePath, review.Number, cancellationToken);
+        }
+        catch (RateLimitedException limited)
+        {
+            // A refused read is not "no queue" (#1464): the checks came over REST, the queue is GraphQL's, so the sweep after the reset asks again.
+            SayPaused(review, limited.ResetAt, merging: true);
+            return null;
+        }
+        if (queueRead is null)
         {
             // A base with no queue is merged by the repo's method, as a flight's PR is; a flight's own PR keeps the person's Merge card.
             if (await LandPassedHandPrAsync(review, read, cancellationToken))

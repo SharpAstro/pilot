@@ -246,7 +246,12 @@ public sealed class RestMergeTests
             _github.Merged.ShouldHaveSingleItem().Number.ShouldBe(number);
             _github.GhCalls.ShouldNotContain(c => c.Count > 0 && c[0] == "pr" && c.Count > 1 && c[1] == "merge");
             _github.GhCalls.Count(c => c is ["api", "-X", "PUT", ..]).ShouldBe(1);
-            _state.Decisions().Last(d => d.Subject == Verbs.FlightTarget(flight.Code) && d.Kind == DecisionKinds.Merge).Reason.ShouldNotBeNullOrEmpty();
+            var decision = _state.Decisions().Last(d => d.Subject == Verbs.FlightTarget(flight.Code) && d.Kind == DecisionKinds.Merge);
+            decision.Reason.ShouldNotBeNullOrEmpty();
+            decision.Choice.ShouldBe("Merge");
+            _state.Flights().Single(f => f.Code == flight.Code).State.ShouldBe(FlightState.Landed);
+            // The issue is closed over REST too, with the landing comment, since the issue calls of gh answer the limit.
+            _github.ClosedOverRest.ShouldContain(c => c.Number == flight.Issue && c.Comment.Length > 0);
             _state.Cards().Where(c => c.Kind == PrChecks.NodeMergeRefused).ShouldBeEmpty();
             _state.Cards().Any(c => c.Kind is LegCommander.MergeFailed or PrChecks.MergeDropped or "issue-left-open").ShouldBeFalse();
         }

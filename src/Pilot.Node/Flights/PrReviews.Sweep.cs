@@ -144,7 +144,13 @@ public sealed partial class PrReviews
             // Also a review whose card closed: the queue watch goes on until the review is decided.
             foreach (var review in state.PrReviews().Where(r => r is { Verdict: "approve" or "comment", QueuedAt: null, State: not PrReviewState.Reviewing } && PausedReady(r)))
             {
-                await QueueWhenGreenAsync(review, cancellationToken);
+                // The paused note ends when the sweep asks again: a hold that returns with no note must not leave the old one standing.
+                var again = review.QueueNote is not null && review.QueueNote.StartsWith(PausedNotePrefix, StringComparison.Ordinal) ? review with { QueueNote = null } : review;
+                if (!ReferenceEquals(again, review))
+                {
+                    state.PutPrReview(again);
+                }
+                await QueueWhenGreenAsync(again, cancellationToken);
             }
         }
         finally
