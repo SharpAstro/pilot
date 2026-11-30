@@ -424,7 +424,8 @@ public sealed class InvestigatorTests
         pressed.Ok.ShouldBeTrue(pressed.Error);
         _investigator.BoundToday.ShouldBe(2);
         _models.AutopilotInvestigations.ShouldBe(1);
-        _settings.AutopilotInvestigations.ShouldBe(1);
+        // The allowance is a Handled line kept in state; the setting is read through the role models the node runs on (the test's own settings object is never touched by a press).
+        _state.Cards().Count(c => c.Kind == Investigator.AllowanceKind).ShouldBe(1);
         _investigator.Begin(InvestigationTrigger.Stale, "PIL2", "flight/PIL2", ["e"]).ShouldBe(InvestigationStart.Started);
         _investigator.Begin(InvestigationTrigger.Stale, "PIL3", "flight/PIL3", ["e"]).ShouldBe(InvestigationStart.Bound);
     }
@@ -466,6 +467,19 @@ public sealed class InvestigatorTests
 
         pressed.Ok.ShouldBeTrue(pressed.Error);
         pressed.Way.ShouldNotBeNull().ShouldContain("bound has room again");
+        _investigator.BoundToday.ShouldBe(1);
+        _state.Cards().ShouldNotContain(c => c.Kind == Investigator.AllowanceKind);
+    }
+
+    [Fact]
+    public async Task APressNamingALaterDaySaysSoAndRecordsNothing()
+    {
+        ReachBoundAndTakeItsChoice();
+
+        var pressed = await Press(Commands(), new CardChoice { Label = "x", Verb = Verbs.AllowInvestigations, Target = Verbs.NodeTarget, Args = ["1", "2026-11-25"] });
+
+        pressed.Ok.ShouldBeTrue(pressed.Error);
+        pressed.Way.ShouldNotBeNull().ShouldContain("later day than today");
         _investigator.BoundToday.ShouldBe(1);
         _state.Cards().ShouldNotContain(c => c.Kind == Investigator.AllowanceKind);
     }

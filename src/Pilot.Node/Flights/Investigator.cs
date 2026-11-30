@@ -262,15 +262,19 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
 
     /// <summary>
     /// Lets the node start <paramref name="more"/> runs past the setting on <paramref name="forDay"/> (today when null), kept as a Handled line so
-    /// a restart keeps it. A day other than today records nothing. The setting is left as it is. Answers what happened.
+    /// a restart keeps it. A day other than today records nothing (an earlier one is over, a later one is not today's to allow). The setting is left as it is. Answers what happened.
     /// </summary>
     public string Allow(int more, DateOnly? forDay, string? who)
     {
         var today = Day(time.GetUtcNow());
         var day = forDay ?? today;
-        if (day != today)
+        if (day < today)
         {
-            return $"{day:yyyy-MM-dd} is not today: the day it was for is over and the bound has room again, so nothing was recorded";
+            return $"{day:yyyy-MM-dd} is over and the bound has room again, so nothing was recorded";
+        }
+        if (day > today)
+        {
+            return $"{day:yyyy-MM-dd} is a later day than today ({today:yyyy-MM-dd}): an allowance is for the rest of today only, so nothing was recorded";
         }
         lock (_lock)
         {
@@ -763,7 +767,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
     private void CloseBoundOfEarlierDays(DateTimeOffset now)
     {
         var today = Day(now);
-        foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == BoundKind && c.Subject == Verbs.NodeTarget && Day(c.At) < today))
+        foreach (var card in state.CardsOf(BoundKind, Verbs.NodeTarget).Where(c => c.State == CardState.Open && Day(c.At) < today))
         {
             state.CloseCard(card.Id, "a new day: the bound has room again", "node");
         }
