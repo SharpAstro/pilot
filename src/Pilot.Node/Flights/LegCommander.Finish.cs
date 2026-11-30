@@ -807,12 +807,7 @@ public sealed partial class LegCommander
                 Args = [why],
                 Who = who is { Length: > 0 } ? who : "node",
                 PersonsWord = personsWord,
-            }, cancellationToken);
-            // A command queued behind the lock runs later, and still needs the mark.
-            if (result.Later is { } later)
-            {
-                result = await later;
-            }
+            }, cancellationToken).ToEndAsync(cancellationToken);
             return result.Error;
         }
         finally

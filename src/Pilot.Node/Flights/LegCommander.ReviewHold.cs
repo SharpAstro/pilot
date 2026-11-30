@@ -219,7 +219,7 @@ public sealed partial class LegCommander
     /// as a person's dismissal or an answered merge (one the node closed for a leg wait or a hold is not). <paramref name="waited"/> is those
     /// node-closed cards.
     /// </summary>
-    private bool PrReadyWanted(FlightRow flight, string head, out List<CardRow> waited)
+    private bool PrReadyWanted(FlightRow flight, string head, out List<CardRow> waited, bool githubStillOpen = false)
     {
         waited = [];
         var code = flight.Code;
@@ -232,9 +232,30 @@ public sealed partial class LegCommander
         }
         // Any merge card of this head, open or closed, is a person's dismissal or an answered merge, not undone; but not one closed for a leg wait (PIL1294).
         waited = [.. state.Cards(openOnly: false).Where(c => c.Subject == subject && c.Kind is PrReady && IsNodeWaitOutcome(c.Outcome))];
-        var kept = waited;
+        var kept = githubStillOpen ? [.. waited, .. StaleMergeAnswers(flight.Code, head)] : waited;
         return !state.Cards(openOnly: false).Except(kept).Any(c => c.Subject == subject && c.Kind is PrReady or MergeFailed
             && (c.ClosedAt is null || c.Choices.Any(ch => ch.Verb == Verbs.Merge && ch.Args.FirstOrDefault() is { } h && string.Equals(h, head, StringComparison.OrdinalIgnoreCase))));
+    }
+
+    /// <summary>How long a PR-ready card closed as an answered merge may stand for a PR GitHub still shows open, with no merge under way, before it is no answer (#1462).</summary>
+    public static readonly TimeSpan MergedButOpenBound = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// The PR-ready cards of <paramref name="code"/>'s <paramref name="head"/> closed as an answered merge (the node's "merged", or a
+    /// person's press of the Merge choice) longer ago than <see cref="MergedButOpenBound"/>, with no merge entry open. The caller found the PR
+    /// OPEN at that head and not queued, so no merge stands behind them. A dismissal, a leg wait or a node arm or queue close is not one.
+    /// </summary>
+    internal List<CardRow> StaleMergeAnswers(string code, string head)
+    {
+        var subject = Verbs.FlightTarget(code);
+        if (state.Merges().FirstOrDefault(m => m.Flight == code) is { Open: true })
+        {
+            return [];
+        }
+        var now = time.GetUtcNow();
+        return [.. state.Cards(openOnly: false).Where(c => c.Subject == subject && c.Kind is PrReady && c.ClosedAt is { } closed && now - closed >= MergedButOpenBound
+            && (c.Outcome == "merged" || c.Outcome == MergeLabel)
+            && c.Choices.Any(ch => ch.Verb == Verbs.Merge && ch.Args.FirstOrDefault() is { } h && string.Equals(h, head, StringComparison.OrdinalIgnoreCase)))];
     }
 
     /// <summary>A hold whose leg ended with nothing pushed goes back to the watchtower's own reason.</summary>

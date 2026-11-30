@@ -586,7 +586,7 @@ public sealed partial class LegCommander
             var subject = Verbs.FlightTarget(code);
             if (state.Flights().FirstOrDefault(f => f.Code == code) is not { State: FlightState.Flying, PullRequest: not null, Review: { State: ReviewState.Passed, ReviewedHead: { } reviewed } review, MergeWhenGreen: null } flight
                 || !string.Equals(reviewed, head, StringComparison.OrdinalIgnoreCase)
-                || !PrReadyWanted(flight, head, out var waited))
+                || !PrReadyWanted(flight, head, out var waited, githubStillOpen: true))
             {
                 return false;
             }

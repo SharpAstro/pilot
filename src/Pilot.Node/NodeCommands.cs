@@ -922,19 +922,9 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return ClosedAlready(command, state.Cards().First(c => c.Id == card.Id), args);
         }
-        try
-        {
-            return await RunChoiceAsync(command, card, choice, given, inProgress, cancellationToken);
-        }
-        finally
-        {
-            // Whatever the answer came to (closed, refused, armed, cut off), none is underway now: the card closed has cleared the mark
-            // already, an open one stops saying so and offers its buttons again.
-            if (answering is not null)
-            {
-                state.ClearAnswering(card.Id, answering);
-            }
-        }
+        // RunChoiceAsync clears the mark itself: whatever the answer came to (closed, refused, armed, cut off) none is underway after it, and a
+        // choice queued behind a lock keeps the mark until the real result has settled the card (#1462).
+        return await RunChoiceAsync(command, card, choice, given, inProgress, answering, cancellationToken);
     }
 
     /// <summary>How long after a choice closed a card a repeat of that choice is told it is done already, rather than that the card is closed.</summary>
@@ -958,7 +948,66 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     private static string PresserOf(CommandRequest command) => command.PersonsWord is not null ? "the person" : command.Who;
 
     // Runs the chosen button's command as the one answering and settles the card by what it came to; the answer underway (if any) is ended by the caller.
-    private async Task<CommandResult> RunChoiceAsync(CommandRequest command, CardRow card, CardChoice choice, string? given, bool inProgress, CancellationToken cancellationToken)
+    private async Task<CommandResult> RunChoiceAsync(CommandRequest command, CardRow card, CardChoice choice, string? given, bool inProgress, CardAnswering? answering, CancellationToken cancellationToken)
+    {
+        var handedOff = false;
+        try
+        {
+            var result = await RunChoiceCommandAsync(command, card, choice, cancellationToken);
+            if (inProgress && result is { Ok: true, Later: { } later })
+            {
+                // Queued behind the commander's lock: the client is told so at once, but the command has not run. The card's close, its
+                // decision row and the end of the answer follow the real result (a merge queued, then refused for GitHub's rate limit,
+                // leaves the card open, #1462), so a queued answer is never the outcome.
+                handedOff = true;
+                using (ProcessGate.Background())
+                {
+                    _ = SettleQueuedChoiceAsync(command, card, choice, given, answering, later);
+                }
+                return state.Complete(command, null, waiting: result.Waiting);
+            }
+            return await SettleChoiceAsync(command, card, choice, given, inProgress, result, cancellationToken);
+        }
+        finally
+        {
+            if (!handedOff && answering is not null)
+            {
+                state.ClearAnswering(card.Id, answering);
+            }
+        }
+    }
+
+    // What a queued choice came to once it ran: settles the card as an answer that ran now would, then ends the answer.
+    private async Task SettleQueuedChoiceAsync(CommandRequest command, CardRow card, CardChoice choice, string? given, CardAnswering? answering, Task<CommandResult> later)
+    {
+        try
+        {
+            CommandResult real;
+            try
+            {
+                real = await later;
+            }
+            catch
+            {
+                state.ReopenCard(card.Id);
+                return;
+            }
+            await SettleChoiceAsync(command, card, choice, given, inProgress: true, real, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            state.RaiseCard(CardBin.Handled, LockWait.QueuedKind, command.Target, $"Card {card.Id} could not be settled after the wait", ex.Message);
+        }
+        finally
+        {
+            if (answering is not null)
+            {
+                state.ClearAnswering(card.Id, answering);
+            }
+        }
+    }
+
+    private async Task<CommandResult> RunChoiceCommandAsync(CommandRequest command, CardRow card, CardChoice choice, CancellationToken cancellationToken)
     {
         CommandResult result;
         try
@@ -977,6 +1026,12 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             _fromCard.Value = false;
         }
+        return result;
+    }
+
+    // Settles the card by what the choice's command really came to (never by a queued answer).
+    private async Task<CommandResult> SettleChoiceAsync(CommandRequest command, CardRow card, CardChoice choice, string? given, bool inProgress, CommandResult result, CancellationToken cancellationToken)
+    {
         if (!result.Ok)
         {
             state.ReopenCard(card.Id);

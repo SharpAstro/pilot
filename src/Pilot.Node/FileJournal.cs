@@ -512,6 +512,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
             Error = result.Result.Error,
             Autopilot = result.Result.Autopilot,
             Why = result.Result.Why,
+            Waiting = result.Result.Waiting,
         };
         box.Write(JsonSerializer.SerializeToUtf8Bytes(line, PilotJsonContext.Default.BlackBoxLine));
         box.Write(NewLine);
