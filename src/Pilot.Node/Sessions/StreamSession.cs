@@ -1072,14 +1072,14 @@ public sealed class ClaudeStreamProcessLauncher : IStreamProcessLauncher
         var exe = ClaudeCli.FindOnPath() ?? throw new FileNotFoundException("claude is not on PATH");
         // ContainedProcess.Start (Normal priority, DiesWithParent) carries stdin, stdout and stderr as streams, so the plumbing moves over
         // as it is. No Release: a session dies with the node, as it did in the old job.
-        var contained = Node.Lib.Processes.ContainedProcess.Start(ClaudeCli.StartInfo(exe, arguments, workingFolder), new Node.Lib.Processes.ProcessLimits { DiesWithParent = true });
+        var contained = global::Node.Lib.Processes.ContainedProcess.Start(ClaudeCli.StartInfo(exe, arguments, workingFolder), new global::Node.Lib.Processes.ProcessLimits { DiesWithParent = true });
         return new RealStreamProcess(contained);
     }
 
     private sealed class RealStreamProcess : IStreamProcess
     {
         private readonly System.Diagnostics.Process _process;
-        private readonly Node.Lib.Processes.ContainedProcess _contained;
+        private readonly global::Node.Lib.Processes.ContainedProcess _contained;
         private readonly StreamWriter _stdin;
         private readonly StreamReader _stdout;
         private readonly StreamReader _stderr;
@@ -1087,7 +1087,7 @@ public sealed class ClaudeStreamProcessLauncher : IStreamProcessLauncher
         private readonly Queue<string> _errors = new();
         private readonly Task<int> _exited;
 
-        public RealStreamProcess(Node.Lib.Processes.ContainedProcess contained)
+        public RealStreamProcess(global::Node.Lib.Processes.ContainedProcess contained)
         {
             _contained = contained;
             var process = _process = contained.Process;
