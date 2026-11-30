@@ -219,6 +219,7 @@ internal static class CardKindCatalog
         new("pr-review-waiting", "Handled|ForYou", [Reviews, PrReviewsSweep], "AdmissionReviewTests.APrReviewAtTheOpusCapAnswersQueuedLeavesOneHandledCardAndStartsOnTheSweepAndSaysItOnce"),
         new("pr-fix-pushed-unreviewed", "ForYou", [PrReviewsFixerRounds, PrReviewsFixerHold], "PrRecheckTests.TheFixersPushWhoseReviewCouldNotStartStaysAnOpenCardAfterTheSweep", NodePressed: true),
         new("pr-fixer-work-held", "ForYou", [PrReviewsFixerHold, PrReviewsFixerQueued], "FixerHoldTests.FilesLeftUncommittedInTheFixWorktreeHoldThePrWithOneCard"),
+        new("pr-fixer-work-patched", "Handled", [PrReviewsFixerHold], "FixerWorkPatchTests.TheHeldCardOffersKeepAsAPatchAndTheVerbWritesBothFilesRemovesTheFolderAndTheNextSweepsQueueThePr"),
         new("pr-review-started", "Handled", [PrReviewsStart], "PrReviewTests.APrInARepoWithACloneIsReviewedInThatClonePinnedAtItsHead"),
         new("pr-review-left", "Handled", [PrReviewsSweep], "RemovalQueueTests.AReviewWhoseWorktreeIsHeldClosesAtOnceWithOneHandledLineAndAQueueEntry"),
         new("pr-review-restarted", "Handled", [PrReviewsSweep], "PrReviewTests.AReviewingRowWhoseSessionIsGoneAfterARestartIsStartedAfreshAtTheFirstSweepOnce"),
@@ -361,7 +362,7 @@ internal static class CardKindCatalog
         ["pr-fix-capped"] = "the round cap: only the person allows another round",
         ["pr-fix-follow-up-failed"] = "a push GitHub refused: the person looks at it before any new review",
         ["pr-fix-follow-up-conflict"] = "commits that conflict with the base: the person takes what is still needed by hand",
-        ["pr-fixer-work-held"] = "work left in the fixer's worktree: only a person says whether to push it or let it go",
+        ["pr-fixer-work-held"] = "work left in the fixer's worktree: only a person says whether to keep it as a patch or see to the folder by hand",
         ["pr-recheck-conflicts"] = "a PR that conflicts: the person settles it",
         ["pr-review-waiting"] = "a review waiting on a cap: the node starts it itself on its sweep",
     };
