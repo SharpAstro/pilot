@@ -63,6 +63,29 @@ public sealed class PrFixMergedTests : PrFixTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
+    public async Task AMergedPrWhoseFixerWorktreeWillNotGoStillHasItsHeldAndHeadMovedCardsClosedNamingMerged()
+    {
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        var subject = Verbs.PrTarget("acme/widget", 7);
+        _state.RaiseCard(CardBin.ForYou, PrReviews.FixerWorkHeldKind, subject, "acme/widget#7 is held: its fixer left work not pushed", "held");
+        _state.RaiseCard(CardBin.ForYou, PrReviews.FixHeadMovedKind, subject, "acme/widget#7: the head moved under its fixer", "moved");
+        _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { State = "MERGED" };
+        // The worktree removal is refused, so EndFixerAsync keeps the Fixer on the row and the sweep's Fixer: null filter would skip the PR.
+        _testGit.Intercept = (args, _) => args is ["worktree", "remove", ..] ? new GitRun(128, "", "fatal: cannot remove: in use") : null;
+
+        await _reviews.SweepAsync(Ct);
+
+        _reviews.Of(PrRef.Parse("acme/widget#7")!).ShouldNotBeNull().Fixer.ShouldNotBeNull();
+        foreach (var kind in new[] { PrReviews.FixerWorkHeldKind, PrReviews.FixHeadMovedKind })
+        {
+            var card = Cards(kind).ShouldHaveSingleItem();
+            card.State.ShouldBe(CardState.Closed);
+            card.Outcome.ShouldNotBeNull().ShouldContain("is merged");
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
     public async Task AFixerThatEndsWithACommitWhileTheFirstReadSaysOpenAndTheReReadSaysMergedRingsNoFixEndedCardAndFollowsUp()
     {
         await Review("acme/widget#7", "changes", "README.md:1 wrong");

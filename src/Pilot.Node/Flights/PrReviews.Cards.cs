@@ -252,18 +252,22 @@ public sealed partial class PrReviews
     }
 
     /// <summary>
-    /// Every kind whose choice acts on the PR (the review's own, Merge the PR, the queue's refusal, a fixer round's end, a fixer's push
+    /// Every kind whose choice acts on the PR (the review's own, Merge the PR, the queue's refusal, a fixer round's end, a held fixer's work, a moved head under a fixer, a fixer's push
     /// whose review could not start): once the PR is merged or closed, a press on any of them can only be refused. A design question is
     /// closed with them: a PR that is gone has nothing left for the answer to change. The unreviewed push is about a head newer than the
     /// review's, so only this merged-or-closed read closes it here, never <see cref="CloseCardsPastHead"/>; without it the node's own
-    /// press of Review (#1311) would read GitHub on every look for a PR that is gone.
+    /// press of Review (#1311) would read GitHub on every look for a PR that is gone. A held fixer's work and a moved head ask nothing of a PR
+    /// that is gone either (pilot #1514).
     /// </summary>
-    private static readonly string[] PrActingCardKinds = [.. ReviewCardKinds, MergeKind, QueueRefusedKind, FixEndedKind, FixerWorkHeldKind, PushedUnreviewedKind];
+    private static readonly string[] PrActingCardKinds = [.. ReviewCardKinds, MergeKind, QueueRefusedKind, FixEndedKind, FixerWorkHeldKind, FixHeadMovedKind, PushedUnreviewedKind];
 
     /// <summary>
     /// Reads GitHub once per PR with a card of theirs open. A PR read as MERGED or CLOSED closes those cards, naming the state, and ends
     /// its review if still open; otherwise the review's cards are closed once the head moved past the reviewed commit.
     /// </summary>
+    private void ClosePrActingCardsOfGonePr(PrReviewRow review, string subject, string state_)
+        => state.CloseCardsAbout(subject, $"{review.Repo}#{review.Number} is {state_.ToLowerInvariant()}", PrActingCardKinds);
+
     private async Task CloseCardsOfOvertakenReviewsAsync(CancellationToken cancellationToken)
     {
         // A stamp outlives its PR's cards when they close any other way (answered, dismissed, the head moved): forget those.
@@ -303,7 +307,7 @@ public sealed partial class PrReviews
                 if (string.Equals(read.State, "MERGED", StringComparison.OrdinalIgnoreCase) || string.Equals(read.State, "CLOSED", StringComparison.OrdinalIgnoreCase))
                 {
                     var said = read.State.ToLowerInvariant();
-                    state.CloseCardsAbout(subject, $"{review.Repo}#{review.Number} is {said}", PrActingCardKinds);
+                    ClosePrActingCardsOfGonePr(review, subject, said);
                     _mergeRead.TryRemove(subject, out _);
                     if (review.State == PrReviewState.Reviewed && !_graced.ContainsKey(subject))
                     {
