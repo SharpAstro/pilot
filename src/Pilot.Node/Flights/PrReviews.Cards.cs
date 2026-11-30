@@ -269,7 +269,6 @@ public sealed partial class PrReviews
     /// Reads GitHub once per PR with a card of theirs open. A PR read as MERGED or CLOSED closes those cards, naming the state, and ends
     /// its review if still open; otherwise the review's cards are closed once the head moved past the reviewed commit.
     /// </summary>
-
     private async Task CloseCardsOfOvertakenReviewsAsync(CancellationToken cancellationToken)
     {
         // A stamp outlives its PR's cards when they close any other way (answered, dismissed, the head moved): forget those.
