@@ -1348,7 +1348,7 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
                 null => null,
                 { State: SessionState.Working or SessionState.Waiting } => null,
                 { State: SessionState.Failed } => "it failed",
-                _ when now - idleSince >= IdleGrace => Idle($"it stopped {Ago(now, idleSince)} ago without its GO or NO-GO", out idleWithoutAnswer),
+                _ when now - idleSince >= IdleGrace => IdleArm($"it stopped {Ago(now, idleSince)} ago without its GO or NO-GO", out idleWithoutAnswer),
                 _ => null,
             };
             if (idleWithoutAnswer && row is not null)
@@ -2408,7 +2408,7 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     private static string Name(LegRow leg) => $"{leg.Flight}/{leg.Name}";
 
     /// <summary>Hands back <paramref name="why"/> and marks it as the idle arm of the validator's switch.</summary>
-    private static string Idle(string why, out bool idle)
+    private static string IdleArm(string why, out bool idle)
     {
         idle = true;
         return why;
