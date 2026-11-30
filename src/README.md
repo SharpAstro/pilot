@@ -1236,8 +1236,9 @@ one lock, so a notice never lands inside a reply line. The server is a hand-writ
 client started watches the installed version (after each message and on a quiet timer) and, on a newer one, starts the
 newest binary's `pilot mcp --handed-over` (a hidden option), replays `initialize` to it, sends `tools/list_changed` once
 and relays both ways. It stays at most two processes deep however many updates there are: a hand-over child never looks
-at the installed version nor hands over, and the client-started server swaps its child on each later update, passing on
-the old child's replies still owed (for a bounded wait) before disposing it. A server whose parent process is itself a
+at the installed version nor hands over, and the client-started server swaps its child on each later update, but not while the
+child owes a reply to a call sent within the last 8 hours: it waits for the last reply, so a call in flight across an update
+is answered. Replies owed to older calls are passed on for a bounded wait before the old child is disposed. A server whose parent process is itself a
 `pilot mcp` (the parent's image is `pilot`, also moved aside, with an `mcp` argument) counts as a hand-over child too, so
 a root from before the flag existed cannot grow a chain; for a chain already running, `/mcp` reconnect in the owning
 session replaces it. A swap that fails (the binary cannot start,

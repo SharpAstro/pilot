@@ -485,6 +485,20 @@ public sealed class McpTests : IAsyncLifetime
         public McpChild Start(string[] args) => new(new FeedWriter(ToChild), FromChild, () => { Volatile.Write(ref _disposed, true); _wasDisposed.TrySetResult(); ToChild.Dispose(); });
     }
 
+    /// <summary>
+    /// Proves no swap has happened, without waiting on the wall clock: a notification (it has no id, so what is owed does not change)
+    /// is sent through to the held child, then a second. The loop does its swap check after the first before it reads the second,
+    /// so the second arriving means the check ran and held.
+    /// </summary>
+    private async Task NoSwapYetAsync(FedReader input, HeldChild held)
+    {
+        for (var i = 0; i < 2; i++)
+        {
+            input.Feed("""{"jsonrpc":"2.0","method":"notifications/progress"}""");
+            (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("notifications/progress");
+        }
+    }
+
     /// <summary>A clock the test moves.</summary>
     private sealed class MovableClock : TimeProvider
     {
@@ -528,7 +542,7 @@ public sealed class McpTests : IAsyncLifetime
 
         // Just inside the limit it still waits; the clock moving is seen on the next 20 ms look.
         clock.Advance(TimeSpan.FromHours(8) - TimeSpan.FromMinutes(1));
-        await Task.Delay(300, Ct);
+        await NoSwapYetAsync(input, held);
         (Volatile.Read(ref starts), held.Disposed).ShouldBe((1, false));
 
         // Past it, the call no longer holds the swap back.
@@ -575,7 +589,7 @@ public sealed class McpTests : IAsyncLifetime
         input.Feed("""{"jsonrpc":"2.0","id":21,"method":"ping"}""");
         (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("\"id\":21");
         Volatile.Write(ref version, "92.0.0");
-        await Task.Delay(300, Ct);
+        await NoSwapYetAsync(input, held);
         (Volatile.Read(ref starts), held.Disposed).ShouldBe((1, false));
 
         // Once the fresh one is answered only the stale one is owed, and the swap goes ahead.
@@ -618,11 +632,11 @@ public sealed class McpTests : IAsyncLifetime
         (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("notifications/initialized");
         (await output.NextAsync()).GetProperty("method").GetString().ShouldBe("notifications/tools/list_changed");
 
-        // A call goes to it and is not answered yet; a newer binary lands meanwhile, and the 20 ms timer looks for 300 ms without a swap (about fifteen looks; the wait is real, as there is no event for "nothing happened").
+        // A call goes to it and is not answered yet; a newer binary lands meanwhile, and the swap check runs after each message, and two notes sent through (neither is owed a reply) prove it ran without a swap.
         input.Feed("""{"jsonrpc":"2.0","id":20,"method":"ping"}""");
         (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("\"id\":20");
         Volatile.Write(ref version, "92.0.0");
-        await Task.Delay(300, Ct);
+        await NoSwapYetAsync(input, held);
         (Volatile.Read(ref starts), held.Disposed).ShouldBe((1, false));
 
         // Its reply reaches the client, and only then the session moves on to the newest server.
