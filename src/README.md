@@ -1053,8 +1053,8 @@ free what its kind of command needs: the node samples a job's process tree every
 its samples (its peak is only shown), and the estimate is the median of the last 5 runs of the same key (repo, tool
 and verb, project or solution, and `--no-build`, `-c` and whether a `--filter` is given), falling back to the same
 target with other flags, the same verb in the repo, then 1 GB. A run whose median is above the estimate raises it at
-once; a short spike never does. `--job-memory <GB>` (0 by default) is a floor: a second job waits for its kind's measured need, or this when that is less. The rest wait in
-the order they came, each saying what it needs (median and peak) and the memory free now. A job's log is kept in the node's data folder
+once; a short spike never does. `--job-memory <GB>` (0 by default) is a floor: a second job waits for its kind's measured need, or this when that is less. `heavy-memory` (a live setting, `pilot node set heavy-memory <GB>`, 4 by default, 0 turns it off) is the other memory rule: while the machine's free memory is below it, one heavy job (a test run or a solution build) runs on the whole machine, whatever its repo; above it, or when memory cannot be read, only one per repo runs (#1396). The rest wait in
+the order they came, each saying what it needs (median and peak) and the memory free now. A run its owner queues again (same command, same folder) while the first still waits replaces it: the older ends cancelled, naming the newer, and wakes nobody, so a burst of fixes runs once (never a running job, a check or a bench). A job's log is kept in the node's data folder
 (`jobs/<id>.log`), and its end is served for the GUI (`GET /api/v1/jobs/<id>/log`, a grant's on the LAN).
 
 Sessions are admitted the same way. Reviews and PR fixers wait in a queue: at most `review-limit` of them run on a node at once

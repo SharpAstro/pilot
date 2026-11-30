@@ -306,9 +306,12 @@ public abstract class JobTestsBase : IDisposable
         });
     }
 
-    private protected string Hand(JobRunner jobs, string command)
+    private protected string Hand(JobRunner jobs, string command) => HandTimed(jobs, command, 0);
+
+    /// <summary>Hands over a job; <paramref name="timeoutSeconds"/> 0 is the default timeout.</summary>
+    private protected string HandTimed(JobRunner jobs, string command, int timeoutSeconds)
     {
-        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [_root, "0", command], Who = "se1-tia1-parser" }).Made!;
+        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [_root, timeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture), command], Who = "se1-tia1-parser" }).Made!;
         jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == id)));
         return id;
     }
