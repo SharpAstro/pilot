@@ -57,8 +57,8 @@ public sealed class PrFixMergedTests : PrFixTestsBase
         Cards(PrReviews.FixEndedKind).ShouldAllBe(c => c.State == CardState.Closed);
         Cards(PrReviews.FixerWorkHeldKind).ShouldAllBe(c => c.State == CardState.Closed);
         Cards(PrReviews.FixFollowUpKind).ShouldHaveSingleItem().Bin.ShouldBe(CardBin.Handled);
-        // The only new card is the follow-up's one line.
-        _state.Cards().Where(c => !before.Contains(c.Id)).ShouldHaveSingleItem().Kind.ShouldBe(PrReviews.FixFollowUpKind);
+        // The only new card about the merged PR is the follow-up's one line (the follow-up PR's own review-started line is about #71, not #7).
+        _state.Cards().Where(c => !before.Contains(c.Id) && c.Subject == subject).ShouldHaveSingleItem().Kind.ShouldBe(PrReviews.FixFollowUpKind);
     }
 
     [Fact]
