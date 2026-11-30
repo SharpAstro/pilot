@@ -1019,7 +1019,8 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
 
     /// <summary>
     /// What moves a hold now, and since when nothing has. Moving (a reason, else null): the hold's leg is Flying or Planned and queued by admission,
-    /// the flight's review is Reviewing, a reviewer start is out, or the flight itself waits in admission. Quiet since the latest of the hold's start,
+    /// the flight's review is Reviewing, a reviewer start is out, the flight itself waits in admission, the leg is done and the fresh review waits for
+    /// the 5-hour window or a slot, the CI budget stopped the flight's pushes, or an open review-notes cap card asks the owner (the last three, #1468). Quiet since the latest of the hold's start,
     /// the flight's last admission, the hold's leg's end and the review's end, so the leg's own flying and waiting is not counted. The holder is the
     /// hold's leg while it is still Planned or Flying (the ring's why is then 'planned and never started').
     /// </summary>

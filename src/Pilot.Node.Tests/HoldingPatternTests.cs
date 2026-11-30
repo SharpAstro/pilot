@@ -365,10 +365,13 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         var reviewed = F(flight.Code).Review!.ReviewedHead!;
         CommitFix(flight);
         (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "1")).Ok.ShouldBeTrue();
+        var stale = RaiseTimeoutCard(flight.Code);
 
         (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "done", NotesAnswered)).Error.ShouldBeNull();
         await Started(_legs, flight.Code);
 
+        // The push ends the hold and closes the hold's timeout card with it (#1468).
+        _state.Cards(openOnly: false).Single(c => c.Id == stale.Id).Outcome.ShouldNotBeNull().ShouldContain("the fixes were pushed");
         var head = Git(flight.Worktree, "rev-parse", "HEAD");
         head.ShouldNotBe(reviewed);
         Git(flight.Worktree, "ls-remote", "origin", $"flight/{flight.Code.ToLowerInvariant()}").ShouldStartWith(head);
@@ -406,10 +409,16 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         now.Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
         now.Review.ReviewedHead.ShouldBe(head);
         now.Holding.ShouldBeNull();
+        // The hold ended at the fresh review's start, not by the clock: a later look with the hold's bound long past rings nothing and
+        // leaves the hold gone and the review running.
         var clock = new ManualTime(since);
         clock.Advance(TimeSpan.FromMinutes(31));
         await TimedChecks(clock, live: true).LookAsync(Ct);
         Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        var after = F(flight.Code);
+        after.Holding.ShouldBeNull();
+        after.Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+        after.Review.ReviewedHead.ShouldBe(head);
     }
 
     private CardRow RaiseTimeoutCard(string code) =>
