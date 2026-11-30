@@ -130,7 +130,10 @@ public sealed class AutopilotMergeCardTests : ReviewTestsBase
         // #1464: the look's raise named no check (PR #1451's red ubuntu slow shard went unseen for three review rounds).
         NodeAdvances();
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 3, 3);
-        var (_, _) = await Passed("48");
+        var (flight, _) = await Passed("48");
+        // The card is raised for a send-back the node could not make: its review no longer passes.
+        var held = _state.Flights().Single(f => f.Code == flight.Code);
+        _state.PutFlight(held with { Review = held.Review! with { State = ReviewState.Changes }, MergeWhenGreen = null });
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Failing, 2, 3, "build (ubuntu slow shard)", "https://github.com/x/tianwen/actions/runs/1/job/2");
         var checks = new PrChecks(_state, _github, _clock, _flights, _legs);
 
