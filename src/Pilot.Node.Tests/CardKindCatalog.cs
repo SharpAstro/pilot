@@ -50,6 +50,7 @@ internal static class CardKindCatalog
     private const string Reviews = "Flights/PrReviews.cs";
     private const string PrReviewsFixer = "Flights/PrReviews.Fixer.cs";
     private const string PrReviewsFixerRounds = "Flights/PrReviews.FixerRounds.cs";
+    private const string PrReviewsFixerQueued = "Flights/PrReviews.FixerQueued.cs";
     private const string PrReviewsFixerHold = "Flights/PrReviews.FixerHold.cs";
     private const string PrReviewsQueue = "Flights/PrReviews.Queue.cs";
     private const string PrReviewsLand = "Flights/PrReviews.Land.cs";
@@ -239,7 +240,7 @@ internal static class CardKindCatalog
         new("pr-fix-follow-up-failed", "ForYou", [PrReviewsFixerRounds], "FixFollowUpTests.APushGitHubRefusesLeavesAForYouCardNamingTheCommitAndTheLocalBranch"),
         new("pr-fix-follow-up-conflict", "ForYou", [PrReviewsFixerRounds], "FixFollowUpTests.FixerCommitsThatConflictWithMainRaiseAForYouCardAndPushNothing"),
         new("pr-fix-follow-up-settled", "Handled", [PrReviewsFixerRounds], "FixFollowUpTests.AFixerCommitWhosePatchIsOnMainUnderAnotherShaOpensNoPrAndLeavesOnlyAHandledLine"),
-        new("pr-fix-queued", "Handled", [PrReviewsFixerRounds], "PrFixQueuedTests.AnEndedFixerOfAQueuedPrIsNotResumedAndLeavesOneHandledLineNamingItsCommit"),
+        new("pr-fix-queued", "Handled", [PrReviewsFixerQueued], "PrFixQueuedTests.AnEndedFixerOfAQueuedPrIsNotResumedAndLeavesOneHandledLineNamingItsCommit"),
         new("pr-fixer-finished","Handled", [PrReviewsFixerRounds], "IdleFixerTests.AnIdleFixerAfterAPushedAndApprovedRoundIsEndedWithOnlyAHandledLineAndNoCardToAnswer"),
         new("pr-fix-head-moved", "ForYou", [PrReviewsFixer, PrReviewsFixerRounds], "IdleFixerTests.AHeadSomeoneElseMovedUnderTheFixerStopsItRaisesACardAndStartsNoReview"),
         new("pr-closed-issue", "ForYou", ["Flights/PrReviews.ClosedIssue.cs"], "PrClosedIssueTests.AllIssuesClosedFlagsOnceAndNamesThePrAndTheIssue"),
