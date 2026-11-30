@@ -464,6 +464,83 @@ public sealed class StartGateTests : IDisposable
         cards.ShouldContain(c => c.Title.StartsWith("TIA9 waits to start its reviewer: the 5-hour window is 91 % spent (the limit is 90 %)", StringComparison.Ordinal));
     }
 
+    private bool Held(string key = "k") =>
+        _gate.HoldBecause(key, 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer") is not null;
+
+    [Fact]
+    public void AProjectionHoldThatFlickersOffAndOnWithinOneResetRaisesOneCard()
+    {
+        var resets = Climb(86);
+        Held().ShouldBeTrue();
+
+        // The pace drops under the limit for a sweep (the no-hold branch used to forget the line), then climbs again in the same window.
+        _time.Advance(TimeSpan.FromMinutes(6));
+        Reading(80, resets);
+        _time.Advance(TimeSpan.FromMinutes(6));
+        Reading(80, resets);
+        Held().ShouldBeFalse();
+        _time.Advance(TimeSpan.FromMinutes(6));
+        Reading(84, resets);
+        _time.Advance(TimeSpan.FromMinutes(6));
+        Reading(88, resets);
+        Held().ShouldBeTrue();
+
+        Cards("kind").ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void AStartHeldLetGoAndHeldAgainInTheSameWindowRaisesOneCard()
+    {
+        Usage(95, resetsIn: TimeSpan.FromHours(2));
+        Held().ShouldBeTrue();
+
+        // A later guard (admission's cap) let it go for a sweep: no hold is found, and the gate holds it again afterwards.
+        _gate.HoldBecause("k", 99, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldBeNull();
+        Held().ShouldBeTrue();
+
+        Cards("kind").ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void ARestartInsideTheSameResetRaisesNoSecondCardTheBlindHoldIncluded()
+    {
+        var journal = new InMemoryJournal();
+        var first = new NodeState(journal, _time);
+        var resets = _time.GetUtcNow() + TimeSpan.FromHours(2);
+        var reading = new UsageRow { ReadAt = _time.GetUtcNow(), FiveHour = new UsageWindow { UsedPercent = 80, ResetsAt = resets } };
+        first.PutUsage(reading);
+        var gate = new StartGate(first, _time) { StartedAt = _time.GetUtcNow() };
+        gate.HoldBecause("k", 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldNotBeNull().Blind.ShouldBeTrue();
+        first.CardsOf("kind", "flight/TIA9").ShouldHaveSingleItem();
+
+        // The node restarts: the journal restores the card and the usage, and the new gate is blind again.
+        _time.Advance(TimeSpan.FromMinutes(1));
+        var restarted = new NodeState(journal, _time);
+        restarted.PutUsage(new UsageRow { ReadAt = _time.GetUtcNow(), FiveHour = new UsageWindow { UsedPercent = 80, ResetsAt = resets } });
+        var again = new StartGate(restarted, _time) { StartedAt = _time.GetUtcNow() };
+        again.HoldBecause("k", 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldNotBeNull().Blind.ShouldBeTrue();
+
+        restarted.CardsOf("kind", "flight/TIA9").ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void ProjectionThenPlainThenProjectionAgainInOneWindowRaisesTwoCardsNotThree()
+    {
+        var resets = Climb(86);
+        Held().ShouldBeTrue();
+
+        _time.Advance(TimeSpan.FromMinutes(2));
+        Reading(91, resets);
+        Held().ShouldBeTrue();
+
+        // Back under the limit but still climbing fast: a projection again, lower than the plain line already said.
+        _time.Advance(TimeSpan.FromMinutes(2));
+        Reading(86, resets);
+        Held().ShouldBeTrue();
+
+        Cards("kind").Length.ShouldBe(2);
+    }
+
     [Fact]
     public void OneWholePercentStepNearTheTopIsNoPaceAndTheStartGoes()
     {
