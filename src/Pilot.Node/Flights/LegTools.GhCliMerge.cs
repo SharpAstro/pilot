@@ -132,8 +132,7 @@ public sealed partial class GhCli
     {
         // One attempt asks twice (the queue read, then the merge): the PR's base and the base's rules are read once and kept (a PR's base does
         // not move; GraphQL's next answer replaces the kept rules).
-        var prKey = $"{repoPath}
-#{number.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        var prKey = $"{repoPath}\n#{number.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
         if (!_prBases.TryGetValue(prKey, out var baseBranch))
         {
             var (prExit, pr, _) = await GhAsync(["api", RestPullRequestEndpoint(number)], repoPath, cancellationToken);
@@ -151,8 +150,7 @@ public sealed partial class GhCli
             }
             _prBases[prKey] = baseBranch;
         }
-        if (_queueBases.TryGetValue($"{repoPath}
-{baseBranch}", out var kept))
+        if (_queueBases.TryGetValue($"{repoPath}\n{baseBranch}", out var kept))
         {
             return kept;
         }
@@ -163,8 +161,7 @@ public sealed partial class GhCli
             return null;
         }
         var queued = ParseHasMergeQueueRule(rules);
-        _queueBases[$"{repoPath}
-{baseBranch}"] = queued;
+        _queueBases[$"{repoPath}\n{baseBranch}"] = queued;
         return queued;
     }
 
