@@ -76,7 +76,7 @@ public static partial class PilotCommand
                 await WriteAsync(p.GetValue(outputFormat), () => Cards(snapshot, all: everything), () => CardsMarkdown.Build(snapshot, everything));
                 return 0;
             });
-            var card = Arg("card", "The card's id, as c3");
+            var card = Arg("card", "The card's id, as c3 or, on a flight, PIL1410c3");
             var choice = Words("choice", "The choice's number or label");
             // --why is the message acted on, as for the person's own commands: the watchtower quotes the person's words in its chat
             // with it, and the node takes such an answer or dismissal as theirs. A dismissal's reason stays its own words.

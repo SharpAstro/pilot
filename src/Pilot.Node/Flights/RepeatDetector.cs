@@ -70,7 +70,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
             return null;
         }
         var id = detail[(plus + 3)..end];
-        return id.Length > 1 && id[0] == 'c' && id.Skip(1).All(char.IsAsciiDigit) ? id : null;
+        return CardIds.IsCardId(id) ? id : null;
     }
 
     /// <summary>One look: raises a task for each group whose newest pair has none yet, and returns them.</summary>
@@ -86,7 +86,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
                 && c.Kind is not (Investigator.RingKind or Investigator.BoundKind or Investigator.GateKind) && c.At >= since)
             .GroupBy(c => (c.Kind, c.Subject)))
         {
-            var two = Newest(group.OrderBy(c => c.At).ThenBy(c => c.Id, StringComparer.Ordinal));
+            var two = Newest(group.OrderBy(c => c.At).ThenBy(c => c.Id, Comparer<string>.Create(CardIds.CompareWithinShape)));
             if (two is null || Has(tasks, two[0].Id, two[1].Id))
             {
                 continue;

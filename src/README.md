@@ -2071,6 +2071,13 @@ watch's cards (`worker-stopped`, `-idle`, `-waiting`, `-failed`, `-missing`, and
 `pr/<owner>/<repo>#<n>`) and **Post**, which posts it to GitHub once, its worktree going when the card closes (see Any
 PR's review).
 
+A card's id has one of two shapes. A card about a flight the node holds (`flight/<CODE>`, `flight/<CODE>/<leg>`, the
+flight's PR, or `card/<one of its cards>`) is `<CODE>c<n>`, such as `PIL1486c3`, counted per flight from 1; every other
+card (a node, a session, a peer's flight, a hand PR) is the node-wide `c<n>`, which counts only `c<n>` ids. An id is never
+handed out twice: a flight's count goes on past its archived cards, and past a withdrawn flight of the same code (the
+withdrawn card names the highest id, "Its cards ran to PIL1486c4."), and the node-wide count is kept past the archive too.
+Cards already written keep their ids, and every verb that takes `card/<id>` answers to both shapes.
+
 Each choice is a command; `answer card/<id> <n or label>` runs it as the one answering, through the same route as any
 command, and closes the card (opening it again if the command is refused). `dismiss card/<id> [why]` closes it with
 nothing done. The GUI shows open cards down the right, with their buttons, when there are any; `pilot cards`,
