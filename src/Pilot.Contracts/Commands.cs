@@ -677,6 +677,13 @@ public static class Verbs
     public const string LiftLimit = "lift-limit";
 
     /// <summary>
+    /// <c>allow-investigations node &lt;more&gt; [&lt;yyyy-MM-dd&gt;]</c> (PIL1480): lets the node start <c>more</c> investigator runs past
+    /// <c>autopilot-investigations</c> on that local day (today when no day is given). It lapses at local midnight, leaves the setting as
+    /// it is and restarts nothing. A day already over records nothing and is not a refusal. The person's alone.
+    /// </summary>
+    public const string AllowInvestigations = "allow-investigations";
+
+    /// <summary>
     /// <c>maintenance node [--dry-run]</c> (PIL1102): runs the idle-time disk sweep now and answers with its report line. Refused while a leg
     /// flies or a job runs. <c>--dry-run</c> measures each step and removes nothing.
     /// </summary>
