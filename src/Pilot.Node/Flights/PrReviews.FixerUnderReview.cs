@@ -13,7 +13,11 @@ public sealed partial class PrReviews
     /// </summary>
     private async Task<bool> EndedUnderARunningReviewAsync(PrRef pr, PrReviewRow review, string subject, CancellationToken cancellationToken)
     {
-        if (review.State != PrReviewState.Reviewing)
+        // Only a push explains the running review: the head the last completed round read must differ from the head now running. A fixer that
+        // stopped with nothing pushed, under a review asked at the unchanged head, answers for no work of its own, so it keeps its resume and card.
+        if (review.State != PrReviewState.Reviewing
+            || review.Rounds is not [.., { Head: { } lastRead }]
+            || string.Equals(lastRead, review.Head, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
