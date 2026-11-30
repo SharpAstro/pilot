@@ -116,7 +116,7 @@ public sealed class CoalesceQueuedJobTests : JobTestsBase
         Row(a).State.ShouldBe(JobState.Cancelled);
         Row(a).Error.ShouldNotBeNull().ShouldContain($"replaced by {again}");
         Row(again).QueuedAt.ShouldBe(queuedAt, "the survivor carries the older's wait, not a fresh one");
-        Row(again).QueuedAt.ShouldBeLessThan(Row(other).QueuedAt, "so it still sorts ahead of the job queued in between");
+        Row(again).QueuedAt!.Value.ShouldBeLessThan(Row(other).QueuedAt!.Value, "so it still sorts ahead of the job queued in between");
         (_clock.GetUtcNow() - Row(again).QueuedAt!.Value).ShouldBeGreaterThan(JobOrder.WaitBound);
     }
 
