@@ -3308,7 +3308,7 @@ public sealed class LegCommanderTests2 : LegCommanderTestsBase
         (waits.Kind, waits.Bin).ShouldBe((LegCommander.NextStepKind, CardBin.Handled));
         waits.Title.ShouldStartWith("TIA1 waits to start render: the 5-hour window is 95 % spent");
         waits.Summary.ShouldNotBeNull().ShouldNotContain("Do the step now");
-        waits.Summary.ShouldContain("nothing to press");
+        waits.Summary.ShouldBe("TIA1 waits for the start gate to let its next step go. The node takes the step by itself once the hold lifts; there is nothing to press.");
         await _legs.AdvanceAllAsync(Ct);
         _state.Cards().Count(c => c.Kind == LegCommander.NextStepKind).ShouldBe(1);
 

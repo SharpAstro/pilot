@@ -12,7 +12,7 @@ namespace Pilot.Node.Tests;
 public sealed class SweepHoldGapTests : LegCommanderTestsBase
 {
     [Fact]
-    public async Task AHoldThatLandsBetweenTheSweepsAskAndStartAsyncsRingsNoCouldNotStartCard()
+    public async Task TwoHoldsInARowThatLandBetweenTheSweepsAskAndStartAsyncsRingNoCouldNotStartCard()
     {
         _github.Issues[1] = "Planets";
         _flights.Trackers = new Trackers([new GitHubTracker(_github)]);
@@ -21,31 +21,34 @@ public sealed class SweepHoldGapTests : LegCommanderTestsBase
         _legs.Gate = new StartGate(_state, _clock) { Outage = outage };
         await FlightWithTwoLegs();
         var started = _workers.Started.Count;
-        var spent = false;
-        // The sweep's first read comes before its gate ask; the command's own read comes after it, and spends the window there.
-        // A Priority write noted during the first read changes the prime key, so the command's own prime reads the issue again.
+        var spent = 0;
+        // Each sweep reads the issue twice: its own prime before the gate's ask, then the command's prime after it. The first read notes
+        // a Priority write, which changes the prime key, so the command's prime reads the issue again and spends the window there.
         _github.OnPriorityRead = reads =>
         {
-            if (reads == 1)
+            if (reads % 2 == 1)
             {
                 _state.NotePriorityWritten(Repo, 1);
             }
-            else if (!spent)
+            else
             {
-                spent = true;
+                spent++;
                 outage.OpenLimit(_clock.GetUtcNow().AddHours(2), "the account's usage limit", _clock.GetUtcNow());
             }
         };
 
         await _legs.AdvanceAllAsync(Ct);
+        spent.ShouldBe(1, "the first hold landed inside the gap");
+        _state.Cards().Where(c => c.Kind == LegCommander.NextStepKind && c.Bin == CardBin.Ring).ShouldBeEmpty();
+        // The limit lifts and the sweep tries the same step again, and the window is spent in the gap a second time. Without the wait in
+        // AdvanceAsync's failure branch this second refusal of the same step would be its second miss, and ring 'could not start'.
+        outage.Lift(_clock.GetUtcNow(), "tests", "the window reset").ShouldBeTrue();
+        _state.NotePriorityWritten(Repo, 1);
+        await _legs.AdvanceAllAsync(Ct);
 
-        spent.ShouldBeTrue("the hold landed inside the gap");
+        spent.ShouldBe(2, "the second hold landed inside the gap");
         _workers.Started.Count.ShouldBe(started);
         _state.Legs("TIA1").Single(l => l.Name == "parser").State.ShouldBe(LegState.Planned);
         _state.Cards().Where(c => c.Kind == LegCommander.NextStepKind && c.Bin == CardBin.Ring).ShouldBeEmpty();
-        await _legs.AdvanceAllAsync(Ct);
-        await _legs.AdvanceAllAsync(Ct);
-        _state.Cards().Where(c => c.Kind == LegCommander.NextStepKind && c.Bin == CardBin.Ring).ShouldBeEmpty();
-        _state.Cards().Count(c => c.Kind == LegCommander.NextStepKind).ShouldBeLessThanOrEqualTo(1);
     }
 }

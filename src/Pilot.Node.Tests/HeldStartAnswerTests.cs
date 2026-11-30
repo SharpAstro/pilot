@@ -138,6 +138,9 @@ public sealed class HeldStartAnswerTests : ReviewTestsBase
     [InlineData("worker", false)]
     [InlineData("validator", false)]
     [InlineData("reviewer", false)]
+    [InlineData("ticker", false)]
+    [InlineData("du1-fix-pilot-515", false)]
+    [InlineData("du1-dsn1-designer", false)]
     public async Task AStartFromTheNodeOrASessionItStartedIsHeldWhileThePersonsIsNot(string who, bool anyway)
     {
         var flight = await NewFlight("6", "parser");
@@ -150,6 +153,7 @@ public sealed class HeldStartAnswerTests : ReviewTestsBase
             "worker" => _legs.WorkerName(flight, leg),
             "validator" => _legs.ValidatorName(flight, leg),
             "reviewer" => _legs.ReviewerName(flight),
+            "ticker" => _legs.TickerName(flight, leg),
             _ => who,
         };
 

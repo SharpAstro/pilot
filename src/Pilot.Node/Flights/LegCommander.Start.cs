@@ -78,7 +78,7 @@ public sealed partial class LegCommander
     /// Whether a start-leg is the person's for the 5-hour start gate (#1505): a command carrying their word
     /// (<see cref="CommandRequest.PersonsWord"/>), or any sender that is not the node's own. Not the person's: the node, this node's
     /// watchtower, a session row of a node role (or one with a start reason), and, before a session's first poll, the names the node
-    /// gives its sessions (investigators, the flight's planner, reviewer, workers and validators). cli, gui, mcp, a LAN grant and a
+    /// gives its sessions (investigators, fixers, designers, the flight's planner, reviewer, workers, validators and tickers). cli, gui, mcp, a LAN grant and a
     /// hand-started ad-hoc session are the person's. Separate from <see cref="IsPerson"/>, whose rules are the review loop's.
     /// </summary>
     private bool IsPersonsStart(FlightRow flight, CommandRequest command)
