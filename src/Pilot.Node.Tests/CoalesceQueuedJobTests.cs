@@ -105,7 +105,9 @@ public sealed class CoalesceQueuedJobTests : JobTestsBase
     public async Task AReplacementKeepsTheWaitOfTheJobItReplacedSoTheBoundIsNotReset()
     {
         var jobs = Full();
-        var running = Hand(jobs, Sleep(30));
+        // The holder gets the longest timeout: JobOrder.WaitBound equals the default timeout, so advancing the fake clock past the
+        // bound would otherwise time the holder out, free the slot and let the queued job start before the replacement arrives.
+        var running = Hand(jobs, Sleep(30), (int)JobRunner.MaxTimeout.TotalSeconds);
         await Until(running, j => j.State == JobState.Running);
         var a = Hand(jobs, "echo fix");
         var queuedAt = Row(a).QueuedAt.ShouldNotBeNull();
