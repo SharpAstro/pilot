@@ -208,13 +208,14 @@ public sealed class SayLimitTests : IDisposable
     {
         _state.PutFlight(new FlightRow
         {
-            Code = "PIL5", Repo = "pilot", RepoPath = "/r", Issue = 5, Title = "t", Branch = "flight/pil5", Worktree = _profile.Folder, Base = "main",
-            State = FlightState.Flying, CreatedAt = _time.GetUtcNow(), ReviewRounds = [],
+            Code = "PIL5", Repo = "pilot", RepoPath = "/r", Issue = 5, Title = "t", Branch = "flight/pil5", Worktree = "/nowhere/pil5", Base = "main",
+            State = FlightState.Landed, CreatedAt = _time.GetUtcNow(), LandedAt = _time.GetUtcNow(), ReviewRounds = [],
         });
-        await IdleReviewerAsync();
+        // The flight reviewer's name carries the flight, so the session keeps it once the flight landed.
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "de1-pil5-review", "done", pid: 4343, status: "idle", cwd: Cwd));
+        _delivery.ListingAfterStop = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "de1-pil5-review", "done", cwd: Cwd));
+        await _tracker.PollAsync(Ct);
         _state.Sessions().Single(s => s.Id == "b2c3d4e5").Flight.ShouldBe("PIL5");
-        // The session joined the flight while it flew; it lands after.
-        _state.UpdateFlight("PIL5", f => f with { State = FlightState.Landed, LandedAt = _time.GetUtcNow() });
 
         var node = await _messenger.SayAsync(Say(LegWatch.Who, "wake up"), Ct);
 
