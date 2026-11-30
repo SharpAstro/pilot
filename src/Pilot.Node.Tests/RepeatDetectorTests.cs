@@ -55,6 +55,19 @@ public sealed class RepeatDetectorTests
         _detector.Look().ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("c12854", "c12854")]
+    [InlineData("PIL1410c3", "PIL1410c3")]
+    [InlineData("TIA1611cc1", "TIA1611cc1")]
+    [InlineData("PIL1410", null)]
+    [InlineData("cx1", null)]
+    [InlineData("flight failed", null)]
+    public void TheSecondCardOfAPairIsReadInEitherShapeAndNothingElseIsACard(string second, string? expected)
+    {
+        var task = CardSeeds.Card("c9", DateTimeOffset.UnixEpoch, detail: $"Twice. [pair: c1 + {second}]");
+        RepeatDetector.SecondCardOf(task).ShouldBe(expected);
+    }
+
     [Fact]
     public void ARoutineKindSetNamesTheFourKinds()
     {

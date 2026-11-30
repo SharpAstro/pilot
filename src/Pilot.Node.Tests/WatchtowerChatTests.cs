@@ -15,6 +15,7 @@ public sealed partial class WatchtowerChatTests : IDisposable
 
     private const string First = "aaaa0001-0000-4000-8000-000000000001";
     private const string Second = "bbbb0002-0000-4000-8000-000000000002";
+    private const string FlightCardId = "PIL1410c3";
 
     private static readonly DateTimeOffset Start = new DateTimeOffset(2026, 10, 20, 9, 0, 0, TimeSpan.Zero);
 
@@ -31,7 +32,10 @@ public sealed partial class WatchtowerChatTests : IDisposable
     public WatchtowerChatTests()
     {
         _options = new NodeOptions("/tmp/n.sock", _data, MachinePrefix: "DU1");
-        _state = new NodeState(new InMemoryJournal(), _time);
+        // One open card with a flight-relative id (minting them is a later step), for the refused-answer reading of PIL1486; it has
+        // its own kind, so no other test's lookups by kind see it.
+        _state = CardSeeds.State(_time, CardSeeds.Card(FlightCardId, Start, kind: "seeded-flight-card", subject: "flight/PIL1410", title: "PIL1410 needs an answer",
+            choices: [new CardChoice { Label = "Fix it", Verb = Verbs.Dismiss, Target = "" }]));
         _tower = new Watchtower(_state, _workers, (command, _) => Task.FromResult(_state.Complete(command, null)), _options, _time) { Pilot = "pilot" };
         _book = new TranscriptBook(_profile.Profile);
         _chat = new WatchtowerChat(_tower, _book);
