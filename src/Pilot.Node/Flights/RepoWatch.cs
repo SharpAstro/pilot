@@ -235,7 +235,8 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             {
                 state.PutMilestones(repo.Name, IssueRows.OfMilestones(repo.Name, openMilestones));
             }
-            if (await Ref("open issues with their milestones", async () => await github.OpenMilestoneIssuesAsync(repo.Path, cancellationToken)) is { } openIssues)
+            var openIssues = await Ref("open issues with their milestones", async () => await github.OpenMilestoneIssuesAsync(repo.Path, cancellationToken));
+            if (openIssues is not null)
             {
                 state.PutIssues(repo.Name, IssueRows.OfIssues(repo.Name, openIssues, allFlights, now));
             }
@@ -245,7 +246,11 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
 
             // This node's label on an open issue no flight of this node (flying or held) is on is stale, left by a flight that
             // went without landing: taken off. Another node's label is never touched. Shortcut stories are covered by landing.
-            var issues = await Ref("open issues", async () => await github.IssuesAsync(repo.Path, cancellationToken));
+            // The open issues are the read above's (#1503): a second open-issue list of the repo each pass was a third of the repo
+            // watch's issue reads (IssuesAsync x44 to x55 a quarter on DE1, 2026-11-30); it is made only when that read failed.
+            IssueInfo[]? issues = openIssues is not null
+                ? [.. openIssues.Select(i => new IssueInfo { Number = i.Number, Title = i.Title, Labels = i.Labels ?? [], UpdatedAt = i.UpdatedAt }).OrderByDescending(i => i.UpdatedAt)]
+                : await Ref("open issues", async () => await github.IssuesAsync(repo.Path, cancellationToken));
             if (issues is not null)
             {
                 await SweepHoldsAsync(repo, flights, issues, Ref<string[]>, cancellationToken);
