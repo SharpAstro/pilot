@@ -47,7 +47,7 @@ public sealed class FixerWorkPatchTests : PrFixTestsBase
         await HoldWithTwoFilesAsync(FixWorktree);
 
         var card = HeldCard().ShouldNotBeNull();
-        card.Choices.Select(c => (c.Label, c.Verb)).ShouldBe([(PrReviews.KeepPatchLabel, Verbs.KeepFixPatch)]);
+        card.Choices.Select(c => (c.Label, c.Verb)).ShouldBe([(PrReviews.KeepPatchLabel, Verbs.KeepFixPatch), (PrReviews.HandOnLabel, Verbs.KeepFixPatch)]);
         card.Choices.ShouldNotContain(c => c.Label == PrReviews.ReviewAgainLabel);
         var baseCommit = PrOrigins.Git(FixWorktree, "rev-parse", "HEAD");
 
