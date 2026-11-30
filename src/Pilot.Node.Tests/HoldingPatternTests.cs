@@ -365,16 +365,166 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         var reviewed = F(flight.Code).Review!.ReviewedHead!;
         CommitFix(flight);
         (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "1")).Ok.ShouldBeTrue();
+        var stale = RaiseTimeoutCard(flight.Code);
 
         (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "done", NotesAnswered)).Error.ShouldBeNull();
         await Started(_legs, flight.Code);
 
+        // The push ends the hold and closes the hold's timeout card with it (#1468).
+        _state.Cards(openOnly: false).Single(c => c.Id == stale.Id).Outcome.ShouldNotBeNull().ShouldContain("the fixes were pushed");
         var head = Git(flight.Worktree, "rev-parse", "HEAD");
         head.ShouldNotBe(reviewed);
         Git(flight.Worktree, "ls-remote", "origin", $"flight/{flight.Code.ToLowerInvariant()}").ShouldStartWith(head);
         var now = F(flight.Code);
         now.Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
         now.Review.ReviewedHead.ShouldBe(head);
+        now.Holding.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AHoldEndsAtTheFreshReviewWhenTheWindowHeldTheReviewerStartAndLetTheReviewGo()
+    {
+        var flight = await Reviewed("24", Notes);
+        var worker = await StartedNotesLeg(flight);
+        CommitFix(flight);
+        (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "1")).Ok.ShouldBeTrue();
+        Window(95, TimeSpan.FromHours(1));
+
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "done", NotesAnswered)).Error.ShouldBeNull();
+
+        // The start is held by the window: the review is let go, and the hold still names the leg.
+        var held = F(flight.Code);
+        held.Review.ShouldBeNull();
+        held.Holding.ShouldNotBeNull().By.ShouldBe(LegCommander.ReviewNotesLeg);
+        var since = held.Holding.Since;
+
+        Window(4, TimeSpan.FromHours(6));
+        NodeAdvances();
+        await _legs.AdvanceAllAsync(Ct);
+        await Started(_legs, flight.Code);
+
+        var head = Git(flight.Worktree, "rev-parse", "HEAD");
+        var now = F(flight.Code);
+        now.Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+        now.Review.ReviewedHead.ShouldBe(head);
+        now.Holding.ShouldBeNull();
+        // The hold ended at the fresh review's start, not by the clock: a later look with the hold's bound long past rings nothing and
+        // leaves the hold gone and the review running.
+        var clock = new ManualTime(since);
+        clock.Advance(TimeSpan.FromMinutes(31));
+        await TimedChecks(clock, live: true).LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        var after = F(flight.Code);
+        after.Holding.ShouldBeNull();
+        after.Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+        after.Review.ReviewedHead.ShouldBe(head);
+    }
+
+    private CardRow RaiseTimeoutCard(string code) =>
+        _state.RaiseCard(CardBin.Ring, LegCommander.HoldingTimeoutKind, Verbs.FlightTarget(code), "still on hold", "asks");
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AHoldWhoseFreshReviewWaitsForTheWindowRingsNothingAndClosesAnOpenTimeoutCard()
+    {
+        var flight = await Reviewed("30", Notes);
+        LegsDone(flight.Code);
+        _state.UpdateFlight(flight.Code, f => f with { Review = null });
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+        var card = RaiseTimeoutCard(flight.Code);
+        clock.Advance(TimeSpan.FromMinutes(45));
+
+        await checks.LookAsync(Ct);
+
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        _state.Cards(openOnly: false).Single(c => c.Id == card.Id).Outcome.ShouldNotBeNull().ShouldContain("waits to start");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ACiStopRingsNoTimeoutCardAndClosesAnOpenOne()
+    {
+        var flight = await Reviewed("31", Notes);
+        LegsDone(flight.Code);
+        _state.UpdateFlight(flight.Code, f => f with { Ci = new FlightCi { CappedWhy = "8 runs used the budget" } });
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+        var card = RaiseTimeoutCard(flight.Code);
+        clock.Advance(TimeSpan.FromMinutes(45));
+
+        await checks.LookAsync(Ct);
+
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        _state.Cards(openOnly: false).Single(c => c.Id == card.Id).Outcome.ShouldNotBeNull().ShouldContain("CI budget");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AnOpenReviewNotesCapCardRingsNoTimeoutCardAndClosesAnOpenOne()
+    {
+        var flight = await Reviewed("32", Notes);
+        LegsDone(flight.Code);
+        _state.RaiseCard(CardBin.Ring, LegCommander.ReviewNotesCapKind, Verbs.FlightTarget(flight.Code), "cap", "cap");
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+        var card = RaiseTimeoutCard(flight.Code);
+        clock.Advance(TimeSpan.FromMinutes(45));
+
+        await checks.LookAsync(Ct);
+
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        _state.Cards(openOnly: false).Single(c => c.Id == card.Id).Outcome.ShouldNotBeNull().ShouldContain("review-notes cap");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ATimeoutCardOfAnEarlierHoldClosesWhenAFreshHoldReplacesItAndTheFreshHoldRingsItsOwn()
+    {
+        NodeAdvances();
+        var flight = await Reviewed("33", Notes);
+        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var checks = TimedChecks(clock, live: true);
+        clock.Advance(TimeSpan.FromMinutes(31));
+        await checks.LookAsync(Ct);
+        var old = Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        var fresh = old.At + TimeSpan.FromMinutes(1);
+        _state.UpdateFlight(flight.Code, f => f with { Holding = f.Holding! with { Since = fresh } });
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Id == old.Id);
+
+        clock.Advance(TimeSpan.FromHours(2));
+        await checks.LookAsync(Ct);
+        Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind).Id.ShouldNotBe(old.Id);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AHoldEndsAtTheFreshReviewWhenAdmissionHeldTheReviewerStartAndTheFlightStaysQueuedMeanwhile()
+    {
+        var flight = await Reviewed("25", Notes);
+        var worker = await StartedNotesLeg(flight);
+        CommitFix(flight);
+        (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "1")).Ok.ShouldBeTrue();
+        _legs.Models = AdmissionHeld.CapOfOne();
+        _state.PutSession(AdmissionHeld.Opus("du1-other-worker"));
+
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "done", NotesAnswered)).Error.ShouldBeNull();
+
+        var waiting = F(flight.Code);
+        waiting.Review.ShouldBeNull();
+        waiting.Queued.ShouldNotBeNull().ShouldStartWith("waiting for an Opus slot");
+        waiting.Holding.ShouldNotBeNull();
+
+        _state.PutSession(AdmissionHeld.Opus("du1-other-worker", SessionState.Ended));
+        await _legs.AdvanceAllAsync(Ct);
+        await Started(_legs, flight.Code);
+
+        var now = F(flight.Code);
+        now.Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+        now.Review.ReviewedHead.ShouldBe(Git(flight.Worktree, "rev-parse", "HEAD"));
         now.Holding.ShouldBeNull();
     }
 
