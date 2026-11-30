@@ -75,6 +75,43 @@ public sealed class RepeatDetectorTests
     }
 
     [Fact]
+    public void ALegCapCardClosedByItsLegsRemovalAndTheRenamedLegsCardRaiseNoTask()
+    {
+        var first = _state.RaiseCard(CardBin.ForYou, LegCommander.LegCapKind, "flight/TIA1", "A past the plan");
+        _state.CloseCardsAbout("flight/TIA1", LegCommander.SupersededOutcome + "TIA1/A was removed", LegCommander.LegCapKind);
+        _time.Advance(TimeSpan.FromSeconds(5));
+        _state.RaiseCard(CardBin.ForYou, LegCommander.LegCapKind, "flight/TIA1", "B past the plan");
+
+        _state.Cards().Single(c => c.Id == first.Id).State.ShouldBe(CardState.Closed);
+        _detector.Look().ShouldBeEmpty();
+        _state.Cards().ShouldNotContain(c => c.Kind == CardKinds.RepeatTask);
+    }
+
+    [Fact]
+    public void ALegCapCardClosedByAFurtherLegsCardRaisesNoTask()
+    {
+        _state.RaiseCard(CardBin.ForYou, LegCommander.LegCapKind, "flight/TIA1", "A past the plan");
+        _state.CloseCardsAbout("flight/TIA1", LegCommander.SupersededOutcome + "a further leg was planned", LegCommander.LegCapKind);
+        _state.RaiseCard(CardBin.ForYou, LegCommander.LegCapKind, "flight/TIA1", "B past the plan");
+
+        _detector.Look().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Remove A")]
+    [InlineData("dismissed")]
+    [InlineData("TIA1 landed")]
+    public void ALegCapCardClosedForAnotherReasonAndAnotherStillRaisesOneTask(string outcome)
+    {
+        var first = _state.RaiseCard(CardBin.ForYou, LegCommander.LegCapKind, "flight/TIA1", "A past the plan");
+        _state.CloseCard(first.Id, outcome, "owner");
+        _time.Advance(TimeSpan.FromHours(1));
+        _state.RaiseCard(CardBin.ForYou, LegCommander.LegCapKind, "flight/TIA1", "B past the plan");
+
+        _detector.Look().ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public void AFaultKindTwiceOnOneFlightStillRaisesExactlyOneTask()
     {
         var first = _state.RaiseCard(CardBin.Ring, "worker-failed", "flight/PIL1", "worker failed");

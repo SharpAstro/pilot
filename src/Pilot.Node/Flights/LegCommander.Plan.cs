@@ -203,6 +203,13 @@ public sealed partial class LegCommander
     /// <summary>The card a flight's second extra leg raises: it grew past the legs its planner laid.</summary>
     public const string LegCapKind = "leg-cap";
 
+    /// <summary>
+    /// PIL1493: the start of the outcome of a leg-cap card closed because what it asked about was removed or replaced (its leg taken
+    /// out, a further leg's card raised). <see cref="RepeatDetector"/> reads it back from the stored outcome, so a card closed so and
+    /// the card for what replaced it are one decision, not a repeat. The outcome is a plain string, so no stored member is added.
+    /// </summary>
+    public const string SupersededOutcome = "superseded: ";
+
     /// <summary>How many legs past the plan a flight may add without a card to the owner (PIL795).</summary>
     public const int ExtraLegsFree = 1;
 
@@ -228,12 +235,12 @@ public sealed partial class LegCommander
         // PIL1493: a leg the person (or their own controller session) plans past the plan is their decision already, so no question is owed.
         if (PlannedByPerson(flight, who))
         {
-            state.CloseCardsAbout(subject, "a further leg was planned", LegCapKind);
+            state.CloseCardsAbout(subject, SupersededOutcome + "a further leg was planned", LegCapKind);
             state.RaiseCard(CardBin.Handled, LegCapKind, subject, $"{flight.Code}: {who} planned {leg} past the plan",
                 $"{who} planned {leg}, which makes {count} legs where the plan said {planned}. The person has decided, so no question is owed.");
             return;
         }
-        state.CloseCardsAbout(subject, "a further leg was planned", LegCapKind);
+        state.CloseCardsAbout(subject, SupersededOutcome + "a further leg was planned", LegCapKind);
         state.RaiseCard(CardBin.ForYou, LegCapKind, subject,
             $"{flight.Code}: {count} legs, {planned} planned ({count - planned} extra)",
             $"The plan said {planned} {(planned == 1 ? "leg" : "legs")} and {leg} makes it {count}: more than {ExtraLegsFree} extra. {leg} is planned and flies in its turn; Remove it takes it out, or leave it if the issue needs it.",
@@ -298,7 +305,7 @@ public sealed partial class LegCommander
         foreach (var cap in state.Cards(openOnly: true).Where(c => c.Kind == LegCapKind && c.Subject == Verbs.FlightTarget(flight.Code)
             && c.Choices.Any(ch => ch.Verb == Verbs.RemoveLeg && ch.Target == removeTarget)))
         {
-            state.CloseCardsAbout(cap.Subject, $"{flight.Code}/{leg.Name} was removed", LegCapKind);
+            state.CloseCardsAbout(cap.Subject, $"{SupersededOutcome}{flight.Code}/{leg.Name} was removed", LegCapKind);
         }
         state.RaiseCard(CardBin.Handled, LegRemovedKind, Verbs.FlightTarget(flight.Code),
             $"{flight.Code}/{leg.Name} removed by {command.Who}", why.Length > 0 ? why : null);
