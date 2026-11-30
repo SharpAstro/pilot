@@ -1436,8 +1436,10 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
 
     // Each review subject's stalls the node has acted on, and when it last did: told once, restarted once, then rung. A review
     // stalled "3 min ago without its verdict" only rang, and nobody pressed Review again (PIL274, SE1, 2026-10-27).
-    private readonly Dictionary<string, (string Job, DateTimeOffset At)> _validatorTold = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (int Tries, DateTimeOffset At)> _reviewStalls = new(StringComparer.Ordinal);
+
+    // Each validator the node told once to file its GO or NO-GO, by subject and job. In memory: after a node restart it is told once more, which is right, since a restart is when a GO may have been refused.
+    private readonly Dictionary<string, (string Job, DateTimeOffset At)> _validatorTold = new(StringComparer.Ordinal);
 
     private async Task LookAtReviewerAsync(SessionRow[] sessions, DateTimeOffset now, string job, DateTimeOffset startedAt, string subject, string name, string again, CancellationToken cancellationToken)
     {
