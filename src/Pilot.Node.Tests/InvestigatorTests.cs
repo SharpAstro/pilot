@@ -330,6 +330,67 @@ public sealed class InvestigatorTests
         _investigator.Begin(InvestigationTrigger.Stale, "PIL9", "flight/PIL9", ["e"]).ShouldBe(InvestigationStart.Started);
     }
 
+    private void PutBoundFlights()
+    {
+        Setting(NodeSettings.AutopilotInvestigationsKey, "1");
+        _time.Zone = TimeZoneInfo.CreateCustomTimeZone("plus10", TimeSpan.FromHours(10), "plus10", "plus10");
+        _state.PutFlight(Flight("PIL1", TimeSpan.FromDays(4)));
+        _state.PutFlight(Flight("PIL2", TimeSpan.FromDays(4)));
+    }
+
+    [Fact]
+    public void ABoundCardStaysOpenThroughItsDayAndClosesAtTheFirstLookOfTheNext()
+    {
+        PutBoundFlights();
+        _investigator.Look();
+        var bound = _state.Cards().Single(c => c.Kind == Investigator.BoundKind);
+
+        // 09:00 UTC is 19:00 local; 3 h on is 22:00, the same local day.
+        _time.Advance(TimeSpan.FromHours(3));
+        _investigator.Look();
+        Card(bound.Id).State.ShouldBe(CardState.Open);
+
+        // 2 h more is 00:00 local, though still the same UTC day.
+        _time.Advance(TimeSpan.FromHours(2));
+        _investigator.Look();
+        var closed = Card(bound.Id);
+        closed.State.ShouldBe(CardState.Closed);
+        closed.ClosedBy.ShouldBe("node");
+        closed.Outcome.ShouldNotBeNull().ShouldContain("a new day: the bound has room again");
+    }
+
+    [Fact]
+    public void TheBoundReachedAgainOnTheNextDayThroughBeginRaisesAFreshCard()
+    {
+        PutBoundFlights();
+        _investigator.Look();
+        var old = _state.Cards().Single(c => c.Kind == Investigator.BoundKind);
+
+        _time.Advance(TimeSpan.FromHours(6));
+        _investigator.Begin(InvestigationTrigger.Stale, "PIL8", "flight/PIL8", ["e"]).ShouldBe(InvestigationStart.Started);
+        _investigator.Begin(InvestigationTrigger.Stale, "PIL9", "flight/PIL9", ["e"]).ShouldBe(InvestigationStart.Bound);
+
+        Card(old.Id).State.ShouldBe(CardState.Closed);
+        var fresh = _state.Cards(openOnly: true).Single(c => c.Kind == Investigator.BoundKind);
+        fresh.Id.ShouldNotBe(old.Id);
+    }
+
+    [Fact]
+    public void APersonsDismissalOfOneDaysBoundCardDoesNotSilenceTheNextDays()
+    {
+        PutBoundFlights();
+        _investigator.Look();
+        var old = _state.Cards().Single(c => c.Kind == Investigator.BoundKind);
+        _state.CloseCard(old.Id, "dismissed", "person").ShouldBeTrue();
+
+        _time.Advance(TimeSpan.FromHours(6));
+        _investigator.Begin(InvestigationTrigger.Stale, "PIL8", "flight/PIL8", ["e"]).ShouldBe(InvestigationStart.Started);
+        _investigator.Begin(InvestigationTrigger.Stale, "PIL9", "flight/PIL9", ["e"]).ShouldBe(InvestigationStart.Bound);
+
+        var fresh = _state.Cards(openOnly: true).Single(c => c.Kind == Investigator.BoundKind);
+        fresh.Id.ShouldNotBe(old.Id);
+    }
+
     [Fact]
     public void AStartTheGateHoldsLetsTheCardRingSayingSo()
     {

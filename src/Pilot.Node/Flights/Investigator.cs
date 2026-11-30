@@ -371,6 +371,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
                 Log?.Invoke($"investigator: {trigger} on {key} is past the bound of {models.AutopilotInvestigations} a day");
                 if (held is null)
                 {
+                    CloseBoundOfEarlierDays(time.GetUtcNow());
                     RingBound(trigger, key, target);
                 }
                 return InvestigationStart.Bound;
@@ -538,6 +539,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
     public void Look()
     {
         var now = time.GetUtcNow();
+        CloseBoundOfEarlierDays(now);
         lock (_lock)
         {
             Seed();
@@ -696,11 +698,23 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         state.UpdateCard(now.Id, now.Title, QuietPrefix + why + (string.IsNullOrWhiteSpace(detail) ? "" : "\n\n" + detail), now.Choices, now.Link, bin: CardBin.ForYou);
     }
 
+    // The bound is a per-day cause: a card raised on an earlier local day closes once the day turns, so it neither keeps ringing
+    // nor stands in (RaiseCard returns an open card of the same kind and subject) for the new day's ring.
+    private void CloseBoundOfEarlierDays(DateTimeOffset now)
+    {
+        var today = Day(now);
+        foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == BoundKind && c.Subject == Verbs.NodeTarget && Day(c.At) < today))
+        {
+            state.CloseCard(card.Id, "a new day: the bound has room again", "node");
+        }
+    }
+
     // The bound's one ring of the day, for a trigger with no card of its own; an open one is the same card (RaiseCard's own rule).
     private void RingBound(InvestigationTrigger trigger, string key, string target) =>
         state.RaiseCard(CardBin.Ring, BoundKind, Verbs.NodeTarget, $"The investigator bound of {models.AutopilotInvestigations} runs a day is reached",
             $"No investigator was started for {trigger} on {key} ({target}): the node started {models.AutopilotInvestigations} today. Raise the bound or look at it yourself.",
-            [new CardChoice { Label = "Allow twice as many today", Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = [NodeSettings.AutopilotInvestigationsKey, (Math.Max(1, models.AutopilotInvestigations) * 2).ToString(CultureInfo.InvariantCulture)] }]);
+            [new CardChoice { Label = "Allow twice as many today", Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = [NodeSettings.AutopilotInvestigationsKey, (Math.Max(1, models.AutopilotInvestigations) * 2).ToString(CultureInfo.InvariantCulture)] }],
+            cause: $"{BoundKind} {Day(time.GetUtcNow()):yyyy-MM-dd}");
 
     /// <summary>The key and the target of a subject: a flight's code for anything in a flight, else the card's id (or <paramref name="fallback"/>).</summary>
     public static (string Key, string Target) SubjectOf(string subject, string fallback)
