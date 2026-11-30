@@ -121,7 +121,10 @@ public sealed class SystemCloudProcess : ICloudProcess
         var reads = Task.WhenAll(Pump(process.StandardOutput, output, command.OnLine), Pump(process.StandardError, error, command.OnLine));
         try
         {
-            await process.WaitForExitAsync(limit.Token);
+            if (!await ProcessContainment.WaitForExitAsync(process, budget, TimeProvider.System, cancellationToken))
+            {
+                throw new OperationCanceledException(limit.Token); // out of budget: the tree is ended already; the handler below reports it
+            }
             await reads.WaitAsync(limit.Token);
         }
         catch (OperationCanceledException)

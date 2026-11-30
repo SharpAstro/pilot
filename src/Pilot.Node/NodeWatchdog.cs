@@ -288,13 +288,8 @@ internal class RealWatchdogHost(string nodePath, IReadOnlyList<string> nodeArgs,
                 return new WatchdogExit(null);
             }
         }
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        budget.CancelAfter(max);
-        try
-        {
-            await process.WaitForExitAsync(budget.Token);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        // The watched node is waited for, never ended here: a deadline just means it still runs.
+        if (!await Flights.ProcessContainment.WaitForExitAsync(process, max, TimeProvider.System, cancellationToken, killTree: false))
         {
             return null;
         }

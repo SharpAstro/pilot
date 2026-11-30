@@ -44,6 +44,23 @@ public sealed class TurnOutageTests
         }
     }
 
+    [Fact]
+    public void LimitSayNamesTheDayOfAResetDaysAwayAndTheClockAloneForOneLaterTheSameLocalDay()
+    {
+        _outage.LimitSayAt(Start).ShouldBeNull();
+
+        var farDay = Start.AddDays(6).ToLocalTime();
+        // 15:00 local, so a minute before it is the same local day in any zone.
+        var far = new DateTimeOffset(farDay.Date.AddHours(15), farDay.Offset).ToUniversalTime();
+        _outage.OpenLimit(far, "the week's cap", Start);
+        var day = far.ToLocalTime().ToString("ddd d MMM HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        _outage.LimitSayAt(Start).ShouldBe($"the account is on its usage limit until {day}, so it waits until then");
+
+        // Said on the reset's own local day, the same reset reads as the clock alone.
+        var clock = far.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        _outage.LimitSayAt(far.AddMinutes(-1)).ShouldBe($"the account is on its usage limit until {clock}, so it waits until then");
+    }
+
     private void Session(string id, string leg, long context = 0, DateTimeOffset? response = null, DateTimeOffset? started = null, bool gone = false) => _state.PutSession(new SessionRow
     {
         Id = id, SessionId = id + "-0000-4000-8000-000000000000", Name = "du1-tia1-" + leg, Kind = SessionKind.Background, Cwd = "/work/tia1",

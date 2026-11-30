@@ -188,7 +188,10 @@ public sealed class GitCli(NodeTraffic? traffic = null, TimeSpan? budget = null)
         var exited = false;
         try
         {
-            await process.WaitForExitAsync(budget.Token);
+            if (!await ProcessContainment.WaitForExitAsync(process, _budget, TimeProvider.System, cancellationToken))
+            {
+                throw new OperationCanceledException(budget.Token);
+            }
             exited = true;
             // Git gone does not close its pipes when a child it left keeps them: that read is on the budget too.
             await reads.WaitAsync(budget.Token);

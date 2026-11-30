@@ -30,6 +30,7 @@ public sealed class RepeatDetectorTests
     [Theory]
     [InlineData("digest", "flight/PIL1")]
     [InlineData("usage-week", "node")]
+    [InlineData("model-cap", "node")]
     [InlineData("session-waiting", "session/s1")]
     public void TwoCardsOfARoutineKindOnOneSubjectRaiseNoTask(string kind, string subject)
     {
@@ -69,9 +70,9 @@ public sealed class RepeatDetectorTests
     }
 
     [Fact]
-    public void ARoutineKindSetNamesTheFourKinds()
+    public void ARoutineKindSetNamesTheFiveKinds()
     {
-        RepeatDetector.RoutineKinds.ShouldBe([Digest.Kind, StartGate.WeekKind, LegCommander.PrReady, CardKinds.SessionWaiting], ignoreOrder: true);
+        RepeatDetector.RoutineKinds.ShouldBe([Digest.Kind, StartGate.WeekKind, TurnOutage.ModelCapCardKind, LegCommander.PrReady, CardKinds.SessionWaiting], ignoreOrder: true);
     }
 
     [Fact]

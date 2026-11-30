@@ -352,7 +352,9 @@ public sealed partial class GhCli
         using var _ = process;
         using var __ = counted;
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        budget.CancelAfter(TimeSpan.FromMinutes(5));
+        var overall = TimeSpan.FromMinutes(5);
+        var startedAt = TimeProvider.System.GetTimestamp();
+        budget.CancelAfter(overall);
         var output = new MemoryStream();
         var read = process.StandardOutput.BaseStream.CopyToAsync(output, budget.Token);
         var error = process.StandardError.ReadToEndAsync(budget.Token);
@@ -362,7 +364,12 @@ public sealed partial class GhCli
             process.StandardInput.Close();
         }
         await read;
-        await process.WaitForExitAsync(budget.Token);
+        // One overall budget (PIL1516:R1.3): the exit wait gets what the read left of it, not a second full budget.
+        var left = overall - TimeProvider.System.GetElapsedTime(startedAt);
+        if (!await ProcessContainment.WaitForExitAsync(process, left > TimeSpan.Zero ? left : TimeSpan.Zero, TimeProvider.System, cancellationToken))
+        {
+            throw new OperationCanceledException(budget.Token);
+        }
         var said = await error;
         NodeTraffic.Shared.GhBudget.Saw(args, process.ExitCode, said);
         return (process.ExitCode, output.ToArray(), said);

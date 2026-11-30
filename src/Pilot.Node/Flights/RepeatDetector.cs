@@ -28,6 +28,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
     /// <summary>
     /// Card kinds that recur by design and never count as a repeat (#1386; on 2026-11-27 eight investigators ran, all for these):
     /// <see cref="Digest.Kind"/> is scheduled twice a day; <see cref="StartGate.WeekKind"/> comes once per 7-day usage window;
+    /// <see cref="TurnOutage.ModelCapCardKind"/> comes once per window per model family (PIL1510), like the week card;
     /// <see cref="LegCommander.PrReady"/> is the lifecycle of one PR, re-raised as checks run, the queue takes it or a review-notes
     /// leg lands (the re-raise itself is #1400's); <see cref="CardKinds.SessionWaiting"/> is one card per wait of a session.
     /// The whole pr-ready kind is routine, "Its merge did not go through" (<c>LegCommander.Merge.cs</c>) included; a repeated merge
@@ -39,6 +40,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
     {
         Digest.Kind,
         StartGate.WeekKind,
+        TurnOutage.ModelCapCardKind,
         LegCommander.PrReady,
         CardKinds.SessionWaiting,
     };

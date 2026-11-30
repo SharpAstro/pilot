@@ -644,9 +644,9 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             var why = string.Join(' ', command.Args ?? []);
             return Get<TurnOutage>().Lift(Get<TimeProvider>().GetUtcNow(), command.Who, why)
-                ? state.Complete(command, null, way: "the usage limit is lifted: the node starts sessions again, and a limit of a session that began before now no longer counts")
+                ? state.Complete(command, null, way: "the usage limit is lifted, and any model's cap with it: the node starts sessions again, and a limit of a session that began before now no longer counts")
                 // Not a refusal: a refused choice reopens its card, and with no limit open nothing would ever close that card again.
-                : state.Complete(command, null, way: "no usage limit holds the node's starts, so there was nothing to lift");
+                : state.Complete(command, null, way: "no usage limit or model cap holds the node's starts, so there was nothing to lift");
         }
         if (command.Verb == Verbs.AllowInvestigations)
         {

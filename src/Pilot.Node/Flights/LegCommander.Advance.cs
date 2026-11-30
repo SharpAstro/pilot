@@ -184,7 +184,8 @@ public sealed partial class LegCommander
             }
         }
         var label =step.Verb == Verbs.StartLeg ? $"start {step.Target.Split('/')[^1]}" : step.Verb == Verbs.StartReview ? "start its reviewer" : "open its PR";
-        if (Gate.Hold($"{step.Verb} {step.Target}", Models.StartLimitFor(current.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} waits to {label}", Models.WeekPaceFor(current.Repo)))
+        var stepModel = StepModel(current, step);
+        if (Gate.Hold($"{step.Verb} {step.Target}", Models.StartLimitFor(current.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} waits to {label}", Models.WeekPaceFor(current.Repo), stepModel))
         {
             return;
         }
@@ -254,7 +255,7 @@ public sealed partial class LegCommander
         }
         // PrimeAsync and the lock wait sit between the gate's ask and StartAsync's, so a reading can land in that gap (#1505): the start the
         // gate now holds is a wait, not a miss, and rings no 'could not start'.
-        if (step.Verb == Verbs.StartLeg && Gate.HoldBecause($"{step.Verb} {step.Target}", Models.StartLimitFor(current.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} waits to {label}", Models.WeekPaceFor(current.Repo)) is not null)
+        if (step.Verb == Verbs.StartLeg && Gate.HoldBecause($"{step.Verb} {step.Target}", Models.StartLimitFor(current.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} waits to {label}", Models.WeekPaceFor(current.Repo), StepModel(current, step)) is not null)
         {
             return;
         }
@@ -321,6 +322,28 @@ public sealed partial class LegCommander
 
     private sealed record DueStep(CommandRequest? Step);
 
+    // The model the sweep's next step runs on, for the gate's model cap (PIL1510). A leg's start asks with the exact model StartLegAsync
+    // uses (the leg's plan and the ladder's rung for its next attempt); a review with the model its round runs on (ReviewModelAhead).
+    // A deep first review is chosen only after the diff stat, so it is left to the cap's evidence here. Opening a PR starts no session.
+    private string? StepModel(FlightRow current, CommandRequest step)
+    {
+        switch (step.Verb)
+        {
+            case Verbs.StartLeg:
+                var leg = state.Legs(current.Code).FirstOrDefault(l => Verbs.LegTarget(current.Code, l.Name) == step.Target);
+                return leg is null ? Models.Model(RoleModels.Worker) : Models.WorkerFor(leg.Model, leg.Effort, leg.GoArounds + 1).Model;
+            case Verbs.StartReview:
+                return ReviewModelAhead(current);
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>The model the flight's next review round starts on, as far as it is known before the diff is read: a re-review runs on the
+    /// last leg's model, a first review on the standard reviewer's. A first deep review (reviewer range's max) is only known later.</summary>
+    private string? ReviewModelAhead(FlightRow flight) =>
+        Models.ReviewerModelFor(ReviewDepth.Standard, (flight.ReviewRounds?.Length ?? 0) + 1, state.Legs(flight.Code).OrderBy(l => l.Order).LastOrDefault()?.Model);
+
     /// <summary>What a flight is <see cref="Calling"/> while its PR is opened.</summary>
     private const string OpeningPr = "having its PR opened";
 
@@ -374,7 +397,7 @@ public sealed partial class LegCommander
         {
             return false;
         }
-        if (Gate.Hold($"{Verbs.StartReview} {Verbs.FlightTarget(current.Code)}", Models.StartLimitFor(current.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} waits to start its reviewer", Models.WeekPaceFor(current.Repo)))
+        if (Gate.Hold($"{Verbs.StartReview} {Verbs.FlightTarget(current.Code)}", Models.StartLimitFor(current.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} waits to start its reviewer", Models.WeekPaceFor(current.Repo), ReviewModelAhead(current)))
         {
             return false;
         }

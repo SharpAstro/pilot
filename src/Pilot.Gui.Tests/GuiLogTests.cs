@@ -75,7 +75,7 @@ public sealed class GuiLogTests : IDisposable
         using var process = System.Diagnostics.Process.Start(start)!;
         var stderr = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
         var stdout = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
-        await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+        await BoundedExit.WaitAsync(process, "pilot-gui --help", TestContext.Current.CancellationToken);
 
         process.ExitCode.ShouldBe(0);
         (await stdout).ShouldContain("Usage:");
@@ -104,7 +104,7 @@ public sealed class GuiLogTests : IDisposable
         using var process = System.Diagnostics.Process.Start(start)!;
         var stderr = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
         var stdout = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
-        await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+        await BoundedExit.WaitAsync(process, "pilot-gui --snapshot <missing> --capture", TestContext.Current.CancellationToken);
         await stdout;
 
         process.ExitCode.ShouldNotBe(0);

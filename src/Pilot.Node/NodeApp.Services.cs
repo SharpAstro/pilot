@@ -533,7 +533,7 @@ public static partial class NodeApp
         // The node's thinking (summaries, the verdict before a ring, the plain wording of a card) is asked of the watchtower's own stream (PIL855).
         builder.Services.AddSingleton<IBrain>(services => new BrainClient(() => services.GetRequiredService<Watchtower>().CurrentStream(), services.GetRequiredService<TimeProvider>())
         {
-            Outage = services.GetRequiredService<TurnOutage>(),
+            Outage = services.GetRequiredService<TurnOutage>(), Model = () => services.GetRequiredService<RoleModels>().Model(RoleModels.Watchtower),
             Log = line => logWriter.WriteLine(line),
         });
         builder.Services.AddSingleton<SendLog>();
@@ -569,7 +569,7 @@ public static partial class NodeApp
                 services.GetRequiredService<TimeProvider>(),
                 services.GetRequiredService<ILoggerFactory>().CreateLogger<UsageApi>()),
         });
-        builder.Services.AddSingleton(services => new TurnOutage(services.GetRequiredService<NodeState>()));
+        builder.Services.AddSingleton(services => new TurnOutage(services.GetRequiredService<NodeState>()) { Holds = services.GetRequiredService<RoleModels>().HoldsOnFamily });
         builder.Services.AddHostedService(services => services.GetRequiredService<UsageReader>());
     }
 

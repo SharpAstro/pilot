@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace Pilot.Ui;
 
 /// <summary>
@@ -12,9 +10,6 @@ internal static class LocalWhen
     /// <summary><paramref name="at"/> in local time, against <paramref name="now"/> (the screen's moment, never the machine clock).</summary>
     public static string Of(DateTimeOffset at, DateTimeOffset now)
     {
-        var local = at.ToLocalTime();
-        return local.Date == now.ToLocalTime().Date
-            ? local.ToString("HH:mm", CultureInfo.InvariantCulture)
-            : local.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture);
+        return Pilot.Contracts.LocalMoment.Of(at, now);
     }
 }

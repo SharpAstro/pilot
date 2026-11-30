@@ -212,6 +212,16 @@ public sealed partial class RoleModels
     /// <summary>The model a session of <paramref name="role"/> starts on, or null for Claude Code's own default.</summary>
     public string? Model(string role) => _defaults ? Range(role).Default.Model : null;
 
+    /// <summary>
+    /// Whether this node can start a session on <paramref name="family"/> (<see cref="Verbs.ModelFamily"/>): a role's range, its default or
+    /// its max, or the summary model, is on it (PIL1510). Says what a model's cap holds here; false means no role's range reaches the family.
+    /// </summary>
+    public bool HoldsOnFamily(string family) =>
+        string.Equals(Verbs.ModelFamily(SummaryModel), family, StringComparison.Ordinal)
+        || Roles.Any(r => Range(r) is var range
+            && (string.Equals(Verbs.ModelFamily(range.Default.Model), family, StringComparison.Ordinal)
+                || string.Equals(Verbs.ModelFamily(range.Max.Model), family, StringComparison.Ordinal)));
+
     /// <summary>The effort a session of <paramref name="role"/> starts at, or null for Claude Code's own default.</summary>
     public string? Effort(string role) => _defaults ? Range(role).Default.Effort : null;
 

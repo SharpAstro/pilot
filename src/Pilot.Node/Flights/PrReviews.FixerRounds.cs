@@ -218,7 +218,7 @@ public sealed partial class PrReviews
             // An idle one that has taken no turn yet, or whose last turn the API stopped, has not finished: left alone, looked at again next sweep.
             // Under the account usage limit a fixer reads ended or idle because it is paused, not finished (pilot #1439); so does an ended one whose
             // last turn a limit stopped with its reset ahead. Nothing is ended, resumed or carded; the sweep looks again once the limit lifts.
-            if (sessions.Any(IdleNotDone) || Gate.CheckLimit() is not null || sessions.Any(EndedNotDone))
+            if (sessions.Any(IdleNotDone) || Gate.CheckLimit(Models.Model(RoleModels.Worker)) is not null || sessions.Any(EndedNotDone))
             {
                 return;
             }

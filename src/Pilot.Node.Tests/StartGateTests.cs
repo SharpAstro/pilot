@@ -48,6 +48,37 @@ public sealed class StartGateTests : IDisposable
         }
     }
 
+    [Fact]
+    public void ACapOnFableHoldsOnlyAStartOnFableAndTheAccountLimitHoldsEveryStart()
+    {
+        var outage = new TurnOutage(_state);
+        _gate.Outage = outage;
+        // The account's week reads 84 % at its reset, so a Fable stop in it is Fable's own cap (PIL1510).
+        var week = Start.AddDays(6);
+        _state.PutUsage(new UsageRow
+        {
+            Account = new AccountRow { Email = "b@example.org" },
+            SevenDay = new UsageWindow { UsedPercent = 84, ResetsAt = week },
+            ReadAt = Start.AddMinutes(-1),
+        });
+        _state.PutSession(new SessionRow
+        {
+            Id = "f1000000", SessionId = "f1000000-0000-4000-8000-000000000000", Name = "de1-f1", Kind = SessionKind.Background, Cwd = "/w",
+            Role = SessionRole.Worker, Flight = "TIA9", ContextTokens = 1, ContextWindow = 200_000, State = SessionState.Idle, SpendWeighted = 0,
+            StartedAt = Start.AddHours(-1), Model = "claude-fable-5-2", Account = "b@example.org", Gone = true,
+            ApiError = "usage_limit_reached", ApiErrorResetsAt = week,
+        });
+        outage.JudgeLimit(_state.Sessions(), Start);
+        outage.Look(_state.Sessions(), Start, _state.Usage());
+
+        _gate.HoldBecause("f", 95, 100, "worker-start", "flight/TIA9", "TIA9 waits", model: "claude-fable-5-2").ShouldNotBeNull().Resets.ShouldBe(week);
+        _gate.HoldBecause("o", 95, 100, "worker-start", "flight/TIA9", "TIA9 waits", model: "opus").ShouldBeNull();
+        _gate.HoldBecause("n", 95, 100, "worker-start", "flight/TIA9", "TIA9 waits").ShouldBeNull();
+
+        outage.OpenLimit(week, "test", Start);
+        _gate.HoldBecause("o2", 95, 100, "worker-start", "flight/TIA9", "TIA9 waits", model: "opus").ShouldNotBeNull();
+    }
+
     private Task<CommandResult> Run(CommandRequest command, CancellationToken cancellationToken)
     {
         _said.Add(command);

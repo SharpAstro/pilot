@@ -141,7 +141,10 @@ public static class ClaudeCli
                 await process.StandardInput.WriteAsync(stdin.AsMemory(), limit.Token);
             }
             process.StandardInput.Close();
-            await process.WaitForExitAsync(limit.Token);
+            if (!await Flights.ProcessContainment.WaitForExitAsync(process, timeout, TimeProvider.System, cancellationToken))
+            {
+                throw new OperationCanceledException(limit.Token);
+            }
             return new ClaudeRun(process.ExitCode, await output, await error);
         }
         catch (OperationCanceledException)

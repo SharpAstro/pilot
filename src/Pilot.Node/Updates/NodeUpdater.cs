@@ -308,7 +308,10 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
             var output = await process.StandardOutput.ReadToEndAsync(timeout.Token);
-            await process.WaitForExitAsync(timeout.Token);
+            if (!await Flights.ProcessContainment.WaitForExitAsync(process, TimeSpan.FromSeconds(30), TimeProvider.System, cancellationToken))
+            {
+                throw new OperationCanceledException(timeout.Token);
+            }
             return process.ExitCode != 0 ? $"--version exited with {process.ExitCode}"
                 : ReleaseVersions.Plain(output.Trim()) != version ? $"it says it is {output.Trim()}, not {version}"
                 : null;

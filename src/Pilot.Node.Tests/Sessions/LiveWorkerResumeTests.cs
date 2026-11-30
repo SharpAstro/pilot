@@ -174,7 +174,7 @@ public sealed class LiveWorkerResumeTests : IDisposable
         finally
         {
             child.Kill(entireProcessTree: true);
-            await child.WaitForExitAsync(CancellationToken.None);
+            await ExitWait.ForAsync(child, "the live worker stand-in", CancellationToken.None);
         }
     }
 }

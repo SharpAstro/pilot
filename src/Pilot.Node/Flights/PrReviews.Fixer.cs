@@ -252,9 +252,9 @@ public sealed partial class PrReviews
     public async Task<string?> WhyNodeNoFixerAsync(PrRef pr, CancellationToken cancellationToken)
     {
         // The node's own press (pr-fix-ended): no Fix it while the account is on its usage limit, since the fixer would only pause (pilot #1439).
-        if (Gate.CheckLimit() is { } held)
+        if (Gate.CheckLimit(Models.Model(RoleModels.Worker)) is { } held)
         {
-            return $"the account is on its usage limit until {held.Resets:u}";
+            return $"a usage limit holds it until {held.Resets:u}";
         }
         return Of(pr) is { } review ? await WhyNoFixerAsync(pr, review, cancellationToken) : "no review is known here";
     }
