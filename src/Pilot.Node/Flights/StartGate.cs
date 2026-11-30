@@ -28,15 +28,29 @@ public sealed class StartGate(NodeState state, TimeProvider time)
     public static readonly TimeSpan FreshFor = TimeSpan.FromMinutes(30);
 
     // By what waits: the identity of the hold last said for it (unix seconds of its window's reset, a limit's until, an outage's start) and the
-    // highest rank said within that identity (blind 0 < projection 1 < plain 2; -1 when a start was taken as the outage's probe, so any hold
-    // says itself again). The line is kept per start and window across sweeps, later guards that let the start go for a sweep, and restarts:
+    // highest rank said within that identity (blind 0 < projection 1 < plain 2). The line is kept per start and window across sweeps, later guards that let the start go for a sweep, and restarts:
     // a call that finds no hold forgets nothing, and a key with no entry reads the Handled cards the journal restores (their Cause is
     // "key:identity:rank"). An entry goes once its window has reset (an outage's once that outage ended or another opened); dropping one
     // early costs only the card read, never a second line.
     private readonly ConcurrentDictionary<string, Said> _said = new(StringComparer.Ordinal);
 
-    // By key: the ids of the cards rung before the start was taken. The restart fallback ignores them.
-    private readonly ConcurrentDictionary<string, HashSet<string>> _taken = new(StringComparer.Ordinal);
+    // By key: the Handled cards that said it, so a start taken can mark them without reading the whole card store (index built once from the
+    // cards, which covers lines said before a restart, then kept as lines are raised). Entries go with Taken, or once a week's window is
+    // surely over.
+    private readonly Dictionary<string, Rung> _rung = new(StringComparer.Ordinal);
+    private bool _indexed;
+    private readonly object _rungLock = new();
+
+    private sealed class Rung
+    {
+        public HashSet<string> Ids { get; } = new(StringComparer.Ordinal);
+        public DateTimeOffset Newest { get; set; }
+    }
+
+    /// <summary>The outcome a Handled line gets when its start was taken: later holds of the same key in the same window are new waits, and a restart reads that back.</summary>
+    public const string TakenOutcome = "start taken";
+
+    private static readonly TimeSpan RungKeptFor = TimeSpan.FromDays(8);
 
     private readonly record struct Said(long Identity, int Rank, DateTimeOffset Ends, bool Outage);
     private DateTimeOffset? _weekRung;
@@ -188,7 +202,7 @@ public sealed class StartGate(NodeState state, TimeProvider time)
     /// <summary>
     /// <see cref="Hold"/> that says why: the <see cref="StartHeld"/> that holds the start, or null when it goes ahead. The Handled card is
     /// raised once per start and window as for <see cref="Hold"/>: a hold of the same identity says itself again only when it rises in rank
-    /// (blind, then projection, then plain), and a start the gate lets through as the outage's probe counts as taken.
+    /// (blind, then projection, then plain), and a start is taken only when the caller says so (<see cref="Taken"/>), as a later guard may still hold what the gate let through.
     /// </summary>
     public StartHeld? HoldBecause(string key, double limit, double weekLimit, string kind, string subject, string what, double? paceMargin = null)
     {
@@ -206,11 +220,6 @@ public sealed class StartGate(NodeState state, TimeProvider time)
         }
         if (held is null)
         {
-            if (Outage is { Since: { } since })
-            {
-                // The outage's probe went through: that start is taken, so a later hold in this outage says itself again.
-                _said[key] = new Said(since.ToUnixTimeSeconds(), -1, DateTimeOffset.MaxValue, true);
-            }
             return null;
         }
         var identity = (held.Window ?? held.Resets).ToUnixTimeSeconds();
@@ -223,7 +232,8 @@ public sealed class StartGate(NodeState state, TimeProvider time)
         }
         if (rank > said.Rank)
         {
-            state.RaiseCard(CardBin.Handled, kind, subject, $"{what}: {held.Say}", cause: $"{key}:{identity.ToString(CultureInfo.InvariantCulture)}:{rank.ToString(CultureInfo.InvariantCulture)}");
+            var card = state.RaiseCard(CardBin.Handled, kind, subject, $"{what}: {held.Say}", cause: $"{key}:{identity.ToString(CultureInfo.InvariantCulture)}:{rank.ToString(CultureInfo.InvariantCulture)}");
+            Track(key, card);
             said = said with { Rank = rank };
         }
         _said[key] = said;
@@ -233,38 +243,80 @@ public sealed class StartGate(NodeState state, TimeProvider time)
     /// <summary>
     /// The start asked under <paramref name="key"/> went ahead: its line ends, so the same key held again later in the same window (a second
     /// review round, a replan, another restart of the watchtower) is said as a new wait. Call it once the start succeeded, never for one a later
-    /// guard held or that failed. Kept in memory only: a start taken before a node restart and held again after it in the same window is not
-    /// said again, as the cards a restart reads back do not say which of them the start came after.
+    /// guard held or that failed. The Handled cards that said the key get <see cref="TakenOutcome"/>, which the journal keeps, so a node restart
+    /// does not bring the old line back as the wait's own. Reads no card store but once per node run, to index the lines already said.
     /// </summary>
     public void Taken(string key)
     {
         _said.TryRemove(key, out _);
-        var prefix = key + ":";
-        var rung = state.Cards().Where(c => c.Cause is { } cause && cause.StartsWith(prefix, StringComparison.Ordinal)).Select(c => c.Id);
-        lock (_taken)
+        string[] ids;
+        lock (_rungLock)
         {
-            if (!_taken.TryGetValue(key, out var ids))
+            EnsureIndexed();
+            if (!_rung.Remove(key, out var rung))
             {
-                _taken[key] = ids = new HashSet<string>(StringComparer.Ordinal);
+                return;
             }
-            ids.UnionWith(rung);
+            ids = [.. rung.Ids];
+        }
+        foreach (var id in ids)
+        {
+            state.NoteOutcome(id, TakenOutcome);
         }
     }
 
-    // The highest rank a Handled card of this key and identity says, or -1.
+    private void Track(string key, CardRow card)
+    {
+        lock (_rungLock)
+        {
+            if (!_rung.TryGetValue(key, out var rung))
+            {
+                _rung[key] = rung = new Rung();
+            }
+            rung.Ids.Add(card.Id);
+            rung.Newest = card.At > rung.Newest ? card.At : rung.Newest;
+        }
+    }
+
+    // The cards a restart restored: each Handled card whose cause reads "key:identity:rank". Once, under _rungLock.
+    private void EnsureIndexed()
+    {
+        if (_indexed)
+        {
+            return;
+        }
+        _indexed = true;
+        foreach (var card in state.Cards())
+        {
+            if (card.Bin != CardBin.Handled || card.Outcome == TakenOutcome || card.Cause is not { } cause)
+            {
+                continue;
+            }
+            var rankAt = cause.LastIndexOf(':');
+            var identityAt = rankAt > 0 ? cause.LastIndexOf(':', rankAt - 1) : -1;
+            if (identityAt <= 0 || !int.TryParse(cause.AsSpan(rankAt + 1), NumberStyles.None, CultureInfo.InvariantCulture, out _)
+                || !long.TryParse(cause.AsSpan(identityAt + 1, rankAt - identityAt - 1), NumberStyles.None, CultureInfo.InvariantCulture, out _))
+            {
+                continue;
+            }
+            var key = cause[..identityAt];
+            if (!_rung.TryGetValue(key, out var rung))
+            {
+                _rung[key] = rung = new Rung();
+            }
+            rung.Ids.Add(card.Id);
+            rung.Newest = card.At > rung.Newest ? card.At : rung.Newest;
+        }
+    }
+
+    // The highest rank a Handled card of this key and identity says, or -1. A card whose start was taken says nothing.
     private int SaidRank(string key, string kind, string subject, long identity)
     {
         var prefix = $"{key}:{identity.ToString(CultureInfo.InvariantCulture)}:";
         var best = -1;
-        HashSet<string>? before;
-        lock (_taken)
-        {
-            _taken.TryGetValue(key, out before);
-            before = before is null ? null : [.. before];
-        }
         foreach (var card in state.CardsOf(kind, subject))
         {
-            if (before?.Contains(card.Id) == true)
+            if (card.Outcome == TakenOutcome)
             {
                 continue;
             }
@@ -285,6 +337,13 @@ public sealed class StartGate(NodeState state, TimeProvider time)
             if (said.Outage ? Outage?.Since?.ToUnixTimeSeconds() != said.Identity : said.Ends <= now)
             {
                 _said.TryRemove(new KeyValuePair<string, Said>(key, said));
+            }
+        }
+        lock (_rungLock)
+        {
+            foreach (var (key, rung) in _rung.Where(r => now - r.Value.Newest > RungKeptFor).ToList())
+            {
+                _rung.Remove(key);
             }
         }
     }

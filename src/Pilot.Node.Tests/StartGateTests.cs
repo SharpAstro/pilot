@@ -525,12 +525,86 @@ public sealed class StartGateTests : IDisposable
         gate.HoldBecause("k", 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldNotBeNull();
         gate.Taken("k");
 
-        // The take is in memory only: a restarted node reads the card back and does not say the wait again.
+        // The take is on the card, which the journal keeps: a restarted node says the new wait once, and only once.
         var restarted = new NodeState(journal, _time);
         restarted.PutUsage(new UsageRow { ReadAt = _time.GetUtcNow(), FiveHour = new UsageWindow { UsedPercent = 95, ResetsAt = resets } });
-        new StartGate(restarted, _time).HoldBecause("k", 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldNotBeNull();
+        var again = new StartGate(restarted, _time);
+        again.HoldBecause("k", 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldNotBeNull();
+        again.HoldBecause("k", 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldNotBeNull();
+
+        restarted.CardsOf("kind", "flight/TIA9").Length.ShouldBe(2);
+    }
+
+    [Fact]
+    public void AStartTakenAfterARestartEndsTheLineSaidBeforeIt()
+    {
+        var journal = new InMemoryJournal();
+        var first = new NodeState(journal, _time);
+        var resets = _time.GetUtcNow() + TimeSpan.FromHours(2);
+        first.PutUsage(new UsageRow { ReadAt = _time.GetUtcNow(), FiveHour = new UsageWindow { UsedPercent = 95, ResetsAt = resets } });
+        new StartGate(first, _time).HoldBecause("k", 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldNotBeNull();
+
+        // Restarted: the start is taken without the gate holding it first, then held again in the same window.
+        var restarted = new NodeState(journal, _time);
+        restarted.PutUsage(new UsageRow { ReadAt = _time.GetUtcNow(), FiveHour = new UsageWindow { UsedPercent = 95, ResetsAt = resets } });
+        var gate = new StartGate(restarted, _time);
+        gate.Taken("k");
+        gate.HoldBecause("k", 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldNotBeNull();
+
+        restarted.CardsOf("kind", "flight/TIA9").Length.ShouldBe(2);
+    }
+
+    [Fact]
+    public void AProjectionLineSaidBeforeARestartIsNotSaidAgainByTheBlindHoldAfterIt()
+    {
+        var journal = new InMemoryJournal();
+        var first = new NodeState(journal, _time);
+        var resets = _time.GetUtcNow() + TimeSpan.FromHours(2);
+        first.PutUsage(new UsageRow { ReadAt = _time.GetUtcNow(), FiveHour = new UsageWindow { UsedPercent = 80, ResetsAt = resets } });
+        first.RaiseCard(CardBin.Handled, "kind", "flight/TIA9", "TIA9 waits to start its reviewer: projection", cause: $"k:{resets.ToUnixTimeSeconds()}:1");
+
+        // After the restart the gate is blind (rank 0), below the projection line already said: nothing new.
+        var restarted = new NodeState(journal, _time);
+        restarted.PutUsage(new UsageRow { ReadAt = _time.GetUtcNow(), FiveHour = new UsageWindow { UsedPercent = 80, ResetsAt = resets } });
+        new StartGate(restarted, _time) { StartedAt = _time.GetUtcNow() }
+            .HoldBecause("k", 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldNotBeNull().Blind.ShouldBeTrue();
 
         restarted.CardsOf("kind", "flight/TIA9").ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void AStartTheGateLetsThroughButALaterGuardHoldsIsNotTakenSoItsLineStands()
+    {
+        var outage = OpenOutage();
+        _time.Advance(TimeSpan.FromMinutes(1));
+        Ask("start parser").ShouldBeTrue();
+        _time.Advance(TimeSpan.FromMinutes(1));
+        Ask("plan flight").ShouldBeTrue();
+        _time.Advance(TimeSpan.FromMinutes(4));
+        Ask("start parser").ShouldBeFalse();
+        Ask("plan flight").ShouldBeTrue();
+
+        // Admission holds the parser probe, so the caller never calls Taken; the next period's probe is the plan, and the parser is held
+        // again with nothing new said (it was not taken, so its line stands).
+        _time.Advance(TimeSpan.FromMinutes(5));
+        Ask("start parser").ShouldBeTrue();
+        Ask("plan flight").ShouldBeFalse();
+
+        outage.IsOpen.ShouldBeTrue();
+        Cards("next-step").Count(c => c.Title.StartsWith("TIA9 waits to start parser")).ShouldBe(1);
+    }
+
+    [Fact]
+    public void TakenEndsOnlyItsOwnKeysLine()
+    {
+        Usage(95, resetsIn: TimeSpan.FromHours(2));
+        Held("a").ShouldBeTrue();
+        Held("b").ShouldBeTrue();
+        _gate.Taken("a");
+        Held("a").ShouldBeTrue();
+        Held("b").ShouldBeTrue();
+
+        Cards("kind").Length.ShouldBe(3);
     }
 
     [Fact]
@@ -863,6 +937,8 @@ public sealed class StartGateTests : IDisposable
         // The probe asks the gate again at its next step (the sweep's, then the command's own): still let through, and nothing said again.
         Ask("start parser").ShouldBeFalse();
         Cards("next-step").Count(c => c.Title.StartsWith("TIA9 waits to start parser")).ShouldBe(1);
+        // The probe's start went ahead: the caller says so, and a later hold of it is a new wait.
+        _gate.Taken("start parser");
 
         // Within the period nothing else passes.
         _time.Advance(TimeSpan.FromMinutes(3));
