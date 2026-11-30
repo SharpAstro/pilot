@@ -66,7 +66,7 @@ public sealed class MaintenanceProcessTests
         await time.WhenWaiting(1);
         run.IsCompleted.ShouldBeFalse();
         time.Advance(MaintenanceProcess.ReadGrace);
-        var outcome = await run.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        var outcome = await run.WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
         released.ShouldBe(1);
         outcome.ExitCode.ShouldBe(7);
@@ -88,7 +88,7 @@ public sealed class MaintenanceProcessTests
         time.Advance(MaintenanceProcess.ReadGrace - TimeSpan.FromSeconds(1));
         output.Add("b");
         output.Finish();
-        var outcome = await run.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        var outcome = await run.WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
         released.ShouldBe(0);
         outcome.Output.ShouldBe("ab");
