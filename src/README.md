@@ -838,7 +838,7 @@ designer that is working is never ended, and a designer never stops itself (the 
 When the node is running but idle it gets disk space back on a schedule. The sweep starts only when the node has been idle for
 `maintenance-idle` (default 15 minutes: no leg flying, no job running or queued, no PR review or fix round live), at most once per
 `maintenance-every` (default 24 hours; `off` turns it away). It runs its steps one at a time; each step's child processes start at
-the job priority inside a kill-on-close job object, and work arriving cancels the running step within a second (its process tree
+the job priority held by Node.Lib's ContainedProcess (it dies with the node), and work arriving cancels the running step within a second (its process tree
 ends, the rest do not start). One Handled line says what each step freed, the free space before and after, and what it could not
 touch. `pilot node maintenance [--dry-run]` runs it now through the node and prints the same report; `--dry-run` measures and
 removes nothing. A dry run started by hand is the exception to the cancelling: legs flying and jobs running or starting neither
@@ -882,7 +882,7 @@ The steps:
   takes only a job's `tmp`.
 
 It never touches hibernate or page files, shadow copies, WSL or Docker disks, or anything outside the node's repos, store and
-caches. A folder that cannot be deleted now (held open) is left and named in the step's note; the next run tries it again. Every child process of a step (git, gh, fsutil) starts through one helper at the job priority (`job-priority`) inside a kill-on-close job object. When free space falls below
+caches. A folder that cannot be deleted now (held open) is left and named in the step's note; the next run tries it again. Every child process of a step (git, gh, fsutil) starts through one helper at the job priority (`job-priority`) held by Node.Lib's ContainedProcess (it dies with the node). When free space falls below
 `disk-alert-gb`, the disk-low card says when the last maintenance run happened, what each step freed and what it could not touch; with
 no run yet it says so and names `pilot node maintenance --dry-run`.
 
@@ -1054,6 +1054,14 @@ node's job object, in a named job object of its own, inheriting only the log and
 shell writes stdout and stderr straight to the log and its exit code to `jobs/<id>.log.exit` when it ends. The Running row carries `Pid`, `ProcessStartedAt` and `ExitPath`; the node
 follows the log file for the tail and step, takes the end from the process exit plus the exit file (no file: failed, no
 exit recorded), and stopping the node leaves running jobs alone. Cancel and timeout kill by pid, process tree included.
+
+What each OS does with a node's children when the node ends (PIL1494; Node.Lib's `ContainedProcess` replaced the node's own kill-on-close job, and what holds is what its `ContainmentReport` says, logged as `containment:` lines for each limit not applied):
+
+- **Windows:** a check (started directly or adopted by `JobRunner`), a maintenance step and a stream session sit in a job object that kills its members when the node's handle closes, a crash included. A graceful stop calls `Release` on a check's hold, so a running check outlives it and the next node adopts it.
+- **Linux:** a check started directly (`ShellCheckRunner`), a maintenance step and a stream session die with the node through `PR_SET_PDEATHSIG`, for the direct child only (its own children are not covered). `Release` cannot clear that there, so a graceful stop does not let such a check finish. A check job the node adopts after launch (`JobRunner`) is held on Windows only, as before; on Linux it runs detached in its own systemd scope and outlives the node.
+- **macOS:** the same as Linux for what the report says is applied; read the `containment:` lines for the rest.
+
+Release note: on Linux a check started directly (`ShellCheckRunner`) and a maintenance step now die with the node (`PR_SET_PDEATHSIG`, the direct child only), and a graceful stop cannot release that there; a check job the node adopts after launch (`JobRunner`) is held on Windows only, as before.
 
 While a job runs, its log (the GET above, which the Background tasks page polls) also carries the wrapper's `pid` and
 the process `tree` under it (name, pid, depth), read from the OS every 2 s; the node remembers the descendants it has

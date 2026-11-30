@@ -160,7 +160,7 @@ public sealed class CheckCarryOverTests : JobTestsBase
     [Fact(Timeout = 60_000)]
     public async Task ACheckACrashEndedWithNoExitRecordedIsNotTheVerdictAndTheNextFinishRunsItAfresh()
     {
-        // What a crash leaves: the check's row still Running, its process gone (the kill-on-close hold ended the tree, wrapper
+        // What a crash leaves: the check's row still Running, its process gone (the ContainedProcess hold ended the tree, wrapper
         // included), and no exit file.
         var command = Echo("fresh");
         _state.PutJob(new JobRow

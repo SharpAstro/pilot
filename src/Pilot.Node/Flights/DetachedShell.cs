@@ -11,6 +11,8 @@ namespace Pilot.Node.Flights;
 /// of its own and outside the node's job object on Windows, and with no pipe the node holds. The shell sends stdout and
 /// stderr straight to the log file and writes its exit code to <c>exitPath</c> when it ends, so a node that was not there
 /// when the job began can still read how it ended. The line itself is run as <see cref="ShellScript"/> runs it.
+/// The systemd scope (a job outliving the node) stays; Node.Lib's <c>ContainedProcess</c> is its held-down counterpart, for children
+/// that must not outlive the node (checks started directly, maintenance steps, stream sessions).
 /// </summary>
 public sealed class DetachedShell : IDisposable
 {
