@@ -64,7 +64,7 @@ public sealed class FixerPatchCarryTests : PrFixTestsBase
         Row.FixCarriedPatch.ShouldBe(patch);
 
         // A passing review of the new head with green checks: two sweeps queue the PR and no held card rings.
-        await _reviews.SweepAsync(Ct);
+        (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
         Row.Head.ShouldBe(moved);
         (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, ["approve", AnswersOf(Row) + "Fine."])).Error.ShouldBeNull();
         GreenAndQueueing(moved);
@@ -84,7 +84,7 @@ public sealed class FixerPatchCarryTests : PrFixTestsBase
         // The patch folder's parent is a file, so no folder can be made under it.
         Directory.CreateDirectory(Path.Combine(_root, "data"));
         File.WriteAllText(Path.Combine(_root, "data", "fix-patches"), "in the way");
-        await HeadMovesUnderTheFixerAsync();
+        var (_, moved) = await HeadMovesUnderTheFixerAsync();
 
         Directory.Exists(FixWorktree).ShouldBeTrue();
         File.Exists(Path.Combine(FixWorktree, "half.txt")).ShouldBeTrue();
@@ -92,9 +92,10 @@ public sealed class FixerPatchCarryTests : PrFixTestsBase
         var moved = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixHeadMovedKind).ShouldHaveSingleItem();
         moved.Detail.ShouldNotBeNull().ShouldContain("no patch could be saved");
 
-        await _reviews.SweepAsync(Ct);
+        (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
+        Row.Head.ShouldBe(moved);
         (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, ["approve", AnswersOf(Row) + "Fine."])).Error.ShouldBeNull();
-        GreenAndQueueing(Row.Head);
+        GreenAndQueueing(moved);
         await _reviews.SweepAsync(Ct);
         await _reviews.SweepAsync(Ct);
 
@@ -109,7 +110,7 @@ public sealed class FixerPatchCarryTests : PrFixTestsBase
         RealGit();
         var (reviewed, moved) = await HeadMovesUnderTheFixerAsync();
         var patch = Row.FixCarriedPatch.ShouldNotBeNull();
-        await _reviews.SweepAsync(Ct);
+        (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
         Row.Head.ShouldBe(moved);
         (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, ["changes", AnswersOf(Row) + "Still wrong.", "README.md:1 wrong"])).Error.ShouldBeNull();
         var before = Fixers.Length;
