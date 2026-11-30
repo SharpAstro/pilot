@@ -227,12 +227,10 @@ public sealed partial class PrReviews
         string Ring(string why, string cause, bool unreadable = false)
         {
             // A folder git reads offers the patch (it clears the hold, which Review the PR again cannot); one it cannot read offers only the review.
-            var choice = unreadable
-                ? new CardChoice { Label = ReviewAgainLabel, Verb = Verbs.ReviewPr, Target = subject }
-                : new CardChoice { Label = KeepPatchLabel, Verb = Verbs.KeepFixPatch, Target = subject };
             RaiseOnce(pr, review, CardBin.ForYou, FixerWorkHeldKind, subject, unreadable ? $"{pr} is held: git cannot read its fixer's worktree" : $"{pr} is held: its fixer left work not pushed",
                 $"{why}. {cause}.\nThe PR is not queued or merged until that work is kept or removed. {(unreadable ? "See to the folder by hand, then Review the PR again." : $"{KeepPatchLabel} writes it to a patch file and clears the folder, or see to the folder by hand.")}",
-                [choice], summary: unreadable ? $"See to the work in {worktree} by hand: {LegCommander.OneLine(cause)}." : $"Keep the work in {worktree} as a patch and clear it, or see to the folder by hand: {LegCommander.OneLine(cause)}.");
+                unreadable ? [new CardChoice { Label = ReviewAgainLabel, Verb = Verbs.ReviewPr, Target = subject }] : [new CardChoice { Label = KeepPatchLabel, Verb = Verbs.KeepFixPatch, Target = subject }],
+                summary: unreadable ? $"See to the work in {worktree} by hand: {LegCommander.OneLine(cause)}." : $"Keep the work in {worktree} as a patch and clear it, or see to the folder by hand: {LegCommander.OneLine(cause)}.");
             return Held(why);
         }
     }
@@ -344,7 +342,7 @@ public sealed partial class PrReviews
     }
 
     /// <summary>The label of the work-held card's choice that keeps the folder's work as a patch and clears it.</summary>
-    public const string KeepPatchLabel = "Keep as a patch and clear it";
+    public const string KeepPatchLabel = "Keep as a patch";
 
     /// <summary>The Handled notice naming the patch a person kept a fixer's work in.</summary>
     public const string FixerWorkPatchedKind = "pr-fixer-work-patched";

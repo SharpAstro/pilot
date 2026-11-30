@@ -90,7 +90,7 @@ public static partial class PilotCommand
                     var pr = Pr(p.GetValue(prRef)!);
                     return Send(client, Verbs.PushFix, Verbs.PrTarget(pr.Repo, pr.Number), [], who, ct);
                 });
-            var reviewKeep = Action(new Command("keep-patch", "Keep the work a fixer left in its fix worktree as a patch file in the node's data folder and clear the folder (a borrowed folder is left in place), as the held card's Keep as a patch and clear it does") { Arguments = { prRef } },
+            var reviewKeep = Action(new Command("keep-patch", "Keep the work a fixer left in its fix worktree as a patch file in the node's data folder and clear the folder (a borrowed folder is left in place), as the held card's Keep as a patch does") { Arguments = { prRef } },
                 (p, client, ct) =>
                 {
                     var pr = Pr(p.GetValue(prRef)!);

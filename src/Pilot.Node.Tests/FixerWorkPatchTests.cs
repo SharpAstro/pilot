@@ -6,7 +6,7 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>
-/// The held-fixer-work card of a folder git can read offers Keep as a patch and clear it (pilot #1513, tianwen#2593): the work goes to a patch file
+/// The held-fixer-work card of a folder git can read offers Keep as a patch (pilot #1513, tianwen#2593): the work goes to a patch file
 /// in the node's data folder and the node's own fix worktree is removed, so the PR is no longer held. Real git: a diff and a worktree are git's.
 /// </summary>
 public sealed class FixerWorkPatchTests : PrFixTestsBase
