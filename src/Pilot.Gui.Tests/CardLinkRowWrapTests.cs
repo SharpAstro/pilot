@@ -109,8 +109,8 @@ public sealed class CardLinkRowWrapTests
         var arranged = Layout.Engine.Arrange(view.Tree(CardsScreen.From([card])), new Rect<float>(0, 0, PanelWidth, 6000),
             new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
         var link = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.StartsWith("bc32366a1", StringComparison.Ordinal));
-        var text = renderer.MeasureText("bc32366a1".AsSpan(), SessionsCapture.FontPath, 11f);
-        link.Bounds.Height.ShouldBe(text.Height + 2f, 0.6f);
+        // MeasureText gives the ink height, not the line height the layout uses, so the bound is the 11 pt line (about 14.3) plus the 2 px padding.
+        link.Bounds.Height.ShouldBeInRange(14f, 17f);
         link.Bounds.Height.ShouldBeLessThan(18f);
     }
 
