@@ -53,6 +53,30 @@ public sealed class MaintenanceProcessTests
     }
 
     [Fact]
+    public async Task PipesEndedButTheHandleSaysNotExitedFallsBackToTheAsyncWait()
+    {
+        // A child that closed its stdio and lives on: the handle wait returns false, so the run waits on for the real exit.
+        var output = new FakeCapture();
+        var error = new FakeCapture();
+        var exit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var run = MaintenanceProcess.WaitForExitAsync(_ => exit.Task, () =>
+        {
+            asked.TrySetResult();
+            return false;
+        }, output, error, Ct);
+
+        output.Finish();
+        error.Finish();
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        // The handle has answered false; the run still waits for the exit.
+        await Task.Yield();
+        run.IsCompleted.ShouldBeFalse();
+        exit.SetResult();
+        await run.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+    }
+
+    [Fact]
     public async Task AnExitTheAsyncWaitSeesEndsTheWaitWithoutTheHandle()
     {
         var exit = new TaskCompletionSource();
@@ -86,8 +110,10 @@ public sealed class MaintenanceProcessTests
         var error = new FakeCapture("warn\n");
         error.Finish();
         var released = 0;
+        // As Process.ExitCode does on a disposed process: the exit code must be read before release runs.
+        int ExitCode() => released == 0 ? 7 : throw new InvalidOperationException("No process is associated with this object.");
 
-        var run = Collect(time, Task.CompletedTask, output, error, release: () => released++);
+        var run = MaintenanceProcess.CollectAsync(_ => Task.CompletedTask, ExitCode, output, error, () => { }, () => released++, time, Ct);
         await time.WhenWaiting(1);
         run.IsCompleted.ShouldBeFalse();
         time.Advance(MaintenanceProcess.ReadGrace);

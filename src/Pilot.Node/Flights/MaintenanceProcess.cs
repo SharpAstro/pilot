@@ -202,6 +202,8 @@ public static class MaintenanceProcess
             release();
             throw;
         }
+        // Read the exit code now, while the process is still held: release disposes it, and Process.ExitCode throws on a disposed process.
+        var code = exitCode();
         var cut = false;
         try
         {
@@ -217,6 +219,6 @@ public static class MaintenanceProcess
         {
             errorText = errorText.Length == 0 || errorText.EndsWith('\n') ? errorText + HeldOpenNote : errorText + Environment.NewLine + HeldOpenNote;
         }
-        return new Outcome(exitCode(), output.Text, errorText);
+        return new Outcome(code, output.Text, errorText);
     }
 }
