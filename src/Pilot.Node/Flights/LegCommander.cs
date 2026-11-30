@@ -123,11 +123,24 @@ public sealed partial class LegCommander(
             or Verbs.OpenPr or Verbs.AddArtifact or Verbs.ExtendBudget or Verbs.StartReview or Verbs.Review or Verbs.AllowRound or Verbs.CiBudget or Verbs.Clear or Verbs.Hold or Verbs.Ground or Verbs.Unground
             or Verbs.PlanFlight or Verbs.DesignReplan or Verbs.Planned or Verbs.Overlap or Verbs.Touches or Verbs.FlightChanges or Verbs.Fold or Verbs.Separate or Verbs.ConnectOverlap;
 
+    /// <summary>How long a command waits for this commander's lock before it is answered as queued; a test sets it to milliseconds.</summary>
+    public TimeSpan LockPatience { get; set; } = LockWait.Patience;
+
     /// <summary>Runs <paramref name="command"/>; one that waits for the lock past <see cref="LockWait.Patience"/> is answered as queued, saying what holds it, and runs once it frees.</summary>
-    public Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken) =>
-        command.Verb is Verbs.Touches or Verbs.FlightChanges
-            ? RunTouchesAsync(command, cancellationToken)
-            : LockWait.RunAsync(_one, state, time, command, token => RunQueuedAsync(command, token), cancellationToken);
+    public async Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken)
+    {
+        if (command.Verb is Verbs.Touches or Verbs.FlightChanges)
+        {
+            return await RunTouchesAsync(command, cancellationToken);
+        }
+        var result = await LockWait.RunAsync(_one, state, time, command, token => RunQueuedAsync(command, token), cancellationToken, LockPatience);
+        if (command.Verb == Verbs.Merge && result.Waiting is { } waiting)
+        {
+            // The queued answer is Ok with no way: it says nothing of the merge. The real result follows on its own line, when the command runs.
+            MergeLine(command, $"queued behind the commander's lock, {waiting}; its result follows");
+        }
+        return result;
+    }
 
     // A read of git, the peers and GitHub that changes nothing: it takes no lock, so a busy node answers it, and it holds none while it waits.
     // flight-changes is the same kind of read, of one flight's plane.
@@ -152,7 +165,17 @@ public sealed partial class LegCommander(
         var held = _held.Value = new HeldTurn();
         try
         {
-            return await RunQueuedCoreAsync(command, cancellationToken);
+            try
+            {
+                return await RunQueuedCoreAsync(command, cancellationToken);
+            }
+            catch (Exception ex) when (command.Verb == Verbs.Merge && ex is not OperationCanceledException)
+            {
+                // The one merge outcome with no line otherwise: it died on an exception the command flow does not answer (#1460).
+                // Failed, not refused: the exception may come from landing a flight GitHub already merged.
+                MergeLine(command, $"failed (unexpected {ex.GetType().Name}), the merge may have gone through: {LogText(ex.Message)}");
+                throw;
+            }
         }
         catch (Exception ex) when (held.Code is { } code)
         {
@@ -561,6 +584,10 @@ public sealed partial class LegCommander(
         if (error is null && way is (MergeWays.Armed or MergeWays.Queued))
         {
             ShowMerge(command.Target, made, way);
+        }
+        if (command.Verb == Verbs.Merge)
+        {
+            LogMerge(command, merged, way, made, error, refusal, _held.Value?.How);
         }
         return state.Complete(command, error, way, made: made, refusal: refusal, rateLimitResetAt: rateLimitResetAt);
     }
