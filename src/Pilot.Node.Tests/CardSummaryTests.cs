@@ -225,4 +225,18 @@ public sealed class CardSummaryTests
         summary.ShouldNotContain("rebases it by itself");
         summary.ShouldContain("could not");
     }
+
+    [Fact]
+    public void TheNextStepKindWithNoChoicesSaysThereIsNothingToPressAndWithAChoiceKeepsTheRing()
+    {
+        var held = CardSummaries.For(LegCommander.NextStepKind, "flight/PIL355", "PIL355 waits to start redo", []);
+        held.ShouldContain("PIL355");
+        held.ShouldContain("by itself");
+        held.ShouldContain("nothing to press");
+        held.ShouldNotContain("Do the step now");
+
+        var ring = CardSummaries.For(LegCommander.NextStepKind, "flight/PIL355", "PIL355 could not start redo",
+            [new CardChoice { Label = "Try that step again", Verb = Verbs.StartLeg, Target = "flight/PIL355/redo" }]);
+        ring.ShouldContain("Do the step now to ask it again");
+    }
 }

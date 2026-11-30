@@ -115,4 +115,95 @@ public sealed class HeldStartAnswerTests : ReviewTestsBase
         result.Ok.ShouldBeTrue();
         (result.Made ?? "").ShouldNotContain("held until");
     }
+    private Task<CommandResult> StartBy(FlightRow flight, string who, string? personsWord = null, params string[] args) =>
+        _legs.RunAsync(new CommandRequest { Verb = Verbs.StartLeg, Target = Verbs.LegTarget(flight.Code, "parser"), Args = args, Who = who, PersonsWord = personsWord }, Ct);
+
+    private void AssertRefusedAndHeld(CommandResult result, FlightRow flight, int started)
+    {
+        result.Ok.ShouldBeFalse();
+        result.Error.ShouldNotBeNull().ShouldContain("held until");
+        _workers.Started.Count.ShouldBe(started);
+        _state.Legs(flight.Code).Single(l => l.Name == "parser").State.ShouldBe(LegState.Planned);
+        var card = _state.Cards().Where(c => c.Kind == LegCommander.NextStepKind).ShouldHaveSingleItem();
+        card.Bin.ShouldBe(CardBin.Handled);
+    }
+
+    [Theory]
+    [InlineData("du1-watchtower", false)]
+    [InlineData("node", false)]
+    [InlineData("du1-investigate-start-gate", false)]
+    [InlineData("du1-investigate-start-gate", true)]
+    [InlineData("du1-pil9-plan", false)]
+    public async Task AStartFromTheNodeOrASessionItStartedIsHeldWhileThePersonsIsNot(string who, bool anyway)
+    {
+        var flight = await NewFlight("6", "parser");
+        var started = _workers.Started.Count;
+        OpenLimit();
+        var who2 = who == "du1-pil9-plan" ? $"du1-{flight.Code.ToLowerInvariant()}-plan" : who;
+
+        var result = await StartBy(flight, who2, null, anyway ? ["anyway"] : []);
+
+        AssertRefusedAndHeld(result, flight, started);
+        result.Error.ShouldContain("by itself");
+        // Asked again by the watchtower with anyway: held too, and the card is not said twice.
+        AssertRefusedAndHeld(await StartBy(flight, "du1-watchtower", null, "anyway"), flight, started);
+    }
+
+    [Fact]
+    public async Task ASessionRowOfANodeRoleIsHeldAndAHandStartedAdHocRowIsNot()
+    {
+        var flight = await NewFlight("7", "parser");
+        var started = _workers.Started.Count;
+        OpenLimit();
+        SessionRow Row(string id, string name, SessionRole role) => new()
+        {
+            Id = id, SessionId = id + "-0000-4000-8000-000000000000", Name = name, Kind = SessionKind.Background, Cwd = "/work/x",
+            Role = role, ContextTokens = 1, ContextWindow = 200_000, State = SessionState.Idle, SpendWeighted = 0, StartedAt = Now,
+        };
+        _state.PutSession(Row("aa000001", "some-helper", SessionRole.Investigator));
+        _state.PutSession(Row("aa000002", "my-own-chat", SessionRole.AdHoc));
+
+        AssertRefusedAndHeld(await StartBy(flight, "some-helper"), flight, started);
+
+        var person = await StartBy(flight, "my-own-chat");
+        person.Error.ShouldBeNull();
+        _state.Legs(flight.Code).Single(l => l.Name == "parser").State.ShouldNotBe(LegState.Planned);
+    }
+
+    [Theory]
+    [InlineData("controller")]
+    [InlineData("cli")]
+    public async Task ThePersonsOwnStartGoesAheadOverTheSpentWindow(string who)
+    {
+        var flight = await NewFlight("8", "parser");
+        OpenLimit();
+
+        var result = await StartBy(flight, who);
+
+        result.Error.ShouldBeNull();
+        _state.Legs(flight.Code).Single(l => l.Name == "parser").State.ShouldNotBe(LegState.Planned);
+    }
+
+    [Fact]
+    public async Task TheWatchtowerCarryingThePersonsWordStartsOverTheSpentWindow()
+    {
+        var flight = await NewFlight("9", "parser");
+        OpenLimit();
+
+        var result = await StartBy(flight, "du1-watchtower", "the person said start it");
+
+        result.Error.ShouldBeNull();
+        _state.Legs(flight.Code).Single(l => l.Name == "parser").State.ShouldNotBe(LegState.Planned);
+    }
+
+    [Fact]
+    public async Task WithNothingHeldTheWatchtowersStartGoesAhead()
+    {
+        var flight = await NewFlight("10", "parser");
+
+        var result = await StartBy(flight, "du1-watchtower");
+
+        result.Error.ShouldBeNull();
+        _state.Legs(flight.Code).Single(l => l.Name == "parser").State.ShouldNotBe(LegState.Planned);
+    }
 }

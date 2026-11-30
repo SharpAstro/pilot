@@ -252,6 +252,12 @@ public sealed partial class LegCommander
             _stepHeldUntil[current.Code] = result.RateLimitResetAt is { } reset && reset > at ? reset : at + GhBudget.UnknownReset;
             return;
         }
+        // PrimeAsync and the lock wait sit between the gate's ask and StartAsync's, so a reading can land in that gap (#1505): the start the
+        // gate now holds is a wait, not a miss, and rings no 'could not start'.
+        if (step.Verb == Verbs.StartLeg && Gate.HoldBecause($"{step.Verb} {step.Target}", Models.StartLimitFor(current.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} waits to {label}", Models.WeekPaceFor(current.Repo)) is not null)
+        {
+            return;
+        }
         if (FirstMiss(current.Code, $"{step.Verb} {step.Target}"))
         {
             return;

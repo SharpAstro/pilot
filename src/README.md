@@ -1635,7 +1635,11 @@ limits are read at each start, so a saved setting counts at once, with no restar
 - **A held reviewer keeps no review.** The PR is open and its review is none, so no old pass lets the merge by a head
   nobody read (a rebase or a go-around's fix is a new head); the sweep starts a review for such a flight by itself.
 - **A person's own say is theirs:** `leg start`, `restart-watchtower` (its card's Try now) and `compact` typed by hand
-  go ahead over a spent window. `flight plan` and `flight review` by hand are held like the node's own (the command
+  go ahead over a spent window. A `leg start` from the node or from a session the node started (the watchtower, an
+  investigator, a flight's planner, worker, reviewer or validator), a card's Start they press included, is held like the
+  sweep's and refused with the gate's words (`anyway` gets no node session past it), the card staying open for the person
+  (#1505); the watchtower's answer at the person's word in its chat is the person's. The held card says the node takes the
+  step by itself once the hold lifts and that there is nothing to press. `flight plan` and `flight review` by hand are held like the node's own (the command
   succeeds, the card says it waits). A held planner is kept in memory, so a node restarted while it waits asks again
   (`flight plan`).
 - **A flight shows the tokens it has spent so far.** The node sums the spend ledger per flight (every session of it, since its
