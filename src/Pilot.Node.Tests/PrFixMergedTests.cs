@@ -67,13 +67,15 @@ public sealed class PrFixMergedTests : PrFixTestsBase
         _state.PutSession(FixerSession(SessionState.Ended));
         // GitHub says OPEN on the sweep's first read of the PR and MERGED on every read after it.
         var reads = 0;
-        CreatingMakesPr71(tip, call =>
+        CreatingMakesPr71(tip);
+        // The fake's PullRequestOfAsync reports through OnPullRequestRead, not OnCall; the hook runs before the lookup, so the second read answers MERGED.
+        _github.OnPullRequestRead = key =>
         {
-            if (call == nameof(IGitHub.PullRequestOfAsync) && Interlocked.Increment(ref reads) > 1)
+            if (key == "acme/widget#7" && Interlocked.Increment(ref reads) > 1)
             {
                 _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { State = "MERGED" };
             }
-        });
+        };
 
         await _reviews.SweepAsync(Ct);
 
