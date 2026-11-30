@@ -41,7 +41,7 @@ public sealed class CardLinkRowWrapTests
     private static IReadOnlyList<IdeaLink> Ideas(string text) =>
     [
         .. new[] { "I381", "I384", "I1829", "I1830", "I1831", "I1832" }.Where(id => text.Contains(id, StringComparison.Ordinal))
-            .Select(id => new IdeaLink(id, null, $"https://github.com/SharpAstro/pilot/issues/{id[1..]}")),
+            .Select(id => new IdeaLink($"tianwen {id}", null, $"https://github.com/SharpAstro/tianwen/issues/{id[1..]}")),
     ];
 
     private static CardsView<RgbaImage> View(RgbaImageRenderer renderer, float dpi) =>
@@ -81,5 +81,5 @@ public sealed class CardLinkRowWrapTests
     [InlineData(1f)]
     [InlineData(1.5f)]
     public void SeveralIdeaLinksWrapInsideTheScroll(float dpi) =>
-        AssertWraps(IdeaCard(), t => t.StartsWith('I') && t.EndsWith(Followable.Away, StringComparison.Ordinal), dpi, $"ideas at {dpi}x");
+        AssertWraps(IdeaCard(), t => t.StartsWith("tianwen I", StringComparison.Ordinal) && t.EndsWith(Followable.Away, StringComparison.Ordinal), dpi, $"ideas at {dpi}x");
 }
