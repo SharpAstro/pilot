@@ -44,7 +44,7 @@ public sealed partial class PrReviews
     /// <summary>The Handled card of a fixer not started because the PR's authoring session holds its branch in a worktree (pilot #1341).</summary>
     public const string FixAuthorHoldsKind = "pr-fix-author-holds";
 
-    /// <summary>The Handled notice of an idle fixer of an approved PR that finished with nothing left and was ended (pilot #1327).</summary>
+    /// <summary>The Handled notice of an idle fixer of an approved PR that finished with nothing left and was ended (pilot #1327); also the notice of a fixer that ended with nothing left under a running review of a head no completed round read (pilot #1541).</summary>
     public const string FixerFinishedKind = "pr-fixer-finished";
 
     /// <summary>The Handled line of a fixer ended on a PR that sits in the merge queue: GitHub takes no push to it (GH006), so its commits wait for the PR to land (pilot #1488).</summary>
