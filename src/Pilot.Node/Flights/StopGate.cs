@@ -8,7 +8,13 @@ namespace Pilot.Node.Flights;
 /// <summary>
 /// The node's answer to a Stop hook: a session ending its turn in a flight's plane with files not committed there is
 /// told to commit them, or delete them if they are scratch, and carries on, once per turn; a second stop is let through and rings, so a
-/// session that will not commit cannot loop. The files are charged to the flying leg's own worker: another session of the plane (a Done leg's) stopping while the flying leg has a live worker or a queued or running job is let through with no nudge and no ring (#1392). The flying leg's own worker or ticker stopping while a job of that leg is live is let through too, and its open card is left as it is (#1533). The ring offers 'Tell it to commit', and 'Tell it to delete them' too when every file is untracked. Nothing is left behind starts here, before a leg finishes or a flight lands.
+/// session that will not commit cannot loop.
+/// The files are charged to the flying leg's own worker: another session of the plane (a Done leg's) stopping while the flying
+/// leg has a live worker or a queued or running job is let through with no nudge and no ring (#1392).
+/// The flying leg's own worker or ticker stopping while a job of that leg is live is let through too, and an open card is left
+/// as it is, even when the plane is clean, until the next stop after the job ends (#1533).
+/// The ring offers 'Tell it to commit', and 'Tell it to delete them' too when every file is untracked.
+/// Nothing is left behind starts here, before a leg finishes or a flight lands.
 /// </summary>
 /// <remarks>
 /// Only a plane the node flies counts: Claude Code makes its own worktrees under <c>.claude/worktrees</c> too, and a
@@ -92,14 +98,10 @@ public sealed class StopGate(NodeState state, Planes planes)
     /// </summary>
     private bool IsBystander(FlightRow flight, string sessionId)
     {
-        var leg = state.Legs(flight.Code).FirstOrDefault(l => l.State == LegState.Flying);
-        var row = state.Sessions().FirstOrDefault(s => s.SessionId == sessionId || s.Id == sessionId
-            || (s.EarlierSessionIds?.Contains(sessionId, StringComparer.Ordinal) ?? false));
-        if (leg is null || row is null)
+        if (Lookup(flight, sessionId) is not var (leg, row, current))
         {
             return false;
         }
-        var current = new[] { leg.WorkerJob, leg.TickerJob }.Where(j => !string.IsNullOrEmpty(j)).ToArray();
         if (current.Contains(row.Id, StringComparer.Ordinal))
         {
             return false;
@@ -116,15 +118,24 @@ public sealed class StopGate(NodeState state, Planes planes)
     /// <summary>Whether the session is the flying leg's current worker or ticker and a job of that leg is live (#1533).</summary>
     private bool IsOwnerOfLiveWork(FlightRow flight, string sessionId)
     {
+        return Lookup(flight, sessionId) is var (leg, row, current)
+            && current.Contains(row.Id, StringComparer.Ordinal) && HasLiveJob(state, flight.Code, leg.Name);
+    }
+
+    /// <summary>
+    /// The flying leg, the session's row and the leg's current worker and ticker ids, or null when the plane has no flying leg or the
+    /// node has no row for the session: the one lookup behind <see cref="IsBystander"/> and <see cref="IsOwnerOfLiveWork"/>.
+    /// </summary>
+    private (LegRow Leg, SessionRow Row, string[] Current)? Lookup(FlightRow flight, string sessionId)
+    {
         var leg = state.Legs(flight.Code).FirstOrDefault(l => l.State == LegState.Flying);
         var row = state.Sessions().FirstOrDefault(s => s.SessionId == sessionId || s.Id == sessionId
             || (s.EarlierSessionIds?.Contains(sessionId, StringComparer.Ordinal) ?? false));
         if (leg is null || row is null)
         {
-            return false;
+            return null;
         }
-        var current = new[] { leg.WorkerJob, leg.TickerJob }.Where(j => !string.IsNullOrEmpty(j)).ToArray();
-        return current.Contains(row.Id, StringComparer.Ordinal) && HasLiveJob(state, flight.Code, leg.Name);
+        return (leg, row, new[] { leg.WorkerJob, leg.TickerJob }.Where(j => !string.IsNullOrEmpty(j)).Select(j => j!).ToArray());
     }
 
     /// <summary>

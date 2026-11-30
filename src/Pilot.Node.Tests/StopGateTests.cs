@@ -350,6 +350,27 @@ public sealed class StopGateTests : IDisposable
     }
 
     [Fact]
+    public async Task ACleanStopWithALiveJobLeavesAnOpenCardOpenUntilTheNextStopAfterTheJobEnds()
+    {
+        FlyAsOwner(false, null);
+        File.WriteAllText(Path.Combine(Plane, "stray.txt"), "left\n");
+        (await Decide(Plane)).ShouldNotBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        Rings().ShouldHaveSingleItem();
+
+        // The files are committed, so the plane is clean, but a job of the leg is live: the early return comes before the close.
+        _repos.Run(Plane, "add", ".");
+        _repos.Run(Plane, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "stray");
+        FlyAsOwner(false, JobState.Running);
+        (await Decide(Plane)).ShouldBeNull();
+        Rings().ShouldHaveSingleItem();
+
+        _state.PutJob(_state.Jobs().Single() with { State = JobState.Succeeded });
+        (await Decide(Plane)).ShouldBeNull();
+        Rings().ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task ANonCurrentSessionWithNoLiveWorkerAndNoJobOfTheFlyingLegKeepsTodaysBehaviour()
     {
         FlyWithWorker(OtherJob, SessionState.Ended);
