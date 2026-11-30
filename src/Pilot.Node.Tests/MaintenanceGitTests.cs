@@ -374,7 +374,7 @@ public sealed class MaintenanceGitTests : IDisposable
                         using var child = Process.Start(new ProcessStartInfo("git", "--version") { RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, UseShellExecute = false })!;
                         var output = child.StandardOutput.ReadToEndAsync(deadline.Token);
                         var error = child.StandardError.ReadToEndAsync(deadline.Token);
-                        await child.WaitForExitAsync(deadline.Token);
+                        await ExitWait.ForAsync(child, "git --version", deadline.Token);
                         await Task.WhenAll(output, error);
                         Interlocked.Increment(ref starts);
                         // Paced, so the starter is a steady neighbour at Normal priority and not a loop that starves the step's BelowNormal children.

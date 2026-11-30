@@ -197,10 +197,10 @@ public sealed class SessionWatchersTests : IDisposable
             captured.ShouldContain(w => w.Pid == childPid);
 
             parent.Kill();
-            await parent.WaitForExitAsync(deadline.Token);
+            await ExitWait.ForAsync(parent, "the parent process", deadline.Token);
             watchers.EndSurvivors(captured).ShouldContain(w => w.Pid == childPid);
 
-            await child.WaitForExitAsync(deadline.Token);
+            await ExitWait.ForAsync(child, "the child process", deadline.Token);
             child.HasExited.ShouldBeTrue();
         }
         finally

@@ -716,10 +716,8 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         try
         {
             using var process = Process.GetProcessById(pid);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(wait);
-            await process.WaitForExitAsync(timeout.Token);
-            return true;
+            // Not this node's child to end: waited for, never killed.
+            return await Flights.ProcessContainment.WaitForExitAsync(process, wait, TimeProvider.System, cancellationToken, killTree: false);
         }
         catch (ArgumentException)
         {
@@ -728,10 +726,6 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         catch (InvalidOperationException)
         {
             return true;
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return false;
         }
     }
 

@@ -36,7 +36,10 @@ public sealed partial class GhCli
         budget.CancelAfter(timeout ?? Timeout);
         var output = process.StandardOutput.ReadToEndAsync(budget.Token);
         var error = process.StandardError.ReadToEndAsync(budget.Token);
-        await process.WaitForExitAsync(budget.Token);
+        if (!await ProcessContainment.WaitForExitAsync(process, timeout ?? Timeout, TimeProvider.System, cancellationToken))
+        {
+            throw new OperationCanceledException(budget.Token);
+        }
         var said = await error;
         if (NodeTraffic.Shared.GhBudget.Saw(args, process.ExitCode, said))
         {

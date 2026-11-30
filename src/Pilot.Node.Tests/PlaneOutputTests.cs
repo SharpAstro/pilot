@@ -413,7 +413,7 @@ public sealed class PlaneOutputTests : JobTestsBase
         using var process = TestEnvironment.Start(start)!;
         var output = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
         var error = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
-        await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+        await ExitWait.ForAsync(process, $"{start.FileName} {string.Join(' ', start.ArgumentList)}", TestContext.Current.CancellationToken);
         return (process.ExitCode, await output + await error);
     }
 

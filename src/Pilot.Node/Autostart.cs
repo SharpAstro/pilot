@@ -543,6 +543,9 @@ public static class Autostart
         }
     }
 
+    /// <summary>How long <c>systemctl --user</c> may take (#1516): it is quick, so 30 s is ample; past it the tree is ended.</summary>
+    internal static readonly TimeSpan SystemctlDeadline = TimeSpan.FromSeconds(30);
+
     /// <summary>Runs <c>systemctl --user</c>; null when it did it, else what it said.</summary>
     private static async Task<string?> SystemctlAsync(string[] args, CancellationToken cancellationToken)
     {
@@ -555,9 +558,18 @@ public static class Autostart
                 start.ArgumentList.Add(arg);
             }
             using var process = Process.Start(start)!;
-            var said = await process.StandardError.ReadToEndAsync(cancellationToken);
-            await process.WaitForExitAsync(cancellationToken);
-            return process.ExitCode == 0 ? null : said.Trim();
+            var said = process.StandardError.ReadToEndAsync(cancellationToken);
+            if (!await Flights.ProcessContainment.WaitForExitAsync(process, SystemctlDeadline, TimeProvider.System, cancellationToken))
+            {
+                return $"systemctl did not answer within {SystemctlDeadline.TotalSeconds:0} s and was ended";
+            }
+            // A descendant that kept stderr open must not hold the read past the exit: it is bounded the same way.
+            var text = await said.WaitAsync(Flights.MaintenanceProcess.ReadGrace, TimeProvider.System, cancellationToken);
+            return process.ExitCode == 0 ? null : text.Trim();
+        }
+        catch (TimeoutException)
+        {
+            return $"systemctl exited but kept its output open for more than {Flights.MaintenanceProcess.ReadGrace.TotalSeconds:0} s";
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
         {

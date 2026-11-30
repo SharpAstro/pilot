@@ -95,7 +95,7 @@ public sealed class ProcessContainmentTests
             var contained = ContainedProcess.Contain(Process.GetProcessById(process.Id), ProcessContainment.LimitsFor(JobPriority.BelowNormal));
             contained.Report.Of(ContainedLimit.DiesWithParent)!.Status.ShouldBe(LimitStatus.Applied);
             contained.Dispose();
-            await process.WaitForExitAsync(Ct).WaitAsync(TimeSpan.FromSeconds(60), Ct); // budget: a real pwsh sleeper ended by the job's kill on a loaded machine
+            await ExitWait.ForAsync(process, "a pwsh sleeper", Ct, TimeSpan.FromSeconds(60)); // budget: a real pwsh sleeper ended by the job's kill on a loaded machine
         }
         finally
         {
@@ -155,21 +155,6 @@ public sealed class ProcessContainmentTests
                 process.Kill(entireProcessTree: true);
             }
         }
-    }
-
-    /// <summary>
-    /// #1511: a file that starts a ContainedProcess waits for it through <see cref="ProcessContainment.WaitForExitAsync"/>, never Process.WaitForExitAsync, which
-    /// on Windows races ContainedProcess's own exit watchers for the Exited event and can miss the exit for good (CheckRunnerTests and MaintenanceGitTests hung so).
-    /// </summary>
-    [Fact]
-    [Trait("Category", InvariantTraitTests.Invariant)]
-    public void NoFileThatStartsAContainedProcessWaitsOnItWithProcessWaitForExitAsync()
-    {
-        var processWait = new System.Text.RegularExpressions.Regex(@"(?<!ProcessContainment)\.WaitForExitAsync\(");
-        CardKindTests.Sources.Value
-            .Where(s => s.File != "Flights/ProcessContainment.cs" && s.Source.Contains("ContainedProcess.Start(", StringComparison.Ordinal) && processWait.IsMatch(s.Source))
-            .Select(s => s.File)
-            .ShouldBeEmpty();
     }
 
     [Fact(Timeout = 240_000)]

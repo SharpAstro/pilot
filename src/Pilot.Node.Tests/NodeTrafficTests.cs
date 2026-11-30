@@ -72,7 +72,7 @@ public sealed class NodeTrafficTests
         using (counted)
         {
             await process.StandardOutput.ReadToEndAsync(Ct);
-            await process.WaitForExitAsync(Ct);
+            await ExitWait.ForAsync(process, "git --version", Ct);
         }
 
         traffic.GhRunsSinceStart.ShouldBe(1);
