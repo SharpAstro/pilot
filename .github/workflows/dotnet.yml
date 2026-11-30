@@ -12,6 +12,14 @@ on:
     branches: [ main ]
   merge_group:
 
+# A PR's run is cancelled by the next push to its branch: only the head's checks count, and a superseded run held runners
+# the head's run waited for (18 of 69 PR runs on 2026-11-29/30 went on after a newer push, 87 run-minutes; #1522 had three
+# at once). A push to main and a merge queue's group each get a group of their own, so a beta publish or a queue run is
+# never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.head_ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   # Patch component is github.run_number. The MAJOR.MINOR lives in src/Directory.Build.props (VersionMajorMinor)
   # and the build job reads it back, so it cannot drift from what the binaries declare.
