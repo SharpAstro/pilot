@@ -260,8 +260,7 @@ public sealed class FixerHoldTests : PrFixTestsBase
         RealGit();
         _github.Login = "ada";
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
-        File.WriteAllText(Path.Combine(FixWorktree, "half.txt"), "not committed
-");
+        File.WriteAllText(Path.Combine(FixWorktree, "half.txt"), "not committed\n");
         PassedWithNoFixerOnTheRow();
         GreenAndQueueing(Row.Head);
         await _reviews.SweepAsync(Ct);
