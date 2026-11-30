@@ -9,6 +9,9 @@ public sealed partial class FlightCommander
 
     private const string RanToLead = "Its cards ran to ";
 
+    /// <summary>The sentence a withdrawn card's detail ends with, naming the highest card id the flight had (<paramref name="highest"/>); empty when it had none. <see cref="WithdrawnRanTo"/> reads it back.</summary>
+    public static string CardsRanTo(string? highest) => highest is null ? "" : $" {RanToLead}{highest}.";
+
     /// <summary>The highest number of flight <paramref name="code"/>'s card ids a withdrawn card's <paramref name="detail"/> names (<c>Its cards ran to PIL1486c4.</c>); 0 when none.</summary>
     public static int WithdrawnRanTo(string detail, string code)
     {
@@ -190,7 +193,7 @@ public sealed partial class FlightCommander
         }
         Attachments?.Remove(flight.Code);
         // Read before the withdrawal drops them: the code is free for a later flight on the issue, whose card count must go on past this one's.
-        var cardsRanTo = state.HighestFlightCardId(flight.Code) is { } highest ? $" {RanToLead}{highest}." : "";
+        var cardsRanTo = CardsRanTo(state.HighestFlightCardId(flight.Code));
         state.WithdrawFlight(flight.Code);
         // Flights that waited on it do not wait for a flight that is gone.
         foreach (var waiting in state.Flights().Where(f => f.State != FlightState.Landed && f.Connections.Contains(flight.Code, StringComparer.Ordinal)).ToList())

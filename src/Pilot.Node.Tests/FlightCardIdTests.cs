@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Shouldly;
@@ -72,18 +73,38 @@ public sealed class FlightCardIdTests : IDisposable
     }
 
     [Fact]
-    public void AStateLoadedFromOldIdsMintsPastTheHighestAndTheFlightsFirstIsC1()
+    public void AStateLoadedFromAJournalOfOldIdsMintsPastTheHighestAndTheFlightsFirstIsC1()
     {
         var journal = new InMemoryJournal();
         var first = new NodeState(journal, TimeProvider.System);
+        // Cards as an older node wrote them, c<n> only: one about the flight (raised before this state held it, so minted node-wide as an
+        // older node minted every card) holds the highest number, and one about the node.
+        first.RaiseCard(CardBin.Ring, "a", "node", "one").Id.ShouldBe("c1");
+        first.RaiseCard(CardBin.Ring, "b", "flight/PIL1", "two").Id.ShouldBe("c2");
         first.PutFlight(Flight("PIL1"));
-        // Cards as an older node wrote them: c<n> only, even about a flight.
-        first.RaiseCard(CardBin.Ring, "a", "node", "one");
-        first.RaiseCard(CardBin.Ring, "b", "node", "two");
         var restarted = new NodeState(journal, TimeProvider.System);
 
         Raise(restarted, "node", "c").ShouldBe("c3");
         Raise(restarted, "flight/PIL1", "d").ShouldBe("PIL1c1");
+    }
+
+    [Fact]
+    public void AStateLoadedFromASnapshotOfOldIdsMintsPastTheHighestAndTheFlightsFirstIsC1()
+    {
+        // A snapshot as an older node wrote it: the flight, and c<n> cards only, the highest of them about the flight.
+        var held = Memory();
+        held.PutFlight(Flight("PIL1"));
+        var snapshot = held.Snapshot() with
+        {
+            Cards = [CardSeeds.Card("c2", Start, subject: "node"), CardSeeds.Card("c7", Start, subject: "flight/PIL1")],
+        };
+        var journal = new InMemoryJournal();
+        journal.Append(snapshot, JsonSerializer.SerializeToUtf8Bytes<NodeEvent>(snapshot, PilotJsonContext.Default.NodeEvent));
+        var loaded = new NodeState(journal, TimeProvider.System);
+        loaded.Flights().Single().Code.ShouldBe("PIL1");
+
+        Raise(loaded, "node", "c").ShouldBe("c8");
+        Raise(loaded, "flight/PIL1", "d").ShouldBe("PIL1c1");
     }
 
     [Fact]
@@ -106,23 +127,16 @@ public sealed class FlightCardIdTests : IDisposable
     [Fact]
     public void ArchivingCannotLowerTheNodeWideCount()
     {
+        // A flight archived with an old c<n> card among its own (raised before the node held it, so minted node-wide), and that card holds
+        // the highest c<n>: archiving takes it out of the live cards, and the archive's record of it keeps the count from falling back.
         var state = Memory(archive: true);
-        state.PutFlight(Flight("PIL1", FlightState.Landed));
-        // An old-shaped handled card about the flight holds the highest c<n>; archiving takes it out of the live cards.
-        state.RaiseCard(CardBin.Ring, "a", "node", "low");
-        var high = state.RaiseCard(CardBin.Handled, "b", "flight/PIL1", "high");
-        high.Id.ShouldBe("PIL1c1");
-        state.ArchiveFlight("PIL1");
+        Raise(state, "node", "x").ShouldBe("c1");
+        state.RaiseCard(CardBin.Handled, "y", "flight/PIL2", "t").Id.ShouldBe("c2");
+        state.PutFlight(Flight("PIL2", FlightState.Landed));
+        state.ArchiveFlight("PIL2");
+        state.Cards().Select(c => c.Id).ShouldBe(["c1"]);
 
-        Raise(state, "node", "c").ShouldBe("c2");
-
-        // A flight archived with old c<n> cards among its own (raised before the node held it).
-        var old = Memory(archive: true);
-        Raise(old, "node", "x");
-        old.RaiseCard(CardBin.Handled, "y", "flight/PIL2", "t").Id.ShouldBe("c2");
-        old.PutFlight(Flight("PIL2", FlightState.Landed));
-        old.ArchiveFlight("PIL2");
-        Raise(old, "node", "d").ShouldBe("c3");
+        Raise(state, "node", "d").ShouldBe("c3");
     }
 
     [Fact]
@@ -135,7 +149,10 @@ public sealed class FlightCardIdTests : IDisposable
         var ran = state.HighestFlightCardId("PIL1").ShouldNotBeNull();
         ran.ShouldBe("PIL1c2");
         state.WithdrawFlight("PIL1");
-        state.RaiseCard(CardBin.Handled, FlightCommander.WithdrawnKind, "issue 1", "PIL1 withdrawn by tests: mistake", $"Why: mistake. Its cards ran to {ran}.");
+        // The withdrawn card as FlightCommander writes it: its detail ends with the writer's own sentence, which the flight count reads back.
+        // FlightCommander's whole withdrawal path is run by WithdrawFlightTests.AFlightCreatedAgainWithAWithdrawnOnesCodeNumbersItsCardsPastTheWithdrawnOnesHighest.
+        state.RaiseCard(CardBin.Handled, FlightCommander.WithdrawnKind, "issue #1", "PIL1 withdrawn by tests: mistake", $"Why: mistake{FlightCommander.CardsRanTo(ran)}");
+        FlightCommander.WithdrawnRanTo(state.Cards().Single().Detail!, "PIL1").ShouldBe(2);
 
         state.PutFlight(Flight("PIL1"));
 
