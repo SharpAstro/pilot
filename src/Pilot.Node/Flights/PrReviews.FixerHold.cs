@@ -447,7 +447,7 @@ public sealed partial class PrReviews
         ForgetLeftWorktree(review);
         state.CloseCardsAbout(subject, $"its work was kept as {patch}", FixerWorkHeldKind);
         state.RaiseCard(CardBin.Handled, FixerWorkPatchedKind, subject, $"{pr}: its fixer's work is kept as a patch",
-            $"{held.Line}\nPatch: {patch}\nBase: {baseCommit} (apply with git apply --3way on that commit). {folderNote}.");
+            $"{held.Line}\nPatch: {patch}\nBase: {baseCommit} (apply with git apply --3way on that commit). {folderNote}. The patch is removed by a later save after {FixPatchKeep.TotalDays:0} days unless a PR still carries it.");
         var kept = $"kept {held.Line} as {patch} (base {CommitRefs.Short(baseCommit)}); {folderNote}";
         if (!handOn)
         {

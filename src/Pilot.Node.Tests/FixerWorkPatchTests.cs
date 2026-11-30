@@ -124,4 +124,52 @@ public sealed class FixerWorkPatchTests : PrFixTestsBase
         File.Exists(Path.Combine(Other, "half.txt")).ShouldBeTrue();
         Row.FixLeftWorktree.ShouldBeNull();
     }
+
+    [Fact]
+    [Trait("Category", "Slow")] // real git: the index before and after a save
+    public async Task ASaveLeavesTheFoldersStagedFilesAsItFoundThemAndTheCardSaysHowLongThePatchStays()
+    {
+        RealGit();
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        File.WriteAllText(Path.Combine(FixWorktree, "staged.txt"), "staged
+");
+        PrOrigins.Git(FixWorktree, "add", "staged.txt");
+        File.WriteAllText(Path.Combine(FixWorktree, "half.txt"), "not committed
+");
+        PassedWithNoFixerOnTheRow();
+        var before = PrOrigins.Git(FixWorktree, "diff", "--cached", "--name-only");
+        before.ShouldBe("staged.txt");
+        _state.PutPrReview(Row with { FixWorktreeBorrowed = true, FixLeftWorktree = FixWorktree, FixWorktree = null });
+
+        var result = await Run(Verbs.KeepFixPatch, "acme/widget#7", "person");
+
+        result.Error.ShouldBeNull();
+        PrOrigins.Git(FixWorktree, "diff", "--cached", "--name-only").ShouldBe(before);
+        _state.Cards().Single(c => c.Kind == PrReviews.FixerWorkPatchedKind).Detail.ShouldNotBeNull().ShouldContain("30 days");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // real git: a save prunes old patches
+    public async Task AnOldUncarriedPatchGoesOnTheNextSaveAndACarriedOneStays()
+    {
+        RealGit();
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        Directory.CreateDirectory(PatchesFolder);
+        var old = Path.Combine(PatchesFolder, "old.patch");
+        var carried = Path.Combine(PatchesFolder, "carried.patch");
+        File.WriteAllText(old, "x");
+        File.WriteAllText(carried, "y");
+        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-60));
+        File.SetLastWriteTimeUtc(carried, DateTime.UtcNow.AddDays(-60));
+        File.WriteAllText(Path.Combine(FixWorktree, "half.txt"), "not committed
+");
+        PassedWithNoFixerOnTheRow();
+        _state.PutPrReview(Row with { FixCarriedPatch = carried, FixCarriedPatchBase = Row.Head });
+
+        var result = await Run(Verbs.KeepFixPatch, "acme/widget#7", "person");
+
+        result.Error.ShouldBeNull();
+        File.Exists(old).ShouldBeFalse();
+        File.Exists(carried).ShouldBeTrue();
+    }
 }

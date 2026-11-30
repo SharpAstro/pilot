@@ -164,7 +164,9 @@ public sealed partial class PrReviews
                     $"Someone else pushed {pr}'s branch while {fixerName} worked on {CommitRefs.Short(review.Head)}, and its worktree does not have the new head {CommitRefs.Short(read.Head)}. It was stopped. {patchWords} A review of the new head comes first; Fix it then starts a fixer on that.",
                     link: review.Url, summary: saved is null
                         ? $"{pr}'s head moved from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)} under its fixer, which was stopped; review the new head first."
-                        : $"{pr}'s head moved from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)} under its fixer, which was stopped; its work is the patch {Path.GetFileName(saved.Value.Patch)} and the PR is not held for it; review the new head first.");
+                        : notRemoved is not null
+                            ? $"{pr}'s head moved from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)} under its fixer, which was stopped; its work is the patch {Path.GetFileName(saved.Value.Patch)} but its worktree could not be removed, so the hold rings about it; review the new head first."
+                            : $"{pr}'s head moved from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)} under its fixer, which was stopped; its work is the patch {Path.GetFileName(saved.Value.Patch)} and the PR is not held for it; review the new head first.");
                 return;
             }
             var lives = LiveFixersOf(review);
