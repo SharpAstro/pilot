@@ -34,9 +34,8 @@ public sealed class MaintenanceProcessTests
         FakeCapture output,
         FakeCapture error,
         Action? kill = null,
-        Action? release = null,
-        CancellationToken token = default) =>
-        MaintenanceProcess.CollectAsync(_ => exit, () => 7, output, error, kill ?? (() => { }), release ?? (() => { }), time, token);
+        Action? release = null) =>
+        MaintenanceProcess.CollectAsync(_ => exit, () => 7, output, error, kill ?? (() => { }), release ?? (() => { }), time, Ct);
 
     [Fact]
     public async Task ReadsThatFinishAfterTheExitReturnTheirText()
