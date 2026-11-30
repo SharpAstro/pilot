@@ -214,7 +214,7 @@ public sealed partial class RoleModels
 
     /// <summary>
     /// Whether this node can start a session on <paramref name="family"/> (<see cref="Verbs.ModelFamily"/>): a role's range, its default or
-    /// its max, or the summary model, is on it (PIL1510). Says what a model's cap holds here; false means it holds nothing on this node.
+    /// its max, or the summary model, is on it (PIL1510). Says what a model's cap holds here; false means no role's range reaches the family.
     /// </summary>
     public bool HoldsOnFamily(string family) =>
         string.Equals(Verbs.ModelFamily(SummaryModel), family, StringComparison.Ordinal)

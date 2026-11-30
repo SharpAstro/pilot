@@ -87,7 +87,7 @@ public sealed partial class TurnOutage
     // says why), and a status line need not write at the stop. In #1510's incident the figures that read the week at 84 % were already on disk
     // when Fable stopped. Figures a little older than a real account limit can read under 90 % and open a cap for what is the account's: the
     // next figures written after the cap was seen correct it, widening the cap to the account limit when they read the window at or over
-    // LimitEndsBelow (LookCaps), so a wrong cap lasts no longer than a status line's next write.
+    // LimitEndsBelow (LookCaps), so a wrong cap lasts until figures are next written after the cap was seen.
     private static (bool FiveHour, double UsedPercent)? CapReading(SessionRow row, DateTimeOffset resets, UsageRow? usage, DateTimeOffset? written, DateTimeOffset now)
     {
         if (usage is not { HasFigures: true } || written is not { } wrote || now - wrote >= StartGate.FreshFor)

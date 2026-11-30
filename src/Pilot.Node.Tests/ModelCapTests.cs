@@ -94,7 +94,7 @@ public sealed class ModelCapTests
         card.Summary.ShouldContain("Usage: figures read");
         card.Summary.ShouldContain("Only starts on Fable wait");
         card.Choices.Select(c => (c.Label, c.Verb)).ShouldBe([("Mark it read", Verbs.Dismiss), ("Lift the cap", Verbs.LiftLimit)]);
-        CardSummaries.For(TurnOutage.ModelCapCardKind, Verbs.NodeTarget, card.Title, card.Choices).ShouldStartWith("One model family is on its own");
+        CardSummaries.For(TurnOutage.ModelCapCardKind, card.Subject, card.Title, card.Choices).ShouldStartWith("One model family is on its own");
 
         _outage.CapOf("Fable", Now).ShouldNotBeNull().Until.ShouldBe(Week);
         _outage.CapOf("Fable", Now)!.Value.Say.ShouldBe($"Fable is on its weekly cap until {LocalMoment.Of(Week, Now)}, so a start on Fable waits until then");
