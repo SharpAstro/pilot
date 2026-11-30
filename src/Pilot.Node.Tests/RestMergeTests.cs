@@ -215,7 +215,7 @@ public sealed class RestMergeTests
         script.Read("/rules/branches/release").ShouldBeTrue();
         gh.KeptPrBases.ShouldBe(0);
 
-        // An attempt that ends in the queue read (a queue base waits for the reset) drops its base too.
+        // An attempt that ends in the queue read (a queue base waits for the reset) forgets its base too.
         script.Pull = script.Pull.Replace("\"base\":{\"ref\":\"release\"", "\"base\":{\"ref\":\"queued\"", StringComparison.Ordinal);
         script.Rules = QueueRule;
         await Should.ThrowAsync<RateLimitedException>(() => gh.MergeQueueOrLimitAsync("repo", 7, CancellationToken.None));

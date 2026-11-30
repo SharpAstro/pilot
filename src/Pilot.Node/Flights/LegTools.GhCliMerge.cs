@@ -103,11 +103,11 @@ public sealed partial class GhCli
     }
 
     // The base branch of a PR as REST read it, per repo folder and number, kept for one merge attempt (its queue read, then its merge):
-    // MergeAsync drops it when the attempt ends, since a PR's base can be retargeted on GitHub. A queue read with no merge after it leaves
+    // MergeAsync forgets it when the attempt ends, since a PR's base can be retargeted on GitHub. A queue read with no merge after it leaves
     // its entry, so the map is cleared past PrBasesBound.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _prBases = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The most PR bases kept at once; past it the kept ones are dropped and read again when next asked.</summary>
+    /// <summary>The most PR bases kept at once; past it the kept ones are forgotten and read again when next asked.</summary>
     internal const int PrBasesBound = 256;
 
     /// <summary>How many PR bases are kept now; tests read it.</summary>
@@ -148,7 +148,7 @@ public sealed partial class GhCli
     /// </summary>
     private async Task<bool?> QueuedWhileRefusedAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
-        // One attempt asks twice (the queue read, then the merge): the PR's base is read once and kept for that attempt (MergeAsync drops it
+        // One attempt asks twice (the queue read, then the merge): the PR's base is read once and kept for that attempt (MergeAsync forgets it
         // when the attempt ends), and the base's rules are kept per repo and base (GraphQL's next answer replaces them).
         var prKey = PrBaseKey(repoPath, number);
         if (!_prBases.TryGetValue(prKey, out var baseBranch))
@@ -168,7 +168,7 @@ public sealed partial class GhCli
             }
             if (_prBases.Count >= PrBasesBound)
             {
-                // Queue reads whose merge never came: drop them rather than grow without end.
+                // Queue reads whose merge never came: forget them rather than grow without end.
                 _prBases.Clear();
             }
             _prBases[prKey] = baseBranch;
@@ -528,7 +528,7 @@ public sealed partial class GhCli
             {
                 return null;
             }
-            // The attempt ends here, waiting for the reset: no merge follows to drop the kept base.
+            // The attempt ends here, waiting for the reset: no merge follows to forget the kept base.
             _prBases.TryRemove(PrBaseKey(repoPath, number), out _);
             throw await FailedAsync($"gh could not read the merge queue of #{number}: {(error.Trim().Length > 0 ? error : output).Trim()}", error + output, cancellationToken);
         }
