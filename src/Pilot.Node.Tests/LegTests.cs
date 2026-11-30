@@ -171,11 +171,17 @@ internal sealed partial class FakeGitHub : IGitHub
         }
     }
 
-    /// <summary>When set, IssuesAsync fails with it, as a gh that could not reach GitHub.</summary>
+    /// <summary>When set, IssuesAsync and OpenMilestoneIssuesAsync fail with it, as a gh that could not reach GitHub.</summary>
     public string? OpenIssuesFail { get; set; }
 
+    /// <summary>When set, only OpenMilestoneIssuesAsync fails with it (IssuesAsync still answers), as the priorities read behind it failing.</summary>
+    public string? OpenMilestoneIssuesFail { get; set; }
+
+    /// <summary>How many times IssuesAsync was called.</summary>
+    public int IssuesCalls;
+
     public Task<IssueInfo[]> IssuesAsync(string repoPath, CancellationToken cancellationToken) =>
-        OpenIssuesFail is { } why ? Task.FromException<IssueInfo[]>(new FlightException(why)) : Task.FromResult<IssueInfo[]>([.. Issues.Select(i => new IssueInfo { Number = i.Key, Title = i.Value, Labels = IssueLabels.TryGetValue(i.Key, out var labels) ? [.. InOrder(labels)] : [] })]);
+        Interlocked.Increment(ref IssuesCalls) > 0 && OpenIssuesFail is { } why ? Task.FromException<IssueInfo[]>(new FlightException(why)) : Task.FromResult<IssueInfo[]>([.. Issues.Select(i => new IssueInfo { Number = i.Key, Title = i.Value, Labels = IssueLabels.TryGetValue(i.Key, out var labels) ? [.. InOrder(labels)] : [] })]);
 
     /// <summary>Each repo's open PRs, by repo folder path; a repo with none listed has none.</summary>
     public Dictionary<string, PullRequestStatus[]> OpenPrs { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -529,7 +535,7 @@ internal sealed partial class FakeGitHub : IGitHub
     /// </summary>
     public Task<MilestoneIssue[]> OpenMilestoneIssuesAsync(string repoPath, CancellationToken cancellationToken)
     {
-        if (OpenIssuesFail is { } why)
+        if ((OpenIssuesFail ?? OpenMilestoneIssuesFail) is { } why)
         {
             return Task.FromException<MilestoneIssue[]>(new FlightException(why));
         }
