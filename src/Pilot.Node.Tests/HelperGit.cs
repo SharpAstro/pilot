@@ -96,7 +96,7 @@ internal static class HelperGit
 
         // Bounded: the exit and both reads are awaited on tasks with one deadline, so a pipe held by a stray grandchild fails this
         // one test instead of hanging the whole host (#1511).
-        var all = Task.WhenAll(process.WaitForExitAsync(), output, error);
+        var all = Task.WhenAll(Flights.ProcessContainment.WaitForExitAsync(process, WaitBudget, TimeProvider.System, CancellationToken.None), output, error);
         if (!all.Wait(WaitBudget))
         {
             try

@@ -455,7 +455,7 @@ public sealed class McpDesignResourcesTests : IAsyncLifetime
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
             {
             }
-            await process.WaitForExitAsync(Ct);
+            await ExitWait.ForAsync(process, "the design resources MCP server", Ct);
             try
             {
                 TestDirs.DeleteTree(folder);

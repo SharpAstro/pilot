@@ -254,7 +254,7 @@ public sealed class DesignRendersMcpTests : IAsyncLifetime
         finally
         {
             process.Kill(entireProcessTree: true);
-            await process.WaitForExitAsync(CancellationToken.None);
+            await ExitWait.ForAsync(process, "the design MCP server", CancellationToken.None);
             // Its own deadline: the process is gone, so its stderr ends, but a stuck read must not hold the test (the review of #1201).
             await stderr.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
         }

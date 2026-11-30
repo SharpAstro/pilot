@@ -480,7 +480,7 @@ public sealed class NodeWatchdogTests
             using (var first = Process.GetProcessById(started.First()))
             {
                 first.Kill(entireProcessTree: true);
-                await first.WaitForExitAsync(cts.Token);
+                await ExitWait.ForAsync(first, "the first stand-in node", cts.Token);
             }
 
             await second.Task.WaitAsync(TimeSpan.FromSeconds(60), cts.Token); // budget: the done-when is a new node within a minute, and the real grace is 30 s

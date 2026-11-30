@@ -650,7 +650,7 @@ public sealed class UpdateTests : IDisposable
             await process.StandardInput.WriteAsync(json);
             process.StandardInput.Close();
             var output = await process.StandardOutput.ReadToEndAsync(Ct);
-            await process.WaitForExitAsync(Ct);
+            await ExitWait.ForAsync(process, "jq", Ct);
             return output.Trim();
         }
 
