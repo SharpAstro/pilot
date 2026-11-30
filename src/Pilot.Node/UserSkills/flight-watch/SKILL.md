@@ -25,8 +25,8 @@ hand PR, and a command only the person may give takes its `why` (say whose brief
    (thousands of rows), so read that only through a grep.
 2. `pilot cards`: every open card.
 3. `pilot jobs`: a job failed, or running far past others of its kind.
-4. `%LOCALAPPDATA%\pilot2\logs\node.log` since the last sweep: grep the flight codes, and `ran [0-9]{6,} ms` for a command
-   that ran for minutes.
+4. The node's log since the last sweep, through `pilot logs node --tail <n>` (any machine; it names the file too): grep the
+   flight codes, and `ran [0-9]{6,} ms` for a command that ran for minutes.
 5. A PR's place in a merge queue only through the merge-queue skill (`mq.sh status <pr>`), never `gh pr view`.
 
 ## Unblocking

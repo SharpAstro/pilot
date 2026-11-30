@@ -2425,6 +2425,9 @@ public sealed class LegCommanderTests1 : LegCommanderTestsBase
         L("parser").Checklist.Select(i => i.Done).ShouldBe([false, false]);
         (await Leg(Verbs.Check, "flight/TIA1/parser", "1", "2")).Ok.ShouldBeTrue();
         L("parser").Checklist.Select(i => i.Done).ShouldBe([true, true]);
+        // Only separators name no number: refused as the text it is, as before (the review of #1522), never an ok that ticks nothing.
+        (await Leg(Verbs.Check, "flight/TIA1/parser", ",")).Error.ShouldNotBeNull().ShouldContain("no step of TIA1/parser starts with ','");
+        (await Leg(Verbs.Check, "flight/TIA1/parser", ", ,")).Error.ShouldNotBeNull().ShouldContain("starts with ', ,'");
     }
 }
 

@@ -478,7 +478,7 @@ public sealed partial class LegCommander
         // '2 3 4 5 6 7 8 9 10 11', and spent a turn ticking them one call at a time.
         var words = which.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries);
         List<int> indexes = [];
-        if (words.All(w => int.TryParse(w, NumberStyles.None, CultureInfo.InvariantCulture, out _)))
+        if (words.Length > 0 && words.All(w => int.TryParse(w, NumberStyles.None, CultureInfo.InvariantCulture, out _)))
         {
             foreach (var word in words)
             {

@@ -271,17 +271,26 @@ public sealed class SessionLedgerTests : IDisposable
         var recent = live with { Id = "b2c3d4e5", Name = "recent", State = SessionState.Ended, EndedAt = now.AddHours(-23) };
         var old = live with { Id = "c3d4e5f6", Name = "old", State = SessionState.Ended, EndedAt = now.AddHours(-25) };
         var older = old with { Id = "d4e5f6a7", Name = "older", EndedAt = now.AddDays(-2) };
+        // Rows that would never age by their end (the review of #1522): an ended row the node never saw end (DE1 had 180, 'ended: -')
+        // ages by its start, and a failed row is not live.
+        var unseen = old with { Id = "e5f6a7b8", Name = "unseen", EndedAt = null };
+        var failed = old with { Id = "f6a7b8c9", Name = "failed", State = SessionState.Failed };
+        var lateStart = unseen with { Id = "a7b8c9d0", Name = "late-start", StartedAt = now.AddHours(-1) };
+        SessionRow[] rows = [live, recent, old, older, unseen, failed, lateStart];
 
-        var text = PilotCommand.Sessions([live, recent, old, older], null, all: false, now);
+        var text = PilotCommand.Sessions(rows, null, all: false, now);
 
         text.ShouldContain("a1b2c3d4  live  ");
         text.ShouldContain("b2c3d4e5  recent  ");
+        text.ShouldContain("a7b8c9d0  late-start  ");
         text.ShouldNotContain("  old  ");
         text.ShouldNotContain("  older  ");
-        text.ShouldEndWith("2 sessions ended before 2026-11-02 10:00Z not shown: pilot sessions --all\n");
+        text.ShouldNotContain("  unseen  ");
+        text.ShouldNotContain("  failed  ");
+        text.ShouldEndWith("4 sessions ended before 2026-11-02 10:00Z not shown: pilot sessions --all\n");
 
-        var every = PilotCommand.Sessions([live, recent, old, older], null, all: true, now);
-        every.ShouldBe(PilotCommand.Sessions([live, recent, old, older]));
+        var every = PilotCommand.Sessions(rows, null, all: true, now);
+        every.ShouldBe(PilotCommand.Sessions(rows));
         PilotCommand.Sessions([old], null, all: false, now).ShouldStartWith("No session live or ended in the last 24 hours.\n");
         PilotCommand.Sessions([live], null, all: false, now).ShouldNotContain("not shown");
     }

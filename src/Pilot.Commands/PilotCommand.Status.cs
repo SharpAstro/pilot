@@ -261,7 +261,9 @@ public static partial class PilotCommand
             return Sessions(rows, machine);
         }
         var since = now - RecentSessions;
-        var shown = rows.Where(r => r.State != SessionState.Ended || r.EndedAt is not { } ended || ended >= since).ToList();
+        // Live is working, waiting or idle; an ended or failed row ages by its end, or by its start when the node never saw it end
+        // (180 of DE1's rows read 'ended: -', sessions it did not launch whose process went).
+        var shown = rows.Where(r => r.State is SessionState.Working or SessionState.Waiting or SessionState.Idle || (r.EndedAt ?? r.StartedAt) >= since).ToList();
         var older = rows.Count - shown.Count;
         var text = shown.Count == 0 && older > 0 ? "No session live or ended in the last 24 hours.\n" : Sessions(shown, machine);
         return older == 0 ? text : text + $"{older.ToString("N0", CultureInfo.InvariantCulture)} session{(older == 1 ? "" : "s")} ended before {since.ToUniversalTime().ToString("yyyy-MM-dd HH:mm'Z'", CultureInfo.InvariantCulture)} not shown: pilot sessions --all\n";
