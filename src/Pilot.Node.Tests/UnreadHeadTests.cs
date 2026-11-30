@@ -65,6 +65,33 @@ public sealed class UnreadHeadTests : ReviewTestsBase
         Git(flight.Worktree, "ls-remote", "origin", $"flight/{flight.Code.ToLowerInvariant()}").ShouldStartWith(head);
     }
 
+    /// <summary>PIL1478: a flight stopped by its CI budget raises no start-the-reviewer card and starts nothing; once the stop lifts, the next sweep starts one.</summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task UnreadHeadOfAFlightStoppedByItsCiBudgetRingsNothingAndStartsTheReviewerOnceTheStopLifts()
+    {
+        var (flight, read) = await ReviewedWithChanges("1478");
+        CommitInPlane(flight, "capped.txt");
+        var head = Git(flight.Worktree, "rev-parse", "HEAD");
+        head.ShouldNotBe(read);
+        _state.PutFlight(F(flight.Code) with { Ci = new FlightCi { CappedWhy = "4.8 runner-hours, past the budget of 4" } });
+        var started = _workers.Started.Count;
+
+        await _legs.AdvanceAllAsync(Ct);
+        await _legs.AdvanceAllAsync(Ct);
+
+        Open().ShouldNotContain(c => c.Kind == LegCommander.NextStepKind);
+        _workers.Started.Count.ShouldBe(started);
+        F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(read);
+
+        (await Run(Verbs.CiBudget, Verbs.FlightTarget(flight.Code), "controller", Verbs.CiContinue)).Error.ShouldBeNull();
+        await _legs.AdvanceAllAsync(Ct);
+        await Started(_legs, flight.Code);
+
+        _workers.Started.Count.ShouldBe(started + 1);
+        F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(head);
+    }
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task UnreadHeadOnTheSweepOfACommitAfterAChangesReviewStartsOneReviewer()
@@ -235,6 +262,46 @@ public sealed class UnreadHeadTests : ReviewTestsBase
         review.ReviewedHead.ShouldBeNull();
         Open().ShouldContain(c => c.Kind == LegCommander.ReviewChanges);
         return F(flight.Code);
+    }
+
+    /// <summary>PIL1478 (R1.1): the one miss noted before a CI budget stop is dropped by the stop, so the first refusal after it lifts is a first miss again and rings nothing.</summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task UnreadHeadMissNotedBeforeACiBudgetStopIsDroppedSoTheFirstRefusalAfterItLiftsRingsNothing()
+    {
+        var (flight, _) = await ReviewedWithChanges("1479");
+        CommitInPlane(flight, "missed.txt");
+        // A commander whose git refuses the push, as a remote that rejects it: the refusal is the sweep's miss.
+        var refusing = new PushRefusingGit(_git) { Refuse = "! [remote rejected] (hook declined)" };
+        var legs = new LegCommander(_state, _workers, new FakeChecks(), _github, refusing, new Planes(refusing), _flights,
+            new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1"), _clock)
+        { SelfFinishGrace = TimeSpan.FromMilliseconds(1), Models = new RoleModels(new NodeSettings()) };
+        bool Rung() => Open().Any(c => c.Kind == LegCommander.NextStepKind && c.Title == $"{flight.Code} could not start its reviewer at its new head");
+
+        // The first refusal is noted and rings nothing.
+        await legs.AdvanceAllAsync(Ct);
+        Rung().ShouldBeFalse();
+
+        // The stop drops the noted miss; the sweeps under it try nothing.
+        _state.PutFlight(F(flight.Code) with { Ci = new FlightCi { CappedWhy = "4.8 runner-hours, past the budget of 4" } });
+        await legs.AdvanceAllAsync(Ct);
+
+        // The stop lifts: this refusal is a first miss again (no card); had the old miss stayed, it would be the second and ring.
+        _state.PutFlight(F(flight.Code) with { Ci = new FlightCi() });
+        await legs.AdvanceAllAsync(Ct);
+        Rung().ShouldBeFalse();
+
+        // A second refusal in a row rings, so the miss is counted afresh rather than lost.
+        await legs.AdvanceAllAsync(Ct);
+        Rung().ShouldBeTrue();
+    }
+
+    private sealed class PushRefusingGit(IGit inner) : IGit
+    {
+        public string? Refuse { get; init; }
+
+        public Task<GitRun> RunAsync(IReadOnlyList<string> args, string cwd, CancellationToken cancellationToken) =>
+            Refuse is { } refused && args.Count > 0 && args[0] == "push" ? Task.FromResult(new GitRun(1, "", refused)) : inner.RunAsync(args, cwd, cancellationToken);
     }
 
     [Fact]

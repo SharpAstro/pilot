@@ -106,6 +106,72 @@ public sealed class ProcessContainmentTests
         }
     }
 
+    // Slow: a real contained child (git hashing its stdin, so it lives until the test closes it). #1511: Process adds an Exited handler with no lock, and on
+    // Windows ContainedProcess runs two WaitForExitAsync calls of its own on the same Process, so one more WaitForExitAsync could lose its handler and never end.
+    // Many waiters at once through ProcessContainment.WaitForExitAsync must all see the exit, and one given up must stop alone.
+    [Fact(Timeout = 60_000)]
+    [Trait("Category", "Slow")]
+    public async Task EveryWaiterOnOneContainedChildSeesItsExitAndAWaiterGivenUpStopsAlone()
+    {
+        const int waiters = 32;
+        var start = new ProcessStartInfo("git")
+        {
+            ArgumentList = { "hash-object", "--stdin" },
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        using var contained = ContainedProcess.Start(start, ProcessContainment.LimitsFor(JobPriority.Normal));
+        var process = contained.Process;
+        try
+        {
+            var output = new StreamReader(contained.StandardOutput!).ReadToEndAsync(Ct);
+            var error = new StreamReader(contained.StandardError!).ReadToEndAsync(Ct);
+            var waits = Enumerable.Range(0, waiters).Select(_ => Task.Run(() => ProcessContainment.WaitForExitAsync(process, Ct), Ct)).ToArray();
+            using (var giveUp = new CancellationTokenSource())
+            {
+                var gaveUp = ProcessContainment.WaitForExitAsync(process, giveUp.Token);
+                await giveUp.CancelAsync();
+                await Should.ThrowAsync<OperationCanceledException>(gaveUp);
+            }
+
+            // git reads its stdin to the end, so nothing has exited yet.
+            process.HasExited.ShouldBeFalse();
+            waits.ShouldAllBe(w => !w.IsCompleted);
+
+            contained.StandardInput!.Dispose();
+            await Task.WhenAll(waits).WaitAsync(TimeSpan.FromSeconds(20), Ct);
+            process.ExitCode.ShouldBe(0, await error);
+            (await output).ShouldNotBeNullOrWhiteSpace();
+            // A waiter after the exit returns at once.
+            await ProcessContainment.WaitForExitAsync(process, Ct).WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// #1511: a file that starts a ContainedProcess waits for it through <see cref="ProcessContainment.WaitForExitAsync"/>, never Process.WaitForExitAsync, which
+    /// on Windows races ContainedProcess's own exit watchers for the Exited event and can miss the exit for good (CheckRunnerTests and MaintenanceGitTests hung so).
+    /// </summary>
+    [Fact]
+    [Trait("Category", InvariantTraitTests.Invariant)]
+    public void NoFileThatStartsAContainedProcessWaitsOnItWithProcessWaitForExitAsync()
+    {
+        var processWait = new System.Text.RegularExpressions.Regex(@"(?<!ProcessContainment)\.WaitForExitAsync\(");
+        CardKindTests.Sources.Value
+            .Where(s => s.File != "Flights/ProcessContainment.cs" && s.Source.Contains("ContainedProcess.Start(", StringComparison.Ordinal) && processWait.IsMatch(s.Source))
+            .Select(s => s.File)
+            .ShouldBeEmpty();
+    }
+
     [Fact(Timeout = 240_000)]
     [Trait("Category", "Slow")] // starts a real sleeping process (job object / process table)
     public async Task AReleasedContainmentLetsTheProcessOutliveItsDisposal()

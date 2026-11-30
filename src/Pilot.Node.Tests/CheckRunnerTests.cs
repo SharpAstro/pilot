@@ -10,6 +10,12 @@ public sealed class CheckRunnerTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    /// <summary>
+    /// The limit on one real shell check here, in milliseconds: a check that never ends fails its own test instead of hanging the host until the blame timeout
+    /// takes the whole shard (#1511: AFailingCommandFails and AProgramsExitCodeIsTheChecks hung windows-latest so, on main too).
+    /// </summary>
+    private const int TestTimeout = 60_000;
+
     [Theory]
     [InlineData("Catastrophic failure: Test process did not respond within 60 seconds\nNo test matches the given testcase filter `X`", true)]
     [InlineData("The test host did not connect within the launch timeout\nNo test matches the given testcase filter `X`", true)]
@@ -28,7 +34,7 @@ public sealed class CheckRunnerTests
     /// escaped the .NET way (\"), which cmd does not read, so it piped on it and every such check failed (2026-10-24).
     /// The node runs no cmd now; the line is written into a pwsh script as it is.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeout)]
     public async Task AQuotedPipeIsPassedNotPiped()
     {
         var run = await new ShellCheckRunner().RunAsync(OperatingSystem.IsWindows() ? "echo \"A|B\"" : "echo 'A|B'", Path.GetTempPath(), Ct);
@@ -74,7 +80,7 @@ public sealed class CheckRunnerTests
         }
     }
 
-    [Fact]
+    [Fact(Timeout = TestTimeout)]
     public async Task AFailingCommandFails()
     {
         var run = await new ShellCheckRunner().RunAsync("exit 3", Path.GetTempPath(), Ct);
@@ -84,7 +90,7 @@ public sealed class CheckRunnerTests
     }
 
     /// <summary>A program's own exit code is the check's, not pwsh's 0 or 1 for a script that ends without exit.</summary>
-    [Fact]
+    [Fact(Timeout = TestTimeout)]
     [Trait("Category", "Slow")]
     public async Task AProgramsExitCodeIsTheChecks()
     {
@@ -95,12 +101,62 @@ public sealed class CheckRunnerTests
     }
 
     /// <summary>A line that fails before one that passes is a pass, as a shell's last command decides.</summary>
-    [Fact]
+    [Fact(Timeout = TestTimeout)]
     public async Task TheLastCommandDecides()
     {
         var run = await new ShellCheckRunner().RunAsync("git --no-such-option; git --version", Path.GetTempPath(), Ct);
 
         run.Passed.ShouldBeTrue(run.Tail);
+    }
+
+    /// <summary>
+    /// A check whose shell exits while a process it started still holds its output ends within <see cref="ShellCheckRunner.ReadGrace"/> of the exit with what
+    /// was read, instead of waiting for that process (#1511). Linux and macOS: the grace is the only thing that frees the read (sleep 30 against the 25 s bound), so the
+    /// held-open note must be in the tail. Windows: Node.Lib's ending read stream usually frees it first, so this proves the bound there.
+    /// </summary>
+    [Fact(Timeout = TestTimeout)]
+    public async Task ACheckWhoseChildHoldsItsOutputEndsWithinTheReadGrace()
+    {
+        var marker = Path.Combine(Path.GetTempPath(), $"check-held-{Guid.NewGuid():N}.pid");
+        var command = OperatingSystem.IsWindows()
+            ? $"$p = Start-Process pwsh -ArgumentList '-NoProfile','-Command','Start-Sleep 30' -PassThru -NoNewWindow; Set-Content -Path '{marker}' -Value $p.Id; 'held'"
+            : $"sleep 30 & echo $! > '{marker}'; echo held";
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var run = await new ShellCheckRunner().RunAsync(command, Path.GetTempPath(), Ct);
+            watch.Stop();
+
+            run.Passed.ShouldBeTrue(run.Tail);
+            run.Tail.ShouldContain("held");
+            watch.Elapsed.ShouldBeLessThan(ShellCheckRunner.ReadGrace + TimeSpan.FromSeconds(15));
+            if (!OperatingSystem.IsWindows())
+            {
+                run.Tail.ShouldEndWith(ShellCheckRunner.HeldOpenNote);
+            }
+        }
+        finally
+        {
+            await EndByPidFileAsync(marker);
+        }
+    }
+
+    // Ends the sleeping child by the pid it wrote, so nothing is left running, then deletes the marker.
+    private static async Task EndByPidFileAsync(string marker)
+    {
+        try
+        {
+            if (File.Exists(marker) && int.TryParse((await ReadSharedAsync(marker, CancellationToken.None)).Trim(), out var pid))
+            {
+                using var process = System.Diagnostics.Process.GetProcessById(pid);
+                process.Kill(entireProcessTree: true);
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
+        {
+            // Already gone.
+        }
+        await DeleteQuietlyAsync(marker);
     }
 
     /// <summary>
@@ -281,7 +337,7 @@ public sealed class CheckRunnerTests
     /// A check that escaped its dollar correctly (<c>`$LASTEXITCODE</c>) runs as the outer pwsh would have run it: the
     /// unwrapped line passes with the exit code of its last program, here 0.
     /// </summary>
-    [Fact]
+    [Fact(Timeout = TestTimeout)]
     public async Task AnEscapedDollarInAWrappedCheckStillPasses()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Unwrap only rewrites on Windows, where the node runs pwsh.");

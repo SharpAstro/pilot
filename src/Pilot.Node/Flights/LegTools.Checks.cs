@@ -149,10 +149,17 @@ public sealed class ShellCheckRunner : ICheckRunner
             {
                 return;
             }
-            using var reader = new StreamReader(stream);
-            while (await reader.ReadLineAsync() is { } line)
+            try
             {
-                Keep(line);
+                using var reader = new StreamReader(stream);
+                while (await reader.ReadLineAsync() is { } line)
+                {
+                    Keep(line);
+                }
+            }
+            catch (Exception ex) when (ex is ObjectDisposedException or IOException or OperationCanceledException)
+            {
+                // The stream was closed under the read (a read cut at ReadGrace, then the contained process disposed): the lines so far stand.
             }
         }
         var pumps = Task.WhenAll(Pump(contained.StandardOutput), Pump(contained.StandardError));
@@ -161,7 +168,8 @@ public sealed class ShellCheckRunner : ICheckRunner
         budget.CancelAfter(Timeout);
         try
         {
-            await process.WaitForExitAsync(budget.Token);
+            // Not process.WaitForExitAsync: on Windows it races ContainedProcess's own exit watchers and could miss the exit for good (#1511).
+            await ProcessContainment.WaitForExitAsync(process, budget.Token);
         }
         catch (OperationCanceledException)
         {
@@ -174,19 +182,33 @@ public sealed class ShellCheckRunner : ICheckRunner
             }
             return new CheckRun(-1, $"the check ran past {Timeout.TotalMinutes:0} minutes and was stopped");
         }
-        // The pipes close when the tree ends; a grandchild that kept them open is not waited on past the budget.
+        // The pipes close when the tree ends. A grandchild that kept them open is not waited on past ReadGrace from the exit: Node.Lib's ending
+        // stream frees such a read on Windows, but it learns of the exit through Process.WaitForExitAsync and can miss it the same way (#1511),
+        // and on Linux and macOS nothing else frees it.
+        var cut = false;
         try
         {
-            await pumps.WaitAsync(budget.Token);
+            await pumps.WaitAsync(ReadGrace, cancellationToken);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (TimeoutException)
         {
+            cut = true;
         }
         lock (lines)
         {
+            if (cut)
+            {
+                lines.Enqueue(HeldOpenNote);
+            }
             return new CheckRun(process.ExitCode, string.Join('\n', lines));
         }
     }
+
+    /// <summary>How long the output reads may outlive the check's exit before what was read is taken as the tail.</summary>
+    public static readonly TimeSpan ReadGrace = TimeSpan.FromSeconds(10);
+
+    /// <summary>The last line of a tail whose reads were cut at <see cref="ReadGrace"/>.</summary>
+    public const string HeldOpenNote = "(the check's output was still held open after it exited, by a process it started; the tail is what was read by then)";
 
     private static void Stop(Process process)
     {
