@@ -100,6 +100,28 @@ public sealed class PrFixResumeTests : PrFixTestsBase
         PrOrigins.Git(FixWorktree, "rev-parse", "HEAD").ShouldBe(commit);
     }
 
+    /// <summary>
+    /// A fixer that ends while a review of the PR's head is already running (one asked while it worked, which moved the row's head to its
+    /// push: tianwen#2607, 2026-12-01) is ended quietly, with no 'ended without a push' card offering a second fixer on findings already made.
+    /// </summary>
+    [Fact]
+    public async Task AFixerEndedUnderARunningReviewOfThePrsHeadGetsNoEndedCard()
+    {
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        var fixer = Row.Fixer.ShouldNotBeNull();
+        // The review asked meanwhile runs at the head the fixer pushed, which GitHub reads too: from the row's side the head did not move.
+        const string pushed = "ad3eec145ad3eec145ad3eec145ad3eec145ad3e";
+        _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { Head = pushed };
+        _state.PutPrReview(Row with { State = PrReviewState.Reviewing, Head = pushed });
+        _state.PutSession(FixerSession(SessionState.Ended));
+
+        await _reviews.SweepAsync(Ct);
+
+        Row.Fixer.ShouldBeNull("the fixer is ended");
+        _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == PrReviews.FixEndedKind);
+        _state.Cards().ShouldContain(c => c.Kind == PrReviews.FixerFinishedKind && c.Title.Contains(fixer, StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task AnEndedFixerWhoseWorktreeGitCannotReadKeepsItAndTheCardNamesIt()
     {

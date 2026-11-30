@@ -191,6 +191,10 @@ public sealed partial class PrReviews
             // force-removed with the work in it (pilot #1247: tianwen#2435's fix sat in a commit nothing pointed to). Its worktree is kept then, and the card
             // says where the work is and what it is.
             var (left, leftWork, leftUnread) = await LeftWorkAsync(review, cancellationToken);
+            if (left is null && await EndedUnderARunningReviewAsync(pr, review, subject, cancellationToken))
+            {
+                return;
+            }
             // An idle fixer of an approved review with nothing left has done its part (its push was reviewed and passed): ended quietly, no card, since it did
             // not end 'without a push'. Idle with the head unmoved on a changes verdict, or with work left, takes the path of an ended one (pilot #1327).
             if (left is null && string.Equals(review.Verdict, "approve", StringComparison.OrdinalIgnoreCase) && sessions.All(s => s.State == SessionState.Idle))
