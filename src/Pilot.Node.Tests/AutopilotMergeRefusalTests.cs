@@ -186,17 +186,16 @@ public sealed class AutopilotMergeRefusalTests : ReviewTestsBase
     {
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
-        var (_, _) = await Passed("1518");
+        var (flight, _) = await Passed("1518");
         _github.MergeScript.Enqueue("Something went wrong while executing your query on 2026-11-30T07:40:27Z. Please include `05A6:34A7C4:4603A5F:6D44657:6B0D286A` when reporting this issue.");
-        var clock = new ShiftedClock();
-        var checks = Checks(clock);
+        var checks = Checks();
 
         await checks.LookAsync(Ct);
 
         NoRefusalRaised();
         _github.Merged.ShouldBeEmpty();
+        F(flight.Code).MergeWhenGreen.ShouldNotBeNull();
 
-        clock.Advance(PrChecks.PassingBackoff[0] + TimeSpan.FromSeconds(1));
         await checks.LookAsync(Ct);
 
         _github.Merged.ShouldHaveSingleItem();

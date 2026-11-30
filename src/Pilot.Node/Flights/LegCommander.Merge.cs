@@ -196,13 +196,7 @@ public sealed partial class LegCommander
             case LandKind.Queued:
                 return (false, QueuedLine(flight.Code), MergeWays.Queued);
             case LandKind.RetryLater:
-                // GitHub did not answer. The node's own merge is a passing refusal: its caller asks again on PassingBackoff (1 and 4 minutes) and
-                // rings at the PassingTriesBeforeRing-th try, so a GitHub that stays down is not asked at every look for ever, unseen (PIL1518).
-                if (command.Who == "node")
-                {
-                    throw RefusalOf(pr.Number, outcome);
-                }
-                // A person's merge waits on the flight and the node asks again at its next look, with no card.
+                // GitHub did not answer: the merge waits on the flight and the node asks again at its next look, with no card.
                 return await ArmAsync(flight, pr with { Head = outcome.Head }, method, null, $"GitHub did not answer the merge ({OneLine(outcome.Said ?? "no answer")}); the node asks again", command.Who == "node", cancellationToken);
             // A rate limit is no queue refusal of the laid head: it falls to the default, so the merge waits out the reset with no card (PIL1390).
             case LandKind.Refused when laid && outcome.Answer is not (MergeAnswerKind.Behind or MergeAnswerKind.Conflicts or MergeAnswerKind.HeadMoved or MergeAnswerKind.RateLimited):
