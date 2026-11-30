@@ -39,7 +39,7 @@ public sealed class ProcessContainmentTests
             .ShouldBe("containment: check x: background: not available (no nice)");
     }
 
-    private static ContainmentReport Report(params LimitOutcome[] outcomes) => new() { Outcomes = outcomes };
+    private static ContainmentReport Report(params LimitOutcome[] outcomes) => new() { Outcomes = [.. outcomes] };
 
     private static readonly LimitOutcome Applied = new() { Limit = ContainedLimit.DiesWithParent, Status = LimitStatus.Applied };
     private static readonly LimitOutcome NotApplied = new() { Limit = ContainedLimit.DiesWithParent, Status = LimitStatus.NotApplied, Reason = "refused" };
