@@ -225,7 +225,7 @@ public static partial class Briefs
         text.AppendLine("  is shared with other flights, so it may wait its turn first; that costs you nothing. Short commands (one test,"
             + " a quick build of one project) you run yourself, as usual.");
         text.AppendLine("  Compile first: make every edit the leg asks for, then compile cheaply: build the changed library project directly, or, for a change"
-            + " only in a test project, `" + run + " run -- dotnet build <Tests> -c Release -p:BuildProjectReferences=false` (light, not a heavy slot). Fix every error,"
+            + " only in a test project, `" + run + " run -- dotnet build <Tests> -c Release -p:BuildProjectReferences=false` (light, not a heavy slot; after the library has been built once in this plane, since a fresh plane has no output of the referenced projects yet). Fix every error,"
             + " and only then queue the full build-and-test job; one small fix is never its own full run.");
         text.AppendLine("  A test suite or any other long run goes through `" + run + " run --`, and you read what the node says when it ends (the failures and the totals),"
             + " never the full log, so a suite's output cannot fill your context.");

@@ -1589,7 +1589,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 // replaces it, so a burst of fixes runs once. The newer takes the older's place in the line (it has waited that
                 // long). The older leaves as a dropped job, told: nobody is woken for it, and its row names the newer.
                 var replaced = _queue[older];
-                _queue[older] = handed.Job;
+                _queue[older] = handed.Job with { QueuedAt = replaced.QueuedAt, StartedAt = replaced.StartedAt };
                 CancelBeforeItsTurn(replaced, "the node", $"replaced by {handed.Job.Id}, queued again by its owner");
                 break;
             case HandedOver handed:
@@ -2365,10 +2365,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             return null;
         }
+        // One reading for the whole decision (it reads /proc/meminfo on Linux, and this runs per queued heavy job on every pump).
+        var free = HeavyMemoryFloor > 0 ? FreeMemory() : null;
         foreach (var id in _running.Keys.Order(StringComparer.Ordinal))
         {
             // Machine-wide while memory is low (#1396): below the floor one heavy job of any repo runs.
-            if (id != job.Id && HeavyMemoryFloor > 0 && FreeMemory() is { } lowFree && lowFree < HeavyMemoryFloor
+            if (id != job.Id && free is { } lowFree && lowFree < HeavyMemoryFloor
                 && state.Jobs().FirstOrDefault(j => j.Id == id) is { } other && IsHeavy(other.Command))
             {
                 return $"one heavy job on the machine while memory is low: {id} is running a test run or a solution build, {MemoryEstimate.Gigabytes(lowFree)} free is under heavy-memory {MemoryEstimate.Gigabytes(HeavyMemoryFloor)}";

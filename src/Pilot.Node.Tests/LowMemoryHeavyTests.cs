@@ -65,6 +65,8 @@ public sealed class LowMemoryHeavyTests : JobTestsBase
         var step = Row(other).Step.ShouldNotBeNull();
         step.ShouldContain(first);
         step.ShouldContain("memory is low");
+        step.ShouldContain(MemoryEstimate.Gigabytes(2 * Gb), Case.Sensitive);
+        step.ShouldContain(MemoryEstimate.Gigabytes(4 * Gb), Case.Sensitive);
 
         await gone(first);
     }

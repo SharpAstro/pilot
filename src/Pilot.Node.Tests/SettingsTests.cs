@@ -345,6 +345,22 @@ public sealed class SettingsTests : IDisposable
         runner.PlaneOutput.ShouldBeTrue();
     }
 
+    /// <summary>PIL1396: a node with nothing saved holds the heavy-memory floor at 4 GB; a set is in force at once and saved.</summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task HeavyMemoryDefaultsToFourGigabytesAndASetIsInForceAtOnce()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        var runner = node.App.Services.GetRequiredService<Pilot.Node.Flights.JobRunner>();
+        runner.HeavyMemoryFloor.ShouldBe(4L << 30);
+
+        var set = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["heavy-memory", "8"], Who = "tests" }, Ct)).Response.ShouldNotBeNull();
+        set.Way.ShouldNotBeNull().ShouldStartWith("heavy-memory saved as 8, and in force now");
+        runner.HeavyMemoryFloor.ShouldBe(8L << 30);
+        NodeSettings.Read(node.Options.SettingsFile).HeavyMemoryGigabytes.ShouldBe(8);
+        (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Single(s => s.Key == NodeSettings.HeavyMemoryKey).Saved.ShouldNotBeNull();
+    }
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task SettingTheLanPortSaysTheFirewallRuleFollowsOnSetup()

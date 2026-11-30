@@ -13,9 +13,12 @@ public sealed class CoalesceQueuedJobTests : JobTestsBase
     {
     }
 
+    private Clock _clock = null!;
+
     private JobRunner Full()
     {
-        var (jobs, _, _, _) = Idle();
+        var (jobs, clock, _, _) = Idle();
+        _clock = clock;
         jobs.MaxRunning = 1;
         jobs.SiblingsOf = _ => [];
         jobs.OneHeavyAtATime = false;
@@ -96,5 +99,39 @@ public sealed class CoalesceQueuedJobTests : JobTestsBase
 
         Row(a).State.ShouldBe(JobState.Queued);
         Row("ffff0002").State.ShouldBe(JobState.Queued);
+    }
+
+    [Fact]
+    public async Task AReplacementKeepsTheWaitOfTheJobItReplacedSoTheBoundIsNotReset()
+    {
+        var jobs = Full();
+        var running = Hand(jobs, Sleep(30));
+        await Until(running, j => j.State == JobState.Running);
+        var a = Hand(jobs, "echo fix");
+        var queuedAt = Row(a).QueuedAt.ShouldNotBeNull();
+        _clock.Advance(JobOrder.WaitBound + TimeSpan.FromMinutes(1));
+        var other = Hand(jobs, "echo other");
+        var again = Hand(jobs, "echo fix");
+
+        Row(a).State.ShouldBe(JobState.Cancelled);
+        Row(a).Error.ShouldNotBeNull().ShouldContain($"replaced by {again}");
+        Row(again).QueuedAt.ShouldBe(queuedAt, "the survivor carries the older's wait, not a fresh one");
+        Row(again).QueuedAt.ShouldBeLessThan(Row(other).QueuedAt, "so it still sorts ahead of the job queued in between");
+        (_clock.GetUtcNow() - Row(again).QueuedAt!.Value).ShouldBeGreaterThan(JobOrder.WaitBound);
+    }
+
+    [Fact]
+    public async Task TheSameCommandInAnotherFolderIsNotReplaced()
+    {
+        var jobs = Full();
+        var running = Hand(jobs, Sleep(30));
+        await Until(running, j => j.State == JobState.Running);
+        var a = Hand(jobs, "echo fix");
+        var elsewhere = Row(a) with { Id = "ffff0003", Cwd = Path.Combine(_root, "elsewhere") };
+        _state.PutJob(elsewhere);
+        jobs.Dispatch(new JobRunner.HandedOver(elsewhere));
+
+        Row(a).State.ShouldBe(JobState.Queued);
+        Row("ffff0003").State.ShouldBe(JobState.Queued);
     }
 }
