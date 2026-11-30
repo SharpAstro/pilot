@@ -131,11 +131,9 @@ public sealed class FixerWorkPatchTests : PrFixTestsBase
     {
         RealGit();
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
-        File.WriteAllText(Path.Combine(FixWorktree, "staged.txt"), "staged
-");
+        File.WriteAllText(Path.Combine(FixWorktree, "staged.txt"), "staged\n");
         PrOrigins.Git(FixWorktree, "add", "staged.txt");
-        File.WriteAllText(Path.Combine(FixWorktree, "half.txt"), "not committed
-");
+        File.WriteAllText(Path.Combine(FixWorktree, "half.txt"), "not committed\n");
         PassedWithNoFixerOnTheRow();
         var before = PrOrigins.Git(FixWorktree, "diff", "--cached", "--name-only");
         before.ShouldBe("staged.txt");
@@ -161,8 +159,7 @@ public sealed class FixerWorkPatchTests : PrFixTestsBase
         File.WriteAllText(carried, "y");
         File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-60));
         File.SetLastWriteTimeUtc(carried, DateTime.UtcNow.AddDays(-60));
-        File.WriteAllText(Path.Combine(FixWorktree, "half.txt"), "not committed
-");
+        File.WriteAllText(Path.Combine(FixWorktree, "half.txt"), "not committed\n");
         PassedWithNoFixerOnTheRow();
         _state.PutPrReview(Row with { FixCarriedPatch = carried, FixCarriedPatchBase = Row.Head });
 
