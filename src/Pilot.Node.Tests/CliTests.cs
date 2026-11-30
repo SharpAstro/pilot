@@ -736,9 +736,41 @@ public sealed class CliTests : IAsyncLifetime
 
         var output = new StringWriter();
         var error = new StringWriter();
-        var gone = await PilotCommand.RunAsync(["--node-socket", Path.Combine(_root, "none.sock"), "status"], _root, output, error, Ct);
+        var gone = await PilotCommand.RunAsync(["--node-socket", Path.Combine(_root, "none.sock"), "status"], _root, output, error, Ct, nodeWait: TimeSpan.Zero);
         gone.ShouldBe(3);
         error.ToString().ShouldContain("no node answers");
+    }
+
+    /// <summary>A budget that ends before any node comes still says "no node answers" and exits 3, after waiting for it (and saying so on stderr).</summary>
+    [Fact]
+    public async Task ABudgetThatEndsWithNoNodeStillSaysNoNodeAnswersAndExits3()
+    {
+        var output = new StringWriter();
+        var error = new StringWriter();
+
+        var exit = await PilotCommand.RunAsync(["--node-socket", Path.Combine(_root, "none.sock"), "status"], _root, output, error, Ct, nodeWait: TimeSpan.FromMilliseconds(600));
+
+        exit.ShouldBe(3);
+        error.ToString().ShouldContain("waiting for it");
+        error.ToString().ShouldContain("no node answers on");
+        error.ToString().ShouldContain("start it with pilot-gui or pilot-node");
+    }
+
+    /// <summary>A GO sent while the node is restarting (#1470) is filed once the successor is up: the command waits for the refused connect, reuses its request id, and the leg reads Go on the successor.</summary>
+    [Fact]
+    public async Task AValidatorsGoSentWhileTheNodeIsDownIsFiledOnceTheSuccessorIsUp()
+    {
+        var plane = await FlightWithAValidatorFlying("1470");
+        var folder = _node.Folder;
+        await _node.StopKeepingFolderAsync();
+
+        var sending = Pilot(plane, "leg", "validate", "go", "--leg", "TIA1470/render", "files", "and", "types", "all", "there");
+        _node = await NodeHarness.StartAsync(Ct, git: _repos.Git, folder: folder);
+
+        var (exit, output, error) = await sending.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        exit.ShouldBe(0, output + error);
+        error.ShouldContain("waiting for it");
+        _node.State.Legs("TIA1470").Single(l => l.Name == "render").Validation.ShouldBe(LegValidation.Go);
     }
 
     /// <summary><c>flight adopt &lt;code&gt; --from &lt;node&gt;</c> reaches the node as <see cref="Verbs.AdoptFlight"/> on the flight, naming the node: the test node has no copy of DE1's flights, so it refuses and says so; without --from it is a usage error.</summary>

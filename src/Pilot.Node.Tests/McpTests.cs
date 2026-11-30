@@ -282,7 +282,8 @@ public sealed class McpTests : IAsyncLifetime
     [Fact]
     public async Task WithNoNodeACallAndARead_SaySo()
     {
-        var server = new McpServer(_node.Folder, node: null, socket: Path.Combine(_node.Folder, "none.sock"));
+        // No wait: a node that is not coming says so at once; the waiting is tested beside it (ANodeThatGoesDown...).
+        var server = new McpServer(_node.Folder, node: null, socket: Path.Combine(_node.Folder, "none.sock"), nodeWait: TimeSpan.Zero);
         var replies = await Serve(server,
             Call(1, "status", "{}"),
             """{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"pilot://sessions"}}""");
@@ -616,18 +617,17 @@ public sealed class McpTests : IAsyncLifetime
 
             await first.DisposeAsync();
 
+            // A tool call and a resource read fed while the node is down wait for it (#1470): both are answered with success once a
+            // second node is up on the same folder.
             input.Feed(Call(3, "status", "{}"));
-            var down = Result(await output.NextAsync());
-            down.IsError.ShouldBeTrue();
-            down.Text.ShouldContain(Restarting);
             input.Feed("""{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"pilot://cards"}}""");
-            var read = await output.NextAsync();
-            read.GetProperty("error").GetProperty("code").GetInt32().ShouldBe(-32603);
-            read.GetProperty("error").GetProperty("message").GetString()!.ShouldContain(Restarting);
             running.IsCompleted.ShouldBeFalse();
 
             second = await NodeHarness.StartAsync(Ct, folder: folder);
             second.SocketPath.ShouldBe(socket);
+            Result(await output.NextAsync()).IsError.ShouldBeFalse();
+            (await output.NextAsync()).GetProperty("result").GetProperty("contents")[0].GetProperty("text").GetString().ShouldBe("[]");
+            running.IsCompleted.ShouldBeFalse();
             input.Feed(Call(5, "note", """{"text":["after"]}"""));
             Result(await output.NextAsync()).ShouldBe((false, "ok: note node"));
             input.Feed("""{"jsonrpc":"2.0","id":6,"method":"resources/read","params":{"uri":"pilot://cards"}}""");
