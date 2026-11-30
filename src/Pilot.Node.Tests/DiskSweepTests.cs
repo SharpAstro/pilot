@@ -913,6 +913,18 @@ public sealed class DiskSweepTests : IDisposable
     }
 
     [Fact]
+    public async Task ALegacyDismissalOfOneAlertDoesNotHoldBackACardForALoweredAlert()
+    {
+        var alert = 13;
+        var sweep = new DiskSweep(Jobs, Temp, _state, _time) { DiskAlertGb = () => alert, FreeSpace = _ => (Gb(11.5), 476L << 30, "C:"), Repos = () => [Repo] };
+        // As the earlier release raised it: no cause, so the title names the 14.0 GB alert it was dismissed under (R3.1).
+        var old = _state.RaiseCard(CardBin.ForYou, DiskSweep.DiskLowKind, "C:", "Drive C: has 12.9 GB free, below the 14.0 GB alert");
+        _state.CloseCard(old.Id, "dismissed", "gui").ShouldBeTrue();
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+        DiskCards().Count(c => c.State == CardState.Open).ShouldBe(1);
+    }
+
+    [Fact]
     public async Task ADismissalOfOneAlertDoesNotHoldBackACardForALoweredAlert()
     {
         var alert = 14;
