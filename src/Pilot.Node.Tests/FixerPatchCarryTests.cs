@@ -108,6 +108,36 @@ public sealed class FixerPatchCarryTests : PrFixTestsBase
     }
 
     [Fact]
+    [Trait("Category", "Slow")] // real git: the patch is written from a real worktree that git is then told not to remove
+    public async Task WhenThePatchIsSavedButTheFolderCannotBeRemovedThePatchIsCarriedAndTheHoldRingsOnce()
+    {
+        RealGit();
+        // git refuses the removal (not as a held file, so no retry wait): the patch is already written by then.
+        _testGit.Intercept = (args, _) => args is ["worktree", "remove", ..] ? new GitRun(1, "", "fatal: refusing to remove for the test") : null;
+        var (reviewed, moved) = await HeadMovesUnderTheFixerAsync();
+
+        Directory.Exists(FixWorktree).ShouldBeTrue();
+        var patch = Directory.GetFiles(PatchesFolder, "*.patch").ShouldHaveSingleItem();
+        File.ReadAllText(patch).ShouldContain("half.txt");
+        Row.FixCarriedPatch.ShouldBe(patch);
+        Row.FixCarriedPatchBase.ShouldBe(reviewed);
+        var movedCard = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixHeadMovedKind).ShouldHaveSingleItem();
+        movedCard.Detail.ShouldNotBeNull().ShouldContain(patch);
+        movedCard.Detail.ShouldContain("could not be removed");
+        movedCard.Summary.ShouldNotBeNull().ShouldContain("could not be removed");
+
+        // The work is still in the folder, so the hold rings about it, once, across further sweeps.
+        (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
+        Row.Head.ShouldBe(moved);
+        (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, ["approve", AnswersOf(Row) + "Fine."])).Error.ShouldBeNull();
+        GreenAndQueueing(moved);
+        await _reviews.SweepAsync(Ct);
+        await _reviews.SweepAsync(Ct);
+        HeldCard().ShouldNotBeNull();
+        _state.Cards(openOnly: true).Count(c => c.Kind == PrReviews.FixerWorkHeldKind).ShouldBe(1);
+    }
+
+    [Fact]
     [Trait("Category", "Slow")] // real git: the next fixer's worktree is a fresh one at the new head
     public async Task TheNextFixersBriefNamesThePatchAndHowToApplyIt()
     {
