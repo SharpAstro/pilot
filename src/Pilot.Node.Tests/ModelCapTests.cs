@@ -270,17 +270,51 @@ public sealed class ModelCapTests
     }
 
     [Fact]
-    public void AnotherFamilyStoppedInTheSameWindowWidensTheCapToTheAccountLimit()
+    public void AnotherFamilyStoppedInTheSameWindowKeepsACapEachWhileTheFiguresReadUnderNinety()
     {
+        // Every model's weekly cap resets with the account's week, so an Opus cap in the same week shares Fable's reset by design.
         var card = OpenFableCap();
         _time.Advance(TimeSpan.FromMinutes(5));
         _state.PutSession(Stopped("op000000", "claude-opus-5-5", Week.AddMinutes(2)) with { StartedAt = Now });
         Judge();
 
+        _outage.LimitUntil.ShouldBeNull();
+        _gate.CheckLimit().ShouldBeNull();
+        _outage.Caps.Select(c => c.Family).ShouldBe(["Fable", "Opus"]);
+        _state.Cards().Single(c => c.Id == card.Id).Outcome.ShouldBeNull();
+        Open(TurnOutage.ModelCapCardKind).Length.ShouldBe(2);
+        Open(TurnOutage.LimitCardKind).ShouldBeEmpty();
+        _gate.HoldBecause("fable", 95, 100, "worker-start", "flight/TIA1", "TIA1 waits", model: Fable).ShouldNotBeNull();
+        _gate.HoldBecause("opus", 95, 100, "worker-start", "flight/TIA2", "TIA2 waits", model: "claude-opus-5-5").ShouldNotBeNull();
+        _gate.HoldBecause("sonnet", 95, 100, "reviewer-start", "flight/TIA3", "TIA3 waits", model: "claude-sonnet-5-5").ShouldBeNull();
+
+        // Figures that then read the week at 90 % widen both caps to the account limit, which holds every start.
+        _time.Advance(TimeSpan.FromMinutes(5));
+        _state.PutUsage(Figures(Now, 90));
+        _time.Advance(TimeSpan.FromMinutes(1));
+        Judge();
         _outage.Caps.ShouldBeEmpty();
-        _outage.LimitUntil.ShouldBe(Week.AddMinutes(2));
-        _state.Cards().Single(c => c.Id == card.Id).Outcome.ShouldNotBeNull().ShouldContain("both stopped in the same week");
-        Open(TurnOutage.ModelCapCardKind).ShouldBeEmpty();
+        _outage.LimitUntil.ShouldNotBeNull();
+        _gate.HoldBecause("sonnet", 95, 100, "reviewer-start", "flight/TIA3", "TIA3 waits", model: "claude-sonnet-5-5").ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void FiguresWrittenAMomentBeforeTheStopStillOpenTheCapAndTheNextFiguresCorrectIt()
+    {
+        // #1510: the figures reading the week at 84 % were on disk before Fable stopped. Freshness alone decides, so they open the cap.
+        _state.PutUsage(Figures(Start.AddMinutes(-3), 84));
+        _state.PutSession(Stopped("c3000000", Fable, Week) with { LastRequestAt = Start.AddMinutes(-1), LastResponseAt = Start });
+        Judge();
+        _outage.CapOf("Fable", Now).ShouldNotBeNull().Until.ShouldBe(Week);
+        _outage.LimitUntil.ShouldBeNull();
+
+        // Had the account's week been full, the next figures written after the stop say so, and the cap is the account's limit.
+        _time.Advance(TimeSpan.FromMinutes(2));
+        _state.PutUsage(Figures(Now, 100));
+        _time.Advance(TimeSpan.FromMinutes(1));
+        Judge();
+        _outage.Caps.ShouldBeEmpty();
+        _outage.LimitUntil.ShouldBe(Week);
     }
 
     [Fact]

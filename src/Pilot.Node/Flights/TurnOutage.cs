@@ -426,7 +426,8 @@ public sealed partial class TurnOutage(NodeState state)
     /// <remarks>
     /// Each row is judged (PIL1510): a row whose model family is known, stopped on a reset that matches a window the account's fresh figures
     /// read under <see cref="LimitEndsBelow"/>, is that family's own cap (<see cref="CapOf"/>), not the account's limit. Two families
-    /// stopped in one such window make it the account's after all. Every other row opens the account limit as before.
+    /// stopped in one such window keep a cap each, since every model's weekly cap shares the account's reset. Every other row opens the
+    /// account limit as before.
     /// </remarks>
     public void JudgeLimit(IEnumerable<SessionRow> sessions, DateTimeOffset now)
     {

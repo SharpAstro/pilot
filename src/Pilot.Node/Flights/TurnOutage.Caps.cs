@@ -83,6 +83,11 @@ public sealed partial class TurnOutage
 
     // The window a row's stop matches and its reading, when the node holds fresh figures of the row's account (the current login's when the
     // row names none) and that window reads under LimitEndsBelow; null otherwise (no figures, old ones, no window such as a spend limit, a full one).
+    // Freshness alone decides, not whether the figures were written after the stop: a row stores no time of its error (AccountLimit.StoppedUntil
+    // says why), and a status line need not write at the stop. In #1510's incident the figures that read the week at 84 % were already on disk
+    // when Fable stopped. Figures a little older than a real account limit can read under 90 % and open a cap for what is the account's: the
+    // next figures written after the cap was seen correct it, widening the cap to the account limit when they read the window at or over
+    // LimitEndsBelow (LookCaps), so a wrong cap lasts no longer than a status line's next write.
     private static (bool FiveHour, double UsedPercent)? CapReading(SessionRow row, DateTimeOffset resets, UsageRow? usage, DateTimeOffset? written, DateTimeOffset now)
     {
         if (usage is not { HasFigures: true } || written is not { } wrote || now - wrote >= StartGate.FreshFor)
@@ -115,20 +120,10 @@ public sealed partial class TurnOutage
             }
             foreach (var sighting in sightings)
             {
-                // A row of another family stopped in the same window: the window is the account's, not a model's.
-                var other = sightings.FirstOrDefault(o => o.Family != sighting.Family && SameWindow(o.FiveHour, o.Until, sighting.FiveHour, sighting.Until))?.Family
-                    ?? _caps.Values.FirstOrDefault(c => c.Family != sighting.Family && SameWindow(c.FiveHour, c.Until, sighting.FiveHour, sighting.Until))?.Family;
-                if (other is not null)
-                {
-                    var why = $"{sighting.Why}, and {other} stopped in the same {ReadingWord(sighting.FiveHour)}";
-                    foreach (var family in new[] { sighting.Family, other })
-                    {
-                        EndCap(family, at, $"{other} and {sighting.Family} both stopped in the same {ReadingWord(sighting.FiveHour)}, so it is the account's usage limit", cut: false);
-                    }
-                    // Two families stopped: a turn of one proves nothing of the window, so the widened limit names no family.
-                    OpenLimit(sighting.Until, why, at);
-                    continue;
-                }
+                // Each family keeps its own cap, even when another family stopped in the same window: every model's weekly cap resets with
+                // the account's seven_day, so a Fable cap and an Opus cap share a reset by design, and the fresh figures that judged each
+                // sighting read that window under LimitEndsBelow. Two caps hold the starts of those two families and a third family still
+                // goes; figures that later read the window at or over LimitEndsBelow widen each cap to the account limit (LookCaps).
                 if (_limitUntil is { } limit && limit >= sighting.Until)
                 {
                     // The account limit already holds every start past this cap's reset.
@@ -176,7 +171,7 @@ public sealed partial class TurnOutage
         var window = WindowWord(cap.FiveHour);
         var reading = $"the account's {ReadingWord(cap.FiveHour)} reads {cap.UsedPercent:0} %";
         var holdsHere = Holds?.Invoke(cap.Family) ?? true;
-        var holdSay = holdsHere ? $"only starts on {cap.Family} wait" : $"no start on this node runs on {cap.Family}, so nothing waits";
+        var holdSay = holdsHere ? $"only starts on {cap.Family} wait" : $"no role's range on this node reaches {cap.Family}, so nothing waits unless a leg plan names it";
         var holdLong = holdsHere
             ? $"Only starts on {cap.Family} wait; other models start as usual."
             : $"No role's range on this node reaches {cap.Family}, so it holds nothing here unless a leg plan names it; every other start goes as usual.";
