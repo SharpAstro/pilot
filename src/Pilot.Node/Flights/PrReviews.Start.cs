@@ -83,6 +83,8 @@ public sealed partial class PrReviews
             FixWorktreeBorrowed = fixNow?.FixWorktreeBorrowed,
             FixDetached = fixNow?.FixDetached,
             FixLeftWorktree = fixNow?.FixLeftWorktree,
+            FixHeldCard = fixNow?.FixHeldCard,
+            FixHeldKey = fixNow?.FixHeldKey,
             FixCarriedPatch = fixNow?.FixCarriedPatch,
             FixCarriedPatchBase = fixNow?.FixCarriedPatchBase,
             FixResumedWork = fixNow?.FixResumedWork,

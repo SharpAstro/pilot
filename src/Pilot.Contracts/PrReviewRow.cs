@@ -111,6 +111,12 @@ public sealed record PrReviewRow
     /// </summary>
     public string? FixLeftWorktree { get; init; }
 
+    /// <summary>The id of the pr-fixer-work-held card that said the hold <see cref="FixHeldKey"/> names; carried by a fresh review's row, cleared where the hold clears. Null otherwise; optional on the wire (pilot #1513).</summary>
+    public string? FixHeldCard { get; init; }
+
+    /// <summary>What the hold was: the folder, the PR's head and the work found there. The same key found again reopens <see cref="FixHeldCard"/> instead of raising a second card. Null with it.</summary>
+    public string? FixHeldKey { get; init; }
+
     /// <summary>
     /// The patch an earlier fixer's leftover work was saved as (under the node's fix-patches folder), carried to the PR's next fixer, whose brief names it
     /// and then clears it; also cleared when the PR merges or closes. Null otherwise; optional on the wire (pilot #1513).

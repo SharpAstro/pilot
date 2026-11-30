@@ -120,10 +120,10 @@ public sealed partial class PrReviews
                         {
                             await RemoveOwnFixWorktreeAsync(review, movedTree, cancellationToken);
                         }
-                        review = review with { FixWorktree = null, FixWorktreeBorrowed = null, FixLeftWorktree = null };
+                        review = review with { FixWorktree = null, FixWorktreeBorrowed = null, FixLeftWorktree = null, FixHeldCard = null, FixHeldKey = null };
                         if (Of(pr) is { } current)
                         {
-                            state.PutPrReview(current with { FixWorktree = null, FixWorktreeBorrowed = null, FixLeftWorktree = null });
+                            state.PutPrReview(current with { FixWorktree = null, FixWorktreeBorrowed = null, FixLeftWorktree = null, FixHeldCard = null, FixHeldKey = null });
                         }
                     }
                     catch (FlightException ex)

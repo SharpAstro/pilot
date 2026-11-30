@@ -160,6 +160,20 @@ public sealed partial class PrReviews
     /// </summary>
     internal async Task<string?> FixerHoldAsync(PrReviewRow review, PullRequest read, CancellationToken cancellationToken)
     {
+        var held = await FixerHoldCoreAsync(review, read, cancellationToken);
+        if (held is null)
+        {
+            // No longer held: the next hold of this PR is news again.
+            _heldLogged.TryRemove($"{review.Repo}#{review.Number}", out _);
+        }
+        return held;
+    }
+
+    /// <summary>The 'is not queued or merged' line is written once per PR for one cause and head (pilot #1513): the value is head|why, keyed by repo#number.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _heldLogged = new(StringComparer.Ordinal);
+
+    private async Task<string?> FixerHoldCoreAsync(PrReviewRow review, PullRequest read, CancellationToken cancellationToken)
+    {
         var pr = new PrRef(review.Repo[..review.Repo.IndexOf('/')], review.Repo[(review.Repo.IndexOf('/') + 1)..], review.Number);
         if (LiveFixerOf(review) is { } live)
         {
@@ -214,6 +228,12 @@ public sealed partial class PrReviews
 
         string Held(string why)
         {
+            var seen = $"{read.Head}|{why}";
+            if (_heldLogged.TryGetValue($"{review.Repo}#{review.Number}", out var was) && was == seen)
+            {
+                return why;
+            }
+            _heldLogged[$"{review.Repo}#{review.Number}"] = seen;
             try
             {
                 NodeApp.NodeLog(options).Write($"pr-review: {review.Repo}#{review.Number} is not queued or merged: {why}");
@@ -227,13 +247,31 @@ public sealed partial class PrReviews
         string Ring(string why, string cause, bool unreadable = false)
         {
             // A folder git reads offers the patch (it clears the hold, which Review the PR again cannot); one it cannot read offers only the review.
-            RaiseOnce(pr, review, CardBin.ForYou, FixerWorkHeldKind, subject, unreadable ? $"{pr} is held: git cannot read its fixer's worktree" : $"{pr} is held: its fixer left work not pushed",
+            var key = $"{worktree}|{read.Head}|{why}";
+            var current = Of(pr) ?? review;
+            if (current.FixHeldKey == key && current.FixHeldCard is { } cardId && state.Cards().FirstOrDefault(c => c.Id == cardId) is { } earlier)
+            {
+                // The same work at the same head, found again: the earlier card says it, once (pilot #1513). A dismissal stays.
+                if (earlier.State != CardState.Open && earlier.Outcome?.StartsWith("dismissed", StringComparison.OrdinalIgnoreCase) != true)
+                {
+                    state.ReopenCard(cardId);
+                    state.PutWordsOnCard(cardId, "node", "the same hold",
+                        $"{cardId} held {pr} for this same work at this same head, and the review or press since did not change the folder {worktree}, so this card is open again instead of a second one. {(unreadable ? "See to the folder by hand, then Review the PR again." : $"{KeepPatchLabel} clears it.")}", null);
+                }
+                return Held(why);
+            }
+            var raised = state.RaiseCard(CardBin.ForYou, FixerWorkHeldKind, subject, unreadable ? $"{pr} is held: git cannot read its fixer's worktree" : $"{pr} is held: its fixer left work not pushed",
                 $"{why}. {cause}.\nThe PR is not queued or merged until that work is kept or removed. {(unreadable ? "See to the folder by hand, then Review the PR again." : $"{KeepPatchLabel} writes it to a patch file and clears the folder, or see to the folder by hand.")}",
                 unreadable ? [new CardChoice { Label = ReviewAgainLabel, Verb = Verbs.ReviewPr, Target = subject }]
                     : FixerMayStart(review)
                         ? [new CardChoice { Label = KeepPatchLabel, Verb = Verbs.KeepFixPatch, Target = subject }, new CardChoice { Label = HandOnLabel, Verb = Verbs.KeepFixPatch, Target = subject, Args = [HandOnArg] }]
                         : [new CardChoice { Label = KeepPatchLabel, Verb = Verbs.KeepFixPatch, Target = subject }],
+                link: review.Url,
                 summary: unreadable ? $"See to the work in {worktree} by hand: {LegCommander.OneLine(cause)}." : $"Keep the work in {worktree} as a patch and clear it, or see to the folder by hand: {LegCommander.OneLine(cause)}.");
+            if (Of(pr) is { } latest)
+            {
+                state.PutPrReview(latest with { FixHeldCard = raised.Id, FixHeldKey = key });
+            }
             return Held(why);
         }
     }
@@ -287,9 +325,10 @@ public sealed partial class PrReviews
     /// <summary>The kept folder's work is pushed or gone: the row stops naming it, so a later commit of the folder's real owner is not read as the fixer's.</summary>
     private void ForgetLeftWorktree(PrReviewRow review)
     {
-        if (review.FixLeftWorktree is not null && Of(PrRef.Parse($"{review.Repo}#{review.Number}")!) is { FixLeftWorktree: not null } latest)
+        if ((review.FixLeftWorktree is not null || review.FixHeldKey is not null) && Of(PrRef.Parse($"{review.Repo}#{review.Number}")!) is { } latest
+            && (latest.FixLeftWorktree is not null || latest.FixHeldKey is not null))
         {
-            state.PutPrReview(latest with { FixLeftWorktree = null });
+            state.PutPrReview(latest with { FixLeftWorktree = null, FixHeldCard = null, FixHeldKey = null });
         }
     }
 
