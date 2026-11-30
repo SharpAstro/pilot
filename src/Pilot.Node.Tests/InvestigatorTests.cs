@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Sessions;
@@ -322,7 +323,7 @@ public sealed class InvestigatorTests
         _workers.Started.ShouldHaveSingleItem();
         var bound = _state.Cards().Single(c => c.Kind == Investigator.BoundKind);
         bound.Bin.ShouldBe(CardBin.Ring);
-        bound.Choices.ShouldHaveSingleItem().Verb.ShouldBe(Verbs.Set);
+        bound.Choices.ShouldHaveSingleItem().Verb.ShouldBe(Verbs.AllowInvestigations);
 
         // The next local day the bound starts afresh.
         _time.Advance(TimeSpan.FromDays(1));
@@ -390,6 +391,99 @@ public sealed class InvestigatorTests
         var fresh = _state.Cards(openOnly: true).Single(c => c.Kind == Investigator.BoundKind);
         fresh.Id.ShouldNotBe(old.Id);
     }
+
+    // The command route as AccountLimitTests builds it: it asks for the watchtower and the role models whatever the verb.
+    private NodeCommands Commands()
+    {
+        var options = new NodeOptions(Path.Combine(Path.GetTempPath(), "allow-investigations-node.sock"), Path.Combine(Path.GetTempPath(), "allow-investigations-data"), MachinePrefix: "DU1");
+        var tower = new Watchtower(_state, new FakeWorkers(), (command, _) => Task.FromResult(_state.Complete(command, null)), options, TimeProvider.System);
+        return new NodeCommands(new ServiceCollection()
+            .AddSingleton<TimeProvider>(_time).AddSingleton(_investigator).AddSingleton(tower).AddSingleton(_models).BuildServiceProvider(), _state);
+    }
+
+    private Task<CommandResult> Press(NodeCommands commands, CardChoice choice) =>
+        commands.RunAsync(new CommandRequest { Verb = choice.Verb, Target = choice.Target, Args = choice.Args, Who = "person" }, TestContext.Current.CancellationToken);
+
+    private CardChoice ReachBoundAndTakeItsChoice()
+    {
+        Setting(NodeSettings.AutopilotInvestigationsKey, "1");
+        _investigator.Begin(InvestigationTrigger.Stale, "PIL1", "flight/PIL1", ["e"]).ShouldBe(InvestigationStart.Started);
+        _investigator.Begin(InvestigationTrigger.Stale, "PIL2", "flight/PIL2", ["e"]).ShouldBe(InvestigationStart.Bound);
+        return _state.Cards(openOnly: true).Single(c => c.Kind == Investigator.BoundKind).Choices.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task PressingTheBoundCardsChoiceAllowsMoreRunsTodayAndLeavesTheSettingAlone()
+    {
+        var choice = ReachBoundAndTakeItsChoice();
+        choice.Label.ShouldBe("Allow twice as many today");
+        choice.Args.ShouldBe(["1", "2026-11-24"]);
+
+        var pressed = await Press(Commands(), choice);
+
+        pressed.Ok.ShouldBeTrue(pressed.Error);
+        _investigator.BoundToday.ShouldBe(2);
+        _models.AutopilotInvestigations.ShouldBe(1);
+        _settings.AutopilotInvestigations.ShouldBe(1);
+        _investigator.Begin(InvestigationTrigger.Stale, "PIL2", "flight/PIL2", ["e"]).ShouldBe(InvestigationStart.Started);
+        _investigator.Begin(InvestigationTrigger.Stale, "PIL3", "flight/PIL3", ["e"]).ShouldBe(InvestigationStart.Bound);
+    }
+
+    [Fact]
+    public async Task TheAllowanceLapsesAtLocalMidnightOfANonUtcZone()
+    {
+        _time.Zone = TimeZoneInfo.CreateCustomTimeZone("plus10", TimeSpan.FromHours(10), "plus10", "plus10");
+        var choice = ReachBoundAndTakeItsChoice();
+        choice.Args.ShouldBe(["1", "2026-11-24"]);
+        (await Press(Commands(), choice)).Ok.ShouldBeTrue();
+        _investigator.BoundToday.ShouldBe(2);
+
+        // 09:00 UTC is 19:00 local; 5 h on is 00:00 local the next day, though still the same UTC day.
+        _time.Advance(TimeSpan.FromHours(5));
+
+        _investigator.BoundToday.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AnAllowanceSurvivesARestart()
+    {
+        var choice = ReachBoundAndTakeItsChoice();
+        (await Press(Commands(), choice)).Ok.ShouldBeTrue();
+        _state.Cards().Count(c => c.Kind == Investigator.AllowanceKind).ShouldBe(1);
+
+        var (next, _) = Restarted();
+
+        next.BoundToday.ShouldBe(2);
+        next.Begin(InvestigationTrigger.Stale, "PIL2", "flight/PIL2", ["e"]).ShouldBe(InvestigationStart.Started);
+    }
+
+    [Fact]
+    public async Task APressNamingAnEarlierDayRecordsNothingAndIsNotARefusal()
+    {
+        ReachBoundAndTakeItsChoice();
+
+        var pressed = await Press(Commands(), new CardChoice { Label = "x", Verb = Verbs.AllowInvestigations, Target = Verbs.NodeTarget, Args = ["1", "2026-11-23"] });
+
+        pressed.Ok.ShouldBeTrue(pressed.Error);
+        pressed.Way.ShouldNotBeNull().ShouldContain("bound has room again");
+        _investigator.BoundToday.ShouldBe(1);
+        _state.Cards().ShouldNotContain(c => c.Kind == Investigator.AllowanceKind);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-3")]
+    [InlineData("many")]
+    public async Task AnAllowanceOfNoPositiveCountIsRefusedNamingTheForm(string more)
+    {
+        var pressed = await Press(Commands(), new CardChoice { Label = "x", Verb = Verbs.AllowInvestigations, Target = Verbs.NodeTarget, Args = [more] });
+
+        pressed.Ok.ShouldBeFalse();
+        pressed.Error.ShouldNotBeNull().ShouldContain("allow-investigations node <more>");
+    }
+
+    [Fact]
+    public void TheAllowVerbIsThePersonsAlone() => Standing.YourOnlyVerbs.ShouldContain(Verbs.AllowInvestigations);
 
     [Fact]
     public void AStartTheGateHoldsLetsTheCardRingSayingSo()

@@ -110,7 +110,14 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
     /// <summary>The Handled line of a trigger that joined a live run, with its <c>seen:</c> line.</summary>
     public const string JoinKind = "investigation-join";
 
+    /// <summary>
+    /// The Handled line of an allowance (PIL1480): the person let the node start more investigator runs on one local day. Its detail carries
+    /// an <c>allow: yyyy-MM-dd N</c> line, which a restart reads back, so the day's allowance outlives the node.
+    /// </summary>
+    public const string AllowanceKind = "investigation-allowance";
+
     private const string SeenLead = "seen: ";
+    private const string AllowLead = "allow: ";
 
     /// <summary>
     /// The words put in front of the detail of a card waiting for an investigator. They mark the card as held, so a node that restarted
@@ -160,6 +167,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
     private readonly Lock _lock = new();
     private readonly Dictionary<string, InvestigationRun> _runs = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<DateTimeOffset> _starts = [];
+    private readonly Dictionary<DateOnly, int> _allowed = [];
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
     private readonly List<Task> _running = [];
     private bool _seeded;
@@ -211,11 +219,24 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             return;
         }
         _seeded = true;
-        foreach (var card in state.Cards().Where(c => c.Kind is StartKind or JoinKind))
+        foreach (var card in state.Cards().Where(c => c.Kind is StartKind or JoinKind or AllowanceKind))
         {
             if (card.Kind == StartKind)
             {
                 _starts.Add(card.At);
+            }
+            if (card.Kind == AllowanceKind)
+            {
+                foreach (var line in (card.Detail ?? "").Split('\n').Where(l => l.StartsWith(AllowLead, StringComparison.Ordinal)))
+                {
+                    var parts = line[AllowLead.Length..].Trim().Split(' ');
+                    if (parts.Length == 2
+                        && DateOnly.TryParseExact(parts[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
+                        && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var more))
+                    {
+                        _allowed[day] = _allowed.GetValueOrDefault(day) + more;
+                    }
+                }
             }
             foreach (var line in (card.Detail ?? "").Split('\n').Where(l => l.StartsWith(SeenLead, StringComparison.Ordinal)))
             {
@@ -223,6 +244,44 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             }
         }
         Recover();
+    }
+
+    /// <summary>The runs the node may start this local day: <c>autopilot-investigations</c> plus what the person allowed for today (it lapses at local midnight).</summary>
+    public int BoundToday
+    {
+        get
+        {
+            var today = Day(time.GetUtcNow());
+            lock (_lock)
+            {
+                Seed();
+                return models.AutopilotInvestigations + _allowed.GetValueOrDefault(today);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Lets the node start <paramref name="more"/> runs past the setting on <paramref name="forDay"/> (today when null), kept as a Handled line so
+    /// a restart keeps it. A day other than today records nothing. The setting is left as it is. Answers what happened.
+    /// </summary>
+    public string Allow(int more, DateOnly? forDay, string? who)
+    {
+        var today = Day(time.GetUtcNow());
+        var day = forDay ?? today;
+        if (day != today)
+        {
+            return $"{day:yyyy-MM-dd} is not today: the day it was for is over and the bound has room again, so nothing was recorded";
+        }
+        lock (_lock)
+        {
+            Seed();
+            _allowed[day] = _allowed.GetValueOrDefault(day) + more;
+            var bound = models.AutopilotInvestigations + _allowed[day];
+            state.RaiseCard(CardBin.Handled, AllowanceKind, Verbs.NodeTarget, $"{who ?? "someone"} allowed {more} more investigator runs on {day:yyyy-MM-dd}",
+                $"{AllowLead}{day:yyyy-MM-dd} {more.ToString(CultureInfo.InvariantCulture)}\nThe bound is {bound} runs for the rest of that local day; the setting is unchanged.");
+            Log?.Invoke($"investigator: {more} more runs allowed on {day:yyyy-MM-dd} by {who}, the day's bound is {bound}");
+            return $"{more} more investigator runs are allowed for the rest of {day:yyyy-MM-dd} (the bound is {bound} today); the autopilot-investigations setting is unchanged";
+        }
     }
 
     private static long IdNumber(string id) => long.TryParse(id.AsSpan().TrimStart('c'), out var n) ? n : 0;
@@ -330,7 +389,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         {
             var why = began switch
             {
-                InvestigationStart.Bound => $"the investigator bound of {models.AutopilotInvestigations} runs a day is reached, so it rings as it would have",
+                InvestigationStart.Bound => $"the investigator bound of {BoundToday} runs a day is reached, so it rings as it would have",
                 InvestigationStart.Held => "no investigator could start now (the start gate holds starts), so it rings as it would have",
                 _ => "the switch is off, so it rings as it would have",
             };
@@ -366,13 +425,14 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
                 return InvestigationStart.Joined;
             }
             var today = Day(time.GetUtcNow());
-            if (_starts.Count(s => Day(s) == today) >= models.AutopilotInvestigations)
+            var bound = models.AutopilotInvestigations + _allowed.GetValueOrDefault(today);
+            if (_starts.Count(s => Day(s) == today) >= bound)
             {
-                Log?.Invoke($"investigator: {trigger} on {key} is past the bound of {models.AutopilotInvestigations} a day");
+                Log?.Invoke($"investigator: {trigger} on {key} is past the bound of {bound} a day");
                 if (held is null)
                 {
                     CloseBoundOfEarlierDays(time.GetUtcNow());
-                    RingBound(trigger, key, target);
+                    RingBound(trigger, key, target, bound);
                 }
                 return InvestigationStart.Bound;
             }
@@ -710,11 +770,15 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
     }
 
     // The bound's one ring of the day, for a trigger with no card of its own; an open one is the same card (RaiseCard's own rule).
-    private void RingBound(InvestigationTrigger trigger, string key, string target) =>
-        state.RaiseCard(CardBin.Ring, BoundKind, Verbs.NodeTarget, $"The investigator bound of {models.AutopilotInvestigations} runs a day is reached",
-            $"No investigator was started for {trigger} on {key} ({target}): the node started {models.AutopilotInvestigations} today. Raise the bound or look at it yourself.",
-            [new CardChoice { Label = "Allow twice as many today", Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = [NodeSettings.AutopilotInvestigationsKey, (Math.Max(1, models.AutopilotInvestigations) * 2).ToString(CultureInfo.InvariantCulture)] }],
-            cause: $"{BoundKind} {Day(time.GetUtcNow()):yyyy-MM-dd}");
+    private void RingBound(InvestigationTrigger trigger, string key, string target, int bound)
+    {
+        var today = Day(time.GetUtcNow());
+        state.RaiseCard(CardBin.Ring, BoundKind, Verbs.NodeTarget, $"The investigator bound of {bound} runs a day is reached",
+            $"No investigator was started for {trigger} on {key} ({target}): the node started {bound} today. The button allows twice as many for the rest of today only; the allowance lapses at midnight. "
+            + $"'pilot settings set {NodeSettings.AutopilotInvestigationsKey} <n>' raises the bound for good. Or look at it yourself.",
+            [new CardChoice { Label = "Allow twice as many today", Verb = Verbs.AllowInvestigations, Target = Verbs.NodeTarget, Args = [Math.Max(1, bound).ToString(CultureInfo.InvariantCulture), $"{today:yyyy-MM-dd}"] }],
+            cause: $"{BoundKind} {today:yyyy-MM-dd}");
+    }
 
     /// <summary>The key and the target of a subject: a flight's code for anything in a flight, else the card's id (or <paramref name="fallback"/>).</summary>
     public static (string Key, string Target) SubjectOf(string subject, string fallback)
