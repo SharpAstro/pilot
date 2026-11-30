@@ -179,7 +179,7 @@ public sealed partial class TurnOutage
         var holdSay = holdsHere ? $"only starts on {cap.Family} wait" : $"no start on this node runs on {cap.Family}, so nothing waits";
         var holdLong = holdsHere
             ? $"Only starts on {cap.Family} wait; other models start as usual."
-            : $"No role on this node runs on {cap.Family}, so it holds nothing here; every start goes as usual.";
+            : $"No role's range on this node reaches {cap.Family}, so it holds nothing here unless a leg plan names it; every other start goes as usual.";
         var card = state.RaiseCard(CardBin.ForYou, ModelCapCardKind, Verbs.NodeTarget, $"{cap.Family}'s {window} cap until {moment}",
             $"cap seen at {at:O}: {cap.Why}; resets {cap.Until:O}; {reading}; {holdSay}",
             [

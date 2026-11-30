@@ -81,8 +81,8 @@ public sealed class ModelCapTests
         _outage.IsOpen.ShouldBeFalse();
         _gate.CheckLimit().ShouldBeNull();
         _gate.CurrentHold().ShouldBeNull();
-        _gate.HoldBecause("opus", 95, 100, "worker-start", "flight/TIA1", "TIA1 waits").ShouldBeNull();
-        _gate.HoldBecause("sonnet", 95, 100, "reviewer-start", "flight/TIA2", "TIA2 waits").ShouldBeNull();
+        _gate.HoldBecause("opus", 95, 100, "worker-start", "flight/TIA1", "TIA1 waits", model: "opus").ShouldBeNull();
+        _gate.HoldBecause("sonnet", 95, 100, "reviewer-start", "flight/TIA2", "TIA2 waits", model: "sonnet").ShouldBeNull();
         Open(TurnOutage.LimitCardKind).ShouldBeEmpty();
 
         card.Kind.ShouldBe(TurnOutage.ModelCapCardKind);
@@ -349,7 +349,7 @@ public sealed class ModelCapTests
         outage.Look(here.Sessions(), Now, here.Usage());
 
         var card = here.Cards(openOnly: true).Single(c => c.Kind == TurnOutage.ModelCapCardKind);
-        card.Summary.ShouldNotBeNull().ShouldContain("No role on this node runs on Fable, so it holds nothing here");
+        card.Summary.ShouldNotBeNull().ShouldContain("No role's range on this node reaches Fable, so it holds nothing here");
         card.Summary.ShouldNotContain("Only starts on Fable wait");
     }
 

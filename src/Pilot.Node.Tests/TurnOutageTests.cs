@@ -49,7 +49,9 @@ public sealed class TurnOutageTests
     {
         _outage.LimitSayAt(Start).ShouldBeNull();
 
-        var far = Start.AddDays(6);
+        var farDay = Start.AddDays(6).ToLocalTime();
+        // 15:00 local, so a minute before it is the same local day in any zone.
+        var far = new DateTimeOffset(farDay.Date.AddHours(15), farDay.Offset).ToUniversalTime();
         _outage.OpenLimit(far, "the week's cap", Start);
         var day = far.ToLocalTime().ToString("ddd d MMM HH:mm", System.Globalization.CultureInfo.InvariantCulture);
         _outage.LimitSayAt(Start).ShouldBe($"the account is on its usage limit until {day}, so it waits until then");

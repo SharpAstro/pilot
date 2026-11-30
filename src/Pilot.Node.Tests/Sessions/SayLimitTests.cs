@@ -190,7 +190,7 @@ public sealed class SayLimitTests : IDisposable
     {
         OpenFableCap();
         var asked = false;
-        var onOpus = new BrainClient(() => { asked = true; return null; }, _time) { Outage = _outage, Model = () => "sonnet" };
+        var onSonnet = new BrainClient(() => { asked = true; return null; }, _time) { Outage = _outage, Model = () => "sonnet" };
         var onFable = new BrainClient(() => { asked = true; return null; }, _time) { Outage = _outage, Model = () => "claude-fable-5-2" };
 
         var ex = await Should.ThrowAsync<BrainDownException>(() => onFable.AskAsync("summary", "x", TimeSpan.FromSeconds(30), Ct));
@@ -198,7 +198,7 @@ public sealed class SayLimitTests : IDisposable
         asked.ShouldBeFalse();
 
         // The other family is let through to the stream (here none is up, so it is that, not the cap, that refuses).
-        var other = await Should.ThrowAsync<BrainDownException>(() => onOpus.AskAsync("summary", "x", TimeSpan.FromSeconds(30), Ct));
+        var other = await Should.ThrowAsync<BrainDownException>(() => onSonnet.AskAsync("summary", "x", TimeSpan.FromSeconds(30), Ct));
         other.Message.ShouldNotContain("cap");
     }
 

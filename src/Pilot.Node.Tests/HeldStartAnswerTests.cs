@@ -36,6 +36,66 @@ public sealed class HeldStartAnswerTests : ReviewTestsBase
         made.ShouldContain(LocalMoment.Of(until, Now));
     }
 
+    private const string Fable = "claude-fable-5-2";
+
+    // PIL1510: Fable on its own weekly cap (the week reads 84 %), the account itself not limited.
+    private DateTimeOffset OpenFableCap()
+    {
+        var week = Now.AddDays(6).AddHours(3);
+        _state.PutUsage(new UsageRow
+        {
+            Account = new AccountRow { Email = "b@example.org" },
+            FiveHour = new UsageWindow { UsedPercent = 30, ResetsAt = Now.AddHours(3) },
+            SevenDay = new UsageWindow { UsedPercent = 84, ResetsAt = week },
+            ReadAt = Now.AddMinutes(-1),
+        });
+        _state.PutSession(new SessionRow
+        {
+            Id = "c3000000", SessionId = "c3000000-0000-4000-8000-000000000000", Name = "de1-c3000000", Kind = SessionKind.Background, Cwd = "/work/tw",
+            Role = SessionRole.Worker, Flight = "TIA9", ContextTokens = 1_000, ContextWindow = 200_000, State = SessionState.Idle, SpendWeighted = 0,
+            StartedAt = Now.AddHours(-1), Model = Fable, Account = "b@example.org", Gone = true,
+            ApiError = "usage_limit_reached", ApiErrorResetsAt = week,
+        });
+        _outage.JudgeLimit(_state.Sessions(), Now);
+        _outage.Look(_state.Sessions(), Now, _state.Usage());
+        _outage.CapOf("Fable", Now).ShouldNotBeNull();
+        return week;
+    }
+
+    [Fact]
+    public async Task ALegPlannedOnFableIsHeldByTheSweepWhileFableIsCappedAndRingsNoCouldNotStartCard()
+    {
+        var flight = await NewFlight("1", "parser");
+        _state.PutLeg(_state.Legs(flight.Code).Single() with { Model = Fable });
+        OpenFableCap();
+        var started = _workers.Started.Count;
+
+        // Two sweeps: a miss that the gate did not hold would be swallowed once and ring on the second.
+        await _legs.AdvanceAllAsync(Ct);
+        await _legs.AdvanceAllAsync(Ct);
+
+        _workers.Started.Count.ShouldBe(started);
+        _state.Legs(flight.Code).Single().State.ShouldBe(LegState.Planned);
+        _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.NextStepKind && c.Bin == CardBin.Ring);
+    }
+
+    [Fact]
+    public async Task AReReviewAfterAFableLegIsHeldWhileFableIsCapped()
+    {
+        var flight = await NewFlight("1", "parser");
+        await Fly(flight, "parser");
+        var round = new ReviewRound { Round = 1, Verdict = ReviewState.Changes, Findings = "fix it" };
+        _state.PutFlight(F(flight.Code) with { ReviewRounds = [round] });
+        _state.PutLeg(_state.Legs(flight.Code).Single() with { Model = Fable });
+        var until = OpenFableCap();
+        var started = _workers.Started.Count;
+
+        var held = await Run(Verbs.StartReview, Verbs.FlightTarget(flight.Code), "controller");
+
+        SaysHeld(held, until);
+        _workers.Started.Count.ShouldBe(started);
+    }
+
     [Fact]
     public async Task StartReviewAnswersHeldUntilTheResetAndStartsNoReviewer()
     {
