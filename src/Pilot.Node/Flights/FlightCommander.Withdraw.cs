@@ -16,7 +16,7 @@ public sealed partial class FlightCommander
         for (var at = detail.IndexOf(RanToLead, StringComparison.Ordinal); at >= 0; at = detail.IndexOf(RanToLead, at + RanToLead.Length, StringComparison.Ordinal))
         {
             var rest = detail.AsSpan(at + RanToLead.Length);
-            var end = rest.IndexOfAny(' ', '.', ';', ',');
+            var end = rest.IndexOfAny(" .;,".AsSpan());
             var word = end < 0 ? rest : rest[..end];
             if (CardIds.TryParse(word.ToString(), out var of, out var n) && string.Equals(of, code, StringComparison.OrdinalIgnoreCase))
             {
