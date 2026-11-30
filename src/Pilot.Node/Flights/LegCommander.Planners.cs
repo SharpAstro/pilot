@@ -150,6 +150,7 @@ public sealed partial class LegCommander
                 }
                 _plannerJobs[flight.Code] = job;
                 _plannersStarted[flight.Code] = time.GetUtcNow();
+                Gate.Taken($"{Verbs.PlanFlight} {subject}");
                 state.RaiseCard(CardBin.Handled, "planner-started", subject, $"Started {planner} to plan {flight.Code}'s legs");
                 return null;
             },

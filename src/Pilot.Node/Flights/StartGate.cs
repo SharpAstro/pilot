@@ -27,10 +27,32 @@ public sealed class StartGate(NodeState state, TimeProvider time)
     /// <summary>How old the figures may be and still count: a status line that wrote nothing for longer says nothing.</summary>
     public static readonly TimeSpan FreshFor = TimeSpan.FromMinutes(30);
 
-    // By what waits: the reset it last said so for, and whether that hold was a projection, so a sweep or a look says it once per window and
-    // kind of hold, not every time. A projection hold and the plain one carry the same reset, so the kind is what lets a card reading
-    // "heading for" be followed by one saying the window is at the limit.
-    private readonly ConcurrentDictionary<string, (DateTimeOffset Resets, bool Projected)> _said = new(StringComparer.Ordinal);
+    // By what waits: the identity of the hold last said for it (unix seconds of its window's reset, a limit's until, an outage's start)
+    // and the highest rank said within that identity (blind 0 < projection 1 < plain 2). The line is kept per start and window across
+    // sweeps, later guards that let the start go for a sweep, and restarts: a call that finds no hold forgets nothing, and a key with
+    // no entry reads the Handled cards the journal restores (their Cause is "key:identity:rank"). An entry goes once its window has
+    // reset (an outage's once that outage ended or another opened); dropping one early costs only the card read, never a second line.
+    private readonly ConcurrentDictionary<string, Said> _said = new(StringComparer.Ordinal);
+
+    // By key: the Handled cards that said it, so a start taken can mark them without reading the whole card store (index built once from the
+    // cards, which covers lines said before a restart, then kept as lines are raised). Entries go with Taken, or once a week's window is
+    // surely over.
+    private readonly Dictionary<string, Rung> _rung = new(StringComparer.Ordinal);
+    private bool _indexed;
+    private readonly object _rungLock = new();
+
+    private sealed class Rung
+    {
+        public HashSet<string> Ids { get; } = new(StringComparer.Ordinal);
+        public DateTimeOffset Newest { get; set; }
+    }
+
+    /// <summary>The outcome a Handled line gets when its start was taken: later holds of the same key in the same window are new waits, and a restart reads that back.</summary>
+    public const string TakenOutcome = "start taken";
+
+    private static readonly TimeSpan RungKeptFor = TimeSpan.FromDays(8);
+
+    private readonly record struct Said(long Identity, int Rank, DateTimeOffset Ends, bool Outage);
     private DateTimeOffset? _weekRung;
 
     /// <summary>Whether sessions take turns at all (PIL791): while an outage is open every start waits but one probe per <see cref="TurnOutage.ProbeEvery"/>. Null holds nothing on it.</summary>
@@ -121,7 +143,9 @@ public sealed class StartGate(NodeState state, TimeProvider time)
                 ? new StartHeld(
                     string.Create(CultureInfo.InvariantCulture, $"the node started at {started.ToLocalTime():HH:mm} and has no pace of the 5-hour window yet ({window.UsedPercent:0} % spent, the limit is {limit:0} %); it goes on once it has {RateNeedsSpan.TotalMinutes:0} minutes of readings, by {(started + BlindFor).ToLocalTime():HH:mm} at the latest"),
                     started + BlindFor,
-                    Projected: true)
+                    Projected: true,
+                    Window: resets,
+                    Blind: true)
                 : null;
         }
         var newestReading = readings[^1];
@@ -168,15 +192,17 @@ public sealed class StartGate(NodeState state, TimeProvider time)
 
     /// <summary>
     /// Whether a start waits: false lets it go. Held, one Handled card of <paramref name="kind"/> says
-    /// <paramref name="what"/> (<c>TIA1 waits to start its reviewer</c>) and why, with until when, once per window however
-    /// often it is asked; the start is the caller's to take again once the window has reset. The week's ring is rung either way.
+    /// <paramref name="what"/> (<c>TIA1 waits to start its reviewer</c>) and why, with until when, once per start and window however
+    /// often it is asked, whether the hold flickers off between asks, a later guard lets the start go for a sweep, or the node restarts
+    /// (the line is read back from the Handled cards); the start is the caller's to take again once the window has reset. The week's ring is rung either way.
     /// </summary>
     public bool Hold(string key, double limit, double weekLimit, string kind, string subject, string what, double? paceMargin = null) =>
         HoldBecause(key, limit, weekLimit, kind, subject, what, paceMargin) is not null;
 
     /// <summary>
     /// <see cref="Hold"/> that says why: the <see cref="StartHeld"/> that holds the start, or null when it goes ahead. The Handled card is
-    /// raised once per window as for <see cref="Hold"/>.
+    /// raised once per start and window as for <see cref="Hold"/>: a hold of the same identity says itself again only when it rises in rank
+    /// (blind, then projection, then plain), and a start is taken only when the caller says so (<see cref="Taken"/>), as a later guard may still hold what the gate let through.
     /// </summary>
     public StartHeld? HoldBecause(string key, double limit, double weekLimit, string kind, string subject, string what, double? paceMargin = null)
     {
@@ -185,17 +211,141 @@ public sealed class StartGate(NodeState state, TimeProvider time)
         // The hold on the snapshot is worked out from live state at one fixed limit (CurrentHold), not from this caller's.
         state.RefreshHold();
         var five = Check(limit);
-        if ((CheckLimit() ?? five ?? CheckPace(paceMargin) ?? CheckOutage(key)) is not { } held)
+        Prune(time.GetUtcNow());
+        var outage = false;
+        var held = CheckLimit() ?? five ?? CheckPace(paceMargin);
+        if (held is null && (held = CheckOutage(key)) is not null)
         {
-            _said.TryRemove(key, out _);
+            outage = true;
+        }
+        if (held is null)
+        {
             return null;
         }
-        if (!_said.TryGetValue(key, out var said) || said != (held.Resets, held.Projected))
+        var identity = (held.Window ?? held.Resets).ToUnixTimeSeconds();
+        var rank = held.Blind ? 0 : held.Projected ? 1 : 2;
+        if (!_said.TryGetValue(key, out var said) || said.Identity != identity)
         {
-            _said[key] = (held.Resets, held.Projected);
-            state.RaiseCard(CardBin.Handled, kind, subject, $"{what}: {held.Say}");
+            // Nothing known for this hold: read the cards a restart restored. Cards raised before this cause existed carry their title as
+            // cause, so each held key raises one more line on the update that brought it.
+            said = new Said(identity, SaidRank(key, kind, subject, identity), outage ? DateTimeOffset.MaxValue : held.Window ?? held.Resets, outage);
         }
+        if (rank > said.Rank)
+        {
+            var card = state.RaiseCard(CardBin.Handled, kind, subject, $"{what}: {held.Say}", cause: $"{key}:{identity.ToString(CultureInfo.InvariantCulture)}:{rank.ToString(CultureInfo.InvariantCulture)}");
+            Track(key, card);
+            said = said with { Rank = rank };
+        }
+        _said[key] = said;
         return held;
+    }
+
+    /// <summary>
+    /// The start asked under <paramref name="key"/> went ahead: its line ends, so the same key held again later in the same window (a second
+    /// review round, a replan, another restart of the watchtower) is said as a new wait. Call it once the start succeeded, never for one a later
+    /// guard held or that failed. The Handled cards that said the key get <see cref="TakenOutcome"/>, which the journal keeps, so a node restart
+    /// does not bring the old line back as the wait's own. Reads no card store but once per node run, to index the lines already said.
+    /// </summary>
+    public void Taken(string key)
+    {
+        _said.TryRemove(key, out _);
+        string[] ids;
+        lock (_rungLock)
+        {
+            EnsureIndexed();
+            if (!_rung.Remove(key, out var rung))
+            {
+                return;
+            }
+            ids = [.. rung.Ids];
+        }
+        foreach (var id in ids)
+        {
+            state.NoteOutcome(id, TakenOutcome);
+        }
+    }
+
+    private void Track(string key, CardRow card)
+    {
+        lock (_rungLock)
+        {
+            Add(key, card);
+        }
+    }
+
+    // Get-or-add the key's rung, add the card and move Newest. The caller holds _rungLock.
+    private void Add(string key, CardRow card)
+    {
+        if (!_rung.TryGetValue(key, out var rung))
+        {
+            _rung[key] = rung = new Rung();
+        }
+        rung.Ids.Add(card.Id);
+        rung.Newest = card.At > rung.Newest ? card.At : rung.Newest;
+    }
+
+    // The cards a restart restored: each Handled card whose cause reads "key:identity:rank". Once, under _rungLock.
+    private void EnsureIndexed()
+    {
+        if (_indexed)
+        {
+            return;
+        }
+        _indexed = true;
+        foreach (var card in state.Cards())
+        {
+            if (card.Bin != CardBin.Handled || card.Outcome == TakenOutcome || card.Cause is not { } cause)
+            {
+                continue;
+            }
+            var rankAt = cause.LastIndexOf(':');
+            var identityAt = rankAt > 0 ? cause.LastIndexOf(':', rankAt - 1) : -1;
+            if (identityAt <= 0 || !int.TryParse(cause.AsSpan(rankAt + 1), NumberStyles.None, CultureInfo.InvariantCulture, out _)
+                || !long.TryParse(cause.AsSpan(identityAt + 1, rankAt - identityAt - 1), NumberStyles.None, CultureInfo.InvariantCulture, out _))
+            {
+                continue;
+            }
+            Add(cause[..identityAt], card);
+        }
+    }
+
+    // The highest rank a Handled card of this key and identity says, or -1. A card whose start was taken says nothing.
+    private int SaidRank(string key, string kind, string subject, long identity)
+    {
+        var prefix = $"{key}:{identity.ToString(CultureInfo.InvariantCulture)}:";
+        var best = -1;
+        foreach (var card in state.CardsOf(kind, subject))
+        {
+            if (card.Outcome == TakenOutcome)
+            {
+                continue;
+            }
+            if (card.Cause is { } cause && cause.StartsWith(prefix, StringComparison.Ordinal)
+                && int.TryParse(cause.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var rank))
+            {
+                best = Math.Max(best, rank);
+            }
+        }
+        return best;
+    }
+
+    // An entry goes once its window has reset, or its outage has ended or another opened.
+    private void Prune(DateTimeOffset now)
+    {
+        foreach (var (key, said) in _said)
+        {
+            if (said.Outage ? Outage?.Since?.ToUnixTimeSeconds() != said.Identity : said.Ends <= now)
+            {
+                _said.TryRemove(new KeyValuePair<string, Said>(key, said));
+            }
+        }
+        lock (_rungLock)
+        {
+            foreach (var (key, rung) in _rung.Where(r => now - r.Value.Newest > RungKeptFor).ToList())
+            {
+                _rung.Remove(key);
+            }
+        }
     }
 
     /// <summary>
@@ -315,5 +465,7 @@ public sealed class StartGate(NodeState state, TimeProvider time)
 /// <summary>
 /// A start held by the 5-hour window, the 7-day pace or an outage of turns: why, in words, and when it resets (an outage's start).
 /// <paramref name="Projected"/> marks a hold on the 5-hour window's recent pace rather than its figure, which lifts once the pace drops.
+/// <paramref name="Window"/> names the window a hold says itself once per when that is not <paramref name="Resets"/> (the blind hold's Resets is
+/// its own end; the 5-hour window's reset is its identity), and <paramref name="Blind"/> marks the hold for want of a pace.
 /// </summary>
-public sealed record StartHeld(string Say, DateTimeOffset Resets, bool Projected = false);
+public sealed record StartHeld(string Say, DateTimeOffset Resets, bool Projected = false, DateTimeOffset? Window = null, bool Blind = false);

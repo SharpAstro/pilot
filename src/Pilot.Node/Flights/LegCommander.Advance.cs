@@ -218,6 +218,11 @@ public sealed partial class LegCommander
             _rung.TryRemove(current.Code, out _);
             _missedOnce.TryRemove(current.Code, out _);
             _stepHeldUntil.TryRemove(current.Code, out _);
+            if (step.Verb == Verbs.OpenPr)
+            {
+                // The PR is open: the start-leg and start-review steps end their own line where their session starts (a later guard may still hold those).
+                Gate.Taken($"{step.Verb} {step.Target}");
+            }
             // It went on here, so a move that failed once is no longer what it waits on (while the node is in maintenance it is held, and says so).
             if (!Models.Maintenance && current.MoveFailure is not null)
             {

@@ -1248,6 +1248,7 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
             _compactedWhen[job] = now;
             if (result.Ok)
             {
+                Gate?.Taken($"{Verbs.Compact} {worker.Id}");
                 state.RaiseCard(CardBin.Handled, "worker-compacted", subject, $"{leg.Flight}'s worker was compacted: its memory was nearly full",
                     $"it went idle at {share} of its context window; compacted, not nudged");
                 return;

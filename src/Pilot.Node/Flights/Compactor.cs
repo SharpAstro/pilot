@@ -383,6 +383,7 @@ public sealed class Compactor(NodeState state, Watchtower watchtower, Func<Comma
         var result = await run(new CommandRequest { Verb = Verbs.Compact, Target = Verbs.SessionTarget(row.Id), Args = [focus], Who = LegWatch.Who }, cancellationToken);
         if (result.Ok)
         {
+            Gate.Taken($"{Verbs.Compact} {row.Id}");
             _compactedAt[row.Id] = row.LastResponseAt;
             _retryAt.Remove(row.Id);
             var at = time.GetUtcNow();

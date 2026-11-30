@@ -304,6 +304,7 @@ public sealed partial class LegCommander
                 }
                 // A flight in a holding pattern waits on this leg now: the hold says so, and its watch covers the wait.
                 HoldForLeg(flight.Code, leg.Name);
+                Gate.Taken($"{Verbs.StartLeg} {target}");
                 state.PutLeg(now with { State = LegState.Flying, AttemptModel = attemptModel, AttemptEffort = attemptEffort, Worker = worker, WorkerJob = job, StartedAt = time.GetUtcNow(), StartHead = startHead, TickerJob = null, Report = resumed, Wait = null, HeldFinish = null, Queued = null });
                 // No StampAdmitted here: the admission pass in LegCommander.Launch stamps when it clears a leg's Queued, before a worker is started.
                 state.CloseCardsAbout(target, $"{flight.Code}/{leg.Name} started", NoGoKind, ValidatingKind);
