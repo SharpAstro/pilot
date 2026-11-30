@@ -101,7 +101,7 @@ public sealed class FixerPatchCarryTests : PrFixTestsBase
         await _reviews.SweepAsync(Ct);
         await _reviews.SweepAsync(Ct);
 
-        HeldCard().ShouldNotBeNull();
+        HeldCard().ShouldNotBeNull($"cards: {string.Join(" | ", _state.Cards().Select(c => $"{c.Kind} {c.Detail}"))}; row: left={Row.FixLeftWorktree} wt={Row.FixWorktree} fixer={Row.Fixer} head={Row.Head} note={Row.QueueNote}");
         _state.Cards(openOnly: true).Count(c => c.Kind == PrReviews.FixerWorkHeldKind).ShouldBe(1);
     }
 
