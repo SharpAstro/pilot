@@ -164,7 +164,7 @@ public static partial class PilotCommand
 
             // the watchtower: tell it, restart it; and the cards it (or anyone) raises
             var tellText = Words("text", "What to tell it");
-            var tellCard = new Option<string?>("--card") { Description = "A card's id (c12): tell the watchtower about that card, with its whole context ahead of your words" };
+            var tellCard = new Option<string?>("--card") { Description = "A card's id (c12, or PIL1410c3 on a flight): tell the watchtower about that card, with its whole context ahead of your words" };
             var tellAttachment = new Option<string?>("--attachment") { Description = "A picture to show the watchtower: the path of an image file (png, jpg, jpeg, gif, webp or bmp, at most 10 MB), uploaded to the node first, or the <id>.<ext> of a copy it holds. The watchtower is told its path on the node, to open with Read" };
             var tell = Action(new Command("tell", "Say something to the watchtower, whichever session it is now") { Arguments = { tellText }, Options = { tellCard, tellAttachment } },
                 async (p, client, ct) =>

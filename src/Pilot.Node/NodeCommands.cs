@@ -224,7 +224,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         var wordRecord = default((CardRow Card, string Chosen, string Words)?);
         if (command.PersonsWord is null && command.Who == watchtower.Name && command.Verb is Verbs.Answer or Verbs.Dismiss
             && command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal)
-            && state.Cards().FirstOrDefault(c => c.Id == command.Target[Verbs.CardTargetPrefix.Length..]) is { State: CardState.Open } named
+            && state.FindCard(command.Target[Verbs.CardTargetPrefix.Length..]) is { State: CardState.Open } named
             && watchtower.PersonsWord(command) is { } words)
         {
             command = command with { PersonsWord = words };
@@ -471,7 +471,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             if (command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal))
             {
                 var id = command.Target[Verbs.CardTargetPrefix.Length..];
-                var card = state.Cards().FirstOrDefault(c => c.Id == id);
+                var card = state.FindCard(id);
                 if (card is null)
                 {
                     return state.Complete(command, $"There is no card {id}");
@@ -784,7 +784,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     private async Task<CommandResult> AnswerAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         var id = command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal) ? command.Target[Verbs.CardTargetPrefix.Length..] : null;
-        var card = id is null ? null : state.Cards().FirstOrDefault(c => c.Id == id);
+        var card = state.FindCard(id);
         var args = command.Args ?? [];
         if (card is null)
         {
@@ -1129,7 +1129,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         return state.Complete(command, null);
     }
 
-    [System.Text.RegularExpressions.GeneratedRegex(@"\bc\d+\b")]
+    [System.Text.RegularExpressions.GeneratedRegex(CardIds.WordPattern)]
     private static partial System.Text.RegularExpressions.Regex CardIdWord();
 
     /// <summary><c>raise &lt;subject&gt; ring|for-you|handled &lt;title&gt; [detail…]</c>: a card from whoever raises it.</summary>
@@ -1159,26 +1159,26 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             {
                 return state.Complete(command, "an attachment cannot go on a ring about an existing card; ring it with the words only");
             }
-            var target = state.Cards().FirstOrDefault(c => c.Id == id);
+            var target = state.FindCard(id);
             if (target is null)
             {
                 return state.Complete(command, $"There is no card {id}");
             }
             if (target.State != CardState.Open)
             {
-                return state.Complete(command, $"Card {id} is closed ({target.Outcome ?? "no outcome recorded"}): it cannot be raised again");
+                return state.Complete(command, $"Card {target.Id} is closed ({target.Outcome ?? "no outcome recorded"}): it cannot be raised again");
             }
             // One paragraph per sender, replaced by their next ring and capped; the node's own rewrites of the detail keep it (UpdateCard).
             // Closed between the check above and the update is a refusal; the same words again (nothing changed) is not.
-            if (state.PutWordsOnCard(id, command.Who, title, detail, bin.Value == CardBin.Ring ? CardBin.Ring : null) == NodeState.RungWordsResult.Closed)
+            if (state.PutWordsOnCard(target.Id, command.Who, title, detail, bin.Value == CardBin.Ring ? CardBin.Ring : null) == NodeState.RungWordsResult.Closed)
             {
-                return state.Complete(command, $"Card {id} closed meanwhile: it cannot be raised again");
+                return state.Complete(command, $"Card {target.Id} closed meanwhile: it cannot be raised again");
             }
             if (bin.Value == CardBin.Ring)
             {
-                state.RingAgain(id);
+                state.RingAgain(target.Id);
             }
-            return state.Complete(command, null, made: id);
+            return state.Complete(command, null, made: target.Id);
         }
         // PIL1290: a ring or for-you card that names exactly one open card (c27881) is about it, and closes when it does.
         string? aboutCard = null;

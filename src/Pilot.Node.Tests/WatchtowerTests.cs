@@ -226,7 +226,7 @@ public sealed class WatchtowerTests : IDisposable
         _state.RaiseCard(CardBin.Ring, "leg-failed", "flight/TIA9", "TIA9/parser failed");
         await _tower.LookAsync(Ct);
         _workers.Started.ShouldHaveSingleItem();
-        _state.Cards().ShouldContain(c => c.Title == "Started a fresh watchtower: c2 rings, and the last one ended");
+        _state.Cards().ShouldContain(c => c.Title == "Started a fresh watchtower: TIA9c1 rings, and the last one ended");
     }
 
     [Fact]
@@ -1115,8 +1115,8 @@ public sealed class WatchtowerRouteTests
             new CardChoice { Label = "Plan separately", Verb = Verbs.Separate, Target = "flight/TIA2", Args = ["TIA1"] },
         ]);
 
-        var folded = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = "card/c1", Args = ["1"], Who = watchtower }, Ct);
-        var separated = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = "card/c1", Args = ["2"], Who = watchtower }, Ct);
+        var folded = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = "card/TIA2c1", Args = ["1"], Who = watchtower }, Ct);
+        var separated = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = "card/TIA2c1", Args = ["2"], Who = watchtower }, Ct);
         var direct = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Fold, Target = "flight/TIA2", Args = ["TIA1"], Who = watchtower }, Ct);
         var directSeparate = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Separate, Target = "flight/TIA2", Args = ["TIA1"], Who = watchtower }, Ct);
 

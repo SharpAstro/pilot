@@ -64,6 +64,25 @@ public sealed class SelfClearingCardTests
     }
 
     [Fact]
+    public void RaisedAgainItIsTheNewestLineByWhenItWasRaisedNotByTheNumberAfterItsFirstCharacter()
+    {
+        // A flight's newest card (PIL1410c3) beside an old node-wide one (c34273): reading PIL1410c3 as number 0 put it under the old one.
+        var seed = NewState();
+        seed.PutFlight(Flight());
+        seed.PutLeg(Leg(LegState.Flying));
+        var line = seed.RaiseCard(CardBin.Ring, "review-failed", "flight/TIA1", "TIA1's review did not start", "it failed", [StartReview()]);
+        var earlier = line.At - TimeSpan.FromHours(3);
+        var snapshot = seed.Snapshot() with { Cards = [line with { Id = "c34273", At = earlier, ClosedAt = earlier }, line with { Id = "PIL1410c3" }] };
+        var journal = new InMemoryJournal();
+        journal.Append(snapshot, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes<NodeEvent>(snapshot, PilotJsonContext.Default.NodeEvent));
+        var state = new NodeState(journal, TimeProvider.System);
+
+        var again = state.RaiseCard(CardBin.Ring, "review-failed", "flight/TIA1", "TIA1's review did not start", "it failed", [StartReview()]);
+
+        again.Id.ShouldBe("PIL1410c3");
+    }
+
+    [Fact]
     public void RaisedAgainAfterTheSyncClosedItForTheSameReasonItIsThatCard()
     {
         var state = NewState();

@@ -94,7 +94,8 @@ public sealed partial class NodeState
                 var back = card;
                 if (_cards.ContainsKey(card.Id))
                 {
-                    back = card with { Id = $"c{_cards.Keys.Max(k => int.TryParse(k.AsSpan(1), out var n) ? n : 0) + 1}" };
+                    // Under the next id of its own count: the flight's for a flight-relative id, the node-wide one for a c<n>.
+                    back = card with { Id = CardIds.TryParse(card.Id, out var own, out _) && own is not null ? NextCardId(own) : NextCardId(null) };
                 }
                 Publish(new CardAddedEvent { Seq = _seq + 1, At = now, Card = back });
             }

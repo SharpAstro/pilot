@@ -22,6 +22,54 @@ public sealed class FlightArchive
     private readonly Lock _lock = new();
     private readonly Dictionary<string, ArchivedFlightRow> _index = new(StringComparer.OrdinalIgnoreCase);
 
+    // Per archived code, kept in memory only (nothing of it is written to the file): the highest flight-relative number among the flight's
+    // cards and the highest node-wide c<n>. A card count never goes back down for what the archive holds (PIL1486).
+    private readonly Dictionary<string, (int Flight, int NodeWide)> _marks = new(StringComparer.OrdinalIgnoreCase);
+
+    private void Note(ArchivedFlight archived)
+    {
+        int flight = 0, nodeWide = 0;
+        foreach (var card in archived.Cards)
+        {
+            if (!CardIds.TryParse(card.Id, out var code, out var number))
+            {
+                continue;
+            }
+            if (code is null)
+            {
+                nodeWide = Math.Max(nodeWide, number);
+            }
+            else if (string.Equals(code, archived.Row.Code, StringComparison.OrdinalIgnoreCase))
+            {
+                flight = Math.Max(flight, number);
+            }
+        }
+        _marks[archived.Row.Code] = (flight, nodeWide);
+    }
+
+    /// <summary>The highest <c>&lt;code&gt;c&lt;n&gt;</c> number among the archived cards of flight <paramref name="code"/> (any case); 0 when none.</summary>
+    public int HighestFlightCard(string code)
+    {
+        lock (_lock)
+        {
+            return _marks.TryGetValue(code, out var m) ? m.Flight : 0;
+        }
+    }
+
+    /// <summary>The highest node-wide <c>c&lt;n&gt;</c> number among every archived flight's cards; 0 when none.</summary>
+    public int HighestNodeWideCard()
+    {
+        lock (_lock)
+        {
+            var max = 0;
+            foreach (var m in _marks.Values)
+            {
+                max = Math.Max(max, m.NodeWide);
+            }
+            return max;
+        }
+    }
+
     /// <summary>The archive's folder in <paramref name="dataFolder"/>.</summary>
     public static string FolderIn(string dataFolder) => Path.Combine(dataFolder, "archive", "flights");
 
@@ -41,6 +89,7 @@ public sealed class FlightArchive
                 if (archived is not null)
                 {
                     _index[archived.Row.Code] = archived.Row;
+                    Note(archived);
                 }
             }
             catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
@@ -114,6 +163,7 @@ public sealed class FlightArchive
         {
             File.Move(beside, file, overwrite: true);
             _index[flight.Row.Code] = flight.Row;
+            Note(flight);
         }
     }
 
@@ -142,6 +192,7 @@ public sealed class FlightArchive
         lock (_lock)
         {
             _index.Remove(code);
+            _marks.Remove(code);
             if (File.Exists(file))
             {
                 File.Delete(file);
