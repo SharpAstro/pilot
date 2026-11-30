@@ -84,6 +84,8 @@ public sealed class FixerPatchCarryTests : PrFixTestsBase
         // The patch folder's parent is a file, so no folder can be made under it.
         Directory.CreateDirectory(Path.Combine(_root, "data"));
         File.WriteAllText(Path.Combine(_root, "data", "fix-patches"), "in the way");
+        // Like GitHub, the origin takes no push that drops the head someone else pushed, so the hold cannot push the kept work and rings.
+        PrOrigins.Git(Path.Combine(_root, "github", "widget.git"), "config", "receive.denyNonFastForwards", "true");
         var (_, moved) = await HeadMovesUnderTheFixerAsync();
 
         Directory.Exists(FixWorktree).ShouldBeTrue();
@@ -112,10 +114,9 @@ public sealed class FixerPatchCarryTests : PrFixTestsBase
         var patch = Row.FixCarriedPatch.ShouldNotBeNull();
         (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
         Row.Head.ShouldBe(moved);
-        (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, ["changes", AnswersOf(Row) + "Still wrong.", "README.md:1 wrong"])).Error.ShouldBeNull();
         var before = Fixers.Length;
-
-        (await Run(Verbs.FixPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
+        // The changes verdict starts the next fixer itself.
+        (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, ["changes", AnswersOf(Row) + "Still wrong.", "README.md:1 wrong"])).Error.ShouldBeNull();
 
         var start = Fixers.Skip(before).ShouldHaveSingleItem();
         start.Brief.ShouldContain(patch);
