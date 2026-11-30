@@ -47,6 +47,47 @@ public sealed class RepoWatchTests : IDisposable
         return watch.RefreshAsync(Ct);
     }
 
+    /// <summary>
+    /// A repo with no flight of this node in the air is read on GitHub every third pass, not every pass (#1503: every node read every
+    /// repo's GitHub half each pass, and the account's GraphQL hour ran out); an explicit refresh reads it whatever, and a repo this node
+    /// flies in is read every pass. Slow: the git half runs real git on the clone.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ARepoWithNoFlightHereInTheAirIsReadOnGitHubEveryThirdPassAndOneItFliesInEveryPass()
+    {
+        var repo = Clone();
+        var github = new FakeGitHub();
+        var clock = new PrFixClock();
+        clock.Freeze();
+        var state = new NodeState(new InMemoryJournal(), clock);
+        state.PutFlight(Flight(repo, 4, FlightState.Landed));
+        var watch = new RepoWatch(state, new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root])), new Planes(new GitCli()), github, clock)
+        {
+            Machine = "DE1",
+            Parallelism = 1,
+        };
+        async Task Pass()
+        {
+            await watch.RefreshAsync(Ct);
+            clock.Advance(watch.Interval);
+        }
+
+        for (var i = 0; i < 6; i++)
+        {
+            await Pass();
+        }
+        github.OpenPrCalls.ShouldBe(2, "passes 1 and 4 read GitHub; 2, 3, 5 and 6 keep the last read");
+
+        await watch.RefreshAsync(Ct, strict: true);
+        github.OpenPrCalls.ShouldBe(3, "an explicit refresh reads it");
+
+        state.PutFlight(Flight(repo, 5, FlightState.Flying));
+        await Pass();
+        await Pass();
+        github.OpenPrCalls.ShouldBe(5, "a flight of this node in the air has it read every pass");
+    }
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task ThisNodesLabelOnAnOpenIssueNoFlightOfItsIsOnIsTakenOffAndNothingElseIs()

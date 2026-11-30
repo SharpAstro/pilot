@@ -37,6 +37,15 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     public int Parallelism { get; init; } = 4;
 
     /// <summary>
+    /// Every how many passes a repo with no flight of this node in the air is read on GitHub (#1503); 1 reads every repo every pass.
+    /// A repo this node flies in is read every pass, and an explicit refresh reads them all.
+    /// </summary>
+    public int QuietPasses { get; init; } = 3;
+
+    // Each repo's last whole GitHub read: when, and the PRs and ideas it gave, kept for the passes between (#1503).
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTimeOffset At, PullRequestStatus[] Prs, IdeaRow[] Ideas)> _gitHubHalf = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// The cached statuses, or a first read when there is none yet; a fresh read when <paramref name="refresh"/>.
     /// </summary>
     public Task<RepoStatus[]> StatusAsync(bool refresh, CancellationToken cancellationToken)
@@ -214,13 +223,29 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
 
         var prs = new List<PullRequestStatus>();
         var ideas = new List<IdeaRow>();
+        // A repo with no flight of this node in the air is read on GitHub every QuietPasses passes, not every pass (#1503): its rows are
+        // for the pages, where a few minutes are nothing, while every node read every repo's GitHub half each pass (DE1, 2026-11-30:
+        // about 300 repo watch calls a quarter, and the account's GraphQL hour ran out at 23:54). A pass between keeps the last whole
+        // read's PRs and ideas and leaves the issue, milestone and idea rows as they are; an explicit refresh reads it.
+        (DateTimeOffset At, PullRequestStatus[] Prs, IdeaRow[] Ideas)? keptHalf = repo.GitHub is not null && onGitHub && !_runningStrict && QuietPasses > 1
+            && !flights.Any(f => f.State != FlightState.Landed)
+            && _gitHubHalf.TryGetValue(repo.Path, out var kept) && now - kept.At < Interval * QuietPasses - Interval / 2
+            ? kept
+            : null;
+        var quiet = keptHalf is not null;
+        if (keptHalf is { } half)
+        {
+            prs.AddRange(half.Prs);
+            ideas.AddRange(half.Ideas);
+        }
+        var errorsBefore = errors.Count;
         if (repo.GitHub is not null && !onGitHub)
         {
             // A clone pilot does not work in (RepoCatalog.Tracked) asks GitHub nothing, and what an earlier read kept of it goes.
             state.PutMilestones(repo.Name, []);
             state.PutIssues(repo.Name, []);
         }
-        if (repo.GitHub is not null && onGitHub)
+        if (repo.GitHub is not null && onGitHub && !quiet)
         {
             // Its Ideas milestone, as the issues are read: a read that fails leaves the node's rows of the repo as they were.
             if (await Ref("ideas", async () => await github.MilestoneIssuesAsync(repo.Path, IdeaIds.Milestone, cancellationToken)) is { } milestone)
@@ -282,6 +307,15 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
                         return Array.Empty<int>();
                     });
                 }
+            }
+            // Kept for the quiet passes only when whole: a read that failed is made again next pass, never stood in for by empty lists.
+            if (errors.Count == errorsBefore)
+            {
+                _gitHubHalf[repo.Path] = (now, [.. prs], [.. ideas]);
+            }
+            else
+            {
+                _gitHubHalf.TryRemove(repo.Path, out _);
             }
         }
 
