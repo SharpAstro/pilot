@@ -28,6 +28,7 @@ public static class LandingAnswers
         ($"GraphQL: This branch can't be rebased {Marker} (mergePullRequest)", Shape.Done),
         ($"HTTP 502 Bad Gateway {Marker}", Shape.Retried),
         ($"gh timed out {Marker}", Shape.Retried),
+        ($"Something went wrong while executing your query on 2026-11-30T07:40:27Z. Please include `05A6:34A7C4:4603A5F:6D44657:6B0D286A` when reporting this issue. {Marker}", Shape.Retried),
         ($"GraphQL: Base branch was modified {Marker}. Review and try the merge again.", Shape.Refused),
         ($"GraphQL: Pull request has a merge conflict {Marker}", Shape.Refused),
         ($"GraphQL: Head branch was modified {Marker}. Review and try the merge again.", Shape.Refused),

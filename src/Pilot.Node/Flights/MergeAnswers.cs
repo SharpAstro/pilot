@@ -17,7 +17,7 @@ public enum MergeAnswerKind
     Conflicts,
     /// <summary>The PR's head is not the commit the merge named ("Head branch was modified").</summary>
     HeadMoved,
-    /// <summary>GitHub 5xx or a timeout: worth asking again.</summary>
+    /// <summary>GitHub 5xx, a timeout, or GitHub's GraphQL internal error ("Something went wrong while executing your query"): worth asking again.</summary>
     Transient,
     /// <summary>GitHub's rate limit (primary or secondary): asked again once it resets, never at once and never a person's refusal.</summary>
     RateLimited,
@@ -117,7 +117,7 @@ public static class MergeAnswers
         (MergeAnswerKind.Conflicts, said => Has(said, "merge conflict") || Has(said, "has conflicts") || Has(said, "not mergeable")),
         (MergeAnswerKind.CheckExpected, said => Has(said, "Required status check") && Has(said, "is expected")),
         (MergeAnswerKind.RateLimited, GhBudget.IsRefusal),
-        (MergeAnswerKind.Transient, said => Http5xx.IsMatch(said) || Has(said, "timed out") || Has(said, "timeout") || Has(said, "time-out")),
+        (MergeAnswerKind.Transient, said => Http5xx.IsMatch(said) || Has(said, "timed out") || Has(said, "timeout") || Has(said, "time-out") || Has(said, "Something went wrong while executing your query")),
     ];
 
     // Leaving the queue when not in it (dequeuePullRequest) is the state wanted. Read only for that call: for a merge, an enqueue or

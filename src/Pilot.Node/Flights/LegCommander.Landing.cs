@@ -13,7 +13,7 @@ public enum LandKind
     Armed,
     /// <summary>The PR was behind or conflicting and the node brought it up to date; the merge is offered again.</summary>
     BroughtUpToDate,
-    /// <summary>GitHub did not answer (5xx or a timeout, after the gh layer's own retries): asked again at the next look, no card.</summary>
+    /// <summary>GitHub did not answer (GitHub 5xx, a timeout, or GitHub's GraphQL internal error, after the gh layer's own retries): asked again at the next look, no card.</summary>
     RetryLater,
     /// <summary>GitHub refused: <see cref="LandOutcome.Said"/> is its whole message.</summary>
     Refused,
