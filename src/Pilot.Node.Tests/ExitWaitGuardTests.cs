@@ -57,6 +57,11 @@ public sealed class ExitWaitGuardTests
         ProcessWaits("await p." + Wait + "(@\"a, \"\"b\"\", c\");").ToArray().ShouldBe([1]);
         ProcessWaits("await p." + Wait + "(\"\"\"a, b\"\"\", ',');").ShouldBeEmpty();
         ProcessWaits("await host." + Wait + "(pid, '\"', ct);").ShouldBeEmpty();
+        // These four differ between the fixed scan and a plain-string-only one (PIL1516:R2.1, R2.2): the old scan counted a second argument or read to the end of the source.
+        ProcessWaits("await p." + Wait + "(@\"C:\\dir\\\", ct);").ShouldBeEmpty();
+        ProcessWaits("await p." + Wait + "(\"\"\"a \" , b\"\"\");").ToArray().ShouldBe([1]);
+        ProcessWaits("await p." + Wait + "('\"');").ToArray().ShouldBe([1]);
+        ProcessWaits("await p." + Wait + "(@\"\"\"a\");").ToArray().ShouldBe([1]);
         ProcessWaits($"// await process.{Wait}(Ct);{Environment.NewLine}/// see X.{Wait}(Process)").ShouldBeEmpty();
     }
 
@@ -140,24 +145,25 @@ public sealed class ExitWaitGuardTests
             return last;
         }
 
+        // A verbatim string is read first: in @"""a" the doubled quote is an escaped quote, not the start of a raw string (PIL1516:R2.2).
+        var verbatim = open > 0 && (source[open - 1] == '@' || (open > 1 && source[open - 1] == '$' && source[open - 2] == '@'));
         var quotes = 1;
         while (open + quotes < source.Length && source[open + quotes] == '"')
         {
             quotes++;
         }
 
-        if (quotes >= 3)
+        if (!verbatim && quotes >= 3)
         {
             var end = source.IndexOf(new string('"', quotes), open + quotes, StringComparison.Ordinal);
             return end < 0 ? last : end + quotes - 1;
         }
 
-        if (quotes == 2)
+        if (!verbatim && quotes == 2)
         {
             return open + 1; // an empty string
         }
 
-        var verbatim = open > 0 && (source[open - 1] == '@' || (open > 1 && source[open - 1] == '$' && source[open - 2] == '@'));
         for (var i = open + 1; i < source.Length; i++)
         {
             if (source[i] == '\\' && !verbatim)
