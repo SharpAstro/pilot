@@ -1146,9 +1146,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         // whole suite is refused above), so the repo-wide guards never ran before it pushed: on DE1 on 2026-12-01 #1534's fixer pushed
         // two 30 s waits that WaitBudgetTests, an Invariant guard, refused in CI, a red round the run could have caught in seconds.
         // Its filtered dotnet test runs take the guards as a leg's check does.
+        var widened = false;
         if (owner is { Role: SessionRole.Fixer })
         {
+            var asked = line;
             line = InvariantChecks.With(line);
+            widened = !string.Equals(asked, line, StringComparison.Ordinal);
         }
 
         // A session that replaced another of its name and role takes up the predecessor's queued job of the same command in the
@@ -1215,7 +1218,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
         state.PutJob(job);
         _signals.Writer.TryWrite(new HandedOver(job));
-        return state.Complete(command, null, made: jobId);
+        // Said on the result, so a guard failing in the run is not read as a stray failure: the fixer asked for a narrower line.
+        return state.Complete(command, null, way: widened ? "with the repo's Invariant guards (Category=Invariant), as a leg's check runs them" : null, made: jobId);
     }
 
     /// <summary>How many GUI jobs may run at once on this node (setting gui-slots); 0 turns the lane off. Live.</summary>

@@ -62,8 +62,12 @@ public sealed class WholeSuiteJobTests : IDisposable
         });
         const string filtered = "dotnet test Pilot.Node.Tests -c Release --filter FullyQualifiedName~McpTests";
 
-        _jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/f1x2e3r4", Who = "de1-fix-pilot-1534", Args = [_root, "0", filtered] }).Ok.ShouldBeTrue();
-        Run(filtered).Ok.ShouldBeTrue();
+        var fixerResult = _jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/f1x2e3r4", Who = "de1-fix-pilot-1534", Args = [_root, "0", filtered] });
+        fixerResult.Ok.ShouldBeTrue();
+        fixerResult.Way.ShouldNotBeNull().ShouldContain("Invariant");
+        var workerResult = Run(filtered);
+        workerResult.Ok.ShouldBeTrue();
+        workerResult.Way.ShouldBeNull();
 
         var jobs = _state.Jobs();
         jobs.Single(j => j.Owner == "f1x2e3r4").Command.ShouldBe(InvariantChecks.With(filtered));
