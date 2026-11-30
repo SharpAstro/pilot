@@ -258,7 +258,7 @@ public sealed partial class PrReviews
     /// review's, so only this merged-or-closed read closes it here, never <see cref="CloseCardsPastHead"/>; without it the node's own
     /// press of Review (#1311) would read GitHub on every look for a PR that is gone.
     /// </summary>
-    private static readonly string[] PrActingCardKinds = [.. ReviewCardKinds, MergeKind, QueueRefusedKind, FixEndedKind, PushedUnreviewedKind];
+    private static readonly string[] PrActingCardKinds = [.. ReviewCardKinds, MergeKind, QueueRefusedKind, FixEndedKind, FixerWorkHeldKind, PushedUnreviewedKind];
 
     /// <summary>
     /// Reads GitHub once per PR with a card of theirs open. A PR read as MERGED or CLOSED closes those cards, naming the state, and ends

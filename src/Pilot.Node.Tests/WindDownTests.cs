@@ -143,6 +143,17 @@ public sealed class WindDownTests : IDisposable
     }
 
     [Fact]
+    public async Task ASessionTheNodeEndedWithThePrRoundEndedReasonIsWoundDownAsALandIs()
+    {
+        var flight = await ReviewedFlightAsync();
+        _ledger.Stopped(["rev11111"], SessionEndReasons.PrRoundEnded, "pr reviews");
+        var entry = _ledger.Find(["rev11111"]).ShouldNotBeNull();
+
+        entry.EndReason.ShouldBe(SessionEndReasons.PrRoundEnded);
+        WindDown.Why(_state, entry, Row("rev11111", "du1-pil542-review", SessionRole.Reviewer, flight.Code, SessionState.Ended)).ShouldBe(SessionEndReasons.PrRoundEnded);
+    }
+
+    [Fact]
     public async Task NoLaterNudgeOrCompactionResumesASessionOfALandedFlight()
     {
         var flight = await ReviewedFlightAsync();
