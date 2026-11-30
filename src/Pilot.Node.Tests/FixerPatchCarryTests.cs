@@ -126,7 +126,9 @@ public sealed class FixerPatchCarryTests : PrFixTestsBase
         movedCard.Detail.ShouldContain("could not be removed");
         movedCard.Summary.ShouldNotBeNull().ShouldContain("could not be removed");
 
-        // The work is still in the folder, so the hold rings about it, once, across further sweeps.
+        // The work is still in the folder, so the hold rings about it, once, across further sweeps. git removes folders again from here
+        // (the review of the new head takes down its own worktree).
+        _testGit.Intercept = null;
         (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
         Row.Head.ShouldBe(moved);
         (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, ["approve", AnswersOf(Row) + "Fine."])).Error.ShouldBeNull();
