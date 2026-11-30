@@ -114,7 +114,8 @@ public sealed class FixerPatchCarryTests : PrFixTestsBase
         RealGit();
         // git refuses the removal (not as a held file, so no retry wait): the patch is already written by then.
         _testGit.Intercept = (args, _) => args is ["worktree", "remove", ..] ? new GitRun(1, "", "fatal: refusing to remove for the test") : null;
-        var (reviewed, moved) = await HeadMovesUnderTheFixerAsync();
+        // Only an uncommitted file is left, so the hold has nothing to push and rings.
+        var (reviewed, moved) = await HeadMovesUnderTheFixerAsync(commit: false);
 
         Directory.Exists(FixWorktree).ShouldBeTrue();
         var patch = Directory.GetFiles(PatchesFolder, "*.patch").ShouldHaveSingleItem();
