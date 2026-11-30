@@ -55,11 +55,14 @@ namespace Pilot.Commands;
 /// <param name="parentIsMcp">Whether this process's parent is a <c>pilot mcp</c> (default: <see cref="McpParent.IsPilotMcp()"/>); a server whose parent is one counts as a hand-over child too.</param>
 /// <param name="notices">Whether this server can push notices to its client (stdio can; the HTTP endpoint has no stream back), so initialize advertises list-changed and subscribe only then.</param>
 /// <param name="sessionId">The Claude session the calls come from, where the host knows it (the node's HTTP endpoint, #1385); null reads <c>CLAUDE_CODE_SESSION_ID</c> from the environment, as a stdio server started by that session has it.</param>
+/// <param name="drainWait">How long a swap passes on the replies the old child still owes before it disposes it (default 3 s); a test shortens it.</param>
 internal sealed partial class McpServer(string cwd, string? node, string? socket,
     Func<CancellationToken, Task<string?>>? installed = null, TimeSpan? watch = null, TextWriter? log = null,
-    Func<string[], McpChild>? startChild = null, bool handedOver = false, Func<bool>? parentIsMcp = null, string? sessionId = null, bool notices = true, TimeSpan? nodeWait = null, TimeProvider? time = null)
+    Func<string[], McpChild>? startChild = null, bool handedOver = false, Func<bool>? parentIsMcp = null, string? sessionId = null, bool notices = true, TimeSpan? nodeWait = null, TimeProvider? time = null, TimeSpan? drainWait = null)
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
+
+    private readonly TimeSpan _drainWait = drainWait ?? DrainWait;
 
     /// <summary>How long a tool call or a resource read waits for a node that refuses the connect (it is restarting): <see cref="NodeWait"/>'s budget, which a test shortens.</summary>
     private readonly NodeWait _nodeWait = new(nodeWait ?? NodeWait.DefaultBudget);
@@ -107,8 +110,10 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
     /// <summary>
     /// How long a reply the current child owes holds a swap back. A swap waits until the child owes none, as a call it is still
     /// running would otherwise outlast <see cref="DrainWait"/> and be dropped with the child; past this it swaps all the same, so one
-    /// call that never answers cannot keep a session on an old binary for good. Eight hours is the longest a tool call may ask for
-    /// (<c>run</c>'s cap; <c>session wait --timeout 2h</c> is shorter), so no call a person can ask for outlives it.
+    /// call that never answers cannot keep a session on an old binary for good. Eight hours is a backstop, not a bound on what a
+    /// call may ask for: <c>session wait --timeout</c> takes any duration, so one longer than this is still dropped at the swap
+    /// after eight hours, as every call was before the swap waited at all. (<c>run</c>'s own <c>--timeout</c> bounds the node job,
+    /// not the call, which returns once the job is handed over.)
     /// </summary>
     private static readonly TimeSpan OwedLimit = TimeSpan.FromHours(8);
 
@@ -314,7 +319,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
     private async Task DrainAsync(Link old, TextWriter output, CancellationToken cancellationToken)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        limit.CancelAfter(DrainWait);
+        limit.CancelAfter(_drainWait);
         try
         {
             while (old.Pending.Count > 0 && await old.Reading.WaitAsync(limit.Token) is { } line)

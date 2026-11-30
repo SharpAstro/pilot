@@ -511,7 +511,7 @@ public sealed class McpTests : IAsyncLifetime
         var input = new FedReader();
         var output = new LineWriter();
         var server = new McpServer(_node.Folder, node: null, socket: _node.SocketPath,
-            installed: _ => Task.FromResult<string?>(Volatile.Read(ref version)), watch: TimeSpan.FromMilliseconds(20), log: new StringWriter(), startChild: Start, time: clock);
+            installed: _ => Task.FromResult<string?>(Volatile.Read(ref version)), watch: TimeSpan.FromMilliseconds(20), log: new StringWriter(), startChild: Start, time: clock, drainWait: TimeSpan.FromMilliseconds(50));
         var running = server.RunAsync(input, output, Ct);
 
         input.Feed(Initialize);
@@ -534,8 +534,55 @@ public sealed class McpTests : IAsyncLifetime
         // Past it, the call no longer holds the swap back.
         clock.Advance(TimeSpan.FromMinutes(2));
         (await output.NextAsync()).GetProperty("method").GetString().ShouldBe("notifications/tools/list_changed");
-        await held.WasDisposed.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await held.WasDisposed.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         later.Started.ShouldBe(1);
+
+        input.Dispose();
+        await running.WaitAsync(TimeSpan.FromSeconds(25), Ct);
+    }
+
+    /// <summary>
+    /// A stale call beside a fresh one does not let a swap drop the fresh one: the freshest owed call decides, so the swap waits
+    /// for it even though the stale one is past the owed limit.
+    /// </summary>
+    [Fact]
+    public async Task AStaleUnansweredCallDoesNotLetASwapDropAFreshOneStillOwed()
+    {
+        var held = new HeldChild();
+        var later = new TrackedChildren(_node.Folder, _node.SocketPath);
+        var clock = new MovableClock();
+        var starts = 0;
+        McpChild Start(string[] args) => Interlocked.Increment(ref starts) == 1 ? held.Start(args) : later.Start(args);
+        var version = McpServer.Running;
+        var input = new FedReader();
+        var output = new LineWriter();
+        var server = new McpServer(_node.Folder, node: null, socket: _node.SocketPath,
+            installed: _ => Task.FromResult<string?>(Volatile.Read(ref version)), watch: TimeSpan.FromMilliseconds(20), log: new StringWriter(), startChild: Start, time: clock, drainWait: TimeSpan.FromMilliseconds(50));
+        var running = server.RunAsync(input, output, Ct);
+
+        input.Feed(Initialize);
+        (await output.NextAsync()).GetProperty("id").GetInt32().ShouldBe(1);
+        Volatile.Write(ref version, "91.0.0");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("\"initialize\"");
+        held.FromChild.Feed("""{"jsonrpc":"2.0","id":1,"result":{}}""");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("notifications/initialized");
+        (await output.NextAsync()).GetProperty("method").GetString().ShouldBe("notifications/tools/list_changed");
+
+        // A stale call (id 20, never answered) and a fresh one (id 21) are owed: the freshest decides, so nothing swaps until 21 is answered.
+        input.Feed("""{"jsonrpc":"2.0","id":20,"method":"ping"}""");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("\"id\":20");
+        clock.Advance(TimeSpan.FromHours(9));
+        input.Feed("""{"jsonrpc":"2.0","id":21,"method":"ping"}""");
+        (await held.ToChild.ReadLineAsync(Ct)).ShouldNotBeNull().ShouldContain("\"id\":21");
+        Volatile.Write(ref version, "92.0.0");
+        await Task.Delay(300, Ct);
+        (Volatile.Read(ref starts), held.Disposed).ShouldBe((1, false));
+
+        // Once the fresh one is answered only the stale one is owed, and the swap goes ahead.
+        held.FromChild.Feed("""{"jsonrpc":"2.0","id":21,"result":{}}""");
+        (await output.NextAsync()).GetProperty("id").GetInt32().ShouldBe(21);
+        (await output.NextAsync()).GetProperty("method").GetString().ShouldBe("notifications/tools/list_changed");
+        await held.WasDisposed.WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
         input.Dispose();
         await running.WaitAsync(TimeSpan.FromSeconds(25), Ct);
@@ -583,7 +630,7 @@ public sealed class McpTests : IAsyncLifetime
         (await output.NextAsync()).GetProperty("id").GetInt32().ShouldBe(20);
         (await output.NextAsync()).GetProperty("method").GetString().ShouldBe("notifications/tools/list_changed");
         later.Started.ShouldBe(1);
-        await held.WasDisposed.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await held.WasDisposed.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         input.Feed("""{"jsonrpc":"2.0","id":21,"method":"ping"}""");
         (await output.NextAsync()).GetProperty("id").GetInt32().ShouldBe(21);
 
