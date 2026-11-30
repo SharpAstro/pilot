@@ -41,8 +41,7 @@ public sealed partial class ShellScript : IDisposable
         var script = Path.Combine(Path.GetTempPath(), $"pilot-{Guid.NewGuid():N}.ps1");
         // An Idle shell puts itself to idle before it runs the line, so what the line starts inherits the class: a process started by the node
         // cannot be given one at creation (ContainedProcess.Start takes no class, and its Background would raise an Idle shell to below normal).
-        var idle = priority == JobPriority.Idle ? "(Get-Process -Id $PID).PriorityClass = 'Idle'
-" : "";
+        var idle = priority == JobPriority.Idle ? "(Get-Process -Id $PID).PriorityClass = 'Idle'\n" : "";
         File.WriteAllText(script, idle + Body(Prepared(command)), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         var start = new ProcessStartInfo("pwsh") { WorkingDirectory = cwd };
         foreach (var arg in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script })
