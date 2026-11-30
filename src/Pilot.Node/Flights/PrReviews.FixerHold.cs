@@ -207,6 +207,9 @@ public sealed partial class PrReviews
         }
         if (found is not { } work)
         {
+            // Nothing past the PR's head any more (pushed, cleaned or removed): the work-held card is settled before ForgetLeftWorktree drops its id,
+            // so the same-hold path can never reopen it (pilot #1514). Closed by kind and subject, which also covers a card raised before FixHeldCard.
+            state.CloseCardsAbout(subject, "the fix worktree holds nothing past the PR's head (its work was pushed or removed)", FixerWorkHeldKind);
             ForgetLeftWorktree(review);
             return null;
         }

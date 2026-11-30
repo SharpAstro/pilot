@@ -27,7 +27,7 @@ public sealed class PrReviewCardsTests : PrFixTestsBase
         };
     }
 
-    private static readonly string[] PrActing = [PrReviews.MergeKind, PrReviews.FixEndedKind, PrReviews.QueueRefusedKind];
+    private static readonly string[] PrActing = [PrReviews.MergeKind, PrReviews.FixEndedKind, PrReviews.QueueRefusedKind, PrReviews.FixerWorkHeldKind, PrReviews.FixHeadMovedKind];
 
     private void RaisePrActingCards()
     {

@@ -83,7 +83,7 @@ public sealed partial class PrReviews
                 await FollowUpAsync(pr, review, read, cancellationToken);
             }
             // A card offering a push or a second fixer is of no use once the PR landed: closed, the follow-up's one Handled line stays the only word (pilot #1488).
-            state.CloseCardsAbout(subject, $"{review.Repo}#{review.Number} is {read.State.ToLowerInvariant()}", FixEndedKind, FixerWorkHeldKind);
+            ClosePrActingCardsOfGonePr(review, subject, read.State);
             await EndFixerAsync(review, cancellationToken);
             return;
         }

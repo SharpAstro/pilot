@@ -9,7 +9,7 @@ namespace Pilot.Node.Tests;
 /// Once a PR landed, nothing about its fixer offers a push or a second fixer (pilot #1488; pilot#1487, where a fixer ended three seconds before the
 /// merge and rang 'ended without a push' for a commit that could never be pushed). The follow-up's one Handled line is the only word left.
 /// </summary>
-public sealed class PrFixMergedTests : PrFixTestsBase
+public sealed class FixerHoldMergedTests : PrFixTestsBase
 {
     private string Origin => Path.Combine(_root, "github", "widget.git");
 
@@ -39,7 +39,7 @@ public sealed class PrFixMergedTests : PrFixTestsBase
     private IEnumerable<CardRow> Cards(string kind) => _state.Cards().Where(c => c.Kind == kind);
 
     [Fact]
-    [Trait("Category", "Slow")]
+    [Trait("Category", "Slow")] // real git: the fixer's worktree commits past the PR head, which the follow-up PR pushes
     public async Task ASweepThatReadsThePrMergedClosesItsFixEndedAndHeldCardsAndLeavesOnlyTheFollowUpLine()
     {
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
@@ -61,8 +61,55 @@ public sealed class PrFixMergedTests : PrFixTestsBase
         _state.Cards().Where(c => !before.Contains(c.Id) && c.Subject == subject).ShouldHaveSingleItem().Kind.ShouldBe(PrReviews.FixFollowUpKind);
     }
 
+    private static readonly string[] PrActingKinds =
+        [PrReviews.MergeKind, PrReviews.QueueRefusedKind, PrReviews.FixEndedKind, PrReviews.FixerWorkHeldKind, PrReviews.FixHeadMovedKind, PrReviews.PushedUnreviewedKind];
+
+    private void RaisePrActingCardsOfSeven()
+    {
+        var subject = Verbs.PrTarget("acme/widget", 7);
+        foreach (var kind in PrActingKinds)
+        {
+            _state.RaiseCard(CardBin.ForYou, kind, subject, $"{kind} on acme/widget#7", "detail");
+        }
+    }
+
     [Fact]
-    [Trait("Category", "Slow")]
+    public async Task AnOpenPrWhoseRowNamesAFixerKeepsEveryPrActingCardOpen()
+    {
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        RaisePrActingCardsOfSeven();
+
+        await _reviews.SweepAsync(Ct);
+
+        _reviews.Of(PrRef.Parse("acme/widget#7")!).ShouldNotBeNull().Fixer.ShouldNotBeNull();
+        foreach (var kind in PrActingKinds)
+        {
+            Cards(kind).ShouldHaveSingleItem().State.ShouldBe(CardState.Open);
+        }
+    }
+
+    [Fact]
+    public async Task AMergedPrWhoseFixerWorktreeWillNotGoStillHasEveryPrActingCardClosedNamingMerged()
+    {
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        RaisePrActingCardsOfSeven();
+        _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { State = "MERGED" };
+        // The worktree removal is refused, so EndFixerAsync keeps the Fixer on the row and the sweep's Fixer: null filter would skip the PR.
+        _testGit.Intercept = (args, _) => args is ["worktree", "remove", ..] ? new GitRun(128, "", "fatal: cannot remove: in use") : null;
+
+        await _reviews.SweepAsync(Ct);
+
+        _reviews.Of(PrRef.Parse("acme/widget#7")!).ShouldNotBeNull().Fixer.ShouldNotBeNull();
+        foreach (var kind in PrActingKinds)
+        {
+            var card = Cards(kind).ShouldHaveSingleItem();
+            card.State.ShouldBe(CardState.Closed);
+            card.Outcome.ShouldNotBeNull().ShouldContain("is merged");
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // real git: the fixer's commit in its worktree, pushed to the fake origin as the follow-up PR
     public async Task AFixerThatEndsWithACommitWhileTheFirstReadSaysOpenAndTheReReadSaysMergedRingsNoFixEndedCardAndFollowsUp()
     {
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
