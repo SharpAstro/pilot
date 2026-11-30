@@ -45,18 +45,14 @@ public sealed class ExitWaitGuardTests
     [Fact]
     public void TheScanFindsAProcessWaitAndLeavesThePidOverloadAndTheHelperAlone()
     {
-        ProcessWaits($"await process.{Wait}(Ct);
-await p.{Wait}();").ToArray().ShouldBe([1, 2]);
-        ProcessWaits($"await child
-    .{Wait}(
-        cts.Token);").ToArray().ShouldBe([2]);
+        ProcessWaits($"await process.{Wait}(Ct);{Environment.NewLine}await p.{Wait}();").ToArray().ShouldBe([1, 2]);
+        ProcessWaits($"await child{Environment.NewLine}    .{Wait}({Environment.NewLine}        cts.Token);").ToArray().ShouldBe([2]);
         ProcessWaits($"await process.{Wait}(Foo(a, b));").ToArray().ShouldBe([1]);
         ProcessWaits($"await host.{Wait}(pid, EntryCheck, cancellationToken);").ShouldBeEmpty();
         ProcessWaits($"return inner.{Wait}(pid, max, cancellationToken);").ShouldBeEmpty();
         ProcessWaits($"public Task<WatchdogExit?> {Wait}(int pid, TimeSpan max, CancellationToken cancellationToken)").ShouldBeEmpty();
         ProcessWaits($"await Flights.ProcessContainment.{Wait}(process, max, TimeProvider.System, token);").ShouldBeEmpty();
-        ProcessWaits($"// await process.{Wait}(Ct);
-/// <see cref=\"X.{Wait}(Process)\"/>").ShouldBeEmpty();
+        ProcessWaits($"// await process.{Wait}(Ct);{Environment.NewLine}/// see X.{Wait}(Process)").ShouldBeEmpty();
     }
 
     /// <summary>The 1-based lines of every <c>.WaitForExitAsync(</c> in <paramref name="source"/> that is shaped like a Process wait (no argument or one) and not in a comment.</summary>
