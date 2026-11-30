@@ -390,6 +390,33 @@ public sealed class MaintenanceGitTests : IDisposable
             var watch = Stopwatch.StartNew();
             var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
             MaintenanceResult? result = null;
+            // Diagnostic (#1511): 12 s in, if the step is still running, name every live git process with its age and CPU, so a run over says whether git itself had not exited.
+            var snapshot = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(12), stop.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                foreach (var git in Process.GetProcessesByName("git"))
+                {
+                    try
+                    {
+                        log.Enqueue($"  at {watch.Elapsed.TotalSeconds:0.0} s git pid {git.Id}: started {(DateTime.Now - git.StartTime).TotalSeconds:0.0} s ago, cpu {git.TotalProcessorTime.TotalMilliseconds:0} ms, exited {git.HasExited}");
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+                    {
+                        // Gone while looking.
+                    }
+                    finally
+                    {
+                        git.Dispose();
+                    }
+                }
+            }, CancellationToken.None);
             try
             {
                 // The real runner, timed per command, so a run over names the command it was in.
@@ -419,6 +446,7 @@ public sealed class MaintenanceGitTests : IDisposable
             {
                 await stop.CancelAsync();
                 await starter.WaitAsync(roundBudget, CancellationToken.None);
+                await snapshot;
             }
 
             result.ShouldNotBeNull($"round {round}: the git step did not finish within {roundBudget.TotalSeconds:0} s ({Volatile.Read(ref starts)} concurrent children had run, {watch.Elapsed.TotalSeconds:0.0} s):{Environment.NewLine}{string.Join(Environment.NewLine, log)}");
