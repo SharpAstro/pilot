@@ -255,6 +255,37 @@ public sealed class SessionLedgerTests : IDisposable
         text.ShouldContain("start: -  end: -  ended: -");
     }
 
+    /// <summary>
+    /// Without --all, pilot sessions lists the live sessions and those ended in the last day, and counts the rest: DE1's whole
+    /// list (3,377 rows, 765k characters on 2026-11-30) was more than an mcp result may carry, so its live ones could not be read.
+    /// </summary>
+    [Fact]
+    public void PilotSessionsListsTheLiveAndRecentlyEndedAndCountsTheRestUnlessAll()
+    {
+        var now = Start.AddDays(3);
+        var live = new SessionRow
+        {
+            Id = "a1b2c3d4", SessionId = AgentRows.SessionA, Name = "live", Kind = SessionKind.Background, Cwd = "/r", Role = SessionRole.Worker,
+            ContextTokens = 0, ContextWindow = 1, State = SessionState.Idle, SpendWeighted = 0, StartedAt = Start,
+        };
+        var recent = live with { Id = "b2c3d4e5", Name = "recent", State = SessionState.Ended, EndedAt = now.AddHours(-23) };
+        var old = live with { Id = "c3d4e5f6", Name = "old", State = SessionState.Ended, EndedAt = now.AddHours(-25) };
+        var older = old with { Id = "d4e5f6a7", Name = "older", EndedAt = now.AddDays(-2) };
+
+        var text = PilotCommand.Sessions([live, recent, old, older], null, all: false, now);
+
+        text.ShouldContain("a1b2c3d4  live  ");
+        text.ShouldContain("b2c3d4e5  recent  ");
+        text.ShouldNotContain("  old  ");
+        text.ShouldNotContain("  older  ");
+        text.ShouldEndWith("2 sessions ended before 2026-11-02 10:00Z not shown: pilot sessions --all\n");
+
+        var every = PilotCommand.Sessions([live, recent, old, older], null, all: true, now);
+        every.ShouldBe(PilotCommand.Sessions([live, recent, old, older]));
+        PilotCommand.Sessions([old], null, all: false, now).ShouldStartWith("No session live or ended in the last 24 hours.\n");
+        PilotCommand.Sessions([live], null, all: false, now).ShouldNotContain("not shown");
+    }
+
     // #1365: Find is indexed; it must answer as the linear scan did.
 
     private static SessionLedgerEntry? Linear(SessionLedgerEntry[] entries, string[] ids)

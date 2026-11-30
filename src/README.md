@@ -923,7 +923,7 @@ The cache is read every three minutes once something has asked (a node nobody as
 ```bash
 pilot status [--all]                           # flights in the air, their legs and artifacts, and the live sessions; --all adds landed ones
 pilot status --output-format markdown          # the same as Markdown (see Output formats)
-pilot sessions
+pilot sessions [--all]                         # the live sessions and those ended in the last 24 hours, then a count of the rest; --all lists every one
 pilot session wait <session> [--until blocked|idle|ended] [--timeout <span>]   # holds on the node's event stream until the session is blocked (waiting, or idle after an API error) or idle, then prints its state and last words; replaces polling `pilot sessions`
 # Ended always ends the wait, and a resumed copy is followed. The default timeout is 10m (30s, 10m, 2h); at it the command exits 4 and names the state it last saw.
 pilot repos [--all] [--refresh] [--output-format markdown]   # each tracked repo: branch, worktrees (flight, diff stat) and open PRs; --all adds untracked ones
@@ -1955,9 +1955,11 @@ the node and the merge guard.
 
 The optional **User skills** check (`setup node user-skills`) says whether the Claude Code skills the node carries are
 current in the profile's `skills` folder (`~/.claude/skills`, or under `CLAUDE_CONFIG_DIR`). They live in
-`src/Pilot.Node/UserSkills/<name>/`, embedded in the binary (`UserSkills`), today one: `merge-queue`, which reads a PR's place
-in a GitHub merge queue (something `gh pr view --json` cannot see) and says what to do around the merge guard. `pilot-node
-setup` installs them, and so does every node start, so a release that changes a skill reaches the machine with its update.
+`src/Pilot.Node/UserSkills/<name>/`, embedded in the binary (`UserSkills`), today two: `merge-queue`, which reads a PR's place
+in a GitHub merge queue (something `gh pr view --json` cannot see) and says what to do around the merge guard, and
+`flight-watch`, the person's own sweep of the node (run as `/loop /flight-watch`): unblock what is stuck, clear stale cards,
+and fix the flight system by hand PR when it is the cause. `pilot-node setup` installs them,
+and so does every node start, so a release that changes a skill reaches the machine with its update.
 Each folder pilot writes carries `.pilot-installed`, the hash of what it wrote: a folder without it is someone else's, and
 one whose files no longer match it was changed by hand; both are kept and named by the check, never overwritten. The
 setting **user-skills** (`set node user-skills on|off`, on by default) turns it off, which also takes out the skills pilot

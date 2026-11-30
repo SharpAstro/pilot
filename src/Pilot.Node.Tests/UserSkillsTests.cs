@@ -116,6 +116,23 @@ public sealed class UserSkillsTests : IDisposable
     }
 
     /// <summary>
+    /// The person's own sweep of the node (the flight watch of 2026-11-30), carried beside merge-queue. It says to run as a
+    /// self-paced loop: a goal-style Stop hook would keep a watch with nothing to do busy on the account the flights fly on.
+    /// </summary>
+    [Fact]
+    public void TheBinaryCarriesTheFlightWatchSkillAsALoop()
+    {
+        var skill = UserSkills.Carried().Single(s => s.Name == "flight-watch");
+
+        skill.Files.Keys.ShouldBe(["SKILL.md"]);
+        var text = Encoding.UTF8.GetString(skill.Files["SKILL.md"]);
+        text.ShouldStartWith("---\nname: flight-watch\n");
+        text.ShouldContain("/loop /flight-watch");
+        skill.Files.Values.ShouldAllBe(bytes => !bytes.Contains((byte)'\r'));
+        UserSkills.Carried().Select(s => s.Name).ShouldBe(["flight-watch", "merge-queue"]);
+    }
+
+    /// <summary>
     /// Every carried skill's description is one double-quoted YAML scalar read to its end: unquoted, a ' #' starts a comment,
     /// and Claude Code cut merge-queue's at 'Use when the user asks "is' (the review of #849), losing the triggers it exists for.
     /// </summary>

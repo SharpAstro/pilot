@@ -244,6 +244,28 @@ public static partial class PilotCommand
         }
         return text.Length == 0 ? "No sessions.\n" : text.ToString();
     }
+
+    /// <summary>How long an ended session stays in <c>pilot sessions</c> without <c>--all</c>.</summary>
+    internal static readonly TimeSpan RecentSessions = TimeSpan.FromHours(24);
+
+    /// <summary>
+    /// What <c>pilot sessions</c> lists: every session with <paramref name="all"/>, else the live ones and those ended within
+    /// <see cref="RecentSessions"/> of <paramref name="now"/>, with a last line counting the rest. A node keeps every session it
+    /// ever had, and on DE1 (2026-11-30) the whole list was 3,377 rows, 765k characters: more than an mcp result may carry, so
+    /// the live ones a watch asks for could not be read at all.
+    /// </summary>
+    internal static string Sessions(IReadOnlyList<SessionRow> rows, string? machine, bool all, DateTimeOffset now)
+    {
+        if (all)
+        {
+            return Sessions(rows, machine);
+        }
+        var since = now - RecentSessions;
+        var shown = rows.Where(r => r.State != SessionState.Ended || r.EndedAt is not { } ended || ended >= since).ToList();
+        var older = rows.Count - shown.Count;
+        var text = shown.Count == 0 && older > 0 ? "No session live or ended in the last 24 hours.\n" : Sessions(shown, machine);
+        return older == 0 ? text : text + $"{older.ToString("N0", CultureInfo.InvariantCulture)} session{(older == 1 ? "" : "s")} ended before {since.ToUniversalTime().ToString("yyyy-MM-dd HH:mm'Z'", CultureInfo.InvariantCulture)} not shown: pilot sessions --all\n";
+    }
     private sealed partial class BuildContext
     {
         /// <summary>Makes the status, attachments and sessions: what the node holds, read.</summary>
@@ -337,9 +359,10 @@ public static partial class PilotCommand
                 await output.WriteAsync(AttachmentCopies.List(copies, await AttachmentCopies.ResolveAsync(copies, client, dataFolder, ct), client, dataFolder, owner));
                 return 0;
             });
-            var sessions = Action(new Command("sessions", "Every Claude session on the machine"), async (_, client, ct) =>
+            var allSessions = new Option<bool>("--all") { Description = "Every session the node ever had, not only the live ones and those ended in the last 24 hours" };
+            var sessions = Action(new Command("sessions", "The Claude sessions on the machine: the live ones and those ended in the last 24 hours; --all lists every one") { Options = { allSessions } }, async (parseResult, client, ct) =>
             {
-                await output.WriteAsync(Sessions(await client.GetSessionsAsync(ct), await MachineAsync(client, ct)));
+                await output.WriteAsync(Sessions(await client.GetSessionsAsync(ct), await MachineAsync(client, ct), parseResult.GetValue(allSessions), DateTimeOffset.UtcNow));
                 return 0;
             });
 
