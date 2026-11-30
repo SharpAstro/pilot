@@ -265,9 +265,66 @@ public sealed partial class GhCli
         {
             return null;
         }
-        var (runsExit, runs, _) = await GhAsync(["api", RestCheckRunsEndpoint(sha)], repoPath, cancellationToken);
-        var (statusExit, status, _) = await GhAsync(["api", RestCommitStatusEndpoint(sha)], repoPath, cancellationToken);
+        var (runsExit, runs) = await ReadRestPagesAsync(RestCheckRunsEndpoint(sha), "check_runs", repoPath, cancellationToken);
+        var (statusExit, status) = await ReadRestPagesAsync(RestCommitStatusEndpoint(sha), "statuses", repoPath, cancellationToken);
         // Half an answer would read a red check as green: both or none.
         return runsExit == 0 && statusExit == 0 && ParseRestChecks(runs, status) is { Length: > 0 } json ? json : null;
+    }
+
+    /// <summary>The most pages of 100 a check list is read over (1000 entries); a head with more stays cut short, which reads as no answer.</summary>
+    internal const int RestMaxPages = 10;
+
+    /// <summary>
+    /// A REST list answered as <c>{"total_count":N,"&lt;key&gt;":[...]}</c> read page by page (<c>&amp;page=2</c> and on) until its entries reach
+    /// <c>total_count</c>, an empty page ends it, or <see cref="RestMaxPages"/> is read, and returned as one such object, so a head with more
+    /// than 100 check runs (or commit statuses) reads whole. A page that fails or is no JSON fails the read; a list still short at the cap
+    /// keeps its <c>total_count</c> above its entries, which <see cref="ParseRestChecks"/> reads as no answer.
+    /// </summary>
+    private async Task<(int Exit, string Output)> ReadRestPagesAsync(string endpoint, string key, string repoPath, CancellationToken cancellationToken)
+    {
+        var (exit, first, _) = await GhAsync(["api", endpoint], repoPath, cancellationToken);
+        if (exit != 0)
+        {
+            return (exit, first);
+        }
+        var entries = new List<string>();
+        var total = 0;
+        var page = first;
+        try
+        {
+            for (var number = 1; ; number++)
+            {
+                using (var doc = JsonDocument.Parse(page))
+                {
+                    var root = doc.RootElement;
+                    total = root.TryGetProperty("total_count", out var count) && count.TryGetInt32(out var n) ? n : 0;
+                    var before = entries.Count;
+                    if (root.TryGetProperty(key, out var listed) && listed.ValueKind == JsonValueKind.Array)
+                    {
+                        entries.AddRange(listed.EnumerateArray().Select(e => e.GetRawText()));
+                    }
+                    if (number == 1 && total <= entries.Count)
+                    {
+                        // The whole list fits its page: as GitHub said it.
+                        return (0, first);
+                    }
+                    if (entries.Count == before || entries.Count >= total || number >= RestMaxPages)
+                    {
+                        break;
+                    }
+                }
+                var (nextExit, next, _) = await GhAsync(["api", $"{endpoint}&page={(number + 1).ToString(CultureInfo.InvariantCulture)}"], repoPath, cancellationToken);
+                if (nextExit != 0)
+                {
+                    return (nextExit, next);
+                }
+                page = next;
+            }
+        }
+        catch (JsonException)
+        {
+            return (0, first);
+        }
+        return (0, $"{{\"total_count\":{total.ToString(CultureInfo.InvariantCulture)},\"{key}\":[{string.Join(',', entries)}]}}");
     }
 }

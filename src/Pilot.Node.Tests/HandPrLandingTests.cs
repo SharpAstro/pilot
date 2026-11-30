@@ -274,7 +274,10 @@ public sealed class HandPrLandingTests : PrReviewTestsBase
         await Verdict();
         await _reviews.SweepAsync(Ct);
 
-        Row("acme/widget", 7).QueueNote.ShouldNotBeNull().ShouldContain(Z(reset));
+        // The wait is told by its reset; whatever the note's wording, it never says the base has no queue (PrReviews.Queue's "has no merge queue").
+        var waiting = Row("acme/widget", 7).QueueNote.ShouldNotBeNull();
+        waiting.ShouldContain(Z(reset));
+        waiting.ShouldNotContain("no merge queue");
         _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.MergeKind);
         _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.QueueRefusedKind);
 

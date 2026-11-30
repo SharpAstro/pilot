@@ -94,7 +94,10 @@ public sealed partial class GhCli
         }
     }
 
-    // What GraphQL last said of whether a base has a merge queue, per repo folder and base.
+    // The base branch of a PR as REST read it, per repo folder and number.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _prBases = new(StringComparer.OrdinalIgnoreCase);
+
+    // What GraphQL (or, while it is refused, the base's rules over REST) last said of whether a base has a merge queue, per repo folder and base.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _queueBases = new(StringComparer.OrdinalIgnoreCase);
 
     // The PR's node id when its base has a merge queue, else null. With GraphQL refused: the kept answer for the repo and base, else
@@ -127,27 +130,42 @@ public sealed partial class GhCli
     /// </summary>
     private async Task<bool?> QueuedWhileRefusedAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
-        var (prExit, pr, _) = await GhAsync(["api", RestPullRequestEndpoint(number)], repoPath, cancellationToken);
-        string? baseBranch = null;
-        try
+        // One attempt asks twice (the queue read, then the merge): the PR's base and the base's rules are read once and kept (a PR's base does
+        // not move; GraphQL's next answer replaces the kept rules).
+        var prKey = $"{repoPath}
+#{number.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        if (!_prBases.TryGetValue(prKey, out var baseBranch))
         {
-            baseBranch = prExit == 0 ? ParseRestPullRequest(pr).Base : null;
+            var (prExit, pr, _) = await GhAsync(["api", RestPullRequestEndpoint(number)], repoPath, cancellationToken);
+            try
+            {
+                baseBranch = prExit == 0 ? ParseRestPullRequest(pr).Base : null;
+            }
+            catch (JsonException)
+            {
+                // No base read: REST cannot say.
+            }
+            if (string.IsNullOrEmpty(baseBranch))
+            {
+                return null;
+            }
+            _prBases[prKey] = baseBranch;
         }
-        catch (JsonException)
-        {
-            // No base read: REST cannot say.
-        }
-        if (string.IsNullOrEmpty(baseBranch))
-        {
-            return null;
-        }
-        if (_queueBases.TryGetValue($"{repoPath}\n{baseBranch}", out var kept))
+        if (_queueBases.TryGetValue($"{repoPath}
+{baseBranch}", out var kept))
         {
             return kept;
         }
         var (exit, rules, _) = await GhAsync(["api", $"repos/{{owner}}/{{repo}}/rules/branches/{baseBranch}"], repoPath, cancellationToken);
         // Rules that are no array are no answer either.
-        return exit == 0 && rules.TrimStart().StartsWith('[') ? ParseHasMergeQueueRule(rules) : null;
+        if (exit != 0 || !rules.TrimStart().StartsWith('['))
+        {
+            return null;
+        }
+        var queued = ParseHasMergeQueueRule(rules);
+        _queueBases[$"{repoPath}
+{baseBranch}"] = queued;
+        return queued;
     }
 
     /// <summary>Whether the rules array holds a <c>merge_queue</c> rule (with or without a method).</summary>

@@ -196,6 +196,33 @@ public sealed class RestFallbackReadTests
     }
 
     [Fact]
+    public async Task AHeadWithMoreThanAPageOfCheckRunsIsReadPageByPageAndAFailureOnALaterPageIsSeen()
+    {
+        // 150 runs, the one failure on the last; page 1 is the first 100.
+        static string Run(int id, string conclusion) => $"{{\"id\":{id},\"name\":\"job{id}\",\"status\":\"completed\",\"conclusion\":\"{conclusion}\",\"html_url\":\"https://github.com/o/r/actions/runs/1/job/{id}\"}}";
+        var all = Enumerable.Range(1, 150).Select(i => Run(i, i == 150 ? "failure" : "success")).ToArray();
+        var calls = new List<string>();
+        var green = new Script(runs: "green", status: "green").Gh;
+        var paged = new GhCli
+        {
+            Runner = (args, cwd, token) =>
+            {
+                if (args is ["api", var path, ..] && path.Contains("/check-runs", StringComparison.Ordinal))
+                {
+                    calls.Add(path);
+                    var page = path.Contains("&page=2", StringComparison.Ordinal) ? all.Skip(100) : all.Take(100);
+                    return Task.FromResult((0, $"{{\"total_count\":150,\"check_runs\":[{string.Join(',', page)}]}}", ""));
+                }
+                return green.Runner!(args, cwd, token);
+            },
+        };
+        var summary = (await paged.ChecksSummaryAsync("repo", 1496, CancellationToken.None)).ShouldNotBeNull();
+        summary.Status.ShouldBe(ChoiceStatus.Failing);
+        calls.ShouldContain(c => c.EndsWith("check-runs?per_page=100", StringComparison.Ordinal));
+        calls.ShouldContain(c => c.EndsWith("check-runs?per_page=100&page=2", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task TheFailedChecksAreListedWithTheirRunAndJobIdsOverRest()
     {
         var failed = await new Script().Gh.FailedChecksAsync("repo", 1451, CancellationToken.None);

@@ -183,6 +183,20 @@ public sealed class RestMergeTests
         script.Read("/rules/branches/main").ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task AMergeAttemptWithGraphQlRefusedReadsThePrAndTheRulesOnceNotTwice()
+    {
+        var script = new Script();
+        var gh = script.Gh();
+        // The review asks the queue first, then merges: both ask whether the base has a queue.
+        (await gh.MergeQueueOrLimitAsync("repo", 7, CancellationToken.None)).ShouldBeNull();
+        (await gh.MergeAsync("repo", 7, Head, "squash", CancellationToken.None)).ShouldBeFalse();
+
+        script.Calls.Count(c => c is ["api", var path, ..] && path.EndsWith("/pulls/7", StringComparison.Ordinal)).ShouldBe(1);
+        script.Calls.Count(c => c is ["api", var path, ..] && path.Contains("/rules/branches/", StringComparison.Ordinal)).ShouldBe(1);
+        script.PutCalls.ShouldHaveSingleItem();
+    }
+
     [Theory]
     [InlineData("gh: Head branch was modified. Review and try the merge again. (HTTP 409)", MergeAnswerKind.HeadMoved)]
     [InlineData("gh: Pull Request is not mergeable (HTTP 405)", MergeAnswerKind.Conflicts)]
