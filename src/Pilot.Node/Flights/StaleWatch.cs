@@ -159,13 +159,22 @@ public sealed class StaleWatch(NodeState state, TimeProvider time) : BackgroundS
         state.UpdateFlight(flight.Code, f => f.LastMovedAt == move.At && f.LastMove == move.Text ? f : f with { LastMovedAt = move.At, LastMove = move.Text });
     }
 
+    // A stopped-uncommitted card whose flying leg has a live job is the job's edit in progress: not rung again, and not recorded as
+    // acted, so a later tick rings it once the job has ended and the card is still open (#1533).
+    private bool StopCardOfLiveLeg(CardRow card, string? flight) =>
+        card.Kind == StopGate.Kind && flight is not null
+        && state.Legs(flight).FirstOrDefault(l => l.State == LegState.Flying) is { } leg
+        && StopGate.HasLiveJob(state, flight, leg.Name);
+
     // Half a bound: the node's own action where one exists, once per item and per kind of action.
     private async Task ActAsync(StaleItem item, CancellationToken cancellationToken)
     {
         var subject = Verbs.FlightTarget(item.Flight ?? item.Subject);
         if (item.Kind == StaleKind.Card)
         {
-            if (state.Cards(openOnly: true).FirstOrDefault(c => c.Id == item.Subject) is { } card && _acted.TryAdd($"card:{card.Id}", 0))
+            if (state.Cards(openOnly: true).FirstOrDefault(c => c.Id == item.Subject) is { } card
+                && !StopCardOfLiveLeg(card, item.Flight)
+                && _acted.TryAdd($"card:{card.Id}", 0))
             {
                 // The card itself rings again, in place, sorted first and marked with how long it has waited: a second card or a log line
                 // about the first would be a meta-card on top of it (#799 rule 5, #797 rule 7).
