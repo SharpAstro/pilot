@@ -197,6 +197,43 @@ public sealed class RestMergeTests
         script.PutCalls.ShouldHaveSingleItem();
     }
 
+    [Fact]
+    public async Task TheKeptPrBaseLivesForOneAttemptSoARetargetedBaseIsReadAfresh()
+    {
+        var script = new Script();
+        var gh = script.Gh();
+        (await gh.MergeQueueOrLimitAsync("repo", 7, CancellationToken.None)).ShouldBeNull();
+        gh.KeptPrBases.ShouldBe(1);
+        (await gh.MergeAsync("repo", 7, Head, "squash", CancellationToken.None)).ShouldBeFalse();
+        gh.KeptPrBases.ShouldBe(0);
+
+        // The PR is retargeted on GitHub before the next attempt: it reads the PR again and the new base's rules, never the kept main.
+        script.Pull = script.Pull.Replace("\"base\":{\"ref\":\"main\"", "\"base\":{\"ref\":\"release\"", StringComparison.Ordinal);
+        (await gh.MergeQueueOrLimitAsync("repo", 7, CancellationToken.None)).ShouldBeNull();
+        (await gh.MergeAsync("repo", 7, Head, "squash", CancellationToken.None)).ShouldBeFalse();
+        script.Calls.Count(c => c is ["api", var path, ..] && path.EndsWith("/pulls/7", StringComparison.Ordinal)).ShouldBe(2);
+        script.Read("/rules/branches/release").ShouldBeTrue();
+        gh.KeptPrBases.ShouldBe(0);
+
+        // An attempt that ends in the queue read (a queue base waits for the reset) drops its base too.
+        script.Pull = script.Pull.Replace("\"base\":{\"ref\":\"release\"", "\"base\":{\"ref\":\"queued\"", StringComparison.Ordinal);
+        script.Rules = QueueRule;
+        await Should.ThrowAsync<RateLimitedException>(() => gh.MergeQueueOrLimitAsync("repo", 7, CancellationToken.None));
+        gh.KeptPrBases.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task QueueReadsWithNoMergeAfterThemKeepNoMoreThanTheBoundOfPrBases()
+    {
+        var script = new Script();
+        var gh = script.Gh();
+        for (var number = 1; number <= GhCli.PrBasesBound + 10; number++)
+        {
+            (await gh.MergeQueueOrLimitAsync("repo", number, CancellationToken.None)).ShouldBeNull();
+        }
+        gh.KeptPrBases.ShouldBeLessThanOrEqualTo(GhCli.PrBasesBound);
+    }
+
     [Theory]
     [InlineData("gh: Head branch was modified. Review and try the merge again. (HTTP 409)", MergeAnswerKind.HeadMoved)]
     [InlineData("gh: Pull Request is not mergeable (HTTP 405)", MergeAnswerKind.Conflicts)]
