@@ -267,6 +267,29 @@ public sealed class StaleWatchTests
     }
 
     [Fact]
+    public async Task AStoppedUncommittedCardIsNotRungAgainWhileItsLegsJobIsLiveAndIsOnceItEnds()
+    {
+        Fly(TimeSpan.FromHours(1));
+        var job = new JobRow { Id = "j1", Command = "dotnet test", Cwd = "C:/r", State = JobState.Running, LogPath = "l", Timeout = TimeSpan.FromMinutes(1), StartedAt = Start, Flight = "DIR178", Leg = "main" };
+        _state.PutJob(job);
+        var card = _state.RaiseCard(CardBin.Ring, StopGate.Kind, Verbs.LegTarget("DIR178", "main"), "stopped");
+        var other = _state.RaiseCard(CardBin.Ring, "x", Verbs.LegTarget("DIR178", "main"), "question");
+        _clock.Now += TimeSpan.FromHours(1.5);
+
+        await _watch.TickAsync(Ct);
+
+        // A live job of the leg: the stop card is left alone (#1533); a card of another kind on the same leg is rung again as today.
+        _state.Cards().Single(c => c.Id == card.Id).RungAgainAt.ShouldBeNull();
+        _state.Cards().Single(c => c.Id == other.Id).RungAgainAt.ShouldBe(_clock.Now);
+        _state.Cards().Count(c => c.Kind == StaleWatch.ActedKind).ShouldBe(0);
+
+        _state.PutJob(job with { State = JobState.Succeeded });
+        await _watch.TickAsync(Ct);
+
+        _state.Cards().Single(c => c.Id == card.Id).RungAgainAt.ShouldBe(_clock.Now);
+    }
+
+    [Fact]
     public async Task ARingAgainCardKeepsOneWaitingMarkAndTheSameTitle()
     {
         Fly(TimeSpan.FromHours(1));

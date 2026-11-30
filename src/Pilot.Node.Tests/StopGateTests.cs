@@ -287,6 +287,68 @@ public sealed class StopGateTests : IDisposable
         Rings().ShouldHaveSingleItem();
     }
 
+    private void FlyAsOwner(bool ticker, JobState? job, string leg = "parser")
+    {
+        var me = AgentRows.SessionA[..8];
+        _state.PutLeg(new LegRow { Flight = "TIA7", Name = "parser", Order = 1, Goal = "parse", DoneWhen = "it parses", State = LegState.Flying,
+            WorkerJob = ticker ? null : me, TickerJob = ticker ? me : null });
+        _state.PutSession(Row(AgentRows.SessionA, SessionState.Working));
+        if (job is { } j)
+        {
+            _state.PutJob(new JobRow { Id = "j1", Command = "dotnet test", Cwd = Plane, State = j, LogPath = "l", Timeout = TimeSpan.FromMinutes(1), StartedAt = DateTimeOffset.UnixEpoch, Flight = "TIA7", Leg = leg });
+        }
+    }
+
+    [Theory]
+    [InlineData(JobState.Queued, false)]
+    [InlineData(JobState.Running, false)]
+    [InlineData(JobState.Queued, true)]
+    [InlineData(JobState.Running, true)]
+    public async Task TheFlyingLegsOwnWorkerOrTickerStoppingWithItsJobLiveIsLetThroughWithNoCard(JobState job, bool ticker)
+    {
+        FlyAsOwner(ticker, job);
+        File.WriteAllText(Path.Combine(Plane, "stray.txt"), "a mutation test's edit\n");
+
+        (await Decide(Plane)).ShouldBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        Rings().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null, "parser")]
+    [InlineData(JobState.Succeeded, "parser")]
+    [InlineData(JobState.Running, "other")]
+    public async Task TheOwnersStopWithNoLiveJobOfTheLegIsStillNudgedAndRung(JobState? job, string leg)
+    {
+        FlyAsOwner(false, job, leg);
+        File.WriteAllText(Path.Combine(Plane, "stray.txt"), "left\n");
+
+        (await Decide(Plane)).ShouldNotBeNull().ShouldContain("stray.txt");
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        Rings().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task AnOpenCardStaysOpenAndUnrungThroughAStopWithALiveJobAndClosesOnTheNextCleanStop()
+    {
+        FlyAsOwner(false, null);
+        File.WriteAllText(Path.Combine(Plane, "stray.txt"), "left\n");
+        (await Decide(Plane)).ShouldNotBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        Rings().ShouldHaveSingleItem();
+
+        FlyAsOwner(false, JobState.Running);
+        (await Decide(Plane)).ShouldBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        Rings().ShouldHaveSingleItem().RungAgainAt.ShouldBeNull();
+
+        _state.PutJob(_state.Jobs().Single() with { State = JobState.Succeeded });
+        _repos.Run(Plane, "add", ".");
+        _repos.Run(Plane, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "stray");
+        (await Decide(Plane)).ShouldBeNull();
+        Rings().ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task ANonCurrentSessionWithNoLiveWorkerAndNoJobOfTheFlyingLegKeepsTodaysBehaviour()
     {
