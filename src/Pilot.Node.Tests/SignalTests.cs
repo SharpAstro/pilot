@@ -112,7 +112,7 @@ public sealed class SignalTests
             "Parked:",
             "- TIA2 held, waiting for TIA3",
             "- TIA3/parser failed: the API is down",
-            "- c2 open: TIA3/parser failed"));
+            "- TIA3c2 open: TIA3/parser failed"));
 
         _time.Advance(TimeSpan.FromHours(10));
         var second = digest.Raise(_time.GetUtcNow());
