@@ -255,6 +255,52 @@ public sealed class FixerHoldTests : PrFixTestsBase
         File.Exists(Path.Combine(FixWorktree, "half.txt")).ShouldBeTrue();
     }
 
+    private async Task<CardRow> HeldByAnUncommittedFile()
+    {
+        RealGit();
+        _github.Login = "ada";
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        File.WriteAllText(Path.Combine(FixWorktree, "half.txt"), "not committed
+");
+        PassedWithNoFixerOnTheRow();
+        GreenAndQueueing(Row.Head);
+        await _reviews.SweepAsync(Ct);
+        await _reviews.SweepAsync(Ct);
+        return _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixerWorkHeldKind).ShouldHaveSingleItem();
+    }
+
+    private async Task ThenTheCardClosesAndStaysClosed(CardRow card)
+    {
+        await _reviews.SweepAsync(Ct);
+
+        var closed = _state.Cards().Single(c => c.Id == card.Id);
+        closed.State.ShouldNotBe(CardState.Open);
+        closed.Outcome.ShouldNotBeNull().ShouldContain("holds nothing past the PR's head");
+        (await _reviews.FixerHoldAsync(Row, _github.Prs["acme/widget#7"], Ct)).ShouldBeNull();
+        await _reviews.SweepAsync(Ct);
+        _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == PrReviews.FixerWorkHeldKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // Files left uncommitted in a real worktree, then removed.
+    public async Task TheWorkHeldCardClosesOnceTheUncommittedFilesAreGone()
+    {
+        var card = await HeldByAnUncommittedFile();
+        File.Delete(Path.Combine(FixWorktree, "half.txt"));
+
+        await ThenTheCardClosesAndStaysClosed(card);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // A real worktree removed from under the card.
+    public async Task TheWorkHeldCardClosesOnceTheFixWorktreeIsRemoved()
+    {
+        var card = await HeldByAnUncommittedFile();
+        PrOrigins.Git(WidgetClone, "worktree", "remove", "--force", FixWorktree);
+
+        await ThenTheCardClosesAndStaysClosed(card);
+    }
+
     [Fact]
     public async Task AFixWorktreeGitCannotReadHoldsTheGreenPrWithOneCardNamingIt()
     {

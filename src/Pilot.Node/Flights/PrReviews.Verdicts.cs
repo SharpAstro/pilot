@@ -339,6 +339,11 @@ public sealed partial class PrReviews
             throw new FlightException($"{pr}'s review went to GitHub and did not come back ({ex.Message}), so it may be there: look on {review.Url}; it is not posted again");
         }
         state.PutPrReview(posting with { PostedId = made.Id, PostedState = made.State, PostedUrl = made.Url });
+        // A head-moved card asks for a review of the new head: this one, started after the card rang, is it (pilot #1514).
+        foreach (var moved in state.Cards(openOnly: true).Where(c => c.Kind == FixHeadMovedKind && c.Subject == Verbs.PrTarget(pr.Repo, pr.Number) && c.RungAt <= review.StartedAt).ToArray())
+        {
+            state.CloseCard(moved.Id, $"review {made.Id} of the new head {CommitRefs.Short(review.Head)} is posted", command.Who);
+        }
         // The status links the review now it is there, as a flight's does.
         var (postedStatus, postedDescription) = StatusOf(review);
         await SetStatusAsync(review, postedStatus, postedDescription, made.Url, cancellationToken);

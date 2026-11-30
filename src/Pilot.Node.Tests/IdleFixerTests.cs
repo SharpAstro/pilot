@@ -84,6 +84,32 @@ public sealed class IdleFixerTests : PrFixTestsBase
     }
 
     [Fact]
+    public async Task AHeadMovedCardClosesOnceTheReviewOfTheNewHeadIsPostedNotBefore()
+    {
+        // pilot #1514: the card asks for a review of the new head; one started but not posted leaves it open.
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        _state.PutSession(FixerSession(SessionState.Working));
+        var moved = SomeoneElsePushes("the author rebuilt the branch");
+        await _reviews.SweepAsync(Ct);
+        _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixHeadMovedKind).ShouldHaveSingleItem();
+
+        (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
+        var started = Row;
+        (await Run(Verbs.PrVerdict, "acme/widget#7", started.Reviewer, "approve", "Fine.")).Error.ShouldBeNull();
+        Row.PostedId.ShouldBeNull();
+        var card = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixHeadMovedKind).ShouldHaveSingleItem();
+
+        _github.Login = "ada";
+        (await Run(Verbs.PostReview, "acme/widget#7", "controller")).Error.ShouldBeNull();
+
+        var posted = Row.PostedId.ShouldNotBeNull();
+        _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == PrReviews.FixHeadMovedKind);
+        var closed = _state.Cards().Single(c => c.Id == card.Id);
+        closed.Outcome.ShouldNotBeNull().ShouldContain(posted.ToString());
+        closed.Outcome.ShouldContain(CommitRefs.Short(moved));
+    }
+
+    [Fact]
     public async Task AWorkingSecondFixerSessionKeepsTheMovedHeadFromEndingTheRound()
     {
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
