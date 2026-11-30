@@ -80,6 +80,104 @@ public sealed class PlannedLegCapTests : LegCommanderTestsBase
         CapCards().ShouldHaveSingleItem().Bin.ShouldBe(CardBin.ForYou);
     }
 
+    private const string Investigator = "du1-investigate-tia1";
+
+    // PIL1539: the flight has planned review-notes, -2 and -3 (the cap), so a further one is planned by hand.
+    private async Task PastTheReviewNotesCap()
+    {
+        await PastThePlan();
+        await Plan("review-notes");
+        await Plan("review-notes-2");
+        await Plan("review-notes-3");
+    }
+
+    private CardRow Raise(string kind) => _state.RaiseCard(CardBin.Ring, kind, "flight/TIA1", "asks", "asks");
+
+    private CardRow LegCapLine() => _state.Cards(openOnly: false).Where(c => c.Kind == LegCommander.LegCapKind).OrderByDescending(c => c.At).First();
+
+    [Theory]
+    [InlineData(LegCommander.ReviewNotesCapKind, "review-notes-4")]
+    [InlineData(LegCommander.NotesUnmadeKind, "review-notes-5")]
+    public async Task AByHandReviewNotesLegAnInvestigatorPlansPastTheCapAnswersTheCardAndRaisesNoCard(string kind, string leg)
+    {
+        await PastTheReviewNotesCap();
+        var asked = Raise(kind);
+
+        await PlanAs(Investigator, leg);
+
+        CapCards().ShouldBeEmpty();
+        var line = LegCapLine();
+        line.Bin.ShouldBe(CardBin.Handled);
+        line.Title.ShouldBe($"TIA1: {leg} answers the {kind} card {asked.Id}");
+        line.Detail.ShouldNotBeNull().ShouldContain("by hand");
+    }
+
+    [Fact]
+    public async Task AnotherLegTheSameInvestigatorPlansPastThePlanStillRaisesTheForYouCard()
+    {
+        await PastTheReviewNotesCap();
+        Raise(LegCommander.ReviewNotesCapKind);
+        Raise(LegCommander.NotesUnmadeKind);
+
+        await PlanAs(Investigator, "another");
+
+        CapCards().ShouldHaveSingleItem().Bin.ShouldBe(CardBin.ForYou);
+    }
+
+    [Fact]
+    public async Task AReviewNotesLegPastTheCapWithNoCapOrNotesUnmadeCardStillRaisesTheForYouCard()
+    {
+        await PastTheReviewNotesCap();
+
+        await PlanAs(Investigator, "review-notes-4");
+
+        CapCards().ShouldHaveSingleItem().Bin.ShouldBe(CardBin.ForYou);
+    }
+
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(1, false)]
+    public async Task ACapCardClosedDuringTheCurrentHoldCountsAndOneClosedBeforeItDoesNot(int holdStartsHoursAfterClose, bool counts)
+    {
+        await PastTheReviewNotesCap();
+        var asked = Raise(LegCommander.ReviewNotesCapKind);
+        _state.CloseCard(asked.Id, "Leave it for now", "owner");
+        var closedAt = _state.Cards(openOnly: false).Single(c => c.Id == asked.Id).ClosedAt!.Value;
+        _state.UpdateFlight("TIA1", f => f with { Holding = new FlightHolding { Reason = "notes", Since = closedAt.AddHours(holdStartsHoursAfterClose), By = "node" } });
+
+        await PlanAs(Investigator, "review-notes-4");
+
+        if (counts)
+        {
+            CapCards().ShouldBeEmpty();
+            LegCapLine().Bin.ShouldBe(CardBin.Handled);
+        }
+        else
+        {
+            CapCards().ShouldHaveSingleItem().Bin.ShouldBe(CardBin.ForYou);
+        }
+    }
+
+    [Fact]
+    public async Task TheTwoByHandLegsRaiseNoRepeatTaskForTheLegCapKind()
+    {
+        await PastTheReviewNotesCap();
+        Raise(LegCommander.ReviewNotesCapKind);
+        await PlanAs(Investigator, "review-notes-4");
+        // The owner answers whatever leg-cap card the first leg raised (none with the fix), so the second leg's card
+        // would not be a superseding one: without the fix the two are a repeat, and the detector would raise its task.
+        foreach (var open in CapCards().ToList())
+        {
+            _state.CloseCard(open.Id, "Leave it", "owner");
+        }
+        Raise(LegCommander.NotesUnmadeKind);
+        await PlanAs(Investigator, "review-notes-5");
+
+        new RepeatDetector(_state, new FailureLedger(), TimeProvider.System).Look();
+
+        _state.Cards().ShouldNotContain(c => c.Kind == CardKinds.RepeatTask && c.Subject == "flight/TIA1");
+    }
+
     [Fact]
     public async Task TheSecondExtraLegRaisesAForYouCardNamingTheFlightAndTheCounts()
     {
