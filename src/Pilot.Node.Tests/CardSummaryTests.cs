@@ -227,13 +227,11 @@ public sealed class CardSummaryTests
     }
 
     [Fact]
-    public void TheNextStepKindWithNoChoicesSaysThereIsNothingToPressAndWithAChoiceKeepsTheRing()
+    public void AChoiceLessNextStepRingKeepsItsRefusedWordsAndNeverSaysThereIsNothingToPress()
     {
-        var held = CardSummaries.For(LegCommander.NextStepKind, "flight/PIL355", "PIL355 waits to start redo", []);
-        held.ShouldContain("PIL355");
-        held.ShouldContain("by itself");
-        held.ShouldContain("nothing to press");
-        held.ShouldNotContain("Do the step now");
+        var push = CardSummaries.For(LegCommander.NextStepKind, "flight/PIL355", "PIL355's new head cannot be pushed: GitHub locks flight/pil355", []);
+        push.ShouldNotContain("nothing to press");
+        push.ShouldContain("refused");
 
         var ring = CardSummaries.For(LegCommander.NextStepKind, "flight/PIL355", "PIL355 could not start redo",
             [new CardChoice { Label = "Try that step again", Verb = Verbs.StartLeg, Target = "flight/PIL355/redo" }]);

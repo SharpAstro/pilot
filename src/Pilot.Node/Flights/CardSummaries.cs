@@ -84,9 +84,7 @@ public static partial class CardSummaries
             LegWatch.ValidationStalled => $"The validator of {what} stalled, so the leg cannot start. Fly it unchecked, or take it off the flight.",
             LegCommander.NoGoKind => $"The validator of {what} reports the tree is not as its brief assumes. Fly it unchanged, drop it, or replan the flight.",
             LegCommander.WaitLateKind => $"{what} waited on a file past its time (an older wait; a wait now wakes its worker at its time). Look at what it waits for, or start a fresh worker on the leg.",
-            LegCommander.NextStepKind => choices.Count == 0
-                ? $"{what} waits for the start gate to let its next step go. The node takes the step by itself once the hold lifts; there is nothing to press."
-                : $"The node tried {what}'s next step and was refused. Do the step now to ask it again.",
+            LegCommander.NextStepKind => $"The node tried {what}'s next step and was refused. Do the step now to ask it again.",
             LegCommander.StartFailedKind => $"A session of {what} did not start and the node does not retry it by itself. Start it again from the card.",
             LegCommander.OverlapKind => $"{what} overlaps another flight's files. Fold it in, connect it, or fly both side by side.",
             LegCommander.OverlapParallelKind => $"{what} shares files with an open PR no flight owns, with a flight that held a card on it too, or with another flight in a small one-way overlap, so the node planned in parallel by itself. Nothing to do; the second to land resolves the conflicts.",

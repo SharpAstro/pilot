@@ -31,7 +31,6 @@ public sealed partial class LegCommander
         {
             if (Gate.HoldBecause($"{Verbs.StartLeg} {Verbs.LegTarget(flight.Code, leg.Name)}", Models.StartLimitFor(flight.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(flight.Code), $"{flight.Code} waits to start {leg.Name}", Models.WeekPaceFor(flight.Repo)) is { } held)
             {
-                SayHeld(held);
                 throw new FlightException($"{Gate.HeldAnswer(held)}; the node starts {flight.Code}/{leg.Name} by itself once the gate lets it");
             }
         }
@@ -93,7 +92,7 @@ public sealed partial class LegCommander
         {
             return true;
         }
-        if (who == "node" || IsWatchtower(who) || Pilot.Node.Sessions.SessionRoles.IsInvestigatorName(who))
+        if (who == "node" || IsWatchtower(who) || Pilot.Node.Sessions.SessionRoles.IsInvestigatorName(who) || Pilot.Node.Sessions.SessionRoles.IsFixerName(who) || Pilot.Node.Sessions.SessionRoles.IsDesignerName(who))
         {
             return false;
         }
@@ -108,7 +107,8 @@ public sealed partial class LegCommander
             && !state.Legs(flight.Code).Any(l => string.Equals(who, WorkerName(flight, l), StringComparison.Ordinal)
                 || string.Equals(who, ValidatorName(flight, l), StringComparison.Ordinal)
                 || string.Equals(who, l.Worker, StringComparison.Ordinal)
-                || string.Equals(who, l.Validator, StringComparison.Ordinal));
+                || string.Equals(who, l.Validator, StringComparison.Ordinal)
+                || string.Equals(who, TickerName(flight, l), StringComparison.Ordinal));
     }
 
     /// <summary>The Handled line the node writes when it starts a leg's ticking pass in place of ringing for a go-around.</summary>

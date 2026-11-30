@@ -1450,6 +1450,9 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>How many times <see cref="IssuePriorityAsync"/> was asked.</summary>
     public int PriorityReads => Volatile.Read(ref _priorityReads);
 
+    /// <summary>Called with the count of priority reads as each one is asked: a test puts a state change between two asks of the node.</summary>
+    public Action<int>? OnPriorityRead { get; set; }
+
     public Task<string[]> IssueLabelsAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _labelListReads);
@@ -1592,6 +1595,7 @@ internal sealed partial class FakeGitHub : IGitHub
     public Task<PriorityRead> IssuePriorityAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _priorityReads);
+        OnPriorityRead?.Invoke(PriorityReads);
         return Task.FromResult(HasPriorityField ? new PriorityRead(true, IssuePriorities.TryGetValue(number, out var level) ? level : null) : PriorityRead.NoField);
     }
 

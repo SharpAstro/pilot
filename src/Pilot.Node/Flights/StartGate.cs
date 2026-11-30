@@ -232,13 +232,17 @@ public sealed class StartGate(NodeState state, TimeProvider time)
         }
         if (rank > said.Rank)
         {
-            var card = state.RaiseCard(CardBin.Handled, kind, subject, $"{what}: {held.Say}", cause: $"{key}:{identity.ToString(CultureInfo.InvariantCulture)}:{rank.ToString(CultureInfo.InvariantCulture)}");
+            var card = state.RaiseCard(CardBin.Handled, kind, subject, $"{what}: {held.Say}", summary: kind == LegCommander.NextStepKind ? HeldStepSummary(subject) : null, cause: $"{key}:{identity.ToString(CultureInfo.InvariantCulture)}:{rank.ToString(CultureInfo.InvariantCulture)}");
             Track(key, card);
             said = said with { Rank = rank };
         }
         _said[key] = said;
         return held;
     }
+
+    /// <summary>The summary of a gate hold of a flight's next step (#1505): said by the gate, so a refused-step ring with no choices (GH006, a refused create) keeps its own words.</summary>
+    internal static string HeldStepSummary(string subject) =>
+        $"{subject} waits for the start gate to let its next step go. The node takes the step by itself once the hold lifts; there is nothing to press.";
 
     /// <summary>
     /// The start asked under <paramref name="key"/> went ahead: its line ends, so the same key held again later in the same window (a second

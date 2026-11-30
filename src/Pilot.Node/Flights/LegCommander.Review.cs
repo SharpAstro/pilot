@@ -36,10 +36,10 @@ public sealed partial class LegCommander
     public const string SiblingPulledKind = "sibling-pulled";
 
     /// <summary>The flight's reviewer session name, <c>&lt;machine&gt;-&lt;flight&gt;-review</c> in lower case.</summary>
-    private string ReviewerName(FlightRow flight) => FlightSessionPrefix(flight) + ReviewLeg;
+    internal string ReviewerName(FlightRow flight) => FlightSessionPrefix(flight) + ReviewLeg;
 
     /// <summary>The flight's planner session name, <c>&lt;machine&gt;-&lt;flight&gt;-plan</c> in lower case.</summary>
-    private string PlannerName(FlightRow flight) => FlightSessionPrefix(flight) + PlanLeg;
+    internal string PlannerName(FlightRow flight) => FlightSessionPrefix(flight) + PlanLeg;
 
     /// <summary>
     /// The start every session the node starts for this flight shares, <c>&lt;machine&gt;-&lt;flight&gt;-</c> in lower case: its
