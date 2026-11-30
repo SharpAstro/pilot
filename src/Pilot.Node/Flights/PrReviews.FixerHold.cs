@@ -421,7 +421,7 @@ public sealed partial class PrReviews
     public const string HandOnArg = "fix";
 
     /// <summary>The label of the work-held card's choice that keeps the work as a patch and starts a fixer on the head the PR has now.</summary>
-    public const string HandOnLabel = "Hand it to a new fixer on the new head";
+    public const string HandOnLabel = "Hand to a new fixer";
 
     /// <summary>Whether a fixer may start on this review now, as <c>FixAsync</c> requires: it asked for changes, or left points a fixer makes.</summary>
     private static bool FixerMayStart(PrReviewRow review) =>

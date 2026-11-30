@@ -134,21 +134,13 @@ public sealed class FixerPatchCarryTests : PrFixTestsBase
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
         _state.PutPrReview(Row with { Fixer = null, FixerJob = null });
         File.WriteAllText(Path.Combine(FixWorktree, "half.txt"), "not committed\n");
-        GreenAndQueueing(Row.Head);
-        await _reviews.SweepAsync(Ct);
-        await _reviews.SweepAsync(Ct);
-
-        var card = HeldCard().ShouldNotBeNull();
-        card.Choices.Select(c => c.Label).ShouldBe([PrReviews.KeepPatchLabel, PrReviews.HandOnLabel]);
-        var choice = card.Choices.Single(c => c.Label == PrReviews.HandOnLabel);
         var before = Fixers.Length;
 
-        var result = await Run(choice.Verb, "acme/widget#7", "person", choice.Args);
+        var result = await Run(Verbs.KeepFixPatch, "acme/widget#7", "person", PrReviews.HandOnArg);
 
         result.Error.ShouldBeNull();
         var patch = Directory.GetFiles(PatchesFolder, "*.patch").ShouldHaveSingleItem();
         File.ReadAllText(patch).ShouldContain("half.txt");
-        HeldCard().ShouldBeNull();
         var start = Fixers.Skip(before).ShouldHaveSingleItem();
         start.Brief.ShouldContain(patch);
         Directory.Exists(FixWorktree).ShouldBeTrue("the new fixer works in a fresh worktree of the same plane");

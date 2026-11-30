@@ -90,7 +90,7 @@ public static partial class PilotCommand
                     var pr = Pr(p.GetValue(prRef)!);
                     return Send(client, Verbs.PushFix, Verbs.PrTarget(pr.Repo, pr.Number), [], who, ct);
                 });
-            var handOn = new Option<bool>("--fix") { Description = "After keeping the patch, start a new fixer on the PR's head, its brief naming the patch, as the held card's Hand it to a new fixer on the new head does" };
+            var handOn = new Option<bool>("--fix") { Description = "After keeping the patch, start a new fixer on the PR's head, its brief naming the patch, as the held card's Hand to a new fixer does" };
             var reviewKeep = Action(new Command("keep-patch", "Keep the work a fixer left in its fix worktree as a patch file in the node's data folder and clear the folder (a borrowed folder is left in place), as the held card's Keep as a patch does") { Arguments = { prRef }, Options = { handOn } },
                 (p, client, ct) =>
                 {
