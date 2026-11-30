@@ -27,11 +27,11 @@ public sealed class StartGate(NodeState state, TimeProvider time)
     /// <summary>How old the figures may be and still count: a status line that wrote nothing for longer says nothing.</summary>
     public static readonly TimeSpan FreshFor = TimeSpan.FromMinutes(30);
 
-    // By what waits: the identity of the hold last said for it (unix seconds of its window's reset, a limit's until, an outage's start) and the
-    // highest rank said within that identity (blind 0 < projection 1 < plain 2). The line is kept per start and window across sweeps, later guards that let the start go for a sweep, and restarts:
-    // a call that finds no hold forgets nothing, and a key with no entry reads the Handled cards the journal restores (their Cause is
-    // "key:identity:rank"). An entry goes once its window has reset (an outage's once that outage ended or another opened); dropping one
-    // early costs only the card read, never a second line.
+    // By what waits: the identity of the hold last said for it (unix seconds of its window's reset, a limit's until, an outage's start)
+    // and the highest rank said within that identity (blind 0 < projection 1 < plain 2). The line is kept per start and window across
+    // sweeps, later guards that let the start go for a sweep, and restarts: a call that finds no hold forgets nothing, and a key with
+    // no entry reads the Handled cards the journal restores (their Cause is "key:identity:rank"). An entry goes once its window has
+    // reset (an outage's once that outage ended or another opened); dropping one early costs only the card read, never a second line.
     private readonly ConcurrentDictionary<string, Said> _said = new(StringComparer.Ordinal);
 
     // By key: the Handled cards that said it, so a start taken can mark them without reading the whole card store (index built once from the
@@ -269,13 +269,19 @@ public sealed class StartGate(NodeState state, TimeProvider time)
     {
         lock (_rungLock)
         {
-            if (!_rung.TryGetValue(key, out var rung))
-            {
-                _rung[key] = rung = new Rung();
-            }
-            rung.Ids.Add(card.Id);
-            rung.Newest = card.At > rung.Newest ? card.At : rung.Newest;
+            Add(key, card);
         }
+    }
+
+    // Get-or-add the key's rung, add the card and move Newest. The caller holds _rungLock.
+    private void Add(string key, CardRow card)
+    {
+        if (!_rung.TryGetValue(key, out var rung))
+        {
+            _rung[key] = rung = new Rung();
+        }
+        rung.Ids.Add(card.Id);
+        rung.Newest = card.At > rung.Newest ? card.At : rung.Newest;
     }
 
     // The cards a restart restored: each Handled card whose cause reads "key:identity:rank". Once, under _rungLock.
@@ -299,13 +305,7 @@ public sealed class StartGate(NodeState state, TimeProvider time)
             {
                 continue;
             }
-            var key = cause[..identityAt];
-            if (!_rung.TryGetValue(key, out var rung))
-            {
-                _rung[key] = rung = new Rung();
-            }
-            rung.Ids.Add(card.Id);
-            rung.Newest = card.At > rung.Newest ? card.At : rung.Newest;
+            Add(cause[..identityAt], card);
         }
     }
 
