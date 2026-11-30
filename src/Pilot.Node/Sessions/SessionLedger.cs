@@ -137,10 +137,10 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
         }
     }
 
-    /// <summary>The entry of the session known by one of <paramref name="ids"/> (job, row or session ids), else null.</summary>
     /// <summary>The <c>EndedBy</c> of a session that finished or crashed on its own: Claude Code ended it, not the node or a person.</summary>
     public const string ClaudeEnded = "claude";
 
+    /// <summary>The entry of the session known by one of <paramref name="ids"/> (job, row or session ids), else null.</summary>
     public SessionLedgerEntry? Find(IEnumerable<string> ids)
     {
         lock (_lock)
