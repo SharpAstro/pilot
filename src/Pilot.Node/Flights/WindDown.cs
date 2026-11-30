@@ -5,7 +5,8 @@ namespace Pilot.Node.Flights;
 
 /// <summary>
 /// Whether a session has outlived its purpose: its flight landed, or the node stopped it for a land or merge. The node's resumes,
-/// nudges and compactions skip such a session, and the sweep rings for one still running.
+/// nudges and compactions skip such a session, and the sweep rings for one still running. The messenger checks a held say again when the limit ends and refuses the node's own
+/// resume of a wound-down session.
 /// </summary>
 public static class WindDown
 {

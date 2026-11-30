@@ -60,7 +60,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
     public TimeProvider Clock { get; init; } = TimeProvider.System;
 
     private readonly Lock _heldLock = new();
-    private readonly List<CommandRequest> _held = [];
+    private readonly List<(CommandRequest Command, DateTimeOffset HeldAt)> _held = [];
     private Task _heldDelivery = Task.CompletedTask;
 
     /// <summary>The delivery of the says held by the last limit, for a test to await.</summary>
@@ -83,10 +83,17 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             _heldDelivery = Task.Run(async () =>
             {
                 await previous;
-                foreach (var held in batch)
+                foreach (var (held, heldAt) in batch)
                 {
                     try
                     {
+                        if (DroppedWhy(held, heldAt) is { } dropped)
+                        {
+                            // Its first result went out as held, so nothing is completed: one line says it was not acted on (PIL1479).
+                            await log.WriteLineAsync($"say: who={held.Who} from=node target={held.Target} way=none dropped: {held.Target} {dropped} since the say was held");
+                            await log.FlushAsync(CancellationToken.None);
+                            continue;
+                        }
                         // Through the normal path, so each is a say line in the log; its first result went out as held.
                         await DoAsync(held with { RequestId = null }, compact: false, CancellationToken.None);
                     }
@@ -99,6 +106,28 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         }
     }
 
+    /// <summary>
+    /// Why a say held until the limit's end is no longer acted on, or null: its target is wound down now, or the node or a person
+    /// stopped it since the say was held. An idle designer is meant to be resumed by its next brief piece, and a session that finished or
+    /// crashed by itself is resumed by any say, so neither is a reason (PIL1479).
+    /// </summary>
+    private string? DroppedWhy(CommandRequest held, DateTimeOffset heldAt)
+    {
+        var id = held.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal) ? held.Target[Verbs.SessionTargetPrefix.Length..] : null;
+        if (id is null || Find(state.Sessions(), id) is not { } row)
+        {
+            return null;
+        }
+        if (Flights.WindDown.Why(state, ledger, row) is { } why)
+        {
+            return why;
+        }
+        return ledger?.Find([row.SessionId, row.Id, .. row.EarlierSessionIds ?? []]) is { EndedAt: { } at, EndReason: { } reason, EndedBy: { } by }
+            && at >= heldAt && by != "claude" && reason != SessionEndReasons.DesignerIdle
+            ? reason
+            : null;
+    }
+
     private bool TryHold(CommandRequest command, bool compact, out CommandResult? result)
     {
         result = null;
@@ -109,9 +138,9 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         lock (_heldLock)
         {
             var text = string.Join(' ', command.Args).Trim();
-            if (!_held.Any(h => h.Target == command.Target && string.Join(' ', h.Args).Trim() == text))
+            if (!_held.Any(h => h.Command.Target == command.Target && string.Join(' ', h.Command.Args).Trim() == text))
             {
-                _held.Add(command);
+                _held.Add((command, Clock.GetUtcNow()));
             }
         }
         var line = $"held until {until.ToLocalTime():HH:mm}: the account is on its usage limit, so the node's say is delivered then";
@@ -451,6 +480,11 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
                 // bring back a conversation nobody is meant to be having. One still mid-turn is relayed to, not woken: the node
                 // tells it that it is replaced before ending it (PIL556).
                 throw new SessionDeliveryException($"{row.Name} ({row.Id}) was replaced by {newer.Id}, the current session of its role; the node does not wake a replaced session");
+            }
+            if (command.Who == Flights.LegWatch.Who && (compact || Choose(row) == SayWays.Resumed) && Flights.WindDown.Why(state, ledger, row) is { } windDown)
+            {
+                // The node's own words never wake a wound-down session, whatever path brought them here (PIL1479). A relay into a live one is not refused.
+                throw new SessionDeliveryException($"{row.Name} ({row.Id}) is wound down ({windDown}); the node does not wake a wound-down session");
             }
             if (Streams?.Invoke() is { } streams && streams.Handles(row))
             {
