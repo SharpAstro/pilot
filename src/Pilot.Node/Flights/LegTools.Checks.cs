@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Node.Lib.Processes;
 using Pilot.Contracts;
 using Pilot.Node.Sessions;
 
@@ -87,6 +88,9 @@ public sealed class ShellCheckRunner : ICheckRunner
 
     private const int TailLines = 30;
 
+    /// <summary>The node log, where a containment limit that did not hold is said; none by default.</summary>
+    public TextWriter? Log { get; init; }
+
     /// <summary>The priority the check's process tree runs at (#629); Normal keeps the node's own.</summary>
     public JobPriority Priority { get; init; } = JobPriority.BelowNormal;
 
@@ -108,9 +112,11 @@ public sealed class ShellCheckRunner : ICheckRunner
         }
 
         ProcessStarts.Observe("check", start);
-        using var process = Process.Start(start) ?? throw new FlightException($"the check `{command}` did not start");
-        // Held in a job that ends with the node, so a restart or crash mid-check leaves no test host holding the plane.
-        using var hold = KillOnCloseJob.Hold(process, Priority);
+        // Held by Node.Lib's ContainedProcess, so a restart or crash mid-check leaves no test host holding the plane. It has no
+        // OutputDataReceived events: its stdout and stderr are streams, read here to the tail of 30 lines.
+        using var contained = ContainedProcess.Start(start, ProcessContainment.LimitsFor(Priority));
+        ProcessContainment.Log(Log, $"check `{command}`", contained.Report);
+        var process = contained.Process;
         var lines = new Queue<string>();
         void Keep(string? line)
         {
@@ -127,10 +133,18 @@ public sealed class ShellCheckRunner : ICheckRunner
                 }
             }
         }
-        process.OutputDataReceived += (_, e) => Keep(e.Data);
-        process.ErrorDataReceived += (_, e) => Keep(e.Data);
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
+        async Task Pump(StreamReader? reader)
+        {
+            if (reader is null)
+            {
+                return;
+            }
+            while (await reader.ReadLineAsync() is { } line)
+            {
+                Keep(line);
+            }
+        }
+        var pumps = Task.WhenAll(Pump(contained.StandardOutput), Pump(contained.StandardError));
 
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         budget.CancelAfter(Timeout);
@@ -148,6 +162,14 @@ public sealed class ShellCheckRunner : ICheckRunner
                 throw;
             }
             return new CheckRun(-1, $"the check ran past {Timeout.TotalMinutes:0} minutes and was stopped");
+        }
+        // The pipes close when the tree ends; a grandchild that kept them open is not waited on past the budget.
+        try
+        {
+            await pumps.WaitAsync(budget.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
         }
         lock (lines)
         {
