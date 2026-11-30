@@ -502,6 +502,12 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
     /// <summary>The size an item must reach to be named as reclaimable on the disk-low card: 1 GB unless a test says less.</summary>
     public long BigItem { get; init; } = 1L << 30;
 
+    /// <summary>The free size at which a disk-low card closes: the alert plus a margin of a tenth of it, at least 1 GB (a 14.0 GB alert closes at 15.4 GB).</summary>
+    public static long CloseMark(long threshold) => threshold + Math.Max(threshold / 10, 1L << 30);
+
+    /// <summary>How long after the node closed a disk-low card a dip below the alert opens that same card again. Its own knob: a person's dismissal hold (<see cref="NodeState.DismissalHolds"/>) is a different rule.</summary>
+    public TimeSpan ReopenWithin { get; init; } = TimeSpan.FromDays(1);
+
     private void RingDisk(List<(string Name, string Path)> items)
     {
         var probe = Repos().FirstOrDefault(Directory.Exists) ?? jobsFolder;
@@ -510,9 +516,15 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
             return;
         }
         var threshold = Math.Max(1, DiskAlertGb()) * (1L << 30);
+        var mark = CloseMark(threshold);
+        if (space.Free >= mark)
+        {
+            state.CloseCardsAbout(space.Name, $"free space is back above {Size(mark)} (the alert plus a margin)", DiskLowKind);
+            return;
+        }
         if (space.Free >= threshold)
         {
-            state.CloseCardsAbout(space.Name, "free space is back above the alert", DiskLowKind);
+            // Between the alert and the mark: an open card stays as it is and none is raised, so a drive hovering at the alert does not ring again.
             return;
         }
         // Sized only now: unique bytes cost a file open each, so a pass with free space in hand skips it.
@@ -531,13 +543,36 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
             ? "Nothing big to reclaim here: the space is used outside pilot."
             : $"Biggest items to reclaim, by unique bytes: {string.Join("; ", top.Select(r => $"{r.Name} {Size(r.Bytes)}"))}.";
         var maintenance = LastMaintenance is { } last ? " " + MaintenanceSentence(last()) : "";
-        var low = state.RaiseCard(CardBin.ForYou, DiskLowKind, space.Name,
-            $"Drive {space.Name} has {Size(space.Free)} free, below the {Size(threshold)} alert",
-            $"{space.Name} has {Size(space.Free)} free of {Size(space.Total)}; the alert is {Size(threshold)} (setting disk-alert-gb). {list}{maintenance}",
-            // The one thing the node can do on the person's word: the alert itself. Freeing space is by hand, and the panel's Dismiss
-            // already says "I have seen it": no second button says it again (the review of #797).
-            [new CardChoice { Label = "Lower the disk alert", Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = [NodeSettings.DiskAlertGbKey], AsksFor = "The new alert, in GB" }],
-            summary: $"Free some space on {space.Name}, or lower the alert. {list}");
+        var title = $"Drive {space.Name} has {Size(space.Free)} free, below the {Size(threshold)} alert";
+        var detail = $"{space.Name} has {Size(space.Free)} free of {Size(space.Total)}; the alert is {Size(threshold)} (setting disk-alert-gb). {list}{maintenance}";
+        // The one thing the node can do on the person's word: the alert itself. Freeing space is by hand, and the panel's Dismiss
+        // already says "I have seen it": no second button says it again (the review of #797).
+        CardChoice[] choices = [new CardChoice { Label = "Lower the disk alert", Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = [NodeSettings.DiskAlertGbKey], AsksFor = "The new alert, in GB" }];
+        var summary = $"Free some space on {space.Name}, or lower the alert. {list}";
+        var earlier = state.CardsOf(DiskLowKind, space.Name);
+        var now = time.GetUtcNow();
+        // A person's dismissal holds for the day whatever the free size in the title: a card dismissed before the stable cause existed was
+        // kept by its title (which carried the size), so the cause match alone would let it ring once more (R1.3).
+        // It is a dismissal of this alert only: a changed alert is a new cause (R2.1), so the cause must match; a legacy card (no cause stored, so the cause is
+        // its title) is matched by the alert its title names.
+        var cause = $"{space.Name} below {Size(threshold)}";
+        if (earlier.Any(c => NodeState.IsPersonsDismissal(c) && c.ClosedAt is { } dismissedAt && now - dismissedAt < state.DismissalHolds
+            && (c.Cause is { } dismissedCause && dismissedCause != c.Title ? dismissedCause == cause : c.Title.EndsWith($"below the {Size(threshold)} alert", StringComparison.Ordinal))))
+        {
+            return;
+        }
+        if (!earlier.Any(c => c.State == CardState.Open)
+            && earlier.FirstOrDefault() is { State: CardState.Closed, ClosedBy: "node", ClosedAt: { } closed } card
+            && now - closed < ReopenWithin
+            && state.ReopenCardAs(card.Id, title, detail, choices, summary, "node", "the same shortage",
+                $"Free space on {space.Name} went back above {Size(mark)} and fell below the {Size(threshold)} alert again, so this card is open again instead of a second one."))
+        {
+            // The node closed it within its window: the same shortage is back, so that card opens again (one event) instead of a second one.
+            return;
+        }
+        state.RaiseCard(CardBin.ForYou, DiskLowKind, space.Name, title, detail, choices, summary: summary,
+            // A stable cause: the title carries the free size, which changes, and a person's dismissal is kept by cause.
+            cause: cause);
     }
 
     private static void Remove(string folder, ref int count, ref long bytes)
