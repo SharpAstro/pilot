@@ -364,21 +364,33 @@ public sealed class MaintenanceGitTests : IDisposable
             // Each child is awaited to its exit (no spin); the loop ends when the step does.
             var starter = Task.Run(async () =>
             {
-                while (!stop.IsCancellationRequested)
+                try
                 {
-                    using var child = Process.Start(new ProcessStartInfo("git", "--version") { RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, UseShellExecute = false })!;
-                    var output = child.StandardOutput.ReadToEndAsync(deadline.Token);
-                    var error = child.StandardError.ReadToEndAsync(deadline.Token);
-                    await child.WaitForExitAsync(deadline.Token);
-                    await Task.WhenAll(output, error);
-                    Interlocked.Increment(ref starts);
+                    while (!stop.IsCancellationRequested)
+                    {
+                        using var child = Process.Start(new ProcessStartInfo("git", "--version") { RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, UseShellExecute = false })!;
+                        var output = child.StandardOutput.ReadToEndAsync(deadline.Token);
+                        var error = child.StandardError.ReadToEndAsync(deadline.Token);
+                        await child.WaitForExitAsync(deadline.Token);
+                        await Task.WhenAll(output, error);
+                        Interlocked.Increment(ref starts);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    // The round's deadline: the step's own result below says whether it was the step that ran over.
                 }
             }, CancellationToken.None);
 
-            MaintenanceResult result;
+            var watch = Stopwatch.StartNew();
+            MaintenanceResult? result = null;
             try
             {
                 result = await new MaintenanceGit(MaintenanceGit.Kind.Git, _state, () => [work]).RunAsync(deadline.Token);
+            }
+            catch (OperationCanceledException) when (!Ct.IsCancellationRequested)
+            {
+                // Reported below, after the starter has ended, naming the round.
             }
             finally
             {
@@ -386,6 +398,7 @@ public sealed class MaintenanceGitTests : IDisposable
                 await starter.WaitAsync(roundBudget, CancellationToken.None);
             }
 
+            result.ShouldNotBeNull($"round {round}: the git step did not finish within {roundBudget.TotalSeconds:0} s ({Volatile.Read(ref starts)} concurrent children had run, {watch.Elapsed.TotalSeconds:0.0} s)");
             result.Untouched.ShouldBeNull($"round {round}");
             Volatile.Read(ref starts).ShouldBeGreaterThan(0, $"round {round} ran no concurrent child");
             Git(work, "rev-parse", "--verify", "HEAD");
