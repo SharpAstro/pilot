@@ -361,9 +361,10 @@ public sealed class TurnOutage(NodeState state)
     }
 
     /// <summary>Why a start waits under the open limit, with the reset; null when no limit is open.</summary>
-    public string? LimitSay
+    /// <param name="now">The moment it is said at: a reset on another local day than this one names its day.</param>
+    public string? LimitSayAt(DateTimeOffset now)
     {
-        get { lock (_gate) { return _limitUntil is { } u ? $"the account is on its usage limit until {u.ToLocalTime():HH:mm}, so it waits until then" : null; } }
+        lock (_gate) { return _limitUntil is { } u ? $"the account is on its usage limit until {LocalMoment.Of(u, now)}, so it waits until then" : null; }
     }
 
     /// <summary>
@@ -445,16 +446,16 @@ public sealed class TurnOutage(NodeState state)
     {
         if (_cardId is { } prior)
         {
-            state.CloseCard(prior, $"the limit now lasts until {until.ToLocalTime():HH:mm}", LegWatch.Who);
+            state.CloseCard(prior, $"the limit now lasts until {LocalMoment.Of(until, at)}", LegWatch.Who);
         }
         state.RefreshHold();
-        var card = state.RaiseCard(CardBin.ForYou, LimitCardKind, Verbs.NodeTarget, $"On the usage limit until {until.ToLocalTime():HH:mm}",
+        var card = state.RaiseCard(CardBin.ForYou, LimitCardKind, Verbs.NodeTarget, $"On the usage limit until {LocalMoment.Of(until, at)}",
             $"limit seen at {at:O}: {why}; resets {until:O}; the node starts no session of its own and rings nothing for a session that took no turn until then",
             [
                 new CardChoice { Label = "Mark it read", Verb = Verbs.Dismiss, Target = "" },
                 new CardChoice { Label = "Lift the limit", Verb = Verbs.LiftLimit, Target = Verbs.NodeTarget },
             ],
-            summary: $"The account is on its usage limit until {until.ToLocalTime():HH:mm} ({why}). {FiguresSay(at)} The node starts nothing and rings nothing for a session that took no turn; what waited starts at the reset, or sooner when a session of the account takes a turn or fresh figures show the window was reset, and this card closes then. Marking it read leaves the hold. If the limit is another login's (you logged in again and sessions take turns), lift it.");
+            summary: $"The account is on its usage limit until {LocalMoment.Of(until, at)} ({why}). {FiguresSay(at)} The node starts nothing and rings nothing for a session that took no turn; what waited starts at the reset, or sooner when a session of the account takes a turn or fresh figures show the window was reset, and this card closes then. Marking it read leaves the hold. If the limit is another login's (you logged in again and sessions take turns), lift it.");
         _cardId = card.Id;
     }
 

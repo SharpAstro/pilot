@@ -85,7 +85,7 @@ public sealed partial class BrainClient(Func<StreamSession?> session, TimeProvid
         {
             if (Outage?.LimitUntil is { } until && time.GetUtcNow() < until)
             {
-                throw new BrainDownException($"the account is on a usage limit until {until.ToLocalTime():HH:mm}");
+                throw new BrainDownException($"the account is on a usage limit until {LocalMoment.Of(until, time.GetUtcNow())}");
             }
             var reply = await AskCoreAsync(kind, request, timeout, cancellationToken);
             Note(kind, time.GetElapsedTime(started), null);

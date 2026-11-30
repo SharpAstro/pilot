@@ -79,12 +79,12 @@ public sealed class StartGate(NodeState state, TimeProvider time)
     /// none holds. The same whichever start asks, so the snapshot's hold never flips with a caller's own limit.
     /// </summary>
     public HoldRow? CurrentHold() =>
-        Outage is { LimitUntil: { } until, LimitSay: { } say } ? new HoldRow { Kind = TurnOutage.LimitHoldKind, Until = until, Why = say }
+        Outage is { LimitUntil: { } until } o && o.LimitSayAt(time.GetUtcNow()) is { } say ? new HoldRow { Kind = TurnOutage.LimitHoldKind, Until = until, Why = say }
         : Check(StatusLimit) is { } five ? new HoldRow { Kind = GateHoldKind, Until = five.Resets, Why = five.Say, Projected = five.Projected ? true : null } : null;
 
     /// <summary>Why a known account limit (<see cref="TurnOutage.OpenLimit"/>) holds every start until its reset, keyed on that reset so it is said once; null when none is open.</summary>
     public StartHeld? CheckLimit() =>
-        Outage is { LimitUntil: { } until, LimitSay: { } say } ? new StartHeld(say, until) : null;
+        Outage is { LimitUntil: { } until } o && o.LimitSayAt(time.GetUtcNow()) is { } say ? new StartHeld(say, until) : null;
 
     /// <summary>
     /// How far back the burn rate looks: the oldest reading of the same window in this span to the newest. Long enough to smooth the status line's

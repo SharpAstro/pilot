@@ -145,7 +145,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
                 _held.Add((command, Clock.GetUtcNow()));
             }
         }
-        var line = $"held until {until.ToLocalTime():HH:mm}: the account is on its usage limit, so the node's say is delivered then";
+        var line = $"held until {LocalMoment.Of(until, Clock.GetUtcNow())}: the account is on its usage limit, so the node's say is delivered then";
         result = state.Complete(command, null, waiting: line);
         _ = log.WriteLineAsync($"say: who={command.Who} from=node target={command.Target} way=none {line}");
         return true;

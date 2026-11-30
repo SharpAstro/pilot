@@ -32,7 +32,7 @@ public sealed class HeldStartAnswerTests : ReviewTestsBase
         result.Ok.ShouldBeTrue();
         var made = result.Made.ShouldNotBeNull();
         made.ShouldStartWith("held until ");
-        made.ShouldContain(until.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture));
+        made.ShouldContain(LocalMoment.Of(until, Now));
     }
 
     [Fact]
