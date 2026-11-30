@@ -225,4 +225,16 @@ public sealed class CardSummaryTests
         summary.ShouldNotContain("rebases it by itself");
         summary.ShouldContain("could not");
     }
+
+    [Fact]
+    public void AChoiceLessNextStepRingKeepsItsRefusedWordsAndNeverSaysThereIsNothingToPress()
+    {
+        var push = CardSummaries.For(LegCommander.NextStepKind, "flight/PIL355", "PIL355's new head cannot be pushed: GitHub locks flight/pil355", []);
+        push.ShouldNotContain("nothing to press");
+        push.ShouldContain("refused");
+
+        var ring = CardSummaries.For(LegCommander.NextStepKind, "flight/PIL355", "PIL355 could not start redo",
+            [new CardChoice { Label = "Try that step again", Verb = Verbs.StartLeg, Target = "flight/PIL355/redo" }]);
+        ring.ShouldContain("Do the step now to ask it again");
+    }
 }
