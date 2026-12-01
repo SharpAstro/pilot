@@ -56,7 +56,18 @@ public sealed record SessionLedgerEntry
 
     /// <summary>Why it was last compacted, in a line.</summary>
     public string? CompactedBecause { get; init; }
+
+    /// <summary>
+    /// Set from just before the node stops the session to resume it for a say until the resume ends; null otherwise (and for a ledger
+    /// written by an older release). A node that finds it set on a session with no process knows the session as interrupted by the
+    /// node's own stop, not as ended (PIL1543).
+    /// </summary>
+    public SessionResumeMark? ResumeMark { get; init; }
 }
+
+/// <summary>The say a session was being stopped and resumed for: when it began, its sender and its text as given (before NodeVoice's prefix).</summary>
+/// <remarks><paramref name="SenderRetries"/>: the sender tells the say again itself (JobRunner's tells), so the next node does not retry it (PIL1543).</remarks>
+public sealed record SessionResumeMark(DateTimeOffset At, string Who, string Text, bool SenderRetries = false, bool Compact = false);
 
 /// <summary>
 /// The node's ledger of every session it launched, in <c>session-ledger.json</c> in its data folder, so a restart keeps it.
@@ -167,7 +178,7 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
             if (FindLocked(entries, ids) is { EndReason: null } entry)
             {
                 var now = _time.GetUtcNow();
-                Replace(entries, entry, entry with { EndedAt = now, EndReason = reason, EndedBy = by, WallSeconds = Wall(entry, now) });
+                Replace(entries, entry, entry with { EndedAt = now, EndReason = reason, EndedBy = by, WallSeconds = Wall(entry, now), ResumeMark = null });
                 Save(entries);
             }
         }
@@ -190,7 +201,7 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
         }
     }
 
-    /// <summary>Notes that the node woke the session (a compaction, a say).</summary>
+    /// <summary>Notes that the node woke the session (a compaction, a say); the resume mark is done with.</summary>
     public void Resumed(IEnumerable<string> ids, string how)
     {
         lock (_lock)
@@ -198,9 +209,49 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
             var entries = Load();
             if (FindLocked(entries, ids) is { } entry)
             {
-                Replace(entries, entry, entry with { Resumes = [.. entry.Resumes, how] });
+                Replace(entries, entry, entry with { Resumes = [.. entry.Resumes, how], ResumeMark = null });
                 Save(entries);
             }
+        }
+    }
+
+    /// <summary>Marks the session as about to be stopped and resumed for <paramref name="text"/> from <paramref name="who"/> (PIL1543).</summary>
+    public void ResumeBegun(IEnumerable<string> ids, string who, string text, bool senderRetries = false, bool compact = false)
+    {
+        lock (_lock)
+        {
+            var entries = Load();
+            if (FindLocked(entries, ids) is { EndReason: null } entry)
+            {
+                Replace(entries, entry, entry with { ResumeMark = new SessionResumeMark(_time.GetUtcNow(), who, text, senderRetries, compact) });
+                Save(entries);
+            }
+        }
+    }
+
+    /// <summary>The resume ended without a resume (a delivery failure the say reports): the mark is cleared.</summary>
+    public void ResumeAbandoned(IEnumerable<string> ids)
+    {
+        lock (_lock)
+        {
+            var entries = Load();
+            if (FindLocked(entries, ids) is { ResumeMark: not null } entry)
+            {
+                Replace(entries, entry, entry with { ResumeMark = null });
+                Save(entries);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether the session known by one of <paramref name="ids"/> was left stopped by the node's own interrupted resume: marked, and not
+    /// ended on purpose. The one test every reader of an owner's end uses.
+    /// </summary>
+    public bool LeftMidResume(IEnumerable<string> ids)
+    {
+        lock (_lock)
+        {
+            return FindLocked(Load(), ids) is { ResumeMark: not null, EndReason: null or SessionEndReasons.Finished };
         }
     }
 
@@ -226,7 +277,7 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
             };
             var ended = row.State is SessionState.Ended or SessionState.Failed;
             var resumedOn = ended && row.EndedBecause?.StartsWith("resumed as", StringComparison.Ordinal) == true;
-            if (ended && !resumedOn && next.EndReason is null)
+            if (ended && !resumedOn && next.EndReason is null && next.ResumeMark is null)
             {
                 var at = endedAt ?? _time.GetUtcNow();
                 next = next with { EndedAt = at, EndReason = row.State == SessionState.Failed ? SessionEndReasons.Crashed : SessionEndReasons.Finished, EndedBy = ClaudeEnded, WallSeconds = Wall(next, at) };
@@ -411,6 +462,22 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
                 json.WriteString("compactedAt", compactedAt);
                 json.WriteString("compactedBecause", e.CompactedBecause);
             }
+            if (e.ResumeMark is { } mark)
+            {
+                json.WriteStartObject("resumeMark");
+                json.WriteString("at", mark.At);
+                json.WriteString("who", mark.Who);
+                json.WriteString("text", mark.Text);
+                if (mark.SenderRetries)
+                {
+                    json.WriteBoolean("senderRetries", true);
+                }
+                if (mark.Compact)
+                {
+                    json.WriteBoolean("compact", true);
+                }
+                json.WriteEndObject();
+            }
             json.WriteEndObject();
         }
         json.WriteEndArray();
@@ -449,6 +516,12 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
                 Resumes = List("resumes"),
                 CompactedAt = DateTimeOffset.TryParse(Text("compactedAt"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var compactedAt) ? compactedAt : null,
                 CompactedBecause = Text("compactedBecause"),
+                ResumeMark = item.TryGetProperty("resumeMark", out var mark) && mark.ValueKind == JsonValueKind.Object
+                    && DateTimeOffset.TryParse(mark.TryGetProperty("at", out var markAt) ? markAt.GetString() : null, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var markTime)
+                    ? new SessionResumeMark(markTime, mark.TryGetProperty("who", out var who) ? who.GetString() ?? "" : "", mark.TryGetProperty("text", out var markText) ? markText.GetString() ?? "" : "",
+                        mark.TryGetProperty("senderRetries", out var retries) && retries.ValueKind == JsonValueKind.True,
+                        mark.TryGetProperty("compact", out var compactMark) && compactMark.ValueKind == JsonValueKind.True)
+                    : null,
             });
         }
         return entries;

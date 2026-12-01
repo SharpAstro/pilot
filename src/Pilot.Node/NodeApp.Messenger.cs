@@ -31,5 +31,9 @@ public static partial class NodeApp
             Watchers = new SessionWatchers(OsProcessTable.Instance),
             Streams = () => services.GetRequiredService<Watchtower>(),
         });
+        // The node's stop waits for the resumes in flight, so a handover does not cut one in half (PIL1543).
+        builder.Services.AddHostedService(services => new Pilot.Node.Sessions.ResumeDrain(services.GetRequiredService<SessionMessenger>()));
+        // The next node retries the say a node stop cut, once the tracker has listed the sessions (PIL1543).
+        builder.Services.AddHostedService(services => new InterruptedSayRetry(services.GetRequiredService<SessionMessenger>(), services.GetRequiredService<SessionTracker>()));
     }
 }
