@@ -336,7 +336,8 @@ public sealed class BuddyDesk(
         }
         // Start from the desk's own position, not the drawn card's: several wheel events can arrive before one draw.
         var total = _wheelRemainder + dy * WheelLines;
-        var whole = (int)MathF.Truncate(total);
+        // A small epsilon keeps ten 0.1 deltas from adding up to 2.9999998 and waiting for one more.
+        var whole = (int)MathF.Truncate(total + MathF.Sign(total) * 1e-3f);
         _wheelRemainder = total - whole;
         var next = Math.Clamp((_scrollTop ?? card.FollowTop) - whole, 0, card.FollowTop);
         if (next <= 0 || next >= card.FollowTop)

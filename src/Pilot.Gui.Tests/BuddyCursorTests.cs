@@ -55,14 +55,20 @@ public sealed class BuddyCursorTests
 
     private sealed class Rig
     {
-        public Rig(ChatPage? page = null)
+        public Rig(ChatPage? page = null, bool othersShowCards = false)
         {
             var clock = new Clock();
             Model = new BuddyModel(clock);
             var feed = new BuddyFeed(Model, clock, () => new BuddySettings()) { NodeName = "SE1" };
+            if (othersShowCards)
+            {
+                // Another client shows the cards, so the card is a badge on the sleeping cat and the hover list shows it as a row.
+                feed.Apply(new SnapshotEvent { Seq = 0, At = clock.GetUtcNow(), Stream = "s", Notes = [], Flights = [], Sessions = [], Cards = [] });
+                feed.Apply(new OthersShowCardsEvent { Seq = 1, At = clock.GetUtcNow(), Shown = true });
+            }
             feed.Apply(new SnapshotEvent
             {
-                Seq = 0, At = clock.GetUtcNow(), Stream = "s", Notes = [], Flights = [],
+                Seq = 0, At = clock.GetUtcNow(), Stream = othersShowCards ? "s2" : "s", Notes = [], Flights = [],
                 Sessions =
                 [
                     new SessionRow
@@ -171,7 +177,7 @@ public sealed class BuddyCursorTests
     [Fact]
     public void TheHoverListsRowsAreTheHandAndTheCatBelowItIsTheArrow()
     {
-        var rig = new Rig();
+        var rig = new Rig(null, othersShowCards: true);
         var layout = rig.Desk.Geometry!.Layout;
         // The pointer over the cat shows the hover list (nothing is open).
         rig.Desk.PointerMoved(layout.CatX + 100, layout.CatY + 80);
