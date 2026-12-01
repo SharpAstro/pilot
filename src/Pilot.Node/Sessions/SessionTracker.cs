@@ -696,8 +696,15 @@ public sealed class SessionTracker : BackgroundService
     /// <summary>The live sessions' processes, as (row id, pid): what the machine sampler marks the node's own processes by.</summary>
     public List<(string Id, int Pid)> LivePids() => [.. _pids.Select(p => (p.Key, p.Value))];
 
+    // Unknown statuses already warned about; read and written under the gate, like the rest of the tracking state.
+    private readonly HashSet<string> _unknownStatuses = new(StringComparer.Ordinal);
+
     private void Track(ClaudeAgentRow agent, string id, DateTimeOffset now)
     {
+        if (agent.Pid is not null && agent.Status is { Length: > 0 } status && !SessionStates.IsKnown(status) && _unknownStatuses.Add(status))
+        {
+            _logger.LogWarning("Session {Session} reports the status {Status}, which Claude Code added since this code was written; it reads as working while it runs", id, status);
+        }
         _listed[id] = agent;
         if (agent.Pid is { } listedPid)
         {

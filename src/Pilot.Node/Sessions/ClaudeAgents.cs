@@ -12,7 +12,7 @@ namespace Pilot.Node.Sessions;
 /// <param name="Id">Claude Code's short id, when the row has one (a background row does).</param>
 /// <param name="Pid">The process, while one runs.</param>
 /// <param name="Kind"><c>interactive</c> or <c>background</c>.</param>
-/// <param name="Status">While it runs: <c>idle</c>, <c>busy</c> or <c>waiting</c>.</param>
+/// <param name="Status">While it runs: <c>idle</c>, <c>busy</c>, <c>waiting</c> or <c>shell</c> (running a shell command).</param>
 /// <param name="State">A background session's state: <c>working</c>, <c>blocked</c>, <c>done</c>, <c>failed</c>.</param>
 public sealed record ClaudeAgentRow(
     string? Id,

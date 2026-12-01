@@ -5,7 +5,7 @@ namespace Pilot.Node.Sessions;
 /// <summary>Where a session is now: from the agents row's <c>status</c> while it runs, else its <c>state</c>. Port of v1's <c>session_view()</c> status.</summary>
 public static class SessionStates
 {
-    /// <param name="status">busy, idle or waiting: the agents row's, else the session record's.</param>
+    /// <param name="status">busy, idle, waiting or shell (a live session running a shell command, mid-turn): the agents row's, else the session record's. A status not known reads as working while the process is alive.</param>
     /// <param name="state">A background session's: working, blocked, done, failed.</param>
     /// <param name="alive">Whether its process still runs (the agents row has a pid).</param>
     public static SessionState Map(string? status, string? state, bool alive = false)
@@ -19,12 +19,19 @@ public static class SessionStates
         // it reports a status the session is running, whatever its state says.
         switch (status)
         {
-            case "busy":
+            case Busy:
+            case Shell:
                 return SessionState.Working;
-            case "waiting":
+            case WaitingStatus:
                 return SessionState.Waiting;
-            case "idle":
+            case Idle:
                 return SessionState.Idle;
+        }
+
+        // A status this code does not know, on a live process, is a session mid-turn that Claude Code gave a new name.
+        if (alive && !string.IsNullOrEmpty(status))
+        {
+            return SessionState.Working;
         }
 
         // Blocked: waiting on something it cannot ask for in the background (an approval). While its process runs it is
@@ -37,6 +44,14 @@ public static class SessionStates
             _ => SessionState.Ended,
         };
     }
+
+    /// <summary>Whether <paramref name="status"/> is one Claude Code status this code knows by name.</summary>
+    public static bool IsKnown(string status) => status is Busy or WaitingStatus or Idle or Shell;
+
+    private const string Busy = "busy";
+    private const string Shell = "shell";
+    private const string WaitingStatus = "waiting";
+    private const string Idle = "idle";
 
     /// <summary>What a blocked background session waits on, when nothing more precise says.</summary>
     public const string BlockedWaitingFor = "an approval Claude Code cannot ask for in the background (a project's MCP servers, a trust prompt); open the session to answer it";
