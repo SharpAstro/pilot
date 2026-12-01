@@ -620,14 +620,12 @@ public sealed partial class PrReviews
             if (borrowed && AuthoringSessionIn(worktree) is { } liveAuthor)
             {
                 // A borrowed folder is someone's plane: a session working in it now is not the earlier fixer, so no second fixer is started beside it.
-                var why = AuthorHoldsReason(liveAuthor, worktree, branch);
-                RaiseOnce(pr, review, CardBin.Handled, FixAuthorHoldsKind, Verbs.PrTarget(pr.Repo, pr.Number), $"{pr}: no fixer started, its authoring session holds the branch", $"No fixer started: {why}.");
+                var why = await AuthorHoldsAsync(pr, review, liveAuthor, worktree, branch, cancellationToken);
                 throw new AnnouncedFlightException($"no fixer started: {why}");
             }
             if (holder is not null && AuthoringSessionIn(holder) is { } resumeAuthor)
             {
-                var why = AuthorHoldsReason(resumeAuthor, holder, branch);
-                RaiseOnce(pr, review, CardBin.Handled, FixAuthorHoldsKind, Verbs.PrTarget(pr.Repo, pr.Number), $"{pr}: no fixer started, its authoring session holds the branch", $"No fixer started: {why}.");
+                var why = await AuthorHoldsAsync(pr, review, resumeAuthor, holder, branch, cancellationToken);
                 throw new AnnouncedFlightException($"no fixer started: {why}");
             }
             resumedWork = work.Line;
@@ -648,8 +646,7 @@ public sealed partial class PrReviews
         {
             if (AuthoringSessionIn(holder) is { } author)
             {
-                var why = AuthorHoldsReason(author, holder, branch);
-                RaiseOnce(pr, review, CardBin.Handled, FixAuthorHoldsKind, Verbs.PrTarget(pr.Repo, pr.Number), $"{pr}: no fixer started, its authoring session holds the branch", $"No fixer started: {why}.");
+                var why = await AuthorHoldsAsync(pr, review, author, holder, branch, cancellationToken);
                 throw new AnnouncedFlightException($"no fixer started: {why}");
             }
             var notBorrowed = await WhyNotBorrowAsync(clone, holder, branch, cancellationToken);
