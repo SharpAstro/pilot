@@ -607,7 +607,7 @@ internal sealed class PilotChrome<TSurface>
     /// <summary>The Notifications page: the library's list frame over the bar's feed.</summary>
     public NotificationsView<TSurface> NotificationsPage { get; }
 
-    /// <summary>The For you side bar: collapsed to an edge handle, open over the page's right side, or docked beside the page (PIL1184, PIL1205). One per window.</summary>
+    /// <summary>The For you side bar: collapsed to an edge strip, open over the page's right side, or docked beside the page (PIL1184, PIL1205). One per window.</summary>
     public NotificationsHost Notifications { get; } = new();
 
     /// <summary>The wall clock the toasts count down on; null reads the snapshot's time (what tests step). The window sets it.</summary>
@@ -732,7 +732,7 @@ internal sealed class PilotChrome<TSurface>
         return Notifications.Press(hit);
     }
 
-    /// <summary>The toasts, the edge handle and the open bar's header, painted over the page.</summary>
+    /// <summary>The toasts, the edge strip and the open bar's header, painted over the page.</summary>
     public NotificationsLayer<TSurface> NotificationsLayer { get; }
 
     /// <summary>Where the last frame put the page (in surface pixels), as the chrome's own layout arranged it; null before a frame or where the cards panel stands in its place.</summary>
@@ -1022,11 +1022,38 @@ internal sealed class PilotChrome<TSurface>
             return true;
         }
 
+        // The For you bar's hover (#1421): the pointer on the strip or the open bar is told to the host, which opens and closes the bar on its delays.
+        if (evt is InputEvent.MouseMove hover)
+        {
+            Notifications.PointerOver(OverBarOrStrip(hover.X, hover.Y), Clock?.Invoke() ?? DateTimeOffset.UtcNow);
+        }
+        else if (evt is InputEvent.PointerLeft)
+        {
+            Pointer = null;
+            Notifications.Pointer = null;
+            Notifications.PointerOver(false, Clock?.Invoke() ?? DateTimeOffset.UtcNow);
+        }
+
         // The Settings search box: Ctrl+F focuses it, Escape clears it while it has the keyboard (which the router would not hand to the page), or while
         // nothing else would take the Escape: another field being edited, or the rail's open More menu, keeps it.
         if (Page == PilotPage.Settings && Settings.HandleSearchKey(evt, overlayOpen: More.Menu.IsOpen))
         {
             return true;
+        }
+
+        // Esc collapses a bar standing over the page when nothing else takes it: no field of the bar holds the keyboard, no menu it opened is up.
+        // A docked or collapsed bar leaves the key to the page. The page comes first: a layer it has open (the Sessions transcript, a detail) is
+        // closed by Esc before the bar is, and only an Esc the page does not take collapses the bar.
+        if (evt is InputEvent.KeyDown { Key: InputKey.Escape } && Notifications.State == BarStates.Over && Cards.Ui.Focus.Current is null && !BarHeld() && !More.Menu.IsOpen)
+        {
+            if (PageWidget.HandleInput(evt))
+            {
+                return true;
+            }
+            if (Notifications.Escape())
+            {
+                return true;
+            }
         }
 
         // Shift+Enter in the chat's box is a new line: ahead of the router, which would take the Enter as a send.
@@ -1051,7 +1078,7 @@ internal sealed class PilotChrome<TSurface>
 
         // The Flights map's own zoom and pan: a pinch, a middle or Space drag, and Ctrl+0 / Ctrl+1 (the Ideas and Home chords,
         // which the map has only while it is shown), ahead of the router and of the page chords.
-        // A press on anything painted after the page (the For you bar's handle, a toast, the open bar, the rail's open More menu) belongs to it,
+        // A press on anything painted after the page (the For you bar's strip, a toast, the open bar, the rail's open More menu) belongs to it,
         // not to the map beneath: one rule, CoveredAfterPage, so a new overlay needs no new line. A pan already in flight still gets its moves and release.
         // A plain left press also counts the open bar's press-outside layer (the router collapses the bar with it); a middle or Space press looks through it, so a pan still starts.
         var covered = evt is InputEvent.MouseDown down2
@@ -1079,6 +1106,26 @@ internal sealed class PilotChrome<TSurface>
                 return HandleSelection(evt);
         }
     }
+
+    // The window as last rendered, so the open bar's column can be told from the page.
+    private RectF32 _window;
+
+    /// <summary>Whether the pointer at a point is over the edge strip or the open bar (its column at the window's right edge, header included); never while the attachment viewer is open.</summary>
+    private bool OverBarOrStrip(float x, float y)
+    {
+        if (Gallery.Viewing is not null)
+        {
+            return false;
+        }
+        if (NotificationsLayer.HitTest(x, y) is HitResult.ButtonHit { Action: NotificationsHost.HandleAction })
+        {
+            return true;
+        }
+        return ShowsCards && CardsBounds is { } bar && x >= bar.X && x < _window.X + _window.Width && y >= _window.Y && y < _window.Y + _window.Height;
+    }
+
+    /// <summary>Whether something of the bar holds it: a field of the cards panel has the keyboard, or a menu the bar opened is up.</summary>
+    private bool BarHeld() => Cards.Links.MenuItems.Count > 0 || Cards.Ui.Focus.Current is { } field && Cards.HoldsField(field);
 
     /// <summary>
     /// Whether a point is covered by a widget painted after the page (every widget of <see cref="PageWidgets"/> listed after it, and the rail's More
@@ -1165,7 +1212,7 @@ internal sealed class PilotChrome<TSurface>
                 target = panel;
             }
         }
-        // A press on a point covered by a widget painted after the target (a toast, the edge handle, the open bar over the page) is that widget's,
+        // A press on a point covered by a widget painted after the target (a toast, the edge strip, the open bar over the page) is that widget's,
         // not a selection's: none begins and the router gives it the press. A drag or release of a selection already begun is unchanged.
         if (evt is InputEvent.MouseDown { Button: MouseButton.Left } pressed && CoveredAfter(target, pressed.X, pressed.Y, includeOutsideLayer: false))
         {
@@ -1599,6 +1646,7 @@ internal sealed class PilotChrome<TSurface>
     {
         Palette.Use(Night);
         ApplyEmojiFont();
+        _window = bounds;
         TextCheck.Window = ((int)MathF.Round(bounds.Width), (int)MathF.Round(bounds.Height));
         _items.Clear();
         // The feed's clock: the window's own when one is set (the pages are built only when something changed, so their AsOf can stand still
@@ -1606,10 +1654,16 @@ internal sealed class PilotChrome<TSurface>
         var feedNow = Clock?.Invoke() ?? screen.AsOf;
         // The feed is brought up to date before the rail is built, so the rail's bell shows this frame's count and ringing state.
         // Every open card is a notification in the bar's feed; its bell counts them and goes amber while one rings.
+        Notifications.HeldOpen = BarHeld;
         if (cards is not null)
         {
             _cardsNow = cards;
             Notifications.Sync(cards.Open, c => Cards.NodeOf(c)?.Name, feedNow);
+        }
+        else
+        {
+            // No cards screen this frame: a hover deadline still falls due.
+            Notifications.Advance(feedNow);
         }
         var tasks = JobsGlyph(jobs, screen.AsOf);
         foreach (var (page, icon, label, shortcut, locked) in Pages)
@@ -1657,12 +1711,13 @@ internal sealed class PilotChrome<TSurface>
         // An idea's id in a card or a Handled line leads to the idea, or to its flight once planned.
         Cards.IdeaLinks = (ideas ?? IdeasScreen.Empty).LinksIn;
         // The bar has a panel when there is something to show (the sessions table needs the width more than an empty "nothing waits on you"),
-        // and shows it while it is open; collapsed, the edge handle is all there is.
+        // and shows it while it is open; collapsed, the edge strip is all there is.
         // The Notifications page is the whole list, so the open bar over its right side would only repeat it and cover its header.
         var hasPanel = Page != PilotPage.Notifications && (cards is { HasAny: true } || (cards is not null && Cards.CanTell && !Cards.OnChatPage));
         ShowsCards = hasPanel && Notifications.Open;
         // An open design's page stands left of the open bar, so the 420-unit chat is not under it.
-        Designs.ClearRight = ShowsCards && !Notifications.DockedNow ? CardsView<TSurface>.Width : 0f;
+        // The open bar covers the strip's column as well as the page's right side, so the page has the bar's width less the strip's to clear.
+        Designs.ClearRight = ShowsCards && !Notifications.DockedNow ? CardsView<TSurface>.Width - (Notifications.StripReserved ? NotificationsHost.StripWidth : 0f) : 0f;
         // The page's flight lights its cards in the panel, and the flight's own page offers the merge its card does.
         Flights.Cards = cards is null ? null : Cards.Visible(cards);
         // A flight with a PR says where it stands in the chip the Pull requests page has, and a click on it opens that row.
@@ -1765,7 +1820,7 @@ internal sealed class PilotChrome<TSurface>
                     break;
             }
         }
-        // The toasts and the edge handle over the page; the open bar's panel over them, so it covers a toast.
+        // The toasts and the edge strip over the page; the open bar's panel over them, so it covers a toast.
         var side = PageBounds is { } pageRect ? new RectF32(pageRect.X, bounds.Y, bounds.X + bounds.Width - pageRect.X, bounds.Height) : default;
         if (side.Width > 0f)
         {

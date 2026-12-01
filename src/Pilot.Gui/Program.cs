@@ -694,6 +694,7 @@ if (feed is not null && client is not null && clients is not null)
     };
     // A picture pasted into the box (Ctrl+V) goes with the words to the node whose watchtower is told, uploaded to that node.
     chrome.Chat.GetClipboardImage = ClipboardImage.Read;
+    chrome.Chat.GetClipboardText = GetClipboardText;
     chrome.Chat.OnSendWithPicture = async (text, picture) =>
     {
         var refused = picture is { } held
@@ -784,6 +785,7 @@ if (feed is not null && client is not null && clients is not null)
     chrome.Ideas.Changed = Redraw;
     // An idea's images: Ctrl+V of a screenshot and a dropped image file go to this window's node, the box keeps the marker.
     chrome.Ideas.GetClipboardImage = ClipboardImage.Read;
+    chrome.Ideas.GetClipboardText = GetClipboardText;
     chrome.Ideas.Upload = async (bytes, ext, ct) =>
     {
         var envelope = await client.UploadAttachmentAsync(bytes, ext, ct);
@@ -935,6 +937,7 @@ if (feed is not null && client is not null && clients is not null)
     // The chat with the designer beside the prototype: the open design's chat feed followed while the page is open, what is typed (and a pasted picture) sent as design-say.
     designReads.Follow(chrome.Designs, (run, what) => tracker.Run(run, what), Redraw);
     chrome.Designs.Chat.GetClipboardImage = ClipboardImage.Read;
+    chrome.Designs.Chat.GetClipboardText = GetClipboardText;
     chrome.Designs.Chat.CopyText = text => SetClipboardText(text);
     chrome.Designs.Chat.OpenLink = url => OpenAway(url);
     chrome.Designs.OnStart = (brief, node) => _ = Task.Run(async () =>
@@ -1413,7 +1416,7 @@ loop.CheckNeedsRedraw = () =>
     }
 
     var cause = renderer.FontAtlasDirty ? FrameCause.Glyphs : router.TooltipNeedsFrame ? FrameCause.Tooltip
-        : chrome.Notifications.Animating ? FrameCause.Fade : (FrameCause?)null;
+        : chrome.Notifications.HoverPending ? FrameCause.Hover : chrome.Notifications.Animating ? FrameCause.Fade : (FrameCause?)null;
     if (cause is { } owed)
     {
         frameWatch.Asked(owed);

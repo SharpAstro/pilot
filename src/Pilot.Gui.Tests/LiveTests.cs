@@ -348,6 +348,31 @@ public sealed class SayBarTests
         acted.Select(a => (a.Verb, a.Target, a.Node?.Name)).OrderBy(a => a.Name).ShouldBe([(Verbs.Archive, Verbs.SessionsTarget, "DE1"), (Verbs.Archive, Verbs.SessionsTarget, "SE1")]);
     }
 
+    /// <summary>#192: a node held without a grant is watch-only: its ended rows are left out of Archive ended's count and its archive.</summary>
+    [Fact]
+    public void ArchiveEndedLeavesOutAWatchOnlyNodesRows()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 800);
+        var acted = new List<FlightAction>();
+        var here = new NodeMark("s", "node.sock", "SE1", Here: true);
+        var there = new NodeMark("192.168.0.79:47731", "192.168.0.79:47731", "DE1", Here: false);
+        var view = new SessionsView<RgbaImage>(renderer)
+        {
+            FontPath = SessionsCapture.FontPath, OnAction = Taken.By<FlightAction>(acted.Add), CanSteer = node => node?.Name != "DE1",
+        };
+        var lines = SessionLine.Build([
+            Live.Row("aaaa1111", "a", SessionState.Ended), Live.Row("bbbb2222", "b", SessionState.Ended),
+            Live.Row("cccc3333", "c", SessionState.Ended)], Live.At);
+        var marked = lines.Select(l => l with { Node = l.Row.Id == "aaaa1111" ? here : there }).ToList();
+        view.Render(new SessionsScreen(marked, "test", Live.At), new RectF32(0, 0, 1280, 800));
+
+        var regions = new List<ClickableRegion>();
+        view.CollectPaintedRegions(regions);
+        Hit(regions, "sessions:archive-ended");
+
+        acted.Select(a => (a.Verb, a.Target, a.Node?.Name)).ShouldBe([(Verbs.Archive, Verbs.SessionsTarget, "SE1")]);
+    }
+
     [Fact]
     public void ArchivedSessionsAreLeftOutUntilShownAndTheButtonsArchiveThroughTheNode()
     {

@@ -202,7 +202,7 @@ public sealed class ToastTests
         w.Frame(T0.AddSeconds(1), more);
         w.Toasts.Toasts.ShouldBeEmpty("a For you card that opens later waits on the bar too");
         w.Feed.NeedsYou.Count.ShouldBe(3);
-        w.Chrome.Notifications.HandleTint.ShouldBe(HandleTints.NeedsYou, "the handle still says something needs the person");
+        w.Chrome.Notifications.HandleTint.ShouldBe(HandleTints.NeedsYou, "the strip still says something needs the person");
 
         w.Frame(T0.AddSeconds(2), CardsScreen.From([.. more.Open, Card("c4", CardBin.Ring, "PIL1252 is stuck")]));
         w.Toasts.Toasts.ShouldHaveSingleItem().Notification.Title.ShouldBe("PIL1252 is stuck", "a ring that opens later toasts");

@@ -62,6 +62,27 @@ public sealed class ChatPictureSendTests
         Id = id, Bin = CardBin.ForYou, Kind = "landed", Subject = "flight/TIA1611", Title = $"card {id}", At = Live.At, State = CardState.Open,
     };
 
+    /// <summary>
+    /// #1363: text copied from Word, Outlook, Excel or Teams comes with a bitmap beside it, and Ctrl+V in the chat took the bitmap as a
+    /// picture and pasted no text. With text on the clipboard the text is pasted; a picture alone is still taken.
+    /// </summary>
+    [Theory]
+    [InlineData("a snippet")]
+    [InlineData("line one\nline two")]
+    public void CtrlVWithTextBesideAPictureOnTheClipboardPastesTheTextAndTakesNoPicture(string text)
+    {
+        using var rig = new Rig();
+        rig.WireAllTargets();
+        rig.Chat.GetClipboardText = () => text;
+
+        rig.CtrlV().ShouldBeFalse("the text's own paste goes on");
+        rig.Chat.PendingPicture.ShouldBeNull();
+
+        rig.Chat.GetClipboardText = () => "";
+        rig.CtrlV().ShouldBeTrue("a clipboard with no text but a picture gives the picture");
+        rig.Chat.PendingPicture.ShouldNotBeNull();
+    }
+
     [Fact]
     public async Task ACtrlVPictureIsKeptAndEnterSendsItWithTheWordsToThisNodesWatchtower()
     {

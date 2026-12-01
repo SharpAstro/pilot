@@ -7,7 +7,7 @@ using Xunit;
 namespace Pilot.Gui.Tests;
 
 /// <summary>
-/// Depth on the Flights map (PIL1231): what is painted after the page (the For you bar's edge handle, a toast and its buttons, the open
+/// Depth on the Flights map (PIL1231): what is painted after the page (the For you bar's edge strip, a toast and its buttons, the open
 /// bar and its cards panel, the press outside an open bar) takes the press, the release, the wheel and the pinch, never the map beneath it. Driven as
 /// the window does: the chrome's own handler ahead of the router, then the router over <c>chrome.Widgets</c>, CPU-rendered, nothing waits.
 /// </summary>
@@ -120,11 +120,11 @@ public sealed class MapDepthTests
     private static void ViewShouldNotMove(Rig rig, (float X, float Y, float Scale) before) => rig.View.ShouldBe(before, "the map did not move");
 
     [Fact]
-    public void APressAndReleaseOnTheEdgeHandleOpensTheBarAndMovesNoMap()
+    public void APressAndReleaseOnTheEdgeStripOpensTheBarAndMovesNoMap()
     {
         using var rig = new Rig(BarStates.Collapsed, None);
         var before = rig.View;
-        rig.Click(rig.OnBareMap(rig.CentreOf(r => Rig.Action(r, NotificationsHost.HandleAction))));
+        rig.Click(rig.CentreOf(r => Rig.Action(r, NotificationsHost.HandleAction)));
         rig.Chrome.Notifications.Open.ShouldBeTrue();
         ViewShouldNotMove(rig, before);
     }
@@ -261,12 +261,12 @@ public sealed class MapDepthTests
         rig.Send(new InputEvent.MouseMove(x + 30f, y + 20f, MouseButton.Middle));
         var moved = rig.View;
         moved.ShouldNotBe(before);
-        // The release over the handle, far from where the pan began: it still ends the pan.
-        var handle = rig.CentreOf(r => Rig.Action(r, NotificationsHost.HandleAction));
-        rig.Send(new InputEvent.MouseMove(handle.X, handle.Y, MouseButton.Middle));
-        rig.Send(new InputEvent.MouseUp(handle.X, handle.Y, MouseButton.Middle));
+        // The release over the strip, far from where the pan began: it still ends the pan.
+        var strip = rig.CentreOf(r => Rig.Action(r, NotificationsHost.HandleAction));
+        rig.Send(new InputEvent.MouseMove(strip.X, strip.Y, MouseButton.Middle));
+        rig.Send(new InputEvent.MouseUp(strip.X, strip.Y, MouseButton.Middle));
         rig.Chrome.Flights.Viewport.IsPanning.ShouldBeFalse("the release ended the pan");
-        rig.Chrome.Notifications.Open.ShouldBeFalse("the release of a pan is not a press on the handle");
+        rig.Chrome.Notifications.Open.ShouldBeFalse("the release of a pan is not a press on the strip");
     }
 
     [Fact]
@@ -279,9 +279,9 @@ public sealed class MapDepthTests
         rig.Send(new InputEvent.MouseDown(x, y));
         rig.Send(new InputEvent.MouseMove(x + 30f, y + 20f, MouseButton.Left));
         rig.View.ShouldNotBe(before);
-        var handle = rig.CentreOf(r => Rig.Action(r, NotificationsHost.HandleAction));
-        rig.Send(new InputEvent.MouseMove(handle.X, handle.Y, MouseButton.Left));
-        rig.Send(new InputEvent.MouseUp(handle.X, handle.Y, MouseButton.Left));
+        var strip = rig.CentreOf(r => Rig.Action(r, NotificationsHost.HandleAction));
+        rig.Send(new InputEvent.MouseMove(strip.X, strip.Y, MouseButton.Left));
+        rig.Send(new InputEvent.MouseUp(strip.X, strip.Y, MouseButton.Left));
         rig.Chrome.Flights.Viewport.IsPanning.ShouldBeFalse("the release ended the pan");
         rig.Send(new InputEvent.KeyUp(InputKey.Space));
     }
@@ -329,13 +329,13 @@ public sealed class MapDepthTests
     }
 
     [Fact]
-    public void APinchOverTheEdgeHandleDoesNotZoomTheMap()
+    public void APinchOverTheEdgeStripDoesNotZoomTheMap()
     {
         using var rig = new Rig(BarStates.Collapsed, None);
         var before = rig.View;
-        PinchInAndOut(rig, rig.OnBareMap(rig.CentreOf(r => Rig.Action(r, NotificationsHost.HandleAction))));
+        PinchInAndOut(rig, rig.CentreOf(r => Rig.Action(r, NotificationsHost.HandleAction)));
         ViewShouldNotMove(rig, before);
-        rig.Chrome.Notifications.Open.ShouldBeFalse("a pinch is not a press on the handle");
+        rig.Chrome.Notifications.Open.ShouldBeFalse("a pinch is not a press on the strip");
     }
 
     // At 1920x1080 a toast sits below the map's body. At 900x360 (as OverlayDepthTests finds) the body is shorter and the toast, at the

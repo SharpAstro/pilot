@@ -309,6 +309,8 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private int _archivedCount;
     private int _endedCount;
     private IReadOnlyList<SessionLine> _endedLines = [];
+    // The ended rows of a watch-only node: shown, but not this window's to archive, so left out of the count (#192).
+    private int _endedWatchOnly;
 
     /// <summary>
     /// Called with the selected session's line and the text when Enter is pressed in the say bar; answers with the node's refusal in its
@@ -433,7 +435,9 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         Palette.Use(Night);
         // Archived rows are left out unless asked for: the selection and the count follow what is shown.
         _archivedCount = screen.Lines.Count(l => l.Row.Archived);
-        _endedLines = [.. screen.Lines.Where(l => !l.Row.Archived && l.Row.State is Pilot.Contracts.SessionState.Ended or Pilot.Contracts.SessionState.Failed)];
+        var ended = screen.Lines.Where(l => !l.Row.Archived && l.Row.State is Pilot.Contracts.SessionState.Ended or Pilot.Contracts.SessionState.Failed).ToList();
+        _endedLines = [.. ended.Where(l => WatchOnly(l) is null)];
+        _endedWatchOnly = ended.Count - _endedLines.Count;
         _endedCount = _endedLines.Count;
         _whole = screen.Lines;
         if (!ShowArchived && _archivedCount > 0)
@@ -808,12 +812,16 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             // DE1's 181 stayed counted while SE1's 3 went (2026-10-24).
             var ended = _endedLines;
             const string key = "archive-ended";
-            yield return NodeButton(key, "sessions:archive-ended", $"Archive ended ({_endedCount})", () =>
+            var archive = NodeButton(key, "sessions:archive-ended", $"Archive ended ({_endedCount})", () =>
             {
                 _ = Run(key, "sessions:archive-ended", $"archive {ended.Count} ended", [.. ended.GroupBy(l => l.Node).Select(group =>
                     new FlightAction($"archive {group.Count()} ended{(group.Key is { } node ? $" on {node.Name}" : "")}",
                         Pilot.Contracts.Verbs.Archive, Pilot.Contracts.Verbs.SessionsTarget, []) { Node = group.Key })]);
             }, header: true);
+            // A watch-only node's ended rows are not this window's to archive: left out of the count, and the button says so (#192).
+            yield return _endedWatchOnly > 0
+                ? archive.WithTooltip($"{_endedWatchOnly} ended on a watch-only node {(_endedWatchOnly == 1 ? "is" : "are")} left out: connect to that node to archive {(_endedWatchOnly == 1 ? "it" : "them")}")
+                : archive;
         }
         if (_archivedCount > 0)
         {
