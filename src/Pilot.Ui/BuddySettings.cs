@@ -64,6 +64,29 @@ public sealed record BuddySettings
     /// <summary>Whether the cat shows inside a remote desktop session; null is off (it stays hidden there and the node's toasts carry on).</summary>
     public bool? ShowInRemoteSessions { get; init; }
 
+    /// <summary>The "Wake hotkey" choices (Windows only): the last one switches the key off.</summary>
+    public static readonly IReadOnlyList<string> HotkeyChoices = ["Win+'", "Win+Shift+'", "Off"];
+
+    /// <summary>Index into <see cref="HotkeyChoices"/>; null is Win+'. Nullable so a file written before it existed reads the default.</summary>
+    public int? Hotkey { get; init; }
+
+    /// <summary>See <see cref="Hotkey"/>.</summary>
+    [JsonIgnore] public int HotkeyIndex => Math.Clamp(Hotkey ?? 0, 0, HotkeyChoices.Count - 1);
+
+    /// <summary>The words of the chosen hotkey.</summary>
+    [JsonIgnore] public string HotkeyLabel => HotkeyChoices[HotkeyIndex];
+
+    /// <summary>The Win32 modifiers and virtual key of the chosen hotkey (MOD_NOREPEAT always added), or null when it is off.</summary>
+    [JsonIgnore] public (uint Modifiers, uint VirtualKey)? HotkeyBinding => HotkeyBindingOf(HotkeyIndex);
+
+    /// <summary>The Win32 binding of the choice <paramref name="index"/> of <see cref="HotkeyChoices"/>: MOD_WIN (0x8), MOD_SHIFT (0x4), MOD_NOREPEAT (0x4000) and VK_OEM_7 (0xDE, the apostrophe key); null for Off.</summary>
+    public static (uint Modifiers, uint VirtualKey)? HotkeyBindingOf(int index) => index switch
+    {
+        0 => (0x8u | 0x4000u, 0xDEu),
+        1 => (0x8u | 0x4u | 0x4000u, 0xDEu),
+        _ => null,
+    };
+
     /// <summary>The default long sleep, in minutes.</summary>
     public const int DefaultLongSleepMinutes = 30;
 
@@ -204,6 +227,54 @@ public sealed record BuddySettings
     }
 }
 
+/// <summary>How the cat's wake hotkey stands, written by the cat beside <c>buddy-settings.json</c> as <c>buddy-hotkey.json</c> for the GUI's Settings row to read. Members nullable (stored-records rule).</summary>
+public sealed record BuddyHotkeyStatus
+{
+    /// <summary>The states <see cref="State"/> takes.</summary>
+    public const string Registered = "registered", Taken = "taken", Off = "off", Unsupported = "unsupported";
+
+    /// <summary>One of <see cref="Registered"/>, <see cref="Taken"/> (another program holds the key), <see cref="Off"/> (chosen off) or <see cref="Unsupported"/> (not Windows).</summary>
+    public string? State { get; init; }
+
+    /// <summary>The words of the key the state is about (an entry of <see cref="BuddySettings.HotkeyChoices"/>).</summary>
+    public string? Key { get; init; }
+
+    /// <summary>The file beside the buddy's settings.</summary>
+    public static string DefaultPath => Path.Combine(NodeSocket.DefaultDataFolder, "buddy-hotkey.json");
+
+    /// <summary>Reads the file; a missing or unreadable one gives null (the cat has not said).</summary>
+    public static BuddyHotkeyStatus? Load(string? path = null)
+    {
+        try
+        {
+            path ??= DefaultPath;
+            return File.Exists(path) ? JsonSerializer.Deserialize(File.ReadAllText(path), BuddyJson.Default.BuddyHotkeyStatus) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Writes the file through a temporary one, as <see cref="BuddySettings.Save"/> does. False when it could not be written.</summary>
+    public bool Save(string? path = null)
+    {
+        try
+        {
+            path ??= DefaultPath;
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            var temporary = path + ".tmp";
+            File.WriteAllText(temporary, JsonSerializer.Serialize(this, BuddyJson.Default.BuddyHotkeyStatus));
+            File.Move(temporary, path, overwrite: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+}
+
 /// <summary>Where the window sits on a monitor in Free placement, as fractions (0 to 1) of the distance the window can travel across the work area. Members are nullable (stored-records rule).</summary>
 public sealed record FreePosition
 {
@@ -217,4 +288,5 @@ public sealed record FreePosition
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(BuddySettings))]
 [JsonSerializable(typeof(FreePosition))]
+[JsonSerializable(typeof(BuddyHotkeyStatus))]
 internal sealed partial class BuddyJson : JsonSerializerContext;

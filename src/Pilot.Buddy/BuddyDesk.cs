@@ -487,6 +487,22 @@ public sealed class BuddyDesk(
     /// <summary>Opens the settings card, as a right-click does: for <c>pilot-buddy settings</c>, the way back to the switch while clicks pass through a sleeping cat.</summary>
     public void ShowSettings() => Open(DeskCard.Settings);
 
+    /// <summary>
+    /// The wake hotkey (#1574): brings a gone-away cat back, wakes it and opens the chat with the input focused (the window raised and text input on). With
+    /// the chat already open it stays open and the window is asked for the keyboard again. The caller holds the gate.
+    /// </summary>
+    public void Summon()
+    {
+        model.Return();
+        if (Card == DeskCard.Chat)
+        {
+            window.TextInput(true);
+            Changed();
+            return;
+        }
+        Open(DeskCard.Chat);
+    }
+
     /// <summary>Esc closes the card.</summary>
     public void Escape() => Open(DeskCard.None);
 

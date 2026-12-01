@@ -37,6 +37,9 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
     private readonly WindowsSessionKind _session = new();
     private readonly BuddyPresence _presence;
     private int _sessionChanged;
+    private readonly WindowsMessageHub _hub = new();
+    private readonly WindowsHotkeyShell _hotkeyShell = new();
+    private readonly BuddyHotkey _hotkey;
     private BuddySettingsWatcher? _watcher;
     private BuddySettings? _fromDisk;
 
@@ -95,7 +98,17 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
         _presence = new BuddyPresence(_session, _feed, () => _settings, ShowWindow);
         _policy = new BuddyFramePolicy(_model, () => _desk.Version, _desk.ContentKey, () => _settings.SnoozedUntil, _time, () => _presence.Hidden);
         _model.LongSleep = _settings.LongSleep;
-        Link = new BuddyNodeLink(client, _feed, _chat, _gate, Wake, log, TimeSpan.FromSeconds(5));
+        _hotkey = new BuddyHotkey(_hotkeyShell, status => status.Save(BuddyHotkeyStatus.DefaultPath), () =>
+        {
+            // WM_HOTKEY arrives on SDL's pump, the loop's thread: under the gate as the other event handlers, then a wake so the frame is drawn.
+            lock (_gate)
+            {
+                _desk.Summon();
+            }
+            Wake();
+        }, log);
+        _hub.Hotkey += id => _hotkey.Pressed(id);
+        Link =new BuddyNodeLink(client, _feed, _chat, _gate, Wake, log, TimeSpan.FromSeconds(5));
         Relay = _relay;
         _relay.Changed = Wake;
         _relay.MemoryReport = MemoryReport;
@@ -193,9 +206,12 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
         }
         // A capture looks at the screen under the window first without it: whatever the desktop shows there is the known backdrop.
         _backdrop = _options.Capture is null ? null : Grab();
-        _session.Watch(_window.GetNativeWindowHandle());
+        _session.Watch(_window.GetNativeWindowHandle(), _hub);
+        _hub.Install();
+        _hotkeyShell.Attach(_window.GetNativeWindowHandle());
         lock (_gate)
         {
+            _hotkey.Apply(_settings);
             _presence.Update();
         }
         if (!_presence.Hidden)
@@ -529,6 +545,7 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
         var cornerMoved = Moves(changed);
         _settings = changed;
         _model.LongSleep = changed.LongSleep;
+        _hotkey.Apply(changed);
         _presence.Update();
         _feed.Refresh();
         if (cornerMoved)
@@ -542,6 +559,7 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
         var cornerMoved = Moves(changed);
         _settings = changed;
         _model.LongSleep = changed.LongSleep;
+        _hotkey.Apply(changed);
         _presence.Update();
         // A file read the watcher handed over before this save is older than it: dropped, so TakeFromDisk never puts it back over the card's choice.
         Interlocked.Exchange(ref _fromDisk, null);
@@ -647,7 +665,9 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
     public void Dispose()
     {
         _watcher?.Dispose();
+        _hotkey.Release();
         _session.Dispose();
+        _hub.Dispose();
         _renderer?.Dispose();
         _context?.Dispose();
         _window?.Dispose();
