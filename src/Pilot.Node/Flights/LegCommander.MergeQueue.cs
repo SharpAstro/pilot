@@ -396,6 +396,8 @@ public sealed partial class LegCommander
                 ready.Add((entry, flight, head));
             }
         }
+        // The reads above took time: an entry whose command was given up meanwhile is no member (#492).
+        ready = [.. ready.Where(r => IsMerging(r.Entry.Flight))];
         if (ready.Count < 2 || ready.All(r => r.Entry.Flight != code))
         {
             return;
@@ -413,7 +415,7 @@ public sealed partial class LegCommander
                 SetEntry(member.Flight, MergeEntryState.Batched, $"in a batch of {members.Count} PRs: its CI runs once for them");
             }
             // The batch takes the branch the PRs go into (origin/main is main): the batcher names the remote itself.
-            result = await Batcher.RunAsync(repo, leader.RepoPath, baseBranch, members, cancellationToken);
+            result = await Batcher.RunAsync(repo, leader.RepoPath, baseBranch, members, cancellationToken, RecheckBatchAsync);
         }
         catch (FlightException ex)
         {
@@ -462,6 +464,35 @@ public sealed partial class LegCommander
             }
         }
         Signal();
+    }
+
+    /// <summary>
+    /// Each member of a green batch looked at again just before the base is pushed (#492): its merge command still under way, and its PR open
+    /// at the head merged into the batch. The first one that is not says why, and nothing is pushed; null when every one holds.
+    /// </summary>
+    private async Task<string?> RecheckBatchAsync(IReadOnlyList<BatchEntry> members, CancellationToken cancellationToken)
+    {
+        foreach (var member in members)
+        {
+            if (!IsMerging(member.Flight))
+            {
+                return $"{member.Flight}'s merge was given up while the batch's CI ran";
+            }
+            if (state.Flights().FirstOrDefault(f => f.Code == member.Flight) is not { } flight)
+            {
+                return $"{member.Flight} is no longer a flight of this node";
+            }
+            var pr = await github.PullRequestAsync(flight.RepoPath, flight.Branch, cancellationToken);
+            if (pr is null || !string.Equals(pr.State, "OPEN", StringComparison.OrdinalIgnoreCase))
+            {
+                return $"{member.Flight}'s PR #{member.Pr} is {(pr is null ? "gone" : pr.State.ToLowerInvariant())}";
+            }
+            if (!string.Equals(pr.Head, member.Head, StringComparison.OrdinalIgnoreCase))
+            {
+                return $"{member.Flight}'s PR #{member.Pr} moved from {CommitRefs.Short(member.Head)} to {CommitRefs.Short(pr.Head)} while the batch's CI ran";
+            }
+        }
+        return null;
     }
 
     /// <summary>The only merge method a batch lands by: the base's push of the batch head shows each PR merged by a merge commit.</summary>

@@ -39,6 +39,9 @@ public sealed class MergeBatchTests
 
         public bool HeadFails { get; set; }
 
+        /// <summary>Run with each call as it comes: a test moves GitHub on the moment the batch reaches a step.</summary>
+        public Action<string>? OnRun { get; set; }
+
         private int _merges;
 
         public Task<GitRun> RunAsync(IReadOnlyList<string> args, string cwd, CancellationToken cancellationToken)
@@ -48,6 +51,7 @@ public sealed class MergeBatchTests
             {
                 Calls.Add(call);
             }
+            OnRun?.Invoke(call);
             if (args is ["merge", "--no-edit", ..] && Interlocked.Increment(ref _merges) == ConflictingMerge)
             {
                 return Task.FromResult(new GitRun(1, "", "CONFLICT (content): Merge conflict in a.txt"));
@@ -402,6 +406,63 @@ public sealed class MergeBatchTests
         await Until(node, () => node.GitHub.Merged.Count == 3 && Has(git, $"push --quiet origin --delete {Batch1}"), "each PR merged as a single entry and the batch ended");
 
         git.Calls.Count(c => c.StartsWith("merge --no-edit ", StringComparison.Ordinal)).ShouldBe(2);
+    }
+
+    /// <summary>
+    /// #492 (a): a push to a member's branch while the batch's CI ran would have landed the flight with its PR left open on commits not merged.
+    /// The members are looked at again before the base is pushed: TIA2's head moved, so nothing is pushed and each entry goes on its own.
+    /// </summary>
+    [Fact]
+    public async Task AMemberWhoseHeadMovesWhileTheBatchsCiRunsLandsNothingAndEachEntryGoesOnItsOwn()
+    {
+        var (node, git, release, held, _) = await QueueAsync(batch: true, ["TIA1", "TIA2"], "success");
+        await using var disposing = node;
+        git.OnRun = call =>
+        {
+            if (call == $"push --quiet origin {Batch1}")
+            {
+                // A worker's late commit reaches TIA2's PR as the batch goes up.
+                node.GitHub.PrOf["flight/tia2"] = node.GitHub.PrOf["flight/tia2"] with { Head = "beef0000aaaabbbbccccdddd" };
+            }
+        };
+
+        release.TrySetResult();
+        await held;
+        await Until(node, () => Has(git, $"push --quiet origin --delete {Batch1}") && node.GitHub.Merged.Any(m => m.Number == 10), "the batch ended without landing and TIA1 merged on its own");
+
+        git.Calls.ShouldNotContain(c => c.EndsWith(":refs/heads/main", StringComparison.Ordinal));
+        Entry(node, "TIA2").Why.ShouldNotBeNull().ShouldNotContain("landed with");
+    }
+
+    /// <summary>
+    /// #492 (b): a member whose own merge command was given up while the batch's CI ran was merged all the same, its entry left Dropped. The
+    /// recheck before the base push finds it given up: nothing is pushed, and the others merge on their own.
+    /// </summary>
+    [Fact]
+    public async Task AMemberGivenUpWhileTheBatchsCiRunsLandsNothingAndTheOthersMergeOnTheirOwn()
+    {
+        using var giveUp = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        Task<CommandResult>? given = null;
+        var (node, git, release, held, _) = await QueueAsync(batch: true, ["TIA1", "TIA2", "TIA3"], "success", (on, code) => code != "TIA2" ? Merge(on, code)
+            : (given = on.App.Services.GetRequiredService<LegCommander>().RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = Verbs.FlightTarget(code), Args = [PrHead, "merge"], Who = "tests" }, giveUp.Token)));
+        await using var disposing = node;
+        node.GitHub.Runs[BatchHead] = [GhAnswers.WorkflowRun(1, "CI", "in_progress", null, "https://github.com/x/tianwen/actions/runs/1", "push", DateTimeOffset.UtcNow)];
+        node.App.Services.GetRequiredService<LegCommander>().Batcher.CiBudget = TimeSpan.FromHours(1);
+
+        release.TrySetResult();
+        await held;
+        await Until(node, () => new[] { "TIA1", "TIA2", "TIA3" }.All(code => Entry(node, code).State == MergeEntryState.Batched), "the batch of three waits on its CI");
+        await giveUp.CancelAsync();
+        (await Record.ExceptionAsync(() => given!)).ShouldBeAssignableTo<OperationCanceledException>();
+        // Its CI goes green after TIA2 was given up.
+        node.GitHub.Runs[BatchHead] = [GhAnswers.WorkflowRun(1, "CI", "completed", "success", "https://github.com/x/tianwen/actions/runs/1", "push", DateTimeOffset.UtcNow)];
+
+        await Until(node, () => Has(git, $"push --quiet origin --delete {Batch1}") && node.GitHub.Merged.Any(m => m.Number == 10) && node.GitHub.Merged.Any(m => m.Number == 12),
+            "the batch ended without landing and TIA1 and TIA3 merged on their own");
+
+        git.Calls.ShouldNotContain(c => c.EndsWith(":refs/heads/main", StringComparison.Ordinal));
+        node.GitHub.Merged.ShouldNotContain(m => m.Number == 11);
+        Entry(node, "TIA2").State.ShouldBe(MergeEntryState.Dropped);
     }
 
     [Fact]
