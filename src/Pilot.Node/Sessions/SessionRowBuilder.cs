@@ -19,12 +19,12 @@ public static class SessionStates
         // it reports a status the session is running, whatever its state says.
         switch (status)
         {
-            case "busy":
-            case "shell":
+            case Busy:
+            case Shell:
                 return SessionState.Working;
-            case "waiting":
+            case WaitingStatus:
                 return SessionState.Waiting;
-            case "idle":
+            case Idle:
                 return SessionState.Idle;
         }
 
@@ -46,7 +46,12 @@ public static class SessionStates
     }
 
     /// <summary>Whether <paramref name="status"/> is one Claude Code status this code knows by name.</summary>
-    public static bool IsKnown(string status) => status is "busy" or "waiting" or "idle" or "shell";
+    public static bool IsKnown(string status) => status is Busy or WaitingStatus or Idle or Shell;
+
+    private const string Busy = "busy";
+    private const string Shell = "shell";
+    private const string WaitingStatus = "waiting";
+    private const string Idle = "idle";
 
     /// <summary>What a blocked background session waits on, when nothing more precise says.</summary>
     public const string BlockedWaitingFor = "an approval Claude Code cannot ask for in the background (a project's MCP servers, a trust prompt); open the session to answer it";

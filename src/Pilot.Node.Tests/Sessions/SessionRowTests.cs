@@ -31,6 +31,7 @@ public sealed class SessionRowTests : IDisposable
     [InlineData("shell", null, SessionState.Working, true)]
     [InlineData("shell", "done", SessionState.Working, true)]
     [InlineData("compacting", null, SessionState.Working, true)]
+    [InlineData("compacting", "blocked", SessionState.Working, true)]
     [InlineData("compacting", null, SessionState.Ended)]
     [InlineData("compacting", "done", SessionState.Ended)]
     public void AStateComesFromTheStatusWhileItRunsElseFromTheState(string? status, string? state, SessionState expected, bool alive = false)

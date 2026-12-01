@@ -109,6 +109,7 @@ public sealed class SayLookTests : IDisposable
         _state.Jobs().Single(j => j.Id == "j1").Told.ShouldBeTrue();
         _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == JobRunner.UntoldKind);
         _agents.Listings.ShouldBe(1);
+        _delivery.Calls.ShouldBe(["relay pil5-say-int"]);
     }
 
     [Fact]

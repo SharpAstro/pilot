@@ -701,7 +701,7 @@ public sealed class SessionTracker : BackgroundService
 
     private void Track(ClaudeAgentRow agent, string id, DateTimeOffset now)
     {
-        if (agent.Status is { Length: > 0 } status && !SessionStates.IsKnown(status) && _unknownStatuses.Add(status))
+        if (agent.Pid is not null && agent.Status is { Length: > 0 } status && !SessionStates.IsKnown(status) && _unknownStatuses.Add(status))
         {
             _logger.LogWarning("Session {Session} reports the status {Status}, which Claude Code added since this code was written; it reads as working while it runs", id, status);
         }
