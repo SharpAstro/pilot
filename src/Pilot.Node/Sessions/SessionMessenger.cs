@@ -679,7 +679,8 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
                     var resumedAs = await ResumeAsync(row, text, command.Who, say, IsSenderRetried(command, say), compact, cancellationToken);
                     if (resumedAs is null)
                     {
-                        // The old process outlived its stop (#1206): a resume would run a second copy beside it, so the words go to the one running.
+                        // The job is in a turn (#1555) or its old process outlived the stop (#1206): a resume would cut the turn or run a second
+                        // copy beside it, so the words go to the one running.
                         var liveRoute = await delivery.RelayAsync(new RelayRequest(row.Name, row.Kind, text, ClaudeCliDelivery.RelayFrom(command.Who), ReplyTo(rows, row, command.Who), row.SessionId, DirectOnly: true), cancellationToken);
                         parts.Deliver = step.Elapsed;
                         Remember(deliveredKey, SayWays.Relayed, null, liveRoute, command, text, began);
@@ -853,14 +854,31 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
     public static bool IsFolderGone(string? error) => error is not null && error.Contains("'s folder ", StringComparison.Ordinal) && error.Contains(FolderGoneTail, StringComparison.Ordinal);
 
     /// <summary>
-    /// Resumes <paramref name="row"/>'s session. Null when its old process is still running after the stop:
-    /// a resume then would start a second session beside it (#1206), so the caller relays to the live one instead.
+    /// Resumes <paramref name="row"/>'s session. Null when it is still running: either Claude Code's job record shows it in a turn (#1555,
+    /// nothing is stopped), or its old process outlived the stop. A resume then would cut the turn or start a second session beside it (#1206),
+    /// so the caller relays to the live one instead. A compaction into a job in a turn is refused, never relayed.
     /// </summary>
     private async Task<string?> ResumeAsync(SessionRow row, string text, string who, string said, bool senderRetries, bool compact, CancellationToken cancellationToken)
     {
         if (!Directory.Exists(row.Cwd))
         {
             throw new SessionDeliveryException(FolderGone(row.Name, row.Cwd));
+        }
+
+        // Claude Code's own record of the job says whether it is in a turn (tempo active), which the row's Idle can lag behind: a resume
+        // stops the session first, so it cut the turn short, and Claude Code then woke a copy on the person's default model and effort,
+        // which the model check found and copied again (#1555: PIL1521's worker, 2026-12-01 12:39, two duplicate workers). The words
+        // go to the running job instead, as for a Working row.
+        if (row.State == SessionState.Idle && tracker.Profile.JobTempo(row.SessionId) == ClaudeProfile.ActiveTempo)
+        {
+            if (compact)
+            {
+                // A compaction is only ever the session's next turn: relayed it would be a peer's words, and the callers would record it done.
+                throw new SessionDeliveryException($"{row.Name} is working, not idle: a compaction is only ever its next turn, never words said into one");
+            }
+            await log.WriteLineAsync($"{row.Name} ({row.Id}): Claude Code shows its job in a turn (tempo {ClaudeProfile.ActiveTempo}) though its row reads idle; not stopped or resumed, the words go to it");
+            await log.FlushAsync(CancellationToken.None);
+            return null;
         }
 
         // From here a stop and a resume run to their end on their own bounds (each delivery step keeps its limit), not on the caller's
