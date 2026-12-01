@@ -814,11 +814,12 @@ public sealed class SessionTracker : BackgroundService
             List<SessionRow> rows;
             if (command.Target == Verbs.SessionsTarget)
             {
-                rows = [.. _rows.Values.Where(r => r.State is SessionState.Ended or SessionState.Failed && r.Archived == undo)];
+                rows = [.. _state.Sessions().Where(r => _rows.ContainsKey(r.Id) && r.State is SessionState.Ended or SessionState.Failed && r.Archived == undo)];
             }
             else if (command.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal)
-                     && _rows.TryGetValue(command.Target[Verbs.SessionTargetPrefix.Length..], out var row))
+                     && _rows.TryGetValue(command.Target[Verbs.SessionTargetPrefix.Length..], out var known))
             {
+                var row = Published(known);
                 if (row.State is not (SessionState.Ended or SessionState.Failed))
                 {
                     return _state.Complete(command, $"{row.Name} is {row.State.ToString().ToLowerInvariant()}: only an ended session is archived");
@@ -862,10 +863,11 @@ public sealed class SessionTracker : BackgroundService
         _gate.Wait();
         try
         {
-            if (!_rows.TryGetValue(id, out var row))
+            if (!_rows.TryGetValue(id, out var known))
             {
                 throw new FlightException($"there is no session {id}");
             }
+            var row = Published(known);
             var had = row.Artifacts ?? [];
             if (Attachments is not null)
             {
@@ -878,6 +880,14 @@ public sealed class SessionTracker : BackgroundService
             _gate.Release();
         }
     }
+
+    /// <summary>
+    /// The row as the node publishes it, which a write of a person's or a session's starts from. It is this tracker's own copy, except for a row
+    /// another writer keeps: the node's stream watchtower, which <see cref="Seed"/> took from the store as ended and which runs again under that
+    /// row after a restart. Started from the ended copy, an archive put it over the live row and the watchtower was started afresh, its
+    /// conversation lost (LE1, 2026-12-01).
+    /// </summary>
+    private SessionRow Published(SessionRow row) => _state.Sessions().FirstOrDefault(r => r.Id == row.Id) ?? row;
 
     private void Put(SessionRow row)
     {
