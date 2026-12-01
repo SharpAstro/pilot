@@ -200,8 +200,7 @@ public sealed class StopGateTests : IDisposable
     [Fact]
     public async Task ATrackedFileModifiedAloneIsToldToRestoreAndTheRingOffersRevert()
     {
-        File.WriteAllText(Path.Combine(Plane, "README.md"), "changed
-");
+        File.WriteAllText(Path.Combine(Plane, "README.md"), "changed\n");
 
         var reason = JsonDocument.Parse((await Decide(Plane)).ShouldNotBeNull()).RootElement.GetProperty("reason").GetString().ShouldNotBeNull();
         reason.ShouldContain("git restore");
