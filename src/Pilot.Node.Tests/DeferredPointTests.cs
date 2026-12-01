@@ -119,6 +119,22 @@ public sealed class DeferredPointTests : ReviewTestsBase
     }
 
     [Fact]
+    public async Task AnAnotherRepoPointTheFlightAlreadyFiledThereIsLinkedNotFiledAgain()
+    {
+        var code = await SecondRound();
+        // A session filed R1.4 in widget with pilot follow-up before the review passed, which files the points (#1507).
+        _state.PutFlight(F(code) with { RepoFollowUps = [new CrossRepoFollowUp { Repo = "SharpAstro/widget", Issue = 6, Title = "The rename", Point = "R1.4" }] });
+        (await Run(Verbs.Review, Verbs.FlightTarget(code), Reviewer(code), "pass",
+            Head + "| R1.3 | addressed | fix.txt:1 |\n| R1.4 | deferred: another repo | the rename belongs in SharpAstro/widget |\n")).Error.ShouldBeNull();
+
+        (await Merge(code)).Error.ShouldBeNull();
+
+        _github.IssuesCreated.ShouldBeEmpty();
+        F(code).DeferredFilings.ShouldNotBeNull().ShouldContain(l => l.EndsWith("|6|R1.4", StringComparison.Ordinal));
+        _github.Merged.ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task AnAnotherRepoPointWhoseRepoIsNotClonedHoldsTheMergeNamingTheRepo()
     {
         _github.UnclonedRepos.Add("widget");

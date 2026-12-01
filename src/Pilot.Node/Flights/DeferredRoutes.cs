@@ -75,6 +75,23 @@ internal static class DeferredRoutes
         await off(() => c.Github.EditPullRequestBodyAsync(c.RepoPath, pr, text.ToString(), cancellationToken));
     }
 
+    /// <summary>
+    /// The issue the flight filed in repo <paramref name="name"/> for <paramref name="item"/>: a recorded follow-up there for its point, else one its answer names
+    /// (<c>Node.Lib#6</c>); null when there is none.
+    /// </summary>
+    internal static int? FiledAs(IReadOnlyList<CrossRepoFollowUp>? recorded, string name, ReviewFollowUp.Item item)
+    {
+        static string NameOf(string repo) => repo[(repo.LastIndexOf('/') + 1)..];
+        var there = (recorded ?? []).Where(r => string.Equals(NameOf(r.Repo), name, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (there.FirstOrDefault(r => string.Equals(r.Point, item.Key, StringComparison.OrdinalIgnoreCase)) is { } byPoint)
+        {
+            return byPoint.Issue;
+        }
+        var said = $"{item.Found} {item.Why} {item.Settle}";
+        return there.FirstOrDefault(r => System.Text.RegularExpressions.Regex.IsMatch(said,
+            $@"(?<![\w.-]){System.Text.RegularExpressions.Regex.Escape(name)}#{r.Issue.ToString(CultureInfo.InvariantCulture)}\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase))?.Issue;
+    }
+
     private static string Short(string text)
     {
         var one = text.ReplaceLineEndings(" ").Trim();
@@ -87,7 +104,8 @@ internal static class DeferredRoutes
     /// </summary>
     /// <exception cref="FlightException">A point names no repo, or gh refused: the points not yet recorded are filed by the next call.</exception>
     public static async Task<IReadOnlyList<string>> RouteAsync(Context c, IReadOnlyList<ReviewFollowUp.Item> items, string[]? filings, string noFlightNote,
-        Action<string, string> raiseCard, Action<IReadOnlyList<string>> record, Func<Func<Task>, Task> off, CancellationToken cancellationToken, Action<string, IssueInfo, string>? followUp = null)
+        Action<string, string> raiseCard, Action<IReadOnlyList<string>> record, Func<Func<Task>, Task> off, CancellationToken cancellationToken, Action<string, IssueInfo, string>? followUp = null,
+        IReadOnlyList<CrossRepoFollowUp>? recorded = null)
     {
         var all = new List<string>(filings ?? []);
         var made = new List<string>();
@@ -110,9 +128,21 @@ internal static class DeferredRoutes
             }
             list.Add(item);
         }
-        foreach (var (repo, list) in byRepo)
+        foreach (var (repo, deferred) in byRepo)
         {
             var name = repo[(repo.LastIndexOf('/') + 1)..];
+            // A point the flight already filed there with `pilot follow-up` is that issue, not filed again (pilot #1507: TIA2580's R1.6 was filed by its
+            // sessions as Node.Lib#6 and #7, and its merge filed it a third time as #8).
+            var linked = deferred.Select(i => (Item: i, Issue: FiledAs(recorded, name, i))).Where(x => x.Issue is not null).ToList();
+            if (linked.Count > 0)
+            {
+                Add([.. linked.Select(x => Line(OwnReason, repo, x.Issue!.Value, x.Item.Key))]);
+            }
+            var list = deferred.Where(i => linked.All(x => x.Item != i)).ToList();
+            if (list.Count == 0)
+            {
+                continue;
+            }
             var path = Path.Combine(org, name);
             if (!c.Github.IsCloned(path))
             {
