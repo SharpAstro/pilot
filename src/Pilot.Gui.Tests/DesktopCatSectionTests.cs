@@ -313,6 +313,18 @@ public sealed class DesktopCatSectionTests : IDisposable
     }
 
     [Fact]
+    public async Task OffWindowsTheClickThroughRowSaysThereIsNoWakeHotkey()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 1400);
+        var chrome = await LoadedAsync(renderer, Source(), 1280, 1400);
+        chrome.Settings.HotkeyPlatformSupported = false;
+        Render(chrome, 1280, 1400);
+        var text = Joined(chrome, renderer);
+        text.ShouldContain("there is no wake hotkey here");
+        text.ShouldNotContain("wakes it and opens its chat");
+    }
+
+    [Fact]
     public async Task AnUnsupportedReportFromTheCatIsSaidOnTheRow()
     {
         using var renderer = new RgbaImageRenderer(1280, 1400);
