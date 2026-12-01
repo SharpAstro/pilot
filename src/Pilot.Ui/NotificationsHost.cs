@@ -155,6 +155,7 @@ internal sealed class NotificationsHost
         }
         // Any change of state clears what hover had pending; the next Advance or PointerOver plans again from the new state.
         _openAt = _closeAt = null;
+        _awaitEntry = false;
         _hovered = hovered && value == BarStates.Over;
         if (value == BarStates.Collapsed && _state != BarStates.Collapsed && !hovered)
         {
@@ -184,7 +185,23 @@ internal sealed class NotificationsHost
 
     // Edge's unpinned behaviour (#1421): a pointer resting on the strip opens the bar over the page (a hover open), and once it leaves, the bar
     // collapses after a delay unless it comes back or a hold applies. An Over bar opened any other way (the chord, a press on the strip) is held.
-    private bool _hovered, _pointerOver;
+    private bool _hovered, _pointerOver, _awaitEntry;
+
+    /// <summary>
+    /// Opens the bar for a card link (#1484): a docked or already open bar stays as it is; a collapsed one opens as the overlay and stays open until
+    /// the pointer has been in it and has left (the leave delay applies only then), so a link opened from a terminal does not vanish before the
+    /// person has looked. Esc and a press outside still close it.
+    /// </summary>
+    public void OpenForLink()
+    {
+        if (_state != BarStates.Collapsed)
+        {
+            return;
+        }
+        SetState(BarStates.Over, hovered: true, keepLast: true);
+        _pointerOver = false;
+        _awaitEntry = true;
+    }
     private DateTimeOffset? _openAt, _closeAt;
 
     /// <summary>Whether the open Over bar was opened by hover (it closes when the pointer leaves) and not held (chord, press on the strip).</summary>
@@ -210,6 +227,10 @@ internal sealed class NotificationsHost
     {
         Advance(now);
         _pointerOver = over;
+        if (over)
+        {
+            _awaitEntry = false;
+        }
         Plan(now);
     }
 
@@ -238,7 +259,7 @@ internal sealed class NotificationsHost
         {
             _openAt = null;
         }
-        if (HoverOpened && !_pointerOver && HeldOpen?.Invoke() != true)
+        if (HoverOpened && !_pointerOver && !_awaitEntry && HeldOpen?.Invoke() != true)
         {
             _closeAt ??= now + LeaveCloseDelay;
         }

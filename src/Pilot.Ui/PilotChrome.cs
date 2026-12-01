@@ -884,8 +884,9 @@ internal sealed class PilotChrome<TSurface>
         {
             if (!OpenCard(card))
             {
-                Notifications.Open = true;
-                Cards.Focus = Verbs.FlightCodeOf(card.Subject);
+                // The one card is lit, not its flight (#1484): the flight's focus is what a page sets. A collapsed bar opens as the overlay.
+                Notifications.OpenForLink();
+                Cards.Highlight(id, Clock?.Invoke() ?? DateTimeOffset.UtcNow);
             }
             return null;
         }
@@ -1025,6 +1026,7 @@ internal sealed class PilotChrome<TSurface>
         // The For you bar's hover (#1421): the pointer on the strip or the open bar is told to the host, which opens and closes the bar on its delays.
         if (evt is InputEvent.MouseMove hover)
         {
+            Cards.PointerMoved(hover.X, hover.Y);
             Notifications.PointerOver(OverBarOrStrip(hover.X, hover.Y), Clock?.Invoke() ?? DateTimeOffset.UtcNow);
         }
         else if (evt is InputEvent.PointerLeft)
@@ -1655,6 +1657,7 @@ internal sealed class PilotChrome<TSurface>
         // The feed is brought up to date before the rail is built, so the rail's bell shows this frame's count and ringing state.
         // Every open card is a notification in the bar's feed; its bell counts them and goes amber while one rings.
         Notifications.HeldOpen = BarHeld;
+        Cards.ExpireHighlight(feedNow);
         if (cards is not null)
         {
             _cardsNow = cards;
