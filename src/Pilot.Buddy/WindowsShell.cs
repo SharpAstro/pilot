@@ -92,6 +92,27 @@ internal static class WindowsShell
         }
     }
 
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RegisterHotKey(nint hwnd, int id, uint modifiers, uint virtualKey);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UnregisterHotKey(nint hwnd, int id);
+
+    /// <summary>Registers a global hotkey that posts WM_HOTKEY (with <paramref name="id"/>) to <paramref name="hwnd"/>. False when another program holds the key, or off Windows.</summary>
+    public static bool TryRegisterHotKey(nint hwnd, int id, uint modifiers, uint virtualKey) =>
+        OperatingSystem.IsWindows() && hwnd != 0 && RegisterHotKey(hwnd, id, modifiers, virtualKey);
+
+    /// <summary>Releases the hotkey <paramref name="id"/> of <paramref name="hwnd"/>; a no-op off Windows.</summary>
+    public static void UnregisterHotKeyOf(nint hwnd, int id)
+    {
+        if (OperatingSystem.IsWindows() && hwnd != 0)
+        {
+            UnregisterHotKey(hwnd, id);
+        }
+    }
+
     /// <summary>The top-level window a click at screen (<paramref name="x"/>, <paramref name="y"/>) would reach, or 0.</summary>
     public static nint WindowAt(int x, int y)
     {

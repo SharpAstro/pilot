@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using Pilot.Ui;
-using static SDL3.SDL;
 
 namespace Pilot.Buddy;
 
@@ -59,8 +58,8 @@ internal sealed class WindowsSessionKind : ISessionKind, IDisposable
     [DllImport("wtsapi32.dll")]
     private static extern bool WTSUnRegisterSessionNotification(nint hwnd);
 
-    // Kept in a field: SDL holds the native pointer of the delegate, so it must not be collected.
-    private WindowsMessageHook? _hook;
+    // The shared hook (SDL keeps one): this listens to it while watching.
+    private WindowsMessageHub? _hub;
     private nint _registered;
     private volatile bool _remote;
 
@@ -79,26 +78,26 @@ internal sealed class WindowsSessionKind : ISessionKind, IDisposable
     private static bool Read() => OperatingSystem.IsWindows() && GetSystemMetrics(SmRemoteSession) != 0;
 
     /// <summary>Registers for session notifications on <paramref name="hwnd"/> and hooks SDL's message pump. Main thread, once the window exists.</summary>
-    public void Watch(nint hwnd)
+    public void Watch(nint hwnd, WindowsMessageHub hub)
     {
-        if (!OperatingSystem.IsWindows() || hwnd == 0 || _hook is not null)
+        if (!OperatingSystem.IsWindows() || hwnd == 0 || _hub is not null)
         {
             return;
         }
-        _hook = OnMessage;
-        SetWindowsMessageHook(_hook, 0);
+        _hub = hub;
+        hub.Message += OnMessage;
+        hub.Install();
         if (WTSRegisterSessionNotification(hwnd, NotifyForThisSession))
         {
             _registered = hwnd;
         }
     }
 
-    // The MSG is { HWND hwnd; UINT message; WPARAM wParam; LPARAM lParam; ... }: on a 64-bit Windows the message is at 8, wParam at 16.
-    private bool OnMessage(nint userdata, nint msg)
+    private void OnMessage(int message, nint wParam)
     {
-        if (msg != 0 && Marshal.ReadInt32(msg, 8) == WmWtsSessionChange)
+        if (message == WmWtsSessionChange)
         {
-            var what = (int)Marshal.ReadIntPtr(msg, 16);
+            var what = (int)wParam;
             if (what is WtsConsoleConnect or WtsConsoleDisconnect or WtsRemoteConnect or WtsRemoteDisconnect)
             {
                 // A connect says which kind the session is now; a disconnect leaves it to the metric.
@@ -111,7 +110,6 @@ internal sealed class WindowsSessionKind : ISessionKind, IDisposable
                 Changed?.Invoke();
             }
         }
-        return true;
     }
 
     /// <inheritdoc />
@@ -122,10 +120,10 @@ internal sealed class WindowsSessionKind : ISessionKind, IDisposable
             WTSUnRegisterSessionNotification(_registered);
             _registered = 0;
         }
-        if (_hook is not null)
+        if (_hub is not null)
         {
-            SetWindowsMessageHook(null!, 0);
-            _hook = null;
+            _hub.Message -= OnMessage;
+            _hub = null;
         }
     }
 }

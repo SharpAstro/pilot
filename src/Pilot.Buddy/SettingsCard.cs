@@ -51,7 +51,11 @@ public sealed class SettingsCard : BuddyCard
         card.Items.Add(new CardItem(CardItemKind.Switch, CardPadding, y + (switchRow - SwitchHeight) / 2, SwitchWidth, SwitchHeight, On: settings.ClicksPassThrough));
         card.AddLine(pen, "Clicks pass through while asleep", CardPadding + SwitchWidth + 8, y, inner - SwitchWidth - 8, 13, CardTone.Body, "clickThrough");
         card.Hits.Add(new CardHit("clickThrough", CardPadding, y, inner, switchRow));
-        y += switchRow + RowGap;
+        y += switchRow;
+        // The way back to a click-through cat: the hotkey, or the words that there is none.
+        // Under the switch's label; a small gap only, the card has to fit above the cat on a 720 px screen.
+        card.AddLine(pen, settings.ClickThroughCardHintFor(BuddyHotkey.PlatformSupported), CardPadding + SwitchWidth + 8, y, inner - SwitchWidth - 8, 12, CardTone.Muted);
+        y += LineHeight(pen, 12) + 2;
 
         y += card.SwitchRow(pen, "remote", "Show in remote desktop sessions", settings.ShowsInRemoteSessions, y, inner) + RowGap;
 
