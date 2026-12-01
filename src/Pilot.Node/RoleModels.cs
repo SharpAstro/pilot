@@ -223,7 +223,36 @@ public sealed partial class RoleModels
                 || string.Equals(Verbs.ModelFamily(range.Max.Model), family, StringComparison.Ordinal)));
 
     /// <summary>The effort a session of <paramref name="role"/> starts at, or null for Claude Code's own default.</summary>
-    public string? Effort(string role) => _defaults ? Range(role).Default.Effort : null;
+    public string? Effort(string role)
+    {
+        if (!_defaults)
+        {
+            return null;
+        }
+        var range = Range(role);
+        if (range.Default.Effort is { } set || role != Watchtower)
+        {
+            return range.Default.Effort;
+        }
+        // The watchtower is always started at an effort inside its range: with none named, Claude Code's own effortLevel (the
+        // user's settings.json, once xhigh on DE1) would decide it, outside the range (#1654). Medium, clamped to the range's max.
+        return ClampEffort(DefaultWatchtowerEffort, range.Max.Effort);
+    }
+
+    /// <summary>The effort a watchtower starts at when its range's default names none.</summary>
+    public const string DefaultWatchtowerEffort = "medium";
+
+    /// <summary>The lower of <paramref name="effort"/> and <paramref name="max"/> on <see cref="Efforts"/>; <paramref name="effort"/> when there is no max.</summary>
+    public static string ClampEffort(string effort, string? max)
+    {
+        if (max is null)
+        {
+            return effort;
+        }
+        var cap = Efforts.ToList().IndexOf(max);
+        var at = Efforts.ToList().IndexOf(effort);
+        return cap >= 0 && at > cap ? max : effort;
+    }
 
     // The setting as saved.
     private string? Raw(string key)

@@ -307,6 +307,42 @@ public sealed class WatchtowerStreamTests : IDisposable
     }
 
     [Fact]
+    public async Task AWatchtowerWhoseRangeDefaultNamesNoEffortStartsAtAnEffortInsideTheRangeAndItsRowShowsItBeforeAnyResponse()
+    {
+        // sonnet..sonnet-high: the default names no effort, so Claude Code's own effortLevel would have decided it (xhigh on DE1, #1654).
+        _tower.Models = new RoleModels(NodeSettings.With(new NodeSettings(), RoleModels.RangeKey(RoleModels.Watchtower), ["sonnet..sonnet-high"]).Settings!);
+
+        await _tower.LookAsync(Ct);
+
+        var args = _launcher.Started.ShouldHaveSingleItem().Arguments;
+        args[args.ToList().IndexOf("--effort") + 1].ShouldBe("medium");
+        args[args.ToList().IndexOf("--model") + 1].ShouldBe("sonnet");
+        // Before its init line or any response the row already says both.
+        Row().Effort.ShouldBe("medium");
+        Row().Model.ShouldBe("sonnet");
+    }
+
+    [Theory]
+    [InlineData("sonnet..sonnet-low", "low")]
+    [InlineData("sonnet..sonnet-high", "medium")]
+    [InlineData("sonnet..opus-xhigh", "medium")]
+    public void TheWatchtowersResolvedEffortIsMediumClampedToTheRangesMax(string range, string effort)
+    {
+        var models = new RoleModels(NodeSettings.With(new NodeSettings(), RoleModels.RangeKey(RoleModels.Watchtower), [range]).Settings!);
+        models.Effort(RoleModels.Watchtower).ShouldBe(effort);
+    }
+
+    [Fact]
+    public async Task AStreamRowAfterItsInitLineReadsTheModelClaudeCodeNamedAndTheEffortItWasStartedWith()
+    {
+        _tower.Models = new RoleModels(NodeSettings.With(new NodeSettings(), RoleModels.RangeKey(RoleModels.Watchtower), ["sonnet..sonnet-high"]).Settings!);
+        await _tower.LookAsync(Ct);
+        _launcher.Process(0).Emit($$"""{"type":"system","subtype":"init","session_id":"{{_launcher.SessionOf(0)}}","model":"claude-sonnet-5-5"}""");
+        await Until(() => _tower.Current() is { Model: "claude-sonnet-5-5" }, "the init's full model id");
+        Row().Effort.ShouldBe("medium");
+    }
+
+    [Fact]
     public async Task ASayIsWrittenToItsStdinWithNoResumeAndNoIntercom()
     {
         await UpAndIdleAsync();

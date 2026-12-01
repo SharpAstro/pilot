@@ -71,8 +71,9 @@ public static class SessionRowBuilder
     /// <param name="hook">The session's latest hook, which has the last word on a running session's state: it fired on
     /// the transition itself, where the listing is read every few seconds.</param>
     /// <param name="report">What the session reported of itself: applied only while its process lives and it is newer than the hook.</param>
+    /// <param name="started">What the node started it with: its model and effort stand in until the transcript has its first response (#1654).</param>
     /// <param name="job">Claude Code's record of the job (its state.json): one whose turn finished and whose process is gone says it ended by design.</param>
-    public static SessionRow Build(ClaudeAgentRow agent, TranscriptFacts transcripts, SessionRecord? record, string? repo, SessionRoleInfo role, HookState? hook = null, SessionReport? report = null, ClaudeJobRecord? job = null)
+    public static SessionRow Build(ClaudeAgentRow agent, TranscriptFacts transcripts, SessionRecord? record, string? repo, SessionRoleInfo role, HookState? hook = null, SessionReport? report = null, ClaudeJobRecord? job = null, SessionStartOptions? started = null)
     {
         var state = SessionStates.Map(agent.Status ?? record?.Status, agent.State, agent.Pid is not null);
         string? hookWaiting = null;
@@ -145,8 +146,8 @@ public static class SessionRowBuilder
             Role = role.Role,
             Flight = role.Flight,
             Leg = role.Leg,
-            Model = transcripts.Model,
-            Effort = transcripts.Effort,
+            Model = transcripts.Model ?? (started is null ? null : SessionModelCheck.Flag(started.Arguments, "--model")),
+            Effort = transcripts.Effort ?? (started is null ? null : SessionModelCheck.Flag(started.Arguments, "--effort")),
             ContextTokens = transcripts.ContextTokens,
             ContextWindow = ContextWindows.For(transcripts.Model, transcripts.RequestedModel, transcripts.ContextTokens),
             LastResponseAt = transcripts.LastResponseAt,
