@@ -18,12 +18,17 @@ public sealed partial class LegCommander
         ReviewNotStarted,
     }
 
-    /// <summary>The Handled card of a findings round the node sent itself.</summary>
+    /// <summary>The Handled card of a findings round the node sent itself, written once its worker starts.</summary>
     public const string NodeFixRoundKind = "review-fix-round";
+
+    /// <summary>The Handled card of a findings round the node sent that admission holds (#1521): it waits for the repo, and starts on the sweep.</summary>
+    public const string NodeFixRoundWaitingKind = "review-fix-round-waiting";
 
     /// <summary>
     /// Sends the flight's last leg round on the review's findings as the card's "Fix the review's findings" press would, as the node
-    /// (<see cref="LegWatch.Who"/>), and says so in a Handled line. False, with nothing sent, when the leg is at its review go-around cap, the flight is on hold or the go-around is refused; the caller then raises the card.
+    /// (<see cref="LegWatch.Who"/>), and says so in a Handled line: that it started, or that admission holds it until the sweep sends it
+    /// (then the started line, or the card when that send is refused, follows from <see cref="SendWaitingGoAroundsAsync"/>). False, with
+    /// nothing sent, when the leg is at its review go-around cap, the flight is on hold or the go-around is refused; the caller then raises the card.
     /// </summary>
     private async Task<bool> TrySendFindingsRoundAsync(FlightRow flight, string changes, CancellationToken cancellationToken)
     {
@@ -36,18 +41,30 @@ public sealed partial class LegCommander
         {
             Verb = Verbs.GoAround, Target = Verbs.LegTarget(flight.Code, last.Name), Args = [$"the review asked for changes: {changes}"], Who = LegWatch.Who,
         };
+        string? waits;
         try
         {
-            await GoAroundAsync(command, cancellationToken);
+            waits = await GoAroundAsync(command, cancellationToken);
         }
         catch (FlightException)
         {
             return false;
         }
-        state.RaiseCard(CardBin.Handled, NodeFixRoundKind, Verbs.FlightTarget(flight.Code), $"{flight.Code}'s findings: the node started a fix round",
-            $"The node had a fresh worker go around {last.Name} with the review's findings as the brief, round {last.ReviewGoArounds + 1} of at most {MaxReviewGoArounds}, as pressing \"Fix the review's findings\" would. Findings:\n{changes}");
+        if (waits is not null)
+        {
+            _findingsRoundsWaiting[flight.Code] = changes;
+            state.RaiseCard(CardBin.Handled, NodeFixRoundWaitingKind, Verbs.FlightTarget(flight.Code), $"{flight.Code}'s findings: a fix round waits for the repo",
+                $"The node sends {last.Name} round with the review's findings as the brief once admission lets it ({waits}); the sweep sends it, and says so when its worker starts. Findings:\n{changes}");
+            return true;
+        }
+        SayFindingsRoundStarted(flight, last, changes);
         return true;
     }
+
+    /// <summary>The Handled line of a findings round sent to start, <paramref name="last"/> the leg as it was read before the send.</summary>
+    private void SayFindingsRoundStarted(FlightRow flight, LegRow last, string changes) =>
+        state.RaiseCard(CardBin.Handled, NodeFixRoundKind, Verbs.FlightTarget(flight.Code), $"{flight.Code}'s findings: the node started a fix round",
+            $"The node had a fresh worker go around {last.Name} with the review's findings as the brief, round {last.ReviewGoArounds + 1} of at most {MaxReviewGoArounds}, as pressing \"Fix the review's findings\" would. Findings:\n{changes}");
 
     private void RaiseReviewChanges(FlightRow flight, string changes, SendBackReason reason = SendBackReason.Findings)
     {

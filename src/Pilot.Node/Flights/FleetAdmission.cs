@@ -158,12 +158,11 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
             && s.Role is SessionRole.Worker or SessionRole.Reviewer or SessionRole.Planner && s.Flight is not null).ToLookup(s => s.Flight!, StringComparer.OrdinalIgnoreCase);
         foreach (var f in peer.Load.Flights)
         {
-            var role = live[f.Code].Select(s => (SessionRole?)s.Role).OrderBy(r => r == SessionRole.Reviewer ? 0 : 1).FirstOrDefault();
-            var phase = f.State == FlightState.Landed ? AdmissionPhase.Landed
-                : f.State == FlightState.Held || f.FoldedInto is not null ? AdmissionPhase.Held
-                : peer.Load.Sessions is not null
-                    ? role == SessionRole.Reviewer ? AdmissionPhase.InReview : role is not null ? AdmissionPhase.Flying : f.Queued is not null ? AdmissionPhase.Ready : AdmissionPhase.Held
-                    : f.Review is { State: ReviewState.Reviewing } ? AdmissionPhase.InReview : f.Queued is not null ? AdmissionPhase.Ready : f.State == FlightState.Flying ? AdmissionPhase.Flying : AdmissionPhase.Held;
+            // The same rule as this node's own flights (#1521). A peer's load with no Legs keeps the session-only reading; a peer's starts out are
+            // not known here, and its recorded flying leg is a leg row of the load.
+            var legs = peer.Load.Legs?.Where(l => string.Equals(l.Flight, f.Code, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var recorded = legs?.Where(l => l is { State: LegState.Flying, Worker: not null }).Select(_ => AdmissionRole.Worker) ?? [];
+            var phase = AdmissionPhases.Of(f, peer.Load.Sessions is null ? null : live[f.Code], legs, recorded, asking: false);
             var waits = f.Connections.Select(c => new FlightWait(peer.Name, c, WaitKind.Connection))
                 .Concat(f.PeerConnections.Select(c => new FlightWait(c.Node, c.Code, WaitKind.PeerConnection)))
                 .Concat(f.PackageWaits.Select(w => new FlightWait(peer.Name, w.Producer, WaitKind.Package)));
@@ -177,6 +176,7 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
                 Priority = IssuePriorities.IsPriority(f.HasPriorityField, f.IssuePriority, f.GitHubLabel),
                 Level = f.HasPriorityField ? f.IssuePriority : IssuePriorities.HasLabel(f.GitHubLabel) ? IssuePriority.High : null,
                 Since = f.CreatedAt,
+                ReviewNext = AdmissionPhases.ReviewNext(f, legs),
             };
         }
     }

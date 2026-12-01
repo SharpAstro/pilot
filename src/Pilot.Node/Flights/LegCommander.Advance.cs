@@ -124,6 +124,8 @@ public sealed partial class LegCommander
                 _plannersWaiting[code] = true;
             }
         }
+        // A go-around admission holds (#1521) is sent again in admission's order, so a freed repo goes to the flight it ranks first.
+        await SendWaitingGoAroundsAsync(cancellationToken);
         // Two flights that each hold an overlap card on the other are planned in parallel by the node itself (PIL664).
         await AnswerMutualPendingAsync(cancellationToken);
         // A pending overlap whose other flight has landed has nothing to wait for: closed by the node, no card (PIL824).

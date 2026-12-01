@@ -295,7 +295,8 @@ public sealed partial class LegCommander(
                     made = Wait(command);
                     break;
                 case Verbs.GoAround:
-                    await GoAroundAsync(command, cancellationToken);
+                    // Held by admission (#1521), the answer says the round waits and for what, not that it started.
+                    made = await GoAroundAsync(command, cancellationToken);
                     break;
                 case Verbs.Merge:
                     (merged, made, way) = await MergeAsync(command, cancellationToken);
@@ -335,7 +336,7 @@ public sealed partial class LegCommander(
                     }
                     break;
                 case Verbs.AllowRound:
-                    await AllowRoundAsync(command, cancellationToken);
+                    made = await AllowRoundAsync(command, cancellationToken);
                     break;
                 case Verbs.CiBudget:
                     made = AnswerCiBudget(command);

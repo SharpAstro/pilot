@@ -332,6 +332,15 @@ public sealed record FlightRow
     public int? PlannedLegs { get; init; }
 
     /// <summary>
+    /// When the flight's planner last said <c>planned</c> (#1521). <see cref="PlannedLegs"/> alone cannot say whether a planner started
+    /// again later (a design replan, an overlap answer, <c>plan-flight</c> on a flight with legs) is still planning, as it stays set
+    /// from the first plan: admission holds the repo for a planner session that started after this. Null until a plan is said on a build
+    /// that records it; optional and additive, so the wire version does not move.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? PlanSaidAt { get; init; }
+
+    /// <summary>
     /// The issues of other flights folded into this one (<c>fold</c>): its planner plans their points as legs after its own,
     /// and its PR closes each beside <see cref="Issue"/>. Null-safe for the reason <see cref="Overlaps"/> is.
     /// </summary>
