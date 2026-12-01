@@ -886,6 +886,21 @@ public sealed class Planes(IGit git, RemovalQueue? queue = null)
     public static string? Describe(IReadOnlyList<string> lines) =>
         lines.Count == 0 ? null : $"{lines.Count} file{(lines.Count == 1 ? "" : "s")} not committed ({string.Join(", ", lines.Take(3).Select(l => l.Trim()))}{(lines.Count > 3 ? ", ..." : "")})";
 
+    /// <summary>
+    /// The path a <c>git status --porcelain</c> line names, from the worktree's root (a rename's new one). The line is two status letters,
+    /// a space, then the path, so it is read untrimmed: a file changed only in the worktree starts with a space (<c> M src/a.cs</c>), and a
+    /// trimmed line would lose its path's first letter (pilot #1567's card read <c>rc/</c> for <c>src/</c>).
+    /// </summary>
+    public static string PorcelainPath(string line)
+    {
+        var p = line.Length > 3 ? line[3..] : line;
+        if (p.Contains(" -> ", StringComparison.Ordinal))
+        {
+            p = p[(p.LastIndexOf(" -> ", StringComparison.Ordinal) + 4)..];
+        }
+        return p.Trim().Trim('"').TrimEnd('/', '\\');
+    }
+
     /// <summary>The plane's changes not committed, one porcelain line each (<c>?? stray.txt</c>); none when it is clean, gone or unreadable.</summary>
     public async Task<IReadOnlyList<string>> UncommittedFilesAsync(string worktree, CancellationToken cancellationToken)
     {
