@@ -82,7 +82,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
 
     // Column widths, as they are before a reader drags a divider. The session column takes what the fixed ones leave,
     // which is ~300 at 1280 wide.
-    private const float ModelWidth = 140f;
+    private const float ModelWidth = 190f;
     private const float ContextWidth = 160f;
     private const float LastWidth = 120f;
     private const float StateWidth = 160f;
