@@ -44,6 +44,23 @@ public sealed partial class LegCommander
     public TimeSpan MoveSettle { get; set; } = TimeSpan.FromMinutes(5);
 
     /// <summary>
+    /// A move-flight's refusal, read before the commander's lock is waited for; null for any other command, or a move that may go ahead.
+    /// pilot #826: DIR176's move waited 30 min behind a command holding the lock, answered "queued", and nothing said why. MoveAsync asks
+    /// again under the flight's lock, as the flight may change while the lock is waited for.
+    /// </summary>
+    private string? MoveRefusalBeforeTheLock(CommandRequest command)
+    {
+        if (command.Verb != Verbs.MoveFlight
+            || state.Flights().FirstOrDefault(f => string.Equals(f.Code, CodeOf(command.Target), StringComparison.OrdinalIgnoreCase)) is not { } flight
+            || NotYetToMove(flight) is not { } notYet)
+        {
+            return null;
+        }
+        Error.WriteLine($"move-flight {flight.Code}, asked by {command.Who}: refused: {notYet}");
+        return notYet;
+    }
+
+    /// <summary>
     /// Why the flight is not to move yet, as a refusal says it; null when nothing of it is flying or starting: its legs are done or
     /// planned (the next one is for the node that takes it), and no reviewer, validator, planner or worker is at work on its plane.
     /// </summary>

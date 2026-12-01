@@ -99,7 +99,7 @@ public sealed partial class LegCommander
                 // A leg's work is its commits: a worker that ends with files not committed would leave them to the plane.
                 if (await planes.UncommittedAsync(flight.Worktree, cancellationToken) is { } dirty)
                 {
-                    throw new FlightException($"{flight.Code}/{leg.Name}'s plane has {dirty}: commit them, or delete them if they are scratch you made, then finish");
+                    throw new FlightException($"{flight.Code}/{leg.Name}'s plane has {dirty}: commit real work, git restore a scratch edit to a tracked file, or delete an untracked scratch file you made, then finish");
                 }
                 if (leg.Checklist.Where(i => !i.Done).Select(i => i.Text).ToList() is { Count: > 0 } open)
                 {
