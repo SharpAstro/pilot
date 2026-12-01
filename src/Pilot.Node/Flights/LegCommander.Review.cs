@@ -373,6 +373,12 @@ public sealed partial class LegCommander
             Holding = notes is not null
                 ? new FlightHolding { Reason = HoldingReason, Since = now, By = "node" }
                 : null,
+            // The reviewer's own pass with no notes restarts the in-a-row count of review-notes legs (#1560). A person's "pass anyway" of a
+            // review that asked for changes is no clean review, so it does not (R1.4), though it ends the hold as before. TakePrVerdictAsync
+            // (the PR-approve path) leaves it too.
+            ReviewNotesLegsAtCleanPass = verdict == "pass" && fromReviewer && notes is null
+                ? state.Legs(f.Code).Count(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal))
+                : f.ReviewNotesLegsAtCleanPass,
             ReviewRounds = f.Review is { } judged
                 ? [.. f.ReviewRounds ?? [], new ReviewRound
                 {
@@ -418,7 +424,8 @@ public sealed partial class LegCommander
                 // Not a return: the reviewer is still done with below (review of #935).
                 // A flight past its cap of review-notes legs (each re-review raising new notes, the PIL909 pattern) rings the owner instead of planning
                 // another (#1243 R1.7).
-                if (ReviewNotesLegsTaken(flight) >= MaxReviewNotesLegs)
+                // The cap counts legs in a row since the last pass with no notes (#1560).
+                if (ReviewNotesLegsInARow(flight) >= MaxReviewNotesLegs)
                 {
                     RaiseReviewNotesCap(FlightOf(command.Target), notes);
                 }
@@ -663,24 +670,35 @@ public sealed partial class LegCommander
     /// <summary>The name a review-notes leg is planned under: <c>review-notes</c>, then <c>review-notes-2</c> and on for a later round.</summary>
     public const string ReviewNotesLeg = "review-notes";
 
-    /// <summary>How many review-notes legs a flight is given: past them a pass with notes rings the owner instead of planning another (#1243 R1.7).</summary>
+    /// <summary>
+    /// How many review-notes legs in a row a flight is given since its last review pass with no notes: past them a pass with notes rings the owner
+    /// instead of planning another (#1243 R1.7, #1560).
+    /// </summary>
     public const int MaxReviewNotesLegs = 3;
 
     /// <summary>The card a flight past <see cref="MaxReviewNotesLegs"/> raises for a pass with notes.</summary>
     public const string ReviewNotesCapKind = "review-notes-cap";
 
+    // The flight's lifetime count: it names the next leg (review-notes-<taken+1>), so names never collide.
     private int ReviewNotesLegsTaken(FlightRow flight) => state.Legs(flight.Code).Count(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal));
+
+    // The legs in a row since the last review pass with no notes (#1560). The row is read fresh from state, so one fetched before the verdict's Record is not stale.
+    private int ReviewNotesLegsInARow(FlightRow flight)
+    {
+        var fresh = state.Flights().FirstOrDefault(f => f.Code == flight.Code) ?? flight;
+        return Math.Max(0, ReviewNotesLegsTaken(fresh) - (fresh.ReviewNotesLegsAtCleanPass ?? 0));
+    }
 
     // The ring for a flight whose re-reviews keep raising notes: no further leg is planned, the owner decides whether the notes are made, left or the flight lands.
     private void RaiseReviewNotesCap(FlightRow flight, IReadOnlyList<string> notes)
     {
         state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), "its review passed again", ReviewNotesKind);
-        var max = MaxReviewNotesLegs.ToString(CultureInfo.InvariantCulture);
-        var card = state.RaiseCard(CardBin.Ring, ReviewNotesCapKind, Verbs.FlightTarget(flight.Code), $"{flight.Code}'s review keeps raising notes after {max} review-notes legs",
-            $"PR #{flight.PullRequest}. Its re-reviews raised new notes after each of {max} review-notes legs, so the node plans no more. Notes: {string.Join("; ", notes)}. "
+        var max = ReviewNotesLegsInARow(flight).ToString(CultureInfo.InvariantCulture);
+        var card = state.RaiseCard(CardBin.Ring, ReviewNotesCapKind, Verbs.FlightTarget(flight.Code), $"{flight.Code}: notes again after {max} review-notes legs in a row",
+            $"PR #{flight.PullRequest}. Its re-reviews raised new notes after each of {max} review-notes legs in a row (no clean pass between), so the node plans no more. Notes: {string.Join("; ", notes)}. "
                 + $"Plan one more by hand (pilot leg plan {flight.Code} ...), or clear the hold to land it with the notes unmade (pilot flight clear {flight.Code} <why>).",
             link: flight.PullRequestUrl,
-            summary: $"{flight.Code} passed review with notes again after {max} review-notes legs; the node plans no more. Plan one by hand, or clear the hold and land it.",
+            summary: $"{flight.Code} passed review with notes again after {max} review-notes legs in a row; the node plans no more. Plan one by hand, or clear the hold and land it.",
             cause: $"{flight.Review?.ReviewedHead}:{string.Join('\n', notes)}");
         state.UpdateChoices(card.Id,
         [
