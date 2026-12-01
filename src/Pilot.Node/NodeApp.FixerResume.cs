@@ -16,6 +16,8 @@ public static partial class NodeApp
         reviews.Ledger = services.GetRequiredService<SessionLedger>();
         reviews.Gate = services.GetRequiredService<StartGate>();
         reviews.ResumeFixer = (id, text, ct) => ResumeFixerAsync(services, id, text, ct);
+        // The same say tells a PR's authoring session that holds its branch what the review asks (pilot #684).
+        reviews.TellSession = reviews.ResumeFixer;
         return reviews;
     }
 
