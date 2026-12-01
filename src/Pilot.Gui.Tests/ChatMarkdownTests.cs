@@ -52,9 +52,7 @@ public sealed class ChatMarkdownTests
     {
         const string Command = "dotnet test src/Pilot.Gui.Tests -c Release --no-build --filter FullyQualifiedName~BuddyChatTests";
         Measure(Command).ShouldBeGreaterThan(Room, "the sample must be wider than the room");
-        var layout = Lay("```
-" + Command + "
-```");
+        var layout = Lay("```\n" + Command + "\n```");
         layout.Lines.Count.ShouldBeGreaterThan(1);
         string.Concat(layout.Lines.Select(l => l.Text)).ShouldBe(Command);
         layout.Lines.ShouldAllBe(l => !l.Text.Contains('…'));
