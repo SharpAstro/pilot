@@ -67,18 +67,16 @@ public sealed class BenchRunTests : JobTestsBase
         throw new TimeoutException("no bench-result card came");
     }
 
-    private async Task WorktreesGone()
+    // The node's own word that the bench's removal finished (BenchRun.WorktreesRemoved), as BenchRunTestsOfRemoval waits for it. git
+    // removes a worktree's folder before its entry under .git/worktrees, so a poll that found the folders gone could list the worktree
+    // still, inside git's own remove: CI on PR #1622 (run 46705317420, ubuntu) read two entries in AMissingResultsFileIsSaidOnTheCardNotAnEmptyTable.
+    private async Task WorktreesGone(string job)
     {
-        for (var i = 0; i < 500; i++)
-        {
-            if (!Directory.Exists(Path.Combine(_repo, ".claude", "worktrees", "b1")) && !Directory.Exists(Path.Combine(_repo, ".claude", "worktrees", "b2")))
-            {
-                Git(_repo, "worktree", "list").Split('\n').Length.ShouldBe(1);
-                return;
-            }
-            await Task.Delay(20, Ct);
-        }
-        throw new TimeoutException("the bench worktrees are still there");
+        var removed = await _bench.WorktreesRemoved(job).WaitAsync(WaitCeiling, Ct);
+        removed.ShouldAllBe(r => r.Why == null);
+        Directory.Exists(Path.Combine(_repo, ".claude", "worktrees", "b1")).ShouldBeFalse();
+        Directory.Exists(Path.Combine(_repo, ".claude", "worktrees", "b2")).ShouldBeFalse();
+        Git(_repo, "worktree", "list").Split('\n').Length.ShouldBe(1);
     }
 
     private string Log(string job) => ReadLog(_state.Jobs().Single(j => j.Id == job).LogPath);
@@ -89,7 +87,7 @@ public sealed class BenchRunTests : JobTestsBase
         var job = await Bench("--ref", _first, "--fetch", Fetch, "--", FakeBenchmark());
 
         var card = await Card();
-        await WorktreesGone();
+        await WorktreesGone(job);
         var log = Log(job);
         var folder = Path.Combine(_repo, ".claude", "worktrees") + Path.DirectorySeparatorChar;
         log.ShouldContain($"folder {folder}b1 head {_first} branch []");
@@ -109,7 +107,7 @@ public sealed class BenchRunTests : JobTestsBase
         var job = await Bench("--baseline", _first, "--candidate", _second, "--fetch", Fetch, "--", FakeBenchmark());
 
         var card = await Card();
-        await WorktreesGone();
+        await WorktreesGone(job);
         var log = Log(job);
         _state.Jobs().Count(j => j.Kind == JobKind.Bench).ShouldBe(1);
         var folder = Path.Combine(_repo, ".claude", "worktrees") + Path.DirectorySeparatorChar;
@@ -134,10 +132,10 @@ public sealed class BenchRunTests : JobTestsBase
     [Fact]
     public async Task WithAPrTheTablesAreSentAsAPrCommentThroughGitHub()
     {
-        await Bench("--baseline", _first, "--candidate", _second, "--pr", "7", "--", FakeBenchmark());
+        var job = await Bench("--baseline", _first, "--candidate", _second, "--pr", "7", "--", FakeBenchmark());
 
         var card = await Card();
-        await WorktreesGone();
+        await WorktreesGone(job);
         var (number, body) = _github.IssueComments.ShouldHaveSingleItem();
         number.ShouldBe(7);
         body.ShouldContain("| Mean | hello |");
@@ -162,7 +160,7 @@ public sealed class BenchRunTests : JobTestsBase
         var job = await Bench("--baseline", _first, "--candidate", _second, "--", FakeBenchmark(exit: 3));
 
         var card = await Card();
-        await WorktreesGone();
+        await WorktreesGone(job);
         // A ref that fails does not skip the next one.
         Log(job).ShouldContain($"head {_second}");
         _state.Jobs().Single().State.ShouldBe(JobState.Failed);
@@ -173,10 +171,10 @@ public sealed class BenchRunTests : JobTestsBase
     [Fact]
     public async Task AMissingResultsFileIsSaidOnTheCardNotAnEmptyTable()
     {
-        await Bench("--ref", _first, "--", "echo 'ran but wrote nothing'");
+        var job = await Bench("--ref", _first, "--", "echo 'ran but wrote nothing'");
 
         var detail = (await Card()).Detail.ShouldNotBeNull();
-        await WorktreesGone();
+        await WorktreesGone(job);
         detail.ShouldContain("No BenchmarkDotNet results were found");
         detail.ShouldNotContain("| Mean |");
     }
