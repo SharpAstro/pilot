@@ -491,7 +491,7 @@ public sealed class SessionLedgerTests : IDisposable
         Launch(SessionC, "mark-worker", SessionStartReasons.LegLaunch);
         var ids = new[] { SessionC[..8] };
         _ledger.ResumeBegun(ids, "tests", "the say");
-        var row = new SessionRow { Id = SessionC[..8], SessionId = SessionC, Name = "mark-worker", Kind = SessionKind.Background, Cwd = "/w", State = SessionState.Ended, StartedAt = Start };
+        var row = new SessionRow { Id = SessionC[..8], SessionId = SessionC, Name = "mark-worker", Kind = SessionKind.Background, Cwd = "/w", State = SessionState.Ended, StartedAt = Start, Role = SessionRole.Worker, ContextTokens = 0, ContextWindow = 200_000, SpendWeighted = 0 };
 
         _ledger.Observe(row, Start.AddMinutes(1))!.EndReason.ShouldBeNull();
 
