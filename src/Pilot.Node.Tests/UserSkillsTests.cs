@@ -194,6 +194,32 @@ public sealed class UserSkillsTests : IDisposable
         Directory.EnumerateDirectories(Skills).Select(Path.GetFileName).ShouldBe(["demo"]);
     }
 
+    /// <summary>
+    /// A file held the way Git Bash holds a running script (read, with delete sharing) blocks the folder's move on Windows, and every start's
+    /// install failed while a controller's mq.sh watch ran, so the skill stayed at an old release. The files are swapped one by one instead:
+    /// the skill is the new one at once, the holder keeps reading what it opened, and what was moved aside is swept once it is let go.
+    /// </summary>
+    [Fact]
+    public void AFileHeldWithDeleteSharingIsSwappedAndTheSkillIsTheNewOneAtOnce()
+    {
+        UserSkills.Install(Skills, [Skill("v1", "echo old\n")]);
+        var v2 = Skill("v2");
+        var script = Path.Combine(Skills, "demo", "bin", "run.sh");
+
+        using (var held = new FileStream(script, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+        {
+            UserSkills.Install(Skills, [v2]);
+
+            UserSkills.StateOf(Skills, v2).ShouldBe(UserSkills.State.Current);
+            (FileOf("SKILL.md"), FileOf("bin/run.sh")).ShouldBe(("v2", "echo hi\n"));
+            new StreamReader(held).ReadToEnd().ShouldBe("echo old\n");
+        }
+
+        // Let go, the next install sweeps what was moved aside.
+        UserSkills.Install(Skills, [v2]);
+        Directory.EnumerateDirectories(Skills).Select(Path.GetFileName).ShouldBe(["demo"]);
+    }
+
     [Fact]
     public async Task TheSetupCheckOffersTheInstallAndPassesAfterIt()
     {
