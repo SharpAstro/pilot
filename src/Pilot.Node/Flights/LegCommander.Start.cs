@@ -232,6 +232,8 @@ public sealed partial class LegCommander
             async entering =>
             {
                 await planes.EnsureAsync(flight.RepoPath, flight.Worktree, flight.Branch, CancellationToken.None);
+                // The leg is checked against the latest base, as its worker will build on it (#892).
+                await planes.CatchUpAsync(flight.Worktree, flight.Base, CancellationToken.None);
                 entering();
                 return await workers.StartAsync(new WorkerStart(validator, flight.RepoPath, PlaneOf(flight), brief, model, "low", Reason: SessionStartReasons.LegValidator), CancellationToken.None);
             },
@@ -330,6 +332,9 @@ public sealed partial class LegCommander
             async entering =>
             {
                 await planes.EnsureAsync(flight.RepoPath, flight.Worktree, flight.Branch, CancellationToken.None);
+                // Each leg starts on the latest base (#892): a plane with none of its own commits is fast-forwarded here, before its start
+                // head is read; one with commits is merged by its worker, as the brief's first step says.
+                await planes.CatchUpAsync(flight.Worktree, flight.Base, CancellationToken.None);
                 startHead = await PlaneHeadAsync(flight, CancellationToken.None);
                 await WarnSiblingsBehindAsync(flight, leg, CancellationToken.None);
                 Briefs.PlaneState? plane = null;

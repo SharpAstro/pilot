@@ -377,6 +377,8 @@ public sealed class MergedUnderLegTests : IDisposable
 
         node.PrPacing.Advance(TimeSpan.FromSeconds(29));
         node.State.Flights().Single().State.ShouldBe(FlightState.Flying);
+        // Still waiting out its interval, not gone past it with nothing seen (#762): the loop has not looked yet.
+        node.PrPacing.Waiting.ShouldBe(1);
 
         node.PrPacing.Advance(TimeSpan.FromSeconds(1));
         await Eventually.Holds(() => node.State.Flights().Single().State == FlightState.Landed, Ct);
