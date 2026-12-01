@@ -247,7 +247,7 @@ public sealed class PushEarlyTests : LegCommanderTestsBase
         (await Finish("done", "second try")).Ok.ShouldBeFalse();
 
         _recorded.Merges.ShouldBe(1);
-        _recorded.Pushes.Count.ShouldBe(2,"the attempt whose merge was skipped pushes its commits all the same");
+        _recorded.Pushes.Count.ShouldBe(2, "the attempt whose merge was skipped pushes its commits all the same");
 
         // The round's last attempt passes: its push after the leg is recorded done is a brought one, so a base that moved on since
         // the round's one merge does not refuse it.
