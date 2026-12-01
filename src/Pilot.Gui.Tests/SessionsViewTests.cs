@@ -324,27 +324,30 @@ public sealed class SessionsViewTests
     }
 
     /// <summary>
-    /// Writes the fleet sample as PNGs (narrow and wide, light and dark) under the CI capture folder, named by PILOT_CAPTURE_TAG
-    /// (before or after; default after): the rows as the issue's table shows them, and as the node now sends them.
+    /// Writes the fleet sample as PNGs (narrow and wide, light and dark) under the CI capture folder, named before and after:
+    /// the rows as the issue's table shows them, and as the node now sends them.
     /// </summary>
     [Fact]
     public void TheFleetSampleIsCapturedNarrowAndWideInLightAndDark()
     {
-        var tag = Environment.GetEnvironmentVariable("PILOT_CAPTURE_TAG") is { Length: > 0 } t ? t : "after";
-        var screen = tag == "before"
-            ? FleetScreen(["sonnet", "sonnet", "claude-sonnet-5-5"], ["xhigh", null, null])
-            : FleetScreen(["sonnet", "claude-sonnet-5-5", "claude-sonnet-5-5"], ["high", "medium", "low"]);
         var folder = Path.Combine(AppContext.BaseDirectory, "text-overlap", "model-column");
         Directory.CreateDirectory(folder);
-        foreach (var (size, width) in new[] { ("narrow", 760), ("wide", 1280) })
+        var sets = new[]
         {
-            foreach (var night in new[] { false, true })
+            ("before", FleetScreen(["sonnet", "sonnet", "claude-sonnet-5-5"], ["xhigh", null, null])),
+            ("after", FleetScreen(["sonnet", "claude-sonnet-5-5", "claude-sonnet-5-5"], ["high", "medium", "low"])),
+        };
+        foreach (var (tag, screen) in sets)
+        {
+            foreach (var (size, width) in new[] { ("narrow", 760), ("wide", 1280) })
             {
-                using var renderer = new RgbaImageRenderer((uint)width, 420);
-                SessionsCapture.Render(renderer, screen, night: night);
-                var path = Path.Combine(folder, $"sessions-{tag}-{size}-{(night ? "dark" : "light")}.png");
-                File.WriteAllBytes(path, SharpAstro.Png.PngWriter.Encode([.. renderer.Surface.Pixels], width, 420));
-                global::System.Console.WriteLine($"model column capture: {path}");
+                foreach (var night in new[] { false, true })
+                {
+                    using var renderer = new RgbaImageRenderer((uint)width, 420);
+                    SessionsCapture.Render(renderer, screen, night: night);
+                    var path = Path.Combine(folder, $"sessions-{tag}-{size}-{(night ? "dark" : "light")}.png");
+                    File.WriteAllBytes(path, SharpAstro.Png.PngWriter.Encode([.. renderer.Surface.Pixels], width, 420));
+                }
             }
         }
     }
