@@ -307,6 +307,106 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
         filing.Connections.ShouldBe([made.Code]);
     }
 
+    private static FlightRow PeerFlight(string code, string repo, string path, int issue, FlightState state = FlightState.Flying) => new()
+    {
+        Code = code, Repo = repo, RepoPath = path, Issue = issue, Branch = $"flight/{code.ToLowerInvariant()}", Worktree = $"{path}/{code}", Base = "main", State = state, CreatedAt = Start,
+    };
+
+    [Fact]
+    public async Task APackageRecordMadeOnAPeerConnectsTheFilingFlightToItThroughAPeerConnection()
+    {
+        var node = await FilingFlight();
+        var peer = new FakePeer("DE1")
+        {
+            Repos = [new RepoInfo { Name = "tianwen", Path = "D:/src/tianwen", GitHub = "SharpAstro/tianwen" }],
+            Flights = [PeerFlight("PIL180", "tianwen", "D:/src/tianwen", 1)],
+        };
+        node.Flights.Fleet = new FakeFleet(peer);
+        _github.SetIssueLabels(1, "pilot node: DE1");
+
+        var result = await RecordFollowUp(node, package: true);
+
+        result.Ok.ShouldBeTrue(result.Error);
+        peer.Sent.ShouldContain(c => c.Verb == Verbs.CreateFlight);
+        var filing = Flight(node, "SDL2");
+        filing.State.ShouldBe(FlightState.Held);
+        var wait = filing.PeerConnections.ShouldHaveSingleItem();
+        (wait.Code, wait.Node).ShouldBe(("PIL180", "DE1"));
+        var row = filing.RepoFollowUps.ShouldHaveSingleItem();
+        (row.Flight, row.Node, row.Problem).ShouldBe(("PIL180", "DE1", null));
+    }
+
+    [Fact]
+    public async Task APackageRecordFindingALiveFlightOnAPeerConnectsToItAndCreatesNoSecond()
+    {
+        var node = await FilingFlight();
+        var peer = new FakePeer("DE1")
+        {
+            Repos = [new RepoInfo { Name = "tianwen", Path = "D:/src/tianwen", GitHub = "SharpAstro/tianwen" }],
+            Flights = [PeerFlight("PIL181", "tianwen", "D:/src/tianwen", 1)],
+            CreateError = "tianwen already has PIL181, which flies #1",
+        };
+        node.Flights.Fleet = new FakeFleet(peer);
+        _github.SetIssueLabels(1, "pilot node: DE1");
+
+        var result = await RecordFollowUp(node, package: true);
+
+        result.Ok.ShouldBeTrue(result.Error);
+        peer.Sent.Count(c => c.Verb == Verbs.CreateFlight).ShouldBe(1);
+        var filing = Flight(node, "SDL2");
+        filing.PeerConnections.ShouldHaveSingleItem().Code.ShouldBe("PIL181");
+        filing.State.ShouldBe(FlightState.Held);
+    }
+
+    [Fact]
+    public async Task APackageRecordFindingALiveFlightHereConnectsToItAndCreatesNoSecond()
+    {
+        var node = await FilingFlight();
+        // tianwen already flies the issue the follow-up opens.
+        (await Drive(node, Verbs.CreateFlight, Verbs.RepoTarget(Repo), "1", "Already flying")).Ok.ShouldBeTrue();
+        var existing = node.State.Flights().Single(f => f.Repo == "tianwen");
+
+        var result = await RecordFollowUp(node, package: true);
+
+        result.Ok.ShouldBeTrue(result.Error);
+        node.State.Flights().Count(f => f.Repo == "tianwen").ShouldBe(1);
+        var filing = Flight(node, "SDL2");
+        filing.Connections.ShouldBe([existing.Code]);
+        filing.RepoFollowUps.ShouldHaveSingleItem().Flight.ShouldBe(existing.Code);
+    }
+
+    [Fact]
+    public async Task AConnectThatFailsIsSaidInTheAnswerAndOnTheRowAndTheNextEnsureConnectsAgain()
+    {
+        var node = await FilingFlight();
+        var peer = new FakePeer("DE1")
+        {
+            Repos = [new RepoInfo { Name = "tianwen", Path = "D:/src/tianwen", GitHub = "SharpAstro/tianwen" }],
+        };
+        node.Flights.Fleet = new FakeFleet(peer);
+        _github.SetIssueLabels(1, "pilot node: DE1");
+
+        // The peer made the flight but does not list it yet: the connect fails.
+        var result = await RecordFollowUp(node, package: true);
+
+        result.Ok.ShouldBeTrue(result.Error);
+        result.Made.ShouldNotBeNull().ShouldContain("not connected");
+        var row = Flight(node, "SDL2").RepoFollowUps.ShouldHaveSingleItem();
+        row.Flight.ShouldBe("PIL180");
+        row.Problem.ShouldNotBeNull();
+        row.Line().ShouldContain("not connected");
+        Flight(node, "SDL2").PeerConnections.ShouldBeEmpty();
+
+        var listed = new FakePeer("DE1") { Repos = peer.Repos, Flights = [PeerFlight("PIL180", "tianwen", "D:/src/tianwen", 1)] };
+        node.Flights.Fleet = new FakeFleet(listed);
+        await node.Flights.EnsureFollowUpFlightsAsync("SDL2", Ct);
+
+        var filing = Flight(node, "SDL2");
+        filing.PeerConnections.ShouldHaveSingleItem().Code.ShouldBe("PIL180");
+        filing.RepoFollowUps.ShouldHaveSingleItem().Problem.ShouldBeNull();
+        listed.Sent.ShouldNotContain(c => c.Verb == Verbs.CreateFlight);
+    }
+
     private sealed class FakeFleet(params IFleetPeer[] peers) : IFleet
     {
         IReadOnlyList<IFleetPeer> IFleet.Peers() => peers;
@@ -324,7 +424,13 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
 
         public RepoInfo[] Repos { get; init; } = [];
 
+        /// <summary>The flights this peer lists, of any repo.</summary>
+        public FlightRow[] Flights { get; init; } = [];
+
         public List<CommandRequest> Sent { get; } = [];
+
+        /// <summary>When set, a create-flight is refused with it (the peer's "already has PIL181, ..." for an issue it flies).</summary>
+        public string? CreateError { get; init; }
 
         /// <summary>When set, a create-flight waits on it (an event, no spin) after raising <see cref="Reached"/>.</summary>
         public TaskCompletionSource? Gate { get; set; }
@@ -344,7 +450,7 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
 
         public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) => Task.FromResult<RepoInfo[]?>(Repos);
 
-        public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) => Task.FromResult(new FleetLoad(null, [], []));
+        public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) => Task.FromResult(new FleetLoad(null, Flights, []));
 
         public async Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken)
         {
@@ -358,6 +464,10 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
             {
                 GroundReached.TrySetResult();
                 await groundGate.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            }
+            if (command.Verb == Verbs.CreateFlight && CreateError is { } error)
+            {
+                return new CommandResult { Verb = command.Verb, Target = command.Target, Who = command.Who, Ok = false, Error = error, Seq = 1 };
             }
             return new CommandResult { Verb = command.Verb, Target = command.Target, Who = command.Who, Ok = true, Made = "PIL180", Seq = 1 };
         }

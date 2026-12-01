@@ -48,7 +48,10 @@ public sealed partial class FlightCommander
         var already = flight.RepoFollowUps.FirstOrDefault(f => string.Equals(f.Repo, repo, StringComparison.OrdinalIgnoreCase) && string.Equals(f.Title, title, StringComparison.Ordinal));
         if (already is not null)
         {
-            return $"{flight.Code} already recorded {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} for this: nothing filed";
+            var earlier = $"{flight.Code} already recorded {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} for this: nothing filed";
+            return package && !already.Package
+                ? $"{earlier}; {Verbs.PackageFlag} was not taken, as that record is not a package follow-up: record it again under another title to have its flight made now and {flight.Code} wait for it"
+                : earlier;
         }
 
         var org = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(flight.RepoPath)) ?? "";
@@ -84,7 +87,9 @@ public sealed partial class FlightCommander
         // A leg-failed card already open for this flight gets the hold for it added (PIL1552).
         LegCommander.OfferHoldOnOpenFailedCards(state, Find(command.Target));
         var now = Find(command.Target).RepoFollowUps.FirstOrDefault(f => Same(f, row));
-        return now?.Flight is { } made
+        return now is { Flight: { } madeButNot, Problem.Length: > 0 }
+            ? $"{said}; flight {madeButNot} on {now.Node} was made for it but {flight.Code} is not connected to it ({now.Problem}), the next sweep tries again"
+            : now?.Flight is { } made
             ? $"{said}; flight {made} on {now.Node} was made for it and {flight.Code} waits for it"
             : $"{said}; its flight is not made yet ({now?.Problem ?? "not tried"}), the next sweep tries again";
     }

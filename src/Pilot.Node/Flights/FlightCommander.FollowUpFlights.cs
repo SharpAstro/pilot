@@ -42,6 +42,12 @@ public sealed partial class FlightCommander
     private static bool MadeNow(FlightRow filing, CrossRepoFollowUp followUp) =>
         followUp.Flight is null && (filing.State == FlightState.Landed || followUp.Package);
 
+    /// <summary>Whether <paramref name="followUp"/> is a <c>--package</c> one with a flight that <paramref name="filing"/> failed to connect to (its row says why): the next try connects again.</summary>
+    internal static bool Unconnected(FlightRow filing, CrossRepoFollowUp followUp) =>
+        followUp is { Package: true, Flight: { } code, Problem.Length: > 0 } && filing.State != FlightState.Landed
+        && !filing.Connections.Contains(code, StringComparer.OrdinalIgnoreCase)
+        && !filing.PeerConnections.Any(c => string.Equals(c.Code, code, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>
     /// Makes a flight on the issue of each follow-up of <paramref name="filing"/> that has none and whose repo is cloned here with no other
     /// node's label on the issue. At the landing (<paramref name="atLand"/>) one without <c>--package</c> is connected to the landing flight; a
@@ -138,6 +144,7 @@ public sealed partial class FlightCommander
                 {
                     await ConnectPeerAsync(filing, code, node, cancellationToken);
                 }
+                SetFollowUp(filingCode, followUp, f => f with { Problem = null });
             }
             catch (FlightException ex)
             {
@@ -223,13 +230,15 @@ public sealed partial class FlightCommander
 
     private async Task EnsureFollowUpFlightsLockedAsync(FlightRow landing, CancellationToken cancellationToken)
     {
-        if (!landing.RepoFollowUps.Any(f => MadeNow(landing, f)) || github is null)
+        if (!landing.RepoFollowUps.Any(f => MadeNow(landing, f) || Unconnected(landing, f)) || github is null)
         {
             return;
         }
         // Called under the lock; the creates, GitHub and the peers are asked with it let go (PIL338). A flight not landed has a --package follow-up
         // made now and is connected to it afterwards, under the lock again.
         var toConnect = new List<FollowUpFlight>();
+        // A flight made earlier whose connect failed is connected again.
+        toConnect.AddRange(landing.RepoFollowUps.Where(f => Unconnected(landing, f)).Select(f => new FollowUpFlight(f, f.Flight!, f.Node is { Length: > 0 } n ? n : Machine)));
         await OffLockAsync(async () =>
         {
             await EnsureLocalFollowUpFlightsAsync(landing, false, toConnect, cancellationToken);

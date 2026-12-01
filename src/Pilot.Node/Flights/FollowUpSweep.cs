@@ -153,7 +153,7 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
     {
         // A flight still flying with a --package follow-up that has no flight (its create failed at the record, a peer was away): made now, as
         // the filing flight waits for it. No card: the row says what went wrong, and the next cycle tries again.
-        foreach (var flying in state.Flights().Where(f => f.State != FlightState.Landed && f.RepoFollowUps.Any(r => r is { Flight: null, Package: true })).ToList())
+        foreach (var flying in state.Flights().Where(f => f.State != FlightState.Landed && f.RepoFollowUps.Any(r => r is { Package: true } && (r.Flight is null || r.Problem is { Length: > 0 }))).ToList())
         {
             if (EnsureFlights is { } make)
             {
