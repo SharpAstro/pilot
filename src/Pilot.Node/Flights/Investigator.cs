@@ -399,11 +399,17 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             + (string.IsNullOrWhiteSpace(detail) ? "" : $"\n{detail.Trim()}")
             + (card.Choices.Length > 0 ? $"\nIt offers: {string.Join("; ", card.Choices.Select(c => $"{c.Label} ({c.Verb} {c.Target} {string.Join(' ', c.Args ?? [])})".Trim()))}" : "");
         var began = Begin(InvestigationTrigger.Ring, key, target, [evidence], card.Id);
-        if (began is InvestigationStart.Bound or InvestigationStart.Held or InvestigationStart.Off or InvestigationStart.Busy)
+        if (began is InvestigationStart.Bound)
         {
+            // Node state, said once a day on the bound's own ring, not on every ring it lets through: nearly every ring of a day carried
+            // the bound's line, and the watchtower and the person read it each time (#1441).
+            RingCard(card.Id, null);
+        }
+        else if (began is InvestigationStart.Held or InvestigationStart.Off or InvestigationStart.Busy)
+        {
+            // A held start is only a Handled line, so its ring still says why; these are rare and pass, where the bound holds all day.
             var why = began switch
             {
-                InvestigationStart.Bound => $"the investigator bound of {BoundToday} runs a day is reached, so it rings as it would have",
                 InvestigationStart.Held => "no investigator could start now (the start gate holds starts), so it rings as it would have",
                 InvestigationStart.Busy => $"{MostAtOnce} investigators are running already, the most at once, so it rings as it would have",
                 _ => "the switch is off, so it rings as it would have",
@@ -444,11 +450,9 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             if (_starts.Count(s => Day(s) == today) >= bound)
             {
                 Log?.Invoke($"investigator: {trigger} on {key} is past the bound of {bound} a day");
-                if (held is null)
-                {
-                    CloseBoundOfEarlierDays(time.GetUtcNow());
-                    RingBound(trigger, key, target, bound);
-                }
+                // A held card past the bound rings with no word of it (#1441), so the bound's own card says it, once a day, for every trigger.
+                CloseBoundOfEarlierDays(time.GetUtcNow());
+                RingBound(trigger, key, target, bound);
                 return InvestigationStart.Bound;
             }
             if (_runs.Count >= MostAtOnce)
@@ -753,14 +757,16 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
     }
 
     // Rings a held card once, with the words in front of its detail; false when it is closed, gone or rung already.
-    private bool RingCard(string id, string words)
+    // Rings a held card with its own detail, after the words that say why it rang unheld (none when its own card says that).
+    private bool RingCard(string id, string? words)
     {
         if (state.Cards(openOnly: true).FirstOrDefault(c => c.Id == id) is not { Bin: not CardBin.Ring } now)
         {
             return false;
         }
         var detail = Unheld(now.Detail);
-        state.UpdateCard(now.Id, now.Title, words + (string.IsNullOrWhiteSpace(detail) ? "" : "\n\n" + detail), now.Choices, now.Link, bin: CardBin.Ring);
+        var text = words is null ? detail?.Trim() ?? "" : words + (string.IsNullOrWhiteSpace(detail) ? "" : "\n\n" + detail);
+        state.UpdateCard(now.Id, now.Title, text, now.Choices, now.Link, bin: CardBin.Ring);
         return true;
     }
 

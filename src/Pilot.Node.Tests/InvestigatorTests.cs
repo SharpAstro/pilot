@@ -345,17 +345,28 @@ public sealed class InvestigatorTests
         _investigator.Runs.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// #1441: nearly every ring of a day carried "Rung without an investigation: the investigator bound of 32 runs a day is reached", node state
+    /// the watchtower and the person read on each. A held card past the bound rings as it would have, with its own detail only, and the bound is
+    /// said once, on its own card.
+    /// </summary>
     [Fact]
-    public void PastThePerDayBoundAHeldCardRingsSayingSo()
+    public void PastThePerDayBoundAHeldCardRingsAsItWouldHaveAndTheBoundIsSaidOnceOnItsOwnCard()
     {
         Setting(NodeSettings.AutopilotInvestigationsKey, "1");
         RingBound();
         var second = RingBound("flight/PIL2/node");
+        var third = RingBound("flight/PIL3/node", "pr-red");
 
         _workers.Started.ShouldHaveSingleItem();
-        var rung = Card(second.Id);
-        rung.Bin.ShouldBe(CardBin.Ring);
-        rung.Detail.ShouldNotBeNull().ShouldContain("bound of 1 runs a day is reached");
+        foreach (var rung in new[] { Card(second.Id), Card(third.Id) })
+        {
+            rung.Bin.ShouldBe(CardBin.Ring);
+            (rung.Detail ?? "").ShouldNotContain("bound of");
+            (rung.Detail ?? "").ShouldNotContain("Rung without an investigation");
+        }
+        var bound = _state.Cards(openOnly: true).Where(c => c.Kind == Investigator.BoundKind).ShouldHaveSingleItem();
+        (bound.Bin, bound.Title).ShouldBe((CardBin.Ring, "The investigator bound of 1 runs a day is reached"));
     }
 
     [Fact]

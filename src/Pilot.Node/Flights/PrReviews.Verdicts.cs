@@ -211,6 +211,14 @@ public sealed partial class PrReviews
             var now = time.GetUtcNow();
             return (false, null, ex.ResetAt is { } reset && reset > now ? reset : now + GhBudget.UnknownReset);
         }
+        catch (FlightException ex) when (GhBudget.IsRefusal(ex.Message))
+        {
+            // A rate limit said as a plain refusal (the node's own budget hold, "pilot asks GitHub nothing more until 06:26Z", or the post's
+            // own answer) waits for the reset as one thrown as a limit does. It raised a not-posted card instead, which still quoted the
+            // reset an hour after it had passed, and the review was never posted (#1441).
+            var now = time.GetUtcNow();
+            return (false, null, GhBudget.UntilIn(ex.Message) is { } until && until > now ? until : now + GhBudget.UnknownReset);
+        }
         catch (FlightException ex)
         {
             return (false, ex.Message, null);

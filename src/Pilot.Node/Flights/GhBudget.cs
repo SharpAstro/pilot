@@ -13,7 +13,7 @@ namespace Pilot.Node.Flights;
 /// can never say what is left: only GitHub's answer can, read from a search that asks <c>rateLimit</c> and from <c>gh api rate_limit</c>
 /// (which costs nothing), each written here by <see cref="Observe"/>.
 /// </remarks>
-public sealed class GhBudget(TimeProvider time)
+public sealed partial class GhBudget(TimeProvider time)
 {
     /// <summary>Below this share of the limit left, the periodic readers go at half their pace (<see cref="LowFactor"/>).</summary>
     public const double LowShare = 0.30;
@@ -150,6 +150,16 @@ public sealed class GhBudget(TimeProvider time)
     /// caller shares (GhCli.FailedAsync, MergeAnswers, LegCommander's backstop, <see cref="Saw"/>), so none misses a limit another sees (#1419).
     /// </summary>
     public static bool IsRefusal(string error) => error.Contains("rate limit", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The time a refusal's text says the node waits until (<see cref="Holds"/>'s "until 2026-12-02 06:26Z"), or null when it names none.</summary>
+    public static DateTimeOffset? UntilIn(string text) =>
+        UntilStamp().Match(text) is { Success: true } m
+        && DateTimeOffset.TryParseExact(m.Groups[1].Value, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
+            ? at
+            : null;
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"until (\d{4}-\d{2}-\d{2} \d{2}:\d{2})Z")]
+    private static partial System.Text.RegularExpressions.Regex UntilStamp();
 
     /// <summary>A line for node.log and <c>pilot status</c>: what GitHub said is left; null when it has said nothing yet.</summary>
     public string? Line()

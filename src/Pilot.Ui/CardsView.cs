@@ -700,6 +700,10 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     // Cards whose detail fold is open, by id: swapped whole, as the presses are.
     private System.Collections.Immutable.ImmutableHashSet<string> _detailOpen = System.Collections.Immutable.ImmutableHashSet<string>.Empty;
 
+    // The details written as markdown, as trees (#1441); their links open through this view's opener.
+    private CardMarkdown.Cache? _markdownCache;
+    private CardMarkdown.Cache _markdown => _markdownCache ??= new CardMarkdown.Cache(() => OnOpen);
+
     internal void ToggleDetail(string cardId) =>
         System.Collections.Immutable.ImmutableInterlocked.Update(ref _detailOpen, open => open.Contains(cardId) ? open.Remove(cardId) : open.Add(cardId));
 
@@ -1134,7 +1138,13 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             {
                 // Wraps within the panel, three lines at most (eight on a merge's); an explicit newline stays a break.
                 var cap = DetailLinesOf(card);
-                if (card.Kind == CardKinds.WatchtowerAsk || full)
+                if (card.Kind != CardKinds.WatchtowerAsk && (full || summary is not null) && CardMarkdown.Has(detail))
+                {
+                    // Written as markdown (a review's headings, tables and code), drawn as markdown, not flattened (#1441). Only behind a fold the
+                    // person opened, or on the full card: a card with no summary shows its detail at once, and that stays capped prose.
+                    lines.Add(_markdown.Of(detail));
+                }
+                else if (card.Kind == CardKinds.WatchtowerAsk || full)
                 {
                     // An ask's detail is the whole call its Allow runs: drawn whole, uncapped, so the tail of a long command is seen (PIL855).
                     // The full card draws any detail so, each of its lines a paragraph, as the panel's fold would cut it.

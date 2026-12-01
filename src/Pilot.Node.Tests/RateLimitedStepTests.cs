@@ -192,6 +192,41 @@ public sealed class RateLimitedStepTestsOfTheReviewPost : PrReviewTestsBase
         posted.PostRetryAt.ShouldBeNull();
     }
 
+    /// <summary>
+    /// #1441: the node's own budget hold answers as GitHub does but comes as a plain refusal, and the review got a not-posted card quoting
+    /// "until 06:26Z" that still said so an hour after the reset, its review never posted. It waits for the reset it names, as a limit does.
+    /// </summary>
+    [Fact]
+    public async Task AReviewRefusedByTheNodesOwnBudgetHoldWaitsForTheTimeItNamesAndRaisesNoCard()
+    {
+        var (reviews, ask, clock) = Posting();
+        (await ask(Verbs.ReviewPr, "controller")).Error.ShouldBeNull();
+        var until = clock.GetUtcNow().AddMinutes(40);
+        var held = true;
+        _github.OnPullRequestRead = _ =>
+        {
+            if (held)
+            {
+                throw new FlightException(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"gh could not read acme/widget#7: GraphQL: API rate limit already exceeded; pilot asks GitHub nothing more until {until.UtcDateTime:yyyy-MM-dd HH:mm}Z"));
+            }
+        };
+
+        (await ask(Verbs.PrVerdict, Row("acme/widget", 7).Reviewer, "comment", "Reads well.")).Error.ShouldBeNull();
+
+        ReadyCards().ShouldBeEmpty();
+        var pr = new PrRef("acme", "widget", 7);
+        var retry = reviews.Of(pr).ShouldNotBeNull().PostRetryAt.ShouldNotBeNull();
+        retry.ShouldBe(new DateTimeOffset(until.Year, until.Month, until.Day, until.Hour, until.Minute, 0, TimeSpan.Zero));
+
+        held = false;
+        clock.Advance(TimeSpan.FromMinutes(41));
+        await reviews.SweepAsync(Ct);
+
+        _github.Posted.ShouldHaveSingleItem().Number.ShouldBe(7);
+        ReadyCards().ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task AReviewWhosePrReadFailsForAnotherReasonStillCarriesItsNotPostedCard()
     {

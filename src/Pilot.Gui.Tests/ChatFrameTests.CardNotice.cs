@@ -12,9 +12,10 @@ namespace Pilot.Gui.Tests;
 /// </summary>
 public sealed partial class ChatFrameTests
 {
-    private static CardRow NoticeCard(string id, string title, string? detail, params string[] choices) => new()
+    // The line carries the card's summary since #1441, never its detail.
+    private static CardRow NoticeCard(string id, string title, string? summary, params string[] choices) => new()
     {
-        Id = id, Bin = CardBin.ForYou, Kind = "review", Subject = "flight/PIL1027", Title = title, Detail = detail, At = Local(11, 0), State = CardState.Open,
+        Id = id, Bin = CardBin.ForYou, Kind = "review", Subject = "flight/PIL1027", Title = title, Summary = summary, Detail = "the whole detail", At = Local(11, 0), State = CardState.Open,
         Choices = [.. choices.Select(c => new CardChoice { Label = c, Verb = Verbs.Dismiss, Target = Verbs.CardTarget(id) })],
     };
 
@@ -38,8 +39,9 @@ public sealed partial class ChatFrameTests
         frame.Texts.Any(t => t.Text.Contains("[for you]", StringComparison.Ordinal)).ShouldBeFalse();
         var detail = frame.Texts.Where(t => t.Text.Contains("word1 ", StringComparison.Ordinal) || t.Text.Contains("word", StringComparison.Ordinal) && t.Text.StartsWith("> word", StringComparison.Ordinal)).ToArray();
         detail.Length.ShouldBeInRange(1, 3);
-        frame.Texts.Any(t => t.Text.Contains("word80", StringComparison.Ordinal)).ShouldBeFalse("the detail is cut");
-        frame.Texts.Any(t => t.Text.Contains("...", StringComparison.Ordinal)).ShouldBeTrue();
+        frame.Texts.Any(t => t.Text.Contains("word80", StringComparison.Ordinal)).ShouldBeFalse("the summary is cut");
+        frame.Texts.Any(t => t.Text.Contains("...", StringComparison.Ordinal) || t.Text.Contains('\u2026')).ShouldBeTrue();
+        frame.Texts.Any(t => t.Text.Contains("the whole detail", StringComparison.Ordinal)).ShouldBeFalse("the detail is never in the line");
         frame.Texts.Any(t => t.Text.Contains("These are yours to see through", StringComparison.Ordinal)).ShouldBeTrue();
     }
 

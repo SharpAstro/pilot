@@ -260,7 +260,8 @@ public sealed class WatchtowerTests : IDisposable
         var say = _said.ShouldHaveSingleItem();
         (say.Verb, say.Target, say.Who).ShouldBe((Verbs.Say, "session/job00001", "node"));
         say.Args[0].ShouldContain("A card opened:");
-        say.Args[0].ShouldContain("TIA1's PR #7 is ready to merge. Choices: 1 Merge.");
+        say.Args[0].ShouldContain("TIA1's PR #7 is ready to merge");
+        say.Args[0].ShouldContain(". Choices: 1 Merge.");
         say.Args[0].ShouldNotContain("raised by the watchtower");
     }
 

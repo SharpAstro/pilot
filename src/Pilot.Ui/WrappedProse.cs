@@ -100,31 +100,32 @@ internal static class WrappedProse
     /// the pieces joined are the word, so the copy of a run of them has no space the text did not. A piece still longer than
     /// <see cref="LongWord"/> (a type's name, a long identifier) is cut again at its humps (<c>fooBar</c> into <c>foo</c> and
     /// <c>Bar</c>), and one with none every <see cref="LongWord"/> characters: a piece wider than the page is a line cut by the clip.
+    /// <paramref name="longWord"/> is that length for a narrower box than a line of the page (a table's cell, #1441).
     /// </summary>
-    internal static IEnumerable<string> Break(string word)
+    internal static IEnumerable<string> Break(string word, int longWord = LongWord)
     {
         var start = 0;
         for (var i = 0; i + 1 < word.Length; i++)
         {
             if (word[i] is ',' or '+' or '/' or '\\' or '.' or ':' or '_' or '-' or '|' or '~')
             {
-                foreach (var piece in Shorter(word[start..(i + 1)]))
+                foreach (var piece in Shorter(word[start..(i + 1)], longWord))
                 {
                     yield return piece;
                 }
                 start = i + 1;
             }
         }
-        foreach (var piece in Shorter(word[start..]))
+        foreach (var piece in Shorter(word[start..], longWord))
         {
             yield return piece;
         }
     }
 
-    // A piece cut at its humps once it has run half a LongWord, then by length.
-    private static IEnumerable<string> Shorter(string piece)
+    // A piece cut at its humps once it has run half a long word, then by length.
+    private static IEnumerable<string> Shorter(string piece, int longWord)
     {
-        if (piece.Length <= LongWord)
+        if (piece.Length <= longWord)
         {
             yield return piece;
             yield break;
@@ -132,8 +133,8 @@ internal static class WrappedProse
         var start = 0;
         for (var i = 1; i < piece.Length; i++)
         {
-            var hump = char.IsUpper(piece[i]) && char.IsLower(piece[i - 1]) && i - start >= LongWord / 2;
-            if (hump || i - start >= LongWord)
+            var hump = char.IsUpper(piece[i]) && char.IsLower(piece[i - 1]) && i - start >= longWord / 2;
+            if (hump || i - start >= longWord)
             {
                 yield return piece[start..i];
                 start = i;
