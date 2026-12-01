@@ -209,6 +209,18 @@ public sealed partial class LegCommander
             throw new FlightException(RoundRefusal(flight));
         }
 
+        // A round the node or the watchtower sends over a PR whose fix is only in the plane (#1570) is for a head that lacks it: refused with the
+        // words of the card (once per plane head), and the person's own go-around passes. A flying leg is left out: its worker is replaced
+        // whatever the plane holds, and its commits go up when its finish pushes them.
+        if (leg.State != LegState.Flying && flight.PullRequest is not null && !IsPerson(flight, command.Who) && command.PersonsWord is null)
+        {
+            var seen = flight;
+            if (await OffLockAsync(null, () => UnpushedHeadAsync(seen, cancellationToken)) is { } unpushed)
+            {
+                throw new FlightException($"{unpushed}: no round is sent over a head without them. Push the branch (open the PR again), or go around yourself");
+            }
+        }
+
         // A go-around on a flight whose merge is armed or queued takes the merge back first, a refusal refusing the go-around.
         // This turns a passed review back too, so the block below finds it Changes and leaves it.
         await TakeMergeBackAsync(flight, Verbs.GoAround, why, cancellationToken);

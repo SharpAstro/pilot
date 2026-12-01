@@ -119,6 +119,7 @@ internal static class CardKindCatalog
         new("flown-elsewhere", "Handled", [LegPlan], "OneNodePerFlightTests.APlanOfAFlightWhoseBranchAPeerFliesIsRefusedWithARingNamingThePeer"),
         new("pilot-md-too-long", "Ring", [LegAdvance], "PilotMdTests.APilotMdOverTheLimitIsNotQuotedAndRaisesOneCardNamingTheRepoTheFlightAndTheLineCount", "the repo's PILOT.md line count, read from the file, is over the limit", [nameof(Verbs.PlanFlight)]),
         new("stopped-uncommitted", "Ring", ["Flights/StopGate.cs"], "StopGateTests.TheHookPrintsTheNodesDecisionAndNothingOnceLetThrough", "git status of the plane lists files not committed after the worker was told once", [nameof(Verbs.Say)]),
+        new("unpushed-head", "ForYou", ["Flights/LegCommander.Unpushed.cs"], "UnpushedHeadTests.TheRerunChecksVerbRerunsNothingAndRaisesTheCardNamingTheCountThenRerunsOncePushed"),
         new("stopped-unpushed", "Ring", ["Flights/StopGate.cs"], "StopGateTests.ASecondStopWithAnUnpushedCommitIsLetThroughAndRings", "the plane's HEAD holds commits not on origin's copy of a branch pushed before, after the worker was told once", [nameof(Verbs.Say)]),
         new("package-late", "Ring", ["Flights/PackageWatch.cs"], "PackageWaitTests.APublishRunThatFailedRaisesTheCardAtOnce", "the package version the flight waits for is not on nuget.org and the producing run failed or is past its bound", [nameof(Verbs.FlyAnyway)]),
         new("admission-cycle", "Handled", ["Flights/AdmissionGate.cs"], "LegAdmissionTests.AFlightAdmittedToBreakACycleRaisesOneCardNamingBothFlights"),

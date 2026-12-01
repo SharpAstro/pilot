@@ -1,0 +1,274 @@
+using Pilot.Contracts;
+using Pilot.Node.Flights;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Node.Tests;
+
+/// <summary>
+/// A plane holding commits not on origin's copy of its flight's branch is not what a rerun or a round is for (#1570): the rerun would run the
+/// head GitHub holds, which lacks the fix, and a round would be sent over it. The node reruns nothing and sends nobody round by itself, and one
+/// card says "the plane has N commits not pushed" and offers the push; a person's go-around still goes. All four paths (the PR sweep's rerun, the
+/// investigation hold's CI release, the rerun-checks verb and the go-around), on the in-memory git and the fake GitHub.
+/// </summary>
+public sealed class UnpushedHeadTests : IDisposable
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private const string PrHead = "cafe0000aaaabbbbccccdddd";
+    private const string Words = "TIA72: the plane has 1 commit not pushed";
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "p2uh-" + Guid.NewGuid().ToString("N")[..8]);
+    private readonly ManualTime _time = new(DateTimeOffset.Parse("2026-12-01T10:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
+    private readonly SeededRepos _repos;
+    private readonly NodeState _state;
+    private readonly FakeGitHub _github = new();
+    private readonly FailureAlerts _alerts;
+    private readonly LegCommander _legs;
+    private readonly PrChecks _checks;
+
+    public UnpushedHeadTests()
+    {
+        _repos = new SeededRepos(_root);
+        _repos.Seed("tianwen", "https://github.com/SharpAstro/tianwen.git", withOrigin: true);
+        _state = new NodeState(new InMemoryJournal(), _time);
+        var failures = new FailureInvestigations(_state, _github, new FailureLedger(), _time)
+        {
+            CreateFlight = (command, _) => Task.FromResult(new CommandResult { Seq = 0, Verb = command.Verb, Target = command.Target, Who = command.Who, Ok = true, Made = "TIA901" }),
+        };
+        _alerts = new FailureAlerts(_state, _github, failures, _time);
+        var planes = _repos.Planes();
+        var workers = new FakeWorkers();
+        var flights = new FlightCommander(_state, planes, _time, workers, _github);
+        _legs = new LegCommander(_state, workers, new FakeChecks(), _github, _repos.Git, planes, flights,
+            new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1"), _time)
+        {
+            Alerts = _alerts,
+        };
+        _alerts.Legs = _legs;
+        _checks = new PrChecks(_state, _github, _time, flights, _legs) { RerunFirst = true, Investigations = failures, Alerts = _alerts };
+    }
+
+    public void Dispose() => _repos.Dispose();
+
+    private string Repo => Path.Combine(_root, "tianwen");
+
+    private static string Branch(string code) => $"flight/{code.ToLowerInvariant()}";
+
+    private string Plane(string code) => Path.Combine(Repo, ".claude", "worktrees", code);
+
+    // The flight's plane, its branch pushed once; with unpushed a commit on top that origin lacks.
+    private void MakePlane(string code, bool unpushed)
+    {
+        _repos.Run(Repo, "worktree", "add", "-q", "-b", Branch(code), Plane(code));
+        _repos.Run(Plane(code), "push", "-q", "-u", "origin", Branch(code));
+        if (unpushed)
+        {
+            CommitFix(code);
+        }
+    }
+
+    private void CommitFix(string code)
+    {
+        File.WriteAllText(Path.Combine(Plane(code), "fix.txt"), "the fix\n");
+        _repos.Run(Plane(code), "add", ".");
+        _repos.Run(Plane(code), "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "the fix");
+    }
+
+    private void PushPlane(string code) => _repos.Run(Plane(code), "push", "-q", "origin", Branch(code));
+
+    private void Flight(string code, int pr, LegState leg, string[]? armed = null, bool passed = false)
+    {
+        _state.PutFlight(new FlightRow
+        {
+            Code = code, Repo = "tianwen", RepoPath = Repo, Issue = int.Parse(code[3..], System.Globalization.CultureInfo.InvariantCulture), Branch = Branch(code),
+            Worktree = Plane(code), Base = "origin/main", State = FlightState.Flying, CreatedAt = _time.GetUtcNow(),
+            PullRequest = pr, PullRequestUrl = $"https://github.com/x/tianwen/pull/{pr}", MergeWhenGreen = armed,
+            Review = passed ? new ReviewRow { State = ReviewState.Passed, Reviewer = "du1-tia1-review", StartedAt = _time.GetUtcNow() } : null,
+        });
+        _state.PutLeg(new LegRow { Flight = code, Name = "a", Order = 1, Goal = "g", DoneWhen = "d", State = leg, Check = "dotnet test" });
+        _github.PrOf[Branch(code)] = GhAnswers.PullRequestByBranch(number: pr, head: PrHead, url: $"https://github.com/x/tianwen/pull/{pr}");
+        _github.Pr = GhAnswers.PullRequestByBranch(number: pr, head: PrHead, url: $"https://github.com/x/tianwen/pull/{pr}");
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Failing, 1, 2, "build", $"https://github.com/x/tianwen/actions/runs/{pr}");
+        _github.Merge = GhAnswers.MergeState(MergeKinds.Blocked, 1, 2, failedName: "build");
+    }
+
+    // A flight whose merge the node armed by its own rules, at a head whose checks fail on a test the PR does not touch.
+    private void CiFlight(string code, int pr)
+    {
+        Flight(code, pr, LegState.Done, armed: [PrHead, "squash", LegCommander.ArmedByRules]);
+        const string test = "Pilot.Node.Tests.NodePlanetaryTests.ARefusedStartSaysWhyAndHoldsNothing";
+        _github.PrFiles[pr] = ["src/Pilot.Node/Flights/PrChecks.cs"];
+        var log = $"  Failed {test} [10 s]\n  Error Message:\n   Shouldly.ShouldAssertException : (503) should be (409)\n  Stack Trace:\n     at {test}() in /_/src/Pilot.Node.Tests/NodePlanetaryTests.cs:line 88";
+        _github.FailedRuns[(pr, false)] = new FailedRun(pr, $"https://github.com/x/tianwen/actions/runs/{pr}", ["build"], log);
+        _github.BaseAnswer = new BaseRun(1, false, log);
+    }
+
+    private CardRow[] Cards() => [.. _state.Cards(openOnly: true).Where(c => c.Kind == LegCommander.UnpushedHeadKind)];
+
+    private Task<CommandResult> As(string who, string verb, string target, params string[] args) =>
+        _legs.RunAsync(new CommandRequest { Verb = verb, Target = target, Args = args, Who = who }, Ct);
+
+    [Fact]
+    public async Task ThePrSweepRerunsNothingOnAnUnpushedPlaneAndRaisesTheCardOnceThenRerunsOncePushed()
+    {
+        MakePlane("TIA72", unpushed: true);
+        CiFlight("TIA72", 72);
+
+        await _checks.LookAsync(Ct);
+        await _checks.LookAsync(Ct);
+
+        _github.Reruns.ShouldBeEmpty();
+        // The leg is not sent round for it, and nothing is marked as retried.
+        _state.Legs("TIA72").Single().GoArounds.ShouldBe(0);
+        _state.Cards().ShouldNotContain(c => c.Kind == FailureAlerts.RetriedKind || c.Kind == "checks-rerun");
+        var card = Cards().ShouldHaveSingleItem();
+        card.Kind.ShouldBe(LegCommander.UnpushedHeadKind);
+        card.Bin.ShouldBe(CardBin.ForYou);
+        card.Title.ShouldBe(Words);
+        card.Detail.ShouldNotBeNull().ShouldContain("the fix");
+        card.Choices.ShouldHaveSingleItem().Verb.ShouldBe(Verbs.OpenPr);
+        CardSummaries.Usable(card.Summary.ShouldNotBeNull()).ShouldBeTrue();
+
+        PushPlane("TIA72");
+        await _checks.LookAsync(Ct);
+
+        _github.Reruns.ShouldBe([72]);
+        Cards().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ThePrSweepRerunsAsBeforeWhenThePlaneIsEqualToOrigin()
+    {
+        MakePlane("TIA72", unpushed: false);
+        CiFlight("TIA72", 72);
+
+        await _checks.LookAsync(Ct);
+
+        _github.Reruns.ShouldBe([72]);
+        Cards().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheInvestigationHoldsCiReleaseRerunsOnlyWhenThePlaneIsPushed(bool unpushed)
+    {
+        // Two flights fail the same test: the second puts the tower on alert and holds both (their planes pushed then); the investigation lands.
+        MakePlane("TIA74", unpushed: false);
+        CiFlight("TIA74", 74);
+        await _checks.LookAsync(Ct);
+        MakePlane("TIA75", unpushed: false);
+        CiFlight("TIA75", 75);
+        await _checks.LookAsync(Ct);
+        _alerts.HoldOf("TIA74").ShouldNotBeNull().Where.ShouldBe(FailureWhere.Ci);
+        _alerts.HoldOf("TIA75").ShouldNotBeNull();
+        _github.Reruns.Clear();
+        if (unpushed)
+        {
+            CommitFix("TIA74");
+            CommitFix("TIA75");
+        }
+
+        _state.PutFlight(new FlightRow
+        {
+            Code = "TIA901", Repo = "tianwen", RepoPath = Repo, Issue = 1, Branch = Branch("TIA901"), Worktree = Path.Combine(_root, "plane-901"), Base = "origin/main",
+            State = FlightState.Landed, CreatedAt = _time.GetUtcNow(),
+        });
+        await _checks.LookAsync(Ct);
+
+        if (unpushed)
+        {
+            _github.Reruns.ShouldBeEmpty();
+            Cards().Select(c => c.Title).ShouldBe(["TIA74: the plane has 1 commit not pushed", "TIA75: the plane has 1 commit not pushed"], ignoreOrder: true);
+        }
+        else
+        {
+            _github.Reruns.ShouldBe([74, 75], ignoreOrder: true);
+            Cards().ShouldBeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task TheRerunChecksVerbRerunsNothingAndRaisesTheCardNamingTheCountThenRerunsOncePushed()
+    {
+        MakePlane("TIA72", unpushed: true);
+        Flight("TIA72", 72, LegState.Done, passed: true);
+        var target = Verbs.FlightTarget("TIA72");
+
+        var refused = await As("gui", Verbs.RerunChecks, target, PrHead);
+
+        refused.Ok.ShouldBeFalse();
+        refused.Error.ShouldNotBeNull().ShouldContain(Words);
+        _github.Reruns.ShouldBeEmpty();
+        var card = Cards().ShouldHaveSingleItem();
+        card.Kind.ShouldBe(LegCommander.UnpushedHeadKind);
+        card.Title.ShouldBe(Words);
+
+        // Asked again at the same plane head: still nothing run and no second card.
+        (await As("gui", Verbs.RerunChecks, target, PrHead)).Ok.ShouldBeFalse();
+        Cards().ShouldHaveSingleItem();
+
+        PushPlane("TIA72");
+        await As("gui", Verbs.RerunChecks, target, PrHead);
+
+        _github.Reruns.ShouldBe([72]);
+        Cards().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task TheRerunChecksVerbRerunsAsBeforeWhenThePlaneIsEqualToOrigin()
+    {
+        MakePlane("TIA72", unpushed: false);
+        Flight("TIA72", 72, LegState.Done, passed: true);
+
+        await As("gui", Verbs.RerunChecks, Verbs.FlightTarget("TIA72"), PrHead);
+
+        _github.Reruns.ShouldBe([72]);
+        Cards().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("du1-watchtower")]
+    [InlineData("node")]
+    public async Task ARoundTheNodeOrTheWatchtowerSendsOverAnUnpushedPlaneIsRefusedWithTheCardsWordsOnceAPlaneHead(string who)
+    {
+        MakePlane("TIA72", unpushed: true);
+        Flight("TIA72", 72, LegState.Failed);
+        var target = Verbs.LegTarget("TIA72", "a");
+
+        var refused = await As(who, Verbs.GoAround, target, "the check failed");
+        var again = await As(who, Verbs.GoAround, target, "the check failed");
+
+        refused.Error.ShouldNotBeNull().ShouldContain(Words);
+        again.Error.ShouldNotBeNull().ShouldContain(Words);
+        _state.Legs("TIA72").Single().State.ShouldBe(LegState.Failed);
+        _state.Legs("TIA72").Single().GoArounds.ShouldBe(0);
+        Cards().ShouldHaveSingleItem().Title.ShouldBe(Words);
+    }
+
+    [Fact]
+    public async Task APersonsGoAroundOverAnUnpushedPlaneStillGoes()
+    {
+        MakePlane("TIA72", unpushed: true);
+        Flight("TIA72", 72, LegState.Failed);
+
+        var went = await As("gui", Verbs.GoAround, Verbs.LegTarget("TIA72", "a"), "the check failed");
+
+        went.Error.ShouldBeNull();
+        _state.Legs("TIA72").Single().GoArounds.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ARoundTheWatchtowerSendsGoesWhenThePlaneIsEqualToOrigin()
+    {
+        MakePlane("TIA72", unpushed: false);
+        Flight("TIA72", 72, LegState.Failed);
+
+        var went = await As("du1-watchtower", Verbs.GoAround, Verbs.LegTarget("TIA72", "a"), "the check failed");
+
+        went.Error.ShouldBeNull();
+        _state.Legs("TIA72").Single().GoArounds.ShouldBe(1);
+        Cards().ShouldBeEmpty();
+    }
+}
