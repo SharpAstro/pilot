@@ -488,7 +488,9 @@ public sealed class OverlapTests1 : OverlapTestsBase
         (await Leg(Verbs.PlanFlight, "flight/TIA2")).Ok.ShouldBeTrue();
         await Ask();
         Task<CommandResult>? plan = null;
-        _workers.OnStop = _ => plan ??= Task.Run(() => Leg(Verbs.PlanFlight, "flight/TIA2"), Ct);
+        // Started inline, not on the pool: the command runs to its wait for the lock while the fold still holds it, so it is queued ahead of
+        // the fold's own retake and gets the lock the moment the retirement lets go, whatever the scheduler does (R3.1).
+        _workers.OnStop = _ => plan ??= Leg(Verbs.PlanFlight, "flight/TIA2");
 
         (await Leg(Verbs.Fold, "flight/TIA2", "TIA1")).Ok.ShouldBeTrue();
 

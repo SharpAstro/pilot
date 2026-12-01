@@ -1873,7 +1873,7 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
                     _planRung.Remove(subject);
                     _noFirstTurn.Remove(subject);
                     unplanned.Remove(subject);
-                    state.CloseCardsAbout(subject, current?.FoldedInto is { } into ? $"{flight.Code} folded into {into}" : current is null ? $"{flight.Code} is gone" : $"{flight.Code} has landed", PlanStalled);
+                    state.CloseCardsAbout(subject, current?.FoldedInto is { } into ? $"{flight.Code} folded into {into}" : current is null ? $"{flight.Code} is gone" : current.State == FlightState.Held ? $"{flight.Code} is held" : $"{flight.Code} has landed", PlanStalled);
                     continue;
                 }
                 // Refused only because the flight had a call out (a fold's, between its planner stop and its landing): a wait, not a stall, so

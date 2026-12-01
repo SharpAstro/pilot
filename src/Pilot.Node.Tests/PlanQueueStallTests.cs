@@ -252,6 +252,11 @@ public sealed class PlanQueueStallTests
     public Task AFlightLandedWithoutAFoldInsideThePlanFlightRaisesNoPlanStalledRing() =>
         LandedInsideThePlanFlightRaisesNothing(f => f with { State = FlightState.Landed });
 
+    // R3.2: a flight put on hold between the snapshot and the plan-flight is cleared too, and its card is closed as held, not as landed.
+    [Fact]
+    public Task AFlightHeldInsideThePlanFlightRaisesNoPlanStalledRing() =>
+        LandedInsideThePlanFlightRaisesNothing(f => f with { State = FlightState.Held });
+
     [Fact]
     public async Task AFlightWithALiveCallOutIsLeftAloneByTheLadderUntilTheCallEnds()
     {
