@@ -204,7 +204,8 @@ public static partial class Briefs
     internal static string UnrelatedFailureRule(string run) =>
         "When your check or the PR's CI fails on a test your flight does not touch (a test class and files your diff leaves alone, and the test fails on main too), it is not this flight's to fix:\n" +
         "file it as a new issue with `gh issue create`, with the failing log and the test's name, and link it from your report. Do not fix it here, and do not add a leg to the flight for it.\n" +
-        "A check failing on a bug in a dependency is not this case: that is the blocked-on-a-dependency line (record a `--package` follow-up and finish the leg failed), not `gh issue create`.\n" +
+        // No double hyphen in this rule (CiLoopBriefTests holds it to prose without one), so the package flag is named in words.
+        "A check failing on a bug in a dependency is not this case: that is the blocked-on-a-dependency line (`follow-up <owner/name>` with the package switch, then `leg finish failed`), not `gh issue create`.\n" +
         $"The issue flies on its own, or the correlated-failure path (PIL716) takes it. Say in your report that the failure is not this flight's, with the issue's number; if it blocks your leg's check, `{run} leg finish failed` with that said, not a new leg.";
 
     /// <summary>PIL795: the planner's rule on growth. A flight's legs grow by one past its plan; the second extra leg rings the owner (<c>LegCommander.PlannedLegCap</c>).</summary>
