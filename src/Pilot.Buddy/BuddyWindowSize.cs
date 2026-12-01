@@ -50,10 +50,23 @@ public static class BuddyWindowSize
                 },
             ],
         };
+        // Forty lines of answer at least: the scroll area is full, with its indicator and the question over it.
+        var longAnswer = new ChatPage
+        {
+            Entries =
+            [
+                new TranscriptEntry { Index = 1, Kind = TranscriptKind.User, Text = "How is flight 42 doing and is CI green on all of its pull requests? " + LongWord },
+                new TranscriptEntry { Index = 2, Kind = TranscriptKind.Assistant, Text = string.Join("\n\n", Enumerable.Repeat("Three flights are flying and one waits on you. " + LongWord, 20)) },
+            ],
+            // The chat reads its answer from the entry at the page's total on: the entries are all after the line.
+            Total = 1,
+        };
         foreach (var page in new[]
         {
             new ChatPage { Entries = [], Total = 0, Asks = [ask] },
-            new ChatPage { Entries = [new TranscriptEntry { Index = 1, Kind = TranscriptKind.Assistant, Text = string.Join(' ', Enumerable.Repeat("Three flights are flying and one waits on you.", 40)) + " " + LongWord }], Total = 2 },
+            longAnswer,
+            // The tallest of all: an ask waiting on top of the question and a full scroll area of answer.
+            new ChatPage { Entries = longAnswer.Entries, Total = longAnswer.Total, Asks = [ask] },
         })
         {
             var chat = new BuddyChat(new FixedNode(page), new NoGui(), () => null);
