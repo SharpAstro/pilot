@@ -2,8 +2,11 @@ using System.Text.RegularExpressions;
 
 namespace Pilot.Contracts;
 
-/// <summary>One card of a <see cref="CardNotice"/>: what the node said of it. Detail is null when it had none; choices are their labels, in order.</summary>
-public sealed record CardNoticeCard(string Id, string Bin, string Subject, string Title, string? Detail, string[] Choices);
+/// <summary>
+/// One card of a <see cref="CardNotice"/>: what the node said of it. Detail is what followed the title in parentheses (the card's summary since
+/// #1441, its whole detail before), null when there was none; choices are their labels, in order; Kind is null on a line written before #1441.
+/// </summary>
+public sealed record CardNoticeCard(string Id, string Bin, string Subject, string Title, string? Detail, string[] Choices, string? Kind = null);
 
 /// <summary>A node's message about cards it opened, read back: the header line, each card, and the trailing instruction (null when absent).</summary>
 public sealed record CardNoticeMessage(string Header, CardNoticeCard[] Cards, string? Instruction);
@@ -11,14 +14,26 @@ public sealed record CardNoticeMessage(string Header, CardNoticeCard[] Cards, st
 /// <summary>
 /// The message the node says to the watchtower when cards open ("A card opened:" or "N cards opened:", one line per card, then what
 /// to do), in one place: the node writes it with <see cref="Compose"/> and a client reads it back with <see cref="TryParse"/> to show
-/// each card as a quote. A card's line is <c>- id [bin] about subject: title (detail). Choices: 1 label, 2 label.</c>; the detail and
-/// the choices are left out when there are none. A title ending in a parenthesis and no detail is written with an empty <c>()</c>
-/// after it, so the parse never takes the title's own parenthesis for the detail.
+/// each card as a quote. A card's line is <c>- id [bin, kind] about subject: title (summary). Choices: 1 label, 2 label.</c>; the summary
+/// and the choices are left out when there are none. A title ending in a parenthesis and no summary is written with an empty <c>()</c>
+/// after it, so the parse never takes the title's own parenthesis for the summary.
+/// <para>
+/// A card is told by its summary, never its detail, and its line is at most <see cref="MaxLine"/> characters (#1441): the line used to carry the
+/// whole detail, and a digest card cost the watchtower about 4,000 characters of input whether or not it acted on it. The detail is read on
+/// demand with <c>pilot cards</c>, as the instruction says; a card with no summary (the digest is one) is told by its title alone.
+/// </para>
 /// </summary>
 public static partial class CardNotice
 {
     /// <summary>The sentence under the cards.</summary>
-    public const string Instruction = "These are yours to see through: act on each (resolve a conflict, make a review's small fixes, redo a leg only for real work).";
+    public const string Instruction = "These are yours to see through: act on each (resolve a conflict, make a review's small fixes, redo a leg only for real work); `pilot cards` has each one whole.";
+
+    /// <summary>The most one card's line holds, characters (#1441).</summary>
+    public const int MaxLine = 300;
+
+    // The most of a title a line keeps, and the least room worth giving a summary: below it the line is the title alone.
+    private const int MaxTitle = 120;
+    private const int MinSummary = 24;
 
     /// <summary>The header line for <paramref name="count"/> cards.</summary>
     public static string Header(int count) => count == 1 ? "A card opened:" : $"{count} cards opened:";
@@ -27,22 +42,39 @@ public static partial class CardNotice
     public static string Compose(IReadOnlyList<CardRow> cards) =>
         Header(cards.Count) + "\n" + string.Join("\n", cards.Select(Line)) + "\n" + Instruction;
 
-    /// <summary>One card as the watchtower reads it.</summary>
+    /// <summary>One card as the watchtower reads it: its id, bin, kind, subject, title and summary, never its detail, in at most <see cref="MaxLine"/> characters.</summary>
     public static string Line(CardRow card)
     {
         var bin = card.Bin switch { CardBin.Ring => "ring", CardBin.ForYou => "for you", _ => "handled" };
-        var title = card.Title.ReplaceLineEndings(" ");
-        var detail = card.Detail is { Length: > 0 } d
-            ? $" ({d.ReplaceLineEndings(" ")})"
+        var title = Cut(card.Title.ReplaceLineEndings(" ").Trim(), MaxTitle);
+        var head = $"- {card.Id} [{bin}, {card.Kind}] about {card.Subject}: {title}";
+        var choices = card.Choices.Length == 0 ? "" : $" Choices: {string.Join(", ", card.Choices.Select((c, i) => $"{i + 1} {Cut(c.Label, 40)}"))}.";
+        // What is left of the line once the head, the full stop and the choices are in, less the parentheses and room for any closed by Balanced.
+        var room = MaxLine - head.Length - 1 - choices.Length - 3 - 4;
+        var summary = card.Summary is { Length: > 0 } s && s.ReplaceLineEndings(" ").Trim() is { Length: > 0 } said && room >= MinSummary
+            ? $" ({Balanced(Cut(said, room))})"
             : title.EndsWith(')') ? " ()" : "";
-        var choices = card.Choices.Length == 0 ? "" : $" Choices: {string.Join(", ", card.Choices.Select((c, i) => $"{i + 1} {c.Label}"))}.";
-        return $"- {card.Id} [{bin}] about {card.Subject}: {title}{detail}.{choices}";
+        return $"{head}{summary}.{choices}";
+    }
+
+    private static string Cut(string text, int length) => text.Length > length ? text[..(length - 1)].TrimEnd() + "\u2026" : text;
+
+    // A cut can leave a parenthesis open, and the parse reads the summary back from the parenthesis that closes at the line's end: each one
+    // left open is closed, so the title is never taken for part of the summary.
+    private static string Balanced(string text)
+    {
+        var open = 0;
+        foreach (var c in text)
+        {
+            open = c == '(' ? open + 1 : c == ')' && open > 0 ? open - 1 : open;
+        }
+        return open == 0 ? text : text + new string(')', Math.Min(open, 4));
     }
 
     [GeneratedRegex(@"^(?:A card|\d+ cards) opened:$")]
     private static partial Regex HeaderLine();
 
-    [GeneratedRegex(@"^- (?<id>\S+) \[(?<bin>[^\]]+)\] about (?<subject>\S+): (?<rest>.*)$")]
+    [GeneratedRegex(@"^- (?<id>\S+) \[(?<bin>[^\],]+)(?:, (?<kind>[^\]]+))?\] about (?<subject>\S+): (?<rest>.*)$")]
     private static partial Regex CardLine();
 
     [GeneratedRegex(@" Choices: (?<list>\d+ .*)\.$")]
@@ -120,7 +152,8 @@ public static partial class CardNotice
                 detail = null;
             }
         }
-        return new CardNoticeCard(m.Groups["id"].Value, m.Groups["bin"].Value, m.Groups["subject"].Value, title, detail, choices);
+        return new CardNoticeCard(m.Groups["id"].Value, m.Groups["bin"].Value, m.Groups["subject"].Value, title, detail, choices,
+            m.Groups["kind"] is { Success: true } kind ? kind.Value : null);
     }
 
     // The index of the parenthesis that closes at the end of text, or -1.

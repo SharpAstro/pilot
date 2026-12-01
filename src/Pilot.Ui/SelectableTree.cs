@@ -13,24 +13,27 @@ internal static class SelectableTree
     /// separators, as <see cref="WrappedProse"/> does: Markdown wraps at white space only, so such a word would run past the box.
     /// <paramref name="selectable"/> false leaves the text as it was marked, for a page whose selection is its own and wants only the cut.
     /// </summary>
-    public static Layout.Node Of(Layout.Node node, bool breakLongWords = false, bool selectable = true) => node switch
+    /// <paramref name="longWord"/> is how long a word is before it is cut (<see cref="WrappedProse.LongWord"/>, a line of the page's): a card's
+    /// markdown gives a shorter one, as a table's cell in the cards panel holds some fifteen characters (#1441).
+    public static Layout.Node Of(Layout.Node node, bool breakLongWords = false, bool selectable = true, int longWord = WrappedProse.LongWord) => node switch
     {
         Layout.Node.Leaf { Content: Layout.Content.Text } leaf => selectable ? leaf.Selectable() : leaf,
-        Layout.Node.Stack stack => stack with { Children = Each(stack.Children, breakLongWords, selectable) },
-        Layout.Node.Wrap wrap => wrap with { Children = breakLongWords ? BreakLong(Each(wrap.Children, breakLongWords, selectable)) : Each(wrap.Children, breakLongWords, selectable) },
-        Layout.Node.Grid grid => grid with { Cells = Each(grid.Cells, breakLongWords, selectable) },
+        Layout.Node.Stack stack => stack with { Children = Each(stack.Children, breakLongWords, selectable, longWord) },
+        Layout.Node.Wrap wrap => wrap with { Children = breakLongWords ? BreakLong(Each(wrap.Children, breakLongWords, selectable, longWord), longWord) : Each(wrap.Children, breakLongWords, selectable, longWord) },
+        Layout.Node.Grid grid => grid with { Cells = Each(grid.Cells, breakLongWords, selectable, longWord) },
         Layout.Node.Dock dock => dock with
         {
-            Docked = [.. dock.Docked.Select(d => d with { Child = Of(d.Child, breakLongWords, selectable) })],
-            Fill = Of(dock.Fill, breakLongWords, selectable),
+            Docked = [.. dock.Docked.Select(d => d with { Child = Of(d.Child, breakLongWords, selectable, longWord) })],
+            Fill = Of(dock.Fill, breakLongWords, selectable, longWord),
         },
-        Layout.Node.Overlay overlay => overlay with { Base = Of(overlay.Base, breakLongWords, selectable), Top = Of(overlay.Top, breakLongWords, selectable) },
-        Layout.Node.Split split => split with { First = Of(split.First, breakLongWords, selectable), Second = Of(split.Second, breakLongWords, selectable) },
-        Layout.Node.Anchored anchored => anchored with { Child = Of(anchored.Child, breakLongWords, selectable) },
+        Layout.Node.Overlay overlay => overlay with { Base = Of(overlay.Base, breakLongWords, selectable, longWord), Top = Of(overlay.Top, breakLongWords, selectable, longWord) },
+        Layout.Node.Split split => split with { First = Of(split.First, breakLongWords, selectable, longWord), Second = Of(split.Second, breakLongWords, selectable, longWord) },
+        Layout.Node.Anchored anchored => anchored with { Child = Of(anchored.Child, breakLongWords, selectable, longWord) },
         _ => node,
     };
 
-    private static ImmutableArray<Layout.Node> Each(ImmutableArray<Layout.Node> nodes, bool breakLongWords, bool selectable) => [.. nodes.Select(n => Of(n, breakLongWords, selectable))];
+    private static ImmutableArray<Layout.Node> Each(ImmutableArray<Layout.Node> nodes, bool breakLongWords, bool selectable, int longWord) =>
+        [.. nodes.Select(n => Of(n, breakLongWords, selectable, longWord))];
 
     /// <summary>
     /// The words of a paragraph's line, a long one (<see cref="WrappedProse.LongWord"/> characters or more, its styled parts
@@ -38,7 +41,7 @@ internal static class SelectableTree
     /// each leaf is cut into one leaf per piece with its colour, size and link kept, so the pieces run on with no space the word
     /// did not have and the copy of them is the word.
     /// </summary>
-    private static ImmutableArray<Layout.Node> BreakLong(ImmutableArray<Layout.Node> words)
+    private static ImmutableArray<Layout.Node> BreakLong(ImmutableArray<Layout.Node> words, int longWord)
     {
         var result = ImmutableArray.CreateBuilder<Layout.Node>(words.Length);
         foreach (var word in words)
@@ -49,7 +52,7 @@ internal static class SelectableTree
                 Layout.Node.Stack { Axis: Layout.Axis.Horizontal } row when row.Children.All(c => c is Layout.Node.Leaf { Content: Layout.Content.Text }) => row.Children,
                 _ => default,
             };
-            if (parts.IsDefaultOrEmpty || parts.Sum(p => ((Layout.Content.Text)((Layout.Node.Leaf)p).Content).Value.TrimEnd().Length) < WrappedProse.LongWord)
+            if (parts.IsDefaultOrEmpty || parts.Sum(p => ((Layout.Content.Text)((Layout.Node.Leaf)p).Content).Value.TrimEnd().Length) < longWord)
             {
                 result.Add(word);
                 continue;
@@ -58,7 +61,7 @@ internal static class SelectableTree
             {
                 var leaf = (Layout.Node.Leaf)part;
                 var run = (Layout.Content.Text)leaf.Content;
-                foreach (var piece in WrappedProse.Break(run.Value))
+                foreach (var piece in WrappedProse.Break(run.Value, longWord))
                 {
                     result.Add(leaf with { Content = run with { Value = piece } });
                 }

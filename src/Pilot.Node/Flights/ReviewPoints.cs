@@ -13,6 +13,53 @@ public static partial class ReviewPoints
     /// <summary>The heading a re-review report opens its answer table under.</summary>
     public const string AnswerHeading = "Earlier points";
 
+    /// <summary>
+    /// A review report without its <see cref="AnswerHeading"/> section, which is said as one line of how many points it answered (#1441): a
+    /// ready-to-merge card carried a re-review's whole answer table (13 rows on c32503, under a title about checks running), and none of it is
+    /// needed to press Merge. The section runs from its heading to the next heading of its level or above, or to the end.
+    /// </summary>
+    public static string WithoutAnswers(string report)
+    {
+        var kept = new List<string>();
+        int? within = null;
+        var rows = 0;
+        foreach (var line in report.ReplaceLineEndings("\n").Split('\n'))
+        {
+            var level = HeadingLevel(line);
+            if (within is { } at && (level is null || level > at))
+            {
+                rows += line.TrimStart().StartsWith('|') && !SeparatorRow().IsMatch(line) ? 1 : 0;
+                continue;
+            }
+            within = null;
+            if (level is { } l && line.TrimStart().TrimStart('#').Trim().StartsWith(AnswerHeading, StringComparison.OrdinalIgnoreCase))
+            {
+                within = l;
+                continue;
+            }
+            kept.Add(line);
+        }
+        if (kept.Count == report.ReplaceLineEndings("\n").Split('\n').Length)
+        {
+            return report;
+        }
+        // The table's header row is not a point.
+        var points = Math.Max(0, rows - 1);
+        var text = string.Join("\n", kept).TrimEnd();
+        return (text.Length == 0 ? "" : text + "\n") + $"{AnswerHeading}: {points} answered, left out of this card.";
+    }
+
+    // A markdown heading's level (the count of its leading #), or null for any other line.
+    private static int? HeadingLevel(string line)
+    {
+        var trimmed = line.TrimStart();
+        var hashes = trimmed.Length - trimmed.TrimStart('#').Length;
+        return hashes is > 0 and <= 6 && trimmed.Length > hashes && trimmed[hashes] == ' ' ? hashes : null;
+    }
+
+    [GeneratedRegex(@"^\s*\|[\s:|-]+\|\s*$")]
+    private static partial Regex SeparatorRow();
+
     /// <summary>The words that open a controller's pass-anyway tail; the passer's name follows.</summary>
     public const string PassedTail = " (passed by ";
 
