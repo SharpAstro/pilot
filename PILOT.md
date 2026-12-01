@@ -28,7 +28,7 @@ is neither built nor tested by CI.
   The inspector is in Release builds but off: only `DIR_INSPECTOR=1` and `DIR_INSPECTOR_TOKEN` (set in this lane) start it. Prove what a test can headless first.
 - Never wait with a job that sleeps or polls: it holds a slot of the queue and blocks every job behind it. Use
   `pilot leg wait --for-file <path> [--until <time>]` and end the turn; the node wakes the leg once. Long builds and
-  test runs go through `pilot run -- <command>`, which runs in the folder it was called from or in `--cwd <folder>`.
+  test runs go through `pilot run -- <command>`, which runs in the folder it was called from or in `--cwd <folder>`. A VSTest `dotnet test` there gets a line per test (`--logger 'console;verbosity=normal'`) and `--blame-hang-timeout 5m --blame-hang-dump-type none` unless it gives its own, and a `--whole-suite` run gets `--filter 'Category!=Slow'` (#964).
 - The machine is shared with other flights, so a job may wait its turn first. That costs the leg nothing.
 - A worker runs `dotnet test` and the build of a solution or test project only through `pilot run -- <command>` or the
   leg's check; a hook refuses them run directly and names the way. The node also looks every few minutes for strays in
@@ -99,7 +99,7 @@ dotnet test Pilot.Gui.Tests -c Release --no-build
   `realGit: true`. A command the model cannot answer throws, so the test says it needs real git; `PILOT_TEST_REAL_GIT=1` runs everything on real
   git, and `FakeRepoGitTests.TheModelAnswersAsGitDoes` holds the model to git's answers.
 - The process-start guard (#933): a `Pilot.Node.Tests` test outside `Category=Slow` or `Integration` that starts a real process (through `TestEnvironment`'s observer: git, gh, claude, a job shell) fails, naming the kind and the command. A unit test runs on fakes (`FakeRepoGit`, `FakeJobLauncher`); a test that needs a real process is tagged Slow with its reason. `PILOT_TEST_PROCESS_GUARD=report` keeps the old report-only mode, and a report that lists a test fails CI's Test job.
-- Repo-wide guard tests carry `[Trait("Category", "Invariant")]` and run in seconds (`--filter Category=Invariant`); a new repo-wide guard gets the trait too. The node widens a leg's check, and a PR fixer's filtered `dotnet test` run, with `|Category=Invariant`, so a guard failing in such a run is one you did not ask for but CI would refuse.
+- Repo-wide guard tests carry `[Trait("Category", "Invariant")]` and run in seconds (`--filter Category=Invariant`); a new repo-wide guard gets the trait too. In `Pilot.Gui.Tests` the cheap page-wide guards carry it (`GuiInvariantTraitTests` lists them); the page sweeps do not, and run in CI. The node widens a leg's check, and a PR fixer's filtered `dotnet test` run, with `|Category=Invariant`, so a guard failing in such a run is one you did not ask for but CI would refuse.
 - CI builds the whole solution and runs exactly two test projects, `Pilot.Node.Tests` and `Pilot.Gui.Tests`, on
   ubuntu and windows (win-x64). A check that matches CI runs both; a narrower one filters with
   `--filter FullyQualifiedName~<Name>`. A leg's check filters by `FullyQualifiedName`, so it runs the Slow tests of the classes its filter names (the Slow trait is a `Category`, which that filter does not exclude): they prove the leg's change. A check whose test host never answered its launch (#861) is retried once as a fresh job.

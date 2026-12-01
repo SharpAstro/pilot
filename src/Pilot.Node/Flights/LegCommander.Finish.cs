@@ -533,6 +533,16 @@ public sealed partial class LegCommander
             state.PutLeg(leg);
             check = widened;
         }
+        // The tests a failed-checks round's run named ride along too, kept on the leg (#1168): its finish fails while one of them fails.
+        if (flight.FailedTests is { Length: > 0 } failedTests)
+        {
+            if (InvariantChecks.WithTests(check, failedTests) is var named && named != check)
+            {
+                (leg, check) = (leg with { Check = named }, named);
+                state.PutLeg(leg);
+            }
+            flight = state.UpdateFlight(flight.Code, f => f with { FailedTests = null }) ?? flight;
+        }
         // Recorded on the leg while it runs, so pilot status, the GUI and the TUI show it, and cleared whichever way it ends.
         // A rerun whose answer may not have reached its worker (it outlasted the reply deadline, or a retry was refused meanwhile)
         // keeps its outcome on the leg for the leg watch to tell the worker, which was told to end its turn (pilot #487).

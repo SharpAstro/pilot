@@ -18,6 +18,7 @@ namespace Pilot.Gui.Tests;
 /// fails too, so a paid debt cannot be spent again. It reads the source by pattern, so a sum carried through a local gets
 /// past it: what a pattern cannot see is for review.
 /// </remarks>
+[Trait("Category", GuiInvariantTraitTests.Invariant)]
 public sealed class LayoutDrivenTests
 {
     /// <summary>What each file may still do, as of 2026-10-21. Lower a number when the work lands; raise one only as an exception named in review, with the condition that lowers it written beside it.</summary>

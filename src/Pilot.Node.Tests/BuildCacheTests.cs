@@ -43,7 +43,7 @@ public sealed class BuildCacheTests : JobTestsBase
         _jobs.MsBuild = () => MsBuild;
         var id = _jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [cwd, "0", command], Who = "se1-tia1-parser" }).Made!;
         await Until(id, _ => Fake!.JobOrNull(id) is not null);
-        Row(id).Command.ShouldBe(command);
+        Row(id).Command.ShouldBe(TestRunReporting.With(command, platform: false, wholeSuite: false));
         return Fake!.JobOrNull(id)!.Launch;
     }
 
@@ -270,6 +270,7 @@ public sealed class BuildCacheTests : JobTestsBase
     {
         var launch = await Launched(true, "dotnet test Pilot.Node.Tests -c Release --no-build --filter FullyQualifiedName~Foo", PlaneIn("pil1"));
 
-        launch.Command.ShouldBe("dotnet test Pilot.Node.Tests -c Release --no-build --filter FullyQualifiedName~Foo");
+        // The build cache adds nothing; the reporting every test job gets is all that is added (#964).
+        launch.Command.ShouldBe($"dotnet test Pilot.Node.Tests -c Release --no-build --filter FullyQualifiedName~Foo {TestRunReporting.Progress} {TestRunReporting.HangGuard}");
     }
 }

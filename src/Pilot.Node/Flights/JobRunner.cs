@@ -1161,6 +1161,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             line = InvariantChecks.With(line);
             widened = !string.Equals(asked, line, StringComparison.Ordinal);
         }
+        // Read as asked: a leg's check is matched by its words, before the node adds its reporting below.
+        var failFastCheck = IsLegCheckOfReviewerOrFixer(owner, line);
+        // Every dotnet test job says how it is getting on and names a hang, and an allowed whole suite leaves the Slow tests to CI (#964).
+        line = TestRunReporting.With(line, TestRunner.IsPlatform(cwd), wholeSuiteWhy is not null);
 
         // A session that replaced another of its name and role takes up the predecessor's queued job of the same command in the
         // same folder, rather than queueing the same work twice (its end already goes to the replacement, #601). A running one only
@@ -1211,7 +1215,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             Timeout = timeout,
             StartedAt = time.GetUtcNow(),
             MemoryKey = JobKey.Of(line, cwd).ToString(),
-            FailFast = failFast || IsLegCheckOfReviewerOrFixer(owner, line),
+            FailFast = failFast || failFastCheck,
             WholeSuite = wholeSuiteWhy,
             Gui = gui ? true : null,
         };

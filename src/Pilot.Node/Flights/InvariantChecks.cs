@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace Pilot.Node.Flights;
 
 /// <summary>
@@ -20,7 +22,38 @@ public static class InvariantChecks
     /// when every filter it carries is a <c>--filter-trait</c>: xunit v3 ORs the filters of one kind and ANDs the kinds, so a trait added
     /// beside a class or method filter would narrow the run instead of widening it. Any other MTP segment is left unchanged.
     /// </summary>
-    public static string With(string check)
+    public static string With(string check) => Rewrite(check, _ => "Category=" + Category, platformTrait: true);
+
+    /// <summary>
+    /// The check with the tests a failed run named ORed into each VSTest <c>dotnet test</c> segment that names their project (pilot #1168: PIL1160's
+    /// fix round left the one failing test, which its check did not run, and the next CI run failed on it again). A test's project is a dotted prefix of
+    /// its name of two parts or more (<c>Pilot.Node.Tests</c> of <c>Pilot.Node.Tests.Foo.Bar</c>) standing in the segment as a word or a project file.
+    /// A segment that names none of their projects, has no filter (it runs them all), or runs Microsoft.Testing.Platform is left alone.
+    /// </summary>
+    public static string WithTests(string check, IReadOnlyList<string> tests)
+    {
+        // A theory's arguments are no part of its FullyQualifiedName, and a name a filter cannot carry is left out.
+        var names = tests.Select(t => t.IndexOf('(') is var paren and > 0 ? t[..paren] : t)
+            .Where(t => t.Length > 0 && !t.Any(c => char.IsWhiteSpace(c) || c is '\'' or '"' or '|' or '&' or '!'))
+            .Distinct(StringComparer.Ordinal).ToList();
+        return names.Count == 0 ? check : Rewrite(check, segment => TestsOf(segment, names) is { Count: > 0 } named ? string.Join('|', named.Select(t => "FullyQualifiedName~" + t)) : null, platformTrait: false);
+    }
+
+    // A solution names every project in it; a project, its folder or its project file names that one.
+    private static List<string> TestsOf(string segment, IReadOnlyList<string> tests) =>
+        Regex.IsMatch(segment, @"\.slnx?(?=$|[\s'""])", RegexOptions.IgnoreCase) ? [.. tests] : [.. tests.Where(t => ProjectsOf(t).Any(p => Regex.IsMatch(segment, $@"(?<![\w.]){Regex.Escape(p)}(?=$|[\s/\\'""]|\.(?:cs|fs|vb)proj\b)", RegexOptions.IgnoreCase)))];
+
+    private static IEnumerable<string> ProjectsOf(string test)
+    {
+        var parts = test.Split('.');
+        for (var i = 2; i < parts.Length; i++)
+        {
+            yield return string.Join('.', parts[..i]);
+        }
+    }
+
+    // Each dotnet test segment of the check, given the term termFor says for it (none: left alone).
+    private static string Rewrite(string check, Func<string, string?> termFor, bool platformTrait)
     {
         var result = check;
         var cursor = 0;
@@ -31,14 +64,14 @@ public static class InvariantChecks
             {
                 continue;
             }
-            var widened = Widen(segment);
+            var widened = Widen(segment, termFor, platformTrait);
             result = string.Concat(result.AsSpan(0, at), widened, result.AsSpan(at + segment.Length));
             cursor = at + widened.Length;
         }
         return result;
     }
 
-    private static string Widen(string segment)
+    private static string Widen(string segment, Func<string, string?> termFor, bool platformTrait)
     {
         var tokens = CheckPaths.Tokenize(segment);
         var start = tokens.Count > 0 && tokens[0].Value == "&" ? 1 : 0;
@@ -49,9 +82,17 @@ public static class InvariantChecks
             return segment;
         }
 
+        if (termFor(segment) is not { } term)
+        {
+            return segment;
+        }
         var filters = TestFilters.Read(tokens.Skip(start + 2).Select(t => t.Value));
         if (filters.Any(f => TestFilters.IsPlatform(f.Option)))
         {
+            if (!platformTrait)
+            {
+                return segment;
+            }
             var traitOnly = filters.All(f => f.Option == TestFilters.Trait);
             var named = filters.Any(f => f.Value.Equals("Category=" + Category, StringComparison.OrdinalIgnoreCase));
             return traitOnly && !named ? TestFilters.Append(segment, TestFilters.Trait + " Category=" + Category) : segment;
@@ -81,7 +122,7 @@ public static class InvariantChecks
             {
                 continue;
             }
-            if (expression.Contains("Category=" + Category, StringComparison.OrdinalIgnoreCase) || expression.Contains('\'') || expression.Length == 0)
+            if (expression.Contains(term, StringComparison.OrdinalIgnoreCase) || expression.Contains('\'') || expression.Length == 0)
             {
                 return segment;
             }
@@ -103,7 +144,7 @@ public static class InvariantChecks
             {
                 return segment;
             }
-            var replacement = $"{prefix}'({expression})|Category={Category}'";
+            var replacement = $"{prefix}'({expression})|{term}'";
             return string.Concat(segment.AsSpan(0, where), replacement, segment.AsSpan(where + raw.Length));
         }
         return segment;
