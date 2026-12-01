@@ -94,6 +94,8 @@ case "$cmd" in
       | if length == 0 then "queue empty" else .[] | "\(.position) #\(.pullRequest.number) \(.state) \(.enqueuedAt) \(.pullRequest.title)" end' ;;
   watch)
     seen_queue=0
+    queued_since=""
+    landing=0
     failed=0
     while :; do
       # One failed poll (a network blip, a rate limit, a 5xx) is not an answer: say it and poll again. Five in a row
@@ -112,11 +114,21 @@ case "$cmd" in
       echo "$(date -u +%H:%M:%SZ) $line"
       case "$line" in
         MERGED*|CLOSED*) exit 0 ;;
-        QUEUED*) seen_queue=1 ;;
+        QUEUED*)
+          [ "$seen_queue" = 1 ] || queued_since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          seen_queue=1 ;;
         *) if [ "$seen_queue" = 1 ]; then
-             echo "left the queue without merging; last removal reason:"
-             gh api "repos/$repo/issues/$pr/timeline?per_page=100" --jq \
-               '[.[]|select(.event=="removed_from_merge_queue")]|last|"\(.created_at) \(.event)"'
+             removed=$(gh api "repos/$repo/issues/$pr/timeline?per_page=100" --jq \
+               '[.[]|select(.event=="removed_from_merge_queue")]|last|.created_at // ""' 2>/dev/null || true)
+             # GitHub takes a merging PR's entry out of the queue a moment before the PR reads MERGED, so a landing can read
+             # "OPEN not queued" once (pilot #1612 did, and the watch called its merge a drop). Out of the queue with no removal
+             # since the watch saw it queued is polled again, twice at most, before it is called one.
+             if { [ -z "$removed" ] || [[ "$removed" < "$queued_since" ]]; } && [ "$landing" -lt 2 ]; then
+               landing=$((landing + 1))
+               sleep 20
+               continue
+             fi
+             echo "left the queue without merging; last removal: ${removed:-none recorded}"
              exit 1
            fi ;;
       esac
