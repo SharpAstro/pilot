@@ -945,19 +945,32 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         var cancellationToken = CancellationToken.None;
         using (tracker.BeginResume(row))
         {
+            int? stoppedPid = null;
             if (row.State == SessionState.Idle)
             {
+                // The process the session has just before its stop: claude stop returns, and the listing drops the pid, while that process
+                // is still exiting. A resume in that gap finds the session "already running in the background" and starts a copy on the
+                // person's defaults (--model opus, no name, no MCP config): 29 of 496 resumes on DE1 from 2026-11-30 to 12-01, among them
+                // #1563's fixer 3ae0b115, woken as 541a1a11 on Opus at xhigh. So the resume waits for this process too.
+                stoppedPid = WaitGone is null ? null : await tracker.PidNowAsync(row, cancellationToken);
                 var captured = CaptureWatchers(row);
                 await delivery.StopAsync(row.SessionId, cancellationToken);
                 await EndWatchersAsync(row, captured);
             }
-            // The pid is read from a listing taken after the stop, not the last poll's: that one may have ended and been reused,
-            // and a wait on it would take another process for the session. Only a background row reaches here (Choose resumes no other kind).
-            if (WaitGone is { } waitGone && await tracker.PidNowAsync(row, cancellationToken) is { } oldPid && !await waitGone(oldPid, GoneWait, cancellationToken))
+            // The pids are read from listings taken now, just before and after the stop, not the last poll's: that one may have ended and been
+            // reused, and a wait on it would take another process for the session. Only a background row reaches here (Choose resumes no other kind).
+            if (WaitGone is { } waitGone)
             {
-                await log.WriteLineAsync($"{row.Name} ({row.Id}): process {oldPid} still runs after its stop; not resumed, the words go to it");
-                await log.FlushAsync(CancellationToken.None);
-                return null;
+                var nowPid = await tracker.PidNowAsync(row, cancellationToken);
+                foreach (var pid in new[] { nowPid, stoppedPid }.OfType<int>().Distinct())
+                {
+                    if (!await waitGone(pid, GoneWait, cancellationToken))
+                    {
+                        await log.WriteLineAsync($"{row.Name} ({row.Id}): process {pid} still runs after its stop; not resumed, the words go to it");
+                        await log.FlushAsync(CancellationToken.None);
+                        return null;
+                    }
+                }
             }
             var listedName = tracker.ListedName(row);
             // The options the node started the session with: by its ids (a compaction's continuation keeps the row's id and

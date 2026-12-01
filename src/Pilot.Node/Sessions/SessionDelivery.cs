@@ -81,6 +81,12 @@ public partial class ClaudeCliDelivery(IClaudeAgents agents, string relayFolder,
     /// <summary>How long a stopped session's process may take to go.</summary>
     private static readonly TimeSpan StopWait = TimeSpan.FromSeconds(20);
 
+    /// <summary>
+    /// Waits for a process to end, at most the given time; true when it is gone. The listing drops a stopped session's pid while its process
+    /// is still exiting, and a resume then starts a copy on the person's defaults, so a resume that stopped a process waits on it. A test replaces it.
+    /// </summary>
+    public Func<int, TimeSpan, CancellationToken, Task<bool>> WaitExit { get; init; } = SessionMessenger.WaitProcessGoneAsync;
+
     /// <summary>How long a resumed copy may take to be listed with its session id: a second or two.</summary>
     private static readonly TimeSpan ListedWait = TimeSpan.FromSeconds(10);
 
@@ -122,7 +128,7 @@ public partial class ClaudeCliDelivery(IClaudeAgents agents, string relayFolder,
     {
         // A background session's job id is the first eight characters of its session id.
         var job = sessionId[..Math.Min(8, sessionId.Length)];
-        var run = await ClaudeCli.RunAsync(["stop", job], stdin: null, cwd: null, StopTimeout, cancellationToken);
+        var run = await RunStopAsync(job, cancellationToken);
         if (run.ExitCode != 0)
         {
             // A background session whose process outlived its job record: claude stop cannot reach it, though it runs
@@ -161,9 +167,14 @@ public partial class ClaudeCliDelivery(IClaudeAgents agents, string relayFolder,
         // session it reads as idle, but a row can read ended while its process runs, and every say to the watchtower then
         // left one more behind (sixteen alive at once on DE1, 2026-10-23). So whatever the row says, a process the
         // listing still shows for this session is stopped first.
-        if (await FindAsync(r => r.SessionId == request.SessionId && r.Pid is not null, cancellationToken) is not null)
+        if (await FindAsync(r => r.SessionId == request.SessionId && r.Pid is not null, cancellationToken) is { Pid: int pid })
         {
             await StopAsync(request.SessionId, cancellationToken);
+            // The listing no longer shows the pid, but the process may still be exiting: a resume now would start a copy on the person's defaults.
+            if (!await WaitExit(pid, StopWait, cancellationToken))
+            {
+                throw new SessionDeliveryException($"{request.Name ?? request.SessionId}'s process {pid} still runs after its stop; not resumed, as a resume now would start a copy beside it");
+            }
         }
 
         // The node's own session, resumed under whatever id Claude Code gives it: marked before the call, by the roster for the id it has now
@@ -249,6 +260,10 @@ public partial class ClaudeCliDelivery(IClaudeAgents agents, string relayFolder,
     /// </summary>
     private static string? NodeRole(ResumeRequest request) =>
         ClaudeCli.RoleOf(request.Name) ?? (request.StartOptions is { Count: > 0 } ? "session" : null);
+
+    /// <summary>Runs <c>claude stop</c>; a test overrides it to give the outcome it wants.</summary>
+    protected virtual Task<ClaudeRun> RunStopAsync(string job, CancellationToken cancellationToken) =>
+        ClaudeCli.RunAsync(["stop", job], stdin: null, cwd: null, StopTimeout, cancellationToken);
 
     /// <summary>Runs <c>claude --bg --resume</c>; a test overrides it to give the output it wants.</summary>
     protected virtual Task<ClaudeRun> RunResumeAsync(IReadOnlyList<string> args, ResumeRequest request, CancellationToken cancellationToken) =>

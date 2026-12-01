@@ -109,18 +109,19 @@ public sealed class LiveWorkerResumeTests : IDisposable
     }
 
     [Fact]
-    public async Task TheGoneCheckWaitsOnThePidAListingAfterTheStopGivesNotTheLastPolls()
+    public async Task TheGoneCheckWaitsOnThePidAListingJustBeforeTheStopGivesNotTheLastPolls()
     {
-        // The last poll gave 4242; after the stop the session has no process, and 4242 now belongs to something else that runs on.
+        // The last poll gave 4242, which may since belong to something else; a listing just before the stop gives 6161, and after it none.
         var row = await IdleMismatchedAsync(4242);
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, Start.Name, "working", pid: 6161, status: "idle", cwd: Cwd, startedAt: Recent));
         _delivery.ListingAfterStop = AgentRows.List(AgentRows.Background(AgentRows.SessionB, Start.Name, "working", cwd: Cwd, startedAt: Recent));
         var seen = new List<int>();
-        var messenger = Messenger((pid, _, _) => { seen.Add(pid); return Task.FromResult(false); });
+        var messenger = Messenger((pid, _, _) => { seen.Add(pid); return Task.FromResult(true); });
 
         var result = await messenger.SayAsync(Say(row), Ct);
 
         result.Ok.ShouldBeTrue(result.Error);
-        seen.ShouldBeEmpty();
+        seen.ShouldBe([6161]);
         _delivery.Resumes.ShouldHaveSingleItem().SessionId.ShouldBe(AgentRows.SessionB);
         _delivery.Relays.ShouldBeEmpty();
     }
