@@ -367,8 +367,13 @@ internal sealed partial class FakeGitHub : IGitHub
         return Task.CompletedTask;
     }
 
+    /// <summary>When set, reading an issue's title fails with it, as a gh that could not reach GitHub (#1401).</summary>
+    public string? IssueTitleFails { get; set; }
+
     public Task<string?> IssueTitleAsync(string repoPath, int number, CancellationToken cancellationToken) =>
-        Task.FromResult(Issues.TryGetValue(number, out var title) ? title : null);
+        IssueTitleFails is { } failed
+            ? Task.FromException<string?>(new FlightException($"gh could not read issue #{number}'s title (exit 1): {failed}"))
+            : Task.FromResult(Issues.TryGetValue(number, out var title) ? title : null);
 
     private static string RepoKey(string repoPath) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(repoPath));
 

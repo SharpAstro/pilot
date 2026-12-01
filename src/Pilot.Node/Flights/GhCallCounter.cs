@@ -204,6 +204,14 @@ public sealed class GhCallCounter(TimeProvider time)
     }
 }
 
+/// <summary>
+/// How <see cref="GhCallLog"/> asks GitHub what is left of the budget, when one is registered: a test node registers one that never starts gh,
+/// and a node registers none and reads with <see cref="GhCli.ReadBudgetAsync"/> (<c>gh api rate_limit</c>). A test node read GitHub's budget with
+/// real gh at each quarter-hour edge: one whose test ran across an edge started gh outside Category=Slow, and the process-start guard failed
+/// pilot #1575's merge group.
+/// </summary>
+public sealed record GhBudgetReader(Func<CancellationToken, Task<bool>> Read);
+
 /// <summary>Writes the gh call counter's line to node.log (<paramref name="write"/>) once per 15-minute window, a second past its edge.</summary>
 /// <remarks>
 /// Beside it, what GitHub itself says is left (#1403): <paramref name="readBudget"/> (<c>gh api rate_limit</c>, REST, no GraphQL point; true when

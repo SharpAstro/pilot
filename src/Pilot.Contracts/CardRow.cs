@@ -198,6 +198,9 @@ public sealed record CardChoice
 /// <summary>Kinds of card a client treats specially, matched by word (<see cref="CardRow.Kind"/>).</summary>
 public static class CardKinds
 {
+    /// <summary>The ring of a flight whose CI spend passed its budget or stayed red too long, which stops its pushes until the owner answers; a client names it beside the flight (#1529).</summary>
+    public const string CiCap = "ci-cap";
+
     /// <summary>
     /// A session waiting on its person that no leg's worker is: raised by the node with the session as its subject
     /// (<c>session/&lt;id&gt;</c>) and its Remote Control URL, if it has one, as <see cref="CardRow.Link"/>. It closes itself
