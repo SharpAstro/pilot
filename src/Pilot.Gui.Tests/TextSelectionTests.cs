@@ -264,16 +264,18 @@ public sealed class TextSelectionTests
     public void ADragBegunInTheLeadingAboveALineStartsAtThatLine()
     {
         using var window = new Window();
-        var line = LineStart(window);
-        var word = window.Regions.First(r => r.Text.StartsWith("CI", StringComparison.Ordinal));
-        // 3 px above the line, in the leading, where no text is: only when the page leaves that much (half its gap to the text above).
-        var above = window.Regions.Where(r => r.Y + r.Height <= line.Y).Select(r => r.Y + r.Height).DefaultIfEmpty(float.MinValue).Max();
-        var dy = above == float.MinValue ? 3f : MathF.Min(3f, (line.Y - above) / 2f - 0.5f);
-        dy.ShouldBeGreaterThan(0f);
+        var regions = window.Regions;
+        // A line with 8 px or more of leading above it (the page's lines touch in places): 3 px above it is in the leading, where no text is.
+        var line = regions.First(r => r.Text.Length > 0 && r.Y > 0
+            && regions.Where(o => o.Y + o.Height <= r.Y).Select(o => o.Y + o.Height).DefaultIfEmpty(float.MinValue).Max() is var above
+            && above != float.MinValue && r.Y - above >= 8f);
+        var end = regions.Last(r => r.Text.Length > 0);
+        var press = (line.X + 0.5f, line.Y - 3f);
+        regions.Any(r => press.Item1 >= r.X && press.Item1 < r.X + r.Width && press.Item2 >= r.Y && press.Item2 < r.Y + r.Height).ShouldBeFalse();
 
-        window.Drag((line.X + 0.5f, line.Y - dy), End(word));
+        window.Drag(press, End(end));
 
-        window.Chrome.Flights.PageSelection.Text.ShouldStartWith("1.");
+        window.Chrome.Flights.PageSelection.Text.ShouldStartWith(line.Text.Trim());
     }
 
     [Fact]
