@@ -79,6 +79,27 @@ public sealed class PrFixWorktreeTests : PrFixTestsBase
 
     [Fact]
     [Trait("Category", "Slow")] // real git: the authoring session's worktree is a checkout of the branch
+    public async Task TheAuthoringSessionThatHoldsTheBranchIsToldOnceWhatTheReviewAsksOfIt()
+    {
+        // pilot #684: on tianwen#1975 the author had no way to know a review waited on it.
+        CheckOutBranchElsewhere();
+        var author = Session("someone", SessionState.Working) with { Cwd = Other };
+        _state.PutSession(author);
+        var told = new List<(string Id, string Text)>();
+        _reviews.TellSession = (id, text, _) => { told.Add((id, text)); return Task.FromResult<string?>(null); };
+
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        await _reviews.SweepAsync(Ct);
+
+        Fixers.ShouldBeEmpty();
+        var (id, text) = told.ShouldHaveSingleItem();
+        id.ShouldBe(author.Id);
+        text.ShouldContain("pilot's review of acme/widget#7 asks for changes");
+        text.ShouldContain("No fixer was started for it, because you hold");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // real git: the authoring session's worktree is a checkout of the branch
     public async Task ACommentThatAnswersADesignQuestionOnABranchTheAuthoringSessionHoldsRaisesOnlyTheAuthorHoldsCard()
     {
         CheckOutBranchElsewhere();
