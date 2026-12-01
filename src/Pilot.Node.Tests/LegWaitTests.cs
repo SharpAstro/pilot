@@ -294,6 +294,25 @@ public sealed class LegWaitTests : IDisposable
     }
 
     [Fact]
+    public async Task AWakeThatAdmissionHoldsKeepsTheWaitUntilALaterLookIsLetGo()
+    {
+        // #1211: a waiting leg holds no repo, so its wake takes its turn. While admission says wait, the worker is not woken and the wait stays.
+        (await Leg(Verbs.WaitLeg, "flight/TIA1/parser", $"until={Start.AddHours(1):o}")).Ok.ShouldBeTrue();
+        var held = true;
+        _watch.WakeWaits = (_, _) => held;
+        _time.Advance(TimeSpan.FromHours(2));
+
+        await _watch.LookAsync(Ct);
+        _said.ShouldBeEmpty();
+        Parser.Wait.ShouldNotBeNull();
+
+        held = false;
+        await _watch.LookAsync(Ct);
+        _said.ShouldHaveSingleItem().Verb.ShouldBe(Verbs.Say);
+        Parser.Wait.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task AGoAroundClearsTheWait()
     {
         (await Leg(Verbs.WaitLeg, "flight/TIA1/parser", $"path={Flag}")).Ok.ShouldBeTrue();

@@ -492,7 +492,7 @@ public static partial class NodeApp
                 RestartValidator = legs.RestartValidatorAsync,
                 PlaneHead = legs.PlaneHeadOfAsync,
                 PlaneCommits = legs.PlaneCommitsAsync,
-                StartTicker = legs.StartTickerAsync,
+                StartTicker = legs.StartTickerAsync, WakeWaits = legs.WakeWaits,
                 StopSession = legs.StopSessionAsync,
                 ChangedFiles = async (flight, ct) =>
                 {

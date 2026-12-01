@@ -102,6 +102,12 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     /// <summary>The planner this node started for a flight (by flight code): its job and when, for one the session listing never shows; the node sets it.</summary>
     public Func<string, (string Job, DateTimeOffset At)?> StartedPlanner { get; set; } = _ => null;
 
+    /// <summary>
+    /// Whether a leg's wake, its wait come, waits for admission (#1211): a waiting leg holds no repo, so another flight may have taken it. Wired to
+    /// <see cref="LegCommander.WakeWaits"/>; a watch without admission wakes at once.
+    /// </summary>
+    public Func<FlightRow, LegRow, bool> WakeWaits { get; set; } = (_, _) => false;
+
     /// <summary>Whether the 5-hour start gate holds a flight's planner start, and since when and why; the node sets it. Held is a wait, not a stall (PIL1190).</summary>
     public Func<string, (DateTimeOffset Since, string Why)?> PlannerGateHeld { get; set; } = _ => null;
 
@@ -402,7 +408,13 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
             {
                 continue;
             }
-            state.PutLeg(leg with { Wait = null });
+            // Its wait held no repo, so the wake takes its turn: while admission says wait, the wait stays (the leg still holds nothing) and the
+            // leg's Queued says why; the next look asks again (#1211).
+            if (state.Flights().FirstOrDefault(f => f.Code == leg.Flight) is { } flight && WakeWaits(flight, leg))
+            {
+                continue;
+            }
+            state.PutLeg((state.Legs(leg.Flight).FirstOrDefault(l => l.Name == leg.Name) ?? leg) with { Wait = null });
             state.CloseCardsAbout(subject, "the wait is over", LegCommander.WaitLateKind);
             if (leg.WorkerJob is not { } job)
             {
