@@ -226,6 +226,11 @@ public sealed class FollowUpHoldTests() : LegHoldTestsBase(flightsGitHub: true)
         _time.Advance(TimeSpan.FromMinutes(11));
         await _watch.LookAsync(Ct);
         await _legs.AdvanceAllAsync(Ct);
+        if (L("parser").State == LegState.Planned)
+        {
+            // The sweep leaves the start to its own gates; the start itself is asked for here.
+            (await Leg(Verbs.StartLeg, "flight/TIA1/parser")).Ok.ShouldBeTrue();
+        }
 
         var flying = Filing;
         flying.State.ShouldBe(FlightState.Flying);
