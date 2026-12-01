@@ -1062,6 +1062,13 @@ internal sealed class PilotChrome<TSurface>
             return true;
         }
 
+        // The wheel over the Flights map pans it ahead of the router (#747): a window shorter than the page's floor lays the page out in a scroll,
+        // and the router would give that scroll the wheel, so the map never panned there. Anything painted after the page keeps its wheel.
+        if (Page == PilotPage.Flights && evt is InputEvent.Scroll wheel && !DrawnAfterPage(wheel.X, wheel.Y) && Flights.TakesMapWheel(wheel))
+        {
+            return true;
+        }
+
         // The map's layer menu notes where the pointer is (over it, it holds itself opaque); the move goes on to the router.
         if (evt is InputEvent.MouseMove move && Page == PilotPage.Flights)
         {
