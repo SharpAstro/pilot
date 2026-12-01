@@ -75,7 +75,7 @@ public sealed class CardIdViewTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public void TheIdReadsAtAaOnTheFillItIsDrawnOnInLightAndDarkAndOnTheFocusFill(bool night, bool focused)
+    public void TheIdReadsAtAaOnTheFillItIsDrawnOnInStandardAndNightAndOnTheFocusFill(bool night, bool focused)
     {
         var was = Palette.Current;
         try
@@ -93,7 +93,7 @@ public sealed class CardIdViewTests
                 // Night is red-only (#406): the id is lightened toward pure red and no further, so on its focus fill the best it reaches is 4.45, a
                 // hair under AA. That is Night's floor (CardHighlightTests accepts the same for the card's words); the other palettes reach AA.
                 var floor = night ? 4.4 : Contrast.AA;
-                Contrast.Ratio(ink, ground).ShouldBeGreaterThanOrEqualTo(floor,$"{(night ? "night" : "light")} {bin} focused={focused}");
+                Contrast.Ratio(ink, ground).ShouldBeGreaterThanOrEqualTo(floor,$"{(night ? "night" : "standard")} {bin} focused={focused}");
             }
         }
         finally
@@ -159,7 +159,7 @@ public sealed class CardIdViewTests
     }
 
     [Fact]
-    public void CapturesOfACardWithItsIdLightAndDarkHoveredAndNot()
+    public void CapturesOfACardWithItsIdStandardAndNightHoveredAndNot()
     {
         if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is not { Length: > 0 } capture)
         {
@@ -169,7 +169,7 @@ public sealed class CardIdViewTests
         var was = Palette.Current;
         try
         {
-            foreach (var (mode, palette) in new[] { ("light", Palette.Standard), ("dark", Palette.Night) })
+            foreach (var (mode, palette) in new[] { ("standard", Palette.Standard), ("night", Palette.Night) })
             {
                 Palette.Current = palette;
                 foreach (var width in new[] { 260, 420 })

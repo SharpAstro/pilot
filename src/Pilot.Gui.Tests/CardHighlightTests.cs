@@ -127,7 +127,7 @@ public sealed class CardHighlightTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TheHighlightFillReadsAtAaForTheIdAndTheBarsWordsInLightAndDark(bool night)
+    public void TheHighlightFillReadsAtAaForTheIdAndTheBarsWordsInStandardAndNight(bool night)
     {
         var was = Palette.Current;
         try
@@ -364,7 +364,7 @@ public sealed class CardHighlightTests
     }
 
     [Fact]
-    public void CapturesOfTheHighlightedCardWithItsIdLightAndDarkDockedAndAsTheCollapsedOverlay()
+    public void CapturesOfTheHighlightedCardWithItsIdStandardAndNightDockedAndAsTheCollapsedOverlay()
     {
         // The PNGs go to the job's artifacts folder (PILOT_JOB_ARTIFACTS) or the temp folder, never into the plane.
         var dir = Path.Combine(Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts ? artifacts : Path.GetTempPath(), "pilot-card-highlight");
@@ -372,12 +372,12 @@ public sealed class CardHighlightTests
         var was = Palette.Current;
         try
         {
-            foreach (var (mode, palette) in new[] { ("light", Palette.Standard), ("dark", Palette.Night) })
+            foreach (var (mode, palette) in new[] { ("standard", Palette.Standard), ("night", Palette.Night) })
             {
                 Palette.Current = palette;
                 foreach (var (name, start) in new[] { ("docked", BarStates.Docked), ("overlay", BarStates.Collapsed) })
                 {
-                    using var w = new Window(Many(12), start, night: mode == "dark");
+                    using var w = new Window(Many(12), start, night: mode == "night");
                     w.Chrome.OpenCardLink(Link("c9")).ShouldBeNull();
                     w.At(Ms(50));
                     File.WriteAllBytes(Path.Combine(dir, $"card-highlight-{mode}-{name}.png"), w.Png());
