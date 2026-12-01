@@ -278,6 +278,9 @@ public interface IGitHub
     /// <summary>Whether issue <paramref name="number"/> is closed (true), open (false), or null when GitHub would not say (#753).</summary>
     Task<bool?> IssueClosedAsync(string repoPath, int number, CancellationToken cancellationToken) => Task.FromResult<bool?>(null);
 
+    /// <summary>Whether issue <paramref name="number"/> is closed, how and by which PRs, from one read; null when GitHub would not say (pilot #1442).</summary>
+    Task<IssueClosure?> IssueClosureAsync(string repoPath, int number, CancellationToken cancellationToken) => Task.FromResult<IssueClosure?>(null);
+
     /// <summary>
     /// The latest merged PRs of the repo at <paramref name="repoPath"/> (<c>gh pr list --state merged</c>, up to <paramref name="limit"/>), one call
     /// for all of them, so the branch sweep reads GitHub once per repo and not once per flight (PIL1101). Null when GitHub would not say.
@@ -489,7 +492,8 @@ public interface IGitHub
     /// <exception cref="FlightException">gh could not save it.</exception>
     Task EditPullRequestBodyAsync(string repoPath, int number, string body, CancellationToken cancellationToken) => Task.CompletedTask;
 
-    /// <summary>Issue <paramref name="number"/>'s title, or null when gh cannot say.</summary>
+    /// <summary>Issue <paramref name="number"/>'s title, or null when it has none.</summary>
+    /// <exception cref="FlightException">gh could not read it (pilot #1401), said with gh's exit and words.</exception>
     Task<string?> IssueTitleAsync(string repoPath, int number, CancellationToken cancellationToken);
 
     /// <summary>PR <paramref name="number"/> of <paramref name="repo"/> (<c>owner/name</c>), with its title, author and base: any repo, cloned here or not.</summary>
