@@ -403,18 +403,66 @@ internal sealed class TextSelection<TSurface>(Renderer<TSurface> renderer)
         return new RectF32(left, top, right - left, line);
     }
 
-    /// <summary>Whether the point is over selected text: where a right-click offers Copy.</summary>
+    /// <summary>One visual line of the selection: the band it is highlighted over and the covered stretches on it, in paint order.</summary>
+    private sealed record Line(RectF32 Band, List<(int Region, int From, int To, RectF32 Bar)> Parts, bool Cut);
+
+    // The covered regions grouped into visual lines by overlapping vertical extents (the bars', as the glyphs sit). Each line's band
+    // runs from its first covered glyph's left edge to its last one's right edge, top of its tallest bar to the bottom of its
+    // tallest; consecutive lines are then stretched to meet at the middle of the leading between them, so no gap shows.
+    private List<Line> Lines((Spot From, Spot To) range)
+    {
+        var lines = new List<Line>();
+        float top = 0f, bottom = 0f;
+        for (var i = range.From.Region; i <= range.To.Region; i++)
+        {
+            var (from, to) = Covered(i, range);
+            if (to <= from)
+            {
+                continue;
+            }
+            var bar = Bar(i, from, to);
+            var r = _frame[i];
+            var shown = Shown(i);
+            var cut = shown.X != r.X || shown.Y != r.Y || shown.Width != r.Width || shown.Height != r.Height;
+            if (lines.Count > 0 && bar.Y < bottom && bar.Y + bar.Height > top)
+            {
+                var line = lines[^1];
+                line.Parts.Add((i, from, to, bar));
+                top = MathF.Min(top, bar.Y);
+                bottom = MathF.Max(bottom, bar.Y + bar.Height);
+                var left = MathF.Min(line.Band.X, bar.X);
+                var right = MathF.Max(line.Band.X + line.Band.Width, bar.X + bar.Width);
+                lines[^1] = line with { Band = new RectF32(left, top, right - left, bottom - top), Cut = line.Cut || cut };
+            }
+            else
+            {
+                lines.Add(new Line(bar, [(i, from, to, bar)], cut));
+                (top, bottom) = (bar.Y, bar.Y + bar.Height);
+            }
+        }
+        for (var k = 1; k < lines.Count; k++)
+        {
+            var above = lines[k - 1].Band;
+            var below = lines[k].Band;
+            var mid = ((above.Y + above.Height) + below.Y) / 2f;
+            lines[k - 1] = lines[k - 1] with { Band = new RectF32(above.X, above.Y, above.Width, mid - above.Y) };
+            lines[k] = lines[k] with { Band = new RectF32(below.X, mid, below.Width, below.Y + below.Height - mid) };
+        }
+        return lines;
+    }
+
+    /// <summary>Whether the point is over selected text, the gaps between words of a selected line included: where a right-click offers Copy.</summary>
     public bool Contains(float x, float y)
     {
         if (!HasSelection || Range() is not { } range)
         {
             return false;
         }
-        for (var i = range.From.Region; i <= range.To.Region; i++)
+        foreach (var line in Lines(range))
         {
-            var (from, to) = Covered(i, range);
-            if (to > from && Bar(i, from, to) is var bar && x >= bar.X && x < bar.X + bar.Width && y >= bar.Y && y < bar.Y + bar.Height
-                && RegionAt(x, y) == i)
+            var b = line.Band;
+            if (x >= b.X && x < b.X + b.Width && y >= b.Y && y < b.Y + b.Height
+                && (!line.Cut || _viewport is not { Width: > 0, Height: > 0 } v || (x >= v.X && x < v.X + v.Width && y >= v.Y && y < v.Y + v.Height)))
             {
                 return true;
             }
@@ -429,7 +477,7 @@ internal sealed class TextSelection<TSurface>(Renderer<TSurface> renderer)
     internal delegate void DrawGlyphs(ReadOnlySpan<char> text, SelectableTextRegion region, float x, float y, float width, float height, RGBAColor32 color);
 
     /// <summary>
-    /// Paints the selection over the page: a bar in <paramref name="background"/> under each covered stretch, and its glyphs
+    /// Paints the selection over the page: one band in <paramref name="background"/> per visual line, and the covered glyphs
     /// drawn again on it in <paramref name="foreground"/>, so the text sits ON the highlight and is read against it (a
     /// translucent wash would be read against the panel and the glyph's own colour, which the palette does not promise).
     /// </summary>
@@ -439,25 +487,21 @@ internal sealed class TextSelection<TSurface>(Renderer<TSurface> renderer)
         {
             return;
         }
-        for (var i = range.From.Region; i <= range.To.Region; i++)
+        foreach (var line in Lines(range))
         {
-            var (from, to) = Covered(i, range);
-            if (to <= from)
+            // Only a line holding a region cut by the scrolled part's edge is clipped to it; the rest is painted whole.
+            var clip = line.Cut && _viewport is { Width: > 0, Height: > 0 };
+            if (clip)
             {
-                continue;
+                renderer.PushClip(Rect(_viewport));
             }
-            var r = _frame[i];
-            var bar = Bar(i, from, to);
-            var shown = Shown(i);
-            // Only a region cut by the scrolled part's edge is clipped; the rest is painted whole.
-            var cut = shown.X != r.X || shown.Y != r.Y || shown.Width != r.Width || shown.Height != r.Height;
-            if (cut)
+            renderer.FillRectangle(Rect(line.Band), background);
+            foreach (var (i, from, to, bar) in line.Parts)
             {
-                renderer.PushClip(Rect(shown));
+                var r = _frame[i];
+                draw(r.Text.AsSpan(from, to - from), r, bar.X, r.Y, bar.Width + 2f, r.Height, foreground);
             }
-            renderer.FillRectangle(Rect(bar), background);
-            draw(r.Text.AsSpan(from, to - from), r, bar.X, r.Y, bar.Width + 2f, r.Height, foreground);
-            if (cut)
+            if (clip)
             {
                 renderer.PopClip();
             }
