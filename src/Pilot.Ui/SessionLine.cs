@@ -288,6 +288,13 @@ internal sealed partial record SessionLine
     [GeneratedRegex(@"^claude-([a-z]+)-(\d+)-(\d+)(.*)$", RegexOptions.CultureInvariant)]
     private static partial Regex ClaudeModel();
 
+    // sonnet, opus, haiku, with any [1m] suffix: the alias the node started the session with, read as a name.
+    private static bool IsAlias(string model)
+    {
+        var bare = model.EndsWith("[1m]", StringComparison.Ordinal) ? model[..^4] : model;
+        return bare is "sonnet" or "opus" or "haiku";
+    }
+
     internal static string ModelText(string? model, string? effort)
     {
         if (model is null)
@@ -298,7 +305,7 @@ internal sealed partial record SessionLine
         var match = ClaudeModel().Match(model);
         var name = match.Success
             ? $"{char.ToUpperInvariant(match.Groups[1].Value[0])}{match.Groups[1].Value[1..]} {match.Groups[2].Value}.{match.Groups[3].Value}{match.Groups[4].Value}"
-            : model;
+            : IsAlias(model) ? $"{char.ToUpperInvariant(model[0])}{model[1..]}" : model;
         return effort is null ? name : $"{name} · {effort}";
     }
 
