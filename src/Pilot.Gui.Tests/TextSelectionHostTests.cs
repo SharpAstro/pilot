@@ -126,12 +126,8 @@ public sealed class TextSelectionHostTests
     {
         using var window = new Window();
         var feed = Feed();
-        window.Chrome.Chat.Load = (after, _) => Task.FromResult(after < 0 ? new ChatPage { Entries = feed, Total = feed.Length } : new ChatPage { Entries = [], Total = feed.Length });
+        window.Chrome.Chat.Hold(new ChatPage { Entries = feed, Total = feed.Length });
         window.Chrome.Show(PilotPage.Chat);
-        for (var i = 0; i < 100 && window.Chrome.Chat.Entries.Count < feed.Length; i++)
-        {
-            Thread.Sleep(50);
-        }
         window.Chrome.Chat.Entries.Count.ShouldBe(feed.Length);
         window.Render();
         var regions = window.Chrome.Chat.SelectableTextRegions.ToArray();
@@ -152,22 +148,18 @@ public sealed class TextSelectionHostTests
     {
         var window = new Window();
         var feed = Feed();
-        window.Chrome.Chat.Load = (after, _) => Task.FromResult(after < 0 ? new ChatPage { Entries = feed, Total = feed.Length } : new ChatPage { Entries = [], Total = feed.Length });
+        // The page is held directly: no load runs, so there is nothing to wait for.
+        window.Chrome.Chat.Hold(new ChatPage { Entries = feed, Total = feed.Length });
         window.Chrome.Show(PilotPage.Chat);
         window.Render();
         return window;
     }
 
     [Fact]
-    public async Task ADragBegunInTheGapBetweenTheNameColumnAndAMessagesFirstLetterSelectsFromThatLetter()
+    public void ADragBegunInTheGapBetweenTheNameColumnAndAMessagesFirstLetterSelectsFromThatLetter()
     {
         using var window = ChatWindow();
-        // The load answers at once; the page takes the entries on its next turn, so the wait is a yield, not a clock.
-        for (var i = 0; i < 50 && window.Chrome.Chat.Entries.Count < Feed().Length; i++)
-        {
-            await Task.Yield();
-        }
-        window.Render();
+        window.Chrome.Chat.Entries.Count.ShouldBe(Feed().Length);
         var regions = window.Chrome.Chat.SelectableTextRegions.ToArray();
         var first = regions.First(r => r.Text.StartsWith("Which", StringComparison.Ordinal));
         var last = regions.Last(r => r.Text.Trim() == "it?");
@@ -181,14 +173,10 @@ public sealed class TextSelectionHostTests
 
     /// <summary>A CPU-rendered capture of the chat with a selection begun in the gutter, for the person to look at (the live window is the controller's).</summary>
     [Fact]
-    public async Task ACaptureOfTheChatWithASelectionBegunInTheGutterIsWritten()
+    public void ACaptureOfTheChatWithASelectionBegunInTheGutterIsWritten()
     {
         using var window = ChatWindow();
-        for (var i = 0; i < 50 && window.Chrome.Chat.Entries.Count < Feed().Length; i++)
-        {
-            await Task.Yield();
-        }
-        window.Render();
+        window.Chrome.Chat.Entries.Count.ShouldBe(Feed().Length);
         var regions = window.Chrome.Chat.SelectableTextRegions.ToArray();
         var first = regions.First(r => r.Text.StartsWith("Which", StringComparison.Ordinal));
         var last = regions.Last(r => r.Text.Trim() == "it?");
@@ -211,14 +199,10 @@ public sealed class TextSelectionHostTests
 
     /// <summary>A CPU-rendered capture of a multi-line chat selection: one band per line, none between words, for the person to look at.</summary>
     [Fact]
-    public async Task ACaptureOfAMultiLineChatSelectionIsWrittenAsOneBandPerLine()
+    public void ACaptureOfAMultiLineChatSelectionIsWrittenAsOneBandPerLine()
     {
         using var window = ChatWindow();
-        for (var i = 0; i < 50 && window.Chrome.Chat.Entries.Count < Feed().Length; i++)
-        {
-            await Task.Yield();
-        }
-        window.Render();
+        window.Chrome.Chat.Entries.Count.ShouldBe(Feed().Length);
         var regions = window.Chrome.Chat.SelectableTextRegions.ToArray();
         var first = regions.First(r => r.Text.StartsWith("Which", StringComparison.Ordinal));
         var last = regions.Last(r => r.Text.Trim() == "it?");

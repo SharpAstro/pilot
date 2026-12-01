@@ -246,7 +246,7 @@ internal sealed class TextSelection<TSurface>(Renderer<TSurface> renderer)
         for (var j = 0; j < _frame.Count; j++)
         {
             var o = Shown(j);
-            if (j == i || o.Width <= 0f || o.Height <= 0f)
+            if (j == i || o.Width <= 0f || o.Height <= 0f || o.X >= rect.X + rect.Width || o.X + o.Width <= rect.X)
             {
                 continue;
             }
@@ -411,40 +411,47 @@ internal sealed class TextSelection<TSurface>(Renderer<TSurface> renderer)
     // tallest; consecutive lines are then stretched to meet at the middle of the leading between them, so no gap shows.
     private List<Line> Lines((Spot From, Spot To) range)
     {
+        // Regions come in paint order, which is not reading order (a row's stamp paints last at the row's top), so a region joins
+        // whichever existing line it overlaps vertically. A region whose shown rect is empty (a collapsed column) takes no part,
+        // as in PressAt and Nearest. Lines are sorted by Y afterwards and only y-neighbours separated by a leading are stretched.
         var lines = new List<Line>();
-        float top = 0f, bottom = 0f;
         for (var i = range.From.Region; i <= range.To.Region; i++)
         {
             var (from, to) = Covered(i, range);
-            if (to <= from)
+            var shown = Shown(i);
+            if (to <= from || shown.Width <= 0f || shown.Height <= 0f)
             {
                 continue;
             }
             var bar = Bar(i, from, to);
             var r = _frame[i];
-            var shown = Shown(i);
             var cut = shown.X != r.X || shown.Y != r.Y || shown.Width != r.Width || shown.Height != r.Height;
-            if (lines.Count > 0 && bar.Y < bottom && bar.Y + bar.Height > top)
-            {
-                var line = lines[^1];
-                line.Parts.Add((i, from, to, bar));
-                top = MathF.Min(top, bar.Y);
-                bottom = MathF.Max(bottom, bar.Y + bar.Height);
-                var left = MathF.Min(line.Band.X, bar.X);
-                var right = MathF.Max(line.Band.X + line.Band.Width, bar.X + bar.Width);
-                lines[^1] = line with { Band = new RectF32(left, top, right - left, bottom - top), Cut = line.Cut || cut };
-            }
-            else
+            var at = lines.FindIndex(l => bar.Y < l.Band.Y + l.Band.Height && bar.Y + bar.Height > l.Band.Y);
+            if (at < 0)
             {
                 lines.Add(new Line(bar, [(i, from, to, bar)], cut));
-                (top, bottom) = (bar.Y, bar.Y + bar.Height);
+                continue;
             }
+            var line = lines[at];
+            line.Parts.Add((i, from, to, bar));
+            var top = MathF.Min(line.Band.Y, bar.Y);
+            var bottom = MathF.Max(line.Band.Y + line.Band.Height, bar.Y + bar.Height);
+            var left = MathF.Min(line.Band.X, bar.X);
+            var right = MathF.Max(line.Band.X + line.Band.Width, bar.X + bar.Width);
+            lines[at] = line with { Band = new RectF32(left, top, right - left, bottom - top), Cut = line.Cut || cut };
         }
+        lines.Sort((a, b) => a.Band.Y.CompareTo(b.Band.Y));
         for (var k = 1; k < lines.Count; k++)
         {
             var above = lines[k - 1].Band;
             var below = lines[k].Band;
-            var mid = ((above.Y + above.Height) + below.Y) / 2f;
+            var gap = below.Y - (above.Y + above.Height);
+            // Overlapping neighbours stay as they are; a gap wider than about a leading is a paragraph or message break, left open.
+            if (gap <= 0f || gap > MathF.Max(above.Height, below.Height))
+            {
+                continue;
+            }
+            var mid = above.Y + above.Height + gap / 2f;
             lines[k - 1] = lines[k - 1] with { Band = new RectF32(above.X, above.Y, above.Width, mid - above.Y) };
             lines[k] = lines[k] with { Band = new RectF32(below.X, mid, below.Width, below.Y + below.Height - mid) };
         }

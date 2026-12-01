@@ -310,7 +310,7 @@ public sealed class TextSelectionTests
     {
         using var window = new Window();
         var link = window.Clickable("pr:TIA1611:browser");
-        // Just left of the link, in its own margin: the link is the router's press and starts no selection.
+        // On the link itself (its left edge): the link is the router's press and starts no selection.
         var (x, y) = (link.X + 1f, link.Y + link.Height / 2f);
 
         window.Send(new InputEvent.MouseDown(x, y)).ShouldBeTrue();
@@ -461,7 +461,8 @@ public sealed class TextSelectionTests
         }
         gaps.ShouldBeGreaterThan(0);
 
-        // Consecutive lines meet: the leading between them is on the band, drawn as well as hit-tested.
+        // Consecutive lines meet: the leading between them is on the band, drawn as well as hit-tested. The seam rows are the proof
+        // of one band per line (TextSelectionBandTests counts the rects themselves).
         var (upper, lower) = (lines[0][0], lines[1][0]);
         var x = MathF.Max(upper.X, lower.X) + 1f;
         for (var y = upper.Y + upper.Height / 2f; y < lower.Y + lower.Height / 2f; y += 1f)
