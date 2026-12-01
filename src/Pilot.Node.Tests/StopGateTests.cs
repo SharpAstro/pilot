@@ -250,6 +250,21 @@ public sealed class StopGateTests : IDisposable
     }
 
     [Fact]
+    public async Task TheRevertInstructionQuotesAFileNameHoldingASpace()
+    {
+        const string spaced = "my notes.txt";
+        File.WriteAllText(Path.Combine(Plane, spaced), "one" + Environment.NewLine);
+        _repos.Run(Plane, "add", spaced);
+        _repos.Run(Plane, "commit", "-q", "-m", "add spaced");
+        File.WriteAllText(Path.Combine(Plane, spaced), "two" + Environment.NewLine);
+
+        (await Decide(Plane)).ShouldNotBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        var text = Rings().ShouldHaveSingleItem().Choices[1].Args.ShouldHaveSingleItem();
+        text.ShouldContain($"git restore --staged --worktree \"{spaced}\"");
+    }
+
+    [Fact]
     public async Task ACleanPlaneLetsTheStopThrough()
     {
         (await Decide(Plane)).ShouldBeNull();
