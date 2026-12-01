@@ -41,7 +41,11 @@ public sealed record AdmissionRow
 /// <summary>One flight waiting for admission and why: its own planner or reviewer's wait, else its first queued leg's.</summary>
 public sealed record QueuedFlight(string Code, string? Title, string Why, bool Priority, DateTimeOffset Since, IssuePriority? Level = null, bool FromField = false)
 {
-    /// <summary>The flights waiting for admission, by Priority (Urgent, High, Medium, unset, Low), then in the order they formed; the one read every client shows.</summary>
+    /// <summary>
+    /// The flights waiting for admission, by Priority (Urgent, High, Medium, unset, Low), then the flights whose only step left is their
+    /// review (<see cref="ReviewNext"/>, #1521), then in the order they formed; the one read every client shows, in the order admission
+    /// lets them go.
+    /// </summary>
     public static QueuedFlight[] Of(IEnumerable<FlightRow> flights, IEnumerable<LegRow> legs, AdmissionRow? admission)
     {
         var all = legs as IReadOnlyCollection<LegRow> ?? [.. legs];
@@ -52,9 +56,36 @@ public sealed record QueuedFlight(string Code, string? Title, string Why, bool P
             .Select(x =>
             {
                 var priority = admission?.Priority.Contains(x.Flight.Code) == true;
-                return new QueuedFlight(x.Flight.Code, x.Flight.Title, x.Why!, priority, x.Flight.CreatedAt, LevelOf(x.Flight, admission), x.Flight.HasPriorityField);
+                return (Queued: new QueuedFlight(x.Flight.Code, x.Flight.Title, x.Why!, priority, x.Flight.CreatedAt, LevelOf(x.Flight, admission), x.Flight.HasPriorityField),
+                    ReviewNext: ReviewNext(x.Flight, all.Where(l => l.Flight == x.Flight.Code)));
             })
-            .OrderBy(q => IssuePriorities.Rank(q.Level)).ThenBy(q => q.Since)];
+            .OrderBy(x => IssuePriorities.Rank(x.Queued.Level)).ThenBy(x => x.ReviewNext ? 0 : 1).ThenBy(x => x.Queued.Since)
+            .Select(x => x.Queued)];
+    }
+
+    /// <summary>
+    /// PIL1521: whether the flight's PR waits only for its review to start: not landed or held, PR open, at least one leg and every leg
+    /// done, and no review running (none kept, or the one let go while its start is queued, which is how a queued review is recorded:
+    /// <see cref="FlightRow.Queued"/> set and <see cref="FlightRow.Review"/> null). The step closest to landing, so admission lets it go
+    /// before a flight whose next step is a leg, a go-around or a planner. <paramref name="legs"/> are the flight's own.
+    /// </summary>
+    public static bool ReviewNext(FlightRow flight, IEnumerable<LegRow> legs)
+    {
+        if (flight.State is FlightState.Landed or FlightState.Held || flight.FoldedInto is not null || flight.OnHold is not null
+            || flight.PullRequest is null && flight.PullRequestUrl is null || flight.Review is not null)
+        {
+            return false;
+        }
+        var any = false;
+        foreach (var leg in legs)
+        {
+            if (leg.State != LegState.Done)
+            {
+                return false;
+            }
+            any = true;
+        }
+        return any;
     }
 
     /// <summary>

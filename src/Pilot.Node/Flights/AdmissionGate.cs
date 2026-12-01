@@ -103,7 +103,7 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
             {
                 waits = waits.Append(new FlightWait(machine, into, WaitKind.Fold));
             }
-            return new FleetFlight(machine, f.Code, f.Repo, phase) { Waits = [.. waits], Priority = IsPriority(f), Level = LevelOf(f), Since = f.CreatedAt };
+            return new FleetFlight(machine, f.Code, f.Repo, phase) { Waits = [.. waits], Priority = IsPriority(f), Level = LevelOf(f), Since = f.CreatedAt, ReviewNext = AdmissionPhases.ReviewNext(f, state.Legs(f.Code)) };
         }).Concat(FleetAdmission.FlightsOf(view)).ToArray();
         var (cap, onePerRepo) = Fleet.Settings(view, settings);
         return new AdmissionInput(sessions, flights, cap, onePerRepo) { ReviewLimit = settings.ReviewLimit, FreeMemory = free, MemoryFloor = SessionMemoryFloor };

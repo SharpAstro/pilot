@@ -14,6 +14,12 @@ namespace Pilot.Node.Flights;
 public static class AdmissionPhases
 {
     /// <summary>
+    /// Whether the flight's PR waits only for its review to start (<see cref="QueuedFlight.ReviewNext"/>), for this node's flights and a peer's
+    /// alike: <see cref="FleetFlight.ReviewNext"/>. A peer's load with no Legs (<paramref name="legs"/> null) gives false.
+    /// </summary>
+    public static bool ReviewNext(FlightRow flight, IReadOnlyList<LegRow>? legs) => legs is not null && QueuedFlight.ReviewNext(flight, legs);
+
+    /// <summary>
     /// The phase of <paramref name="flight"/>.
     /// </summary>
     /// <param name="flight">The flight's row.</param>

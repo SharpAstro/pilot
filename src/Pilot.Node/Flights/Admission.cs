@@ -85,6 +85,9 @@ public sealed record FleetFlight(string Node, string Code, string Repo, Admissio
     /// <summary>The issue's Priority field, where the repo has it; the label counts as High where it does not. Orders the queue before the dependents rule and age.</summary>
     public IssuePriority? Level { get; init; }
 
+    /// <summary>Its legs are all done and its PR waits only for its review to start (#1521): it goes before a flight whose next step is a leg, a go-around or a planner, after the Level and the dependents rule.</summary>
+    public bool ReviewNext { get; init; }
+
     /// <summary>When it was made, to order flights otherwise equal; unknown goes last.</summary>
     public DateTimeOffset? Since { get; init; }
 
@@ -246,7 +249,8 @@ public static class Admission
         {
             var count = dependents.GetValueOrDefault(first.Key);
             return new AdmissionDecision.Wait($"waiting for its turn on {flight.Repo}: {Name(first, flight)} goes first"
-                + (count > 0 ? $" ({count} {(count == 1 ? "flight waits" : "flights wait")} for it)" : ""), Name(first, flight));
+                + (count > 0 ? $" ({count} {(count == 1 ? "flight waits" : "flights wait")} for it)" : "")
+                + (first.ReviewNext ? " (only its review is left)" : ""), Name(first, flight));
         }
         return null;
     }
@@ -284,7 +288,8 @@ public static class Admission
         _ => "its plane is up",
     };
 
-    // Ordered first: by Priority (Urgent, High, Medium, unset, Low), then the flights most others wait for, then the older, then by code.
+    // Ordered first: by Priority (Urgent, High, Medium, unset, Low), then the flights most others wait for, then the flights whose only
+    // step left is their review (#1521: the step closest to landing, and a passed review frees the repo), then the older, then by code.
     private static IComparer<FleetFlight> Ranking(Dictionary<string, int> dependents) => Comparer<FleetFlight>.Create((a, b) =>
     {
         var byLevel = IssuePriorities.Rank(a.Level).CompareTo(IssuePriorities.Rank(b.Level));
@@ -296,6 +301,11 @@ public static class Admission
         if (byDependents != 0)
         {
             return byDependents;
+        }
+        var byReview = b.ReviewNext.CompareTo(a.ReviewNext);
+        if (byReview != 0)
+        {
+            return byReview;
         }
         var bySince = (a.Since ?? DateTimeOffset.MaxValue).CompareTo(b.Since ?? DateTimeOffset.MaxValue);
         return bySince != 0 ? bySince : string.CompareOrdinal(a.Key, b.Key);

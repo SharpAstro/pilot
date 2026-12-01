@@ -176,6 +176,7 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
                 Priority = IssuePriorities.IsPriority(f.HasPriorityField, f.IssuePriority, f.GitHubLabel),
                 Level = f.HasPriorityField ? f.IssuePriority : IssuePriorities.HasLabel(f.GitHubLabel) ? IssuePriority.High : null,
                 Since = f.CreatedAt,
+                ReviewNext = AdmissionPhases.ReviewNext(f, legs),
             };
         }
     }
