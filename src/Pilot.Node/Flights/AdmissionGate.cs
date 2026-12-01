@@ -7,7 +7,8 @@ namespace Pilot.Node.Flights;
 /// Admission for the sessions this node starts: builds <see cref="Admission"/>'s input from the node's own sessions, the starts
 /// still out (not listed yet) and its flights, and keeps what a start needs between asks (the <c>pilot: priority</c> label read from
 /// an issue, the cycle cards already said). One gate shared by every start (a leg's worker, a planner, a reviewer, a PR review
-/// and a PR fixer), so the rules cannot drift between them. The fleet is counted too (<see cref="FleetAdmission"/>): the peers' flights
+/// and a PR fixer), so the rules cannot drift between them. A flight holds its repo only while a step of it runs, and a session whose step is
+/// over holds nothing (#1521); <see cref="AdmissionPhases"/> is that one rule, shared with the peers' flights. The fleet is counted too (<see cref="FleetAdmission"/>): the peers' flights
 /// feed the repo mode and its wait-for graph, one node keeps the Opus count and the settings for every node and a start takes its slot
 /// there, and a node that reaches no peer admits by what it knows and says <c>peers not counted</c>.
 /// </summary>
@@ -78,7 +79,8 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
             .Select(l => new Start(l, l.Worker!, l.Flight, AdmissionRole.Worker, l.Model ?? settings.Model(RoleModels.Worker), l.StartedAt))
             .Concat(state.Flights().Where(f => f.Review is { State: ReviewState.Reviewing, Reviewer: not null })
                 .Select(f => new Start(f, f.Review!.Reviewer!, f.Code, AdmissionRole.Reviewer, settings.ReviewerModel(ReviewDepth.Standard), f.Review.StartedAt)));
-        var starts = _starts.Values.Concat(recorded).Where(s => ignoring?.Contains(s.Label) != true && !Listed(s)).ToArray();
+        var allStarts = _starts.Values.Concat(recorded).Where(s => ignoring?.Contains(s.Label) != true).ToArray();
+        var starts = allStarts.Where(s => !Listed(s)).ToArray();
         var sessions = counted.Select(c => new FleetSession(machine, c.Row.Name, c.Row.Model) { Identity = FleetAdmission.IdentityOf(RoleOf(c.Row), c.Row.Flight), Note = c.Note, Role = RoleOf(c.Row) })
             .Concat(starts.Select(s => new FleetSession(machine, s.Label, s.Model) { Identity = FleetAdmission.IdentityOf(s.Role, s.Flight), Role = s.Role })).ToArray();
         // The live reading the job queue takes too (one source of free memory), not the sampled machine row.
@@ -89,14 +91,11 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
         }
         var flights = state.Flights().Select(f =>
         {
-            var role = live.Where(s => s.Flight == f.Code).Select(s => (SessionRole?)s.Role).Concat(starts.Where(s => s.Flight == f.Code).Select(s => (SessionRole?)(s.Role == AdmissionRole.Reviewer ? SessionRole.Reviewer : SessionRole.Worker)))
-                .OrderBy(r => r == SessionRole.Reviewer ? 0 : 1).FirstOrDefault();
-            var phase = f.State == FlightState.Landed ? AdmissionPhase.Landed
-                : f.State == FlightState.Held || f.FoldedInto is not null ? AdmissionPhase.Held
-                : role == SessionRole.Reviewer ? AdmissionPhase.InReview
-                : role is not null ? AdmissionPhase.Flying
-                : string.Equals(f.Code, asking, StringComparison.OrdinalIgnoreCase) || f.Queued is not null || state.Legs(f.Code).Any(l => l.Queued is not null) ? AdmissionPhase.Ready
-                : AdmissionPhase.Held;
+            // One rule for what holds the repo (#1521): a session whose step is over holds nothing. The start-window guard: a start out is read
+            // from allStarts, listed or not, because LegCommander.Launching keeps it (Slots.Begin ... Slots.End) until its callback has recorded
+            // the step (PutLeg Flying, PutFlight Review Reviewing) under the same lock, so a session listed before the callback still holds.
+            var phase = AdmissionPhases.Of(f, live.Where(s => string.Equals(s.Flight, f.Code, StringComparison.OrdinalIgnoreCase)), state.Legs(f.Code),
+                allStarts.Where(s => string.Equals(s.Flight, f.Code, StringComparison.OrdinalIgnoreCase)).Select(s => s.Role), string.Equals(f.Code, asking, StringComparison.OrdinalIgnoreCase));
             var waits = f.Connections.Select(c => new FlightWait(machine, c, WaitKind.Connection))
                 .Concat(f.PeerConnections.Select(c => new FlightWait(c.Node, c.Code, WaitKind.PeerConnection)))
                 .Concat(f.PackageWaits.Select(w => new FlightWait(machine, w.Producer, WaitKind.Package)));

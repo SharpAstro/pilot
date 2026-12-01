@@ -12,10 +12,10 @@ public enum AdmissionPhase
     /// <summary>Its plane is ready and nothing waits for it but admission: it wants to start.</summary>
     Ready,
 
-    /// <summary>A leg flies (or its planner runs).</summary>
+    /// <summary>A leg flies (its worker Idle included), its planner has not said its plan, a fixer works, or a start of it is out. A session whose step is over (a done leg's worker, a validator, a planner past its plan) does not make it Flying (#1521): see <see cref="AdmissionPhases"/>.</summary>
     Flying,
 
-    /// <summary>Its PR is under review.</summary>
+    /// <summary>Its PR is under review: its reviewer is reviewing, or its start is out. A reviewer past its verdict does not (#1521).</summary>
     InReview,
 
     /// <summary>A fixer works on its PR.</summary>
@@ -91,7 +91,7 @@ public sealed record FleetFlight(string Node, string Code, string Repo, Admissio
     /// <summary>Whether it holds its repo when that differs from its phase (a held flight whose plane is up).</summary>
     public bool? Holds { get; init; }
 
-    /// <summary>A leg flying, a PR in review or being fixed holds the repo; a PR only waiting on CI or the merge queue does not.</summary>
+    /// <summary>A leg flying, a PR in review or being fixed holds the repo; a PR only waiting on CI or the merge queue does not, and neither does a flight whose only live sessions belong to steps that are over (#1521).</summary>
     public bool HoldsRepo => Holds ?? Phase is AdmissionPhase.Flying or AdmissionPhase.InReview or AdmissionPhase.Fixing;
 
     internal string Key => Admission.KeyOf(Node, Code);
