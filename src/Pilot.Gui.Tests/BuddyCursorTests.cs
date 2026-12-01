@@ -135,10 +135,11 @@ public sealed class BuddyCursorTests
 
     private static ChatPage LongAnswerWithAsk() => new()
     {
+        // The chat shows only what comes after its first read (Index at or past Total), so the answer sits at Total.
         Total = 1,
         Entries =
         [
-            new TranscriptEntry { Index = 0, Kind = TranscriptKind.Assistant, Text = string.Join(' ', Enumerable.Repeat("A long answer that is cut for the card.", 40)) },
+            new TranscriptEntry { Index = 1, Kind = TranscriptKind.Assistant, Text = string.Join(' ', Enumerable.Repeat("A long answer that is cut for the card.", 40)) },
         ],
         Asks =
         [
