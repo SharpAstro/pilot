@@ -133,7 +133,8 @@ public sealed class TerminalCardLinksTests : IAsyncLifetime
 
     private async Task<string> Dismiss(bool terminalLinks)
     {
-        var card = _node.State.RaiseCard(CardBin.ForYou, "test", "node", "Look at me");
+        // A subject of its own per call: raising the same kind and subject again gives back the card already dismissed.
+        var card = _node.State.RaiseCard(CardBin.ForYou, "test", terminalLinks ? "linked" : "bare", "Look at me");
         var output = new StringWriter();
         var exit = await PilotCommand.RunAsync(["--node-socket", _node.SocketPath, "dismiss", card.Id, "nothing to do"], _node.Folder, output, new StringWriter(), Ct, terminalLinks: terminalLinks);
         exit.ShouldBe(0, output.ToString());
