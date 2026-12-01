@@ -55,18 +55,34 @@ public sealed class NotificationsCaptureTests
 
     private static string Tag => Environment.GetEnvironmentVariable("PILOT_CAPTURE_TAG") ?? "after";
 
-    public static IEnumerable<TheoryDataRow<Shot, int, int, float>> GuiCases() =>
+    public static IEnumerable<TheoryDataRow<Shot, bool, int, int, float>> GuiCases() =>
         from shot in Enum.GetValues<Shot>()
-        from size in new[] { (1920, 1080, 1f), (2880, 1814, 1.5f) }
-        select new TheoryDataRow<Shot, int, int, float>(shot, size.Item1, size.Item2, size.Item3);
+        from night in new[] { false, true }
+        from size in new[] { (700, 900, 1f), (1920, 1080, 1f), (2880, 1814, 1.5f) }
+        where !night || size.Item3 == 1f
+        select new TheoryDataRow<Shot, bool, int, int, float>(shot, night, size.Item1, size.Item2, size.Item3);
 
     [Theory]
     [MemberData(nameof(GuiCases))]
-    public void TheIdeasPageInEachBarStateInTheWindow(Shot shot, int width, int height, float dpi)
+    public void TheIdeasPageInEachBarStateInTheWindow(Shot shot, bool night, int width, int height, float dpi)
     {
         PageTime.Zone = TimeZoneInfo.Utc;
+        var was = Palette.Current;
+        try
+        {
+            TheIdeasPageIn(shot, night, width, height, dpi);
+        }
+        finally
+        {
+            Palette.Current = was;
+        }
+    }
+
+    private static void TheIdeasPageIn(Shot shot, bool night, int width, int height, float dpi)
+    {
         using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath, DpiScale = dpi };
+        chrome.Night.On = night;
         var data = PageData.For("sample");
         var ideas = PageTextOverlapTests.IdeasFor("sample");
         chrome.Show(PilotPage.Ideas);
@@ -103,7 +119,7 @@ public sealed class NotificationsCaptureTests
         var arranged = Layout.Engine.Arrange(chrome.Ideas.Tree(ideas), new Rect<float>(page.X, page.Y, page.Width, page.Height), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, dpi));
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty($"{shot} at {width}");
 
-        File.WriteAllBytes(Path.Combine(ArtifactDir(), $"{Tag}-for-you-{shot.ToString().ToLowerInvariant()}-{width}x{height}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
+        File.WriteAllBytes(Path.Combine(ArtifactDir(), $"{Tag}-for-you-{shot.ToString().ToLowerInvariant()}-{(night ? "night" : "day")}-{width}x{height}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
     }
 
     /// <summary>
