@@ -731,6 +731,12 @@ public sealed record CrossRepoFollowUp
     /// <summary>The code of the flight made for the issue; null while none is.</summary>
     public string? Flight { get; init; }
 
+    /// <summary>
+    /// The review point it was filed for (its key, <c>R1.6</c>), given with <c>--point</c> or named alone in its title or body; null for one that is no point's.
+    /// A second follow-up for the point is answered with this one, and the merge links the point here instead of filing it again (pilot #1507).
+    /// </summary>
+    public string? Point { get; init; }
+
     /// <summary>The node that flight flies on; null while there is none.</summary>
     public string? Node { get; init; }
 

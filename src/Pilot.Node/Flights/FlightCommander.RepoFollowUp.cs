@@ -9,6 +9,28 @@ public sealed partial class FlightCommander
     [GeneratedRegex(@"github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?/?\s*$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex GitHubRemote();
 
+    // A review point's key in a follow-up's words (R1.6, or TIA2580:R1.6).
+    [GeneratedRegex(@"(?<![\w.])R\d+\.\d+\b", RegexOptions.CultureInvariant)]
+    private static partial Regex PointKey();
+
+    // The follow-ups being filed now, by flight, repo and point (or title): a second call while the first waits on GitHub is answered, not filed (pilot #1507).
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _filingFollowUps = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The review point a follow-up is for: the key given with <c>--point</c> (its flight's prefix left off), else the one point key its title and body name,
+    /// else null (none, or several).
+    /// </summary>
+    internal static string? PointOf(string? given, string title, string text)
+    {
+        if (given is { Length: > 0 })
+        {
+            var key = given.Trim();
+            return key[(key.LastIndexOf(':') + 1)..].ToUpperInvariant();
+        }
+        var named = PointKey().Matches($"{title}\n{text}").Select(m => m.Value.ToUpperInvariant()).Distinct(StringComparer.Ordinal).ToList();
+        return named is [var only] ? only : null;
+    }
+
     /// <summary>The heading of the PR body's list of the follow-ups a flight recorded in other repos (PIL1340).</summary>
     internal const string FollowUpsHeading = "### Follow-ups in other repos";
 
@@ -30,7 +52,10 @@ public sealed partial class FlightCommander
         var named = command.Args.ElementAtOrDefault(0)?.Trim() ?? "";
         var title = command.Args.ElementAtOrDefault(1)?.Trim() ?? "";
         var text = command.Args.ElementAtOrDefault(2) ?? "";
-        var package = command.Args.Skip(3).Contains(Verbs.PackageFlag, StringComparer.Ordinal);
+        var rest = command.Args.Skip(3).ToList();
+        var package = rest.Contains(Verbs.PackageFlag, StringComparer.Ordinal);
+        var at = rest.IndexOf(Verbs.PointFlag);
+        var point = PointOf(at >= 0 && at + 1 < rest.Count ? rest[at + 1] : null, title, text);
         if (named.Length == 0 || title.Length == 0)
         {
             throw new FlightException("a follow-up needs the repo (owner/name) and a title");
@@ -45,7 +70,9 @@ public sealed partial class FlightCommander
             throw new FlightException($"{repo} is {flight.Code}'s own repo: a same-repo finding is done in the flight itself (a leg, or a fix on its PR), never filed as a follow-up");
         }
 
-        var already = flight.RepoFollowUps.FirstOrDefault(f => string.Equals(f.Repo, repo, StringComparison.OrdinalIgnoreCase) && string.Equals(f.Title, title, StringComparison.Ordinal));
+        // The same title, or the same review point under another title (pilot #1507: two sessions filed TIA2580's R1.6 in Node.Lib as #6 and #7, two minutes apart).
+        var already = flight.RepoFollowUps.FirstOrDefault(f => string.Equals(f.Repo, repo, StringComparison.OrdinalIgnoreCase)
+            && (string.Equals(f.Title, title, StringComparison.Ordinal) || (point is not null && string.Equals(f.Point, point, StringComparison.OrdinalIgnoreCase))));
         if (already is not null)
         {
             var earlier = $"{flight.Code} already recorded {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} for this: nothing filed";
@@ -54,21 +81,38 @@ public sealed partial class FlightCommander
                 : earlier;
         }
 
-        var org = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(flight.RepoPath)) ?? "";
-        var path = Path.Combine(org, name);
-        if (!github.IsCloned(path))
+        // One filing at a time per point (or title): the record is written only once GitHub has made the issue, so a second call meanwhile would pass the check above.
+        var filing = $"{flight.Code}|{repo}|{point ?? title}";
+        if (!_filingFollowUps.TryAdd(filing, 0))
         {
-            throw new FlightException($"{repo} is not cloned beside {flight.Code}'s repo at {path}: clone it there, so the issue is opened from it");
+            return $"{flight.Code} is filing this follow-up in {repo} right now: nothing filed again";
         }
-        var ours = origin ?? flight.Repo;
-        var pr = flight.PullRequest is { } n ? $", its PR {ours}#{n.ToString(CultureInfo.InvariantCulture)}" : "";
-        var issue = await github.CreateIssueWithLabelsAsync(path, title,
-            $"Follow-up of flight {flight.Code} ({ours}#{flight.Issue.ToString(CultureInfo.InvariantCulture)}{pr}), which cannot make this change in its own repo{(package ? " and needs it as a published package" : "")}.\n\n{text}".TrimEnd(),
-            [DeferredRoutes.FrameworkLabel], cancellationToken);
+        IssueInfo issue;
+        CrossRepoFollowUp row;
+        FlightRow recorded;
+        try
+        {
+            var org = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(flight.RepoPath)) ?? "";
+            var path = Path.Combine(org, name);
+            if (!github.IsCloned(path))
+            {
+                throw new FlightException($"{repo} is not cloned beside {flight.Code}'s repo at {path}: clone it there, so the issue is opened from it");
+            }
+            var ours = origin ?? flight.Repo;
+            var pr = flight.PullRequest is { } n ? $", its PR {ours}#{n.ToString(CultureInfo.InvariantCulture)}" : "";
+            var about = point is null ? "" : $" Review point {ReviewFollowUp.KeyOf(flight.Code)}:{point}.";
+            issue = await github.CreateIssueWithLabelsAsync(path, title,
+                $"Follow-up of flight {flight.Code} ({ours}#{flight.Issue.ToString(CultureInfo.InvariantCulture)}{pr}), which cannot make this change in its own repo{(package ? " and needs it as a published package" : "")}.{about}\n\n{text}".TrimEnd(),
+                [DeferredRoutes.FrameworkLabel], cancellationToken);
 
-        // Recorded as soon as the issue exists, so a failure after it never opens it twice.
-        var row = new CrossRepoFollowUp { Repo = repo, Issue = issue.Number, Title = title, Package = package, At = time.GetUtcNow() };
-        var recorded = state.UpdateFlight(flight.Code, f => f with { RepoFollowUps = [.. f.RepoFollowUps, row] }) ?? flight with { RepoFollowUps = [.. flight.RepoFollowUps, row] };
+            // Recorded as soon as the issue exists, so a failure after it never opens it twice.
+            row = new CrossRepoFollowUp { Repo = repo, Issue = issue.Number, Title = title, Package = package, At = time.GetUtcNow(), Point = point };
+            recorded = state.UpdateFlight(flight.Code, f => f with { RepoFollowUps = [.. f.RepoFollowUps, row] }) ?? flight with { RepoFollowUps = [.. flight.RepoFollowUps, row] };
+        }
+        finally
+        {
+            _filingFollowUps.TryRemove(filing, out _);
+        }
         await RefreshFollowUpsInPrAsync(recorded, cancellationToken);
         var said = $"{flight.Code} recorded {repo}#{issue.Number.ToString(CultureInfo.InvariantCulture)}";
         if (!package)

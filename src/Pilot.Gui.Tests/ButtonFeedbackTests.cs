@@ -207,6 +207,7 @@ public sealed class ButtonFeedbackTests
     ];
 
     [Fact]
+    [Trait("Category", GuiInvariantTraitTests.Invariant)]
     public async Task EveryNodeBoundButtonOfEveryPageGoesThroughPressesOrIsListedHere()
     {
         var made = Presses.Made.ToHashSet(StringComparer.Ordinal);
