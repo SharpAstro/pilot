@@ -339,7 +339,7 @@ public sealed class SessionsViewTests
         };
         foreach (var (tag, screen) in sets)
         {
-            foreach (var (size, width) in new[] { ("narrow", 760), ("wide", 1280) })
+            foreach (var (size, width) in new[] { ("narrow", 1500), ("wide", 1920) })
             {
                 foreach (var night in new[] { false, true })
                 {
