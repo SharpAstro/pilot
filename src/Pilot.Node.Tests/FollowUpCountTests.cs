@@ -195,12 +195,17 @@ public sealed class FollowUpCountTests : ReviewTestsBase
     [Fact]
     public async Task ARepoThatTurnedItsIssuesOffDropsItsRowAndSettlesItsRings()
     {
-        FollowUp(TimeSpan.FromHours(2));
+        FollowUp(TimeSpan.FromHours(23));
         FlightOn(900, "SWP1");
         var sweep = Sweep();
         await sweep.SweepAsync(Ct);
+        _time.Advance(TimeSpan.FromHours(2));
+        await sweep.SweepAsync(Ct);
+        _state.Cards(openOnly: true).Where(c => c.Kind == FollowUpSweep.RingKind).ShouldHaveSingleItem();
+
         _github.OpenIssuesFail = "the 'SharpAstro/tianwen' repository has disabled issues";
         _github.MilestoneIssuesOf.Clear();
+        _time.Advance(TimeSpan.FromMinutes(1));
         await sweep.SweepAsync(Ct);
         var asked = _github.IssuesCalls;
 
@@ -208,6 +213,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
 
         _github.IssuesCalls.ShouldBe(asked, "the repo was left unread");
         _state.FollowUps().ShouldNotBeNull().Repos.ShouldBeEmpty();
+        _state.Cards(openOnly: true).Where(c => c.Kind == FollowUpSweep.RingKind).ShouldBeEmpty();
     }
 
     [Fact]

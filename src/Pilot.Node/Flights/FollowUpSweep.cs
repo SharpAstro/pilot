@@ -116,7 +116,7 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
             cancellationToken.ThrowIfCancellationRequested();
             if (_issuesOff.TryGetValue(repo, out var off) && now - off < IssuesOffFor)
             {
-                KeepHeld(repo);
+                // Marked off in the sweep that dropped its row and settled its rings, so there is nothing to keep.
                 continue;
             }
             List<(int Number, string Title, DateTimeOffset? CreatedAt)> issues;
@@ -126,7 +126,7 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
             }
             catch (Exception ex) when (ex is FlightException or IOException)
             {
-                // One repo gh cannot read never stops the others, and its last count stays as it was.
+                // One repo gh cannot read never stops the others; unless its issues are off, its last count stays as it was.
                 await Error.WriteLineAsync($"follow-up sweep: {repo} not read: {ex.Message}");
                 if (ex.Message.Contains("has disabled issues", StringComparison.OrdinalIgnoreCase))
                 {
@@ -164,7 +164,7 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
         state.PutFollowUps(row);
         return row;
 
-        // A repo not read this sweep keeps the count it had.
+        // A repo whose read failed for another reason this sweep keeps the count it had.
         void KeepHeld(string repo)
         {
             if (state.FollowUps()?.Repos.FirstOrDefault(r => string.Equals(r.Repo, repo, StringComparison.OrdinalIgnoreCase)) is { } held)
