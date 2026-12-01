@@ -170,6 +170,8 @@ public partial class ClaudeCliDelivery(IClaudeAgents agents, string relayFolder,
         if (await FindAsync(r => r.SessionId == request.SessionId && r.Pid is not null, cancellationToken) is { Pid: int pid })
         {
             await StopAsync(request.SessionId, cancellationToken);
+            // In the node this runs only when a pid shows up between SessionMessenger's own wait on the listed process (NodeApp.Messenger sets WaitGone,
+            // so a live pid it saw is waited on there before the delivery) and this listing; a messenger with no WaitGone reaches it for every live pid.
             // The listing no longer shows the pid, but the process may still be exiting: a resume now would start a copy on the person's defaults.
             if (!await WaitExit(pid, StopWait, cancellationToken))
             {

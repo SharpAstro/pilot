@@ -402,6 +402,11 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         var captured = CaptureWatchers(row);
         try
         {
+            // The process just before the stop, kept for a resume that follows soon: the row ends and the listing drops the pid while that process still exits.
+            if (WaitGone is not null && !(Streams?.Invoke() is { } own && own.Handles(row)) && await tracker.PidNowAsync(row, cancellationToken) is { } before)
+            {
+                _stoppedPids[row.Id] = (before, DateTimeOffset.UtcNow);
+            }
             if (Streams?.Invoke() is { } streams && streams.Handles(row))
             {
                 // The node's own process: ended directly, not by claude stop, which knows no such job. The ledger first, as below: the row the
@@ -680,7 +685,16 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
                     if (resumedAs is null)
                     {
                         // The old process outlived its stop (#1206): a resume would run a second copy beside it, so the words go to the one running.
-                        var liveRoute = await delivery.RelayAsync(new RelayRequest(row.Name, row.Kind, text, ClaudeCliDelivery.RelayFrom(command.Who), ReplyTo(rows, row, command.Who), row.SessionId, DirectOnly: true), cancellationToken);
+                        string liveRoute;
+                        try
+                        {
+                            liveRoute = await delivery.RelayAsync(new RelayRequest(row.Name, row.Kind, text, ClaudeCliDelivery.RelayFrom(command.Who), ReplyTo(rows, row, command.Who), row.SessionId, DirectOnly: true), cancellationToken);
+                        }
+                        catch (SessionDeliveryException ex)
+                        {
+                            // Stopped and still exiting, so no live endpoint takes the words: say so, rather than a bare relay error that hides why the session sits stopped.
+                            throw new SessionDeliveryException($"{row.Name} was stopped and its process was still exiting after {GoneWait.TotalSeconds:0} s, so it was not resumed, and it has no live endpoint for the words ({ex.Message}). Say it again: the session resumes once the process is gone.");
+                        }
                         parts.Deliver = step.Elapsed;
                         Remember(deliveredKey, SayWays.Relayed, null, liveRoute, command, text, began);
                         return (SayWays.Relayed, null, liveRoute, false);
@@ -817,6 +831,11 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
     private static bool HasLiveNamesakes(SessionRow row, SessionRow[] rows) => LiveNamesakes(row, rows).Count > 0;
 
     /// <summary>How long a stopped session's process is given to end before a resume is refused (#1206); a test shortens it.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Pid, DateTimeOffset At)> _stoppedPids = new(StringComparer.Ordinal);
+
+    /// <summary>How long the pid of a process this node stopped is remembered for a resume.</summary>
+    private static readonly TimeSpan StoppedPidMemory = TimeSpan.FromMinutes(2);
+
     public TimeSpan GoneWait { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>
@@ -946,6 +965,11 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         using (tracker.BeginResume(row))
         {
             int? stoppedPid = null;
+            // A stop this node made a moment ago (a session end, which leaves the row ended) left a process that may still be exiting.
+            if (row.State != SessionState.Idle && _stoppedPids.TryRemove(row.Id, out var earlier) && DateTimeOffset.UtcNow - earlier.At < StoppedPidMemory)
+            {
+                stoppedPid = earlier.Pid;
+            }
             if (row.State == SessionState.Idle)
             {
                 // The process the session has just before its stop: claude stop returns, and the listing drops the pid, while that process
@@ -964,7 +988,11 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
                 var nowPid = await tracker.PidNowAsync(row, cancellationToken);
                 foreach (var pid in new[] { nowPid, stoppedPid }.OfType<int>().Distinct())
                 {
-                    if (!await waitGone(pid, GoneWait, cancellationToken))
+                    var exitClock = Stopwatch.StartNew();
+                    var exited = await waitGone(pid, GoneWait, cancellationToken);
+                    // The stop-to-exit time is logged (kind "stop-exit", outside the status rows) so GoneWait can be judged from real numbers.
+                    Timings?.Record("stop-exit", exitClock.Elapsed, $"target={row.Id} pid={pid} exited={exited}");
+                    if (!exited)
                     {
                         await log.WriteLineAsync($"{row.Name} ({row.Id}): process {pid} still runs after its stop; not resumed, the words go to it");
                         await log.FlushAsync(CancellationToken.None);

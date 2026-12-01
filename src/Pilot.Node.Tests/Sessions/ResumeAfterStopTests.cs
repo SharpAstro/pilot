@@ -91,7 +91,7 @@ public sealed class ResumeAfterStopTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task TheDeliverysOwnStopBeforeAResumeWaitsForTheStoppedProcess(bool gone)
+    public async Task TheDeliverysOwnStopBeforeAResumeWaitsForTheStoppedProcess_ForAPidThatAppearsAfterTheMessengersCheck(bool gone)
     {
         var agents = new FakeClaudeAgents
         {
@@ -117,6 +117,60 @@ public sealed class ResumeAfterStopTests : IDisposable
         }
         delivery.Stops.ShouldBe(1);
         seen.ShouldBe([4242]);
+    }
+
+    private async Task<List<int>> SayWithListingsAsync(int idlePid, int? pidAtResume, Func<int, bool> gone)
+    {
+        var row = await IdleAsync(idlePid);
+        _delivery.ListingAfterStop = AgentRows.List(AgentRows.Background(AgentRows.SessionB, Start.Name, "working", pid: pidAtResume, cwd: Cwd, startedAt: Recent));
+        var seen = new List<int>();
+        var messenger = new SessionMessenger(_state, _tracker, _delivery, TextWriter.Synchronized(new StringWriter()), _book)
+        {
+            WaitGone = (pid, _, _) => { seen.Add(pid); return Task.FromResult(gone(pid)); },
+            GoneWait = TimeSpan.FromMilliseconds(300),
+        };
+        (await messenger.SayAsync(Say(row), Ct)).Ok.ShouldBeTrue();
+        return seen;
+    }
+
+    [Fact]
+    public async Task ADifferentPidAfterTheStopIsWaitedOnToo_AndTheOneBeforeItStillRefuses()
+    {
+        var seen = await SayWithListingsAsync(4242, 5151, pid => pid != 4242);
+        // 5151 is waited on first and passes; 4242, the one the session had before its stop, then refuses.
+        seen.ShouldBe([5151, 4242]);
+        _delivery.Resumes.ShouldBeEmpty();
+        _delivery.Relays.ShouldHaveSingleItem().DirectOnly.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task TheSamePidOnBothSidesOfTheStopIsWaitedOnOnce()
+    {
+        var seen = await SayWithListingsAsync(4242, 4242, _ => true);
+        seen.ShouldBe([4242]);
+        _delivery.Resumes.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task ASayRightAfterTheNodeEndedTheSessionWaitsForTheProcessThatEndHadStopped()
+    {
+        var row = await IdleAsync(4242);
+        _delivery.ListingAfterStop = AgentRows.List(AgentRows.Background(AgentRows.SessionB, Start.Name, "done", cwd: Cwd, startedAt: Recent));
+        var seen = new List<int>();
+        var messenger = new SessionMessenger(_state, _tracker, _delivery, TextWriter.Synchronized(new StringWriter()), _book)
+        {
+            WaitGone = (pid, _, _) => { seen.Add(pid); return Task.FromResult(true); },
+            GoneWait = TimeSpan.FromMilliseconds(300),
+        };
+        var end = new CommandRequest { Verb = Verbs.EndSession, Target = Verbs.SessionTarget(row.Id), Args = ["done with it"], Who = "node" };
+        (await messenger.EndAsync(end, Ct)).Ok.ShouldBeTrue();
+        await _tracker.PollAsync(Ct);
+        _state.Sessions().Single().State.ShouldBe(SessionState.Ended);
+
+        (await messenger.SayAsync(Say(row), Ct)).Ok.ShouldBeTrue();
+
+        seen.ShouldBe([4242], "the ended row's listing has no pid, so the one the end stopped is the one waited on");
+        _delivery.Resumes.ShouldHaveSingleItem();
     }
 
     /// <summary>A delivery whose <c>claude stop</c> succeeds and drops the pid from the listing at once, and whose resume wakes the session in place.</summary>
