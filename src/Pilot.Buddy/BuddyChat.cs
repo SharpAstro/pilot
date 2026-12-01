@@ -86,7 +86,11 @@ public sealed class BuddyChat(IBuddyNode node, IGuiHandOff gui, Func<string?> di
     /// <summary>True while the watchtower is working on its turn.</summary>
     public bool Working => _page?.Working ?? false;
 
-    /// <summary>The words of the answer to what was said, as far as they have come (the turn's partial words, else its finished ones); null before any.</summary>
+    /// <summary>
+    /// The words of the answer to what was said, as far as they have come (the turn's partial words, else its finished ones); null before any. Separate
+    /// replies are separate Markdown paragraphs, a blank line apart: a single newline would make them one paragraph, and the second a lazy continuation of a
+    /// list item ending the first.
+    /// </summary>
     public string? Answer
     {
         get
@@ -100,7 +104,7 @@ public sealed class BuddyChat(IBuddyNode node, IGuiHandOff gui, Func<string?> di
             {
                 said.Add(partial);
             }
-            return said.Count == 0 ? null : string.Join("\n", said);
+            return said.Count == 0 ? null : string.Join("\n\n", said);
         }
     }
 

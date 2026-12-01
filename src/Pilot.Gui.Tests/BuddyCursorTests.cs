@@ -248,6 +248,26 @@ public sealed class BuddyCursorTests
     }
 
     [Fact]
+    public void ANewLayoutUnderAStillPointerWorksItsCursorOutAgain()
+    {
+        var rig = new Rig();
+        rig.OpenChat();
+        var whatsGoing = rig.Card<ChatCard>().Hits.Single(h => h.Id == "whatsgoing");
+        var at = rig.Inside(whatsGoing);
+        rig.Over(whatsGoing).ShouldBe(BuddyCursor.Hand);
+
+        // A typed letter hides "What's going on?"; the card is anchored over the cat, so it shrinks from the top and the input slides down under the pointer.
+        rig.Desk.TextTyped("x");
+        var layout = rig.Draw();
+        var input = rig.Card<ChatCard>().Hits.Single(h => h.Id == "input");
+        rig.Card<ChatCard>().Hits.ShouldNotContain(h => h.Id == "whatsgoing");
+        at.X.ShouldBeInRange(layout.CardX + input.X, layout.CardX + input.X + input.Width, "the sample needs the input under the still pointer");
+        at.Y.ShouldBeInRange(layout.CardY + input.Y, layout.CardY + input.Y + input.Height);
+
+        rig.Desk.Cursor.ShouldBe(BuddyCursor.IBeam, "the pointer did not move, but what is under it did");
+    }
+
+    [Fact]
     public void ClosingTheCardResetsTheCursorToTheArrow()
     {
         var rig = new Rig();

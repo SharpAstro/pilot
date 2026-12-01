@@ -196,11 +196,20 @@ public sealed class BuddyDesk(
     // The first answer line the person scrolled to (from the top, so text arriving below leaves the lines on screen where they are); null follows the newest.
     private int? _scrollTop;
 
-    // Fractional lines a touchpad's small wheel deltas have added up to but not yet moved.
+    // Fractional lines a touchpad's small wheel deltas have added up to but not yet moved, within one gesture (see WheelPause).
     private float _wheelRemainder;
+
+    // When the last wheel event came, on the desk's clock (its monotonic timestamp); null before any.
+    private long? _lastWheel;
 
     /// <summary>How many lines one wheel notch moves the answer.</summary>
     public const int WheelLines = 3;
+
+    /// <summary>
+    /// A pause between wheel events this long ends a gesture: the next starts with no fraction left over, as does one turning the other way or one after the
+    /// pointer left the answer area, so a leftover never shifts where a new gesture starts.
+    /// </summary>
+    public static readonly TimeSpan WheelPause = TimeSpan.FromMilliseconds(300);
 
     /// <summary>The peek row's hit id (<c>row:N</c>) under the pointer, or null: it gets the highlight, the hand cursor and, when cut, its whole text.</summary>
     public string? HoveredHit { get; private set; }
@@ -290,6 +299,11 @@ public sealed class BuddyDesk(
             return;
         }
         _pointerAt = (x, y);
+        if (OverAnswer(x, y) is null)
+        {
+            // Off the answer the gesture is over: a fraction left from it does not carry into the next.
+            _wheelRemainder = 0;
+        }
         TrackRow(TargetAt(x, y));
         Cursor = CursorFor(TargetAt(x, y));
         var over = TargetAt(x, y).Kind is TargetKind.Cat or TargetKind.Zzz or TargetKind.Cushion or TargetKind.Badge || OnHoverList(x, y);
@@ -324,16 +338,22 @@ public sealed class BuddyDesk(
     /// </summary>
     public void Wheel(float dy, float x, float y)
     {
-        if (Card != DeskCard.Chat || Geometry is not { Card: { } box } geometry || geometry.Layout.Card is not ChatCard card
-            || card.AnswerArea is not { } area || card.FollowTop == 0 || dy == 0)
+        if (OverAnswer(x, y) is not { } card)
+        {
+            _wheelRemainder = 0;
+            return;
+        }
+        if (card.FollowTop == 0 || dy == 0)
         {
             return;
         }
-        var s = geometry.Layout.Scale;
-        if (x < box.X + area.X * s || x >= box.X + (area.X + area.W) * s || y < box.Y + area.Y * s || y >= box.Y + (area.Y + area.H) * s)
+        // A new gesture (after a pause, or turning the other way) starts from a whole line, not from what the last one left over.
+        var now = time.GetTimestamp();
+        if ((_lastWheel is { } last && time.GetElapsedTime(last, now) >= WheelPause) || MathF.Sign(dy) != MathF.Sign(_wheelRemainder))
         {
-            return;
+            _wheelRemainder = 0;
         }
+        _lastWheel = now;
         // Start from the desk's own position, not the drawn card's: several wheel events can arrive before one draw.
         var total = _wheelRemainder + dy * WheelLines;
         // A small epsilon keeps ten 0.1 deltas from adding up to 2.9999998 and waiting for one more.
@@ -352,10 +372,29 @@ public sealed class BuddyDesk(
         }
     }
 
+    // The chat card when the pointer at (x, y), in window pixels, is over its answer area, else null.
+    private ChatCard? OverAnswer(float x, float y)
+    {
+        if (Card != DeskCard.Chat || Geometry is not { Card: { } box } geometry || geometry.Layout.Card is not ChatCard card || card.AnswerArea is not { } area)
+        {
+            return null;
+        }
+        var s = geometry.Layout.Scale;
+        return x < box.X + area.X * s || x >= box.X + (area.X + area.W) * s || y < box.Y + area.Y * s || y >= box.Y + (area.Y + area.H) * s ? null : card;
+    }
+
+    // Pins the answer to its newest text again (a card opened, a question sent), with no wheel fraction left from before.
+    private void Follow()
+    {
+        _scrollTop = null;
+        _wheelRemainder = 0;
+    }
+
     /// <summary>The pointer left the window.</summary>
     public void PointerLeft()
     {
         _pointerAt = null;
+        _wheelRemainder = 0;
         TrackRow(default);
         Cursor = BuddyCursor.Arrow;
         SetHover(false);
@@ -460,7 +499,7 @@ public sealed class BuddyDesk(
         // The window's text input follows the chat only: asked when the chat opens or closes, not on a switch between the other cards.
         var chatChanged = (card == DeskCard.Chat) != (Card == DeskCard.Chat);
         Card = card;
-        _scrollTop = null;
+        Follow();
         HoveredHit = null;
         Cursor = BuddyCursor.Arrow;
         _inputFocus = card == DeskCard.Chat;
@@ -557,7 +596,7 @@ public sealed class BuddyDesk(
         }
         else if (id == "whatsgoing")
         {
-            _scrollTop = null;
+            Follow();
             _ = RunAsync(ct => chat.AskWhatsGoingOnAsync(ct));
         }
         else if (id.StartsWith("choice:", StringComparison.Ordinal) && int.TryParse(id.AsSpan(7), out var i) && chat.PendingAsk is { } ask && i >= 0 && i < ask.Choices.Count)
@@ -607,7 +646,7 @@ public sealed class BuddyDesk(
     {
         if (Card == DeskCard.Chat && _inputFocus)
         {
-            _scrollTop = null;
+            Follow();
             _ = RunAsync(ct => chat.EnterAsync(ct));
         }
     }

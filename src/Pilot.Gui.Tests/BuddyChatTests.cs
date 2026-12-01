@@ -111,6 +111,24 @@ public sealed class BuddyChatTests
     }
 
     [Fact]
+    public async Task SeparateRepliesAreSeparateParagraphsSoAListEndingOneDoesNotTakeInTheNext()
+    {
+        var node = new FakeNode();
+        var chat = new BuddyChat(node, new FakeGui(), () => null);
+        chat.Type("status?");
+        await chat.EnterAsync(CancellationToken.None);
+        node.Page = new ChatPage
+        {
+            Entries = [Said(0, TranscriptKind.User, "status?"), Said(1, TranscriptKind.Assistant, "Two flights:\n- PIL1\n- PIL2"), Said(2, TranscriptKind.Assistant, "Both are green.")],
+            Total = 3, Working = true, Partial = "One more thing",
+        };
+        await chat.RefreshAsync(CancellationToken.None);
+
+        // A blank line between replies: a single newline would make the second reply a lazy continuation of the bullet "PIL2".
+        chat.Answer.ShouldBe("Two flights:\n- PIL1\n- PIL2\n\nBoth are green.\n\nOne more thing");
+    }
+
+    [Fact]
     public async Task ALongAnswerIsKeptWholeAndSaysMoreInTheGuiWithALinkThatHandsOffToIt()
     {
         var node = new FakeNode();
@@ -233,7 +251,8 @@ public sealed class BuddyChatTests
         {
             Node = new FakeNode();
             Chat = new BuddyChat(Node, new FakeGui(), () => null);
-            var clock = TimeProvider.System;
+            Clock = new FakeClock();
+            var clock = Clock;
             Model = new BuddyModel(clock);
             var feed = new BuddyFeed(Model, clock, () => new BuddySettings());
             Desk = new BuddyDesk(Model, feed, Chat, new FakeGui(), new FakeWindow(), () => new BuddySettings(), _ => { }, clock, TimeZoneInfo.Utc, new object(), () => { });
@@ -248,6 +267,9 @@ public sealed class BuddyChatTests
         }
 
         public FakeNode Node { get; }
+
+        /// <summary>The desk's clock, moved by hand: a pause between wheel events is a step of it, never a wait.</summary>
+        public FakeClock Clock { get; }
 
         public BuddyChat Chat { get; }
 
@@ -294,6 +316,15 @@ public sealed class BuddyChatTests
         }
 
         public string[] Shown() => [.. Card.Lines.Where(l => l.Text.StartsWith("line ", StringComparison.Ordinal)).Select(l => l.Text)];
+
+        // The pointer moves off the answer area (onto the cat) and back over it.
+        public void PointerOffAndBack()
+        {
+            var layout = Desk.Geometry!.Layout;
+            var area = Card.AnswerArea!.Value;
+            Desk.PointerMoved(layout.CatX + 5, layout.CatY + 5);
+            Desk.PointerMoved(layout.CardX + (area.X + 10) * layout.Scale, layout.CardY + (area.Y + 10) * layout.Scale);
+        }
     }
 
     [Fact]
@@ -328,6 +359,47 @@ public sealed class BuddyChatTests
         var before = rig.Card.TopRow;
         rig.WheelBatch(10, 0.1f);
         rig.Card.TopRow.ShouldBe(before - 3);
+    }
+
+    [Fact]
+    public void AFractionLeftFromOneGestureDoesNotCarryIntoTheNextAfterAPause()
+    {
+        var rig = new ScrollRig(40);
+        var before = rig.Card.TopRow;
+        rig.Wheel(0.5f);
+        rig.Card.TopRow.ShouldBe(before - 1, "1.5 lines move one, half a line is left");
+        rig.Clock.Advance(BuddyDesk.WheelPause);
+        rig.Wheel(0.5f);
+        rig.Card.TopRow.ShouldBe(before - 2, "the new gesture starts from a whole line: 1.5 lines move one again, not two");
+
+        var steady = new ScrollRig(40);
+        var start = steady.Card.TopRow;
+        steady.Wheel(0.5f);
+        steady.Clock.Advance(BuddyDesk.WheelPause / 10);
+        steady.Wheel(0.5f);
+        steady.Card.TopRow.ShouldBe(start - 3, "within one gesture the halves add up");
+    }
+
+    [Fact]
+    public void ASmallTurnDownAtTheBottomDoesNotShortenTheNextTurnUp()
+    {
+        var rig = new ScrollRig(40);
+        var bottom = rig.Card.TopRow;
+        rig.Wheel(-0.2f);
+        rig.Card.TopRow.ShouldBe(bottom, "nothing below the bottom");
+        rig.Wheel(1);
+        rig.Card.TopRow.ShouldBe(bottom - BuddyDesk.WheelLines, "a turn the other way starts from a whole line");
+    }
+
+    [Fact]
+    public void LeavingTheAnswerAreaDropsTheFractionLeftOver()
+    {
+        var rig = new ScrollRig(40);
+        var before = rig.Card.TopRow;
+        rig.Wheel(0.5f);
+        rig.PointerOffAndBack();
+        rig.Wheel(0.5f);
+        rig.Card.TopRow.ShouldBe(before - 2);
     }
 
     [Fact]

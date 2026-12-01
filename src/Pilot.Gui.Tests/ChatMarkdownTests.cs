@@ -177,6 +177,75 @@ public sealed class ChatMarkdownTests
         broken.Lines.Select(l => l.Y).Distinct().Count().ShouldBe(2);
     }
 
+    // How far apart two paragraphs' lines are: a line and the paragraph gap.
+    private static float ParagraphStep()
+    {
+        var ys = Lay("first\n\nsecond").Lines.Select(l => l.Y).ToList();
+        return ys[1] - ys[0];
+    }
+
+    [Fact]
+    public void TwoRepliesAreTwoParagraphsWithTheParagraphGapBetween()
+    {
+        // BuddyChat.Answer joins the watchtower's replies with a blank line.
+        var md = Lay("Three flights are flying.\n\nOne waits on you.");
+
+        md.Lines.Select(l => l.Text).ShouldBe(["Three flights are flying.", "One waits on you."]);
+        (md.Lines[1].Y - md.Lines[0].Y).ShouldBe(ParagraphStep(), 0.01f);
+        (md.Lines[1].Y - md.Lines[0].Y).ShouldBeGreaterThan(md.Lines[0].Height, "a gap, not only a line break");
+    }
+
+    [Fact]
+    public void AListEndingTheFirstReplyDoesNotSwallowTheSecond()
+    {
+        var md = Lay("- one\n- two\n\nThe second reply.");
+
+        md.Items.Count(i => i.Tone == CardTone.Muted).ShouldBe(2, "two bullets, the reply is no third item");
+        var two = md.Lines.Single(l => l.Text == "two");
+        var reply = md.Lines.Single(l => l.Text == "The second reply.");
+        reply.X.ShouldBe(12, 0.01f, "the reply starts at the left edge, not under the list's hanging indent");
+        two.X.ShouldBeGreaterThan(reply.X);
+        (reply.Y - two.Y).ShouldBe(ParagraphStep(), 0.01f, "a paragraph gap below the list");
+        Overlaps(md.Lines).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ATableRowHasABarBetweenItsCellsOnlyAndAnEmptyFirstCellKeepsItsBar()
+    {
+        var md = Lay("| a | b |\n|---|---|\n| | d |");
+
+        var rows = md.Lines.GroupBy(l => l.Y).OrderBy(g => g.Key).Select(g => g.OrderBy(l => l.X).Select(l => l.Text).ToArray()).ToList();
+        rows.Count.ShouldBe(2);
+        rows[0].ShouldBe(["a", "|", "b"], "no bar after the last cell");
+        rows[1].ShouldBe(["|", "d"], "the empty first cell keeps its bar before d");
+        Overlaps(md.Lines).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AFencesFirstLineSitsAParagraphGapBelowTheTextAboveAndItsOtherLinesAreTight()
+    {
+        var md = Lay("intro\n\n```\nline one\nline two\n```");
+
+        var ys = md.Lines.Select(l => l.Y).ToList();
+        md.Lines.Select(l => l.Text).ShouldBe(["intro", "line one", "line two"]);
+        (ys[1] - ys[0]).ShouldBe(ParagraphStep(), 0.01f, "the fence is apart from the text as a paragraph is");
+        (ys[2] - ys[1]).ShouldBeLessThan(ParagraphStep(), "the fence's own lines are tight");
+        Overlaps(md.Lines).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AVeryLongCodeLineWrapsIntoPiecesThatEachFitAndLoseNothing()
+    {
+        // Minified JSON, far wider than the card: each piece is measured only as far as the room reaches.
+        var json = "{" + string.Join(",", Enumerable.Range(0, 300).Select(i => $"\"key{i}\":\"value-{i}\"")) + "}";
+        var md = Lay("```\n" + json + "\n```", Room, int.MaxValue);
+
+        md.Lines.Count.ShouldBeGreaterThan(50);
+        string.Concat(md.Lines.Select(l => l.Text)).ShouldBe(json);
+        md.Lines.ShouldAllBe(l => Measure(l.Text) <= Room + 0.5f);
+        md.Truncated.ShouldBeFalse();
+    }
+
     [Fact]
     public void AnAnswerPastTheLinesEndsInAnEllipsisAndSaysSo()
     {

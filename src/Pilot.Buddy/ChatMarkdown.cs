@@ -141,16 +141,14 @@ public static class ChatMarkdown
         const string Separators = " /\\-_.,:;=|";
         while (rest.Length > 0)
         {
-            if (measure(rest) <= room)
+            var fit = Fitting(measure, rest, room);
+            if (fit == rest.Length)
             {
                 result.Add(rest);
                 break;
             }
-            var cut = 1;
-            while (cut < rest.Length && measure(rest[..(cut + 1)]) <= room)
-            {
-                cut++;
-            }
+            // At least one character a piece, so a room narrower than one still moves on.
+            var cut = Math.Max(fit, 1);
             var at = cut;
             for (var i = cut - 1; i > 0; i--)
             {
@@ -168,6 +166,34 @@ public static class ChatMarkdown
             result.Add(string.Empty);
         }
         return result;
+    }
+
+    // The length of the longest start of `text` no wider than `room`: doubled until it is too wide, then halved down to the edge. The card lays the answer out
+    // on every draw, so a very long code line (minified JSON) is measured only about as far as the room reaches, never whole once a piece.
+    private static int Fitting(Func<string, float> measure, string text, float room)
+    {
+        var fits = 0;
+        var probe = 1;
+        while (probe <= text.Length && measure(text[..probe]) <= room)
+        {
+            fits = probe;
+            probe *= 2;
+        }
+        // `fits` is known to fit and `over` not to (a length past the end counts as not fitting).
+        var over = Math.Min(probe, text.Length + 1);
+        while (over - fits > 1)
+        {
+            var mid = fits + (over - fits) / 2;
+            if (measure(text[..mid]) <= room)
+            {
+                fits = mid;
+            }
+            else
+            {
+                over = mid;
+            }
+        }
+        return fits;
     }
 
     private static void Blocks<TSurface>(Pen<TSurface> pen, IReadOnlyList<MdBlock> blocks, float indent, float size, List<string> links, List<Flow> flows, string? marker = null, float markerX = 0, float firstGap = ParagraphGap)
@@ -201,17 +227,21 @@ public static class ChatMarkdown
                     rows.AddRange(table.Rows.Select(r => (r, false)));
                     foreach (var (cells, head) in rows)
                     {
-                        // A table is no card's business: its cells go on one line, apart by bars.
+                        // A table is no card's business: its cells go on one line, apart by bars. A bar goes between every two cells, an empty cell
+                        // included, so "| | b |" keeps its bar before b and "| a | b |" ends in b, not a bar; a row of only empty cells shows nothing.
                         var tokens = new List<Token>();
-                        foreach (var cell in cells)
+                        var filled = false;
+                        for (var c = 0; c < cells.Count; c++)
                         {
-                            if (tokens.Count > 0)
+                            if (c > 0)
                             {
                                 tokens.Add(new Token("|", CardTone.Muted, -1, false, false));
                             }
-                            tokens.AddRange(Inline(cell, head ? CardTone.Header : CardTone.Body, -1, links));
+                            var words = Inline(cells[c], head ? CardTone.Header : CardTone.Body, -1, links);
+                            filled |= words.Count > 0;
+                            tokens.AddRange(words);
                         }
-                        flows.Add(new Flow(tokens, indent, null, 0, 1));
+                        flows.Add(new Flow(filled ? tokens : [], indent, null, 0, 1));
                     }
                     break;
                 case MdMathBlock math:
