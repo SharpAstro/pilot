@@ -413,7 +413,8 @@ public sealed partial class PrReviews
                 failed.Add($"git log failed in it: {ahead.Why}");
             }
             var unread = failed.Count > 0 ? string.Join("; ", failed) : null;
-            string[] files = status.Ok ? status.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
+            // Not trimmed: a line's leading space is its first status letter (Planes.PorcelainPath).
+            string[] files = status.Ok ? status.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries) : [];
             string[] commits = ahead.Ok ? ahead.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
             var parts = new List<string>();
             if (commits.Length > 0)
@@ -422,7 +423,7 @@ public sealed partial class PrReviews
             }
             if (files.Length > 0)
             {
-                parts.Add($"{files.Length} file{(files.Length == 1 ? "" : "s")} not committed ({string.Join(", ", files.Take(5).Select(f => f.Length > 3 ? f[3..] : f))}{(files.Length > 5 ? ", ..." : "")})");
+                parts.Add($"{files.Length} file{(files.Length == 1 ? "" : "s")} not committed ({string.Join(", ", files.Take(5).Select(Planes.PorcelainPath))}{(files.Length > 5 ? ", ..." : "")})");
             }
             return (parts.Count > 0 ? new WorkPast(string.Join(", and ", parts), commits.Length, files.Length) : null, unread);
         }

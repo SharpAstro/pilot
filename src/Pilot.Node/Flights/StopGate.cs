@@ -86,7 +86,7 @@ public sealed class StopGate(NodeState state, Planes planes)
             if (files.Count > 0 && files.All(l => l.StartsWith("??", StringComparison.Ordinal)))
             {
                 // Paths from the plane's root, so a name that exists in two folders is not ambiguous.
-                var named = string.Join(", ", files.Select(RelativePath).Distinct(StringComparer.Ordinal));
+                var named = string.Join(", ", files.Select(Planes.PorcelainPath).Distinct(StringComparer.Ordinal));
                 choices.Add(new CardChoice { Label = "Tell it to delete them", Verb = Verbs.Say, Target = Verbs.SessionTarget(sessionId),
                     Args = [$"Delete these untracked files from {flight.Worktree}: {named}. Then check git status is clean, and say so in your report."] });
             }
@@ -196,12 +196,7 @@ public sealed class StopGate(NodeState state, Planes planes)
     internal static string Summary(string code, IReadOnlyList<string> porcelain)
     {
         // Names only, never a path: a path of three folders would read as a log line and the summary would be thrown away.
-        // A porcelain line is two status letters, a space, then the path (a rename "old -> new": the new one).
-        var names = porcelain
-            .Select(l => l.Length > 3 ? l[3..] : l)
-            .Select(p => p.Contains(" -> ", StringComparison.Ordinal) ? p[(p.LastIndexOf(" -> ", StringComparison.Ordinal) + 4)..] : p)
-            .Select(p => Path.GetFileName(p.Trim().Trim('"').TrimEnd('/', '\\')))
-            .Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+        var names = porcelain.Select(Name).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).ToList();
         var count = porcelain.Count;
         var which = count == 1 && names.Count == 1
             ? $"{names[0]}"
@@ -209,14 +204,7 @@ public sealed class StopGate(NodeState state, Planes planes)
         return $"The worker of {code} was told once to commit or delete {which} and stopped again with {(count == 1 ? "it" : "them")} still there. It can be told once more; the files stay in the plane until they are committed or deleted.";
     }
 
-    private static string RelativePath(string porcelain)
-    {
-        var p = porcelain.Length > 3 ? porcelain[3..] : porcelain;
-        if (p.Contains(" -> ", StringComparison.Ordinal)) p = p[(p.LastIndexOf(" -> ", StringComparison.Ordinal) + 4)..];
-        return p.Trim().Trim('"').TrimEnd('/', '\\');
-    }
-
-    private static string Name(string porcelain) => Path.GetFileName(RelativePath(porcelain));
+    private static string Name(string porcelain) => Path.GetFileName(Planes.PorcelainPath(porcelain));
 
     /// <summary>Whether a file name (not its path) looks like scratch: *Scratch*, Zz* or Tmp*, any case.</summary>
     internal static bool IsLikelyScratch(string name) =>

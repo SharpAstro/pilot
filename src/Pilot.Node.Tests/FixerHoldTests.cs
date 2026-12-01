@@ -241,6 +241,8 @@ public sealed class FixerHoldTests : PrFixTestsBase
         _github.Login = "ada";
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
         File.WriteAllText(Path.Combine(FixWorktree, "half.txt"), "not committed\n");
+        // A tracked file changed only in the worktree: git prints " M README.md", whose leading space is a status column (pilot #1567).
+        File.WriteAllText(Path.Combine(FixWorktree, "README.md"), "changed\n");
         PassedWithNoFixerOnTheRow();
         GreenAndQueueing(Row.Head);
 
@@ -250,7 +252,7 @@ public sealed class FixerHoldTests : PrFixTestsBase
         _github.Merged.ShouldBeEmpty();
         var card = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixerWorkHeldKind).ShouldHaveSingleItem();
         card.Detail.ShouldNotBeNull().ShouldContain(FixWorktree);
-        card.Detail.ShouldContain("1 file not committed (half.txt)");
+        card.Detail.ShouldContain("2 files not committed (README.md, half.txt)");
         card.Choices.Select(c => (c.Label, c.Verb)).ShouldBe([(PrReviews.KeepPatchLabel, Verbs.KeepFixPatch)]);
         File.Exists(Path.Combine(FixWorktree, "half.txt")).ShouldBeTrue();
     }

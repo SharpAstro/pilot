@@ -739,6 +739,18 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>Issue numbers GitHub says are closed (#753).</summary>
     public HashSet<int> IssuesClosedOnGitHub { get; } = [];
 
+    /// <summary>What GitHub says of an issue's closing, by number (#1442); a number not here answers null, as a read GitHub would not answer.</summary>
+    public ConcurrentDictionary<int, IssueClosure> IssueClosures { get; } = new();
+
+    /// <summary>How many times <see cref="IssueClosureAsync"/> was asked, to hold the sweep to reading only what it needs.</summary>
+    public int IssueClosureReads;
+
+    public Task<IssueClosure?> IssueClosureAsync(string repoPath, int number, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref IssueClosureReads);
+        return Task.FromResult(IssueClosures.TryGetValue(number, out var closure) ? closure : null);
+    }
+
     /// <summary>The merged PRs each repo folder path lists (null answers as a gh that could not say), and how many times they were asked for.</summary>
     public ConcurrentDictionary<string, MergedPullRequest[]?> MergedPrs { get; } = new(StringComparer.OrdinalIgnoreCase);
 

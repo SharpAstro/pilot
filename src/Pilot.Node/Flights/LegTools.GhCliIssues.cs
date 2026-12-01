@@ -180,6 +180,41 @@ public sealed partial class GhCli
         return doc.RootElement.TryGetProperty("state", out var state) && state.GetString() is { } text ? string.Equals(text, "CLOSED", StringComparison.OrdinalIgnoreCase) : null;
     }
 
+    public async Task<IssueClosure?> IssueClosureAsync(string repoPath, int number, CancellationToken cancellationToken)
+    {
+        var (exit, output, _) = await RunAsync(["issue", "view", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--json", "state,stateReason,closedByPullRequestsReferences"], repoPath, cancellationToken);
+        return exit == 0 ? ParseIssueClosure(output) : null;
+    }
+
+    /// <summary>
+    /// <c>gh issue view --json state,stateReason,closedByPullRequestsReferences</c>'s answer; null when it has no state. A closing PR without its
+    /// repository or number is left out.
+    /// </summary>
+    internal static IssueClosure? ParseIssueClosure(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (!root.TryGetProperty("state", out var state) || state.GetString() is not { } text)
+        {
+            return null;
+        }
+        var reason = root.TryGetProperty("stateReason", out var why) && why.ValueKind == JsonValueKind.String && why.GetString() is { Length: > 0 } said ? said : null;
+        var closers = new List<IssueCloser>();
+        if (root.TryGetProperty("closedByPullRequestsReferences", out var prs) && prs.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var pr in prs.EnumerateArray())
+            {
+                if (pr.TryGetProperty("number", out var n) && n.TryGetInt32(out var prNumber)
+                    && pr.TryGetProperty("repository", out var repo) && repo.TryGetProperty("name", out var name) && name.GetString() is { } repoName
+                    && repo.TryGetProperty("owner", out var owner) && owner.TryGetProperty("login", out var login) && login.GetString() is { } ownerName)
+                {
+                    closers.Add(new IssueCloser(ownerName, repoName, prNumber));
+                }
+            }
+        }
+        return new IssueClosure(string.Equals(text, "CLOSED", StringComparison.OrdinalIgnoreCase), reason, closers);
+    }
+
     public async Task SetPilotLabelAsync(string repoPath, int number, string label, CancellationToken cancellationToken)
     {
         var (color, description) = PilotMarks.LabelStyle(label);
