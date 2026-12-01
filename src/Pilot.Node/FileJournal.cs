@@ -363,7 +363,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
             }
             file.Flush(flushToDisk: true);
         }
-        File.Move(temp, RecordPath, overwrite: true);
+        AtomicFile.Replace(temp, RecordPath);
     }
 
     /// <remarks>
@@ -542,7 +542,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
             file.Flush(flushToDisk: true);
         }
         BeforeSnapshotMove?.Invoke();
-        File.Move(temp, SnapshotPath, overwrite: true);
+        AtomicFile.Replace(temp, SnapshotPath);
     }
 
     /// <summary>Replaces <paramref name="path"/> with <paramref name="text"/> atomically: written beside and fsynced, then moved over.</summary>
@@ -556,7 +556,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
             file.Write(new UTF8Encoding(false).GetBytes(text));
             file.Flush(flushToDisk: true);
         }
-        File.Move(temp, path, overwrite: true);
+        AtomicFile.Replace(temp, path);
     }
 
     private void RewriteJournal(IReadOnlyList<NodeEvent> deltas)
@@ -573,7 +573,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
             }
             file.Flush(flushToDisk: true);
         }
-        File.Move(temp, JournalPath, overwrite: true);
+        AtomicFile.Replace(temp, JournalPath);
         _deltas = deltas.Count;
     }
 

@@ -87,7 +87,7 @@ public sealed class FiveHourReadingsFile(string file)
                     json.WriteEndArray();
                     json.WriteEndObject();
                 }
-                File.Move(temp, file, overwrite: true);
+                AtomicFile.Replace(temp, file);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
