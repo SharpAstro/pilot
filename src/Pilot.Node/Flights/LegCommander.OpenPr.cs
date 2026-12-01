@@ -251,6 +251,10 @@ public sealed partial class LegCommander
         var head = await git.RunAsync(["rev-parse", "HEAD"], flight.Worktree, cancellationToken);
         var at = time.GetUtcNow();
         var push = await git.RunAsync(args, flight.Worktree, cancellationToken);
+        if (push.Ok && args.Contains(flight.Branch, StringComparer.Ordinal))
+        {
+            UnpushedHeadPushed(flight);
+        }
         if (push.Ok && head.Ok && head.Output.Trim() is { Length: > 0 } pushed)
         {
             // A push of the head already on record changes nothing on origin, so the time the head first went up stays: moving it

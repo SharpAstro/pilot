@@ -15,6 +15,18 @@ public sealed partial class LegCommander
     // The plane head a card was raised for, by flight: one card per head, not one per sweep that meets it again.
     private readonly ConcurrentDictionary<string, string> _unpushedRaised = new(StringComparer.OrdinalIgnoreCase);
 
+    // The plane head and time of the last fetch of origin's copy of a flight's branch, so a sweep inside the grace does not fetch again.
+    private readonly ConcurrentDictionary<string, (string Head, DateTimeOffset At)> _unpushedFetched = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly TimeSpan UnpushedFetchGrace = TimeSpan.FromSeconds(30);
+
+    /// <summary>The node pushed the flight's branch: its unpushed-head card is closed and the next unpushed head raises a fresh one.</summary>
+    private void UnpushedHeadPushed(FlightRow flight)
+    {
+        _unpushedRaised.TryRemove(flight.Code, out _);
+        _unpushedFetched.TryRemove(flight.Code, out _);
+        state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), "pushed", UnpushedHeadKind);
+    }
+
     /// <summary>
     /// Null when the plane's HEAD is on origin's copy of the flight's branch (or the branch was never pushed, or the plane cannot be read), so a
     /// rerun or a round may go. Otherwise the words that refuse it ("the plane has N commits not pushed"), with one card of kind
@@ -28,7 +40,14 @@ public sealed partial class LegCommander
         {
             return null;
         }
-        await git.RunAsync(["fetch", "--quiet", "origin", $"+refs/heads/{flight.Branch}:refs/remotes/origin/{flight.Branch}"], flight.Worktree, cancellationToken);
+        // A sweep meets the same head again and again: the fetch is for the head and the minute, not for every call.
+        var now = time.GetUtcNow();
+        var planeHead = (await git.RunAsync(["rev-parse", "HEAD"], flight.Worktree, cancellationToken)).Output.Trim();
+        if (!_unpushedFetched.TryGetValue(flight.Code, out var fetched) || fetched.Head != planeHead || now - fetched.At >= UnpushedFetchGrace)
+        {
+            await git.RunAsync(["fetch", "--quiet", "origin", $"+refs/heads/{flight.Branch}:refs/remotes/origin/{flight.Branch}"], flight.Worktree, cancellationToken);
+            _unpushedFetched[flight.Code] = (planeHead, now);
+        }
         var unpushed = await planes.UnpushedAsync(flight.Worktree, flight.Branch, cancellationToken);
         if (unpushed is null)
         {
@@ -43,6 +62,11 @@ public sealed partial class LegCommander
         var count = $"{unpushed.Count} commit{(unpushed.Count == 1 ? "" : "s")}";
         var words = $"{flight.Code}: the plane has {count} not pushed";
         var head = unpushed[0];
+        // A flying leg's commits go up when it finishes: its refusal stands, but a card asking for a push would be noise.
+        if (state.Legs(flight.Code).Any(l => l.State == LegState.Flying))
+        {
+            return words;
+        }
         if (!_unpushedRaised.TryGetValue(flight.Code, out var raised) || raised != head)
         {
             _unpushedRaised[flight.Code] = head;

@@ -109,6 +109,13 @@ public sealed class StopGate(NodeState state, Planes planes)
         {
             return null;
         }
+        // Said only where a push is the next step: a flying leg finishes, or every leg is done and 'pilot flight pr' pushes. A failed or
+        // otherwise open leg cannot push, so a nudge would be one the session cannot act on.
+        var legs = state.Legs(flight.Code);
+        if (!legs.Any(l => l.State == LegState.Flying) && VerbPreconditions.OpenPr(flight, legs) is not null)
+        {
+            return null;
+        }
         var unpushed = await planes.UnpushedAsync(flight.Worktree, flight.Branch, cancellationToken);
         if (unpushed is null)
         {

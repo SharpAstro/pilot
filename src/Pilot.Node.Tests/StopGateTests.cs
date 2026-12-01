@@ -352,6 +352,19 @@ public sealed class StopGateTests : IDisposable
     }
 
     [Fact]
+    public async Task AFailedLegWithAnUnpushedCommitGetsNeitherTheNudgeNorTheRing()
+    {
+        // A failed leg cannot finish and the flight cannot open its PR: no push is the next step, so there is nothing to nudge toward.
+        _state.PutLeg(new LegRow { Flight = "TIA7", Name = "parser", Order = 1, Goal = "parse", DoneWhen = "it parses", State = LegState.Failed });
+        PushPlane();
+        CommitFile("a.txt");
+
+        (await Decide(Plane)).ShouldBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        UnpushedRings().ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task ABranchNeverPushedGetsNothingForItsCommits()
     {
         CommitFile("a.txt");

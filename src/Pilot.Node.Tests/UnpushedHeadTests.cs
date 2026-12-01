@@ -235,7 +235,8 @@ public sealed class UnpushedHeadTests : IDisposable
     public async Task ARoundTheNodeOrTheWatchtowerSendsOverAnUnpushedPlaneIsRefusedWithTheCardsWordsOnceAPlaneHead(string who)
     {
         MakePlane("TIA72", unpushed: true);
-        Flight("TIA72", 72, LegState.Failed);
+        // Every leg done: the push the card offers can run, so the round waits for it.
+        Flight("TIA72", 72, LegState.Done);
         var target = Verbs.LegTarget("TIA72", "a");
 
         var refused = await As(who, Verbs.GoAround, target, "the check failed");
@@ -243,11 +244,24 @@ public sealed class UnpushedHeadTests : IDisposable
 
         refused.Error.ShouldNotBeNull().ShouldContain(Words);
         again.Error.ShouldNotBeNull().ShouldContain(Words);
-        _state.Legs("TIA72").Single().State.ShouldBe(LegState.Failed);
+        _state.Legs("TIA72").Single().State.ShouldBe(LegState.Done);
         _state.Legs("TIA72").Single().GoArounds.ShouldBe(0);
-        // The leg is still open, so the card's one choice (open the PR again) waits on something that clears by itself: the card is a Handled line,
-        // not an open one. Either way there is one card of the kind for the plane head, naming the count, however many rounds were refused.
+        // One card of the kind for the plane head, naming the count, however many rounds were refused.
         _state.Cards().Where(c => c.Kind == LegCommander.UnpushedHeadKind).ShouldHaveSingleItem().Title.ShouldBe(Words);
+    }
+
+    [Fact]
+    public async Task TheWatchtowersRoundOfAFailedLegWithUnpushedCommitsStillGoes()
+    {
+        // A failed leg always holds commits and cannot push: refusing its round would be a silent derail.
+        MakePlane("TIA72", unpushed: true);
+        Flight("TIA72", 72, LegState.Failed);
+
+        var went = await As("du1-watchtower", Verbs.GoAround, Verbs.LegTarget("TIA72", "a"), "the check failed");
+
+        went.Error.ShouldBeNull();
+        _state.Legs("TIA72").Single().GoArounds.ShouldBe(1);
+        Cards().ShouldBeEmpty();
     }
 
     [Fact]
