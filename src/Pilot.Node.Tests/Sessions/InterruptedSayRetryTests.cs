@@ -190,7 +190,7 @@ public sealed class InterruptedSayRetryTests : IDisposable
         var first = new SessionLedger(LedgerFile);
         first.Started(Worker, "pil5-worker", SessionRoles.Resolve("pil5-worker", background: true), SessionStartReasons.Other, "claude-sonnet-5-5");
         await StartAsync(live: true);
-        var cut =new TaskCompletionSource();
+        var cut = new TaskCompletionSource();
         var release = new TaskCompletionSource();
         _delivery.DuringStop = async () =>
         {
@@ -200,9 +200,9 @@ public sealed class InterruptedSayRetryTests : IDisposable
         // Idle with a process for the say's stop, as the first node saw it.
         _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "pil5-worker", "done", pid: 4343, status: "idle", cwd: Cwd));
         var say = _messenger.RetriedBySender(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(Worker), Args = ["job ended"], Who = LegWatch.Who });
+        var saying = _messenger.SayAsync(say, Ct);
         try
         {
-            _ = _messenger.SayAsync(say, Ct);
             await cut.Task.WaitAsync(Ct);
 
             _ledger.Find([Worker])!.ResumeMark.ShouldNotBeNull().SenderRetries.ShouldBeTrue();
@@ -211,5 +211,21 @@ public sealed class InterruptedSayRetryTests : IDisposable
         {
             release.SetResult();
         }
+        await saying;
+    }
+
+    [Fact]
+    public async Task AnOutageRedoCutByTheStopIsResumedWithItsText()
+    {
+        // JobRunner's outage redo is not marked as retried by its sender: its window is in memory only, so no later node sends it again.
+        const string redo = "Redo: sessions were not taking turns from 10:00 to 10:05, so the earlier tell of this probably never reached you.";
+        Mark(LegWatch.Who, redo, senderRetries: false);
+        await StartAsync(live: false);
+
+        await _messenger.RetryInterruptedAsync(Ct);
+
+        _delivery.Calls.ShouldBe([$"resume {AgentRows.SessionB}"]);
+        _delivery.Resumes.Single().Text.ShouldBe(NodeVoice.Prefix + redo);
+        _ledger.Find([Worker])!.ResumeMark.ShouldBeNull();
     }
 }

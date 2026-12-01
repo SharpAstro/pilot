@@ -182,7 +182,9 @@ A node stop (an update's handover, a restart) must not leave a worker stopped (P
   prefix is added once and the say is logged, as a line saying it retries a say the node's stop cut). The mark is cleared,
   with a line saying why, and nothing is resumed when the session has a process, is wound down, was stopped by a person
   since the mark, or its leg now names another worker (the rule of a say held until a limit's end), or when the say's sender
-  retries it itself: JobRunner's says are marked so, since a row left untold is told again by the next node's sweep.
+  retries it itself: only JobRunner's end tell is marked so, since a row left untold is told again by the next node's sweep
+  (its early notices, its retell and its outage redo are not, since no one sends them again). Such a mark stays while the
+  session owns a job still to be told, so the session is not judged ended before that sweep's tell resumes it.
   A stop during the retry leaves the marks for the next node.
 
 ## Install and update

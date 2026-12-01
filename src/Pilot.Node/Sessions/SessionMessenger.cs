@@ -206,7 +206,8 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
     /// Takes each ledger mark left by a say the previous node's stop cut (PIL1543), once, after the tracker's first poll. A session with no
     /// process is resumed with the recorded say through <see cref="DoAsync"/>, as any say; the mark is cleared, with a line saying why, when
     /// the session has a process, the say is no longer to be acted on (the held-say rule, <see cref="DroppedWhy(SessionRow, DateTimeOffset)"/>),
-    /// its leg names another worker, or its sender retries it. A cancellation (the node stopping) leaves the marks for the next node.
+    /// its leg names another worker, or its sender retries it. A sender-retried mark on a session that still owns a job to be told is left
+    /// for that tell, which clears it. A cancellation (the node stopping) leaves the marks for the next node.
     /// </summary>
     public async Task RetryInterruptedAsync(CancellationToken cancellationToken)
     {
@@ -237,6 +238,14 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             }
             else if (mark.SenderRetries)
             {
+                if (OwnsUntoldJob(row, ids))
+                {
+                    // The sender's sweep tells it on a later tick; the mark stays until that tell's resume clears it, so the session is not
+                    // judged ended (and its jobs dropped) before then.
+                    await log.WriteLineAsync($"say: who={mark.Who} target=session/{row.Id} way=none not retried here: the say the node's stop cut to {name} is left to its sender, which tells its job's end again");
+                    await log.FlushAsync(CancellationToken.None);
+                    continue;
+                }
                 why = "its sender retries it itself";
             }
             else if (ReplacedWorker(row, rows, out _) is { } replacedBy)
@@ -262,7 +271,11 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             await log.FlushAsync(CancellationToken.None);
             try
             {
-                await DoAsync(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(row.Id), Args = [mark.Text], Who = mark.Who }, compact: false, cancellationToken);
+                var result = await DoAsync(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(row.Id), Args = [mark.Text], Who = mark.Who }, compact: false, cancellationToken);
+                if (!result.Ok)
+                {
+                    await log.WriteLineAsync($"say: who={mark.Who} target=session/{row.Id} retry of the say the node's stop cut was refused, so {name} stays stopped: {result.Error ?? "no reason given"}");
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -276,6 +289,11 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             ledger.ResumeAbandoned(ids);
         }
     }
+
+    /// <summary>Whether <paramref name="row"/> owns a job whose end is still to be told, or one still running whose end will be.</summary>
+    private bool OwnsUntoldJob(SessionRow row, string[] ids) =>
+        state.Jobs().Any(j => j.Owner is { } owner && (owner == row.Id || owner == row.SessionId || ids.Contains(owner))
+            && j.Kind != JobKind.Check && (j.EndedAt is null || !j.Told));
 
     private async Task<CommandResult> DoAsync(CommandRequest command, bool compact, CancellationToken cancellationToken)
     {

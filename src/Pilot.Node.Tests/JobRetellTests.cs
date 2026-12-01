@@ -883,6 +883,29 @@ public sealed class JobRetellTests : IDisposable
     }
 
     [Fact]
+    public async Task TheOutageRedoIsNotMarkedAsRetriedByItsSender()
+    {
+        // The redo's window lives in memory only, so no later node sends it again: a redo cut by a node stop is the next node's to retry (PIL1543).
+        var marked = new List<string>();
+        _jobs.MarkRetried = command =>
+        {
+            marked.Add(command.Args[0]);
+            return command;
+        };
+        _outage.AccountChanged(_clock.GetUtcNow());
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Seed("j1", _clock.GetUtcNow());
+        _clock.Advance(TimeSpan.FromMinutes(2));
+        EndOutage();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+
+        (await TellSweep()).ShouldBeTrue();
+
+        _said.ShouldHaveSingleItem().ShouldStartWith("Redo:");
+        marked.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task OnlyRowsToldInsideTheWindowAreRedone()
     {
         var before = Seed("j0", _clock.GetUtcNow().AddMinutes(-30));

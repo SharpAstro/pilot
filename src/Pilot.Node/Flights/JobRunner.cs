@@ -121,7 +121,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
     /// <summary>
     /// Marks a say as one this runner sends again itself, so a node that finds the session left stopped does not retry it too (PIL1543).
-    /// Only the end tell and the outage redo are marked: the early and benchmark notices and the retell are never sent again by anyone.
+    /// Only the end tell is marked: its row stays untold, so the next node's sweep tells it again. The early and benchmark notices,
+    /// the retell and the outage redo are not marked: no one sends them again (the redo's window is kept in memory only), so the
+    /// next node resumes the session with their recorded text.
     /// </summary>
     public Func<CommandRequest, CommandRequest>? MarkRetried { get; set; }
 
@@ -804,7 +806,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             string way;
             try
             {
-                var said = await Say(Retried(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(target.Id), Args = [text], Who = LegWatch.Who }), cancellationToken);
+                var said = await Say(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(target.Id), Args = [text], Who = LegWatch.Who }, cancellationToken);
                 way = said.Ok ? said.Way ?? SayWays.Relayed : $"refused: {LegCommander.OneLine(said.Error ?? "no reason given")}";
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

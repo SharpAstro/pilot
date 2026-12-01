@@ -66,25 +66,28 @@ public sealed class LeftStoppedResumeTests : IDisposable
         return release;
     }
 
-    private sealed record Restarted(NodeState State, JobRunner Jobs, FakeSessionDelivery Delivery, SessionLedger Ledger);
+    private sealed record Restarted(NodeState State, JobRunner Jobs, FakeSessionDelivery Delivery, SessionLedger Ledger, SessionMessenger Messenger, SessionTracker Tracker);
 
     /// <summary>The next node: same ledger file, the worker listed stopped with no process, owning a job that has ended.</summary>
-    private async Task<Restarted> RestartAsync()
+    private async Task<Restarted> RestartAsync(Action<NodeState>? seed = null)
     {
         var ledger = NewLedger();
         var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        seed?.Invoke(state);
         var tracker = new SessionTracker(state, _agents, _profile.Options(), () => false, TimeProvider.System, NullLogger<SessionTracker>.Instance)
         {
             Launched = ledger,
             JobRecord = _ => new ClaudeJobRecord("stopped", null),
         };
         var delivery = new FakeSessionDelivery(_agents);
-        var messenger = new SessionMessenger(state, tracker, delivery, TextWriter.Null, ledger: ledger);
+        var messenger = new SessionMessenger(state, tracker, delivery, _log, ledger: ledger);
         var jobs = new JobRunner(state, new NodeOptions(Path.Combine(_root, "n.sock"), Path.Combine(_root, "data")), TimeProvider.System)
         {
             Ledger = ledger,
             Log = _log,
             Say = (command, token) => messenger.SayAsync(command, token),
+            // As the node wires it (NodeApp.Services.cs): the runner's end tell is marked as retried by its sender.
+            MarkRetried = messenger.RetriedBySender,
             EndedForGood = tracker.IsEndedForGood,
             EndedAfterTurn = tracker.EndedAfterFinishedTurn,
         };
@@ -104,7 +107,7 @@ public sealed class LeftStoppedResumeTests : IDisposable
         await tracker.PollAsync(Ct);
         await tracker.PollAsync(Ct);
         state.Sessions().Single(s => s.Id == Worker).State.ShouldBe(SessionState.Ended);
-        return new Restarted(state, jobs, delivery, ledger);
+        return new Restarted(state, jobs, delivery, ledger, messenger, tracker);
     }
 
     private List<string> _dropped = [];
@@ -156,5 +159,67 @@ public sealed class LeftStoppedResumeTests : IDisposable
 
         node.Delivery.Calls.ShouldBeEmpty();
         _log.ToString().ShouldContain("outcome=owner ended");
+    }
+
+    private static JobRow Job(JobState jobState, bool ended) => new JobRow
+    {
+        Id = "j10903", Command = "echo hi", Cwd = Path.GetTempPath(), Owner = Worker, State = jobState, ExitCode = ended ? 1 : null,
+        LogPath = Path.Combine(Path.GetTempPath(), "j10903.log"), Timeout = TimeSpan.FromMinutes(1),
+        StartedAt = DateTimeOffset.UtcNow.AddMinutes(-2), EndedAt = ended ? DateTimeOffset.UtcNow.AddMinutes(-1) : null,
+    };
+
+    [Fact]
+    public async Task AnEarlyNoticeCutByTheStopIsRetriedAndTheRunningJobsLaterEndReachesTheLiveWorker()
+    {
+        // The issue's case (j10903): an early notice cut mid-resume while the worker's job runs. The next node's retry resumes the worker
+        // with the notice, and when the job ends its tell reaches the live worker; nothing judged it ended or dropped its jobs.
+        NewLedger().ResumeBegun([Worker], LegWatch.Who, "your job is still running");
+        var node = await RestartAsync(state => state.PutJob(Job(JobState.Running, ended: false)));
+        node.Delivery.ResumesAs = AgentRows.SessionB;
+        node.Delivery.ListingAfterResume = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "pil5-worker", "working", pid: 4545, status: "busy", cwd: Cwd));
+
+        await node.Messenger.RetryInterruptedAsync(Ct);
+
+        node.Delivery.Calls.ShouldBe([$"resume {AgentRows.SessionB}"]);
+        node.Delivery.Resumes.Single().Text.ShouldBe(NodeVoice.Prefix + "your job is still running");
+        node.Ledger.Find([Worker])!.ResumeMark.ShouldBeNull();
+        await node.Tracker.PollAsync(Ct);
+        await node.Tracker.PollAsync(Ct);
+        node.State.Sessions().Single(s => s.Id == Worker).State.ShouldNotBe(SessionState.Ended);
+
+        var ended = Job(JobState.Failed, ended: true);
+        node.State.PutJob(ended);
+        await node.Jobs.TellAsync(ended, Ct);
+
+        _log.ToString().ShouldContain("job tell j10903");
+        _log.ToString().ShouldNotContain("owner ended");
+        node.State.Jobs().Single().Told.ShouldBeTrue();
+        _dropped.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AnEndTellCutByTheStopIsLeftToTheSweepWhichResumesTheWorkerAfterLaterPolls()
+    {
+        // The end tell's mark is its sender's to retry: the retry at the first poll leaves it while the row is untold, so the polls before
+        // the runner's sweep do not judge the worker ended or drop its jobs, and the sweep's tell resumes it.
+        NewLedger().ResumeBegun([Worker], LegWatch.Who, "Your job j10903 failed", senderRetries: true);
+        var node = await RestartAsync(state => state.PutJob(Job(JobState.Failed, ended: true)));
+
+        await node.Messenger.RetryInterruptedAsync(Ct);
+
+        node.Delivery.Calls.ShouldBeEmpty();
+        node.Ledger.Find([Worker])!.ResumeMark.ShouldNotBeNull();
+        _log.ToString().ShouldContain("left to its sender");
+        await node.Tracker.PollAsync(Ct);
+        await node.Tracker.PollAsync(Ct);
+        _dropped.ShouldBeEmpty();
+
+        (await node.Jobs.TellUntoldAsync(null, Ct)).ShouldBeTrue();
+
+        node.Delivery.Calls.ShouldBe([$"resume {AgentRows.SessionB}"]);
+        _log.ToString().ShouldContain("outcome=resumed");
+        _log.ToString().ShouldNotContain("owner ended");
+        node.Ledger.Find([Worker])!.ResumeMark.ShouldBeNull();
+        _dropped.ShouldBeEmpty();
     }
 }
