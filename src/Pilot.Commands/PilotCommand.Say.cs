@@ -72,7 +72,7 @@ public static partial class PilotCommand
             var waitCommand = Action(new Command("wait", "Wait until a session is blocked or idle (or ended), then print its state and last words: replaces polling pilot sessions")
                 { Arguments = { waitSession }, Options = { waitUntil, waitTimeout } },
                 (p, client, ct) => TryDuration(p.GetValue(waitTimeout)!, out var span)
-                    ? SessionWait.RunAsync(client, p.GetValue(waitSession)!, p.GetValue(waitUntil), span, output, error, ct)
+                    ? SessionWait.RunAsync(client, p.GetValue(waitSession)!, p.GetValue(waitUntil), span, output, error, ct, clock)
                     : throw new UsageException($"--timeout takes a span as 30s, 10m or 2h; not '{p.GetValue(waitTimeout)}'"));
             var sessionCommand = new Command("session", "Act on one session") { Subcommands = { endCommand, reportCommand, waitCommand } };
 
