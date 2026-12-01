@@ -1416,7 +1416,7 @@ loop.CheckNeedsRedraw = () =>
     }
 
     var cause = renderer.FontAtlasDirty ? FrameCause.Glyphs : router.TooltipNeedsFrame ? FrameCause.Tooltip
-        : chrome.Notifications.Animating ? FrameCause.Fade : (FrameCause?)null;
+        : chrome.Notifications.HoverPending ? FrameCause.Hover : chrome.Notifications.Animating ? FrameCause.Fade : (FrameCause?)null;
     if (cause is { } owed)
     {
         frameWatch.Asked(owed);

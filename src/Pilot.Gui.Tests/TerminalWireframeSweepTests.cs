@@ -109,7 +109,7 @@ public static class TerminalWireframeSweepTests
         var width = docked ? pageColumns * 8f : columns * 8f;
         if (page == PilotPage.Notifications)
         {
-            // As Program.cs has it: the page with the For you bar's edge handle, the state's open cards under Needs you and its events in the history.
+            // As Program.cs has it: the page with the For you bar's edge strip, the state's open cards under Needs you and its events in the history.
             PageData.PostEvents(chrome.Notifications, state);
             chrome.Notifications.Sync(cards.Open, c => chrome.Cards.NodeOf(c)?.Name, PageData.Now);
             width = TerminalFrame.PageColumnsWithBar(columns) * 8f;
@@ -161,7 +161,7 @@ public static class TerminalWireframeSweepTests
             default: tree = chrome.Home.Tree(new HomeScreen(data.Flights, data.Sessions, data.Jobs, cards, data.Machines)); break;
         }
         var rail = TerminalRail.Tree(page, GlyphMode.Emoji, data.Jobs, null, PageData.Now, _ => { }, null, columns);
-        // The Notifications page is framed as pilot-tui frames every page now: with the For you bar's edge handle, with no bar over it (the page is the list).
+        // The Notifications page is framed as pilot-tui frames every page now: with the For you bar's edge strip, with no bar over it (the page is the list).
         // The other cases still lay the cards panel beside the page, as the terminal did before the bar (#1184's follow-up brings them over).
         var bar = page == PilotPage.Notifications || docked ? (chrome.Notifications, page) : ((NotificationsHost, PilotPage)?)null;
         var cardsTree = docked ? (barShown ? chrome.Cards.Tree(cards) : null) : cardsBeside && bar is null ? chrome.Cards.Tree(cards) : null;
@@ -208,9 +208,8 @@ public static class TerminalWireframeSweepTests
     }
 
     /// <summary>
-    /// The collapsed bar's edge handle (PIL1205) floats over the page's right edge and takes no room: what the page painted under it is covered
-    /// by design (as under the open bar), and the handle's own tab is one chevron on a filled column, so its EmptyRows is the design. Its place
-    /// and tint are judged by NotificationsCaptureTests and NotificationsHandleTests.
+    /// The edge strip (#1421) has its own two columns beside the page and covers none of it, so no rule hides what is under it. Its own tab is a
+    /// count on a filled column, so its EmptyRows is the design. Its place and tint are judged by NotificationsCaptureTests and NotificationsHandleTests.
     /// </summary>
     internal static CellWireframeResult Check(CellWireframeFrame frame)
     {
@@ -219,8 +218,7 @@ public static class TerminalWireframeSweepTests
         {
             Pixel = new WireframeOptions
             {
-                IgnoreRegion = r => r.Result is HitResult.ButtonHit { Action: Pilot.Ui.NotificationsHost.HandleAction } || handles.Any(h => r.Order < h.Order && Covers(h.Visible, r.Visible)),
-                IgnoreText = t => handles.Any(h => t.Order < h.Order && Covers(h.Visible, t.Visible)),
+                IgnoreRegion = r => r.Result is HitResult.ButtonHit { Action: Pilot.Ui.NotificationsHost.HandleAction },
             },
         };
         var result = CellWireframe.CheckCells(frame, options);
@@ -230,8 +228,6 @@ public static class TerminalWireframeSweepTests
         };
     }
 
-    private static bool Covers(RectF32 a, RectF32 b) =>
-        a.X < b.X + b.Width && b.X < a.X + a.Width && a.Y < b.Y + b.Height && b.Y < a.Y + a.Height;
 
     /// <summary>A finding as the baseline lists it: the rule and the message it carries.</summary>
     internal static IEnumerable<(string Rule, string What)> Findings(CellWireframeResult result) =>
@@ -311,8 +307,8 @@ public static class TerminalWireframeSweepTests
         ("pull requests | long | 100x30", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 13 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | long | 100x30", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 21 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         // PIL1292: the Notifications page's cards are the one card component in a scrolled column; at 250x60 (the two entries below) the viewport's clip leaves the last card's frame one row tall (the same clip the design page entry above names). Added because it is a false positive of the rule (a frame cut by the clip, not a bar), filed as Console.Lib #108.
-        ("notifications | many | 250x60", "SolidStrip", "a filled node one row tall and 245 cells wide holds nothing and is painted solid; a rule should be a thin line, not a bar"), // Console.Lib #108: the List's last card cut to one row by the viewport clip, at row 59 of 60
-        ("notifications | long | 250x60", "SolidStrip", "a filled node one row tall and 245 cells wide holds nothing and is painted solid; a rule should be a thin line, not a bar"), // Console.Lib #108: the List's last card cut to one row by the viewport clip, at row 59 of 60
+        ("notifications | many | 250x60", "SolidStrip", "a filled node one row tall and 243 cells wide holds nothing and is painted solid; a rule should be a thin line, not a bar"), // Console.Lib #108: the List's last card cut to one row by the viewport clip, at row 59 of 60
+        ("notifications | long | 250x60", "SolidStrip", "a filled node one row tall and 243 cells wide holds nothing and is painted solid; a rule should be a thin line, not a bar"), // Console.Lib #108: the List's last card cut to one row by the viewport clip, at row 59 of 60
         ("settings | many | 80x24", "SolidStrip", "a filled node one row tall and 43 cells wide holds nothing and is painted solid; a rule should be a thin line, not a bar"), // Console.Lib #77
         ("pull requests | many | 80x24", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 12 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | many | 80x24", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 14 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077

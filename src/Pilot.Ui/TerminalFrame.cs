@@ -16,8 +16,17 @@ internal static class TerminalFrame
     public static int PageColumns(int columns, bool cardsShown)
         => cardsShown ? columns - (int)Math.Ceiling(CardsView<RgbaImage>.Width / 8f) : columns;
 
-    /// <summary>The columns the page has with the For you bar: all the terminal's while the bar is collapsed or over the page, and the terminal's less the bar's when it is docked.</summary>
-    public static int PageColumnsWithBar(int columns, bool docked = false) => docked ? columns - (int)Math.Ceiling(CardsView<RgbaImage>.Width / 8f) : columns;
+    /// <summary>The columns the edge strip reserves (#1421): its <see cref="NotificationsHost.StripWidth"/> design units, 8 to a column.</summary>
+    public static int StripColumns => (int)Math.Ceiling(NotificationsHost.StripWidth / 8f);
+
+    /// <summary>The columns the page has with the For you bar: the terminal's less the bar's when it is docked, and less the strip's when it is not (collapsed or open over the page, where the strip's column is reserved).</summary>
+    public static int PageColumnsWithBar(int columns, bool docked = false) => docked ? columns - (int)Math.Ceiling(CardsView<RgbaImage>.Width / 8f) : NotificationsHost.TerminalRoom(columns) >= NotificationsHost.MinPageUnits ? columns - StripColumns : columns;
+
+    /// <summary>
+    /// The columns the page has as <see cref="NotificationsHost.Frame"/> lays it out: unpinned, the columns less the strip's; pinned with the bar shown,
+    /// the columns less the bar's; pinned with nothing to show (the Notifications page, or no cards), every column, since a docked bar then draws no strip.
+    /// </summary>
+    public static int PageColumnsWithBar(int columns, bool pinned, bool shown) => !pinned ? PageColumnsWithBar(columns) : shown ? PageColumnsWithBar(columns, true) : columns;
 
     /// <summary>
     /// The frame's tree.<paramref name="cards"/> is the cards panel's tree, or null for none (a narrow terminal, nothing to show).
@@ -26,7 +35,7 @@ internal static class TerminalFrame
     {
         if (bar is { } withBar)
         {
-            // The For you bar (PIL1184): the page takes the whole row (the page shown sets the toast rule), the edge handle is laid over its right edge, and the cards panel is laid over its right side
+            // The For you bar (PIL1184): the page takes the row less the edge strip's column (the page shown sets the toast rule), and the cards panel is laid over its right side and the strip
             // while the bar is open over the page, or beside it while docked (the page is then the width that is left).
             return Layout.Builder.VStack(rail, withBar.Host.Frame(page, cards, withBar.Shown).HStar()).Bg(Palette.Current.Ground).Stretch();
         }

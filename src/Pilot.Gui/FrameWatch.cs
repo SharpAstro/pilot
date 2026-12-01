@@ -473,6 +473,9 @@ internal enum FrameCause
     /// <summary>A toast fading.</summary>
     Fade,
 
+    /// <summary>The For you bar's hover open or close falling due.</summary>
+    Hover,
+
     /// <summary>Another launch handing this window a link.</summary>
     Handoff,
 }
