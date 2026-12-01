@@ -80,7 +80,8 @@ public sealed class FollowUpHoldTests() : LegHoldTestsBase(flightsGitHub: true)
 
         result.Ok.ShouldBeTrue(result.Error);
         var flight = Filing;
-        (flight.State, flight.Connections).ShouldBe((FlightState.Held, ["COR1"]));
+        flight.State.ShouldBe(FlightState.Held);
+        flight.Connections.ShouldBe(["COR1"]);
         var leg = L("parser");
         (leg.State, leg.WorkerJob, leg.TickerJob, leg.Hold).ShouldBe((LegState.Planned, null, null, null));
         var report = leg.Report.ShouldNotBeNull();
@@ -130,7 +131,8 @@ public sealed class FollowUpHoldTests() : LegHoldTestsBase(flightsGitHub: true)
         var made = _state.Flights().Single(f => f.Repo == "Drawboard.Core");
         var row = Filing.RepoFollowUps.ShouldHaveSingleItem();
         (row.Flight, row.Node).ShouldBe((made.Code, "this node"));
-        (Filing.State, Filing.Connections).ShouldBe((FlightState.Held, [made.Code]));
+        Filing.State.ShouldBe(FlightState.Held);
+        Filing.Connections.ShouldBe([made.Code]);
         L("parser").State.ShouldBe(LegState.Planned);
     }
 
@@ -168,7 +170,7 @@ public sealed class FollowUpHoldTests() : LegHoldTestsBase(flightsGitHub: true)
         card.Choices.Select(c => c.Verb).ShouldBe([Verbs.GoAround]);
         var result = await Leg(Verbs.HoldForFollowUp, "flight/TIA1/parser");
         result.Ok.ShouldBeFalse();
-        result.Error.ShouldNotBeNull().ShouldContain("have landed");
+        result.Error.ShouldNotBeNull().ShouldContain("has landed");
     }
 
     [Fact]
@@ -189,8 +191,7 @@ public sealed class FollowUpHoldTests() : LegHoldTestsBase(flightsGitHub: true)
         await FlyingParser();
         var card = await FailedCard();
         card.Choices.Select(c => c.Verb).ShouldBe([Verbs.GoAround]);
-        // gh answers from the fake; the flight itself cannot be made here (the repo is nowhere), which the record says on its row and goes on.
-        _github.UnclonedRepos.Add("Drawboard.Core");
+        // The flight itself cannot be made here (the model has no such repo), which the record says on its row and goes on.
 
         var recorded = await _flights.RunAsync(new CommandRequest
         {

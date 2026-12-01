@@ -46,8 +46,7 @@ public sealed partial class LegCommander
                 continue;
             }
             var hold = new CardChoice { Label = HoldLabel(followUp), Verb = Verbs.HoldForFollowUp, Target = card.Subject };
-            state.CloseCardsAbout(card.Subject, $"{flight.Code}/{leg.Name}: a --package follow-up was recorded, the card is raised again with the hold", "leg-failed");
-            state.RaiseCard(card.Bin, card.Kind, card.Subject, card.Title, card.Detail, [hold, .. card.Choices], summary: card.Summary);
+            state.UpdateCard(card.Id, card.Title, card.Detail, [hold, .. card.Choices], card.Link, summary: card.Summary);
         }
     }
 
