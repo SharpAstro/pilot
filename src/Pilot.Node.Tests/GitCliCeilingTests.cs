@@ -15,15 +15,8 @@ public sealed class GitCliCeilingTests : IDisposable
     private readonly string _repo = Directory.CreateTempSubdirectory("p2c-").FullName;
     private readonly GitCli _git = new();
 
-    public void Dispose()
-    {
-        // Git writes its objects read-only, which a recursive delete cannot remove on Windows.
-        foreach (var file in Directory.EnumerateFiles(_repo, "*", SearchOption.AllDirectories))
-        {
-            File.SetAttributes(file, FileAttributes.Normal);
-        }
-        Directory.Delete(_repo, recursive: true);
-    }
+    // TestDirs.DeleteTree clears the read-only objects git writes, and is the one place a tree walk calling SetAttributes may live.
+    public void Dispose() => TestDirs.DeleteTree(_repo);
 
     private async Task Commit()
     {
