@@ -631,7 +631,7 @@ public sealed partial class LegCommander
                 if (UnmadeNotesOf(FlightOf(subject)) is { Count: > 0 } unmade)
                 {
                     // ReviewDueAsync was checked above, so the core runs no second git rev-parse.
-                    await PlanOrRingForNotesCoreAsync(FlightOf(subject), unmade, "its review passed with notes and the node restarted before they had an end", cancellationToken);
+                    await PlanOrRingForNotesCoreAsync(FlightOf(subject), unmade, "its review passed with notes and the node restarted before they were done", cancellationToken);
                 }
             }
             if (holds)
@@ -700,13 +700,13 @@ public sealed partial class LegCommander
         var max = ReviewNotesLegsInARow(flight).ToString(CultureInfo.InvariantCulture);
         var card = state.RaiseCard(CardBin.Ring, ReviewNotesCapKind, Verbs.FlightTarget(flight.Code), $"{flight.Code}: notes again after {max} review-notes legs in a row",
             $"PR #{flight.PullRequest}. Its re-reviews raised new notes after each of {max} review-notes legs in a row (no clean pass between), so the node plans no more. Notes: {string.Join("; ", notes)}. "
-                + $"Plan one more by hand (pilot leg plan {flight.Code} ...), or clear the hold to land it with the notes unmade (pilot flight clear {flight.Code} <why>).",
+                + $"Plan one more by hand (pilot leg plan {flight.Code} ...), or clear the hold to land it with the notes not done (pilot flight clear {flight.Code} <why>).",
             link: flight.PullRequestUrl,
             summary: $"{flight.Code} passed review with notes again after {max} review-notes legs in a row; the node plans no more. Plan one by hand, or clear the hold and land it.",
             cause: $"{flight.Review?.ReviewedHead}:{string.Join('\n', notes)}");
         state.UpdateChoices(card.Id,
         [
-            new CardChoice { Label = "Clear the hold, notes unmade", Verb = Verbs.Clear, Target = Verbs.FlightTarget(flight.Code), Args = ["the owner's word, given on the review-notes-cap card"] },
+            new CardChoice { Label = "Land it without the notes", Verb = Verbs.Clear, Target = Verbs.FlightTarget(flight.Code), Args = ["the owner's word, given on the review-notes-cap card"] },
             new CardChoice { Label = "Leave it for now", Verb = Verbs.Dismiss, Target = Verbs.CardTarget(card.Id), Args = ["the owner plans the next leg by hand"] },
         ]);
     }
