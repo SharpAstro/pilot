@@ -140,7 +140,7 @@ public sealed class NotificationsToastPageTests
         rows.Count.ShouldBe(6, "three open rows and three history rows (the pair folded)");
         foreach (var row in rows)
         {
-            row.Bounds.Width.ShouldBeGreaterThan(width - (52f + 2f * 20f) - 1f, "a row fills the page less its rail and gutters, not a 440 column");
+            row.Bounds.Width.ShouldBeGreaterThan(width - (52f + Pilot.Ui.NotificationsHost.StripWidth + 2f * 20f) - 1f, "a row fills the page less its rail and gutters, not a 440 column");
             row.Bounds.Width.ShouldBeLessThanOrEqualTo(width, "and never runs past the page");
         }
         rows.Select(r => MathF.Round(r.Bounds.X)).Distinct().Count().ShouldBe(1, "one left edge");

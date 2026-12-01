@@ -232,10 +232,20 @@ jobs:
     - name: Build the node tests
       run: dotnet build Pilot.Node.Tests -c $BUILD_CONF -p:ContinuousIntegrationBuild=true
     - name: Test (slow)
+      # Below the job's limit, so a run that hangs outside any one test (past --blame-hang) fails this step and the steps after it
+      # run: a job cancelled at its own limit runs none of them and kept no log (pilot #1611).
+      timeout-minutes: 20
       run: |
         dotnet test Pilot.Node.Tests -c $BUILD_CONF --no-build --filter '${{ matrix.filter }}' --logger "console;verbosity=detailed" --blame-hang-timeout 5m --blame-hang-dump-type mini || [ $? -eq 8 ]
+    - name: What is still running
+      # Names the hang when no single test ran past --blame-hang's 5 minutes: the test hosts and the processes they started (#1611).
+      if: failure() || cancelled()
+      shell: pwsh
+      run: |
+        Get-Process | Where-Object { $_.ProcessName -match 'dotnet|testhost|pwsh|git|gh|claude' } |
+          Select-Object Id, ProcessName, StartTime, CPU, @{ n = 'CommandLine'; e = { $_.CommandLine } } | Format-List | Out-String -Width 400
     - name: Upload the hang dump
-      if: failure()
+      if: failure() || cancelled()
       uses: actions/upload-artifact@v7
       with:
         name: node-tests-slow-hang-${{ matrix.os }}-${{ matrix.shard }}

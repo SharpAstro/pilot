@@ -30,7 +30,7 @@ internal sealed record GuiSettings
     public Dictionary<string, Dictionary<string, SavedFrameSize>>? FrameSizes { get; init; }
 
     /// <summary>
-    /// Whether the For you side bar is collapsed to its edge handle at the right edge (PIL1184, PIL1205). Null means open, which is what a file an older
+    /// Whether the For you side bar is collapsed to its edge strip at the right edge (PIL1184, PIL1205). Null means open, which is what a file an older
     /// build wrote reads as; it is written only while the bar is collapsed, so reopening it drops the member again.
     /// </summary>
     public bool? NotificationsCollapsed { get; init; }
@@ -140,6 +140,12 @@ internal sealed class GuiSettingsFile : IDisposable
                     _ => settings.NotificationsCollapsed == true ? BarStates.Collapsed : BarStates.Docked,
                 };
                 barLastOpen = settings.NotificationsBarLastOpen?.ToLowerInvariant() == "over" ? BarStates.Over : BarStates.Docked;
+                if (barState == BarStates.Over)
+                {
+                    // An older build wrote the over state; an unpinned bar starts as the strip now, opening in over.
+                    barState = BarStates.Collapsed;
+                    barLastOpen = BarStates.Over;
+                }
                 keepHours = settings.NotificationKeepHours is > 0 and var hours ? hours : null;
                 folds.AddRange(settings.PullRequestFolds?.Where(f => !string.IsNullOrEmpty(f)) ?? []);
                 layers = settings.MapLayers;
@@ -224,7 +230,7 @@ internal sealed class GuiSettingsFile : IDisposable
     /// <summary>Gives <paramref name="host"/> the choice this file holds, and keeps the file current: a collapse or an open writes it, a moment later.</summary>
     public void Attach(NotificationsHost host)
     {
-        // The open state first, so a collapsed bar's handle and key return to the one it was last open in.
+        // The open state first, so a collapsed bar's strip and key return to the one it was last open in.
         host.State = (BarStates)_barLastOpen;
         host.State = NotificationsBarState;
         host.KeepFor = _keepHours is { } hours ? TimeSpan.FromHours(hours) : NotificationsHost.DefaultKeepFor;
@@ -233,13 +239,16 @@ internal sealed class GuiSettingsFile : IDisposable
             _keepHours = keep == NotificationsHost.DefaultKeepFor ? null : keep.TotalHours;
             Touch();
         };
-        host.StateChanged += state =>
+        host.StateChanged += _ =>
         {
-            _barState = (int)state;
-            if (state != BarStates.Collapsed)
+            // Only what survives a restart is kept: a hover open or close changes nothing here, so it never writes the file.
+            var (kept, lastOpen) = host.Persisted;
+            if ((int)kept == _barState && (int)lastOpen == _barLastOpen)
             {
-                _barLastOpen = (int)state;
+                return;
             }
+            _barState = (int)kept;
+            _barLastOpen = (int)lastOpen;
             Touch();
         };
     }

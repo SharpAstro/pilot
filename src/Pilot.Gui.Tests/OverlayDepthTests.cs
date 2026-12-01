@@ -8,13 +8,13 @@ using Xunit;
 namespace Pilot.Gui.Tests;
 
 /// <summary>
-/// Depth for the handlers that run ahead of the router (PIL1231): a press over a toast, the edge handle or the open bar, all painted above the
+/// Depth for the handlers that run ahead of the router (PIL1231): a press over a toast, the edge strip or the open bar, all painted above the
 /// page's text, begins no page text selection and is theirs, while a press on bare page text or on the cards panel's own text still selects,
 /// and the Flights map notes no hover for a point something painted after the page covers.
 /// </summary>
 public sealed class OverlayDepthTests
 {
-    private const int Width = 900, Height = 520;
+    private const int Width = 900 + (int)Pilot.Ui.NotificationsHost.StripWidth, Height = 520;
 
     private static CardRow Card(string id) => new()
     {
@@ -154,7 +154,8 @@ public sealed class OverlayDepthTests
         var tried = new List<string>();
         foreach (var page in new[] { PilotPage.Jobs, PilotPage.Home })
         {
-            using var rig = new Rig(page, BarStates.Collapsed, CardsScreen.From([Card("c1")]));
+            // The toast stands at the window's foot, so a short window lifts it over the lists' rows.
+            using var rig = new Rig(page, BarStates.Collapsed, CardsScreen.From([Card("c1")]), height: 360);
             PilotWidgetBase<RgbaImage> view = page == PilotPage.Jobs ? rig.Chrome.Jobs : rig.Chrome.Home;
             var at = rig.FindCoveredPageText(view);
             if (at is null)

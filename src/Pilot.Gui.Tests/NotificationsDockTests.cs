@@ -9,7 +9,7 @@ namespace Pilot.Gui.Tests;
 
 /// <summary>
 /// The For you bar's three states (PIL1205): collapsed, open over the page, and docked beside it with the page laid out in the width that is
-/// left. The pin switches over and docked, a press outside collapses only the over state, the key and the handle return to the last open state,
+/// left. The pin switches over and docked, a press outside collapses only the over state, the key and the strip return to the last open state,
 /// the GuiSettings file keeps the state (an older file's collapsed: false reads as docked), and the terminal's page is the narrower one.
 /// </summary>
 public sealed class NotificationsDockTests
@@ -94,7 +94,7 @@ public sealed class NotificationsDockTests
         }
         else
         {
-            (page.Width / dpi).ShouldBeGreaterThan((width / dpi) - 53f, "over, the page keeps the whole width beside the rail");
+            (page.Width / dpi).ShouldBeGreaterThan((width / dpi) - 53f - NotificationsHost.StripWidth, "over, the page keeps the whole width beside the rail, less the strip");
         }
     }
 
@@ -174,7 +174,7 @@ public sealed class NotificationsDockTests
         var bar = docked.CardsBounds!.Value;
         var full = over.PageBounds!.Value;
 
-        page.Width.ShouldBe(full.Width - NotificationsHost.Style.BarWidth, 1f, "the page is arranged in the width the bar leaves");
+        page.Width.ShouldBe(full.Width + NotificationsHost.StripWidth - NotificationsHost.Style.BarWidth, 1f, "the page is arranged in the width the bar leaves");
         (page.X + page.Width).ShouldBeLessThanOrEqualTo(bar.X + 0.5f, "everything the page draws, its text included, ends where the bar begins");
         (bar.X + bar.Width).ShouldBe(Width, 1f);
         over.CardsBounds!.Value.X.ShouldBeLessThan(full.X + full.Width, "over, the bar is laid on the page");
@@ -203,7 +203,7 @@ public sealed class NotificationsDockTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TheKeyAndTheHandleReturnToTheLastOpenState(bool docked)
+    public void TheKeyAndTheStripReturnToTheLastOpenState(bool docked)
     {
         var last = docked ? BarStates.Docked : BarStates.Over;
         var host = new NotificationsHost { State = last };
@@ -211,6 +211,12 @@ public sealed class NotificationsDockTests
         host.State.ShouldBe(BarStates.Collapsed);
         host.Toggle();
         host.State.ShouldBe(last);
+
+        if (docked)
+        {
+            // A docked bar has no strip (the bar stands beside the page), so only the key returns it; the strip is the unpinned bar's.
+            return;
+        }
 
         var (chrome, renderer) = Draw(last, CardsScreen.Empty);
         using var _ = renderer;
@@ -223,7 +229,7 @@ public sealed class NotificationsDockTests
         var cy = h.Y + h.Height / 2f;
         var there = string.Join("; ", all.Where(r => r.X <= cx && cx <= r.X + r.Width && r.Y <= cy && cy <= r.Y + r.Height).Select(r => $"{r.Result} {r.X},{r.Y} {r.Width}x{r.Height}"));
         PressOn(chrome, NotificationsHost.HandleAction, CardsScreen.Empty);
-        chrome.Notifications.State.ShouldBe(last, "regions at the handle: " + there);
+        chrome.Notifications.State.ShouldBe(last, "regions at the strip: " + there);
     }
 
     [Fact]
@@ -248,7 +254,12 @@ public sealed class NotificationsDockTests
                 using var again = GuiSettingsFile.Open(path);
                 var back = new NotificationsHost();
                 again.Attach(back);
-                back.State.ShouldBe(state);
+                // An unpinned bar starts as the strip (#1421): over is not kept across a restart, it reads back collapsed with over as the last open state.
+                back.State.ShouldBe(state == BarStates.Over ? BarStates.Collapsed : state);
+                if (state == BarStates.Over)
+                {
+                    back.LastOpen.ShouldBe(BarStates.Over);
+                }
             }
 
             File.WriteAllText(path, """{ "notificationsCollapsed": false }""");
@@ -265,10 +276,10 @@ public sealed class NotificationsDockTests
                 old.Attach(host);
                 host.State.ShouldBe(BarStates.Collapsed);
                 host.Toggle();
-                host.State.ShouldBe(BarStates.Docked, "an old collapsed: true file opens docked from the handle");
+                host.State.ShouldBe(BarStates.Docked, "an old collapsed: true file opens docked from the strip");
             }
 
-            // Docked or over, then collapsed, then a restart: the handle opens the bar in the state it was last open in.
+            // Docked or over, then collapsed, then a restart: the strip opens the bar in the state it was last open in.
             foreach (var lastOpen in new[] { BarStates.Over, BarStates.Docked })
             {
                 File.Delete(path);
@@ -285,7 +296,7 @@ public sealed class NotificationsDockTests
                 again.Attach(back);
                 back.State.ShouldBe(BarStates.Collapsed);
                 back.Toggle();
-                back.State.ShouldBe(lastOpen, "the handle after a restart opens the state the bar was last open in");
+                back.State.ShouldBe(lastOpen, "the strip after a restart opens the state the bar was last open in");
             }
         }
         finally
@@ -300,7 +311,7 @@ public sealed class NotificationsDockTests
         const int columns = 160, rows = 44;
         var barColumns = (int)Math.Ceiling(CardsView<RgbaImage>.Width / 8f);
         TerminalFrame.PageColumnsWithBar(columns, true).ShouldBe(columns - barColumns);
-        TerminalFrame.PageColumnsWithBar(columns, false).ShouldBe(columns);
+        TerminalFrame.PageColumnsWithBar(columns, false).ShouldBe(columns - (int)Math.Ceiling(NotificationsHost.StripWidth / 8f), "unpinned, the strip's column is reserved");
 
         int PageWidth(BarStates state)
         {
@@ -310,6 +321,18 @@ public sealed class NotificationsDockTests
             return arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Fill { Key: "page" } }).Bounds.Width;
         }
 
-        PageWidth(BarStates.Docked).ShouldBe(PageWidth(BarStates.Over) - barColumns, "docked, the page is arranged in the columns the bar leaves");
+        PageWidth(BarStates.Over).ShouldBe(TerminalFrame.PageColumnsWithBar(columns), "open over the page, the page is the columns less the strip's");
+        PageWidth(BarStates.Over).ShouldBe(PageWidth(BarStates.Collapsed), "the same collapsed and open over the page");
+        PageWidth(BarStates.Docked).ShouldBe(TerminalFrame.PageColumnsWithBar(columns, true), "docked, the page is arranged in the columns the bar leaves");
+        PageWidth(BarStates.Docked).ShouldBe(TerminalFrame.PageColumnsWithBar(columns, pinned: true, shown: true));
+        PageWidth(BarStates.Over).ShouldBe(TerminalFrame.PageColumnsWithBar(columns, pinned: false, shown: true));
+
+        // Docked with nothing to show (here the Notifications page): the frame draws no strip and gives the page every column, as the room says.
+        var docked = new NotificationsHost { State = BarStates.Docked };
+        var rail2 = Layout.Builder.Spacer().WFixed(4f).HStar();
+        var hidden = TerminalFrame.Build(rail2, Layout.Builder.Fill(key: "page").Stretch(), null, columns, rows, CellMeasureContext.PixelAuthored, null, (docked, PilotPage.Notifications));
+        hidden.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Fill { Key: "page" } }).Bounds.Width
+            .ShouldBe(TerminalFrame.PageColumnsWithBar(columns, pinned: true, shown: false), "the room the terminal builds the page in is the width the frame gives it");
+        TerminalFrame.PageColumnsWithBar(columns, pinned: true, shown: false).ShouldBe(columns, "docked with nothing shown, no strip: every column is the page's");
     }
 }
