@@ -62,7 +62,7 @@ public sealed class CardOpenCliTests : IAsyncLifetime
     public async Task ACardOfAnotherNodeCarriesTheNodeInTheLink()
     {
         var card = Raise("Look at me");
-        var snapshot = new SnapshotEvent { Stream = "test", Cards = [.. _node.State.Cards()] };
+        var snapshot = new SnapshotEvent { Seq = 1, At = DateTimeOffset.UnixEpoch, Stream = "test", Sessions = [], Notes = [], Cards = [.. _node.State.Cards()] };
         var exit = await PilotCommand.CardOpenAsync(snapshot, card.Id, "DE1", Record, new StringWriter(), new StringWriter());
         exit.ShouldBe(0);
         _launched.ShouldBe([$"pilot://card/{card.Id}?node=DE1"]);
