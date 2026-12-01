@@ -96,7 +96,8 @@ internal sealed record JobLine
             JobState.Succeeded => "exit 0",
             JobState.Failed => job.Error ?? (job.ExitCode is { } code ? $"exit {code}" : null),
             JobState.Cancelled => job.Error,
-            _ => job.Step,
+            // A running test job says how far it is before its last line (#263).
+            _ => job.TestsSoFar() is { } done ? job.Step is { } step ? $"{done} · {step}" : done : job.Step,
         },
         Started = SessionLine.Ago(now - (job.State == JobState.Queued ? job.QueuedAt ?? job.StartedAt : job.StartedAt)),
         Took = job.State == JobState.Queued ? "" : Duration((job.EndedAt ?? now) - job.StartedAt),

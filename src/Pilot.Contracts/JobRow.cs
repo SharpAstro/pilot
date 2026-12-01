@@ -149,6 +149,24 @@ public sealed record JobRow
     /// <summary>The first failed test, as <c>Class.Method</c>; null while none failed.</summary>
     public string? FirstTestFailed { get; init; }
 
+    /// <summary>How many tests' results the node has read in the job's output so far: passed, failed or skipped (#263). Zero on a row from before this.</summary>
+    public int TestsDone { get; init; }
+
+    /// <summary>
+    /// How many tests the run holds: while it runs, what the last run of the same command counted (null when none did); once it ended, its own
+    /// summary's count (null when it printed none, as a run cut short does).
+    /// </summary>
+    public int? TestsTotal { get; init; }
+
+    /// <summary>
+    /// How far a running test job is, in a few words: <c>312/496 tests</c>, or <c>312 tests</c> where no total is known or the run has passed it;
+    /// null before its first result.
+    /// </summary>
+    public string? TestsSoFar() =>
+        State != JobState.Running || TestsDone == 0 ? null
+        : TestsTotal is { } total && TestsDone <= total ? $"{TestsDone}/{total} tests"
+        : $"{TestsDone} tests";
+
     /// <summary>How many build errors the node has read in the job's output so far, kept apart from failed tests.</summary>
     public int BuildErrors { get; init; }
 
