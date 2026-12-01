@@ -342,5 +342,15 @@ public sealed class PilotLinkTests
         }
     }
 
+    [Fact]
+    public void ForCardIsTheLinkTheParserReadsBack()
+    {
+        var link = PilotLink.ForCard("a b/c?d", "DE 1");
+        link.ShouldBe(Pilot.Contracts.ToastLink.ForCard("a b/c?d", "DE 1"));
+        PilotLink.TryParse(link, out var parsed).ShouldBeTrue();
+        parsed.CardId.ShouldBe("a b/c?d");
+        parsed.Node.ShouldBe("DE 1");
+    }
+
     private static string Contract(string id) => $"pilot://card/{Uri.EscapeDataString(id)}";
 }
