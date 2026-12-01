@@ -205,9 +205,9 @@ internal sealed partial class IdeasView<TSurface>(Renderer<TSurface> renderer) :
     // Links and ids: the palette's blue, and in night the body red, since its Landed is too dark to read on a button.
     private RGBAColor32 Link => IsNight ? P.Body : P.Link;
 
-    private (RGBAColor32 Bg, RGBAColor32 Hover) Tint => (P.Button, P.ButtonHover);
+    private (RGBAColor32 Bg, RGBAColor32 Hover) Tint => PriorityPicker<TSurface>.Tint(P);
 
-    private (RGBAColor32 Bg, RGBAColor32 Hover) Lit => IsNight ? (P.RowFocusBg, P.ButtonHover) : (P.PillLit, P.PillLitHover);
+    private (RGBAColor32 Bg, RGBAColor32 Hover) Lit => PriorityPicker<TSurface>.Lit(P);
 
     private TextInputColors? InputColors => Palette.Input;
 

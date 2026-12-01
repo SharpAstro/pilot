@@ -302,7 +302,7 @@ internal sealed partial class FlightsView<TSurface>
         else if (CanCommand)
         {
             // Retry move is in the flight's red band, not said twice.
-            foreach (var action in FlightAction.For(line).Where(a => a.Verb is not (Verbs.MoveFlight or Verbs.FlightPriority)))
+            foreach (var action in FlightAction.For(line).Where(a => a.Verb != Verbs.MoveFlight))
             {
                 buttons.Add(ActionButton(line, action, $"flight:{line.Code}:{action.Key}"));
             }
@@ -322,6 +322,7 @@ internal sealed partial class FlightsView<TSurface>
                 Layout.Builder.VStack(columns).WithScroll(_detailColumnsScroll).WStar().HStarUpToContent(1f, DetailColumnsMinHeight),
                 Layout.Builder.WrapH([.. buttons.Select(b => Layout.Builder.HStack(b).WAuto().HFixed(28f))]).WithGap(8f).WithLineGap(6f).WStar().HAuto(),
                 .. RefusalOf(line),
+                .. PriorityRefusalOf(line),
                 .. why])
             .Pad(Gutter, 8f)
             .Bg(PanelBg)
