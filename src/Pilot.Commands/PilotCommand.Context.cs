@@ -28,6 +28,8 @@ public static partial class PilotCommand
         private readonly TimeSpan deadline;
         // How long a refused connect is waited on (a node restarting); the command's own deadline counts from the attempt that is answered.
         private readonly NodeWait nodeWait;
+        // The clock a command waits on: the node wait's, and a session wait's budget (#1601), so a test moves the time it waits for.
+        private readonly TimeProvider clock;
         // Where the wait's "waiting for it" line goes: the error writer, unless the host keeps it apart (the MCP server does).
         private readonly Func<string, Task> waitingSaid;
         // This machine's node socket as given (--node-socket), where a command sent to another node names its sender. Set by the
@@ -43,6 +45,7 @@ public static partial class PilotCommand
         {
             this.pictures = pictures;
             this.nodeWait = new NodeWait(nodeWait ?? NodeWait.DefaultBudget, time: nodeClock);
+            clock = nodeClock ?? TimeProvider.System;
             waitingSaid = waiting is null ? line => error.WriteLineAsync(line) : line => waiting(line);
             this.cwd = cwd;
             this.output = output;
