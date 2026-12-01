@@ -20,7 +20,7 @@ internal static class TerminalFrame
     public static int StripColumns => (int)Math.Ceiling(NotificationsHost.StripWidth / 8f);
 
     /// <summary>The columns the page has with the For you bar: the terminal's less the bar's when it is docked, and less the strip's when it is not (collapsed or open over the page, where the strip's column is reserved).</summary>
-    public static int PageColumnsWithBar(int columns, bool docked = false) => docked ? columns - (int)Math.Ceiling(CardsView<RgbaImage>.Width / 8f) : columns - StripColumns;
+    public static int PageColumnsWithBar(int columns, bool docked = false) => docked ? columns - (int)Math.Ceiling(CardsView<RgbaImage>.Width / 8f) : NotificationsHost.TerminalRoom(columns) >= NotificationsHost.MinPageUnits ? columns - StripColumns : columns;
 
     /// <summary>
     /// The frame's tree.<paramref name="cards"/> is the cards panel's tree, or null for none (a narrow terminal, nothing to show).

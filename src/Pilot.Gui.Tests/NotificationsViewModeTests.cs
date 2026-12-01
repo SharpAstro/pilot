@@ -81,7 +81,7 @@ public sealed class NotificationsViewModeTests
         {
             row.Select(c => MathF.Round(c.Bounds.Width)).Distinct().Count().ShouldBe(1, "equal columns");
             var span = row[^1].Bounds.X + row[^1].Bounds.Width - row[0].Bounds.X;
-            span.ShouldBeGreaterThan(1600f - Rail - 2f * 20f - 1f, "the row fills the width less the gutters");
+            span.ShouldBeGreaterThan(1600f - Rail - Pilot.Ui.NotificationsHost.StripWidth - 2f * 20f - 1f, "the row fills the width less the gutters");
             span.ShouldBeLessThanOrEqualTo(1600f - Rail, "and never runs past the page");
             for (var i = 1; i < row.Count; i++)
             {
@@ -180,7 +180,7 @@ public sealed class NotificationsViewModeTests
         page.Mode.ShouldBe(NotificationsViewMode.List);
         w.Frame(PageData.Now.AddMinutes(6), Cards());
         Rows(w).Count.ShouldBe(6, "List draws a full-width row each");
-        Rows(w).ShouldAllBe(r => r.Bounds.Width > 1600f - Rail - 2f * 20f - 1f);
+        Rows(w).ShouldAllBe(r => r.Bounds.Width > 1600f - Rail - Pilot.Ui.NotificationsHost.StripWidth - 2f * 20f - 1f);
 
         Click(w, "notifications:view:grid");
         page.Mode.ShouldBe(NotificationsViewMode.Grid);

@@ -124,7 +124,7 @@ public sealed class MapDepthTests
     {
         using var rig = new Rig(BarStates.Collapsed, None);
         var before = rig.View;
-        rig.Click(rig.OnBareMap(rig.CentreOf(r => Rig.Action(r, NotificationsHost.HandleAction))));
+        rig.Click(rig.CentreOf(r => Rig.Action(r, NotificationsHost.HandleAction)));
         rig.Chrome.Notifications.Open.ShouldBeTrue();
         ViewShouldNotMove(rig, before);
     }
@@ -333,7 +333,7 @@ public sealed class MapDepthTests
     {
         using var rig = new Rig(BarStates.Collapsed, None);
         var before = rig.View;
-        PinchInAndOut(rig, rig.OnBareMap(rig.CentreOf(r => Rig.Action(r, NotificationsHost.HandleAction))));
+        PinchInAndOut(rig, rig.CentreOf(r => Rig.Action(r, NotificationsHost.HandleAction)));
         ViewShouldNotMove(rig, before);
         rig.Chrome.Notifications.Open.ShouldBeFalse("a pinch is not a press on the handle");
     }

@@ -10,8 +10,8 @@ namespace Pilot.Gui.Tests;
 /// </summary>
 internal static class PageRoom
 {
-    /// <summary>The collapsed bar's width in design units: none since PIL1205, so Beside is the window.</summary>
-    public static readonly int Width = 0;
+    /// <summary>The collapsed bar's width in design units: the edge strip's reserved column (#1421), so Beside is the window and the strip.</summary>
+    public static readonly int Width = (int)Pilot.Ui.NotificationsHost.StripWidth;
 
     /// <summary>A window <paramref name="window"/> wide with the collapsed bar's room added.</summary>
     public static int Beside(int window) => window + Width;

@@ -464,7 +464,10 @@ internal sealed class NotificationsHost
             // The toggle key is declared on the bar, as the strip declares it where there is one.
             return Layout.Builder.HStack(body.WStar().HStar(), OpenBar(panel!, colors).WithShortcut(Style.ToggleKey)).Stretch();
         }
-        var beside = Layout.Builder.HStack(body.WStar().HStar(), Strip(barOpen)).Stretch();
+        // A window too narrow to leave the page its least (the floor that also refuses the dock) keeps the page its whole width and draws the strip over its right edge.
+        var beside = StripReserved
+            ? Layout.Builder.HStack(body.WStar().HStar(), Strip(barOpen)).Stretch()
+            : Layout.Builder.Overlay(body.WStar().HStar(), Layout.Builder.HStack(Layout.Builder.Spacer().WStar().HStar(), Strip(barOpen)).Stretch()).Stretch();
         if (!barOpen)
         {
             return beside;
@@ -501,6 +504,9 @@ internal sealed class NotificationsHost
 
     /// <summary>The strip's width in design units (two terminal columns) and the width of its tinted edge.</summary>
     public const float StripWidth = 16f, StripEdge = 3f;
+
+    /// <summary>Whether the strip's column is reserved beside the page: unpinned, in a window that leaves the page at least <see cref="MinPageUnits"/>; a narrower one draws the strip over the page's edge.</summary>
+    public bool StripReserved => !DockedNow && (RoomUnits is not { } room || room >= MinPageUnits);
 
     /// <summary>What the strip shows at its top where nothing needs the person: a bell, a character the terminal shows in one cell.</summary>
     public const string BellGlyph = "\u266a";

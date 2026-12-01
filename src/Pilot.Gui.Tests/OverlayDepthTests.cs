@@ -14,7 +14,7 @@ namespace Pilot.Gui.Tests;
 /// </summary>
 public sealed class OverlayDepthTests
 {
-    private const int Width = 900, Height = 520;
+    private const int Width = 900 + (int)Pilot.Ui.NotificationsHost.StripWidth, Height = 520;
 
     private static CardRow Card(string id) => new()
     {

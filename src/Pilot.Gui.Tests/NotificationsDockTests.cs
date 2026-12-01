@@ -94,7 +94,7 @@ public sealed class NotificationsDockTests
         }
         else
         {
-            (page.Width / dpi).ShouldBeGreaterThan((width / dpi) - 53f, "over, the page keeps the whole width beside the rail");
+            (page.Width / dpi).ShouldBeGreaterThan((width / dpi) - 53f - NotificationsHost.StripWidth, "over, the page keeps the whole width beside the rail, less the strip");
         }
     }
 
@@ -174,7 +174,7 @@ public sealed class NotificationsDockTests
         var bar = docked.CardsBounds!.Value;
         var full = over.PageBounds!.Value;
 
-        page.Width.ShouldBe(full.Width - NotificationsHost.Style.BarWidth, 1f, "the page is arranged in the width the bar leaves");
+        page.Width.ShouldBe(full.Width + NotificationsHost.StripWidth - NotificationsHost.Style.BarWidth, 1f, "the page is arranged in the width the bar leaves");
         (page.X + page.Width).ShouldBeLessThanOrEqualTo(bar.X + 0.5f, "everything the page draws, its text included, ends where the bar begins");
         (bar.X + bar.Width).ShouldBe(Width, 1f);
         over.CardsBounds!.Value.X.ShouldBeLessThan(full.X + full.Width, "over, the bar is laid on the page");
