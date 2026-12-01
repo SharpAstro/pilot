@@ -44,8 +44,9 @@ public sealed record QueuedFlight(string Code, string? Title, string Why, bool P
     /// <summary>
     /// The flights waiting for admission, by Priority (Urgent, High, Medium, unset, Low), then the flights whose only step left is their
     /// review (<see cref="ReviewNext"/>, #1521), then in the order they formed; the one read every client shows, in the order admission
-    /// lets them go. Admission also puts the flights others wait for (its dependents count) before the review-next ones; this read has
-    /// no connection graph, so a flight others wait for is listed by its level and age here.
+    /// lets them go. Admission also puts the flights others wait for (its dependents count, which AdmissionGate makes from each flight's
+    /// Connections, PeerConnections and PackageWaits, a peer's flights included) before the review-next ones; this read does not take those
+    /// waits into account, so a flight others wait for is listed by its level and age here.
     /// </summary>
     public static QueuedFlight[] Of(IEnumerable<FlightRow> flights, IEnumerable<LegRow> legs, AdmissionRow? admission)
     {

@@ -304,7 +304,11 @@ public sealed class LegAdmissionTests : LegCommanderTestsBase
 
         _state.PutLeg(Leg1("TIA2", "two") with { State = LegState.Failed, FinishedAt = DateTimeOffset.UtcNow });
         ListIdle("du1-tia2-two", "TIA2", SessionRole.Worker, "two");
-        (await Leg(Verbs.GoAround, Verbs.LegTarget("TIA2", "two"), "the check failed")).Ok.ShouldBeTrue();
+        var answer = await Leg(Verbs.GoAround, Verbs.LegTarget("TIA2", "two"), "the check failed");
+        answer.Ok.ShouldBeTrue();
+        // The answer says the round waits and for what, not that it started.
+        answer.Made.ShouldNotBeNull().ShouldContain("TIA2/two goes around once admission lets it");
+        answer.Made.ShouldContain("TIA1");
 
         // Nothing was done to the leg: no worker started, the count not taken, the wait on the flight.
         _workers.Started.ShouldHaveSingleItem().Name.ShouldBe("du1-tia2-two");

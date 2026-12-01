@@ -34,8 +34,13 @@ public sealed partial class LegCommander
     }
 
     // The go-arounds admission holds, by flight: the command as it was sent, kept in memory like the planners the window holds. A node
-    // restarted meanwhile loses them; ClearStaleGoAroundWaits then clears the flight's wait, and the leg's watch sends the go-around again.
+    // restarted meanwhile loses them; the second loop of SendWaitingGoAroundsAsync then clears the flight's wait, the leg's watch sends a
+    // failed leg's go-around again, and a findings round that was lost raises its card.
     private readonly ConcurrentDictionary<string, CommandRequest> _goAroundsWaiting = new(StringComparer.OrdinalIgnoreCase);
+
+    // The findings rounds (TrySendFindingsRoundAsync) among them, by flight: the review's findings, so the round's Handled line is written
+    // when the sweep sends it to start, and its "Fix the review's findings" card raised when that send is refused.
+    private readonly ConcurrentDictionary<string, string> _findingsRoundsWaiting = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Asks admission whether the fresh worker of a go-around of <paramref name="leg"/> may start for <paramref name="flight"/> (#1521), the
@@ -52,7 +57,9 @@ public sealed partial class LegCommander
             _goAroundsWaiting[flight.Code] = command;
             return true;
         }
+        // Let go (by the sweep's send, or another go-around of the leg admitted at once): nothing waits, a findings round's line included.
         _goAroundsWaiting.TryRemove(flight.Code, out _);
+        _findingsRoundsWaiting.TryRemove(flight.Code, out _);
         return false;
     }
 
@@ -68,11 +75,36 @@ public sealed partial class LegCommander
             {
                 continue;
             }
+            // A findings round's findings, and the leg as it is before the send, for its Handled line (the round is counted as its worker starts).
+            _findingsRoundsWaiting.TryRemove(code, out var changes);
+            var before = changes is null ? null : LastLegOf(code);
             var result = await RunAsync(command, cancellationToken).ToEndAsync(cancellationToken);
             // Still waiting: the ask put the command back. Admitted and started, or refused: nothing waits, and a refused one drops its wait.
-            if (!result.Ok && !_goAroundsWaiting.ContainsKey(code))
+            if (_goAroundsWaiting.ContainsKey(code))
             {
+                if (changes is not null)
+                {
+                    _findingsRoundsWaiting[code] = changes;
+                }
+                continue;
+            }
+            if (!result.Ok)
+            {
+                Error.WriteLine($"go-around of {command.Target} that waited for admission refused on the sweep's send: {result.Error}");
                 state.UpdateFlight(code, f => f.Queued is null ? f : f with { Queued = null, QueuedSince = null, QueuedBehind = null });
+            }
+            // A findings round said only that it waited: now it is said started or, refused, its card is the person's, as when the node
+            // does not send the round itself.
+            if (changes is not null && state.Flights().FirstOrDefault(f => f.Code == code) is { } flight)
+            {
+                if (result.Ok && before is not null)
+                {
+                    SayFindingsRoundStarted(flight, before, changes);
+                }
+                else if (!result.Ok)
+                {
+                    RaiseReviewChanges(flight, changes);
+                }
             }
         }
         // A wait left by a node that was restarted: no command is kept for it, and a flight that has a leg to send round or a review to change
@@ -81,10 +113,22 @@ public sealed partial class LegCommander
             && (f.Review is not null || state.Legs(f.Code).Any(l => l.State == LegState.Failed))).ToList())
         {
             state.UpdateFlight(stale.Code, f => f with { Queued = null, QueuedSince = null, QueuedBehind = null });
+            // A failed leg's watch sends its go-around again; a findings round that waited has no one to send it, so its card is raised,
+            // as when the node does not send the round itself.
+            if (stale.Review is { State: ReviewState.Changes } review && LastLegOf(stale.Code) is { State: LegState.Done })
+            {
+                RaiseReviewChanges(FlightOf(Verbs.FlightTarget(stale.Code)), review.Report ?? "");
+            }
         }
     }
 
-    private async Task GoAroundAsync(CommandRequest command,CancellationToken cancellationToken, bool conflictRound = false, ConflictRung? rung = null)
+    private LegRow? LastLegOf(string code) => state.Legs(code).OrderBy(l => l.Order).LastOrDefault();
+
+    /// <summary>
+    /// Sends a leg round with a fresh worker. Returns null when the round is started (its worker launched), or the words of the admission
+    /// wait that holds it (#1521): then nothing was done to the leg yet, and the sweep sends it again. A refusal throws.
+    /// </summary>
+    private async Task<string?> GoAroundAsync(CommandRequest command, CancellationToken cancellationToken, bool conflictRound = false, ConflictRung? rung = null)
     {
         var (flight, leg) = LegOf(command.Target);
         // A done leg goes around too for the node's own reasons it knows here: its flight's conflict with the base, or a PR review's design question answered.
@@ -142,15 +186,21 @@ public sealed partial class LegCommander
         }
 
         // Admission (#1521), asked as a leg start asks it: the fresh worker waits behind an older flight queued for the repo, or a flight whose
-        // only step left is its review, and the sweep sends the go-around again in admission's order (GoAroundsWaiting). Nothing is done to the
-        // leg, the old worker or the PR before it is let go, so the same go-around runs whole later. Three go-arounds skip it, each for a reason:
-        // a flying leg already holds the repo (its flight is the holder, and a worker replaced for a full context or a permission prompt must
-        // stop at once); a conflict round is the node's repair of an open PR whose caller reads a null return as "the round started" and keeps
+        // only step left is its review, and the sweep sends the go-around again in admission's order (_goAroundsWaiting). Nothing is done to
+        // the leg, the old worker or the PR before it is let go, so the same go-around runs whole later. Two go-arounds skip it, each for a
+        // reason: a flying leg already holds the repo (its flight is the holder, and a worker replaced for a full context or a permission prompt
+        // must stop at once); a conflict round is the node's repair of an open PR whose caller takes a return as "the round started" and keeps
         // its ladder from it (SendConflictRoundAsync), so it cannot be deferred without a second state.
-        if (leg.State != LegState.Flying && !forConflict && rung is null
-            && GoAroundWaits(flight, leg, command))
+        if (leg.State != LegState.Flying && !forConflict && rung is null)
         {
-            return;
+            if (GoAroundWaits(flight, leg, command))
+            {
+                var waits = state.Flights().FirstOrDefault(f => f.Code == flight.Code)?.Queued ?? "it waits for the repo";
+                return $"{flight.Code}/{leg.Name} goes around once admission lets it, sent by the sweep: {waits}";
+            }
+            // Let go, a wait that ended is written on the flight (its Queued cleared, AdmittedAt stamped): read as it is now, or the merge's
+            // take-back below finds it "changed while GitHub and git were being asked" and refuses the round the sweep sent.
+            flight = FlightOf(Verbs.FlightTarget(flight.Code));
         }
 
         var loopHeld = !forConflict && leg.State == LegState.Done && ReviewLoopHeld(flight);
@@ -251,5 +301,6 @@ public sealed partial class LegCommander
                 state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), $"{leg.Name} went around for it", ReviewChanges, ReviewLoopKind, MergeFailed, PrReady);
                 return null;
             });
+        return null;
     }
 }

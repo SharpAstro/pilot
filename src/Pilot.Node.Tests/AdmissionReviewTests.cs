@@ -106,6 +106,111 @@ public sealed class AdmissionFlightReviewTests : ReviewTestsBase
         _workers.Started.Select(w => w.Name).ShouldNotContain("du1-tia3-plan");
         Open().Where(c => c.Bin == CardBin.Ring).ShouldBeEmpty();
     }
+
+    private const string Findings = "## Blocking\n- the parser drops a token";
+
+    /// <summary>
+    /// One flight per repo: TIA1's PR is open and its reviewer working; TIA2's leg flies (recorded Flying, so TIA2 holds the repo once
+    /// TIA1's review is over). TIA1's review then says changes, and the findings round it sends waits for the repo (#1521).
+    /// </summary>
+    private async Task<FlightRow> FindingsRoundHeldByTia2()
+    {
+        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings!;
+        _legs.Models = new RoleModels(NodeSettings.With(settings, "one-flight-per-repo", ["on"]).Settings!);
+        var flight = await NewFlight("1", "parser");
+        await Fly(flight, "parser");
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+        await NewFlight("2", "other");
+        _state.PutLeg(Other() with { State = LegState.Flying, Worker = "du1-tia2-other", StartedAt = DateTimeOffset.UtcNow });
+
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "changes", Findings)).Error.ShouldBeNull();
+        return flight;
+    }
+
+    private LegRow Parser() => _state.Legs("TIA1").Single(l => l.Name == "parser");
+
+    private LegRow Other() => _state.Legs("TIA2").Single(l => l.Name == "other");
+
+    [Fact]
+    public async Task AFindingsRoundAdmissionHoldsSaysItWaitsNotThatItStartedAndStartsOnTheSweepOnceTheRepoFrees()
+    {
+        // The review of #1554 (R2): the held round raised the "started a fix round" line and no card, while nothing had started.
+        var flight = await FindingsRoundHeldByTia2();
+
+        Parser().State.ShouldBe(LegState.Done);
+        Parser().GoArounds.ShouldBe(0);
+        _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.NodeFixRoundKind);
+        var waiting = _state.Cards().Single(c => c.Kind == LegCommander.NodeFixRoundWaitingKind);
+        waiting.Bin.ShouldBe(CardBin.Handled);
+        waiting.Title.ShouldContain("waits for the repo");
+        waiting.Detail.ShouldNotBeNull().ShouldContain("TIA2 holds it");
+        waiting.Detail.ShouldContain("the parser drops a token");
+        F(flight.Code).Queued.ShouldNotBeNull().ShouldContain("TIA2 holds it");
+
+        // Still held: the sweep asks again, starts nothing and says nothing more.
+        await _legs.AdvanceAllAsync(Ct);
+        Parser().State.ShouldBe(LegState.Done);
+        _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.NodeFixRoundKind);
+
+        // TIA2's leg is no longer flying: the sweep sends the round, and says it started then.
+        // Its PR open, so the round takes the merge back off the lock: the flight, which the admission's end wrote, is read as it is then.
+        _state.PutLeg(Other() with { State = LegState.Planned, Worker = null, StartedAt = null });
+        await _legs.AdvanceAllAsync(Ct);
+        await Started(_legs, flight.Code);
+
+        Parser().State.ShouldBe(LegState.Flying);
+        Parser().GoArounds.ShouldBe(1);
+        Parser().ReviewGoArounds.ShouldBe(1);
+        Parser().GoAroundReasons.ShouldHaveSingleItem().By.ShouldBe(LegWatch.Who);
+        F(flight.Code).Queued.ShouldBeNull();
+        var started = _state.Cards().Single(c => c.Kind == LegCommander.NodeFixRoundKind);
+        started.Bin.ShouldBe(CardBin.Handled);
+        started.Detail.ShouldNotBeNull().ShouldContain($"round 1 of at most {LegCommander.MaxReviewGoArounds}");
+        Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewChanges);
+    }
+
+    [Fact]
+    public async Task AWaitingFindingsRoundThatTheSweepsSendIsRefusedClearsItsWaitAndRaisesTheFindingsCard()
+    {
+        var flight = await FindingsRoundHeldByTia2();
+        // Meanwhile the leg reached its review go-around cap: the node's own send is refused there.
+        _state.PutLeg(Parser() with { ReviewGoArounds = LegCommander.MaxReviewGoArounds });
+        _state.PutLeg(Other() with { State = LegState.Planned, Worker = null, StartedAt = null });
+
+        await _legs.AdvanceAllAsync(Ct);
+
+        Parser().State.ShouldBe(LegState.Done);
+        F(flight.Code).Queued.ShouldBeNull();
+        _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.NodeFixRoundKind);
+        var card = Open().Single(c => c.Kind == LegCommander.ReviewChanges);
+        card.Detail.ShouldNotBeNull().ShouldContain("the parser drops a token");
+
+        // Said once: the next sweep has nothing waiting and raises nothing more.
+        await _legs.AdvanceAllAsync(Ct);
+        _state.Cards().Count(c => c.Kind == LegCommander.ReviewChanges).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AFindingsRoundsWaitLeftByARestartedNodeIsClearedAndItsCardRaised()
+    {
+        var flight = await FindingsRoundHeldByTia2();
+        F(flight.Code).Queued.ShouldNotBeNull();
+
+        // A node restarted: the same store, a commander that holds no waiting go-around.
+        var options = new NodeOptions(Path.Combine(_root, "node2.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1");
+        var restarted = new LegCommander(_state, _workers, new FakeChecks(), _github, _git, new Planes(_git), _flights, options, _clock)
+        {
+            SelfFinishGrace = TimeSpan.FromMilliseconds(1),
+            Models = _legs.Models,
+        };
+        await restarted.AdvanceAllAsync(Ct);
+
+        F(flight.Code).Queued.ShouldBeNull();
+        Parser().State.ShouldBe(LegState.Done);
+        _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.NodeFixRoundKind);
+        Open().Single(c => c.Kind == LegCommander.ReviewChanges).Detail.ShouldNotBeNull().ShouldContain("the parser drops a token");
+    }
 }
 
 public sealed class AdmissionPrReviewTests : PrReviewTestsBase
