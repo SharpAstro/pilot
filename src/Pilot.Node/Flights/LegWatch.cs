@@ -102,6 +102,9 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     /// <summary>Whether the 5-hour start gate holds a flight's planner start, and since when and why; the node sets it. Held is a wait, not a stall (PIL1190).</summary>
     public Func<string, (DateTimeOffset Since, string Why)?> PlannerGateHeld { get; set; } = _ => null;
 
+    /// <summary>Whether a flight has a live call out (a fold, a move): such a flight's planner stop is the call's, not a stall; the node sets it (PIL1558).</summary>
+    public Func<string, bool> CallingAnything { get; set; } = _ => false;
+
     /// <summary>Stops a flight's planner (claude stop), forgets it, and starts a fresh one in its place; the node sets it. Throws when the start is refused.</summary>
     public Func<string, CancellationToken, Task> RestartPlanner { get; set; } = (_, _) => Task.CompletedTask;
 
@@ -1676,6 +1679,11 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
             unplanned.Add(subject);
             // Counted as unplanned, so its stall's ladder and card stand through the hold, and nothing is done about them until the release.
             if (flight.OnHold is not null)
+            {
+                continue;
+            }
+            // A call (a fold, a move) owns the planner stop: nothing is done about the flight until the call ends (PIL1558).
+            if (CallingAnything(flight.Code))
             {
                 continue;
             }

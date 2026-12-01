@@ -252,6 +252,33 @@ public sealed class PlanQueueStallTests
         LandedInsideThePlanFlightRaisesNothing(f => f with { State = FlightState.Landed });
 
     [Fact]
+    public async Task AFlightWithALiveCallOutIsLeftAloneByTheLadderUntilTheCallEnds()
+    {
+        Flight();
+        Planner(SessionState.Ended, Start);
+        var calling = true;
+        _watch.CallingAnything = _ => calling;
+
+        // A fold's own planner stop: no plan-flight, no say, no restart and no card over several sweeps past the grace.
+        for (var i = 0; i < 4; i++)
+        {
+            _time.Advance(_watch.PlanGrace + TimeSpan.FromMinutes(1));
+            await _watch.LookAsync(Ct);
+        }
+        _ran.ShouldBeEmpty();
+        AnyPlanStall().ShouldBeEmpty();
+
+        // The call ends with the flight still Flying and no legs: the ladder goes on as before.
+        calling = false;
+        for (var i = 0; i < 4 && !_ran.Any(c => c.Verb == Verbs.PlanFlight); i++)
+        {
+            _time.Advance(_watch.PlanGrace + TimeSpan.FromMinutes(1));
+            await _watch.LookAsync(Ct);
+        }
+        _ran.ShouldContain(c => c.Verb == Verbs.PlanFlight);
+    }
+
+    [Fact]
     public async Task AGateHeldPlannerStartRaisesNoCardNoPlanFlightAndNoFreshStartWhileHeldThenTheClockStartsAtTheRelease()
     {
         Flight();

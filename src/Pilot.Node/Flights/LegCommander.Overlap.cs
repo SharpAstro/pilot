@@ -486,11 +486,13 @@ public sealed partial class LegCommander
 
         // Its planner first: it holds the plane open. The retirement can refuse (a plane with work on it), and then nothing
         // is recorded and the card stays open; the planner, stopped, is started again by the controller's next answer.
-        await StopPlannerAsync(flight, cancellationToken);
-        var answered = flight with { Overlaps = [.. flight.Overlaps.Select(o => o.Other == known.Other ? o with { Answer = OverlapAnswer.Fold, At = time.GetUtcNow() } : o)] };
-        // The retirement takes the plane down (its sessions, its worktree): with this lock let go, the flight held meanwhile (PIL338).
+        // The call is taken before the planner is stopped, so the node's sweep never sees the stopped planner with no call out and
+        // takes it for a stall (PIL1558); a refused retirement lets the call go with the using.
         using (Calling(flight.Code, "being folded"))
         {
+            await StopPlannerAsync(flight, cancellationToken);
+            var answered = flight with { Overlaps = [.. flight.Overlaps.Select(o => o.Other == known.Other ? o with { Answer = OverlapAnswer.Fold, At = time.GetUtcNow() } : o)] };
+            // The retirement takes the plane down (its sessions, its worktree): with this lock let go, the flight held meanwhile (PIL338).
             await OffLockAsync(null, () => flights.RetireFoldedAsync(answered, other.Code, cancellationToken));
         }
 

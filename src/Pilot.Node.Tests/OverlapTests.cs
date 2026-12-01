@@ -462,6 +462,24 @@ public sealed class OverlapTests1 : OverlapTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
+    public async Task FoldStopsTheAskingFlightsPlannerWhileItsBeingFoldedCallIsOut()
+    {
+        await TwoFlights();
+        (await Leg(Verbs.PlanFlight, "flight/TIA2")).Ok.ShouldBeTrue();
+        await Ask();
+        var calling = new List<bool>();
+        _workers.OnStop = _ => calling.Add(_legs.IsCallingAnything("TIA2"));
+
+        (await Leg(Verbs.Fold, "flight/TIA2", "TIA1")).Ok.ShouldBeTrue();
+
+        // The sweep never sees the stopped planner with no call out (PIL1558); the call is gone once the fold is done.
+        calling.ShouldNotBeEmpty();
+        calling[0].ShouldBeTrue();
+        _legs.IsCallingAnything("TIA2").ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
     public async Task FoldRetiresTheAskingFlightLandedAndMarkedFoldedWithNoLegsAndItsPlaneGoneButItsBranchKept()
     {
         await TwoFlights();
