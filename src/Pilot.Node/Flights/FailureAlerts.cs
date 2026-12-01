@@ -542,6 +542,10 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
                 {
                     return "it has no PR to run checks of";
                 }
+                if (Legs is not null && await Legs.UnpushedHeadAsync(flight, cancellationToken) is { } unpushed)
+                {
+                    return $"{unpushed}, so #{number}'s failed checks are not run again on a head without them";
+                }
                 var runs = await github.RerunFailedChecksAsync(flight.RepoPath, number, cancellationToken);
                 return runs > 0 ? $"#{number}'s failed checks run again" : $"#{number} had no failed run to run again";
             }
