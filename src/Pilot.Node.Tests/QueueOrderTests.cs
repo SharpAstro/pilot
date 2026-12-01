@@ -17,10 +17,11 @@ public sealed class QueueOrderTests : JobTestsBase
 
     private static string Clone(string name) => Path.Combine(Path.GetTempPath(), "org-fake", name);
 
-    // "one" builds pilot; "two" builds pilot and DIR.Lib; everything else builds nothing.
+    // "one" builds pilot; "two" builds pilot and DIR.Lib; everything else builds nothing. Whole words: the hang guard a test job gets
+    // (--blame-hang-dump-type none, #964) holds "one" inside "none".
     private static string[] Sets(string command) =>
-        command.Contains("one") ? [Clone("pilot")]
-        : command.Contains("two") ? [Clone("pilot"), Clone("DIR.Lib")]
+        System.Text.RegularExpressions.Regex.IsMatch(command, @"\bone\b") ? [Clone("pilot")]
+        : System.Text.RegularExpressions.Regex.IsMatch(command, @"\btwo\b") ? [Clone("pilot"), Clone("DIR.Lib")]
         : [];
 
     private JobRunner Runner()
