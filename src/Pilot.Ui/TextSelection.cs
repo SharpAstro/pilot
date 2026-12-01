@@ -446,7 +446,9 @@ internal sealed class TextSelection<TSurface>(Renderer<TSurface> renderer)
             var above = lines[k - 1].Band;
             var below = lines[k].Band;
             var gap = below.Y - (above.Y + above.Height);
-            // Overlapping neighbours stay as they are; a gap wider than about a leading is a paragraph or message break, left open.
+            // Overlapping neighbours stay as they are. The seam fills only the leading between two lines of one block (a wrapped
+            // paragraph, a list's items, a table's rows): the bars are a glyph line tall, so the leading left between them is a few
+            // pixels, well under one line's height. A gap wider than a line is a paragraph or message break and is left open.
             if (gap <= 0f || gap > MathF.Max(above.Height, below.Height))
             {
                 continue;

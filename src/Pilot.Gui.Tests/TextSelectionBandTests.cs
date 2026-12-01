@@ -16,24 +16,12 @@ public sealed class TextSelectionBandTests
     private static readonly RGBAColor32 Bg = new(0x20, 0x60, 0xd0, 0xff);
     private static readonly RGBAColor32 Fg = new(0xff, 0xff, 0xff, 0xff);
 
-    /// <summary>Keeps every filled rect (and the clips pushed) while painting on the CPU image as usual.</summary>
-    private sealed class RecordingRenderer() : RgbaImageRenderer(W, H)
-    {
-        public List<RectInt> Fills { get; } = [];
-
-        public override void FillRectangle(in RectInt rect, RGBAColor32 fillColor)
-        {
-            Fills.Add(rect);
-            base.FillRectangle(rect, fillColor);
-        }
-    }
-
     private static SelectableTextRegion Region(float x, float y, float width, string text, float height = 17f) =>
         new(x, y, width, height, text, SessionsCapture.FontPath, 14f, default, TextAlign.Near, TextAlign.Center);
 
-    private static (Pilot.Ui.TextSelection<RgbaImage> Selection, RecordingRenderer Renderer) Select(SelectableTextRegion[] regions, (float X, float Y) from, (float X, float Y) to, RectF32 viewport = default)
+    private static (Pilot.Ui.TextSelection<RgbaImage> Selection, RecordingRgbaRenderer Renderer) Select(SelectableTextRegion[] regions, (float X, float Y) from, (float X, float Y) to, RectF32 viewport = default)
     {
-        var renderer = new RecordingRenderer();
+        var renderer = new RecordingRgbaRenderer(W, H);
         var selection = new Pilot.Ui.TextSelection<RgbaImage>(renderer);
         selection.Frame(regions, viewport);
         selection.HandleInput(new InputEvent.MouseDown(from.X, from.Y), (_, _) => true).ShouldBeTrue();
@@ -43,13 +31,13 @@ public sealed class TextSelectionBandTests
         return (selection, renderer);
     }
 
-    private static void Paint(Pilot.Ui.TextSelection<RgbaImage> selection, RecordingRenderer renderer)
+    private static void Paint(Pilot.Ui.TextSelection<RgbaImage> selection, RecordingRgbaRenderer renderer)
     {
         renderer.Fills.Clear();
         selection.Paint((_, _, _, _, _, _, _) => { }, Bg, Fg);
     }
 
-    private static bool IsBar(RecordingRenderer renderer, float x, float y)
+    private static bool IsBar(RecordingRgbaRenderer renderer, float x, float y)
     {
         var pixels = renderer.Surface.Pixels;
         var i = ((int)y * W + (int)x) * 4;
