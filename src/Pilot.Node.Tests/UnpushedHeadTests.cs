@@ -236,8 +236,11 @@ public sealed class UnpushedHeadTests : IDisposable
     {
         MakePlane("TIA72", unpushed: true);
         // Every leg done: the push the card offers can run, so the round waits for it.
-        Flight("TIA72", 72, LegState.Done);
+        Flight("TIA72", 72, LegState.Done, passed: true);
         var target = Verbs.LegTarget("TIA72", "a");
+        // A done leg goes round from a merge card offering it (a review asking for changes is a round that works in the plane, and is not refused).
+        _state.RaiseCard(CardBin.ForYou, LegCommander.MergeFailed, Verbs.FlightTarget("TIA72"), "TIA72: checks failed", "build failed",
+            [new CardChoice { Label = "Go around", Verb = Verbs.GoAround, Target = target }], summary: "The checks of TIA72 failed, so its leg can go around to fix them.");
 
         var refused = await As(who, Verbs.GoAround, target, "the check failed");
         var again = await As(who, Verbs.GoAround, target, "the check failed");

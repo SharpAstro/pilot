@@ -212,8 +212,10 @@ public sealed partial class LegCommander
         // A round the node or the watchtower sends over a PR whose fix is only in the plane (#1570) is for a head that lacks it: refused with the
         // words of the card (once per plane head), and the person's own go-around passes. Only where the push the card offers can run: every
         // leg done. A flying leg is left out (its worker is replaced whatever the plane holds, its commits go up when its finish pushes them)
-        // and so is a failed one, which always holds commits and must still get its round, or it derails silently.
-        if (leg.State == LegState.Done && VerbPreconditions.OpenPr(flight, state.Legs(flight.Code)) is null && flight.PullRequest is not null && !IsPerson(flight, command.Who) && command.PersonsWord is null)
+        // and so is a failed one, which always holds commits and must still get its round, or it derails silently. A round answering a review's
+        // changes is left out too: it works in the plane, which holds the commits, whatever origin has.
+        if (leg.State == LegState.Done && flight.Review is not { State: ReviewState.Changes }
+            && VerbPreconditions.OpenPr(flight, state.Legs(flight.Code)) is null && flight.PullRequest is not null && !IsPerson(flight, command.Who) && command.PersonsWord is null)
         {
             var seen = flight;
             if (await OffLockAsync(null, () => UnpushedHeadAsync(seen, cancellationToken)) is { } unpushed)
