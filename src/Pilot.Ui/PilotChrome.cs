@@ -607,7 +607,7 @@ internal sealed class PilotChrome<TSurface>
     /// <summary>The Notifications page: the library's list frame over the bar's feed.</summary>
     public NotificationsView<TSurface> NotificationsPage { get; }
 
-    /// <summary>The For you side bar: collapsed to an edge handle, open over the page's right side, or docked beside the page (PIL1184, PIL1205). One per window.</summary>
+    /// <summary>The For you side bar: collapsed to an edge strip, open over the page's right side, or docked beside the page (PIL1184, PIL1205). One per window.</summary>
     public NotificationsHost Notifications { get; } = new();
 
     /// <summary>The wall clock the toasts count down on; null reads the snapshot's time (what tests step). The window sets it.</summary>
@@ -732,7 +732,7 @@ internal sealed class PilotChrome<TSurface>
         return Notifications.Press(hit);
     }
 
-    /// <summary>The toasts, the edge handle and the open bar's header, painted over the page.</summary>
+    /// <summary>The toasts, the edge strip and the open bar's header, painted over the page.</summary>
     public NotificationsLayer<TSurface> NotificationsLayer { get; }
 
     /// <summary>Where the last frame put the page (in surface pixels), as the chrome's own layout arranged it; null before a frame or where the cards panel stands in its place.</summary>
@@ -1212,7 +1212,7 @@ internal sealed class PilotChrome<TSurface>
                 target = panel;
             }
         }
-        // A press on a point covered by a widget painted after the target (a toast, the edge handle, the open bar over the page) is that widget's,
+        // A press on a point covered by a widget painted after the target (a toast, the edge strip, the open bar over the page) is that widget's,
         // not a selection's: none begins and the router gives it the press. A drag or release of a selection already begun is unchanged.
         if (evt is InputEvent.MouseDown { Button: MouseButton.Left } pressed && CoveredAfter(target, pressed.X, pressed.Y, includeOutsideLayer: false))
         {
@@ -1711,7 +1711,7 @@ internal sealed class PilotChrome<TSurface>
         // An idea's id in a card or a Handled line leads to the idea, or to its flight once planned.
         Cards.IdeaLinks = (ideas ?? IdeasScreen.Empty).LinksIn;
         // The bar has a panel when there is something to show (the sessions table needs the width more than an empty "nothing waits on you"),
-        // and shows it while it is open; collapsed, the edge handle is all there is.
+        // and shows it while it is open; collapsed, the edge strip is all there is.
         // The Notifications page is the whole list, so the open bar over its right side would only repeat it and cover its header.
         var hasPanel = Page != PilotPage.Notifications && (cards is { HasAny: true } || (cards is not null && Cards.CanTell && !Cards.OnChatPage));
         ShowsCards = hasPanel && Notifications.Open;
@@ -1820,7 +1820,7 @@ internal sealed class PilotChrome<TSurface>
                     break;
             }
         }
-        // The toasts and the edge handle over the page; the open bar's panel over them, so it covers a toast.
+        // The toasts and the edge strip over the page; the open bar's panel over them, so it covers a toast.
         var side = PageBounds is { } pageRect ? new RectF32(pageRect.X, bounds.Y, bounds.X + bounds.Width - pageRect.X, bounds.Height) : default;
         if (side.Width > 0f)
         {

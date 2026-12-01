@@ -13,7 +13,7 @@ namespace Pilot.Gui.Tests;
 
 /// <summary>
 /// The For you side bar on DIR.Lib's notifications component (PIL1184): open it covers the page's right side instead of taking width,
-/// collapsed it is the edge handle, and the rail's entry carries the bell (PIL1205). Drawn with no display: the page's rect is the same open and collapsed, a ringing
+/// collapsed it is the edge strip, and the rail's entry carries the bell (PIL1205). Drawn with no display: the page's rect is the same open and collapsed, a ringing
 /// card turns the collapsed bell amber and counts it, and the choice is kept per window in GuiSettings (null reads as open). The captures,
 /// bar open and collapsed at 1920 and 2880 wide (pilot-gui) and 160x44 (pilot-tui), are written to PILOT_JOB_ARTIFACTS.
 /// </summary>
@@ -109,8 +109,8 @@ public sealed class NotificationsBarTests
         using var _ = renderer;
         chrome.Notifications.Feed.BellCount.ShouldBe(2, "both open cards need the person");
         chrome.Notifications.Feed.WorstSeverity.ShouldBe(DIR.Lib.Notifications.NotificationSeverity.Warn, "a ring is a warning");
-        // No strip is drawn: the only amber on the page is the edge handle's tab (26 by 80 units) and the rail entry's bell.
-        AmberPixels(renderer, 1920, 1080, 1f).ShouldBeLessThan(6000, "no strip: the handle's tab is the only amber block");
+        // The strip carries the ring: its narrow amber edge down the window and its count, with the rail entry's bell; no big amber block is drawn.
+        AmberPixels(renderer, 1920, 1080, 1f).ShouldBeLessThan(6000, "the strip's amber edge and the bell are the only amber");
 
         var (quiet, quietRenderer) = Draw(1920, 1080, false, CardsScreen.Empty);
         using var __ = quietRenderer;
@@ -136,7 +136,7 @@ public sealed class NotificationsBarTests
         var seen = new List<bool>();
         chrome.Notifications.OpenChanged += seen.Add;
 
-        // The edge handle is a button of its own: a press on it collapses the bar and does not open the page.
+        // The edge strip is a button of its own: a press on it collapses the bar and does not open the page.
         var collapse = ClickOn(chrome, NotificationsHost.HandleAction);
         chrome.Page.ShouldBe(PilotPage.Jobs);
         chrome.Notifications.Open.ShouldBeFalse();

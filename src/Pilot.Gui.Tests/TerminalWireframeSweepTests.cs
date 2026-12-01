@@ -109,7 +109,7 @@ public static class TerminalWireframeSweepTests
         var width = docked ? pageColumns * 8f : columns * 8f;
         if (page == PilotPage.Notifications)
         {
-            // As Program.cs has it: the page with the For you bar's edge handle, the state's open cards under Needs you and its events in the history.
+            // As Program.cs has it: the page with the For you bar's edge strip, the state's open cards under Needs you and its events in the history.
             PageData.PostEvents(chrome.Notifications, state);
             chrome.Notifications.Sync(cards.Open, c => chrome.Cards.NodeOf(c)?.Name, PageData.Now);
             width = TerminalFrame.PageColumnsWithBar(columns) * 8f;
@@ -161,7 +161,7 @@ public static class TerminalWireframeSweepTests
             default: tree = chrome.Home.Tree(new HomeScreen(data.Flights, data.Sessions, data.Jobs, cards, data.Machines)); break;
         }
         var rail = TerminalRail.Tree(page, GlyphMode.Emoji, data.Jobs, null, PageData.Now, _ => { }, null, columns);
-        // The Notifications page is framed as pilot-tui frames every page now: with the For you bar's edge handle, with no bar over it (the page is the list).
+        // The Notifications page is framed as pilot-tui frames every page now: with the For you bar's edge strip, with no bar over it (the page is the list).
         // The other cases still lay the cards panel beside the page, as the terminal did before the bar (#1184's follow-up brings them over).
         var bar = page == PilotPage.Notifications || docked ? (chrome.Notifications, page) : ((NotificationsHost, PilotPage)?)null;
         var cardsTree = docked ? (barShown ? chrome.Cards.Tree(cards) : null) : cardsBeside && bar is null ? chrome.Cards.Tree(cards) : null;

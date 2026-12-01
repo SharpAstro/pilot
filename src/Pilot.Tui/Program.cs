@@ -545,7 +545,7 @@ while (!stop.IsCancellationRequested)
         chrome.Home.Today = spendReads.Today;
         // On the Chat page the panel drops its "Chat with the watchtower" foot, as the window's does: the page is that chat.
         cards.OnChatPage = page == PilotPage.Chat;
-        // The For you bar (PIL1184) is the window's too: it is collapsed (an edge handle), open over the page's right side, or docked beside the page
+        // The For you bar (PIL1184) is the window's too: it is collapsed (an edge strip), open over the page's right side, or docked beside the page
         // (the page is the columns less the bar's), as the pin in its header chooses. The rail's Notifications entry is the one bell. Every open card is a notification in its feed.
         var bar = chrome.Notifications;
         bar.Sync(pages.Cards.Open, card => cards.NodeOf(card)?.Name, now);
@@ -553,13 +553,13 @@ while (!stop.IsCancellationRequested)
         var cardsOver = bar.Open && (pages.Cards.HasAny || cards.CanTell && !cards.OnChatPage);
         bar.RoomUnits = NotificationsHost.TerminalRoom(columns);
         var dockedBar = bar.DockedNow && cardsOver && page != PilotPage.Notifications;
-        chat.CellColumns = TerminalFrame.PageColumnsWithBar(columns, dockedBar);
-        // The page's width in design units: the columns less the strip's (unpinned) or the bar's (docked).
+        chat.CellColumns = TerminalFrame.PageColumnsWithBar(columns, bar.DockedNow, dockedBar);
+        // The page's width in design units: the columns less the strip's (unpinned), the bar's (docked and shown), or every column (docked with nothing shown).
         var pageWidth = chat.CellColumns * 8f;
         if (page == PilotPage.Designs)
         {
             // The page's own room, as the Chat page's: a docked bar takes its columns, and the design's chat and cell view are sized to what is left.
-            chrome.Designs.Terminal = (TerminalFrame.PageColumnsWithBar(columns, dockedBar), rows);
+            chrome.Designs.Terminal = (chat.CellColumns, rows);
         }
         var pageTree = page switch
         {

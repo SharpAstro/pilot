@@ -8,7 +8,7 @@ using Xunit;
 namespace Pilot.Gui.Tests;
 
 /// <summary>
-/// Depth for the handlers that run ahead of the router (PIL1231): a press over a toast, the edge handle or the open bar, all painted above the
+/// Depth for the handlers that run ahead of the router (PIL1231): a press over a toast, the edge strip or the open bar, all painted above the
 /// page's text, begins no page text selection and is theirs, while a press on bare page text or on the cards panel's own text still selects,
 /// and the Flights map notes no hover for a point something painted after the page covers.
 /// </summary>

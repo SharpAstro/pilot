@@ -244,20 +244,44 @@ public sealed class NotificationsHoverTests
         public DateTimeOffset Now = T0;
         public readonly CardsScreen Cards = CardsScreen.From([AnswerCard()]);
 
-        public Window(BarStates start = BarStates.Collapsed)
+        public Window(BarStates start = BarStates.Collapsed, PilotPage page = PilotPage.Jobs)
         {
-            Chrome = new PilotChrome<RgbaImage>(_renderer, new SessionsView<RgbaImage>(_renderer)) { FontPath = SessionsCapture.FontPath };
+            var sessions = new SessionsView<RgbaImage>(_renderer);
+            Chrome = new PilotChrome<RgbaImage>(_renderer, sessions) { FontPath = SessionsCapture.FontPath };
             Chrome.Clock = () => Now;
             Chrome.Notifications.State = BarStates.Over;
             Chrome.Notifications.State = start;
-            Chrome.Show(PilotPage.Jobs);
+            Chrome.Show(page);
+            // As Pilot.Gui's Program.cs builds it: the router over the chrome's widgets, a key nothing painted took going to the page.
+            Router = new InputRouter(sessions.Ui, new BackgroundTaskTracker(), () => { }) { Widgets = () => Chrome.Widgets, Unhandled = evt => Chrome.PageWidget.HandleInput(evt) };
             Frame();
         }
+
+        /// <summary>The window's router, for a press or a key that goes past the chrome's own handler as the window sends it.</summary>
+        public InputRouter Router { get; }
 
         public void Frame()
         {
             var data = PageData.For("sample");
             Chrome.Render(data.Sessions, data.Flights, Cards, data.Jobs, data.Fleet, data.Repos, new RectF32(0, 0, W, H), data.Machines);
+            Router.AfterPaint();
+        }
+
+        /// <summary>One input as the window gives it: the chrome's handler first, then the router; true when either took it.</summary>
+        public bool Send(InputEvent evt)
+        {
+            var taken = Chrome.HandleInput(evt) || Router.Handle(evt);
+            Frame();
+            return taken;
+        }
+
+        /// <summary>The centre of the painted text field <paramref name="input"/>, in the cards panel.</summary>
+        public (float X, float Y) FieldSpot(TextInputState input)
+        {
+            var regions = new List<ClickableRegion>();
+            Chrome.Cards.CollectPaintedRegions(regions);
+            var r = regions.Last(x => x.Result is HitResult.TextInputHit hit && ReferenceEquals(hit.Input, input));
+            return (r.X + r.Width / 2f, r.Y + r.Height / 2f);
         }
 
         public void At(TimeSpan later)
@@ -341,16 +365,45 @@ public sealed class NotificationsHoverTests
         w.At(NotificationsHost.HoverOpenDelay);
         var card = w.Cards.Open[0];
         var field = w.Chrome.Cards.WordsOf(card, card.Choices[0]);
-        w.Chrome.Cards.Ui.Focus.Focus(field);
+        // A press on the field's painted region and typing, as the window sends them: the chrome's handler, then the router.
+        var at = w.FieldSpot(field);
+        w.Move(at);
+        w.Send(new InputEvent.MouseDown(at.X, at.Y));
+        w.Send(new InputEvent.MouseUp(at.X, at.Y, MouseButton.Left));
+        w.Chrome.Cards.Ui.Focus.Current.ShouldBeSameAs(field, "the press gave the answer field the keyboard");
+        w.Send(new InputEvent.TextInput("y"));
+        field.Text.ShouldBe("y", "the typing reached the field");
         w.Now = T0 + Ms(1000);
         w.Move(w.PageSpot());
         w.At(Ms(10_000));
-        w.Chrome.Notifications.State.ShouldBe(BarStates.Over, "held while the field has the keyboard");
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Over, "held while the field has the keyboard, the pointer on the page");
 
         w.Chrome.Cards.Ui.Focus.BlurIfFocused(field);
         w.At(Ms(10_001));
+        w.At(Ms(10_001) + NotificationsHost.LeaveCloseDelay - Ms(1));
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Over, "the leave delay starts when the field lost the keyboard");
         w.At(Ms(10_001) + NotificationsHost.LeaveCloseDelay);
         w.Chrome.Notifications.State.ShouldBe(BarStates.Collapsed, "it closes once the field lost the keyboard");
+    }
+
+    [Fact]
+    public void EscClosesThePagesOpenTranscriptBeforeTheBarOverIt()
+    {
+        using var w = new Window(page: PilotPage.Sessions);
+        w.Chrome.Sessions.Transcript.Load = (_, _, _, _) => Task.FromResult(new TranscriptPage { Entries = [], Total = 0 });
+        w.Send(new InputEvent.KeyDown(InputKey.Down, InputModifier.None));
+        w.Send(new InputEvent.KeyDown(InputKey.Enter, InputModifier.None));
+        w.Chrome.Sessions.Transcript.IsOpen.ShouldBeTrue("Enter opens the selected row's transcript");
+        w.Chrome.Notifications.Toggle();
+        w.Frame();
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Over);
+
+        var esc = new InputEvent.KeyDown(InputKey.Escape, InputModifier.None);
+        w.Send(esc).ShouldBeTrue();
+        w.Chrome.Sessions.Transcript.IsOpen.ShouldBeFalse("the page's open layer takes the first Esc");
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Over, "and the bar stays");
+        w.Send(esc).ShouldBeTrue();
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Collapsed, "the next Esc, which the page does not take, closes the bar");
     }
 
     [Fact]

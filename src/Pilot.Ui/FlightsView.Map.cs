@@ -163,7 +163,7 @@ internal sealed partial class FlightsView<TSurface>
                 _space = false;
                 Changed?.Invoke();
                 return false;
-            // A pinch over a toast, the edge handle or the open bar is theirs, as the wheel is: the same CoveredAt rule as HandleMapScroll.
+            // A pinch over a toast, the edge strip or the open bar is theirs, as the wheel is: the same CoveredAt rule as HandleMapScroll.
             case InputEvent.Pinch pinch when MapLive && _mapBody is { } pinchBody && pinchBody.Contains(pinch.X, pinch.Y) && CoveredAt?.Invoke(pinch.X, pinch.Y) != true:
                 var (px, py) = ToView(pinchBody, pinch.X, pinch.Y);
                 if (_vp.ZoomAt(pinch.Scale, px, py))

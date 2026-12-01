@@ -7,7 +7,7 @@ namespace Pilot.Ui;
 
 /// <summary>
 /// The For you side bar, one per window (PIL1184), on DIR.Lib's notifications component: the toasts are the library's
-/// (<see cref="NotificationsLayout"/>); the bell is the rail's Notifications entry (PIL1205) and the bar opens and collapses from an edge handle. What pilot
+/// (<see cref="NotificationsLayout"/>); the bell is the rail's Notifications entry (PIL1205) and the bar opens and collapses from an edge strip. What pilot
 /// adds is the model (every open card is one staying notification in the <see cref="Feed"/>), the three states (collapsed, over the page, docked beside it,
 /// switched by the pin in the header) and what the open bar holds: the cards panel. One declaration for the GUI and for the terminal: no branch on which.
 /// </summary>
@@ -138,8 +138,8 @@ internal sealed class NotificationsHost
     public static NotificationsStyle Style { get; } = new() { BarWidth = CardsView<RgbaImage>.Width };
 
     /// <summary>
-    /// The bar's state (PIL1205): collapsed (the handle only, toasts arrive), open over the page, or docked beside it so the page is laid out in
-    /// the width that is left. Setting an open state also makes it the one the handle and the key return to.
+    /// The bar's state (PIL1205): collapsed (the strip only, toasts arrive), open over the page, or docked beside it so the page is laid out in
+    /// the width that is left. Setting an open state also makes it the one the strip and the key return to.
     /// </summary>
     public BarStates State
     {
@@ -259,7 +259,7 @@ internal sealed class NotificationsHost
         return true;
     }
 
-    /// <summary>The open state the bar was last in, which the handle and the key open it in again (over until one is chosen).</summary>
+    /// <summary>The open state the bar was last in, which the strip and the key open it in again (over until one is chosen).</summary>
     public BarStates LastOpen => _lastOpen;
 
     /// <summary>Whether the bar is open, over the page or docked; true opens it in <see cref="LastOpen"/>.</summary>
@@ -379,7 +379,7 @@ internal sealed class NotificationsHost
                 var notification = CardPage is { } page ? toast with { Row = page(card, key.Item1), Buttons = null } : toast with { Buttons = null };
                 _ids[key] = Feed.Post(notification, now).Id;
                 // Only a ring raised while the window looks stands over the page: what was open at the first look is not news, and a For you
-                // card waits on the bar (the handle tints, the bell counts it) without a toast. A ring raised while the bar is open is shown by the
+                // card waits on the bar (the strip tints, the bell counts it) without a toast. A ring raised while the bar is open is shown by the
                 // bar, and does not toast when it is collapsed later (#1254 N1.2).
                 if (card.Bin == CardBin.Ring && !Open && card.At > firstLook && _toasted.Add(key))
                 {
@@ -528,7 +528,7 @@ internal sealed class NotificationsHost
     /// <summary>The hit of the header's pin button.</summary>
     public const string PinAction = "notifications:pin";
 
-    /// <summary>The hit of the edge handle, apart from the rail's bell so a press on it toggles the bar and does not open the page.</summary>
+    /// <summary>The hit of the edge strip, apart from the rail's bell so a press on it toggles the bar and does not open the page.</summary>
     public const string HandleAction = "notifications:handle";
 
     /// <summary>How the strip is tinted: amber while a card rings or needs the person, the accent when something arrived since the bar was last open, neutral otherwise.</summary>
@@ -601,7 +601,7 @@ internal sealed class NotificationsHost
 /// <summary>The For you bar's three states.</summary>
 internal enum BarStates { Collapsed, Over, Docked }
 
-/// <summary>The edge handle's tint.</summary>
+/// <summary>The edge strip's tint.</summary>
 internal enum HandleTints { Neutral, New, NeedsYou }
 
 /// <summary>The rail bell's state: <paramref name="Count"/> is what needs the person, <paramref name="Ringing"/> a card in the Ring bin.</summary>

@@ -23,6 +23,12 @@ internal static class TerminalFrame
     public static int PageColumnsWithBar(int columns, bool docked = false) => docked ? columns - (int)Math.Ceiling(CardsView<RgbaImage>.Width / 8f) : NotificationsHost.TerminalRoom(columns) >= NotificationsHost.MinPageUnits ? columns - StripColumns : columns;
 
     /// <summary>
+    /// The columns the page has as <see cref="NotificationsHost.Frame"/> lays it out: unpinned, the columns less the strip's; pinned with the bar shown,
+    /// the columns less the bar's; pinned with nothing to show (the Notifications page, or no cards), every column, since a docked bar then draws no strip.
+    /// </summary>
+    public static int PageColumnsWithBar(int columns, bool pinned, bool shown) => !pinned ? PageColumnsWithBar(columns) : shown ? PageColumnsWithBar(columns, true) : columns;
+
+    /// <summary>
     /// The frame's tree.<paramref name="cards"/> is the cards panel's tree, or null for none (a narrow terminal, nothing to show).
     /// </summary>
     public static Layout.Node Tree(Layout.Node rail, Layout.Node page, Layout.Node? cards, (NotificationsHost Host, PilotPage Shown)? bar = null)
