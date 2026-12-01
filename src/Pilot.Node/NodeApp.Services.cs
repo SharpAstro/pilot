@@ -485,7 +485,7 @@ public static partial class NodeApp
                 Outage = services.GetRequiredService<TurnOutage>(),
                 Error = logWriter,
                 Ready = services.GetRequiredService<JobRunner>().Recovered,
-                StartedPlanner = legs.StartedPlanner, PlannerGateHeld = legs.PlannerGateHeld, CallingAnything = legs.IsCallingAnything,
+                StartedPlanner = legs.StartedPlanner, PlannerStarting = legs.PlannerStarting, PlannerGateHeld = legs.PlannerGateHeld, CallingAnything = legs.IsCallingAnything,
                 RestartPlanner = legs.RestartPlannerAsync,
                 StopPlanner = legs.StopPlannerAsync,
                 RestartWorker = legs.RestartWorkerAsync,

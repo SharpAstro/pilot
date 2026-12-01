@@ -327,6 +327,9 @@ public sealed partial class LegCommander
     }
 
     /// <summary>The planner this node started for the flight and when, if it still holds one.</summary>
+    // #1616: a plan: start of this flight that is out and not recorded yet; the plan-stall ladder counts it as a planner coming.
+    internal bool PlannerStarting(string code) => IsStarting(PlanKey(code));
+
     internal (string Job, DateTimeOffset At)? StartedPlanner(string code) =>
         _plannerJobs.TryGetValue(code, out var job) && _plannersStarted.TryGetValue(code, out var at) ? (job, at) : null;
 

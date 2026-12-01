@@ -72,8 +72,11 @@ public sealed partial class LegCommander
         // going is refused as before, as "waits for ..." would be false and its Queued would never clear.
         if (!replacing && (state.Sessions().Any(s => string.Equals(s.Name, planner, StringComparison.OrdinalIgnoreCase)
                 && s.State is SessionState.Working or SessionState.Waiting or SessionState.Idle && !s.Gone && !_plannersEnded.ContainsKey(s.Id))
+            // #1616: a planner this node started counts as live until its own job id is listed (then its row's state decides, above) or the
+            // listing window passes. An older ended row of the same name (PIL1484's se1-pil1484-plan) must not switch this off, or the
+            // ladder's plan-flight, queued on the lock behind the pickup's start, passed the guard and a second planner started.
             || (_plannersStarted.TryGetValue(flight.Code, out var at) && time.GetUtcNow() - at < PlannerListedWithin
-                && !state.Sessions().Any(s => string.Equals(s.Name, planner, StringComparison.OrdinalIgnoreCase)))
+                && !(_plannerJobs.TryGetValue(flight.Code, out var ownJob) && state.Sessions().Any(s => s.Id == ownJob)))
             || IsStarting(PlanKey(flight.Code))))
         {
             throw new FlightException($"{planner} is planning {flight.Code} already; wait for its planned card, or stop it first");

@@ -102,6 +102,9 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     /// <summary>The planner this node started for a flight (by flight code): its job and when, for one the session listing never shows; the node sets it.</summary>
     public Func<string, (string Job, DateTimeOffset At)?> StartedPlanner { get; set; } = _ => null;
 
+    /// <summary>Whether a plan: start of the flight is out and not recorded yet (#1616); wired from the commander as StartedPlanner is.</summary>
+    public Func<string, bool> PlannerStarting { get; set; } = _ => false;
+
     /// <summary>Whether the 5-hour start gate holds a flight's planner start, and since when and why; the node sets it. Held is a wait, not a stall (PIL1190).</summary>
     public Func<string, (DateTimeOffset Since, string Why)?> PlannerGateHeld { get; set; } = _ => null;
 
@@ -1811,7 +1814,11 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
             {
                 clock = admitted;
             }
-            string? why = pending ? null : planner switch
+            // #1616: the ladder judges by the newest planner, not an ended old row. A planner start that is out (not recorded yet) or a started
+            // one newer than the newest listed row is a planner coming: no why, so no plan-flight beside the pickup's start (PIL1484).
+            var coming = pending || PlannerStarting(flight.Code)
+                || (started is { } newer && planner is not null && newer.At > planner.StartedAt && !sessions.Any(r => r.Role == SessionRole.Planner && r.Flight == flight.Code && r.Id == newer.Job));
+            string? why = coming ? null : planner switch
             {
                 null when now - clock > PlanGrace => $"it has had no legs and no planner for {Ago(now, clock)}",
                 null => null,
