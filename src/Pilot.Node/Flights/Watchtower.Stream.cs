@@ -325,6 +325,35 @@ public sealed partial class Watchtower : IStreamRoute
         }
     }
 
+    /// <summary>
+    /// A node that stopped (or died) before the exit of its stream watchtower reached the state leaves the row as the snapshot last had it,
+    /// Idle or Working, while the session ledger already says it ended (<see cref="SessionEndReasons.NodeStopped"/>). Nothing in this node
+    /// runs it and nothing republishes it, so it would read live for ever. The ledger is the authority on how a session this node started
+    /// ended: such a row is closed with the ledger's reason, and the resume (<see cref="StreamToResume"/>) then replaces it as it does any
+    /// ended one. Only before this node has run a stream, and only a row the ledger closed.
+    /// </summary>
+    private void CloseStoredStreamRows()
+    {
+        if (Streams is null || Ledger is null)
+        {
+            return;
+        }
+        lock (_streamsLock)
+        {
+            if (_streams.Count > 0)
+            {
+                return;
+            }
+        }
+        foreach (var row in state.Sessions().Where(r => r.Role == SessionRole.Watchtower && r.Kind == SessionKind.Background && r.State is not (SessionState.Ended or SessionState.Failed)))
+        {
+            if (Ledger.Find([row.SessionId, row.Id, .. row.EarlierSessionIds ?? []]) is { EndReason: { } why, EndedAt: var at })
+            {
+                state.PutSession(Ledger.Stamp(row with { State = SessionState.Ended, EndedBecause = why }, at));
+            }
+        }
+    }
+
     /// <summary>What a stream watchtower that ended with nobody asking is resumed as: its row, session and history.</summary>
     private sealed record StreamResume(string RowId, string SessionId, DateTimeOffset StartedAt, string[] Earlier, StreamEntry? Entry);
 

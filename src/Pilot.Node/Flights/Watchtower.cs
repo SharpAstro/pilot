@@ -788,6 +788,7 @@ public sealed partial class Watchtower(
         try
         {
             var now = time.GetUtcNow();
+            CloseStoredStreamRows();
             var row = Current();
             // Kept every look, so a row archived before anyone asked for the chat is still known by its session.
             Generations();
