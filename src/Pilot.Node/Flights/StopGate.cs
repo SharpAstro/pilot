@@ -15,6 +15,10 @@ namespace Pilot.Node.Flights;
 /// as it is, even when the plane is clean, until the next stop after the job ends (#1533).
 /// The ring offers 'Tell it to commit', 'Tell it to revert them' too when every file is a tracked modification, and 'Tell it to delete them'
 /// instead when every file is untracked.
+/// A clean plane whose HEAD holds commits not on origin/&lt;flight branch&gt; gets the same once-then-ring treatment (kind <see cref="UnpushedKind"/>),
+/// but only for a branch pushed before (its tracking ref exists: before the first push, unpushed commits are normal) and never
+/// for a leg on 'leg wait'. The words name the way up PILOT.md allows: a worker never pushes; the node does when the leg finishes,
+/// or 'pilot flight pr &lt;code&gt;' for a flight with no flying leg.
 /// Nothing is left behind starts here, before a leg finishes or a flight lands.
 /// </summary>
 /// <remarks>
@@ -26,6 +30,9 @@ public sealed class StopGate(NodeState state, Planes planes)
 {
     /// <summary>The ring raised when a session stops a second time with the files still there.</summary>
     public const string Kind = "stopped-uncommitted";
+
+    /// <summary>The ring raised when a session stops a second time with commits not on origin's copy of the flight branch.</summary>
+    public const string UnpushedKind = "stopped-unpushed";
 
     /// <summary>
     /// The Stop decision for <paramref name="hook"/>, as Claude Code reads it on stdout
@@ -65,7 +72,7 @@ public sealed class StopGate(NodeState state, Planes planes)
         if (uncommitted is null)
         {
             state.CloseCardsAbout(subject, "committed", Kind);
-            return null;
+            return await DecideUnpushedAsync(flight, sessionId, subject, hook, cancellationToken);
         }
 
         // Real work is committed. A file the session made only to look (a scratch test or capture) is deleted by the session
@@ -94,6 +101,50 @@ public sealed class StopGate(NodeState state, Planes planes)
             state.RaiseCard(CardBin.Ring, Kind, subject, $"{flight.Code}: a session stopped with {uncommitted}", $"it was told once to commit, revert or delete them and stopped again, so the node will not tell it a third time by itself",
                 choices,
                 summary: Summary(flight.Code, files));
+            return null;
+        }
+        return Decision(reason);
+    }
+
+    /// <summary>
+    /// The plane is clean: commits on its HEAD that origin's copy of the branch lacks are nudged once and rung on the second stop.
+    /// A branch never pushed, a leg on 'leg wait' and a plane with every commit up say nothing (the last closes the open ring).
+    /// </summary>
+    private async Task<string?> DecideUnpushedAsync(FlightRow flight, string sessionId, string subject, JsonElement hook, CancellationToken cancellationToken)
+    {
+        // A leg waiting on a file ends its turn on purpose; its commits go up when it finishes.
+        if (state.Legs(flight.Code).FirstOrDefault(l => l.State == LegState.Flying) is { Wait: not null })
+        {
+            return null;
+        }
+        // Said only where a push is the next step: a flying leg finishes, or every leg is done and 'pilot flight pr' pushes. A failed or
+        // otherwise open leg cannot push, so a nudge would be one the session cannot act on.
+        var legs = state.Legs(flight.Code);
+        if (!legs.Any(l => l.State == LegState.Flying) && VerbPreconditions.OpenPr(flight, legs) is not null)
+        {
+            return null;
+        }
+        var unpushed = await planes.UnpushedAsync(flight.Worktree, flight.Branch, cancellationToken);
+        if (unpushed is null)
+        {
+            return null;
+        }
+        if (unpushed.Count == 0)
+        {
+            state.CloseCardsAbout(subject, "pushed", UnpushedKind);
+            return null;
+        }
+        var count = $"{unpushed.Count} commit{(unpushed.Count == 1 ? "" : "s")}";
+        var way = state.Legs(flight.Code).Any(l => l.State == LegState.Flying)
+            ? "A worker never pushes: finish the leg ('pilot leg finish done ...'), on which the node pushes the branch"
+            : $"A worker never pushes: no leg is flying, so run 'pilot flight pr {flight.Code}', which pushes the branch";
+        var reason = $"{count} in {flight.Worktree} not on origin/{flight.Branch} ({string.Join("; ", unpushed.Take(3))}{(unpushed.Count > 3 ? "; ..." : "")}). {way}; never a bare git push.";
+        if (hook.TryGetProperty("stop_hook_active", out var active) && active.ValueKind == JsonValueKind.True)
+        {
+            state.RaiseCard(CardBin.Ring, UnpushedKind, subject, $"{flight.Code}: a session stopped with {count} not on origin/{flight.Branch}",
+                "it was told once how to get them up and stopped again, so the node will not tell it a third time by itself",
+                [new CardChoice { Label = "Tell it to push", Verb = Verbs.Say, Target = Verbs.SessionTarget(sessionId), Args = [reason] }],
+                summary: $"The worker of {flight.Code} was told once that {count} {(unpushed.Count == 1 ? "is" : "are")} not on origin and stopped again. It can be told once more; the commits stay in the plane until the node pushes them.");
             return null;
         }
         return Decision(reason);

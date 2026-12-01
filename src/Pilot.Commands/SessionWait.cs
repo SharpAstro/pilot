@@ -49,11 +49,21 @@ internal static class SessionWait
         };
     }
 
-    /// <summary>Waits, and writes the result. Exit 0 once reached, <see cref="PilotCommand.ExitTimedOut"/> at the timeout, 1 for a session the node does not know.</summary>
-    internal static async Task<int> RunAsync(NodeClient client, string session, string? until, TimeSpan timeout, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    /// <summary>The longest the node's first answer (its snapshot) is waited for when the timeout is shorter: the timeout is the session's.</summary>
+    internal static readonly TimeSpan AnswerGuard = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Waits, and writes the result. Exit 0 once reached, <see cref="PilotCommand.ExitTimedOut"/> at the timeout, 1 for a session the node
+    /// does not know. The timeout is the session's: it counts from the node's snapshot, which says where the session is, on
+    /// <paramref name="time"/> (the command's clock; the system's by default), so a test moves it once the wait knows the session (#1601).
+    /// The snapshot itself is waited for on the system clock, for the longer of the timeout and <see cref="AnswerGuard"/>.
+    /// </summary>
+    internal static async Task<int> RunAsync(NodeClient client, string session, string? until, TimeSpan timeout, TextWriter output, TextWriter error, CancellationToken cancellationToken, TimeProvider? time = null)
     {
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        budget.CancelAfter(timeout);
+        budget.CancelAfter(timeout > AnswerGuard ? timeout : AnswerGuard);
+        CancellationTokenSource? timer = null;
+        CancellationTokenRegistration expiry = default;
         var rows = new Dictionary<string, SessionRow>();
         SessionRow? watched = null;
         SessionRow? last = null;
@@ -73,6 +83,13 @@ internal static class SessionWait
                     switch (e)
                     {
                         case SnapshotEvent snapshot:
+                            if (timer is null)
+                            {
+                                // The node has answered: from here the wait is the session's, and the timeout counts.
+                                budget.CancelAfter(Timeout.InfiniteTimeSpan);
+                                timer = new CancellationTokenSource(timeout, time ?? TimeProvider.System);
+                                expiry = timer.Token.UnsafeRegister(static state => ((CancellationTokenSource)state!).Cancel(), budget);
+                            }
                             stream = snapshot.Stream;
                             rows = snapshot.Sessions.ToDictionary(r => r.Id);
                             if (watched is null)
@@ -127,9 +144,19 @@ internal static class SessionWait
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
+            if (timer is null)
+            {
+                await output.WriteLineAsync($"timed out after {FormatSpan(timeout > AnswerGuard ? timeout : AnswerGuard)}: the node did not answer with its sessions, so {session} was not looked at");
+                return PilotCommand.ExitTimedOut;
+            }
             var state = last is null ? "unknown" : Classify(last).Detail;
             await output.WriteLineAsync($"timed out after {FormatSpan(timeout)}; {last?.Name ?? session} is {state}");
             return PilotCommand.ExitTimedOut;
+        }
+        finally
+        {
+            expiry.Dispose();
+            timer?.Dispose();
         }
 
         var shown = watched ?? last;

@@ -281,23 +281,6 @@ public sealed partial class LegCommander
     }
 
     /// <summary>
-    /// <c>rerun-checks &lt;head&gt; [method]</c>: the PR's failed runs run again, and the merge waits for them as a merge pressed
-    /// while checks run does. What a merge that is not merged returns.
-    /// </summary>
-    private async Task<(string? Made, string? Way)> RerunChecksAsync(CommandRequest command, CancellationToken cancellationToken)
-    {
-        var (flight, head, method) = Mergeable(command);
-        using var call = Calling(flight.Code, "re-running its checks");
-        var (pr, runs) = await OffLockAsync(flight, async () =>
-        {
-            var pr = await LookAtPrAsync(flight, head, cancellationToken);
-            return (pr, await github.RerunFailedChecksAsync(flight.RepoPath, pr.Number, cancellationToken));
-        });
-        var (_, made, way) = await ArmAsync(flight, pr, method, null, $"merging when checks pass: {runs} failed {(runs == 1 ? "run" : "runs")} running again", false, cancellationToken);
-        return (made, way);
-    }
-
-    /// <summary>
     /// What a merge needs of the node's own state before anything is asked of GitHub: the flight flying with every leg done and its
     /// review passed, and the head and method asked for. Throws <see cref="FlightException"/> with why not. Under the lock.
     /// </summary>

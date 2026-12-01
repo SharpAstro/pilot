@@ -133,7 +133,13 @@ public sealed partial class LegCommander
                         if (!_baseMerged.ContainsKey(RoundKey(flight, leg)))
                         {
                             await OffLockAsync(null, () => FetchAndMergeBaseAsync(flight, cancellationToken));
-                            _baseMerged[RoundKey(flight, seenLeg)] = 0;
+                            // Only the leg's current round is kept: an earlier round's key is never asked again (#809).
+                            var round = RoundKey(flight, seenLeg);
+                            foreach (var earlier in _baseMerged.Keys.Where(k => k != round && k.StartsWith($"{flight.Code}/{seenLeg.Name}/", StringComparison.Ordinal)))
+                            {
+                                _baseMerged.TryRemove(earlier, out _);
+                            }
+                            _baseMerged[round] = 0;
                         }
                         leg = UnchangedFinishing(flight.Code, seenLeg) is { } current
                             ? current

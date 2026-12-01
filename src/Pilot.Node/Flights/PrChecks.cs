@@ -573,6 +573,12 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
         }
         var key = $"{flight.Code} {head}";
         var now = time.GetUtcNow();
+        // The fix may be only in the plane (#1570): a rerun then runs the head GitHub holds, which lacks it. Nothing is rerun or marked, the
+        // leg is not sent round (true), and its card says what to push; once the plane is up the sweep reaches the rerun below as before.
+        if (!_rerunAt.ContainsKey(key) && failure.Answer != FailureAnswer.Retrying && legs is not null && await legs.UnpushedHeadAsync(flight, cancellationToken) is not null)
+        {
+            return true;
+        }
         if (_rerunAt.TryGetValue(key, out var at))
         {
             return now - at < RerunGrace;

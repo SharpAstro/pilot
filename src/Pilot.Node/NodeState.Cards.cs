@@ -10,7 +10,7 @@ public sealed partial class NodeState
     {
         lock (_gate)
         {
-            return [.. _cards.Values.Where(c => !openOnly || c.State == CardState.Open).OrderByDescending(c => c.RungAt).ThenByDescending(c => c.Id, StringComparer.Ordinal)];
+            return [.. (openOnly ? OpenCards() : _cards.Values).OrderByDescending(c => c.RungAt).ThenByDescending(c => c.Id, StringComparer.Ordinal)];
         }
     }
 
@@ -22,7 +22,7 @@ public sealed partial class NodeState
     {
         lock (_gate)
         {
-            return [.. _cards.Values.Where(c => c.Kind == kind && c.Subject == subject).OrderByDescending(c => c.RungAt).ThenByDescending(c => c.Id, StringComparer.Ordinal)];
+            return [.. CardsKeyed(kind, subject).OrderByDescending(c => c.RungAt).ThenByDescending(c => c.Id, StringComparer.Ordinal)];
         }
     }
 
@@ -53,14 +53,14 @@ public sealed partial class NodeState
                     // Raised again while the cause stands, it is the same line, not one more (#1325's review, R1.3): an open card of this kind
                     // and subject is that card, as for any raise, and so is the newest card of it when the node closed it for this very reason
                     // (a Handled line this raise wrote before, or a card the sync closed with the reason as its outcome).
-                    if (_cards.Values.FirstOrDefault(c => c.State == CardState.Open && c.Kind == kind && c.Subject == subject) is { } open)
+                    if (CardsKeyed(kind, subject).FirstOrDefault(c => c.State == CardState.Open) is { } open)
                     {
                         return open;
                     }
                     // The line is matched by the reason it ends with, never by the caller's detail, which may change per call (an age, a count).
                     var reasonLine = $"Nothing to press: {selfClearing}.";
                     var said = $"{detail}{(detail is { Length: > 0 } ? " " : "")}{reasonLine}";
-                    if (_cards.Values.Where(c => c.Kind == kind && c.Subject == subject).OrderByDescending(c => c.At).ThenBy(c => c.Id, Comparer<string>.Create((a, b) => -CardIds.CompareWithinShape(a, b))).FirstOrDefault() is
+                    if (CardsKeyed(kind, subject).OrderByDescending(c => c.At).ThenBy(c => c.Id, Comparer<string>.Create((a, b) => -CardIds.CompareWithinShape(a, b))).FirstOrDefault() is
                         { State: CardState.Closed, ClosedBy: "node" } newest
                         && (newest.Bin == CardBin.Handled && newest.Detail is { } line && line.EndsWith(reasonLine, StringComparison.Ordinal) || newest.Outcome == selfClearing))
                     {
@@ -119,7 +119,7 @@ public sealed partial class NodeState
         created = false;
         lock (_gate)
         {
-            if (bin != CardBin.Handled && _cards.Values.FirstOrDefault(c => c.State == CardState.Open && c.Kind == kind && c.Subject == subject) is { } open)
+            if (bin != CardBin.Handled && CardsKeyed(kind, subject).FirstOrDefault(c => c.State == CardState.Open) is { } open)
             {
                 return open;
             }
@@ -140,7 +140,7 @@ public sealed partial class NodeState
             // nothing is stored, published, rung or said. Read from the cards themselves, so a journal replay or a snapshot restores it.
             // It holds for DismissalHolds after the dismissal: a cause that comes back later (a watchtower that keeps ending again a week on)
             // rings again, and one still there is not nagged about inside the window (PIL855's review).
-            if (bin != CardBin.Handled && _cards.Values.Where(c => IsPersonsDismissal(c) && c.Kind == kind && c.Subject == subject && (c.Cause ?? c.Title) == key
+            if (bin != CardBin.Handled && CardsKeyed(kind, subject).Where(c => IsPersonsDismissal(c) && (c.Cause ?? c.Title) == key
                     && c.ClosedAt is { } closed && now - closed < DismissalHolds)
                 .OrderByDescending(c => c.ClosedAt).FirstOrDefault() is { } dismissed)
             {
@@ -168,7 +168,7 @@ public sealed partial class NodeState
                 _deferredCloses = replaced;
                 try
                 {
-                    foreach (var older in _cards.Values.Where(c => c.State == CardState.Open && IsMergeKind(c.Kind) && c.Subject == subject).ToList())
+                    foreach (var older in OpenCards().Where(c => IsMergeKind(c.Kind) && c.Subject == subject).ToList())
                     {
                         Publish(new CardChangedEvent { Seq = _seq + 1, At = now, Card = older with { State = CardState.Closed, Outcome = $"replaced by {id}", ClosedBy = "node", ClosedAt = now, Answering = null } });
                     }
@@ -224,25 +224,8 @@ public sealed partial class NodeState
     /// </summary>
     private string NextCardId(string? code)
     {
-        var max = 0;
-        foreach (var card in _cards.Values)
-        {
-            var key = card.Id;
-            if (code is null && key.Length > 1 && key[0] == 'c' && int.TryParse(key.AsSpan(1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var plain))
-            {
-                max = Math.Max(max, plain);
-            }
-            else if (code is not null && key.Length > 1 && !(key[0] == 'c' && char.IsAsciiDigit(key[1]))
-                && CardIds.TryParse(key, out var of, out var number) && string.Equals(of, code, StringComparison.OrdinalIgnoreCase))
-            {
-                max = Math.Max(max, number);
-            }
-            if (code is not null && card.Kind == FlightCommander.WithdrawnKind && card.Detail is { } detail
-                && card.Title.StartsWith(code + " withdrawn by ", StringComparison.OrdinalIgnoreCase))
-            {
-                max = Math.Max(max, FlightCommander.WithdrawnRanTo(detail, code));
-            }
-        }
+        // Read off the index the table's writers keep (NodeState.CardIndex), not off every card at every raise (#886).
+        var max = code is null ? _nodeWideMax : _flightMax.GetValueOrDefault(code);
         var archived = code is null ? Archive?.HighestNodeWideCard() : Archive?.HighestFlightCard(code);
         return code is null ? CardIds.NodeWide(Math.Max(max, archived ?? 0) + 1) : CardIds.ForFlight(code, Math.Max(max, archived ?? 0) + 1);
     }
@@ -350,7 +333,7 @@ public sealed partial class NodeState
     /// </summary>
     private void CloseCardsAboutClosed(CardRow closed)
     {
-        foreach (var about in _cards.Values.Where(c => c.State == CardState.Open && c.AboutCard == closed.Id && c.Id != closed.Id).ToList())
+        foreach (var about in OpenCards().Where(c => c.AboutCard == closed.Id && c.Id != closed.Id).ToList())
         {
             if (_cards[about.Id].State != CardState.Open)
             {
@@ -378,7 +361,8 @@ public sealed partial class NodeState
         lock (_gate)
         {
             var subject = Verbs.FlightTarget(code);
-            foreach (var card in _cards.Values.Where(c => c.State == CardState.Open && (c.Subject == subject || c.Subject.StartsWith(subject + "/", StringComparison.Ordinal))).ToList())
+            var under = subject + "/";
+            foreach (var card in OpenCards().Where(c => IsAbout(c, subject, under)).ToList())
             {
                 if (card.Detail is not { } detail || !detail.StartsWith(HeldLead + "on hold by ", StringComparison.Ordinal))
                 {
@@ -551,7 +535,7 @@ public sealed partial class NodeState
         lock (_gate)
         {
             var target = Verbs.FlightTarget(code);
-            foreach (var card in _cards.Values.Where(c => c.State == CardState.Open && c.Kind == StartGate.WeekKind
+            foreach (var card in OpenCards().Where(c => c.Kind == StartGate.WeekKind
                 && c.Choices.Any(ch => ch.Verb == Verbs.Ground && ch.Target == target)).ToList())
             {
                 UpdateCard(card.Id, card.Title, card.Detail, [.. card.Choices.Where(ch => !(ch.Verb == Verbs.Ground && ch.Target == target))], card.Link);
@@ -665,7 +649,7 @@ public sealed partial class NodeState
             if (_cards.TryGetValue(id, out var card) && card.State == CardState.Closed)
             {
                 // A newer open merge card of the same flight is the one card now: the older stays closed.
-                if (IsMergeKind(card.Kind) && _cards.Values.Any(c => c.State == CardState.Open && c.Id != id && IsMergeKind(c.Kind) && c.Subject == card.Subject))
+                if (IsMergeKind(card.Kind) && OpenCards().Any(c => c.Id != id && IsMergeKind(c.Kind) && c.Subject == card.Subject))
                 {
                     return;
                 }
@@ -789,7 +773,8 @@ public sealed partial class NodeState
     {
         lock (_gate)
         {
-            var kinds = _cards.Values.Where(c => c.State == CardState.Open && (c.Subject == subject || c.Subject.StartsWith(subject + "/", StringComparison.Ordinal)) && !keep.Contains(c.Kind))
+            var under = subject + "/";
+            var kinds = OpenCards().Where(c => IsAbout(c, subject, under) && !keep.Contains(c.Kind))
                 .Select(c => c.Kind).Distinct(StringComparer.Ordinal).ToArray();
             if (kinds.Length > 0)
             {
@@ -803,9 +788,8 @@ public sealed partial class NodeState
     {
         lock (_gate)
         {
-            foreach (var listed in _cards.Values.Where(c => c.State == CardState.Open
-                && (c.Subject == subject || c.Subject.StartsWith(subject + "/", StringComparison.Ordinal))
-                && (kinds.Length == 0 || kinds.Contains(c.Kind))).ToList())
+            var under = subject + "/";
+            foreach (var listed in OpenCards().Where(c => IsAbout(c, subject, under) && (kinds.Length == 0 || kinds.Contains(c.Kind))).ToList())
             {
                 // Re-read: closing an earlier card may have closed this one (a ring about it) already, with its own outcome.
                 if (_cards[listed.Id] is not { State: CardState.Open } card)

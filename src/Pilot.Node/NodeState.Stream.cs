@@ -213,10 +213,10 @@ public sealed partial class NodeState
                 _legs.Remove((removed.Flight, removed.Name));
                 break;
             case CardAddedEvent added:
-                _cards[added.Card.Id] = WithSummary(added.Card);
+                PutCard(WithSummary(added.Card));
                 break;
             case CardChangedEvent changed:
-                _cards[changed.Card.Id] = WithSummary(changed.Card);
+                PutCard(WithSummary(changed.Card));
                 break;
             case UsageChangedEvent usage:
                 _usage = usage.Usage;
@@ -305,7 +305,7 @@ public sealed partial class NodeState
         foreach (var card in snapshot.Cards ?? [])
         {
             // A card an older node wrote has no summary: it gets one from the same table, unless that table only describes its kind.
-            _cards[card.Id] = WithSummary(card);
+            PutCard(WithSummary(card));
         }
         _usage = snapshot.Usage;
         _machine = snapshot.Machine;
