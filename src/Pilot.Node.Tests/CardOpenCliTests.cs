@@ -93,7 +93,7 @@ public sealed class CardOpenCliTests : IAsyncLifetime
     {
         var link = ToastLink.ForCard("a b/c?d", "DE 1");
         link.ShouldBe("pilot://card/a%20b%2Fc%3Fd?node=DE%201");
-        ToastLink.TryReadPayload("card/" + Uri.EscapeDataString("a b/c?d"), out var id).ShouldBeTrue();
+        ToastLink.TryReadPayload(Uri.UnescapeDataString("card/" + Uri.EscapeDataString("a b/c?d")), out var id).ShouldBeTrue();
         id.ShouldBe("a b/c?d");
     }
 }
