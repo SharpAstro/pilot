@@ -161,7 +161,7 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
             // The same rule as this node's own flights (#1521). A peer's load with no Legs keeps the session-only reading; a peer's starts out are
             // not known here, and its recorded flying leg is a leg row of the load.
             var legs = peer.Load.Legs?.Where(l => string.Equals(l.Flight, f.Code, StringComparison.OrdinalIgnoreCase)).ToArray();
-            var recorded = legs?.Where(l => l is { State: LegState.Flying, Worker: not null }).Select(_ => AdmissionRole.Worker) ?? [];
+            var recorded = legs?.Where(l => l is { State: LegState.Flying, Worker: not null, Wait: null }).Select(_ => AdmissionRole.Worker) ?? [];
             var phase = AdmissionPhases.Of(f, peer.Load.Sessions is null ? null : live[f.Code], legs, recorded, asking: false);
             var waits = f.Connections.Select(c => new FlightWait(peer.Name, c, WaitKind.Connection))
                 .Concat(f.PeerConnections.Select(c => new FlightWait(c.Node, c.Code, WaitKind.PeerConnection)))

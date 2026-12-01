@@ -200,6 +200,25 @@ public sealed class NotesUnmadeTests : ReviewTestsBase
         ring.Detail.ShouldNotBeNull().ShouldContain("rename `x` to `count`");
         _github.Merged.ShouldBeEmpty();
         _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.HoldingClearedKind);
+
+        // In a reader's words (#1435): which flight, what waits, at most 70 characters, and none of pilot's internal words.
+        ring.Title.ShouldBe($"{flight.Code}'s review notes are not done, and no leg is doing them");
+        ring.Title.Length.ShouldBeLessThanOrEqualTo(70);
+        string[] internalWords = ["made", "unmade", "not work", "node's own", "nobody"];
+        foreach (var text in new[] { ring.Title, ring.Summary ?? "" }.Concat(ring.Choices.Select(c => c.Label)))
+        {
+            foreach (var word in internalWords)
+            {
+                System.Text.RegularExpressions.Regex.IsMatch(text, $@"\b{System.Text.RegularExpressions.Regex.Escape(word)}\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                    .ShouldBeFalse($"'{word}' in: {text}");
+            }
+        }
+        ring.Choices.Select(c => c.Label).ShouldBe(["Land it without the notes", "Keep waiting"]);
+
+        // A review-notes leg the person plans after the ring answers it: the next look closes the card (#1435: c32402 stayed open).
+        (await Run(Verbs.PlanLeg, Verbs.FlightTarget(flight.Code), "me", $"name={LegCommander.ReviewNotesLeg}", "goal=Make the note", "done-when=The rename is in")).Error.ShouldBeNull();
+        await TimedChecks(clock).LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
     }
 
     [Fact]
@@ -245,7 +264,7 @@ public sealed class NotesUnmadeTests : ReviewTestsBase
 
         var refused = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", head);
 
-        refused.Error.ShouldNotBeNull().ShouldContain("review notes with no end");
+        refused.Error.ShouldNotBeNull().ShouldContain("review notes not done");
         refused.Error.ShouldContain("R1.1");
         _github.Merged.ShouldBeEmpty();
         _github.IssuesCreated.ShouldBeEmpty();

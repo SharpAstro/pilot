@@ -31,7 +31,7 @@ public sealed partial class LegCommander
         if (lastRoundNotes && !ownersWord && unmade.Count > 0)
         {
             throw new MergeBlockedException(MergeRefusals.Unclassified,
-                $"{flight.Code} has review notes with no end ({string.Join("; ", unmade.Select(p => $"{p.Id}: {(p.Text.Length <= 80 ? p.Text : p.Text[..77] + "...")}"))}): each is made, not work, the node's own, or deferred (another repo, owner decision, larger than the flight) before it merges");
+                $"{flight.Code} has review notes not done ({string.Join("; ", unmade.Select(p => $"{p.Id}: {(p.Text.Length <= 80 ? p.Text : p.Text[..77] + "...")}"))}): each is done, needs no change, is pilot's to do, or is put off (another repo, owner decision, larger than the flight) before it merges");
         }
         var ctx = new DeferredRoutes.Context(github, flight.RepoPath, flight.Code, flight.PullRequest);
         var number = flight.FollowUpIssue;
