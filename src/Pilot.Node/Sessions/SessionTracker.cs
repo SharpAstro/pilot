@@ -1003,6 +1003,11 @@ public sealed class SessionTracker : BackgroundService
                 // Its turn finished and it still owns a queued or running job: it is not ended in the node's eyes. The jobs stay, and
                 // the job's end resumes it with the outcome. Looked at again on later polls; once none is open the rule below applies (#893).
             }
+            else if (Launched?.LeftMidResume([row.SessionId, row.Id, .. row.EarlierSessionIds ?? []]) == true)
+            {
+                // Left stopped by the node's own interrupted resume (PIL1543): not ended for good, its jobs stay and their end resumes it.
+                // Looked at again on later polls; the mark is cleared by the resume or a stop on purpose.
+            }
             else
             {
                 _justEnded.Remove(id);
