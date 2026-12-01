@@ -198,7 +198,7 @@ public static partial class NodeApp
             CurrentWatchtower = () => services.GetRequiredService<Watchtower>().Current(),
             Error = logWriter,
         });
-        builder.Services.AddSingleton(services => new Planes(services.GetRequiredService<IGit>(), services.GetRequiredService<RemovalQueue>()));
+        builder.Services.AddSingleton(services => new Planes(services.GetRequiredService<IGit>(), services.GetRequiredService<RemovalQueue>()) { Error = logWriter });
         builder.Services.AddSingleton<StopGate>();
         builder.Services.AddSingleton<PermissionGate>();
         builder.Services.AddSingleton(new Attachments(options.DataFolder));
