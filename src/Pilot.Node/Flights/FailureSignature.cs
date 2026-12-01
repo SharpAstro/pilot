@@ -164,10 +164,20 @@ public static partial class FailureSignature
         return (args > 0 ? test[..args] : test).Trim();
     }
 
-    /// <summary>The test's class, as the name's second to last part (<c>NodePlanetaryTests</c> of <c>Pilot.Node.Tests.NodePlanetaryTests.Method</c>).</summary>
+    /// <summary>
+    /// The test's class, as the name's second to last part (<c>NodePlanetaryTests</c> of <c>Pilot.Node.Tests.NodePlanetaryTests.Method</c>);
+    /// empty when the name is no dotted path of identifiers. A display-named theory row is not one: in
+    /// <c>notifications | long | 500 wide | DPI 1.5 | 500 high(page: ...)</c> the dot is a number's, and splitting at it named the class
+    /// "notifications | long | 500 wide | DPI 1", which no changed file matched (pilot #1258).
+    /// </summary>
     public static string ClassOf(string test)
     {
-        var parts = NameOf(test).Split('.', StringSplitOptions.RemoveEmptyEntries);
+        var name = NameOf(test);
+        if (!DottedName().IsMatch(name))
+        {
+            return "";
+        }
+        var parts = name.Split('.', StringSplitOptions.RemoveEmptyEntries);
         return parts.Length >= 2 ? parts[^2] : "";
     }
 
@@ -438,4 +448,8 @@ public static partial class FailureSignature
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Space();
+
+    // A test's full name: identifiers joined by dots (a generic's arity and a nested class's plus sign allowed).
+    [GeneratedRegex(@"^[A-Za-z_][\w`+]*(?:\.[A-Za-z_][\w`+]*)+$")]
+    private static partial Regex DottedName();
 }

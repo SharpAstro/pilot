@@ -191,7 +191,14 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         // OrderStatisticBySortTests named CoreStars.cs, the PR's file, and was filed as another's).
         bool Owns(Found f) => (f.Test.Length > 0 && FailureSignature.Touches(f.Test, files)) || FailureSignature.NamesAChangedFile(f.Message, files);
         var own = found.Where(Owns).Select(f => f.Test.Length > 0 ? f.Test : f.Message).ToList();
-        var untouched = found.Where(f => !Owns(f))
+        // A test the log names with no class (a display-named theory row) cannot be held against the changed files, so it is never
+        // proven another's (pilot #1258: a GUI capture row of the notifications page failed in the PR that changed that page).
+        var classless = found.Where(f => f.Test.Length > 0 && FailureSignature.ClassOf(f.Test).Length == 0 && !Owns(f)).ToList();
+        if (classless.Count > 0)
+        {
+            await Error.WriteLineAsync($"failures: {site.Name}{(site.Pr is { } at ? $" #{at}" : "")}: {string.Join("; ", classless.Select(f => f.Test))} named with no class, so whose it is cannot be told and nothing was filed for it");
+        }
+        var untouched = found.Where(f => !Owns(f) && !classless.Contains(f))
             .GroupBy(f => f.Signature, StringComparer.Ordinal).Select(g => g.First()).ToList();
         if (site.Pr is not null && site.Where is FailureWhere.Ci or FailureWhere.Queue && untouched.Count > 0)
         {

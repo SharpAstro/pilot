@@ -318,6 +318,15 @@ public sealed class FailureSignatureTests
     }
 
     [Theory]
+    [InlineData("Pilot.Node.Tests.NodePlanetaryTests.ARefusedStartSaysWhyAndHoldsNothing", "NodePlanetaryTests")]
+    [InlineData("TianWen.Lib.Tests.ViewerBestStackTests.ShiftK(dpi: 1.5)", "ViewerBestStackTests")]
+    [InlineData("Ns.Outer+InnerTests.Method", "Outer+InnerTests")]
+    [InlineData("notifications | long | 500 wide | DPI 1.5 | 500 high(page: \"notifications\", state: \"long\", width: 500, dpi: 1.5, height: 500)", "")]
+    [InlineData("Method", "")]
+    public void ATestsClassIsReadOnlyFromADottedNameOfIdentifiers(string test, string cls) =>
+        FailureSignature.ClassOf(test).ShouldBe(cls);
+
+    [Theory]
     [InlineData("src/TianWen.Lib/Imaging/StarRemoval/CoreStars.cs", true)]
     [InlineData(@"src\TianWen.Lib\Imaging\StarRemoval\CoreStars.cs", true)]
     [InlineData("src/TianWen.Lib/Imaging/StarRemoval/Stars.cs", false)]
