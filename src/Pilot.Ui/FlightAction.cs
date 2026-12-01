@@ -37,12 +37,13 @@ internal sealed record FlightAction(string Label, string Verb, string Target, st
 
     /// <summary>
     /// The priority choices of a flight whose repo has the Priority field, one per level and a clear one, in the picker's order; the page draws them
-    /// as <see cref="PriorityPicker{TSurface}"/> and the row menu lists them with the current one marked. Empty where there is no field.
+    /// as <see cref="PriorityPicker{TSurface}"/> and the row menu lists them with the current one marked. Empty where there is no field, and for
+    /// a landed flight or one the owner holds, as the page's pill is.
     /// </summary>
     public static IReadOnlyList<(IssuePriority? Level, FlightAction Action)> PriorityChoices(FlightLine line)
     {
         var flight = line.Row;
-        if (!flight.HasPriorityField)
+        if (!flight.HasPriorityField || flight.State == FlightState.Landed || flight.OnHold is not null)
         {
             return [];
         }

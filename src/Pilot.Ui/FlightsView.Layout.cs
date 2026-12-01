@@ -322,6 +322,7 @@ internal sealed partial class FlightsView<TSurface>
                 Layout.Builder.VStack(columns).WithScroll(_detailColumnsScroll).WStar().HStarUpToContent(1f, DetailColumnsMinHeight),
                 Layout.Builder.WrapH([.. buttons.Select(b => Layout.Builder.HStack(b).WAuto().HFixed(28f))]).WithGap(8f).WithLineGap(6f).WStar().HAuto(),
                 .. RefusalOf(line),
+                .. PriorityRefusalOf(line),
                 .. why])
             .Pad(Gutter, 8f)
             .Bg(PanelBg)

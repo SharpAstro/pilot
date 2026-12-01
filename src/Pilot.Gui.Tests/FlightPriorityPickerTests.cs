@@ -138,8 +138,8 @@ public sealed class FlightPriorityPickerTests
         page.View.OnAction = _ => { calls++; return release.Task; };
         var choice = FlightAction.PriorityChoices(line).First(c => c.Level == IssuePriority.Urgent).Action;
 
-        var first = page.View.RunPriority(choice, "PIL1491");
-        _ = page.View.RunPriority(choice, "PIL1491");
+        var first = page.View.RunPriority(choice, "PIL1491", IssuePriority.Urgent);
+        _ = page.View.RunPriority(choice, "PIL1491", IssuePriority.Urgent);
         calls.ShouldBe(1);
         Texts(page).Select(t => t.Text).ShouldContain(PriorityPicker<RgbaImage>.BusyLabel);
         page.Has(Toggle).ShouldBeFalse();
@@ -152,10 +152,53 @@ public sealed class FlightPriorityPickerTests
     [Fact]
     public void AStaleFlightsPillIsDeadWithTheReason()
     {
-        using var page = Open(Line(Flight(IssuePriority.High), stale: "DE1"));
+        var line = Line(Flight(IssuePriority.High), stale: "DE1");
+        using var page = Open(line);
         page.Has(Toggle).ShouldBeFalse();
         Texts(page).Select(t => t.Text).ShouldContain("Priority: High ▾");
-        FlightsView<RgbaImage>.StaleWhy(Line(Flight(IssuePriority.High), stale: "DE1")).ShouldContain("DE1");
+        var arranged = Layout.Engine.Arrange(page.View.Tree(page.Screen), new Rect<float>(0, 0, page.Width, page.Height), new PixelMeasureContext<RgbaImage>(page.Renderer, SessionsCapture.FontPath, 1f));
+        var why = FlightsView<RgbaImage>.StaleWhy(line);
+        why.ShouldContain("DE1");
+        arranged.Select(a => a.Node.Tooltip).OfType<string>().ShouldContain(why);
+    }
+
+    [Fact]
+    public async Task ARefusedPickShowsTheNodesWordsUnderThePill()
+    {
+        var line = Line(Flight(IssuePriority.High));
+        using var page = Open(line);
+        page.View.OnAction = _ => Task.FromResult<string?>("the repo has no Priority field now");
+        await page.View.RunPriority(FlightAction.PriorityChoices(line).First(c => c.Level == IssuePriority.Low).Action, "PIL1491", IssuePriority.Low);
+
+        var texts = Texts(page);
+        var refusal = texts.First(t => t.Text.Contains("no Priority field now", StringComparison.Ordinal)).Bounds;
+        var pill = texts.First(t => t.Text == "Priority: High ▾").Bounds;
+        refusal.Y.ShouldBeGreaterThan(pill.Y + pill.Height - 0.5f);
+    }
+
+    [Fact]
+    public void PickingTheCurrentLevelSendsNothingAndClosesTheList()
+    {
+        using var page = Open(Line(Flight(IssuePriority.High)));
+        page.Click(Toggle);
+        page.Click(Pick(IssuePriority.High));
+        page.Sent.ShouldBeEmpty();
+        page.Has(Pick(IssuePriority.Low)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ALandedOrOwnerHeldFlightHasNoPriorityChoicesOnThePageOrInTheMenu()
+    {
+        var landed = Line(Flight(IssuePriority.High) with { State = FlightState.Landed });
+        var held = Line(Flight(IssuePriority.High) with { OnHold = new FlightOnHold { Reason = "waiting on the owner", Since = Live.At, By = "owner" } });
+        foreach (var line in new[] { landed, held })
+        {
+            FlightAction.PriorityChoices(line).ShouldBeEmpty();
+            using var page = Open(line);
+            page.Has(Toggle).ShouldBeFalse();
+            page.View.OpenMenu(line, 0, new PointerPress(100f, 100f, MouseButton.Right, InputModifier.None, 1));
+            page.View.MenuItems.Select(i => i.Label).ShouldNotContain(l => l.StartsWith("Priority", StringComparison.Ordinal) || l == PriorityPicker<RgbaImage>.NoPriorityLabel);
+        }
     }
 
     [Fact]

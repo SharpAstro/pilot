@@ -244,6 +244,7 @@ internal sealed partial class FlightsView<TSurface>
         // What the node said to the last of them, when it refused, and a why asked for, sit under the buttons they were asked by.
         page.AddRange(RefusalOf(line));
         page.AddRange(AskRefusalOf(line));
+        page.AddRange(PriorityRefusalOf(line));
         page.AddRange(WhyRow(line));
         if (line.ActivityText is { } activity)
         {
