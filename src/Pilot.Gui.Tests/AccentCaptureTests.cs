@@ -18,7 +18,13 @@ public sealed class AccentCaptureTests
     private static readonly RGBAColor32 Navy = new(0x1f, 0x2a, 0x6b, 0xff);
     private static readonly RGBAColor32 Red = new(0xe8, 0x1e, 0x2a, 0xff);
 
-    private static readonly string OutFolder = Path.Combine(Path.GetTempPath(), "pilot-accent-captures");
+    // Under the folder CI uploads when the GUI tests fail ("Upload the GUI's overlap captures"), so a mismatch seen only on a runner leaves
+    // both of its captures to look at (#1644: the run's temp root kept neither, and a 6 by 7 px difference could not be named).
+    private static readonly string OutFolder = Path.Combine(AppContext.BaseDirectory, "text-overlap", "accent");
+
+    // One instant for every render of a run: the cards panel says a card's age from its clock ("stale 34 d 18 h"), the real one by default,
+    // and a run at 21:00:00Z drew "18 h" without an accent and "19 h" with it, a moment later: 38 pixels of the hour's digit (#1644).
+    private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
 
     public static TheoryData<string, string> Cases()
     {
@@ -46,6 +52,7 @@ public sealed class AccentCaptureTests
         var data = PageData.For("long");
         var flights = data.Flights;
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+        chrome.Cards.Clock = () => Now;
         chrome.Play.ShowEverything();
         chrome.Flights.CanCommand = true;
         chrome.Night.On = night;
