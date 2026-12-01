@@ -1826,10 +1826,9 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
             {
                 clock = admitted;
             }
-            // #1616: the ladder judges by the newest planner, not an ended old row. A planner start that is out (not recorded yet) or a started
-            // one newer than the newest listed row is a planner coming: no why, so no plan-flight beside the pickup's start (PIL1484).
-            var coming = pending || PlannerStarting(flight.Code)
-                || (started is { } newer && planner is not null && newer.At > planner.StartedAt && !sessions.Any(r => r.Role == SessionRole.Planner && r.Flight == flight.Code && r.Id == newer.Job));
+            // #1616: the ladder judges by the newest planner, not an ended old row. A planner start that is out (not recorded yet) is a planner
+            // coming, as a started one not listed yet is (pending covers that): no why, so no plan-flight beside the pickup's start (PIL1484).
+            var coming = pending || PlannerStarting(flight.Code);
             string? why = coming ? null : planner switch
             {
                 null when now - clock > PlanGrace => $"it has had no legs and no planner for {Ago(now, clock)}",
@@ -1912,6 +1911,15 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
                 {
                     _planStalls[subject] = (tries, now);
                     PlanActed(subject, $"asked for a fresh planner and was told the flight is busy: {restarted.Error ?? "no reason given"}");
+                    continue;
+                }
+                // #1616: refused because a planner is starting, or started and not listed yet (the pickup's start won the lock while this
+                // plan-flight waited on it, PIL1484): a planner is coming, a wait and not a stall, so no ring; the step and its pacing are kept.
+                if (PlannerStarting(flight.Code) || (StartedPlanner(flight.Code) is { } fresher
+                    && !sessions.Any(r => r.Role == SessionRole.Planner && r.Flight == flight.Code && r.Id == fresher.Job)))
+                {
+                    _planStalls[subject] = (tries, now);
+                    PlanActed(subject, $"asked for a fresh planner and was told one is starting already: {restarted.Error ?? "no reason given"}");
                     continue;
                 }
                 PlanActed(subject, $"asked for a fresh planner and was refused: {restarted.Error ?? "no reason given"}");

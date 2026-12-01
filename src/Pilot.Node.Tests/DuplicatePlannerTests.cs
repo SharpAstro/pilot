@@ -35,7 +35,7 @@ public sealed class DuplicatePlannerTests : LegCommanderTestsBase
         _recording = new Recording(_workers);
         var git = _git;
         var options = new NodeOptions(Path.Combine(_root, "node2.sock"), Path.Combine(_root, "data2"), MachinePrefix: "DU1");
-        _mine = new LegCommander(_state, _recording, _checks, _github, git, new Planes(git), _flights, options, TimeProvider.System);
+        _mine = new LegCommander(_state, _recording, _checks, _github, git, new Planes(git), _flights, options, _clock);
         var settings = NodeSettings.With(new NodeSettings(), "one-flight-per-repo", ["off"]).Settings!;
         _mine.Models = new RoleModels(settings);
     }
@@ -51,12 +51,12 @@ public sealed class DuplicatePlannerTests : LegCommanderTestsBase
         _workers.Started.ShouldHaveSingleItem().Name.ShouldBe("du1-tia1-plan");
     }
 
-    private void Row(string id, SessionState sessionState, int minutesAgo) =>
+    private void Row(string id, SessionState sessionState, int minutesAgo, bool gone = false) =>
         _state.PutSession(new SessionRow
         {
             Id = id, SessionId = $"{id}-0000-4000-8000-000000000000", Name = "du1-tia1-plan", Kind = SessionKind.Background, Cwd = "/elsewhere",
             Role = SessionRole.Planner, Model = "opus", Flight = "TIA1", ContextTokens = 0, ContextWindow = 200_000, State = sessionState,
-            SpendWeighted = 0, StartedAt = DateTimeOffset.UtcNow.AddMinutes(-minutesAgo),
+            SpendWeighted = 0, StartedAt = _clock.GetUtcNow().AddMinutes(-minutesAgo), Gone = gone,
         });
 
     [Fact]
@@ -103,6 +103,7 @@ public sealed class DuplicatePlannerTests : LegCommanderTestsBase
         Row("job00001", SessionState.Idle, 10);
         // A gone row and an ended one are not live planners.
         Row("ended001", SessionState.Ended, 20);
+        Row("gone0001", SessionState.Idle, 15, gone: true);
 
         await _mine.AdvanceAllAsync(Ct);
 

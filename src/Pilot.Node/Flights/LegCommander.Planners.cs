@@ -80,7 +80,7 @@ public sealed partial class LegCommander
                 _plannersEnded[row.Id] = true;
             }
             var stopped = string.Join(", ", extras.Select(r => r.Id));
-            state.RaiseCard(CardBin.Handled, DuplicatePlannerEnded, Verbs.FlightTarget(flight.Code), $"{flight.Code} had two planners: {stopped} was ended",
+            state.RaiseCard(CardBin.Handled, DuplicatePlannerEnded, Verbs.FlightTarget(flight.Code), $"{flight.Code} had more than one planner: {stopped} ended",
                 $"{planner} was running as {kept.Id} and as {stopped}. The node kept {kept.Id} and ended {stopped}.");
         }
     }

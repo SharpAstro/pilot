@@ -73,7 +73,8 @@ public sealed class PlannerOneStartTests : LegCommanderTestsBase
         Planners().ShouldBe(2);
     }
 
-    private LegWatch LadderWith(Func<string, (string Job, DateTimeOffset At)?> started, Func<string, bool> starting, List<CommandRequest> ran)
+    private LegWatch LadderWith(Func<string, (string Job, DateTimeOffset At)?> started, Func<string, bool> starting, List<CommandRequest> ran,
+        Func<CommandRequest, string?>? refuse = null)
     {
         var now = _clock.GetUtcNow();
         _state.PutFlight(new FlightRow
@@ -85,7 +86,7 @@ public sealed class PlannerOneStartTests : LegCommanderTestsBase
         return new LegWatch(_state, (command, _) =>
         {
             ran.Add(command);
-            return Task.FromResult(_state.Complete(command, null));
+            return Task.FromResult(_state.Complete(command, refuse?.Invoke(command)));
         }, _clock)
         {
             Pilot = "pilot --node-socket \"/tmp/n.sock\"",
@@ -106,6 +107,48 @@ public sealed class PlannerOneStartTests : LegCommanderTestsBase
 
         ran.Where(c => c.Verb == Verbs.PlanFlight).ShouldBeEmpty();
         _state.Cards().Where(c => c.Kind == LegWatch.PlanStalled).ShouldBeEmpty();
+    }
+
+    // The issue's own race (the review of #1616): the ladder looked before the pickup's start was out or recorded, so its newest row was the
+    // ended old one and it sent plan-flight; the pickup's start won the lock and the guard refused it. That refusal is a planner coming, not a stall.
+    [Fact]
+    public async Task ALadderPlanFlightRefusedBecauseThePickupsPlannerJustStartedRaisesNoRing()
+    {
+        var ran = new List<CommandRequest>();
+        (string Job, DateTimeOffset At)? pickup = null;
+        var watch = LadderWith(_ => pickup, _ => false, ran, command =>
+        {
+            if (command.Verb != Verbs.PlanFlight)
+            {
+                return null;
+            }
+            // The pickup's start ran first on the lock: recorded, not listed yet.
+            pickup = ("d3712584", _clock.GetUtcNow());
+            return "du1-pil9-plan is planning PIL9 already; wait for its planned card, or stop it first";
+        });
+
+        await watch.LookAsync(Ct);
+
+        ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBe(1);
+        _state.Cards().Where(c => c.Kind == LegWatch.PlanStalled && c.Bin == CardBin.Ring && c.State == CardState.Open).ShouldBeEmpty();
+
+        // The next sweep sees the started planner pending and asks for no other.
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        await watch.LookAsync(Ct);
+        ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBe(1);
+        _state.Cards().Where(c => c.Kind == LegWatch.PlanStalled && c.Bin == CardBin.Ring && c.State == CardState.Open).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ALadderPlanFlightRefusedWithNoPlannerComingStillRings()
+    {
+        var ran = new List<CommandRequest>();
+        var watch = LadderWith(_ => null, _ => false, ran, command => command.Verb == Verbs.PlanFlight ? "something else is wrong" : null);
+
+        await watch.LookAsync(Ct);
+
+        ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBe(1);
+        _state.Cards().Where(c => c.Kind == LegWatch.PlanStalled && c.Bin == CardBin.Ring).ShouldHaveSingleItem();
     }
 
     [Fact]
