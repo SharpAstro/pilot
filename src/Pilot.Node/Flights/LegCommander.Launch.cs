@@ -314,6 +314,18 @@ public sealed partial class LegCommander
     private string? WorkerModel(LegRow leg) => leg.Model ?? Models.Model(RoleModels.Worker);
 
     /// <summary>
+    /// Whether the wake of <paramref name="leg"/>'s worker, whose wait has come, waits for admission (#1211): a waiting leg held nothing, so another flight
+    /// may have taken the repo meanwhile. Asked as a start asks, its own live worker left out of the count; while it waits the leg's Queued says why, and
+    /// once admitted Queued is cleared and its flight stamped admitted.
+    /// </summary>
+    public bool WakeWaits(FlightRow flight, LegRow leg)
+    {
+        var (model, _) = Models.WorkerFor(leg.Model, leg.Effort, leg.GoArounds + 1);
+        var self = leg.Worker is { } worker ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) { worker } : null;
+        return AdmissionWaits(AdmissionRole.Worker, model, flight, leg, self);
+    }
+
+    /// <summary>
     /// Asks admission whether a session of <paramref name="role"/> may start for <paramref name="flight"/> now, beside the 5-hour
     /// window's <see cref="StartGate"/>. True: it waits, its why recorded on the leg (or the flight, for a planner or reviewer) as
     /// the queued reason a row carries; no card, no stall, and the sweep asks again. False: it may go, any queued reason cleared;

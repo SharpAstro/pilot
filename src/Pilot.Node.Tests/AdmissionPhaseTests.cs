@@ -37,6 +37,19 @@ public sealed class AdmissionPhaseTests
         AdmissionPhases.Of(Flight(plannedLegs: 1), [Session(SessionRole.Worker, "de1-pil1-one", "one")], [Leg(LegState.Flying)], NoStarts, asking: false).ShouldBe(AdmissionPhase.Flying);
 
     [Fact]
+    public void AFlyingLegWhoseWorkerWaitsHoldsNothing()
+    {
+        // #1211: PIL1192's leg waited until the next morning and held pilot from PIL1205 and PIL1208 for 21 hours.
+        var waiting = Leg(LegState.Flying, worker: "de1-pil1-one") with { Wait = new LegWait { Until = DateTimeOffset.UtcNow.AddHours(10), Since = DateTimeOffset.UtcNow, Why = "the library's release" } };
+
+        AdmissionPhases.Of(Flight(plannedLegs: 1), [Session(SessionRole.Worker, "de1-pil1-one", "one")], [waiting], NoStarts, asking: false).ShouldBe(AdmissionPhase.Held);
+        // Its wake asks, as a start does: the flight is then ready, ranked against the others queued for the repo.
+        AdmissionPhases.Of(Flight(plannedLegs: 1), [Session(SessionRole.Worker, "de1-pil1-one", "one")], [waiting with { Queued = "waiting for the repo pilot" }], NoStarts, asking: false).ShouldBe(AdmissionPhase.Ready);
+        // A leg beside it that flies still holds.
+        AdmissionPhases.Of(Flight(plannedLegs: 2), [Session(SessionRole.Worker, "de1-pil1-one", "one")], [waiting, Leg(LegState.Flying, "two")], NoStarts, asking: false).ShouldBe(AdmissionPhase.Flying);
+    }
+
+    [Fact]
     public void ADoneLegsWorkerStillListedHoldsNothing() =>
         // node.log 07:26:09: PIL1514's done worker ace10a50 was listed until 07:27:31 and made it the holder.
         AdmissionPhases.Of(Flight(plannedLegs: 2, queued: "waiting"), [Session(SessionRole.Worker, "de1-pil1-one", "one")], [Leg(LegState.Done), Leg(LegState.Planned, "two")], NoStarts, asking: false)

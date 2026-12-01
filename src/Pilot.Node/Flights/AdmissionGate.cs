@@ -75,7 +75,8 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
         var rows = state.Sessions();
         bool Listed(Start s) => rows.Any(r => string.Equals(r.Name, s.Label, StringComparison.OrdinalIgnoreCase)
             && (r.State is SessionState.Working or SessionState.Waiting or SessionState.Idle || (s.Since is { } since && r.StartedAt >= since)));
-        var recorded = state.Legs().Where(l => l is { State: LegState.Flying, Worker: not null })
+        // A leg whose worker waits holds nothing (#1211), so it is no start that would hold the repo either.
+        var recorded = state.Legs().Where(l => l is { State: LegState.Flying, Worker: not null, Wait: null })
             .Select(l => new Start(l, l.Worker!, l.Flight, AdmissionRole.Worker, l.Model ?? settings.Model(RoleModels.Worker), l.StartedAt))
             .Concat(state.Flights().Where(f => f.Review is { State: ReviewState.Reviewing, Reviewer: not null })
                 .Select(f => new Start(f, f.Review!.Reviewer!, f.Code, AdmissionRole.Reviewer, settings.ReviewerModel(ReviewDepth.Standard), f.Review.StartedAt)));
