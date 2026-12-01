@@ -776,7 +776,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             }
             var candidates = ownerRow.Role == SessionRole.Worker ? sessions.Where(s => s.Flight == ownerRow.Flight && s.Leg == ownerRow.Leg).ToArray() : sessions;
             var replacement = Sessions.SessionMessenger.ReplacedBy(ownerRow, candidates, state.CurrentWatchtower);
-            if (replacement is null && (EndedNormally(ownerRow) || EndedForGood?.Invoke(ownerRow.Id) == true))
+            if (replacement is null && EndedForJobs(ownerRow))
             {
                 continue;
             }
@@ -3673,9 +3673,19 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         WindDown.Why(state, Ledger, row) is not null
         || Ledger?.Find([row.SessionId, row.Id, .. row.EarlierSessionIds ?? []]) is { EndReason: SessionEndReasons.Finished };
 
+    /// <summary>
+    /// The owner was left stopped by the node's own interrupted resume (PIL1543): its end is the node's, so its jobs' ends are told to it,
+    /// which resumes it. A wound-down owner is judged as before.
+    /// </summary>
+    private bool LeftMidResume(SessionRow row) =>
+        Ledger?.LeftMidResume([row.SessionId, row.Id, .. row.EarlierSessionIds ?? []]) == true && WindDown.Why(state, Ledger, row) is null;
+
+    private bool EndedForJobs(SessionRow row) =>
+        !LeftMidResume(row) && (EndedNormally(row) || EndedForGood?.Invoke(row.Id) == true);
+
     /// <summary>The owner ended and nothing took its place, for this job: nobody is waiting on it.</summary>
     private bool OwnerEnded(SessionRow row, JobRow job) =>
-        !EndedWhileJobOpen(row, job) && (EndedNormally(row) || EndedForGood?.Invoke(row.Id) == true);
+        !EndedWhileJobOpen(row, job) && EndedForJobs(row);
 
     internal string WakeTarget(string owner, string? ownerName) => WakeTarget(owner, state.Sessions());
 

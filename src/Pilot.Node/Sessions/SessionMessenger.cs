@@ -421,6 +421,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         var began = DateTimeOffset.UtcNow;
         var id = command.Target[Verbs.SessionTargetPrefix.Length..];
         var text = string.Join(' ', command.Args).Trim();
+        var say = text;
         if (compact)
         {
             text = CompactPrompt(text);
@@ -560,7 +561,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             {
                 case SayWays.Resumed:
                     var resumeClock = Stopwatch.StartNew();
-                    var resumedAs = await ResumeAsync(row, text, cancellationToken);
+                    var resumedAs = await ResumeAsync(row, text, command.Who, say, cancellationToken);
                     if (resumedAs is null)
                     {
                         // The old process outlived its stop (#1206): a resume would run a second copy beside it, so the words go to the one running.
@@ -741,7 +742,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
     /// Resumes <paramref name="row"/>'s session. Null when its old process is still running after the stop:
     /// a resume then would start a second session beside it (#1206), so the caller relays to the live one instead.
     /// </summary>
-    private async Task<string?> ResumeAsync(SessionRow row, string text, CancellationToken cancellationToken)
+    private async Task<string?> ResumeAsync(SessionRow row, string text, string who, string said, CancellationToken cancellationToken)
     {
         if (!Directory.Exists(row.Cwd))
         {
@@ -751,7 +752,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         // From here a stop and a resume run to their end on their own bounds (each delivery step keeps its limit), not on the caller's
         // token: a node stop cancelling it would kill the claude child halfway and leave the worker stopped (PIL1543).
         var started = Clock.GetUtcNow();
-        var task = Task.Run(() => ResumeToEndAsync(row, text));
+        var task = Task.Run(() => ResumeToEndAsync(row, text, who, said));
         var key = new object();
         _resuming[key] = (row.Name ?? row.Id, started, task);
         try
@@ -798,7 +799,29 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         await log.FlushAsync(CancellationToken.None);
     }
 
-    private async Task<string?> ResumeToEndAsync(SessionRow row, string text)
+    private async Task<string?> ResumeToEndAsync(SessionRow row, string text, string who, string said)
+    {
+        var ids = new[] { row.SessionId, row.Id }.Concat(row.EarlierSessionIds ?? []).ToArray();
+        // The mark stays from just before the stop until the resume (ledger.Resumed clears it): a node that dies or gives up in between
+        // leaves it, and the next node knows the session as interrupted, not ended (PIL1543). A failure this say reports clears it.
+        ledger?.ResumeBegun(ids, who, said);
+        try
+        {
+            var resumed = await ResumeToEndCoreAsync(row, text);
+            if (resumed is null)
+            {
+                ledger?.ResumeAbandoned(ids);
+            }
+            return resumed;
+        }
+        catch
+        {
+            ledger?.ResumeAbandoned(ids);
+            throw;
+        }
+    }
+
+    private async Task<string?> ResumeToEndCoreAsync(SessionRow row, string text)
     {
         var cancellationToken = CancellationToken.None;
         using (tracker.BeginResume(row))
