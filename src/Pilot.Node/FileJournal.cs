@@ -55,6 +55,14 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// <summary>How many <c>.bak-&lt;seq&gt;</c> copies of the journal, and of the snapshot, a compaction keeps.</summary>
     public const int KeptBackups = 3;
 
+    /// <summary>
+    /// Whether a durable write waits for the disk (<c>Flush(flushToDisk: true)</c>, FlushFileBuffers on Windows) before it goes on: always
+    /// on the node. The test assembly turns it off once (pilot #1566): a compaction pays six of these waits, and on a hosted Windows
+    /// runner whose disk stalled they took 16.8 s of a test that runs in about 1 s, with the CPU and the thread pool idle. What a test
+    /// reads back is the same either way, as the OS cache holds every write; only a power cut, which no test makes, tells them apart.
+    /// </summary>
+    internal static bool DiskFlush { get; set; } = true;
+
     public const string SnapshotFile = "snapshot.json";
     public const string JournalFile = "journal.jsonl";
     public const string BlackBoxFile = "blackbox.jsonl";
@@ -361,7 +369,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
                 json.WriteNumber("storeContract", _contract);
                 json.WriteEndObject();
             }
-            file.Flush(flushToDisk: true);
+            file.Flush(flushToDisk: DiskFlush);
         }
         File.Move(temp, RecordPath, overwrite: true);
     }
@@ -391,7 +399,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
                 var kept = _journal ??= Open(JournalPath);
                 JsonSerializer.Serialize<NodeEvent>(kept, snapshot, PilotJsonContext.Default.NodeEvent);
                 kept.Write(NewLine);
-                kept.Flush(flushToDisk: true);
+                kept.Flush(flushToDisk: DiskFlush);
                 CompactionError = e;
                 SnapshotOutcome?.Invoke(e);
                 return;
@@ -468,7 +476,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// <summary>Keeps the journal and the snapshot as they are as <c>.bak-&lt;seq&gt;</c>, and only the last <see cref="KeptBackups"/> of each.</summary>
     private void Backup(long seq)
     {
-        _journal?.Flush(flushToDisk: true);
+        _journal?.Flush(flushToDisk: DiskFlush);
         foreach (var path in (string[])[JournalPath, SnapshotPath])
         {
             if (!File.Exists(path) || (path == JournalPath && new FileInfo(path).Length == 0))
@@ -481,7 +489,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
             using (var copy = new FileStream($"{path}.bak-{seq}", FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 source.CopyTo(copy);
-                copy.Flush(flushToDisk: true);
+                copy.Flush(flushToDisk: DiskFlush);
             }
 
             var prefix = path + ".bak-";
@@ -526,7 +534,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
         var file = _decisionsFile ??= Open(DecisionsPath);
         file.Write(JsonSerializer.SerializeToUtf8Bytes(decision, PilotJsonContext.Default.DecisionRow));
         file.Write(NewLine);
-        file.Flush(flushToDisk: true);
+        file.Flush(flushToDisk: DiskFlush);
         _decisions.Add(decision);
     }
 
@@ -539,7 +547,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
         using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             JsonSerializer.Serialize<NodeEvent>(file, snapshot, PilotJsonContext.Default.NodeEvent);
-            file.Flush(flushToDisk: true);
+            file.Flush(flushToDisk: DiskFlush);
         }
         BeforeSnapshotMove?.Invoke();
         File.Move(temp, SnapshotPath, overwrite: true);
@@ -554,7 +562,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
         using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             file.Write(new UTF8Encoding(false).GetBytes(text));
-            file.Flush(flushToDisk: true);
+            file.Flush(flushToDisk: DiskFlush);
         }
         File.Move(temp, path, overwrite: true);
     }
@@ -571,7 +579,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
                 JsonSerializer.Serialize(file, delta, PilotJsonContext.Default.NodeEvent);
                 file.Write(NewLine);
             }
-            file.Flush(flushToDisk: true);
+            file.Flush(flushToDisk: DiskFlush);
         }
         File.Move(temp, JournalPath, overwrite: true);
         _deltas = deltas.Count;
