@@ -324,6 +324,7 @@ public sealed class StopGateTests : IDisposable
         (await Decide(Plane, active: true)).ShouldBeNull();
 
         var ring = UnpushedRings().ShouldHaveSingleItem();
+        ring.Kind.ShouldBe(StopGate.UnpushedKind);
         ring.Bin.ShouldBe(CardBin.Ring);
         ring.Subject.ShouldBe(Verbs.LegTarget("TIA7", "parser"));
         var choice = ring.Choices.ShouldHaveSingleItem();
