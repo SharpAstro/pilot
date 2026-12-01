@@ -30,7 +30,9 @@ public sealed partial class LegCommander
             {
                 continue;
             }
-            var jobs = rows.Select(r => r.Id).Concat(_plannerJobs.TryGetValue(flight.Code, out var job) ? new[] { job } : []).Distinct().ToList();
+            var allRows = state.Sessions().ToList();
+            var jobs = rows.Select(r => r.Id).Concat(_plannerJobs.TryGetValue(flight.Code, out var job) ? new[] { job } : []).Distinct()
+                .SelectMany(j => Sessions.SessionJobs.ToStop(allRows, j)).Distinct(StringComparer.Ordinal).ToList();
             foreach (var running in jobs)
             {
                 try

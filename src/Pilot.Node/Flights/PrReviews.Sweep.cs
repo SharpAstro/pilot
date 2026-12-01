@@ -244,13 +244,17 @@ public sealed partial class PrReviews
             }
             DropJobs([.. ids.Where(i => !string.IsNullOrEmpty(i)).Distinct(StringComparer.Ordinal)], "its worker ended");
         }
-        try
+        // A fixer resumed as a copy runs as another job than its row id (pilot #1564): stop both, each in its own try.
+        foreach (var stop in Sessions.SessionJobs.ToStop(state.Sessions(), job))
         {
-            await workers.StopAsync(job, SessionEndReasons.PrRoundEnded, "pr reviews", cancellationToken);
-        }
-        catch (Exception ex) when (ex is FlightException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            // Gone already, or never there: either way it is not reviewing.
+            try
+            {
+                await workers.StopAsync(stop, SessionEndReasons.PrRoundEnded, "pr reviews", cancellationToken);
+            }
+            catch (Exception ex) when (ex is FlightException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // Gone already, or never there: either way it is not reviewing.
+            }
         }
     }
 }

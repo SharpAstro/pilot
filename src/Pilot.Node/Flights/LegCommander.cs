@@ -788,13 +788,17 @@ public sealed partial class LegCommander(
 
     private async Task StopQuietly(string job, CancellationToken cancellationToken)
     {
-        try
+        // A worker resumed as a copy runs as another job than its row id (pilot #1564): stop both, each in its own try.
+        foreach (var stop in Sessions.SessionJobs.ToStop(state.Sessions(), job))
         {
-            await workers.StopAsync(job, SessionEndReasons.Finished, "node", cancellationToken);
-        }
-        catch (Exception ex) when (ex is FlightException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            // Gone already, or never there: either way it is not working on the leg.
+            try
+            {
+                await workers.StopAsync(stop, SessionEndReasons.Finished, "node", cancellationToken);
+            }
+            catch (Exception ex) when (ex is FlightException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // Gone already, or never there: either way it is not working on the leg.
+            }
         }
     }
 
