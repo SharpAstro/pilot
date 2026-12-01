@@ -1,3 +1,4 @@
+using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Shouldly;
 using Xunit;
@@ -337,5 +338,63 @@ public sealed class AdmissionTests
             Flight("PIL1", "pilot", AdmissionPhase.Held, waits: new FlightWait("DE1", "PIL2", WaitKind.Connection)),
             Holding("PIL2", "pilot", waits: new FlightWait("DE1", "PIL1", WaitKind.Connection)));
         Admission.Decide(input, Start("PIL1")).ShouldBeOfType<AdmissionDecision.Wait>().Why.ShouldContain("PIL2");
+    }
+
+    // A review-next flight (#1521): its legs are done and its PR waits only for its review to start.
+    private static FleetFlight ReviewNext(string code, string repo, int age = 0) => Flight(code, repo, AdmissionPhase.Ready, age: age) with { ReviewNext = true };
+
+    [Fact]
+    public void AYoungerReviewNextFlightGoesBeforeAnOlderReadyFlightsLegStart()
+    {
+        // The older flight has legs left, the younger only its review: the review is the step closest to landing.
+        var input = Repo(Flight("TIA1", "tianwen", AdmissionPhase.Ready, age: 0), ReviewNext("TIA2", "tianwen", age: 30));
+        Admission.Decide(input, Start("TIA1")).ShouldBeOfType<AdmissionDecision.Wait>().Why.ShouldBe("waiting for its turn on tianwen: TIA2 goes first (only its review is left)");
+        Admission.Decide(input, Start("TIA2")).ShouldBeOfType<AdmissionDecision.Admit>();
+    }
+
+    [Fact]
+    public void AYoungerReviewNextFlightGoesBeforeAYoungerPlanner()
+    {
+        var input = Repo(ReviewNext("TIA2", "tianwen", age: 10), Flight("TIA3", "tianwen", AdmissionPhase.Ready, age: 20));
+        Admission.Decide(input, new AdmissionRequest(AdmissionRole.Planner, "opus", "DE1", "TIA3")).ShouldBeOfType<AdmissionDecision.Wait>().Behind.ShouldBe("TIA2");
+    }
+
+    [Fact]
+    public void AHigherLevelStillGoesBeforeAReviewNextFlight()
+    {
+        var input = Repo(ReviewNext("TIA1", "tianwen", age: 0), Flight("TIA2", "tianwen", AdmissionPhase.Ready, age: 30) with { Level = IssuePriority.High });
+        Admission.Decide(input, Start("TIA1")).ShouldBeOfType<AdmissionDecision.Wait>().Why.ShouldBe("waiting for its turn on tianwen: TIA2 goes first");
+        Admission.Decide(input, Start("TIA2")).ShouldBeOfType<AdmissionDecision.Admit>();
+    }
+
+    [Fact]
+    public void AFlightOthersDependOnStillGoesBeforeAReviewNextFlight()
+    {
+        // TIA3 is held and waits for TIA2's landing: TIA2 goes first with its dependent, ahead of the review-next TIA1.
+        var input = Repo(ReviewNext("TIA1", "tianwen", age: 0), Flight("TIA2", "tianwen", AdmissionPhase.Ready, age: 30),
+            Flight("TIA3", "other", AdmissionPhase.Held, waits: new FlightWait("DE1", "TIA2", WaitKind.Connection)));
+        Admission.Decide(input, Start("TIA1")).ShouldBeOfType<AdmissionDecision.Wait>().Why.ShouldBe("waiting for its turn on tianwen: TIA2 goes first (1 flight waits for it)");
+    }
+
+    [Fact]
+    public void AWaitBehindAReviewNextFlightWithDependentsSaysBoth()
+    {
+        var input = Repo(Flight("TIA1", "tianwen", AdmissionPhase.Ready, age: 0), ReviewNext("TIA2", "tianwen", age: 30),
+            Flight("TIA3", "other", AdmissionPhase.Held, waits: new FlightWait("DE1", "TIA2", WaitKind.Connection)));
+        Admission.Decide(input, Start("TIA1")).ShouldBeOfType<AdmissionDecision.Wait>().Why.ShouldBe("waiting for its turn on tianwen: TIA2 goes first (1 flight waits for it) (only its review is left)");
+    }
+
+    [Fact]
+    public void APriorityFlightStaysOutsideTheReviewNextRule()
+    {
+        var input = Repo(ReviewNext("TIA1", "tianwen"), Flight("TIA2", "tianwen", AdmissionPhase.Ready, age: 30) with { Priority = true });
+        Admission.Decide(input, Start("TIA2")).ShouldBeOfType<AdmissionDecision.Admit>();
+    }
+
+    [Fact]
+    public void OrderPutsAReviewNextFlightFirstAfterLevelAndDependents()
+    {
+        var input = Repo(Flight("TIA1", "tianwen", AdmissionPhase.Ready, age: 0), ReviewNext("TIA2", "tianwen", age: 30), Flight("TIA3", "tianwen", AdmissionPhase.Ready, age: 10));
+        Admission.Order(input, "DE1", ["TIA1", "TIA3", "TIA2"]).ShouldBe(["TIA2", "TIA1", "TIA3"]);
     }
 }
