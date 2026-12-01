@@ -139,6 +139,9 @@ internal sealed class FakeSessionDelivery(FakeClaudeAgents agents) : ISessionDel
         }
     }
 
+    /// <summary>A resume the delivery refuses: what it throws, after recording the call.</summary>
+    public SessionDeliveryException? ResumeFailure { get; set; }
+
     /// <summary>Run once the copy is listed and before the resume returns: a poll that lands mid-resume.</summary>
     public Func<Task>? DuringResume { get; set; }
 
@@ -149,6 +152,10 @@ internal sealed class FakeSessionDelivery(FakeClaudeAgents agents) : ISessionDel
         lock (_calls)
         {
             _resumes.Add(request);
+        }
+        if (ResumeFailure is { } refused)
+        {
+            throw refused;
         }
         if (ListingAfterResume is { } listing)
         {

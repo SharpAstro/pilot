@@ -112,6 +112,22 @@ public sealed class InterruptedSayRetryTests : IDisposable
     }
 
     [Fact]
+    public async Task ARetryTheDeliveryRefusesIsLoggedAsLeavingTheSessionStoppedAndTheMarkIsCleared()
+    {
+        Mark("gui", "please go on");
+        await StartAsync(live: false);
+        _delivery.ResumeFailure = new SessionDeliveryException("claude --bg --resume failed");
+
+        await _messenger.RetryInterruptedAsync(Ct);
+
+        _delivery.Calls.ShouldBe([$"resume {AgentRows.SessionB}"]);
+        var line = _log.ToString().Split('
+').Single(l => l.Contains("stays stopped", StringComparison.Ordinal));
+        line.ShouldContain("the say the node's stop cut");
+        _ledger.Find([Worker])!.ResumeMark.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task APersonsSayCutByTheStopIsResumedWithTheirWordsAsTheyWere()
     {
         Mark("gui", "please go on");
