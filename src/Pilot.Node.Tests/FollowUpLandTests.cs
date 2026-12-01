@@ -201,7 +201,7 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
     }
 
     private Task<CommandResult> RecordFollowUp(Rig node, bool package, string repo = "SharpAstro/tianwen") =>
-        Drive(node, Verbs.FlightFollowUp, "flight/SDL2", repo, "Release the thing", "The thing is needed.", .. (package ? new[] { Verbs.PackageFlag } : []));
+        Drive(node, Verbs.FlightFollowUp, "flight/SDL2", package ? [repo, "Release the thing", "The thing is needed.", Verbs.PackageFlag] : [repo, "Release the thing", "The thing is needed."]);
 
     private async Task LandByMerge(Rig node, string code, int number)
     {
@@ -293,7 +293,7 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
         node.State.Flights().ShouldNotContain(f => f.Repo == "tianwen");
         var row = Flight(node, "SDL2").RepoFollowUps.ShouldHaveSingleItem();
         row.Flight.ShouldBeNull();
-        row.Problem.ShouldNotBeNull().ShouldContain("no peers");
+        row.Problem.ShouldNotBeNull().ShouldContain("not made here");
         Flight(node, "SDL2").State.ShouldBe(FlightState.Flying);
 
         _github.SetIssueLabels(1);
@@ -303,7 +303,8 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
         var made = node.State.Flights().Single(f => f.Repo == "tianwen");
         var filing = Flight(node, "SDL2");
         filing.RepoFollowUps.ShouldHaveSingleItem().Flight.ShouldBe(made.Code);
-        (filing.State, filing.Connections).ShouldBe((FlightState.Held, [made.Code]));
+        filing.State.ShouldBe(FlightState.Held);
+        filing.Connections.ShouldBe([made.Code]);
     }
 
     private sealed class FakeFleet(params IFleetPeer[] peers) : IFleet

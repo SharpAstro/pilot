@@ -50,7 +50,8 @@ public sealed partial class FlightCommander
     /// </summary>
     private async Task EnsureLocalFollowUpFlightsAsync(FlightRow filing, bool atLand, List<FollowUpFlight>? toConnect, CancellationToken cancellationToken)
     {
-        foreach (var followUp in filing.RepoFollowUps.Where(f => MadeNow(filing, f)).ToList())
+        // At the landing the row still reads as flying, yet every follow-up without a flight is made now.
+        foreach (var followUp in filing.RepoFollowUps.Where(f => atLand ? f.Flight is null : MadeNow(filing, f)).ToList())
         {
             try
             {

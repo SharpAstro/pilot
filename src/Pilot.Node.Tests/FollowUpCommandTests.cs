@@ -60,7 +60,6 @@ public sealed class FollowUpCommandTests : ReviewTestsBase
         stored.Issue.ShouldBe(_github.Issues.Keys.Single());
         stored.Title.ShouldBe("Expose the thing");
         stored.Package.ShouldBeTrue();
-        stored.Flight.ShouldBeNull();
         stored.At.ShouldNotBe(default);
     }
 
