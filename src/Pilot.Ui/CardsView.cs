@@ -302,6 +302,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         return input;
     }
 
+    /// <summary>Whether <paramref name="field"/> is one of the panel's answer fields, so the bar stays open while it has the keyboard.</summary>
+    internal bool HoldsField(object field) => _words.Values.Any(w => ReferenceEquals(w, field));
+
     /// <summary>Called with the card when its Dismiss is clicked.</summary>
     public Action<CardRow>? OnDismiss { get; set; }
 

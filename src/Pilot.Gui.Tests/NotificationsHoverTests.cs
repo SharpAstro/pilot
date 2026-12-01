@@ -1,3 +1,5 @@
+using DIR.Lib;
+using Pilot.Contracts;
 using Pilot.Ui;
 using Shouldly;
 using Xunit;
@@ -223,5 +225,167 @@ public sealed class NotificationsHoverTests
         {
             Directory.Delete(dir, true);
         }
+    }
+
+    // The window path (#1421): the chrome's own HandleInput with moves and a window leave, frames drawn on the CPU at a driven clock.
+    private const int W = 1920, H = 1080;
+
+    private static CardRow AnswerCard() => new()
+    {
+        Id = "a1", Bin = CardBin.Ring, Kind = "pr-review-design", Subject = "pr/acme/widget#7", Title = "A question of design", Summary = "Which way?",
+        At = Live.At, State = CardState.Open,
+        Choices = [new CardChoice { Label = "Answer", Verb = Verbs.FixPr, Target = "pr/acme/widget#7", AsksFor = "Your answer" }],
+    };
+
+    private sealed class Window : IDisposable
+    {
+        private readonly RgbaImageRenderer _renderer = new(W, H);
+        public readonly PilotChrome<RgbaImage> Chrome;
+        public DateTimeOffset Now = T0;
+        public readonly CardsScreen Cards = CardsScreen.From([AnswerCard()]);
+
+        public Window(BarStates start = BarStates.Collapsed)
+        {
+            Chrome = new PilotChrome<RgbaImage>(_renderer, new SessionsView<RgbaImage>(_renderer)) { FontPath = SessionsCapture.FontPath };
+            Chrome.Clock = () => Now;
+            Chrome.Notifications.State = BarStates.Over;
+            Chrome.Notifications.State = start;
+            Chrome.Show(PilotPage.Jobs);
+            Frame();
+        }
+
+        public void Frame()
+        {
+            var data = PageData.For("sample");
+            Chrome.Render(data.Sessions, data.Flights, Cards, data.Jobs, data.Fleet, data.Repos, new RectF32(0, 0, W, H), data.Machines);
+        }
+
+        public void At(TimeSpan later)
+        {
+            Now = T0 + later;
+            Frame();
+        }
+
+        public (float X, float Y) Strip()
+        {
+            var regions = new List<ClickableRegion>();
+            Chrome.NotificationsLayer.CollectPaintedRegions(regions);
+            var r = regions.Single(x => x.Result is HitResult.ButtonHit b && b.Action == NotificationsHost.HandleAction);
+            return (r.X + r.Width / 2f, r.Y + r.Height / 2f);
+        }
+
+        public (float X, float Y) PageSpot() => (Chrome.PageBounds!.Value.X + 40f, Chrome.PageBounds!.Value.Y + 200f);
+
+        public (float X, float Y) BarSpot() => (Chrome.CardsBounds!.Value.X + 40f, Chrome.CardsBounds!.Value.Y + 40f);
+
+        public void Move((float X, float Y) at) => Chrome.HandleInput(new InputEvent.MouseMove(at.X, at.Y));
+
+        public void Dispose() => _renderer.Dispose();
+    }
+
+    [Fact]
+    public void AMoveOntoTheStripAndAFramePastTheOpenDelayOpenTheBarOverThePageWithThePageUnchanged()
+    {
+        using var w = new Window();
+        var page = w.Chrome.PageBounds;
+        w.Move(w.Strip());
+        w.At(NotificationsHost.HoverOpenDelay - Ms(1));
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Collapsed);
+        w.At(NotificationsHost.HoverOpenDelay);
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Over);
+        w.Chrome.Notifications.HoverOpened.ShouldBeTrue();
+        w.Chrome.PageBounds.ShouldBe(page, "the open-over bar reflows nothing");
+        w.Chrome.CardsBounds.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void AMoveOntoThePageCollapsesAHoverOpenedBarAfterTheLeaveDelayAndNotBefore()
+    {
+        using var w = new Window();
+        w.Move(w.Strip());
+        w.At(NotificationsHost.HoverOpenDelay);
+        w.Move(w.BarSpot());
+        w.At(Ms(2000));
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Over, "the pointer on the bar keeps it");
+        var left = Ms(3000);
+        w.Now = T0 + left;
+        w.Move(w.PageSpot());
+        w.At(left + NotificationsHost.LeaveCloseDelay - Ms(1));
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Over);
+        w.At(left + NotificationsHost.LeaveCloseDelay);
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Collapsed);
+    }
+
+    [Fact]
+    public void ThePointerLeavingTheWindowFromOverTheBarCollapsesItAfterTheLeaveDelay()
+    {
+        using var w = new Window();
+        w.Move(w.Strip());
+        w.At(NotificationsHost.HoverOpenDelay);
+        w.Move(w.BarSpot());
+        var left = Ms(1000);
+        w.Now = T0 + left;
+        w.Chrome.HandleInput(new InputEvent.PointerLeft());
+        w.Chrome.Pointer.ShouldBeNull();
+        w.At(left + NotificationsHost.LeaveCloseDelay - Ms(1));
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Over);
+        w.At(left + NotificationsHost.LeaveCloseDelay);
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Collapsed);
+    }
+
+    [Fact]
+    public void AnAnswerFieldWithTheKeyboardKeepsTheBarOpenWithThePointerAwayUntilItLosesIt()
+    {
+        using var w = new Window();
+        w.Move(w.Strip());
+        w.At(NotificationsHost.HoverOpenDelay);
+        var card = w.Cards.Open[0];
+        var field = w.Chrome.Cards.WordsOf(card, card.Choices[0]);
+        w.Chrome.Cards.Ui.Focus.Focus(field);
+        w.Now = T0 + Ms(1000);
+        w.Move(w.PageSpot());
+        w.At(Ms(10_000));
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Over, "held while the field has the keyboard");
+
+        w.Chrome.Cards.Ui.Focus.BlurIfFocused(field);
+        w.At(Ms(10_001));
+        w.At(Ms(10_001) + NotificationsHost.LeaveCloseDelay);
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Collapsed, "it closes once the field lost the keyboard");
+    }
+
+    [Fact]
+    public void EscClosesABarOpenedByTheChordOrByHoverAndLeavesADockedBarAlone()
+    {
+        using var w = new Window();
+        var esc = new InputEvent.KeyDown(InputKey.Escape, InputModifier.None);
+        w.Chrome.HandleInput(esc).ShouldBeFalse("nothing is open");
+
+        w.Chrome.Notifications.Toggle();
+        w.Frame();
+        w.Chrome.HandleInput(esc).ShouldBeTrue();
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Collapsed, "the chord's bar");
+
+        w.Move(w.Strip());
+        w.At(NotificationsHost.HoverOpenDelay);
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Over);
+        w.Chrome.HandleInput(esc).ShouldBeTrue();
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Collapsed, "a hover-opened bar");
+
+        w.Chrome.Notifications.State = BarStates.Docked;
+        w.Frame();
+        w.Chrome.HandleInput(esc).ShouldBeFalse();
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Docked, "a docked bar is left to the page");
+    }
+
+    [Fact]
+    public void ADockedBarIgnoresTheMoves()
+    {
+        using var w = new Window(BarStates.Docked);
+        w.Move((W - 5f, 300f));
+        w.Move(w.PageSpot());
+        w.Chrome.HandleInput(new InputEvent.PointerLeft());
+        w.At(Ms(10_000));
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Docked);
+        w.Chrome.Notifications.HoverPending.ShouldBeFalse();
     }
 }

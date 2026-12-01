@@ -1465,10 +1465,13 @@ the pixels would, **d** shows **Designs** (a plain key like **q**, since every d
 apart from Ctrl+D in terminals; it is text inside a box), **n** shows **Notifications** (a plain key for the same reason: Ctrl+N
 is the For you bar's own toggle and Ctrl+Shift+N is not told apart from it), **q** and **Ctrl+C** quit (**q** and **n** are
 text inside a box). The watchtower and cards panel is the **For you bar**, as in the window (DIR.Lib's notifications
-component) and has three states: collapsed (only an edge handle on the right edge, and new cards and events show as toasts), open over
-the page's right side, and docked (a panel beside the page, which is laid out in the columns that are left; a window too narrow for that
-opens the bar over the page). The pin in the bar's header switches over and docked. The handle is tinted amber while a card rings or
-needs you, the accent when something new arrived, and neutral otherwise. **Ctrl+N** and the handle toggle the bar; the rail's
+component) and has three states: collapsed (only the edge strip, a thin full-height column on the window's right edge, and new cards and events show as toasts), open over
+the page's right side, and docked (a panel beside the page, which is laid out in the columns that are left, with no strip; a window too narrow for that
+opens the bar over the page). The strip's column is reserved while the bar is unpinned, so the page never reflows when the bar opens over it. The pin in the bar's header switches over and docked. The strip's edge is tinted amber while a card rings or
+needs you, the accent when something new arrived, and neutral otherwise, and it shows the needs-you count (a bell when nothing does). In the window, unpinned, the bar behaves as Edge's vertical tabs do: a pointer resting on the strip
+opens it over the page (150 ms), and it collapses 400 ms after the pointer leaves the bar or the window, unless a field of the bar has the keyboard or a menu it opened is up. **Ctrl+N** or a press on the strip opens it held, so it stays until
+Ctrl+N, **Esc** (when nothing else takes the key) or a press outside; unpinning a docked bar leaves it open as if hovered. A hover open or close is never written to `gui-settings.json`, and an unpinned bar starts as the strip after a restart.
+The terminal has no hover: **Ctrl+N** and a click on the strip toggle the bar. The rail's
 Notifications entry is the one bell (the count, amber while a card rings) and opens the Notifications page: what needs you, then
 everything that happened, newest first. `--node host:port` flies a node on the LAN, as everywhere.
 

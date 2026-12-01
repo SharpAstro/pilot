@@ -1022,9 +1022,28 @@ internal sealed class PilotChrome<TSurface>
             return true;
         }
 
+        // The For you bar's hover (#1421): the pointer on the strip or the open bar is told to the host, which opens and closes the bar on its delays.
+        if (evt is InputEvent.MouseMove hover)
+        {
+            Notifications.PointerOver(OverBarOrStrip(hover.X, hover.Y), Clock?.Invoke() ?? DateTimeOffset.UtcNow);
+        }
+        else if (evt is InputEvent.PointerLeft)
+        {
+            Pointer = null;
+            Notifications.Pointer = null;
+            Notifications.PointerOver(false, Clock?.Invoke() ?? DateTimeOffset.UtcNow);
+        }
+
         // The Settings search box: Ctrl+F focuses it, Escape clears it while it has the keyboard (which the router would not hand to the page), or while
         // nothing else would take the Escape: another field being edited, or the rail's open More menu, keeps it.
         if (Page == PilotPage.Settings && Settings.HandleSearchKey(evt, overlayOpen: More.Menu.IsOpen))
+        {
+            return true;
+        }
+
+        // Esc collapses a bar standing over the page when nothing else takes it: no field of the bar holds the keyboard, no menu it opened is up.
+        // A docked or collapsed bar leaves the key to the page.
+        if (evt is InputEvent.KeyDown { Key: InputKey.Escape } && Notifications.State == BarStates.Over && Cards.Ui.Focus.Current is null && !BarHeld() && !More.Menu.IsOpen && Notifications.Escape())
         {
             return true;
         }
@@ -1079,6 +1098,26 @@ internal sealed class PilotChrome<TSurface>
                 return HandleSelection(evt);
         }
     }
+
+    // The window as last rendered, so the open bar's column can be told from the page.
+    private RectF32 _window;
+
+    /// <summary>Whether the pointer at a point is over the edge strip or the open bar (its column at the window's right edge, header included); never while the attachment viewer is open.</summary>
+    private bool OverBarOrStrip(float x, float y)
+    {
+        if (Gallery.Viewing is not null)
+        {
+            return false;
+        }
+        if (NotificationsLayer.HitTest(x, y) is HitResult.ButtonHit { Action: NotificationsHost.HandleAction })
+        {
+            return true;
+        }
+        return ShowsCards && CardsBounds is { } bar && x >= bar.X && x < _window.X + _window.Width && y >= _window.Y && y < _window.Y + _window.Height;
+    }
+
+    /// <summary>Whether something of the bar holds it: a field of the cards panel has the keyboard, or a menu the bar opened is up.</summary>
+    private bool BarHeld() => Cards.Links.MenuItems.Count > 0 || Cards.Ui.Focus.Current is { } field && Cards.HoldsField(field);
 
     /// <summary>
     /// Whether a point is covered by a widget painted after the page (every widget of <see cref="PageWidgets"/> listed after it, and the rail's More
@@ -1599,6 +1638,7 @@ internal sealed class PilotChrome<TSurface>
     {
         Palette.Use(Night);
         ApplyEmojiFont();
+        _window = bounds;
         TextCheck.Window = ((int)MathF.Round(bounds.Width), (int)MathF.Round(bounds.Height));
         _items.Clear();
         // The feed's clock: the window's own when one is set (the pages are built only when something changed, so their AsOf can stand still
@@ -1606,10 +1646,16 @@ internal sealed class PilotChrome<TSurface>
         var feedNow = Clock?.Invoke() ?? screen.AsOf;
         // The feed is brought up to date before the rail is built, so the rail's bell shows this frame's count and ringing state.
         // Every open card is a notification in the bar's feed; its bell counts them and goes amber while one rings.
+        Notifications.HeldOpen = BarHeld;
         if (cards is not null)
         {
             _cardsNow = cards;
             Notifications.Sync(cards.Open, c => Cards.NodeOf(c)?.Name, feedNow);
+        }
+        else
+        {
+            // No cards screen this frame: a hover deadline still falls due.
+            Notifications.Advance(feedNow);
         }
         var tasks = JobsGlyph(jobs, screen.AsOf);
         foreach (var (page, icon, label, shortcut, locked) in Pages)
