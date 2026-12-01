@@ -113,10 +113,11 @@ public sealed class Compactor(NodeState state, Watchtower watchtower, Func<Comma
     // progress", "the restart failed: ..."). Kept by role, not row, as a replacement that worked is a new row of the same role.
     private readonly Dictionary<string, string> _replaced = new(StringComparer.Ordinal);
 
-    // By worker row: compacted for being past its share, and so not compacted for that again until it reads under it (a worker has no
-    // replacement to try); and those told so once on a Handled line. Review of #957: with the settle alone a worker whose reading stayed
-    // past its share was compacted every 5 min with no end.
-    private readonly HashSet<string> _compactedFull = new(StringComparer.Ordinal);
+    // By worker row: compacted for being past its share, and so not compacted for that again until it reads under it or takes a turn of
+    // its own (a worker has no replacement to try); and those told so once on a Handled line. Review of #957: with the settle alone a
+    // worker whose reading stayed past its share was compacted every 5 min with no end. The bound keeps the reading the compaction was
+    // asked on and the first one after it, what the compaction left (#1586).
+    private readonly Dictionary<string, FullBound> _compactedFull = new(StringComparer.Ordinal);
     private readonly HashSet<string> _saidFull = new(StringComparer.Ordinal);
 
     // By watchtower row: the reading the last compaction was asked on, and when. Pending until the first fresh reading (one differing from
@@ -125,6 +126,8 @@ public sealed class Compactor(NodeState state, Watchtower watchtower, Func<Comma
     private readonly Dictionary<string, WatchtowerMark> _marks = new(StringComparer.Ordinal);
 
     private sealed record WatchtowerMark(DateTimeOffset? Response, int Persons, bool Pending, long Asked, DateTimeOffset At, bool? Worked = null);
+
+    private sealed record FullBound(long Asked, long? Settled = null);
 
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
@@ -192,6 +195,25 @@ public sealed class Compactor(NodeState state, Watchtower watchtower, Func<Comma
         {
             _marks[live.Id] = pending with { Pending = false, Worked = !IsFull(live) };
         }
+        // A worker's bound for its size follows its readings at every look, whatever it is doing, as the watchtower's marks do (#1586):
+        // the first reading other than the one its compaction was asked on is what the compaction left, and a later change is a turn of
+        // its own, a new episode, which ends the bound. Only a look finding it under its share ended it, so a worker its job woke inside
+        // the settle, refilled past its share, read as still full after the compaction and was not compacted again.
+        foreach (var session in state.Sessions())
+        {
+            if (_compactedFull.TryGetValue(session.Id, out var bound) && session.ContextTokens != (bound.Settled ?? bound.Asked))
+            {
+                if (bound.Settled is null)
+                {
+                    _compactedFull[session.Id] = bound with { Settled = session.ContextTokens };
+                }
+                else
+                {
+                    _compactedFull.Remove(session.Id);
+                    _saidFull.Remove(session.Id);
+                }
+            }
+        }
         foreach (var (row, focus) in Kept().ToList())
         {
             var last = row.LastResponseAt ?? row.StartedAt;
@@ -233,7 +255,7 @@ public sealed class Compactor(NodeState state, Watchtower watchtower, Func<Comma
                     _readUnder.Add(row.Id);
                 }
             }
-            if (!isTower && _compactedFull.Contains(key))
+            if (!isTower && _compactedFull.ContainsKey(key))
             {
                 if (full)
                 {
@@ -301,7 +323,7 @@ public sealed class Compactor(NodeState state, Watchtower watchtower, Func<Comma
                 : cooling ? $"idle {Minutes(now - last)} with {Tokens(row.ContextTokens)} of context, before its prompt cache went cold" : chatty!, cancellationToken);
             if (didCompact && full && !isTower)
             {
-                _compactedFull.Add(key);
+                _compactedFull[key] = new FullBound(row.ContextTokens);
             }
         }
     }
