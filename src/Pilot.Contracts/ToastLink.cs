@@ -14,6 +14,15 @@ public static class ToastLink
     /// <summary>The payload of the cards page (the burst toast).</summary>
     public const string CardsPayload = "cards";
 
+    /// <summary>
+    /// The link that opens one card (<c>pilot://card/&lt;id&gt;</c>), with <c>?node=&lt;name&gt;</c> when <paramref name="node"/> is another node's. The one
+    /// place the string is made: the CLI's <c>pilot card open</c> launches it and the GUI's <c>PilotLink</c> reads it back, so they cannot drift.
+    /// </summary>
+    public static string ForCard(string cardId, string? node = null) => $"{Scheme}://{CardPrefix}{Uri.EscapeDataString(cardId)}{NodeQuery(node)}";
+
+    /// <summary>The <c>?node=</c> tail of a link, empty for no node.</summary>
+    public static string NodeQuery(string? node) => node is { Length: > 0 } ? "?node=" + Uri.EscapeDataString(node) : string.Empty;
+
     /// <summary>The payload that opens one card.</summary>
     public static string CardPayload(string cardId) => CardPrefix + cardId;
 

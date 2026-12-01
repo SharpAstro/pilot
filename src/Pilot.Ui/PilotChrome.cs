@@ -613,6 +613,19 @@ internal sealed class PilotChrome<TSurface>
     /// <summary>The wall clock the toasts count down on; null reads the snapshot's time (what tests step). The window sets it.</summary>
     public Func<DateTimeOffset>? Clock { get; set; }
 
+    /// <summary>
+    /// What a lit card (#1484) owes the window's loop, which draws a frame only when something is owed: <c>Due</c> once its time has run out (the
+    /// frame that ends it), else <c>Wait</c>, the time left, for the loop to ask again then (a timed wake, never a spin); null when no card is lit.
+    /// </summary>
+    public (bool Due, TimeSpan Wait)? HighlightOwes()
+    {
+        if (Cards.HighlightRemaining(Clock?.Invoke() ?? DateTimeOffset.UtcNow) is not { } left)
+        {
+            return null;
+        }
+        return left <= TimeSpan.Zero ? (true, TimeSpan.Zero) : (false, left);
+    }
+
     private readonly PilotEventWatch _events = new();
 
     /// <summary>Posts the events the pages' changes since the last call make (a null page is skipped); the terminal's frame calls it as the window's does.</summary>
@@ -884,8 +897,9 @@ internal sealed class PilotChrome<TSurface>
         {
             if (!OpenCard(card))
             {
-                Notifications.Open = true;
-                Cards.Focus = Verbs.FlightCodeOf(card.Subject);
+                // The one card is lit, not its flight (#1484): the flight's focus is what a page sets. A collapsed bar opens as the overlay.
+                Notifications.OpenForLink();
+                Cards.Highlight(id, Clock?.Invoke() ?? DateTimeOffset.UtcNow);
             }
             return null;
         }
@@ -1025,6 +1039,7 @@ internal sealed class PilotChrome<TSurface>
         // The For you bar's hover (#1421): the pointer on the strip or the open bar is told to the host, which opens and closes the bar on its delays.
         if (evt is InputEvent.MouseMove hover)
         {
+            Cards.PointerMoved(hover.X, hover.Y);
             Notifications.PointerOver(OverBarOrStrip(hover.X, hover.Y), Clock?.Invoke() ?? DateTimeOffset.UtcNow);
         }
         else if (evt is InputEvent.PointerLeft)
@@ -1662,6 +1677,7 @@ internal sealed class PilotChrome<TSurface>
         // The feed is brought up to date before the rail is built, so the rail's bell shows this frame's count and ringing state.
         // Every open card is a notification in the bar's feed; its bell counts them and goes amber while one rings.
         Notifications.HeldOpen = BarHeld;
+        Cards.ExpireHighlight(feedNow);
         if (cards is not null)
         {
             _cardsNow = cards;

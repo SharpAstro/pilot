@@ -26,6 +26,17 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
         }
     }
 
+    /// <summary>Gives <paramref name="scrolls"/> the current palette's scroll bar: its <see cref="Palette.Track"/> under its <see cref="Palette.Faint"/> thumb.</summary>
+    internal static void PaintScrollBars(IEnumerable<ListScrollController> scrolls)
+    {
+        var palette = Palette.Current;
+        foreach (var scroll in scrolls)
+        {
+            scroll.TrackColor = palette.Track;
+            scroll.ThumbColor = palette.Faint;
+        }
+    }
+
     /// <summary>Told the arranged nodes each time the page is rendered (the chrome's <see cref="LiveTextCheck"/>); null when nobody looks.</summary>
     public Action<ImmutableArray<Layout.ArrangedNode<float>>>? Arranged { get; set; }
 
@@ -33,6 +44,9 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
     protected new ImmutableArray<Layout.ArrangedNode<float>> RenderLayout(Layout.Node root, RectF32 bounds, string? fontPath = null,
         DesignScale? scale = null, Action<Layout.Content.Fill, RectF32>? drawFill = null)
     {
+        // The engine draws a list's scroll bar in the controller's colours, which default to DIR.Lib's blue-greys: every page's bars take the
+        // palette in front instead, so Night's are red on black like the rest of it (#406, #1484). Set on each paint, as the Night switch flips live.
+        PaintScrollBars(PageScrolls);
         // The selection's Fill leaf (WithPageSelection) is painted for every page the same way, after the text it covers.
         var arranged = base.RenderLayout(root, bounds, fontPath, scale, (fill, rect) =>
         {

@@ -2115,6 +2115,8 @@ Each choice is a command; `answer card/<id> <n or label>` runs it as the one ans
 command, and closes the card (opening it again if the command is refused). `dismiss card/<id> [why]` closes it with
 nothing done. The GUI shows open cards down the right, with their buttons, when there are any; `pilot cards`,
 `pilot answer` and `pilot dismiss` do the same from a terminal.
+`pilot card open <id>` opens one card in the GUI: it launches `pilot://card/<id>` (with `?node=<name>` when `--node` names another node;
+`ToastLink.ForCard` makes the string for the CLI and the GUI's `PilotLink` alike), and says, launching nothing and exiting 1, when the card is closed or not on this node.
 
 **An answer underway is on the card** (#792). A choice that takes time (a merge or a re-run of checks, a go-around, a move again, the
 conflict card's Resolve the conflict) is taken before it runs: the card stays open and carries `CardRow.Answering`, the choice's label,

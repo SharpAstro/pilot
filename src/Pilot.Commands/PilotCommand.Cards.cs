@@ -62,8 +62,87 @@ public static partial class PilotCommand
         }
         return text.ToString();
     }
+
+    /// <summary>Hands a <c>pilot:</c> link to the desktop, which starts or raises the GUI.</summary>
+    internal delegate Task LinkLauncher(string link);
+
+    private static readonly AsyncLocal<LinkLauncher?> linkLauncherOverride = new();
+
+    /// <summary>A launcher a test sets for its own async flow, so no test starts a process; null is the real one.</summary>
+    internal static LinkLauncher? LinkLauncherOverride { get => linkLauncherOverride.Value; set => linkLauncherOverride.Value = value; }
+
+    /// <summary>The real launcher: the shell opens the link on Windows (UseShellExecute), xdg-open on Linux, open on macOS.</summary>
+    internal static Task LaunchLink(string link)
+    {
+        var start = OperatingSystem.IsWindows() ? new System.Diagnostics.ProcessStartInfo(link) { UseShellExecute = true }
+            : new System.Diagnostics.ProcessStartInfo(OperatingSystem.IsMacOS() ? "open" : "xdg-open") { ArgumentList = { link } };
+        using var process = System.Diagnostics.Process.Start(start);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// <c>pilot card open</c>: launches the card's link when the node holds the card open; says so, and launches nothing, when it is closed
+    /// or not on this node. Returns the exit code. <paramref name="node"/> is the other node's name, when <c>--node</c> named one.
+    /// </summary>
+    internal static async Task<int> CardOpenAsync(SnapshotEvent snapshot, string id, string? node, LinkLauncher launch, TextWriter output, TextWriter error)
+    {
+        var card = snapshot.Cards.FirstOrDefault(c => c.Id == id)
+            ?? snapshot.Cards.SingleOrDefault(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
+        if (card is null)
+        {
+            await error.WriteLineAsync($"pilot: card {id} is not on this node (it may be on another; try --node <name>, or pilot cards --all).");
+            return 1;
+        }
+        if (card.State != CardState.Open)
+        {
+            await error.WriteLineAsync($"Card {card.Id} is closed already; nothing is left to do on it.");
+            return 1;
+        }
+        var link = ToastLink.ForCard(card.Id, node);
+        try
+        {
+            await launch(link);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException or IOException)
+        {
+            // Nothing on this desktop opens pilot: links (no handler registered, no xdg-open): say so, and give the link to open by hand.
+            await error.WriteLineAsync($"pilot: could not open {link} ({ex.Message}); open it by hand, or start pilot-gui.");
+            return 1;
+        }
+        await output.WriteLineAsync($"Opened {link}");
+        return 0;
+    }
+
+    /// <summary>
+    /// The node a card link names in <c>?node=</c>: <paramref name="named"/> (from <c>--node</c> or <c>PILOT_NODE</c>) unless the command's node
+    /// was resolved to this machine's (<paramref name="here"/>), whichever name it was given by; null for this machine's.
+    /// </summary>
+    internal static string? OtherNodeOf(string? named, bool here) => named is { Length: > 0 } && !here ? named : null;
+
     private sealed partial class BuildContext
     {
+        // Whether the action's node was resolved to this machine's (NodeTargets.ResolveAsync's Here, or a socket named with no node): set by
+        // Action before the command runs, so OtherNode decides "this node" as the connection did, by the node's name or its host's.
+        private bool resolvedHere;
+
+        // The other node's name when --node (or PILOT_NODE) names one that is not this machine's, for a card link's ?node=; else null.
+        private string? OtherNode(ParseResult p) =>
+            OtherNodeOf(p.GetValue(node) ?? (Environment.GetEnvironmentVariable(NodeTargets.EnvironmentVariable) is { Length: > 0 } fromEnv ? fromEnv : null), resolvedHere);
+
+        /// <summary>The <c>card</c> command and its <c>open</c> subcommand.</summary>
+        internal Command CardCommand()
+        {
+            var id = Arg("card", "The card's id, as c3 or, on a flight, PIL1410c3");
+            var open = Action(new Command("open", "Open the card in the GUI (launches pilot://card/<id>); says so when the card is closed or not on this node") { Arguments = { id } },
+                async (p, client, ct) =>
+                {
+                    var snapshot = await SnapshotAsync(client, ct);
+                    // The node's name goes in the link only when --node named one that is not this machine's.
+                    return await CardOpenAsync(snapshot, p.GetValue(id)!, OtherNode(p), LinkLauncherOverride ?? LaunchLink, output, error);
+                });
+            return new Command("card", "Work on one card") { Subcommands = { open } };
+        }
+
         /// <summary>Makes the cards, answer, dismiss, and the commands that raise a card (ring, flag, handled).</summary>
         internal (Command, Command, Command, Command, Command, Command, Command) CardCommands()
         {
@@ -73,7 +152,7 @@ public static partial class PilotCommand
             {
                 var snapshot = await SnapshotAsync(client, ct);
                 var everything = p.GetValue(all);
-                await WriteAsync(p.GetValue(outputFormat), () => Cards(snapshot, all: everything), () => CardsMarkdown.Build(snapshot, everything));
+                await WriteAsync(p.GetValue(outputFormat), () => Cards(snapshot, all: everything), links => CardsMarkdown.Build(snapshot, everything, links, OtherNode(p)));
                 return 0;
             });
             var card = Arg("card", "The card's id, as c3 or, on a flight, PIL1410c3");

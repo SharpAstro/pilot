@@ -302,7 +302,7 @@ public static partial class PilotCommand
                         var shown = snapshot with { Flights = [whole.Flight], Legs = whole.Legs };
                         var mark = $"archived {Date(whole.Row.ArchivedAt)}, landed {(whole.Row.LandedAt is { } landedAt ? Date(landedAt) : "(not stamped)")}; pilot flight archive {whole.Row.Code} --undo brings it back";
                         await WriteAsync(parseResult.GetValue(outputFormat), () => $"archived  {mark}\n" + Status(shown, code: whole.Row.Code),
-                            () => $"_archived: {mark}_\n\n" + StatusMarkdown.Build(shown, all: true, code: whole.Row.Code));
+                            links => $"_archived: {mark}_\n\n" + StatusMarkdown.Build(shown, all: true, code: whole.Row.Code, links: links, node: OtherNode(parseResult)));
                         return 0;
                     }
                 }
@@ -340,7 +340,7 @@ public static partial class PilotCommand
                 var format = parseResult.GetValue(outputFormat);
                 var copies = format is "plain" or "text" ? new Dictionary<string, string>() : await AttachmentCopies.ResolveAsync(AttachmentCopies.Of(snapshot), client, dataFolder, ct);
                 await WriteAsync(format, () => Status(snapshot, code: asked, maintenance: maintenance, autopilot: autopilot, all: everyFlight, sendTimings: timings, commandTimings: commandTimings, heap: heap, reboot: reboot, thisNode: thisNode, canRunGui: canRunGui, guiReason: guiReason, ghCalls: ghCalls),
-                    () => StatusMarkdown.Build(snapshot, maintenance, autopilot, everyFlight, copies, timings, commandTimings, heap, reboot, thisNode, asked, ghCalls: ghCalls));
+                    links => StatusMarkdown.Build(snapshot, maintenance, autopilot, everyFlight, copies, timings, commandTimings, heap, reboot, thisNode, asked, ghCalls: ghCalls, links: links, node: OtherNode(parseResult)));
                 return 0;
             });
             var attachmentsOwner = new Argument<string?>("flight-or-session") { Description = "A flight's code or a session's name; none lists every one", Arity = ArgumentArity.ZeroOrOne };

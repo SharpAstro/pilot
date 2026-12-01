@@ -202,7 +202,9 @@ public sealed class PilotLinkTests
         chrome.OpenCardLink(otherLink).ShouldBeNull();
         chrome.Page.ShouldBe(PilotPage.Home);
         chrome.Notifications.Open.ShouldBeTrue("a card about no PR opens in the For you bar");
-        chrome.Cards.Focus.ShouldBe("PIL900");
+        // A card link lights that one card (#1484), not its flight: Focus is what a page sets for a whole flight, and it stays unset here.
+        chrome.Cards.HighlightedCard.ShouldBe("c2");
+        chrome.Cards.Focus.ShouldBeNull();
     }
 
     [Fact]
@@ -226,7 +228,9 @@ public sealed class PilotLinkTests
         link.CardId.ShouldBe("PIL1410c3");
         chrome.OpenCardLink(link).ShouldBeNull();
         chrome.Notifications.Open.ShouldBeTrue();
-        chrome.Cards.Focus.ShouldBe("PIL1410");
+        // The one card is lit (#1484), not its flight PIL1410: Focus belongs to the pages.
+        chrome.Cards.HighlightedCard.ShouldBe("PIL1410c3");
+        chrome.Cards.Focus.ShouldBeNull();
     }
 
     [Fact]
@@ -340,6 +344,16 @@ public sealed class PilotLinkTests
                 File.WriteAllBytes(Path.Combine(dir, $"card-link-{name}-{width}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, width, height));
             }
         }
+    }
+
+    [Fact]
+    public void ForCardIsTheLinkTheParserReadsBack()
+    {
+        var link = PilotLink.ForCard("a b/c?d", "DE 1");
+        link.ShouldBe(Pilot.Contracts.ToastLink.ForCard("a b/c?d", "DE 1"));
+        PilotLink.TryParse(link, out var parsed).ShouldBeTrue();
+        parsed.CardId.ShouldBe("a b/c?d");
+        parsed.Node.ShouldBe("DE 1");
     }
 
     private static string Contract(string id) => $"pilot://card/{Uri.EscapeDataString(id)}";

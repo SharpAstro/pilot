@@ -406,6 +406,108 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     private static RGBAColor32 FocusBg => Palette.Current.RowFocusBg;
 
+    /// <summary>How long a card a link opened stays lit when the pointer does not move (#1484).</summary>
+    public static readonly TimeSpan HighlightFor = TimeSpan.FromSeconds(4);
+
+    /// <summary>The one card a link opened, lit alone (apart from <see cref="Focus"/>, which a page sets for a whole flight); null when none.</summary>
+    public string? HighlightedCard { get; private set; }
+
+    private DateTimeOffset _highlightUntil;
+    private (float X, float Y)? _highlightPointer;
+    private bool _reveal;
+
+    /// <summary>Lights <paramref name="id"/> alone and scrolls it into view, until the pointer next moves or <see cref="HighlightFor"/> passes.</summary>
+    public void Highlight(string id, DateTimeOffset now)
+    {
+        HighlightedCard = id;
+        _highlightUntil = now + HighlightFor;
+        _highlightPointer = Pointer is { } p ? (p.X, p.Y) : null;
+        _reveal = true;
+    }
+
+    /// <summary>
+    /// The pointer moved over the window: a highlight ends (a move to where it already was, which a window sends on a layout change, does not end it).
+    /// When the window did not know where the pointer was as the card was lit, the first move only says where it is: a window raised by the link
+    /// sends one for the pointer resting where it was, and that is not the person moving.
+    /// </summary>
+    public void PointerMoved(float x, float y)
+    {
+        if (HighlightedCard is not null && _highlightPointer is null)
+        {
+            _highlightPointer = (x, y);
+            return;
+        }
+        if (HighlightedCard is not null && _highlightPointer != (x, y))
+        {
+            HighlightedCard = null;
+            _reveal = false;
+        }
+    }
+
+    /// <summary>How long until a lit card's time runs out (zero or less once it has), or null when no card is lit.</summary>
+    public TimeSpan? HighlightRemaining(DateTimeOffset now) => HighlightedCard is null ? null : _highlightUntil - now;
+
+    /// <summary>Ends a highlight that has run its time; read from the chrome's clock on the frames already drawn, so nothing polls.</summary>
+    public void ExpireHighlight(DateTimeOffset now)
+    {
+        if (HighlightedCard is not null && now >= _highlightUntil)
+        {
+            HighlightedCard = null;
+            _reveal = false;
+        }
+    }
+
+    // The fill a lit card is drawn on: the one highlighted card in the selection fill (stronger than the focus fill, so it stands out from the
+    // flight's other cards on a page that sets Focus), a card of the focused flight in the focus fill, else null.
+    private RGBAColor32? Lit(CardRow card) =>
+        HighlightedCard == card.Id ? HighlightFill : Focused(card) ? FocusBg : null;
+
+    /// <summary>
+    /// The fill of the highlighted card. Standard: the selection fill. Night is red on black and its selection fill is a solid bright red that
+    /// its own words (Bright, also red) cannot be read on, so there the card takes a 40% mix of Bright into Ground: stronger than the focus fill,
+    /// and the words keep the contrast they have on Night's other row fills.
+    /// </summary>
+    public static RGBAColor32 HighlightFill => ReferenceEquals(Palette.Current, Palette.Night)
+        ? Contrast.Mix(Palette.Current.Ground, Palette.Current.Bright, 0.4)
+        : Palette.Current.SelectionBg;
+
+    // Scrolls the highlighted card into view from the arrangement just made; true when the offset moved and the panel wants painting again.
+    // The layout arranges only what lies near the view, so a card far down has no arranged frame: step a view toward it and paint again.
+    private bool RevealHighlight(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> arranged)
+    {
+        if (!_reveal || HighlightedCard is not { } id || _shown is null)
+        {
+            return false;
+        }
+        foreach (var a in arranged)
+        {
+            if (_frames.TryGetValue(a.Node, out var frameId) && frameId == id)
+            {
+                _reveal = false;
+                var before = _scroll.AtomOffset;
+                var (start, end) = _scroll.ContentExtentOf(new RectF32(a.Bounds.X, a.Bounds.Y, a.Bounds.Width, a.Bounds.Height));
+                _scroll.RevealExtent(start, end);
+                return _scroll.AtomOffset != before;
+            }
+        }
+        var order = _shown.Open.Select(c => c.Id).ToList();
+        var wanted = order.IndexOf(id);
+        var seen = arranged.Select(a => _frames.TryGetValue(a.Node, out var f) ? order.IndexOf(f) : -1).Where(i => i >= 0).ToList();
+        if (wanted < 0 || seen.Count == 0)
+        {
+            _reveal = false;
+            return false;
+        }
+        var offset = _scroll.AtomOffset;
+        _scroll.AtomOffset = (int)MathF.Round(_scroll.Offset + (seen.Min() > wanted ? -1f : 1f) * MathF.Max(1f, _scroll.Viewport.Height));
+        if (_scroll.AtomOffset == offset)
+        {
+            _reveal = false;
+            return false;
+        }
+        return true;
+    }
+
     // A card about the focused flight: about the flight itself, or one of its legs.
     private bool Focused(CardRow card) =>
         Focus is { } code && (card.Subject == Verbs.FlightTarget(code) || card.Subject.StartsWith(Verbs.FlightTarget(code) + "/", StringComparison.Ordinal));
@@ -504,8 +606,68 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     {
         BeginFrame();
         var over = Pointer is { } p && p.X >= bounds.X && p.X < bounds.X + bounds.Width && p.Y >= bounds.Y && p.Y < bounds.Y + bounds.Height;
-        RenderLayout(Tree(Steady(screen, over)), bounds, drawFill: Gallery.DrawFill);
+        var arranged = RenderLayout(Tree(Steady(screen, over)), bounds, drawFill: Gallery.DrawFill);
+        if (RevealHighlight(arranged))
+        {
+            Render(screen, bounds);
+            return;
+        }
         NoteHover(Changed);
+        NoteHoveredCard(arranged);
+    }
+
+    // The card the pointer is over as the last paint found it (its frame's rectangle holds the pointer, whatever is under it), which the
+    // next frame is built with: its Copy ID control shows only then. The frames of the tree last built, by reference.
+    private string? _hoverCard;
+    private readonly Dictionary<Layout.Node, string> _frames = new(ReferenceEqualityComparer.Instance);
+
+    private void NoteHoveredCard(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> arranged)
+    {
+        string? now = null;
+        if (Pointer is { } p)
+        {
+            foreach (var a in arranged)
+            {
+                if (_frames.TryGetValue(a.Node, out var id) && p.X >= a.Bounds.X && p.X < a.Bounds.X + a.Bounds.Width && p.Y >= a.Bounds.Y && p.Y < a.Bounds.Y + a.Bounds.Height)
+                {
+                    now = id;
+                    break;
+                }
+            }
+        }
+        if (now != _hoverCard)
+        {
+            _hoverCard = now;
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>The width reserved at the head line's right for the Copy ID control, so it appears under the pointer without moving a word.</summary>
+    internal const float CopyIdWidth = 34f;
+
+    /// <summary>
+    /// The card's id in small muted text (so an id seen in the terminal matches a card and back, #1484) and, while the card is hovered, a Copy
+    /// control that puts exactly the id on the clipboard. The control's room is always reserved. The ink is the palette's muted one where it
+    /// reads at AA on the card's fill (and on the focus fill, which a focused card is drawn on), else a step toward the bright ink.
+    /// </summary>
+    private Layout.Node IdTag(CardRow card, RGBAColor32 fill)
+    {
+        var ground = Lit(card) ?? fill;
+        var muted = Contrast.Readable(Dim, ground, Bright);
+        // A palette whose muted ink does not reach AA on this fill (Night: its warn tint) takes whichever of the palette's inks reads best on it for the id: legible beats dim.
+        var pal = Palette.Current;
+        var night = ReferenceEquals(pal, Palette.Night);
+        var ink = Contrast.Ratio(muted, ground) >= Contrast.AA ? muted
+            : (night ? new[] { Bright, pal.Failed } : new[] { Bright, pal.Failed, pal.Ground, new RGBAColor32(0, 0, 0, 0xff) }).MaxBy(c => Contrast.Ratio(c, ground));
+        // Night has no ink that reaches AA on a tinted or focus fill: the best one is lightened as little as it takes, toward pure red there (Night
+        // is red-only, #406, so an id never gets green or blue), toward white elsewhere. Contrast.Readable is the one lightening loop.
+        ink = Contrast.Readable(ink, ground, night ? new RGBAColor32(0xff, 0, 0, 0xff) : new RGBAColor32(0xff, 0xff, 0xff, 0xff));
+        var id = Layout.Builder.Text(card.Id, 10f, ink).Selectable().WithTooltip(card.Id, Layout.DockSide.Left).WAuto();
+        Layout.Node copy = _hoverCard == card.Id && CopyText is { } put
+            ? Layout.Builder.Text("Copy", 10f, Contrast.Readable(Link, ground, Bright), TextAlign.Center).BgHover(CardHover)
+                .Follows(new HitResult.ButtonHit($"card:{card.Id}:copyid"), _ => put(card.Id)).WithTooltip("Copy the card id", Layout.DockSide.Left)
+            : Layout.Builder.Spacer();
+        return Layout.Builder.HStack(id, copy.WFixed(CopyIdWidth)).WithGap(4f).CrossCenter().WAuto();
     }
 
     // The panel as it stood when the pointer came over it, which it keeps to until the pointer leaves; null while it is
@@ -538,6 +700,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         // Also after the hold: a held panel keeps the dismissed card's row in its place, which a person who asked for it gone does not want kept.
         screen = Visible(screen);
         _shown = screen;
+        _frames.Clear();
         if (_known.Count > KnownCards)
         {
             _known.Clear();
@@ -1080,9 +1243,11 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             // The stale age (#736) is a word of its own beside the head, so the head says the same whatever the clock reads.
             full ? Layout.Builder.Spacer().RowH(0f)
-            : StaleMark(card) is { } staleMark
-                ? Layout.Builder.HStack(head.WAuto(), Layout.Builder.Text($"· {staleMark}", 10f, accent).Selectable().WAuto()).WithGap(4f).RowH(16f)
-                : head.RowH(16f),
+            // The head, its stale age and the id wrap onto a second line where the panel is narrow, never over one another.
+            : Layout.Builder.WrapH(
+                    [head.WAuto(),
+                     .. StaleMark(card) is { } staleMark ? new[] { Layout.Builder.Text($"· {staleMark}", 10f, accent).Selectable().WAuto() } : [],
+                     IdTag(card, fill)]).WithGap(6f).WithLineGap(2f).WStar(),
             // A card about a page (its PR) has its title as the link to it, as a hyperlink reads: where the eye goes first.
             // Marked as a link to elsewhere, so it reads as "open the page", never as an action of its own. A waiting
             // session's link is its button, Answer in the browser, so its title is no second one.
@@ -1347,7 +1512,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         if (full)
         {
-            return OpenRow(severity, fill, tokens, lines, buttons, closeCross, meta, Focused(card), PageNarrow?.Invoke() ?? false,
+            return OpenRow(severity, fill, tokens, lines, buttons, closeCross, meta, Lit(card), PageNarrow?.Invoke() ?? false,
                 grid ? GridMeta(kindWord ?? (card.Bin == CardBin.Ring ? "RING" : "for you"), nodeLabel, whenText, repeats, stale: StaleMark(card)) : null, detailLink);
         }
         lines.Add(Layout.Builder.Spacer().RowH(6f));
@@ -1359,7 +1524,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         // bottom edge (DIR.Lib: Engine.MeasureStack). A grid measures its cells at the width their column is given.
         // The one inset the frame leaves: the toast's padding, less the border the engine reserves outside the cells.
         var inset = NotificationsHost.Style.Padding - EdgeWidth;
-        return Layout.Builder.Grid(3,
+        var frame = Layout.Builder.Grid(3,
                 Layout.Builder.Spacer(),
                 Layout.Builder.VStack([.. lines]).Pad(0f, inset).WStar(),
                 Layout.Builder.Spacer())
@@ -1367,15 +1532,17 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             // width it had unframed and a row of buttons that fit before still fits (Chat about this beside Dismiss at MinWidth).
             .WithColumns(Layout.Sizing.Fixed(inset), Layout.Sizing.Star(), Layout.Sizing.Fixed(inset))
             .WithAutoRows()
-            .Bg(!closed && Focused(card) ? FocusBg : fill)
+            .Bg(!closed && Lit(card) is { } lit ? lit : fill)
             .Border(closed ? Contrast.Mix(tokens.TintedEdge(severity), tokens.Raised, ClosedTone) : tokens.TintedEdge(severity), EdgeWidth, tokens.CornerRadius)
             .WStar()
             .HAuto();
+        _frames[frame] = card.Id;
+        return frame;
     }
 
     /// <summary>The Notifications page's open row: the toast's frame (<see cref="NotificationToast"/>) round the severity icon, the card's parts, and at the right the meta, the Close cross and the buttons, which wrap within their column.</summary>
     private static Layout.Node OpenRow(NotificationSeverity severity, RGBAColor32 fill, NotificationsColors tokens, List<Layout.Node> lines,
-        List<(Layout.Node Node, bool Full)> buttons, Layout.Node? closeCross, string meta, bool focused, bool narrow, string? gridMeta = null, Layout.Node? detailLink = null)
+        List<(Layout.Node Node, bool Full)> buttons, Layout.Node? closeCross, string meta, RGBAColor32? lit, bool narrow, string? gridMeta = null, Layout.Node? detailLink = null)
     {
         var metaInk = Contrast.Readable(Dim, fill, Bright);
         if (gridMeta is not null)
@@ -1388,7 +1555,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             var body = new List<Layout.Node> { head, WrappedProse.Of(gridMeta, NotificationToast.MetaSize, metaInk) };
             body.AddRange(lines.Skip(3));
             body.Add(bottom);
-            return NotificationToast.Frame(focused ? FocusBg : fill, tokens.TintedEdge(severity), shadow: true,
+            return NotificationToast.Frame(lit ?? fill, tokens.TintedEdge(severity), shadow: true,
                 [Layout.Sizing.Fixed(NotificationsLayout.ToastIconSize + NotificationsHost.Style.Gap), Layout.Sizing.Star()],
                 NotificationToast.Icon(severity, tokens.Of(severity)), Layout.Builder.VStack([.. body]).WithGap(NotificationsHost.Style.Gap).WStar());
         }
@@ -1404,11 +1571,11 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         if (narrow)
         {
             // A narrow page has no room for a column of actions: they stack under the body, inside the same frame.
-            return NotificationToast.Frame(focused ? FocusBg : fill, tokens.TintedEdge(severity), shadow: true,
+            return NotificationToast.Frame(lit ?? fill, tokens.TintedEdge(severity), shadow: true,
                 [Layout.Sizing.Fixed(NotificationsLayout.ToastIconSize + NotificationsHost.Style.Gap), Layout.Sizing.Star()],
                 NotificationToast.Icon(severity, tokens.Of(severity)), Layout.Builder.VStack([.. lines, actions]).WithGap(NotificationsHost.Style.Gap).WStar());
         }
-        return NotificationToast.Frame(focused ? FocusBg : fill, tokens.TintedEdge(severity), shadow: true,
+        return NotificationToast.Frame(lit ?? fill, tokens.TintedEdge(severity), shadow: true,
             [Layout.Sizing.Fixed(NotificationsLayout.ToastIconSize + NotificationsHost.Style.Gap), Layout.Sizing.Star(2f), Layout.Sizing.Star(1f, 0f, NotificationToast.ActionsWidth)],
             NotificationToast.Icon(severity, tokens.Of(severity)), Layout.Builder.VStack([.. lines]).WStar(), actions);
     }

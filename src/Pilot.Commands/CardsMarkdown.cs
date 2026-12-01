@@ -10,7 +10,8 @@ namespace Pilot.Commands;
 /// </summary>
 internal static class CardsMarkdown
 {
-    internal static string Build(SnapshotEvent snapshot, bool all = false)
+    /// <param name="links">Whether each card id is a link to its <c>pilot://card/&lt;id&gt;</c> page (rich output only); <paramref name="node"/> is another node's name, for <c>?node=</c>.</param>
+    internal static string Build(SnapshotEvent snapshot, bool all = false, bool links = false, string? node = null)
     {
         var cards = snapshot.Cards
             .Where(c => all || c.State == CardState.Open)
@@ -27,7 +28,7 @@ internal static class CardsMarkdown
         foreach (var card in cards)
         {
             var bin = card.Bin switch { CardBin.Ring => "RING", CardBin.ForYou => "for you", _ => "handled" };
-            text.AppendLine($"## {card.Id} · {bin} · {Markdown.Text(card.Title)}").AppendLine();
+            text.AppendLine($"## {(links ? CardLinks.MarkdownLink(card.Id, node) : card.Id)} · {bin} · {Markdown.Text(card.Title)}").AppendLine();
             if (card.State == CardState.Closed)
             {
                 var by = card.ClosedBy is { } closedBy ? $", by {closedBy}" : "";

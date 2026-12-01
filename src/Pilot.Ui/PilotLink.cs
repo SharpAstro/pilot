@@ -48,7 +48,10 @@ public sealed record PilotLink(string? CardId)
     /// <summary>The link for a session, with the node when it is another's.</summary>
     public static string ForSession(string id, string? node = null) => $"{Scheme}://session/{Uri.EscapeDataString(id)}" + NodeQuery(node);
 
-    private static string NodeQuery(string? node) => node is { Length: > 0 } ? "?node=" + Uri.EscapeDataString(node) : string.Empty;
+    /// <summary>The link for a card, with the node when it is another's (made by <c>ToastLink.ForCard</c>, which the CLI shares).</summary>
+    public static string ForCard(string id, string? node = null) => Pilot.Contracts.ToastLink.ForCard(id, node);
+
+    private static string NodeQuery(string? node) => Pilot.Contracts.ToastLink.NodeQuery(node);
 
     /// <summary>Reads <paramref name="text"/> as a link; false for anything else (another scheme, another host, an empty id, extra path parts, junk).</summary>
     public static bool TryParse(string? text, out PilotLink link)
