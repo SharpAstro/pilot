@@ -214,7 +214,8 @@ internal sealed partial class IdeasView<TSurface>
             ListTable.Top(readiness is null
                 ? Layout.Builder.Text("not checked", 12f, P.Dim).Selectable().Whole("Ready? asks the node whether it can fly as a flight")
                 : Layout.Builder.Text(readiness.Ready ? "✓ ready" : "✗ not ready", 13f, readiness.Ready ? P.Flying : P.Failed).Selectable()),
-            ListTable.Top(item.Flight is { } flight
+            // The flight as the board finds it (FlightCodeOf): the issue row's, or a live flight on the screen made since the issues were read (#1362).
+            ListTable.Top(FlightCodeOf(item) is { } flight
                 ? Layout.Builder.Text(flight, 13f, Link).BgHover(Tint.Hover)
                     .Follows(new HitResult.ButtonHit($"ideas:tree-flight:{item.Key}"), _ => OnFlight?.Invoke(flight)).WAuto().WithTooltip($"Open the flight {flight}")
                 : Layout.Builder.Text("", 1f, P.Dim)),
@@ -258,7 +259,7 @@ internal sealed partial class IdeasView<TSurface>
             TitleColumn => By(items, _ => true, i => i.Title, StringComparer.OrdinalIgnoreCase, sort.Descending),
             KindColumn => By(items, _ => true, i => i.Idea is null ? 1 : 0, Comparer<int>.Default, sort.Descending),
             ReadinessColumn => By(items, i => ReadinessOf(i) is not null, i => ReadinessOf(i)!.Ready ? 0 : 1, Comparer<int>.Default, sort.Descending),
-            FlightColumn => By(items, i => i.Flight is not null, i => i.Flight!, StringComparer.OrdinalIgnoreCase, sort.Descending),
+            FlightColumn => By(items, i => FlightCodeOf(i) is not null, i => FlightCodeOf(i)!, StringComparer.OrdinalIgnoreCase, sort.Descending),
             // Ascending is the youngest first, as an age reads: the last updated is the least old.
             AgeColumn => By(items, _ => true, i => i.UpdatedAt, Comparer<DateTimeOffset>.Default, !sort.Descending),
             // Ascending is the most urgent first; the rows with no priority come after them, in the node's order.
