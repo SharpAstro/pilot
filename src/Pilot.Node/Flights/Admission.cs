@@ -12,10 +12,10 @@ public enum AdmissionPhase
     /// <summary>Its plane is ready and nothing waits for it but admission: it wants to start.</summary>
     Ready,
 
-    /// <summary>A leg flies (or its planner runs).</summary>
+    /// <summary>A leg flies (its worker Idle included), its planner has not said its plan, a fixer works, or a start of it is out. A session whose step is over (a done leg's worker, a validator, a planner past its plan) does not make it Flying (#1521): see <see cref="AdmissionPhases"/>.</summary>
     Flying,
 
-    /// <summary>Its PR is under review.</summary>
+    /// <summary>Its PR is under review: its reviewer is reviewing, or its start is out. A reviewer past its verdict does not (#1521).</summary>
     InReview,
 
     /// <summary>A fixer works on its PR.</summary>
@@ -85,13 +85,16 @@ public sealed record FleetFlight(string Node, string Code, string Repo, Admissio
     /// <summary>The issue's Priority field, where the repo has it; the label counts as High where it does not. Orders the queue before the dependents rule and age.</summary>
     public IssuePriority? Level { get; init; }
 
+    /// <summary>Its legs are all done and its PR waits only for its review to start (#1521): it goes before a flight whose next step is a leg, a go-around or a planner, after the Level and the dependents rule.</summary>
+    public bool ReviewNext { get; init; }
+
     /// <summary>When it was made, to order flights otherwise equal; unknown goes last.</summary>
     public DateTimeOffset? Since { get; init; }
 
     /// <summary>Whether it holds its repo when that differs from its phase (a held flight whose plane is up).</summary>
     public bool? Holds { get; init; }
 
-    /// <summary>A leg flying, a PR in review or being fixed holds the repo; a PR only waiting on CI or the merge queue does not.</summary>
+    /// <summary>A leg flying, a PR in review or being fixed holds the repo; a PR only waiting on CI or the merge queue does not, and neither does a flight whose only live sessions belong to steps that are over (#1521).</summary>
     public bool HoldsRepo => Holds ?? Phase is AdmissionPhase.Flying or AdmissionPhase.InReview or AdmissionPhase.Fixing;
 
     internal string Key => Admission.KeyOf(Node, Code);
@@ -196,7 +199,8 @@ public static class Admission
 
     /// <summary>
     /// The flights of <paramref name="codes"/> (on <paramref name="node"/>) in the order admission would let them go: the ones the
-    /// most others wait for first, then the older, then by code. What a sweep takes its queued starts in.
+    /// most others wait for first, then those whose only step left is their review (<see cref="FleetFlight.ReviewNext"/>, #1521), then the
+    /// older, then by code. What a sweep takes its queued starts in.
     /// </summary>
     public static IReadOnlyList<string> Order(AdmissionInput input, string node, IEnumerable<string> codes)
     {
@@ -246,7 +250,8 @@ public static class Admission
         {
             var count = dependents.GetValueOrDefault(first.Key);
             return new AdmissionDecision.Wait($"waiting for its turn on {flight.Repo}: {Name(first, flight)} goes first"
-                + (count > 0 ? $" ({count} {(count == 1 ? "flight waits" : "flights wait")} for it)" : ""), Name(first, flight));
+                + (count > 0 ? $" ({count} {(count == 1 ? "flight waits" : "flights wait")} for it)" : "")
+                + (first.ReviewNext ? " (only its review is left)" : ""), Name(first, flight));
         }
         return null;
     }
@@ -284,7 +289,8 @@ public static class Admission
         _ => "its plane is up",
     };
 
-    // Ordered first: by Priority (Urgent, High, Medium, unset, Low), then the flights most others wait for, then the older, then by code.
+    // Ordered first: by Priority (Urgent, High, Medium, unset, Low), then the flights most others wait for, then the flights whose only
+    // step left is their review (#1521: the step closest to landing, and a passed review frees the repo), then the older, then by code.
     private static IComparer<FleetFlight> Ranking(Dictionary<string, int> dependents) => Comparer<FleetFlight>.Create((a, b) =>
     {
         var byLevel = IssuePriorities.Rank(a.Level).CompareTo(IssuePriorities.Rank(b.Level));
@@ -296,6 +302,11 @@ public static class Admission
         if (byDependents != 0)
         {
             return byDependents;
+        }
+        var byReview = b.ReviewNext.CompareTo(a.ReviewNext);
+        if (byReview != 0)
+        {
+            return byReview;
         }
         var bySince = (a.Since ?? DateTimeOffset.MaxValue).CompareTo(b.Since ?? DateTimeOffset.MaxValue);
         return bySince != 0 ? bySince : string.CompareOrdinal(a.Key, b.Key);

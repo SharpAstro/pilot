@@ -125,6 +125,25 @@ public sealed class IssuePriorityTests : LegCommanderTestsBase
     }
 
     [Fact]
+    public void TheQueueTheClientsShowListsAReviewNextFlightBeforeAnOlderLegQueuedOneAtTheSameLevelAndAfterAHigherLevel()
+    {
+        // PIL1521: the order admission lets them go. TIA1 is older and waits for a leg; TIA2's legs are done and its PR waits for its review.
+        var at = new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
+        FlightRow Row(string code, IssuePriority? level, int minutes, bool pr = false) => new()
+        {
+            Code = code, Repo = "tianwen", RepoPath = "/r", Branch = "flight/" + code, Title = code, Issue = 1, Worktree = "/w", Base = "main", State = FlightState.Flying, CreatedAt = at.AddMinutes(minutes), Queued = "waiting",
+            HasPriorityField = true, IssuePriority = level, PullRequest = pr ? 7 : null, PullRequestUrl = pr ? "https://github.com/SharpAstro/tianwen/pull/7" : null,
+        };
+        LegRow Leg(string flight, LegState state) => new() { Flight = flight, Name = "one", Order = 1, Goal = "g", DoneWhen = "d", State = state };
+
+        var queue = QueuedFlight.Of(
+            [Row("TIA1", null, 0), Row("TIA2", null, 30, pr: true), Row("TIA3", IssuePriority.High, 60), Row("TIA4", null, 10)],
+            [Leg("TIA1", LegState.Planned), Leg("TIA2", LegState.Done), Leg("TIA3", LegState.Planned), Leg("TIA4", LegState.Planned)], null);
+
+        queue.Select(q => q.Code).ShouldBe(["TIA3", "TIA2", "TIA1", "TIA4"]);
+    }
+
+    [Fact]
     public async Task ARepoWithTheFieldIgnoresAStrayLabelAndTheLabelIsTakenOff()
     {
         Settings(cap: 1);

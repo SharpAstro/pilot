@@ -744,9 +744,10 @@ public sealed partial class LegCommander
     /// The watchtower's word, or the person's, that a held review loop may have exactly one more round. The person's word sends the
     /// round itself: the last leg goes around with the review's findings and the person's why. It used to raise only the "Fix the
     /// review's findings" card, which rang for a second press while the person's allow-round said ok (TIA2054, 2026-11-11). The
-    /// watchtower's word raises that card, as before, for the watchtower to send.
+    /// watchtower's word raises that card, as before, for the watchtower to send. Returns the words of the admission wait that holds the
+    /// person's round (#1521), for the answer to say it waits rather than that it started; null otherwise.
     /// </summary>
-    private async Task AllowRoundAsync(CommandRequest command, CancellationToken cancellationToken)
+    private async Task<string?> AllowRoundAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         var flight = FlightOf(command.Target);
         var person = IsPerson(flight, command.Who);
@@ -766,10 +767,12 @@ public sealed partial class LegCommander
         {
             var why = string.Join(' ', command.Args ?? []).Trim();
             var brief = $"the review asked for changes: {findings}" + (why.Length > 0 ? $"\n\nThe person allowed this round: {why}" : "");
-            await GoAroundAsync(command with { Verb = Verbs.GoAround, Target = Verbs.LegTarget(flight.Code, last.Name), Args = [brief] }, cancellationToken);
-            return;
+            return await GoAroundAsync(command with { Verb = Verbs.GoAround, Target = Verbs.LegTarget(flight.Code, last.Name), Args = [brief] }, cancellationToken) is { } waits
+                ? $"one more round allowed; {waits}"
+                : null;
         }
         RaiseReviewChanges(FlightOf(command.Target), findings);
+        return null;
     }
 
     /// <summary>

@@ -33,7 +33,102 @@ public sealed partial class LegCommander
             summary: $"Decide whether {flight.Code}/{leg.Name} gets one more fresh worker: the node and the watchtower start no more on it by themselves.");
     }
 
-    private async Task GoAroundAsync(CommandRequest command, CancellationToken cancellationToken, bool conflictRound = false, ConflictRung? rung = null)
+    // The go-arounds admission holds, by flight: the command as it was sent, kept in memory like the planners the window holds. A node
+    // restarted meanwhile loses them; the second loop of SendWaitingGoAroundsAsync then clears the flight's wait, the leg's watch sends a
+    // failed leg's go-around again, and a findings round that was lost raises its card.
+    private readonly ConcurrentDictionary<string, CommandRequest> _goAroundsWaiting = new(StringComparer.OrdinalIgnoreCase);
+
+    // The findings rounds (TrySendFindingsRoundAsync) among them, by flight: the review's findings, so the round's Handled line is written
+    // when the sweep sends it to start, and its "Fix the review's findings" card raised when that send is refused.
+    private readonly ConcurrentDictionary<string, string> _findingsRoundsWaiting = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Asks admission whether the fresh worker of a go-around of <paramref name="leg"/> may start for <paramref name="flight"/> (#1521), the
+    /// old worker, which a go-around stops, not counting. True: it waits, its why on the flight's <c>Queued</c> as a planner's or a reviewer's
+    /// is, and the sweep sends <paramref name="command"/> again. False: it may go.
+    /// </summary>
+    private bool GoAroundWaits(FlightRow flight, LegRow leg, CommandRequest command)
+    {
+        var next = leg.GoArounds + 2; // the count the new worker flies under: this round is counted once it starts
+        var (model, _) = Models.WorkerFor(leg.Model, leg.Effort, next);
+        var replacing = leg.Worker is { } old ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) { old } : null;
+        if (AdmissionWaits(AdmissionRole.Worker, model, flight, null, replacing))
+        {
+            _goAroundsWaiting[flight.Code] = command;
+            return true;
+        }
+        // Let go (by the sweep's send, or another go-around of the leg admitted at once): nothing waits, a findings round's line included.
+        _goAroundsWaiting.TryRemove(flight.Code, out _);
+        _findingsRoundsWaiting.TryRemove(flight.Code, out _);
+        return false;
+    }
+
+    /// <summary>
+    /// The sweep's part of a go-around admission holds: each waiting one is sent again in admission's order. One that is refused now (the leg
+    /// moved on, its flight landed or went on hold) is dropped with its wait on the flight cleared, so the flight does not queue for nothing.
+    /// </summary>
+    private async Task SendWaitingGoAroundsAsync(CancellationToken cancellationToken)
+    {
+        foreach (var code in Slots.Order(_goAroundsWaiting.Keys).ToList())
+        {
+            if (!_goAroundsWaiting.TryRemove(code, out var command))
+            {
+                continue;
+            }
+            // A findings round's findings, and the leg as it is before the send, for its Handled line (the round is counted as its worker starts).
+            _findingsRoundsWaiting.TryRemove(code, out var changes);
+            var before = changes is null ? null : LastLegOf(code);
+            var result = await RunAsync(command, cancellationToken).ToEndAsync(cancellationToken);
+            // Still waiting: the ask put the command back. Admitted and started, or refused: nothing waits, and a refused one drops its wait.
+            if (_goAroundsWaiting.ContainsKey(code))
+            {
+                if (changes is not null)
+                {
+                    _findingsRoundsWaiting[code] = changes;
+                }
+                continue;
+            }
+            if (!result.Ok)
+            {
+                Error.WriteLine($"go-around of {command.Target} that waited for admission refused on the sweep's send: {result.Error}");
+                state.UpdateFlight(code, f => f.Queued is null ? f : f with { Queued = null, QueuedSince = null, QueuedBehind = null });
+            }
+            // A findings round said only that it waited: now it is said started or, refused, its card is the person's, as when the node
+            // does not send the round itself.
+            if (changes is not null && state.Flights().FirstOrDefault(f => f.Code == code) is { } flight)
+            {
+                if (result.Ok && before is not null)
+                {
+                    SayFindingsRoundStarted(flight, before, changes);
+                }
+                else if (!result.Ok)
+                {
+                    RaiseReviewChanges(flight, changes);
+                }
+            }
+        }
+        // A wait left by a node that was restarted: no command is kept for it, and a flight that has a leg to send round or a review to change
+        // has no queued review or planner, so what it says it waits for is no longer asked.
+        foreach (var stale in state.Flights().Where(f => f is { State: FlightState.Flying, Queued: not null } && !_goAroundsWaiting.ContainsKey(f.Code) && !_plannersWaiting.ContainsKey(f.Code)
+            && (f.Review is not null || state.Legs(f.Code).Any(l => l.State == LegState.Failed))).ToList())
+        {
+            state.UpdateFlight(stale.Code, f => f with { Queued = null, QueuedSince = null, QueuedBehind = null });
+            // A failed leg's watch sends its go-around again; a findings round that waited has no one to send it, so its card is raised,
+            // as when the node does not send the round itself.
+            if (stale.Review is { State: ReviewState.Changes } review && LastLegOf(stale.Code) is { State: LegState.Done })
+            {
+                RaiseReviewChanges(FlightOf(Verbs.FlightTarget(stale.Code)), review.Report ?? "");
+            }
+        }
+    }
+
+    private LegRow? LastLegOf(string code) => state.Legs(code).OrderBy(l => l.Order).LastOrDefault();
+
+    /// <summary>
+    /// Sends a leg round with a fresh worker. Returns null when the round is started (its worker launched), or the words of the admission
+    /// wait that holds it (#1521): then nothing was done to the leg yet, and the sweep sends it again. A refusal throws.
+    /// </summary>
+    private async Task<string?> GoAroundAsync(CommandRequest command, CancellationToken cancellationToken, bool conflictRound = false, ConflictRung? rung = null)
     {
         var (flight, leg) = LegOf(command.Target);
         // A done leg goes around too for the node's own reasons it knows here: its flight's conflict with the base, or a PR review's design question answered.
@@ -88,6 +183,24 @@ public sealed partial class LegCommander
             RaiseGoAroundCap(flight, leg, cap, why);
             throw new FlightException(
                 $"{flight.Code}/{leg.Name} has gone around {leg.GoArounds} times, the cap is {cap} (set it with `set node max-go-arounds <n>`): another is the person's call. The go-around cap card lists what each round said");
+        }
+
+        // Admission (#1521), asked as a leg start asks it: the fresh worker waits behind an older flight queued for the repo, or a flight whose
+        // only step left is its review, and the sweep sends the go-around again in admission's order (_goAroundsWaiting). Nothing is done to
+        // the leg, the old worker or the PR before it is let go, so the same go-around runs whole later. Two go-arounds skip it, each for a
+        // reason: a flying leg already holds the repo (its flight is the holder, and a worker replaced for a full context or a permission prompt
+        // must stop at once); a conflict round is the node's repair of an open PR whose caller takes a return as "the round started" and keeps
+        // its ladder from it (SendConflictRoundAsync), so it cannot be deferred without a second state.
+        if (leg.State != LegState.Flying && !forConflict && rung is null)
+        {
+            if (GoAroundWaits(flight, leg, command))
+            {
+                var waits = state.Flights().FirstOrDefault(f => f.Code == flight.Code)?.Queued ?? "it waits for the repo";
+                return $"{flight.Code}/{leg.Name} goes around once admission lets it, sent by the sweep: {waits}";
+            }
+            // Let go, a wait that ended is written on the flight (its Queued cleared, AdmittedAt stamped): read as it is now, or the merge's
+            // take-back below finds it "changed while GitHub and git were being asked" and refuses the round the sweep sent.
+            flight = FlightOf(Verbs.FlightTarget(flight.Code));
         }
 
         var loopHeld = !forConflict && leg.State == LegState.Done && ReviewLoopHeld(flight);
@@ -188,5 +301,6 @@ public sealed partial class LegCommander
                 state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), $"{leg.Name} went around for it", ReviewChanges, ReviewLoopKind, MergeFailed, PrReady);
                 return null;
             });
+        return null;
     }
 }
