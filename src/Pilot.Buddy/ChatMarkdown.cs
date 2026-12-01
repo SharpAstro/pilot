@@ -67,14 +67,22 @@ public static class ChatMarkdown
                 }
                 cy += lines > 0 ? flow.GapBefore : 0;
                 var room = width - flow.Indent;
-                var fit = TextWrap.Lines(t => pen.Measure(t, size).Width, flow.CodeLine, room, 1);
-                var text = fit.Lines.Count == 0 ? string.Empty : fit.Lines[0];
-                var w = pen.Measure(text, size).Width;
-                result.Items.Add(new CardItem(CardItemKind.Text, x + flow.Indent, cy, w + 1, lineHeight, text, size, CardTone.Code));
-                result.Lines.Add(new CardLine(text, x + flow.Indent, cy, w, lineHeight, size));
-                result.Truncated |= fit.Truncated;
-                cy += lineHeight;
-                lines++;
+                // A code line wraps like prose, at its separators (or anywhere for a long word), never cut: every character stays readable.
+                var pieces = WrapCode(t => pen.Measure(t, size).Width, flow.CodeLine, room);
+                for (var pi = 0; pi < pieces.Count; pi++)
+                {
+                    if (pi > 0 && lines >= maxLines)
+                    {
+                        result.Truncated = true;
+                        break;
+                    }
+                    var text = pieces[pi];
+                    var w = pen.Measure(text, size).Width;
+                    result.Items.Add(new CardItem(CardItemKind.Text, x + flow.Indent, cy, w + 1, lineHeight, text, size, CardTone.Code));
+                    result.Lines.Add(new CardLine(text, x + flow.Indent, cy, w, lineHeight, size));
+                    cy += lineHeight;
+                    lines++;
+                }
                 continue;
             }
 
@@ -126,6 +134,42 @@ public static class ChatMarkdown
         return result;
     }
 
+    private static List<string> WrapCode(Func<string, float> measure, string line, float room)
+    {
+        var result = new List<string>();
+        var rest = line;
+        const string Separators = " /\-_.,:;=|";
+        while (rest.Length > 0)
+        {
+            if (measure(rest) <= room)
+            {
+                result.Add(rest);
+                break;
+            }
+            var cut = 1;
+            while (cut < rest.Length && measure(rest[..(cut + 1)]) <= room)
+            {
+                cut++;
+            }
+            var at = cut;
+            for (var i = cut - 1; i > 0; i--)
+            {
+                if (Separators.Contains(rest[i - 1]))
+                {
+                    at = i;
+                    break;
+                }
+            }
+            result.Add(rest[..at]);
+            rest = rest[at..];
+        }
+        if (result.Count == 0)
+        {
+            result.Add(string.Empty);
+        }
+        return result;
+    }
+
     private static void Blocks<TSurface>(Pen<TSurface> pen, IReadOnlyList<MdBlock> blocks, float indent, float size, List<string> links, List<Flow> flows, string? marker = null, float markerX = 0, float firstGap = ParagraphGap)
     {
         var first = true;
@@ -141,9 +185,12 @@ public static class ChatMarkdown
                     flows.Add(new Flow(Inline(h.Content, CardTone.Header, -1, links), indent, first ? marker : null, markerX, gap));
                     break;
                 case MdCodeFence fence:
+                    var firstLine = true;
                     foreach (var line in fence.Lines)
                     {
-                        flows.Add(new Flow([], indent, null, 0, flows.Count == 0 ? 0 : 1, true, line));
+                        // The fence's first line sits a paragraph gap below the text above, as a paragraph would; its other lines are tight.
+                        flows.Add(new Flow([], indent, null, 0, firstLine ? gap : 1, true, line));
+                        firstLine = false;
                     }
                     break;
                 case MdList list:
@@ -158,8 +205,11 @@ public static class ChatMarkdown
                         var tokens = new List<Token>();
                         foreach (var cell in cells)
                         {
+                            if (tokens.Count > 0)
+                            {
+                                tokens.Add(new Token("|", CardTone.Muted, -1, false, false));
+                            }
                             tokens.AddRange(Inline(cell, head ? CardTone.Header : CardTone.Body, -1, links));
-                            tokens.Add(new Token("|", CardTone.Muted, -1, false, false));
                         }
                         flows.Add(new Flow(tokens, indent, null, 0, 1));
                     }
@@ -245,7 +295,7 @@ public static class ChatMarkdown
 
         void Add(string text, CardTone t, int l)
         {
-            // Code spans are one unit; prose is words. White space at an edge of a piece decides whether the next word is glued to the last.
+            // A code span is split into words like prose (and so can wrap inside the span), only in its code tone. White space at an edge of a piece decides whether the next word is glued to the last.
             var parts = text.Split([' ', '\t', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length == 0)
             {

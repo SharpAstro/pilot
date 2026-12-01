@@ -169,6 +169,26 @@ public sealed class BuddyCursorTests
     }
 
     [Fact]
+    public void TheHoverListsRowsAreTheHandAndTheCatBelowItIsTheArrow()
+    {
+        var rig = new Rig();
+        var layout = rig.Desk.Geometry!.Layout;
+        // The pointer over the cat shows the hover list (nothing is open).
+        rig.Desk.PointerMoved(layout.CatX + 100, layout.CatY + 80);
+        rig.Draw();
+        var hover = rig.Card<HoverCard>();
+        hover.Hits.ShouldNotBeEmpty("the hover list has pressable rows");
+        foreach (var hit in hover.Hits)
+        {
+            rig.Over(hit).ShouldBe(BuddyCursor.Hand, hit.Id);
+        }
+
+        layout = rig.Desk.Geometry!.Layout;
+        rig.Desk.PointerMoved(layout.CatX + 100, layout.CatY + 80);
+        rig.Desk.Cursor.ShouldBe(BuddyCursor.Arrow, "the cat itself is no link");
+    }
+
+    [Fact]
     public void AChoiceButtonAndTheMoreLinkAreTheHand()
     {
         var rig = new Rig(LongAnswerWithAsk());

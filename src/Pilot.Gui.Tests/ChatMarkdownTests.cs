@@ -48,6 +48,21 @@ public sealed class ChatMarkdownTests
     }
 
     [Fact]
+    public void AFencedLineWiderThanTheRoomWrapsAndShowsEveryCharacterWithNoEllipsis()
+    {
+        const string Command = "dotnet test src/Pilot.Gui.Tests -c Release --no-build --filter FullyQualifiedName~BuddyChatTests";
+        Measure(Command).ShouldBeGreaterThan(Room, "the sample must be wider than the room");
+        var layout = Lay("```
+" + Command + "
+```");
+        layout.Lines.Count.ShouldBeGreaterThan(1);
+        string.Concat(layout.Lines.Select(l => l.Text)).ShouldBe(Command);
+        layout.Lines.ShouldAllBe(l => !l.Text.Contains('…'));
+        layout.Items.ShouldAllBe(i => i.Tone == CardTone.Code);
+        layout.Truncated.ShouldBeFalse();
+    }
+
+    [Fact]
     public void BoldWordsDrawNoAsterisksAndTakeTheHeaderTone()
     {
         var md = Lay("**Bureau of Meteorology page:** see below");

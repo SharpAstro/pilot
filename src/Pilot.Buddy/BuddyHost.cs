@@ -406,7 +406,7 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
                 _feed.WindowVisible = false;
                 break;
             case EventType.MouseWheel:
-                _desk.Wheel(evt.Wheel.Y, _pointerX, _pointerY);
+                _desk.Wheel(evt.Wheel.Direction == MouseWheelDirection.Flipped ? -evt.Wheel.Y : evt.Wheel.Y, _pointerX, _pointerY);
                 break;
             case EventType.MouseMotion:
                 _pointerX = evt.Motion.X * _density;

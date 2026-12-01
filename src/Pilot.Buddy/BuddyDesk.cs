@@ -196,6 +196,9 @@ public sealed class BuddyDesk(
     // The first answer line the person scrolled to (from the top, so text arriving below leaves the lines on screen where they are); null follows the newest.
     private int? _scrollTop;
 
+    // Fractional lines a touchpad's small wheel deltas have added up to but not yet moved.
+    private float _wheelRemainder;
+
     /// <summary>How many lines one wheel notch moves the answer.</summary>
     public const int WheelLines = 3;
 
@@ -222,7 +225,22 @@ public sealed class BuddyDesk(
     public long Version => Interlocked.Read(ref _version);
 
     /// <summary>Where the last frame put things; set by the host after each draw.</summary>
-    public BuddyGeometry? Geometry { get; set; }
+    public BuddyGeometry? Geometry
+    {
+        get => _geometry;
+        set
+        {
+            _geometry = value;
+            // A new layout can put another hit under a still pointer (a click opened another card, a streamed answer moved a link): work the cursor out again.
+            if (_pointerAt is { } at && _press is null)
+            {
+                Cursor = CursorFor(TargetAt(at.X, at.Y));
+            }
+        }
+    }
+
+    private BuddyGeometry? _geometry;
+    private (float X, float Y)? _pointerAt;
 
     /// <summary>True while a drag is moving the window.</summary>
     public bool Dragging => _dragging;
@@ -271,6 +289,7 @@ public sealed class BuddyDesk(
             window.MoveBy((int)MathF.Round(x - grab.X), (int)MathF.Round(y - grab.Y));
             return;
         }
+        _pointerAt = (x, y);
         TrackRow(TargetAt(x, y));
         Cursor = CursorFor(TargetAt(x, y));
         var over = TargetAt(x, y).Kind is TargetKind.Cat or TargetKind.Zzz or TargetKind.Cushion or TargetKind.Badge || OnHoverList(x, y);
@@ -315,7 +334,15 @@ public sealed class BuddyDesk(
         {
             return;
         }
-        var next = Math.Clamp(card.TopRow - (int)MathF.Round(dy * WheelLines), 0, card.FollowTop);
+        // Start from the desk's own position, not the drawn card's: several wheel events can arrive before one draw.
+        var total = _wheelRemainder + dy * WheelLines;
+        var whole = (int)MathF.Truncate(total);
+        _wheelRemainder = total - whole;
+        var next = Math.Clamp((_scrollTop ?? card.FollowTop) - whole, 0, card.FollowTop);
+        if (next <= 0 || next >= card.FollowTop)
+        {
+            _wheelRemainder = 0;
+        }
         int? scroll = next >= card.FollowTop ? null : next;
         if (scroll != _scrollTop)
         {
@@ -327,6 +354,7 @@ public sealed class BuddyDesk(
     /// <summary>The pointer left the window.</summary>
     public void PointerLeft()
     {
+        _pointerAt = null;
         TrackRow(default);
         Cursor = BuddyCursor.Arrow;
         SetHover(false);

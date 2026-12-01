@@ -281,6 +281,18 @@ public sealed class BuddyChatTests
             Draw();
         }
 
+        // Several wheel events before one draw, as the host handles a batch of events.
+        public void WheelBatch(int count, float dy)
+        {
+            var layout = Desk.Geometry!.Layout;
+            var area = Card.AnswerArea!.Value;
+            for (var i = 0; i < count; i++)
+            {
+                Desk.Wheel(dy, layout.CardX + (area.X + 10) * layout.Scale, layout.CardY + (area.Y + 10) * layout.Scale);
+            }
+            Draw();
+        }
+
         public string[] Shown() => [.. Card.Lines.Where(l => l.Text.StartsWith("line ", StringComparison.Ordinal)).Select(l => l.Text)];
     }
 
@@ -298,6 +310,24 @@ public sealed class BuddyChatTests
         rig.Card.Items.ShouldContain(i => i.Kind == CardItemKind.ScrollThumb);
         rig.Card.Lines.ShouldContain(l => l.Text == BuddyChat.MoreInTheGui);
         rig.Card.Lines.ShouldContain(l => l.Text == "how many lines?", "the question is the header over the answer");
+    }
+
+    [Fact]
+    public void TwoWheelNotchesBeforeOneDrawMoveTwoSteps()
+    {
+        var rig = new ScrollRig(40);
+        var before = rig.Card.TopRow;
+        rig.WheelBatch(2, 1);
+        rig.Card.TopRow.ShouldBe(before - 2 * BuddyDesk.WheelLines);
+    }
+
+    [Fact]
+    public void TenSmallTouchpadDeltasMoveThreeLines()
+    {
+        var rig = new ScrollRig(40);
+        var before = rig.Card.TopRow;
+        rig.WheelBatch(10, 0.1f);
+        rig.Card.TopRow.ShouldBe(before - 3);
     }
 
     [Fact]
