@@ -146,6 +146,38 @@ public sealed class AdmissionPhaseTests
         Peer(Flight(), [], null).Phase.ShouldBe(AdmissionPhase.Held);
     }
 
+    // The review-next predicate (#1521) ----------------------------------------------------------------------------------------
+
+    private static FlightRow WithPr(FlightRow flight) => flight with { PullRequest = 7, PullRequestUrl = "https://github.com/SharpAstro/pilot/pull/7" };
+
+    [Fact]
+    public void AFlightWithAllLegsDoneAnOpenPrAndNoReviewIsReviewNext()
+    {
+        // How StartReviewAsync records a queued review: Queued on the flight, Review null.
+        AdmissionPhases.ReviewNext(WithPr(Flight(plannedLegs: 2, queued: "TIA1 holds it")), [Leg(LegState.Done), Leg(LegState.Done, "two")]).ShouldBeTrue();
+        AdmissionPhases.ReviewNext(WithPr(Flight(plannedLegs: 1)), [Leg(LegState.Done)]).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ALegLeftOrNoLegOrNoPrOrAReviewKeptOrRunningIsNotReviewNext()
+    {
+        AdmissionPhases.ReviewNext(WithPr(Flight(plannedLegs: 2)), [Leg(LegState.Done), Leg(LegState.Planned, "two")]).ShouldBeFalse();
+        AdmissionPhases.ReviewNext(WithPr(Flight(plannedLegs: 2)), [Leg(LegState.Done), Leg(LegState.Failed, "two")]).ShouldBeFalse();
+        AdmissionPhases.ReviewNext(WithPr(Flight()), []).ShouldBeFalse();
+        AdmissionPhases.ReviewNext(Flight(plannedLegs: 1), [Leg(LegState.Done)]).ShouldBeFalse();
+        AdmissionPhases.ReviewNext(WithPr(Flight(plannedLegs: 1, review: ReviewState.Reviewing)), [Leg(LegState.Done)]).ShouldBeFalse();
+        AdmissionPhases.ReviewNext(WithPr(Flight(plannedLegs: 1, review: ReviewState.Passed)), [Leg(LegState.Done)]).ShouldBeFalse();
+        AdmissionPhases.ReviewNext(WithPr(Flight(FlightState.Landed, plannedLegs: 1)), [Leg(LegState.Done)]).ShouldBeFalse();
+        AdmissionPhases.ReviewNext(WithPr(Flight(FlightState.Held, plannedLegs: 1)), [Leg(LegState.Done)]).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void APeerWithLegsReadsReviewNextAndAPeerWithoutLegsDoesNot()
+    {
+        Peer(WithPr(Flight(plannedLegs: 1, queued: "TIA1 holds it")), [], [Leg(LegState.Done)]).ReviewNext.ShouldBeTrue();
+        Peer(WithPr(Flight(plannedLegs: 1, queued: "TIA1 holds it")), [], null).ReviewNext.ShouldBeFalse();
+    }
+
     [Fact]
     public void APeerWithNoSessionsAtAllReadsTheFlightRow()
     {
