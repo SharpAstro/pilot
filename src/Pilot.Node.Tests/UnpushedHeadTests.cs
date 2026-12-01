@@ -235,8 +235,7 @@ public sealed class UnpushedHeadTests : IDisposable
     public async Task ARoundTheNodeOrTheWatchtowerSendsOverAnUnpushedPlaneIsRefusedWithTheCardsWordsOnceAPlaneHead(string who)
     {
         MakePlane("TIA72", unpushed: true);
-        // A done leg: the card offers the PR to open again, which a card whose leg is still open would hold back as waiting on something that clears by itself.
-        Flight("TIA72", 72, LegState.Done);
+        Flight("TIA72", 72, LegState.Failed);
         var target = Verbs.LegTarget("TIA72", "a");
 
         var refused = await As(who, Verbs.GoAround, target, "the check failed");
@@ -244,9 +243,11 @@ public sealed class UnpushedHeadTests : IDisposable
 
         refused.Error.ShouldNotBeNull().ShouldContain(Words);
         again.Error.ShouldNotBeNull().ShouldContain(Words);
-        _state.Legs("TIA72").Single().State.ShouldBe(LegState.Done);
+        _state.Legs("TIA72").Single().State.ShouldBe(LegState.Failed);
         _state.Legs("TIA72").Single().GoArounds.ShouldBe(0);
-        Cards().ShouldHaveSingleItem().Title.ShouldBe(Words);
+        // The leg is still open, so the card's one choice (open the PR again) waits on something that clears by itself: the card is a Handled line,
+        // not an open one. Either way there is one card of the kind for the plane head, naming the count, however many rounds were refused.
+        _state.Cards().Where(c => c.Kind == LegCommander.UnpushedHeadKind).ShouldHaveSingleItem().Title.ShouldBe(Words);
     }
 
     [Fact]
