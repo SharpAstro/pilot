@@ -42,7 +42,7 @@ internal static class PriorityPicker<TSurface>
         (level == current ? "✓ " : "") + (level is { } l ? IssuePriorities.Name(l) : NoPriorityLabel);
 
     /// <summary>
-    /// The pill, then (open) one choice per level and the clear choice; a dead note while <paramref name="busy"/>. A page whose picks go
+    /// The pill, then (open) one choice per level and the clear choice, the current one lit and marked; a dead note while <paramref name="busy"/>. A page whose picks go
     /// through its <see cref="Presses"/> passes <paramref name="choice"/>, given each choice's hit and its pill, to make the choice there.
     /// </summary>
     internal static IEnumerable<Layout.Node> Nodes(IssuePriority? current, bool open, bool busy, string prefix, string key, Action toggle, Action<IssuePriority?> pick,
