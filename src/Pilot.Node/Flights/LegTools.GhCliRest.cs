@@ -99,7 +99,8 @@ public sealed partial class GhCli
     /// The checks of a commit as <c>gh pr checks --json bucket,name,link</c> would list them (so <see cref="ParseChecks"/>,
     /// <see cref="ParseFailedChecks"/> and <see cref="FailedRuns"/> read both routes alike): each check run by its bucket, its name and its
     /// page (<c>.../actions/runs/&lt;run&gt;/job/&lt;job&gt;</c>), then each commit status by its state and target. Only the latest run of a
-    /// name counts (the highest id). Empty (<c>[]</c>) with no checks; empty text when an answer is no JSON, or when either list is cut short (its
+    /// name counts (the highest id), and a skipped one never hides a run that ran: a later run that skipped the job (DIR.Lib's build on a
+    /// label event) would read a failed build as skipped (#885), so a name is skipping only when every run of it skipped. Empty (<c>[]</c>) with no checks; empty text when an answer is no JSON, or when either list is cut short (its
     /// <c>total_count</c> above the entries returned, more than a page), which reads as no answer: a check on a later page could be red.
     /// </summary>
     internal static string ParseRestChecks(string checkRunsJson, string statusJson)
@@ -110,6 +111,7 @@ public sealed partial class GhCli
             using (var runs = JsonDocument.Parse(checkRunsJson))
             {
                 var latest = new Dictionary<string, (long Id, string Bucket, string? Link)>(StringComparer.Ordinal);
+                var ran = new HashSet<string>(StringComparer.Ordinal);
                 var order = new List<string>();
                 if (runs.RootElement.TryGetProperty("check_runs", out var listed) && listed.ValueKind == JsonValueKind.Array)
                 {
@@ -121,15 +123,23 @@ public sealed partial class GhCli
                     {
                         var name = TextOf(run, "name") ?? "";
                         var id = run.TryGetProperty("id", out var idElement) && idElement.TryGetInt64(out var value) ? value : 0;
-                        if (latest.TryGetValue(name, out var seen) && seen.Id > id)
+                        var bucket = RunBucket(TextOf(run, "status"), TextOf(run, "conclusion"));
+                        var skipped = bucket == "skipping";
+                        var known = latest.TryGetValue(name, out var seen);
+                        // A run that ran beats any skipped one, whatever their order; among runs alike, the latest counts.
+                        if (known && (skipped && ran.Contains(name) || skipped == (seen.Bucket == "skipping") && seen.Id > id))
                         {
                             continue;
                         }
-                        if (seen == default)
+                        if (!known)
                         {
                             order.Add(name);
                         }
-                        latest[name] = (id, RunBucket(TextOf(run, "status"), TextOf(run, "conclusion")), TextOf(run, "html_url"));
+                        if (!skipped)
+                        {
+                            ran.Add(name);
+                        }
+                        latest[name] = (id, bucket, TextOf(run, "html_url"));
                     }
                 }
                 checks.AddRange(order.Select(n => (latest[n].Bucket, n, latest[n].Link)));
