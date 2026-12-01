@@ -212,6 +212,12 @@ public sealed class NotificationsDockTests
         host.Toggle();
         host.State.ShouldBe(last);
 
+        if (docked)
+        {
+            // A docked bar has no strip (the bar stands beside the page), so only the key returns it; the strip is the unpinned bar's.
+            return;
+        }
+
         var (chrome, renderer) = Draw(last, CardsScreen.Empty);
         using var _ = renderer;
         PressOn(chrome, NotificationsHost.HandleAction, CardsScreen.Empty);
