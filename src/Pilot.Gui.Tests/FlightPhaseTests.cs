@@ -82,6 +82,16 @@ public sealed class FlightPhaseTests
         FlightPhases.Of(Flight("X", review: Review(ReviewState.Changes)), [Leg("X", LegState.Planned)]).ShouldBe(FlightPhase.MakingChanges);
     }
 
+    [Theory]
+    [InlineData(LegState.Planned, FlightPhase.MakingChanges)]
+    [InlineData(LegState.Flying, FlightPhase.MakingChanges)]
+    [InlineData(LegState.Done, FlightPhase.BetweenLegs)]
+    public void APassWithItsReviewNotesLegLeftIsMakingChangesAsThePrsFixingLabelSays(LegState notes, FlightPhase expected)
+    {
+        // pilot #1436: PIL1416's PR read passed while its review-notes leg made the fixes.
+        FlightPhases.Of(Flight("X", review: Review(ReviewState.Passed)), [Leg("X", LegState.Done), Leg("X", notes) with { Name = "review-notes" }]).ShouldBe(expected);
+    }
+
     [Fact]
     public void ALegFlyingMakesAQueuedRowFlying()
     {

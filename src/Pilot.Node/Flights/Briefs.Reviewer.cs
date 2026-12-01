@@ -67,7 +67,14 @@ public static partial class Briefs
         foreach (var leg in legs.OrderBy(l => l.Order))
         {
             text.AppendLine($"- {leg.Name}: {leg.Goal} Done when: {leg.DoneWhen}{(leg.Check is { Length: > 0 } c ? $" (check: `{c}`)" : "")}");
+            if (leg.Report is { Length: > 0 } report)
+            {
+                text.AppendLine($"  Its finish report now: {report.Split('\n')[0].TrimEnd('\r')}");
+            }
         }
+        // pilot #1235: PIL1229's review blocked three rounds on a body sentence its worker had already corrected in the leg's report.
+        text.AppendLine("The PR body's line for each leg is that leg's finish report, as above: the node's record, which it writes into the body on every push. Judge a");
+        text.AppendLine("claim against the report and the body alike. A body that lags the report is the node's lag (answer it `node's own`), not the worker's point.");
         if (again is not null)
         {
             text.AppendLine();
