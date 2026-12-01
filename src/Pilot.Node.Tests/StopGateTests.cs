@@ -80,8 +80,8 @@ public sealed class StopGateTests : IDisposable
         var reason = decision.GetProperty("reason").GetString().ShouldNotBeNull();
         reason.ShouldContain("1 file not committed");
         reason.ShouldContain("stray.txt");
-        reason.ShouldContain("real work is committed");
-        reason.ShouldContain("git restore <file>");
+        reason.ShouldContain("Commit real work");
+        reason.ShouldContain("git restore --staged --worktree <file>");
         reason.ShouldContain("untracked scratch file");
         // The word is delete, never drop; a file that is not work but must stay goes in .gitignore.
         reason.ShouldNotContain("drop", Case.Insensitive);
@@ -212,8 +212,26 @@ public sealed class StopGateTests : IDisposable
         var text = choices[1].Args.ShouldHaveSingleItem();
         choices[1].Verb.ShouldBe(Verbs.Say);
         choices[1].Target.ShouldBe(Verbs.SessionTarget(AgentRows.SessionA));
-        text.ShouldContain("git restore README.md");
+        text.ShouldContain("git restore --staged --worktree README.md");
         text.ShouldContain("git status is clean");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStagedTrackedEditRingsWithRevertNamingTheFile(bool editedAgain)
+    {
+        File.WriteAllText(Path.Combine(Plane, "README.md"), "changed
+");
+        _repos.Run(Plane, "add", "README.md");
+        if (editedAgain) File.WriteAllText(Path.Combine(Plane, "README.md"), "changed again
+");
+
+        (await Decide(Plane)).ShouldNotBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        var choices = Rings().ShouldHaveSingleItem().Choices;
+        choices.Select(c => c.Label).ShouldBe(["Tell it to commit", "Tell it to revert them"]);
+        choices[1].Args.ShouldHaveSingleItem().ShouldContain("git restore --staged --worktree README.md");
     }
 
     [Fact]

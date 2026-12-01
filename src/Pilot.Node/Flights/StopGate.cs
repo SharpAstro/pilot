@@ -72,7 +72,7 @@ public sealed class StopGate(NodeState state, Planes planes)
         // itself, on this nudge or a button a person pressed, and named in its report: the node never removes a file.
         var scratch = files.Where(l => l.StartsWith("??", StringComparison.Ordinal)).Select(Name).Where(IsLikelyScratch).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var likely = scratch.Count > 0 ? $" {string.Join(", ", scratch)} looks like scratch." : "";
-        var reason = $"{uncommitted} in {flight.Worktree}: real work is committed; a scratch edit to a tracked file is reverted with git restore <file> (never deleted: that removes the source file); an untracked scratch file you made (a look-only test or capture) is deleted. Check git status is clean after.{likely} A file that is not work but must stay goes in .gitignore. Nothing is left behind in a plane.";
+        var reason = $"{uncommitted} in {flight.Worktree}: Commit real work; a scratch edit to a tracked file is reverted with git restore --staged --worktree <file> (clears staged and unstaged edits alike; never deleted: that removes the source file); an untracked scratch file you made (a look-only test or capture) is deleted. Check git status is clean after.{likely} A file that is not work but must stay goes in .gitignore. Nothing is left behind in a plane.";
         // Claude Code sets stop_hook_active on a stop that a Stop hook already sent back to work: told once this turn.
         if (hook.TryGetProperty("stop_hook_active", out var active) && active.ValueKind == JsonValueKind.True)
         {
@@ -81,7 +81,7 @@ public sealed class StopGate(NodeState state, Planes planes)
             {
                 var named = string.Join(", ", files.Select(RelativePath).Distinct(StringComparer.Ordinal));
                 choices.Add(new CardChoice { Label = "Tell it to revert them", Verb = Verbs.Say, Target = Verbs.SessionTarget(sessionId),
-                    Args = [$"Revert these scratch edits in {flight.Worktree} with git restore {named}. Then check git status is clean, and say so in your report."] });
+                    Args = [$"Revert these scratch edits in {flight.Worktree} with git restore --staged --worktree {named}. Then check git status is clean, and say so in your report."] });
             }
             else if (files.Count > 0 && files.All(l => l.StartsWith("??", StringComparison.Ordinal)))
             {
@@ -167,7 +167,7 @@ public sealed class StopGate(NodeState state, Planes planes)
 
     /// <summary>Whether a porcelain line is a tracked file modified (M in either column), not an add, delete, rename or untracked.</summary>
     private static bool IsTrackedModification(string porcelain) =>
-        porcelain.Length > 3 && porcelain[0] is ' ' or 'M' && porcelain[1] is ' ' or 'M' && (porcelain[0] == 'M' || porcelain[1] == 'M');
+        porcelain.Length > 3 && porcelain[0] is (' ' or 'M') && porcelain[1] is (' ' or 'M') && (porcelain[0] == 'M' || porcelain[1] == 'M');
 
     private static string RelativePath(string porcelain)
     {
