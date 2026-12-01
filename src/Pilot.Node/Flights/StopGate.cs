@@ -162,7 +162,7 @@ public sealed class StopGate(NodeState state, Planes planes)
         var which = count == 1 && names.Count == 1
             ? $"{names[0]}"
             : $"{count} files, {string.Join(", ", names.Take(3))}{(count > 3 ? " and more" : "")}";
-        return $"The worker of {code} was told once to commit, revert or delete {which} and stopped again with {(count == 1 ? "it" : "them")} still there. It can be told once more; the files stay in the plane until they are committed, reverted or deleted.";
+        return $"The worker of {code} was told once to commit, revert or delete {which} and stopped again with {(count == 1 ? "it" : "them")} still there. It can be told once more; the files stay in the plane until committed, reverted or deleted.";
     }
 
     /// <summary>Whether a porcelain line is a tracked file modified (M in either column), not an add, delete, rename or untracked.</summary>
