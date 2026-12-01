@@ -16,8 +16,8 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
     /// <summary>The local times of day it is raised at.</summary>
     public IReadOnlyList<TimeOnly> At { get; init; } = [new TimeOnly(8, 0), new TimeOnly(18, 0)];
 
-    /// <summary>How many handled lines a digest lists before it says how many more there were.</summary>
-    public int MaxLines { get; init; } = 15;
+    /// <summary>How many handled lines a digest lists before it says how many more there were (15 until #713 asked for a shorter list).</summary>
+    public int MaxLines { get; init; } = 8;
 
     /// <summary>The bounds past which work is stale (#736); the defaults unless the node wires its settings.</summary>
     public Func<StaleBounds> Bounds { get; set; } = () => new StaleBounds();
@@ -99,7 +99,11 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         var open = cards.Where(c => c.State == CardState.Open && c.Kind != Kind).ToList();
         var onHold = flights.Where(f => f.State != FlightState.Landed && f.OnHold is not null).ToList();
         var held = flights.Where(f => f.State == FlightState.Held && f.OnHold is null).ToList();
-        var failed = state.Legs().Where(l => l.State == LegState.Failed).ToList();
+        // A failed leg of a flight that landed or is gone is no work left, and one whose cards were all answered or dismissed is the person's
+        // already: neither is a parked line (#713).
+        var inPlay = flights.Where(f => f.State != FlightState.Landed).Select(f => f.Code).ToHashSet(StringComparer.Ordinal);
+        bool Settled(LegRow leg) => cards.Where(c => c.Subject == Verbs.LegTarget(leg.Flight, leg.Name)).ToList() is { Count: > 0 } about && about.All(c => c.State != CardState.Open);
+        var failed = state.Legs().Where(l => l.State == LegState.Failed && inPlay.Contains(l.Flight) && !Settled(l)).ToList();
         var flying = FlightCounts.Of(flights, state.Legs()).Flying;
 
         var stale = StaleSection.Read(state, now, Bounds(), time.LocalTimeZone);
@@ -115,13 +119,15 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
             text.AppendLine($"- {flight.Code}: {flight.Title}{(flight.Url is { } url ? $" ({url})" : "")}");
         }
         text.AppendLine(handled.Count == 0 ? "Handled: nothing." : "Handled:");
-        foreach (var card in handled.Take(MaxLines))
+        // The same line again (a planner started afresh, a merge queued) is one line with its count: the list says what happened, not how often (#713).
+        var groups = handled.GroupBy(c => c.Title, StringComparer.Ordinal).ToList();
+        foreach (var group in groups.Take(MaxLines))
         {
-            text.AppendLine($"- {card.Title}");
+            text.AppendLine(group.Count() == 1 ? $"- {group.Key}" : $"- {group.Key} ({group.Count()} times)");
         }
-        if (handled.Count > MaxLines)
+        if (groups.Skip(MaxLines).Sum(g => g.Count()) is var rest and > 0)
         {
-            text.AppendLine($"- and {handled.Count - MaxLines} more (pilot cards --all)");
+            text.AppendLine($"- and {rest} more (pilot cards --all)");
         }
         foreach (var line in AutopilotLines(since, now, cards))
         {

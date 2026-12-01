@@ -261,16 +261,23 @@ internal sealed class PrMarks(NodeState state, IGitHub github, NodeOptions optio
     /// changed by hand): reviewing while it reads; once its verdict is in, <see cref="PilotMarks.Fixing"/> while a leg of the flight is planned or
     /// flying (a review-notes leg after a pass with notes, a leg sent round with the findings), as the PR changes again before it merges (#1436:
     /// #1430 read passed while its review-notes leg made the fixes); else the verdict's, passed or changes. For a pass, a leg that was already
-    /// flying when it was given does not count: a PR review's approve passes the flight over a fix round under way (PIL483).
+    /// flying when it was given does not count: a PR review's approve passes the flight over a fix round under way (PIL483). A changes verdict
+    /// a leg finished after reads <see cref="PilotMarks.Addressed"/>: the node's own record says the findings were answered, and no review has
+    /// read the answer yet (#469). A push that is no leg's (a base merged in, a rebase) finishes no leg, so it leaves the label as it was.
     /// </summary>
     internal static string VerdictLabel(ReviewRow review, IEnumerable<LegRow> legs) => review.State switch
     {
         ReviewState.Changes when legs.Any(l => l.State is LegState.Planned or LegState.Flying) => PilotMarks.Fixing,
+        ReviewState.Changes when legs.Any(l => l.State == LegState.Done && AnsweredSince(l, review)) => PilotMarks.Addressed,
         ReviewState.Passed when legs.Any(l => l.State == LegState.Planned || l.State == LegState.Flying && FlownSince(l, review)) => PilotMarks.Fixing,
         ReviewState.Passed => PilotMarks.Passed,
         ReviewState.Changes => PilotMarks.Changes,
         _ => PilotMarks.Reviewing,
     };
+
+    /// <summary>Whether <paramref name="leg"/> finished at or after <paramref name="review"/>'s verdict; both times must be known.</summary>
+    private static bool AnsweredSince(LegRow leg, ReviewRow review) =>
+        leg.FinishedAt is { } finished && review.FinishedAt is { } verdict && finished >= verdict;
 
     /// <summary>Whether <paramref name="leg"/> started flying after <paramref name="review"/>'s verdict (or either time is not known).</summary>
     private static bool FlownSince(LegRow leg, ReviewRow review) => review.FinishedAt is not { } verdict || leg.StartedAt is not { } started || started >= verdict;
