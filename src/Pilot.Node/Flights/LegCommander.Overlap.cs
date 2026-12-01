@@ -326,6 +326,9 @@ public sealed partial class LegCommander
         return told;
     }
 
+    /// <summary>Whether a plan: start of this flight is out and not recorded yet; the plan-stall ladder counts it as a planner coming (#1616).</summary>
+    internal bool PlannerStarting(string code) => IsStarting(PlanKey(code));
+
     /// <summary>The planner this node started for the flight and when, if it still holds one.</summary>
     internal (string Job, DateTimeOffset At)? StartedPlanner(string code) =>
         _plannerJobs.TryGetValue(code, out var job) && _plannersStarted.TryGetValue(code, out var at) ? (job, at) : null;
@@ -426,6 +429,8 @@ public sealed partial class LegCommander
         foreach (var running in jobs)
         {
             await StopQuietly(running, cancellationToken);
+            // #1616: a stopped planner is ended, so the duplicate sweep does not take it for a second live planner beside its replacement.
+            _plannersEnded[running] = true;
         }
         _plannerJobs.TryRemove(flight.Code, out _);
         _plannersStarted.TryRemove(flight.Code, out _);

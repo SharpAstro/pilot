@@ -45,6 +45,46 @@ public sealed partial class LegCommander
         }
     }
 
+    /// <summary>The kind of the Handled card that says the node ended the extra planner of a flight that had two (#1616).</summary>
+    public const string DuplicatePlannerEnded = "duplicate-planner-ended";
+
+    /// <summary>
+    /// #1616 (PIL1484 kept a0a7a863 and d3712584 both idle): when a second live planner of one flight got through the one-planner guard anyway,
+    /// keeps the node's recorded planner job (else the newest row) and ends the others, naming both in a Handled card. A duplicate that is still
+    /// working is left alone unless the kept one is the recorded job, since without a record the node cannot say which of the two is the real one.
+    /// </summary>
+    private async Task EndDuplicatePlannersAsync(CancellationToken cancellationToken)
+    {
+        foreach (var flight in state.Flights().Where(f => f.State is FlightState.Flying or FlightState.Held).ToList())
+        {
+            var planner = PlannerName(flight);
+            var rows = state.Sessions().Where(s => string.Equals(s.Name, planner, StringComparison.OrdinalIgnoreCase) && !s.Gone
+                && s.State is SessionState.Working or SessionState.Waiting or SessionState.Idle && !_plannersEnded.ContainsKey(s.Id)).ToList();
+            if (rows.Count < 2)
+            {
+                continue;
+            }
+            var recorded = _plannerJobs.TryGetValue(flight.Code, out var job) ? rows.FirstOrDefault(r => r.Id == job) : null;
+            var kept = recorded ?? rows.OrderByDescending(r => r.StartedAt).First();
+            var extras = rows.Where(r => r != kept && (recorded is not null || r.State != SessionState.Working)).ToList();
+            if (extras.Count == 0)
+            {
+                continue;
+            }
+            var allRows = state.Sessions().ToList();
+            var jobs = extras.Select(r => r.Id).SelectMany(j => Sessions.SessionJobs.ToStop(allRows, j)).Distinct(StringComparer.Ordinal)
+                .Where(j => !Sessions.SessionJobs.ToStop(allRows, kept.Id).Contains(j, StringComparer.Ordinal)).ToList();
+            await Sessions.SessionJobs.StopAllQuietlyAsync(workers, jobs, SessionEndReasons.DuplicatePlanner, "node", cancellationToken);
+            foreach (var row in extras)
+            {
+                _plannersEnded[row.Id] = true;
+            }
+            var stopped = string.Join(", ", extras.Select(r => r.Id));
+            state.RaiseCard(CardBin.Handled, DuplicatePlannerEnded, Verbs.FlightTarget(flight.Code), $"{flight.Code} had more than one planner: {stopped} ended",
+                $"{planner} was running as {kept.Id} and as {stopped}. The node kept {kept.Id} and ended {stopped}.");
+        }
+    }
+
     /// <summary>
     /// A planner in the flight's plane: it reads the issue and the code, plans the legs, and says <c>planned</c>. It writes
     /// no code; a flight that has legs already gets more after them.
@@ -72,8 +112,11 @@ public sealed partial class LegCommander
         // going is refused as before, as "waits for ..." would be false and its Queued would never clear.
         if (!replacing && (state.Sessions().Any(s => string.Equals(s.Name, planner, StringComparison.OrdinalIgnoreCase)
                 && s.State is SessionState.Working or SessionState.Waiting or SessionState.Idle && !s.Gone && !_plannersEnded.ContainsKey(s.Id))
+            // #1616: a planner this node started counts as live until its own job id is listed (then its row's state decides, above) or the
+            // listing window passes. An older ended row of the same name (PIL1484's se1-pil1484-plan) must not switch this off, or the
+            // ladder's plan-flight, queued on the lock behind the pickup's start, passed the guard and a second planner started.
             || (_plannersStarted.TryGetValue(flight.Code, out var at) && time.GetUtcNow() - at < PlannerListedWithin
-                && !state.Sessions().Any(s => string.Equals(s.Name, planner, StringComparison.OrdinalIgnoreCase)))
+                && !(_plannerJobs.TryGetValue(flight.Code, out var ownJob) && state.Sessions().Any(s => s.Id == ownJob)))
             || IsStarting(PlanKey(flight.Code))))
         {
             throw new FlightException($"{planner} is planning {flight.Code} already; wait for its planned card, or stop it first");
