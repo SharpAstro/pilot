@@ -87,6 +87,13 @@ public sealed partial class NodeState
             _seq = delta.Seq;
             Hold(delta.Seq, Serialize(delta));
         }
+        // The strays the stored machine row names are the previous node's reading, not this one's (pilot #943: SE1's status listed 154,
+        // wininit and lsass among them, for minutes after a restart, while `pilot strays` said none): none until this node's sweep names any.
+        // Turned in memory, as the rechecks below are, so a status read before the first sweep shows none.
+        if (_machine is { Strays.Length: > 0 } stored)
+        {
+            _machine = stored with { Strays = [] };
+        }
         // A check a finish was rerunning died with the node that ran it (a bare process of that node, not a job): no leg comes
         // back from a restart still rechecking. Turned here, in memory, into an outcome saying so, which the leg watch tells the
         // worker (it was left waiting on the answer), so what the journal holds is never read as running.

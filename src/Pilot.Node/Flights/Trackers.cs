@@ -14,7 +14,8 @@ public interface ITracker
 {
     TrackerKind Kind { get; }
 
-    /// <summary>The item's title, or null when it cannot be read (no access, no such item).</summary>
+    /// <summary>The item's title, or null when it has none or cannot be read (no access, no such item).</summary>
+    /// <exception cref="FlightException">A GitHub read that failed (pilot #1401): told apart from an issue with no title, so the title is asked again.</exception>
     Task<string?> TitleAsync(string repoPath, int id, CancellationToken cancellationToken);
 
     /// <summary>What a flight made with no title is refused with when <see cref="TitleAsync"/> found none; null where a title is optional.</summary>

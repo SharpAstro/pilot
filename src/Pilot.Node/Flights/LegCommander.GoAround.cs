@@ -108,9 +108,11 @@ public sealed partial class LegCommander
             }
         }
         // A wait left by a node that was restarted: no command is kept for it, and a flight that has a leg to send round or a review to change
-        // has no queued review or planner, so what it says it waits for is no longer asked.
+        // has no queued review or planner, so what it says it waits for is no longer asked. Nor does one whose next planned leg is queued with
+        // its own reason (pilot #1500): that leg's start is what is asked now, and the flight's older wait would be shown over it, naming a
+        // holder that may have landed since (PIL1396 named PIL1459, landed, while its leg named PIL1464).
         foreach (var stale in state.Flights().Where(f => f is { State: FlightState.Flying, Queued: not null } && !_goAroundsWaiting.ContainsKey(f.Code) && !_plannersWaiting.ContainsKey(f.Code)
-            && (f.Review is not null || state.Legs(f.Code).Any(l => l.State == LegState.Failed))).ToList())
+            && (f.Review is not null || state.Legs(f.Code).Any(l => l.State == LegState.Failed || l is { State: LegState.Planned, Queued: not null }))).ToList())
         {
             state.UpdateFlight(stale.Code, f => f with { Queued = null, QueuedSince = null, QueuedBehind = null });
             // A failed leg's watch sends its go-around again; a findings round that waited has no one to send it, so its card is raised,
