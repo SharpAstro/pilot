@@ -26,6 +26,7 @@ public sealed class UnpushedHeadTests : IDisposable
     private readonly FakeGitHub _github = new();
     private readonly FailureAlerts _alerts;
     private readonly LegCommander _legs;
+    private readonly CountingGit _git;
     private readonly PrChecks _checks;
 
     public UnpushedHeadTests()
@@ -41,7 +42,7 @@ public sealed class UnpushedHeadTests : IDisposable
         var planes = _repos.Planes();
         var workers = new FakeWorkers();
         var flights = new FlightCommander(_state, planes, _time, workers, _github);
-        _legs = new LegCommander(_state, workers, new FakeChecks(), _github, _repos.Git, planes, flights,
+        _legs = new LegCommander(_state, workers, new FakeChecks(), _github, _git = new CountingGit(_repos.Git), planes, flights,
             new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1"), _time)
         {
             Alerts = _alerts,
@@ -277,6 +278,85 @@ public sealed class UnpushedHeadTests : IDisposable
 
         went.Error.ShouldBeNull();
         _state.Legs("TIA72").Single().GoArounds.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task TheNodesPushClosesTheCardWithNoLaterSweep()
+    {
+        MakePlane("TIA72", unpushed: true);
+        Flight("TIA72", 72, LegState.Done, passed: true);
+        var target = Verbs.FlightTarget("TIA72");
+        (await As("gui", Verbs.RerunChecks, target, PrHead)).Ok.ShouldBeFalse();
+        Cards().ShouldHaveSingleItem();
+
+        // The card's own offer: the node pushes the branch, and that alone closes the card (no UnpushedHeadAsync call follows).
+        var pushed = await As("gui", Verbs.OpenPr, target);
+
+        pushed.Error.ShouldBeNull();
+        _git.Pushes.ShouldBe(1);
+        Cards().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ASecondSweepInsideTheGraceFetchesNothingAndOneAfterItOrOnANewHeadFetchesAgain()
+    {
+        MakePlane("TIA72", unpushed: true);
+        Flight("TIA72", 72, LegState.Done, passed: true);
+        var flight = _state.Flights().Single(f => f.Code == "TIA72");
+
+        await _legs.UnpushedHeadAsync(flight, Ct);
+        _git.Fetches.ShouldBe(1);
+        _time.Advance(TimeSpan.FromSeconds(10));
+        await _legs.UnpushedHeadAsync(flight, Ct);
+        _git.Fetches.ShouldBe(1);
+
+        _time.Advance(TimeSpan.FromSeconds(25));
+        await _legs.UnpushedHeadAsync(flight, Ct);
+        _git.Fetches.ShouldBe(2);
+
+        File.WriteAllText(Path.Combine(Plane("TIA72"), "fix2.txt"), "more\n");
+        _repos.Run(Plane("TIA72"), "add", ".");
+        _repos.Run(Plane("TIA72"), "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "more");
+        await _legs.UnpushedHeadAsync(flight, Ct);
+        _git.Fetches.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task APlaneWithAFlyingLegAndAnUnpushedCommitIsRefusedWithTheWordsAndNoCard()
+    {
+        MakePlane("TIA72", unpushed: true);
+        Flight("TIA72", 72, LegState.Flying);
+        var flight = _state.Flights().Single(f => f.Code == "TIA72");
+
+        (await _legs.UnpushedHeadAsync(flight, Ct)).ShouldBe(Words);
+
+        Cards().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task TheRerunChecksRefusalOfAFlyingLegSaysItsFinishPushes()
+    {
+        MakePlane("TIA72", unpushed: true);
+        Flight("TIA72", 72, LegState.Flying);
+
+        var refused = await As("gui", Verbs.RerunChecks, Verbs.FlightTarget("TIA72"), PrHead);
+
+        refused.Error.ShouldNotBeNull().ShouldContain("finish pushes the branch");
+        refused.Error.ShouldNotContain("open the PR again");
+    }
+
+    private sealed class CountingGit(IGit inner) : IGit
+    {
+        public int Fetches { get; private set; }
+
+        public int Pushes { get; private set; }
+
+        public Task<GitRun> RunAsync(IReadOnlyList<string> args, string cwd, CancellationToken cancellationToken)
+        {
+            Fetches += args[0] == "fetch" ? 1 : 0;
+            Pushes += args[0] == "push" ? 1 : 0;
+            return inner.RunAsync(args, cwd, cancellationToken);
+        }
     }
 
     [Fact]
