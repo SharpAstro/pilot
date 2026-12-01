@@ -81,6 +81,8 @@ public sealed partial class FlightCommander
         {
             await Error.WriteLineAsync($"follow-up: {flight.Code}'s {repo}#{issue.Number.ToString(CultureInfo.InvariantCulture)} has no flight yet: {ex.Message}");
         }
+        // A leg-failed card already open for this flight gets the hold for it added (PIL1552).
+        LegCommander.OfferHoldOnOpenFailedCards(state, Find(command.Target));
         var now = Find(command.Target).RepoFollowUps.FirstOrDefault(f => Same(f, row));
         return now?.Flight is { } made
             ? $"{said}; flight {made} on {now.Node} was made for it and {flight.Code} waits for it"

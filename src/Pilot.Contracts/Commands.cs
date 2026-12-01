@@ -422,6 +422,12 @@ public static class Verbs
     public const string GoAround = "go-around";
 
     /// <summary>
+    /// <c>hold-for-follow-up flight/&lt;code&gt;/&lt;leg&gt;</c> (PIL1552): the failed leg's flight waits for the flight of its <c>--package</c> follow-up (made when it has none and
+    /// connected to it), and the leg goes back to planned, so it starts again with a fresh worker once the package is on nuget.org.
+    /// </summary>
+    public const string HoldForFollowUp = "hold-for-follow-up";
+
+    /// <summary>
     /// <c>merge flight/&lt;code&gt; &lt;head&gt; [squash|rebase|merge]</c>: the flight's PR merged on GitHub, guarded on the head
     /// the controller reviewed, then the flight landed.
     /// </summary>
