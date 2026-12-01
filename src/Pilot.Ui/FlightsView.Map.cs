@@ -128,28 +128,6 @@ internal sealed partial class FlightsView<TSurface>
     /// <summary>Whether a point is covered by something painted after this page (the chrome's rule): the map takes no wheel turn or pinch there.</summary>
     internal Func<float, float, bool>? CoveredAt { get; set; }
 
-    /// <summary>
-    /// The wheel over the map, for the chrome to give it ahead of the router (#747): on a window shorter than the page's floor the whole page sits in a
-    /// scroll, and the router gave that scroll the wheel, so the map never panned there. Over the open layer menu it is left to the router, for the menu's
-    /// own list, as before. True when the map took it (a pan, or Ctrl+wheel's zoom).
-    /// </summary>
-    internal bool TakesMapWheel(InputEvent.Scroll wheel)
-    {
-        if (IsDetailOpen || Wizard.IsOpen)
-        {
-            return false;
-        }
-        if (_layersOnShow)
-        {
-            MapLayers.Palette.NotePointer(wheel.X, wheel.Y);
-            if (MapLayers.Palette.IsEngaged)
-            {
-                return false;
-            }
-        }
-        return HandleMapScroll(wheel);
-    }
-
     private bool HandleMapScroll(InputEvent.Scroll scroll)
     {
         if (!MapShown || _mapBodySeen is null || _mapBody is not { } body || !body.Contains(scroll.X, scroll.Y) || CoveredAt?.Invoke(scroll.X, scroll.Y) == true)
