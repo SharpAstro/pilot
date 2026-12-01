@@ -554,6 +554,8 @@ while (!stop.IsCancellationRequested)
         bar.RoomUnits = NotificationsHost.TerminalRoom(columns);
         var dockedBar = bar.DockedNow && cardsOver && page != PilotPage.Notifications;
         chat.CellColumns = TerminalFrame.PageColumnsWithBar(columns, dockedBar);
+        // The page's width in design units: the columns less the strip's (unpinned) or the bar's (docked).
+        var pageWidth = chat.CellColumns * 8f;
         if (page == PilotPage.Designs)
         {
             // The page's own room, as the Chat page's: a docked bar takes its columns, and the design's chat and cell view are sized to what is left.
@@ -565,14 +567,14 @@ while (!stop.IsCancellationRequested)
             PilotPage.Sessions => sessions.Tree(pages.Sessions),
             PilotPage.Flights => flights.WithDesigns(designReads.Screen(pages.Sessions.Source, now, null)?.Rows).Tree(pages.Flights),
             PilotPage.Repos => repos.Tree(pages.Repos ?? new ReposScreen([], pages.Sessions.Source, now)),
-            PilotPage.PullRequests => pullRequests.Tree(pages.PullRequests ?? new PullRequestsScreen(null, pages.Sessions.Source, now), width),
+            PilotPage.PullRequests => pullRequests.Tree(pages.PullRequests ?? new PullRequestsScreen(null, pages.Sessions.Source, now), pageWidth),
             PilotPage.Jobs => jobs.Tree(pages.Jobs),
             PilotPage.Fleet => fleet.Tree(fleetWatch.Screen(nodeWhere, feed.Summary(now), CanCommand, held.Entries, now)),
             PilotPage.Ideas => chrome.Ideas.WithDesigns(designReads.Screen(pages.Sessions.Source, now, null)?.Rows).Tree(pages.Ideas ?? new IdeasScreen([], [], [], pages.Sessions.Source, now)),
             PilotPage.Spend => chrome.Spend.Tree(spendReads.Screen ?? new SpendScreen(chrome.Spend.Window, null, null, pages.Sessions.Source, now)),
             PilotPage.Designs => chrome.Designs.Tree(PilotChrome<DIR.Lib.RgbaImage>.WithIdeas(designReads.Screen(pages.Sessions.Source, now, chrome.Designs.OpenId) ?? DesignsScreen.Empty(pages.Sessions.Source, now), pages.Ideas)),
-            PilotPage.Notifications => chrome.NotificationsPage.Tree(pages.Sessions.Source, now, width),
-            PilotPage.Settings => settings.Tree(now, width),
+            PilotPage.Notifications => chrome.NotificationsPage.Tree(pages.Sessions.Source, now, pageWidth),
+            PilotPage.Settings => settings.Tree(now, pageWidth),
             _ => home.Tree(new HomeScreen(pages.Flights, pages.Sessions, pages.Jobs, pages.Cards, pages.Machines)),
         };
         var railTree = TerminalRail.Tree(page, glyphMode, pages.Jobs, pages.Ideas, now, input.Show, railMemory, columns, input.Chords(), chrome.Notifications.Bell);

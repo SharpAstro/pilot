@@ -12,14 +12,14 @@ using Xunit;
 namespace Pilot.Gui.Tests;
 
 /// <summary>
-/// The For you bar's five states (PIL1205) on the Ideas page, drawn on the CPU from sample data: collapsed with nothing new (neutral handle),
-/// collapsed with something new (accent), collapsed with a ringing card (amber), open over the page, and docked. pilot-gui at 1920x1080 and
-/// 2880x1814 (DPI 1.5), pilot-tui at 160x44. In each: no bell on the layer, no reserved column at the right edge, the handle's fill as the state
-/// says, and the text overlap check. The PNGs and the terminal's text go to PILOT_JOB_ARTIFACTS when a pilot run job gives one.
+/// The For you bar's states (PIL1205, #1421) on the Ideas page, drawn on the CPU from sample data: collapsed with nothing new (neutral strip),
+/// collapsed with something new (accent), collapsed with a ringing card (amber), open over the page, opened over it by hover, and docked.
+/// pilot-gui at 700x900 and 1920x1080 in the day and night palettes and 2880x1814 (DPI 1.5) in day, pilot-tui at 160x44. In each: no bell on the layer,
+/// the strip's column reserved at the right edge unless docked, the strip's edge as the state says, and the text overlap check. The PNGs and the terminal's text go to PILOT_JOB_ARTIFACTS when a pilot run job gives one.
 /// </summary>
 public sealed class NotificationsCaptureTests
 {
-    public enum Shot { Neutral, New, Ringing, Over, Docked }
+    public enum Shot { Neutral, New, Ringing, Over, Hover, Docked }
 
     private static CardRow Card(string id, CardBin bin, string title) => new()
     {
@@ -40,6 +40,12 @@ public sealed class NotificationsCaptureTests
     {
         chrome.Notifications.State = StateOf(shot);
         chrome.Notifications.Sync(CardsOf(shot).Open, _ => null, Live.At);
+        if (shot == Shot.Hover)
+        {
+            // Unpinned and collapsed, the pointer rests on the strip: the bar opens over the page once the open delay is up (leg bar-states' host API).
+            chrome.Notifications.PointerOver(true, Live.At);
+            chrome.Notifications.Advance(Live.At + NotificationsHost.HoverOpenDelay);
+        }
         if (shot == Shot.New)
         {
             chrome.Notifications.PostEvent(new PilotEvent(PilotEventKind.FlightLanded, "PIL1", "Landed", "PIL1 landed", NotificationSeverity.Info, null), null, Live.At);
@@ -97,29 +103,61 @@ public sealed class NotificationsCaptureTests
         Enumerable.Range(0, height).Select(y => chrome.NotificationsLayer.HitTest(width - 1f, y)).Any(h => h is NotificationHit { Part: NotificationPart.Bell }).ShouldBeFalse();
 
         var page = chrome.PageBounds!.Value;
-        (page.X + page.Width).ShouldBe(width - (shot == Shot.Docked && chrome.Notifications.DockedNow ? NotificationsHost.Style.BarWidth * dpi : 0f), 1.5f, "no column is reserved at the right edge but the docked bar's own (a window too narrow for it draws it over the page)");
-        chrome.ShowsCards.ShouldBe(shot is Shot.Over or Shot.Docked);
+        var docked = shot == Shot.Docked && chrome.Notifications.DockedNow;
+        (page.X + page.Width).ShouldBe(width - (docked ? NotificationsHost.Style.BarWidth : NotificationsHost.StripWidth) * dpi, 1.5f, "the strip's column is reserved at the right edge, or the docked bar's own (a window too narrow for it draws it over the page)");
+        chrome.Notifications.HoverOpened.ShouldBe(shot == Shot.Hover);
+        chrome.ShowsCards.ShouldBe(shot is Shot.Over or Shot.Hover or Shot.Docked);
 
         if (shot is Shot.Neutral or Shot.New or Shot.Ringing)
         {
             var handle = regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == NotificationsHost.HandleAction);
-            (handle.X + handle.Width).ShouldBe(width, 1.5f, "the handle is on the window's right edge");
+            (handle.X + handle.Width).ShouldBe(width, 1.5f, "the strip is on the window's right edge");
+            handle.Width.ShouldBe(NotificationsHost.StripWidth * dpi, 1.5f);
+            handle.Height.ShouldBe(page.Height, 1.5f, "the strip is the page area's full height");
             var tint = shot switch { Shot.New => HandleTints.New, Shot.Ringing => HandleTints.NeedsYou, _ => HandleTints.Neutral };
             chrome.Notifications.HandleTint.ShouldBe(tint);
-            var fill = NotificationsHost.HandleColors(Palette.Current, tint).Fill;
-            var x = (int)(handle.X + handle.Width / 2f);
-            var y = (int)(handle.Y + handle.Height * 0.15f);
+            var fill = NotificationsHost.HandleColors(Palette.Current, tint).Edge;
+            var x = (int)(handle.X + NotificationsHost.StripEdge * dpi / 2f);
+            var y = (int)(handle.Y + handle.Height * 0.5f);
             var i = (y * width + x) * 4;
             var px = renderer.Surface.Pixels;
-            Math.Abs(px[i] - fill.Red).ShouldBeLessThanOrEqualTo(6, $"the handle's red on {shot}");
-            Math.Abs(px[i + 1] - fill.Green).ShouldBeLessThanOrEqualTo(6, $"the handle's green on {shot}");
-            Math.Abs(px[i + 2] - fill.Blue).ShouldBeLessThanOrEqualTo(6, $"the handle's blue on {shot}");
+            Math.Abs(px[i] - fill.Red).ShouldBeLessThanOrEqualTo(6, $"the strip edge's red on {shot}");
+            Math.Abs(px[i + 1] - fill.Green).ShouldBeLessThanOrEqualTo(6, $"the strip edge's green on {shot}");
+            Math.Abs(px[i + 2] - fill.Blue).ShouldBeLessThanOrEqualTo(6, $"the strip edge's blue on {shot}");
         }
 
         var arranged = Layout.Engine.Arrange(chrome.Ideas.Tree(ideas), new Rect<float>(page.X, page.Y, page.Width, page.Height), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, dpi));
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty($"{shot} at {width}");
 
         File.WriteAllBytes(Path.Combine(ArtifactDir(), $"{Tag}-for-you-{shot.ToString().ToLowerInvariant()}-{(night ? "night" : "day")}-{width}x{height}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
+    }
+
+    /// <summary>
+    /// #1421: unpinned, the page is the window's width less the strip whether the bar is collapsed, opened by hover or held open, so a hover-opened
+    /// bar moves nothing under the pointer.
+    /// </summary>
+    [Theory]
+    [InlineData(700, 900)]
+    [InlineData(1920, 1080)]
+    public void TheHoverShotsPageIsTheNeutralShotsPage(int width, int height)
+    {
+        PageTime.Zone = TimeZoneInfo.Utc;
+        RectF32 PageOf(Shot shot)
+        {
+            using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
+            var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+            var data = PageData.For("sample");
+            var ideas = PageTextOverlapTests.IdeasFor("sample");
+            chrome.Show(PilotPage.Ideas);
+            Prepare(chrome, shot);
+            chrome.Render(data.Sessions, data.Flights, CardsOf(shot), data.Jobs, data.Fleet, data.Repos, new RectF32(0, 0, width, height), data.Machines, ideas);
+            chrome.Render(data.Sessions, data.Flights, CardsOf(shot), data.Jobs, data.Fleet, data.Repos, new RectF32(0, 0, width, height), data.Machines, ideas);
+            return chrome.PageBounds!.Value;
+        }
+        var neutral = PageOf(Shot.Neutral);
+        PageOf(Shot.Hover).ShouldBe(neutral, "the hover-opened bar leaves the page where it was");
+        PageOf(Shot.Over).ShouldBe(neutral, "so does the bar held open");
+        (neutral.X + neutral.Width).ShouldBe(width - NotificationsHost.StripWidth, 0.5f);
     }
 
     /// <summary>
@@ -189,6 +227,7 @@ public sealed class NotificationsCaptureTests
     [InlineData(Shot.New)]
     [InlineData(Shot.Ringing)]
     [InlineData(Shot.Over)]
+    [InlineData(Shot.Hover)]
     [InlineData(Shot.Docked)]
     public void TheIdeasPageInEachBarStateInTheTerminal(Shot shot)
     {
@@ -198,7 +237,7 @@ public sealed class NotificationsCaptureTests
         chrome.Show(PilotPage.Ideas);
         Prepare(chrome, shot);
         var cards = CardsOf(shot);
-        var open = StateOf(shot) != BarStates.Collapsed;
+        var open = chrome.Notifications.Open;
         var page = chrome.Ideas.Tree(PageTextOverlapTests.IdeasFor("sample"));
         var rail = TerminalRail.Tree(PilotPage.Ideas, GlyphMode.Emoji, null, null, Live.At, _ => { }, null, columns, null, chrome.Notifications.Bell);
         var arranged = TerminalFrame.Build(rail, page, open ? chrome.Cards.Tree(cards) : null, columns, rows, CellMeasureContext.PixelAuthored, null, (chrome.Notifications, PilotPage.Ideas));
@@ -209,11 +248,12 @@ public sealed class NotificationsCaptureTests
         Enumerable.Range(0, rows).Select(r => CellLayout.HitTest(arranged, columns - 1, r)).Any(h => h is NotificationHit { Part: NotificationPart.Bell }).ShouldBeFalse("no bell at the right edge");
         if (!open)
         {
-            Enumerable.Range(0, rows).Count(r => CellLayout.HitTest(arranged, columns - 1, r) is HitResult.ButtonHit { Action: NotificationsHost.HandleAction }).ShouldBeGreaterThan(0, "the handle (26 by 80 units, a few cells in the terminal) is on the right edge");
+            Enumerable.Range(0, rows).Count(r => CellLayout.HitTest(arranged, columns - 1, r) is HitResult.ButtonHit { Action: NotificationsHost.HandleAction }).ShouldBeGreaterThan(0, "the strip (16 units wide, two cells in the terminal) is on the right edge");
         }
         var pageRect = arranged.First(a => a.Node == page).Bounds;
         var barColumns = (int)Math.Ceiling(CardsView<RgbaImage>.Width / 8f);
-        (pageRect.X + pageRect.Width).ShouldBe(shot == Shot.Docked ? columns - barColumns : columns, "the page ends at the window's edge, or at the docked bar's");
+        (pageRect.X + pageRect.Width).ShouldBe(shot == Shot.Docked ? columns - barColumns : columns - TerminalFrame.StripColumns, "the page ends where the strip's column begins, or at the docked bar's");
+        (pageRect.X + pageRect.Width).ShouldBe(TerminalFrame.PageColumnsWithBar(columns, shot == Shot.Docked) + pageRect.X, "the page is the columns less the strip's or the bar's");
 
         var frame = TerminalWireframeSweepTests.Record(arranged, columns, rows);
         TerminalWireframeSweepTests.Findings(TerminalWireframeSweepTests.Check(frame)).Where(f => f.Rule.Contains("Overlap", StringComparison.OrdinalIgnoreCase)).ShouldBeEmpty();

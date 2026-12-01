@@ -11,8 +11,8 @@ using Xunit;
 namespace Pilot.Gui.Tests;
 
 /// <summary>
-/// The For you bar's edge handle (PIL1205): one tab on the window's right edge opens and collapses the bar, through the window's input
-/// path and the terminal's, tinted neutral, accent (something new) or amber (a card needs the person), the chevron readable on each.
+/// The For you bar's edge strip (#1421, from PIL1205's handle): a thin full-height column on the window's right edge opens the bar, through the
+/// window's input path and the terminal's, its edge tinted neutral, accent (something new) or amber (a card needs the person), the count readable on each.
 /// </summary>
 public sealed class NotificationsHandleTests
 {
@@ -50,8 +50,11 @@ public sealed class NotificationsHandleTests
     private static void PressInWindow(PilotChrome<RgbaImage> chrome)
     {
         var at = Handle(chrome);
-        var x = at.X + at.Width / 2f;
-        var y = at.Y + at.Height / 2f;
+        PressAt(chrome, at.X + at.Width / 2f, at.Y + at.Height / 2f);
+    }
+
+    private static void PressAt(PilotChrome<RgbaImage> chrome, float x, float y)
+    {
         var router = new InputRouter(chrome.Flights.Ui, new BackgroundTaskTracker(), () => { }) { Widgets = () => chrome.Widgets };
         chrome.HandleInput(new InputEvent.MouseDown(x, y)).ShouldBeFalse("a button's press is the router's, not a toast's");
         router.Handle(new InputEvent.MouseDown(x, y));
@@ -60,27 +63,30 @@ public sealed class NotificationsHandleTests
     }
 
     [Fact]
-    public void APressOnTheHandleOpensTheBarAndASecondCollapsesItThroughTheWindowsInputPath()
+    public void TheStripIsTheFullHeightOfThePageAtTheWindowsRightEdgeAndAPressOpensTheBarThroughTheWindowsInputPath()
     {
         var (chrome, renderer) = Draw(false, CardsScreen.Empty);
         using var _ = renderer;
         var at = Handle(chrome);
-        (at.X + at.Width).ShouldBe(Width, 1f, "the tab sits on the window's right edge");
-        (at.Y + at.Height / 2f).ShouldBe(Height / 2f, Height * 0.1f, "vertically centred in the page area");
-        at.Width.ShouldBe(NotificationsHost.HandleWidth, 1f);
-        at.Height.ShouldBe(NotificationsHost.HandleHeight, 1f);
+        var page = chrome.PageBounds!.Value;
+        (at.X + at.Width).ShouldBe(Width, 1f, "the strip sits on the window's right edge");
+        at.Width.ShouldBe(NotificationsHost.StripWidth, 1f);
+        at.Y.ShouldBe(page.Y, 1f, "from the top of the page area");
+        at.Height.ShouldBe(page.Height, 1f, "to its bottom: the strip is the page area's full height");
+        (page.X + page.Width).ShouldBe(at.X, 1f, "the page ends where the strip begins");
 
         chrome.Notifications.Open.ShouldBeFalse();
         PressInWindow(chrome);
         chrome.Notifications.Open.ShouldBeTrue();
-        chrome.Page.ShouldBe(PilotPage.Jobs, "the handle toggles the bar and does not open the page");
-        Handle(chrome).X.ShouldBeLessThan(Width - NotificationsHost.HandleWidth - 100f, "open, the tab moves to the bar's left edge");
-        PressInWindow(chrome);
-        chrome.Notifications.Open.ShouldBeFalse();
+        chrome.Page.ShouldBe(PilotPage.Jobs, "the strip toggles the bar and does not open the page");
+        var over = chrome.PageBounds!.Value;
+        (over.X + over.Width).ShouldBe(page.X + page.Width, 1f, "open over the page, the page does not move");
+        PressAt(chrome, page.X + 40f, page.Y + page.Height / 2f);
+        chrome.Notifications.Open.ShouldBeFalse("a press outside the open bar collapses it");
     }
 
     [Fact]
-    public void TheHandleIsAShortTabAndTheRailIsTheSameOpenAndCollapsed()
+    public void TheStripIsOneColumnTheRailIsTheSameOpenAndCollapsedAndNoStripStandsWhileDocked()
     {
         var (open, openRenderer) = Draw(true, CardsScreen.Empty);
         using var _ = openRenderer;
@@ -91,31 +97,40 @@ public sealed class NotificationsHandleTests
         open.Rail.CollectPaintedRegions(a);
         shut.Rail.CollectPaintedRegions(b);
         a.Count.ShouldBe(b.Count, "the rail is the same open and collapsed");
-        var tab = Handle(shut);
-        tab.Height.ShouldBeLessThan(Height / 8f, "only a short stretch of the right edge, so the page's scroll track stays pressable above and below");
+        Handle(shut).Height.ShouldBeGreaterThan(Height * 0.8f, "the strip runs the page's height");
+
+        var docked = new RgbaImageRenderer(Width, Height);
+        using var ___ = docked;
+        var chrome = new PilotChrome<RgbaImage>(docked, new SessionsView<RgbaImage>(docked)) { FontPath = SessionsCapture.FontPath };
+        chrome.Notifications.State = BarStates.Docked;
+        chrome.Show(PilotPage.Jobs);
+        Render(chrome, CardsScreen.From([Card("d", CardBin.ForYou)]));
+        var regions = new List<ClickableRegion>();
+        chrome.NotificationsLayer.CollectPaintedRegions(regions);
+        regions.Any(r => r.Result is HitResult.ButtonHit { Action: NotificationsHost.HandleAction }).ShouldBeFalse("no strip while docked");
+        var page = chrome.PageBounds!.Value;
+        (page.X + page.Width).ShouldBe(Width - NotificationsHost.Style.BarWidth, 1.5f, "docked, the page is the room less the bar");
     }
 
     [Fact]
-    public void TheHandleIsNeutralTheAccentOrAmberAndTheChevronReadsOnEach()
+    public void TheStripsEdgeIsNeutralTheAccentOrAmberAndTheCountReadsOnEach()
     {
         var p = Palette.Current;
-        NotificationsHost.HandleColors(p, HandleTints.Neutral).Fill.ShouldBe(p.HeaderBg);
-        NotificationsHost.HandleColors(p, HandleTints.New).Fill.ShouldBe(p.RailAccent);
-        NotificationsHost.HandleColors(p, HandleTints.NeedsYou).Fill.ShouldBe(p.Held);
+        NotificationsHost.HandleColors(p, HandleTints.Neutral).Edge.ShouldBe(p.RailSeparator);
+        NotificationsHost.HandleColors(p, HandleTints.New).Edge.ShouldBe(p.RailAccent);
+        NotificationsHost.HandleColors(p, HandleTints.NeedsYou).Edge.ShouldBe(p.Held);
         foreach (var (name, palette) in new[] { ("day", p), ("night", Palette.Night) })
         {
-            var drawn = new List<(HandleTints Tint, RGBAColor32 Fill, RGBAColor32? Ring)>();
+            var edges = new List<(HandleTints Tint, RGBAColor32 Edge)>();
             foreach (var tint in Enum.GetValues<HandleTints>())
             {
-                var (fill, chevron, ring) = NotificationsHost.HandleColors(palette, tint);
-                Contrast.Ratio(chevron, fill).ShouldBeGreaterThanOrEqualTo(4.5, $"the chevron on the {tint} handle, {name} palette");
-                drawn.Add((tint, fill, ring));
+                var (edge, ink) = NotificationsHost.HandleColors(palette, tint);
+                Contrast.Ratio(ink, palette.HeaderBg).ShouldBeGreaterThanOrEqualTo(4.5, $"the count on the strip's ground ({tint}), {name} palette");
+                edges.Add((tint, edge));
             }
-            // The three states draw three different tabs (fill or ring), on every palette: a tint that looks like another tells nothing.
-            drawn.Select(d => (d.Fill, d.Ring)).Distinct().Count().ShouldBe(3,
-                $"the {name} palette draws {string.Join(", ", drawn.Select(d => $"{d.Tint}: fill {d.Fill} ring {d.Ring?.ToString() ?? "none"}"))}");
-            // The neutral handle is the palette's dark header, never the loudest block on screen.
-            NotificationsHost.HandleColors(palette, HandleTints.Neutral).Fill.ShouldBe(palette.HeaderBg, $"the neutral handle stays dark, {name} palette");
+            // The three states draw three different edges on every palette: a tint that looks like another tells nothing.
+            edges.Select(e => e.Edge).Distinct().Count().ShouldBe(3,
+                $"the {name} palette draws {string.Join(", ", edges.Select(e => $"{e.Tint}: {e.Edge}"))}");
         }
 
         var host = new NotificationsHost { Open = false };
@@ -167,7 +182,7 @@ public sealed class NotificationsHandleTests
     }
 
     [Fact]
-    public void APressOnTheHandleOpensAndCollapsesTheBarThroughTheTerminalsInputPath()
+    public void APressOnTheStripOpensAndCollapsesTheBarThroughTheTerminalsInputPath()
     {
         const int columns = 160, rows = 44;
         using var vessel = new RgbaImageRenderer(1, 1);
@@ -205,7 +220,7 @@ public sealed class NotificationsHandleTests
                     }
                 }
             }
-            throw new Xunit.Sdk.XunitException("no handle cell in the terminal frame");
+            throw new Xunit.Sdk.XunitException("no strip cell in the terminal frame");
         }
 
         void Click()
@@ -217,7 +232,7 @@ public sealed class NotificationsHandleTests
         }
 
         var first = Find(Frame());
-        first.Column.ShouldBeGreaterThanOrEqualTo(columns - 4, "a few cells at the right edge");
+        first.Column.ShouldBeGreaterThanOrEqualTo(columns - TerminalFrame.StripColumns, "the strip is the two cells at the right edge");
         Click();
         chrome.Notifications.Open.ShouldBeTrue();
         var again = Find(Frame());

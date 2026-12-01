@@ -305,7 +305,7 @@ public sealed class NotificationsDockTests
         const int columns = 160, rows = 44;
         var barColumns = (int)Math.Ceiling(CardsView<RgbaImage>.Width / 8f);
         TerminalFrame.PageColumnsWithBar(columns, true).ShouldBe(columns - barColumns);
-        TerminalFrame.PageColumnsWithBar(columns, false).ShouldBe(columns);
+        TerminalFrame.PageColumnsWithBar(columns, false).ShouldBe(columns - (int)Math.Ceiling(NotificationsHost.StripWidth / 8f), "unpinned, the strip's column is reserved");
 
         int PageWidth(BarStates state)
         {
@@ -315,6 +315,8 @@ public sealed class NotificationsDockTests
             return arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Fill { Key: "page" } }).Bounds.Width;
         }
 
-        PageWidth(BarStates.Docked).ShouldBe(PageWidth(BarStates.Over) - barColumns, "docked, the page is arranged in the columns the bar leaves");
+        PageWidth(BarStates.Over).ShouldBe(TerminalFrame.PageColumnsWithBar(columns), "open over the page, the page is the columns less the strip's");
+        PageWidth(BarStates.Over).ShouldBe(PageWidth(BarStates.Collapsed), "the same collapsed and open over the page");
+        PageWidth(BarStates.Docked).ShouldBe(TerminalFrame.PageColumnsWithBar(columns, true), "docked, the page is arranged in the columns the bar leaves");
     }
 }

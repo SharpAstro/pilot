@@ -208,9 +208,8 @@ public static class TerminalWireframeSweepTests
     }
 
     /// <summary>
-    /// The collapsed bar's edge handle (PIL1205) floats over the page's right edge and takes no room: what the page painted under it is covered
-    /// by design (as under the open bar), and the handle's own tab is one chevron on a filled column, so its EmptyRows is the design. Its place
-    /// and tint are judged by NotificationsCaptureTests and NotificationsHandleTests.
+    /// The edge strip (#1421) has its own two columns beside the page and covers none of it, so no rule hides what is under it. Its own tab is a
+    /// count on a filled column, so its EmptyRows is the design. Its place and tint are judged by NotificationsCaptureTests and NotificationsHandleTests.
     /// </summary>
     internal static CellWireframeResult Check(CellWireframeFrame frame)
     {
@@ -219,8 +218,7 @@ public static class TerminalWireframeSweepTests
         {
             Pixel = new WireframeOptions
             {
-                IgnoreRegion = r => r.Result is HitResult.ButtonHit { Action: Pilot.Ui.NotificationsHost.HandleAction } || handles.Any(h => r.Order < h.Order && Covers(h.Visible, r.Visible)),
-                IgnoreText = t => handles.Any(h => t.Order < h.Order && Covers(h.Visible, t.Visible)),
+                IgnoreRegion = r => r.Result is HitResult.ButtonHit { Action: Pilot.Ui.NotificationsHost.HandleAction },
             },
         };
         var result = CellWireframe.CheckCells(frame, options);
@@ -230,8 +228,6 @@ public static class TerminalWireframeSweepTests
         };
     }
 
-    private static bool Covers(RectF32 a, RectF32 b) =>
-        a.X < b.X + b.Width && b.X < a.X + a.Width && a.Y < b.Y + b.Height && b.Y < a.Y + a.Height;
 
     /// <summary>A finding as the baseline lists it: the rule and the message it carries.</summary>
     internal static IEnumerable<(string Rule, string What)> Findings(CellWireframeResult result) =>
