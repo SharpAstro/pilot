@@ -26,7 +26,7 @@ public sealed class TerminalCardLinksTests : IAsyncLifetime
 
     private static CardRow Card(string id) => new()
     {
-        Id = id, Bin = CardBin.ForYou, Kind = "test", Subject = "node", Title = "Look at me", State = CardState.Open, RungAt = DateTimeOffset.UnixEpoch, Choices = [],
+        Id = id, Bin = CardBin.ForYou, Kind = "test", Subject = "node", Title = "Look at me", State = CardState.Open, At = DateTimeOffset.UnixEpoch, Choices = [],
     };
 
     private static SnapshotEvent Snapshot(CardRow[] cards, FlightRow[]? flights = null) => new()

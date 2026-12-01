@@ -23,7 +23,7 @@ public static partial class PilotCommand
     /// <param name="commandTimeout">How long a command waits for the node's answer before it says so and exits 4; null is <see cref="DefaultCommandTimeout"/>.</param>
     /// <param name="nodeWait">How long a command waits for a node that refuses the connect (it is restarting) before it fails with exit 3; null is <see cref="NodeWait.DefaultBudget"/>, longer while the node's run record shows a restart. Zero does not wait.</param>
     public static Task<int> RunAsync(string[] args, string cwd, TextWriter output, TextWriter error, CancellationToken cancellationToken, string who = "cli", bool console = false, bool? agent = null, string? sessionId = null, RichOutput? rich = null, string? requestId = null, TimeSpan? commandTimeout = null, TimeSpan? nodeWait = null, bool terminalLinks = false) =>
-        InvokeAsync(args, cwd, output, error, who, bySession: who == "cli", console, cancellationToken, agent, sessionId, rich,
+        InvokeCoreAsync(args, cwd, output, error, who, bySession: who == "cli", console, cancellationToken, agent, sessionId, rich,
             requestId ?? (who == "cli" && Environment.GetEnvironmentVariable(RequestIdVariable) is { Length: > 0 } given ? given : null), commandTimeout, nodeWait: nodeWait, terminalLinks: terminalLinks);
 
     /// <summary>The environment variable a caller retrying a command sets to the id of the attempt that timed out.</summary>
@@ -63,7 +63,11 @@ public static partial class PilotCommand
     /// <param name="agent">Whether the commands are a Claude session's, where the host knows; null reads it from the environment (<see cref="IsAgent(bool, bool?)"/>).</param>
     /// <param name="sessionId">The Claude session running the commands, where the caller knows; null reads <c>CLAUDE_CODE_SESSION_ID</c> from the environment.</param>
     /// <param name="waiting">Where the node wait's "waiting for it" line goes; null writes it to <paramref name="error"/>. The MCP server keeps it apart from the command's own stderr.</param>
-    internal static async Task<int> InvokeAsync(string[] args, string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool console, CancellationToken cancellationToken, bool? agent = null, string? sessionId = null, RichOutput? rich = null, string? requestId = null, TimeSpan? commandTimeout = null, PictureSink? pictures = null, TimeSpan? nodeWait = null, TimeProvider? nodeClock = null, NodeWaitSink? waiting = null, bool terminalLinks = false)
+    internal static Task<int> InvokeAsync(string[] args, string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool console, CancellationToken cancellationToken, bool? agent = null, string? sessionId = null, RichOutput? rich = null, string? requestId = null, TimeSpan? commandTimeout = null, PictureSink? pictures = null, TimeSpan? nodeWait = null, TimeProvider? nodeClock = null, NodeWaitSink? waiting = null) =>
+        InvokeCoreAsync(args, cwd, output, error, who, bySession, console, cancellationToken, agent, sessionId, rich, requestId, commandTimeout, pictures, nodeWait, nodeClock, waiting);
+
+    // InvokeAsync with the host's terminalLinks too, which the MCP server's ToolInvoker (a fixed delegate shape) does not carry.
+    internal static async Task<int> InvokeCoreAsync(string[] args, string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool console, CancellationToken cancellationToken, bool? agent = null, string? sessionId = null, RichOutput? rich = null, string? requestId = null, TimeSpan? commandTimeout = null, PictureSink? pictures = null, TimeSpan? nodeWait = null, TimeProvider? nodeClock = null, NodeWaitSink? waiting = null, bool terminalLinks = false)
     {
         var root = Build(cwd, output, error, who, bySession, console, agent, sessionId, rich, requestId, commandTimeout, pictures, nodeWait, nodeClock, waiting, terminalLinks);
         var parsed = root.Parse(args);
