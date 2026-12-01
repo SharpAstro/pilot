@@ -402,6 +402,11 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         var captured = CaptureWatchers(row);
         try
         {
+            // The process just before the stop, kept for a resume that follows soon: the row ends and the listing drops the pid while that process still exits.
+            if (WaitGone is not null && !(Streams?.Invoke() is { } own && own.Handles(row)) && await tracker.PidNowAsync(row, cancellationToken) is { } before)
+            {
+                RememberStoppedPid(row.Id, before);
+            }
             if (Streams?.Invoke() is { } streams && streams.Handles(row))
             {
                 // The node's own process: ended directly, not by claude stop, which knows no such job. The ledger first, as below: the row the
@@ -681,7 +686,16 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
                     {
                         // The job is in a turn (#1555) or its old process outlived the stop (#1206): a resume would cut the turn or run a second
                         // copy beside it, so the words go to the one running.
-                        var liveRoute = await delivery.RelayAsync(new RelayRequest(row.Name, row.Kind, text, ClaudeCliDelivery.RelayFrom(command.Who), ReplyTo(rows, row, command.Who), row.SessionId, DirectOnly: true), cancellationToken);
+                        string liveRoute;
+                        try
+                        {
+                            liveRoute = await delivery.RelayAsync(new RelayRequest(row.Name, row.Kind, text, ClaudeCliDelivery.RelayFrom(command.Who), ReplyTo(rows, row, command.Who), row.SessionId, DirectOnly: true), cancellationToken);
+                        }
+                        catch (SessionDeliveryException ex)
+                        {
+                            // Stopped and still exiting, so no live endpoint takes the words: say so, rather than a bare relay error that hides why the session sits stopped.
+                            throw new SessionDeliveryException($"{row.Name} was not resumed (a turn in progress, or a stopped process still exiting after {GoneWait.TotalSeconds:0} s) and has no live endpoint for the words ({ex.Message}). Say it again: if a stopped process was still exiting, it resumes once that process is gone; if a turn was in progress, once the turn ends.");
+                        }
                         parts.Deliver = step.Elapsed;
                         Remember(deliveredKey, SayWays.Relayed, null, liveRoute, command, text, began);
                         return (SayWays.Relayed, null, liveRoute, false);
@@ -816,6 +830,32 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         rows.Where(r => r.Id != row.Id && r.Name == row.Name && r.State is SessionState.Working or SessionState.Waiting or SessionState.Idle).ToList();
 
     private static bool HasLiveNamesakes(SessionRow row, SessionRow[] rows) => LiveNamesakes(row, rows).Count > 0;
+
+    /// <summary>
+    /// The process a stop of this node's left (or a refused wait gave up on), per session id, with when it was noted on <see cref="Clock"/>:
+    /// the next resume of that session waits for it, though the listing no longer shows its pid.
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Pid, DateTimeOffset At)> _stoppedPids = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// How long the pid of a process this node stopped is remembered for a resume: the wait for it plus a margin. Past that the process is
+    /// long gone and the pid may belong to an unrelated one, which a wait would take for the session's.
+    /// </summary>
+    private TimeSpan StoppedPidMemory => GoneWait + TimeSpan.FromSeconds(30);
+
+    private void RememberStoppedPid(string id, int pid)
+    {
+        var now = Clock.GetUtcNow();
+        // Pruned on write, so an ended session's entry does not outlive its memory for the node's life.
+        foreach (var (key, value) in _stoppedPids)
+        {
+            if (now - value.At >= StoppedPidMemory)
+            {
+                _stoppedPids.TryRemove(new KeyValuePair<string, (int Pid, DateTimeOffset At)>(key, value));
+            }
+        }
+        _stoppedPids[id] = (pid, now);
+    }
 
     /// <summary>How long a stopped session's process is given to end before a resume is refused (#1206); a test shortens it.</summary>
     public TimeSpan GoneWait { get; init; } = TimeSpan.FromSeconds(10);
@@ -963,19 +1003,49 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         var cancellationToken = CancellationToken.None;
         using (tracker.BeginResume(row))
         {
-            if (row.State == SessionState.Idle)
+            int? stoppedPid = null;
+            int? rememberedPid = null;
+            // A stop this node made a moment ago (a session end, which leaves the row ended), or a wait a refused say gave up on, left a
+            // process that may still be exiting. Taken for an idle row too: its listing no longer shows a pid once the stop has dropped it.
+            if (_stoppedPids.TryRemove(row.Id, out var earlier) && Clock.GetUtcNow() - earlier.At < StoppedPidMemory)
             {
+                rememberedPid = earlier.Pid;
+            }
+            if (row.State != SessionState.Idle)
+            {
+                stoppedPid = rememberedPid;
+            }
+            else
+            {
+                // The process the session has just before its stop: claude stop returns, and the listing drops the pid, while that process
+                // is still exiting. A resume in that gap finds the session "already running in the background" and starts a copy on the
+                // person's defaults (--model opus, no name, no MCP config): 29 of 496 resumes on DE1 from 2026-11-30 to 12-01, among them
+                // #1563's fixer 3ae0b115, woken as 541a1a11 on Opus at xhigh. So the resume waits for this process too.
+                stoppedPid = WaitGone is null ? null : await tracker.PidNowAsync(row, cancellationToken);
                 var captured = CaptureWatchers(row);
                 await delivery.StopAsync(row.SessionId, cancellationToken);
                 await EndWatchersAsync(row, captured);
             }
-            // The pid is read from a listing taken after the stop, not the last poll's: that one may have ended and been reused,
-            // and a wait on it would take another process for the session. Only a background row reaches here (Choose resumes no other kind).
-            if (WaitGone is { } waitGone && await tracker.PidNowAsync(row, cancellationToken) is { } oldPid && !await waitGone(oldPid, GoneWait, cancellationToken))
+            // The pids are read from listings taken now, just before and after the stop, not the last poll's: that one may have ended and been
+            // reused, and a wait on it would take another process for the session. Only a background row reaches here (Choose resumes no other kind).
+            if (WaitGone is { } waitGone)
             {
-                await log.WriteLineAsync($"{row.Name} ({row.Id}): process {oldPid} still runs after its stop; not resumed, the words go to it");
-                await log.FlushAsync(CancellationToken.None);
-                return null;
+                var nowPid = await tracker.PidNowAsync(row, cancellationToken);
+                foreach (var pid in new[] { nowPid, stoppedPid, rememberedPid }.OfType<int>().Distinct())
+                {
+                    var exitClock = Stopwatch.StartNew();
+                    var exited = await waitGone(pid, GoneWait, cancellationToken);
+                    // The stop-to-exit time is logged (kind "stop-exit", outside the status rows) so GoneWait can be judged from real numbers.
+                    Timings?.Record("stop-exit", exitClock.Elapsed, $"target={row.Id} pid={pid} exited={exited}");
+                    if (!exited)
+                    {
+                        // Kept, so the say the refusal asks for waits on this process again even when the listing has dropped its pid.
+                        RememberStoppedPid(row.Id, pid);
+                        await log.WriteLineAsync($"{row.Name} ({row.Id}): process {pid} still runs after its stop; not resumed, the words go to it");
+                        await log.FlushAsync(CancellationToken.None);
+                        return null;
+                    }
+                }
             }
             var listedName = tracker.ListedName(row);
             // The options the node started the session with: by its ids (a compaction's continuation keeps the row's id and
