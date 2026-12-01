@@ -91,6 +91,9 @@ public sealed class LeftStoppedResumeTests : IDisposable
         var dropped = new List<string>();
         tracker.DropJobs = (owners, why) => dropped.Add(why);
         _dropped = dropped;
+        // A row only exists once it has been listed live (a restarted node restores it from its journal), so it is seen live first.
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "pil5-worker", "working", pid: 4343, status: "busy", cwd: Cwd));
+        await tracker.PollAsync(Ct);
         _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "pil5-worker", "stopped", cwd: Cwd));
         await tracker.PollAsync(Ct);
         await tracker.PollAsync(Ct);
