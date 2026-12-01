@@ -70,8 +70,19 @@ public sealed class AdmissionFlightReviewTests : ReviewTestsBase
         (await Run(Verbs.PlanLeg, Verbs.FlightTarget(older.Code), "controller", "name=two", "goal=Then this", "done-when=It is done", "item=The step")).Ok.ShouldBeTrue();
         var younger = await NewFlight("2", "parser");
         await Fly(younger, "parser");
+        // The last leg's end started TIA2's reviewer by itself: its review is taken back, so the repo is free for TIA1's leg and the review is asked afresh below.
+        await Started(_legs, younger.Code);
+        _state.UpdateFlight(younger.Code, f => f with { Review = null });
         (await Run(Verbs.StartLeg, Verbs.LegTarget(older.Code, "one"), "controller")).Error.ShouldBeNull();
         await Started(_legs, older.Code);
+        var first = _state.Legs(older.Code).Single(l => l.Name == "one");
+        first.State.ShouldBe(LegState.Flying, $"queued: {first.Queued}");
+        // A flight holds its repo only while a step of it runs (#1521): TIA1's flying leg is one, through its worker's listed row.
+        _state.PutSession(new SessionRow
+        {
+            Id = "aaaa0001", SessionId = "aaaa0001-0000-4000-8000-000000000000", Name = "du1-tia1-one", Kind = SessionKind.Background, Cwd = "/r", Role = SessionRole.Worker,
+            Flight = "TIA1", Leg = "one", ContextTokens = 0, ContextWindow = 200_000, State = SessionState.Working, SpendWeighted = 0, StartedAt = DateTimeOffset.UtcNow,
+        });
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(younger.Code), "controller")).Error.ShouldBeNull();
         F(younger.Code).Review.ShouldBeNull();
         F(younger.Code).Queued.ShouldNotBeNull().ShouldContain("TIA1 holds it");
