@@ -135,4 +135,21 @@ public sealed class DuplicatePlannerTests : LegCommanderTestsBase
         _recording.Stops.ShouldBeEmpty();
         _state.Cards().Where(c => c.Kind == LegCommander.DuplicatePlannerEnded).ShouldBeEmpty();
     }
+
+    [Fact]
+    public async Task APlannerStoppedByStopPlannerIsEndedSoItIsNotTakenForADuplicateOfItsReplacement()
+    {
+        await PlannedFlightAsync();
+        Row("job00001", SessionState.Idle, 10);
+
+        await _mine.StopPlannerAsync("TIA1", Ct);
+        var stopsAfterStop = _recording.Stops.Count;
+
+        // The stopped planner's row still reads Idle (the session ledger lags); its replacement starts beside it.
+        Row("repl0001", SessionState.Idle, 1);
+        await _mine.AdvanceAllAsync(Ct);
+
+        _recording.Stops.Count.ShouldBe(stopsAfterStop);
+        _state.Cards().Where(c => c.Kind == LegCommander.DuplicatePlannerEnded).ShouldBeEmpty();
+    }
 }
