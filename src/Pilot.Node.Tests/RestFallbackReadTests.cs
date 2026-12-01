@@ -156,6 +156,59 @@ public sealed class RestFallbackReadTests
         script.Calls.ShouldContain(c => c.Count == 2 && c[1] == $"repos/{{owner}}/{{repo}}/commits/{Head}/status?per_page=100");
     }
 
+    /// <summary>
+    /// #885: gh lists the latest run of each name, and DIR.Lib's label events skipped its build on a head whose build had failed, so gh read
+    /// the PR green. A green answer with a skip in it is confirmed over REST, which reads every run, once while gh's answer stays the same.
+    /// </summary>
+    [Fact]
+    public async Task AGreenAnswerWithASkipIsConfirmedOnceOverRestWhereAnEarlierFailedRunIsSeen()
+    {
+        const string skippedBuild = """[{"bucket":"pass","name":"gate","link":"https://github.com/o/r/actions/runs/9/job/1"},{"bucket":"skipping","name":"build","link":"https://github.com/o/r/actions/runs/9/job/2"}]""";
+        const string runs = """{"total_count":3,"check_runs":[{"id":1,"name":"gate","status":"completed","conclusion":"success","html_url":"https://github.com/o/r/actions/runs/9/job/1"},{"id":2,"name":"build","status":"completed","conclusion":"skipped","html_url":"https://github.com/o/r/actions/runs/9/job/2"},{"id":3,"name":"build","status":"completed","conclusion":"failure","html_url":"https://github.com/o/r/actions/runs/4/job/3"}]}""";
+        var rest = new Script(runs: "green", status: "green").Gh;
+        var calls = new List<IReadOnlyList<string>>();
+        var gh = new GhCli
+        {
+            Runner = async (args, cwd, token) =>
+            {
+                calls.Add(args);
+                return args is ["pr", "checks", ..] ? (0, skippedBuild, "")
+                    : args is ["api", var path, ..] && path.Contains("/check-runs", StringComparison.Ordinal) ? (0, runs, "")
+                    : args is ["api", var statusPath, ..] && statusPath.Contains("/status", StringComparison.Ordinal) ? (0, """{"total_count":0,"statuses":[]}""", "")
+                    : await rest.Runner!(args, cwd, token);
+            },
+            Delay = (_, _) => Task.CompletedTask,
+        };
+
+        var summary = (await gh.ChecksSummaryAsync("repo", 1496, CancellationToken.None)).ShouldNotBeNull();
+        summary.Status.ShouldBe(ChoiceStatus.Failing);
+        summary.FailedName.ShouldBe("build");
+        summary.FailedLink.ShouldBe("https://github.com/o/r/actions/runs/4/job/3");
+
+        // The same answer from gh again: REST is not asked a second time.
+        var restReads = calls.Count(c => c is ["api", var path, ..] && path.Contains("/check-runs", StringComparison.Ordinal));
+        (await gh.ChecksSummaryAsync("repo", 1496, CancellationToken.None)).ShouldNotBeNull().Status.ShouldBe(ChoiceStatus.Failing);
+        calls.Count(c => c is ["api", var path, ..] && path.Contains("/check-runs", StringComparison.Ordinal)).ShouldBe(restReads);
+    }
+
+    [Fact]
+    public async Task AGreenAnswerWithNoSkipIsNeverReadOverRest()
+    {
+        var calls = new List<IReadOnlyList<string>>();
+        var gh = new GhCli
+        {
+            Runner = (args, _, _) =>
+            {
+                calls.Add(args);
+                return Task.FromResult((0, """[{"bucket":"pass","name":"build","link":"https://github.com/o/r/actions/runs/9/job/2"}]""", ""));
+            },
+            Delay = (_, _) => Task.CompletedTask,
+        };
+
+        (await gh.ChecksSummaryAsync("repo", 1496, CancellationToken.None)).ShouldNotBeNull().Status.ShouldBe(ChoiceStatus.Passing);
+        calls.ShouldHaveSingleItem();
+    }
+
     [Fact]
     public async Task AGreenHeadReadsPassingAndARunNotCompletedReadsPending()
     {
