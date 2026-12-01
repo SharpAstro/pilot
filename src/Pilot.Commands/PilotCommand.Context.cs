@@ -16,6 +16,7 @@ public static partial class PilotCommand
     {
         private readonly string cwd;
         private readonly TextWriter output;
+        private readonly TextWriter replyOutput;
         private readonly TextWriter error;
         private readonly string who;
         private readonly bool bySession;
@@ -41,7 +42,7 @@ public static partial class PilotCommand
         // The flight's code: the flight commands and the leg commands add this one argument to each of theirs.
         private readonly Argument<string> code = new("code") { Description = "The flight's code, as TIA1611" };
 
-        public BuildContext(string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool? agent, string? sessionId, RichOutput? rich, string? requestId, TimeSpan? commandTimeout, PictureSink? pictures = null, TimeSpan? nodeWait = null, TimeProvider? nodeClock = null, NodeWaitSink? waiting = null)
+        public BuildContext(string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool? agent, string? sessionId, RichOutput? rich, string? requestId, TimeSpan? commandTimeout, PictureSink? pictures = null, TimeSpan? nodeWait = null, TimeProvider? nodeClock = null, NodeWaitSink? waiting = null, bool terminalLinks = false)
         {
             this.pictures = pictures;
             this.nodeWait = new NodeWait(nodeWait ?? NodeWait.DefaultBudget, time: nodeClock);
@@ -49,6 +50,8 @@ public static partial class PilotCommand
             waitingSaid = waiting is null ? line => error.WriteLineAsync(line) : line => waiting(line);
             this.cwd = cwd;
             this.output = output;
+            // Where the node's reply lines go: card ids in them are OSC 8 links when the host says its terminal takes them, else the output itself.
+            replyOutput = terminalLinks ? new CardLinkWriter(output) : output;
             this.error = error;
             this.who = who;
             this.bySession = bySession;
@@ -121,7 +124,7 @@ public static partial class PilotCommand
         // Who a command is from: the Claude session running this host when it may be one, else the host; a leg's worker
         // or a flight's reviewer when the plane says so, as they are named already.
         Task<int> Send(NodeClient client, string verb, string target, string[] args, string sender, CancellationToken ct, string? why = null, string? attachment = null, TimeSpan? deadline = null) =>
-            SendAsync(client, hereSocket, verb, target, args, sender, bySession && sender == who, byAgent, why, cwd, sessionId, output, requestId, deadline ?? this.deadline, ct, attachment);
+            SendAsync(client, hereSocket, verb, target, args, sender, bySession && sender == who, byAgent, why, cwd, sessionId, replyOutput, requestId, deadline ?? this.deadline, ct, attachment);
 
         // A dry run that runs to the end can take minutes on a large cache (PIL1114), so node maintenance waits longer than the default; a longer
         // deadline given to the whole CLI (commandTimeout) still wins.
@@ -142,22 +145,25 @@ public static partial class PilotCommand
         // What --output-format asks for: plain text, the Markdown source, or (auto and rich) the Markdown rendered by the
         // host's RichOutput, which says false when auto settles on plain. A host with none has no terminal: auto is plain
         // there and rich the source.
-        async Task WriteAsync(string? format, Func<string> plain, Func<string> markdown)
+        Task WriteAsync(string? format, Func<string> plain, Func<string> markdown) => WriteAsync(format, plain, _ => markdown());
+
+        // The same, where the Markdown builder is told whether the terminal renders links (rich output only: markdown and plain keep the bare text).
+        async Task WriteAsync(string? format, Func<string> plain, Func<bool, string> markdown)
         {
             switch (format)
             {
                 case "markdown" or "md":
-                    await output.WriteAsync(markdown());
+                    await output.WriteAsync(markdown(false));
                     return;
                 case "auto" or null when rich is null:
                 case "plain" or "text":
                     await output.WriteAsync(plain());
                     return;
                 case "rich" when rich is null:
-                    await output.WriteAsync(markdown());
+                    await output.WriteAsync(markdown(false));
                     return;
             }
-            if (!await rich!(format ?? "auto", markdown(), output, error))
+            if (!await rich!(format ?? "auto", markdown(true), output, error))
             {
                 await output.WriteAsync(plain());
             }

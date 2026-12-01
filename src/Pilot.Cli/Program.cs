@@ -3,7 +3,11 @@ using Pilot.Cli;
 using Pilot.Commands;
 
 // pilot v2's command line: what the controller, the watchtower, workers and scripts use against the node.
-return await PilotCommand.RunAsync(args, Environment.CurrentDirectory, System.Console.Out, System.Console.Error, CancellationToken.None, console: true, rich: RenderAsync);
+return await PilotCommand.RunAsync(args, Environment.CurrentDirectory, System.Console.Out, System.Console.Error, CancellationToken.None, console: true, rich: RenderAsync, terminalLinks: TerminalTakesLinks());
+
+// Whether the node's reply lines may carry card links (OSC 8), decided once as MarkdownOutput's auto does for rich: standard
+// output is a terminal (not redirected) and NO_COLOR is not set.
+static bool TerminalTakesLinks() => !System.Console.IsOutputRedirected && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR"));
 
 // --output-format auto or rich: Markdown rendered as mdcat renders it, when the terminal can show it. Auto asks the terminal
 // only when standard output is one, so a pipe, a script or an agent reads plain text without waiting on a probe.

@@ -12,7 +12,7 @@ internal static class StatusMarkdown
 {
     private static readonly string[] ImageExtensions = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"];
 
-    internal static string Build(SnapshotEvent snapshot, bool maintenance = false, bool? autopilot = null, bool all = false, IReadOnlyDictionary<string, string>? copies = null, IReadOnlyCollection<SendTimingRow>? sendTimings = null, IReadOnlyCollection<CommandTimingRow>? commandTimings = null, NodeHeapRow? heap = null, string? reboot = null, string? thisNode = null, string? code = null, DateTimeOffset? now = null, TimeZoneInfo? zone = null, string? ghCalls = null)
+    internal static string Build(SnapshotEvent snapshot, bool maintenance = false, bool? autopilot = null, bool all = false, IReadOnlyDictionary<string, string>? copies = null, IReadOnlyCollection<SendTimingRow>? sendTimings = null, IReadOnlyCollection<CommandTimingRow>? commandTimings = null, NodeHeapRow? heap = null, string? reboot = null, string? thisNode = null, string? code = null, DateTimeOffset? now = null, TimeZoneInfo? zone = null, string? ghCalls = null, bool links = false, string? node = null)
     {
         var text = new StringBuilder();
         text.AppendLine("# pilot status").AppendLine();
@@ -122,7 +122,8 @@ internal static class StatusMarkdown
             var issue = $"{flight.Repo} {flight.Item.Display}";
             var line = new List<string>
             {
-                $"**{Text(state)}**",
+                // A card named in the state (the CI cap's) is a link when the output is rich.
+                $"**{(links ? CardLinks.Markdown(Text(state), node) : Text(state))}**",
                 IssueUrl(flight) is { } issueUrl ? $"[{Text(issue)}]({issueUrl})" : Text(issue),
             };
             if (flight.PullRequestUrl is { } url)

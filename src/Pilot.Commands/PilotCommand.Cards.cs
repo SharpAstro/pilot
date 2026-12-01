@@ -106,6 +106,14 @@ public static partial class PilotCommand
 
     private sealed partial class BuildContext
     {
+        // The other node's name when --node (or PILOT_NODE) names one that is not this machine's, for a card link's ?node=; else null.
+        private string? OtherNode(ParseResult p)
+        {
+            var named = p.GetValue(node) ?? (Environment.GetEnvironmentVariable(NodeTargets.EnvironmentVariable) is { Length: > 0 } fromEnv ? fromEnv : null);
+            return named is { Length: > 0 } && !string.Equals(named, Environment.MachineName, StringComparison.OrdinalIgnoreCase)
+                && !(p.GetValue(node) is null && p.GetValue(socket) is not null) ? named : null;
+        }
+
         /// <summary>The <c>card</c> command and its <c>open</c> subcommand.</summary>
         internal Command CardCommand()
         {
@@ -115,10 +123,7 @@ public static partial class PilotCommand
                 {
                     var snapshot = await SnapshotAsync(client, ct);
                     // The node's name goes in the link only when --node named one that is not this machine's.
-                    var named = p.GetValue(node) ?? (Environment.GetEnvironmentVariable(NodeTargets.EnvironmentVariable) is { Length: > 0 } fromEnv ? fromEnv : null);
-                    var other = named is { Length: > 0 } && !string.Equals(named, Environment.MachineName, StringComparison.OrdinalIgnoreCase)
-                        && !(p.GetValue(node) is null && p.GetValue(socket) is not null) ? named : null;
-                    return await CardOpenAsync(snapshot, p.GetValue(id)!, other, LinkLauncherOverride ?? LaunchLink, output, error);
+                    return await CardOpenAsync(snapshot, p.GetValue(id)!, OtherNode(p), LinkLauncherOverride ?? LaunchLink, output, error);
                 });
             return new Command("card", "Work on one card") { Subcommands = { open } };
         }
@@ -132,7 +137,7 @@ public static partial class PilotCommand
             {
                 var snapshot = await SnapshotAsync(client, ct);
                 var everything = p.GetValue(all);
-                await WriteAsync(p.GetValue(outputFormat), () => Cards(snapshot, all: everything), () => CardsMarkdown.Build(snapshot, everything));
+                await WriteAsync(p.GetValue(outputFormat), () => Cards(snapshot, all: everything), links => CardsMarkdown.Build(snapshot, everything, links, OtherNode(p)));
                 return 0;
             });
             var card = Arg("card", "The card's id, as c3 or, on a flight, PIL1410c3");
