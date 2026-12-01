@@ -127,7 +127,7 @@ public sealed partial class NodeState
         }
         foreach (var id in _cards.Values.Where(c => FlightMove.IsAbout(c, code)).Select(c => c.Id).ToList())
         {
-            _cards.Remove(id);
+            RemoveCard(id);
         }
     }
 
@@ -141,7 +141,7 @@ public sealed partial class NodeState
         }
         foreach (var id in _cards.Values.Where(c => Archiving.IsHandledAbout(c, code)).Select(c => c.Id).ToList())
         {
-            _cards.Remove(id);
+            RemoveCard(id);
         }
     }
 }
