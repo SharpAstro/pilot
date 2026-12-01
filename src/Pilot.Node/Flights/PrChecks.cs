@@ -295,6 +295,58 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
     /// <summary>The ring of a flight whose PR was closed with work of its own still in its plane.</summary>
     internal const string ClosedWithWork = "closed-with-work";
 
+    /// <summary>The Handled line of a PR the node queued again after the queue's check timeout dropped it (#867).</summary>
+    public const string QueueTimeoutRequeuedKind = "queue-timeout-requeued";
+
+    /// <summary>Whether GitHub took a PR out of its merge queue for the queue's check timeout (<c>CHECKS_TIMED_OUT</c>), not for a failed check.</summary>
+    internal static bool IsCheckTimeout(string? reason) =>
+        reason is { Length: > 0 } r && (r.Contains("TIMED_OUT", StringComparison.OrdinalIgnoreCase) || r.Contains("timed out", StringComparison.OrdinalIgnoreCase) || r.Contains("timeout", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// A drop for the queue's check timeout (pilot #867): no check failed, the group's checks waited for a runner or ran past the queue's limit (#1599's
+    /// merge-group run never left "queued" in 45 minutes while the account's runners were taken). It is queued again by the node once at that head, said
+    /// on a Handled line; a second timeout drop at the same head rings the person, who sees whether CI is saturated or a check hangs, and the node queues
+    /// it no more. Each removal is answered once: the flight keeps the head and removal time it answered.
+    /// </summary>
+    private async Task QueueAgainAfterTimeoutAsync(FlightRow flight, int number, string head, DateTimeOffset removedAt, string subject, CancellationToken cancellationToken)
+    {
+        var mark = $"{head}@{removedAt:O}";
+        var answered = state.Flights().FirstOrDefault(f => f.Code == flight.Code)?.QueueTimeoutRequeued;
+        if (answered == mark)
+        {
+            return;
+        }
+        var line = $"{flight.Code}'s PR #{number}";
+        if (answered is { } earlier && earlier.StartsWith(head + "@", StringComparison.Ordinal))
+        {
+            state.UpdateFlight(flight.Code, f => f with { QueueTimeoutRequeued = mark });
+            state.RaiseCard(CardBin.ForYou, QueueDropped, subject, $"{line} left the merge queue for its check timeout a second time",
+                $"GitHub took it out of the queue for the queue's check timeout again at {CommitRefs.Short(head)}: no check failed, its checks waited for a runner or ran past the queue's limit. The node queued it again after the first time and does not a second time. See whether the account's runners are saturated (runs queued with none in progress) or a check hangs, then queue it again.",
+                [new CardChoice { Label = "Queue the merge again", Verb = Verbs.Merge, Target = subject, Args = [head] }], link: flight.PullRequestUrl,
+                summary: $"{line} timed out in the merge queue twice at the same head, with no check failed. Queue it again once CI has room.",
+                cause: $"queue-timeout:{number}:{removedAt:O}");
+            return;
+        }
+        var outcome = await LegCommander.LandPrAsync(github, flight.RepoPath, number, head, legs?.Models.MergeMethod ?? "squash", cancellationToken);
+        if (outcome.Kind == LandKind.RetryLater)
+        {
+            return;
+        }
+        state.UpdateFlight(flight.Code, f => f with { QueueTimeoutRequeued = mark });
+        if (outcome.Done)
+        {
+            state.RaiseCard(CardBin.Handled, QueueTimeoutRequeuedKind, subject, $"{line} was queued again after the merge queue's check timeout",
+                $"GitHub took it out of the queue for the queue's check timeout at {CommitRefs.Short(head)}: no check failed, its checks waited for a runner or ran past the queue's limit. The node queued it again, once at this head; a second timeout drop here rings you.",
+                link: flight.PullRequestUrl);
+            return;
+        }
+        state.RaiseCard(CardBin.ForYou, QueueDropped, subject, $"{line} left the merge queue for its check timeout",
+            $"GitHub took it out of the queue for the queue's check timeout at {CommitRefs.Short(head)}, and queueing it again was refused: {outcome.Said ?? "no reason given"}.",
+            [new CardChoice { Label = "Queue the merge again", Verb = Verbs.Merge, Target = subject, Args = [head] }], link: flight.PullRequestUrl,
+            summary: $"{line} timed out in the merge queue and could not be queued again. Queue it again once that is dealt with.",
+            cause: $"queue-timeout:{number}:{removedAt:O}");
+    }
+
     /// <summary>
     /// Every flight whose PR is done and open, as its merge queue has it. A merge through a queue only queues the PR, and the
     /// merge card closes then: the flight lands when the queue's checks pass, and when they fail GitHub takes the PR out of
@@ -353,6 +405,12 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             if (queue.RemovedAt is not null && !string.Equals(queue.RemovedReason, "merged", StringComparison.OrdinalIgnoreCase))
             {
                 legs?.EndLeftQueue(flight.Code, $"GitHub took #{number} out of the merge queue unmerged: {(queue.RemovedReason is { Length: > 0 } removed ? removed : "no reason given")}");
+            }
+            // Dropped for the queue's check timeout: no check failed, so there is nothing to investigate (#867).
+            if (queue.RemovedAt is { } timedOut && IsCheckTimeout(queue.RemovedReason))
+            {
+                await QueueAgainAfterTimeoutAsync(flight, number, queue.Head, timedOut, subject, cancellationToken);
+                continue;
             }
             // Taken out on a failed queue run: a failing test the PR does not touch is an investigation, filed whether or not a card says so.
             var failure = new FailureDecision(FailureAnswer.Unknown);
