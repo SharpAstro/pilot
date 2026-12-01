@@ -64,6 +64,7 @@ public sealed class DesktopCatSectionTests : IDisposable
         chrome.Settings.LoadGrants = _ => Task.FromResult<GrantInfo[]>([]);
         chrome.Settings.Buddy = source;
         chrome.Settings.LoadHotkeyStatus = () => hotkey;
+        chrome.Settings.HotkeyPlatformSupported = true;
         chrome.Show(PilotPage.Settings);
         chrome.Render(new SessionsScreen([], "test", Live.At), new RectF32(0, 0, width, height));
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
@@ -289,15 +290,45 @@ public sealed class DesktopCatSectionTests : IDisposable
 
         using var renderer2 = new RgbaImageRenderer(1280, 1400);
         var ok = await LoadedAsync(renderer2, Source(), 1280, 1400, new BuddyHotkeyStatus { State = BuddyHotkeyStatus.Registered, Key = "Win+'" });
+        await StatusReadAsync(ok);
         Render(ok, 1280, 1400);
-        await Task.Delay(100, Ct);
         Joined(ok, renderer2).ShouldNotContain("taken by another program");
 
         // A report about another key than the chosen one is stale and not shown.
         using var renderer3 = new RgbaImageRenderer(1280, 1400);
         var stale = await LoadedAsync(renderer3, Source(new BuddySettings { Hotkey = 1 }), 1280, 1400, new BuddyHotkeyStatus { State = BuddyHotkeyStatus.Taken, Key = "Win+'" });
-        await Task.Delay(100, Ct);
+        await StatusReadAsync(stale);
+        Render(stale, 1280, 1400);
         Joined(stale, renderer3).ShouldNotContain("taken by another program");
+    }
+
+    [Fact]
+    public async Task OffWindowsTheRowSaysTheHotkeyIsWindowsOnlyBeforeTheCatHasWrittenAnything()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 1400);
+        var chrome = await LoadedAsync(renderer, Source(), 1280, 1400);
+        chrome.Settings.HotkeyPlatformSupported = false;
+        Render(chrome, 1280, 1400);
+        Joined(chrome, renderer).ShouldContain("Windows only");
+    }
+
+    [Fact]
+    public async Task AnUnsupportedReportFromTheCatIsSaidOnTheRow()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 1400);
+        var chrome = await LoadedAsync(renderer, Source(), 1280, 1400, new BuddyHotkeyStatus { State = BuddyHotkeyStatus.Unsupported });
+        await WaitForTextAsync(chrome, renderer, "Windows only");
+    }
+
+    // Waits, bounded, until the section has read the status file (the read is off the UI thread, so the row may not have it on the first frames).
+    private static async Task StatusReadAsync(PilotChrome<RgbaImage> chrome)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        deadline.CancelAfter(Deadline);
+        while (chrome.Settings.HotkeyStatus is null)
+        {
+            await Task.Delay(10, deadline.Token);
+        }
     }
 
     [Theory]

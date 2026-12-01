@@ -586,6 +586,12 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
 
     private BuddyHotkeyStatus? _hotkeyStatus;
 
+    /// <summary>The wake hotkey's status as last read from the cat's file; null until a read found one.</summary>
+    public BuddyHotkeyStatus? HotkeyStatus => Volatile.Read(ref _hotkeyStatus);
+
+    /// <summary>Whether this platform has the wake hotkey at all (Windows only); the row says so when not, even before the cat has run and written its report.</summary>
+    public bool HotkeyPlatformSupported { get; set; } = OperatingSystem.IsWindows();
+
     private async Task ReadCatAsync(ICatDesk? desk, CancellationToken cancellationToken)
     {
         var load = LoadHotkeyStatus ?? (() => BuddyHotkeyStatus.Load());
@@ -687,7 +693,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private string HotkeyHint(BuddySettings cat)
     {
         var status = Volatile.Read(ref _hotkeyStatus);
-        if (status?.State == BuddyHotkeyStatus.Unsupported)
+        if (!HotkeyPlatformSupported || status?.State == BuddyHotkeyStatus.Unsupported)
         {
             return "the wake hotkey is Windows only; here the cat wakes by a click";
         }

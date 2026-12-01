@@ -161,6 +161,14 @@ public interface IBuddyWindow
     void TextInput(bool on)
     {
     }
+
+    /// <summary>
+    /// Asks the window to be raised and given the keyboard again, even when text input is already on: the wake hotkey pressed with the chat open, after
+    /// Windows refused the first raise (the foreground lock), when no focus loss will come to close the card. Applied on the window's own thread.
+    /// </summary>
+    void Raise()
+    {
+    }
 }
 
 /// <summary>
@@ -496,7 +504,7 @@ public sealed class BuddyDesk(
         model.Return();
         if (Card == DeskCard.Chat)
         {
-            window.TextInput(true);
+            window.Raise();
             Changed();
             return;
         }

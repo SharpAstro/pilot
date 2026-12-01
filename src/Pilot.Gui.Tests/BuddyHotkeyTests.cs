@@ -43,7 +43,11 @@ public sealed class BuddyHotkeyTests
         {
         }
 
+        public int Raises { get; private set; }
+
         public void TextInput(bool on) => TextInputs.Add(on);
+
+        public void Raise() => Raises++;
     }
 
     private sealed class FakeShell : IHotkeyShell
@@ -137,7 +141,8 @@ public sealed class BuddyHotkeyTests
         rig.Hotkey.Pressed(BuddyHotkey.Id);
 
         rig.Desk.Card.ShouldBe(DeskCard.Chat);
-        rig.Window.TextInputs.ShouldBe([true, true]);
+        rig.Window.TextInputs.ShouldBe([true], "text input is already on; only a separate raise request reaches the host again");
+        rig.Window.Raises.ShouldBe(1);
     }
 
     [Fact]

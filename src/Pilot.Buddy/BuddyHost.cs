@@ -101,14 +101,19 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
         _hotkey = new BuddyHotkey(_hotkeyShell, status => status.Save(BuddyHotkeyStatus.DefaultPath), () =>
         {
             // WM_HOTKEY arrives on SDL's pump, the loop's thread: under the gate as the other event handlers, then a wake so the frame is drawn.
+            // While the cat is hidden (a remote session with the cat off there) nobody could see the chat it would open: the press is ignored.
             lock (_gate)
             {
+                if (_presence.Hidden)
+                {
+                    return;
+                }
                 _desk.Summon();
             }
             Wake();
         }, log);
         _hub.Hotkey += id => _hotkey.Pressed(id);
-        Link =new BuddyNodeLink(client, _feed, _chat, _gate, Wake, log, TimeSpan.FromSeconds(5));
+        Link = new BuddyNodeLink(client, _feed, _chat, _gate, Wake, log, TimeSpan.FromSeconds(5));
         Relay = _relay;
         _relay.Changed = Wake;
         _relay.MemoryReport = MemoryReport;
@@ -621,9 +626,29 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
         Wake();
     }
 
+    // Raise requests made (the hotkey with the chat already open) and served; the loop raises the window once per new request.
+    private int _raiseRequested, _raiseServed;
+
+    /// <inheritdoc />
+    public void Raise()
+    {
+        Interlocked.Increment(ref _raiseRequested);
+        Wake();
+    }
+
     // On the loop's thread: SDL's text input brought to what the chat wants.
     private void ApplyTextInput()
     {
+        var raises = Volatile.Read(ref _raiseRequested);
+        if (raises != _raiseServed && _window is not null)
+        {
+            _raiseServed = raises;
+            if (Volatile.Read(ref _textInputWanted) == 1 && _textInputApplied == 1)
+            {
+                RaiseWindow(_window.Handle);
+                StartTextInput(_window.Handle);
+            }
+        }
         var wanted = Volatile.Read(ref _textInputWanted);
         if (wanted == _textInputApplied || _window is null)
         {
