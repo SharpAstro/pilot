@@ -504,7 +504,7 @@ public sealed partial class GhCli
     public async Task<string?> RunFailedLogAsync(string repoPath, long runId, CancellationToken cancellationToken)
     {
         var (exit, log, _) = await RunAsync(["run", "view", runId.ToString(System.Globalization.CultureInfo.InvariantCulture), "--log-failed"], repoPath, cancellationToken);
-        return exit != 0 ? null : log.Length > FailedLogLimit ? log[^FailedLogLimit..] : log;
+        return exit != 0 ? null : FailureSignature.Keep(log, FailedLogLimit);
     }
 
     public async Task<RunState?> RunStateAsync(string repoPath, long runId, CancellationToken cancellationToken)
@@ -541,7 +541,7 @@ public sealed partial class GhCli
         return runs.Count;
     }
 
-    // The most of a failed log kept: the failed tests are named near the end of each job's output.
+    // The most of a failed log kept: each failed test's report and the log's end (FailureSignature.Keep; a failed test is printed where it ran).
     private const int FailedLogLimit = 1_000_000;
 
     public async Task<FailedRun?> FailedRunAsync(string repoPath, int number, bool mergeGroup, CancellationToken cancellationToken)
@@ -599,7 +599,7 @@ public sealed partial class GhCli
             {
             }
         }
-        return new FailedRun(id, url, jobs, log.Length > FailedLogLimit ? log[^FailedLogLimit..] : log, workflow);
+        return new FailedRun(id, url, jobs, FailureSignature.Keep(log, FailedLogLimit), workflow);
     }
 
     public async Task<BaseRun?> BaseRunAsync(string repoPath, string baseBranch, string? workflow, CancellationToken cancellationToken)

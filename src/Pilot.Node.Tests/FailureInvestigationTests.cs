@@ -271,6 +271,45 @@ public sealed class FailureInvestigationTests
         _state.Cards().ShouldNotContain(c => c.Kind == FailureInvestigations.CardKind);
     }
 
+    // pilot #1217: tianwen PR #2255's run, cut down (FailureSignatureTests.LongMtpLog). The base's run failed the same way, which stood as
+    // proof that the failure was not the PR's.
+    private void TianwenPr2255(string log)
+    {
+        Flight("TIA2255", 2255);
+        _github.PrFiles[2255] = ["src/TianWen.Lib/Imaging/StarRemoval/CoreStars.cs", "src/TianWen.Lib.Tests/CoreStarsTests.cs"];
+        FailedRun(2255, false, 44548948042, log);
+    }
+
+    [Fact]
+    public async Task AFailureWhoseAssertionNamesAFileThePrChangesIsThePrsOwnThoughTheBaseFailedItToo()
+    {
+        TianwenPr2255(FailureSignatureTests.LongMtpLog());
+
+        var look = await _failures.LookAtRunAsync(PilSite(2255), mergeGroup: false, Ct);
+
+        look.Read.ShouldBeTrue();
+        look.Own.ShouldBe([FailureSignatureTests.NobodySorts]);
+        look.Untouched.ShouldBeEmpty();
+        _github.IssuesCreated.ShouldBeEmpty();
+        _flights.ShouldBeEmpty();
+        _failures.Ledger.All().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ALogThatNamesNoTestAndNoErrorPastAStepsExitCodeFilesNothingAndSaysItCouldNotBeRead()
+    {
+        TianwenPr2255(FailureSignatureTests.LongMtpLog()[^20_000..]);
+        var said = new StringWriter();
+        _failures.Error = said;
+
+        var look = await _failures.LookAtRunAsync(PilSite(2255), mergeGroup: false, Ct);
+
+        look.Read.ShouldBeFalse();
+        _github.IssuesCreated.ShouldBeEmpty();
+        _flights.ShouldBeEmpty();
+        said.ToString().ShouldContain("tianwen #2255: the failed run's log names no failed test and no error past a step's exit code, so it could not be read");
+    }
+
     [Fact]
     public async Task AMixedRunFilesTheBaseConfirmedFailureAndReportsTheOneTheBasePassedAsOwn()
     {

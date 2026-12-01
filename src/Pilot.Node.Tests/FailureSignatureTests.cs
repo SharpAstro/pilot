@@ -264,6 +264,68 @@ public sealed class FailureSignatureTests
         FailureSignature.ForError(log).ShouldNotBeNull().ShouldNotContain("digest-mismatch");
     }
 
+    // tianwen run 44548948042 (PR #2255), cut down (pilot #1217): Microsoft.Testing.Platform's coloured output as gh run view --log-failed
+    // prints it, every escape in caret notation ("^[[31mfailed^[[m"); one failed test in two jobs, among passing tests whose captured
+    // output sits under "Standard output" and "Error output" headings, one of them a "seed error 0.9 px"; the gate's step exit at the end.
+    internal static string LongMtpLog() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "gh", "failed-run-log-mtp-long.log"));
+
+    internal const string NobodySorts = "TianWen.Lib.Tests.OrderStatisticBySortTests.NobodySortsAWholeBufferToReadOneRank";
+
+    private const string NobodySortsSaid = "Shouldly.ShouldAssertException : [\"CoreStars.cs: 1 (allowed 0)\"] should be empty but had 1 item and was not empty";
+
+    private static readonly string[] NobodySortsJobs = ["test-windows (unit 5/5)", "test-unit (ubuntu-24.04-arm 4/4)"];
+
+    [Fact]
+    public void AColouredTestingPlatformLogAsGhPrintsItNamesItsFailedTestAndItsShouldlyMessage()
+    {
+        var failure = FailureSignature.Tests(LongMtpLog()).ShouldHaveSingleItem();
+
+        failure.Test.ShouldBe(NobodySorts);
+        failure.Message.ShouldStartWith(NobodySortsSaid);
+        failure.Message.ShouldNotContain("Error output");
+        failure.Jobs.ShouldBe(NobodySortsJobs);
+    }
+
+    [Fact]
+    public void ALogCutToItsLimitKeepsEachFailedTestsReportAndItsEnd()
+    {
+        var log = LongMtpLog();
+        log[^20_000..].ShouldNotContain("NobodySortsAWholeBuffer", customMessage: "the end alone, all the node kept, has no failed test");
+
+        var kept = FailureSignature.Keep(log, 20_000);
+
+        kept.Length.ShouldBeLessThanOrEqualTo(20_000);
+        kept.ShouldEndWith(log[^2_000..]);
+        var failure = FailureSignature.Tests(kept).ShouldHaveSingleItem();
+        failure.Test.ShouldBe(NobodySorts);
+        failure.Message.ShouldStartWith(NobodySortsSaid);
+        failure.Jobs.ShouldBe(NobodySortsJobs);
+        FailureSignature.Keep(log, log.Length).ShouldBeSameAs(log);
+    }
+
+    [Fact]
+    public void ATestsCapturedOutputIsNeverTheErrorLineAndAStepsExitCodeNamesNoFailure()
+    {
+        var end = LongMtpLog()[^20_000..];
+
+        FailureSignature.Tests(end).ShouldBeEmpty();
+        FailureSignature.ErrorText(end).ShouldBe("##[error]Process completed with exit code 1.");
+        FailureSignature.NamesAFailure(end).ShouldBeFalse();
+        FailureSignature.NamesAFailure(LongMtpLog()).ShouldBeTrue();
+        FailureSignature.NamesAFailure("Run tests\n##[error]fatal: unable to access 'https://github.com/x/y/'\n##[error]Process completed with exit code 128.").ShouldBeTrue();
+        FailureSignature.ErrorText("##[error]Process completed with exit code 128.\n##[error]fatal: unable to access 'https://github.com/x/y/'")
+            .ShouldBe("##[error]fatal: unable to access 'https://github.com/x/y/'");
+    }
+
+    [Theory]
+    [InlineData("src/TianWen.Lib/Imaging/StarRemoval/CoreStars.cs", true)]
+    [InlineData(@"src\TianWen.Lib\Imaging\StarRemoval\CoreStars.cs", true)]
+    [InlineData("src/TianWen.Lib/Imaging/StarRemoval/Stars.cs", false)]
+    [InlineData("src/TianWen.Lib/CoreStars.csproj", false)]
+    [InlineData("Makefile", false)]
+    public void AMessageNamesAChangedFileByItsWholeFileName(string file, bool named) =>
+        FailureSignature.NamesAChangedFile(NobodySortsSaid + " CoreStars.cs:180  Array.Sort(sorted);", [file]).ShouldBe(named);
+
     [Fact]
     public void ACompilerErrorIsABuildTheOnesOwnPrBreaksNotAFailureToLookInto()
     {

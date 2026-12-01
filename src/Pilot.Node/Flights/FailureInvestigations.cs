@@ -167,6 +167,13 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
             {
                 return FailureLook.Nothing;
             }
+            // A log that names no failed test and no error past a step's exit code says nothing of whose the failure is (pilot #1217: a
+            // passing test's "Error output" heading was filed as another's failure, and the base's run misread the same way stood as proof).
+            if (!FailureSignature.NamesAFailure(log))
+            {
+                await Error.WriteLineAsync($"failures: {site.Name}{(site.Pr is { } pr ? $" #{pr}" : "")}: the failed run's log names no failed test and no error past a step's exit code, so it could not be read and nothing was filed as not the PR's");
+                return FailureLook.Nothing;
+            }
             found.Add(new Found("", FailureSignature.ErrorText(log) ?? signature, signature, jobs));
         }
         string[] files;
@@ -180,8 +187,11 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
             await Error.WriteLineAsync($"failures: {site.Name}: the changed files could not be read, so nothing was filed: {ex.Message}");
             return FailureLook.Nothing;
         }
-        var own = found.Where(f => f.Test.Length > 0 && FailureSignature.Touches(f.Test, files)).Select(f => f.Test).ToList();
-        var untouched = found.Where(f => f.Test.Length == 0 || !FailureSignature.Touches(f.Test, files))
+        // The PR's own: a test of a class it changes, or a failure whose message names a file it changes (pilot #1217: the assertion of
+        // OrderStatisticBySortTests named CoreStars.cs, the PR's file, and was filed as another's).
+        bool Owns(Found f) => (f.Test.Length > 0 && FailureSignature.Touches(f.Test, files)) || FailureSignature.NamesAChangedFile(f.Message, files);
+        var own = found.Where(Owns).Select(f => f.Test.Length > 0 ? f.Test : f.Message).ToList();
+        var untouched = found.Where(f => !Owns(f))
             .GroupBy(f => f.Signature, StringComparer.Ordinal).Select(g => g.First()).ToList();
         if (site.Pr is not null && site.Where is FailureWhere.Ci or FailureWhere.Queue && untouched.Count > 0)
         {

@@ -207,9 +207,7 @@ public static partial class FailureSignature
     /// </summary>
     public static string? ForError(string log)
     {
-        var lines = Reported(log);
-        var line = lines.FirstOrDefault(l => ErrorLine().IsMatch(l)) ?? lines.FirstOrDefault();
-        if (line is null)
+        if (ErrorLineOf(Reported(log)) is not { } line)
         {
             return null;
         }
@@ -220,9 +218,7 @@ public static partial class FailureSignature
     /// <summary>The line <see cref="ForError"/> read, as it is in the log (cleaned, not normalised); null with none.</summary>
     public static string? ErrorText(string log)
     {
-        var lines = Reported(log);
-        var line = lines.FirstOrDefault(l => ErrorLine().IsMatch(l)) ?? lines.FirstOrDefault();
-        if (line is null)
+        if (ErrorLineOf(Reported(log)) is not { } line)
         {
             return null;
         }
@@ -230,15 +226,42 @@ public static partial class FailureSignature
         return text.Length <= 300 ? text : text[..297] + "...";
     }
 
+    // The first line that reports an error and names one; else the first that reports only a step's exit code; else the first line.
+    private static string? ErrorLineOf(List<string> lines) =>
+        lines.FirstOrDefault(l => ErrorLine().IsMatch(l) && !StepExit().IsMatch(l)) ?? lines.FirstOrDefault(l => ErrorLine().IsMatch(l)) ?? lines.FirstOrDefault();
+
+    /// <summary>
+    /// Whether the log names what failed: a failed test, or a line that reports an error and says more than that a step ended with an exit
+    /// code. One that names nothing says nothing of whose the failure is, so nothing is filed from it as not the PR's (pilot #1217).
+    /// </summary>
+    public static bool NamesAFailure(string log) => Tests(log).Count > 0 || Reported(log).Any(l => ErrorLine().IsMatch(l) && !StepExit().IsMatch(l));
+
+    /// <summary>
+    /// Whether <paramref name="text"/> (a failure's assertion message or error line) names one of <paramref name="changedFiles"/> by its file
+    /// name, as <c>CoreStars.cs: 1 (allowed 0)</c> named the file its PR changed (pilot #1217): the failure is then the PR's own. A file
+    /// with no extension is no name to look for.
+    /// </summary>
+    public static bool NamesAChangedFile(string text, IEnumerable<string> changedFiles) =>
+        text.Length > 0 && changedFiles.Select(f => f.Replace('\\', '/')).Select(f => f[(f.LastIndexOf('/') + 1)..]).Where(n => n.Contains('.', StringComparison.Ordinal))
+            .Any(n => Regex.IsMatch(text, $@"(?<![\w.-]){Regex.Escape(n)}(?![\w-])", RegexOptions.CultureInvariant));
+
     // The log's non-blank lines without GitHub's echo of each step: "##[group]Run <action or command>" opens its with: and env:
     // lines, "##[endgroup]" closes them. An input's value is no error of the run: download-artifact's "digest-mismatch: error" is
-    // its setting for a checksum mismatch, and was filed as the failure (tianwen #2095).
+    // its setting for a checksum mismatch, and was filed as the failure (tianwen #2095). Nor is what a test wrote: Microsoft.Testing.
+    // Platform prints a test's captured output under an indented "Standard output" or "Error output" heading after its result, indented
+    // until the next result, and that heading was filed as the failure (pilot #1217), as a passing test's "seed error 0.9 px" would be.
     private static List<string> Reported(string log)
     {
         var lines = new List<string>();
         var echo = false;
+        var captured = false;
         foreach (var line in log.Split('\n').Select(Clean))
         {
+            if (captured && (line.Length == 0 || char.IsWhiteSpace(line[0])))
+            {
+                continue;
+            }
+            captured = false;
             if (line.StartsWith("##[group]Run ", StringComparison.Ordinal))
             {
                 echo = true;
@@ -246,6 +269,10 @@ public static partial class FailureSignature
             else if (line.StartsWith("##[endgroup]", StringComparison.Ordinal))
             {
                 echo = false;
+            }
+            else if (MtpOutputHeading().IsMatch(line))
+            {
+                captured = true;
             }
             else if (!echo && line.Trim().Length > 0)
             {
@@ -255,10 +282,63 @@ public static partial class FailureSignature
         return lines;
     }
 
+    /// <summary>
+    /// The log cut to about <paramref name="limit"/> characters for keeping, with what <see cref="Tests"/> reads in it: each failed test's
+    /// report (its result line to the next result), as far as they fit half the limit, then as much of the log's end as fits the rest.
+    /// Only the end was kept, and Microsoft.Testing.Platform prints a failed test where it ran, not at the end: a 15 MB log of three jobs
+    /// lost its one failed test 13 MB before the last megabyte (pilot #1217). A log within the limit is kept whole.
+    /// </summary>
+    public static string Keep(string log, int limit)
+    {
+        if (log.Length <= limit)
+        {
+            return log;
+        }
+        var lines = log.Split('\n');
+        var kept = new SortedSet<int>();
+        var size = 0;
+        for (var i = 0; i < lines.Length && size < limit / 2; i++)
+        {
+            if (!StartsAReport(Clean(lines[i])))
+            {
+                continue;
+            }
+            // The report runs to the next result of any outcome, kept so the report in hand ends there; a failed one starts its own.
+            for (var j = i; j < lines.Length && j < i + ReportLines && size < limit / 2; j++)
+            {
+                var line = Clean(lines[j]);
+                if (j > i && StartsAReport(line))
+                {
+                    break;
+                }
+                if (kept.Add(j))
+                {
+                    size += lines[j].Length + 1;
+                }
+                if (j > i && (OtherResult().IsMatch(line) || MtpOtherResult().IsMatch(line) || XunitSkip().IsMatch(line) || Summary().IsMatch(line)))
+                {
+                    break;
+                }
+            }
+        }
+        var start = lines.Length;
+        for (var rest = limit - size; start > 0 && lines[start - 1].Length + 1 <= rest; start--)
+        {
+            rest -= lines[start - 1].Length + 1;
+        }
+        return string.Join('\n', kept.Where(i => i < start).Select(i => lines[i]).Concat(lines[start..]));
+    }
+
+    // The most lines of one failed test's report Keep keeps: a Shouldly diff of a big object is pages, and its message is cut anyway.
+    private const int ReportLines = 80;
+
+    private static bool StartsAReport(string line) =>
+        XunitFail().IsMatch(line) || MtpFailed().IsMatch(line) || MtpCleanupFailed().IsMatch(line) || FailedLine().IsMatch(line);
+
     /// <summary>Whether the log's error is the compiler's or MSBuild's: a build the PR itself breaks, never a failure to look into.</summary>
     public static bool IsBuildError(string log) => log.Split('\n').Select(Clean).Any(l => BuildError().IsMatch(l));
 
-    /// <summary>A line with GitHub's log prefix (job, step, timestamp), ANSI colours and a trailing carriage return taken off.</summary>
+    /// <summary>A line with GitHub's log prefix (job, step, timestamp), ANSI colours (as ESC or gh's <c>^[</c>) and a trailing carriage return taken off.</summary>
     internal static string Clean(string raw)
     {
         var line = Ansi().Replace(raw.TrimEnd('\r'), "");
@@ -328,8 +408,18 @@ public static partial class FailureSignature
     [GeneratedRegex(@"^﻿?\d{4}-\d\d-\d\dT[\d:.]+Z ?")]
     private static partial Regex Stamp();
 
-    [GeneratedRegex(@"\x1B\[[0-9;]*[A-Za-z]")]
+    // An ANSI colour: ESC, or "^[" as gh run view prints the escape (its sanitizer writes control characters in caret notation), so a
+    // coloured "^[[31mfailed^[[m Ns.Class.Method" read as no failed test at all (pilot #1217).
+    [GeneratedRegex(@"(?:\x1B|\^\[)\[[0-9;]*[A-Za-z]")]
     private static partial Regex Ansi();
+
+    // Microsoft.Testing.Platform's heading over a test's captured output.
+    [GeneratedRegex(@"^\s+(?:Standard|Error) output\s*$")]
+    private static partial Regex MtpOutputHeading();
+
+    // The runner's line for a step that ended badly: it says that a step failed, never what failed.
+    [GeneratedRegex(@"^(?:##\[error\])?Process completed with exit code -?\d+\.?\s*$")]
+    private static partial Regex StepExit();
 
     [GeneratedRegex(@"##\[error\]|\berror\b|\bfatal\b|Unhandled exception|\bException\b", RegexOptions.IgnoreCase)]
     private static partial Regex ErrorLine();

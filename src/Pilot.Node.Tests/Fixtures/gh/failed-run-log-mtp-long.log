@@ -1,0 +1,270 @@
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.4269326Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.4270452Z ^[[90m  Standard output
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.4270932Z ^[[90m    Waiting: 34 and 35 of 100 received
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.4271359Z     
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.4271630Z   Error output
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.4272513Z ^[[m^[[32mpassed^[[m TianWen.Lib.Tests.EventHubTests.OnlyANativeClientCanAnswerAPrompt ^[[90m(1ms)^[[m
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.4273737Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.4274835Z ^[[32mpassed^[[m TianWen.Lib.Tests.EventHubTests.AStalledClientHoldsUpNeitherTheBroadcastNorAnyOtherClient ^[[90m(69ms)^[[m
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.4275707Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.4276582Z ^[[90m  Standard output
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.4276883Z ^[[90m    Waiting: 0 of 5 received
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.4277141Z     
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.4277322Z   Error output
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.4278163Z ^[[m^[[32mpassed^[[m TianWen.Lib.Tests.EventHubTests.AWatcherThatMayNotCommandIsPresentButNeitherAnswersAPromptNorIsTheLastClient ^[[90m(1ms)^[[m
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.4279174Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.4897507Z ^[[32mpassed^[[m TianWen.Lib.Tests.EventHubTests.ANinaApiClientNeverCountsAsSeeingAPromptEvenIfItBeats ^[[90m(0ms)^[[m
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.4899092Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.5025034Z ^[[32mpassed^[[m TianWen.Lib.Tests.EventHubTests.AClientCountsAsSeeingAPromptOnlyWhileItsBeatIsFresh ^[[90m(0ms)^[[m
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.5027347Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.5235745Z ^[[32mpassed^[[m TianWen.Lib.Tests.EventHubTests.ASendThatNeverCompletesIsGivenUpAfterTheTimeout ^[[90m(110ms)^[[m
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.5333366Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.5370848Z ^[[90m  Standard output
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.5550907Z ^[[90m    Waiting: 1 client(s) still attached, aborted False
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.5569197Z     
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:05.5669357Z   Error output
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:06.1624663Z ^[[m^[[32mpassed^[[m TianWen.Lib.Tests.EventHubTests.AClientThatFallsBehindIsDroppedSoItResyncsByPolling ^[[90m(2ms)^[[m
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:14:06.1641174Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2247626Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2250951Z ^[[32mpassed^[[m TianWen.Lib.Tests.GuiFrameSchedulerTests.APointerMoveAndTheClockTogetherRepaintBoth ^[[90m(0ms)^[[m
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2253746Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2256462Z ^[[32mpassed^[[m TianWen.Lib.Tests.GuiFrameSchedulerTests.ATimeDrivenFrameOfASecondIsTheClocksFrame ^[[90m(0ms)^[[m
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2258967Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2262028Z ^[[32mpassed^[[m TianWen.Lib.Tests.TcpSerialConnectionTests.AReadThatItsBoundCancelsReturnsNothingAndLeavesTheLinkOpen ^[[90m(53ms)^[[m
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2263909Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2267553Z ^[[31mfailed^[[m TianWen.Lib.Tests.OrderStatisticBySortTests.NobodySortsAWholeBufferToReadOneRank ^[[90m(512ms)^[[m
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2270228Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2272464Z ^[[31m  Shouldly.ShouldAssertException : ["CoreStars.cs: 1 (allowed 0)"]
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2274287Z       should be empty but had
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2277077Z   1
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2278876Z       item and was not empty
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2283985Z   
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2286437Z   Additional Info:
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2289790Z       A full sort feeding a single index read is an order statistic written out by hand. Use StatisticsHelper.NthSmallest (bit-identical to sorted[k], so it preserves the call site's convention), MedianFast, or PercentileFast. If the ORDER is genuinely the product, add the file to Allowed with the reason.
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2292842Z   CoreStars.cs:180  Array.Sort(sorted);
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2295775Z ^[[m^[[90m    at TianWen.Lib.Tests.OrderStatisticBySortTests.NobodySortsAWholeBufferToReadOneRank() in /_/src/TianWen.Lib.Tests/OrderStatisticBySortTests.cs:143^[[90m
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2299060Z     at System.RuntimeMethodHandle.InvokeMethod(ObjectHandleOnStack target, Void** arguments, ObjectHandleOnStack sig, BOOL isConstructor, ObjectHandleOnStack result)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2302543Z     at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2305296Z     at System.Reflection.RuntimeMethodInfo.Invoke(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2308180Z ^[[m^[[32mpassed^[[m TianWen.Lib.Tests.VelaMosaicFieldTests.SeedsFromHeaderHintAndAgreesWithTheFrozenSolution(panelId: "P02") ^[[90m(5s 378ms)^[[m
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2310833Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2312943Z ^[[90m  Standard output
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2315958Z ^[[90m    P02/2025-12-28_01-46-17__-5.00_60.00s_0000: seeded xSign=-1 [header, +/-5%] 157/160 hits (chance 0.4) in 467 hypotheses, worst-of-400 seed error 0.9 px
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2318522Z     P02/2025-12-28_01-47-36__-5.00_60.00s_0001: seeded xSign=-1 [header, +/-5%] 157/160 hits (chance 0.4) in 467 hypotheses, worst-of-400 seed error 0.9 px
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2321378Z     P02/2025-12-28_03-07-34__-5.00_60.00s_0073: seeded xSign=-1 [quad 0.99751/59c, +/-0.25%] 156/160 hits (chance 0.4) in 51 hypotheses, worst-of-400 seed error 0.9 px
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2324053Z     P02/2025-12-28_04-35-14__-5.00_60.00s_0149: seeded xSign=-1 [quad 0.99709/57c, +/-0.25%] 148/160 hits (chance 0.4) in 41 hypotheses, worst-of-400 seed error 1.5 px
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2329736Z     
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2331759Z   Error output
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2335943Z ^[[m^[[32mpassed^[[m TianWen.Lib.Tests.OrderStatisticBySortTests.TheAllowlistHasNoStaleEntries ^[[90m(364ms)^[[m
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2340681Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2362672Z ^[[32mpassed^[[m TianWen.Lib.Tests.GeminiPowerBoxTests.APortThatGoesUnderAConnectionEndsIt ^[[90m(94ms)^[[m
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2367094Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2370806Z ^[[32mpassed^[[m TianWen.Lib.Tests.GeminiPowerBoxTests.ASetIsWrittenAndConfirmedByTheNextFrame ^[[90m(35ms)^[[m
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2374096Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2377413Z ^[[32mpassed^[[m TianWen.Lib.Tests.GeminiPowerBoxTests.AnAbsentSensorReadsAsNaNNotAsAValue ^[[90m(7ms)^[[m
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2381788Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2385527Z ^[[32mpassed^[[m TianWen.Lib.Tests.GeminiPowerBoxTests.ABoxThatNeverSendsStatusFailsTheConnectAndLeavesNoReader ^[[90m(9ms)^[[m
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2389030Z   from D:\a\tianwen\tianwen\src\TianWen.Lib.Tests\bin\Release\net10.0\TianWen.Lib.Tests.dll (net10.0|x64)
+test-windows (unit 5/5)	UNKNOWN STEP	2026-11-19T15:17:01.2393333Z ^[[32mpassed^[[m TianWen.Lib.Tests.GeminiPowerBoxTests.ASetNoFrameShowsFailsRatherThanPretending ^[[90m(7ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6355100Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6356295Z ^[[32mpassed^[[m TianWen.Lib.Tests.IntegrationStrategySelectorTests.BigGroup_RGGB_PicksBayerDrizzle ^[[90m(1ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6357174Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6358238Z ^[[32mpassed^[[m TianWen.Lib.Tests.IntegrationStrategySelectorTests.LiveStackingProbe_FiltersToLiveAccumulator ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6359276Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6360722Z ^[[32mpassed^[[m TianWen.Lib.Tests.IntegrationStrategySelectorTests.MemoryPressurePenalty_LowFreeRam_DragsScoreVsAbundantFreeRam ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6361735Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6362756Z ^[[32mpassed^[[m TianWen.Lib.Tests.IntegrationStrategySelectorTests.RankingPolicy_Score_BlendsLinearly ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6363636Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6364634Z ^[[32mpassed^[[m TianWen.Lib.Tests.IntegrationStrategySelectorTests.BigGroup_TightRam_FallsThroughToStagedOrTile ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6365544Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6366591Z ^[[32mpassed^[[m TianWen.Lib.Tests.IntegrationStrategySelectorTests.PickSinkKind_ZeroAvailableRam_FallsBackToInRam ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6367514Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6421170Z ^[[32mpassed^[[m TianWen.Lib.Tests.IntegrationStrategySelectorTests.SmallGroup_FitsInRam_PicksInRamAllFrames ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6468345Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6635513Z ^[[31mfailed^[[m TianWen.Lib.Tests.OrderStatisticBySortTests.NobodySortsAWholeBufferToReadOneRank ^[[90m(243ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6636492Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6756616Z ^[[31m  Shouldly.ShouldAssertException : ["CoreStars.cs: 1 (allowed 0)"]
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6767918Z       should be empty but had
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6780954Z   1
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6811388Z       item and was not empty
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6841170Z   
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6847567Z   Additional Info:
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6849855Z       A full sort feeding a single index read is an order statistic written out by hand. Use StatisticsHelper.NthSmallest (bit-identical to sorted[k], so it preserves the call site's convention), MedianFast, or PercentileFast. If the ORDER is genuinely the product, add the file to Allowed with the reason.
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6851358Z   CoreStars.cs:180  Array.Sort(sorted);
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6852538Z ^[[m^[[90m    at TianWen.Lib.Tests.OrderStatisticBySortTests.NobodySortsAWholeBufferToReadOneRank() in /_/src/TianWen.Lib.Tests/OrderStatisticBySortTests.cs:143^[[90m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6853807Z     at System.RuntimeMethodHandle.InvokeMethod(ObjectHandleOnStack target, Void** arguments, ObjectHandleOnStack sig, BOOL isConstructor, ObjectHandleOnStack result)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6855040Z     at System.RuntimeMethodHandle.InvokeMethod(ObjectHandleOnStack target, Void** arguments, ObjectHandleOnStack sig, BOOL isConstructor, ObjectHandleOnStack result)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6855991Z     at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6856880Z     at System.Reflection.RuntimeMethodInfo.Invoke(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6858089Z ^[[m^[[32mpassed^[[m TianWen.Lib.Tests.StackingMasterCacheTests.AMasterThatDeclaresNoInputSet_IsRebuiltOnce_ThenServed ^[[90m(18ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6859186Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6859815Z ^[[90m  Standard output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6860663Z ^[[90m    [Information]   built master_dark_120s_17C_g100.fits (2 input frames, 2026-01-01..2026-01-01, 16.6..16.8 C)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6861537Z     [Information]   master_dark_120s_17C_g100.fits was built from other frames than this set's 6, rebuilding
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6862256Z     [Information]   built master_dark_120s_17C_g100.fits (6 input frames, 2026-01-01..2026-01-01, 16.6..17.6 C)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6862849Z     [Information]   cached master_dark_120s_17C_g100.fits (6 input frames)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6863194Z     
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6863357Z   Error output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6864139Z ^[[m^[[32mpassed^[[m TianWen.Lib.Tests.StackingMasterCacheTests.AMasterOfOtherFramesUnderTheSameName_IsRebuilt_NotServed ^[[90m(20ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6865091Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6865660Z ^[[90m  Standard output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6866231Z ^[[90m    [Information]   built master_dark_120s_17C_g100.fits (2 input frames, 2026-01-01..2026-01-01, 16.6..16.8 C)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6866954Z     [Information]   master_dark_120s_17C_g100.fits was built from other frames than this set's 6, rebuilding
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6867670Z     [Information]   built master_dark_120s_17C_g100.fits (6 input frames, 2026-01-01..2026-01-01, 16.6..17.6 C)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6868106Z     
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:17.6868274Z   Error output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.5011768Z ^[[m^[[32mpassed^[[m TianWen.Lib.Tests.OrderStatisticBySortTests.TheAllowlistHasNoStaleEntries ^[[90m(331ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.5013108Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.5271806Z ^[[32mpassed^[[m TianWen.Lib.Tests.SerImageBridgeTests.ToImage_rgb_yields_three_channels ^[[90m(1ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.5273583Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.5331464Z ^[[32mpassed^[[m TianWen.Lib.Tests.SerImageBridgeTests.ToSensorType_maps_colorId(colorId: BayerRGGB, expectedSensor: RGGB, expectedX: 0, expectedY: 0) ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.5332696Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.5532419Z ^[[32mpassed^[[m TianWen.Lib.Tests.SerImageBridgeTests.ToSensorType_maps_colorId(colorId: BayerGRBG, expectedSensor: RGGB, expectedX: 1, expectedY: 0) ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.5580760Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.7712078Z ^[[32mpassed^[[m TianWen.Lib.Tests.SerImageBridgeTests.ToSensorType_maps_colorId(colorId: BayerGBRG, expectedSensor: RGGB, expectedX: 0, expectedY: 1) ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.7809157Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.7841558Z ^[[32mpassed^[[m TianWen.Lib.Tests.SerImageBridgeTests.ToSensorType_maps_colorId(colorId: Mono, expectedSensor: Monochrome, expectedX: 0, expectedY: 0) ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.7844591Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.7931961Z ^[[32mpassed^[[m TianWen.Lib.Tests.SerImageBridgeTests.ToSensorType_maps_colorId(colorId: BayerCYYM, expectedSensor: Monochrome, expectedX: 0, expectedY: 0) ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.7962416Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.8011987Z ^[[32mpassed^[[m TianWen.Lib.Tests.SerImageBridgeTests.ToSensorType_maps_colorId(colorId: Rgb, expectedSensor: Color, expectedX: 0, expectedY: 0) ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.8080979Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.8168050Z ^[[32mpassed^[[m TianWen.Lib.Tests.SerImageBridgeTests.ToSensorType_maps_colorId(colorId: BayerBGGR, expectedSensor: RGGB, expectedX: 1, expectedY: 1) ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.8280730Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.8341290Z ^[[32mpassed^[[m TianWen.Lib.Tests.SerImageBridgeTests.ToSensorType_maps_colorId(colorId: Bgr, expectedSensor: Color, expectedX: 0, expectedY: 0) ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.8350978Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.8433020Z ^[[32mpassed^[[m TianWen.Lib.Tests.SerImageBridgeTests.FillUnitFloat_bgr_deinterleaves_and_swaps_to_rgb ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.8462989Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.8571146Z ^[[32mpassed^[[m TianWen.Lib.Tests.SerImageBridgeTests.ToImage_bayer_yields_mono_mosaic_with_rggb_sensor_and_offset ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.8620823Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.8670872Z ^[[32mpassed^[[m TianWen.Lib.Tests.SerImageBridgeTests.FillUnitFloat_bayer_copies_normalized_mosaic ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.8780945Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.8841144Z ^[[32mpassed^[[m TianWen.Lib.Tests.ShaderContractTests.AsinAndAcosTakeAClampedArgument(fileName: "planet_body.vert") ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.8940688Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.9021099Z ^[[32mpassed^[[m TianWen.Lib.Tests.ShaderContractTests.AsinAndAcosTakeAClampedArgument(fileName: "skymap_overlay.vert") ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.9110698Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.9171135Z ^[[32mpassed^[[m TianWen.Lib.Tests.ShaderContractTests.AsinAndAcosTakeAClampedArgument(fileName: "WebGlSkyMapPipeline.cs.txt") ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.9261361Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.9262687Z ^[[32mpassed^[[m TianWen.Lib.Tests.ShaderContractTests.AsinAndAcosTakeAClampedArgument(fileName: "skymap_hzfill.vert") ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:18.9263630Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6912984Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6913911Z ^[[32mpassed^[[m TianWen.Lib.Tests.VelaMosaicFieldTests.OverlappingPanelsAgreeToSubPixel ^[[90m(1s 587ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6914760Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6915327Z ^[[90m  Standard output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6915780Z ^[[90m    106 overlapping panel pairs agree; worst P01 vs P20.2 at 0.807 px (4.82")
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6916146Z     
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6916323Z   Error output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6917004Z ^[[m^[[32mpassed^[[m TianWen.Lib.Tests.VelaMosaicFieldTests.DitherBetweenSubsIsSubPixelDiverse(panelId: "P20.2") ^[[90m(25ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6917925Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6918492Z ^[[90m  Standard output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6919118Z ^[[90m    P20.2: frame 0 -> 1 dither 0.2 px (1.0"), sub-pixel phase (0.83, 0.98), 1635 stars register at 0.140 px rms (median 0.103)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6920112Z     P20.2: frame 0 -> 2 dither 13.2 px (78.7"), sub-pixel phase (0.52, 0.28), 1132 stars register at 0.250 px rms (median 0.130)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6920938Z     P20.2: frame 0 -> 3 dither 9.5 px (56.9"), sub-pixel phase (0.81, 0.53), 1135 stars register at 0.239 px rms (median 0.151)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6921560Z     P20.2: max dither 13.2 px, sub-pixel phase spread 0.451 px across 4 subs
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6921900Z     
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6922386Z   Error output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6923249Z ^[[m^[[32mpassed^[[m TianWen.Lib.Tests.VelaMosaicFieldTests.DitherBetweenSubsIsSubPixelDiverse(panelId: "P02") ^[[90m(23ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6924156Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6924717Z ^[[90m  Standard output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6925331Z ^[[90m    P02: frame 0 -> 1 dither 4.9 px (29.2"), sub-pixel phase (0.54, 0.83), 1105 stars register at 0.206 px rms (median 0.123)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6926104Z     P02: frame 0 -> 2 dither 17.0 px (101.3"), sub-pixel phase (0.45, 0.23), 1077 stars register at 0.222 px rms (median 0.130)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6926876Z     P02: frame 0 -> 3 dither 448.2 px (2673.8"), sub-pixel phase (0.33, 0.89), 812 stars register at 0.368 px rms (median 0.242)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6927496Z     P02: max dither 448.2 px, sub-pixel phase spread 0.406 px across 4 subs
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6927831Z     
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6928000Z   Error output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6928677Z ^[[m^[[32mpassed^[[m TianWen.Lib.Tests.VelaMosaicFieldTests.DitherBetweenSubsIsSubPixelDiverse(panelId: "P01R") ^[[90m(15ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6929586Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6930446Z ^[[90m  Standard output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6931242Z ^[[90m    P01R: frame 0 -> 1 dither 0.2 px (1.4"), sub-pixel phase (0.86, 0.82), 1381 stars register at 0.139 px rms (median 0.083)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6932076Z     P01R: frame 0 -> 2 dither 400.0 px (2386.4"), sub-pixel phase (0.34, 0.05), 909 stars register at 0.279 px rms (median 0.191)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6932868Z     P01R: frame 0 -> 3 dither 421.3 px (2513.1"), sub-pixel phase (0.78, 0.53), 904 stars register at 0.280 px rms (median 0.183)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6933601Z     P01R: max dither 421.3 px, sub-pixel phase spread 0.482 px across 4 subs
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6933946Z     
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6934116Z   Error output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6934850Z ^[[m^[[32mpassed^[[m TianWen.Lib.Tests.VelaMosaicFieldTests.DitherBetweenSubsIsSubPixelDiverse(panelId: "P19") ^[[90m(18ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6935756Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6936315Z ^[[90m  Standard output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6936958Z ^[[90m    P19: frame 0 -> 1 dither 7.8 px (46.4"), sub-pixel phase (0.33, 0.01), 1087 stars register at 0.239 px rms (median 0.129)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6937728Z     P19: frame 0 -> 2 dither 16.2 px (96.7"), sub-pixel phase (0.62, 0.48), 1103 stars register at 0.332 px rms (median 0.211)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6938492Z     P19: frame 0 -> 3 dither 29.8 px (178.0"), sub-pixel phase (0.53, 0.76), 1100 stars register at 0.245 px rms (median 0.113)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6939097Z     P19: max dither 29.8 px, sub-pixel phase spread 0.476 px across 4 subs
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6939429Z     
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.6939598Z   Error output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7016246Z ^[[m^[[32mpassed^[[m TianWen.Lib.Tests.VelaMosaicFieldTests.DitherBetweenSubsIsSubPixelDiverse(panelId: "P01") ^[[90m(17ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7017245Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7017909Z ^[[90m  Standard output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7018531Z ^[[90m    P01: frame 0 -> 1 dither 3.4 px (20.2"), sub-pixel phase (0.09, 0.26), 914 stars register at 0.241 px rms (median 0.170)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7019308Z     P01: frame 0 -> 2 dither 14.4 px (85.8"), sub-pixel phase (0.36, 0.03), 886 stars register at 0.349 px rms (median 0.217)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7020212Z     P01: frame 0 -> 3 dither 10.6 px (63.5"), sub-pixel phase (0.73, 0.68), 919 stars register at 0.261 px rms (median 0.151)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7020853Z     P01: max dither 14.4 px, sub-pixel phase spread 0.415 px across 4 subs
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7021193Z     
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7021362Z   Error output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7022352Z ^[[m^[[32mpassed^[[m TianWen.Lib.Tests.VelaMosaicFieldTests.DitherBetweenSubsIsSubPixelDiverse(panelId: "P05") ^[[90m(18ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7023370Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7023985Z ^[[90m  Standard output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7024598Z ^[[90m    P05: frame 0 -> 1 dither 0.8 px (4.5"), sub-pixel phase (0.75, 0.89), 1395 stars register at 0.393 px rms (median 0.162)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7025377Z     P05: frame 0 -> 2 dither 17.9 px (106.5"), sub-pixel phase (0.01, 0.82), 1049 stars register at 0.218 px rms (median 0.146)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7026135Z     P05: frame 0 -> 3 dither 6.5 px (39.0"), sub-pixel phase (0.03, 0.25), 1057 stars register at 0.191 px rms (median 0.133)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7026744Z     P05: max dither 17.9 px, sub-pixel phase spread 0.432 px across 4 subs
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7027079Z     
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7027247Z   Error output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7027913Z ^[[m^[[32mpassed^[[m TianWen.Lib.Tests.VelaMosaicFieldTests.DitherBetweenSubsIsSubPixelDiverse(panelId: "P06") ^[[90m(18ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7028820Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7029382Z ^[[90m  Standard output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7030314Z ^[[90m    P06: frame 0 -> 1 dither 8.9 px (53.0"), sub-pixel phase (0.55, 0.43), 1031 stars register at 0.318 px rms (median 0.203)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7031108Z     P06: frame 0 -> 2 dither 43.8 px (261.4"), sub-pixel phase (0.20, 0.66), 1061 stars register at 0.298 px rms (median 0.210)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7031879Z     P06: frame 0 -> 3 dither 366.7 px (2187.7"), sub-pixel phase (0.72, 0.16), 934 stars register at 0.376 px rms (median 0.270)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7032573Z     P06: max dither 366.7 px, sub-pixel phase spread 0.495 px across 4 subs
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7032908Z     
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7033074Z   Error output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7033799Z ^[[m^[[32mpassed^[[m TianWen.Lib.Tests.VelaMosaicFieldTests.DitherBetweenSubsIsSubPixelDiverse(panelId: "P07") ^[[90m(20ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7034709Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7035274Z ^[[90m  Standard output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7035873Z ^[[90m    P07: frame 0 -> 1 dither 0.1 px (0.8"), sub-pixel phase (0.04, 0.13), 1490 stars register at 0.144 px rms (median 0.098)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7036642Z     P07: frame 0 -> 2 dither 23.9 px (142.8"), sub-pixel phase (0.04, 0.75), 1031 stars register at 0.239 px rms (median 0.146)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7037390Z     P07: frame 0 -> 3 dither 12.7 px (76.0"), sub-pixel phase (0.27, 0.28), 1012 stars register at 0.254 px rms (median 0.125)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7037992Z     P07: max dither 23.9 px, sub-pixel phase spread 0.476 px across 4 subs
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7038323Z     
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7038490Z   Error output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7039155Z ^[[m^[[32mpassed^[[m TianWen.Lib.Tests.VelaMosaicFieldTests.DitherBetweenSubsIsSubPixelDiverse(panelId: "P12") ^[[90m(15ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:21.7048081Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9110807Z ^[[32mpassed^[[m TianWen.Lib.Tests.ProfileDataRuleTests.ACameraInNoOtaOrWithNoGeometryRecordsNothing ^[[90m(11ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9112043Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9171765Z ^[[32mpassed^[[m TianWen.Lib.Tests.RemoteRigBindingTests.ACleanSweepHasNothingToReport ^[[90m(2ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9201171Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9262614Z ^[[32mpassed^[[m TianWen.Lib.Tests.NthSmallestTests.AnEmptySpanIsNotANumberAndTheIndexIsClamped ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9263562Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9333619Z ^[[32mpassed^[[m TianWen.Lib.Tests.RemoteRigBindingTests.TheOfflineTailIsEmptyWhenThereIsNothingToReport ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9336609Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9339282Z ^[[32mpassed^[[m TianWen.Lib.Tests.VelaMosaicFieldTests.SeedsFromHeaderHintAndAgreesWithTheFrozenSolution(panelId: "P13") ^[[90m(1s 199ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9342088Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9344441Z ^[[90m  Standard output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9346616Z ^[[90m    P13/2026-01-24_02-32-51__-5.00_60.00s_0000: seeded xSign=-1 [quad 0.99734/58c, +/-0.25%] 151/160 hits (chance 0.4) in 1112 hypotheses, worst-of-400 seed error 1.4 px
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9349094Z     P13/2026-01-24_02-33-52__-5.10_60.00s_0001: seeded xSign=-1 [quad 0.99730/55c, +/-0.25%] 153/160 hits (chance 0.4) in 938 hypotheses, worst-of-400 seed error 1.4 px
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9381156Z     P13/2026-01-24_03-47-15__-5.00_60.00s_0065: seeded xSign=-1 [quad 0.99745/56c, +/-0.25%] 151/160 hits (chance 0.4) in 1772 hypotheses, worst-of-400 seed error 1.3 px
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9413147Z     P13/2026-01-24_05-01-34__-5.00_60.00s_0129: seeded xSign=-1 [quad 0.99719/59c, +/-0.25%] 154/160 hits (chance 0.4) in 3904 hypotheses, worst-of-400 seed error 1.5 px
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9440457Z     
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9470339Z   Error output
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9472162Z ^[[m^[[32mpassed^[[m TianWen.Lib.Tests.NthSmallestTests.ItReturnsTheSameElementAsSortingAndIndexing ^[[90m(24ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9500778Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9524333Z ^[[32mpassed^[[m TianWen.Lib.Tests.NthSmallestTests.ForAnEvenCountItIsTheUpperMiddleValueWhereMedianFastAverages ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9525422Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9526358Z ^[[32mpassed^[[m TianWen.Lib.Tests.NthSmallestTests.AnOddCountAgreesWithMedianFast ^[[90m(0ms)^[[m
+test-unit (ubuntu-24.04-arm 4/4)	UNKNOWN STEP	2026-11-19T15:15:30.9527179Z   from /home/runner/work/tianwen/tianwen/src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.dll (net10.0|arm64)
+gate	Build and tests passed	﻿2026-11-19T15:20:03.2612813Z ##[group]Run echo "build: success, build-linux: success, test-unit: failure, test-unit-debug: success, test-functional: success, build-windows: success, test-windows: failure, event: pull_request, tested-on-pr: false"
+gate	Build and tests passed	2026-11-19T15:20:03.2615473Z ^[[36;1mecho "build: success, build-linux: success, test-unit: failure, test-unit-debug: success, test-functional: success, build-windows: success, test-windows: failure, event: pull_request, tested-on-pr: false"^[[0m
+gate	Build and tests passed	2026-11-19T15:20:03.2617457Z ^[[36;1mok() { [ "$1" = success ] || { [ "$1" = skipped ] && { [ "pull_request" = merge_group ] || [ "false" = true ]; }; }; }^[[0m
+gate	Build and tests passed	2026-11-19T15:20:03.2618945Z ^[[36;1m# The test builds are checked too, though a failed one already skips its tests (which ok refuses on a PR): so^[[0m
+gate	Build and tests passed	2026-11-19T15:20:03.2620023Z ^[[36;1m# the check reads as what it means.^[[0m
+gate	Build and tests passed	2026-11-19T15:20:03.2620738Z ^[[36;1m[ "success" = success ] && ok "success" && ok "success" \^[[0m
+gate	Build and tests passed	2026-11-19T15:20:03.2621553Z ^[[36;1m  && ok "failure" && ok "success" && ok "success" && ok "failure"^[[0m
+gate	Build and tests passed	2026-11-19T15:20:03.3387199Z shell: /usr/bin/bash -e {0}
+gate	Build and tests passed	2026-11-19T15:20:03.3389005Z env:
+gate	Build and tests passed	2026-11-19T15:20:03.3389806Z   VERSION_REV: 2
+gate	Build and tests passed	2026-11-19T15:20:03.3390807Z   VERSION_HASH: +114844a5abc3e77a71ed46e80e4c44fb8fdddc2c
+gate	Build and tests passed	2026-11-19T15:20:03.3392015Z   BUILD_CONF: Release
+gate	Build and tests passed	2026-11-19T15:20:03.3392906Z   DOTNET_NOLOGO: 1
+gate	Build and tests passed	2026-11-19T15:20:03.3393829Z   APP_LFS_INCLUDE: *.lz,*.ttf,*.bin.gz,*.onnx
+gate	Build and tests passed	2026-11-19T15:20:03.3394867Z ##[endgroup]
+gate	Build and tests passed	2026-11-19T15:20:03.3613639Z build: success, build-linux: success, test-unit: failure, test-unit-debug: success, test-functional: success, build-windows: success, test-windows: failure, event: pull_request, tested-on-pr: false
+gate	Build and tests passed	2026-11-19T15:20:03.3642573Z ##[error]Process completed with exit code 1.
