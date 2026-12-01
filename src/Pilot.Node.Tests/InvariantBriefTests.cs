@@ -52,6 +52,21 @@ public sealed class InvariantBriefTests
     }
 
     [Fact]
+    public void TheFixerIsToldNeverToPushACommitItHasNotBuiltAndWhatToDoWhenItCannotBuild()
+    {
+        // pilot #1351: tianwen #2508's fixer pushed a commit whose own subject said "(not built)", and it broke every build leg.
+        var review = new PrReviewRow { Repo = "SharpAstro/pilot", Number = 1, Head = "abcdef012345", Base = "main", FixWorktree = "/r/fix",
+            Url = "https://github.com/SharpAstro/pilot/pull/1", ClonePath = "/r", Worktree = "/r/.claude/worktrees/review-pilot-1", Reviewer = "r",
+            State = PrReviewState.Closed, StartedAt = DateTimeOffset.UnixEpoch,
+        };
+
+        var brief = Briefs.FixPr(review, "feature", null);
+
+        brief.ShouldContain("Never push a commit you have not built and tested");
+        brief.ShouldContain("commit it, push nothing, say in your PR comment what stopped you");
+    }
+
+    [Fact]
     public void TheFixerIsToldTheFourEndsTheThreeDeferralReasonsAndThatABareLeftIsRefused()
     {
         var review = new PrReviewRow { Repo = "SharpAstro/pilot", Number = 1, Head = "abcdef012345", Base = "main", FixWorktree = "/r/fix",
