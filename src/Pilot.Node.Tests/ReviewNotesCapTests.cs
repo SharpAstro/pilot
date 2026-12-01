@@ -33,7 +33,7 @@ public sealed class ReviewNotesCapTests : ReviewTestsBase
         _state.Legs(flight.Code).Length.ShouldBe(legsBefore, "no fourth review-notes leg is planned");
         var card = Open().Single(c => c.Kind == LegCommander.ReviewNotesCapKind);
         card.Bin.ShouldBe(CardBin.Ring);
-        card.Title.ShouldBe($"{flight.Code}'s review keeps raising notes after {LegCommander.MaxReviewNotesLegs} review-notes legs in a row");
+        card.Title.ShouldBe($"{flight.Code}: notes again after {LegCommander.MaxReviewNotesLegs} review-notes legs in a row");
         card.Detail.ShouldNotBeNull().ShouldContain("a comment is stale");
         card.Choices.Select(c => c.Verb).ShouldBe([Verbs.Clear, Verbs.Dismiss]);
         Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewNotesKind, "the cap's ring stands in place of the delegating card");

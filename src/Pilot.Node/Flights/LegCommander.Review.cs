@@ -693,7 +693,7 @@ public sealed partial class LegCommander
     {
         state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), "its review passed again", ReviewNotesKind);
         var max = ReviewNotesLegsInARow(flight).ToString(CultureInfo.InvariantCulture);
-        var card = state.RaiseCard(CardBin.Ring, ReviewNotesCapKind, Verbs.FlightTarget(flight.Code), $"{flight.Code}'s review keeps raising notes after {max} review-notes legs in a row",
+        var card = state.RaiseCard(CardBin.Ring, ReviewNotesCapKind, Verbs.FlightTarget(flight.Code), $"{flight.Code}: notes again after {max} review-notes legs in a row",
             $"PR #{flight.PullRequest}. Its re-reviews raised new notes after each of {max} review-notes legs in a row (no clean pass between), so the node plans no more. Notes: {string.Join("; ", notes)}. "
                 + $"Plan one more by hand (pilot leg plan {flight.Code} ...), or clear the hold to land it with the notes unmade (pilot flight clear {flight.Code} <why>).",
             link: flight.PullRequestUrl,
