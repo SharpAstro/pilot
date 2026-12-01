@@ -138,7 +138,7 @@ public static class ChatMarkdown
     {
         var result = new List<string>();
         var rest = line;
-        const string Separators = " /\-_.,:;=|";
+        const string Separators = " /\\-_.,:;=|";
         while (rest.Length > 0)
         {
             if (measure(rest) <= room)
