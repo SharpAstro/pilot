@@ -108,7 +108,7 @@ internal sealed class NotificationsHost
     public bool ToastsOnPage { get; private set; } = true;
 
     /// <summary>Whether a fading toast is on screen, so the window draws a frame each tick for its countdown.</summary>
-    public bool Animating => !Open && ToastsOnPage && _toasts.Toasts.Any(t => t.Notification.Kind == NotificationKind.Fading);
+    public bool Animating => HoverPending || !Open && ToastsOnPage && _toasts.Toasts.Any(t => t.Notification.Kind == NotificationKind.Fading);
 
     /// <summary>
     /// The buttons a staying card's toast carries, as the card's own panel answers them (null for a card with none); set by the chrome,
@@ -144,25 +144,113 @@ internal sealed class NotificationsHost
     public BarStates State
     {
         get => _state;
-        set
+        set => SetState(value, hovered: false, keepLast: false);
+    }
+
+    private void SetState(BarStates value, bool hovered, bool keepLast)
+    {
+        if (value != BarStates.Collapsed && !keepLast)
         {
-            if (value != BarStates.Collapsed)
-            {
-                _lastOpen = value;
-            }
-            if (_state == value)
-            {
-                return;
-            }
-            var wasOpen = Open;
-            _state = value;
-            _seenPosted = _posted;
-            StateChanged?.Invoke(value);
-            if (wasOpen != Open)
-            {
-                OpenChanged?.Invoke(Open);
-            }
+            _lastOpen = value;
         }
+        // Any change of state clears what hover had pending; the next Advance or PointerOver plans again from the new state.
+        _openAt = _closeAt = null;
+        _hovered = hovered && value == BarStates.Over;
+        if (_state == value)
+        {
+            return;
+        }
+        var wasOpen = Open;
+        _state = value;
+        _seenPosted = _posted;
+        StateChanged?.Invoke(value);
+        if (wasOpen != Open)
+        {
+            OpenChanged?.Invoke(Open);
+        }
+    }
+
+    /// <summary>How long the pointer rests on the collapsed strip before the bar opens over the page.</summary>
+    public static readonly TimeSpan HoverOpenDelay = TimeSpan.FromMilliseconds(150);
+
+    /// <summary>How long a hover-opened bar waits, with the pointer away and nothing holding it, before it collapses.</summary>
+    public static readonly TimeSpan LeaveCloseDelay = TimeSpan.FromMilliseconds(400);
+
+    // Edge's unpinned behaviour (#1421): a pointer resting on the strip opens the bar over the page (a hover open), and once it leaves, the bar
+    // collapses after a delay unless it comes back or a hold applies. An Over bar opened any other way (the chord, a press on the strip) is held.
+    private bool _hovered, _pointerOver;
+    private DateTimeOffset? _openAt, _closeAt;
+
+    /// <summary>Whether the open Over bar was opened by hover (it closes when the pointer leaves) and not held (chord, press on the strip).</summary>
+    public bool HoverOpened => _hovered && _state == BarStates.Over;
+
+    /// <summary>Whether something holds a hover-opened bar open: a field of the bar has the keyboard, a menu the bar opened is up. Set by the chrome.</summary>
+    public Func<bool>? HeldOpen { get; set; }
+
+    /// <summary>Whether a hover deadline (an open or a close) is pending, so the window owes a frame to apply it.</summary>
+    public bool HoverPending => _openAt is not null || _closeAt is not null;
+
+    /// <summary>
+    /// What the state is as the file keeps it across a restart: docked, or collapsed with the state the key returns to. An Over bar is the strip
+    /// at the next start, so hovering never changes what is written.
+    /// </summary>
+    internal (BarStates State, BarStates LastOpen) Persisted => _state == BarStates.Docked ? (BarStates.Docked, BarStates.Docked) : (BarStates.Collapsed, _lastOpen);
+
+    /// <summary>
+    /// The pointer is over the strip or the open bar (<paramref name="over"/>), or not (false also once it left the window). It starts or cancels the
+    /// hover deadlines; a docked bar ignores it.
+    /// </summary>
+    public void PointerOver(bool over, DateTimeOffset now)
+    {
+        Advance(now);
+        _pointerOver = over;
+        Plan(now);
+    }
+
+    /// <summary>Applies a hover open or close that is due at <paramref name="now"/>; <see cref="Sync"/> calls it each frame.</summary>
+    public void Advance(DateTimeOffset now)
+    {
+        Plan(now);
+        if (_state == BarStates.Collapsed && _openAt is { } open && now >= open)
+        {
+            SetState(BarStates.Over, hovered: true, keepLast: true);
+            Plan(now);
+        }
+        if (HoverOpened && _closeAt is { } close && now >= close)
+        {
+            SetState(BarStates.Collapsed, hovered: false, keepLast: false);
+        }
+    }
+
+    private void Plan(DateTimeOffset now)
+    {
+        if (_state == BarStates.Collapsed && ToastsOnPage && _pointerOver)
+        {
+            _openAt ??= now + HoverOpenDelay;
+        }
+        else
+        {
+            _openAt = null;
+        }
+        if (HoverOpened && !_pointerOver && HeldOpen?.Invoke() != true)
+        {
+            _closeAt ??= now + LeaveCloseDelay;
+        }
+        else
+        {
+            _closeAt = null;
+        }
+    }
+
+    /// <summary>Esc: collapses an Over bar and returns true; a docked or collapsed bar is left and it returns false.</summary>
+    public bool Escape()
+    {
+        if (_state != BarStates.Over)
+        {
+            return false;
+        }
+        State = BarStates.Collapsed;
+        return true;
     }
 
     /// <summary>The open state the bar was last in, which the handle and the key open it in again (over until one is chosen).</summary>
@@ -202,7 +290,19 @@ internal sealed class NotificationsHost
     public event Action<BarStates>? StateChanged;
 
     /// <summary>Switches an open bar between over the page and docked; what the header's pin does.</summary>
-    public void TogglePin() => State = _state == BarStates.Docked ? BarStates.Over : BarStates.Docked;
+    public void TogglePin()
+    {
+        if (_state == BarStates.Docked)
+        {
+            // Unpinned, it stays open as if hovered (the pointer is on the pin), so it closes once the pointer leaves.
+            _pointerOver = true;
+            SetState(BarStates.Over, hovered: true, keepLast: false);
+        }
+        else
+        {
+            State = BarStates.Docked;
+        }
+    }
 
     /// <summary>Where the pointer is, in the space the tree is arranged in (it moves the toasts out from under it); null when unknown.</summary>
     public Vector2? Pointer { get; set; }
@@ -242,6 +342,7 @@ internal sealed class NotificationsHost
     public void Sync(IReadOnlyList<CardRow> open, Func<CardRow, string?> nodeOf, DateTimeOffset now)
     {
         Fold();
+        Advance(now);
         var firstLook = _firstLook ??= now;
         // Runs every frame on the UI thread: the set is kept and cleared, not made anew (the review of #1194).
         var seen = _seen;

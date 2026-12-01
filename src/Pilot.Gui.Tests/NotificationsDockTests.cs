@@ -248,7 +248,12 @@ public sealed class NotificationsDockTests
                 using var again = GuiSettingsFile.Open(path);
                 var back = new NotificationsHost();
                 again.Attach(back);
-                back.State.ShouldBe(state);
+                // An unpinned bar starts as the strip (#1421): over is not kept across a restart, it reads back collapsed with over as the last open state.
+                back.State.ShouldBe(state == BarStates.Over ? BarStates.Collapsed : state);
+                if (state == BarStates.Over)
+                {
+                    back.LastOpen.ShouldBe(BarStates.Over);
+                }
             }
 
             File.WriteAllText(path, """{ "notificationsCollapsed": false }""");

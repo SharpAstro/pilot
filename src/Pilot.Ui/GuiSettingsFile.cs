@@ -140,6 +140,12 @@ internal sealed class GuiSettingsFile : IDisposable
                     _ => settings.NotificationsCollapsed == true ? BarStates.Collapsed : BarStates.Docked,
                 };
                 barLastOpen = settings.NotificationsBarLastOpen?.ToLowerInvariant() == "over" ? BarStates.Over : BarStates.Docked;
+                if (barState == BarStates.Over)
+                {
+                    // An older build wrote the over state; an unpinned bar starts as the strip now, opening in over.
+                    barState = BarStates.Collapsed;
+                    barLastOpen = BarStates.Over;
+                }
                 keepHours = settings.NotificationKeepHours is > 0 and var hours ? hours : null;
                 folds.AddRange(settings.PullRequestFolds?.Where(f => !string.IsNullOrEmpty(f)) ?? []);
                 layers = settings.MapLayers;
@@ -233,13 +239,16 @@ internal sealed class GuiSettingsFile : IDisposable
             _keepHours = keep == NotificationsHost.DefaultKeepFor ? null : keep.TotalHours;
             Touch();
         };
-        host.StateChanged += state =>
+        host.StateChanged += _ =>
         {
-            _barState = (int)state;
-            if (state != BarStates.Collapsed)
+            // Only what survives a restart is kept: a hover open or close changes nothing here, so it never writes the file.
+            var (kept, lastOpen) = host.Persisted;
+            if ((int)kept == _barState && (int)lastOpen == _barLastOpen)
             {
-                _barLastOpen = (int)state;
+                return;
             }
+            _barState = (int)kept;
+            _barLastOpen = (int)lastOpen;
             Touch();
         };
     }
