@@ -493,6 +493,15 @@ public sealed class SessionTracker : BackgroundService
             {
                 _superseded.Add(previous.SessionId);
                 _transcripts.Remove(previous.SessionId);
+                // The copy may have been listed before the resume finished, by a name the resuming row does not have (a forked
+                // resume is listed by the session it forked from at first), and given a row of its own. That row is no session:
+                // the copy is this row's (pilot #1355: SE1's aa79e66e read "its process went" the minute it started, while its
+                // process ran 33 h under row da69e46a, and `pilot session end aa79e66e` was refused as ended already).
+                var copy = newSessionId[..Math.Min(8, newSessionId.Length)];
+                if (copy != id && _rows.TryGetValue(copy, out var early) && early.SessionId == newSessionId)
+                {
+                    Forget(copy, newSessionId, keepStale: true);
+                }
             }
             _superseded.Remove(newSessionId);
             _rowOf[newSessionId] = id;
@@ -591,6 +600,14 @@ public sealed class SessionTracker : BackgroundService
                 {
                     Put(previous with { EndedBecause = resumed });
                 }
+                continue;
+            }
+
+            if (_rowOf.TryGetValue(previous.SessionId, out var holder) && holder != id && _rows.ContainsKey(holder))
+            {
+                // Its session is another row's now (a resume's copy, listed before the resume finished): it did not end, and it is
+                // no row of its own (#1355).
+                Forget(id, previous.SessionId, keepStale: true);
                 continue;
             }
 

@@ -28,6 +28,12 @@ public sealed record BuddyPalette
     /// <summary>Secondary body text (the good news' second line, a card's text).</summary>
     public required RGBAColor32 MutedText { get; init; }
 
+    /// <summary>Emphasised words of a markdown answer (the buddy ships one face, so the tone says what italics would).</summary>
+    public required RGBAColor32 EmphasisText { get; init; }
+
+    /// <summary>Inline code and fenced code of a markdown answer.</summary>
+    public required RGBAColor32 CodeText { get; init; }
+
     /// <summary>A button's fill.</summary>
     public required RGBAColor32 ButtonBg { get; init; }
 
@@ -73,6 +79,8 @@ public sealed record BuddyPalette
                 HeaderText = new RGBAColor32(0xee, 0xee, 0xf0, 0xff),
                 BodyText = new RGBAColor32(0xdd, 0xdd, 0xe0, 0xff),
                 MutedText = new RGBAColor32(0xa6, 0xa8, 0xb0, 0xff),
+                EmphasisText = new RGBAColor32(0xc4, 0xd4, 0xf2, 0xff),
+                CodeText = new RGBAColor32(0xf0, 0xc8, 0x8a, 0xff),
                 ButtonBg = new RGBAColor32(0x2b, 0x2c, 0x31, 0xff),
                 ButtonText = new RGBAColor32(0xe4, 0xe4, 0xe8, 0xff),
                 Amber = new RGBAColor32(0xf5, 0xb8, 0x2e, 0xff),
@@ -91,6 +99,8 @@ public sealed record BuddyPalette
                 HeaderText = new RGBAColor32(0x1b, 0x1b, 0x1f, 0xff),
                 BodyText = new RGBAColor32(0x2c, 0x2d, 0x33, 0xff),
                 MutedText = new RGBAColor32(0x55, 0x58, 0x63, 0xff),
+                EmphasisText = new RGBAColor32(0x2b, 0x3f, 0x6b, 0xff),
+                CodeText = new RGBAColor32(0x7a, 0x3e, 0x00, 0xff),
                 ButtonBg = new RGBAColor32(0xe8, 0xe9, 0xed, 0xff),
                 ButtonText = new RGBAColor32(0x1b, 0x1b, 0x1f, 0xff),
                 Amber = new RGBAColor32(0xa8, 0x62, 0x00, 0xff),
