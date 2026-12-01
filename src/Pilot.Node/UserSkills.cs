@@ -169,9 +169,78 @@ public static class UserSkills
             File.WriteAllBytes(file, bytes);
         }
         File.WriteAllText(Path.Combine(temp, Marker), skill.Hash + "\n", new UTF8Encoding(false));
-        var aside = MoveAside(root, skill.Name);
+        string? aside;
+        try
+        {
+            aside = MoveAside(root, skill.Name);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && Directory.Exists(folder))
+        {
+            // Windows will not move a folder while a file in it is open, and a running mq.sh watch holds its script for as long as it runs:
+            // with a controller's watches nearly always running, every start's install failed ("Access to the path ... is denied") and the
+            // skill stayed at an old release, its fixes never in use. A held file can still be renamed (Git Bash opens it with delete
+            // sharing), and its holder keeps reading what it opened, so the files are swapped one by one.
+            ReplaceFiles(root, skill.Name, temp);
+            return;
+        }
         Directory.Move(temp, folder);
         DeleteLeftover(aside);
+    }
+
+    // The skill's files swapped one by one: each old file moved into a dot-folder beside the skill (never inside it, where it would count
+    // as the skill's own and read as changed by hand), then each new file moved in, the marker last. Anything refused moves what was moved
+    // back, so the folder is the old skill whole (still Outdated, for the next install) or the new one whole.
+    private static void ReplaceFiles(string root, string name, string temp)
+    {
+        var folder = Path.Combine(root, name);
+        var aside = Path.Combine(root, $".{name}.pilot-old-{Guid.NewGuid():N}");
+        var movedOut = new List<(string From, string To)>();
+        var movedIn = new List<(string From, string To)>();
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).ToList())
+            {
+                var to = Path.Combine(aside, Path.GetRelativePath(folder, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                File.Move(file, to);
+                movedOut.Add((file, to));
+            }
+            var marker = Path.Combine(temp, Marker);
+            foreach (var file in Directory.EnumerateFiles(temp, "*", SearchOption.AllDirectories).Where(f => f != marker).Append(marker).ToList())
+            {
+                var to = Path.Combine(folder, Path.GetRelativePath(temp, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                File.Move(file, to);
+                movedIn.Add((file, to));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            foreach (var (from, to) in Enumerable.Reverse(movedIn))
+            {
+                TryMove(to, from);
+            }
+            foreach (var (from, to) in Enumerable.Reverse(movedOut))
+            {
+                TryMove(to, from);
+            }
+            throw;
+        }
+        DeleteLeftover(temp);
+        DeleteLeftover(aside);
+    }
+
+    private static void TryMove(string from, string to)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            File.Move(from, to);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best effort: the swap that failed is said by the caller's exception, and the next install reads the folder as it is.
+        }
     }
 
     // Takes the folder out of the way whole (or throws with nothing changed); a failed delete of what was moved aside is harmless,
