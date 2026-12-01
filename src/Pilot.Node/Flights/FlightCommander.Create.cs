@@ -198,7 +198,18 @@ public sealed partial class FlightCommander
         {
             // No title given: the item's own, so the flight reads as what it is about. Asked before the plane is made, so a
             // refusal for want of one leaves nothing behind.
-            title = (await tracker.TitleAsync(repoPath, item.Id, cancellationToken))?.Trim() ?? "";
+            string? read;
+            try
+            {
+                read = await tracker.TitleAsync(repoPath, item.Id, cancellationToken);
+            }
+            catch (FlightException ex)
+            {
+                // A read that failed is no item without a title (pilot #1401): the flight is made untitled, and its PR opening asks again.
+                Error.WriteLine($"create-flight {item.Noun}: its title could not be read, so the flight is made untitled and its title is asked again before its PR opens: {ex.Message}");
+                read = null;
+            }
+            title = read?.Trim() ?? "";
             if (title.Length == 0 && tracker.MissingTitle(item) is { } missing)
             {
                 throw new FlightException(missing);
