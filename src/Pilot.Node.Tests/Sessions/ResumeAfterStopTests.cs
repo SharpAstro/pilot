@@ -204,6 +204,60 @@ public sealed class ResumeAfterStopTests : IDisposable
         log.ToString().ShouldContain("pid=4242 exited=False");
     }
 
+    [Theory]
+    [InlineData(29, true)]
+    [InlineData(31, false)]
+    public async Task TheStoppedPidIsWaitedOnOnlyWhileItsMemoryLasts_ThenItMayBeAnotherProcessAndIsDropped(int secondsAfterTheStop, bool waitedOn)
+    {
+        var row = await IdleAsync(4242);
+        _delivery.ListingAfterStop = AgentRows.List(AgentRows.Background(AgentRows.SessionB, Start.Name, "working", cwd: Cwd, startedAt: Recent));
+        // The refused wait falls back to a direct relay, which fails as it does with no live process.
+        _delivery.RelayFailure = new SessionDeliveryException("no live process has its session record");
+        var clock = new MovableClock();
+        var seen = new List<int>();
+        var exits = false;
+        var messenger = new SessionMessenger(_state, _tracker, _delivery, TextWriter.Synchronized(new StringWriter()), _book)
+        {
+            // A fake: no real process, so the test runs in milliseconds. The first wait refuses, which remembers the pid.
+            WaitGone = (pid, _, _) => { seen.Add(pid); return Task.FromResult(exits); },
+            // The memory is GoneWait plus 30 s, so 300 ms puts its end between 29 s and 31 s.
+            GoneWait = TimeSpan.FromMilliseconds(300),
+            Clock = clock,
+        };
+
+        (await messenger.SayAsync(Say(row), Ct)).Ok.ShouldBeFalse();
+        seen.ShouldBe([4242]);
+        // The listing still reads the session idle, with the pid already dropped, as it does while the stopped process exits.
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, Start.Name, "working", status: "idle", cwd: Cwd, startedAt: Recent));
+        await _tracker.PollAsync(Ct);
+        _state.Sessions().Single().State.ShouldBe(SessionState.Idle);
+
+        exits = true;
+        seen.Clear();
+        clock.Advance(TimeSpan.FromSeconds(secondsAfterTheStop));
+        (await messenger.SayAsync(Say(row), Ct)).Ok.ShouldBeTrue();
+
+        if (waitedOn)
+        {
+            seen.ShouldBe([4242], "inside its memory the pid is still taken for the stopped process");
+        }
+        else
+        {
+            seen.ShouldBeEmpty("past its memory the pid may belong to another process, so it is dropped and not waited on");
+        }
+        _delivery.Resumes.ShouldHaveSingleItem();
+    }
+
+    /// <summary>A clock that only moves when told to.</summary>
+    private sealed class MovableClock : TimeProvider
+    {
+        private DateTimeOffset _now = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+
+        public void Advance(TimeSpan by) => _now += by;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+    }
+
     /// <summary>A delivery whose <c>claude stop</c> succeeds and drops the pid from the listing at once, and whose resume wakes the session in place.</summary>
     private sealed class StopThenResumeDelivery(FakeClaudeAgents agents, string cwd, long startedAt) : ClaudeCliDelivery(agents, Path.GetTempPath())
     {
