@@ -96,7 +96,7 @@ public sealed partial class PrReviews
             // below and the review of its push starts (pilot #1327).
             // A head the fixer's worktree does not contain was pushed or rebuilt by someone else under it (tianwen#2480/#2483): its fixes are on a head the
             // reviewed one no longer is. It is stopped, whatever it is doing, its work kept (the hold pushes it or rings), and no review starts on its behalf.
-            if (review.FixWorktree is { } movedTree && Directory.Exists(movedTree)
+            if (review.FixWorktree is { } movedTree && Planes.IsCheckout(movedTree)
                 && !(await git.RunAsync(["merge-base", "--is-ancestor", read.Head, "HEAD"], movedTree, cancellationToken)).Ok)
             {
                 foreach (var l in LiveFixersOf(review))
@@ -389,7 +389,8 @@ public sealed partial class PrReviews
     /// </summary>
     private async Task<(WorkPast? Work, string? Unread)> ReadWorkPastAsync(string worktree, string head, CancellationToken cancellationToken)
     {
-        if (!Directory.Exists(worktree))
+        // No checkout of its own (gone, or emptied by a removal): git would answer for the clone around it, so nothing is read.
+        if (!Planes.IsCheckout(worktree))
         {
             return (null, null);
         }
@@ -459,7 +460,7 @@ public sealed partial class PrReviews
         var merged = read.Head.Length > 0 ? read.Head : review.Head;
         var baseBranch = read.Base.Length > 0 ? read.Base : "main";
         // A worktree folder gone (or half removed, with no .git of its own, where git would resolve to the clone around it) holds nothing to follow up.
-        if (!Directory.Exists(worktree) || !(File.Exists(Path.Combine(worktree, ".git")) || Directory.Exists(Path.Combine(worktree, ".git"))))
+        if (!Planes.IsCheckout(worktree))
         {
             return;
         }
