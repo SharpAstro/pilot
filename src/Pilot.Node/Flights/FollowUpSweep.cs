@@ -39,6 +39,15 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
 
     private readonly HashSet<string> _rung = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// How long a repo GitHub says has issues disabled is left unread. Such a repo answered so at every sweep, 48 failed reads and
+    /// 48 error lines a day each (cache-apt-pkgs-action, FreeTypeBindings and sofa-c-mirror on DE1, 2026-11-30), and a repo turns
+    /// its issues on rarely; a day later it is asked again.
+    /// </summary>
+    public TimeSpan IssuesOffFor { get; init; } = TimeSpan.FromDays(1);
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _issuesOff = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>This node's name, as its pull request reads stamp it; empty rings for every repo, as before the fleet was considered.</summary>
     public string Machine { get; init; } = "";
 
@@ -105,6 +114,11 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
         foreach (var (repo, path) in Repos())
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (_issuesOff.TryGetValue(repo, out var off) && now - off < IssuesOffFor)
+            {
+                KeepHeld(repo);
+                continue;
+            }
             List<(int Number, string Title, DateTimeOffset? CreatedAt)> issues;
             try
             {
@@ -114,10 +128,12 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
             {
                 // One repo gh cannot read never stops the others, and its last count stays as it was.
                 await Error.WriteLineAsync($"follow-up sweep: {repo} not read: {ex.Message}");
-                if (state.FollowUps()?.Repos.FirstOrDefault(r => string.Equals(r.Repo, repo, StringComparison.OrdinalIgnoreCase)) is { } held)
+                if (ex.Message.Contains("has disabled issues", StringComparison.OrdinalIgnoreCase))
                 {
-                    rows.Add(held);
+                    _issuesOff[repo] = now;
+                    await Error.WriteLineAsync($"follow-up sweep: {repo} has issues disabled, so it is not read again for {IssuesOffFor.TotalHours:0} h");
                 }
+                KeepHeld(repo);
                 continue;
             }
             if (issues.Count == 0)
@@ -143,6 +159,15 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
         var row = new FollowUpsRow { ReadAt = now, Repos = [.. rows] };
         state.PutFollowUps(row);
         return row;
+
+        // A repo not read this sweep keeps the count it had.
+        void KeepHeld(string repo)
+        {
+            if (state.FollowUps()?.Repos.FirstOrDefault(r => string.Equals(r.Repo, repo, StringComparison.OrdinalIgnoreCase)) is { } held)
+            {
+                rows.Add(held);
+            }
+        }
     }
 
     /// <summary>
