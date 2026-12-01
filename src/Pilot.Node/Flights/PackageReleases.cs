@@ -8,7 +8,7 @@ namespace Pilot.Node.Flights;
 /// What a landed flight releases, read from its repo at the merged head: the <c>MAJOR.MINOR</c> in
 /// <c>VersionMajorMinor</c> of <c>Directory.Build.props</c> (the root's or <c>src/</c>'s) and the package ids of the repo's
 /// packable projects. A repo releases only when its CI pushes packages on a push to main (<see cref="PublishShape"/>): then it
-/// publishes <c>MAJOR.MINOR.&lt;run&gt;</c> of every packable project, and the consumers of a flight that lands there wait for
+/// publishes <c>MAJOR.MINOR.&lt;run&gt;</c> of every project it packs, and the consumers of a flight that lands there wait for
 /// the package, not just the land. A project packable by default in a repo whose CI ships no package, or ships on a tag, is no
 /// release. Only a flight of another repo that references the package waits: a flight of the producer's own repo builds from
 /// source.
@@ -40,9 +40,9 @@ public sealed partial class PackageReleases(IGit git, INuGetFeed feed, TimeProvi
 
     /// <summary>
     /// The workflow of the repo at <paramref name="commit"/> that pushes packages on a push to main, as GitHub names its runs
-    /// (<see cref="PublishShape"/>); null when its CI ships none that way.
+    /// (<see cref="PublishShape"/>), and its text; null when its CI ships none that way.
     /// </summary>
-    private async Task<string?> PublisherAsync(string cwd, string commit, CancellationToken cancellationToken)
+    private async Task<(string Name, string Text)?> PublisherAsync(string cwd, string commit, CancellationToken cancellationToken)
     {
         var tree = await git.RunAsync(["ls-tree", "--name-only", commit, ".github/workflows/"], cwd, cancellationToken);
         if (!tree.Ok)
@@ -58,7 +58,7 @@ public sealed partial class PackageReleases(IGit git, INuGetFeed feed, TimeProvi
                 workflows.Add((path, text));
             }
         }
-        return PublishShape.PushPublisher(workflows);
+        return PublishShape.PushPublisherOf(workflows);
     }
 
     /// <summary>
@@ -93,13 +93,13 @@ public sealed partial class PackageReleases(IGit git, INuGetFeed feed, TimeProvi
         {
             return [];
         }
-        var workflow = await PublisherAsync(cwd, head, cancellationToken);
-        if (workflow is null)
+        if (await PublisherAsync(cwd, head, cancellationToken) is not { } publisher)
         {
             return [];
         }
+        var workflow = publisher.Name;
         var ids = new List<string>();
-        foreach (var id in await PackageIdsAsync(cwd, head, cancellationToken))
+        foreach (var id in await PackageIdsAsync(cwd, head, publisher.Text, cancellationToken))
         {
             foreach (var consumer in consumers)
             {
@@ -262,10 +262,10 @@ public sealed partial class PackageReleases(IGit git, INuGetFeed feed, TimeProvi
                     continue;
                 }
                 if (await LineAtAsync(repo, commit, cancellationToken) is { } line && InLine(line)
-                    && (await PackageIdsAsync(repo, commit, cancellationToken)).Contains(miss.Id, StringComparer.OrdinalIgnoreCase)
-                    && await PublisherAsync(repo, commit, cancellationToken) is { } workflow)
+                    && await PublisherAsync(repo, commit, cancellationToken) is { } publisher
+                    && (await PackageIdsAsync(repo, commit, publisher.Text, cancellationToken)).Contains(miss.Id, StringComparer.OrdinalIgnoreCase))
                 {
-                    return Wait(line, Path.GetFileName(repo), commit, repo) with { Workflow = workflow };
+                    return Wait(line, Path.GetFileName(repo), commit, repo) with { Workflow = publisher.Name };
                 }
                 break;
             }
@@ -312,11 +312,15 @@ public sealed partial class PackageReleases(IGit git, INuGetFeed feed, TimeProvi
     }
 
     /// <summary>
-    /// The package ids of the repo's projects that <c>dotnet pack</c> makes a package of: every SDK project but those that say
-    /// <c>IsPackable</c> false, test projects, and executables that are no tool (and all of them when a
-    /// <c>Directory.Build.props</c> makes none packable by default).
+    /// The package ids the repo's publish (<paramref name="publish"/>, its workflow's text) makes, of the projects
+    /// <c>dotnet pack</c> makes a package of: every SDK project but those that say <c>IsPackable</c> false, test projects, and
+    /// executables that are no tool (and all of them when a <c>Directory.Build.props</c> makes none packable by default). Of
+    /// those, a repo that shows how it packs releases only what it packs (pilot #1544: tianwen's CI packs the two projects
+    /// that set <c>GeneratePackageOnBuild</c>, and eight more that nothing packs were waited for): the projects that set it
+    /// (or whose <c>Directory.Build.props</c> does), and those the workflow packs (<see cref="PublishShape.Packs"/>). A repo
+    /// that shows neither, as one that packs from a script, is taken as before: every packable project.
     /// </summary>
-    private async Task<IReadOnlyList<string>> PackageIdsAsync(string cwd, string commit, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<string>> PackageIdsAsync(string cwd, string commit, string publish, CancellationToken cancellationToken)
     {
         var tree = await git.RunAsync(["ls-tree", "-r", "--name-only", commit], cwd, cancellationToken);
         if (!tree.Ok)
@@ -324,24 +328,47 @@ public sealed partial class PackageReleases(IGit git, INuGetFeed feed, TimeProvi
             return [];
         }
         var packableByDefault = true;
+        var generatesByDefault = false;
         foreach (var path in PropsFiles)
         {
-            if (await ShowAsync(cwd, commit, path, cancellationToken) is { } props && PropertyOf(props, "IsPackable") is { } value)
+            if (await ShowAsync(cwd, commit, path, cancellationToken) is not { } props)
+            {
+                continue;
+            }
+            if (PropertyOf(props, "IsPackable") is { } value)
             {
                 packableByDefault = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
             }
+            if (PropertyOf(props, "GeneratePackageOnBuild") is { } generates)
+            {
+                generatesByDefault = generates.Equals("true", StringComparison.OrdinalIgnoreCase);
+            }
         }
-        var ids = new List<string>();
+        var packable = new List<(string Path, string Id, bool Generates)>();
         foreach (var path in tree.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                      .Where(p => p.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) && !p.StartsWith(".claude/", StringComparison.Ordinal)))
         {
-            if (await ShowAsync(cwd, commit, path, cancellationToken) is { } project && IdOf(project, Path.GetFileNameWithoutExtension(path), packableByDefault) is { } id && !ids.Contains(id, StringComparer.OrdinalIgnoreCase))
+            if (await ShowAsync(cwd, commit, path, cancellationToken) is { } project && IdOf(project, Path.GetFileNameWithoutExtension(path), packableByDefault) is { } id)
+            {
+                packable.Add((path, id, GeneratesOnBuild(project) ?? generatesByDefault));
+            }
+        }
+        var steps = PublishShape.Packs(publish);
+        var shown = steps.Any || packable.Any(p => p.Generates);
+        var ids = new List<string>();
+        foreach (var (path, id, generates) in packable)
+        {
+            if ((!shown || steps.All || generates || steps.Names(path)) && !ids.Contains(id, StringComparer.OrdinalIgnoreCase))
             {
                 ids.Add(id);
             }
         }
         return ids;
     }
+
+    /// <summary>The <c>GeneratePackageOnBuild</c> the project in <paramref name="xml"/> sets, or null when it sets none.</summary>
+    internal static bool? GeneratesOnBuild(string xml) =>
+        PropertyOf(xml, "GeneratePackageOnBuild") is { Length: > 0 } value ? value.Equals("true", StringComparison.OrdinalIgnoreCase) : null;
 
     private static string? PropertyOf(string xml, string name)
     {
