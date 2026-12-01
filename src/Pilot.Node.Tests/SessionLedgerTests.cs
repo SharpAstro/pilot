@@ -458,4 +458,44 @@ public sealed class SessionLedgerTests : IDisposable
         ledger.Find(["JOB00005"])!.Name.ShouldBe("n5");
         ledger.Find(["job02004-extra-long-session-id"])!.Name.ShouldBe("n2004");
     }
+    [Fact]
+    public void TheResumeMarkIsSetBeforeAStopAndClearedByTheResumeAFailureOrAStopOnPurpose()
+    {
+        Launch(SessionC, "mark-worker", SessionStartReasons.LegLaunch);
+        var ids = new[] { SessionC[..8] };
+
+        _ledger.ResumeBegun(ids, "tests", "the say");
+        var mark = _ledger.Find(ids)!.ResumeMark.ShouldNotBeNull();
+        mark.Who.ShouldBe("tests");
+        mark.Text.ShouldBe("the say");
+        mark.At.ShouldBe(Start);
+        _ledger.LeftMidResume(ids).ShouldBeTrue();
+        new SessionLedger(SessionLedger.FileIn(_folder), _time).Find(ids)!.ResumeMark.ShouldNotBeNull().Text.ShouldBe("the say");
+
+        _ledger.Resumed(ids, "say");
+        _ledger.Find(ids)!.ResumeMark.ShouldBeNull();
+
+        _ledger.ResumeBegun(ids, "tests", "again");
+        _ledger.ResumeAbandoned(ids);
+        _ledger.Find(ids)!.ResumeMark.ShouldBeNull();
+
+        _ledger.ResumeBegun(ids, "tests", "once more");
+        _ledger.Stopped(ids, SessionEndReasons.Finished, "someone");
+        _ledger.Find(ids)!.ResumeMark.ShouldBeNull();
+        _ledger.LeftMidResume(ids).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AMarkedSessionThatIsListedEndedIsNotClosedAsFinished()
+    {
+        Launch(SessionC, "mark-worker", SessionStartReasons.LegLaunch);
+        var ids = new[] { SessionC[..8] };
+        _ledger.ResumeBegun(ids, "tests", "the say");
+        var row = new SessionRow { Id = SessionC[..8], SessionId = SessionC, Name = "mark-worker", Kind = SessionKind.Background, Cwd = "/w", State = SessionState.Ended, StartedAt = Start };
+
+        _ledger.Observe(row, Start.AddMinutes(1))!.EndReason.ShouldBeNull();
+
+        _ledger.Resumed(ids, "say");
+        _ledger.Observe(row, Start.AddMinutes(2))!.EndReason.ShouldBe(SessionEndReasons.Finished);
+    }
 }
