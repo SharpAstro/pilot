@@ -121,8 +121,7 @@ public sealed class InterruptedSayRetryTests : IDisposable
         await _messenger.RetryInterruptedAsync(Ct);
 
         _delivery.Calls.ShouldBe([$"resume {AgentRows.SessionB}"]);
-        var line = _log.ToString().Split('
-').Single(l => l.Contains("stays stopped", StringComparison.Ordinal));
+        var line = _log.ToString().Split('\n').Single(l => l.Contains("stays stopped", StringComparison.Ordinal));
         line.ShouldContain("the say the node's stop cut");
         _ledger.Find([Worker])!.ResumeMark.ShouldBeNull();
     }
