@@ -101,17 +101,19 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
         _hotkey = new BuddyHotkey(_hotkeyShell, status => status.Save(BuddyHotkeyStatus.DefaultPath), () =>
         {
             // WM_HOTKEY arrives on SDL's pump, the loop's thread: under the gate as the other event handlers, then a wake so the frame is drawn.
-            // While the cat is hidden (a remote session with the cat off there) nobody could see the chat it would open: the press is ignored.
             lock (_gate)
             {
-                if (_presence.Hidden)
-                {
-                    return;
-                }
                 _desk.Summon();
             }
             Wake();
-        }, log);
+        }, log, () =>
+        {
+            // The hidden-cat guard lives in BuddyHotkey.Pressed, where a test reaches it; the host only answers whether the cat is hidden now.
+            lock (_gate)
+            {
+                return _presence.Hidden;
+            }
+        });
         _hub.Hotkey += id => _hotkey.Pressed(id);
         Link = new BuddyNodeLink(client, _feed, _chat, _gate, Wake, log, TimeSpan.FromSeconds(5));
         Relay = _relay;

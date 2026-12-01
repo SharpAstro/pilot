@@ -87,13 +87,22 @@ public sealed record BuddySettings
         _ => null,
     };
 
-    /// <summary>The Click-through description, shared by the Settings row and the cat's own card: names the hotkey as the way back to a click-through cat, or says there is none.</summary>
-    [JsonIgnore] public string ClickThroughHint => HotkeyBinding is null
-        ? "clicks pass through to the window below while the cat sleeps; the wake hotkey is off, so nothing wakes it from the keyboard"
-        : $"clicks pass through to the window below while the cat sleeps; {HotkeyLabel} wakes it and opens its chat";
+    /// <summary>The Click-through description, shared by the Settings row and the cat's own card: names the hotkey as the way back to a click-through cat, or says there is none (off, or not Windows).</summary>
+    [JsonIgnore] public string ClickThroughHint => ClickThroughHintFor(OperatingSystem.IsWindows());
+
+    /// <summary><see cref="ClickThroughHint"/> for a platform that does or does not have the global hotkey.</summary>
+    public string ClickThroughHintFor(bool hotkeySupported) => !hotkeySupported
+        ? "clicks pass through to the window below while the cat sleeps; there is no wake hotkey here, so a click on the cat is the way back"
+        : HotkeyBinding is null
+            ? "clicks pass through to the window below while the cat sleeps; the wake hotkey is off, so nothing wakes it from the keyboard"
+            : $"clicks pass through to the window below while the cat sleeps; {HotkeyLabel} wakes it and opens its chat";
 
     /// <summary>The short form of <see cref="ClickThroughHint"/> for the cat's own card, which is narrow: the way back, or that there is none.</summary>
-    [JsonIgnore] public string ClickThroughCardHint => HotkeyBinding is null ? "the wake hotkey is off" : $"{HotkeyLabel} wakes the cat";
+    [JsonIgnore] public string ClickThroughCardHint => ClickThroughCardHintFor(OperatingSystem.IsWindows());
+
+    /// <summary><see cref="ClickThroughCardHint"/> for a platform that does or does not have the global hotkey.</summary>
+    public string ClickThroughCardHintFor(bool hotkeySupported) =>
+        !hotkeySupported ? "no wake hotkey on this platform" : HotkeyBinding is null ? "the wake hotkey is off" : $"{HotkeyLabel} wakes the cat";
 
     /// <summary>The default long sleep, in minutes.</summary>
     public const int DefaultLongSleepMinutes = 30;

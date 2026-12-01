@@ -83,8 +83,10 @@ public sealed class BuddyHotkeyTests
             var feed = new BuddyFeed(Model, Clock, () => new BuddySettings());
             Desk = new BuddyDesk(Model, feed, chat, new FakeGui(), Window, () => new BuddySettings(), _ => { }, Clock, TimeZoneInfo.Utc, new object(), () => { });
             Shell = new FakeShell();
-            Hotkey = new BuddyHotkey(Shell, status => Recorded.Add(status), Desk.Summon, Logged.Add);
+            Hotkey = new BuddyHotkey(Shell, status => Recorded.Add(status), Desk.Summon, Logged.Add, () => Hidden);
         }
+
+        public bool Hidden { get; set; }
 
         public FakeClock Clock { get; }
 
@@ -114,6 +116,29 @@ public sealed class BuddyHotkeyTests
         rig.Desk.Card.ShouldBe(DeskCard.Chat);
         rig.Window.TextInputs.ShouldBe([true]);
         rig.Model.Phase.ShouldBe(AwayPhase.Present);
+    }
+
+    [Fact]
+    public void AKeyPressWhileTheCatIsHiddenIsIgnored()
+    {
+        var rig = new Rig { Hidden = true };
+        rig.Hotkey.Apply(new BuddySettings());
+
+        rig.Hotkey.Pressed(BuddyHotkey.Id).ShouldBeFalse();
+
+        rig.Desk.Card.ShouldNotBe(DeskCard.Chat);
+        rig.Window.TextInputs.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void TheClickThroughHintsSayThereIsNoHotkeyOffWindows()
+    {
+        var settings = new BuddySettings();
+
+        settings.ClickThroughHintFor(false).ShouldNotContain("wakes it");
+        settings.ClickThroughHintFor(false).ShouldContain("no wake hotkey");
+        settings.ClickThroughCardHintFor(false).ShouldNotContain("Win+");
+        settings.ClickThroughCardHintFor(true).ShouldBe("Win+' wakes the cat");
     }
 
     [Fact]

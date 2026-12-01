@@ -40,10 +40,13 @@ internal sealed class WindowsHotkeyShell : IHotkeyShell
 /// GUI's Settings row, and on a press runs <c>summon</c>. Told, never polled: a press arrives as WM_HOTKEY on SDL's message pump. Pure over
 /// <see cref="IHotkeyShell"/>, so a test drives it with a fake and no window.
 /// </summary>
-public sealed class BuddyHotkey(IHotkeyShell shell, Action<BuddyHotkeyStatus> record, Action summon, Action<string>? log = null)
+public sealed class BuddyHotkey(IHotkeyShell shell, Action<BuddyHotkeyStatus> record, Action summon, Action<string>? log = null, Func<bool>? hidden = null)
 {
     /// <summary>The id the key is registered under (one hotkey per window).</summary>
     public const int Id = 0x7A71;
+
+    /// <summary>True when this platform can have the global hotkey at all (the real shell's answer).</summary>
+    public static bool PlatformSupported => OperatingSystem.IsWindows();
 
     private int? _registeredChoice;
     private int? _askedChoice;
@@ -87,10 +90,14 @@ public sealed class BuddyHotkey(IHotkeyShell shell, Action<BuddyHotkeyStatus> re
         record(Status);
     }
 
-    /// <summary>A WM_HOTKEY arrived with <paramref name="id"/>; true when it was this key (and the cat was summoned).</summary>
+    /// <summary>A WM_HOTKEY arrived with <paramref name="id"/>; true when it was this key and the cat was summoned. While the cat is hidden (a remote session with the cat off there) nobody could see the chat it would open: the press is ignored.</summary>
     public bool Pressed(int id)
     {
         if (id != Id || _registeredChoice is null)
+        {
+            return false;
+        }
+        if (hidden?.Invoke() == true)
         {
             return false;
         }

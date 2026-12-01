@@ -699,7 +699,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         }
         if (status?.State == BuddyHotkeyStatus.Taken && status.Key == cat.HotkeyLabel)
         {
-            return $"{cat.HotkeyLabel} is taken by another program; the cat wakes by a click instead";
+            return $"{cat.HotkeyLabel} is taken by another program; choose another key (it is not tried again until the choice changes or the cat restarts), or the cat wakes by a click";
         }
         return "a global key that wakes the cat and opens its chat, even while it is click-through";
     }
@@ -757,7 +757,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         add(Part.Row, CatRow("In remote sessions", "show the cat inside a remote desktop session; off, it stays hidden there and the node's toasts carry on",
                 [CatSwitch("buddy-remote", cat.ShowsInRemoteSessions, (s, v) => s with { ShowInRemoteSessions = v })]),
             ["In remote sessions", "show the cat inside a remote desktop session; off, it stays hidden there and the node's toasts carry on", "buddy-remote"]);
-        var clickHint = cat.ClickThroughHint;
+        var clickHint = cat.ClickThroughHintFor(HotkeyPlatformSupported);
         add(Part.Row, CatRow("Click-through", clickHint, [CatSwitch("buddy-click-through", cat.ClicksPassThrough, (s, v) => s with { ClickThrough = v })]),
             ["Click-through", clickHint, "buddy-click-through"]);
         var hotkeyHint = HotkeyHint(cat);
