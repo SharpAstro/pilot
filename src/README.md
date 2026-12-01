@@ -165,6 +165,26 @@ writing that row back is refused (`RespectNullableAnnotations`); that is how bet
   one by hand from its own commit, in a folder named `<next version>-contract<n>`; the older release folders keep checking
   that the stores already out there are still read, and the next release's zip replaces the hand-written one.
 
+### A say's resume across an update's handover
+
+A node stop (an update's handover, a restart) must not leave a worker stopped (PIL1543). Three parts:
+
+- **A resume in flight finishes before the handover.** Once a say has begun stopping an idle background session to resume
+  it, the stop and the resume run to their end on their own time bounds, not on the caller's token, so the node's shutdown
+  does not kill the `claude stop` or `claude --bg --resume` child. The node's stop (`ResumeDrain`) waits up to 20 s for the
+  resumes still in flight before it exits.
+- **A session left stopped mid-resume is the node's interruption, not an end.** The session ledger keeps a mark
+  (`SessionLedgerEntry.ResumeMark`: when, the sender and the say's text) from just before the stop until the resume. A node
+  that finds a marked session with no process does not judge it ended, so the end of its running job is told to it (which
+  resumes it) instead of being settled as `owner ended`.
+- **The next node retries the say it cut.** After the tracker's first poll, `InterruptedSayRetry` takes each marked entry
+  once. A session with no process is resumed with the recorded say through `SessionMessenger.DoAsync` (so the node's voice
+  prefix is added once and the say is logged, as a line saying it retries a say the node's stop cut). The mark is cleared,
+  with a line saying why, and nothing is resumed when the session has a process, is wound down, was stopped by a person
+  since the mark, or its leg now names another worker (the rule of a say held until a limit's end), or when the say's sender
+  retries it itself: JobRunner's says are marked so, since a row left untold is told again by the next node's sweep.
+  A stop during the retry leaves the marks for the next node.
+
 ## Install and update
 
 A release is a tag: pushing `v2.0.<n>` on `main` (its `2.0` must be `VersionMajorMinor` in `Directory.Build.props`)
