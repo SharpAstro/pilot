@@ -90,6 +90,33 @@ public sealed class JobsTests
         }
     }
 
+    /// <summary>
+    /// #263: a running test job said only "running" and its last line. It says how far it is first, done of the total the last run of the same
+    /// command counted, and only done where no run counted one. With PILOT_TEST_CAPTURE_TESTS set, the page is written as a PNG before
+    /// (no count) and after, for the PR.
+    /// </summary>
+    [Fact]
+    public void ARunningTestJobSaysHowFarItIsBeforeItsLastLine()
+    {
+        var running = Job("j14", JobState.Running, Live.At.AddMinutes(-11), step: "Passed Parser.NestedGroups") with { TestsDone = 312, TestsTotal = 496 };
+        JobsScreen Of(JobRow row) => new(JobLine.Build([row, Job("j12", JobState.Succeeded, Live.At.AddMinutes(-60), Live.At.AddMinutes(-59), owner: null, exit: 0)], Live.At), "live", Live.At);
+
+        Of(running).Lines[0].ToDumpLine().ShouldBe("j14 | dotnet test j14 | ORB204/parser | running (312/496 tests · Passed Parser.NestedGroups) | 11m ago | 11m 0s");
+        Of(running with { TestsTotal = null }).Lines[0].ToDumpLine().ShouldContain("running (312 tests · Passed Parser.NestedGroups)");
+        Of(running with { TestsDone = 0 }).Lines[0].ToDumpLine().ShouldContain("running (Passed Parser.NestedGroups)");
+
+        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE_TESTS") is { Length: > 0 } dir)
+        {
+            foreach (var (name, row) in new[] { ("before", running with { TestsDone = 0 }), ("after", running) })
+            {
+                using var renderer = new RgbaImageRenderer(1100, 260);
+                var (_, jobs) = Chrome(renderer);
+                jobs.Render(Of(row), new RectF32(0, 0, 1100, 260));
+                File.WriteAllBytes(Path.Combine(dir, $"jobs-test-progress-{name}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, 1100, 260));
+            }
+        }
+    }
+
     [Fact]
     public void JobsShowRunningThenQueuedThenTheEndedLastEndedFirstEachInWords()
     {

@@ -1895,7 +1895,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 ? null
                 : $"started ahead of {passed.Count} held job{(passed.Count == 1 ? "" : "s")} ({string.Join(", ", passed.Select(j => j.Id))}) because it shares no sibling clone, build or session order with them";
             NoteRecheckQueued(next, null);
-            if (Start(next with { State = JobState.Running, Step = step, StartedAt = time.GetUtcNow(), HoldIdleSince = null }) is { } failed)
+            // The total it is expected to reach is what the last run of the same command counted (#263): read once, at its start.
+            if (Start(next with { State = JobState.Running, Step = step, StartedAt = time.GetUtcNow(), HoldIdleSince = null, TestsDone = 0, TestsTotal = TestProgress.Expected(state.Jobs(), next.Command) }) is { } failed)
             {
                 var ended = next with { State = JobState.Failed, Error = $"it did not start: {failed}", EndedAt = time.GetUtcNow() };
                 _tried[next.Id] = 0;
@@ -2897,6 +2898,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
         var failures = new TestFailures();
         var empty = new EmptyFilter();
+        var progress = new TestProgress();
         // When a fail-fast job read its first failed test, and the test it was stopped at.
         DateTimeOffset? failedAt = null;
         string? stoppedAt = null;
@@ -2907,6 +2909,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             {
                 var failure = failures.Read(line);
                 empty.Read(line);
+                progress.Read(line);
                 // A fail-fast job's tail ends with its first failed test's report: what came after is cut short by the stop, and
                 // other tests' reports read in the same look would push why it failed out of the tail.
                 if (!(job.FailFast && failures.PastFirstReport))
@@ -2933,7 +2936,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                         // The row as it is now (a pause may have marked it), and a paused job's step stays "paused".
                         if (state.Jobs().FirstOrDefault(j => j.Id == job.Id) is { PausedAt: null, State: JobState.Running } current)
                         {
-                            state.PutJob(current with { Step = HoldTag(job) + Clip(line) });
+                            // The tests read so far ride on the same write (#263): no delta per test.
+                            state.PutJob(current with { Step = HoldTag(job) + Clip(line), TestsDone = progress.Done });
                         }
                     }
                 }
@@ -3094,7 +3098,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 {
                     row = latest with { State = JobState.Failed, Error = "its process ended without leaving an exit code" };
                 }
-                row = row with { Step = StepOf(last, job), EndedAt = endedAt };
+                row = row with { Step = StepOf(last, job), EndedAt = endedAt, TestsDone = progress.Done, TestsTotal = progress.Total };
                 if (artifactFiles is not null || artifactsNote is not null)
                 {
                     row = row with { Artifacts = artifactFiles, ArtifactsNote = artifactsNote };
