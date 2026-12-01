@@ -121,7 +121,7 @@ public sealed partial class NodeState
         // offered again (the choice never ran, or ran to what the card's own state shows). Turned here, in memory, as the check above is.
         foreach (var id in _cards.Where(c => c.Value.Answering is not null).Select(c => c.Key).ToList())
         {
-            _cards[id] = _cards[id] with { Answering = null };
+            PutCard(_cards[id] with { Answering = null });
         }
 
         journal.SnapshotOutcome += OnSnapshotOutcome;
