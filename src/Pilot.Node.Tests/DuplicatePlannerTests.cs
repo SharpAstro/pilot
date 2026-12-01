@@ -74,8 +74,8 @@ public sealed class DuplicatePlannerTests : LegCommanderTestsBase
         stop.Reason.ShouldBe(SessionEndReasons.DuplicatePlanner);
         var card = _state.Cards().Where(c => c.Kind == LegCommander.DuplicatePlannerEnded).ShouldHaveSingleItem();
         card.Bin.ShouldBe(CardBin.Handled);
-        card.Body.ShouldContain("job00001");
-        card.Body.ShouldContain("extra001");
+        card.Detail!.ShouldContain("job00001");
+        card.Detail!.ShouldContain("extra001");
 
         // The next sweep finds one planner and stops nothing more.
         await _mine.AdvanceAllAsync(Ct);
@@ -93,7 +93,7 @@ public sealed class DuplicatePlannerTests : LegCommanderTestsBase
         await _mine.AdvanceAllAsync(Ct);
 
         _recording.Stops.ShouldHaveSingleItem().Job.ShouldBe("older001");
-        _state.Cards().Where(c => c.Kind == LegCommander.DuplicatePlannerEnded).ShouldHaveSingleItem().Body.ShouldContain("newer001");
+        _state.Cards().Where(c => c.Kind == LegCommander.DuplicatePlannerEnded).ShouldHaveSingleItem().Detail!.ShouldContain("newer001");
     }
 
     [Fact]
