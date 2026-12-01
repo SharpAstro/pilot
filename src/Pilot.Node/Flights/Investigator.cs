@@ -730,17 +730,8 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             _stopped.Add(job);
         }
         // A session resumed as a copy runs as another job than its row id (pilot #1564): stop both, each in its own try.
-        foreach (var stop in Sessions.SessionJobs.ToStop(state.Sessions(), job))
-        {
-            try
-            {
-                await workers.StopAsync(stop, reason, "node", CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                Log?.Invoke($"investigator: ending {stop} failed ({ex.Message})");
-            }
-        }
+        await Sessions.SessionJobs.StopQuietlyAsync(workers, state.Sessions(), job, reason, "node", CancellationToken.None,
+            (stop, ex) => Log?.Invoke($"investigator: ending {stop} failed ({ex.Message})")).ConfigureAwait(false);
     }
 
     // Rings a held card once, with the words in front of its detail; false when it is closed, gone or rung already.

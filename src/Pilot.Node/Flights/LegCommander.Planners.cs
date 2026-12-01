@@ -33,17 +33,7 @@ public sealed partial class LegCommander
             var allRows = state.Sessions().ToList();
             var jobs = rows.Select(r => r.Id).Concat(_plannerJobs.TryGetValue(flight.Code, out var job) ? new[] { job } : []).Distinct()
                 .SelectMany(j => Sessions.SessionJobs.ToStop(allRows, j)).Distinct(StringComparer.Ordinal).ToList();
-            foreach (var running in jobs)
-            {
-                try
-                {
-                    await workers.StopAsync(running, SessionEndReasons.Planned, "node", cancellationToken);
-                }
-                catch (Exception ex) when (ex is FlightException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
-                {
-                    // Gone already: it holds no slot either way.
-                }
-            }
+            await Sessions.SessionJobs.StopAllQuietlyAsync(workers, jobs, SessionEndReasons.Planned, "node", cancellationToken);
             foreach (var row in rows)
             {
                 _plannersEnded[row.Id] = true;

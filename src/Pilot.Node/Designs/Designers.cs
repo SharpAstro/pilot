@@ -149,17 +149,7 @@ public sealed class Designers(NodeState state, DesignStore store, IWorkerLaunche
     private async Task EndIdleAsync(string id, SessionRow listed)
     {
         // A designer resumed as a copy runs as another job than its row id (pilot #1564): stop both, each in its own try.
-        foreach (var job in Sessions.SessionJobs.ToStop([listed], listed.Id))
-        {
-            try
-            {
-                await workers.StopAsync(job, SessionEndReasons.DesignerIdle, "node", CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is FlightException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                // Gone already: the ledger closes it, and the next piece resumes it either way.
-            }
-        }
+        await Sessions.SessionJobs.StopQuietlyAsync(workers, [listed], listed.Id, SessionEndReasons.DesignerIdle, "node", CancellationToken.None).ConfigureAwait(false);
         store.Update(id, r => r with { DesignerIdleSince = null });
         Locks?.Release(id);
     }

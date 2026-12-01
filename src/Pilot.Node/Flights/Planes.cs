@@ -141,6 +141,11 @@ public sealed class GitCli(NodeTraffic? traffic = null, TimeSpan? budget = null)
     /// <summary>The <c>.claude/worktrees</c> folder a cwd is under (the nearest one), or null when it is under none.</summary>
     internal static string? CeilingFor(string cwd)
     {
+        // An empty cwd means the process's own folder, which has no worktree ceiling to name; GetFullPath would throw on it.
+        if (string.IsNullOrWhiteSpace(cwd))
+        {
+            return null;
+        }
         var dir = new DirectoryInfo(Path.GetFullPath(cwd));
         for (var d = dir; d is { Parent: not null }; d = d.Parent)
         {

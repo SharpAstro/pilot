@@ -10,22 +10,29 @@ public static class SessionJobs
     public static string CurrentJobOf(SessionRow row) =>
         row.SessionId.StartsWith(row.Id, StringComparison.Ordinal) || row.SessionId.Length < 8 ? row.Id : row.SessionId[..8];
 
-    /// <summary>The jobs to stop for the session named <paramref name="job"/>: the current job of the row with that id first (when it differs), then <paramref name="job"/> itself, distinct.</summary>
-    public static async Task StopQuietlyAsync(IWorkerLauncher workers, IEnumerable<SessionRow> rows, string job, string reason, string by, CancellationToken cancellationToken)
+    /// <summary>Stops the session named <paramref name="job"/> and the job it runs as now (<see cref="ToStop"/>), each in its own try: one already gone leaves the next stopped all the same.</summary>
+    public static Task StopQuietlyAsync(IWorkerLauncher workers, IEnumerable<SessionRow> rows, string job, string reason, string by, CancellationToken cancellationToken, Action<string, Exception>? onFailed = null) =>
+        StopAllQuietlyAsync(workers, ToStop(rows, job), reason, by, cancellationToken, onFailed);
+
+    /// <summary>Stops each of <paramref name="jobs"/> in its own try. A failure is quiet (gone already or never there); with <paramref name="onFailed"/> every failure but out-of-memory is reported to it instead of thrown.</summary>
+    public static async Task StopAllQuietlyAsync(IWorkerLauncher workers, IEnumerable<string> jobs, string reason, string by, CancellationToken cancellationToken, Action<string, Exception>? onFailed = null)
     {
-        foreach (var stop in ToStop(rows, job))
+        foreach (var stop in jobs)
         {
             try
             {
-                await workers.StopAsync(stop, reason, by, cancellationToken);
+                await workers.StopAsync(stop, reason, by, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is Flights.FlightException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            catch (Exception ex) when (onFailed is not null
+                ? ex is not OutOfMemoryException
+                : ex is Flights.FlightException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
             {
-                // Gone already or never there: the next job is stopped all the same.
+                onFailed?.Invoke(stop, ex);
             }
         }
     }
 
+    /// <summary>The jobs to stop for the session named <paramref name="job"/>: the current job of the row with that id first (when it differs), then <paramref name="job"/> itself, distinct.</summary>
     public static IReadOnlyList<string> ToStop(IEnumerable<SessionRow> rows, string job)
     {
         var jobs = new List<string>(2);
