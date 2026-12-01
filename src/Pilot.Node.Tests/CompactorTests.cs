@@ -584,6 +584,53 @@ public sealed class CompactorTests : IDisposable
         _said.Count(c => c.Verb == Verbs.Compact).ShouldBe(2);
     }
 
+    /// <summary>
+    /// #1586: the bound for its size ended only on a look that found the worker under its share. One its job woke inside the settle,
+    /// which refilled past its share before the next idle look, read as still full after the compaction and was never compacted again.
+    /// </summary>
+    [Fact]
+    public async Task AWorkerRefilledByATurnOfItsOwnAfterItsCompactionIsCompactedAgain()
+    {
+        Row("w0000001", "du1-tia9-parser", context: 800_000, flight: "TIA9", leg: "parser");
+        Job("w0000001");
+        await _compactor.LookAsync(Ct);
+        _said.Count(c => c.Verb == Verbs.Compact).ShouldBe(1);
+
+        // Inside the settle: the compaction's own reading, then a turn of its own (its job ended) that fills it past its share again.
+        _time.Advance(TimeSpan.FromSeconds(30));
+        Row("w0000001", "du1-tia9-parser", context: 300_000, lastResponse: _time.GetUtcNow(), flight: "TIA9", leg: "parser");
+        await _compactor.LookAsync(Ct);
+        _time.Advance(TimeSpan.FromSeconds(30));
+        Row("w0000001", "du1-tia9-parser", context: 820_000, lastResponse: _time.GetUtcNow(), flight: "TIA9", leg: "parser");
+        await _compactor.LookAsync(Ct);
+        _said.Count(c => c.Verb == Verbs.Compact).ShouldBe(1, "nothing is compacted inside the settle");
+
+        // The first idle look past the settle: a new episode, compacted again, and nothing said about being still full.
+        _time.Advance(_compactor.Settle);
+        await _compactor.LookAsync(Ct);
+        _said.Count(c => c.Verb == Verbs.Compact).ShouldBe(2);
+        Handled().ShouldNotContain("du1-tia9-parser is still full after a compaction");
+    }
+
+    [Fact]
+    public async Task AWorkerWhoseReadingHasNotMovedSinceWhatItsCompactionLeftIsNotCompactedAgain()
+    {
+        Row("w0000001", "du1-tia9-parser", context: 800_000, flight: "TIA9", leg: "parser");
+        Job("w0000001");
+        await _compactor.LookAsync(Ct);
+
+        // The compaction left it past its share, and nothing of its own has moved the reading since.
+        for (var look = 0; look < 60; look++)
+        {
+            _time.Advance(TimeSpan.FromSeconds(30));
+            Row("w0000001", "du1-tia9-parser", context: 750_000, lastResponse: _time.GetUtcNow(), flight: "TIA9", leg: "parser");
+            await _compactor.LookAsync(Ct);
+        }
+
+        _said.Count(c => c.Verb == Verbs.Compact).ShouldBe(1);
+        Handled().Count(t => t == "du1-tia9-parser is still full after a compaction").ShouldBe(1);
+    }
+
     [Fact]
     public async Task ASmallContextIsLeftToGoColdAndAFullOneIsCompactedAtOnce()
     {

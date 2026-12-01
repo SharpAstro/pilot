@@ -161,7 +161,7 @@ public sealed class FlightArchive
         File.WriteAllText(beside, JsonSerializer.Serialize(flight, PilotJsonContext.Default.ArchivedFlight));
         lock (_lock)
         {
-            File.Move(beside, file, overwrite: true);
+            AtomicFile.Replace(beside, file);
             _index[flight.Row.Code] = flight.Row;
             Note(flight);
         }

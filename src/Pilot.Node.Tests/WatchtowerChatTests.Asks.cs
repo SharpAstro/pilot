@@ -67,8 +67,10 @@ public sealed partial class WatchtowerChatTests
 
         // The turn ends with the prompt unanswered: claude waits on nothing now, so its card goes too.
         process.Emit(ResultLine);
-        await UntilAsync(() => StreamChat().Page(-1).Asks is null, "the unanswered prompt to be called off");
-        _state.Cards(openOnly: true).Where(c => c.Kind == "watchtower-ask").ShouldBeEmpty();
+        // The session clears its asks under its lock and then raises the change the chat closes the cards on: waited for both, as a client
+        // can read the asks gone a moment before their cards close (pilot #1474: a hosted runner asserted the card in that moment).
+        await UntilAsync(() => StreamChat().Page(-1).Asks is null && !_state.Cards(openOnly: true).Any(c => c.Kind == "watchtower-ask"),
+            "the unanswered prompt to be called off and its card closed");
         _state.Cards().Single(c => c.Subject == Watchtower.AskSubject("outside")).Outcome.ShouldBe("cancelled");
     }
 

@@ -305,7 +305,7 @@ public sealed class GhReleaseFeed(string repo, string gh = "gh", UpdateChannel c
                     throw DownloadFailure(asset.Name, text, coreReset);
                 }
             }
-            File.Move(partial, target, overwrite: true);
+            AtomicFile.Replace(partial, target);
             moved = true;
         }
         finally
