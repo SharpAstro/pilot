@@ -1470,7 +1470,7 @@ the page's right side, and docked (a panel beside the page, which is laid out in
 opens the bar over the page). The strip's column is reserved while the bar is unpinned, so the page never reflows when the bar opens over it. The pin in the bar's header switches over and docked. The strip's edge is tinted amber while a card rings or
 needs you, the accent when something new arrived, and neutral otherwise, and it shows the needs-you count (a bell when nothing does). In the window, unpinned, the bar behaves as Edge's vertical tabs do: a pointer resting on the strip
 opens it over the page (150 ms), and it collapses 400 ms after the pointer leaves the bar or the window, unless a field of the bar has the keyboard or a menu it opened is up. **Ctrl+N** or a press on the strip opens it held, so it stays until
-Ctrl+N, **Esc** (when nothing else takes the key) or a press outside; unpinning a docked bar leaves it open as if hovered. A hover open or close is never written to `gui-settings.json`, and an unpinned bar starts as the strip after a restart.
+Ctrl+N, **Esc** (a field of the bar, a menu it opened and a layer the page has open, such as a transcript, each take the key first, in that order, and the bar collapses only on an Esc none of them takes) or a press outside; unpinning a docked bar leaves it open as if hovered. A hover open or close is never written to `gui-settings.json`, and an unpinned bar starts as the strip after a restart.
 The terminal has no hover: **Ctrl+N** and a click on the strip toggle the bar. The rail's
 Notifications entry is the one bell (the count, amber while a card rings) and opens the Notifications page: what needs you, then
 everything that happened, newest first. `--node host:port` flies a node on the LAN, as everywhere.

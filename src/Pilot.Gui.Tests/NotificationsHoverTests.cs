@@ -378,6 +378,42 @@ public sealed class NotificationsHoverTests
     }
 
     [Fact]
+    public void ABarClosedByEscOrTheChordStaysClosedUnderAPointerThatHasNotMoved()
+    {
+        using var w = new Window();
+        var esc = new InputEvent.KeyDown(InputKey.Escape, InputModifier.None);
+        w.Move(w.Strip());
+        w.At(NotificationsHost.HoverOpenDelay);
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Over);
+        w.Chrome.HandleInput(esc).ShouldBeTrue();
+        w.At(Ms(1000));
+        w.At(Ms(5000));
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Collapsed, "Esc with the pointer still on the strip");
+
+        w.Move(w.Strip());
+        w.At(Ms(5000) + NotificationsHost.HoverOpenDelay);
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Over, "a fresh move onto the strip opens it again");
+
+        w.Chrome.Notifications.Toggle();
+        w.Frame();
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Collapsed, "the chord closes it");
+        w.At(Ms(9000));
+        w.At(Ms(12_000));
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Collapsed, "the chord with the pointer still on the strip");
+    }
+
+    [Fact]
+    public void ADockedBarDrawsNoStripOnTheNotificationsPage()
+    {
+        using var w = new Window(BarStates.Docked);
+        w.Chrome.Show(PilotPage.Notifications);
+        w.Frame();
+        var regions = new List<ClickableRegion>();
+        w.Chrome.NotificationsLayer.CollectPaintedRegions(regions);
+        regions.Any(x => x.Result is HitResult.ButtonHit { Action: NotificationsHost.HandleAction }).ShouldBeFalse("a docked bar shows no strip over the list");
+    }
+
+    [Fact]
     public void ADockedBarIgnoresTheMoves()
     {
         using var w = new Window(BarStates.Docked);

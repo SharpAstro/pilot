@@ -1042,10 +1042,18 @@ internal sealed class PilotChrome<TSurface>
         }
 
         // Esc collapses a bar standing over the page when nothing else takes it: no field of the bar holds the keyboard, no menu it opened is up.
-        // A docked or collapsed bar leaves the key to the page.
-        if (evt is InputEvent.KeyDown { Key: InputKey.Escape } && Notifications.State == BarStates.Over && Cards.Ui.Focus.Current is null && !BarHeld() && !More.Menu.IsOpen && Notifications.Escape())
+        // A docked or collapsed bar leaves the key to the page. The page comes first: a layer it has open (the Sessions transcript, a detail) is
+        // closed by Esc before the bar is, and only an Esc the page does not take collapses the bar.
+        if (evt is InputEvent.KeyDown { Key: InputKey.Escape } && Notifications.State == BarStates.Over && Cards.Ui.Focus.Current is null && !BarHeld() && !More.Menu.IsOpen)
         {
-            return true;
+            if (PageWidget.HandleInput(evt))
+            {
+                return true;
+            }
+            if (Notifications.Escape())
+            {
+                return true;
+            }
         }
 
         // Shift+Enter in the chat's box is a new line: ahead of the router, which would take the Enter as a send.

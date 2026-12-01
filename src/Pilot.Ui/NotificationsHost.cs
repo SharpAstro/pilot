@@ -156,6 +156,12 @@ internal sealed class NotificationsHost
         // Any change of state clears what hover had pending; the next Advance or PointerOver plans again from the new state.
         _openAt = _closeAt = null;
         _hovered = hovered && value == BarStates.Over;
+        if (value == BarStates.Collapsed && _state != BarStates.Collapsed && !hovered)
+        {
+            // A close that is not the pointer leaving (Esc, the chord, a press outside) must not reopen the bar under a pointer that has not
+            // moved: hover opens again only on a fresh PointerOver(true).
+            _pointerOver = false;
+        }
         if (_state == value)
         {
             return;
@@ -463,6 +469,11 @@ internal sealed class NotificationsHost
             // Docked: the page and the bar side by side, the page a star and the bar its fixed width, so the page is arranged in what is left.
             // The toggle key is declared on the bar, as the strip declares it where there is one.
             return Layout.Builder.HStack(body.WStar().HStar(), OpenBar(panel!, colors).WithShortcut(Style.ToggleKey)).Stretch();
+        }
+        if (DockedNow)
+        {
+            // Docked with no bar to show (the Notifications page, or nothing to put in it): no strip, the page keeps the whole width.
+            return body.WStar().HStar().WithShortcut(Style.ToggleKey);
         }
         // A window too narrow to leave the page its least (the floor that also refuses the dock) keeps the page its whole width and draws the strip over its right edge.
         var beside = StripReserved
