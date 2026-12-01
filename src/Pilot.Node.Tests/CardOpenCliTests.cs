@@ -16,12 +16,10 @@ public sealed class CardOpenCliTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _node = await NodeHarness.StartAsync(Ct);
-        PilotCommand.LinkLauncherOverride = Record;
     }
 
     public async ValueTask DisposeAsync()
     {
-        PilotCommand.LinkLauncherOverride = null;
         await _node.DisposeAsync();
     }
 
@@ -33,6 +31,8 @@ public sealed class CardOpenCliTests : IAsyncLifetime
 
     private async Task<(int Exit, string Said)> Pilot(params string[] args)
     {
+        // Set here, in the test's own async flow: an AsyncLocal set in InitializeAsync does not reach the test body.
+        PilotCommand.LinkLauncherOverride = Record;
         var output = new StringWriter();
         var error = new StringWriter();
         var exit = await PilotCommand.RunAsync(["--node-socket", _node.SocketPath, .. args], _node.Folder, output, error, Ct);
