@@ -166,11 +166,43 @@ public sealed class CardHighlightTests
     public void TheHighlightEndsOnTheNextPointerMove()
     {
         using var w = new Window(Many(3), BarStates.Docked);
+        w.Move(w.PageSpot());
+        w.Frame();
         w.Chrome.OpenCardLink(Link("c2")).ShouldBeNull();
         w.At(Ms(100));
         w.Chrome.Cards.HighlightedCard.ShouldBe("c2", "a frame alone does not end it");
         w.Move(w.PageSpot());
+        w.Chrome.Cards.HighlightedCard.ShouldBe("c2", "a move to where the pointer already was is the window's, not the person's");
+        w.Move(w.BarSpot());
         w.Chrome.Cards.HighlightedCard.ShouldBeNull();
+    }
+
+    [Fact]
+    public void WithThePointerUnknownAsTheCardWasLitTheFirstMoveOnlySaysWhereItIs()
+    {
+        // A window raised by the link sends a move for the pointer resting where it was; with no place known before, that first move is not the
+        // person moving and must not end the highlight before they look (R1.9). The next move to another place does.
+        using var w = new Window(Many(3), BarStates.Docked);
+        w.Chrome.OpenCardLink(Link("c2")).ShouldBeNull();
+        w.At(Ms(100));
+        w.Move(w.PageSpot());
+        w.Chrome.Cards.HighlightedCard.ShouldBe("c2");
+        w.Move(w.BarSpot());
+        w.Chrome.Cards.HighlightedCard.ShouldBeNull();
+    }
+
+    [Fact]
+    public void ABarPinnedAndThenClosedOpensDockedAgainForALinkNotAsTheOverlay()
+    {
+        // The person docked the bar and closed it: the strip and the key open it docked, and so does a link (R1.9); it does not unpin the bar.
+        using var w = new Window(Many(3), BarStates.Docked);
+        w.Chrome.Notifications.Toggle();
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Collapsed);
+        w.Chrome.Notifications.LastOpen.ShouldBe(BarStates.Docked);
+
+        w.Chrome.OpenCardLink(Link("c2")).ShouldBeNull();
+        w.Chrome.Notifications.State.ShouldBe(BarStates.Docked);
+        w.Chrome.Cards.HighlightedCard.ShouldBe("c2");
     }
 
     [Fact]
@@ -235,6 +267,46 @@ public sealed class CardHighlightTests
                             (pixels[i + 1], pixels[i + 2]).ShouldBe(((byte)0, (byte)0), $"{how} {id} at {x},{y}");
                         }
                     }
+                }
+            }
+            finally
+            {
+                Palette.Current = was;
+            }
+        }
+    }
+
+    [Fact]
+    public void NightDrawsTheBarsScrollBarInRedAloneAndStandardInItsOwnPalette()
+    {
+        // DIR.Lib's bar defaults to blue-greys, which broke Night's red-only rule (#406) on every list (R1.10): each page's bars take the palette's
+        // Track and Faint. Read from the pixels of the bar the cards list draws when it overflows.
+        foreach (var night in new[] { true, false })
+        {
+            var was = Palette.Current;
+            try
+            {
+                Palette.Current = night ? Palette.Night : Palette.Standard;
+                const int width = 340, height = 400;
+                using var renderer = new RgbaImageRenderer(width, height);
+                var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
+                view.Render(Many(14), new RectF32(0, 0, width, height));
+                var pixels = renderer.Surface.Pixels;
+                var seen = new HashSet<RGBAColor32>();
+                for (var y = 0; y < height; y++)
+                {
+                    for (var x = width - 12; x < width; x++)
+                    {
+                        var i = (y * width + x) * 4;
+                        seen.Add(new RGBAColor32(pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]));
+                    }
+                }
+                seen.ShouldContain(Palette.Current.Track, "the track is drawn in the palette's Track");
+                seen.ShouldContain(Palette.Current.Faint, "the thumb is drawn in the palette's Faint");
+                seen.ShouldNotContain(ListScrollController.DefaultThumbColor);
+                if (night)
+                {
+                    seen.Where(c => c.Green != 0 || c.Blue != 0).ShouldBeEmpty("Night's scroll bar is red on black");
                 }
             }
             finally

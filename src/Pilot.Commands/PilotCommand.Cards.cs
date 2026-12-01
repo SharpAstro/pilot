@@ -99,20 +99,35 @@ public static partial class PilotCommand
             return 1;
         }
         var link = ToastLink.ForCard(card.Id, node);
-        await launch(link);
+        try
+        {
+            await launch(link);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException or IOException)
+        {
+            // Nothing on this desktop opens pilot: links (no handler registered, no xdg-open): say so, and give the link to open by hand.
+            await error.WriteLineAsync($"pilot: could not open {link} ({ex.Message}); open it by hand, or start pilot-gui.");
+            return 1;
+        }
         await output.WriteLineAsync($"Opened {link}");
         return 0;
     }
 
+    /// <summary>
+    /// The node a card link names in <c>?node=</c>: <paramref name="named"/> (from <c>--node</c> or <c>PILOT_NODE</c>) unless the command's node
+    /// was resolved to this machine's (<paramref name="here"/>), whichever name it was given by; null for this machine's.
+    /// </summary>
+    internal static string? OtherNodeOf(string? named, bool here) => named is { Length: > 0 } && !here ? named : null;
+
     private sealed partial class BuildContext
     {
+        // Whether the action's node was resolved to this machine's (NodeTargets.ResolveAsync's Here, or a socket named with no node): set by
+        // Action before the command runs, so OtherNode decides "this node" as the connection did, by the node's name or its host's.
+        private bool resolvedHere;
+
         // The other node's name when --node (or PILOT_NODE) names one that is not this machine's, for a card link's ?node=; else null.
-        private string? OtherNode(ParseResult p)
-        {
-            var named = p.GetValue(node) ?? (Environment.GetEnvironmentVariable(NodeTargets.EnvironmentVariable) is { Length: > 0 } fromEnv ? fromEnv : null);
-            return named is { Length: > 0 } && !string.Equals(named, Environment.MachineName, StringComparison.OrdinalIgnoreCase)
-                && !(p.GetValue(node) is null && p.GetValue(socket) is not null) ? named : null;
-        }
+        private string? OtherNode(ParseResult p) =>
+            OtherNodeOf(p.GetValue(node) ?? (Environment.GetEnvironmentVariable(NodeTargets.EnvironmentVariable) is { Length: > 0 } fromEnv ? fromEnv : null), resolvedHere);
 
         /// <summary>The <c>card</c> command and its <c>open</c> subcommand.</summary>
         internal Command CardCommand()

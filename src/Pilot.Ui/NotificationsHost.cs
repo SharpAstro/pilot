@@ -190,12 +190,18 @@ internal sealed class NotificationsHost
     /// <summary>
     /// Opens the bar for a card link (#1484): a docked or already open bar stays as it is; a collapsed one opens as the overlay and stays open until
     /// the pointer has been in it and has left (the leave delay applies only then), so a link opened from a terminal does not vanish before the
-    /// person has looked. Esc and a press outside still close it.
+    /// person has looked. Esc and a press outside still close it. A bar the person pinned and then closed (its last open state Docked) opens docked
+    /// again, as the strip and the key open it: the link does not unpin it.
     /// </summary>
     public void OpenForLink()
     {
         if (_state != BarStates.Collapsed)
         {
+            return;
+        }
+        if (_lastOpen == BarStates.Docked)
+        {
+            State = BarStates.Docked;
             return;
         }
         SetState(BarStates.Over, hovered: true, keepLast: true);

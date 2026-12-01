@@ -89,6 +89,22 @@ public sealed class CardOpenCliTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ALinkNothingOpensSaysSoWithTheLinkAndExitsOne()
+    {
+        // R1.6: no handler for pilot: (or no xdg-open) makes Process.Start throw; the command says so and gives the link instead of a stack trace.
+        var card = Raise("Look at me");
+        var snapshot = new SnapshotEvent { Seq = 1, At = DateTimeOffset.UnixEpoch, Stream = "test", Sessions = [], Notes = [], Cards = [.. _node.State.Cards()] };
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var exit = await PilotCommand.CardOpenAsync(snapshot, card.Id, null,
+            _ => throw new System.ComponentModel.Win32Exception("Application not found"), output, error);
+        exit.ShouldBe(1);
+        error.ToString().ShouldContain($"could not open pilot://card/{card.Id}");
+        error.ToString().ShouldContain("Application not found");
+        output.ToString().ShouldBeEmpty();
+    }
+
+    [Fact]
     public void AnIdNeedingEscapingIsEscaped()
     {
         var link = ToastLink.ForCard("a b/c?d", "DE 1");

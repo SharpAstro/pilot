@@ -98,6 +98,7 @@ public static partial class PilotCommand
                     return 2;
                 }
                 hereSocket = parseResult.GetValue(socket);
+                resolvedHere = here;
                 // Card ids are per node: the reply lines' links carry ?node= when --node names another node, as card open's do.
                 replyNode = OtherNode(parseResult);
                 using var client = await NodeTargets.ConnectAsync(target, hereSocket, ct, here: here);

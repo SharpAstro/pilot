@@ -125,6 +125,37 @@ public sealed class TerminalCardLinksTests : IAsyncLifetime
     }
 
     [Fact]
+    public void AHashLikeTokenIsNotLinkedButAFlightCardWithASuffixIs()
+    {
+        // A commit hash ("deadbeef1c3": letters, digits, then c3) once read as a flight's card (R1.5): free text takes the flight code in capitals.
+        CardLinks.Osc8("merged at deadbeef1c3 and 1a2b3c4", enabled: true).ShouldBe("merged at deadbeef1c3 and 1a2b3c4");
+        CardLinks.Osc8("TIA1611cc3", enabled: true).ShouldBe(Osc8("pilot://card/TIA1611cc3", "TIA1611cc3"));
+    }
+
+    [Theory]
+    [InlineData(true, null, true)]
+    [InlineData(true, "xterm-256color", true)]
+    [InlineData(true, "dumb", false)]
+    [InlineData(true, "DUMB", false)]
+    [InlineData(false, "xterm-256color", false)]
+    public void ATerminalTakesLinksOnlyWhenItsStreamTakesEscapesAndTermIsNotDumb(bool streamTakesEscapes, string? term, bool takes)
+    {
+        // R1.4: a redirected stream, NO_COLOR or a Windows console without VT processing (StreamColor says None), and TERM=dumb, all get bare ids.
+        CardLinks.TerminalTakesLinks(streamTakesEscapes, term).ShouldBe(takes);
+    }
+
+    [Theory]
+    [InlineData("DE1", false, "DE1")]
+    [InlineData("DE1", true, null)]
+    [InlineData(null, false, null)]
+    [InlineData("", false, null)]
+    public void ALinksNodeIsTheNamedNodeUnlessItResolvedToThisMachine(string? named, bool here, string? expected)
+    {
+        // R1.7: this node may be named by its machine property or display name, not only its host's; ResolveAsync's Here decides, whatever the name.
+        PilotCommand.OtherNodeOf(named, here).ShouldBe(expected);
+    }
+
+    [Fact]
     public void AReplyLineIsUnchangedByteForByteWhenTheHostTakesNoLinks()
     {
         const string line = "ok: dismiss card/c3 (PIL1410c3)";

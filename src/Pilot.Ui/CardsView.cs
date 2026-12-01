@@ -425,9 +425,18 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         _reveal = true;
     }
 
-    /// <summary>The pointer moved over the window: a highlight ends (a move to where it already was, which a window sends on a layout change, does not end it).</summary>
+    /// <summary>
+    /// The pointer moved over the window: a highlight ends (a move to where it already was, which a window sends on a layout change, does not end it).
+    /// When the window did not know where the pointer was as the card was lit, the first move only says where it is: a window raised by the link
+    /// sends one for the pointer resting where it was, and that is not the person moving.
+    /// </summary>
     public void PointerMoved(float x, float y)
     {
+        if (HighlightedCard is not null && _highlightPointer is null)
+        {
+            _highlightPointer = (x, y);
+            return;
+        }
         if (HighlightedCard is not null && _highlightPointer != (x, y))
         {
             HighlightedCard = null;
