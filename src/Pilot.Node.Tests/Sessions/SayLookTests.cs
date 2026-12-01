@@ -125,6 +125,20 @@ public sealed class SayLookTests : IDisposable
         _state.Sessions().Single().State.ShouldBe(SessionState.Working);
     }
 
+    [Fact]
+    public async Task AnUnknownStatusOnARowWithNoPidIsNotLoggedAndTheSameStatusOnALaterLiveRowIsLoggedOnce()
+    {
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "pil5-say-bg", "done", pid: null, status: "compacting", cwd: Cwd));
+        await _tracker.PollAsync(Ct);
+        _trackerLog.Warnings.ShouldBeEmpty();
+
+        _agents.Json = AgentRows.List(AgentRows.Interactive(AgentRows.SessionA, Pid, "pil5-say-int", status: "compacting", cwd: Cwd));
+        await _tracker.PollAsync(Ct);
+        await _tracker.PollAsync(Ct);
+
+        _trackerLog.Warnings.ShouldHaveSingleItem().ShouldContain("compacting");
+    }
+
     private string Cwd => _profile.Folder.Replace("\\", "\\\\", StringComparison.Ordinal);
 
     private static CommandRequest Say(string id, string text, string who = "tests") =>
