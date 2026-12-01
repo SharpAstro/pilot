@@ -221,11 +221,9 @@ public sealed class StopGateTests : IDisposable
     [InlineData(true)]
     public async Task AStagedTrackedEditRingsWithRevertNamingTheFile(bool editedAgain)
     {
-        File.WriteAllText(Path.Combine(Plane, "README.md"), "changed
-");
+        File.WriteAllText(Path.Combine(Plane, "README.md"), "changed" + Environment.NewLine);
         _repos.Run(Plane, "add", "README.md");
-        if (editedAgain) File.WriteAllText(Path.Combine(Plane, "README.md"), "changed again
-");
+        if (editedAgain) File.WriteAllText(Path.Combine(Plane, "README.md"), "changed again" + Environment.NewLine);
 
         (await Decide(Plane)).ShouldNotBeNull();
         (await Decide(Plane, active: true)).ShouldBeNull();
