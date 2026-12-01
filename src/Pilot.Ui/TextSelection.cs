@@ -42,6 +42,12 @@ internal sealed class TextSelection<TSurface>(Renderer<TSurface> renderer)
     /// <summary>How far, in pixels, the pointer moves with the button held before a drag begun on a row's text takes over from the row's click.</summary>
     private const float DragThreshold = 4f;
 
+    /// <summary>How far, in pixels, left of a line's first glyph a press still starts a selection at that line (the gutter back toward the text column).</summary>
+    private const float GutterSlop = 24f;
+
+    /// <summary>How far, in pixels, above or below a lone line (none beside it on that side) a press still starts a selection at it.</summary>
+    private const float LoneLeading = 4f;
+
     /// <summary>The pointer's last place over the page, for the "Copied" notice to appear by.</summary>
     public (float X, float Y) Pointer { get; private set; }
 
@@ -191,6 +197,86 @@ internal sealed class TextSelection<TSurface>(Renderer<TSurface> renderer)
             }
         }
         return -1;
+    }
+
+    // Where a press at the point starts a selection: in a region, its character; else on the nearest region the press lies in the
+    // margin of (up to half the gap to the line above or below, or LoneLeading with none; up to GutterSlop left of its first glyph,
+    // never across another region), at the character nearest x (0 left of the line). Null when the press is on no text.
+    private Spot? PressAt(float x, float y)
+    {
+        if (RegionAt(x, y) is var hit and >= 0)
+        {
+            return new Spot(hit, CharAt(_frame[hit], x));
+        }
+        var best = -1;
+        float bestDy = float.MaxValue, bestDx = float.MaxValue;
+        for (var i = 0; i < _frame.Count; i++)
+        {
+            var rect = Shown(i);
+            if (rect.Width <= 0f || rect.Height <= 0f || x >= rect.X + rect.Width || x < rect.X - GutterSlop)
+            {
+                continue;
+            }
+            var above = y < rect.Y;
+            var dy = above ? rect.Y - y : y >= rect.Y + rect.Height ? y - rect.Y - rect.Height + 0.001f : 0f;
+            var dx = x < rect.X ? rect.X - x : 0f;
+            if (dy > 0f && dy > LeadingAround(i, above))
+            {
+                continue;
+            }
+            if (dx > 0f && Blocked(i, x, y))
+            {
+                continue;
+            }
+            if (dy < bestDy || (dy == bestDy && dx <= bestDx))
+            {
+                (best, bestDy, bestDx) = (i, dy, dx);
+            }
+        }
+        return best < 0 ? null : new Spot(best, CharAt(_frame[best], x));
+    }
+
+    // Half the gap between region i and the nearest text above (or below) it; LoneLeading with none there.
+    private float LeadingAround(int i, bool above)
+    {
+        var rect = Shown(i);
+        var edge = above ? rect.Y : rect.Y + rect.Height;
+        var found = false;
+        var neighbour = above ? float.MinValue : float.MaxValue;
+        for (var j = 0; j < _frame.Count; j++)
+        {
+            var o = Shown(j);
+            if (j == i || o.Width <= 0f || o.Height <= 0f)
+            {
+                continue;
+            }
+            if (above && o.Y + o.Height <= edge)
+            {
+                neighbour = MathF.Max(neighbour, o.Y + o.Height);
+                found = true;
+            }
+            else if (!above && o.Y >= edge)
+            {
+                neighbour = MathF.Min(neighbour, o.Y);
+                found = true;
+            }
+        }
+        return found ? MathF.Max(0f, MathF.Abs(edge - neighbour) / 2f) : LoneLeading;
+    }
+
+    // Whether another region lies on the press's row between the press and region i's left edge.
+    private bool Blocked(int i, float x, float y)
+    {
+        var left = Shown(i).X;
+        for (var j = 0; j < _frame.Count; j++)
+        {
+            var o = Shown(j);
+            if (j != i && o.Width > 0f && o.Height > 0f && y >= o.Y && y < o.Y + o.Height && o.X < left && o.X + o.Width > x)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Where a drag at the point has got to: in a region, its character; between lines or words, the nearest one's nearest end;
@@ -405,12 +491,12 @@ internal sealed class TextSelection<TSurface>(Renderer<TSurface> renderer)
                     }
                     _pending = false;
                     // The spot is found now, in this frame: the row's click redrew the page since the press.
-                    if (RegionAt(_pendingAt.X, _pendingAt.Y) is not (var armedAt and >= 0))
+                    if (PressAt(_pendingAt.X, _pendingAt.Y) is not { } armed)
                     {
                         return false;
                     }
-                    _anchor = _caret = new Spot(armedAt, CharAt(_frame[armedAt], _pendingAt.X));
-                    _anchorText = _caretText = _frame[armedAt].Text;
+                    _anchor = _caret = armed;
+                    _anchorText = _caretText = _frame[armed.Region].Text;
                     _dragging = true;
                 }
                 if (!_dragging)
@@ -426,16 +512,17 @@ internal sealed class TextSelection<TSurface>(Renderer<TSurface> renderer)
                 Pointer = (x, y);
                 Clear();
                 _pending = false;
-                if (RegionAt(x, y) >= 0 && row is not null && row(x, y) && clicks < 2)
+                var pressed = PressAt(x, y);
+                if (pressed is not null && row is not null && row(x, y) && clicks < 2)
                 {
                     // A clickable row's text: the press stays the router's, the selection only arms.
                     _pending = true;
                     _pendingAt = (x, y);
                     return false;
                 }
-                if (RegionAt(x, y) is var at and >= 0 && inert(x, y))
+                if (pressed is { } spot && inert(x, y))
                 {
-                    var spot = new Spot(at, CharAt(_frame[at], x));
+                    var at = spot.Region;
                     if (clicks >= 2)
                     {
                         (_anchor, _caret) = Word(spot);
