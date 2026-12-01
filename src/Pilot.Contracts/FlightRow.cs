@@ -179,6 +179,13 @@ public sealed record FlightRow
     public int? ReviewRoundsAllowed { get; init; }
 
     /// <summary>
+    /// The flight's lifetime count of review-notes legs at its last review pass with no notes (#1560); null before one, which counts every
+    /// review-notes leg as an earlier release did. Optional and additive, so the wire version does not move.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ReviewNotesLegsAtCleanPass { get; init; }
+
+    /// <summary>
     /// Where its PR waits in its base's merge queue while it does (<c>in the merge queue, position 2</c>), as the node last
     /// read it; null while it is in none. A merge through a queue is not a merge yet: it lands once the queue's checks pass.
     /// </summary>
