@@ -85,6 +85,9 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
     /// <summary>The node <paramref name="card"/> was raised on, when the panel merges several; null for this window's alone.</summary>
     public NodeMark? NodeOf(CardRow card) => _nodes.GetValueOrDefault(card);
 
+    /// <summary>Each card of another node on this panel, with its node.</summary>
+    internal IEnumerable<KeyValuePair<CardRow, NodeMark>> Nodes => _nodes;
+
     /// <summary>
     /// Several nodes' panels as one: every open card, rings first and newest first, each with its node; the five latest
     /// handled lines of them all; and <paramref name="watchtower"/>, this window's node's, whose box tells it things.
@@ -467,8 +470,18 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     // The panel as last drawn, whose cards a button answers.
     private CardsScreen _shown = CardsScreen.Empty;
 
-    /// <summary>The node a card shown was raised on, whom its buttons command; null is this window's.</summary>
-    public NodeMark? NodeOf(CardRow card) => _shown.NodeOf(card);
+    /// <summary>
+    /// The node a card shown was raised on, whom its buttons command; null is this window's. A card the panel no longer holds as that instance
+    /// is known by its id and the time it was raised (#1417): a toast keeps the card it was posted with, every feed update makes a new
+    /// instance of it, and the shown panel's table, kept by instance, then said null, so the toast's press went to this window's node,
+    /// which refused it ("There is no card c31745") or, where it had a card of the same id, answered that one.
+    /// </summary>
+    public NodeMark? NodeOf(CardRow card) => _shown.NodeOf(card) ?? _known.GetValueOrDefault((card.Id, card.At));
+
+    // Every other node's card this view has shown, by its id and raise time, with its node: kept past the card's own panel (a toast outlives
+    // it), and let go of whole once it holds more than KnownCards, as a toast older than that many cards is long gone.
+    private readonly Dictionary<(string Id, DateTimeOffset At), NodeMark> _known = [];
+    private const int KnownCards = 2000;
 
     /// <summary>
     /// The key a card's press state (working, refused) is kept under: its node and id, as the dismissed set's (#922: by id alone, a
@@ -525,6 +538,14 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         // Also after the hold: a held panel keeps the dismissed card's row in its place, which a person who asked for it gone does not want kept.
         screen = Visible(screen);
         _shown = screen;
+        if (_known.Count > KnownCards)
+        {
+            _known.Clear();
+        }
+        foreach (var (card, node) in screen.Nodes)
+        {
+            _known[(card.Id, card.At)] = node;
+        }
         return Build(screen);
     }
 

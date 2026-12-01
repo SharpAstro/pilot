@@ -93,7 +93,7 @@ public static class HookCommands
             Directory.CreateDirectory(Path.GetDirectoryName(settings)!);
             var temp = settings + ".pilot.tmp";
             File.WriteAllText(temp, updated, new UTF8Encoding(false));
-            File.Move(temp, settings, overwrite: true);
+            AtomicFile.Replace(temp, settings);
             output.WriteLine($"{settings}: pilot's hooks {(install ? $"installed for {string.Join(", ", Events)}" : "removed")}");
             return 0;
         }

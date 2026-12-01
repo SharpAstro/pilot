@@ -211,7 +211,7 @@ internal sealed class NodeExitRecord(string dataFolder, TimeProvider time)
             }
             var temp = Path + ".tmp";
             File.WriteAllBytes(temp, stream.ToArray());
-            File.Move(temp, Path, overwrite: true);
+            AtomicFile.Replace(temp, Path);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

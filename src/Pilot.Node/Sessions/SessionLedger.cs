@@ -400,7 +400,7 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
             {
                 Write(json, entries);
             }
-            File.Move(temp, file, overwrite: true);
+            AtomicFile.Replace(temp, file);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

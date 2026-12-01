@@ -56,7 +56,7 @@ public static class SessionRoster
                     }
                     json.WriteEndArray();
                 }
-                File.Move(temp, file, overwrite: true);
+                AtomicFile.Replace(temp, file);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)

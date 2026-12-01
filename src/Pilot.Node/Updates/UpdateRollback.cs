@@ -316,7 +316,7 @@ public sealed class UpdateRollback(string install, string dataFolder, string ver
             json.WriteBoolean("told", record.Told);
             json.WriteEndObject();
         }
-        File.Move(temp, RecordPath, overwrite: true);
+        AtomicFile.Replace(temp, RecordPath);
     }
 
     internal bool TryWrite(UpdateRecord record)

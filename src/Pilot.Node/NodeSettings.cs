@@ -647,7 +647,7 @@ public sealed record NodeSettings
         {
             root.WriteTo(writer);
         }
-        File.Move(temp, file, overwrite: true);
+        AtomicFile.Replace(temp, file);
     }
 
     /// <summary>The value the file holds for <paramref name="key"/>, as <c>set node</c> spells it; null when it holds none.</summary>

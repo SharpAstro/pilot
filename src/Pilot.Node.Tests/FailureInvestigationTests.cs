@@ -271,6 +271,75 @@ public sealed class FailureInvestigationTests
         _state.Cards().ShouldNotContain(c => c.Kind == FailureInvestigations.CardKind);
     }
 
+    // pilot #1217: tianwen PR #2255's run, cut down (FailureSignatureTests.LongMtpLog). The base's run failed the same way, which stood as
+    // proof that the failure was not the PR's.
+    private void TianwenPr2255(string log)
+    {
+        Flight("TIA2255", 2255);
+        _github.PrFiles[2255] = ["src/TianWen.Lib/Imaging/StarRemoval/CoreStars.cs", "src/TianWen.Lib.Tests/CoreStarsTests.cs"];
+        FailedRun(2255, false, 44548948042, log);
+    }
+
+    [Fact]
+    public async Task AFailureWhoseAssertionNamesAFileThePrChangesIsThePrsOwnThoughTheBaseFailedItToo()
+    {
+        TianwenPr2255(FailureSignatureTests.LongMtpLog());
+
+        var look = await _failures.LookAtRunAsync(PilSite(2255), mergeGroup: false, Ct);
+
+        look.Read.ShouldBeTrue();
+        look.Own.ShouldBe([FailureSignatureTests.NobodySorts]);
+        look.Untouched.ShouldBeEmpty();
+        _github.IssuesCreated.ShouldBeEmpty();
+        _flights.ShouldBeEmpty();
+        _failures.Ledger.All().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ALogThatNamesNoTestAndNoErrorPastAStepsExitCodeFilesNothingAndSaysItCouldNotBeRead()
+    {
+        TianwenPr2255(FailureSignatureTests.LongMtpLog()[^20_000..]);
+        var said = new StringWriter();
+        _failures.Error = said;
+
+        var look = await _failures.LookAtRunAsync(PilSite(2255), mergeGroup: false, Ct);
+
+        look.Read.ShouldBeFalse();
+        _github.IssuesCreated.ShouldBeEmpty();
+        _flights.ShouldBeEmpty();
+        said.ToString().ShouldContain("tianwen #2255: the failed run's log names no failed test and no error past a step's exit code, so it could not be read");
+    }
+
+    /// <summary>
+    /// pilot #1258: PR #1255 changed the notifications page and its Dismiss, and a GUI capture row of that page failed. Its display name
+    /// has no class, so no changed file could match it, and it was filed as another's failure with the base's run as proof.
+    /// </summary>
+    [Fact]
+    public async Task ATestNamedWithNoClassIsNeverFiledAsAnothersAndSaysWhy()
+    {
+        const string row = "notifications | long | 500 wide | DPI 1.5 | 500 high(page: \"notifications\", state: \"long\", width: 500, dpi: 1.5, height: 500)";
+        var log = $"""
+              Failed {row} [15 ms]
+              Error Message:
+               notifications | long | 500 wide | DPI 1.5 | 500 high [1 faults] outside: 'Dismiss' (412.5,414.9 81.1x27.3) reaches past its scroll (91.5,324.3 396.5x163.7)
+              Stack Trace:
+                 at Pilot.Gui.Tests.TextOverlapTests.NoTextOverlaps(String page) in /_/src/Pilot.Gui.Tests/TextOverlapTests.cs:line 40
+            """;
+        Flight("TIA1255", 1255);
+        _github.PrFiles[1255] = ["src/Pilot.Ui/NotificationsHost.cs", "src/Pilot.Ui/PilotChrome.cs"];
+        FailedRun(1255, false, 44986609996, log);
+        var said = new StringWriter();
+        _failures.Error = said;
+
+        var look = await _failures.LookAtRunAsync(PilSite(1255), mergeGroup: false, Ct);
+
+        look.Read.ShouldBeTrue();
+        look.Untouched.ShouldBeEmpty();
+        _github.IssuesCreated.ShouldBeEmpty();
+        _flights.ShouldBeEmpty();
+        said.ToString().ShouldContain("named with no class, so whose it is cannot be told and nothing was filed for it");
+    }
+
     [Fact]
     public async Task AMixedRunFilesTheBaseConfirmedFailureAndReportsTheOneTheBasePassedAsOwn()
     {

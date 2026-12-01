@@ -542,7 +542,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(SettingsFile))!);
                 var temp = SettingsFile + ".pilot.tmp";
                 File.WriteAllText(temp, updated, new System.Text.UTF8Encoding(false));
-                File.Move(temp, SettingsFile, overwrite: true);
+                AtomicFile.Replace(temp, SettingsFile);
             }
             return null;
         }
@@ -608,7 +608,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
                 }
                 var temp = SettingsFile + ".pilot.tmp";
                 File.WriteAllText(temp, updated, new System.Text.UTF8Encoding(false));
-                File.Move(temp, SettingsFile, overwrite: true);
+                AtomicFile.Replace(temp, SettingsFile);
             }
             return null;
         }
@@ -689,7 +689,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
                 Directory.CreateDirectory(Path.GetDirectoryName(SettingsFile)!);
                 var temp = SettingsFile + ".pilot.tmp";
                 File.WriteAllText(temp, updated, new System.Text.UTF8Encoding(false));
-                File.Move(temp, SettingsFile, overwrite: true);
+                AtomicFile.Replace(temp, SettingsFile);
             }
             return null;
         }
