@@ -24,7 +24,7 @@ public sealed class BuddyPeekSettingsCaptureTests
     public static TheoryData<string, string, bool, bool> Cases()
     {
         var data = new TheoryData<string, string, bool, bool>();
-        foreach (var card in new[] { "peek-empty", "peek-many", "peek-long", "settings", "chat-idle", "chat-ask", "chat-answer", "chat-down", "chat-typing" })
+        foreach (var card in new[] { "peek-empty", "peek-many", "peek-long", "settings", "chat-idle", "chat-ask", "chat-answer", "chat-markdown", "chat-down", "chat-typing" })
         {
             foreach (var dark in new[] { false, true })
             {
@@ -101,6 +101,13 @@ public sealed class BuddyPeekSettingsCaptureTests
                     Total = 2,
                 };
                 break;
+            case "chat-markdown":
+                node.Page = new ChatPage
+                {
+                    Entries = [new TranscriptEntry { Index = 1, Kind = TranscriptKind.Assistant, Text = "**Weather page:** two flights *wait* on you, run `pilot status`.\n\n- flight 42 waits on a review\n- flight 7 is flying\n\nSee [the weather page](https://example.com/weather)." }],
+                    Total = 2,
+                };
+                break;
             case "chat-down":
                 down = "The watchtower is not running: replaced by a fresh one, which is starting.";
                 break;
@@ -110,7 +117,7 @@ public sealed class BuddyPeekSettingsCaptureTests
         }
         var chat = new BuddyChat(node, new NullGui(), () => down);
         chat.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
-        if (kind == "chat-answer")
+        if (kind is "chat-answer" or "chat-markdown")
         {
             // The answer is what came after the send: take the baseline as before it.
             typeof(BuddyChat).GetField("_fromIndex", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(chat, 1);
@@ -205,7 +212,7 @@ public sealed class BuddyPeekSettingsCaptureTests
     public void EveryCardTextColourReadsOnThePanelAndTheNewGreenAsAnIcon(bool dark)
     {
         var p = BuddyPalette.For(dark);
-        foreach (var (name, color) in new[] { ("header", p.HeaderText), ("body", p.BodyText), ("muted", p.MutedText), ("warn", p.Amber), ("bad", p.Red), ("accent", p.Accent) })
+        foreach (var (name, color) in new[] { ("header", p.HeaderText), ("body", p.BodyText), ("muted", p.MutedText), ("warn", p.Amber), ("bad", p.Red), ("accent", p.Accent), ("emphasis", p.EmphasisText), ("code", p.CodeText) })
         {
             BuddyContrast.Ratio(color, p.PanelBg).ShouldBeGreaterThanOrEqualTo(BuddyContrast.Text, name + " on the panel");
         }

@@ -33,6 +33,9 @@ public sealed class ChatCard : BuddyCard
     /// <summary>The buttons of the pending ask, in order: <c>choice:&lt;i&gt;</c> presses <c>Choices[i]</c>.</summary>
     public IReadOnlyList<ChoiceButton> Choices { get; private set; } = [];
 
+    /// <summary>The URLs of the answer's links: <c>link:&lt;n&gt;</c> presses <c>LinkUrls[n]</c>.</summary>
+    public IReadOnlyList<string> LinkUrls { get; private set; } = [];
+
     /// <summary>Lays out the chat card for the chat's state.</summary>
     public static ChatCard Build<TSurface>(Pen<TSurface> pen, BuddyChat chat)
     {
@@ -65,7 +68,16 @@ public sealed class ChatCard : BuddyCard
         var (answer, more) = chat.ShownAnswer;
         if (answer is not null)
         {
-            y = card.AddWrapped(pen, answer, Padding, y, inner, 13, CardTone.Body, MaxAnswerLines, "answer") + Gap;
+            var md = ChatMarkdown.Layout(pen, answer, Padding, y, inner, 13, LineHeight(pen, 13), MaxAnswerLines);
+            card.Items.AddRange(md.Items);
+            card.Lines.AddRange(md.Lines);
+            card.Hits.AddRange(md.Hits);
+            card.LinkUrls = md.Links;
+            if (md.Truncated)
+            {
+                card.Tooltips["answer"] = answer;
+            }
+            y += md.Height + Gap;
             if (more || card.Tooltips.ContainsKey("answer"))
             {
                 y = card.Link(pen, BuddyChat.MoreInTheGui, "more", y, inner) + Gap;

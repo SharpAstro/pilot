@@ -74,6 +74,12 @@ public enum CardTone
 
     /// <summary>A button's text.</summary>
     Button,
+
+    /// <summary>Emphasised words of a markdown answer.</summary>
+    Emphasis,
+
+    /// <summary>Inline and fenced code of a markdown answer.</summary>
+    Code,
 }
 
 /// <summary>A part of a card to draw.</summary>
@@ -203,6 +209,8 @@ public abstract class BuddyCard
         CardTone.Bad => palette.Red,
         CardTone.Accent => palette.Accent,
         CardTone.Button => palette.ButtonText,
+        CardTone.Emphasis => palette.EmphasisText,
+        CardTone.Code => palette.CodeText,
         _ => palette.BodyText,
     };
 

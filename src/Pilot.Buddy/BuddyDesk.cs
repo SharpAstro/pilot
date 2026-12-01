@@ -171,8 +171,17 @@ public interface IBuddyWindow
 /// </summary>
 public sealed class BuddyDesk(
     BuddyModel model, BuddyFeed feed, BuddyChat chat, IGuiHandOff gui, IBuddyWindow window,
-    Func<BuddySettings> settings, Action<BuddySettings> changeSettings, TimeProvider time, TimeZoneInfo zone, object gate, Action wake, Action<string>? log = null)
+    Func<BuddySettings> settings, Action<BuddySettings> changeSettings, TimeProvider time, TimeZoneInfo zone, object gate, Action wake, Action<string>? log = null, Action<string>? openLink = null)
 {
+    /// <summary>
+    /// Opens an answer's link in the person's browser through the shell (the way <see cref="NodeBuddyClient"/>'s shell launch starts a handler); a test passes
+    /// its own so no process starts. Only http and https URLs reach it.
+    /// </summary>
+    private readonly Action<string> _openLink = openLink ?? (url =>
+    {
+        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+    });
+
     /// <summary>The gate the window draws under, shared with the chat, the link and the relay.</summary>
     public object Gate => gate;
 
@@ -492,6 +501,17 @@ public sealed class BuddyDesk(
         {
             var button = ask.Choices[i];
             _ = RunAsync(ct => chat.PressAsync(button, ct));
+        }
+        else if (id.StartsWith(ChatMarkdown.LinkPrefix, StringComparison.Ordinal) && int.TryParse(id.AsSpan(ChatMarkdown.LinkPrefix.Length), out var n)
+            && Geometry?.Layout.Card is ChatCard card && n >= 0 && n < card.LinkUrls.Count
+            && Uri.TryCreate(card.LinkUrls[n], UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
+        {
+            var url = uri.AbsoluteUri;
+            _ = RunAsync(_ =>
+            {
+                _openLink(url);
+                return Task.CompletedTask;
+            });
         }
         else if (id == "input")
         {

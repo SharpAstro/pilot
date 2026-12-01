@@ -84,9 +84,12 @@ public sealed class BuddyCursorTests
             {
                 Chat.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
             }
-            Desk = new BuddyDesk(Model, feed, Chat, new FakeGui(), new FakeWindow(), () => new BuddySettings(), _ => { }, clock, TimeZoneInfo.Utc, new object(), () => { });
+            Desk = new BuddyDesk(Model, feed, Chat, new FakeGui(), new FakeWindow(), () => new BuddySettings(), _ => { }, clock, TimeZoneInfo.Utc, new object(), () => { }, null, url => Opened.TrySetResult(url));
             Draw();
         }
+
+        /// <summary>The URL an answer's link press handed to the opener (no process starts).</summary>
+        public TaskCompletionSource<string> Opened { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public BuddyModel Model { get; }
 
@@ -194,6 +197,28 @@ public sealed class BuddyCursorTests
         rig.Over(chat.Hits.Single(h => h.Id == "whatsgoing")).ShouldBe(BuddyCursor.Hand);
         rig.Desk.PointerLeft();
         rig.Desk.Cursor.ShouldBe(BuddyCursor.Arrow, "the pointer left the window");
+    }
+
+    [Fact]
+    public async Task AnAnswersLinkIsTheHandAndAPressOpensItsHttpUrl()
+    {
+        var rig = new Rig(new ChatPage
+        {
+            Total = 1,
+            Entries = [new TranscriptEntry { Index = 1, Kind = TranscriptKind.Assistant, Text = "See [the docs](https://example.com/docs) or [a file](file:///C:/secret.txt)." }],
+        });
+        rig.OpenChat();
+        var chat = rig.Card<ChatCard>();
+
+        chat.LinkUrls.ShouldBe(["https://example.com/docs", "file:///C:/secret.txt"]);
+        var hit = chat.Hits.Single(h => h.Id == "link:0");
+        rig.Over(hit).ShouldBe(BuddyCursor.Hand);
+
+        // A press on a file link opens nothing; the http one goes to the opener.
+        rig.Click(rig.Inside(chat.Hits.Single(h => h.Id == "link:1")));
+        rig.Opened.Task.IsCompleted.ShouldBeFalse();
+        rig.Click(rig.Inside(hit));
+        (await rig.Opened.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).ShouldBe("https://example.com/docs");
     }
 
     [Fact]
