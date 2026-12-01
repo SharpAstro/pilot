@@ -46,32 +46,38 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
     private VkRenderer? _renderer;
     private float _scale = 1f;
     private float _density = 1f;
+    private float _pointerX, _pointerY;
     private int _pixelWidth, _pixelHeight, _unitWidth, _unitHeight;
     private byte[]? _shape;
     private uint _wakeEvent;
     private int _wakePending;
     private bool _running = true;
 
-    private nint _handCursor, _arrowCursor;
-    private bool _handShown;
+    private nint _handCursor, _arrowCursor, _textCursor;
+    private BuddyCursor _cursorShown;
 
-    // The hand over a pressable peek row, the arrow elsewhere; set only when it changes.
-    private void ShowCursor(bool hand)
+    // The hand over a pressable hit, the I-beam over the chat input, the arrow elsewhere; created once, set only when it changes.
+    private void ShowCursor(BuddyCursor kind)
     {
-        if (hand == _handShown)
+        if (kind == _cursorShown)
         {
             return;
         }
-        _handShown = hand;
-        if (hand)
+        _cursorShown = kind;
+        switch (kind)
         {
-            _handCursor = _handCursor != 0 ? _handCursor : CreateSystemCursor(SystemCursor.Pointer);
-            SetCursor(_handCursor);
-        }
-        else
-        {
-            _arrowCursor = _arrowCursor != 0 ? _arrowCursor : CreateSystemCursor(SystemCursor.Default);
-            SetCursor(_arrowCursor);
+            case BuddyCursor.Hand:
+                _handCursor = _handCursor != 0 ? _handCursor : CreateSystemCursor(SystemCursor.Pointer);
+                SetCursor(_handCursor);
+                break;
+            case BuddyCursor.IBeam:
+                _textCursor = _textCursor != 0 ? _textCursor : CreateSystemCursor(SystemCursor.Text);
+                SetCursor(_textCursor);
+                break;
+            default:
+                _arrowCursor = _arrowCursor != 0 ? _arrowCursor : CreateSystemCursor(SystemCursor.Default);
+                SetCursor(_arrowCursor);
+                break;
         }
     }
 
@@ -399,18 +405,25 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
                 // Closing: the buddy no longer shows the cards, so the node's toasts come back at once (the node forgets it with the stream too).
                 _feed.WindowVisible = false;
                 break;
+            case EventType.MouseWheel:
+                _desk.Wheel(evt.Wheel.Direction == MouseWheelDirection.Flipped ? -evt.Wheel.Y : evt.Wheel.Y, _pointerX, _pointerY);
+                break;
             case EventType.MouseMotion:
+                _pointerX = evt.Motion.X * _density;
+                _pointerY = evt.Motion.Y * _density;
                 _desk.PointerMoved(evt.Motion.X * _density, evt.Motion.Y * _density);
-                ShowCursor(_desk.OverRow);
+                ShowCursor(_desk.Cursor);
                 break;
             case EventType.MouseButtonDown:
                 _desk.ButtonDown(evt.Button.Button, evt.Button.X * _density, evt.Button.Y * _density);
                 break;
             case EventType.MouseButtonUp:
                 _desk.ButtonUp(evt.Button.Button, evt.Button.X * _density, evt.Button.Y * _density);
+                ShowCursor(_desk.Cursor);
                 break;
             case EventType.WindowMouseLeave:
                 _desk.PointerLeft();
+                ShowCursor(_desk.Cursor);
                 break;
             case EventType.WindowFocusLost:
                 _desk.FocusLost();

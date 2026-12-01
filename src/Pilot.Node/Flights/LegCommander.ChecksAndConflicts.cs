@@ -17,8 +17,42 @@ public sealed partial class LegCommander
     /// closes, and the ring offers the go-around a done leg otherwise refuses. PIL53's review passed while the Linux runner
     /// failed two of its tests, and no verb could send it round (2026-10-23). Null when done; else why not.
     /// </summary>
-    public Task<string?> ChecksFailedAsync(string code, string head, CancellationToken cancellationToken) =>
-        SendBackAsync(code, number => $"the PR's checks failed on {CommitRefs.Short(head)}: read them (gh pr checks {number}, then gh run view <run> --log-failed; when gh pr checks meets GitHub's rate limit, over REST: gh api repos/{{owner}}/{{repo}}/commits/<head>/check-runs for each run's name, conclusion and html_url, then gh api repos/{{owner}}/{{repo}}/actions/jobs/<id>/logs for a failed job's log), make them pass on every runner, and push", "its checks failed", cancellationToken, SendBackReason.ChecksFailed);
+    public async Task<string?> ChecksFailedAsync(string code, string head, CancellationToken cancellationToken)
+    {
+        var failed = await FailedTestsAsync(code, cancellationToken);
+        return await SendBackAsync(code, number => ChecksFailedWhy(head, number, failed), "its checks failed", cancellationToken, SendBackReason.ChecksFailed);
+    }
+
+    /// <summary>
+    /// What a fix round for failed checks is told: where to read them, and, when the failed run's log names them, the tests by name with
+    /// the word to run each before finishing (pilot #1168: PIL1160's fix round changed comments and left the one failing test, which no
+    /// brief named, and its next run failed on it again).
+    /// </summary>
+    internal static string ChecksFailedWhy(string head, int number, IReadOnlyList<string> failed) =>
+        $"the PR's checks failed on {CommitRefs.Short(head)}: read them (gh pr checks {number}, then gh run view <run> --log-failed; when gh pr checks meets GitHub's rate limit, over REST: gh api repos/{{owner}}/{{repo}}/commits/<head>/check-runs for each run's name, conclusion and html_url, then gh api repos/{{owner}}/{{repo}}/actions/jobs/<id>/logs for a failed job's log), make them pass on every runner, and push"
+        + (failed.Count == 0 ? "" : $". The failed run names these tests: {string.Join(", ", failed.Take(MostFailedNamed))}{(failed.Count > MostFailedNamed ? $" and {failed.Count - MostFailedNamed} more" : "")}. Run each of them in your check before you finish: a fix that leaves one failing comes back as the same failure");
+
+    // The most failed tests a fix round's brief names; the rest are counted.
+    private const int MostFailedNamed = 8;
+
+    // The tests the PR's failed run names, from its log; none when it cannot be read (the brief then says only where to read them).
+    private async Task<IReadOnlyList<string>> FailedTestsAsync(string code, CancellationToken cancellationToken)
+    {
+        if (state.Flights().FirstOrDefault(f => f.Code == code) is not { PullRequest: { } number } flight)
+        {
+            return [];
+        }
+        try
+        {
+            return await github.FailedRunAsync(flight.RepoPath, number, mergeGroup: false, cancellationToken) is { } run
+                ? [.. FailureSignature.Tests(run.Log).Select(t => FailureSignature.NameOf(t.Test)).Distinct(StringComparer.Ordinal)]
+                : [];
+        }
+        catch (Exception ex) when (ex is FlightException or IOException or System.Text.Json.JsonException)
+        {
+            return [];
+        }
+    }
 
     /// <summary>One line of a reason, cut at 80 characters: what a card title carries of a longer detail.</summary>
     public static string OneLine(string text)

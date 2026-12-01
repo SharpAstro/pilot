@@ -558,6 +558,12 @@ public abstract class JobTestsBase : IDisposable
         {
             await Task.Delay(50, Ct);
         }
+        // Given up on, it says so (PIL746's review, #762): a test carrying on against a child that never printed fails later with a
+        // misleading message, or passes by chance.
+        if (!HasOutputBeyondHeader(job.LogPath))
+        {
+            throw new TimeoutException($"job {id} runs but printed nothing past its shell header in 15 s: its child never started its command (log {job.LogPath})");
+        }
         return job.LogPath;
     }
 
