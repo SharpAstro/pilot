@@ -121,6 +121,28 @@ public sealed class TextSelectionBandTests
         IsBar(renderer, 650f, 48f).ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData(40f, false)]
+    [InlineData(21f, true)]
+    public void TheSeamFillsTheLeadingBetweenLinesOnlyWhenItIsUnderALineHeight(float pitch, bool seamFilled)
+    {
+        // Bars are 17 px tall: a 21 px pitch leaves a 4 px leading (filled, the bands meet), a 40 px pitch leaves 23 px (a break, left open).
+        SelectableTextRegion[] lines = [Region(10f, 40f, 300f, "first line"), Region(10f, 40f + pitch, 300f, "second line")];
+        var (selection, renderer) = Select(lines, (10.5f, 48f), (200f, 48f + pitch));
+        Paint(selection, renderer);
+
+        renderer.Fills.Count.ShouldBe(2);
+        var (first, second) = renderer.Fills[0].UpperLeft.Y <= renderer.Fills[1].UpperLeft.Y ? (renderer.Fills[0], renderer.Fills[1]) : (renderer.Fills[1], renderer.Fills[0]);
+        if (seamFilled)
+        {
+            second.UpperLeft.Y.ShouldBeLessThanOrEqualTo(first.LowerRight.Y);
+        }
+        else
+        {
+            second.UpperLeft.Y.ShouldBeGreaterThan(first.LowerRight.Y);
+        }
+    }
+
     [Fact]
     public void AFullyCoveredFirstAndMiddleLineStopAtTheirLastGlyphToo()
     {

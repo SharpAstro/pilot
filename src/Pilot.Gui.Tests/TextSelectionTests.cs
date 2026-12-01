@@ -306,7 +306,7 @@ public sealed class TextSelectionTests
     }
 
     [Fact]
-    public void APressOnALinkBesideTextStillActsAndSelectsNothing()
+    public void APressOnALinksLeftEdgeStillActsAndSelectsNothing()
     {
         using var window = new Window();
         var link = window.Clickable("pr:TIA1611:browser");
