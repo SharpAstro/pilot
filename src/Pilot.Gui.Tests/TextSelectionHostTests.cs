@@ -147,6 +147,67 @@ public sealed class TextSelectionHostTests
         copied.ShouldContain("\n");
     }
 
+    private static Window ChatWindow()
+    {
+        var window = new Window();
+        var feed = Feed();
+        window.Chrome.Chat.Load = (after, _) => Task.FromResult(after < 0 ? new ChatPage { Entries = feed, Total = feed.Length } : new ChatPage { Entries = [], Total = feed.Length });
+        window.Chrome.Show(PilotPage.Chat);
+        window.Render();
+        return window;
+    }
+
+    [Fact]
+    public async Task ADragBegunInTheGapBetweenTheNameColumnAndAMessagesFirstLetterSelectsFromThatLetter()
+    {
+        using var window = ChatWindow();
+        // The load answers at once; the page takes the entries on its next turn, so the wait is a yield, not a clock.
+        for (var i = 0; i < 50 && window.Chrome.Chat.Entries.Count < Feed().Length; i++)
+        {
+            await Task.Yield();
+        }
+        window.Render();
+        var regions = window.Chrome.Chat.SelectableTextRegions.ToArray();
+        var first = regions.First(r => r.Text.StartsWith("Which", StringComparison.Ordinal));
+        var last = regions.Last(r => r.Text.Trim() == "it?");
+
+        window.Drag((first.X - 6f, first.Y + first.Height / 2f), End(last));
+
+        window.Chrome.Chat.PageSelection.HasSelection.ShouldBeTrue();
+        window.CtrlC();
+        window.Chat.Single().ShouldStartWith("Which repo holds the planets?");
+    }
+
+    /// <summary>A CPU-rendered capture of the chat with a selection begun in the gutter, for the person to look at (the live window is the controller's).</summary>
+    [Fact]
+    public async Task ACaptureOfTheChatWithASelectionBegunInTheGutterIsWritten()
+    {
+        using var window = ChatWindow();
+        for (var i = 0; i < 50 && window.Chrome.Chat.Entries.Count < Feed().Length; i++)
+        {
+            await Task.Yield();
+        }
+        window.Render();
+        var regions = window.Chrome.Chat.SelectableTextRegions.ToArray();
+        var first = regions.First(r => r.Text.StartsWith("Which", StringComparison.Ordinal));
+        var last = regions.Last(r => r.Text.Trim() == "it?");
+        window.Drag((first.X - 12f, first.Y + first.Height / 2f), End(last));
+        window.Chrome.Chat.PageSelection.HasSelection.ShouldBeTrue();
+
+        var folder = Path.Combine(AppContext.BaseDirectory, "captures", "text-selection");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, "chat-gutter-selection.png");
+        var surface = window.Renderer.Surface;
+        File.WriteAllBytes(path, PngWriter.Encode(surface.Pixels, 1400, 900));
+        if (Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts)
+        {
+            Directory.CreateDirectory(artifacts);
+            File.Copy(path, Path.Combine(artifacts, Path.GetFileName(path)), true);
+        }
+        Console.WriteLine("capture: " + path);
+        File.ReadAllBytes(path).Take(4).ShouldBe(new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G' });
+    }
+
     [Fact]
     public void APressOnAButtonInThePageOrThePanelIsTheButtonsAndSelectsNothing()
     {

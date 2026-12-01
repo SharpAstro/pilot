@@ -243,6 +243,97 @@ public sealed class TextSelectionTests
         window.Chrome.Flights.PageSelection.HasSelection.ShouldBeFalse();
     }
 
+    // The first run of the review's first finding: its marker "1.", which starts its line.
+    private static SelectableTextRegion LineStart(Window window) => window.Regions.First(r => r.Text == "1.");
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(20f)]
+    public void ADragBegunLeftOfALinesFirstGlyphSelectsFromItsFirstCharacter(float left)
+    {
+        using var window = new Window();
+        var line = LineStart(window);
+        var word = window.Regions.First(r => r.Text.StartsWith("CI", StringComparison.Ordinal));
+
+        window.Drag((line.X - left, line.Y + line.Height / 2f), End(word));
+
+        window.Chrome.Flights.PageSelection.Text.ShouldStartWith("1.");
+    }
+
+    [Fact]
+    public void ADragBegunInTheLeadingAboveALineStartsAtThatLine()
+    {
+        using var window = new Window();
+        var line = LineStart(window);
+        var word = window.Regions.First(r => r.Text.StartsWith("CI", StringComparison.Ordinal));
+        // 3 px above the line, in the leading, where no text is: only when the page leaves that much (half its gap to the text above).
+        var above = window.Regions.Where(r => r.Y + r.Height <= line.Y).Select(r => r.Y + r.Height).DefaultIfEmpty(float.MinValue).Max();
+        var dy = above == float.MinValue ? 3f : MathF.Min(3f, (line.Y - above) / 2f - 0.5f);
+        dy.ShouldBeGreaterThan(0f);
+
+        window.Drag((line.X + 0.5f, line.Y - dy), End(word));
+
+        window.Chrome.Flights.PageSelection.Text.ShouldStartWith("1.");
+    }
+
+    [Fact]
+    public void APressFarFromAnyTextSelectsNothing()
+    {
+        using var window = new Window();
+        var line = LineStart(window);
+        var word = window.Regions.First(r => r.Text.StartsWith("CI", StringComparison.Ordinal));
+
+        // Beyond the slop to the left, and well above the line's leading.
+        window.Drag((line.X - 40f, line.Y + line.Height / 2f), End(word));
+        window.Chrome.Flights.PageSelection.HasSelection.ShouldBeFalse();
+        window.Drag((line.X + 0.5f, line.Y - 40f), End(word));
+        window.Chrome.Flights.PageSelection.HasSelection.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ADoubleClickInTheMarginSelectsTheLinesFirstWord()
+    {
+        using var window = new Window();
+        var line = LineStart(window);
+        var (x, y) = (line.X - 10f, line.Y + line.Height / 2f);
+
+        window.Send(new InputEvent.MouseDown(x, y, ClickCount: 2));
+        window.Send(new InputEvent.MouseUp(x, y));
+
+        window.Chrome.Flights.PageSelection.Text.ShouldBe("1.");
+    }
+
+    [Fact]
+    public void APressOnALinkBesideTextStillActsAndSelectsNothing()
+    {
+        using var window = new Window();
+        var link = window.Clickable("pr:TIA1611:browser");
+        // Just left of the link, in its own margin: the link is the router's press and starts no selection.
+        var (x, y) = (link.X + 1f, link.Y + link.Height / 2f);
+
+        window.Send(new InputEvent.MouseDown(x, y)).ShouldBeTrue();
+        window.Send(new InputEvent.MouseUp(x, y));
+
+        window.Opened.ShouldBe(["https://github.com/x/tianwen/pull/7"]);
+        window.Chrome.Flights.PageSelection.HasSelection.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ARowArmedPressInTheMarginTakesTheSameMargin()
+    {
+        var text = new TextSelection<RgbaImage>(new RgbaImageRenderer(400, 100));
+        var region = new SelectableTextRegion(100f, 40f, 120f, 20f, "hello world", SessionsCapture.FontPath, 14f, default, TextAlign.Near, TextAlign.Center);
+        text.Frame([region], default);
+
+        // The press is the row's (row returns true): armed in the margin, then the drag takes over once the pointer has moved.
+        text.HandleInput(new InputEvent.MouseDown(90f, 50f), (_, _) => true, (_, _) => true).ShouldBeFalse();
+        text.Pending.ShouldBeTrue();
+        text.HandleInput(new InputEvent.MouseMove(150f, 50f, MouseButton.Left), (_, _) => true, (_, _) => true).ShouldBeTrue();
+        text.Dragging.ShouldBeTrue();
+        text.HasSelection.ShouldBeTrue();
+        text.Text.ShouldStartWith("h");
+    }
+
     [Fact]
     public void AClickOnAButtonStillActsAndSelectsNothing()
     {
