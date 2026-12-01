@@ -504,8 +504,64 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     {
         BeginFrame();
         var over = Pointer is { } p && p.X >= bounds.X && p.X < bounds.X + bounds.Width && p.Y >= bounds.Y && p.Y < bounds.Y + bounds.Height;
-        RenderLayout(Tree(Steady(screen, over)), bounds, drawFill: Gallery.DrawFill);
+        var arranged = RenderLayout(Tree(Steady(screen, over)), bounds, drawFill: Gallery.DrawFill);
         NoteHover(Changed);
+        NoteHoveredCard(arranged);
+    }
+
+    // The card the pointer is over as the last paint found it (its frame's rectangle holds the pointer, whatever is under it), which the
+    // next frame is built with: its Copy ID control shows only then. The frames of the tree last built, by reference.
+    private string? _hoverCard;
+    private readonly Dictionary<Layout.Node, string> _frames = new(ReferenceEqualityComparer.Instance);
+
+    private void NoteHoveredCard(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> arranged)
+    {
+        string? now = null;
+        if (Pointer is { } p)
+        {
+            foreach (var a in arranged)
+            {
+                if (_frames.TryGetValue(a.Node, out var id) && p.X >= a.Bounds.X && p.X < a.Bounds.X + a.Bounds.Width && p.Y >= a.Bounds.Y && p.Y < a.Bounds.Y + a.Bounds.Height)
+                {
+                    now = id;
+                    break;
+                }
+            }
+        }
+        if (now != _hoverCard)
+        {
+            _hoverCard = now;
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>The width reserved at the head line's right for the Copy ID control, so it appears under the pointer without moving a word.</summary>
+    internal const float CopyIdWidth = 34f;
+
+    /// <summary>
+    /// The card's id in small muted text (so an id seen in the terminal matches a card and back, #1484) and, while the card is hovered, a Copy
+    /// control that puts exactly the id on the clipboard. The control's room is always reserved. The ink is the palette's muted one where it
+    /// reads at AA on the card's fill (and on the focus fill, which a focused card is drawn on), else a step toward the bright ink.
+    /// </summary>
+    private Layout.Node IdTag(CardRow card, RGBAColor32 fill)
+    {
+        var ground = Focused(card) ? FocusBg : fill;
+        var muted = Contrast.Readable(Dim, ground, Bright);
+        // A palette whose muted ink does not reach AA on this fill (Night: its warn tint) takes whichever of the palette's inks reads best on it for the id: legible beats dim.
+        var pal = Palette.Current;
+        var ink = Contrast.Ratio(muted, ground) >= Contrast.AA ? muted
+            : new[] { Bright, pal.Failed, pal.Ground, new RGBAColor32(0, 0, 0, 0xff) }.MaxBy(c => Contrast.Ratio(c, ground));
+        // Night has no ink that reaches AA on a tinted or focus fill: the best one is lightened in tenths, as little as it takes, so the id reads.
+        for (var t = 0.1; t <= 1.0 && Contrast.Ratio(ink, ground) < Contrast.AA; t += 0.1)
+        {
+            ink = Contrast.Mix(ink, new RGBAColor32(0xff, 0xff, 0xff, 0xff), t);
+        }
+        var id = Layout.Builder.Text(card.Id, 10f, ink).Selectable().WithTooltip(card.Id, Layout.DockSide.Left).WAuto();
+        Layout.Node copy = _hoverCard == card.Id && CopyText is { } put
+            ? Layout.Builder.Text("Copy", 10f, Contrast.Readable(Link, ground, Bright), TextAlign.Center).BgHover(CardHover)
+                .Follows(new HitResult.ButtonHit($"card:{card.Id}:copyid"), _ => put(card.Id)).WithTooltip("Copy the card id", Layout.DockSide.Left)
+            : Layout.Builder.Spacer();
+        return Layout.Builder.HStack(id, copy.WFixed(CopyIdWidth)).WithGap(4f).CrossCenter().WAuto();
     }
 
     // The panel as it stood when the pointer came over it, which it keeps to until the pointer leaves; null while it is
@@ -538,6 +594,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         // Also after the hold: a held panel keeps the dismissed card's row in its place, which a person who asked for it gone does not want kept.
         screen = Visible(screen);
         _shown = screen;
+        _frames.Clear();
         if (_known.Count > KnownCards)
         {
             _known.Clear();
@@ -1080,9 +1137,11 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             // The stale age (#736) is a word of its own beside the head, so the head says the same whatever the clock reads.
             full ? Layout.Builder.Spacer().RowH(0f)
-            : StaleMark(card) is { } staleMark
-                ? Layout.Builder.HStack(head.WAuto(), Layout.Builder.Text($"· {staleMark}", 10f, accent).Selectable().WAuto()).WithGap(4f).RowH(16f)
-                : head.RowH(16f),
+            // The head, its stale age and the id wrap onto a second line where the panel is narrow, never over one another.
+            : Layout.Builder.WrapH(
+                    [head.WAuto(),
+                     .. StaleMark(card) is { } staleMark ? new[] { Layout.Builder.Text($"· {staleMark}", 10f, accent).Selectable().WAuto() } : [],
+                     IdTag(card, fill)]).WithGap(6f).WithLineGap(2f).WStar(),
             // A card about a page (its PR) has its title as the link to it, as a hyperlink reads: where the eye goes first.
             // Marked as a link to elsewhere, so it reads as "open the page", never as an action of its own. A waiting
             // session's link is its button, Answer in the browser, so its title is no second one.
@@ -1359,7 +1418,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         // bottom edge (DIR.Lib: Engine.MeasureStack). A grid measures its cells at the width their column is given.
         // The one inset the frame leaves: the toast's padding, less the border the engine reserves outside the cells.
         var inset = NotificationsHost.Style.Padding - EdgeWidth;
-        return Layout.Builder.Grid(3,
+        var frame = Layout.Builder.Grid(3,
                 Layout.Builder.Spacer(),
                 Layout.Builder.VStack([.. lines]).Pad(0f, inset).WStar(),
                 Layout.Builder.Spacer())
@@ -1371,6 +1430,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             .Border(closed ? Contrast.Mix(tokens.TintedEdge(severity), tokens.Raised, ClosedTone) : tokens.TintedEdge(severity), EdgeWidth, tokens.CornerRadius)
             .WStar()
             .HAuto();
+        _frames[frame] = card.Id;
+        return frame;
     }
 
     /// <summary>The Notifications page's open row: the toast's frame (<see cref="NotificationToast"/>) round the severity icon, the card's parts, and at the right the meta, the Close cross and the buttons, which wrap within their column.</summary>
