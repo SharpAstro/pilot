@@ -21,8 +21,14 @@ public static class SummaryRecords
     /// <summary>The longest a report, a card's detail or a review's findings run in a record before they are cut.</summary>
     public const int MaxReport = 1500;
 
-    /// <summary>The longest of what a finished leg says, in the fleet's records: a done leg is a line there, not a section.</summary>
+    /// <summary>The longest of what a leg says, in the fleet's records: every leg is a line there, not a section (#1412).</summary>
     public const int MaxDoneReport = 240;
+
+    /// <summary>The longest a review's verdict line runs in the fleet's records: its first line, not its report (#1412).</summary>
+    public const int MaxVerdict = 200;
+
+    /// <summary>How many of a PR review's findings the fleet's records place (path and line, never the words) before they count the rest.</summary>
+    public const int MaxPlaces = 5;
 
     /// <summary>
     /// A cheap fingerprint of what the fleet summary reads: the hash of <see cref="Fleet"/>'s records taken as of a fixed time, so the
@@ -144,9 +150,13 @@ public static class SummaryRecords
         if (flight.Review is { } review)
         {
             text.AppendLine(CultureInfo.InvariantCulture, $"  Review: {review.State.ToString().ToLowerInvariant()}, started {Stamp(review.StartedAt)}{(review.FinishedAt is { } done ? $", finished {Stamp(done)}" : "")}{(review.ReviewedHead is { } read ? $", read head {CommitRefs.Short(read)}" : "")}{(review.Label is { } label ? $", label {label}" : "")}.");
+            // The fleet's records say the review's verdict, its first line, not its report: a summary of every flight never needs the findings,
+            // and each ask carried up to 1,500 characters a flight of them (#1412). One flight's records keep the report.
             if (review.Report is { Length: > 0 } report)
             {
-                text.AppendLine(CultureInfo.InvariantCulture, $"  Review report: {Clip(report, MaxReport)}");
+                text.AppendLine(detail
+                    ? string.Create(CultureInfo.InvariantCulture, $"  Review report: {Clip(report, MaxReport)}")
+                    : string.Create(CultureInfo.InvariantCulture, $"  Review verdict: {Clip(FirstLine(report), MaxVerdict)}"));
             }
         }
 
@@ -163,7 +173,7 @@ public static class SummaryRecords
             text.AppendLine("  Open cards:");
             foreach (var card in cards)
             {
-                Card(text, card, "    ");
+                Card(text, card, "    ", detail);
             }
         }
 
@@ -185,6 +195,16 @@ public static class SummaryRecords
         if (!detail && leg.State == LegState.Done)
         {
             text.AppendLine(CultureInfo.InvariantCulture, $"    {leg.Order}. {leg.Name}: done{goArounds}.{(leg.Report is { Length: > 0 } r ? $" Report: {Clip(r, MaxDoneReport)}" : "")}");
+            return;
+        }
+        if (!detail)
+        {
+            // Every leg of the fleet's records is one line (#1412): its state, how far its checklist is (a count, not the items), and what it
+            // last said, short. Its goal, done-when and checklist are one flight's records, where what has been done is what is asked.
+            var ticked = leg.Checklist.Length > 0 ? $", {leg.Checklist.Count(i => i.Done)} of {leg.Checklist.Length} steps ticked" : "";
+            var noGo = leg.Validation == LegValidation.NoGo && leg.ValidationReport is { Length: > 0 } why ? $" Validator's no-go: {Clip(why, MaxVerdict)}" : "";
+            text.AppendLine(CultureInfo.InvariantCulture,
+                $"    {leg.Order}. {leg.Name}: {FlightWaiting.LegState(leg)}{goArounds}{(leg.Worker is { } w ? $", worker {w}" : "")}{(leg.Validation != LegValidation.None ? $", validation {leg.Validation.ToString().ToLowerInvariant()}" : "")}{ticked}.{noGo}{(leg.Report is { Length: > 0 } said ? $" Report: {Clip(said, MaxDoneReport)}" : "")}");
             return;
         }
 
@@ -213,12 +233,13 @@ public static class SummaryRecords
         }
     }
 
-    private static void Card(StringBuilder text, CardRow card, string indent)
+    // A card in the fleet's records is its title and choices (#1412); one flight's records keep its detail too.
+    private static void Card(StringBuilder text, CardRow card, string indent, bool detail = false)
     {
         text.AppendLine(CultureInfo.InvariantCulture, $"{indent}{card.Id} ({card.Bin.ToString().ToLowerInvariant()}, {card.Kind}): {card.Title}");
-        if (card.Detail is { Length: > 0 } detail)
+        if (detail && card.Detail is { Length: > 0 } said)
         {
-            text.AppendLine(CultureInfo.InvariantCulture, $"{indent}  {Clip(detail, 400)}");
+            text.AppendLine(CultureInfo.InvariantCulture, $"{indent}  {Clip(said, 400)}");
         }
         if (card.Choices.Length > 0)
         {
@@ -229,15 +250,23 @@ public static class SummaryRecords
     private static void PrReview(StringBuilder text, PrReviewRow review)
     {
         text.AppendLine(CultureInfo.InvariantCulture, $"  {review.Repo}#{review.Number}{(review.Title is { Length: > 0 } title ? $" \"{title}\"" : "")}: {review.State.ToString().ToLowerInvariant()}{(review.Verdict is { } verdict ? $", verdict {verdict}" : "")}, head {CommitRefs.Short(review.Head)}, started {Stamp(review.StartedAt)}.");
+        // Its verdict line and its findings' places, not the report and each finding's words (#1412): the fleet's summary names what waits
+        // and where, not why.
         if (review.Report is { Length: > 0 } report)
         {
-            text.AppendLine(CultureInfo.InvariantCulture, $"    Report: {Clip(report, MaxReport)}");
+            text.AppendLine(CultureInfo.InvariantCulture, $"    Verdict: {Clip(FirstLine(report), MaxVerdict)}");
         }
-        foreach (var finding in review.Findings)
+        if (review.Findings.Length > 0)
         {
-            text.AppendLine(CultureInfo.InvariantCulture, $"    Finding: {Clip(finding.ToString(), 300)}");
+            var places = string.Join(", ", review.Findings.Take(MaxPlaces).Select(f => $"{f.Path}:{f.Line}"));
+            var more = review.Findings.Length > MaxPlaces ? $" and {review.Findings.Length - MaxPlaces} more" : "";
+            text.AppendLine(CultureInfo.InvariantCulture, $"    {Count(review.Findings.Length, "finding")}: {places}{more}.");
         }
     }
+
+    // A report's first line that says something (a heading's words without its hashes): where a reviewer puts its verdict.
+    private static string FirstLine(string report) =>
+        report.ReplaceLineEndings("\n").Split('\n').Select(l => l.Trim().TrimStart('#').Trim()).FirstOrDefault(l => l.Length > 0) ?? "";
 
     /// <summary>
     /// Closes every open card about a flight that has landed: the landing closes a flight's cards, so one still open is stale (c3651, about
