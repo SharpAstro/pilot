@@ -51,6 +51,19 @@ public enum TargetKind
     CardHit,
 }
 
+/// <summary>The mouse cursor the pointer wants over the buddy window.</summary>
+public enum BuddyCursor
+{
+    /// <summary>The arrow: nothing pressable under the pointer.</summary>
+    Arrow,
+
+    /// <summary>The hand: a pressable hit (a link, a choice, a button, a row, a settings control).</summary>
+    Hand,
+
+    /// <summary>The I-beam: the chat's text input.</summary>
+    IBeam,
+}
+
 /// <summary>A thing under the pointer and, for a button or a card's hit, which.</summary>
 public readonly record struct Target(TargetKind Kind, string? Id = null);
 
@@ -174,8 +187,18 @@ public sealed class BuddyDesk(
     /// <summary>The peek row's hit id (<c>row:N</c>) under the pointer, or null: it gets the highlight, the hand cursor and, when cut, its whole text.</summary>
     public string? HoveredHit { get; private set; }
 
-    /// <summary>True while the pointer is on a pressable peek row: the host shows the hand cursor.</summary>
+    /// <summary>True while the pointer is on a pressable peek row.</summary>
     public bool OverRow => HoveredHit is not null;
+
+    /// <summary>The cursor the hit under the pointer wants: the hand over any card hit but the chat input, the I-beam over the input, else the arrow. Changing it never bumps the version or repaints.</summary>
+    public BuddyCursor Cursor { get; private set; }
+
+    private static BuddyCursor CursorFor(Target target) => target switch
+    {
+        { Kind: TargetKind.CardHit, Id: "input" } => BuddyCursor.IBeam,
+        { Kind: TargetKind.CardHit or TargetKind.BubbleButton } => BuddyCursor.Hand,
+        _ => BuddyCursor.Arrow,
+    };
 
     /// <summary>The card open now.</summary>
     public DeskCard Card { get; private set; }
@@ -234,6 +257,7 @@ public sealed class BuddyDesk(
             return;
         }
         TrackRow(TargetAt(x, y));
+        Cursor = CursorFor(TargetAt(x, y));
         var over = TargetAt(x, y).Kind is TargetKind.Cat or TargetKind.Zzz or TargetKind.Cushion or TargetKind.Badge || OnHoverList(x, y);
         SetHover(over);
     }
@@ -263,6 +287,7 @@ public sealed class BuddyDesk(
     public void PointerLeft()
     {
         TrackRow(default);
+        Cursor = BuddyCursor.Arrow;
         SetHover(false);
     }
 
@@ -366,6 +391,7 @@ public sealed class BuddyDesk(
         var chatChanged = (card == DeskCard.Chat) != (Card == DeskCard.Chat);
         Card = card;
         HoveredHit = null;
+        Cursor = BuddyCursor.Arrow;
         _inputFocus = card == DeskCard.Chat;
         if (chatChanged)
         {
