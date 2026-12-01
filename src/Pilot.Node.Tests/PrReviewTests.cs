@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
 
@@ -201,10 +202,10 @@ public abstract class PrReviewTestsBase : IDisposable
     private protected delegate Task<CommandResult> Asker(string verb, string who, params string[] args);
 
     /// <summary>Reviews as the node runs them, posting a verdict on an open PR itself; asks the verb of PR 7, as the one asking.</summary>
-    private protected Asker SelfPosting(TimeSpan? grace = null)
+    private protected Asker SelfPosting(TimeSpan? grace = null, TimeProvider? clock = null)
     {
         var git = _git;
-        var reviews = new PrReviews(_state, _workers, _github, git, new Planes(git), new RepoCatalog(_state, _options), _options, TimeProvider.System)
+        var reviews = new PrReviews(_state, _workers, _github, git, new Planes(git), new RepoCatalog(_state, _options), _options, clock ?? TimeProvider.System)
         {
             SelfFinishGrace = grace ?? TimeSpan.FromMilliseconds(1),
         };
@@ -464,14 +465,15 @@ public sealed class PrReviewTests1 : PrReviewTestsBase
     [Fact]
     public async Task ThePostedReviewsVerdictIsAnsweredBeforeItsWorktreeAndReviewerGoAfterTheGrace()
     {
-        var grace = TimeSpan.FromSeconds(2);
-        var ask = SelfPosting(grace);
+        // The grace runs on a clock the test moves (#762: a real 2 s raced the asserts inside it on a slow machine).
+        var grace = TimeSpan.FromSeconds(90);
+        var clock = new TimerTime(DateTimeOffset.UtcNow);
+        var ask = SelfPosting(grace, clock);
         var sweeper = _selfPosting!;
         (await ask(Verbs.ReviewPr, "controller")).Error.ShouldBeNull();
         var started = Row("acme/widget", 7);
 
         var answered = await ask(Verbs.PrVerdict, started.Reviewer, "approve", "Reads well.");
-        var sinceAnswer = System.Diagnostics.Stopwatch.StartNew();
 
         // Answered, and posted, with the reviewer still in its turn: its worktree and job are there, as it ends its turn on the answer.
         answered.Error.ShouldBeNull();
@@ -485,9 +487,11 @@ public sealed class PrReviewTests1 : PrReviewTestsBase
         Directory.Exists(started.Worktree).ShouldBeTrue();
         _workers.Stopped.ShouldNotContain(started.ReviewerJob!);
 
-        // After the grace both are gone.
+        // Nothing goes before the grace has passed; once the verdict's delayed task waits on it, the clock moves past it and both go.
+        await clock.WhenWaiting(1).WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        Row("acme/widget", 7).State.ShouldNotBe(PrReviewState.Closed);
+        clock.Advance(grace);
         await WaitFor(() => Row("acme/widget", 7).State == PrReviewState.Closed);
-        sinceAnswer.Elapsed.ShouldBeGreaterThanOrEqualTo(grace - TimeSpan.FromMilliseconds(250));
         Directory.Exists(started.Worktree).ShouldBeFalse();
         _workers.Stopped.ShouldBe([started.ReviewerJob!]);
     }
