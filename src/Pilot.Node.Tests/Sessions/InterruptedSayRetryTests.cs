@@ -46,7 +46,7 @@ public sealed class InterruptedSayRetryTests : IDisposable
     }
 
     /// <summary>The next node, its first poll done: the worker is listed with a process (<paramref name="live"/>) or stopped with none.</summary>
-    private async Task StartAsync(bool live)
+    private async Task StartAsync(bool live, Action<JsonObject>? editAfterPolls = null)
     {
         _ledger = new SessionLedger(LedgerFile);
         var tracker = new SessionTracker(_state, _agents, _profile.Options(), () => false, TimeProvider.System, NullLogger<SessionTracker>.Instance)
@@ -66,6 +66,13 @@ public sealed class InterruptedSayRetryTests : IDisposable
             await tracker.PollAsync(Ct);
             await tracker.PollAsync(Ct);
             _state.Sessions().Single(s => s.Id == Worker).State.ShouldBe(SessionState.Ended);
+        }
+        if (editAfterPolls is not null)
+        {
+            // The polls rewrite an ended entry's end fields, so a stop since the mark is written after them and the ledger read again.
+            EditEntry(editAfterPolls);
+            _ledger = new SessionLedger(LedgerFile);
+            _messenger = new SessionMessenger(_state, tracker, _delivery, _log, ledger: _ledger);
         }
     }
 
@@ -129,8 +136,7 @@ public sealed class InterruptedSayRetryTests : IDisposable
     public async Task AWoundDownSessionIsNotResumed()
     {
         Mark(LegWatch.Who, "the marker");
-        EditEntry(e => e["endReason"] = SessionEndReasons.Landed);
-        await StartAsync(live: false);
+        await StartAsync(live: false, e => e["endReason"] = SessionEndReasons.Landed);
 
         await AssertDroppedAsync("wound down");
     }
@@ -139,13 +145,12 @@ public sealed class InterruptedSayRetryTests : IDisposable
     public async Task ASessionAPersonStoppedSinceTheMarkIsNotResumed()
     {
         Mark("gui", "the marker");
-        EditEntry(e =>
+        await StartAsync(live: false, e =>
         {
             e["endedAt"] = DateTimeOffset.UtcNow.AddMinutes(1);
             e["endReason"] = $"{SessionEndReasons.Person}: not needed";
             e["endedBy"] = "someone";
         });
-        await StartAsync(live: false);
 
         await AssertDroppedAsync("was stopped since the say was held");
     }
@@ -155,7 +160,7 @@ public sealed class InterruptedSayRetryTests : IDisposable
     {
         Mark(LegWatch.Who, "the marker");
         await StartAsync(live: false);
-        _state.PutSession(_state.Sessions().Single(s => s.Id == Worker) with { Flight = "PIL5", Leg = "a-leg" });
+        _state.PutSession(_state.Sessions().Single(s => s.Id == Worker) with { Role = SessionRole.Worker, Flight = "PIL5", Leg = "a-leg" });
         _state.PutLeg(new LegRow { Flight = "PIL5", Name = "a-leg", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Flying, WorkerJob = "c3d4e5f6" });
 
         await AssertDroppedAsync("its leg names another worker");

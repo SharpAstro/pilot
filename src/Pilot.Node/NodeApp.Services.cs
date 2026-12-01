@@ -671,8 +671,6 @@ public static partial class NodeApp
             {
                 // The real shell launcher unless a test registered another (an in-memory one, #933).
                 Launcher = services.GetService<IJobLauncher>() ?? RealJobLauncher.Instance,
-                // Its says are retried by the job runner itself (a row left untold is told by the next node's sweep), so a node stop that
-                // cuts one is not retried by the node (PIL1543).
                 Say = (command, ct) => commands.RunAsync(services.GetRequiredService<SessionMessenger>().RetriedBySender(command), ct),
                 LastCommandAt = commands.LastCommandAt,
                 Log = services.GetRequiredService<LogWriter>(),
