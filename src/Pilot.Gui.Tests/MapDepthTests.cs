@@ -120,7 +120,7 @@ public sealed class MapDepthTests
     private static void ViewShouldNotMove(Rig rig, (float X, float Y, float Scale) before) => rig.View.ShouldBe(before, "the map did not move");
 
     [Fact]
-    public void APressAndReleaseOnTheEdgeHandleOpensTheBarAndMovesNoMap()
+    public void APressAndReleaseOnTheEdgeStripOpensTheBarAndMovesNoMap()
     {
         using var rig = new Rig(BarStates.Collapsed, None);
         var before = rig.View;
@@ -262,9 +262,9 @@ public sealed class MapDepthTests
         var moved = rig.View;
         moved.ShouldNotBe(before);
         // The release over the strip, far from where the pan began: it still ends the pan.
-        var handle = rig.CentreOf(r => Rig.Action(r, NotificationsHost.HandleAction));
-        rig.Send(new InputEvent.MouseMove(handle.X, handle.Y, MouseButton.Middle));
-        rig.Send(new InputEvent.MouseUp(handle.X, handle.Y, MouseButton.Middle));
+        var strip = rig.CentreOf(r => Rig.Action(r, NotificationsHost.HandleAction));
+        rig.Send(new InputEvent.MouseMove(strip.X, strip.Y, MouseButton.Middle));
+        rig.Send(new InputEvent.MouseUp(strip.X, strip.Y, MouseButton.Middle));
         rig.Chrome.Flights.Viewport.IsPanning.ShouldBeFalse("the release ended the pan");
         rig.Chrome.Notifications.Open.ShouldBeFalse("the release of a pan is not a press on the strip");
     }
@@ -279,9 +279,9 @@ public sealed class MapDepthTests
         rig.Send(new InputEvent.MouseDown(x, y));
         rig.Send(new InputEvent.MouseMove(x + 30f, y + 20f, MouseButton.Left));
         rig.View.ShouldNotBe(before);
-        var handle = rig.CentreOf(r => Rig.Action(r, NotificationsHost.HandleAction));
-        rig.Send(new InputEvent.MouseMove(handle.X, handle.Y, MouseButton.Left));
-        rig.Send(new InputEvent.MouseUp(handle.X, handle.Y, MouseButton.Left));
+        var strip = rig.CentreOf(r => Rig.Action(r, NotificationsHost.HandleAction));
+        rig.Send(new InputEvent.MouseMove(strip.X, strip.Y, MouseButton.Left));
+        rig.Send(new InputEvent.MouseUp(strip.X, strip.Y, MouseButton.Left));
         rig.Chrome.Flights.Viewport.IsPanning.ShouldBeFalse("the release ended the pan");
         rig.Send(new InputEvent.KeyUp(InputKey.Space));
     }
@@ -329,7 +329,7 @@ public sealed class MapDepthTests
     }
 
     [Fact]
-    public void APinchOverTheEdgeHandleDoesNotZoomTheMap()
+    public void APinchOverTheEdgeStripDoesNotZoomTheMap()
     {
         using var rig = new Rig(BarStates.Collapsed, None);
         var before = rig.View;
