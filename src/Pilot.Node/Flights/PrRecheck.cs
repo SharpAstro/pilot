@@ -340,14 +340,13 @@ public sealed class PrRecheck : IHostedService
 
     private FlightRow? Now(string code) => state.Flights().FirstOrDefault(f => f.Code == code);
 
-    /// <summary>The label a flight's review stands at; null while it holds none (its reviewer waits for the 5-hour window).</summary>
-    private string? LabelOf(string code) => Now(code)?.Review?.State switch
-    {
-        ReviewState.Passed => PilotMarks.Passed,
-        ReviewState.Changes => PilotMarks.Changes,
-        ReviewState.Reviewing => PilotMarks.Reviewing,
-        _ => null,
-    };
+    /// <summary>
+    /// The label a flight's review stands at, by the one rule the review's own marks use (<see cref="PrMarks.VerdictLabel"/>: fixing while a leg makes
+    /// its changes, #1436); null while it holds none (its reviewer waits for the 5-hour window).
+    /// </summary>
+    private string? LabelOf(string code) => Now(code) is { Review: { State: ReviewState.Passed or ReviewState.Changes or ReviewState.Reviewing } review }
+        ? PrMarks.VerdictLabel(review, state.Legs(code))
+        : null;
 
     /// <summary>Says what the recheck did and leaves the PR with the one <c>pilot:</c> label for where it stands, in place of the recheck's.</summary>
     private async Task<Outcome> FinishAsync(Entry entry, PullRequest pr, string said, string? label, CancellationToken cancellationToken)

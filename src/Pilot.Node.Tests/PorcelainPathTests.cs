@@ -25,5 +25,5 @@ public sealed class PorcelainPathTests
 
     [Fact]
     public void AStoppedWorkersSummaryNamesAFileChangedOnlyInTheWorktreeWhole() =>
-        StopGate.Summary("COD54", [" M README.md"]).ShouldContain("commit or delete README.md and stopped again");
+        StopGate.Summary("COD54", [" M README.md"]).ShouldContain("commit, revert or delete README.md and stopped again");
 }

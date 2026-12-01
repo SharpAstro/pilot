@@ -896,6 +896,20 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
     }
 
     [Fact]
+    public async Task ARecheckOfAFlightWhoseReviewNotesLegIsLeftLabelsItFixingNotPassed()
+    {
+        // pilot #1436: a pass with notes reads passed while its review-notes leg makes the fixes; a recheck must not put passed back.
+        await PassedFlightAsync();
+        _github.Checks = ChoiceStatus.Pending;
+        var code = _state.Flights().Single().Code;
+        _state.PutLeg(new LegRow { Flight = code, Name = "review-notes", Order = 2, Goal = "Make the review's notes", DoneWhen = "They are made", State = LegState.Planned });
+
+        await LookAsync();
+
+        _github.Labels[7].Keys.ShouldBe([PilotMarks.Fixing]);
+    }
+
+    [Fact]
     public async Task AFlightsPrWithNothingToDoSaysSoAndLeavesTheLabelForWhereItStands()
     {
         await PassedFlightAsync();
