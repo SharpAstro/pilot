@@ -173,6 +173,37 @@ public sealed class ResumeAfterStopTests : IDisposable
         _delivery.Resumes.ShouldHaveSingleItem();
     }
 
+    [Fact]
+    public async Task ASayAfterARefusedWaitWaitsOnTheSameProcessAgain_AndTheRefusalIsSaidAndLogged()
+    {
+        var row = await IdleAsync(4242);
+        _delivery.ListingAfterStop = AgentRows.List(AgentRows.Background(AgentRows.SessionB, Start.Name, "working", cwd: Cwd, startedAt: Recent));
+        _delivery.RelayFailure = new SessionDeliveryException("no live process has its session record");
+        var seen = new List<int>();
+        var log = new StringWriter();
+        var messenger = new SessionMessenger(_state, _tracker, _delivery, TextWriter.Synchronized(new StringWriter()), _book)
+        {
+            WaitGone = (pid, _, _) => { seen.Add(pid); return Task.FromResult(false); },
+            GoneWait = TimeSpan.FromMilliseconds(300),
+            Timings = new SendTimings(TimeProvider.System, log),
+        };
+
+        var first = await messenger.SayAsync(Say(row), Ct);
+        // The listing still reads the session idle, with the pid already dropped, as it does while the stopped process exits.
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, Start.Name, "working", status: "idle", cwd: Cwd, startedAt: Recent));
+        await _tracker.PollAsync(Ct);
+        _state.Sessions().Single().State.ShouldBe(SessionState.Idle);
+        var second = await messenger.SayAsync(Say(row), Ct);
+
+        first.Ok.ShouldBeFalse();
+        first.Error.ShouldNotBeNull().ShouldContain("was not resumed");
+        second.Ok.ShouldBeFalse();
+        seen.ShouldBe([4242, 4242], "the retry waits on the process that refused, though the listing no longer shows its pid");
+        _delivery.Resumes.ShouldBeEmpty("no resume while 4242 still exits");
+        log.ToString().ShouldContain("timing: stop-exit target=");
+        log.ToString().ShouldContain("pid=4242 exited=False");
+    }
+
     /// <summary>A delivery whose <c>claude stop</c> succeeds and drops the pid from the listing at once, and whose resume wakes the session in place.</summary>
     private sealed class StopThenResumeDelivery(FakeClaudeAgents agents, string cwd, long startedAt) : ClaudeCliDelivery(agents, Path.GetTempPath())
     {

@@ -405,7 +405,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             // The process just before the stop, kept for a resume that follows soon: the row ends and the listing drops the pid while that process still exits.
             if (WaitGone is not null && !(Streams?.Invoke() is { } own && own.Handles(row)) && await tracker.PidNowAsync(row, cancellationToken) is { } before)
             {
-                _stoppedPids[row.Id] = (before, DateTimeOffset.UtcNow);
+                RememberStoppedPid(row.Id, before);
             }
             if (Streams?.Invoke() is { } streams && streams.Handles(row))
             {
@@ -694,7 +694,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
                         catch (SessionDeliveryException ex)
                         {
                             // Stopped and still exiting, so no live endpoint takes the words: say so, rather than a bare relay error that hides why the session sits stopped.
-                            throw new SessionDeliveryException($"{row.Name} was not resumed (a turn in progress, or a stopped process still exiting after {GoneWait.TotalSeconds:0} s) and has no live endpoint for the words ({ex.Message}). Say it again: it resumes once it is idle or the process is gone.");
+                            throw new SessionDeliveryException($"{row.Name} was not resumed (a turn in progress, or a stopped process still exiting after {GoneWait.TotalSeconds:0} s) and has no live endpoint for the words ({ex.Message}). Say it again: it resumes once the process is gone.");
                         }
                         parts.Deliver = step.Elapsed;
                         Remember(deliveredKey, SayWays.Relayed, null, liveRoute, command, text, began);
@@ -834,8 +834,25 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
     /// <summary>How long a stopped session's process is given to end before a resume is refused (#1206); a test shortens it.</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Pid, DateTimeOffset At)> _stoppedPids = new(StringComparer.Ordinal);
 
-    /// <summary>How long the pid of a process this node stopped is remembered for a resume.</summary>
-    private static readonly TimeSpan StoppedPidMemory = TimeSpan.FromMinutes(2);
+    /// <summary>
+    /// How long the pid of a process this node stopped is remembered for a resume: the wait for it plus a margin. Past that the process is
+    /// long gone and the pid may belong to an unrelated one, which a wait would take for the session's.
+    /// </summary>
+    private TimeSpan StoppedPidMemory => GoneWait + TimeSpan.FromSeconds(30);
+
+    private void RememberStoppedPid(string id, int pid)
+    {
+        var now = DateTimeOffset.UtcNow;
+        // Pruned on write, so an ended session's entry does not outlive its memory for the node's life.
+        foreach (var (key, value) in _stoppedPids)
+        {
+            if (now - value.At >= StoppedPidMemory)
+            {
+                _stoppedPids.TryRemove(new KeyValuePair<string, (int Pid, DateTimeOffset At)>(key, value));
+            }
+        }
+        _stoppedPids[id] = (pid, now);
+    }
 
     public TimeSpan GoneWait { get; init; } = TimeSpan.FromSeconds(10);
 
@@ -983,12 +1000,18 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         using (tracker.BeginResume(row))
         {
             int? stoppedPid = null;
-            // A stop this node made a moment ago (a session end, which leaves the row ended) left a process that may still be exiting.
-            if (row.State != SessionState.Idle && _stoppedPids.TryRemove(row.Id, out var earlier) && DateTimeOffset.UtcNow - earlier.At < StoppedPidMemory)
+            int? rememberedPid = null;
+            // A stop this node made a moment ago (a session end, which leaves the row ended), or a wait a refused say gave up on, left a
+            // process that may still be exiting. Taken for an idle row too: its listing no longer shows a pid once the stop has dropped it.
+            if (_stoppedPids.TryRemove(row.Id, out var earlier) && DateTimeOffset.UtcNow - earlier.At < StoppedPidMemory)
             {
-                stoppedPid = earlier.Pid;
+                rememberedPid = earlier.Pid;
             }
-            if (row.State == SessionState.Idle)
+            if (row.State != SessionState.Idle)
+            {
+                stoppedPid = rememberedPid;
+            }
+            else
             {
                 // The process the session has just before its stop: claude stop returns, and the listing drops the pid, while that process
                 // is still exiting. A resume in that gap finds the session "already running in the background" and starts a copy on the
@@ -1004,7 +1027,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             if (WaitGone is { } waitGone)
             {
                 var nowPid = await tracker.PidNowAsync(row, cancellationToken);
-                foreach (var pid in new[] { nowPid, stoppedPid }.OfType<int>().Distinct())
+                foreach (var pid in new[] { nowPid, stoppedPid, rememberedPid }.OfType<int>().Distinct())
                 {
                     var exitClock = Stopwatch.StartNew();
                     var exited = await waitGone(pid, GoneWait, cancellationToken);
@@ -1012,6 +1035,8 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
                     Timings?.Record("stop-exit", exitClock.Elapsed, $"target={row.Id} pid={pid} exited={exited}");
                     if (!exited)
                     {
+                        // Kept, so the say the refusal asks for waits on this process again even when the listing has dropped its pid.
+                        RememberStoppedPid(row.Id, pid);
                         await log.WriteLineAsync($"{row.Name} ({row.Id}): process {pid} still runs after its stop; not resumed, the words go to it");
                         await log.FlushAsync(CancellationToken.None);
                         return null;
