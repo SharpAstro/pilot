@@ -35,6 +35,13 @@ internal static class PriorityPicker<TSurface>
         current is { } now ? "Priority: " + IssuePriorities.Name(now) + (open ? " ▴" : " ▾") : "Priority…";
 
     /// <summary>
+    /// The words of the choice for <paramref name="level"/>, the current one marked: the night palette's lit fill is barely told from the
+    /// others (about 1.1 to 1), so the colour does not carry the current level alone.
+    /// </summary>
+    internal static string ChoiceLabel(IssuePriority? level, IssuePriority? current) =>
+        (level == current ? "✓ " : "") + (level is { } l ? IssuePriorities.Name(l) : NoPriorityLabel);
+
+    /// <summary>
     /// The pill, then (open) one choice per level and the clear choice; a dead note while <paramref name="busy"/>. A page whose picks go
     /// through its <see cref="Presses"/> passes <paramref name="choice"/>, given each choice's hit and its pill, to make the choice there.
     /// </summary>
@@ -55,7 +62,7 @@ internal static class PriorityPicker<TSurface>
         {
             var chosen = level;
             var hit = PickHit(prefix, key, chosen);
-            Layout.Node Idle() => CardsView<TSurface>.Pill(chosen is { } l ? IssuePriorities.Name(l) : NoPriorityLabel, hit, () => pick(chosen), current == chosen ? lit : tint, text);
+            Layout.Node Idle() => CardsView<TSurface>.Pill(ChoiceLabel(chosen, current), hit, () => pick(chosen), current == chosen ? lit : tint, text);
             yield return choice is { } through ? through(hit, Idle) : Idle();
         }
     }

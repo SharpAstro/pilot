@@ -42,17 +42,19 @@ public sealed class PriorityPickerTests
     public void OpenListsTheFourLevelsAndTheClearChoiceWithTheCurrentOneLit()
     {
         var nodes = Build(IssuePriority.Medium, open: true);
-        nodes.Select(Text).ShouldBe(["Priority: Medium ▴", .. new[] { IssuePriority.Urgent, IssuePriority.High, IssuePriority.Medium, IssuePriority.Low }.Select(IssuePriorities.Name), PriorityPicker<object>.NoPriorityLabel]);
+        // The current choice carries a mark as well as the lit fill, so colour does not tell it alone.
+        nodes.Select(Text).ShouldBe(["Priority: Medium ▴", "Urgent", "High", "✓ Medium", "Low", PriorityPicker<object>.NoPriorityLabel]);
         nodes.Select(Action).ShouldBe(["ideas:priority:k1", "ideas:priority-urgent:k1", "ideas:priority-high:k1", "ideas:priority-medium:k1", "ideas:priority-low:k1", "ideas:priority-none:k1"]);
         nodes[0].Background.ShouldBe(Lit.Bg);
-        nodes.Skip(1).Where(n => n.Background == Lit.Bg).Select(Text).ShouldBe([IssuePriorities.Name(IssuePriority.Medium)]);
+        nodes.Skip(1).Where(n => n.Background == Lit.Bg).Select(Text).ShouldBe(["✓ Medium"]);
     }
 
     [Fact]
-    public void OpenWithNoneLightsTheClearChoice()
+    public void OpenWithNoneLightsAndMarksTheClearChoice()
     {
         var nodes = Build(null, open: true);
-        nodes.Skip(1).Where(n => n.Background == Lit.Bg).Select(Text).ShouldBe([PriorityPicker<object>.NoPriorityLabel]);
+        nodes.Skip(1).Where(n => n.Background == Lit.Bg).Select(Text).ShouldBe(["✓ " + PriorityPicker<object>.NoPriorityLabel]);
+        nodes.Skip(1).Count(n => Text(n).StartsWith('✓')).ShouldBe(1);
     }
 
     [Fact]

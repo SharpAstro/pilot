@@ -112,7 +112,8 @@ public sealed class FlightPriorityPickerTests
 
         var open = Texts(page).Select(t => t.Text).ToList();
         open.ShouldContain("Priority: High ▴");
-        new[] { "Urgent", "High", "Medium", "Low", PriorityPicker<RgbaImage>.NoPriorityLabel }.ShouldAllBe(label => open.Contains(label));
+        // The current level is marked as well as lit.
+        new[] { "Urgent", "✓ High", "Medium", "Low", PriorityPicker<RgbaImage>.NoPriorityLabel }.ShouldAllBe(label => open.Contains(label));
 
         page.Click(Pick(IssuePriority.Low));
         page.Sent.Single().ShouldSatisfyAllConditions(
@@ -155,11 +156,13 @@ public sealed class FlightPriorityPickerTests
         var line = Line(Flight(IssuePriority.High), stale: "DE1");
         using var page = Open(line);
         page.Has(Toggle).ShouldBeFalse();
-        Texts(page).Select(t => t.Text).ShouldContain("Priority: High ▾");
         var arranged = Layout.Engine.Arrange(page.View.Tree(page.Screen), new Rect<float>(0, 0, page.Width, page.Height), new PixelMeasureContext<RgbaImage>(page.Renderer, SessionsCapture.FontPath, 1f));
         var why = FlightsView<RgbaImage>.StaleWhy(line);
         why.ShouldContain("DE1");
-        arranged.Select(a => a.Node.Tooltip).OfType<string>().ShouldContain(why);
+        // The pill's own node, not any dead button of the page (Hold and Plan it carry the same reason): it reads the level, has no hit and says why.
+        var pill = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: "Priority: High ▾" } });
+        pill.Node.Hit.ShouldBeNull();
+        pill.Node.Tooltip.ShouldBe(why);
     }
 
     [Fact]
@@ -214,6 +217,27 @@ public sealed class FlightPriorityPickerTests
         labels.ShouldContain("Priority Medium (current)");
         labels.ShouldContain(PriorityPicker<RgbaImage>.NoPriorityLabel);
         labels.Count(l => l.Contains("(current)", StringComparison.Ordinal)).ShouldBe(1);
+
+        // The current entry is dead and says why; another level's entry sends flight-priority to the flight.
+        var current = page.View.MenuItems.Single(i => i.Label == "Priority Medium (current)");
+        current.IsEnabled.ShouldBeFalse();
+        current.Tooltip.ShouldBe("the flight's priority now");
+        page.View.MenuItems.Single(i => i.Label == "Priority Urgent").OnChoose!();
+        page.Sent.Single().ShouldSatisfyAllConditions(
+            a => a.Verb.ShouldBe(Verbs.FlightPriority),
+            a => a.Target.ShouldBe("flight/PIL1491"),
+            a => a.Args.ShouldBe(["urgent"]));
+    }
+
+    [Fact]
+    public void AStaleFlightsMenuEntriesAreDeadWithTheReason()
+    {
+        var line = Line(Flight(IssuePriority.Medium), stale: "DE1");
+        using var page = Open(line);
+        page.View.OpenMenu(line, 0, new PointerPress(100f, 100f, MouseButton.Right, InputModifier.None, 1));
+        var levels = page.View.MenuItems.Where(i => i.Label.StartsWith("Priority ", StringComparison.Ordinal) || i.Label == PriorityPicker<RgbaImage>.NoPriorityLabel).ToList();
+        levels.Count.ShouldBe(5);
+        levels.ShouldAllBe(i => !i.IsEnabled && i.Tooltip == FlightsView<RgbaImage>.StaleWhy(line));
     }
 
     [Theory]

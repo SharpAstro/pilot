@@ -322,7 +322,7 @@ public sealed class AdmissionViewsTests
     public void TheFlightPageOffersOnePriorityPillWithFiveChoicesOnlyWhereTheRepoHasTheField()
     {
         var withField = FlightLine.Build([Leveled(1, IssuePriority.High, null)], [], Now, [], null).Single();
-        // No per-level buttons any more: the page draws the shared PriorityPicker from these choices, the current one lit.
+        // No per-level buttons any more: the page draws the shared PriorityPicker from these choices, the current one lit and marked.
         FlightAction.For(withField).ShouldNotContain(a => a.Verb == Verbs.FlightPriority);
         var choices = FlightAction.PriorityChoices(withField);
         choices.Select(c => c.Action.Args[0]).ShouldBe(["urgent", "high", "medium", "low", "none"]);
