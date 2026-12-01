@@ -397,7 +397,9 @@ public sealed partial class LegCommander
     /// The body with each leg's line as its report reads now, or null when nothing differs (pilot #1235: a report corrected on a go-around
     /// never reached the PR, and the review blocked on the same sentence for three rounds). Only a line the node wrote, found by the
     /// leg's name at its start, is replaced: every other line, a person's own and the Designs section, is kept as it is. A leg whose line
-    /// is gone from the body (a person removed it) is not put back.
+    /// is gone from the body (a person removed it) is not put back. The squash commit a PR lands as takes the PR's title as its subject and
+    /// its body as its message (pilot's repo settings: squash_merge_commit_title PR_TITLE, squash_merge_commit_message PR_BODY), so what lands
+    /// on main carries the corrected text.
     /// </summary>
     internal static string? PrBodyWithReports(string body, IReadOnlyList<LegRow> legs)
     {
