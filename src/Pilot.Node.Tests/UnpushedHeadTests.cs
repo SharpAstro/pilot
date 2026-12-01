@@ -235,7 +235,8 @@ public sealed class UnpushedHeadTests : IDisposable
     public async Task ARoundTheNodeOrTheWatchtowerSendsOverAnUnpushedPlaneIsRefusedWithTheCardsWordsOnceAPlaneHead(string who)
     {
         MakePlane("TIA72", unpushed: true);
-        Flight("TIA72", 72, LegState.Failed);
+        // A done leg: the card offers the PR to open again, which a card whose leg is still open would hold back as waiting on something that clears by itself.
+        Flight("TIA72", 72, LegState.Done);
         var target = Verbs.LegTarget("TIA72", "a");
 
         var refused = await As(who, Verbs.GoAround, target, "the check failed");
@@ -243,7 +244,7 @@ public sealed class UnpushedHeadTests : IDisposable
 
         refused.Error.ShouldNotBeNull().ShouldContain(Words);
         again.Error.ShouldNotBeNull().ShouldContain(Words);
-        _state.Legs("TIA72").Single().State.ShouldBe(LegState.Failed);
+        _state.Legs("TIA72").Single().State.ShouldBe(LegState.Done);
         _state.Legs("TIA72").Single().GoArounds.ShouldBe(0);
         Cards().ShouldHaveSingleItem().Title.ShouldBe(Words);
     }

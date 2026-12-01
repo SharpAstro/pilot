@@ -47,10 +47,36 @@ public sealed partial class LegCommander
         {
             _unpushedRaised[flight.Code] = head;
             state.RaiseCard(CardBin.ForYou, UnpushedHeadKind, subject, words,
-                $"{string.Join("; ", unpushed.Take(5))}{(unpushed.Count > 5 ? "; ..." : "")}. The checks of its PR are not run again, and its leg is not sent round by the node, while the fix is not on origin/{flight.Branch}: they would run on a head that lacks it. Push the branch, then the node goes on.",
+                $"{string.Join("; ", unpushed.Take(5))}{(unpushed.Count > 5 ? "; ..." : "")}. The checks of its PR are not run again, and its leg is not sent round by the node, while the fix is not on origin/{flight.Branch}: they would run on a head that lacks it. Once it is up there the node goes on.",
                 [new CardChoice { Label = "Push the branch", Verb = Verbs.OpenPr, Target = subject }],
                 summary: $"{flight.Code}'s plane holds {count} that origin/{flight.Branch} lacks, so the node reruns nothing and sends no round until they are pushed.");
         }
         return words;
+    }
+
+    /// <summary>
+    /// <c>rerun-checks &lt;head&gt; [method]</c>: the PR's failed runs run again, and the merge waits for them as a merge pressed
+    /// while checks run does. What a merge that is not merged returns. Here beside the unpushed check it makes (#1570).
+    /// </summary>
+    private async Task<(string? Made, string? Way)> RerunChecksAsync(CommandRequest command, CancellationToken cancellationToken)
+    {
+        var (flight, head, method) = Mergeable(command);
+        using var call = Calling(flight.Code, "re-running its checks");
+        var (pr, runs, unpushed) = await OffLockAsync(flight, async () =>
+        {
+            var pr = await LookAtPrAsync(flight, head, cancellationToken);
+            // A fix only in the plane is not in the head being rerun (#1570): nothing is rerun, and the card offers the push.
+            if (await UnpushedHeadAsync(flight, cancellationToken) is { } words)
+            {
+                return (pr, 0, words);
+            }
+            return (pr, await github.RerunFailedChecksAsync(flight.RepoPath, pr.Number, cancellationToken), (string?)null);
+        });
+        if (unpushed is not null)
+        {
+            throw new FlightException($"{unpushed}: the checks are not run again on a head without them. Push the branch (open the PR again), then rerun");
+        }
+        var (_, made, way) = await ArmAsync(flight, pr, method, null, $"merging when checks pass: {runs} failed {(runs == 1 ? "run" : "runs")} running again", false, cancellationToken);
+        return (made, way);
     }
 }
