@@ -53,11 +53,11 @@ public sealed class PlannerWindDownTests : LegCommanderTestsBase
         (await Say(Verbs.PlanLeg, $"flight/{code}", "name=one", "goal=Do it", "done-when=It is done")).Ok.ShouldBeTrue();
     }
 
-    private void PlannerRow(string code, SessionState sessionState) =>
+    private void PlannerRow(string code, SessionState sessionState, bool resumedAsCopy = false) =>
         _state.PutSession(new SessionRow
         {
-            // The row's id is the job's, as the tracker lists it (the fake's first job).
-            Id = "job00001", SessionId = $"plan{code.ToLowerInvariant()}-0000-4000-8000-000000000000", Name = $"du1-{code.ToLowerInvariant()}-plan",
+            // The row's id is the job's, as the tracker lists it (the fake's first job). A copy runs as the job of another session id (pilot #1564).
+            Id = "job00001", SessionId = resumedAsCopy ? $"plan{code.ToLowerInvariant()}-0000-4000-8000-000000000000" : "job00001-0000-4000-8000-000000000000", Name = $"du1-{code.ToLowerInvariant()}-plan",
             Kind = SessionKind.Background, Cwd = "/elsewhere", Role = SessionRole.Planner, Model = "opus", Flight = code, ContextTokens = 0, ContextWindow = 200_000,
             State = sessionState, SpendWeighted = 0, StartedAt = DateTimeOffset.UtcNow,
         });
@@ -96,6 +96,18 @@ public sealed class PlannerWindDownTests : LegCommanderTestsBase
         _state.Legs("TIA2").Single().State.ShouldBe(LegState.Flying);
         _state.Legs("TIA2").Single().Queued.ShouldBeNull();
         _recording.Stops.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task APlannerResumedAsACopyIsStoppedAsItsRowIdAndAsTheCopysJob()
+    {
+        await FlyingFlight(SessionState.Idle);
+        PlannerRow("TIA1", SessionState.Idle, resumedAsCopy: true);
+
+        await _mine.AdvanceAllAsync(Ct);
+
+        _recording.Stops.Select(s => s.Job).ShouldBe(["plantia1", "job00001"], ignoreOrder: true);
+        _recording.Stops.ShouldAllBe(s => s.Reason == SessionEndReasons.Planned);
     }
 
     [Fact]

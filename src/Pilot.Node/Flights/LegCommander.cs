@@ -788,14 +788,8 @@ public sealed partial class LegCommander(
 
     private async Task StopQuietly(string job, CancellationToken cancellationToken)
     {
-        try
-        {
-            await workers.StopAsync(job, SessionEndReasons.Finished, "node", cancellationToken);
-        }
-        catch (Exception ex) when (ex is FlightException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            // Gone already, or never there: either way it is not working on the leg.
-        }
+        // Gone already, or never there: either way it is not working on the leg. A copy's job is stopped too (pilot #1564).
+        await Sessions.SessionJobs.StopQuietlyAsync(workers, state.Sessions(), job, SessionEndReasons.Finished, "node", cancellationToken);
     }
 
     /// <summary>The plane's worktree folder name, which <c>claude -w</c> enters: <c>tia1611</c>.</summary>

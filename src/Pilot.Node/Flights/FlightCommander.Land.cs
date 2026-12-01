@@ -242,7 +242,7 @@ public sealed partial class FlightCommander
                 foreach (var (job, message) in failures)
                 {
                     // A failed stop counts under the row's id, for the row's current job only: a superseded job's does not, and a Gone row has no process.
-                    var row = rows.FirstOrDefault(r => string.Equals(r.Id, job, StringComparison.Ordinal) || string.Equals(CurrentJobOf(r), job, StringComparison.Ordinal));
+                    var row = rows.FirstOrDefault(r => string.Equals(r.Id, job, StringComparison.Ordinal) || string.Equals(Sessions.SessionJobs.CurrentJobOf(r), job, StringComparison.Ordinal));
                     if (row is null)
                     {
                         failedStops[job] = message;
@@ -252,7 +252,7 @@ public sealed partial class FlightCommander
                     {
                         continue;
                     }
-                    var current = CurrentJobOf(row);
+                    var current = Sessions.SessionJobs.CurrentJobOf(row);
                     if (string.Equals(job, current, StringComparison.Ordinal) || !stopped.Contains(current) && !failures.ContainsKey(current))
                     {
                         failedStops[row.Id] = message;

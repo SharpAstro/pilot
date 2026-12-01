@@ -138,6 +138,26 @@ public sealed class GitCli(NodeTraffic? traffic = null, TimeSpan? budget = null)
         }
     }
 
+    /// <summary>The <c>.claude/worktrees</c> folder a cwd is under (the nearest one), or null when it is under none.</summary>
+    internal static string? CeilingFor(string cwd)
+    {
+        // An empty cwd means the process's own folder, which has no worktree ceiling to name; GetFullPath would throw on it.
+        if (string.IsNullOrWhiteSpace(cwd))
+        {
+            return null;
+        }
+        var dir = new DirectoryInfo(Path.GetFullPath(cwd));
+        for (var d = dir; d is { Parent: not null }; d = d.Parent)
+        {
+            if (d != dir && string.Equals(d.Name, "worktrees", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(d.Parent.Name, ".claude", StringComparison.OrdinalIgnoreCase))
+            {
+                return d.FullName;
+            }
+        }
+        return null;
+    }
+
     private async Task<GitRun> RunCoreAsync(IReadOnlyList<string> args, string cwd, bool skipPushCheck, CancellationToken cancellationToken, bool smudge = false)
     {
         var start = new ProcessStartInfo("git")
@@ -154,6 +174,14 @@ public sealed class GitCli(NodeTraffic? traffic = null, TimeSpan? budget = null)
         foreach (var arg in args)
         {
             start.ArgumentList.Add(arg);
+        }
+        // A folder under <repo>/.claude/worktrees that its removal left empty has no .git, so git would walk up to the checkout around it and
+        // answer for that (pilot #1564). The ceiling stops the walk at the worktrees folder: an emptied plane fails instead of lying.
+        if (CeilingFor(cwd) is { } ceiling)
+        {
+            start.Environment["GIT_CEILING_DIRECTORIES"] = start.Environment.TryGetValue("GIT_CEILING_DIRECTORIES", out var set) && !string.IsNullOrEmpty(set)
+                ? set + Path.PathSeparator + ceiling
+                : ceiling;
         }
         // Never a prompt for credentials or an editor: the node has no terminal to show one in.
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
@@ -369,6 +397,20 @@ public sealed class Planes(IGit git, RemovalQueue? queue = null)
         PlaneSettings.DisableRepoMcpServers(worktree);
         await LfsFill.FillAsync(git, worktree, cancellationToken);
         return new Plane(repoPath, branch, worktree, baseRef);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="folder"/> exists and holds a <c>.git</c> file or directory of its own. A git run in a folder with no .git answers for the
+    /// checkout around it (a removal that left the folder empty is read as the main checkout, pilot #1564); a .git entry stops git's discovery there.
+    /// </summary>
+    public static bool IsCheckout(string folder)
+    {
+        if (!Directory.Exists(folder))
+        {
+            return false;
+        }
+        var dotGit = Path.Combine(folder, ".git");
+        return File.Exists(dotGit) || Directory.Exists(dotGit);
     }
 
     /// <summary>Whether the plane at <paramref name="worktree"/> exists and has <paramref name="sha"/> in its history (its head, or a commit flown on since).</summary>
