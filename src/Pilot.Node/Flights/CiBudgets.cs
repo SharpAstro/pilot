@@ -12,7 +12,7 @@ namespace Pilot.Node.Flights;
 public static class CiBudgets
 {
     /// <summary>The ring of a flight whose CI spend passed its budget (or stayed red too long): the numbers, and continue, land what is green, or split.</summary>
-    public const string CapKind = "ci-cap";
+    public const string CapKind = CardKinds.CiCap;
 
     /// <summary>PIL1023: what a dismissed CI stop card says, and what the card itself says before anyone presses dismiss.</summary>
     public static string DismissedStays(string code) =>

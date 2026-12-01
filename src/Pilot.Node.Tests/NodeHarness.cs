@@ -65,6 +65,9 @@ internal sealed class NodeHarness : IAsyncDisposable
     /// <summary>GitHub: what it says is the test's.</summary>
     public FakeGitHub GitHub { get; private init; } = new();
 
+    /// <summary>The budget reader of every test node: GitHub's word is never had, and no gh starts.</summary>
+    internal static readonly Pilot.Node.Flights.GhBudgetReader NoBudgetRead = new(_ => Task.FromResult(false));
+
     /// <summary>The clock the PR loop's wait between looks runs on; the loop keeps the live 30 s interval on it, so a look comes only when a test advances it (or asks, PrChecks.LookAsync).</summary>
     public TimerTime PrPacing { get; private init; } = new(DateTimeOffset.UtcNow);
 
@@ -144,6 +147,8 @@ internal sealed class NodeHarness : IAsyncDisposable
                 builder.Services.AddSingleton<Pilot.Node.Flights.IWorkerLauncher>(workers);
                 builder.Services.AddSingleton<Pilot.Node.Flights.ICheckRunner>(checks);
                 builder.Services.AddSingleton<Pilot.Node.Flights.IGitHub>(github);
+                // Nor reads GitHub's budget with gh at a quarter-hour edge: a test across one started gh outside Category=Slow (pilot #1575's merge group).
+                builder.Services.AddSingleton(NoBudgetRead);
                 builder.Services.AddSingleton<Pilot.Node.Flights.INuGetFeed>(nuget);
                 builder.Services.AddSingleton<Pilot.Node.Flights.ISummaryModel>(summary);
                 // A fixed heap reading, so two reads of GET /node of one idle node are equal (the live one moves between calls).

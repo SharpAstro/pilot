@@ -914,6 +914,32 @@ public sealed class CliTests : IAsyncLifetime
     }
 
     [Fact]
+    public void StatusSaysAFlightStoppedByItsCiBudgetIsStoppedAndNamesTheCardNotTheHoldOfADoneLeg()
+    {
+        // pilot #1529: TIA2576 read "holding: the review-notes-2 leg is making the review's fixes" for a done leg while its pushes waited on TIA2576c7.
+        var flight = new FlightRow
+        {
+            Code = "TIA2576", Repo = "o/r", RepoPath = "r", Issue = 2576, Branch = "flight/tia2576", Worktree = "w", Base = "main",
+            State = FlightState.Flying, CreatedAt = DateTimeOffset.UnixEpoch,
+            Holding = new FlightHolding { Reason = "the review-notes-2 leg is making the review's fixes", Since = DateTimeOffset.UnixEpoch, By = "review-notes-2" },
+            Ci = new FlightCi { CountedAt = DateTimeOffset.UnixEpoch, CappedWhy = "24.4 runner-hours of 8", CappedAt = DateTimeOffset.UnixEpoch },
+        };
+        var card = new CardRow
+        {
+            Id = "TIA2576c7", Bin = CardBin.Ring, Kind = CardKinds.CiCap, Subject = Verbs.FlightTarget("TIA2576"), Title = "TIA2576's CI spend passed its budget",
+            State = CardState.Open, At = DateTimeOffset.UnixEpoch,
+        };
+        var snapshot = SnapshotWith(null) with { Flights = [flight], Cards = [card] };
+
+        const string Said = "flying, stopped: CI budget (24.4 runner-hours of 8), card TIA2576c7: pushes wait for your answer";
+        PilotCommand.Status(snapshot).ShouldContain(Said);
+        StatusMarkdown.Build(snapshot).ShouldContain(Said);
+        PilotCommand.Status(snapshot).ShouldNotContain("is making the review's fixes");
+        // Without the card (a client that has none to hand), the stop is still said.
+        FlightWaiting.HoldingText(flight).ShouldBe("stopped: CI budget (24.4 runner-hours of 8): pushes wait for your answer");
+    }
+
+    [Fact]
     public void StatusSaysTheRedoAndModelOfALegsCurrentWorker()
     {
         var flight = new FlightRow

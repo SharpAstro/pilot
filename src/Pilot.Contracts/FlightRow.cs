@@ -783,7 +783,10 @@ public enum FlightPhase
     /// <summary>It waits for admission (<see cref="FlightRow.Queued"/>, or its first planned leg's <see cref="LegRow.Queued"/> with no leg flying); not flying yet.</summary>
     Queued,
 
-    /// <summary>Its review asked for changes and a fix leg is under way or planned.</summary>
+    /// <summary>
+    /// Its review's verdict is in (changes, or a pass with notes) and a leg making them is under way or planned: the PR's <c>pilot: fixing</c>
+    /// label (#1436).
+    /// </summary>
     MakingChanges,
 
     /// <summary>A worker flies one of its legs.</summary>
@@ -798,8 +801,9 @@ public static class FlightPhases
 {
     /// <summary>
     /// The flight's phase. Precedence, first match wins: Landed, OnHold, Held, Conflicts (the review's label override says conflicts),
-    /// then by its legs: a leg Flying (MakingChanges when its review asked for changes, else Flying), Failed (a leg Failed),
-    /// Queued (see <see cref="QueuedWhy"/>), MakingChanges (review changes with a leg Planned), else BetweenLegs.
+    /// then by its legs: a leg Flying (MakingChanges when its review has a verdict, changes or passed, else Flying), Failed (a leg Failed),
+    /// Queued (see <see cref="QueuedWhy"/>), MakingChanges (a verdict with a leg Planned), else BetweenLegs. A verdict with a leg left is
+    /// the review's fixes being made, which the PR's label says as <c>pilot: fixing</c> by the same rule (#1436).
     /// <paramref name="legs"/> may hold other flights' legs, or none: a flight whose row says it queues is Queued without them.
     /// </summary>
     public static FlightPhase Of(FlightRow flight, IEnumerable<LegRow> legs)
@@ -821,10 +825,12 @@ public static class FlightPhases
             return FlightPhase.Conflicts;
         }
         var own = legs.Where(l => l.Flight == flight.Code).ToList();
-        var changes = flight.Review?.State == ReviewState.Changes;
+        var changes = flight.Review?.State is ReviewState.Changes or ReviewState.Passed;
+        // A pass does not count a leg already flying when it was given: a PR review's approve passes the flight over a fix round under way (PIL483).
+        bool Fixing(LegRow leg) => flight.Review?.State != ReviewState.Passed || flight.Review.FinishedAt is not { } verdict || leg.StartedAt is not { } started || started >= verdict;
         if (own.Any(l => l.State == LegState.Flying))
         {
-            return changes ? FlightPhase.MakingChanges : FlightPhase.Flying;
+            return changes && own.Any(l => l.State == LegState.Flying && Fixing(l)) ? FlightPhase.MakingChanges : FlightPhase.Flying;
         }
         if (own.Any(l => l.State == LegState.Failed))
         {
@@ -934,8 +940,20 @@ public static class FlightWaiting
         return merged.Length == 0 && fate.Length == 0 ? null : $"branch {flight.Branch}{merged}{fate}";
     }
 
-    /// <summary>What a flight in a holding pattern says in place of its merge stage (<c>holding: the watchtower is making the review's small fixes</c>); null when it is not holding.</summary>
-    public static string? HoldingText(FlightRow flight) => flight.Holding is { } holding ? $"holding: {holding.Reason}" : null;
+    /// <summary>
+    /// What a flight in a holding pattern says in place of its merge stage (<c>holding: the watchtower is making the review's small fixes</c>); null
+    /// when it is not holding. A flight whose CI budget stopped its pushes says that first, naming its card (<paramref name="capCard"/>) where the
+    /// caller has it (#1529: TIA2576 read "holding: the review-notes-2 leg is making the review's fixes" for a done leg while its pushes waited on
+    /// TIA2576c7, and a watcher took it for a stuck flight).
+    /// </summary>
+    public static string? HoldingText(FlightRow flight, string? capCard = null) =>
+        flight.Ci?.CappedWhy is { } capped ? $"stopped: CI budget ({capped}){(capCard is null ? "" : $", card {capCard}")}: pushes wait for your answer"
+        : flight.Holding is { } holding ? $"holding: {holding.Reason}"
+        : null;
+
+    /// <summary>The id of the open <see cref="CardKinds.CiCap"/> card about <paramref name="flight"/> among <paramref name="cards"/>, for <see cref="HoldingText"/>; null when none is open.</summary>
+    public static string? CapCardOf(FlightRow flight, IEnumerable<CardRow> cards) =>
+        cards.FirstOrDefault(c => c.State == CardState.Open && c.Kind == CardKinds.CiCap && c.Subject == Verbs.FlightTarget(flight.Code))?.Id;
 
     /// <summary>
     /// What a flight on the owner's hold says in a status line (<c>on hold by seb: waiting for the release</c>; from the label,
