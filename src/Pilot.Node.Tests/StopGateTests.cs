@@ -10,7 +10,7 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>
-/// A Stop in a flight's plane with files not committed is sent back to commit or delete them, once per turn; a second stop is let
+/// A Stop in a flight's plane with files not committed is sent back to commit, revert or delete them, once per turn; a second stop is let
 /// through and rings. Every other stop goes through in silence. Over a repo of the test's own, on the in-memory git model.
 /// </summary>
 public sealed class StopGateTests : IDisposable
@@ -80,8 +80,9 @@ public sealed class StopGateTests : IDisposable
         var reason = decision.GetProperty("reason").GetString().ShouldNotBeNull();
         reason.ShouldContain("1 file not committed");
         reason.ShouldContain("stray.txt");
-        reason.ShouldContain("commit them");
-        reason.ShouldContain("delete them if they are scratch");
+        reason.ShouldContain("real work is committed");
+        reason.ShouldContain("git restore <file>");
+        reason.ShouldContain("untracked scratch file");
         // The word is delete, never drop; a file that is not work but must stay goes in .gitignore.
         reason.ShouldNotContain("drop", Case.Insensitive);
         reason.ShouldContain(".gitignore");
@@ -111,7 +112,7 @@ public sealed class StopGateTests : IDisposable
         ring.Bin.ShouldBe(CardBin.Ring);
         ring.Subject.ShouldBe(Verbs.LegTarget("TIA7", "parser"));
         ring.Title.ShouldContain("stray.txt");
-        ring.Detail.ShouldNotBeNull().ShouldStartWith("it was told once to commit or delete them");
+        ring.Detail.ShouldNotBeNull().ShouldStartWith("it was told once to commit, revert or delete them");
         var again = ring.Choices[0];
         again.Verb.ShouldBe(Verbs.Say);
         again.Target.ShouldBe(Verbs.SessionTarget(AgentRows.SessionA));
@@ -194,6 +195,26 @@ public sealed class StopGateTests : IDisposable
         (await Decide(Plane, active: true)).ShouldBeNull();
 
         Rings().ShouldHaveSingleItem().Choices.ShouldHaveSingleItem().Label.ShouldBe("Tell it to commit");
+    }
+
+    [Fact]
+    public async Task ATrackedFileModifiedAloneIsToldToRestoreAndTheRingOffersRevert()
+    {
+        File.WriteAllText(Path.Combine(Plane, "README.md"), "changed
+");
+
+        var reason = JsonDocument.Parse((await Decide(Plane)).ShouldNotBeNull()).RootElement.GetProperty("reason").GetString().ShouldNotBeNull();
+        reason.ShouldContain("git restore");
+        reason.ShouldContain("revert");
+
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        var choices = Rings().ShouldHaveSingleItem().Choices;
+        choices.Select(c => c.Label).ShouldBe(["Tell it to commit", "Tell it to revert them"]);
+        var text = choices[1].Args.ShouldHaveSingleItem();
+        choices[1].Verb.ShouldBe(Verbs.Say);
+        choices[1].Target.ShouldBe(Verbs.SessionTarget(AgentRows.SessionA));
+        text.ShouldContain("git restore README.md");
+        text.ShouldContain("git status is clean");
     }
 
     [Fact]

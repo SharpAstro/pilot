@@ -7,13 +7,14 @@ namespace Pilot.Node.Flights;
 
 /// <summary>
 /// The node's answer to a Stop hook: a session ending its turn in a flight's plane with files not committed there is
-/// told to commit them, or delete them if they are scratch, and carries on, once per turn; a second stop is let through and rings, so a
+/// told to commit them, revert them (a scratch edit to a tracked file) or delete them (an untracked scratch file), and carries on, once per turn; a second stop is let through and rings, so a
 /// session that will not commit cannot loop.
 /// The files are charged to the flying leg's own worker: another session of the plane (a Done leg's) stopping while the flying
 /// leg has a live worker or a queued or running job is let through with no nudge and no ring (#1392).
 /// The flying leg's own worker or ticker stopping while a job of that leg is live is let through too, and an open card is left
 /// as it is, even when the plane is clean, until the next stop after the job ends (#1533).
-/// The ring offers 'Tell it to commit', and 'Tell it to delete them' too when every file is untracked.
+/// The ring offers 'Tell it to commit', 'Tell it to revert them' too when every file is a tracked modification, and 'Tell it to delete them'
+/// instead when every file is untracked.
 /// Nothing is left behind starts here, before a leg finishes or a flight lands.
 /// </summary>
 /// <remarks>
@@ -71,19 +72,25 @@ public sealed class StopGate(NodeState state, Planes planes)
         // itself, on this nudge or a button a person pressed, and named in its report: the node never removes a file.
         var scratch = files.Where(l => l.StartsWith("??", StringComparison.Ordinal)).Select(Name).Where(IsLikelyScratch).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var likely = scratch.Count > 0 ? $" {string.Join(", ", scratch)} looks like scratch." : "";
-        var reason = $"{uncommitted} in {flight.Worktree}: commit them, or delete them if they are scratch you made (a look-only test or capture), checking git status is clean after.{likely} Real work is committed; a file that is not work but must stay goes in .gitignore. Nothing is left behind in a plane.";
+        var reason = $"{uncommitted} in {flight.Worktree}: real work is committed; a scratch edit to a tracked file is reverted with git restore <file> (never deleted: that removes the source file); an untracked scratch file you made (a look-only test or capture) is deleted. Check git status is clean after.{likely} A file that is not work but must stay goes in .gitignore. Nothing is left behind in a plane.";
         // Claude Code sets stop_hook_active on a stop that a Stop hook already sent back to work: told once this turn.
         if (hook.TryGetProperty("stop_hook_active", out var active) && active.ValueKind == JsonValueKind.True)
         {
             var choices = new List<CardChoice> { new() { Label = "Tell it to commit", Verb = Verbs.Say, Target = Verbs.SessionTarget(sessionId), Args = [reason] } };
-            if (files.Count > 0 && files.All(l => l.StartsWith("??", StringComparison.Ordinal)))
+            if (files.Count > 0 && files.All(IsTrackedModification))
+            {
+                var named = string.Join(", ", files.Select(RelativePath).Distinct(StringComparer.Ordinal));
+                choices.Add(new CardChoice { Label = "Tell it to revert them", Verb = Verbs.Say, Target = Verbs.SessionTarget(sessionId),
+                    Args = [$"Revert these scratch edits in {flight.Worktree} with git restore {named}. Then check git status is clean, and say so in your report."] });
+            }
+            else if (files.Count > 0 && files.All(l => l.StartsWith("??", StringComparison.Ordinal)))
             {
                 // Paths from the plane's root, so a name that exists in two folders is not ambiguous.
                 var named = string.Join(", ", files.Select(RelativePath).Distinct(StringComparer.Ordinal));
                 choices.Add(new CardChoice { Label = "Tell it to delete them", Verb = Verbs.Say, Target = Verbs.SessionTarget(sessionId),
                     Args = [$"Delete these untracked files from {flight.Worktree}: {named}. Then check git status is clean, and say so in your report."] });
             }
-            state.RaiseCard(CardBin.Ring, Kind, subject, $"{flight.Code}: a session stopped with {uncommitted}", $"it was told once to commit or delete them and stopped again, so the node will not tell it a third time by itself",
+            state.RaiseCard(CardBin.Ring, Kind, subject, $"{flight.Code}: a session stopped with {uncommitted}", $"it was told once to commit, revert or delete them and stopped again, so the node will not tell it a third time by itself",
                 choices,
                 summary: Summary(flight.Code, files));
             return null;
@@ -155,8 +162,12 @@ public sealed class StopGate(NodeState state, Planes planes)
         var which = count == 1 && names.Count == 1
             ? $"{names[0]}"
             : $"{count} files, {string.Join(", ", names.Take(3))}{(count > 3 ? " and more" : "")}";
-        return $"The worker of {code} was told once to commit or delete {which} and stopped again with {(count == 1 ? "it" : "them")} still there. It can be told once more; the files stay in the plane until they are committed or deleted.";
+        return $"The worker of {code} was told once to commit, revert or delete {which} and stopped again with {(count == 1 ? "it" : "them")} still there. It can be told once more; the files stay in the plane until they are committed, reverted or deleted.";
     }
+
+    /// <summary>Whether a porcelain line is a tracked file modified (M in either column), not an add, delete, rename or untracked.</summary>
+    private static bool IsTrackedModification(string porcelain) =>
+        porcelain.Length > 3 && porcelain[0] is ' ' or 'M' && porcelain[1] is ' ' or 'M' && (porcelain[0] == 'M' || porcelain[1] == 'M');
 
     private static string RelativePath(string porcelain)
     {
