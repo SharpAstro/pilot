@@ -57,6 +57,44 @@ public sealed class AdmissionFlightReviewTests : ReviewTestsBase
         flying.Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
         flying.Queued.ShouldBeNull();
     }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AFlightWhoseOnlyStepLeftIsItsReviewGoesBeforeAnOlderFlightsNextLegAndAYoungerPlanner()
+    {
+        // PIL1521 (PIL1480 #1517: its review waited 2 h 30 min behind PIL1486's leg starts). TIA1 is older and has two legs, the first flying;
+        // TIA2 is younger, its legs are done and its PR open, its review queued behind TIA1.
+        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings!;
+        _legs.Models = new RoleModels(NodeSettings.With(settings, "one-flight-per-repo", ["on"]).Settings!);
+        var older = await NewFlight("1", "one");
+        (await Run(Verbs.PlanLeg, Verbs.FlightTarget(older.Code), "controller", "name=two", "goal=Then this", "done-when=It is done", "item=The step")).Ok.ShouldBeTrue();
+        var younger = await NewFlight("2", "parser");
+        await Fly(younger, "parser");
+        (await Run(Verbs.StartLeg, Verbs.LegTarget(older.Code, "one"), "controller")).Error.ShouldBeNull();
+        await Started(_legs, older.Code);
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(younger.Code), "controller")).Error.ShouldBeNull();
+        F(younger.Code).Review.ShouldBeNull();
+        F(younger.Code).Queued.ShouldNotBeNull().ShouldContain("TIA1 holds it");
+
+        // TIA1's first leg ends: its next start is ranked against TIA2's queued review, and the review goes first.
+        _state.PutLeg(_state.Legs(older.Code).Single(l => l.Name == "one") with { State = LegState.Done, FinishedAt = DateTimeOffset.UtcNow });
+        (await Run(Verbs.StartLeg, Verbs.LegTarget(older.Code, "two"), "controller", "anyway")).Error.ShouldBeNull();
+        _state.Legs(older.Code).Single(l => l.Name == "two").Queued.ShouldNotBeNull().ShouldContain("TIA2 goes first (only its review is left)");
+
+        // A third, younger flight's planner does not pass it either.
+        (await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "controller", "3", "Flight 3")).Ok.ShouldBeTrue();
+        (await Run(Verbs.PlanFlight, "flight/TIA3", "controller")).Error.ShouldBeNull();
+        F("TIA3").Queued.ShouldNotBeNull().ShouldContain("TIA2 goes first (only its review is left)");
+
+        // The sweep starts TIA2's reviewer first, and the two others keep waiting (the reviewer holds the repo now).
+        await _legs.AdvanceAllAsync(Ct);
+        await Started(_legs, younger.Code);
+        F(younger.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+        _workers.Started.Select(w => w.Name).ShouldContain(Reviewer(younger.Code));
+        _workers.Started.Select(w => w.Name).ShouldNotContain("du1-tia1-two");
+        _workers.Started.Select(w => w.Name).ShouldNotContain("du1-tia3-plan");
+        Open().Where(c => c.Bin == CardBin.Ring).ShouldBeEmpty();
+    }
 }
 
 public sealed class AdmissionPrReviewTests : PrReviewTestsBase
