@@ -33,7 +33,7 @@ public sealed class ReviewNotesCapTests : ReviewTestsBase
         _state.Legs(flight.Code).Length.ShouldBe(legsBefore, "no fourth review-notes leg is planned");
         var card = Open().Single(c => c.Kind == LegCommander.ReviewNotesCapKind);
         card.Bin.ShouldBe(CardBin.Ring);
-        card.Title.ShouldBe($"{flight.Code}'s review keeps raising notes after {LegCommander.MaxReviewNotesLegs} review-notes legs");
+        card.Title.ShouldBe($"{flight.Code}'s review keeps raising notes after {LegCommander.MaxReviewNotesLegs} review-notes legs in a row");
         card.Detail.ShouldNotBeNull().ShouldContain("a comment is stale");
         card.Choices.Select(c => c.Verb).ShouldBe([Verbs.Clear, Verbs.Dismiss]);
         Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewNotesKind, "the cap's ring stands in place of the delegating card");
@@ -71,5 +71,84 @@ public sealed class ReviewNotesCapTests : ReviewTestsBase
         _state.Legs(flight.Code).Length.ShouldBe(legsBefore);
         Open().Single(c => c.Kind == LegCommander.ReviewNotesCapKind).Detail.ShouldNotBeNull().ShouldContain("no test pins the prune alone");
         Open().ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
+    }
+
+    // A fresh review on the flight, as a new round starts one; the earlier rounds are dropped so the re-review owes no answers to their points.
+    private void PutFreshReview(string code)
+    {
+        var flight = _state.Flights().Single(f => f.Code == code);
+        _state.PutFlight(flight with
+        {
+            Review = new ReviewRow { State = ReviewState.Reviewing, Reviewer = Reviewer(code), StartedAt = DateTimeOffset.UtcNow },
+            ReviewRounds = null,
+        });
+    }
+
+    private void PutDoneNotesLegs(string code, int count)
+    {
+        for (var i = 1; i <= count; i++)
+        {
+            var name = i == 1 ? LegCommander.ReviewNotesLeg : $"{LegCommander.ReviewNotesLeg}-{i}";
+            _state.PutLeg(new LegRow { Flight = code, Name = name, Goal = "make the notes", DoneWhen = "made", Order = 10 + i, State = LegState.Done });
+        }
+    }
+
+    [Fact]
+    public async Task ThreeNotesLegsThenAPassWithNotesRingsTheCapCardNamingThreeInARow()
+    {
+        _legs.Models = new RoleModels(new NodeSettings());
+        var flight = await NewFlight("11", "parser");
+        await Fly(flight, "parser");
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        PutDoneNotesLegs(flight.Code, 3);
+        var legsBefore = _state.Legs(flight.Code).Length;
+
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", WithNotes)).Error.ShouldBeNull();
+
+        _state.Legs(flight.Code).Length.ShouldBe(legsBefore);
+        Open().Single(c => c.Kind == LegCommander.ReviewNotesCapKind).Title.ShouldEndWith("after 3 review-notes legs in a row");
+    }
+
+    [Fact]
+    public async Task APassWithNoNotesResetsTheCountSoTheNextNotesLegIsPlannedUnderItsLifetimeName()
+    {
+        _legs.Models = new RoleModels(new NodeSettings());
+        var flight = await NewFlight("12", "parser");
+        await Fly(flight, "parser");
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        // Three review-notes legs and a fourth planned by hand, then the review passes with no notes at all.
+        PutDoneNotesLegs(flight.Code, 4);
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "Checked the Done-when; nothing to add.")).Error.ShouldBeNull();
+        _state.Flights().Single(f => f.Code == flight.Code).ReviewNotesLegsAtCleanPass.ShouldBe(4);
+
+        PutFreshReview(flight.Code);
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", WithNotes)).Error.ShouldBeNull();
+
+        _state.Legs(flight.Code).ShouldContain(l => l.Name == $"{LegCommander.ReviewNotesLeg}-5", "the name keeps the lifetime count");
+        Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewNotesCapKind);
+    }
+
+    [Fact]
+    public async Task WithNoCleanPassBetweenAFourthInARowRingsTheCapCardAgain()
+    {
+        _legs.Models = new RoleModels(new NodeSettings());
+        var flight = await NewFlight("13", "parser");
+        await Fly(flight, "parser");
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        PutDoneNotesLegs(flight.Code, 3);
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", WithNotes)).Error.ShouldBeNull();
+        var first = Open().Single(c => c.Kind == LegCommander.ReviewNotesCapKind);
+        _state.CloseCard(first.Id, "the owner plans the next leg by hand", "me");
+
+        // The by-hand review-notes-4 is made, and its re-review raises notes again with no pass without notes between.
+        (await Run(Verbs.PlanLeg, Verbs.FlightTarget(flight.Code), "controller", $"name={LegCommander.ReviewNotesLeg}-4", "goal=make the notes", "done-when=Notes made", "item=The step")).Error.ShouldBeNull();
+        var four = _state.Legs(flight.Code).Single(l => l.Name == $"{LegCommander.ReviewNotesLeg}-4");
+        _state.PutLeg(four with { State = LegState.Done });
+        var legsBefore = _state.Legs(flight.Code).Length;
+        PutFreshReview(flight.Code);
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", WithNotes)).Error.ShouldBeNull();
+
+        _state.Legs(flight.Code).Length.ShouldBe(legsBefore, "no fifth leg is planned by the node");
+        Open().Single(c => c.Kind == LegCommander.ReviewNotesCapKind).Title.ShouldEndWith("after 4 review-notes legs in a row");
     }
 }

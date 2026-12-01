@@ -785,6 +785,7 @@ Holding pattern (#1338): a review that passes with Not blocking notes holds the 
 or another name) that leaves the reviewed head, with a report that leaves no note unmade, ends the hold at once: the release raises
 the PR-ready card, titled ready to merge, and the node merges from it (#1400: a holding flight with unmade notes has no PR-ready card, not
 at the pass, not between review-notes rounds, not at the cap; the hold's wait on its review-notes leg is a Handled line). A leg that moved the head ends the hold through a push and a review runs on the new head.
+The review-notes cap counts the legs in a row since the flight's last review pass with no notes, so a clean pass resets it, and leg names keep counting over the flight's life (#1560).
 A hold with no leg on the way always has an open card: the cap's card, else a notes-unmade Ring card. The release by a leg's report needs
 that report to answer every note (an `## Earlier points` row per point id, as a review round's answers); a report that answers some leaves
 the hold, and the notes-unmade card asks about the rest.
