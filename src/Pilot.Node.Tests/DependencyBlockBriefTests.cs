@@ -43,11 +43,11 @@ public sealed class DependencyBlockBriefTests
     }
 
     [Fact]
-    public void TheUnrelatedFailureRulePointsADependencyBugToThatLine()
+    public void TheUnrelatedFailureRuleSaysWhatADependencyBugDoesInsteadOnItsOwn()
     {
         var rule = Briefs.UnrelatedFailureRule("pilot");
 
         rule.ShouldContain("A check failing on a bug in a dependency is not this case");
-        rule.ShouldContain("blocked-on-a-dependency line (`follow-up <owner/name>` with the package switch, then `leg finish failed`), not `gh issue create`");
+        rule.ShouldContain("it is recorded with `follow-up <owner/name>` and the package switch, then `leg finish failed`, not with `gh issue create`");
     }
 }
