@@ -1,6 +1,7 @@
 using DIR.Lib;
 using Pilot.Contracts;
 using Pilot.Ui;
+using SharpAstro.Png;
 using Shouldly;
 using Xunit;
 
@@ -204,7 +205,7 @@ public sealed class TextSelectionHostTests
             Directory.CreateDirectory(artifacts);
             File.Copy(path, Path.Combine(artifacts, Path.GetFileName(path)), true);
         }
-        Console.WriteLine("capture: " + path);
+        System.Console.WriteLine("capture: " + path);
         File.ReadAllBytes(path).Take(4).ShouldBe(new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G' });
     }
 

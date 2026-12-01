@@ -321,7 +321,7 @@ public sealed class TextSelectionTests
     [Fact]
     public void ARowArmedPressInTheMarginTakesTheSameMargin()
     {
-        var text = new TextSelection<RgbaImage>(new RgbaImageRenderer(400, 100));
+        var text = new Pilot.Ui.TextSelection<RgbaImage>(new RgbaImageRenderer(400, 100));
         var region = new SelectableTextRegion(100f, 40f, 120f, 20f, "hello world", SessionsCapture.FontPath, 14f, default, TextAlign.Near, TextAlign.Center);
         text.Frame([region], default);
 
