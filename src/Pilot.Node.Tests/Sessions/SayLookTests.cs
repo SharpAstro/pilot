@@ -116,6 +116,7 @@ public sealed class SayLookTests : IDisposable
     {
         _agents.Json = AgentRows.List(AgentRows.Interactive(AgentRows.SessionA, Pid, "pil5-say-int", status: "compacting", cwd: Cwd));
         await _tracker.PollAsync(Ct);
+        _profile.WriteSessionRecord(Pid, """{"status":"compacting"}""");
         await _tracker.PollAsync(Ct);
         (await _tracker.LookAsync("a1b2c3d4", Ct)).ShouldBeTrue();
 
