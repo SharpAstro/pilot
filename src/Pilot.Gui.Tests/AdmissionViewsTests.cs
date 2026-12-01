@@ -319,15 +319,18 @@ public sealed class AdmissionViewsTests
     }
 
     [Fact]
-    public void TheFlightPageOffersEachOtherLevelAndNoneOnlyWhereTheRepoHasTheField()
+    public void TheFlightPageOffersOnePriorityPillWithFiveChoicesOnlyWhereTheRepoHasTheField()
     {
         var withField = FlightLine.Build([Leveled(1, IssuePriority.High, null)], [], Now, [], null).Single();
-        var choices = FlightAction.For(withField).Where(a => a.Verb == Verbs.FlightPriority).ToList();
-        choices.Select(a => a.Args[0]).ShouldBe(["urgent", "medium", "low", "none"]);
-        choices.Select(a => a.Key).Distinct().Count().ShouldBe(4);
+        // No per-level buttons any more: the page draws the shared PriorityPicker from these choices, the current one lit.
+        FlightAction.For(withField).ShouldNotContain(a => a.Verb == Verbs.FlightPriority);
+        var choices = FlightAction.PriorityChoices(withField);
+        choices.Select(c => c.Action.Args[0]).ShouldBe(["urgent", "high", "medium", "low", "none"]);
+        choices.Select(c => c.Action.Key).Distinct().Count().ShouldBe(5);
 
         var without = FlightLine.Build([Flight(2, null)], [], Now, [], null).Single();
         FlightAction.For(without).ShouldNotContain(a => a.Verb == Verbs.FlightPriority);
+        FlightAction.PriorityChoices(without).ShouldBeEmpty();
     }
 
     [Theory]

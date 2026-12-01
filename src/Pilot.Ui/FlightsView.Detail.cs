@@ -189,6 +189,10 @@ internal sealed partial class FlightsView<TSurface>
         {
             facts.Add(WrappedProse.Of($"priority {quiet}: queues after the urgent and high flights", 12f, Dim, selectable: true).WAuto());
         }
+        if (CanCommand)
+        {
+            buttons.AddRange(PriorityNodes(line));
+        }
         if (AskButton(line) is { } ask)
         {
             buttons.Add(ask);

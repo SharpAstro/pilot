@@ -35,6 +35,26 @@ internal sealed record FlightAction(string Label, string Verb, string Target, st
     /// <summary>The words of the button that sends <see cref="Verbs.MoveFlight"/> again after a move failed.</summary>
     public const string RetryMove = "Retry move";
 
+    /// <summary>
+    /// The priority choices of a flight whose repo has the Priority field, one per level and a clear one, in the picker's order; the page draws them
+    /// as <see cref="PriorityPicker{TSurface}"/> and the row menu lists them with the current one marked. Empty where there is no field.
+    /// </summary>
+    public static IReadOnlyList<(IssuePriority? Level, FlightAction Action)> PriorityChoices(FlightLine line)
+    {
+        var flight = line.Row;
+        if (!flight.HasPriorityField)
+        {
+            return [];
+        }
+        var target = Verbs.FlightTarget(flight.Code);
+        return [.. new IssuePriority?[] { IssuePriority.Urgent, IssuePriority.High, IssuePriority.Medium, IssuePriority.Low, null }.Select(level =>
+        {
+            var word = level is { } l ? IssuePriorities.Name(l).ToLowerInvariant() : "none";
+            var label = level is { } l2 ? $"Priority {IssuePriorities.Name(l2)}" : PriorityPicker<object>.NoPriorityLabel;
+            return (level, new FlightAction(label, Verbs.FlightPriority, target, [word]) { Node = line.Node });
+        })];
+    }
+
     /// <summary>The actions open to <paramref name="line"/>'s flight now, in the order a controller reaches for them.</summary>
     public static IReadOnlyList<FlightAction> For(FlightLine line)
     {
@@ -113,18 +133,6 @@ internal sealed record FlightAction(string Label, string Verb, string Target, st
         if (line.Node is null or { Here: true })
         {
             actions.Add(new FlightAction("Plan a leg", Verbs.PlanLeg, target, []) { ChatMessage = $"plan a leg on {code}: " });
-        }
-        // Where the repo has the Priority field, the page offers each other level (and none, to clear it); the list's panel leaves them to the page.
-        if (flight.HasPriorityField)
-        {
-            foreach (var level in Enum.GetValues<IssuePriority>().Where(l => l != flight.IssuePriority))
-            {
-                actions.Add(new FlightAction($"Priority: {IssuePriorities.Name(level).ToLowerInvariant()}", Verbs.FlightPriority, target, [IssuePriorities.Name(level).ToLowerInvariant()]));
-            }
-            if (flight.IssuePriority is not null)
-            {
-                actions.Add(new FlightAction("Priority: none", Verbs.FlightPriority, target, ["none"]));
-            }
         }
         actions.Add(new FlightAction("Hold", Verbs.Ground, target, []) { WhyPrompt = $"why hold {code}?" });
         return [.. actions.Select(a => a with { Node = line.Node })];

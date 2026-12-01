@@ -28,6 +28,63 @@ internal sealed partial class FlightsView<TSurface>
         }
     }
 
+    /// <summary>The press key of a flight's priority pick (apart from the flight's own, so the pill reads busy alone).</summary>
+    internal static string PriorityKey(string code) => $"{code}:priority";
+
+    private readonly HashSet<string> _priorityOpen = [];
+
+    private void TogglePriority(string code)
+    {
+        if (!_priorityOpen.Remove(code))
+        {
+            _priorityOpen.Add(code);
+        }
+        Presses.Changed?.Invoke();
+    }
+
+    /// <summary>Sends a priority pick through <see cref="Presses"/> on its own key: the pill reads busy and takes no second pick.</summary>
+    internal Task RunPriority(FlightAction action, string code)
+    {
+        _priorityOpen.Remove(code);
+        if (OnAction is not { } send || Presses.PendingOf(PriorityKey(code)) is not null)
+        {
+            return Task.CompletedTask;
+        }
+        Say($"{action.Label}…");
+        return PressedAsync();
+
+        async Task PressedAsync()
+        {
+            var refused = await Presses.PressAsync(PriorityKey(code), PriorityPicker<TSurface>.ToggleHit("flight", code), _ => send(action), say: why => $"refused: {action.Label}: {why}");
+            Say(refused ?? $"ok: {action.Label}");
+            Presses.Changed?.Invoke();
+        }
+    }
+
+    /// <summary>The page's priority pill and, open, its choices; a dead pill with the reason while the flight's node is unreachable.</summary>
+    private IEnumerable<Layout.Node> PriorityNodes(FlightLine line)
+    {
+        var flight = line.Row;
+        if (!flight.HasPriorityField || flight.State == FlightState.Landed || flight.OnHold is not null)
+        {
+            yield break;
+        }
+        if (line.Stale is not null)
+        {
+            yield return CardsView<TSurface>.Dead(PriorityPicker<TSurface>.PillLabel(flight.IssuePriority, false)).WithTooltip(StaleWhy(line));
+            yield break;
+        }
+        var choices = FlightAction.PriorityChoices(line);
+        var open = _priorityOpen.Contains(line.Code);
+        var tint = (P.Button, P.ButtonHover);
+        var lit = ReferenceEquals(P, Palette.Night) ? (P.RowFocusBg, P.ButtonHover) : (P.PillLit, P.PillLitHover);
+        foreach (var node in PriorityPicker<TSurface>.Nodes(flight.IssuePriority, open, Presses.PendingOf(PriorityKey(line.Code)) is not null, "flight", line.Code,
+            () => TogglePriority(line.Code), chosen => _ = RunPriority(choices.First(c => c.Level == chosen).Action, line.Code), tint, lit, P.Bright))
+        {
+            yield return node;
+        }
+    }
+
     /// <summary>The key of a flight's Ask the watchtower press (apart from the flight's own, so it blocks none of its actions).</summary>
     internal static string AskKey(string code) => $"{code}:ask";
 
@@ -130,6 +187,14 @@ internal sealed partial class FlightsView<TSurface>
                 items.Add(line.Stale is not null
                     ? DropdownItem<string>.Disabled(label, action.Verb, StaleWhy(line))
                     : new DropdownItem<string>(label, action.Verb) { OnChoose = () => Choose(action, flight.Code) });
+            }
+            // One entry per level, the current one marked: the page's pill says the level, so the menu must too.
+            foreach (var (level, action) in FlightAction.PriorityChoices(line))
+            {
+                var label = level == flight.IssuePriority ? action.Label + " (current)" : action.Label;
+                items.Add(line.Stale is not null
+                    ? DropdownItem<string>.Disabled(label, action.Key, StaleWhy(line))
+                    : new DropdownItem<string>(label, action.Key) { OnChoose = () => _ = RunPriority(action, flight.Code) });
             }
         }
         items.Add(new DropdownItem<string>("Open flight", "flight") { OnChoose = () => OpenDetail(flight.Code) });
