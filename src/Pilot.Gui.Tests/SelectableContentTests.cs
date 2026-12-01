@@ -10,6 +10,7 @@ namespace Pilot.Gui.Tests;
 /// item or a row whose press does something) is not selectable, and every other text leaf is. A new page cannot ship
 /// unselectable prose, and a control's label cannot become drag-selectable, without this test naming the leaf.
 /// </summary>
+[Trait("Category", GuiInvariantTraitTests.Invariant)]
 public sealed class SelectableContentTests
 {
     private static readonly string[] AllPages = [.. PageTextOverlapTests.Pages, PageTextOverlapTests.IdeasPage];
