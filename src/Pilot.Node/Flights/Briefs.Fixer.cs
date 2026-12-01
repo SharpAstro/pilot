@@ -116,6 +116,8 @@ public static partial class Briefs
         {
             text.AppendLine("Build and run the tests the way the repo's CI does, and have both pass before you push.");
         }
+        // pilot #1351: tianwen #2508's fixer pushed a commit whose own subject said "(not built)", and it broke every build leg.
+        text.AppendLine("Never push a commit you have not built and tested. If you cannot (a usage limit, a build you cannot make pass), commit it, push nothing, say in your PR comment what stopped you, and end your turn: the node keeps the worktree and asks the person.");
         text.AppendLine("A check run (a leg's check, run through `pilot run`) stops at its first failed test: the node ends the job and names that test, so the queue is free for the next job.");
         text.AppendLine("The node knows it for a check only when it is handed over whole, as the leg's check reads; `pilot run --fail-fast -- <command>` stops any run that way.");
         text.AppendLine();
