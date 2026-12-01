@@ -876,6 +876,28 @@ public sealed class Planes(IGit git, RemovalQueue? queue = null)
         return (!apart.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Any(changed.Contains), null);
     }
 
+    /// <summary>
+    /// The plane HEAD's commits that <c>refs/remotes/origin/&lt;branch&gt;</c> does not hold, newest first, as <c>&lt;short sha&gt; &lt;subject&gt;</c>:
+    /// what a push of the flight's branch would send. Null when the branch was never pushed (no tracking ref, so unpushed commits are
+    /// normal) or the plane cannot be read; empty when everything is up. It reads the local tracking ref and never fetches, so a Stop
+    /// hook stays fast; a ref a little stale errs towards a nudge the next push settles.
+    /// </summary>
+    public async Task<IReadOnlyList<string>?> UnpushedAsync(string worktree, string branch, CancellationToken cancellationToken)
+    {
+        if (!Directory.Exists(worktree))
+        {
+            return null;
+        }
+        var tracking = $"refs/remotes/origin/{branch}";
+        var exists = await git.RunAsync(["rev-parse", "--verify", "--quiet", tracking], worktree, cancellationToken);
+        if (!exists.Ok)
+        {
+            return null;
+        }
+        var log = await git.RunAsync(["log", "--format=%h %s", $"{tracking}..HEAD"], worktree, cancellationToken);
+        return log.Ok ? log.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : null;
+    }
+
     /// <summary>Whether the plane holds changes not committed, in a line, or null when it is clean (or gone).</summary>
     public async Task<string?> UncommittedAsync(string worktree, CancellationToken cancellationToken)
     {

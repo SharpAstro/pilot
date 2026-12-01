@@ -27,7 +27,7 @@ public sealed class ToastTier
         // burning the machine or money now
         "busy-process", "poller-caller", "over-budget", "stop-unconfirmed", "job-bench-busy",
         // work about to be lost
-        "stopped-uncommitted", "closed-with-work", "push-blocked", "move-failed",
+        "stopped-uncommitted", "stopped-unpushed", "closed-with-work", "push-blocked", "move-failed",
         // pilot can no longer watch itself
         "watchtower-down", "watchtower-stopped", "store", "worker-missing",
     ];

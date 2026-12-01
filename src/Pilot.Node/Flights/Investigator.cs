@@ -38,6 +38,12 @@ public enum InvestigationStart
 
     /// <summary>The switch is off: nothing is started.</summary>
     Off,
+
+    /// <summary>
+    /// As many runs as may run at once are live (<see cref="Investigator.MostAtOnce"/>): a look's trigger is taken again at a later look,
+    /// so a backlog starts one after another as runs end, and a held card rings saying so (#1411).
+    /// </summary>
+    Busy,
 }
 
 /// <summary>One live investigator run: its subject, the session, what triggered it, the evidence it was given and the cards it holds back from the ring.</summary>
@@ -160,6 +166,12 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
 
     /// <summary>How long a run may go without an outcome before the node ends it and rings what it held.</summary>
     public TimeSpan RunFor { get; init; } = TimeSpan.FromMinutes(45);
+
+    /// <summary>
+    /// The most runs live at once (#1411): turning autopilot on over a day's backlog found nine repeat pairs at one look and started eight
+    /// Opus investigators in two seconds, which held the node's process starts for 3 to 10 s each and spent the GraphQL budget.
+    /// </summary>
+    public int MostAtOnce { get; init; } = 2;
 
     /// <summary>Where a start, an outcome and a fall back are noted; null notes none.</summary>
     public Action<string>? Log { get; set; }
@@ -387,12 +399,13 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             + (string.IsNullOrWhiteSpace(detail) ? "" : $"\n{detail.Trim()}")
             + (card.Choices.Length > 0 ? $"\nIt offers: {string.Join("; ", card.Choices.Select(c => $"{c.Label} ({c.Verb} {c.Target} {string.Join(' ', c.Args ?? [])})".Trim()))}" : "");
         var began = Begin(InvestigationTrigger.Ring, key, target, [evidence], card.Id);
-        if (began is InvestigationStart.Bound or InvestigationStart.Held or InvestigationStart.Off)
+        if (began is InvestigationStart.Bound or InvestigationStart.Held or InvestigationStart.Off or InvestigationStart.Busy)
         {
             var why = began switch
             {
                 InvestigationStart.Bound => $"the investigator bound of {BoundToday} runs a day is reached, so it rings as it would have",
                 InvestigationStart.Held => "no investigator could start now (the start gate holds starts), so it rings as it would have",
+                InvestigationStart.Busy => $"{MostAtOnce} investigators are running already, the most at once, so it rings as it would have",
                 _ => "the switch is off, so it rings as it would have",
             };
             RingCard(card.Id, $"Rung without an investigation: {why}.");
@@ -437,6 +450,11 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
                     RingBound(trigger, key, target, bound);
                 }
                 return InvestigationStart.Bound;
+            }
+            if (_runs.Count >= MostAtOnce)
+            {
+                Log?.Invoke($"investigator: {trigger} on {key} waits: {_runs.Count} runs are live, the most at once");
+                return InvestigationStart.Busy;
             }
             if (gate.HoldBecause($"investigate {key}", models.StartLimit, models.WeekLimit, GateKind, target, $"An investigator of {key} waits to start", model: models.Model(RoleModels.Investigator)) is { } heldBy)
             {
@@ -673,7 +691,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         }
     }
 
-    // A trigger the look found: taken once, unless the gate held it (it is taken again at a later look).
+    // A trigger the look found: taken once, unless the gate held it or as many runs as may run at once were live (it is taken again at a later look).
     private void Take(string seen, InvestigationTrigger trigger, string key, string target, string evidence)
     {
         lock (_lock)
@@ -684,7 +702,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
                 return;
             }
         }
-        if (Begin(trigger, key, target, [evidence], seen: seen) is InvestigationStart.Held or InvestigationStart.Off)
+        if (Begin(trigger, key, target, [evidence], seen: seen) is InvestigationStart.Held or InvestigationStart.Off or InvestigationStart.Busy)
         {
             return;
         }

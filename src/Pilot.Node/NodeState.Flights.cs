@@ -84,7 +84,7 @@ public sealed partial class NodeState
             return;
         }
         var subject = Verbs.FlightTarget(after.Code);
-        var open = _cards.Values.Where(c => c.State == CardState.Open && c.Kind == LegCommander.PlannedKind && c.Subject == subject).ToList();
+        var open = CardsKeyed(LegCommander.PlannedKind, subject).Where(c => c.State == CardState.Open).ToList();
         foreach (var card in open)
         {
             var choices = LegCommander.PlannedChoices(after, first);
@@ -95,7 +95,7 @@ public sealed partial class NodeState
         // the person dismissed after it came to them, raises nothing (review of #924).
         if (open.Count == 0 && after.State == FlightState.Flying
             && _legs.Values.Where(l => l.Flight == after.Code).All(l => l.State == LegState.Planned)
-            && _cards.Values.Where(c => c.Kind == LegCommander.PlannedKind && c.Subject == subject).OrderByDescending(c => c.At).FirstOrDefault() is { Bin: CardBin.Handled } logged)
+            && CardsKeyed(LegCommander.PlannedKind, subject).OrderByDescending(c => c.At).FirstOrDefault() is { Bin: CardBin.Handled } logged)
         {
             var choices = LegCommander.PlannedChoices(after, first);
             RaiseCard(CardBin.ForYou, LegCommander.PlannedKind, subject, logged.Title, LegCommander.PlannedDetail(logged.Detail, after), choices, logged.Link,

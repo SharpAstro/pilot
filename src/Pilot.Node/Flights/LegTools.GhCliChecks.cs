@@ -217,7 +217,42 @@ public sealed partial class GhCli
     {
         // gh exits non-zero while checks run or after one failed, and prints the JSON all the same: read it either way.
         var (output, error) = await ChecksJsonAsync(repoPath, number, ChecksFields, cancellationToken);
-        return ParseChecks(output, error);
+        var summary = ParseChecks(output, error);
+        // gh lists the latest run of each name, so a later run that skipped a job (DIR.Lib's build on a label event) hides the earlier
+        // run's result: a failed build reads as skipped, and the PR as green (#885). A green answer with a skip in it is confirmed once over
+        // REST, which reads every run of the head and lets a run that ran beat a skip; kept while gh's answer stays the same, so a PR that
+        // always skips a job (pilot's beta-publish) costs one confirmation per change, not one per read.
+        if (summary is { Status: ChoiceStatus.Passing } && HasSkip(output))
+        {
+            var key = (repoPath, number);
+            if (_skipsConfirmed.TryGetValue(key, out var known) && known.Answer == output)
+            {
+                return known.Summary;
+            }
+            if (await RestChecksJsonAsync(repoPath, number, cancellationToken) is { } rest && ParseChecks(rest) is { IsUnread: false } confirmed)
+            {
+                _skipsConfirmed[key] = (output, confirmed);
+                return confirmed;
+            }
+        }
+        return summary;
+    }
+
+    // By repo and PR: the gh answer whose skips REST confirmed, and what REST read (ChecksSummaryAsync).
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Repo, int Number), (string Answer, ChecksSummary Summary)> _skipsConfirmed = new();
+
+    // Whether gh's list has a check that skipped.
+    private static bool HasSkip(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == JsonValueKind.Array && doc.RootElement.EnumerateArray().Any(c => TextOf(c, "bucket") == "skipping");
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The <c>--json</c> list of <c>gh pr checks</c> (<see cref="ChecksSummaryAsync"/>).</summary>
@@ -504,7 +539,7 @@ public sealed partial class GhCli
     public async Task<string?> RunFailedLogAsync(string repoPath, long runId, CancellationToken cancellationToken)
     {
         var (exit, log, _) = await RunAsync(["run", "view", runId.ToString(System.Globalization.CultureInfo.InvariantCulture), "--log-failed"], repoPath, cancellationToken);
-        return exit != 0 ? null : log.Length > FailedLogLimit ? log[^FailedLogLimit..] : log;
+        return exit != 0 ? null : FailureSignature.Keep(log, FailedLogLimit);
     }
 
     public async Task<RunState?> RunStateAsync(string repoPath, long runId, CancellationToken cancellationToken)
@@ -541,7 +576,7 @@ public sealed partial class GhCli
         return runs.Count;
     }
 
-    // The most of a failed log kept: the failed tests are named near the end of each job's output.
+    // The most of a failed log kept: each failed test's report and the log's end (FailureSignature.Keep; a failed test is printed where it ran).
     private const int FailedLogLimit = 1_000_000;
 
     public async Task<FailedRun?> FailedRunAsync(string repoPath, int number, bool mergeGroup, CancellationToken cancellationToken)
@@ -599,7 +634,7 @@ public sealed partial class GhCli
             {
             }
         }
-        return new FailedRun(id, url, jobs, log.Length > FailedLogLimit ? log[^FailedLogLimit..] : log, workflow);
+        return new FailedRun(id, url, jobs, FailureSignature.Keep(log, FailedLogLimit), workflow);
     }
 
     public async Task<BaseRun?> BaseRunAsync(string repoPath, string baseBranch, string? workflow, CancellationToken cancellationToken)

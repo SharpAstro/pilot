@@ -48,6 +48,12 @@ public enum StaleKind
 
     /// <summary>A flight held on a flight of a node that cannot be asked (#753).</summary>
     Unreachable,
+
+    /// <summary>
+    /// A leg gone stale on its go-arounds or its time flying (<see cref="StaleLegs.Why"/>), told apart from <see cref="Leg"/>, a leg
+    /// rechecking too long: each has its own word and its own bound, so a raise for one no longer holds back the other (#809).
+    /// </summary>
+    LegStale,
 }
 
 /// <summary>One stale (or nearing) thing: what it is, how long, what it waits on now, the one action that moves it, and what happened since it last moved.</summary>
@@ -235,7 +241,7 @@ public static class Staleness
                 var legAge = now - first;
                 stale.Add(new StaleItem
                 {
-                    Kind = StaleKind.Leg, Subject = subject, Flight = flight.Code, Age = legAge, AgeText = Say(legAge), WaitsOn = waits, Action = action,
+                    Kind = StaleKind.LegStale, Subject = subject, Flight = flight.Code, Age = legAge, AgeText = Say(legAge), WaitsOn = waits, Action = action,
                     Timeline = Timeline(), Cause = $"{subject} is stale: {why}{(card is null ? "" : $" (card {card.Id})")}", Detail = $"Its check runs:\n{table}",
                     Bound = $"{StaleLegs.MostGoArounds.ToString(CultureInfo.InvariantCulture)} go-arounds or {Say(StaleLegs.MostFlying)}",
                 });
@@ -520,6 +526,7 @@ public static class StaleSection
         var word = item.Kind switch
         {
             StaleKind.Leg => "rechecking",
+            StaleKind.LegStale => "stale",
             StaleKind.Card => "ringing",
             StaleKind.Hold => "holding",
             StaleKind.Unreachable => "held on an unreachable node",
