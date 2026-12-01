@@ -417,7 +417,7 @@ public sealed partial class LegCommander
             HoldForLeg(flight.Code, planned);
             return;
         }
-        if (!removed && ReviewNotesLegsTaken(flight) >= MaxReviewNotesLegs)
+        if (!removed && ReviewNotesLegsInARow(flight) >= MaxReviewNotesLegs)
         {
             // Past the cap the cap's card is the owner's one question: raised once, and once answered (Leave it, the owner plans by hand)
             // not asked again by a notes-unmade card beside it.
@@ -490,7 +490,8 @@ public sealed partial class LegCommander
         var taken = legs.Count(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal));
         // The cap holds on every path that plans one, the hold's grace and release included, not only a verdict's: PIL1252 reached
         // review-notes-12 with the cap at 3, each extra leg planned by the hold after the cap had rung. Past it the owner plans by hand.
-        if (taken >= MaxReviewNotesLegs)
+        // The cap counts legs in a row since the last pass with no notes (#1560); the name keeps the lifetime count.
+        if (ReviewNotesLegsInARow(flight) >= MaxReviewNotesLegs)
         {
             return (null, false);
         }
