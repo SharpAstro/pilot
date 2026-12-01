@@ -778,17 +778,30 @@ public sealed partial class LegCommander
             throw new FlightException($"{flight.Code}'s review is not held: nothing to allow");
         }
         var rounds = ChangesRounds(flight);
+        var allowedBefore = flight.ReviewRoundsAllowed;
+        // Recorded first, as the go-around reads the loop as no longer held; taken back if the go-around refuses (below).
         Record(flight.Code, f => f with { ReviewRoundsAllowed = rounds + 1 });
-        state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), $"{command.Who} allowed one more round", ReviewLoopKind);
         var findings = flight.Review!.Report ?? "";
         if (person && state.Legs(flight.Code).OrderBy(l => l.Order).LastOrDefault() is { } last)
         {
             var why = string.Join(' ', command.Args ?? []).Trim();
             var brief = $"the review asked for changes: {findings}" + (why.Length > 0 ? $"\n\nThe person allowed this round: {why}" : "");
-            return await GoAroundAsync(command with { Verb = Verbs.GoAround, Target = Verbs.LegTarget(flight.Code, last.Name), Args = [brief] }, cancellationToken) is { } waits
-                ? $"one more round allowed; {waits}"
-                : null;
+            string? waits;
+            try
+            {
+                waits = await GoAroundAsync(command with { Verb = Verbs.GoAround, Target = Verbs.LegTarget(flight.Code, last.Name), Args = [brief] }, cancellationToken);
+            }
+            catch (FlightException)
+            {
+                // A refused go-around allows no round (pilot #1434: LAL12's was refused by GitHub after the round was recorded and the loop card
+                // closed, and it sat with no card and no worker): the loop stays held, its card open, so the round can be allowed again.
+                Record(flight.Code, f => f with { ReviewRoundsAllowed = allowedBefore });
+                throw;
+            }
+            state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), $"{command.Who} allowed one more round", ReviewLoopKind);
+            return waits is not null ? $"one more round allowed; {waits}" : null;
         }
+        state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), $"{command.Who} allowed one more round", ReviewLoopKind);
         RaiseReviewChanges(FlightOf(command.Target), findings);
         return null;
     }
