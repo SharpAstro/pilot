@@ -163,7 +163,7 @@ public sealed class FlightPriorityPickerTests
     {
         var line = Line(Flight(IssuePriority.Medium));
         using var page = Open(line);
-        page.View.OpenMenu(line, 0, new PointerPress(100f, 100f));
+        page.View.OpenMenu(line, 0, new PointerPress(100f, 100f, MouseButton.Right, InputModifier.None, 1));
         var labels = page.View.MenuItems.Select(i => i.Label).ToList();
         labels.ShouldNotContain(l => l.StartsWith("Priority: ", StringComparison.Ordinal));
         labels.ShouldContain("Priority Urgent");
