@@ -11,6 +11,13 @@ internal static class TestEnvironment
     [ModuleInitializer]
     internal static void ClearClaudeCode() => Environment.SetEnvironmentVariable("CLAUDECODE", null);
 
+    /// <summary>
+    /// The tests' stores write without waiting for the disk (<see cref="FileJournal.DiskFlush"/>): a stalled runner disk took 16.8 s of
+    /// FileJournalTests' compaction test, which runs in about 1 s (pilot #1566). No test cuts the power, the one case the wait is for.
+    /// </summary>
+    [ModuleInitializer]
+    internal static void NoDiskFlush() => FileJournal.DiskFlush = false;
+
     // The tests that start real processes (#933, leg 1: report only): each start's test and kind, written at the run's end.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, System.Collections.Concurrent.ConcurrentDictionary<string, int>> _starts = new();
 

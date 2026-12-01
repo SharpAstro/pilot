@@ -1628,9 +1628,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 // It ended before the cancel reached the dispatcher: nothing is left to stop.
                 break;
             case Withdrawn withdrawn when _running.TryGetValue(withdrawn.Id, out var process):
-                // It started before the cancel reached the dispatcher: stop it as any running job.
+                // It started before the cancel reached the dispatcher: stop it as any running job, its watch woken to see it go.
                 _cancelled[withdrawn.Id] = withdrawn.Who;
                 Kill(withdrawn.Id, process);
+                Nudge(withdrawn.Id);
                 break;
             case Withdrawn withdrawn when state.Jobs().FirstOrDefault(j => j.Id == withdrawn.Id) is { State: JobState.Queued }:
                 // Its hand-over is still behind this in the channel: cancel it when it comes.
@@ -2789,6 +2790,18 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             // Its process has gone and its ended row is being put: as on a job that has ended.
             return $"job {id} is not running";
         }
+        // The row first, then the process: a start puts the process in _running before it puts the Running row, so a row read Running
+        // finds its process unless it has ended since, and one read Queued is withdrawn through the dispatcher, which stops it if it has
+        // started since. The other order lost a cancel that met the start between its looks: no process yet, then a Running row, and
+        // "not running" while the job ran on (pilot #1433: ReviewerJobAdoptionTests cancelled j2 as j1's end started it).
+        var row = state.Jobs().FirstOrDefault(j => j.Id == id);
+        CancelLooked?.Invoke(id);
+        if (row is { State: JobState.Queued })
+        {
+            // The dispatcher owns the queue: it takes the job out, or stops it if it has started since.
+            _signals.Writer.TryWrite(new Withdrawn(id, who));
+            return null;
+        }
         if (_running.TryGetValue(id, out var process))
         {
             _cancelled[id] = who;
@@ -2805,14 +2818,11 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             Nudge(id);
             return null;
         }
-        if (state.Jobs().FirstOrDefault(j => j.Id == id) is { State: JobState.Queued })
-        {
-            // The dispatcher owns the queue: it takes the job out, or stops it if it has started since.
-            _signals.Writer.TryWrite(new Withdrawn(id, who));
-            return null;
-        }
-        return state.Jobs().Any(j => j.Id == id) ? $"job {id} is not running" : $"There is no job {id}";
+        return row is not null ? $"job {id} is not running" : $"There is no job {id}";
     }
+
+    /// <summary>Called by a cancel between its read of the job's row and its look for the job's process: a test's seam for the race of pilot #1433.</summary>
+    internal Action<string>? CancelLooked { get; set; }
 
     /// <summary>Wakes every watch to look again now: a test moved its clock, and a real clock would have woken them at their next look.</summary>
     internal void NudgeWatches()
