@@ -91,7 +91,12 @@ public sealed class LeftStoppedResumeTests : IDisposable
         var dropped = new List<string>();
         tracker.DropJobs = (owners, why) => dropped.Add(why);
         _dropped = dropped;
-        // A row only exists once it has been listed live (a restarted node restores it from its journal), so it is seen live first.
+        // A row only exists once it has been listed live (a restarted node restores it from its journal), so it is seen live first,
+        // with a transcript on disk as the tracker reads one.
+        if (!File.Exists(_profile.TranscriptPath(AgentRows.SessionB)))
+        {
+            _profile.Append(_profile.TranscriptPath(AgentRows.SessionB), Lines.Assistant("m1", input: 1));
+        }
         _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "pil5-worker", "working", pid: 4343, status: "busy", cwd: Cwd));
         await tracker.PollAsync(Ct);
         _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "pil5-worker", "stopped", cwd: Cwd));
