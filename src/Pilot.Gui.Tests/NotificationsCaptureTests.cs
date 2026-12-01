@@ -97,7 +97,7 @@ public sealed class NotificationsCaptureTests
         Enumerable.Range(0, height).Select(y => chrome.NotificationsLayer.HitTest(width - 1f, y)).Any(h => h is NotificationHit { Part: NotificationPart.Bell }).ShouldBeFalse();
 
         var page = chrome.PageBounds!.Value;
-        (page.X + page.Width).ShouldBe(width - (shot == Shot.Docked ? NotificationsHost.Style.BarWidth * dpi : 0f), 1.5f, "no column is reserved at the right edge but the docked bar's own");
+        (page.X + page.Width).ShouldBe(width - (shot == Shot.Docked && chrome.Notifications.DockedNow ? NotificationsHost.Style.BarWidth * dpi : 0f), 1.5f, "no column is reserved at the right edge but the docked bar's own (a window too narrow for it draws it over the page)");
         chrome.ShowsCards.ShouldBe(shot is Shot.Over or Shot.Docked);
 
         if (shot is Shot.Neutral or Shot.New or Shot.Ringing)
