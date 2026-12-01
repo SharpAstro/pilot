@@ -87,6 +87,34 @@ public sealed class ClaudeProfile(string root)
         }
     }
 
+    /// <summary>The tempo Claude Code writes for a background job in its turn (beside <c>idle</c> and <c>blocked</c>, a question or permission).</summary>
+    public const string ActiveTempo = "active";
+
+    /// <summary>
+    /// The tempo Claude Code keeps in the background job's record (<c>jobs/&lt;short id&gt;/state.json</c>): <see cref="ActiveTempo"/> while
+    /// it takes a turn, <c>idle</c> between turns, <c>blocked</c> on a question. Null when there is no record or it cannot be read.
+    /// </summary>
+    public string? JobTempo(string sessionId)
+    {
+        var job = sessionId.Length > 8 ? sessionId[..8] : sessionId;
+        if (!IsSafeId(job))
+        {
+            return null;
+        }
+        try
+        {
+            using var stream = new FileStream(Path.Combine(Root, "jobs", job, "state.json"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var doc = JsonDocument.Parse(stream);
+            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("tempo", out var tempo) && tempo.ValueKind == JsonValueKind.String
+                ? tempo.GetString()
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// Whether the respawn flags Claude Code keeps for the session carry the name (<c>-n</c>) and model (<c>--model</c>) that
     /// <paramref name="arguments"/>, the options the node started it with, gave. Flags on file are not always the start's: a
