@@ -240,7 +240,7 @@ public sealed class FlightMapStateTests
     [Theory]
     [InlineData("BTW", "between legs")]
     [InlineData("FAL", "leg failed: node-merge-queue-leg2")]
-    [InlineData("CHG", "making review changes")]
+    [InlineData("CHG", "fixing")]
     [InlineData("HLD", "on hold by seb: wait")]
     public void AFlightWithNoPlaneToSayWhereItIsSaysSoInWords(string code, string words)
     {
