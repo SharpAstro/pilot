@@ -142,6 +142,42 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         young.ShouldBeGreaterThan(0);
     }
 
+    /// <summary>
+    /// A repo GitHub says has issues disabled is not asked again for a day: such repos failed every sweep, 48 reads and error lines a day
+    /// each on DE1 (2026-11-30). Another failure is asked again next sweep, as before.
+    /// </summary>
+    [Fact]
+    public async Task ARepoWithIssuesDisabledIsNotAskedAgainForADay()
+    {
+        FlightOn(900, "SWP1");
+        _github.OpenIssuesFail = "gh could not list the issues: the 'SharpAstro/tianwen' repository has disabled issues";
+        var sweep = Sweep();
+        await sweep.SweepAsync(Ct);
+        var asked = _github.IssuesCalls;
+        asked.ShouldBeGreaterThan(0);
+
+        await sweep.SweepAsync(Ct);
+        _github.IssuesCalls.ShouldBe(asked, "not asked again within the day");
+
+        _time.Advance(sweep.IssuesOffFor + TimeSpan.FromMinutes(1));
+        await sweep.SweepAsync(Ct);
+        _github.IssuesCalls.ShouldBeGreaterThan(asked, "asked again once the day is over");
+
+        // Still disabled then, so it is off for another day: the sweeps after the re-ask do not ask again.
+        var reAsked = _github.IssuesCalls;
+        await sweep.SweepAsync(Ct);
+        await sweep.SweepAsync(Ct);
+        _github.IssuesCalls.ShouldBe(reAsked, "off for another day once asked again and still disabled");
+
+        // Another failure, on a sweep that has not met it, is asked every sweep.
+        var fresh = Sweep();
+        _github.OpenIssuesFail = "offline";
+        var before = _github.IssuesCalls;
+        await fresh.SweepAsync(Ct);
+        await fresh.SweepAsync(Ct);
+        _github.IssuesCalls.ShouldBe(before + 2, "another failure is asked again every sweep");
+    }
+
     [Fact]
     public async Task ARepoGitHubCannotBeReadKeepsItsLastCountAndTheSweepGoesOn()
     {
@@ -154,6 +190,30 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         await Sweep().SweepAsync(Ct);
 
         _state.FollowUps().ShouldNotBeNull().Repos.ShouldHaveSingleItem().Open.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ARepoThatTurnedItsIssuesOffDropsItsRowAndSettlesItsRings()
+    {
+        FollowUp(TimeSpan.FromHours(23));
+        FlightOn(900, "SWP1");
+        var sweep = Sweep();
+        await sweep.SweepAsync(Ct);
+        _time.Advance(TimeSpan.FromHours(2));
+        await sweep.SweepAsync(Ct);
+        _state.Cards(openOnly: true).Where(c => c.Kind == FollowUpSweep.RingKind).ShouldHaveSingleItem();
+
+        _github.OpenIssuesFail = "the 'SharpAstro/tianwen' repository has disabled issues";
+        _github.MilestoneIssuesOf.Clear();
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await sweep.SweepAsync(Ct);
+        var asked = _github.IssuesCalls;
+
+        await sweep.SweepAsync(Ct);
+
+        _github.IssuesCalls.ShouldBe(asked, "the repo was left unread");
+        _state.FollowUps().ShouldNotBeNull().Repos.ShouldBeEmpty();
+        _state.Cards(openOnly: true).Where(c => c.Kind == FollowUpSweep.RingKind).ShouldBeEmpty();
     }
 
     [Fact]
