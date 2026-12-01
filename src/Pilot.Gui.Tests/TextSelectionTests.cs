@@ -447,9 +447,12 @@ public sealed class TextSelectionTests
             {
                 var (a, b) = (line[k - 1], line[k]);
                 var gap = b.X - (a.X + a.Width);
-                if (gap > 1f)
+                // Words are regions that abut, each ending in its space: the former gap is that trailing space (or a visible gap).
+                var trailing = a.Text.EndsWith(' ');
+                if (gap > 1f || trailing)
                 {
-                    var (gx, gy) = (a.X + a.Width + gap / 2f, a.Y + a.Height / 2f);
+                    var gx = gap > 1f ? a.X + a.Width + gap / 2f : a.X + a.Width - 1.5f;
+                    var gy = a.Y + a.Height / 2f;
                     selection.Contains(gx, gy).ShouldBeTrue($"gap after '{a.Text}'");
                     IsBar(window, gx, gy).ShouldBeTrue($"painted gap after '{a.Text}'");
                     gaps++;
