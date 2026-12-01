@@ -148,7 +148,7 @@ public sealed class FleetCopy
                 json.WriteEndArray();
                 json.WriteEndObject();
             }
-            File.Move(temp, _file, overwrite: true);
+            AtomicFile.Replace(temp, _file);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

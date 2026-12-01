@@ -375,7 +375,7 @@ public sealed class RebootPrep(NodeState state, TimeProvider time, string folder
             {
                 var to = ReadPathOf(each);
                 Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-                File.Move(each, to, overwrite: true);
+                AtomicFile.Replace(each, to);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
