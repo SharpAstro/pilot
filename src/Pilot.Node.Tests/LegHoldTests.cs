@@ -37,12 +37,14 @@ public abstract class LegHoldTestsBase : IDisposable
 
     private readonly TestGit _testGit;
 
-    protected LegHoldTestsBase(bool realGit = false)
+    /// <param name="realGit">The class asks for real git.</param>
+    /// <param name="flightsGitHub">The flight commander gets the fake GitHub too (the follow-up verbs ask it); off by default, so the other classes' flights are as they were.</param>
+    protected LegHoldTestsBase(bool realGit = false, bool flightsGitHub = false)
     {
         _git = _testGit = new TestGit(_root, realGit, MakeRealRepo, withOrigin: false);
         _state = new NodeState(new InMemoryJournal(), _time);
         var git = _git;
-        _flights = new FlightCommander(_state, new Planes(git), _time);
+        _flights = new FlightCommander(_state, new Planes(git), _time, github: flightsGitHub ? _github : null);
         var options = new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1");
         _legs = new LegCommander(_state, _workers, _checks, _github, git, new Planes(git), _flights, options, _time)
         {

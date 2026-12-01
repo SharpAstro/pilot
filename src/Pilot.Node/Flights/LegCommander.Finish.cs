@@ -246,12 +246,10 @@ public sealed partial class LegCommander
                 state.RaiseCard(CardBin.Ring, "leg-failed", Verbs.LegTarget(flight.Code, leg.Name),
                     // "files this leg did not change": what was compared is the failing files and their src/<Project>/ folders, not the leg's code as a whole.
                     $"{name}: {reason}{(outside ? ", in files this leg did not change" : "")}", detail.Length > 0 ? detail : null,
-                    [
-                        // The go-around still carries the whole report to the fresh worker; the buttons carry none of its words.
-                        // No override that marks the failed leg done: that stays the CLI's, with a reason (#797, the owner: "the mark done
-                        // anyway is the worst thing").
-                        new CardChoice { Label = Verbs.FreshWorker, Verb = Verbs.GoAround, Target = Verbs.LegTarget(flight.Code, leg.Name), Args = [$"the last worker stopped: {(report.Length > 0 ? report : "no reason given")}"] },
-                    ],
+                    // The go-around still carries the whole report to the fresh worker; the buttons carry none of its words.
+                    // No override that marks the failed leg done: that stays the CLI's, with a reason (#797, the owner: "the mark done
+                    // anyway is the worst thing"). A flight with a --package follow-up is offered the hold for it first (PIL1552).
+                    FailedChoices(state, flight, leg, $"the last worker stopped: {(report.Length > 0 ? report : "no reason given")}"),
                     // The panel draws a summary up to CardsView.SummaryChars (240) only, so it says what stopped, whether the flight changed
                     // the failing files and whether main has; the buttons already say what each leads to (#844 review).
                     // The cause is what gives way when a long name or many projects would pass 240 (the notes after it are the facts to keep).

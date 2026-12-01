@@ -718,7 +718,7 @@ public sealed record CrossRepoFollowUp
 
     public required string Title { get; init; }
 
-    /// <summary>Whether this flight needs the change as a published package (<c>--package</c>); otherwise the change is read at land.</summary>
+    /// <summary>Whether the filing flight waits for the other repo's release of the change as a published package (<c>--package</c>): the follow-up's flight is then made when it is recorded and the filing flight is connected to it, as its consumer. Otherwise the follow-up's flight is made when the filing flight lands.</summary>
     public bool Package { get; init; }
 
     /// <summary>The code of the flight made for the issue; null while none is.</summary>
@@ -735,7 +735,7 @@ public sealed record CrossRepoFollowUp
 
     /// <summary>The one line status and the PR body show: the issue, its title, its flight (or that there is none yet) and whether the package is needed.</summary>
     public string Line() =>
-        $"{Repo}#{Issue}: {Title} ({(Flight is { Length: > 0 } f ? $"flight {f}{(Node is { Length: > 0 } n ? $" on {n}" : "")}" : $"no flight yet{(Problem is { Length: > 0 } p ? $"; last try: {p}" : "")}")}{(Package ? ", needed as a package" : ", read at land")})";
+        $"{Repo}#{Issue}: {Title} ({(Flight is { Length: > 0 } f ? $"flight {f}{(Node is { Length: > 0 } n ? $" on {n}" : "")}{(Problem is { Length: > 0 } fp ? $"; not connected: {fp}" : "")}" : $"no flight yet{(Problem is { Length: > 0 } p ? $"; last try: {p}" : "")}")}{(Package ? ", this flight waits for its package" : ", made at land")})";
 }
 
 /// <summary>A producer's package a connected consumer now takes: the version the node found on nuget.org when the consumer's wait was met.</summary>
