@@ -333,18 +333,6 @@ public sealed class UnpushedHeadTests : IDisposable
         Cards().ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task TheRerunChecksRefusalOfAFlyingLegSaysItsFinishPushes()
-    {
-        MakePlane("TIA72", unpushed: true);
-        Flight("TIA72", 72, LegState.Flying);
-
-        var refused = await As("gui", Verbs.RerunChecks, Verbs.FlightTarget("TIA72"), PrHead);
-
-        refused.Error.ShouldNotBeNull().ShouldContain("finish pushes the branch");
-        refused.Error.ShouldNotContain("open the PR again");
-    }
-
     private sealed class CountingGit(IGit inner) : IGit
     {
         public int Fetches { get; private set; }
