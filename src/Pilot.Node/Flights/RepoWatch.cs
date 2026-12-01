@@ -299,6 +299,8 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             if (issues is not null)
             {
                 await SweepHoldsAsync(repo, flights, issues, Ref<string[]>, cancellationToken);
+                // A flight whose issue someone else closed is held at its next step (#1442), from this same read: no list of its own.
+                await ClosedIssueHold.SweepAsync(state, github, time, repo.Path, flights, [.. issues.Select(i => i.Number)], listed?.Select(p => p.Number).ToArray(), cancellationToken);
             }
             if (Machine.Length > 0)
             {

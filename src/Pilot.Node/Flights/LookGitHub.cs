@@ -259,6 +259,7 @@ internal sealed class LookGitHub(IGitHub inner, PrPollSchedule? schedule = null)
     public Task SetIssuePriorityAsync(string repoPath, int number, IssuePriority? level, CancellationToken cancellationToken) => inner.SetIssuePriorityAsync(repoPath, number, level, cancellationToken);
     public Task<PrClosingIssues?> ClosingIssuesAsync(string repoPath, int number, CancellationToken cancellationToken) => inner.ClosingIssuesAsync(repoPath, number, cancellationToken);
     public Task<bool?> IssueClosedAsync(string repoPath, int number, CancellationToken cancellationToken) => inner.IssueClosedAsync(repoPath, number, cancellationToken);
+    public Task<IssueClosure?> IssueClosureAsync(string repoPath, int number, CancellationToken cancellationToken) => inner.IssueClosureAsync(repoPath, number, cancellationToken);
     public Task<MergedPullRequest[]?> MergedPullRequestsAsync(string repoPath, int limit, CancellationToken cancellationToken) => inner.MergedPullRequestsAsync(repoPath, limit, cancellationToken);
     public Task<WorkflowRun[]> WorkflowRunsAsync(string repoPath, string commit, CancellationToken cancellationToken) => inner.WorkflowRunsAsync(repoPath, commit, cancellationToken);
     public Task<CiRun[]> CiRunsAsync(string repoPath, string branch, CancellationToken cancellationToken) => inner.CiRunsAsync(repoPath, branch, cancellationToken);
