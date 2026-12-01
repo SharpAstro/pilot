@@ -478,6 +478,26 @@ public sealed class OverlapTests1 : OverlapTestsBase
         _legs.IsCallingAnything("TIA2").ShouldBeFalse();
     }
 
+    // PIL1558 (R2.1): a plan-flight that gets the lock while the fold has it let go (its retirement runs off the lock) is refused as busy, and
+    // starts no planner in the plane being taken down.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task APlanFlightAskedWhileTheFoldHasItsCallOutIsRefusedBusyAndStartsNoPlanner()
+    {
+        await TwoFlights();
+        (await Leg(Verbs.PlanFlight, "flight/TIA2")).Ok.ShouldBeTrue();
+        await Ask();
+        Task<CommandResult>? plan = null;
+        _workers.OnStop = _ => plan ??= Task.Run(() => Leg(Verbs.PlanFlight, "flight/TIA2"), Ct);
+
+        (await Leg(Verbs.Fold, "flight/TIA2", "TIA1")).Ok.ShouldBeTrue();
+
+        var refused = await plan.ShouldNotBeNull();
+        refused.Ok.ShouldBeFalse();
+        refused.Way.ShouldBe(RefusalWays.Busy);
+        refused.Error.ShouldNotBeNull().ShouldContain("being folded");
+    }
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task FoldRetiresTheAskingFlightLandedAndMarkedFoldedWithNoLegsAndItsPlaneGoneButItsBranchKept()

@@ -19,6 +19,7 @@ public sealed class PlanQueueStallTests
     private LegWatch _watch;
     private readonly List<CommandRequest> _ran = [];
     private string? _refuse;
+    private bool _busy;
 
     // What a plan-flight does besides answering: a gate's hold the node records, or the waiting words of a command kept behind a lock.
     private Action? _onPlan;
@@ -46,7 +47,7 @@ public sealed class PlanQueueStallTests
         {
             _onPlan?.Invoke();
         }
-        return Task.FromResult(_state.Complete(command, _refuse, waiting: _waiting));
+        return Task.FromResult(_state.Complete(command, _busy ? "PIL9 is being folded" : _refuse, way: _busy ? RefusalWays.Busy : null, waiting: _waiting));
     }
 
     private void Flight(string? queued = null, DateTimeOffset? admitted = null) => _state.PutFlight(new FlightRow
@@ -276,6 +277,27 @@ public sealed class PlanQueueStallTests
             await _watch.LookAsync(Ct);
         }
         _ran.ShouldContain(c => c.Verb == Verbs.PlanFlight);
+    }
+
+    [Fact]
+    public async Task ABusyRefusalOfThePlanFlightRaisesNoRingAndTheLadderAsksAgainOnceTheFlightIsFree()
+    {
+        Flight();
+        Planner(SessionState.Ended, Start);
+        _busy = true;
+        for (var i = 0; i < 3; i++)
+        {
+            _time.Advance(_watch.PlanGrace + _watch.IdleGrace + TimeSpan.FromMinutes(1));
+            await _watch.LookAsync(Ct);
+        }
+        _state.Cards().Where(c => c.Bin == CardBin.Ring).ShouldBeEmpty();
+        _ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBeGreaterThan(0);
+
+        _busy = false;
+        var asked = _ran.Count(c => c.Verb == Verbs.PlanFlight);
+        _time.Advance(_watch.IdleGrace + TimeSpan.FromMinutes(1));
+        await _watch.LookAsync(Ct);
+        _ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBe(asked + 1);
     }
 
     [Fact]

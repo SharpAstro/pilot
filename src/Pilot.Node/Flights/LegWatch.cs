@@ -1876,6 +1876,14 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
                     state.CloseCardsAbout(subject, current?.FoldedInto is { } into ? $"{flight.Code} folded into {into}" : current is null ? $"{flight.Code} is gone" : $"{flight.Code} has landed", PlanStalled);
                     continue;
                 }
+                // Refused only because the flight had a call out (a fold's, between its planner stop and its landing): a wait, not a stall, so
+                // no ring; the step and its pacing are kept and the next sweep asks again, or finds the flight folded and clears the ladder.
+                if (restarted.Way == RefusalWays.Busy)
+                {
+                    _planStalls[subject] = (tries, now);
+                    PlanActed(subject, $"asked for a fresh planner and was told the flight is busy: {restarted.Error ?? "no reason given"}");
+                    continue;
+                }
                 PlanActed(subject, $"asked for a fresh planner and was refused: {restarted.Error ?? "no reason given"}");
             }
             _planRung[subject] = plannerJob;
