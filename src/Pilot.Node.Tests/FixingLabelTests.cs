@@ -47,6 +47,24 @@ public sealed class FixingLabelTests
     }
 
     [Fact]
+    public void AChangesVerdictALegFinishedAfterReadsAddressedAndOneFinishedBeforeItReadsChanges()
+    {
+        // #469: tianwen #1873's fix was pushed after its leg's last go-around, no review followed, and the PR still read changes.
+        var verdict = DateTimeOffset.UnixEpoch.AddHours(1);
+        var changes = Review(ReviewState.Changes) with { FinishedAt = verdict };
+
+        PrMarks.VerdictLabel(changes, [Leg(LegState.Done, "parser") with { FinishedAt = verdict.AddMinutes(40) }]).ShouldBe(PilotMarks.Addressed);
+        PrMarks.Intended(changes, [Leg(LegState.Done, "parser") with { FinishedAt = verdict.AddMinutes(40) }]).ShouldBe(("failure", PilotMarks.Addressed));
+        // The leg that was reviewed finished before the verdict: nothing has answered it.
+        PrMarks.VerdictLabel(changes, [Leg(LegState.Done, "parser") with { FinishedAt = verdict.AddMinutes(-5) }]).ShouldBe(PilotMarks.Changes);
+        // A leg still making the changes is fixing, whatever an earlier leg did.
+        PrMarks.VerdictLabel(changes, [Leg(LegState.Done, "parser") with { FinishedAt = verdict.AddMinutes(40) }, Leg(LegState.Flying, "review-notes")]).ShouldBe(PilotMarks.Fixing);
+        // A fresh review reads, and its own verdict decides again.
+        PrMarks.VerdictLabel(Review(ReviewState.Reviewing), [Leg(LegState.Done, "parser") with { FinishedAt = verdict.AddMinutes(40) }]).ShouldBe(PilotMarks.Reviewing);
+        PilotMarks.LabelStyle(PilotMarks.Addressed).Description.ShouldContain("no review has read them yet");
+    }
+
+    [Fact]
     public void ALabelThePrsStateCallsForStillWinsAndTheStatusKeepsTheVerdict() =>
         PrMarks.Intended(Review(ReviewState.Passed, PilotMarks.Conflicts), [Leg(LegState.Planned, "review-notes")]).ShouldBe(("success", PilotMarks.Conflicts));
 
