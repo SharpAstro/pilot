@@ -1,4 +1,5 @@
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 
 namespace Pilot.Node.Sessions;
 
@@ -10,6 +11,21 @@ public static class SessionJobs
         row.SessionId.StartsWith(row.Id, StringComparison.Ordinal) || row.SessionId.Length < 8 ? row.Id : row.SessionId[..8];
 
     /// <summary>The jobs to stop for the session named <paramref name="job"/>: the current job of the row with that id first (when it differs), then <paramref name="job"/> itself, distinct.</summary>
+    public static async Task StopQuietlyAsync(IWorkerLauncher workers, IEnumerable<SessionRow> rows, string job, string reason, string by, CancellationToken cancellationToken)
+    {
+        foreach (var stop in ToStop(rows, job))
+        {
+            try
+            {
+                await workers.StopAsync(stop, reason, by, cancellationToken);
+            }
+            catch (Exception ex) when (ex is Flights.FlightException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // Gone already or never there: the next job is stopped all the same.
+            }
+        }
+    }
+
     public static IReadOnlyList<string> ToStop(IEnumerable<SessionRow> rows, string job)
     {
         var jobs = new List<string>(2);
