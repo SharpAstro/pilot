@@ -1856,6 +1856,18 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
                     state.RaiseCard(CardBin.Handled, PlanStalled, subject, $"{flight.Code}'s planner started afresh", why);
                     continue;
                 }
+                // The sweep's snapshot may be old: the flight folded or landed since (PIL1558, CON114), and that is why the command was refused.
+                var now2 = state.Flights().FirstOrDefault(f => string.Equals(f.Code, flight.Code, StringComparison.OrdinalIgnoreCase));
+                if (now2 is not { State: FlightState.Flying, FoldedInto: null })
+                {
+                    _planStalls.Remove(subject);
+                    _planActs.Remove(subject);
+                    _planRung.Remove(subject);
+                    _noFirstTurn.Remove(subject);
+                    unplanned.Remove(subject);
+                    state.CloseCardsAbout(subject, now2?.FoldedInto is { } into ? $"{flight.Code} folded into {into}" : $"{flight.Code} has landed", PlanStalled);
+                    continue;
+                }
                 PlanActed(subject, $"asked for a fresh planner and was refused: {restarted.Error ?? "no reason given"}");
             }
             _planRung[subject] = plannerJob;

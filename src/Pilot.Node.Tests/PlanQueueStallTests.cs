@@ -222,6 +222,35 @@ public sealed class PlanQueueStallTests
         AnyPlanStall().ShouldAllBe(c => !(c.Detail ?? "").Contains("told or replaced"));
     }
 
+    // PIL1558 (CON114): the flight folded or landed between the sweep's snapshot and its plan-flight, which was refused for that.
+    private async Task LandedInsideThePlanFlightRaisesNothing(Func<FlightRow, FlightRow> landing)
+    {
+        Flight();
+        Planner(SessionState.Ended, Start);
+        _refuse = "PIL9 has landed";
+        _onPlan = () => _state.UpdateFlight("PIL9", landing);
+        _time.Advance(TimeSpan.FromMinutes(11));
+        await _watch.LookAsync(Ct);
+
+        _state.Cards().Where(c => c.Bin == CardBin.Ring).ShouldBeEmpty();
+        Open().Where(c => c.Kind == LegWatch.PlanStalled).ShouldBeEmpty();
+        _ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBe(1);
+
+        _time.Advance(_watch.IdleGrace + TimeSpan.FromMinutes(1));
+        await _watch.LookAsync(Ct);
+        _state.Cards().Where(c => c.Bin == CardBin.Ring).ShouldBeEmpty();
+        Open().Where(c => c.Kind == LegWatch.PlanStalled).ShouldBeEmpty();
+        _ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBe(1);
+    }
+
+    [Fact]
+    public Task AFlightFoldedInsideThePlanFlightRaisesNoPlanStalledRing() =>
+        LandedInsideThePlanFlightRaisesNothing(f => f with { State = FlightState.Landed, FoldedInto = "PIL8" });
+
+    [Fact]
+    public Task AFlightLandedWithoutAFoldInsideThePlanFlightRaisesNoPlanStalledRing() =>
+        LandedInsideThePlanFlightRaisesNothing(f => f with { State = FlightState.Landed });
+
     [Fact]
     public async Task AGateHeldPlannerStartRaisesNoCardNoPlanFlightAndNoFreshStartWhileHeldThenTheClockStartsAtTheRelease()
     {
