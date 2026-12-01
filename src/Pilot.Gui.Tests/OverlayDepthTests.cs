@@ -154,7 +154,8 @@ public sealed class OverlayDepthTests
         var tried = new List<string>();
         foreach (var page in new[] { PilotPage.Jobs, PilotPage.Home })
         {
-            using var rig = new Rig(page, BarStates.Collapsed, CardsScreen.From([Card("c1")]));
+            // The toast stands at the window's foot, so a short window lifts it over the lists' rows.
+            using var rig = new Rig(page, BarStates.Collapsed, CardsScreen.From([Card("c1")]), height: 360);
             PilotWidgetBase<RgbaImage> view = page == PilotPage.Jobs ? rig.Chrome.Jobs : rig.Chrome.Home;
             var at = rig.FindCoveredPageText(view);
             if (at is null)
