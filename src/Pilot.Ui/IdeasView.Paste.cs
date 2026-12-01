@@ -10,10 +10,13 @@ internal sealed partial class IdeasView<TSurface>
     // The box an image goes to: the open Edit's, else the note box; none on a page that cannot send.
     private TextEditorState? PasteTarget => Send is null || Upload is null ? null : _open is { Mode: Mode.Edit } ? EditInput : NoteInput;
 
-    /// <summary>Ctrl+V in <paramref name="editor"/>: an image on the clipboard is uploaded and its marker put at the caret. False when it holds none, and the paste is the text's.</summary>
+    /// <summary>
+    /// Ctrl+V in <paramref name="editor"/>: an image on the clipboard is uploaded and its marker put at the caret. False when it holds none,
+    /// or holds text beside it (#1363), and the paste is the text's.
+    /// </summary>
     internal bool PasteImage(TextEditorState editor)
     {
-        if (Upload is null || GetClipboardImage?.Invoke() is not { } image)
+        if (Upload is null || GetClipboardText?.Invoke() is { Length: > 0 } || GetClipboardImage?.Invoke() is not { } image)
         {
             return false;
         }

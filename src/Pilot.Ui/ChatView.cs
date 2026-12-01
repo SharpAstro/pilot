@@ -540,6 +540,12 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
     public Func<(byte[] Bytes, string Ext)?>? GetClipboardImage { get; set; }
 
     /// <summary>
+    /// The text on the system clipboard, or null: when it holds text, Ctrl+V pastes the text even with a picture beside it (#1363: Word,
+    /// Outlook, Excel and Teams put a bitmap beside the text they copy, and the box took the bitmap and pasted no text).
+    /// </summary>
+    public Func<string?>? GetClipboardText { get; set; }
+
+    /// <summary>
     /// Says a message with the picture that was pasted before it (null with none): null when the node took it, else what it said in refusing it. Set where a message
     /// can carry a picture (a design's chat); the picture is taken at Enter, so a later paste goes with the next message.
     /// </summary>
@@ -556,10 +562,11 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
     /// <summary>The picture waiting to go with the next message, or null.</summary>
     internal ChatPicture? PendingPicture => Volatile.Read(ref _picture);
 
-    // Ctrl+V in the box: a picture on the clipboard waits for the next message and the box keeps its text. False when there is none.
+    // Ctrl+V in the box: a picture on the clipboard waits for the next message and the box keeps its text. False when there is none, or
+    // when the clipboard holds text beside it: the text is what was copied, and its paste goes on (#1363).
     private bool PastePicture()
     {
-        if (GetClipboardImage is null || ResolvePictureTarget().Send is null || GetClipboardImage() is not { } image)
+        if (GetClipboardImage is null || ResolvePictureTarget().Send is null || GetClipboardText?.Invoke() is { Length: > 0 } || GetClipboardImage() is not { } image)
         {
             return false;
         }

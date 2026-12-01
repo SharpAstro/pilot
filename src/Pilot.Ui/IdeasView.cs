@@ -138,6 +138,12 @@ internal sealed partial class IdeasView<TSurface>(Renderer<TSurface> renderer) :
     /// <summary>The image on the clipboard as PNG (or whatever it is) bytes and its extension, or null when it holds none; null leaves Ctrl+V to text.</summary>
     public Func<(byte[] Bytes, string Ext)?>? GetClipboardImage { get; set; }
 
+    /// <summary>
+    /// The text on the clipboard, or null: when it holds text, Ctrl+V pastes the text even with a picture beside it (#1363: Word, Outlook,
+    /// Excel and Teams put a bitmap beside the text they copy, and the box took the bitmap). Null where the host has no clipboard text.
+    /// </summary>
+    public Func<string?>? GetClipboardText { get; set; }
+
     /// <summary>Keeps an image on the node: the id it is served and referred to by, or the reason it was refused. Null leaves images out of the boxes.</summary>
     public Func<byte[], string, CancellationToken, Task<(string? Id, string? Error)>>? Upload { get; set; }
 
