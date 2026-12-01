@@ -94,6 +94,9 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
             // One rule for what holds the repo (#1521): a session whose step is over holds nothing. The start-window guard: a start out is read
             // from allStarts, listed or not, because LegCommander.Launching keeps it (Slots.Begin ... Slots.End) until its callback has recorded
             // the step (PutLeg Flying, PutFlight Review Reviewing) under the same lock, so a session listed before the callback still holds.
+            // allStarts is wider than the start window: every recorded Flying leg with a worker and every Reviewing review holds too, listed or not,
+            // so a crashed worker's Flying leg or a dead reviewer's Reviewing row holds the repo until the node clears it (that is the Done-when:
+            // a Flying leg holds), where a listed but finished row holds nothing.
             var phase = AdmissionPhases.Of(f, live.Where(s => string.Equals(s.Flight, f.Code, StringComparison.OrdinalIgnoreCase)), state.Legs(f.Code),
                 allStarts.Where(s => string.Equals(s.Flight, f.Code, StringComparison.OrdinalIgnoreCase)).Select(s => s.Role), string.Equals(f.Code, asking, StringComparison.OrdinalIgnoreCase));
             var waits = f.Connections.Select(c => new FlightWait(machine, c, WaitKind.Connection))

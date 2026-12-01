@@ -291,4 +291,71 @@ public sealed class LegAdmissionTests : LegCommanderTestsBase
         NoRings();
     }
 
+    [Fact]
+    public async Task AGoAroundOfAFailedLegWaitsBehindAnOlderFlightQueuedForTheRepoWhileItsOldWorkerIsStillListed()
+    {
+        // DE1 node.log 07:39:23: PIL1514's go-around of its failed leg was admitted the same way, with the failed leg's worker still listed.
+        Settings(cap: 0, oneFlightPerRepo: true);
+        await Flight(1, "one");
+        await Flight(2, "two");
+        (await Leg(Verbs.StartLeg, Verbs.LegTarget("TIA2", "two"))).Ok.ShouldBeTrue();
+        (await Leg(Verbs.StartLeg, Verbs.LegTarget("TIA1", "one"))).Ok.ShouldBeTrue();
+        Leg1("TIA1", "one").Queued.ShouldNotBeNull().ShouldContain("TIA2 holds it");
+
+        _state.PutLeg(Leg1("TIA2", "two") with { State = LegState.Failed, FinishedAt = DateTimeOffset.UtcNow });
+        ListIdle("du1-tia2-two", "TIA2", SessionRole.Worker, "two");
+        (await Leg(Verbs.GoAround, Verbs.LegTarget("TIA2", "two"), "the check failed")).Ok.ShouldBeTrue();
+
+        // Nothing was done to the leg: no worker started, the count not taken, the wait on the flight.
+        _workers.Started.ShouldHaveSingleItem().Name.ShouldBe("du1-tia2-two");
+        Leg1("TIA2", "two").State.ShouldBe(LegState.Failed);
+        Leg1("TIA2", "two").GoArounds.ShouldBe(0);
+        _state.Flights().Single(f => f.Code == "TIA2").Queued.ShouldNotBeNull().ShouldContain("TIA1");
+
+        await _legs.AdvanceAllAsync(Ct);
+
+        _workers.Started.Select(w => w.Name).ShouldContain("du1-tia1-one");
+        Leg1("TIA2", "two").State.ShouldBe(LegState.Failed);
+        NoRings();
+
+        // TIA1's leg done: the go-around goes by itself on the next sweep.
+        _state.PutLeg(Leg1("TIA1", "one") with { State = LegState.Done, FinishedAt = DateTimeOffset.UtcNow });
+        await _legs.AdvanceAllAsync(Ct);
+
+        Leg1("TIA2", "two").State.ShouldBe(LegState.Flying);
+        Leg1("TIA2", "two").GoArounds.ShouldBe(1);
+        _state.Flights().Single(f => f.Code == "TIA2").Queued.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task AFlightWhoseOnlyStepLeftIsItsReviewGoesBeforeAnOlderFlightsGoAround()
+    {
+        // TIA1 is older and its failed leg goes around; TIA2 is younger with its legs done, its PR open and its review queued.
+        Settings(cap: 0, oneFlightPerRepo: true);
+        await Flight(1, "one");
+        await Flight(2, "two");
+        _state.PutLeg(Leg1("TIA1", "one") with { State = LegState.Failed, FinishedAt = DateTimeOffset.UtcNow });
+        _state.PutLeg(Leg1("TIA2", "two") with { State = LegState.Done, FinishedAt = DateTimeOffset.UtcNow });
+        _state.UpdateFlight("TIA2", f => f with { PullRequest = 7, Queued = "waiting for the repo tianwen", QueuedSince = DateTimeOffset.UtcNow });
+
+        (await Leg(Verbs.GoAround, Verbs.LegTarget("TIA1", "one"), "the check failed")).Ok.ShouldBeTrue();
+
+        _workers.Started.ShouldBeEmpty();
+        _state.Flights().Single(f => f.Code == "TIA1").Queued.ShouldNotBeNull().ShouldContain("TIA2 goes first (only its review is left)");
+        Leg1("TIA1", "one").GoArounds.ShouldBe(0);
+        NoRings();
+    }
+
+    [Fact]
+    public async Task SayingPlannedRecordsWhenSoALaterPlannerIsToldFromThePlanThatWasSaid()
+    {
+        Settings(cap: 0, oneFlightPerRepo: true);
+        await Flight(1, "one");
+        _state.Flights().Single().PlanSaidAt.ShouldBeNull();
+
+        (await Leg(Verbs.Planned, "flight/TIA1", "one leg")).Ok.ShouldBeTrue();
+
+        _state.Flights().Single().PlanSaidAt.ShouldNotBeNull();
+    }
+
 }

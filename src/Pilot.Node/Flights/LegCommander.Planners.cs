@@ -200,6 +200,8 @@ public sealed partial class LegCommander
         {
             state.PutFlight(flight with { PlannedLegs = legs.Count });
         }
+        // The plan is said now: a planner started after this is a fresh one that is still planning (AdmissionPhases).
+        Record(flight.Code, f => f with { PlanSaidAt = time.GetUtcNow() });
         state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), "planned again", PlannedKind);
         // A held flight's card offers nothing to press (the node refuses a start), so it is no card for the person yet: it is Handled
         // until the hold lifts, and then comes to them with its Start (NodeState.RefreshPlannedCard). PIL797's "5 legs planned" sat in

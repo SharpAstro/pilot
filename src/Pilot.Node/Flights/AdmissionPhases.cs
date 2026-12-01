@@ -50,7 +50,9 @@ public static class AdmissionPhases
         // A session's own Leg text does not name a leg row (a validator's is '<leg>-validator', a ticker's '<leg>-ticker'), so the step a
         // session belongs to is read off the flight: its legs, its plan and its review.
         var anyFlying = legs is null || legs.Any(l => l.State == LegState.Flying);
-        var planning = legs is null || flight.PlannedLegs is null;
+        // A planner is still planning until its plan is said: no plan yet, or one said before this planner started (a design replan, an overlap
+        // answer and plan-flight on a flight with legs start a planner while PlannedLegs is still set from the first plan).
+        bool Planning(SessionRow planner) => legs is null || flight.PlannedLegs is null || flight.PlanSaidAt is { } said && planner.StartedAt > said;
         var reviewing = legs is null || flight.Review is { State: ReviewState.Reviewing };
         // A start out holds whatever the rows say: the window between the session being listed and its callback recording the step
         // (LegCommander.Launching keeps the start out until the step is recorded, under the same lock).
@@ -62,7 +64,7 @@ public static class AdmissionPhases
         {
             SessionRole.Reviewer => false,
             SessionRole.Worker => anyFlying,
-            SessionRole.Planner => planning,
+            SessionRole.Planner => Planning(s),
             _ => true, // a fixer works on the PR
         });
         return holds ? AdmissionPhase.Flying : wants ? AdmissionPhase.Ready : AdmissionPhase.Held;

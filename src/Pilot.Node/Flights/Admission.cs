@@ -199,7 +199,8 @@ public static class Admission
 
     /// <summary>
     /// The flights of <paramref name="codes"/> (on <paramref name="node"/>) in the order admission would let them go: the ones the
-    /// most others wait for first, then the older, then by code. What a sweep takes its queued starts in.
+    /// most others wait for first, then those whose only step left is their review (<see cref="FleetFlight.ReviewNext"/>, #1521), then the
+    /// older, then by code. What a sweep takes its queued starts in.
     /// </summary>
     public static IReadOnlyList<string> Order(AdmissionInput input, string node, IEnumerable<string> codes)
     {

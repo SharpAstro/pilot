@@ -72,6 +72,35 @@ public sealed class AdmissionPhaseTests
         AdmissionPhases.Of(Flight(plannedLegs: null), [Session(SessionRole.Planner, "de1-pil1-plan")], [], NoStarts, asking: false).ShouldBe(AdmissionPhase.Flying);
 
     [Fact]
+    public void AFreshPlannerOfAFlightThatAlreadyHasAPlanStillHoldsTheRepo()
+    {
+        // A design replan, an overlap answer or plan-flight on a flight with legs starts a planner while PlannedLegs is still set from the first plan.
+        var said = DateTimeOffset.UtcNow.AddHours(-1);
+        var flight = Flight(plannedLegs: 2) with { PlanSaidAt = said };
+        var fresh = Session(SessionRole.Planner, "de1-pil1-plan") with { StartedAt = said.AddMinutes(30) };
+        AdmissionPhases.Of(flight, [fresh], [Leg(LegState.Done), Leg(LegState.Planned, "two")], NoStarts, asking: false).ShouldBe(AdmissionPhase.Flying);
+    }
+
+    [Fact]
+    public void ThePlannerThatSaidThePlanHoldsNothingOnceTheTimeIsRecorded()
+    {
+        var said = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var flight = Flight(plannedLegs: 2) with { PlanSaidAt = said };
+        var old = Session(SessionRole.Planner, "de1-pil1-plan") with { StartedAt = said.AddMinutes(-20) };
+        AdmissionPhases.Of(flight, [old], [Leg(LegState.Done), Leg(LegState.Planned, "two")], NoStarts, asking: true).ShouldBe(AdmissionPhase.Ready);
+    }
+
+    [Fact]
+    public void AFlightWhoseFreshPlannerRunsHoldsTheRepoEvenWithItsLegsDoneAndItsPrOpen()
+    {
+        // All legs done and a PR open reads ReviewNext; a planner running on it still holds, so the flight is a holder and not only a waiting review.
+        var said = DateTimeOffset.UtcNow.AddHours(-1);
+        var flight = Flight(plannedLegs: 1) with { PlanSaidAt = said, PullRequest = 7 };
+        var fresh = Session(SessionRole.Planner, "de1-pil1-plan") with { StartedAt = said.AddMinutes(30) };
+        AdmissionPhases.Of(flight, [fresh], [Leg(LegState.Done)], NoStarts, asking: false).ShouldBe(AdmissionPhase.Flying);
+    }
+
+    [Fact]
     public void AReviewerReviewingHoldsTheRepo() =>
         AdmissionPhases.Of(Flight(plannedLegs: 1, review: ReviewState.Reviewing), [Session(SessionRole.Reviewer, "de1-pil1-review")], [Leg(LegState.Done)], NoStarts, asking: false)
             .ShouldBe(AdmissionPhase.InReview);
