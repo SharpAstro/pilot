@@ -45,7 +45,13 @@ public sealed class MergeBatcher(IGit git, IGitHub github, string machine = "nod
     /// <summary>How long the batch's CI may take, once started, before the batch counts as red.</summary>
     public TimeSpan CiBudget { get; set; } = TimeSpan.FromMinutes(45);
 
-    public async Task<BatchResult> RunAsync(string repo, string repoPath, string baseBranch, IReadOnlyList<BatchEntry> entries, CancellationToken cancellationToken)
+    /// <summary>
+    /// Builds the batch of <paramref name="entries"/>, awaits its CI and lands it on green. <paramref name="recheck"/> is asked just before the
+    /// base is pushed, with the entries the batch holds (#492): a reason it gives (a member's command given up, its PR head moved during the
+    /// CI) pushes nothing, and the batch comes back green and not landed, so each entry merges on its own.
+    /// </summary>
+    public async Task<BatchResult> RunAsync(string repo, string repoPath, string baseBranch, IReadOnlyList<BatchEntry> entries, CancellationToken cancellationToken,
+        Func<IReadOnlyList<BatchEntry>, CancellationToken, Task<string?>>? recheck = null)
     {
         var branch = $"{Prefix(repo)}{Interlocked.Increment(ref _next)}";
         var folder = Path.Combine(Path.GetTempPath(), $"pilot-batch-{Guid.NewGuid():N}");
@@ -99,6 +105,12 @@ public sealed class MergeBatcher(IGit git, IGitHub github, string machine = "nod
             if (await CiAsync(repoPath, pr.Value, head, cancellationToken) is { } red)
             {
                 return new BatchResult(branch, included, leftOut, false, false, red.Why, red.NeverStarted);
+            }
+            // Its members looked at again before the base moves (#492): a push to a member's branch during the CI wait would land the flight
+            // with its PR left open on commits not merged, and a member given up meanwhile would be merged all the same.
+            if (recheck is not null && await recheck([.. entries.Where(e => included.Contains(e.Flight))], cancellationToken) is { } changed)
+            {
+                return new BatchResult(branch, included, leftOut, true, false, $"{changed}: nothing pushed, each PR is merged on its own");
             }
             // A plain push of the base to the batch head: refused unless it is a fast-forward (the base did not move meanwhile).
             var landed = (await git.RunAsync(["push", "--quiet", "origin", $"{head}:refs/heads/{baseBranch}"], folder, cancellationToken)).Ok;
