@@ -209,6 +209,35 @@ public sealed class TextSelectionHostTests
         File.ReadAllBytes(path).Take(4).ShouldBe(new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G' });
     }
 
+    /// <summary>A CPU-rendered capture of a multi-line chat selection: one band per line, none between words, for the person to look at.</summary>
+    [Fact]
+    public async Task ACaptureOfAMultiLineChatSelectionIsWrittenAsOneBandPerLine()
+    {
+        using var window = ChatWindow();
+        for (var i = 0; i < 50 && window.Chrome.Chat.Entries.Count < Feed().Length; i++)
+        {
+            await Task.Yield();
+        }
+        window.Render();
+        var regions = window.Chrome.Chat.SelectableTextRegions.ToArray();
+        var first = regions.First(r => r.Text.StartsWith("Which", StringComparison.Ordinal));
+        var last = regions.Last(r => r.Text.Trim() == "it?");
+        window.Drag(Start(first), End(last));
+        window.Chrome.Chat.PageSelection.HasSelection.ShouldBeTrue();
+
+        var folder = Path.Combine(AppContext.BaseDirectory, "captures", "text-selection");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, "chat-line-bands.png");
+        File.WriteAllBytes(path, PngWriter.Encode(window.Renderer.Surface.Pixels, 1400, 900));
+        if (Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts)
+        {
+            Directory.CreateDirectory(artifacts);
+            File.Copy(path, Path.Combine(artifacts, Path.GetFileName(path)), true);
+        }
+        System.Console.WriteLine("capture: " + path);
+        File.ReadAllBytes(path).Take(4).ShouldBe(new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G' });
+    }
+
     [Fact]
     public void APressOnAButtonInThePageOrThePanelIsTheButtonsAndSelectsNothing()
     {

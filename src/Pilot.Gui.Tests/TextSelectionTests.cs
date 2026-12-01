@@ -416,6 +416,70 @@ public sealed class TextSelectionTests
         ink.ShouldBeTrue();
     }
 
+    private static bool IsBar(Window window, float x, float y)
+    {
+        var bar = Palette.Standard.SelectionBg;
+        var pixels = window.Renderer.Surface.Pixels;
+        var i = ((int)y * (int)window.Size.Width + (int)x) * 4;
+        return pixels[i] == bar.Red && pixels[i + 1] == bar.Green && pixels[i + 2] == bar.Blue;
+    }
+
+    [Fact]
+    public void ASelectionOverSeveralLinesIsOneBandPerLineWithNoGapBetweenWordsOrLines()
+    {
+        using var window = new Window();
+        var regions = window.Regions;
+        var first = regions.First(r => r.Text.StartsWith("CI", StringComparison.Ordinal));
+        var last = regions.Last(r => r.Text.Contains("job-memory", StringComparison.Ordinal));
+        window.Drag(Start(first), End(last));
+        var selection = window.Chrome.Flights.PageSelection;
+        selection.HasSelection.ShouldBeTrue();
+
+        var covered = regions.SkipWhile(r => r != first).TakeWhile(r => r != last).Append(last).ToArray();
+        var lines = covered.GroupBy(r => MathF.Round((r.Y + r.Height / 2f) / 4f)).Select(g => g.ToArray()).ToArray();
+        lines.Length.ShouldBeGreaterThanOrEqualTo(2);
+
+        // A right-click and a painted pixel in a former gap between two words of a line are on the band.
+        var gaps = 0;
+        foreach (var line in lines)
+        {
+            for (var k = 1; k < line.Length; k++)
+            {
+                var (a, b) = (line[k - 1], line[k]);
+                var gap = b.X - (a.X + a.Width);
+                if (gap > 1f)
+                {
+                    var (gx, gy) = (a.X + a.Width + gap / 2f, a.Y + a.Height / 2f);
+                    selection.Contains(gx, gy).ShouldBeTrue($"gap after '{a.Text}'");
+                    IsBar(window, gx, gy).ShouldBeTrue($"painted gap after '{a.Text}'");
+                    gaps++;
+                }
+            }
+        }
+        gaps.ShouldBeGreaterThan(0);
+
+        // Consecutive lines meet: the leading between them is on the band, drawn as well as hit-tested.
+        var (upper, lower) = (lines[0][0], lines[1][0]);
+        var x = MathF.Max(upper.X, lower.X) + 1f;
+        for (var y = upper.Y + upper.Height / 2f; y < lower.Y + lower.Height / 2f; y += 1f)
+        {
+            selection.Contains(x, y).ShouldBeTrue($"y={y}");
+        }
+        for (var y = (int)MathF.Ceiling(upper.Y + upper.Height); y < (int)lower.Y; y++)
+        {
+            IsBar(window, x, y).ShouldBeTrue($"seam row y={y}");
+        }
+
+        // The last line stops at its last glyph, not the margin.
+        var lastLine = lines[^1];
+        var tail = lastLine[^1];
+        var edge = tail.X + tail.Width;
+        var mid = tail.Y + tail.Height / 2f;
+        selection.Contains(edge - 1f, mid).ShouldBeTrue();
+        selection.Contains(edge + 8f, mid).ShouldBeFalse();
+        IsBar(window, edge + 8f, mid).ShouldBeFalse();
+    }
+
     [Fact]
     public void ASelectionFollowsItsTextWhenThePageIsScrolled()
     {
