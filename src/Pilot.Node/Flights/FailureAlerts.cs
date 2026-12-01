@@ -693,7 +693,7 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
                 json.WriteEndArray();
                 json.WriteEndObject();
             }
-            File.Move(temp, file, overwrite: true);
+            AtomicFile.Replace(temp, file);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
