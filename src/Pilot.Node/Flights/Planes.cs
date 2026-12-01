@@ -278,7 +278,7 @@ public sealed record Plane(string RepoPath, string Branch, string Worktree, stri
 /// on one branch and land as one PR, with no merge-order race between a flight's PRs (v1's DIR.Lib #115 and #117,
 /// tianwen #1613 and #1617).
 /// </summary>
-public sealed class Planes(IGit git, RemovalQueue? queue = null)
+public sealed partial class Planes(IGit git, RemovalQueue? queue = null)
 {
     /// <summary>Where what a plane's git could not do is said (the node's log); nowhere until the node wires it.</summary>
     public TextWriter Error { get; set; } = TextWriter.Null;
