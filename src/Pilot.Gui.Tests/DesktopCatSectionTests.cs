@@ -57,12 +57,13 @@ public sealed class DesktopCatSectionTests : IDisposable
         return source;
     }
 
-    private static async Task<PilotChrome<RgbaImage>> LoadedAsync(RgbaImageRenderer renderer, BuddySettingsSource source, int width, int height)
+    private static async Task<PilotChrome<RgbaImage>> LoadedAsync(RgbaImageRenderer renderer, BuddySettingsSource source, int width, int height, BuddyHotkeyStatus? hotkey = null)
     {
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath, Clock = () => Now };
         chrome.Settings.Load = _ => Task.FromResult(Sample);
         chrome.Settings.LoadGrants = _ => Task.FromResult<GrantInfo[]>([]);
         chrome.Settings.Buddy = source;
+        chrome.Settings.LoadHotkeyStatus = () => hotkey;
         chrome.Show(PilotPage.Settings);
         chrome.Render(new SessionsScreen([], "test", Live.At), new RectF32(0, 0, width, height));
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
@@ -247,6 +248,58 @@ public sealed class DesktopCatSectionTests : IDisposable
         Texts(chrome, renderer).ShouldNotContain("Desktop cat");
     }
 
+    // A long hint is words so it can end in an ellipsis: its whole text is the words joined.
+    private static string Joined(PilotChrome<RgbaImage> chrome, RgbaImageRenderer renderer) => System.Text.RegularExpressions.Regex.Replace(string.Join(' ', Texts(chrome, renderer)), @"\s+", " ");
+
+    private static async Task WaitForTextAsync(PilotChrome<RgbaImage> chrome, RgbaImageRenderer renderer, string text)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        deadline.CancelAfter(Deadline);
+        while (!Joined(chrome, renderer).Contains(text, StringComparison.Ordinal))
+        {
+            await Task.Delay(10, deadline.Token);
+        }
+    }
+
+    [Fact]
+    public async Task TheWakeHotkeyRowShowsTheChosenKeyAndChoosingAnotherWritesTheFile()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 1400);
+        var source = Source();
+        var chrome = await LoadedAsync(renderer, source, 1280, 1400);
+        Texts(chrome, renderer).ShouldContain("Wake hotkey");
+        Texts(chrome, renderer).ShouldContain("Win+'");
+        Joined(chrome, renderer).ShouldContain("Win+' wakes it and opens its chat");
+
+        Click(chrome, "settings:buddy-hotkey:1");
+        BuddySettings.Load(FilePath).Hotkey.ShouldBe(1);
+        Joined(chrome, renderer).ShouldContain("Win+Shift+' wakes it");
+
+        Click(chrome, "settings:buddy-hotkey:2");
+        BuddySettings.Load(FilePath).Hotkey.ShouldBe(2);
+        Joined(chrome, renderer).ShouldContain("hotkey is off");
+    }
+
+    [Fact]
+    public async Task ATakenKeyIsSaidOnTheRowAndARegisteredOneIsNot()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 1400);
+        var taken = await LoadedAsync(renderer, Source(), 1280, 1400, new BuddyHotkeyStatus { State = BuddyHotkeyStatus.Taken, Key = "Win+'" });
+        await WaitForTextAsync(taken, renderer, "taken by another program");
+
+        using var renderer2 = new RgbaImageRenderer(1280, 1400);
+        var ok = await LoadedAsync(renderer2, Source(), 1280, 1400, new BuddyHotkeyStatus { State = BuddyHotkeyStatus.Registered, Key = "Win+'" });
+        Render(ok, 1280, 1400);
+        await Task.Delay(100, Ct);
+        Joined(ok, renderer2).ShouldNotContain("taken by another program");
+
+        // A report about another key than the chosen one is stale and not shown.
+        using var renderer3 = new RgbaImageRenderer(1280, 1400);
+        var stale = await LoadedAsync(renderer3, Source(new BuddySettings { Hotkey = 1 }), 1280, 1400, new BuddyHotkeyStatus { State = BuddyHotkeyStatus.Taken, Key = "Win+'" });
+        await Task.Delay(100, Ct);
+        Joined(stale, renderer3).ShouldNotContain("taken by another program");
+    }
+
     [Theory]
     [InlineData(755, false)]
     [InlineData(755, true)]
@@ -260,7 +313,8 @@ public sealed class DesktopCatSectionTests : IDisposable
         }
         using var renderer = new RgbaImageRenderer((uint)width, 900);
         var source = Source(new BuddySettings { WakeMerged = false, ClickThrough = true, Corner = 1 }.WithSnooze(2, Now, TimeZoneInfo.Utc));
-        var chrome = await LoadedAsync(renderer, source, width, 900);
+        var chrome = await LoadedAsync(renderer, source, width, 900, new BuddyHotkeyStatus { State = BuddyHotkeyStatus.Taken, Key = "Win+'" });
+        await WaitForTextAsync(chrome, renderer, "taken by another program");
         chrome.Night.On = night;
         // The query keeps the section's rows alone (every key holds "buddy"), so the capture is the section.
         chrome.Settings.Search.Text = "buddy";

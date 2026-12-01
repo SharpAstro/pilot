@@ -195,10 +195,10 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             var reading = _readingChecks = new CancellationTokenSource();
             _ = LoopAsync(token => ReadChecksAsync(refresh: false, waited: Checks is null, token), ChecksEvery, reading, () => _readingChecks = null);
         }
-        if (_readingCat is null && CatDesk is { } desk && Buddy is not null)
+        if (_readingCat is null && Buddy is not null)
         {
             var reading = _readingCat = new CancellationTokenSource();
-            _ = LoopAsync(token => ReadCatAsync(desk, token), CatEvery, reading, () => _readingCat = null);
+            _ = LoopAsync(token => ReadCatAsync(CatDesk, token), CatEvery, reading, () => _readingCat = null);
         }
         if (_readingRepos is null && LoadRepos is { } loadRepos)
         {
@@ -581,8 +581,23 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private int _catRunning = -1;
     private CancellationTokenSource? _readingCat;
 
-    private async Task ReadCatAsync(ICatDesk desk, CancellationToken cancellationToken)
+    /// <summary>Reads how the cat's wake hotkey stands (the file the cat writes beside its settings); null reads the real file. Read on the cat probe's cadence, never per frame.</summary>
+    public Func<BuddyHotkeyStatus?>? LoadHotkeyStatus { get; set; }
+
+    private BuddyHotkeyStatus? _hotkeyStatus;
+
+    private async Task ReadCatAsync(ICatDesk? desk, CancellationToken cancellationToken)
     {
+        var load = LoadHotkeyStatus ?? (() => BuddyHotkeyStatus.Load());
+        var status = await Task.Run(() => load(), cancellationToken).ConfigureAwait(false);
+        if (!Equals(Interlocked.Exchange(ref _hotkeyStatus, status), status))
+        {
+            Changed?.Invoke();
+        }
+        if (desk is null)
+        {
+            return;
+        }
         int now;
         try
         {
@@ -668,6 +683,21 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             [Layout.Builder.Text(value is null ? "see Desktop toasts" : $"Desktop toasts: {value}", 13f, Bright).Selectable().WAuto()]);
     }
 
+    // What the wake hotkey row says under its control: the cat's own report when it is about the chosen key and is not good news, else what the key does.
+    private string HotkeyHint(BuddySettings cat)
+    {
+        var status = Volatile.Read(ref _hotkeyStatus);
+        if (status?.State == BuddyHotkeyStatus.Unsupported)
+        {
+            return "the wake hotkey is Windows only; here the cat wakes by a click";
+        }
+        if (status?.State == BuddyHotkeyStatus.Taken && status.Key == cat.HotkeyLabel)
+        {
+            return $"{cat.HotkeyLabel} is taken by another program; the cat wakes by a click instead";
+        }
+        return "a global key that wakes the cat and opens its chat, even while it is click-through";
+    }
+
     // One row of the Desktop cat section: the title and its control on one line, the one-line description under it.
     private static Layout.Node CatRow(string title, string hint, IEnumerable<Layout.Node> controls) =>
         Layout.Builder.VStack(
@@ -721,8 +751,13 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         add(Part.Row, CatRow("In remote sessions", "show the cat inside a remote desktop session; off, it stays hidden there and the node's toasts carry on",
                 [CatSwitch("buddy-remote", cat.ShowsInRemoteSessions, (s, v) => s with { ShowInRemoteSessions = v })]),
             ["In remote sessions", "show the cat inside a remote desktop session; off, it stays hidden there and the node's toasts carry on", "buddy-remote"]);
-        add(Part.Row, CatRow("Click-through", "clicks pass through to the window below while the cat sleeps", [CatSwitch("buddy-click-through", cat.ClicksPassThrough, (s, v) => s with { ClickThrough = v })]),
-            ["Click-through", "clicks pass through to the window below while the cat sleeps", "buddy-click-through"]);
+        var clickHint = cat.ClickThroughHint;
+        add(Part.Row, CatRow("Click-through", clickHint, [CatSwitch("buddy-click-through", cat.ClicksPassThrough, (s, v) => s with { ClickThrough = v })]),
+            ["Click-through", clickHint, "buddy-click-through"]);
+        var hotkeyHint = HotkeyHint(cat);
+        add(Part.Row, CatRow("Wake hotkey", hotkeyHint,
+                CatSegments("buddy-hotkey", BuddySettings.HotkeyChoices, cat.HotkeyIndex, i => source.Update(s => s with { Hotkey = i }))),
+            ["Wake hotkey", hotkeyHint, "buddy-hotkey", "keyboard shortcut"]);
         add(Part.Row, CatRow("Snooze for", "nothing wakes the cat until the snooze ends",
                 CatSegments("buddy-snooze", BuddySettings.SnoozeChoices, cat.SnoozeIndex, i => source.Update(s => s.WithSnooze(i, source.Time.GetUtcNow(), source.Zone)))),
             ["Snooze for", "nothing wakes the cat until the snooze ends", "buddy-snooze"]);
