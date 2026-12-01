@@ -224,38 +224,44 @@ public sealed class PlanQueueStallTests
     }
 
     // PIL1558 (CON114): the flight folded or landed between the sweep's snapshot and its plan-flight, which was refused for that.
-    private async Task LandedInsideThePlanFlightRaisesNothing(Func<FlightRow, FlightRow> landing)
+    private async Task LandedInsideThePlanFlightRaisesNothing(Func<FlightRow, FlightRow> landing, string closedAs)
     {
         Flight();
         Planner(SessionState.Ended, Start);
         _refuse = "PIL9 has landed";
         _onPlan = () => _state.UpdateFlight("PIL9", landing);
+        // A PlanStalled card is open before the plan-flight, so the close has something to close and its words are asserted.
+        _state.RaiseCard(CardBin.Ring, LegWatch.PlanStalled, Verbs.FlightTarget("PIL9"), "PIL9 has no legs and its planning stalled", "earlier ring");
+        Open().Where(c => c.Kind == LegWatch.PlanStalled).ShouldHaveSingleItem();
         _time.Advance(TimeSpan.FromMinutes(11));
         await _watch.LookAsync(Ct);
 
-        _state.Cards().Where(c => c.Bin == CardBin.Ring).ShouldBeEmpty();
+        Open().Where(c => c.Bin == CardBin.Ring).ShouldBeEmpty();
         Open().Where(c => c.Kind == LegWatch.PlanStalled).ShouldBeEmpty();
         _ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBe(1);
+        var closed = AnyPlanStall().ShouldHaveSingleItem();
+        closed.State.ShouldBe(CardState.Closed);
+        closed.Outcome.ShouldBe(closedAs);
 
         _time.Advance(_watch.IdleGrace + TimeSpan.FromMinutes(1));
         await _watch.LookAsync(Ct);
-        _state.Cards().Where(c => c.Bin == CardBin.Ring).ShouldBeEmpty();
+        Open().Where(c => c.Bin == CardBin.Ring).ShouldBeEmpty();
         Open().Where(c => c.Kind == LegWatch.PlanStalled).ShouldBeEmpty();
         _ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBe(1);
     }
 
     [Fact]
     public Task AFlightFoldedInsideThePlanFlightRaisesNoPlanStalledRing() =>
-        LandedInsideThePlanFlightRaisesNothing(f => f with { State = FlightState.Landed, FoldedInto = "PIL8" });
+        LandedInsideThePlanFlightRaisesNothing(f => f with { State = FlightState.Landed, FoldedInto = "PIL8" }, "PIL9 folded into PIL8");
 
     [Fact]
     public Task AFlightLandedWithoutAFoldInsideThePlanFlightRaisesNoPlanStalledRing() =>
-        LandedInsideThePlanFlightRaisesNothing(f => f with { State = FlightState.Landed });
+        LandedInsideThePlanFlightRaisesNothing(f => f with { State = FlightState.Landed }, "PIL9 has landed");
 
     // R3.2: a flight put on hold between the snapshot and the plan-flight is cleared too, and its card is closed as held, not as landed.
     [Fact]
     public Task AFlightHeldInsideThePlanFlightRaisesNoPlanStalledRing() =>
-        LandedInsideThePlanFlightRaisesNothing(f => f with { State = FlightState.Held });
+        LandedInsideThePlanFlightRaisesNothing(f => f with { State = FlightState.Held }, "PIL9 is held");
 
     [Fact]
     public async Task AFlightWithALiveCallOutIsLeftAloneByTheLadderUntilTheCallEnds()
