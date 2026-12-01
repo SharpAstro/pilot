@@ -132,6 +132,23 @@ public sealed partial class FlightCommander
         return row.PullRequest is not null && github is not null && await MergedOnGitHubAsync(flight, row, cancellationToken);
     }
 
+    /// <summary>Flight <paramref name="code"/> as the peer named <paramref name="node"/> lists it, whatever repo it is of, and why that peer could not be read.</summary>
+    private async Task<(List<PeerFound> Found, List<string> Why)> FindOnNodeAsync(string node, string code, CancellationToken cancellationToken)
+    {
+        var found = new List<PeerFound>();
+        var why = new List<string>();
+        var peers = Fleet?.Peers() ?? [];
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(PeerBudget);
+        var reads = await Task.WhenAll(peers.Select(p => ReadAllFlightsAsync(p, budget.Token, cancellationToken)));
+        foreach (var read in reads.Where(r => string.Equals(r.Node, node, StringComparison.OrdinalIgnoreCase)))
+        {
+            found.AddRange((read.Flights ?? []).Where(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase)).Select(f => new PeerFound(read.Node!, f)));
+        }
+        why.AddRange(reads.Where(r => r.Why is not null && (r.Node is null || string.Equals(r.Node, node, StringComparison.OrdinalIgnoreCase))).Select(r => r.Why!));
+        return (found, why);
+    }
+
     private async Task<PeerRead> ReadPeerFlightsAsync(IFleetPeer peer, string? gitHub, CancellationToken budget, CancellationToken caller)
     {
         if (!peer.HasGrant)
@@ -175,6 +192,13 @@ public sealed partial class FlightCommander
     private async Task<string?> ConnectPeerAsync(FlightRow flight, string code, string? knownNode, CancellationToken cancellationToken)
     {
         var (found, why) = await OffLockAsync(() => FindOnPeersAsync(flight.RepoPath, code, cancellationToken));
+        if (found.Count == 0 && knownNode is not null)
+        {
+            // A flight of another repo (a follow-up's) is never in the same-repo lookup: the node that holds it is asked for all its flights.
+            var (named, namedWhy) = await OffLockAsync(() => FindOnNodeAsync(knownNode, code, cancellationToken));
+            found.AddRange(named);
+            why.AddRange(namedWhy);
+        }
         flight = Find(Verbs.FlightTarget(flight.Code));
         PeerConnection wait;
         if (found.FirstOrDefault() is { } peer)

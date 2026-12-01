@@ -204,6 +204,8 @@ public static partial class Briefs
     internal static string UnrelatedFailureRule(string run) =>
         "When your check or the PR's CI fails on a test your flight does not touch (a test class and files your diff leaves alone, and the test fails on main too), it is not this flight's to fix:\n" +
         "file it as a new issue with `gh issue create`, with the failing log and the test's name, and link it from your report. Do not fix it here, and do not add a leg to the flight for it.\n" +
+        // No double hyphen in this rule (CiLoopBriefTests holds it to prose without one), so the package flag is named in words.
+        "A check failing on a bug in a dependency is not this case: it is recorded with `follow-up <owner/name>` and the package switch, then `leg finish failed`, not with `gh issue create`.\n" +
         $"The issue flies on its own, or the correlated-failure path (PIL716) takes it. Say in your report that the failure is not this flight's, with the issue's number; if it blocks your leg's check, `{run} leg finish failed` with that said, not a new leg.";
 
     /// <summary>PIL795: the planner's rule on growth. A flight's legs grow by one past its plan; the second extra leg rings the owner (<c>LegCommander.PlannedLegCap</c>).</summary>
@@ -223,8 +225,14 @@ public static partial class Briefs
 
     /// <summary>The line workers and reviewers are told about work that belongs to another repo (PIL1340): recorded through pilot, never a bare issue.</summary>
     internal static string OtherRepoRule(string run) =>
-        $"Work that belongs to another repo is recorded with `{run} follow-up <owner/name> --title \"<title>\" --body \"<text>\" [--package]` (--package when this flight needs it as a published package), never with plain `gh issue create`: " +
-        "the node then makes a flight for it when this flight lands. A finding in this flight's own repo is fixed in the flight, not filed.";
+        $"Work that belongs to another repo is recorded with `{run} follow-up <owner/name> --title \"<title>\" --body \"<text>\" [--package]`, never with plain `gh issue create`. " +
+        "With --package, for a change this flight needs as a published package before it can land, the node makes that repo's flight at once and holds this flight until its package is out; this flight's next leg bumps the pin. " +
+        "Without it the follow-up's flight is made when this flight lands. Use --package only when this flight cannot land without it. A finding in this flight's own repo is fixed in the flight, not filed.";
+
+    /// <summary>PIL1552: the worker's way through a leg that cannot pass until another repo changes and releases.</summary>
+    internal static string DependencyBlockRule(string run) =>
+        $"When your leg's check cannot pass until another repo changes and releases (a bug or a gap you traced to a dependency), record `{run} follow-up <owner/name> --package --title \"<title>\" --body \"<text>\"` with your diagnosis (file, line, what fails), " +
+        $"then `{run} leg finish failed` naming the issue it opened; do not work round the dependency's bug in this repo.";
 
     /// <summary>The line the worker is told: run the check and the classes touched, never the whole suite, which CI runs on the PR.</summary>
     internal const string WorkerScopeRule =

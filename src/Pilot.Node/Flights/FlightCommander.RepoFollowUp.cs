@@ -48,7 +48,10 @@ public sealed partial class FlightCommander
         var already = flight.RepoFollowUps.FirstOrDefault(f => string.Equals(f.Repo, repo, StringComparison.OrdinalIgnoreCase) && string.Equals(f.Title, title, StringComparison.Ordinal));
         if (already is not null)
         {
-            return $"{flight.Code} already recorded {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} for this: nothing filed";
+            var earlier = $"{flight.Code} already recorded {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} for this: nothing filed";
+            return package && !already.Package
+                ? $"{earlier}; {Verbs.PackageFlag} was not taken, as that record is not a package follow-up: the earlier record stays as it is (its flight is made when {flight.Code} lands), so name {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} in your report instead of filing it again"
+                : earlier;
         }
 
         var org = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(flight.RepoPath)) ?? "";
@@ -67,7 +70,28 @@ public sealed partial class FlightCommander
         var row = new CrossRepoFollowUp { Repo = repo, Issue = issue.Number, Title = title, Package = package, At = time.GetUtcNow() };
         var recorded = state.UpdateFlight(flight.Code, f => f with { RepoFollowUps = [.. f.RepoFollowUps, row] }) ?? flight with { RepoFollowUps = [.. flight.RepoFollowUps, row] };
         await RefreshFollowUpsInPrAsync(recorded, cancellationToken);
-        return $"{flight.Code} recorded {repo}#{issue.Number.ToString(CultureInfo.InvariantCulture)}";
+        var said = $"{flight.Code} recorded {repo}#{issue.Number.ToString(CultureInfo.InvariantCulture)}";
+        if (!package)
+        {
+            return said;
+        }
+        // Needed as a package (PIL1552): its flight is made now and this flight waits for it. A failure is on the row and stderr, never a refusal.
+        try
+        {
+            await EnsureFollowUpFlightsLockedAsync(recorded, cancellationToken);
+        }
+        catch (Exception ex) when (ex is FlightException or IOException or InvalidOperationException or HttpRequestException)
+        {
+            await Error.WriteLineAsync($"follow-up: {flight.Code}'s {repo}#{issue.Number.ToString(CultureInfo.InvariantCulture)} has no flight yet: {ex.Message}");
+        }
+        // A leg-failed card already open for this flight gets the hold for it added (PIL1552).
+        LegCommander.OfferHoldOnOpenFailedCards(state, Find(command.Target));
+        var now = Find(command.Target).RepoFollowUps.FirstOrDefault(f => Same(f, row));
+        return now is { Flight: { } madeButNot, Problem.Length: > 0 }
+            ? $"{said}; flight {madeButNot} on {now.Node} was made for it but {flight.Code} is not connected to it ({now.Problem}), the next sweep tries again"
+            : now?.Flight is { } made
+            ? $"{said}; flight {made} on {now.Node} was made for it and {flight.Code} waits for it"
+            : $"{said}; its flight is not made yet ({now?.Problem ?? "not tried"}), the next sweep tries again";
     }
 
     /// <summary>The flight's own repo as <c>owner/name</c> from its origin; null where it has none or it is not on GitHub.</summary>
