@@ -280,6 +280,9 @@ public sealed record Plane(string RepoPath, string Branch, string Worktree, stri
 /// </summary>
 public sealed class Planes(IGit git, RemovalQueue? queue = null)
 {
+    /// <summary>Where what a plane's git could not do is said (the node's log); nowhere until the node wires it.</summary>
+    public TextWriter Error { get; set; } = TextWriter.Null;
+
     /// <summary>The folders waiting for a start to remove them; null where a test or a host keeps none.</summary>
     public RemovalQueue? Queue => queue;
 
@@ -329,7 +332,13 @@ public sealed class Planes(IGit git, RemovalQueue? queue = null)
             var current = await git.RunAsync(["symbolic-ref", "--short", "HEAD"], repoPath, cancellationToken);
             return current.Ok && current.Output.Trim().Length > 0 ? current.Output.Trim() : "HEAD";
         }
-        await git.RunAsync(["fetch", "--quiet", "origin"], repoPath, cancellationToken);
+        // Said, never dropped (#892): a failed fetch leaves the origin refs of the last fetch that went through, so the plane may be cut from
+        // a base that is behind (TIA1993's plane was 167 commits behind origin/main).
+        var fetch = await git.RunAsync(["fetch", "--quiet", "origin"], repoPath, cancellationToken);
+        if (!fetch.Ok)
+        {
+            await Error.WriteLineAsync($"planes: git fetch origin failed in {repoPath} ({fetch.Why}); the base is read from the last fetch that went through, which may be behind");
+        }
         if (await OriginHeadAsync() is { } head)
         {
             return head;
