@@ -155,10 +155,10 @@ public sealed class SummaryTests
         records.ShouldContain("read head 9b8a7c6d");
         records.ShouldContain("solver: done");
         records.ShouldContain("SolverTests.Solves_Guide_Frame passed, 41 of 41.");
-        records.ShouldContain("guide: flying, 1 go-around, worker se1-tia1611-guide");
-        records.ShouldContain("Checklist, 1 of 2 ticked");
-        records.ShouldContain("[x] Wire the solver in");
-        records.ShouldContain("[ ] Add GuiderTests");
+        records.ShouldContain("guide: flying, 1 go-around, worker se1-tia1611-guide, 1 of 2 steps ticked.");
+        // #1412: a leg is one line in the fleet's records, its checklist a count; one flight's records keep the items.
+        records.ShouldNotContain("Wire the solver in");
+        records.ShouldContain("Review verdict: Read every leg's Done-when; all hold.");
         records.ShouldContain("atlas: planned");
         records.ShouldContain("TIA1611c1 (ring, pr-ready): TIA1611's PR #63 is ready to merge");
         // The flight's guide leg is still flying, so its Merge is refused by the node and the card says so; the summary reads the card's status.
@@ -175,6 +175,59 @@ public sealed class SummaryTests
         // A card about no flight is not left out of what needs the person.
         records.ShouldContain("Open cards about no flight in play:");
         records.ShouldContain("The store could not write its snapshot");
+    }
+
+    /// <summary>
+    /// #1412: the summary follower's asks were 78% of what DE1's watchtower read (114 asks of up to 37k characters in 11 h), most of each one
+    /// review reports, leg goals and checklists, and card details a 160-word summary never needs. The fleet's records keep, per flight, its state,
+    /// PR and review verdict, one line a leg and its open cards' titles; one flight's records still hold the rest.
+    /// </summary>
+    [Fact]
+    public void TheFleetRecordsHoldNoReviewReportNoChecklistNoGoalAndNoCardDetail()
+    {
+        Fill();
+        const string report = "## Verdict: changes\n\n### Blocking\n- The fetch is dropped.\n\n## Earlier points\n| Point | Answer |\n|---|---|\n| R1.1 | addressed |";
+        _state.UpdateFlight("TIA1611", f => f with { Review = f.Review! with { Report = report + new string('x', 1400) } });
+        _state.RaiseCard(CardBin.ForYou, "review-notes", "flight/TIA1611", "TIA1611's review left notes", "The whole of the notes, " + new string('y', 600));
+
+        var fleet = SummaryRecords.Fleet(_state, Start).ShouldNotBeNull();
+        var one = SummaryRecords.Flight(_state, "TIA1611", Start).ShouldNotBeNull();
+
+        fleet.ShouldContain("Review verdict: Verdict: changes");
+        fleet.ShouldNotContain("Earlier points");
+        fleet.ShouldNotContain("Goal: Feed solved frames");
+        fleet.ShouldNotContain("Done when:");
+        fleet.ShouldContain("TIA1611's review left notes");
+        fleet.ShouldNotContain("The whole of the notes");
+        // Every leg is one line.
+        fleet.Split('\n').Count(l => l.Contains("guide", StringComparison.Ordinal) && l.TrimStart().StartsWith("2.", StringComparison.Ordinal)).ShouldBe(1);
+        fleet.Split('\n').ShouldNotContain(l => l.TrimStart().StartsWith("Goal:", StringComparison.Ordinal) || l.TrimStart().StartsWith("[", StringComparison.Ordinal));
+
+        one.ShouldContain("Review report: ## Verdict: changes");
+        one.ShouldContain("Goal: Feed solved frames to the guider");
+        one.ShouldContain("[x] Wire the solver in");
+        one.ShouldContain("The whole of the notes");
+        fleet.Length.ShouldBeLessThan(one.Length);
+    }
+
+    [Fact]
+    public void APrReviewInTheFleetRecordsIsItsVerdictLineAndItsFindingsPlaces()
+    {
+        _state.PutPrReview(new PrReviewRow
+        {
+            Repo = "SharpAstro/tianwen", Number = 2051, Url = "https://github.com/SharpAstro/tianwen/pull/2051", Base = "main", Head = "4f2c9a01aa",
+            ClonePath = "/r/tianwen", Worktree = "/r/tianwen/.pilot/pr-2051", State = PrReviewState.Reviewed, Verdict = "changes", StartedAt = Start,
+            Reviewer = "se1-pr-tianwen-2051", Report = "The guide loop drops a frame.\nLong body " + new string('z', 1400),
+            Findings = [new PrFinding { Path = "Guider.cs", Line = 40, Body = "drops a frame" }, new PrFinding { Path = "Guider.cs", Line = 90, Body = "never disposes" }],
+        });
+
+        var fleet = SummaryRecords.Fleet(_state, Start).ShouldNotBeNull();
+
+        fleet.ShouldContain("SharpAstro/tianwen#2051");
+        fleet.ShouldContain("Verdict: The guide loop drops a frame.");
+        fleet.ShouldContain("2 findings: Guider.cs:40, Guider.cs:90.");
+        fleet.ShouldNotContain("Long body");
+        fleet.ShouldNotContain("never disposes");
     }
 
     [Fact]
