@@ -108,7 +108,7 @@ internal sealed class PrMarks(NodeState state, IGitHub github, NodeOptions optio
         }
 
         var review = Of(code)?.Review ?? started;
-        var (statusState, label) = Intended(review);
+        var (statusState, label) = Intended(review, state.Legs(code));
         // A comment posted only now is what the status links to: it is set again with the link, whatever state it stands at.
         var linked = started.ReviewUrl is null && review.ReviewUrl is not null;
         if (head is not null && (review.StatusState != statusState || linked))
@@ -240,18 +240,35 @@ internal sealed class PrMarks(NodeState state, IGitHub github, NodeOptions optio
         }
     }
 
-    /// <summary>The status state and the label a review stands at: its verdict's, or the one its PR's state calls for in place of it.</summary>
-    internal static (string State, string Label) Intended(ReviewRow review)
+    /// <summary>
+    /// The status state and the label a review stands at, with <paramref name="legs"/> the flight's legs: its verdict's (<see cref="VerdictLabel"/>),
+    /// or the one its PR's state calls for in place of it.
+    /// </summary>
+    internal static (string State, string Label) Intended(ReviewRow review, IEnumerable<LegRow> legs)
     {
-        var (status, label) = review.State switch
+        var status = review.State switch
         {
-            ReviewState.Passed => ("success", PilotMarks.Passed),
-            ReviewState.Changes => ("failure", PilotMarks.Changes),
-            _ => ("pending", PilotMarks.Reviewing),
+            ReviewState.Passed => "success",
+            ReviewState.Changes => "failure",
+            _ => "pending",
         };
         // The verdict stays in the status; the label says what the PR is doing now.
-        return (status, review.LabelOverride ?? label);
+        return (status, review.LabelOverride ?? VerdictLabel(review, legs));
     }
+
+    /// <summary>
+    /// The one rule for the label a flight's review calls for, wherever it is set (the review's own marks, a recheck, the correction of a label
+    /// changed by hand): reviewing while it reads; once its verdict is in, <see cref="PilotMarks.Fixing"/> while a leg of the flight is planned or
+    /// flying (a review-notes leg after a pass with notes, a leg sent round with the findings), as the PR changes again before it merges (#1436:
+    /// #1430 read passed while its review-notes leg made the fixes); else the verdict's, passed or changes.
+    /// </summary>
+    internal static string VerdictLabel(ReviewRow review, IEnumerable<LegRow> legs) => review.State switch
+    {
+        ReviewState.Passed or ReviewState.Changes when legs.Any(l => l.State is LegState.Planned or LegState.Flying) => PilotMarks.Fixing,
+        ReviewState.Passed => PilotMarks.Passed,
+        ReviewState.Changes => PilotMarks.Changes,
+        _ => PilotMarks.Reviewing,
+    };
 
     internal static string Description(ReviewRow review, string head)
     {
