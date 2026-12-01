@@ -152,6 +152,18 @@ public sealed class BuddyPeekLinkTests
     ];
 
     [Fact]
+    public void TheWheelOverThePeekCardScrollsNothingAndRepaintsNothing()
+    {
+        var rig = new Rig();
+        var peek = rig.OpenPeek();
+        var layout = rig.Desk.Geometry!.Layout;
+        var version = rig.Desk.Version;
+        rig.Desk.Wheel(2, layout.CardX + 20, layout.CardY + 20);
+        rig.Desk.Version.ShouldBe(version);
+        rig.Desk.Geometry!.Layout.Card.ShouldBeSameAs(peek);
+    }
+
+    [Fact]
     public void EveryPeekRowCarriesTheLinkOfItsAskingCardElseItsFlightLegOrSession()
     {
         var rig = new Rig(false, "SE1", Four());

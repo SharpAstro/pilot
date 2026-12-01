@@ -47,6 +47,12 @@ public enum CardItemKind
     /// <summary>The outline and left bar of the row under the pointer, in the accent (3:1 on the panel); the row keeps the panel's fill, so its text keeps its contrast.</summary>
     RowHover,
 
+    /// <summary>The thin track of a scroll indicator.</summary>
+    ScrollTrack,
+
+    /// <summary>The thumb of a scroll indicator: its size and place say how much there is and where the window is.</summary>
+    ScrollThumb,
+
     /// <summary>The raised box that carries a cut row's whole text while the pointer is on it; it covers no hit.</summary>
     TipBox,
 }
@@ -266,6 +272,12 @@ public abstract class BuddyCard
             case CardItemKind.RowHover:
                 pen.Box(x, y, w, h, palette.PanelBg, 6, palette.Accent, 1.5f);
                 pen.Box(x + 1, y + 3, 3, h - 6, palette.Accent);
+                break;
+            case CardItemKind.ScrollTrack:
+                pen.Box(x, y, w, h, palette.CardBorder, w / 2);
+                break;
+            case CardItemKind.ScrollThumb:
+                pen.Box(x, y, w, h, palette.MutedText, w / 2);
                 break;
             case CardItemKind.TipBox:
                 pen.Box(x, y, w, h, palette.ButtonBg, 6, palette.CardBorder, 1f);

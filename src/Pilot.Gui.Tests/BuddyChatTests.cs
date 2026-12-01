@@ -1,5 +1,7 @@
+using DIR.Lib;
 using Pilot.Buddy;
 using Pilot.Contracts;
+using Pilot.Ui;
 using Shouldly;
 using Xunit;
 
@@ -109,7 +111,7 @@ public sealed class BuddyChatTests
     }
 
     [Fact]
-    public async Task ALongAnswerIsCutAndSaysMoreInTheGuiWithALinkThatHandsOffToIt()
+    public async Task ALongAnswerIsKeptWholeAndSaysMoreInTheGuiWithALinkThatHandsOffToIt()
     {
         var node = new FakeNode();
         var gui = new FakeGui();
@@ -119,10 +121,8 @@ public sealed class BuddyChatTests
         node.Page = new ChatPage { Entries = [Said(1, TranscriptKind.Assistant, string.Join(' ', Enumerable.Repeat("word", 400)))], Total = 2 };
         await fresh.RefreshAsync(CancellationToken.None);
 
-        var (text, more) = fresh.ShownAnswer;
-        more.ShouldBeTrue();
-        text!.Length.ShouldBeLessThanOrEqualTo(BuddyChat.AnswerLimit + 1);
-        text.ShouldEndWith(TextWrap.Ellipsis);
+        fresh.Answer!.Split(' ').Length.ShouldBe(400, "the answer is not cut: the card scrolls it");
+        fresh.Question.ShouldBe("go");
 
         fresh.OpenInGui().ShouldBeTrue();
         gui.Opened.ShouldBe([string.Empty]);
@@ -213,5 +213,174 @@ public sealed class BuddyChatTests
 
         chat.Refused.ShouldBe("refused: maintenance");
         chat.Input.ShouldBe("hi");
+    }
+
+    // ---- the answer's scroll area (#1483, part 3): a desk on a fake node and window, drawn on the CPU, no process and no wall clock.
+    private sealed class FakeWindow : IBuddyWindow
+    {
+        public void MoveBy(int dx, int dy)
+        {
+        }
+
+        public void Dropped()
+        {
+        }
+    }
+
+    private sealed class ScrollRig
+    {
+        public ScrollRig(int lines)
+        {
+            Node = new FakeNode();
+            Chat = new BuddyChat(Node, new FakeGui(), () => null);
+            var clock = TimeProvider.System;
+            Model = new BuddyModel(clock);
+            var feed = new BuddyFeed(Model, clock, () => new BuddySettings());
+            Desk = new BuddyDesk(Model, feed, Chat, new FakeGui(), new FakeWindow(), () => new BuddySettings(), _ => { }, clock, TimeZoneInfo.Utc, new object(), () => { });
+            Chat.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Say(lines);
+            Draw();
+            var at = Desk.Geometry!.Layout;
+            Desk.ButtonDown(1, at.CatX + 100, at.CatY + 80);
+            Desk.ButtonUp(1, at.CatX + 100, at.CatY + 80);
+            Chat.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Draw();
+        }
+
+        public FakeNode Node { get; }
+
+        public BuddyChat Chat { get; }
+
+        public BuddyModel Model { get; }
+
+        public BuddyDesk Desk { get; }
+
+        public ChatCard Card => Desk.Geometry!.Layout.Card.ShouldBeOfType<ChatCard>();
+
+        // The answer is `lines` paragraphs, "line 1" to "line N", so each is one line of the card.
+        public void Say(int lines)
+        {
+            Node.Page = new ChatPage { Entries = [Said(0, TranscriptKind.User, "how many lines?"), Said(1, TranscriptKind.Assistant, string.Join("\n\n", Enumerable.Range(1, lines).Select(i => "line " + i)))], Total = 2 };
+            Chat.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
+        }
+
+        public void Draw()
+        {
+            using var renderer = new RgbaImageRenderer(480, 1000);
+            var layout = BuddyScene.Draw(renderer, SessionsCapture.FontPath, BuddyPalette.For(false), BuddyScene.ViewOf(Model), 1f, false, 0, Desk.CardFactory<RgbaImage>());
+            Desk.Geometry = new BuddyGeometry(layout);
+        }
+
+        // Turns the wheel with the pointer over the middle of the answer area (or off it), then draws again.
+        public void Wheel(float dy, bool overAnswer = true)
+        {
+            var layout = Desk.Geometry!.Layout;
+            var area = Card.AnswerArea!.Value;
+            var (x, y) = overAnswer ? (layout.CardX + (area.X + 10) * layout.Scale, layout.CardY + (area.Y + 10) * layout.Scale) : (layout.CatX + 5, layout.CatY + 5);
+            Desk.Wheel(dy, x, y);
+            Draw();
+        }
+
+        public string[] Shown() => [.. Card.Lines.Where(l => l.Text.StartsWith("line ", StringComparison.Ordinal)).Select(l => l.Text)];
+    }
+
+    [Fact]
+    public void AFortyLineAnswerShowsItsBottomLinesInAScrollAreaOfAFixedHeightWithAnIndicator()
+    {
+        var rig = new ScrollRig(40);
+        var shown = rig.Shown();
+        shown.ShouldContain("line 40");
+        shown.ShouldNotContain("line 1");
+        shown.Length.ShouldBeLessThan(40);
+        rig.Card.AnswerArea!.Value.H.ShouldBe(ChatCard.AnswerMaxHeight);
+        rig.Card.TopRow.ShouldBe(rig.Card.FollowTop);
+        rig.Card.Items.ShouldContain(i => i.Kind == CardItemKind.ScrollTrack);
+        rig.Card.Items.ShouldContain(i => i.Kind == CardItemKind.ScrollThumb);
+        rig.Card.Lines.ShouldContain(l => l.Text == BuddyChat.MoreInTheGui);
+        rig.Card.Lines.ShouldContain(l => l.Text == "how many lines?", "the question is the header over the answer");
+    }
+
+    [Fact]
+    public void TheWheelUpShowsEarlierLinesAndClampsAtTheTop()
+    {
+        var rig = new ScrollRig(40);
+        var before = rig.Card.TopRow;
+        rig.Wheel(1);
+        rig.Card.TopRow.ShouldBe(before - BuddyDesk.WheelLines);
+        rig.Shown().ShouldNotContain("line 40");
+        for (var i = 0; i < 40; i++)
+        {
+            rig.Wheel(1);
+        }
+        rig.Card.TopRow.ShouldBe(0);
+        rig.Shown().ShouldContain("line 1");
+        var version = rig.Desk.Version;
+        rig.Wheel(1);
+        rig.Desk.Version.ShouldBe(version, "a wheel at the top changes nothing, so nothing repaints");
+    }
+
+    [Fact]
+    public void TheWheelDownClampsAtTheBottomAndFollowsTheStreamAgain()
+    {
+        var rig = new ScrollRig(40);
+        rig.Wheel(5);
+        rig.Card.TopRow.ShouldBeLessThan(rig.Card.FollowTop);
+        rig.Wheel(-100);
+        rig.Card.TopRow.ShouldBe(rig.Card.FollowTop);
+        rig.Say(45);
+        rig.Draw();
+        rig.Shown().ShouldContain("line 45", "pinned to the bottom again, the newest text stays in view");
+    }
+
+    [Fact]
+    public void NewTextWhileScrolledUpLeavesTheLinesOnScreenWhereTheyAre()
+    {
+        var rig = new ScrollRig(40);
+        rig.Wheel(3);
+        var shown = rig.Shown();
+        shown.ShouldNotContain("line 40");
+        rig.Say(50);
+        rig.Draw();
+        rig.Shown().ShouldBe(shown);
+
+        var following = new ScrollRig(40);
+        following.Say(50);
+        following.Draw();
+        following.Shown().ShouldContain("line 50");
+    }
+
+    [Fact]
+    public void AShortAnswerHasNoIndicatorAndTheWheelDoesNothing()
+    {
+        var rig = new ScrollRig(3);
+        rig.Card.Items.Any(i => i.Kind is CardItemKind.ScrollTrack or CardItemKind.ScrollThumb).ShouldBeFalse();
+        rig.Card.FollowTop.ShouldBe(0);
+        rig.Card.AnswerArea!.Value.H.ShouldBeLessThan(ChatCard.AnswerMaxHeight, "only as tall as its content");
+        var version = rig.Desk.Version;
+        rig.Wheel(1);
+        rig.Desk.Version.ShouldBe(version);
+        rig.Shown().ShouldBe(["line 1", "line 2", "line 3"]);
+    }
+
+    [Fact]
+    public void AWheelOffTheAnswerAreaDoesNotScrollIt()
+    {
+        var rig = new ScrollRig(40);
+        var version = rig.Desk.Version;
+        rig.Wheel(2, overAnswer: false);
+        rig.Desk.Version.ShouldBe(version);
+        rig.Card.TopRow.ShouldBe(rig.Card.FollowTop);
+    }
+
+    [Fact]
+    public void ANewQuestionPinsTheAnswerToTheBottomAgain()
+    {
+        var rig = new ScrollRig(40);
+        rig.Wheel(5);
+        rig.Card.TopRow.ShouldBeLessThan(rig.Card.FollowTop);
+        rig.Desk.TextTyped("again");
+        rig.Desk.EnterPressed();
+        rig.Draw();
+        rig.Card.TopRow.ShouldBe(rig.Card.FollowTop);
     }
 }

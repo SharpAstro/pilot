@@ -60,11 +60,9 @@ public sealed class BuddyChat(IBuddyNode node, IGuiHandOff gui, Func<string?> di
     /// <summary>The question the idle cat asks when clicked, and the card's own shortcut.</summary>
     public const string WhatsGoingOn = "What's going on?";
 
-    /// <summary>The most characters of an answer the card keeps for itself; the rest is in the GUI.</summary>
-    public const int AnswerLimit = 600;
-
     private string _input = string.Empty;
     private int _fromIndex = -1;
+    private string? _sent;
     private ChatPage? _page;
 
     /// <summary>True while the chat card is open (set by the desk).</summary>
@@ -106,13 +104,19 @@ public sealed class BuddyChat(IBuddyNode node, IGuiHandOff gui, Func<string?> di
         }
     }
 
-    /// <summary>The answer cut to <see cref="AnswerLimit"/>, and whether it was cut: a cut one says <see cref="MoreInTheGui"/> with a link.</summary>
-    public (string? Text, bool More) ShownAnswer
+    /// <summary>
+    /// The last thing said since the card opened, for the muted header over the answer: the chat's own prompt entry at or after the line, else the text just
+    /// sent (before the node's chat shows it); null before anything was said.
+    /// </summary>
+    public string? Question
     {
         get
         {
-            var answer = Answer;
-            return answer is null ? (null, false) : answer.Length > AnswerLimit ? (answer[..AnswerLimit].TrimEnd() + TextWrap.Ellipsis, true) : (answer, false);
+            if (_page is { } page && page.Entries.LastOrDefault(e => e.Kind == TranscriptKind.User && e.Index >= _fromIndex) is { } said)
+            {
+                return said.Text;
+            }
+            return _sent;
         }
     }
 
@@ -211,6 +215,7 @@ public sealed class BuddyChat(IBuddyNode node, IGuiHandOff gui, Func<string?> di
                 return false;
             }
             _input = string.Empty;
+            _sent = text;
             _fromIndex = _page?.Total ?? 0;
         }
         await RefreshAsync(cancellationToken);

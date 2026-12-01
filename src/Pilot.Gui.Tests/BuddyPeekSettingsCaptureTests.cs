@@ -24,7 +24,7 @@ public sealed class BuddyPeekSettingsCaptureTests
     public static TheoryData<string, string, bool, bool> Cases()
     {
         var data = new TheoryData<string, string, bool, bool>();
-        foreach (var card in new[] { "peek-empty", "peek-many", "peek-long", "settings", "chat-idle", "chat-ask", "chat-answer", "chat-markdown", "chat-down", "chat-typing" })
+        foreach (var card in new[] { "peek-empty", "peek-many", "peek-long", "settings", "chat-idle", "chat-ask", "chat-answer", "chat-markdown", "chat-long-scrolled", "chat-down", "chat-typing" })
         {
             foreach (var dark in new[] { false, true })
             {
@@ -79,6 +79,11 @@ public sealed class BuddyPeekSettingsCaptureTests
         public bool Open(string link) => true;
     }
 
+    private static readonly string LongMarkdown = "**Fleet state:** *three* flights fly, one waits on you.\n\n"
+        + string.Join("\n", Enumerable.Range(1, 8).Select(i => $"- flight {40 + i} leg {i} is flying; run `pilot status {40 + i}` to see it"))
+        + "\n\n" + string.Join("\n\n", Enumerable.Range(1, 6).Select(i => $"Paragraph {i}: the watchtower looked at the cards and the jobs and found nothing that needs you, except [the weather page](https://example.com/weather/{i}). " + LongWord))
+        + "\n\n1. first review\n2. second review\n3. third review";
+
     private static BuddyChat ChatOf(string kind)
     {
         ChatAsk Ask(string[] options) => new()
@@ -108,6 +113,17 @@ public sealed class BuddyPeekSettingsCaptureTests
                     Total = 2,
                 };
                 break;
+            case "chat-long-scrolled":
+                node.Page = new ChatPage
+                {
+                    Entries =
+                    [
+                        new TranscriptEntry { Index = 1, Kind = TranscriptKind.User, Text = "Give me the state of every flight and say what waits on me." },
+                        new TranscriptEntry { Index = 2, Kind = TranscriptKind.Assistant, Text = LongMarkdown },
+                    ],
+                    Total = 1,
+                };
+                break;
             case "chat-down":
                 down = "The watchtower is not running: replaced by a fresh one, which is starting.";
                 break;
@@ -117,7 +133,7 @@ public sealed class BuddyPeekSettingsCaptureTests
         }
         var chat = new BuddyChat(node, new NullGui(), () => down);
         chat.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
-        if (kind is "chat-answer" or "chat-markdown")
+        if (kind is "chat-answer" or "chat-markdown" or "chat-long-scrolled")
         {
             // The answer is what came after the send: take the baseline as before it.
             typeof(BuddyChat).GetField("_fromIndex", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(chat, 1);
@@ -130,8 +146,12 @@ public sealed class BuddyPeekSettingsCaptureTests
     {
         "settings" => SettingsCard.Build(pen, new BuddySettings { WakeAsk = false, Corner = 1 }),
         var k when k.StartsWith("peek", StringComparison.Ordinal) => PeekCard.Build(pen, PeekOf(k)),
+        "chat-long-scrolled" => ChatCard.Build(pen, ChatOf("chat-long-scrolled"), LongScrollTop),
         var k => ChatCard.Build(pen, ChatOf(k)),
     };
+
+    // The first line shown of the long answer in the scrolled capture: part way, not the bottom and not the top.
+    private const int LongScrollTop = 9;
 
     [Theory]
     [MemberData(nameof(Cases))]
@@ -163,7 +183,7 @@ public sealed class BuddyPeekSettingsCaptureTests
         {
             measure.Measure(line.Text, line.Size).Width.ShouldBeLessThanOrEqualTo(line.Width + 0.5f, line.Text);
         }
-        if (kind is "peek-long" or "chat-ask" or "chat-down" or "chat-typing" or "chat-answer")
+        if (kind is "peek-long" or "chat-ask" or "chat-down" or "chat-typing")
         {
             card.Lines.ShouldContain(l => l.Text.Contains(TextWrap.Ellipsis));
             card.Tooltips.ShouldNotBeEmpty("the whole text of what ended in an ellipsis");
@@ -171,6 +191,51 @@ public sealed class BuddyPeekSettingsCaptureTests
         else
         {
             card.Tooltips.ShouldBeEmpty();
+        }
+    }
+
+    public static TheoryData<string, bool, float> LongCases()
+    {
+        var data = new TheoryData<string, bool, float>();
+        foreach (var kind in new[] { "chat-markdown", "chat-long-scrolled" })
+        {
+            foreach (var dark in new[] { false, true })
+            {
+                foreach (var cat in new[] { 1f, 1.5f })
+                {
+                    data.Add(kind, dark, cat);
+                }
+            }
+        }
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(LongCases))]
+    public void TheMarkdownAndTheScrolledLongAnswerFitTheWindowAtTheDefaultAndTheLargeCat(string kind, bool dark, float catSize)
+    {
+        var (winW, winH) = BuddyWindowSize.Measure(Font, catSize);
+        var palette = BuddyPalette.For(dark);
+        using var renderer = new RgbaImageRenderer((uint)winW, (uint)winH);
+        var model = new BuddyModel(TimeProvider.System);
+        var measure = new Pen<RgbaImage>(renderer, Font, 0, 0, 1f);
+        var layout = BuddyScene.Draw(renderer, Font, palette, BuddyScene.ViewOf(model), 1f, true, 0, pen => Build(pen, kind), catSize);
+        Save($"{kind}-{(dark ? "dark" : "light")}-cat{catSize:0.0}", renderer, (int)winW, (int)winH);
+
+        var card = layout.Card!;
+        layout.CardX.ShouldBeGreaterThanOrEqualTo(0);
+        layout.CardY.ShouldBeGreaterThanOrEqualTo(0, "the tallest chat still fits the window above the cat");
+        (layout.CardX + card.Width).ShouldBeLessThanOrEqualTo(winW);
+        (layout.CardY + card.Height).ShouldBeLessThanOrEqualTo(layout.CatY);
+        card.Lines.ShouldAllBe(l => l.X >= 0 && l.X + l.Width <= card.Width + 0.5f && l.Y >= 0 && l.Y + l.Height <= card.Height);
+        Overlaps(card.Lines).ShouldBeEmpty();
+        card.Tooltips.ShouldBeEmpty("an answer that is not cut has no ellipsis to explain");
+        if (kind == "chat-long-scrolled")
+        {
+            var chat = card.ShouldBeOfType<ChatCard>();
+            chat.TopRow.ShouldBe(LongScrollTop);
+            chat.FollowTop.ShouldBeGreaterThan(LongScrollTop);
+            chat.Items.ShouldContain(i => i.Kind == CardItemKind.ScrollThumb);
         }
     }
 

@@ -193,6 +193,12 @@ public sealed class BuddyDesk(
     private bool _dragging;
     private bool _inputFocus;
 
+    // The first answer line the person scrolled to (from the top, so text arriving below leaves the lines on screen where they are); null follows the newest.
+    private int? _scrollTop;
+
+    /// <summary>How many lines one wheel notch moves the answer.</summary>
+    public const int WheelLines = 3;
+
     /// <summary>The peek row's hit id (<c>row:N</c>) under the pointer, or null: it gets the highlight, the hand cursor and, when cut, its whole text.</summary>
     public string? HoveredHit { get; private set; }
 
@@ -226,7 +232,7 @@ public sealed class BuddyDesk(
     {
         DeskCard.Peek => pen => PeekCard.Build(pen, feed.Peek(), HoveredHit),
         DeskCard.Settings => pen => SettingsCard.Build(pen, settings()),
-        DeskCard.Chat => pen => ChatCard.Build(pen, chat),
+        DeskCard.Chat => pen => ChatCard.Build(pen, chat, _scrollTop),
         _ when HoverShows => pen => HoverCard.Build(pen, feed.Hover()),
         _ => null,
     };
@@ -241,7 +247,7 @@ public sealed class BuddyDesk(
     public string ContentKey() => Card switch
     {
         DeskCard.Peek => feed.Peek() is { } peek ? "peek|" + peek.Header + "|" + string.Join('|', peek.Rows.Select(r => $"{r.State},{r.Node},{r.What},{r.Status}")) + "|" + HoveredHit : "peek",
-        DeskCard.Chat => $"chat|{chat.Input}|{chat.Answer}|{chat.Refused}|{chat.DisabledReason}|{chat.Working}|{chat.PendingAsk?.Question}",
+        DeskCard.Chat => $"chat|{chat.Input}|{chat.Answer}|{chat.Refused}|{chat.DisabledReason}|{chat.Working}|{chat.PendingAsk?.Question}|{chat.Question}|{_scrollTop}",
         DeskCard.Settings => "settings|" + settings(),
         _ => HoverShows ? "hover|" + feed.Hover().Text : string.Empty,
     };
@@ -288,6 +294,32 @@ public sealed class BuddyDesk(
         if (id != HoveredHit)
         {
             HoveredHit = id;
+            Changed();
+        }
+    }
+
+    /// <summary>
+    /// The wheel turned by <paramref name="dy"/> notches (positive is up, toward earlier text) with the pointer at (<paramref name="x"/>, <paramref name="y"/>) in
+    /// window pixels. It scrolls the chat's answer by whole lines when the pointer is over the answer area, clamped to the text; reaching the bottom follows
+    /// the newest text again.
+    /// </summary>
+    public void Wheel(float dy, float x, float y)
+    {
+        if (Card != DeskCard.Chat || Geometry is not { Card: { } box } geometry || geometry.Layout.Card is not ChatCard card
+            || card.AnswerArea is not { } area || card.FollowTop == 0 || dy == 0)
+        {
+            return;
+        }
+        var s = geometry.Layout.Scale;
+        if (x < box.X + area.X * s || x >= box.X + (area.X + area.W) * s || y < box.Y + area.Y * s || y >= box.Y + (area.Y + area.H) * s)
+        {
+            return;
+        }
+        var next = Math.Clamp(card.TopRow - (int)MathF.Round(dy * WheelLines), 0, card.FollowTop);
+        int? scroll = next >= card.FollowTop ? null : next;
+        if (scroll != _scrollTop)
+        {
+            _scrollTop = scroll;
             Changed();
         }
     }
@@ -399,6 +431,7 @@ public sealed class BuddyDesk(
         // The window's text input follows the chat only: asked when the chat opens or closes, not on a switch between the other cards.
         var chatChanged = (card == DeskCard.Chat) != (Card == DeskCard.Chat);
         Card = card;
+        _scrollTop = null;
         HoveredHit = null;
         Cursor = BuddyCursor.Arrow;
         _inputFocus = card == DeskCard.Chat;
@@ -495,6 +528,7 @@ public sealed class BuddyDesk(
         }
         else if (id == "whatsgoing")
         {
+            _scrollTop = null;
             _ = RunAsync(ct => chat.AskWhatsGoingOnAsync(ct));
         }
         else if (id.StartsWith("choice:", StringComparison.Ordinal) && int.TryParse(id.AsSpan(7), out var i) && chat.PendingAsk is { } ask && i >= 0 && i < ask.Choices.Count)
@@ -544,6 +578,7 @@ public sealed class BuddyDesk(
     {
         if (Card == DeskCard.Chat && _inputFocus)
         {
+            _scrollTop = null;
             _ = RunAsync(ct => chat.EnterAsync(ct));
         }
     }

@@ -46,6 +46,7 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
     private VkRenderer? _renderer;
     private float _scale = 1f;
     private float _density = 1f;
+    private float _pointerX, _pointerY;
     private int _pixelWidth, _pixelHeight, _unitWidth, _unitHeight;
     private byte[]? _shape;
     private uint _wakeEvent;
@@ -404,7 +405,12 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
                 // Closing: the buddy no longer shows the cards, so the node's toasts come back at once (the node forgets it with the stream too).
                 _feed.WindowVisible = false;
                 break;
+            case EventType.MouseWheel:
+                _desk.Wheel(evt.Wheel.Y, _pointerX, _pointerY);
+                break;
             case EventType.MouseMotion:
+                _pointerX = evt.Motion.X * _density;
+                _pointerY = evt.Motion.Y * _density;
                 _desk.PointerMoved(evt.Motion.X * _density, evt.Motion.Y * _density);
                 ShowCursor(_desk.Cursor);
                 break;
