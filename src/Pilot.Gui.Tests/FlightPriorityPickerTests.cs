@@ -167,11 +167,12 @@ public sealed class FlightPriorityPickerTests
     {
         var line = Line(Flight(IssuePriority.High));
         using var page = Open(line);
-        page.View.OnAction = _ => Task.FromResult<string?>("the repo has no Priority field now");
+        page.View.OnAction = _ => Task.FromResult<string?>("the repo dropped its zqxprioritygone field");
         await page.View.RunPriority(FlightAction.PriorityChoices(line).First(c => c.Level == IssuePriority.Low).Action, "PIL1491", IssuePriority.Low);
 
+        // The refusal is wrapped prose, a text leaf per word: its one unusual word is found alone.
         var texts = Texts(page);
-        var refusal = texts.First(t => t.Text.Contains("no Priority field now", StringComparison.Ordinal)).Bounds;
+        var refusal = texts.First(t => t.Text.Contains("zqxprioritygone", StringComparison.Ordinal)).Bounds;
         var pill = texts.First(t => t.Text == "Priority: High ▾").Bounds;
         refusal.Y.ShouldBeGreaterThan(pill.Y + pill.Height - 0.5f);
     }
