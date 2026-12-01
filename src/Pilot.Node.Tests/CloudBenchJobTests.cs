@@ -358,7 +358,7 @@ public sealed partial class CloudBenchJobTests : JobTestsBase, IAsyncDisposable
         row.BenchVm.LocalBecause.ShouldNotBeNull().ShouldContain("$1.50 of the $1.50 cap");
         row.BenchVm.LocalBecause.ShouldContain("October 2026");
         row.BenchVm.LocalBecause.ShouldContain("runs on this machine");
-        row.Step.ShouldNotBeNull().ShouldContain("another job is running");
+        row.Step.ShouldNotBeNull().ShouldContain($"job {first} is running");
         row.Step.ShouldContain("it runs on this machine: the cloud benches of October 2026 have cost $1.50");
         await gone(first);
     }
@@ -417,7 +417,7 @@ public sealed partial class CloudBenchJobTests : JobTestsBase, IAsyncDisposable
         Row(bench).State.ShouldBe(JobState.Queued);
         Row(bench).Local.ShouldBeTrue();
         Row(bench).BenchVm.ShouldNotBeNull().LocalBecause.ShouldBe(JobRunner.AskedLocalBecause);
-        Row(bench).Step.ShouldNotBeNull().ShouldContain("a benchmark runs alone: another job is running");
+        Row(bench).Step.ShouldNotBeNull().ShouldContain($"a benchmark runs alone: job {first} is running");
         Row(bench).Step.ShouldNotBeNull().ShouldNotContain("runs on this machine:");
         // It heads the queue, so a job handed over behind it is held by it.
         var later = Hand(jobs, Echo("later"));
@@ -444,7 +444,7 @@ public sealed partial class CloudBenchJobTests : JobTestsBase, IAsyncDisposable
         // With no cloud settings nothing new shows on the row: a bench is as it was before cloud benches.
         Row(bench).BenchVm.ShouldBeNull();
         // The step is as it was before cloud benches: the reason is on the row, not in every queued bench's step.
-        Row(bench).Step.ShouldBe("next in line: a benchmark runs alone: another job is running");
+        Row(bench).Step.ShouldBe($"next in line: a benchmark runs alone: job {first} is running");
         var later = Hand(jobs, Echo("later"));
         Row(later).Step.ShouldNotBeNull().ShouldContain($"a benchmark ({bench}) holds the node");
 
