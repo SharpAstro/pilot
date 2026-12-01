@@ -62,8 +62,7 @@ public sealed class LiveWorkerResumeTests : IDisposable
     /// active). The resume stopped it mid-turn and Claude Code woke a copy on the person's defaults. Such a session is neither stopped nor
     /// resumed: the words go to the running job. A job record that says idle resumes as before.
     /// </summary>
-    [Fact]
-    public async Task ASayToAWorkerClaudeCodeShowsInATurnIsRelayedWithNoStopAndNoResume()
+    private async Task<(SessionRow Row, string Job)> IdleRowWithJobAsync(string jobJson)
     {
         _profile.Append(_profile.TranscriptPath(AgentRows.SessionB), Lines.Assistant("m1", input: 10, output: 100, model: "claude-sonnet-5-5", effort: "medium"));
         _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, Start.Name, "working", pid: 4242, status: "idle", cwd: Cwd, startedAt: Recent));
@@ -71,7 +70,43 @@ public sealed class LiveWorkerResumeTests : IDisposable
         var row = _state.Sessions().Single();
         row.State.ShouldBe(SessionState.Idle);
         var job = Directory.CreateDirectory(Path.Combine(_profile.Profile.Root, "jobs", AgentRows.SessionB[..8])).FullName;
-        File.WriteAllText(Path.Combine(job, "state.json"), """{"state":"running","tempo":"active"}""");
+        File.WriteAllText(Path.Combine(job, "state.json"), jobJson);
+        return (row, job);
+    }
+
+    [Fact]
+    public async Task ACompactionOfAWorkerClaudeCodeShowsInATurnIsRefusedWithNoStopNoResumeAndNoRelay()
+    {
+        var (row, _) = await IdleRowWithJobAsync("""{"state":"working","tempo":"active"}""");
+        var messenger = Messenger((_, _, _) => Task.FromResult(true));
+
+        var result = await messenger.CompactAsync(new CommandRequest { Verb = Verbs.Compact, Target = Verbs.SessionTarget(row.Id), Args = ["focus"], Who = "tests" }, Ct);
+
+        result.Ok.ShouldBeFalse();
+        result.Error.ShouldNotBeNull().ShouldContain("a compaction is only ever its next turn");
+        _delivery.Calls.ShouldNotContain(c => c.StartsWith("stop ", StringComparison.Ordinal));
+        _delivery.Resumes.ShouldBeEmpty();
+        _delivery.Relays.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ASayToAWorkerWhoseJobRecordSaysIdleIsStoppedAndResumedAsBefore()
+    {
+        var (row, _) = await IdleRowWithJobAsync("""{"state":"working","tempo":"idle"}""");
+        var messenger = Messenger((_, _, _) => Task.FromResult(true));
+
+        var result = await messenger.SayAsync(Say(row), Ct);
+
+        result.Ok.ShouldBeTrue(result.Error);
+        _delivery.Calls.ShouldContain(c => c.StartsWith("stop ", StringComparison.Ordinal));
+        _delivery.Resumes.ShouldHaveSingleItem();
+        _delivery.Relays.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ASayToAWorkerClaudeCodeShowsInATurnIsRelayedWithNoStopAndNoResume()
+    {
+        var (row, _) = await IdleRowWithJobAsync("""{"state":"working","tempo":"active"}""");
         var seen = new List<int>();
         var messenger = Messenger((pid, _, _) => { seen.Add(pid); return Task.FromResult(true); });
 
@@ -83,8 +118,6 @@ public sealed class LiveWorkerResumeTests : IDisposable
         _delivery.Resumes.ShouldBeEmpty();
         _delivery.Relays.ShouldHaveSingleItem().DirectOnly.ShouldBeTrue();
         _profile.Profile.JobTempo(AgentRows.SessionB).ShouldBe(ClaudeProfile.ActiveTempo);
-        File.WriteAllText(Path.Combine(job, "state.json"), """{"state":"done","tempo":"idle"}""");
-        _profile.Profile.JobTempo(AgentRows.SessionB).ShouldBe("idle");
     }
 
     [Fact]
