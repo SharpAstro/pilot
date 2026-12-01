@@ -353,6 +353,10 @@ public sealed partial class LegCommander
         }
         var notes = verdict == "pass" && fromReviewer && findings.NotBlocking.Count > 0 ? findings.NotBlocking : null;
 
+        if (verdict == "pass" && fromReviewer && await RedCiAsync(flight, cancellationToken) is { } red)
+        {
+            throw new FlightException(red);
+        }
         // On GitHub before the verdict is kept: a gh that fails leaves the review as it was, for the reviewer to say again,
         // never a pass whose PR is still a draft, or changes whose PR can still be merged with the fixes pending.
         // GitHub is asked with the lock let go (PIL338): the flight is this verdict's meanwhile, and the verdict is kept only if the
