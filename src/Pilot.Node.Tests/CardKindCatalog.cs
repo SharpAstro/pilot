@@ -146,7 +146,7 @@ internal static class CardKindCatalog
 
         // Flights: landing, moving, PRs.
         new("review-fix-round", "Handled", ["Flights/LegCommander.ReviewChanges.cs"], "NodeFixRoundTests.AChangesVerdictSendsTheLastLegRoundAsTheNodeWithTheFindingsAsItsBrief"),
-        new("review-fix-round-waiting", "Handled", ["Flights/LegCommander.ReviewChanges.cs"], "AdmissionFlightReviewTests.AFindingsRoundAdmissionHoldsSaysItWaitsNotThatItStartedAndStartsOnTheSweepOnceTheRepoFrees"),
+        new("review-fix-round-waiting", "Handled", ["Flights/LegCommander.ReviewChanges.cs"], "AdmissionReviewTests.AFindingsRoundAdmissionHoldsSaysItWaitsNotThatItStartedAndStartsOnTheSweepOnceTheRepoFrees"),
         new("review-changes", "Ring", ["Flights/LegCommander.ReviewChanges.cs"], "CardSummaryRaiserTests.AReviewThatAsksForChangesSaysWhichLegsFindingsAreFixedNotRedone", "the reviewer's verdict at the PR's current head asks for changes", [nameof(Verbs.GoAround)]),
         new("rebased-on-base", "Handled", [Shape], "BranchShapeTests.ABranchHoldingAMergeOfItsBaseIsPushedLinearOnARebaseBaseWithItsReviewCarried"),
         new("laid-on-base", "Handled", [Shape], "RebaseLayFlightTests.ABranchThatMergesCleanlyButDoesNotRebaseIsLaidOnItsBaseAsOneCommitAndQueuedOnce"),
