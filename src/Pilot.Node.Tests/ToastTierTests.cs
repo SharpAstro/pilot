@@ -11,7 +11,7 @@ public sealed class ToastTierTests
     private static readonly string[] UrgentKinds =
     [
         "busy-process", "poller-caller", "over-budget", "stop-unconfirmed", "job-bench-busy",
-        "stopped-uncommitted", "closed-with-work", "push-blocked", "move-failed",
+        "stopped-uncommitted", "stopped-unpushed", "closed-with-work", "push-blocked", "move-failed",
         "watchtower-down", "watchtower-stopped", "store", "worker-missing",
     ];
 
