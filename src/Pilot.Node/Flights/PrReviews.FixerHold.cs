@@ -90,21 +90,21 @@ public sealed partial class PrReviews
         // The folder a fixer's work was kept in wins over the derived path: a borrowed holder is not at fix-slug-number (pilot #1439). The row's
         // FixWorktree is where the fixer's session was started, so it is the same folder the session worked in; the session's Cwd below is only the
         // last resort for a row that names neither.
-        if (review.FixLeftWorktree is { } leftIn && Directory.Exists(leftIn))
+        if (review.FixLeftWorktree is { } leftIn && Planes.IsCheckout(leftIn))
         {
             return leftIn;
         }
-        if (review.FixWorktree is { } named && Directory.Exists(named))
+        if (review.FixWorktree is { } named && Planes.IsCheckout(named))
         {
             return named;
         }
         var derived = Path.Combine(review.ClonePath, ".claude", "worktrees", $"fix-{Slug(review.Repo[(review.Repo.IndexOf('/') + 1)..])}-{review.Number}");
-        if (Directory.Exists(derived))
+        if (Planes.IsCheckout(derived))
         {
             return derived;
         }
         var under = Path.Combine(review.ClonePath, ".claude", "worktrees") + Path.DirectorySeparatorChar;
-        return live is { Cwd.Length: > 0 } && live.Cwd.Replace('/', Path.DirectorySeparatorChar).StartsWith(under, StringComparison.OrdinalIgnoreCase) && Directory.Exists(live.Cwd) ? live.Cwd : null;
+        return live is { Cwd.Length: > 0 } && live.Cwd.Replace('/', Path.DirectorySeparatorChar).StartsWith(under, StringComparison.OrdinalIgnoreCase) && Planes.IsCheckout(live.Cwd) ? live.Cwd : null;
     }
 
     /// <summary>
@@ -500,6 +500,10 @@ public sealed partial class PrReviews
     /// </summary>
     private async Task<(string Patch, string Base)> SaveWorkPatchAsync(PrRef pr, string worktree, string head, WorkPast held, bool own, CancellationToken cancellationToken)
     {
+        if (!Planes.IsCheckout(worktree))
+        {
+            throw new FlightException($"{worktree} is no worktree of its own (no .git there), so git would read the checkout around it; nothing is staged");
+        }
         // The base: HEAD when the work is files only; else the PR's head when HEAD contains it, else the merge base of the two.
         string baseCommit;
         if (held.Commits == 0)

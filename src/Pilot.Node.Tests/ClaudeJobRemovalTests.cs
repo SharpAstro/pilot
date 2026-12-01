@@ -175,6 +175,19 @@ public sealed class ClaudeJobRemovalTests : IDisposable
     }
 
     [Fact]
+    public async Task A_job_whose_plane_folder_was_left_empty_is_removed()
+    {
+        // A removal that could not finish leaves the folder with nothing in it: no worktree, nothing to keep the job for (pilot #1564).
+        var emptied = Path.Combine(_profile.Folder, "emptied-plane");
+        Directory.CreateDirectory(emptied);
+        await RunningAsync(worktree: emptied);
+
+        (await _messenger.EndAsync(End("cli", "not wanted"), Ct)).Ok.ShouldBeTrue();
+
+        _jobs.Calls.ShouldBe([$"rm {Job}"]);
+    }
+
+    [Fact]
     public async Task A_failed_rm_leaves_the_stop_confirmed_and_the_ledger_reason_intact()
     {
         await RunningAsync();

@@ -148,14 +148,8 @@ public sealed class Designers(NodeState state, DesignStore store, IWorkerLaunche
     /// <summary>Ends an idle designer through the node's own path (recorded in the session ledger as <see cref="SessionEndReasons.DesignerIdle"/>); the design stays idle, and its next piece resumes the session.</summary>
     private async Task EndIdleAsync(string id, SessionRow listed)
     {
-        try
-        {
-            await workers.StopAsync(listed.Id, SessionEndReasons.DesignerIdle, "node", CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is FlightException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            // Gone already: the ledger closes it, and the next piece resumes it either way.
-        }
+        // A designer resumed as a copy runs as another job than its row id (pilot #1564): stop both, each in its own try.
+        await Sessions.SessionJobs.StopQuietlyAsync(workers, [listed], listed.Id, SessionEndReasons.DesignerIdle, "node", CancellationToken.None).ConfigureAwait(false);
         store.Update(id, r => r with { DesignerIdleSince = null });
         Locks?.Release(id);
     }

@@ -257,6 +257,7 @@ public sealed class ClaudeJobSweepTests : IDisposable
     {
         var plane = Path.Combine(_root, "plane");
         Directory.CreateDirectory(plane);
+        File.WriteAllText(Path.Combine(plane, ".git"), "gitdir: elsewhere");
         Job("88880000", "done", "se1-aaa123-leg", TimeSpan.FromMinutes(5), worktree: plane);
         Ledgered("88880000", "se1-aaa123-leg", SessionEndReasons.Landed);
         Process("88880000", "se1-aaa123-leg");
@@ -266,12 +267,26 @@ public sealed class ClaudeJobSweepTests : IDisposable
         _jobs.Calls.ShouldBe(["stop 88880000"]);
         first.Kept.ShouldBe(1);
 
-        Directory.Delete(plane);
+        Directory.Delete(plane, recursive: true);
         _processes.Clear();
         _agents.Json = "[]";
         await Sweep().SweepAsync(Ct);
 
         _jobs.Calls.ShouldBe(["stop 88880000", "rm 88880000"]);
+    }
+
+    [Fact]
+    public async Task A_job_whose_worktree_folder_was_left_empty_is_removed()
+    {
+        // A removal that could not finish leaves the folder with nothing in it: no worktree, so nothing to keep the job for (pilot #1564).
+        var plane = Path.Combine(_root, "emptied");
+        Directory.CreateDirectory(plane);
+        Job("99990000", "done", "se1-aaa123-leg", TimeSpan.FromMinutes(5), worktree: plane);
+        Ledgered("99990000", "se1-aaa123-leg", SessionEndReasons.Landed);
+
+        await Sweep().SweepAsync(Ct);
+
+        _jobs.Calls.ShouldBe(["rm 99990000"]);
     }
 
     [Fact]

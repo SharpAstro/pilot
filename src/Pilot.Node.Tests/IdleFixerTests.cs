@@ -62,6 +62,22 @@ public sealed class IdleFixerTests : PrFixTestsBase
     }
 
     [Fact]
+    public async Task AFixerResumedAsACopyIsStoppedAsItsRowIdAndAsTheCopysJobWhenItsPrRoundEnds()
+    {
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        var job = Row.FixerJob.ShouldNotBeNull();
+        // A say resumed the row as a copy: the live process is the job of the new session id, not the row id (pilot #1564).
+        const string copy = "copy0001";
+        _state.PutSession(IdleSession() with { SessionId = copy + "-0000-4000-8000-000000000000", EarlierSessionIds = [job + "-0000"] });
+        FixerPushes("the fix");
+
+        await _reviews.SweepAsync(Ct);
+
+        _workers.Stopped.ShouldContain(job);
+        _workers.Stopped.ShouldContain(copy);
+    }
+
+    [Fact]
     public async Task AHeadSomeoneElseMovedUnderTheFixerStopsItRaisesACardAndStartsNoReview()
     {
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
