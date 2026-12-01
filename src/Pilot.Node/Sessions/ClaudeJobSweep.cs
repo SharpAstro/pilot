@@ -172,7 +172,8 @@ public sealed class ClaudeJobSweep(NodeState state, SessionLedger ledger, IClaud
 
             // claude rm also deletes the job's worktree "when that is safe", and every pilot session in a plane records the plane as its
             // worktreePath: a clean, pushed plane of a live flight would go with its job. So a job whose worktreePath is still on disk is
-            // stopped and not removed; the node's own removal of the plane takes the folder, and the next sweep removes the job.
+            // stopped and not removed; the node's own removal of the plane takes the folder, and the next sweep removes the job. A folder
+            // a removal left empty holds nothing (HoldsWorktree), so its job is removed (pilot #1564).
             if (job.HoldsWorktree)
             {
                 kept++;
