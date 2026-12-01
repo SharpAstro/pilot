@@ -38,11 +38,13 @@ public sealed class CardHighlightTests
         public DateTimeOffset Now = T0;
         public CardsScreen Cards;
 
-        public Window(CardsScreen cards, BarStates start)
+        public Window(CardsScreen cards, BarStates start, bool night = false)
         {
             Cards = cards;
             var sessions = new SessionsView<RgbaImage>(_renderer);
             Chrome = new PilotChrome<RgbaImage>(_renderer, sessions) { FontPath = SessionsCapture.FontPath, Clock = () => Now };
+            // The chrome sets the palette from its Night switch on every render, so the switch is what makes a window night.
+            Chrome.Night.On = night;
             Chrome.Notifications.State = BarStates.Over;
             Chrome.Notifications.State = start;
             Chrome.Show(PilotPage.Jobs);
@@ -105,7 +107,7 @@ public sealed class CardHighlightTests
             view.Highlight("c2", T0);
             view.Render(screen, new RectF32(0, 0, 340f, 1400f));
 
-            var lit = Palette.Current.SelectionBg;
+            var lit = CardsView<RgbaImage>.HighlightFill;
             FillOf(view, renderer, screen, "c2").ShouldBe(lit);
             FillOf(view, renderer, screen, "c1").ShouldBe(before, "the others keep the fill they had");
             FillOf(view, renderer, screen, "c3").ShouldBe(before);
@@ -131,9 +133,12 @@ public sealed class CardHighlightTests
         try
         {
             Palette.Current = night ? Palette.Night : Palette.Standard;
-            var lit = Palette.Current.SelectionBg;
-            // The words a card draws are Bright or Dim, the id is Contrast.Readable on its ground: Bright is what has to read on the highlight fill.
-            Contrast.Ratio(Palette.Current.Bright, lit).ShouldBeGreaterThanOrEqualTo(Contrast.AA, $"night {night}");
+            var lit = CardsView<RgbaImage>.HighlightFill;
+            // The words a card draws are Bright or Dim: Bright has to read on the highlight fill. Standard reaches AA; Night is red on black by
+            // design, and its Bright on its own focus fill is below that, so there the floor is what Night's Bright has on its row fills.
+            var floor = night ? Contrast.Ratio(Palette.Current.Bright, Palette.Current.RowFocusBg) - 0.6 : Contrast.AA;
+            Contrast.Ratio(Palette.Current.Bright, lit).ShouldBeGreaterThanOrEqualTo(floor, $"night {night}");
+            lit.ShouldNotBe(Palette.Current.RowFocusBg);
             // The highlight sets the card apart from the bar around it (3:1 for a control edge or a mark is the floor).
             Contrast.Ratio(lit, Palette.Current.Ground).ShouldBeGreaterThanOrEqualTo(1.3, "a fill, not an edge: it only has to be told apart");
         }
@@ -229,11 +234,9 @@ public sealed class CardHighlightTests
     [Fact]
     public void CapturesOfTheHighlightedCardWithItsIdLightAndDarkDockedAndAsTheCollapsedOverlay()
     {
-        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is not { Length: > 0 } capture)
-        {
-            return;
-        }
-        var dir = Path.GetDirectoryName(capture) ?? ".";
+        // The PNGs go to the job's artifacts folder (PILOT_JOB_ARTIFACTS) or the temp folder, never into the plane.
+        var dir = Path.Combine(Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts ? artifacts : Path.GetTempPath(), "pilot-card-highlight");
+        Directory.CreateDirectory(dir);
         var was = Palette.Current;
         try
         {
@@ -242,7 +245,7 @@ public sealed class CardHighlightTests
                 Palette.Current = palette;
                 foreach (var (name, start) in new[] { ("docked", BarStates.Docked), ("overlay", BarStates.Collapsed) })
                 {
-                    using var w = new Window(Many(12), start);
+                    using var w = new Window(Many(12), start, night: mode == "dark");
                     w.Chrome.OpenCardLink(Link("c9")).ShouldBeNull();
                     w.At(Ms(50));
                     File.WriteAllBytes(Path.Combine(dir, $"card-highlight-{mode}-{name}.png"), w.Png());

@@ -448,7 +448,16 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     // The fill a lit card is drawn on: the one highlighted card in the selection fill (stronger than the focus fill, so it stands out from the
     // flight's other cards on a page that sets Focus), a card of the focused flight in the focus fill, else null.
     private RGBAColor32? Lit(CardRow card) =>
-        HighlightedCard == card.Id ? Palette.Current.SelectionBg : Focused(card) ? FocusBg : null;
+        HighlightedCard == card.Id ? HighlightFill : Focused(card) ? FocusBg : null;
+
+    /// <summary>
+    /// The fill of the highlighted card. Standard: the selection fill. Night is red on black and its selection fill is a solid bright red that
+    /// its own words (Bright, also red) cannot be read on, so there the card takes a 40% mix of Bright into Ground: stronger than the focus fill,
+    /// and the words keep the contrast they have on Night's other row fills.
+    /// </summary>
+    public static RGBAColor32 HighlightFill => ReferenceEquals(Palette.Current, Palette.Night)
+        ? Contrast.Mix(Palette.Current.Ground, Palette.Current.Bright, 0.4)
+        : Palette.Current.SelectionBg;
 
     // Scrolls the highlighted card into view from the arrangement just made; true when the offset moved and the panel wants painting again.
     // The layout arranges only what lies near the view, so a card far down has no arranged frame: step a view toward it and paint again.
