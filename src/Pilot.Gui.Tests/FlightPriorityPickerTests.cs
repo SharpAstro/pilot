@@ -241,8 +241,10 @@ public sealed class FlightPriorityPickerTests
         }
 
         page.Regions();
-        // Light and dark, closed and open: the frame is kept where PILOT_TEST_CAPTURE names a folder (outside the plane).
-        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is { Length: > 0 } folder)
+        // Light and dark, closed and open: the frame is kept where PILOT_TEST_CAPTURE names a folder, or in a job's artifacts (outside the plane).
+        var folder = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is { Length: > 0 } capture ? capture
+            : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts ? Path.Combine(artifacts, "flight-priority") : null;
+        if (folder is not null)
         {
             Directory.CreateDirectory(folder);
             File.WriteAllBytes(Path.Combine(folder, $"flight-priority-{width}-{(night ? "dark" : "light")}-{(open ? "open" : "closed")}.png"),
