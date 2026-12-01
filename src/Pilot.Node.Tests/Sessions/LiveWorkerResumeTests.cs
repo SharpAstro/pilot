@@ -57,6 +57,36 @@ public sealed class LiveWorkerResumeTests : IDisposable
     private static CommandRequest Say(SessionRow row) =>
         new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(row.Id), Args = ["go on"], Who = "tests" };
 
+    /// <summary>
+    /// #1555 (DE1 PIL1521, 2026-12-01 12:39): the row read Idle while Claude Code's own job record said the worker was in a turn (tempo
+    /// active). The resume stopped it mid-turn and Claude Code woke a copy on the person's defaults. Such a session is neither stopped nor
+    /// resumed: the words go to the running job. A job record that says idle resumes as before.
+    /// </summary>
+    [Fact]
+    public async Task ASayToAWorkerClaudeCodeShowsInATurnIsRelayedWithNoStopAndNoResume()
+    {
+        _profile.Append(_profile.TranscriptPath(AgentRows.SessionB), Lines.Assistant("m1", input: 10, output: 100, model: "claude-sonnet-5-5", effort: "medium"));
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, Start.Name, "working", pid: 4242, status: "idle", cwd: Cwd, startedAt: Recent));
+        await _tracker.PollAsync(Ct);
+        var row = _state.Sessions().Single();
+        row.State.ShouldBe(SessionState.Idle);
+        var job = Directory.CreateDirectory(Path.Combine(_profile.Profile.Root, "jobs", AgentRows.SessionB[..8])).FullName;
+        File.WriteAllText(Path.Combine(job, "state.json"), """{"state":"running","tempo":"active"}""");
+        var seen = new List<int>();
+        var messenger = Messenger((pid, _, _) => { seen.Add(pid); return Task.FromResult(true); });
+
+        var result = await messenger.SayAsync(Say(row), Ct);
+
+        result.Ok.ShouldBeTrue(result.Error);
+        seen.ShouldBeEmpty("nothing was stopped, so nothing was waited for");
+        _delivery.Calls.ShouldNotContain(c => c.StartsWith("stop ", StringComparison.Ordinal));
+        _delivery.Resumes.ShouldBeEmpty();
+        _delivery.Relays.ShouldHaveSingleItem().DirectOnly.ShouldBeTrue();
+        _profile.Profile.JobTempo(AgentRows.SessionB).ShouldBe(ClaudeProfile.ActiveTempo);
+        File.WriteAllText(Path.Combine(job, "state.json"), """{"state":"done","tempo":"idle"}""");
+        _profile.Profile.JobTempo(AgentRows.SessionB).ShouldBe("idle");
+    }
+
     [Fact]
     public async Task ASayToAnIdleWorkerWhoseStopDidNotTakeIsRelayedAndNeverResumed()
     {

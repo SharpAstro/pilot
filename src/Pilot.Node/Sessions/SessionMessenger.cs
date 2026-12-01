@@ -863,6 +863,17 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             throw new SessionDeliveryException(FolderGone(row.Name, row.Cwd));
         }
 
+        // Claude Code's own record of the job says whether it is in a turn (tempo active), which the row's Idle can lag behind: a resume
+        // stops the session first, so it cut the turn short, and Claude Code then woke a copy on the person's default model and effort,
+        // which the model check found and copied again (#1555: PIL1521's worker, 2026-12-01 12:39, two duplicate workers). The words
+        // go to the running job instead, as for a Working row.
+        if (row.State == SessionState.Idle && tracker.Profile.JobTempo(row.SessionId) == ClaudeProfile.ActiveTempo)
+        {
+            await log.WriteLineAsync($"{row.Name} ({row.Id}): Claude Code shows its job in a turn (tempo {ClaudeProfile.ActiveTempo}) though its row reads idle; not stopped or resumed, the words go to it");
+            await log.FlushAsync(CancellationToken.None);
+            return null;
+        }
+
         // From here a stop and a resume run to their end on their own bounds (each delivery step keeps its limit), not on the caller's
         // token: a node stop cancelling it would kill the claude child halfway and leave the worker stopped (PIL1543).
         var started = Clock.GetUtcNow();
