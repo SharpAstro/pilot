@@ -233,6 +233,23 @@ public sealed class StopGateTests : IDisposable
     }
 
     [Fact]
+    public async Task TheRevertInstructionJoinsSeveralFilesWithSpacesNotCommas()
+    {
+        File.WriteAllText(Path.Combine(Plane, "README.md"), "changed" + Environment.NewLine);
+        const string second = "notes.txt";
+        File.WriteAllText(Path.Combine(Plane, second), "one" + Environment.NewLine);
+        _repos.Run(Plane, "add", second);
+        _repos.Run(Plane, "commit", "-q", "-m", "add notes");
+        File.WriteAllText(Path.Combine(Plane, second), "two" + Environment.NewLine);
+
+        (await Decide(Plane)).ShouldNotBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        var text = Rings().ShouldHaveSingleItem().Choices[1].Args.ShouldHaveSingleItem();
+        text.ShouldContain($"git restore --staged --worktree README.md {second}");
+        text.ShouldNotContain("README.md,");
+    }
+
+    [Fact]
     public async Task ACleanPlaneLetsTheStopThrough()
     {
         (await Decide(Plane)).ShouldBeNull();
