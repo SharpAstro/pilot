@@ -373,9 +373,10 @@ public sealed partial class LegCommander
             Holding = notes is not null
                 ? new FlightHolding { Reason = HoldingReason, Since = now, By = "node" }
                 : null,
-            // A pass with no notes (the same condition that ends the hold, so a person's pass resets it too) restarts the in-a-row count of
-            // review-notes legs (#1560). TakePrVerdictAsync (the PR-approve path) leaves it: it does not end the hold either.
-            ReviewNotesLegsAtCleanPass = verdict == "pass" && notes is null
+            // The reviewer's own pass with no notes restarts the in-a-row count of review-notes legs (#1560). A person's "pass anyway" of a
+            // review that asked for changes is no clean review, so it does not (R1.4), though it ends the hold as before. TakePrVerdictAsync
+            // (the PR-approve path) leaves it too.
+            ReviewNotesLegsAtCleanPass = verdict == "pass" && fromReviewer && notes is null
                 ? state.Legs(f.Code).Count(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal))
                 : f.ReviewNotesLegsAtCleanPass,
             ReviewRounds = f.Review is { } judged

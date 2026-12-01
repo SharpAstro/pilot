@@ -94,19 +94,45 @@ public sealed class ReviewNotesCapTests : ReviewTestsBase
     }
 
     [Fact]
-    public async Task ThreeNotesLegsThenAPassWithNotesRingsTheCapCardNamingThreeInARow()
+    public async Task TheHoldsPathAfterACleanPassPlansTheNextNotesLegUnderItsLifetimeNameNotTheCapCard()
     {
         _legs.Models = new RoleModels(new NodeSettings());
-        var flight = await NewFlight("11", "parser");
+        var flight = await NewFlight("14", "parser");
+        await Fly(flight, "parser");
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        PutDoneNotesLegs(flight.Code, 4);
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "Checked the Done-when; nothing to add.")).Error.ShouldBeNull();
+        PutFreshReview(flight.Code);
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", WithNotes)).Error.ShouldBeNull();
+        // The verdict planned review-notes-5; it is made and landed, so none is on the way when the hold looks again.
+        var five = _state.Legs(flight.Code).Single(l => l.Name == $"{LegCommander.ReviewNotesLeg}-5");
+        _state.PutLeg(five with { State = LegState.Done });
+        var legsBefore = _state.Legs(flight.Code).Length;
+
+        var held = _state.Flights().Single(f => f.Code == flight.Code).Holding.ShouldNotBeNull();
+        await _legs.SettleNodeHoldAsync(flight.Code, held.Since, Ct);
+
+        _state.Legs(flight.Code).Length.ShouldBe(legsBefore + 1);
+        _state.Legs(flight.Code).ShouldContain(l => l.Name == $"{LegCommander.ReviewNotesLeg}-6", "one in a row after the clean pass, and the name keeps the lifetime count");
+        Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewNotesCapKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task APersonsPassAnywayOfAReviewThatAskedForChangesDoesNotResetTheCount()
+    {
+        _legs.Models = new RoleModels(new NodeSettings());
+        var flight = await NewFlight("15", "parser");
         await Fly(flight, "parser");
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
         PutDoneNotesLegs(flight.Code, 3);
-        var legsBefore = _state.Legs(flight.Code).Length;
+        var leg = _state.Legs(flight.Code).First();
+        _state.PutLeg(leg with { GoArounds = LegCommander.MaxReviewGoArounds, ReviewGoArounds = LegCommander.MaxReviewGoArounds });
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "changes", "the PR's body closes the round's issue")).Ok.ShouldBeTrue();
 
-        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", WithNotes)).Error.ShouldBeNull();
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), "controller", "pass", "ready anyway")).Error.ShouldBeNull();
 
-        _state.Legs(flight.Code).Length.ShouldBe(legsBefore);
-        Open().Single(c => c.Kind == LegCommander.ReviewNotesCapKind).Title.ShouldEndWith("after 3 review-notes legs in a row");
+        _state.Flights().Single(f => f.Code == flight.Code).ReviewNotesLegsAtCleanPass.ShouldBeNull("a person's pass is no clean review by the reviewer");
     }
 
     [Fact]
