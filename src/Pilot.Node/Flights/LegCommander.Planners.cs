@@ -60,6 +60,14 @@ public sealed partial class LegCommander
     /// <param name="replacing">The planner on it was stopped by the caller: the one-planner refusal does not look at it.</param>
     private void StartPlanner(FlightRow flight, bool replacing = false)
     {
+        // A fold has its call out while it stops the planner and takes the plane down, with this lock let go: a planner started now would
+        // run in a plane being removed (PIL1558). The ladder asks before it sends the command; this is the command's own refusal.
+        // Asked before Landed: the retirement marks the flight Landed while the call is still out, and which of the two a plan-flight
+        // that got the lock in that window met depended on timing; busy is the answer for the whole of the fold.
+        if (IsCalling(flight.Code, "being folded"))
+        {
+            throw new FlightBusyException(BusyRefusal(flight.Code, "being folded", "wait for the fold to end, then ask again"));
+        }
         if (flight.State == FlightState.Landed)
         {
             throw new FlightException($"{flight.Code} has landed");

@@ -19,6 +19,7 @@ public sealed class PlanQueueStallTests
     private LegWatch _watch;
     private readonly List<CommandRequest> _ran = [];
     private string? _refuse;
+    private bool _busy;
 
     // What a plan-flight does besides answering: a gate's hold the node records, or the waiting words of a command kept behind a lock.
     private Action? _onPlan;
@@ -46,7 +47,7 @@ public sealed class PlanQueueStallTests
         {
             _onPlan?.Invoke();
         }
-        return Task.FromResult(_state.Complete(command, _refuse, waiting: _waiting));
+        return Task.FromResult(_state.Complete(command, _busy ? "PIL9 is being folded" : _refuse, way: _busy ? RefusalWays.Busy : null, waiting: _waiting));
     }
 
     private void Flight(string? queued = null, DateTimeOffset? admitted = null) => _state.PutFlight(new FlightRow
@@ -220,6 +221,94 @@ public sealed class PlanQueueStallTests
         var ring = Open().Where(c => c.Bin == CardBin.Ring).ShouldHaveSingleItem();
         ring.Detail.ShouldNotBeNull().ShouldContain("asked for a fresh planner and was refused: PIL9 is planning already");
         AnyPlanStall().ShouldAllBe(c => !(c.Detail ?? "").Contains("told or replaced"));
+    }
+
+    // PIL1558 (CON114): the flight folded or landed between the sweep's snapshot and its plan-flight, which was refused for that.
+    private async Task LandedInsideThePlanFlightRaisesNothing(Func<FlightRow, FlightRow> landing, string closedAs)
+    {
+        Flight();
+        Planner(SessionState.Ended, Start);
+        _refuse = "PIL9 has landed";
+        _onPlan = () => _state.UpdateFlight("PIL9", landing);
+        // A PlanStalled card is open before the plan-flight, so the close has something to close and its words are asserted.
+        _state.RaiseCard(CardBin.Ring, LegWatch.PlanStalled, Verbs.FlightTarget("PIL9"), "PIL9 has no legs and its planning stalled", "earlier ring");
+        Open().Where(c => c.Kind == LegWatch.PlanStalled).ShouldHaveSingleItem();
+        _time.Advance(TimeSpan.FromMinutes(11));
+        await _watch.LookAsync(Ct);
+
+        Open().Where(c => c.Bin == CardBin.Ring).ShouldBeEmpty();
+        Open().Where(c => c.Kind == LegWatch.PlanStalled).ShouldBeEmpty();
+        _ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBe(1);
+        var closed = AnyPlanStall().ShouldHaveSingleItem();
+        closed.State.ShouldBe(CardState.Closed);
+        closed.Outcome.ShouldBe(closedAs);
+
+        _time.Advance(_watch.IdleGrace + TimeSpan.FromMinutes(1));
+        await _watch.LookAsync(Ct);
+        Open().Where(c => c.Bin == CardBin.Ring).ShouldBeEmpty();
+        Open().Where(c => c.Kind == LegWatch.PlanStalled).ShouldBeEmpty();
+        _ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBe(1);
+    }
+
+    [Fact]
+    public Task AFlightFoldedInsideThePlanFlightRaisesNoPlanStalledRing() =>
+        LandedInsideThePlanFlightRaisesNothing(f => f with { State = FlightState.Landed, FoldedInto = "PIL8" }, "PIL9 folded into PIL8");
+
+    [Fact]
+    public Task AFlightLandedWithoutAFoldInsideThePlanFlightRaisesNoPlanStalledRing() =>
+        LandedInsideThePlanFlightRaisesNothing(f => f with { State = FlightState.Landed }, "PIL9 has landed");
+
+    // R3.2: a flight put on hold between the snapshot and the plan-flight is cleared too, and its card is closed as held, not as landed.
+    [Fact]
+    public Task AFlightHeldInsideThePlanFlightRaisesNoPlanStalledRing() =>
+        LandedInsideThePlanFlightRaisesNothing(f => f with { State = FlightState.Held }, "PIL9 is held");
+
+    [Fact]
+    public async Task AFlightWithALiveCallOutIsLeftAloneByTheLadderUntilTheCallEnds()
+    {
+        Flight();
+        Planner(SessionState.Ended, Start);
+        var calling = true;
+        _watch.CallingAnything = _ => calling;
+
+        // A fold's own planner stop: no plan-flight, no say, no restart and no card over several sweeps past the grace.
+        for (var i = 0; i < 4; i++)
+        {
+            _time.Advance(_watch.PlanGrace + TimeSpan.FromMinutes(1));
+            await _watch.LookAsync(Ct);
+        }
+        _ran.ShouldBeEmpty();
+        AnyPlanStall().ShouldBeEmpty();
+
+        // The call ends with the flight still Flying and no legs: the ladder goes on as before.
+        calling = false;
+        for (var i = 0; i < 4 && !_ran.Any(c => c.Verb == Verbs.PlanFlight); i++)
+        {
+            _time.Advance(_watch.PlanGrace + TimeSpan.FromMinutes(1));
+            await _watch.LookAsync(Ct);
+        }
+        _ran.ShouldContain(c => c.Verb == Verbs.PlanFlight);
+    }
+
+    [Fact]
+    public async Task ABusyRefusalOfThePlanFlightRaisesNoRingAndTheLadderAsksAgainOnceTheFlightIsFree()
+    {
+        Flight();
+        Planner(SessionState.Ended, Start);
+        _busy = true;
+        for (var i = 0; i < 3; i++)
+        {
+            _time.Advance(_watch.PlanGrace + _watch.IdleGrace + TimeSpan.FromMinutes(1));
+            await _watch.LookAsync(Ct);
+        }
+        _state.Cards().Where(c => c.Bin == CardBin.Ring).ShouldBeEmpty();
+        _ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBeGreaterThan(0);
+
+        _busy = false;
+        var asked = _ran.Count(c => c.Verb == Verbs.PlanFlight);
+        _time.Advance(_watch.IdleGrace + TimeSpan.FromMinutes(1));
+        await _watch.LookAsync(Ct);
+        _ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBe(asked + 1);
     }
 
     [Fact]

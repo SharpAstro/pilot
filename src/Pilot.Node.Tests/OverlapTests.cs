@@ -462,6 +462,71 @@ public sealed class OverlapTests1 : OverlapTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
+    public async Task FoldStopsTheAskingFlightsPlannerWhileItsBeingFoldedCallIsOut()
+    {
+        await TwoFlights();
+        (await Leg(Verbs.PlanFlight, "flight/TIA2")).Ok.ShouldBeTrue();
+        await Ask();
+        var calling = new List<bool>();
+        _workers.OnStop = _ => calling.Add(_legs.IsCallingAnything("TIA2"));
+
+        (await Leg(Verbs.Fold, "flight/TIA2", "TIA1")).Ok.ShouldBeTrue();
+
+        // The sweep never sees the stopped planner with no call out (PIL1558); the call is gone once the fold is done.
+        calling.ShouldNotBeEmpty();
+        calling[0].ShouldBeTrue();
+        _legs.IsCallingAnything("TIA2").ShouldBeFalse();
+    }
+
+    // PIL1558 (R2.1): a plan-flight that gets the lock while the fold has it let go (its retirement runs off the lock) is refused as busy, and
+    // starts no planner in the plane being taken down.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task APlanFlightAskedWhileTheFoldHasItsCallOutIsRefusedBusyAndStartsNoPlanner()
+    {
+        await TwoFlights();
+        (await Leg(Verbs.PlanFlight, "flight/TIA2")).Ok.ShouldBeTrue();
+        await Ask();
+        Task<CommandResult>? plan = null;
+        // Started inline, not on the pool: the command runs to its wait for the lock while the fold still holds it, so it is queued ahead of
+        // the fold's own retake and gets the lock the moment the retirement lets go, whatever the scheduler does (R3.1).
+        _workers.OnStop = _ => plan ??= Leg(Verbs.PlanFlight, "flight/TIA2");
+
+        (await Leg(Verbs.Fold, "flight/TIA2", "TIA1")).Ok.ShouldBeTrue();
+
+        var refused = await plan.ShouldNotBeNull();
+        refused.Ok.ShouldBeFalse();
+        refused.Way.ShouldBe(RefusalWays.Busy);
+        refused.Error.ShouldNotBeNull().ShouldContain("being folded");
+    }
+
+    // PIL1558 (R6): pins StartPlanner's order. The retirement marks the flight Landed while the fold's call is still out; a plan-flight that
+    // reads it so must still be refused busy, never "has landed" (the queue-red cause, card PIL1558c34). The mark is stood in for inside the
+    // call, under the lock, so no timing decides which check the plan-flight meets.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task APlanFlightThatReadsTheFlightLandedInsideTheFoldsCallIsStillRefusedBusy()
+    {
+        await TwoFlights();
+        (await Leg(Verbs.PlanFlight, "flight/TIA2")).Ok.ShouldBeTrue();
+        await Ask();
+        Task<CommandResult>? plan = null;
+        _workers.OnStop = _ =>
+        {
+            _state.PutFlight(F("TIA2") with { State = FlightState.Landed });
+            plan ??= Leg(Verbs.PlanFlight, "flight/TIA2");
+        };
+
+        (await Leg(Verbs.Fold, "flight/TIA2", "TIA1")).Ok.ShouldBeTrue();
+
+        var refused = await plan.ShouldNotBeNull();
+        refused.Ok.ShouldBeFalse();
+        refused.Error.ShouldNotBeNull().ShouldContain("being folded");
+        refused.Way.ShouldBe(RefusalWays.Busy);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
     public async Task FoldRetiresTheAskingFlightLandedAndMarkedFoldedWithNoLegsAndItsPlaneGoneButItsBranchKept()
     {
         await TwoFlights();

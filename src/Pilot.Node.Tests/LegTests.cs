@@ -57,8 +57,12 @@ internal sealed class FakeWorkers : IWorkerLauncher
         return job;
     }
 
+    /// <summary>Called with the job as a stop is made, before it is recorded: what a test reads the node's state with at that moment.</summary>
+    public Action<string>? OnStop { get; set; }
+
     public Task StopAsync(string job, CancellationToken cancellationToken)
     {
+        OnStop?.Invoke(job);
         Stopped.Add(job);
         return Task.CompletedTask;
     }

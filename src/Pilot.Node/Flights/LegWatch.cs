@@ -102,6 +102,9 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     /// <summary>Whether the 5-hour start gate holds a flight's planner start, and since when and why; the node sets it. Held is a wait, not a stall (PIL1190).</summary>
     public Func<string, (DateTimeOffset Since, string Why)?> PlannerGateHeld { get; set; } = _ => null;
 
+    /// <summary>Whether a flight has a live call out (a fold, a move): such a flight's planner stop is the call's, not a stall; the node sets it (PIL1558).</summary>
+    public Func<string, bool> CallingAnything { get; set; } = _ => false;
+
     /// <summary>Stops a flight's planner (claude stop), forgets it, and starts a fresh one in its place; the node sets it. Throws when the start is refused.</summary>
     public Func<string, CancellationToken, Task> RestartPlanner { get; set; } = (_, _) => Task.CompletedTask;
 
@@ -1679,6 +1682,11 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
             {
                 continue;
             }
+            // A call (a fold, a move) owns the planner stop: nothing is done about the flight until the call ends (PIL1558).
+            if (CallingAnything(flight.Code))
+            {
+                continue;
+            }
             var planner = sessions.Where(s => s.Role == SessionRole.Planner && s.Flight == flight.Code).MaxBy(s => s.StartedAt);
             if (planner is { State: SessionState.Working })
             {
@@ -1854,6 +1862,26 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
                 {
                     PlanActed(subject, planner is null ? "started a planner" : "started a fresh planner");
                     state.RaiseCard(CardBin.Handled, PlanStalled, subject, $"{flight.Code}'s planner started afresh", why);
+                    continue;
+                }
+                // The sweep's snapshot may be old: the flight folded or landed since (PIL1558, CON114), and that is why the command was refused.
+                var current = state.Flights().FirstOrDefault(f => string.Equals(f.Code, flight.Code, StringComparison.OrdinalIgnoreCase));
+                if (current is not { State: FlightState.Flying, FoldedInto: null })
+                {
+                    _planStalls.Remove(subject);
+                    _planActs.Remove(subject);
+                    _planRung.Remove(subject);
+                    _noFirstTurn.Remove(subject);
+                    unplanned.Remove(subject);
+                    state.CloseCardsAbout(subject, current?.FoldedInto is { } into ? $"{flight.Code} folded into {into}" : current is null ? $"{flight.Code} is gone" : current.State == FlightState.Held ? $"{flight.Code} is held" : $"{flight.Code} has landed", PlanStalled);
+                    continue;
+                }
+                // Refused only because the flight had a call out (a fold's, between its planner stop and its landing): a wait, not a stall, so
+                // no ring; the step and its pacing are kept and the next sweep asks again, or finds the flight folded and clears the ladder.
+                if (restarted.Way == RefusalWays.Busy)
+                {
+                    _planStalls[subject] = (tries, now);
+                    PlanActed(subject, $"asked for a fresh planner and was told the flight is busy: {restarted.Error ?? "no reason given"}");
                     continue;
                 }
                 PlanActed(subject, $"asked for a fresh planner and was refused: {restarted.Error ?? "no reason given"}");
