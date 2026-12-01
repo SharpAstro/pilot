@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
@@ -395,6 +396,9 @@ public sealed class PlaneOutputTests : JobTestsBase
         return (org, lib, planes);
     }
 
+    // pilot #1576: a build killed at ExitWait's deadline said nothing of where it stopped (restore, an MSBuild node, the compiler, a
+    // hang). Each line is kept with the second it came at, and a timeout carries the last of them, so the next one names the slow step
+    // before any bound is looked at.
     private static async Task<(int Code, string Output)> Dotnet(string cwd, bool planeOutput, params string[] args)
     {
         var start = new ProcessStartInfo("dotnet") { WorkingDirectory = cwd, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
@@ -410,11 +414,36 @@ public sealed class PlaneOutputTests : JobTestsBase
                 start.Environment[name] = value;
             }
         }
+        var command = $"{start.FileName} {string.Join(' ', start.ArgumentList)}";
+        var clock = Stopwatch.StartNew();
+        var stdout = new ConcurrentQueue<string>();
+        var stderr = new ConcurrentQueue<string>();
+        var timed = new ConcurrentQueue<string>();
         using var process = TestEnvironment.Start(start)!;
-        var output = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
-        var error = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
-        await ExitWait.ForAsync(process, $"{start.FileName} {string.Join(' ', start.ArgumentList)}", TestContext.Current.CancellationToken);
-        return (process.ExitCode, await output + await error);
+        var output = LinesOf(process.StandardOutput, stdout, timed, clock);
+        var error = LinesOf(process.StandardError, stderr, timed, clock);
+        try
+        {
+            await ExitWait.ForAsync(process, command, TestContext.Current.CancellationToken);
+        }
+        catch (TimeoutException timeout)
+        {
+            // The tree is killed, so its pipes close and the reads end: what it printed is all there.
+            await Task.WhenAll(output, error).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            throw new TimeoutException($"{timeout.Message} What it printed, at seconds after its start:\n{string.Join('\n', timed.TakeLast(60))}", timeout);
+        }
+        await Task.WhenAll(output, error);
+        return (process.ExitCode, string.Concat(stdout.Select(l => l + "\n")) + string.Concat(stderr.Select(l => l + "\n")));
+    }
+
+    // Reads a child's stream to its end, each line kept as it is and, for a timeout's message, with the second it came at.
+    private static async Task LinesOf(StreamReader reader, ConcurrentQueue<string> into, ConcurrentQueue<string> timed, Stopwatch clock)
+    {
+        while (await reader.ReadLineAsync(TestContext.Current.CancellationToken) is { } line)
+        {
+            into.Enqueue(line);
+            timed.Enqueue($"{clock.Elapsed.TotalSeconds,5:0.0} {line}");
+        }
     }
 
     /// <summary>
