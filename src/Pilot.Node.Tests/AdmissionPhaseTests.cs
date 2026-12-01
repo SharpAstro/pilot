@@ -26,6 +26,7 @@ public sealed class AdmissionPhaseTests
     private static SessionRow Session(SessionRole role, string name, string? leg = null, string code = "PIL1") => new()
     {
         Id = name[^4..], SessionId = name, Name = name, Kind = SessionKind.Background, Cwd = "/elsewhere", Role = role, Flight = code, Leg = leg, State = SessionState.Idle,
+        ContextTokens = 5_000, ContextWindow = 200_000, SpendWeighted = 0, StartedAt = DateTimeOffset.UtcNow,
     };
 
     private static LegRow Leg(LegState state, string name = "one", string? worker = null, string? queued = null, string code = "PIL1") =>
