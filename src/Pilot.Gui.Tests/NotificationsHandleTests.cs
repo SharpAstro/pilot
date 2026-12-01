@@ -148,7 +148,7 @@ public sealed class NotificationsHandleTests
     }
 
     [Fact]
-    public void ACardThatRingsTintsTheHandleAmber()
+    public void ACardThatRingsTintsTheStripAmber()
     {
         var host = new NotificationsHost { Open = false };
         host.Sync([Card("r", CardBin.Ring)], _ => null, Live.At);

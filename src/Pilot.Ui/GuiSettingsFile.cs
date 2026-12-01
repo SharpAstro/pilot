@@ -230,7 +230,7 @@ internal sealed class GuiSettingsFile : IDisposable
     /// <summary>Gives <paramref name="host"/> the choice this file holds, and keeps the file current: a collapse or an open writes it, a moment later.</summary>
     public void Attach(NotificationsHost host)
     {
-        // The open state first, so a collapsed bar's handle and key return to the one it was last open in.
+        // The open state first, so a collapsed bar's strip and key return to the one it was last open in.
         host.State = (BarStates)_barLastOpen;
         host.State = NotificationsBarState;
         host.KeepFor = _keepHours is { } hours ? TimeSpan.FromHours(hours) : NotificationsHost.DefaultKeepFor;

@@ -129,7 +129,7 @@ public sealed class NotificationsBarTests
     }
 
     [Fact]
-    public void TheEdgeHandleTogglesTheBarAndTheBellOpensThePageAndTheKeyToggles()
+    public void TheEdgeStripTogglesTheBarAndTheBellOpensThePageAndTheKeyToggles()
     {
         var (chrome, renderer) = Draw(1920, 1080, true);
         using var _ = renderer;

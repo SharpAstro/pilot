@@ -203,7 +203,7 @@ public sealed class NotificationsDockTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TheKeyAndTheHandleReturnToTheLastOpenState(bool docked)
+    public void TheKeyAndTheStripReturnToTheLastOpenState(bool docked)
     {
         var last = docked ? BarStates.Docked : BarStates.Over;
         var host = new NotificationsHost { State = last };
