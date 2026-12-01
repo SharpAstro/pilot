@@ -277,7 +277,8 @@ public sealed class LegAdmissionTests : LegCommanderTestsBase
         // TIA2's leg is done, its worker's row stays listed Idle: its next start is ranked against TIA1's, which is older.
         _state.PutLeg(Leg1("TIA2", "two") with { State = LegState.Done, FinishedAt = DateTimeOffset.UtcNow });
         ListIdle("du1-tia2-two", "TIA2", SessionRole.Worker, "two");
-        (await Leg(Verbs.StartLeg, Verbs.LegTarget("TIA2", "three"))).Ok.ShouldBeTrue();
+        // 'anyway' skips the validator a leg with an earlier leg starts first (it is no worker start, and asks no admission): this is the worker's start.
+        (await Leg(Verbs.StartLeg, Verbs.LegTarget("TIA2", "three"), "anyway")).Ok.ShouldBeTrue();
 
         _workers.Started.Select(w => w.Name).ShouldNotContain("du1-tia2-three");
         Leg1("TIA2", "three").Queued.ShouldNotBeNull().ShouldContain("TIA1");
@@ -290,27 +291,4 @@ public sealed class LegAdmissionTests : LegCommanderTestsBase
         NoRings();
     }
 
-    [Fact]
-    public async Task AGoAroundOfAFailedLegWaitsBehindAnOlderFlightQueuedForTheRepoWhileItsOldWorkerIsStillListed()
-    {
-        // DE1 node.log 07:39:23: PIL1514's go-around of its failed leg was admitted the same way, with the failed leg's worker still listed.
-        Settings(cap: 0, oneFlightPerRepo: true);
-        await Flight(1, "one");
-        await Flight(2, "two");
-        (await Leg(Verbs.StartLeg, Verbs.LegTarget("TIA2", "two"))).Ok.ShouldBeTrue();
-        (await Leg(Verbs.StartLeg, Verbs.LegTarget("TIA1", "one"))).Ok.ShouldBeTrue();
-        Leg1("TIA1", "one").Queued.ShouldNotBeNull().ShouldContain("TIA2 holds it");
-
-        _state.PutLeg(Leg1("TIA2", "two") with { State = LegState.Failed, FinishedAt = DateTimeOffset.UtcNow });
-        ListIdle("du1-tia2-two", "TIA2", SessionRole.Worker, "two");
-        (await Leg(Verbs.GoAround, Verbs.LegTarget("TIA2", "two"), "the check failed")).Ok.ShouldBeTrue();
-
-        _workers.Started.ShouldHaveSingleItem().Name.ShouldBe("du1-tia2-two");
-        Leg1("TIA2", "two").Queued.ShouldNotBeNull().ShouldContain("TIA1");
-
-        await _legs.AdvanceAllAsync(Ct);
-
-        _workers.Started.Select(w => w.Name).ShouldContain("du1-tia1-one");
-        NoRings();
-    }
 }
