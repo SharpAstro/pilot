@@ -9,6 +9,12 @@ namespace Pilot.Contracts;
 public sealed record FlightRow
 {
     /// <summary>
+    /// The head and removal time (<c>head@time</c>) of the merge-queue drop for its check timeout the node answered by queueing the PR again
+    /// (pilot #867); a second timeout drop at that head rings instead. Null while there was none.
+    /// </summary>
+    public string? QueueTimeoutRequeued { get; init; }
+
+    /// <summary>
     /// The tests the PR's failed run named when the node sent the flight round for its failed checks (pilot #1168), until the next finish's rerun has
     /// taken them into the leg's check (<c>InvariantChecks.WithTests</c>); null when there are none.
     /// </summary>

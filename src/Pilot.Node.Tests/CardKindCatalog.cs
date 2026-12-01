@@ -251,6 +251,7 @@ internal static class CardKindCatalog
         new("pr-fix-head-moved", "ForYou", [PrReviewsFixer, PrReviewsFixerRounds], "IdleFixerTests.AHeadSomeoneElseMovedUnderTheFixerStopsItRaisesACardAndStartsNoReview"),
         new("pr-closed-issue", "ForYou", ["Flights/PrReviews.ClosedIssue.cs"], "PrClosedIssueTests.AllIssuesClosedFlagsOnceAndNamesThePrAndTheIssue"),
         new("pr-review-queue-dropped", "ForYou", ["Flights/PrReviews.QueueDrop.cs"], "PrReviewQueueDropTests.ADropForAConflictRaisesOneCardAtOnceNamingTheReasonWithMergeAndLeave"),
+        new("queue-timeout-requeued", "Handled", ["Flights/PrChecks.cs"], "QueueTimeoutTests.AFirstTimeoutDropIsQueuedAgainOnceWithAHandledLine"),
         new("pr-fix-author-holds", "Handled", ["Flights/PrReviews.AuthorTold.cs"],"PrFixWorktreeTests.AWorktreeHeldByALiveNonFixerSessionStartsNoFixerAndRaisesOneCardNamingIt"),
         new("pr-recheck", "Handled", [Recheck], SourcePinned),
         new("pr-recheck-failed", "ForYou", [Recheck], "PrRecheckTests.AReviewThatCannotStartKeepsTheLabelAndRaisesAForYouCard"),

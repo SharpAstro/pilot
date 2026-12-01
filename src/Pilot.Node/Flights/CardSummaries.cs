@@ -185,6 +185,7 @@ public static partial class CardSummaries
             PrChecks.ClosedLanded => $"{what}'s PR was closed without a merge and its plane held nothing of its own, so the flight landed. Nothing to do.",
             PrChecks.ClosedWithWork => $"{what}'s PR was closed without a merge but its plane holds work of its own. Reopen the PR, or open a new one for that work, then land the flight.",
             PrChecks.QueueDropped => $"GitHub took the PR of {what} out of the merge queue. The card's choice queues it again once the cause is dealt with.",
+            PrChecks.QueueTimeoutRequeuedKind => $"GitHub's merge queue dropped the PR of {what} for its check timeout, with no check failed, and the node queued it again once. Nothing to do; a second timeout at the same head rings you.",
             PrChecks.MergeDropped => $"The merge of {what} did not go through. Merge it again once the cause is dealt with.",
             PrChecks.NodeMergeRefused => $"The node tried to merge {what}'s PR and the refusal is yours to clear (or GitHub did not answer in three tries, a minute and four minutes apart). The card says why, what the node tried and the one thing to do; a merge again only helps once that is done.",
             CardKinds.NodeRan => "The node ran a command for an assistant session. Nothing to do; the card is the record.",
