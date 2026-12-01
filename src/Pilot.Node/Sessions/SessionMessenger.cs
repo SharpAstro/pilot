@@ -694,7 +694,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
                         catch (SessionDeliveryException ex)
                         {
                             // Stopped and still exiting, so no live endpoint takes the words: say so, rather than a bare relay error that hides why the session sits stopped.
-                            throw new SessionDeliveryException($"{row.Name} was not resumed (a turn in progress, or a stopped process still exiting after {GoneWait.TotalSeconds:0} s) and has no live endpoint for the words ({ex.Message}). Say it again: it resumes once the process is gone.");
+                            throw new SessionDeliveryException($"{row.Name} was not resumed (a turn in progress, or a stopped process still exiting after {GoneWait.TotalSeconds:0} s) and has no live endpoint for the words ({ex.Message}). Say it again: if a stopped process was still exiting, it resumes once that process is gone; if a turn was in progress, once the turn ends.");
                         }
                         parts.Deliver = step.Elapsed;
                         Remember(deliveredKey, SayWays.Relayed, null, liveRoute, command, text, began);
@@ -831,7 +831,10 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
 
     private static bool HasLiveNamesakes(SessionRow row, SessionRow[] rows) => LiveNamesakes(row, rows).Count > 0;
 
-    /// <summary>How long a stopped session's process is given to end before a resume is refused (#1206); a test shortens it.</summary>
+    /// <summary>
+    /// The process a stop of this node's left (or a refused wait gave up on), per session id, with when it was noted on <see cref="Clock"/>:
+    /// the next resume of that session waits for it, though the listing no longer shows its pid.
+    /// </summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Pid, DateTimeOffset At)> _stoppedPids = new(StringComparer.Ordinal);
 
     /// <summary>
@@ -842,7 +845,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
 
     private void RememberStoppedPid(string id, int pid)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = Clock.GetUtcNow();
         // Pruned on write, so an ended session's entry does not outlive its memory for the node's life.
         foreach (var (key, value) in _stoppedPids)
         {
@@ -854,6 +857,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         _stoppedPids[id] = (pid, now);
     }
 
+    /// <summary>How long a stopped session's process is given to end before a resume is refused (#1206); a test shortens it.</summary>
     public TimeSpan GoneWait { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>
@@ -1003,7 +1007,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             int? rememberedPid = null;
             // A stop this node made a moment ago (a session end, which leaves the row ended), or a wait a refused say gave up on, left a
             // process that may still be exiting. Taken for an idle row too: its listing no longer shows a pid once the stop has dropped it.
-            if (_stoppedPids.TryRemove(row.Id, out var earlier) && DateTimeOffset.UtcNow - earlier.At < StoppedPidMemory)
+            if (_stoppedPids.TryRemove(row.Id, out var earlier) && Clock.GetUtcNow() - earlier.At < StoppedPidMemory)
             {
                 rememberedPid = earlier.Pid;
             }
