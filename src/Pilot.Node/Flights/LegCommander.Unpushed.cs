@@ -99,10 +99,10 @@ public sealed partial class LegCommander
         if (unpushed is not null)
         {
             // With a leg flying, the open-PR verb is refused until it finishes and no card offers it: the leg's finish is what pushes.
-            var way = state.Legs(flight.Code).Any(l => l.State == LegState.Flying)
+            var pushWay = state.Legs(flight.Code).Any(l => l.State == LegState.Flying)
                 ? "The flying leg's finish pushes the branch; then rerun"
                 : "Push the branch (open the PR again), then rerun";
-            throw new FlightException($"{unpushed}: the checks are not run again on a head without them. {way}");
+            throw new FlightException($"{unpushed}: the checks are not run again on a head without them. {pushWay}");
         }
         var (_, made, way) = await ArmAsync(flight, pr, method, null, $"merging when checks pass: {runs} failed {(runs == 1 ? "run" : "runs")} running again", false, cancellationToken);
         return (made, way);
