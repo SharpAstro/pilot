@@ -106,6 +106,23 @@ public sealed class ClaudePermissionsTests : IDisposable
     }
 
     [Fact]
+    public void TheWatchtowersCliPathAsGitBashWritesItIsRuledToo()
+    {
+        // pilot #1434: the watchtower wrote "/c/Users/.../pilot2/pilot.exe" flight allow-round LAL12 ..., matched no rule, and auto mode refused it.
+        const string cli = @"C:\Users\x\AppData\Local\pilot2\pilot.exe";
+        const string bash = "/c/Users/x/AppData/Local/pilot2/pilot.exe";
+        ClaudePermissions.GitBashPath(cli).ShouldBe(bash);
+        ClaudePermissions.GitBashPath("/bin/pilot.exe").ShouldBeNull();
+
+        var rules = ClaudePermissions.SessionRules(cli);
+
+        rules.ShouldContain($"Bash({bash} flight allow-round:*)");
+        rules.ShouldContain($"Bash(\"{bash}\" flight allow-round:*)");
+        rules.ShouldNotContain($"Bash({bash}:*)");
+        rules.ShouldNotContain(r => r.StartsWith($"PowerShell({bash}", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void ABinaryNamedPilotIsNotRuledTwice() =>
         ClaudePermissions.Rules("/bin/pilot").Count.ShouldBe((16 + 1 + 1) * 2);
 

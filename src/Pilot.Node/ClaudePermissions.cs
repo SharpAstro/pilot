@@ -59,10 +59,23 @@ public static class ClaudePermissions
                     forms.Add(Rule("PowerShell", $"{name}{suffix} {verb}"));
                     forms.Add(Rule("PowerShell", $"& {name}{suffix} {verb}"));
                 }
+                // The path as Git Bash writes it (/c/Users/.../pilot.exe), bare and quoted: the watchtower's allow-round written so matched no rule
+                // and was refused by auto mode (pilot #1434).
+                if (GitBashPath(cliPath) is { } bash)
+                {
+                    forms.Add(Rule("Bash", $"{bash}{suffix} {verb}"));
+                    forms.Add(Rule("Bash", $"\"{bash}\"{suffix} {verb}"));
+                }
             }
         }
         return [.. forms.Distinct(), McpServerRule];
     }
+
+    /// <summary>A Windows path as Git Bash writes it (<c>C:\Users\a\pilot.exe</c> is <c>/c/Users/a/pilot.exe</c>); null for any other path.</summary>
+    internal static string? GitBashPath(string path) =>
+        path.Length > 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '\\' or '/'
+            ? $"/{char.ToLowerInvariant(path[0])}/{path[3..].Replace('\\', '/')}"
+            : null;
 
     /// <summary>The shell tools Claude Code runs commands through; each rule is written for both.</summary>
     public static readonly IReadOnlyList<string> Tools = ["Bash", "PowerShell"];

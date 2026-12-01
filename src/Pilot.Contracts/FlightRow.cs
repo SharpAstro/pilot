@@ -934,8 +934,20 @@ public static class FlightWaiting
         return merged.Length == 0 && fate.Length == 0 ? null : $"branch {flight.Branch}{merged}{fate}";
     }
 
-    /// <summary>What a flight in a holding pattern says in place of its merge stage (<c>holding: the watchtower is making the review's small fixes</c>); null when it is not holding.</summary>
-    public static string? HoldingText(FlightRow flight) => flight.Holding is { } holding ? $"holding: {holding.Reason}" : null;
+    /// <summary>
+    /// What a flight in a holding pattern says in place of its merge stage (<c>holding: the watchtower is making the review's small fixes</c>); null
+    /// when it is not holding. A flight whose CI budget stopped its pushes says that first, naming its card (<paramref name="capCard"/>) where the
+    /// caller has it (#1529: TIA2576 read "holding: the review-notes-2 leg is making the review's fixes" for a done leg while its pushes waited on
+    /// TIA2576c7, and a watcher took it for a stuck flight).
+    /// </summary>
+    public static string? HoldingText(FlightRow flight, string? capCard = null) =>
+        flight.Ci?.CappedWhy is { } capped ? $"stopped: CI budget ({capped}){(capCard is null ? "" : $", card {capCard}")}: pushes wait for your answer"
+        : flight.Holding is { } holding ? $"holding: {holding.Reason}"
+        : null;
+
+    /// <summary>The id of the open <see cref="CardKinds.CiCap"/> card about <paramref name="flight"/> among <paramref name="cards"/>, for <see cref="HoldingText"/>; null when none is open.</summary>
+    public static string? CapCardOf(FlightRow flight, IEnumerable<CardRow> cards) =>
+        cards.FirstOrDefault(c => c.State == CardState.Open && c.Kind == CardKinds.CiCap && c.Subject == Verbs.FlightTarget(flight.Code))?.Id;
 
     /// <summary>
     /// What a flight on the owner's hold says in a status line (<c>on hold by seb: waiting for the release</c>; from the label,

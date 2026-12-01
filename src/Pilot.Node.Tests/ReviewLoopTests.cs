@@ -171,6 +171,31 @@ public sealed class ReviewLoopTests : ReviewTestsBase
         worker.Brief.ShouldContain("cut the slow tests' causes, not more shards");
     }
 
+    /// <summary>
+    /// pilot #1434: LAL12's allow-round was refused by GitHub inside its go-around after the round was recorded and the loop card closed, and the
+    /// flight sat with no card and no worker. A refused one leaves the loop held and its card open, so it can be allowed again.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task APersonsAllowRoundWhoseGoAroundIsRefusedLeavesTheLoopHeldAndItsCardOpen()
+    {
+        var code = await Looping("1", 3, stuck: true);
+        var allowed = F(code).ReviewRoundsAllowed;
+        var started = _workers.Started.Count;
+        _github.PrFails = "gh could not reach github.com";
+
+        (await Run(Verbs.AllowRound, Verbs.FlightTarget(code), "controller", "one more")).Error.ShouldNotBeNull();
+
+        F(code).ReviewRoundsAllowed.ShouldBe(allowed);
+        Open().ShouldContain(c => c.Kind == LegCommander.ReviewLoopKind);
+        _workers.Started.Count.ShouldBe(started);
+
+        // Asked again once GitHub answers, the round goes.
+        _github.PrFails = null;
+        (await Run(Verbs.AllowRound, Verbs.FlightTarget(code), "controller", "one more")).Error.ShouldBeNull();
+        F(code).ReviewRoundsAllowed.ShouldBe(4);
+    }
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task TheWatchtowersWordAllowsExactlyOneMoreRound()
