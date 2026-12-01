@@ -358,6 +358,29 @@ public sealed class GhRecordingTests
         json.ShouldBe($$"""[{"bucket":"{{bucket}}","name":"c","link":"https://ci/1"}]""");
     }
 
+    // #885: DIR.Lib's build ran on the PR's push, then two label events skipped it on the same head; the latest run per name read skipped.
+    private static string Build(int id, string conclusion) =>
+        $$"""{"id":{{id}},"name":"build","status":"completed","conclusion":"{{conclusion}}","html_url":"https://github.com/o/r/actions/runs/{{id}}/job/{{id}}"}""";
+
+    [Theory]
+    [InlineData("failure", "fail")]
+    [InlineData("success", "pass")]
+    public void ASkippedRerunNeverHidesTheResultOfARunThatRan(string first, string bucket)
+    {
+        foreach (var runs in (string[])[$$"""{"check_runs":[{{Build(3, first)}},{{Build(7, "skipped")}},{{Build(9, "skipped")}}]}""", $$"""{"check_runs":[{{Build(9, "skipped")}},{{Build(3, first)}},{{Build(7, "skipped")}}]}"""])
+        {
+            GhCli.ParseRestChecks(runs, """{"statuses":[]}""").ShouldBe($$"""[{"bucket":"{{bucket}}","name":"build","link":"https://github.com/o/r/actions/runs/3/job/3"}]""");
+        }
+    }
+
+    [Fact]
+    public void ANameEveryRunOfWhichSkippedIsSkippingAndALaterRunThatRanStillCounts()
+    {
+        GhCli.ParseRestChecks($$"""{"check_runs":[{{Build(3, "skipped")}},{{Build(7, "skipped")}}]}""", """{"statuses":[]}""").ShouldContain("\"bucket\":\"skipping\"");
+        GhCli.ParseRestChecks($$"""{"check_runs":[{{Build(3, "failure")}},{{Build(5, "skipped")}},{{Build(7, "success")}}]}""", """{"statuses":[]}""")
+            .ShouldContain("\"bucket\":\"pass\"");
+    }
+
     [Fact]
     public void OnlyTheLatestRunOfANameCountsAndNoChecksIsNoSummary()
     {
