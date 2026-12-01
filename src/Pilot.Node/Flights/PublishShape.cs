@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Pilot.Node.Flights;
@@ -15,17 +16,80 @@ public static partial class PublishShape
     /// when it has none): the first of <paramref name="workflows"/> (path and text) with a <c>nuget push</c> step in a job that
     /// a tag alone does not gate, and a <c>push</c> trigger that is not tags only. Null when none is.
     /// </summary>
-    public static string? PushPublisher(IEnumerable<(string Path, string Text)> workflows)
+    public static string? PushPublisher(IEnumerable<(string Path, string Text)> workflows) => PushPublisherOf(workflows)?.Name;
+
+    /// <summary>The workflow <see cref="PushPublisher"/> names, with its text: what it packs is read from it (<see cref="Packs"/>).</summary>
+    public static (string Name, string Text)? PushPublisherOf(IEnumerable<(string Path, string Text)> workflows)
     {
         foreach (var (path, text) in workflows.OrderBy(w => w.Path, StringComparer.Ordinal))
         {
             var lines = text.Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
             if (PushesOnBranch(lines) && PushStep(lines) is { } step && !TagOnly(lines, step))
             {
-                return Name(lines) ?? path;
+                return (Name(lines) ?? path, text);
             }
         }
         return null;
+    }
+
+    /// <summary>
+    /// What a publish workflow's own steps pack (pilot #1544): every packable project when a <c>dotnet pack</c> (or an MSBuild
+    /// <c>Pack</c> target) names no project, or a build sets <c>GeneratePackageOnBuild=true</c>; the projects a pack names by
+    /// their project file. A workflow with neither packs nothing itself: its packages are the projects that set
+    /// <c>GeneratePackageOnBuild</c>, as most of the org's repos have it (tianwen's eight projects that set nothing were counted
+    /// as released, and a flight waited for packages that were never pushed).
+    /// </summary>
+    public static PackSteps Packs(string text)
+    {
+        var any = false;
+        var all = false;
+        var projects = new List<string>();
+        foreach (var line in Commands(text))
+        {
+            if (OnBuild().IsMatch(line))
+            {
+                any = all = true;
+            }
+            if (PackStep().Match(line) is not { Success: true } pack)
+            {
+                continue;
+            }
+            any = true;
+            var named = ProjectFile().Matches(line[pack.Index..]).Select(m => m.Value).ToArray();
+            if (named.Length == 0)
+            {
+                all = true;
+            }
+            projects.AddRange(named);
+        }
+        return new PackSteps(any, all, projects);
+    }
+
+    // A workflow's lines that can run something: no comments, no step names, and a shell line continued with \, ` or ^ joined
+    // to the lines it continues on.
+    private static IEnumerable<string> Commands(string text)
+    {
+        var held = new StringBuilder();
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r', ' ', '\t');
+            if (Blank(line) || (held.Length == 0 && StepName().IsMatch(line)))
+            {
+                continue;
+            }
+            var trimmed = line.TrimStart();
+            if (trimmed[^1] is '\\' or '`' or '^')
+            {
+                held.Append(trimmed[..^1]).Append(' ');
+                continue;
+            }
+            yield return held.Append(trimmed).ToString();
+            held.Clear();
+        }
+        if (held.Length > 0)
+        {
+            yield return held.ToString();
+        }
     }
 
     private static string? Name(string[] lines) =>
@@ -143,6 +207,18 @@ public static partial class PublishShape
     [GeneratedRegex(@"\bnuget\s+push\b")]
     private static partial Regex NugetPush();
 
+    [GeneratedRegex(@"\bdotnet\s+pack\b|(?:^|\s)[-/]t(?:arget)?:\S*\bpack\b", RegexOptions.IgnoreCase)]
+    private static partial Regex PackStep();
+
+    [GeneratedRegex(@"[^\s""'=]+\.(?:cs|fs|vb)proj\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ProjectFile();
+
+    [GeneratedRegex(@"GeneratePackageOnBuild\s*=\s*true\b", RegexOptions.IgnoreCase)]
+    private static partial Regex OnBuild();
+
+    [GeneratedRegex(@"^\s*(?:-\s*)?name\s*:")]
+    private static partial Regex StepName();
+
     [GeneratedRegex(@"^jobs\s*:")]
     private static partial Regex Jobs();
 
@@ -154,4 +230,16 @@ public static partial class PublishShape
 
     [GeneratedRegex(@"\bpush\b")]
     private static partial Regex PushWord();
+}
+
+/// <summary>
+/// What a publish workflow packs (<see cref="PublishShape.Packs"/>): whether it packs at all, whether every packable project, and
+/// the project files it names.
+/// </summary>
+public sealed record PackSteps(bool Any, bool All, IReadOnlyList<string> Projects)
+{
+    /// <summary>Whether <paramref name="path"/> (a project's path in the repo) is one the workflow names: by its file name, as a step
+    /// run from another directory names it by a path of its own.</summary>
+    public bool Names(string path) =>
+        Projects.Any(p => string.Equals(Path.GetFileName(p.Replace('\\', '/')), Path.GetFileName(path.Replace('\\', '/')), StringComparison.OrdinalIgnoreCase));
 }

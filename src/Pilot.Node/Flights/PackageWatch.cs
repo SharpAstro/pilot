@@ -260,7 +260,16 @@ public sealed class PackageWatch(NodeState state, FlightCommander flights, INuGe
             if (conclusion == "success")
             {
                 var since = now - (publish.CompletedAt ?? wait.Since);
-                return since < PublishGrace ? null : Card(subject, verb, wait, versions, $"{run} concluded success {Span(since)} ago");
+                if (since < PublishGrace)
+                {
+                    return null;
+                }
+                // An id nuget.org has never had at any version, past the grace after its run succeeded, is not slow to index: the
+                // run does not push it (pilot #1544: DIR345 waited for eight ids nothing packs, and its ring was judged quiet as
+                // "most likely just slow to be indexed").
+                return versions is { Count: 0 }
+                    ? Card(subject, verb, wait, versions, $"{run} concluded success {Span(since)} ago, and nuget.org has never had {wait.Id} at any version, so that run most likely does not push it and this wait will not end by itself: let {subject} go without it, or make the publish push it", never: true)
+                    : Card(subject, verb, wait, versions, $"{run} concluded success {Span(since)} ago");
             }
             return Card(subject, verb, wait, versions, $"{run} concluded {conclusion}");
         }
@@ -269,14 +278,14 @@ public sealed class PackageWatch(NodeState state, FlightCommander flights, INuGe
         return waited < PublishGrace ? null : Card(subject, verb, wait, versions, $"{wait.Producer} landed {Span(waited)} ago, and GitHub did not say which commit its PR merged as, so its publish run is unknown");
     }
 
-    private static Late Card(string subject, string verb, PackageWait wait, IReadOnlyList<string>? versions, string why)
+    private static Late Card(string subject, string verb, PackageWait wait, IReadOnlyList<string>? versions, string why, bool never = false)
     {
         var latest = versions is null ? "unreadable: nuget.org did not answer"
             : PackageVersions.InLine(versions, wait.Line).FirstOrDefault() is { } newest ? newest : $"none of {wait.Line}";
         var expected = wait.Wanted is { } wanted ? $"{wait.Id} {wanted} or a later version of {wait.Line}"
             : wait.Above is { } above ? $"a version of {wait.Line} newer than {above}" : $"a version of {wait.Line}";
         return new Late(
-            $"{subject} {verb} {wait.Id} {wait.Wanted ?? wait.Line}, which is not on nuget.org",
+            $"{subject} {verb} {wait.Id} {wait.Wanted ?? wait.Line}, which {(never ? "nuget.org has never had: its publish does not push it" : "is not on nuget.org")}",
             $"{why}; expected {expected} on nuget.org, latest published: {latest}. {subject} stays held until it appears");
     }
 
