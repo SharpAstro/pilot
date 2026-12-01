@@ -28,7 +28,9 @@ public sealed partial class FlightCommander
     /// <summary>Says what went wrong with a follow-up's flight on stderr and on its row; the landing goes on, and the next try makes it.</summary>
     private async Task FollowUpFailedAsync(FlightRow landing, CrossRepoFollowUp followUp, string why)
     {
-        await Error.WriteLineAsync($"follow-up: {landing.Code}'s {followUp.Repo}#{followUp.Issue.ToString(CultureInfo.InvariantCulture)} has no flight yet: {why}");
+        // A flight made but not connected is no "no flight yet": the stderr line says which of the two it is, as the row does.
+        var what = ((state.Flights().FirstOrDefault(f => f.Code == landing.Code) ?? landing).RepoFollowUps.FirstOrDefault(f => Same(f, followUp)) ?? followUp).Flight is { } made ? $"has flight {made} but is not connected to it" : "has no flight yet";
+        await Error.WriteLineAsync($"follow-up: {landing.Code}'s {followUp.Repo}#{followUp.Issue.ToString(CultureInfo.InvariantCulture)} {what}: {why}");
         SetFollowUp(landing.Code, followUp, f => f with { Problem = LegCommander.OneLine(why) });
     }
 

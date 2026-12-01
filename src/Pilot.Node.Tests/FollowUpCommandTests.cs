@@ -164,6 +164,24 @@ public sealed class FollowUpCommandTests : ReviewTestsBase
     }
 
     [Fact]
+    public async Task APackageRepeatOfARecordWithoutItSaysPackageWasNotTakenAndPointsToTheEarlierIssueNotAnotherRecord()
+    {
+        var flight = await Flight();
+        (await FollowUp(flight, "SharpAstro/pilot")).Ok.ShouldBeTrue();
+        var first = _github.Issues.Keys.Single();
+
+        var again = await FollowUp(flight, "SharpAstro/pilot", package: true);
+
+        again.Ok.ShouldBeTrue(again.Error);
+        var said = again.Made.ShouldNotBeNull();
+        said.ShouldContain($"{Verbs.PackageFlag} was not taken");
+        said.ShouldContain($"name SharpAstro/pilot#{first} in your report");
+        said.ShouldNotContain("record it again");
+        _github.Issues.Count.ShouldBe(1);
+        Row(flight).RepoFollowUps.ShouldHaveSingleItem().Package.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task AnotherTitleInTheSameRepoIsAnotherFollowUp()
     {
         var flight = await Flight();

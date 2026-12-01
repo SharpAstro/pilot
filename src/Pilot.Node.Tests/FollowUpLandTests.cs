@@ -384,10 +384,15 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
             Repos = [new RepoInfo { Name = "tianwen", Path = "D:/src/tianwen", GitHub = "SharpAstro/tianwen" }],
         };
         node.Flights.Fleet = new FakeFleet(peer);
+        var stderr = new StringWriter();
+        node.Flights.Error = stderr;
         _github.SetIssueLabels(1, "pilot node: DE1");
 
         // The peer made the flight but does not list it yet: the connect fails.
         var result = await RecordFollowUp(node, package: true);
+        // The flight exists, so stderr says the connect failed, not that there is no flight.
+        stderr.ToString().ShouldContain("has flight PIL180 but is not connected to it");
+        stderr.ToString().ShouldNotContain("has no flight yet");
 
         result.Ok.ShouldBeTrue(result.Error);
         result.Made.ShouldNotBeNull().ShouldContain("not connected");

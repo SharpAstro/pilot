@@ -159,6 +159,41 @@ public sealed class FollowUpHoldTests() : LegHoldTestsBase(flightsGitHub: true)
     }
 
     [Fact]
+    public async Task PressingTheHoldForAFollowUpFlownOnAPeerWithNoConnectionYetConnectsToItThere()
+    {
+        await FlyingParser();
+        // The record made PIL180 on DE1 but its connect failed (the peer did not list it yet): the row names the flight, the filing flight has no PeerConnection.
+        _state.PutFlight(Filing with { RepoFollowUps = [Record("PIL180", "DE1") with { Problem = "PIL180 was made but TIA1 was not connected to it" }] });
+        var peer = new FakePeer("DE1")
+        {
+            Repos = [new RepoInfo { Name = "Drawboard.Core", Path = "D:/src/Drawboard.Core", GitHub = "SharpAstro/Drawboard.Core" }],
+            Flights =
+            [
+                new FlightRow
+                {
+                    Code = "PIL180", Repo = "Drawboard.Core", RepoPath = "D:/src/Drawboard.Core", Issue = 5, Branch = "flight/pil180", Worktree = "D:/src/Drawboard.Core/PIL180",
+                    Base = "main", State = FlightState.Flying, CreatedAt = Start,
+                },
+            ],
+        };
+        _flights.Fleet = new FakeFleet(peer);
+        Filing.PeerConnections.ShouldBeEmpty();
+        await FailedCard();
+
+        var result = await Leg(Verbs.HoldForFollowUp, "flight/TIA1/parser");
+
+        result.Ok.ShouldBeTrue(result.Error);
+        var connection = Filing.PeerConnections.ShouldHaveSingleItem();
+        (connection.Code, connection.Node).ShouldBe(("PIL180", "DE1"));
+        Filing.RepoFollowUps.ShouldHaveSingleItem().Problem.ShouldBeNull();
+        var leg = L("parser");
+        leg.State.ShouldBe(LegState.Planned);
+        leg.Report.ShouldNotBeNull().ShouldContain("flight PIL180 on DE1");
+        leg.Report.ShouldContain("is flown on DE1");
+        peer.Sent.ShouldNotContain(c => c.Verb == Verbs.CreateFlight);
+    }
+
+    [Fact]
     public async Task AFollowUpWhoseFlightHasLandedIsNoReasonToHoldAndTheCardOffersOnlyAFreshWorker()
     {
         await FlyingParser();
@@ -225,12 +260,11 @@ public sealed class FollowUpHoldTests() : LegHoldTestsBase(flightsGitHub: true)
         _feed.Publish("Drawboard.Core", "1.2.6");
         _time.Advance(TimeSpan.FromMinutes(11));
         await _watch.LookAsync(Ct);
+        // The sweep itself starts the leg again, as the hold promises: no start is pressed by hand.
+        _legs.Models = new RoleModels(null);
+        var started = _workers.Started.Count;
         await _legs.AdvanceAllAsync(Ct);
-        if (L("parser").State == LegState.Planned)
-        {
-            // The sweep leaves the start to its own gates; the start itself is asked for here.
-            (await Leg(Verbs.StartLeg, "flight/TIA1/parser")).Ok.ShouldBeTrue();
-        }
+        _workers.Started.Count.ShouldBe(started + 1);
 
         var flying = Filing;
         flying.State.ShouldBe(FlightState.Flying);
@@ -240,5 +274,42 @@ public sealed class FollowUpHoldTests() : LegHoldTestsBase(flightsGitHub: true)
         var worker = _workers.Started.Last();
         worker.Brief.ShouldContain("## Packages to take");
         worker.Brief.ShouldContain("Drawboard.Core");
+    }
+
+    private sealed class FakeFleet(params IFleetPeer[] peers) : IFleet
+    {
+        IReadOnlyList<IFleetPeer> IFleet.Peers() => peers;
+    }
+
+    /// <summary>A peer that lists <see cref="Flights"/> and answers every command; it records what it was sent.</summary>
+    private sealed class FakePeer(string name) : IFleetPeer
+    {
+        public string Name => name;
+
+        public string Endpoint => $"{name.ToLowerInvariant()}.local:47731";
+
+        public bool HasGrant => true;
+
+        public RepoInfo[] Repos { get; init; } = [];
+
+        public FlightRow[] Flights { get; init; } = [];
+
+        public List<CommandRequest> Sent { get; } = [];
+
+        public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => Task.FromResult(new NodeInfo
+        {
+            WireVersion = NodeWire.Version, Version = "0", MachineName = name, MachinePrefix = name, ProcessId = 1, StartedAt = Start,
+            DataFolder = "/data", SocketPath = "/sock", Stream = "s", Maintenance = false, AcceptsFleetFlights = true,
+        });
+
+        public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) => Task.FromResult<RepoInfo[]?>(Repos);
+
+        public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) => Task.FromResult(new FleetLoad(null, Flights, []));
+
+        public Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken)
+        {
+            Sent.Add(command);
+            return Task.FromResult(new CommandResult { Verb = command.Verb, Target = command.Target, Who = command.Who, Ok = true, Seq = 1 });
+        }
     }
 }

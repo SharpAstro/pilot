@@ -50,7 +50,7 @@ public sealed partial class FlightCommander
         {
             var earlier = $"{flight.Code} already recorded {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} for this: nothing filed";
             return package && !already.Package
-                ? $"{earlier}; {Verbs.PackageFlag} was not taken, as that record is not a package follow-up: record it again under another title to have its flight made now and {flight.Code} wait for it"
+                ? $"{earlier}; {Verbs.PackageFlag} was not taken, as that record is not a package follow-up: the earlier record stays as it is (its flight is made when {flight.Code} lands), so name {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} in your report instead of filing it again"
                 : earlier;
         }
 
