@@ -64,6 +64,12 @@ public sealed partial class LegCommander
         {
             throw new FlightException($"{flight.Code} has landed");
         }
+        // A fold has its call out while it stops the planner and takes the plane down, with this lock let go: a planner started now would
+        // run in a plane being removed (PIL1558). The ladder asks before it sends the command; this is the command's own refusal.
+        if (IsCalling(flight.Code, "being folded"))
+        {
+            throw new FlightBusyException(BusyRefusal(flight.Code, "being folded", "wait for the fold to end, then ask again"));
+        }
         RefuseIfOnHold(flight.Code);
         var planner = PlannerName(flight);
         // One planner a flight: a second would plan the same legs over the first's. Live by its row, started here so
