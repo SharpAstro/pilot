@@ -50,11 +50,11 @@ public sealed partial class LegCommander
         // The owner's word, said positively: the person, or the person's word carried by another session. A worker, a reviewer or the watchtower on its own is none.
         if (!IsPerson(flight, command.Who) && command.PersonsWord is null)
         {
-            throw new FlightException($"{flight.Code}'s review notes are unmade ({string.Join(", ", unmade.Select(p => p.Id))}): {(IsWatchtower(command.Who) ? "the watchtower" : $"'{command.Who}'")} may not {what}; it needs the owner's word (the person's, with a reason), or each note made, not work, the node's own, or deferred with a reason");
+            throw new FlightException($"{flight.Code}'s review notes are not done ({string.Join(", ", unmade.Select(p => p.Id))}): {(IsWatchtower(command.Who) ? "the watchtower" : $"'{command.Who}'")} may not {what}; it needs the owner's word (the person's, with a reason), or each note done, needing no change, pilot's to do, or put off with a reason");
         }
         if (why.Length == 0)
         {
-            throw new FlightException($"{flight.Code}'s review notes are unmade ({string.Join(", ", unmade.Select(p => p.Id))}): say why with the owner's word to {what}");
+            throw new FlightException($"{flight.Code}'s review notes are not done ({string.Join(", ", unmade.Select(p => p.Id))}): say why with the owner's word to {what}");
         }
     }
 
@@ -69,6 +69,11 @@ public sealed partial class LegCommander
     {
         if (FlightOf(Verbs.FlightTarget(code)).Holding is { } hold)
         {
+            // A review-notes leg on its way answers the cards that asked for one (#1435: c32402 stayed open with the leg planned).
+            if (leg.StartsWith(ReviewNotesLeg, StringComparison.Ordinal))
+            {
+                state.CloseCardsAbout(Verbs.FlightTarget(code), $"{leg} is planned for the notes", NotesUnmadeKind, ReviewNotesCapKind);
+            }
             var held = Record(code, f => f with { Holding = hold with { Reason = reason ?? LegHoldingReason(leg), By = leg } });
             // A holding flight has no PR-ready card to close for the wait (#1400): a Handled line says the PR merges once the leg lands.
             if (held is { PullRequest: not null } && state.OpenLegs(code).Count > 0)
@@ -178,7 +183,7 @@ public sealed partial class LegCommander
         var code = flight.Code;
         var subject = Verbs.FlightTarget(code);
         Record(code, f => f with { Holding = null });
-        state.CloseCardsAbout(subject, "the hold was released", HoldingTimeoutKind);
+        state.CloseCardsAbout(subject, "the hold was released", HoldingTimeoutKind, NotesUnmadeKind, ReviewNotesCapKind);
         state.RaiseCard(CardBin.Handled, HoldingClearedKind, subject, $"{code}'s hold was released", detail);
         // A card still open from before the hold (an older release raised one) is updated in place to say ready; the notes card says the flight merges with them.
         if (state.Cards(openOnly: true).FirstOrDefault(c => c.Kind == PrReady && c.Subject == subject) is { } ready && flight.PullRequest is { } number)
@@ -283,7 +288,7 @@ public sealed partial class LegCommander
             return false;
         }
         Record(before.Code, f => f with { Holding = null });
-        state.CloseCardsAbout(Verbs.FlightTarget(before.Code), $"the fixes were pushed by {by}", ReviewNotesKind, HoldingTimeoutKind);
+        state.CloseCardsAbout(Verbs.FlightTarget(before.Code), $"the fixes were pushed by {by}", ReviewNotesKind, HoldingTimeoutKind, NotesUnmadeKind, ReviewNotesCapKind);
         return true;
     }
 
@@ -322,7 +327,7 @@ public sealed partial class LegCommander
     private void ReleaseHolding(FlightRow flight, string? who, string why)
     {
         Record(flight.Code, f => f with { Holding = null });
-        state.CloseCardsAboutBy(who ?? "node", Verbs.FlightTarget(flight.Code), $"{who} cleared it to land{(why.Length > 0 ? $": {why}" : "")}", ReviewNotesKind, HoldingTimeoutKind);
+        state.CloseCardsAboutBy(who ?? "node", Verbs.FlightTarget(flight.Code), $"{who} cleared it to land{(why.Length > 0 ? $": {why}" : "")}", ReviewNotesKind, HoldingTimeoutKind, NotesUnmadeKind, ReviewNotesCapKind);
         state.RaiseCard(CardBin.Handled, HoldingClearedKind, Verbs.FlightTarget(flight.Code), $"{flight.Code} is cleared to land",
             why.Length > 0 ? $"{who}: {why}" : $"cleared by {who}");
     }
@@ -352,7 +357,7 @@ public sealed partial class LegCommander
             {
                 // The flight is let go for the plan, as plan-leg refuses a flight with a call out (Dispose is safe twice).
                 call.Dispose();
-                await PlanOrRingForNotesCoreAsync(flight, unmade, "no review-notes leg is making them", cancellationToken);
+                await PlanOrRingForNotesCoreAsync(flight, unmade, "no review-notes leg is doing them", cancellationToken);
                 return false;
             }
             await ReleaseNotesMadeAsync(flight, "every note has an end, so the node released the hold", cancellationToken);
@@ -446,15 +451,17 @@ public sealed partial class LegCommander
         }
         // Each ask of this hold has its own cause: the store's dismissal rule (#853) would hold a Keep waiting for a day, and here the
         // bound above is the rule.
-        var title = $"{flight.Code} has review notes nobody has made";
+        // In a reader's words, not pilot's (#1435): a note is "made" when the reviewer writes it, so "notes nobody has made" said the opposite.
+        var title = $"{flight.Code}'s review notes are not done, and no leg is doing them";
+        var one = unmade.Count == 1;
         var card = state.RaiseCard(CardBin.Ring, NotesUnmadeKind, subject, title,
-            $"{(removed ? "The owner removed the review-notes leg, so the node plans none again for these notes" : why)}. Notes without an end: {string.Join("; ", unmade.Select(p => $"{p.Id} {p.Text.ReplaceLineEndings(" ")}"))}. The flight does not merge with them: plan a review-notes leg by hand (plan-leg), or give the owner's word with a reason (flight clear {flight.Code} <why>).",
+            $"{(removed ? "The owner removed the review-notes leg, so the node plans none again for these notes" : why)}. Notes not done: {string.Join("; ", unmade.Select(p => $"{p.Id} {p.Text.ReplaceLineEndings(" ")}"))}. The flight does not merge with them: plan a review-notes leg by hand (plan-leg), or give the owner's word with a reason (flight clear {flight.Code} <why>).",
             link: flight.PullRequestUrl,
-            summary: $"{flight.Code} holds {unmade.Count} review {(unmade.Count == 1 ? "note" : "notes")} nobody is making, and a merge is refused until each is made, not work, the node's own or deferred with a reason. Your word with a reason clears it.",
+            summary: $"The review of {flight.Code} passed with {unmade.Count} {(one ? "note" : "notes")}, and no review-notes leg is doing {(one ? "it" : "them")}. It does not merge until each note is done, needs no change, is pilot's to do, or is put off with a reason. Your word, with a reason, lets it land with the {(one ? "note" : "notes")} not done.",
             cause: $"{title} (ask {asked.Count + 1} of the hold from {since:O})");
         state.UpdateChoices(card.Id,
         [
-            new CardChoice { Label = "Clear the hold, notes unmade", Verb = Verbs.Clear, Target = subject, Args = ["the owner's word, given on the notes-unmade card"] },
+            new CardChoice { Label = "Land it without the notes", Verb = Verbs.Clear, Target = subject, Args = ["the owner's word, given on the notes-unmade card"] },
             new CardChoice { Label = "Keep waiting", Verb = Verbs.Dismiss, Target = Verbs.CardTarget(card.Id), Args = ["waiting for the review-notes leg"] },
         ]);
     }
