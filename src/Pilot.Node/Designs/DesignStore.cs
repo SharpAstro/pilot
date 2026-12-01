@@ -970,6 +970,6 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
     {
         var beside = file + ".tmp";
         File.WriteAllText(beside, text, new UTF8Encoding(false));
-        File.Move(beside, file, overwrite: true);
+        AtomicFile.Replace(beside, file);
     }
 }

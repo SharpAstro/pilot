@@ -189,7 +189,7 @@ public sealed class RemovalQueue(string file, TimeProvider time)
                 }
                 json.WriteEndArray();
             }
-            File.Move(temp, file, overwrite: true);
+            AtomicFile.Replace(temp, file);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
