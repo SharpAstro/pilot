@@ -68,10 +68,11 @@ public static class VerbPreconditions
     private static List<string> LegsNotDone(IEnumerable<LegRow> legs) =>
         [.. legs.Where(l => l.State != LegState.Done).OrderBy(l => l.Order).Select(l => l.Name)];
 
-    /// <summary>Making the follow-ups' flights: the flight has landed and a recorded follow-up still has none.</summary>
+    /// <summary>Making the follow-ups' flights: a recorded follow-up still has none, and the flight has landed or the follow-up was recorded with --package (its flight is made now).</summary>
     public static VerbRefusal? EnsureFollowUps(FlightRow flight) =>
-        flight.State != FlightState.Landed ? new VerbRefusal($"{flight.Code} has not landed: its follow-ups get their flights when it does")
-        : flight.RepoFollowUps.All(f => f.Flight is not null) ? new VerbRefusal($"every follow-up of {flight.Code} has a flight")
+        flight.RepoFollowUps.All(f => f.Flight is not null) ? new VerbRefusal($"every follow-up of {flight.Code} has a flight")
+        : flight.State != FlightState.Landed && !flight.RepoFollowUps.Any(f => f is { Flight: null, Package: true })
+            ? new VerbRefusal($"{flight.Code} has not landed: a follow-up recorded without --package gets its flight when it does")
         : null;
 
     /// <summary>A review's start: the flight not landed and every leg done. The legs wait clears by itself, as the review starts once they land.</summary>

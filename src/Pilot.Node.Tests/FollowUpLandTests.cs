@@ -76,8 +76,9 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
     }
 
     [Fact]
-    public async Task AFollowUpRecordedAsNeededAsAPackageWaitsEvenWhenItsProjectsDoNotNameIt()
+    public async Task AFollowUpRecordedAsNeededAsAPackageGetsNoWaitForPackagesItsProjectsDoNotNameAtLand()
     {
+        // (d) The old direction is gone: a --package follow-up made at land is a consumer through ConsumesAsync only (PIL1552, #1544 defect 2).
         MakeRepoAReleaser();
         _feed.Publish("Drawboard.Core", "1.2.5");
         _repos.Seed("plainapp");
@@ -86,8 +87,9 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
         await LandProducer(node);
 
         var made = node.State.Flights().Single(f => f.Repo == "plainapp");
-        made.State.ShouldBe(FlightState.Held);
-        made.PackageWaits.ShouldHaveSingleItem().Id.ShouldBe("Drawboard.Core");
+        made.PackageWaits.ShouldBeEmpty();
+        made.Connections.ShouldBeEmpty();
+        made.State.ShouldBe(FlightState.Flying);
     }
 
     [Fact]
@@ -109,7 +111,7 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
     }
 
     [Fact]
-    public async Task APeerFollowUpNeededAsAPackageRaisesACardNamingThePackageInsteadOfDroppingTheWait()
+    public async Task APeerFollowUpNeededAsAPackageIsMadeAtLandWithNoCardAndNoGround()
     {
         MakeRepoAReleaser();
         _feed.Publish("Drawboard.Core", "1.2.5");
@@ -120,13 +122,9 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
 
         await LandProducer(node);
 
-        var card = node.State.Cards().Where(c => c.Kind == FlightCommander.FollowUpPackageKind).ShouldHaveSingleItem();
-        (card.Bin, card.Subject).ShouldBe((CardBin.ForYou, "flight/PIL180"));
-        card.Title.ShouldContain("DE1");
-        card.Detail.ShouldNotBeNull().ShouldContain("package");
-        // The peer's flight is grounded until the package is out, as its wait cannot be set from here.
-        peer.Sent.ShouldContain(c => c.Verb == Verbs.Ground && c.Target == "flight/PIL180");
-        card.Detail.ShouldContain("grounded");
+        node.State.Cards().ShouldNotContain(c => c.Kind == FlightCommander.FollowUpPackageKind);
+        peer.Sent.ShouldNotContain(c => c.Verb == Verbs.Ground);
+        Flight(node, "TIA1").RepoFollowUps.ShouldHaveSingleItem().Flight.ShouldBe("PIL180");
     }
 
     [Fact]
@@ -189,71 +187,123 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
         Flight(node, "TIA1").RepoFollowUps.ShouldHaveSingleItem().Flight.ShouldBe("PIL180");
     }
 
-    [Fact]
-    public async Task ASkippedRunsReleasedPackagesJoinTheRunningOnesCardAndGroundText()
+    // PIL1552: a --package follow-up is the other direction. SDL2 (sdlapp, whose project names Drawboard.Core) waits for the release of tianwen's
+    // flight, which is made when the follow-up is recorded; the feed and the land are the ones PackageWait already reads.
+
+    private async Task<Rig> FilingFlight()
     {
-        var peer = Peer("DE1", "SharpAstro/ghostapp", "D:/src/ghostapp");
-        peer.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var node = await ProducerWithFollowUp(Record("SharpAstro/ghostapp", 9, package: true));
-        node.Flights.Fleet = new FakeFleet(peer);
-        _github.UnclonedRepos.Add("ghostapp");
-        var landing = LandProducer(node);
-        await peer.Reached.Task.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        MakeRepoAReleaser();
+        _feed.Publish("Drawboard.Core", "1.2.5");
+        var node = NewRig();
+        node.Flights.Machine = "SE1";
+        (await Drive(node, Verbs.CreateFlight, Verbs.RepoTarget(Consumer), "2", "Issue 2")).Ok.ShouldBeTrue();
+        return node;
+    }
 
-        // The landing's run is the one running; a second carrying a release must join it, not drop it.
-        await node.Flights.EnsurePeerFollowUpFlightsAsync("TIA1", [new PackageWait { Id = "Other.Pkg", Line = "3.4", Above = "3.4.1", Producer = "TIA1", Since = Start }], Ct);
-        peer.Gate.SetResult();
-        await landing;
+    private Task<CommandResult> RecordFollowUp(Rig node, bool package, string repo = "SharpAstro/tianwen") =>
+        Drive(node, Verbs.FlightFollowUp, "flight/SDL2", repo, "Release the thing", "The thing is needed.", .. (package ? new[] { Verbs.PackageFlag } : []));
 
-        var card = node.State.Cards().Where(c => c.Kind == FlightCommander.FollowUpPackageKind).ShouldHaveSingleItem();
-        card.Title.ShouldContain("Other.Pkg 3.4 above 3.4.1");
-        card.Detail.ShouldNotBeNull().ShouldContain("Other.Pkg 3.4 above 3.4.1");
-        // The join came while the create was held, so the ground read after it names the package too.
-        peer.Sent.Single(c => c.Verb == Verbs.Ground).Args.ShouldHaveSingleItem().ShouldContain("Other.Pkg 3.4");
+    private async Task LandByMerge(Rig node, string code, int number)
+    {
+        var flight = Flight(node, code);
+        var head = Git(flight.Worktree, "rev-parse", "HEAD");
+        _github.Pr = GhAnswers.PullRequestByBranch("merged", number: number, head: head, url: $"https://github.com/x/r/pull/{number}", mergeCommit: MergeCommit, mergedAt: null);
+        await node.Flights.LandAfterMergeAsync(code, head, Ct);
+        Flight(node, code).State.ShouldBe(FlightState.Landed);
     }
 
     [Fact]
-    public async Task APackageJoiningWhileTheGroundIsHeldIsNamedOnTheCard()
+    public async Task APackageRecordOnAFlyingFlightMakesTheFollowUpsFlightAtOnceAndHoldsTheFilingFlightOnIt()
     {
-        var peer = Peer("DE1", "SharpAstro/ghostapp", "D:/src/ghostapp");
-        peer.GroundGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var node = await ProducerWithFollowUp(Record("SharpAstro/ghostapp", 9, package: true));
-        node.Flights.Fleet = new FakeFleet(peer);
-        _github.UnclonedRepos.Add("ghostapp");
-        var landing = LandProducer(node);
-        await peer.GroundReached.Task.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        var node = await FilingFlight();
 
-        // The ground request has been sent with its own read of the queue; this join comes after it, so only the card's second read can name it.
-        await node.Flights.EnsurePeerFollowUpFlightsAsync("TIA1", [new PackageWait { Id = "Late.Pkg", Line = "5.6", Producer = "TIA1", Since = Start }], Ct);
-        peer.GroundGate.SetResult();
-        await landing;
+        var result = await RecordFollowUp(node, package: true);
 
-        peer.Sent.Single(c => c.Verb == Verbs.Ground).Args.ShouldHaveSingleItem().ShouldNotContain("Late.Pkg");
-        var card = node.State.Cards().Where(c => c.Kind == FlightCommander.FollowUpPackageKind).ShouldHaveSingleItem();
-        card.Title.ShouldContain("Late.Pkg 5.6");
+        result.Ok.ShouldBeTrue(result.Error);
+        var made = node.State.Flights().Single(f => f.Repo == "tianwen");
+        made.Code.ShouldBe("TIA1");
+        made.State.ShouldBe(FlightState.Flying);
+        made.Connections.ShouldBeEmpty();
+        var filing = Flight(node, "SDL2");
+        filing.State.ShouldBe(FlightState.Held);
+        filing.Connections.ShouldBe(["TIA1"]);
+        var row = filing.RepoFollowUps.ShouldHaveSingleItem();
+        (row.Flight, row.Node, row.Problem).ShouldBe(("TIA1", "SE1", null));
+        _github.IssueComments.ShouldHaveSingleItem().Body.ShouldContain("needs it as a published package");
     }
 
     [Fact]
-    public void ASnapshotOfTheQueueNamesEachPackageOnce()
+    public async Task ThatFollowUpFlightLandingGivesTheFilingFlightAWaitOnlyForAPackageItsProjectsNameAndItFliesWithAPin()
     {
-        var a = new PackageWait { Id = "A", Line = "1.0", Producer = "TIA1", Since = Start };
-        var b = new PackageWait { Id = "B", Line = "2.0", Producer = "TIA1", Since = Start };
+        var node = await FilingFlight();
+        // tianwen releases a second package that sdlapp's projects do not name.
+        Directory.CreateDirectory(Path.Combine(Repo, "src", "Other"));
+        File.WriteAllText(Path.Combine(Repo, "src", "Other", "Other.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><PackageId>Other.Pkg</PackageId></PropertyGroup></Project>\n");
+        Commit(Repo, "another package");
+        (await RecordFollowUp(node, package: true)).Ok.ShouldBeTrue();
 
-        FlightCommander.DistinctReleased([a, a, b]).ShouldBe([a, b]);
+        await LandProducer(node);
+        _github.Runs[MergeCommit] = [RunOf("success", Start.AddMinutes(1))];
+
+        var waiting = Flight(node, "SDL2");
+        waiting.State.ShouldBe(FlightState.Held);
+        waiting.PackageWaits.ShouldHaveSingleItem().Id.ShouldBe("Drawboard.Core");
+
+        _feed.Publish("Drawboard.Core", "1.2.6");
+        _time.Advance(TimeSpan.FromMinutes(11));
+        await node.Watch.LookAsync(Ct);
+
+        var flying = Flight(node, "SDL2");
+        flying.State.ShouldBe(FlightState.Flying);
+        flying.PackageWaits.ShouldBeEmpty();
+        var pin = flying.PackagePins.ShouldHaveSingleItem();
+        (pin.Id, pin.Version, pin.Producer).ShouldBe(("Drawboard.Core", "1.2.6", "TIA1"));
     }
 
     [Fact]
-    public void APackageQueuedAfterTheLastReadIsInTheNextRead()
+    public async Task ARecordWithoutPackageMakesNoFlightUntilTheFilingFlightLandsAndThenMakesItAsBefore()
     {
-        var a = new PackageWait { Id = "A", Line = "1.0", Producer = "TIA1", Since = Start };
-        var b = new PackageWait { Id = "B", Line = "2.0", Producer = "TIA1", Since = Start };
-        var run = new FlightCommander.PeerRun([a]);
+        var node = await FilingFlight();
 
-        run.Snapshot().ShouldBe([a]);
-        run.Released.Enqueue(b);
-        run.Released.Enqueue(a);
+        (await RecordFollowUp(node, package: false)).Ok.ShouldBeTrue();
 
-        run.Snapshot().ShouldBe([a, b]);
+        node.State.Flights().ShouldNotContain(f => f.Repo == "tianwen");
+        var filing = Flight(node, "SDL2");
+        (filing.State, filing.Connections).ShouldBe((FlightState.Flying, []));
+        filing.RepoFollowUps.ShouldHaveSingleItem().Flight.ShouldBeNull();
+        // The step cannot be run for it by hand either: its flight is for the landing.
+        (await Drive(node, Verbs.EnsureFollowUps, "flight/SDL2")).Ok.ShouldBeFalse();
+
+        await LandByMerge(node, "SDL2", 8);
+
+        var made = node.State.Flights().Single(f => f.Repo == "tianwen");
+        Flight(node, "SDL2").RepoFollowUps.ShouldHaveSingleItem().Flight.ShouldBe(made.Code);
+    }
+
+    [Fact]
+    public async Task ACreateThatFailsAtTheRecordIsOnTheRowAndMadeByTheNextEnsureWhileTheFlightFlies()
+    {
+        var node = await FilingFlight();
+        // Another node's label on the follow-up issue: not made here, and no peer to make it on.
+        _github.SetIssueLabels(1, "pilot node: DE1");
+
+        var result = await RecordFollowUp(node, package: true);
+
+        result.Ok.ShouldBeTrue(result.Error);
+        node.State.Flights().ShouldNotContain(f => f.Repo == "tianwen");
+        var row = Flight(node, "SDL2").RepoFollowUps.ShouldHaveSingleItem();
+        row.Flight.ShouldBeNull();
+        row.Problem.ShouldNotBeNull().ShouldContain("no peers");
+        Flight(node, "SDL2").State.ShouldBe(FlightState.Flying);
+
+        _github.SetIssueLabels(1);
+        await node.Flights.EnsureFollowUpFlightsAsync("SDL2", Ct);
+        await node.Flights.EnsureFollowUpFlightsAsync("SDL2", Ct);
+
+        var made = node.State.Flights().Single(f => f.Repo == "tianwen");
+        var filing = Flight(node, "SDL2");
+        filing.RepoFollowUps.ShouldHaveSingleItem().Flight.ShouldBe(made.Code);
+        (filing.State, filing.Connections).ShouldBe((FlightState.Held, [made.Code]));
     }
 
     private sealed class FakeFleet(params IFleetPeer[] peers) : IFleet

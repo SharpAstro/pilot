@@ -67,7 +67,24 @@ public sealed partial class FlightCommander
         var row = new CrossRepoFollowUp { Repo = repo, Issue = issue.Number, Title = title, Package = package, At = time.GetUtcNow() };
         var recorded = state.UpdateFlight(flight.Code, f => f with { RepoFollowUps = [.. f.RepoFollowUps, row] }) ?? flight with { RepoFollowUps = [.. flight.RepoFollowUps, row] };
         await RefreshFollowUpsInPrAsync(recorded, cancellationToken);
-        return $"{flight.Code} recorded {repo}#{issue.Number.ToString(CultureInfo.InvariantCulture)}";
+        var said = $"{flight.Code} recorded {repo}#{issue.Number.ToString(CultureInfo.InvariantCulture)}";
+        if (!package)
+        {
+            return said;
+        }
+        // Needed as a package (PIL1552): its flight is made now and this flight waits for it. A failure is on the row and stderr, never a refusal.
+        try
+        {
+            await EnsureFollowUpFlightsLockedAsync(recorded, cancellationToken);
+        }
+        catch (Exception ex) when (ex is FlightException or IOException or InvalidOperationException or HttpRequestException)
+        {
+            await Error.WriteLineAsync($"follow-up: {flight.Code}'s {repo}#{issue.Number.ToString(CultureInfo.InvariantCulture)} has no flight yet: {ex.Message}");
+        }
+        var now = Find(command.Target).RepoFollowUps.FirstOrDefault(f => Same(f, row));
+        return now?.Flight is { } made
+            ? $"{said}; flight {made} on {now.Node} was made for it and {flight.Code} waits for it"
+            : $"{said}; its flight is not made yet ({now?.Problem ?? "not tried"}), the next sweep tries again";
     }
 
     /// <summary>The flight's own repo as <c>owner/name</c> from its origin; null where it has none or it is not on GitHub.</summary>

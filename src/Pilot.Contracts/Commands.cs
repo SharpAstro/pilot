@@ -294,7 +294,7 @@ public static class Verbs
     /// </summary>
     public const string EnsureFollowUps = "ensure-follow-ups";
 
-    /// <summary>The fourth argument of <see cref="FlightFollowUp"/> when the flight needs the change as a published package, not only read at land.</summary>
+    /// <summary>The fourth argument of <see cref="FlightFollowUp"/> when the filing flight waits for the other repo's release of the change as a published package: that repo's flight is made when it is recorded, not at land.</summary>
     public const string PackageFlag = "--package";
 
     /// <summary>

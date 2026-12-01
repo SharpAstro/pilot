@@ -170,11 +170,14 @@ public sealed partial class FlightCommander
         // consumers wait for is refused, never half done. A folded flight released nothing.
         // Its recorded follow-ups in other repos get their flights first, connected to it, so they are consumers like any other (PIL1340).
         // Said and left for the next try on any failure: a land is never refused for them.
-        var packaged = new HashSet<string>(StringComparer.Ordinal);
         if (foldedInto is null && github is not null && flight.RepoFollowUps.Any(f => f.Flight is null))
         {
             // GitHub, git and peers are asked with the lock let go (PIL338), as the rest of the landing does.
-            packaged = await OffLockAsync(() => EnsureLocalFollowUpFlightsAsync(flight, cancellationToken));
+            await OffLockAsync(async () =>
+            {
+                await EnsureLocalFollowUpFlightsAsync(flight, true, null, cancellationToken);
+                return true;
+            });
         }
         var consumers = state.Flights().Where(f => f.State != FlightState.Landed && f.Connections.Contains(flight.Code, StringComparer.Ordinal)).ToList();
         // Every live session of the flight's too, not only the legs' current workers and the current reviewer: its planner,
@@ -290,7 +293,7 @@ public sealed partial class FlightCommander
 
             var released = foldedInto is null && packages is not null && consumers.Count > 0
                 ? await MergeOfAsync(flight, cancellationToken) is var (mergeCommit, mergedAt)
-                    ? await packages.WaitsAsync(flight, consumers, mergedHead, mergeCommit, mergedAt, cancellationToken, packaged)
+                    ? await packages.WaitsAsync(flight, consumers, mergedHead, mergeCommit, mergedAt, cancellationToken)
                     : []
                 : [];
             // Which of the consumers use what it released is read now too, with the rest of what asks the network.
@@ -299,7 +302,7 @@ public sealed partial class FlightCommander
             {
                 foreach (var release in released.Where(r => !consumer.PackageWaits.Any(w => w.Id == r.Id && w.Producer == r.Producer)))
                 {
-                    if (packaged.Contains(consumer.Code) || await packages!.ConsumesAsync(consumer, flight, release.Id, cancellationToken))
+                    if (await packages!.ConsumesAsync(consumer, flight, release.Id, cancellationToken))
                     {
                         consumed.Add((consumer.Code, release.Id, release.Producer));
                     }
@@ -490,7 +493,7 @@ public sealed partial class FlightCommander
             {
                 await OffLockAsync(async () =>
                 {
-                    await EnsurePeerFollowUpFlightsAsync(flight.Code, released, cancellationToken);
+                    await EnsurePeerFollowUpFlightsAsync(flight.Code, null, cancellationToken);
                     return true;
                 });
             }

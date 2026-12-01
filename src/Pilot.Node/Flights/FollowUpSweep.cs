@@ -151,6 +151,22 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
     /// </summary>
     private async Task LandedFollowUpsAsync(CancellationToken cancellationToken)
     {
+        // A flight still flying with a --package follow-up that has no flight (its create failed at the record, a peer was away): made now, as
+        // the filing flight waits for it. No card: the row says what went wrong, and the next cycle tries again.
+        foreach (var flying in state.Flights().Where(f => f.State != FlightState.Landed && f.RepoFollowUps.Any(r => r is { Flight: null, Package: true })).ToList())
+        {
+            if (EnsureFlights is { } make)
+            {
+                try
+                {
+                    await make(flying.Code, cancellationToken);
+                }
+                catch (Exception ex) when (ex is FlightException or IOException)
+                {
+                    await Error.WriteLineAsync($"follow-up sweep: {flying.Code}'s --package follow-ups were not made: {ex.Message}");
+                }
+            }
+        }
         foreach (var landed in state.Flights().Where(f => f.State == FlightState.Landed && f.RepoFollowUps.Length > 0).ToList())
         {
             var subject = Verbs.FlightTarget(landed.Code);
