@@ -1,4 +1,5 @@
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
+using Pilot.Node.Flights;
 using Pilot.Contracts;
 using Pilot.Node.Sessions;
 using Shouldly;
@@ -25,15 +26,102 @@ public sealed class SayLookTests : IDisposable
     private readonly FakeSessionDelivery _delivery;
     private readonly SynchronizedLog _log = new SynchronizedLog();
     private readonly SessionMessenger _messenger;
+    private readonly CaptureTrackerLog _trackerLog = new();
+    private readonly string _data = Path.Combine(Path.GetTempPath(), "pilot-saylook-" + Guid.NewGuid().ToString("N"));
 
     public SayLookTests()
     {
-        _tracker = new SessionTracker(_state, _agents, _profile.Options() with { IsAlive = p => _alive.Contains(p) }, () => false, TimeProvider.System, NullLogger<SessionTracker>.Instance);
+        _tracker = new SessionTracker(_state, _agents, _profile.Options() with { IsAlive = p => _alive.Contains(p) }, () => false, TimeProvider.System, _trackerLog);
         _delivery = new FakeSessionDelivery(_agents);
         _messenger = new SessionMessenger(_state, _tracker, _delivery, _log);
     }
 
-    public void Dispose() => _profile.Dispose();
+    public void Dispose()
+    {
+        _profile.Dispose();
+        TestDirs.DeleteTree(_data);
+    }
+
+    private sealed class CaptureTrackerLog : ILogger<SessionTracker>
+    {
+        public List<string> Warnings { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning)
+            {
+                Warnings.Add(formatter(state, exception));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task AnInteractiveSessionWhoseRecordSaysShellIsRelayedToNotRefusedAsEnded()
+    {
+        _agents.Json = AgentRows.List(AgentRows.Interactive(AgentRows.SessionA, Pid, "pil5-say-int", status: "busy", cwd: Cwd));
+        await _tracker.PollAsync(Ct);
+        _profile.WriteSessionRecord(Pid, """{"status":"shell"}""");
+
+        var result = await _messenger.SayAsync(Say("a1b2c3d4", "while your shell runs"), Ct);
+
+        result.Ok.ShouldBeTrue(result.Error);
+        result.Way.ShouldBe(SayWays.Relayed);
+        _delivery.Calls.ShouldBe(["relay pil5-say-int"]);
+        _agents.Listings.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ABackgroundSessionDoneButRunningAShellIsRelayedToNotStoppedAndResumed()
+    {
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "pil5-say-bg", "done", pid: Pid, status: "idle", cwd: Cwd));
+        await _tracker.PollAsync(Ct);
+        _profile.WriteSessionRecord(Pid, """{"status":"shell"}""");
+
+        var result = await _messenger.SayAsync(Say("b2c3d4e5", "while your shell runs"), Ct);
+
+        result.Ok.ShouldBeTrue(result.Error);
+        result.Way.ShouldBe(SayWays.Relayed);
+        _delivery.Calls.ShouldBe(["relay pil5-say-bg"]);
+        _agents.Listings.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AJobsEndTellToAnInteractiveOwnerRunningAShellIsTold()
+    {
+        _agents.Json = AgentRows.List(AgentRows.Interactive(AgentRows.SessionA, Pid, "pil5-say-int", status: "busy", cwd: Cwd));
+        await _tracker.PollAsync(Ct);
+        _profile.WriteSessionRecord(Pid, """{"status":"shell"}""");
+        var options = new NodeOptions("/tmp/n.sock", _data, MachinePrefix: "DE1");
+        var jobs = new JobRunner(_state, options, TimeProvider.System) { Say = _messenger.SayAsync };
+        var job = new JobRow
+        {
+            Id = "j1", Command = "dotnet test", Cwd = "/r", Owner = "a1b2c3d4", OwnerName = "pil5-say-int", State = JobState.Succeeded,
+            LogPath = "/r/log", Timeout = JobRunner.DefaultTimeout, StartedAt = DateTimeOffset.UtcNow.AddSeconds(-5), EndedAt = DateTimeOffset.UtcNow,
+        };
+        _state.PutJob(job);
+
+        await jobs.TellAsync(job, Ct);
+
+        _state.Jobs().Single(j => j.Id == "j1").Told.ShouldBeTrue();
+        _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == JobRunner.UntoldKind);
+        _agents.Listings.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AnUnknownStatusIsLoggedOnceOverTwoPollsAndALook()
+    {
+        _agents.Json = AgentRows.List(AgentRows.Interactive(AgentRows.SessionA, Pid, "pil5-say-int", status: "compacting", cwd: Cwd));
+        await _tracker.PollAsync(Ct);
+        await _tracker.PollAsync(Ct);
+        (await _tracker.LookAsync("a1b2c3d4", Ct)).ShouldBeTrue();
+
+        _trackerLog.Warnings.ShouldHaveSingleItem().ShouldContain("compacting");
+        _state.Sessions().Single().State.ShouldBe(SessionState.Working);
+    }
 
     private string Cwd => _profile.Folder.Replace("\\", "\\\\", StringComparison.Ordinal);
 

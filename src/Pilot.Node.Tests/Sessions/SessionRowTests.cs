@@ -27,6 +27,12 @@ public sealed class SessionRowTests : IDisposable
     [InlineData("idle", "done", SessionState.Idle)]
     [InlineData("busy", "failed", SessionState.Failed)]
     [InlineData(null, null, SessionState.Ended)]
+    // A live session running a shell command, or under a status this code does not know, is mid-turn.
+    [InlineData("shell", null, SessionState.Working, true)]
+    [InlineData("shell", "done", SessionState.Working, true)]
+    [InlineData("compacting", null, SessionState.Working, true)]
+    [InlineData("compacting", null, SessionState.Ended)]
+    [InlineData("compacting", "done", SessionState.Ended)]
     public void AStateComesFromTheStatusWhileItRunsElseFromTheState(string? status, string? state, SessionState expected, bool alive = false)
     {
         SessionStates.Map(status, state, alive).ShouldBe(expected);
