@@ -114,6 +114,25 @@ public sealed class JobRetellTests : IDisposable
     }
 
     [Fact]
+    public async Task OnlyTheEndTellIsMarkedAsRetriedByItsSenderNotTheRetell()
+    {
+        var marked = new List<string>();
+        _jobs.MarkRetried = command =>
+        {
+            marked.Add(command.Args[0]);
+            return command;
+        };
+        await TellNowAsync();
+        marked.ShouldHaveSingleItem().ShouldNotStartWith("Repeat:");
+
+        marked.Clear();
+        _clock.Advance(After);
+        (await Sweep()).ShouldBeTrue();
+        _said.ShouldHaveSingleItem().ShouldStartWith("Repeat:");
+        marked.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task AnOwnerStoppedOnAUsageLimitIsNotRetoldOrRungForBeforeTheResetAndIsRetoldRetellAfterTheReset()
     {
         await TellNowAsync();

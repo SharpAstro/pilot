@@ -143,7 +143,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
     /// <summary>Marks <paramref name="command"/>, a say, as retried by its own sender; returns it, to wrap the node's wiring of such a sender.</summary>
     internal CommandRequest RetriedBySender(CommandRequest command)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = Clock.GetUtcNow();
         foreach (var old in _senderRetries.Where(p => now - p.Value > DeliveredRetention).Select(p => p.Key).ToList())
         {
             _senderRetries.TryRemove(old, out _);
@@ -231,6 +231,10 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             {
                 why = "it has a process";
             }
+            else if (mark.Compact)
+            {
+                why = "it was a compaction, which only an idle session can take as its next turn, and this one has no process";
+            }
             else if (mark.SenderRetries)
             {
                 why = "its sender retries it itself";
@@ -266,7 +270,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             }
             catch (Exception ex)
             {
-                await log.WriteLineAsync($"say: who={mark.Who} target=session/{row.Id} retry of the say the node's stop cut failed: {ex.GetType().Name}: {ex.Message}");
+                await log.WriteLineAsync($"say: who={mark.Who} target=session/{row.Id} retry of the say the node's stop cut failed, so {name} stays stopped: {ex.GetType().Name}: {ex.Message}");
             }
             // Once: whatever came of it, the mark does not stay for a third node.
             ledger.ResumeAbandoned(ids);
@@ -654,7 +658,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             {
                 case SayWays.Resumed:
                     var resumeClock = Stopwatch.StartNew();
-                    var resumedAs = await ResumeAsync(row, text, command.Who, say, IsSenderRetried(command, say), cancellationToken);
+                    var resumedAs = await ResumeAsync(row, text, command.Who, say, IsSenderRetried(command, say), compact, cancellationToken);
                     if (resumedAs is null)
                     {
                         // The old process outlived its stop (#1206): a resume would run a second copy beside it, so the words go to the one running.
@@ -665,7 +669,6 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
                     }
                     Timings?.Record(SendTimings.Resume, resumeClock.Elapsed, $"target={command.Target}");
                     parts.Deliver = step.Elapsed;
-                    ledger?.Resumed([row.SessionId, row.Id, .. row.EarlierSessionIds ?? []], compact ? SessionStartReasons.Compaction : "say");
                     Remember(deliveredKey, SayWays.Resumed, resumedAs, null, command, text, began);
                     return (SayWays.Resumed, resumedAs, null, false);
                 default:
@@ -835,7 +838,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
     /// Resumes <paramref name="row"/>'s session. Null when its old process is still running after the stop:
     /// a resume then would start a second session beside it (#1206), so the caller relays to the live one instead.
     /// </summary>
-    private async Task<string?> ResumeAsync(SessionRow row, string text, string who, string said, bool senderRetries, CancellationToken cancellationToken)
+    private async Task<string?> ResumeAsync(SessionRow row, string text, string who, string said, bool senderRetries, bool compact, CancellationToken cancellationToken)
     {
         if (!Directory.Exists(row.Cwd))
         {
@@ -845,7 +848,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         // From here a stop and a resume run to their end on their own bounds (each delivery step keeps its limit), not on the caller's
         // token: a node stop cancelling it would kill the claude child halfway and leave the worker stopped (PIL1543).
         var started = Clock.GetUtcNow();
-        var task = Task.Run(() => ResumeToEndAsync(row, text, who, said, senderRetries));
+        var task = Task.Run(() => ResumeToEndAsync(row, text, who, said, senderRetries, compact));
         var key = new object();
         _resuming[key] = (row.Name ?? row.Id, started, task);
         try
@@ -892,18 +895,23 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         await log.FlushAsync(CancellationToken.None);
     }
 
-    private async Task<string?> ResumeToEndAsync(SessionRow row, string text, string who, string said, bool senderRetries)
+    private async Task<string?> ResumeToEndAsync(SessionRow row, string text, string who, string said, bool senderRetries, bool compact)
     {
         var ids = new[] { row.SessionId, row.Id }.Concat(row.EarlierSessionIds ?? []).ToArray();
         // The mark stays from just before the stop until the resume (ledger.Resumed clears it): a node that dies or gives up in between
         // leaves it, and the next node knows the session as interrupted, not ended (PIL1543). A failure this say reports clears it.
-        ledger?.ResumeBegun(ids, who, said, senderRetries);
+        ledger?.ResumeBegun(ids, who, said, senderRetries, compact);
         try
         {
             var resumed = await ResumeToEndCoreAsync(row, text);
             if (resumed is null)
             {
                 ledger?.ResumeAbandoned(ids);
+            }
+            else
+            {
+                // Inside the drained task, so a node that exits right after the resume leaves no mark on a session that was resumed.
+                ledger?.Resumed(ids, compact ? SessionStartReasons.Compaction : "say");
             }
             return resumed;
         }

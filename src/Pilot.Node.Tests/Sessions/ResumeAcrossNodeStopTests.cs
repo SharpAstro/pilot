@@ -128,6 +128,47 @@ public sealed class ResumeAcrossNodeStopTests : IDisposable
     }
 
     [Fact]
+    public async Task ACancelWhileTheSayWaitsOnTheGateStopsNothingAndResumesNothingMore()
+    {
+        await IdleWorkerAsync();
+        var entered = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+        _delivery.DuringResume = () =>
+        {
+            entered.SetResult();
+            return release.Task;
+        };
+        var first = _messenger.SayAsync(Say("first"), Ct);
+        await entered.Task.WaitAsync(Ct);
+        using var cts = new CancellationTokenSource();
+        var second = _messenger.SayAsync(Say("second"), cts.Token);
+        second.IsCompleted.ShouldBeFalse();
+
+        await cts.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => second);
+        release.SetResult();
+        (await first).Ok.ShouldBeTrue();
+
+        _delivery.Calls.ShouldBe([$"stop {AgentRows.SessionB}", $"resume {AgentRows.SessionB}"]);
+    }
+
+    [Fact]
+    public async Task ACancelWhileTheSayLooksAtTheTargetStopsNothingAndResumesNothing()
+    {
+        await IdleWorkerAsync();
+        var stuck = new TaskCompletionSource();
+        _agents.Stuck = stuck;
+        using var cts = new CancellationTokenSource();
+        var say = _messenger.SayAsync(Say("looking"), cts.Token);
+        say.IsCompleted.ShouldBeFalse();
+
+        await cts.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => say);
+
+        _delivery.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task TheDrainReturnsAsSoonAsAResumeInFlightEnds()
     {
         await IdleWorkerAsync();

@@ -38,11 +38,11 @@ public sealed class InterruptedSayRetryTests : IDisposable
     private string LedgerFile => SessionLedger.FileIn(Path.Combine(_root, "data"));
 
     /// <summary>The previous node's ledger: the worker was marked as being stopped and resumed for <paramref name="text"/> from <paramref name="who"/>.</summary>
-    private void Mark(string who, string text, bool senderRetries = false)
+    private void Mark(string who, string text, bool senderRetries = false, bool compact = false)
     {
         var previous = new SessionLedger(LedgerFile);
         previous.Started(Worker, "pil5-worker", SessionRoles.Resolve("pil5-worker", background: true), SessionStartReasons.Other, "claude-sonnet-5-5");
-        previous.ResumeBegun([Worker], who, text, senderRetries);
+        previous.ResumeBegun([Worker], who, text, senderRetries, compact);
     }
 
     /// <summary>The next node, its first poll done: the worker is listed with a process (<paramref name="live"/>) or stopped with none.</summary>
@@ -121,6 +121,15 @@ public sealed class InterruptedSayRetryTests : IDisposable
 
         _delivery.Resumes.Single().Text.ShouldBe("please go on");
         _ledger.Find([Worker])!.ResumeMark.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ACompactionCutByTheStopIsNotRetriedAsAPlainSay()
+    {
+        Mark("gui", "the focus", compact: true);
+        await StartAsync(live: false);
+
+        await AssertDroppedAsync("it was a compaction");
     }
 
     [Fact]

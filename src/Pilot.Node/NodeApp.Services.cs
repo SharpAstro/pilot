@@ -671,7 +671,7 @@ public static partial class NodeApp
             {
                 // The real shell launcher unless a test registered another (an in-memory one, #933).
                 Launcher = services.GetService<IJobLauncher>() ?? RealJobLauncher.Instance,
-                Say = (command, ct) => commands.RunAsync(services.GetRequiredService<SessionMessenger>().RetriedBySender(command), ct),
+                Say = commands.RunAsync, MarkRetried = command => services.GetRequiredService<SessionMessenger>().RetriedBySender(command),
                 LastCommandAt = commands.LastCommandAt,
                 Log = services.GetRequiredService<LogWriter>(),
                 Ledger = services.GetRequiredService<SessionLedger>(),

@@ -119,6 +119,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>Says a job's end to its owner: <see cref="NodeCommands.RunAsync"/> with a <c>say</c>.</summary>
     public Func<CommandRequest, CancellationToken, Task<CommandResult>>? Say { get; set; }
 
+    /// <summary>
+    /// Marks a say as one this runner sends again itself, so a node that finds the session left stopped does not retry it too (PIL1543).
+    /// Only the end tell and the outage redo are marked: the early and benchmark notices and the retell are never sent again by anyone.
+    /// </summary>
+    public Func<CommandRequest, CommandRequest>? MarkRetried { get; set; }
+
     /// <summary>The session ledger, to tell a session that ended normally from one that was replaced; null where none is kept (#601).</summary>
     public Sessions.SessionLedger? Ledger { get; set; }
 
@@ -798,7 +804,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             string way;
             try
             {
-                var said = await Say(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(target.Id), Args = [text], Who = LegWatch.Who }, cancellationToken);
+                var said = await Say(Retried(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(target.Id), Args = [text], Who = LegWatch.Who }), cancellationToken);
                 way = said.Ok ? said.Way ?? SayWays.Relayed : $"refused: {LegCommander.OneLine(said.Error ?? "no reason given")}";
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -3455,7 +3461,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var threw = false;
         try
         {
-            var said = await Say(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(target), Args = [text], Who = LegWatch.Who }, cancellationToken);
+            var said = await Say(Retried(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(target), Args = [text], Who = LegWatch.Who }), cancellationToken);
             (ok, error, way) = (said.Ok, said.Error, said.Way);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -3679,6 +3685,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// </summary>
     private bool LeftMidResume(SessionRow row) =>
         Ledger?.LeftMidResume([row.SessionId, row.Id, .. row.EarlierSessionIds ?? []]) == true && WindDown.Why(state, Ledger, row) is null;
+
+    private CommandRequest Retried(CommandRequest request) => MarkRetried?.Invoke(request) ?? request;
 
     private bool EndedForJobs(SessionRow row) =>
         !LeftMidResume(row) && (EndedNormally(row) || EndedForGood?.Invoke(row.Id) == true);
