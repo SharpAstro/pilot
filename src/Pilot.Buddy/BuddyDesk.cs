@@ -340,7 +340,7 @@ public sealed class BuddyDesk(
         var whole = (int)MathF.Truncate(total + MathF.Sign(total) * 1e-3f);
         _wheelRemainder = total - whole;
         var next = Math.Clamp((_scrollTop ?? card.FollowTop) - whole, 0, card.FollowTop);
-        if (next <= 0 || next >= card.FollowTop)
+        if (whole != 0 && (next <= 0 || next >= card.FollowTop))
         {
             _wheelRemainder = 0;
         }
