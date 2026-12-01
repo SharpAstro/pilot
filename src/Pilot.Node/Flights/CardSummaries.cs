@@ -136,6 +136,7 @@ public static partial class CardSummaries
             LegCommander.OutsideReviewUnavailable => $"The outside review of {what}'s PR never reached a model (a spend limit or a refused token), so it is not a failure of the PR: nothing was sent back or counted. The node runs it again once after the reset; nothing to do.",
             LegCommander.MergeTakenBackKind => $"The merge of {what}'s PR was taken back because a new leg was planned. The merge is offered again once the new leg is done and a fresh review passes; nothing to do.",
             "planner-ended" => $"The planner of {what} was ended once its first leg flew, so it no longer holds an Opus slot. Nothing to do; a later plan starts a fresh one.",
+            LegCommander.DuplicatePlannerEnded => $"{what} had a second live planner; the node kept one and ended the extra, which would only have sat idle holding a planner place. Nothing to do.",
             "planner-started" => $"A planner was started for {what}. Nothing to do; its plan comes as a card.",
             PrMarks.RefusedKind => "GitHub refused a status, label or ready mark on a PR; the review itself stands. The node sets what is missing at its next look, so nothing to do unless it keeps refusing.",
             DesignDecisionMirror.FailedKind => "A design decision was recorded but GitHub refused its comment on the PR or the flight's issue. The decision stays in the black box (pilot decisions --kind design); post it by hand if it should be there.",

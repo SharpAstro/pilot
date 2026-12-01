@@ -132,6 +132,8 @@ public sealed partial class LegCommander
         await AnswerLandedPendingAsync(cancellationToken);
         // A planner whose plan is done is ended, so it frees its slot before the starts below ask for one.
         await EndPlannedPlannersAsync(cancellationToken);
+        // #1616: a second live planner that slipped past the one-planner guard is ended, so it holds no planner place.
+        await EndDuplicatePlannersAsync(cancellationToken);
         // The starts admission holds go first, in the order it gives, so a freed slot goes to the one it ranks first.
         var flying = state.Flights().Where(f => f.State == FlightState.Flying).ToList();
         var queuedFirst = Slots.Order(flying.Where(f => f.Queued is not null || state.Legs(f.Code).Any(l => l.Queued is not null)).Select(f => f.Code));

@@ -217,6 +217,7 @@ internal static class CardKindCatalog
         new("adopt-comment-refused", "Handled", [FlightCommanderAdopt], "AdoptTests.ARefusedCommentOrLabelIsACardAndTheAdoptionStands"),
         new("move-failed", "Ring", [Move], "FlightMoveTests.APushBehindTheRemoteLeavesTheFlightHereWithTheReasonAndARetryThatRunsTheMoveAgain", "the push of the flight's branch to hand it to the peer was refused, read from git", [nameof(Verbs.MoveFlight)]),
         new("planner-ended", "Handled", ["Flights/LegCommander.Planners.cs"], "PlannerWindDownTests.AnIdlePlannerOfAFlightWhoseLegFliesIsEndedAsPlannedAndItsSlotGoesToTheNextFlightOnTheSweep"),
+        new("duplicate-planner-ended", "Handled", ["Flights/LegCommander.Planners.cs"], "DuplicatePlannerTests.TwoIdlePlannersOfOneFlightEndTheOneThatIsNotTheRecordedJobWithOneHandledCard"),
         new("moved-away", "Handled", [Move], "FlightMoveTests.AHandMoveOutsideMaintenanceMovesTheFlightAsWell"),
 
         // PRs of the person's own, reviewed and rechecked.
