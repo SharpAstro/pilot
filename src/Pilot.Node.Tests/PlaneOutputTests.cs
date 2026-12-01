@@ -433,8 +433,19 @@ public sealed class PlaneOutputTests : JobTestsBase
             throw new TimeoutException($"{timeout.Message} What it printed, at seconds after its start:\n{string.Join('\n', timed.TakeLast(60))}", timeout);
         }
         await Task.WhenAll(output, error);
+        // A build that passed says when its steps came, so a slow one on CI has a baseline to be read against (#1576: two builds killed at 20 s
+        // after a 2 s restore, where the same build takes 7 s).
+        if (args.Contains("build"))
+        {
+            TestContext.Current.TestOutputHelper?.WriteLine($"{command}: {clock.Elapsed.TotalSeconds:0.0} s\n{string.Join('\n', timed.Where(Step))}");
+        }
         return (process.ExitCode, string.Concat(stdout.Select(l => l + "\n")) + string.Concat(stderr.Select(l => l + "\n")));
     }
+
+    // The lines of a -v:n build that say where it is: a restore, a target that compiles or copies, a project's output, the end.
+    private static bool Step(string line) =>
+        line.Contains("Restored ", StringComparison.Ordinal) || line.Contains(" -> ", StringComparison.Ordinal) || line.Contains("Time Elapsed", StringComparison.Ordinal)
+        || System.Text.RegularExpressions.Regex.IsMatch(line, @"\b(?:CoreCompile|Csc|_CopyFilesMarkedCopyLocal|CopyFilesToOutputDirectory|GenerateBuildDependencyFile|ResolveAssemblyReferences|_CheckForInvalidConfigurationAndPlatform)\b");
 
     // Reads a child's stream to its end, each line kept as it is and, for a timeout's message, with the second it came at.
     private static async Task LinesOf(StreamReader reader, ConcurrentQueue<string> into, ConcurrentQueue<string> timed, Stopwatch clock)
@@ -465,7 +476,8 @@ public sealed class PlaneOutputTests : JobTestsBase
         // Nothing is built yet: a run --no-build has nothing to run.
         (await Dotnet(plane, planeOutput: true, "run", "--no-build", "-c", "Release")).Code.ShouldNotBe(0);
 
-        var build = await Dotnet(plane, planeOutput: true, "build", "-c", "Release", "-nologo");
+        // At normal verbosity, so a build killed at its deadline names the target it stopped in (#1576), not only the restore before it.
+        var build = await Dotnet(plane, planeOutput: true, "build", "-c", "Release", "-nologo", "-v:n");
         build.Code.ShouldBe(0, build.Output);
 
         foreach (var project in new[] { "lib", "app" })
@@ -500,7 +512,7 @@ public sealed class PlaneOutputTests : JobTestsBase
         RealLauncher();
         var (org, lib, planes) = LibAndPlanes("slow-two", "p1", "p2");
 
-        var results = await Task.WhenAll(planes.Select(plane => Dotnet(plane, planeOutput: true, "build", "-c", "Release", "-nologo")));
+        var results = await Task.WhenAll(planes.Select(plane => Dotnet(plane, planeOutput: true, "build", "-c", "Release", "-nologo", "-v:n")));
 
         foreach (var (result, plane) in results.Zip(planes))
         {
