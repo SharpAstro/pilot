@@ -163,7 +163,13 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         await sweep.SweepAsync(Ct);
         _github.IssuesCalls.ShouldBeGreaterThan(asked, "asked again once the day is over");
 
-        // Still disabled then, so it is off for another day; another failure, on a sweep that has not met it, is asked every sweep.
+        // Still disabled then, so it is off for another day: the sweeps after the re-ask do not ask again.
+        var reAsked = _github.IssuesCalls;
+        await sweep.SweepAsync(Ct);
+        await sweep.SweepAsync(Ct);
+        _github.IssuesCalls.ShouldBe(reAsked, "off for another day once asked again and still disabled");
+
+        // Another failure, on a sweep that has not met it, is asked every sweep.
         var fresh = Sweep();
         _github.OpenIssuesFail = "offline";
         var before = _github.IssuesCalls;
@@ -187,7 +193,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
     }
 
     [Fact]
-    public async Task ARepoLeftUnreadForItsDisabledIssuesKeepsItsLastCount()
+    public async Task ARepoThatTurnedItsIssuesOffDropsItsRowAndSettlesItsRings()
     {
         FollowUp(TimeSpan.FromHours(2));
         FlightOn(900, "SWP1");
@@ -201,7 +207,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         await sweep.SweepAsync(Ct);
 
         _github.IssuesCalls.ShouldBe(asked, "the repo was left unread");
-        _state.FollowUps().ShouldNotBeNull().Repos.ShouldHaveSingleItem().Open.ShouldBe(1);
+        _state.FollowUps().ShouldNotBeNull().Repos.ShouldBeEmpty();
     }
 
     [Fact]

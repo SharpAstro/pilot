@@ -132,6 +132,10 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
                 {
                     _issuesOff[repo] = now;
                     await Error.WriteLineAsync($"follow-up sweep: {repo} has issues disabled, so it is not read again for {IssuesOffFor.TotalHours:0} h");
+                    // A definite answer, not a transient one: a repo with issues off has no open follow-up, so its row is dropped
+                    // (no stale count in status or the digest) and its rings are settled, as for a read that found nothing open.
+                    CloseSettled(repo, new HashSet<int>());
+                    continue;
                 }
                 KeepHeld(repo);
                 continue;
