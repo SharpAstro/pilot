@@ -81,7 +81,7 @@ internal sealed partial class IdeasView<TSurface>
     internal const string PinMark = "★";
 
     /// <summary>The label of the choice that clears the Priority field.</summary>
-    internal const string NoPriorityLabel = "No priority";
+    internal const string NoPriorityLabel = PriorityPicker<TSurface>.NoPriorityLabel;
 
     /// <summary>What a chip for the level says on a row.</summary>
     internal static string PriorityChip(IssuePriority level) => "[" + IssuePriorities.Name(level) + "]";
@@ -402,22 +402,10 @@ internal sealed partial class IdeasView<TSurface>
                 yield return ActionPill(LinkedThing.LinkDesignLabel, idea, Mode.LinkDesign);
                 yield return IdeaDesignMark<TSurface>.Button(idea, $"ideas:design-mark:{item.Key}", IsBusy("design-mark:" + item.Key), () => Run(() => MarkDesignAsync(item, idea), $"{(idea.NeedsDesign ? "unmark" : "mark")} {Label(item)} for design"), Tint, P.Bright);
             }
-            if (IsBusy("priority:" + item.Key))
+            foreach (var node in PriorityPicker<TSurface>.Nodes(item.Priority, _priorityOpen.Contains(item.Key), IsBusy("priority:" + item.Key), "ideas", item.Key, () => { TogglePriority(item.Key); },
+                chosen => Run(() => PriorityAsync(item, chosen), $"set the priority of {Label(item)}"), Tint, Lit, P.Bright))
             {
-                yield return CardsView<TSurface>.Dead("Setting priority…");
-            }
-            else
-            {
-                var open = _priorityOpen.Contains(item.Key);
-                yield return CardsView<TSurface>.Pill(item.Priority is { } now ? "Priority: " + IssuePriorities.Name(now) + (open ? " ▴" : " ▾") : "Priority…", $"ideas:priority:{item.Key}", () => { TogglePriority(item.Key); }, open ? Lit : Tint, P.Bright);
-                if (open)
-                {
-                    foreach (var level in new IssuePriority?[] { IssuePriority.Urgent, IssuePriority.High, IssuePriority.Medium, IssuePriority.Low, null })
-                    {
-                        var chosen = level;
-                        yield return CardsView<TSurface>.Pill(chosen is { } l ? IssuePriorities.Name(l) : NoPriorityLabel, $"ideas:priority-{(chosen is { } c ? c.ToString().ToLowerInvariant() : "none")}:{item.Key}", () => Run(() => PriorityAsync(item, chosen), $"set the priority of {Label(item)}"), item.Priority == chosen ? Lit : Tint, P.Bright);
-                    }
-                }
+                yield return node;
             }
             if (!flown)
             {
