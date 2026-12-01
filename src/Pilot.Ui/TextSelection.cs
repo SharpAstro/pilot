@@ -42,6 +42,12 @@ internal sealed class TextSelection<TSurface>(Renderer<TSurface> renderer)
     /// <summary>How far, in pixels, the pointer moves with the button held before a drag begun on a row's text takes over from the row's click.</summary>
     private const float DragThreshold = 4f;
 
+    /// <summary>How far, in pixels, left of a line's first glyph a press still starts a selection at that line (the gutter back toward the text column).</summary>
+    private const float GutterSlop = 24f;
+
+    /// <summary>How far, in pixels, above or below a lone line (none beside it on that side) a press still starts a selection at it.</summary>
+    private const float LoneLeading = 4f;
+
     /// <summary>The pointer's last place over the page, for the "Copied" notice to appear by.</summary>
     public (float X, float Y) Pointer { get; private set; }
 
@@ -193,6 +199,86 @@ internal sealed class TextSelection<TSurface>(Renderer<TSurface> renderer)
         return -1;
     }
 
+    // Where a press at the point starts a selection: in a region, its character; else on the nearest region the press lies in the
+    // margin of (up to half the gap to the line above or below, or LoneLeading with none; up to GutterSlop left of its first glyph,
+    // never across another region), at the character nearest x (0 left of the line). Null when the press is on no text.
+    private Spot? PressAt(float x, float y)
+    {
+        if (RegionAt(x, y) is var hit and >= 0)
+        {
+            return new Spot(hit, CharAt(_frame[hit], x));
+        }
+        var best = -1;
+        float bestDy = float.MaxValue, bestDx = float.MaxValue;
+        for (var i = 0; i < _frame.Count; i++)
+        {
+            var rect = Shown(i);
+            if (rect.Width <= 0f || rect.Height <= 0f || x >= rect.X + rect.Width || x < rect.X - GutterSlop)
+            {
+                continue;
+            }
+            var above = y < rect.Y;
+            var dy = above ? rect.Y - y : y >= rect.Y + rect.Height ? y - rect.Y - rect.Height + 0.001f : 0f;
+            var dx = x < rect.X ? rect.X - x : 0f;
+            if (dy > 0f && dy > LeadingAround(i, above))
+            {
+                continue;
+            }
+            if (dx > 0f && Blocked(i, x, y))
+            {
+                continue;
+            }
+            if (dy < bestDy || (dy == bestDy && dx <= bestDx))
+            {
+                (best, bestDy, bestDx) = (i, dy, dx);
+            }
+        }
+        return best < 0 ? null : new Spot(best, CharAt(_frame[best], x));
+    }
+
+    // Half the gap between region i and the nearest text above (or below) it; LoneLeading with none there.
+    private float LeadingAround(int i, bool above)
+    {
+        var rect = Shown(i);
+        var edge = above ? rect.Y : rect.Y + rect.Height;
+        var found = false;
+        var neighbour = above ? float.MinValue : float.MaxValue;
+        for (var j = 0; j < _frame.Count; j++)
+        {
+            var o = Shown(j);
+            if (j == i || o.Width <= 0f || o.Height <= 0f || o.X >= rect.X + rect.Width || o.X + o.Width <= rect.X)
+            {
+                continue;
+            }
+            if (above && o.Y + o.Height <= edge)
+            {
+                neighbour = MathF.Max(neighbour, o.Y + o.Height);
+                found = true;
+            }
+            else if (!above && o.Y >= edge)
+            {
+                neighbour = MathF.Min(neighbour, o.Y);
+                found = true;
+            }
+        }
+        return found ? MathF.Max(0f, MathF.Abs(edge - neighbour) / 2f) : LoneLeading;
+    }
+
+    // Whether another region lies on the press's row between the press and region i's left edge.
+    private bool Blocked(int i, float x, float y)
+    {
+        var left = Shown(i).X;
+        for (var j = 0; j < _frame.Count; j++)
+        {
+            var o = Shown(j);
+            if (j != i && o.Width > 0f && o.Height > 0f && y >= o.Y && y < o.Y + o.Height && o.X < left && o.X + o.Width > x)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // Where a drag at the point has got to: in a region, its character; between lines or words, the nearest one's nearest end;
     // above or below all the text, the first or last character.
     private Spot? Nearest(float x, float y)
@@ -317,18 +403,75 @@ internal sealed class TextSelection<TSurface>(Renderer<TSurface> renderer)
         return new RectF32(left, top, right - left, line);
     }
 
-    /// <summary>Whether the point is over selected text: where a right-click offers Copy.</summary>
+    /// <summary>One visual line of the selection: the band it is highlighted over and the covered stretches on it, in paint order.</summary>
+    private sealed record Line(RectF32 Band, List<(int Region, int From, int To, RectF32 Bar)> Parts, bool Cut);
+
+    // The covered regions grouped into visual lines by overlapping vertical extents (the bars', as the glyphs sit). Each line's band
+    // runs from its first covered glyph's left edge to its last one's right edge, top of its tallest bar to the bottom of its
+    // tallest; consecutive lines are then stretched to meet at the middle of the leading between them, so no gap shows.
+    private List<Line> Lines((Spot From, Spot To) range)
+    {
+        // Regions come in paint order, which is not reading order (a row's stamp paints last at the row's top), so a region joins
+        // whichever existing line it overlaps vertically. A region whose shown rect is empty (a collapsed column) takes no part,
+        // as in PressAt and Nearest. Lines are sorted by Y afterwards and only y-neighbours separated by a leading are stretched.
+        var lines = new List<Line>();
+        for (var i = range.From.Region; i <= range.To.Region; i++)
+        {
+            var (from, to) = Covered(i, range);
+            var shown = Shown(i);
+            if (to <= from || shown.Width <= 0f || shown.Height <= 0f)
+            {
+                continue;
+            }
+            var bar = Bar(i, from, to);
+            var r = _frame[i];
+            var cut = shown.X != r.X || shown.Y != r.Y || shown.Width != r.Width || shown.Height != r.Height;
+            var at = lines.FindIndex(l => bar.Y < l.Band.Y + l.Band.Height && bar.Y + bar.Height > l.Band.Y);
+            if (at < 0)
+            {
+                lines.Add(new Line(bar, [(i, from, to, bar)], cut));
+                continue;
+            }
+            var line = lines[at];
+            line.Parts.Add((i, from, to, bar));
+            var top = MathF.Min(line.Band.Y, bar.Y);
+            var bottom = MathF.Max(line.Band.Y + line.Band.Height, bar.Y + bar.Height);
+            var left = MathF.Min(line.Band.X, bar.X);
+            var right = MathF.Max(line.Band.X + line.Band.Width, bar.X + bar.Width);
+            lines[at] = line with { Band = new RectF32(left, top, right - left, bottom - top), Cut = line.Cut || cut };
+        }
+        lines.Sort((a, b) => a.Band.Y.CompareTo(b.Band.Y));
+        for (var k = 1; k < lines.Count; k++)
+        {
+            var above = lines[k - 1].Band;
+            var below = lines[k].Band;
+            var gap = below.Y - (above.Y + above.Height);
+            // Overlapping neighbours stay as they are. The seam fills only the leading between two lines of one block (a wrapped
+            // paragraph, a list's items, a table's rows): the bars are a glyph line tall, so the leading left between them is a few
+            // pixels, well under one line's height. A gap wider than a line is a paragraph or message break and is left open.
+            if (gap <= 0f || gap > MathF.Max(above.Height, below.Height))
+            {
+                continue;
+            }
+            var mid = above.Y + above.Height + gap / 2f;
+            lines[k - 1] = lines[k - 1] with { Band = new RectF32(above.X, above.Y, above.Width, mid - above.Y) };
+            lines[k] = lines[k] with { Band = new RectF32(below.X, mid, below.Width, below.Y + below.Height - mid) };
+        }
+        return lines;
+    }
+
+    /// <summary>Whether the point is over selected text, the gaps between words of a selected line included: where a right-click offers Copy.</summary>
     public bool Contains(float x, float y)
     {
         if (!HasSelection || Range() is not { } range)
         {
             return false;
         }
-        for (var i = range.From.Region; i <= range.To.Region; i++)
+        foreach (var line in Lines(range))
         {
-            var (from, to) = Covered(i, range);
-            if (to > from && Bar(i, from, to) is var bar && x >= bar.X && x < bar.X + bar.Width && y >= bar.Y && y < bar.Y + bar.Height
-                && RegionAt(x, y) == i)
+            var b = line.Band;
+            if (x >= b.X && x < b.X + b.Width && y >= b.Y && y < b.Y + b.Height
+                && (!line.Cut || _viewport is not { Width: > 0, Height: > 0 } v || (x >= v.X && x < v.X + v.Width && y >= v.Y && y < v.Y + v.Height)))
             {
                 return true;
             }
@@ -343,7 +486,7 @@ internal sealed class TextSelection<TSurface>(Renderer<TSurface> renderer)
     internal delegate void DrawGlyphs(ReadOnlySpan<char> text, SelectableTextRegion region, float x, float y, float width, float height, RGBAColor32 color);
 
     /// <summary>
-    /// Paints the selection over the page: a bar in <paramref name="background"/> under each covered stretch, and its glyphs
+    /// Paints the selection over the page: one band in <paramref name="background"/> per visual line, and the covered glyphs
     /// drawn again on it in <paramref name="foreground"/>, so the text sits ON the highlight and is read against it (a
     /// translucent wash would be read against the panel and the glyph's own colour, which the palette does not promise).
     /// </summary>
@@ -353,25 +496,21 @@ internal sealed class TextSelection<TSurface>(Renderer<TSurface> renderer)
         {
             return;
         }
-        for (var i = range.From.Region; i <= range.To.Region; i++)
+        foreach (var line in Lines(range))
         {
-            var (from, to) = Covered(i, range);
-            if (to <= from)
+            // Only a line holding a region cut by the scrolled part's edge is clipped to it; the rest is painted whole.
+            var clip = line.Cut && _viewport is { Width: > 0, Height: > 0 };
+            if (clip)
             {
-                continue;
+                renderer.PushClip(Rect(_viewport));
             }
-            var r = _frame[i];
-            var bar = Bar(i, from, to);
-            var shown = Shown(i);
-            // Only a region cut by the scrolled part's edge is clipped; the rest is painted whole.
-            var cut = shown.X != r.X || shown.Y != r.Y || shown.Width != r.Width || shown.Height != r.Height;
-            if (cut)
+            renderer.FillRectangle(Rect(line.Band), background);
+            foreach (var (i, from, to, bar) in line.Parts)
             {
-                renderer.PushClip(Rect(shown));
+                var r = _frame[i];
+                draw(r.Text.AsSpan(from, to - from), r, bar.X, r.Y, bar.Width + 2f, r.Height, foreground);
             }
-            renderer.FillRectangle(Rect(bar), background);
-            draw(r.Text.AsSpan(from, to - from), r, bar.X, r.Y, bar.Width + 2f, r.Height, foreground);
-            if (cut)
+            if (clip)
             {
                 renderer.PopClip();
             }
@@ -405,12 +544,12 @@ internal sealed class TextSelection<TSurface>(Renderer<TSurface> renderer)
                     }
                     _pending = false;
                     // The spot is found now, in this frame: the row's click redrew the page since the press.
-                    if (RegionAt(_pendingAt.X, _pendingAt.Y) is not (var armedAt and >= 0))
+                    if (PressAt(_pendingAt.X, _pendingAt.Y) is not { } armed)
                     {
                         return false;
                     }
-                    _anchor = _caret = new Spot(armedAt, CharAt(_frame[armedAt], _pendingAt.X));
-                    _anchorText = _caretText = _frame[armedAt].Text;
+                    _anchor = _caret = armed;
+                    _anchorText = _caretText = _frame[armed.Region].Text;
                     _dragging = true;
                 }
                 if (!_dragging)
@@ -426,16 +565,17 @@ internal sealed class TextSelection<TSurface>(Renderer<TSurface> renderer)
                 Pointer = (x, y);
                 Clear();
                 _pending = false;
-                if (RegionAt(x, y) >= 0 && row is not null && row(x, y) && clicks < 2)
+                var pressed = PressAt(x, y);
+                if (pressed is not null && row is not null && row(x, y) && clicks < 2)
                 {
                     // A clickable row's text: the press stays the router's, the selection only arms.
                     _pending = true;
                     _pendingAt = (x, y);
                     return false;
                 }
-                if (RegionAt(x, y) is var at and >= 0 && inert(x, y))
+                if (pressed is { } spot && inert(x, y))
                 {
-                    var spot = new Spot(at, CharAt(_frame[at], x));
+                    var at = spot.Region;
                     if (clicks >= 2)
                     {
                         (_anchor, _caret) = Word(spot);

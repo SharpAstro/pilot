@@ -298,6 +298,12 @@ public static class Verbs
     public const string PackageFlag = "--package";
 
     /// <summary>
+    /// An argument of <see cref="FlightFollowUp"/> after the body, followed by the key of the review point the follow-up is for (<c>R1.6</c>): a second follow-up
+    /// for that point is answered with the first, and the merge links the point to it instead of filing it again (pilot #1507).
+    /// </summary>
+    public const string PointFlag = "--point";
+
+    /// <summary>
     /// <c>flight-priority flight/&lt;code&gt; &lt;urgent|high|medium|low|none&gt;</c>: writes the Priority field of the flight's issue
     /// (<c>none</c> clears it) and puts the level on the flight's row. Refused, naming the <c>pilot: priority</c> label, where the repo has no field.
     /// </summary>

@@ -243,6 +243,99 @@ public sealed class TextSelectionTests
         window.Chrome.Flights.PageSelection.HasSelection.ShouldBeFalse();
     }
 
+    // The first run of the review's first finding: its marker "1.", which starts its line.
+    private static SelectableTextRegion LineStart(Window window) => window.Regions.First(r => r.Text == "1.");
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(20f)]
+    public void ADragBegunLeftOfALinesFirstGlyphSelectsFromItsFirstCharacter(float left)
+    {
+        using var window = new Window();
+        var line = LineStart(window);
+        var word = window.Regions.First(r => r.Text.StartsWith("CI", StringComparison.Ordinal));
+
+        window.Drag((line.X - left, line.Y + line.Height / 2f), End(word));
+
+        window.Chrome.Flights.PageSelection.Text.ShouldStartWith("1.");
+    }
+
+    [Fact]
+    public void ADragBegunInTheLeadingAboveALineStartsAtThatLine()
+    {
+        using var window = new Window();
+        var regions = window.Regions;
+        // A line with 8 px or more of leading above it (the page's lines touch in places): 3 px above it is in the leading, where no text is.
+        var line = regions.First(r => r.Text.Length > 0 && r.Y > 0
+            && regions.Where(o => o.Y + o.Height <= r.Y).Select(o => o.Y + o.Height).DefaultIfEmpty(float.MinValue).Max() is var above
+            && above != float.MinValue && r.Y - above >= 8f);
+        var end = regions.Last(r => r.Text.Length > 0);
+        var press = (line.X + 0.5f, line.Y - 3f);
+        regions.Any(r => press.Item1 >= r.X && press.Item1 < r.X + r.Width && press.Item2 >= r.Y && press.Item2 < r.Y + r.Height).ShouldBeFalse();
+
+        window.Drag(press, End(end));
+
+        window.Chrome.Flights.PageSelection.Text.ShouldStartWith(line.Text.Trim());
+    }
+
+    [Fact]
+    public void APressFarFromAnyTextSelectsNothing()
+    {
+        using var window = new Window();
+        var line = LineStart(window);
+        var word = window.Regions.First(r => r.Text.StartsWith("CI", StringComparison.Ordinal));
+
+        // Beyond the slop to the left, and well above the line's leading.
+        window.Drag((line.X - 40f, line.Y + line.Height / 2f), End(word));
+        window.Chrome.Flights.PageSelection.HasSelection.ShouldBeFalse();
+        window.Drag((line.X + 0.5f, line.Y - 40f), End(word));
+        window.Chrome.Flights.PageSelection.HasSelection.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ADoubleClickInTheMarginSelectsTheLinesFirstWord()
+    {
+        using var window = new Window();
+        var line = LineStart(window);
+        var (x, y) = (line.X - 10f, line.Y + line.Height / 2f);
+
+        window.Send(new InputEvent.MouseDown(x, y, ClickCount: 2));
+        window.Send(new InputEvent.MouseUp(x, y));
+
+        window.Chrome.Flights.PageSelection.Text.ShouldBe("1.");
+    }
+
+    [Fact]
+    public void APressOnALinksLeftEdgeStillActsAndSelectsNothing()
+    {
+        using var window = new Window();
+        var link = window.Clickable("pr:TIA1611:browser");
+        // On the link itself (its left edge): the link is the router's press and starts no selection.
+        var (x, y) = (link.X + 1f, link.Y + link.Height / 2f);
+
+        window.Send(new InputEvent.MouseDown(x, y)).ShouldBeTrue();
+        window.Send(new InputEvent.MouseUp(x, y));
+
+        window.Opened.ShouldBe(["https://github.com/x/tianwen/pull/7"]);
+        window.Chrome.Flights.PageSelection.HasSelection.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ARowArmedPressInTheMarginTakesTheSameMargin()
+    {
+        var text = new Pilot.Ui.TextSelection<RgbaImage>(new RgbaImageRenderer(400, 100));
+        var region = new SelectableTextRegion(100f, 40f, 120f, 20f, "hello world", SessionsCapture.FontPath, 14f, default, TextAlign.Near, TextAlign.Center);
+        text.Frame([region], default);
+
+        // The press is the row's (row returns true): armed in the margin, then the drag takes over once the pointer has moved.
+        text.HandleInput(new InputEvent.MouseDown(90f, 50f), (_, _) => true, (_, _) => true).ShouldBeFalse();
+        text.Pending.ShouldBeTrue();
+        text.HandleInput(new InputEvent.MouseMove(150f, 50f, MouseButton.Left), (_, _) => true, (_, _) => true).ShouldBeTrue();
+        text.Dragging.ShouldBeTrue();
+        text.HasSelection.ShouldBeTrue();
+        text.Text.ShouldStartWith("h");
+    }
+
     [Fact]
     public void AClickOnAButtonStillActsAndSelectsNothing()
     {
@@ -321,6 +414,74 @@ public sealed class TextSelectionTests
         at.ShouldBeGreaterThanOrEqualTo(0);
         onBar.ShouldBeTrue();
         ink.ShouldBeTrue();
+    }
+
+    private static bool IsBar(Window window, float x, float y)
+    {
+        var bar = Palette.Standard.SelectionBg;
+        var pixels = window.Renderer.Surface.Pixels;
+        var i = ((int)y * (int)window.Size.Width + (int)x) * 4;
+        return pixels[i] == bar.Red && pixels[i + 1] == bar.Green && pixels[i + 2] == bar.Blue;
+    }
+
+    [Fact]
+    public void ASelectionOverSeveralLinesIsOneBandPerLineWithNoGapBetweenWordsOrLines()
+    {
+        using var window = new Window();
+        var regions = window.Regions;
+        var first = regions.First(r => r.Text.StartsWith("CI", StringComparison.Ordinal));
+        var last = regions.Last(r => r.Text.Contains("job-memory", StringComparison.Ordinal));
+        window.Drag(Start(first), End(last));
+        var selection = window.Chrome.Flights.PageSelection;
+        selection.HasSelection.ShouldBeTrue();
+
+        var covered = regions.SkipWhile(r => r != first).TakeWhile(r => r != last).Append(last).ToArray();
+        var lines = covered.GroupBy(r => MathF.Round((r.Y + r.Height / 2f) / 4f)).Select(g => g.ToArray()).ToArray();
+        lines.Length.ShouldBeGreaterThanOrEqualTo(2);
+
+        // A right-click and a painted pixel in a former gap between two words of a line are on the band.
+        var gaps = 0;
+        foreach (var line in lines)
+        {
+            for (var k = 1; k < line.Length; k++)
+            {
+                var (a, b) = (line[k - 1], line[k]);
+                var gap = b.X - (a.X + a.Width);
+                // Words are regions that abut, each ending in its space: the former gap is that trailing space (or a visible gap).
+                var trailing = a.Text.EndsWith(' ');
+                if (gap > 1f || trailing)
+                {
+                    var gx = gap > 1f ? a.X + a.Width + gap / 2f : a.X + a.Width - 1.5f;
+                    var gy = a.Y + a.Height / 2f;
+                    selection.Contains(gx, gy).ShouldBeTrue($"gap after '{a.Text}'");
+                    IsBar(window, gx, gy).ShouldBeTrue($"painted gap after '{a.Text}'");
+                    gaps++;
+                }
+            }
+        }
+        gaps.ShouldBeGreaterThan(0);
+
+        // Consecutive lines meet: the leading between them is on the band, drawn as well as hit-tested. The seam rows are the proof
+        // of one band per line (TextSelectionBandTests counts the rects themselves).
+        var (upper, lower) = (lines[0][0], lines[1][0]);
+        var x = MathF.Max(upper.X, lower.X) + 1f;
+        for (var y = upper.Y + upper.Height / 2f; y < lower.Y + lower.Height / 2f; y += 1f)
+        {
+            selection.Contains(x, y).ShouldBeTrue($"y={y}");
+        }
+        for (var y = (int)MathF.Ceiling(upper.Y + upper.Height); y < (int)lower.Y; y++)
+        {
+            IsBar(window, x, y).ShouldBeTrue($"seam row y={y}");
+        }
+
+        // The last line stops at its last glyph, not the margin.
+        var lastLine = lines[^1];
+        var tail = lastLine[^1];
+        var edge = tail.X + tail.Width;
+        var mid = tail.Y + tail.Height / 2f;
+        selection.Contains(edge - 1f, mid).ShouldBeTrue();
+        selection.Contains(edge + 8f, mid).ShouldBeFalse();
+        IsBar(window, edge + 8f, mid).ShouldBeFalse();
     }
 
     [Fact]
