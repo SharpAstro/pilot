@@ -5,7 +5,7 @@ namespace Pilot.Ui;
 
 /// <summary>
 /// The priority dropdown (PIL1491), declared once for every page that sets an issue's priority: a pill that reads the current level
-/// ('Priority: High ▾', or 'Priority…' when none is set) and, open, the four levels plus a clear choice with the current one lit.
+/// ('Priority: High ▾', or 'Priority…' when none is set) and, open, the four levels plus a clear choice with the current one lit and marked with a check (the Ideas board shares this, so it shows the mark too).
 /// A page calls <see cref="Nodes"/> and owns only the open flag and what picking does; none draws these itself.
 /// </summary>
 internal static class PriorityPicker<TSurface>
