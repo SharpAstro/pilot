@@ -9,6 +9,12 @@ namespace Pilot.Contracts;
 public sealed record FlightRow
 {
     /// <summary>
+    /// The tests the PR's failed run named when the node sent the flight round for its failed checks (pilot #1168), until the next finish's rerun has
+    /// taken them into the leg's check (<c>InvariantChecks.WithTests</c>); null when there are none.
+    /// </summary>
+    public string[]? FailedTests { get; init; }
+
+    /// <summary>
     /// The flight's code: the repo's prefix and the issue number (<c>TIA1611</c>), and a suffix a to e for a further
     /// flight on the same issue (<c>TIA1611a</c>). Unique on the machine for good: a landed flight keeps its code, so a
     /// code in a log or a PR always names one flight.

@@ -20,7 +20,13 @@ public sealed partial class LegCommander
     public async Task<string?> ChecksFailedAsync(string code, string head, CancellationToken cancellationToken)
     {
         var failed = await FailedTestsAsync(code, cancellationToken);
-        return await SendBackAsync(code, number => ChecksFailedWhy(head, number, failed), "its checks failed", cancellationToken, SendBackReason.ChecksFailed);
+        var refused = await SendBackAsync(code, number => ChecksFailedWhy(head, number, failed), "its checks failed", cancellationToken, SendBackReason.ChecksFailed);
+        // Kept for the fix round's finish, whose rerun takes them into the leg's check: the leg does not finish while one of them fails.
+        if (refused is null && failed.Count > 0)
+        {
+            state.UpdateFlight(code, f => f with { FailedTests = [.. failed] });
+        }
+        return refused;
     }
 
     /// <summary>

@@ -70,9 +70,10 @@ public sealed class WholeSuiteJobTests : IDisposable
         workerResult.Way.ShouldBeNull();
 
         var jobs = _state.Jobs();
-        jobs.Single(j => j.Owner == "f1x2e3r4").Command.ShouldBe(InvariantChecks.With(filtered));
+        // Each also gets the reporting every test job gets (#964); only the fixer's takes the guards.
+        jobs.Single(j => j.Owner == "f1x2e3r4").Command.ShouldBe(TestRunReporting.With(InvariantChecks.With(filtered), platform: false, wholeSuite: false));
         jobs.Single(j => j.Owner == "f1x2e3r4").Command.ShouldContain("Category=Invariant");
-        jobs.Single(j => j.Owner == "a1b2c3d4").Command.ShouldBe(filtered);
+        jobs.Single(j => j.Owner == "a1b2c3d4").Command.ShouldBe(TestRunReporting.With(filtered, platform: false, wholeSuite: false));
     }
 
     [Fact]
@@ -132,7 +133,9 @@ public sealed class WholeSuiteJobTests : IDisposable
         result.Ok.ShouldBeTrue();
         var job = _state.Jobs().Single(j => j.Id == result.Made);
         job.WholeSuite.ShouldBe("the change renames a type every test uses");
-        job.Command.ShouldBe(Unfiltered);
+        // Allowed, it leaves the Slow tests to CI's shards and says how it is getting on (#964).
+        job.Command.ShouldBe(TestRunReporting.With(Unfiltered, platform: false, wholeSuite: true));
+        job.Command.ShouldContain(TestRunReporting.NoSlow);
     }
 
     [Fact]

@@ -27,6 +27,24 @@ public sealed class InvariantCheckLegTests : LegCommanderTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
+    public async Task AFailedChecksRoundsFinishRunsTheTestsTheFailedRunNamedAndKeepsThemOnTheLeg()
+    {
+        // #1168: the fix round's finish runs what the PR's failed run named, so it does not finish while one of them fails.
+        await Create();
+        (await Leg(Verbs.PlanLeg, "flight/TIA1", "name=parser", "goal=Parse", "done-when=It parses", "check=dotnet test Tianwen.slnx --filter FullyQualifiedName~Foo")).Ok.ShouldBeTrue();
+        await Leg(Verbs.StartLeg, "flight/TIA1/parser");
+        _state.UpdateFlight("TIA1", f => f with { FailedTests = ["Tianwen.Lib.Tests.ParserTests.ItParses"] });
+
+        (await Leg(Verbs.FinishLeg, "flight/TIA1/parser", "done", "ok")).Ok.ShouldBeTrue();
+
+        const string named = "dotnet test Tianwen.slnx --filter '((FullyQualifiedName~Foo)|Category=Invariant)|FullyQualifiedName~Tianwen.Lib.Tests.ParserTests.ItParses'";
+        _checks.Runs.Single().Command.ShouldBe(named);
+        L("parser").Check.ShouldBe(named);
+        _state.Flights().Single(f => f.Code == "TIA1").FailedTests.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
     public async Task ALegPlannedBeforeGetsTheInvariantTestsOnTheRerun()
     {
         await Create();

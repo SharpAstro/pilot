@@ -43,6 +43,29 @@ public sealed class ChecksFailedBriefTests : ReviewTestsBase
         var brief = _state.Flights().Single(f => f.Code == flight.Code).Review.ShouldNotBeNull().Report.ShouldNotBeNull();
         brief.ShouldContain($"The failed run names these tests: {Test}");
         brief.ShouldContain("Run each of them in your check before you finish");
+        // Kept for the fix round's finish, whose rerun runs them (#1168).
+        _state.Flights().Single(f => f.Code == flight.Code).FailedTests.ShouldBe([Test]);
+    }
+
+    [Fact]
+    public void TheFailedTestsRideAlongInTheSegmentOfTheirProjectOnly()
+    {
+        const string check = "cd src && dotnet build Pilot.slnx -c Release && dotnet test Pilot.Node.Tests -c Release --no-build --filter FullyQualifiedName~Foo && dotnet test Pilot.Gui.Tests --no-build --filter FullyQualifiedName~Bar";
+
+        var widened = InvariantChecks.WithTests(check, [Test, "Pilot.Gui.Tests.PageTests.ARow(page: \"home\")"]);
+
+        widened.ShouldBe($"cd src && dotnet build Pilot.slnx -c Release && dotnet test Pilot.Node.Tests -c Release --no-build --filter '(FullyQualifiedName~Foo)|FullyQualifiedName~{Test}' && dotnet test Pilot.Gui.Tests --no-build --filter '(FullyQualifiedName~Bar)|FullyQualifiedName~Pilot.Gui.Tests.PageTests.ARow'");
+        // A project file names its project too; a segment of another project, one with no filter, and a Testing Platform one are left alone.
+        InvariantChecks.WithTests("dotnet test src/Pilot.Node.Tests/Pilot.Node.Tests.csproj --filter X", [Test]).ShouldBe($"dotnet test src/Pilot.Node.Tests/Pilot.Node.Tests.csproj --filter '(X)|FullyQualifiedName~{Test}'");
+        InvariantChecks.WithTests("dotnet test Other.Tests --filter X", [Test]).ShouldBe("dotnet test Other.Tests --filter X");
+        InvariantChecks.WithTests("dotnet test Pilot.Node.Tests", [Test]).ShouldBe("dotnet test Pilot.Node.Tests");
+        // A solution runs every project in it.
+        InvariantChecks.WithTests("dotnet test Pilot.slnx --filter X", [Test]).ShouldBe($"dotnet test Pilot.slnx --filter '(X)|FullyQualifiedName~{Test}'");
+        InvariantChecks.WithTests("dotnet test --project Pilot.Node.Tests --filter-class Foo", [Test]).ShouldBe("dotnet test --project Pilot.Node.Tests --filter-class Foo");
+        // Pilot.Node is a prefix of the test's name but names another project than Pilot.Node.Tests.
+        InvariantChecks.WithTests("dotnet test Pilot.Node.IntegrationTests --filter X", [Test]).ShouldBe("dotnet test Pilot.Node.IntegrationTests --filter X");
+        // The invariant guards' widening still reads the same.
+        InvariantChecks.With("dotnet test X --filter FullyQualifiedName~Foo").ShouldBe("dotnet test X --filter '(FullyQualifiedName~Foo)|Category=Invariant'");
     }
 
     [Fact]
