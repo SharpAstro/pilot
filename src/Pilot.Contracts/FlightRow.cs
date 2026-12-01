@@ -826,9 +826,11 @@ public static class FlightPhases
         }
         var own = legs.Where(l => l.Flight == flight.Code).ToList();
         var changes = flight.Review?.State is ReviewState.Changes or ReviewState.Passed;
+        // A pass does not count a leg already flying when it was given: a PR review's approve passes the flight over a fix round under way (PIL483).
+        bool Fixing(LegRow leg) => flight.Review?.State != ReviewState.Passed || flight.Review.FinishedAt is not { } verdict || leg.StartedAt is not { } started || started >= verdict;
         if (own.Any(l => l.State == LegState.Flying))
         {
-            return changes ? FlightPhase.MakingChanges : FlightPhase.Flying;
+            return changes && own.Any(l => l.State == LegState.Flying && Fixing(l)) ? FlightPhase.MakingChanges : FlightPhase.Flying;
         }
         if (own.Any(l => l.State == LegState.Failed))
         {

@@ -34,6 +34,19 @@ public sealed class FixingLabelTests
     }
 
     [Fact]
+    public void APassGivenOverALegAlreadyFlyingReadsPassedAndALegStartedAfterItReadsFixing()
+    {
+        // PIL483: a PR review's approve passes the flight over the fix round under way, so that round's leg is no fix of the pass.
+        var verdict = DateTimeOffset.UnixEpoch.AddHours(1);
+        var passed = Review(ReviewState.Passed) with { FinishedAt = verdict };
+
+        PrMarks.VerdictLabel(passed, [Leg(LegState.Flying, "parser") with { StartedAt = verdict.AddMinutes(-10) }]).ShouldBe(PilotMarks.Passed);
+        PrMarks.VerdictLabel(passed, [Leg(LegState.Done, "parser"), Leg(LegState.Flying, "review-notes") with { StartedAt = verdict.AddMinutes(2) }]).ShouldBe(PilotMarks.Fixing);
+        // A changes verdict counts any leg left: the round sent with its findings is its fix.
+        PrMarks.VerdictLabel(Review(ReviewState.Changes) with { FinishedAt = verdict }, [Leg(LegState.Flying, "parser") with { StartedAt = verdict.AddMinutes(-10) }]).ShouldBe(PilotMarks.Fixing);
+    }
+
+    [Fact]
     public void ALabelThePrsStateCallsForStillWinsAndTheStatusKeepsTheVerdict() =>
         PrMarks.Intended(Review(ReviewState.Passed, PilotMarks.Conflicts), [Leg(LegState.Planned, "review-notes")]).ShouldBe(("success", PilotMarks.Conflicts));
 

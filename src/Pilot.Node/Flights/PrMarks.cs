@@ -260,15 +260,20 @@ internal sealed class PrMarks(NodeState state, IGitHub github, NodeOptions optio
     /// The one rule for the label a flight's review calls for, wherever it is set (the review's own marks, a recheck, the correction of a label
     /// changed by hand): reviewing while it reads; once its verdict is in, <see cref="PilotMarks.Fixing"/> while a leg of the flight is planned or
     /// flying (a review-notes leg after a pass with notes, a leg sent round with the findings), as the PR changes again before it merges (#1436:
-    /// #1430 read passed while its review-notes leg made the fixes); else the verdict's, passed or changes.
+    /// #1430 read passed while its review-notes leg made the fixes); else the verdict's, passed or changes. For a pass, a leg that was already
+    /// flying when it was given does not count: a PR review's approve passes the flight over a fix round under way (PIL483).
     /// </summary>
     internal static string VerdictLabel(ReviewRow review, IEnumerable<LegRow> legs) => review.State switch
     {
-        ReviewState.Passed or ReviewState.Changes when legs.Any(l => l.State is LegState.Planned or LegState.Flying) => PilotMarks.Fixing,
+        ReviewState.Changes when legs.Any(l => l.State is LegState.Planned or LegState.Flying) => PilotMarks.Fixing,
+        ReviewState.Passed when legs.Any(l => l.State == LegState.Planned || l.State == LegState.Flying && FlownSince(l, review)) => PilotMarks.Fixing,
         ReviewState.Passed => PilotMarks.Passed,
         ReviewState.Changes => PilotMarks.Changes,
         _ => PilotMarks.Reviewing,
     };
+
+    /// <summary>Whether <paramref name="leg"/> started flying after <paramref name="review"/>'s verdict (or either time is not known).</summary>
+    private static bool FlownSince(LegRow leg, ReviewRow review) => review.FinishedAt is not { } verdict || leg.StartedAt is not { } started || started >= verdict;
 
     internal static string Description(ReviewRow review, string head)
     {
