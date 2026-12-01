@@ -25,7 +25,7 @@ public sealed class StopGateTests : IDisposable
     public StopGateTests()
     {
         _repos = new SeededRepos(_root);
-        _repos.Seed("tianwen");
+        _repos.Seed("tianwen", "https://github.com/SharpAstro/tianwen.git", withOrigin: true);
         _repos.Run(Repo, "worktree", "add", "-q", "-b", "flight/tia7", Plane);
         // Claude Code's own worktree for a background session, beside the plane: no flight of the node's.
         _repos.Run(Repo, "worktree", "add", "-q", "-b", "worktree-other", Theirs);
@@ -353,6 +353,125 @@ public sealed class StopGateTests : IDisposable
         (await Decide(Plane)).ShouldNotBeNull().ShouldContain("stray.txt");
         (await Decide(Plane, active: true)).ShouldBeNull();
         Rings().ShouldHaveSingleItem();
+    }
+
+    private CardRow[] UnpushedRings() => [.. _state.Cards(openOnly: true).Where(c => c.Kind == StopGate.UnpushedKind)];
+
+    private void CommitFile(string name)
+    {
+        File.WriteAllText(Path.Combine(Plane, name), "work\n");
+        _repos.Run(Plane, "add", ".");
+        _repos.Run(Plane, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "add " + name);
+    }
+
+    private void PushPlane() => _repos.Run(Plane, "push", "-q", "-u", "origin", "flight/tia7");
+
+    [Fact]
+    public async Task AnUnpushedCommitOfAPushedBranchGetsAPushNudgeNamingTheWayUp()
+    {
+        PushPlane();
+        CommitFile("a.txt");
+
+        var reason = JsonDocument.Parse((await Decide(Plane)).ShouldNotBeNull()).RootElement.GetProperty("reason").GetString().ShouldNotBeNull();
+
+        reason.ShouldContain("1 commit");
+        reason.ShouldContain("origin/flight/tia7");
+        reason.ShouldContain("add a.txt");
+        reason.ShouldContain("pilot leg finish");
+        reason.ShouldContain("never a bare git push");
+        UnpushedRings().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ASecondStopWithAnUnpushedCommitIsLetThroughAndRings()
+    {
+        PushPlane();
+        CommitFile("a.txt");
+        (await Decide(Plane)).ShouldNotBeNull();
+
+        (await Decide(Plane, active: true)).ShouldBeNull();
+
+        var ring = UnpushedRings().ShouldHaveSingleItem();
+        ring.Kind.ShouldBe(StopGate.UnpushedKind);
+        ring.Bin.ShouldBe(CardBin.Ring);
+        ring.Subject.ShouldBe(Verbs.LegTarget("TIA7", "parser"));
+        var choice = ring.Choices.ShouldHaveSingleItem();
+        choice.Label.ShouldBe("Tell it to push");
+        choice.Verb.ShouldBe(Verbs.Say);
+        choice.Target.ShouldBe(Verbs.SessionTarget(AgentRows.SessionA));
+        CardSummaries.Usable(ring.Summary.ShouldNotBeNull()).ShouldBeTrue();
+        Rings().ShouldBeEmpty();
+
+        // Pushed at last: the next stop goes through and the ring closes.
+        PushPlane();
+        (await Decide(Plane)).ShouldBeNull();
+        UnpushedRings().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APlaneAtOriginsHeadGetsNothing()
+    {
+        CommitFile("a.txt");
+        PushPlane();
+
+        (await Decide(Plane)).ShouldBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        UnpushedRings().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AFailedLegWithAnUnpushedCommitGetsNeitherTheNudgeNorTheRing()
+    {
+        // A failed leg cannot finish and the flight cannot open its PR: no push is the next step, so there is nothing to nudge toward.
+        _state.PutLeg(new LegRow { Flight = "TIA7", Name = "parser", Order = 1, Goal = "parse", DoneWhen = "it parses", State = LegState.Failed });
+        PushPlane();
+        CommitFile("a.txt");
+
+        (await Decide(Plane)).ShouldBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        UnpushedRings().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ABranchNeverPushedGetsNothingForItsCommits()
+    {
+        CommitFile("a.txt");
+
+        (await Decide(Plane)).ShouldBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        UnpushedRings().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task UncommittedFilesStillWinOverUnpushedCommits()
+    {
+        PushPlane();
+        CommitFile("a.txt");
+        File.WriteAllText(Path.Combine(Plane, "stray.txt"), "left\n");
+
+        (await Decide(Plane)).ShouldNotBeNull().ShouldContain("not committed");
+    }
+
+    [Fact]
+    public async Task ABystanderALiveJobAndALegWaitLetAnUnpushedCommitThrough()
+    {
+        PushPlane();
+        CommitFile("a.txt");
+
+        // A Done leg's worker while the flying leg has a live worker.
+        FlyWithWorker(OtherJob, SessionState.Working);
+        (await Decide(Plane)).ShouldBeNull();
+
+        // The owner with a live job of the leg.
+        FlyAsOwner(ticker: false, JobState.Running);
+        (await Decide(Plane)).ShouldBeNull();
+
+        // The owner on 'leg wait', with no job.
+        _state.PutLeg(new LegRow { Flight = "TIA7", Name = "parser", Order = 1, Goal = "parse", DoneWhen = "it parses", State = LegState.Flying,
+            WorkerJob = AgentRows.SessionA[..8], Wait = new LegWait { Path = Path.Combine(_root, "go"), Since = DateTimeOffset.UnixEpoch, Until = DateTimeOffset.UnixEpoch.AddHours(1) } });
+        _state.PutJob(new JobRow { Id = "j1", Command = "dotnet test", Cwd = Plane, State = JobState.Succeeded, LogPath = "l", Timeout = TimeSpan.FromMinutes(1), StartedAt = DateTimeOffset.UnixEpoch, Flight = "TIA7", Leg = "parser" });
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        UnpushedRings().ShouldBeEmpty();
     }
 
     private void FlyAsOwner(bool ticker, JobState? job, string leg = "parser")

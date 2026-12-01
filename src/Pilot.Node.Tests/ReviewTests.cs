@@ -1993,6 +1993,8 @@ public sealed class ReviewTests5 : ReviewTestsBase
         Git(Repo, "ls-remote", "origin", "flight/tia31").ShouldContain(Git(flight.Worktree, "rev-parse", "HEAD"));
         _workers.Started.Count(s => s.Name == Reviewer(code)).ShouldBe(reviewsBefore + 1);
         F(code).Review!.State.ShouldBe(ReviewState.Reviewing);
+        // The fix's push starts a fresh CI run on the new head: the failed checks were the old head's (a pass over red CI is refused, #1351).
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Pending);
         (await Run(Verbs.Review, Verbs.FlightTarget(code), Reviewer(code), "pass", "fine now")).Ok.ShouldBeTrue();
         Open().ShouldHaveSingleItem().Kind.ShouldBe(LegCommander.PrReady);
     }

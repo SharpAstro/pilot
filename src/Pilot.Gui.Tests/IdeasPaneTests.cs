@@ -1910,6 +1910,29 @@ public sealed class IdeasPaneTests
         await Task.CompletedTask;
     }
 
+    /// <summary>
+    /// #1362: the owner saw #1347 with no sign of PIL1347, flying on the same node. An issue row names its flight only from the node's last
+    /// read of the issues, so a flight made since has none on its row; the list finds it among the screen's flights (FlightCodeOf), and the
+    /// tree grid read the row alone. The grid finds it as the list does.
+    /// </summary>
+    [Fact]
+    public void TheTreeGridShowsAFlightMadeSinceTheIssuesWereReadAsTheListDoes()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 1400);
+        var (chrome, _, _) = Chrome(renderer);
+        chrome.Ideas.ViewMode = IdeasViewMode.Tree;
+        var flown = new List<string>();
+        chrome.Ideas.OnFlight = flown.Add;
+        var screen = BoardScreen();
+        var made = new FlightRow { Code = "PIL12", Repo = "pilot", RepoPath = "/r/pilot", Issue = 12, Title = "Resize", Branch = "flight/pil12", Worktree = "/w", Base = "origin/main", State = FlightState.Flying, CreatedAt = Updated };
+        screen = screen with { Flights = [.. screen.Flights, made] };
+
+        screen.Issues.Single(i => i.Number == 12).Flight.ShouldBeNull("the issue row was read before the flight was made");
+        Spoken(renderer, chrome, screen, 1280).ShouldContain("PIL12");
+        Click(Regions(chrome, screen), "ideas:tree-flight:pilot#12");
+        flown.ShouldBe(["PIL12"]);
+    }
+
     [Fact]
     public void ThePriorityColumnOfTheTreeGridSortsMostUrgentFirstAndPinnedRowsStayOnTop()
     {

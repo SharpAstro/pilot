@@ -48,22 +48,22 @@ public static partial class UnrelatedFailures
     public static string ClassOf(string test) => test.LastIndexOf('.') is > 0 and var dot ? test[..dot] : test;
 
     /// <summary>The test classes the flight's changed files (repo-relative paths) make its own.</summary>
-    public static HashSet<string> ClassesOf(IEnumerable<string> changed)
+    public static HashSet<string> ClassesOf(IEnumerable<string> changed) => [.. changed.SelectMany(TestClassesOf)];
+
+    /// <summary>
+    /// The one file-to-class rule (#809: it was written here and in <see cref="CheckScope.Suggest"/>): a changed <c>Foo.cs</c> is
+    /// <c>FooTests</c>'s, a test file is its own class (<c>FooTests.cs</c> is <c>FooTests</c>), and a partial's <c>Foo.Bar.cs</c> is
+    /// <c>Foo.BarTests</c>'s and <c>FooTests</c>'s. Nothing for a file that is not C#.
+    /// </summary>
+    public static IEnumerable<string> TestClassesOf(string file)
     {
-        var classes = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var file in changed)
+        var path = file.Trim();
+        if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
         {
-            if (!file.Trim().EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-            var stem = Path.GetFileNameWithoutExtension(file.Trim());
-            foreach (var name in new[] { stem, stem.Split('.')[0] })
-            {
-                classes.Add(name.EndsWith("Tests", StringComparison.Ordinal) ? name : name + "Tests");
-            }
+            return [];
         }
-        return classes;
+        var stem = Path.GetFileNameWithoutExtension(path);
+        return new[] { stem, stem.Split('.')[0] }.Distinct(StringComparer.Ordinal).Select(name => name.EndsWith("Tests", StringComparison.Ordinal) ? name : name + "Tests");
     }
 
     /// <summary>The names a check's filters select by (<c>FullyQualifiedName~X</c>, <c>Name=X</c>, <c>ClassName~X</c>); an excluding <c>!~</c> names none.</summary>

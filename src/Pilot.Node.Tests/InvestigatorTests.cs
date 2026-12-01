@@ -193,6 +193,54 @@ public sealed class InvestigatorTests
         start.Brief.ShouldContain("Parked: PIL3 held");
     }
 
+    /// <summary>
+    /// #1411: autopilot turned on over a day's backlog found nine repeat pairs at its first look and started eight investigators in two
+    /// seconds. A look starts at most MostAtOnce; the rest are taken at later looks, one as each run ends.
+    /// </summary>
+    [Fact]
+    public async Task ABacklogFoundAtOneLookStartsAFewAndTheRestAsRunsEnd()
+    {
+        for (var i = 1; i <= 9; i++)
+        {
+            _state.PutFlight(Flight($"PIL{i}", TimeSpan.FromHours(1)));
+            _state.RaiseCard(CardBin.Handled, CardKinds.RepeatTask, $"flight/PIL{i}", $"Find the cause: pr-red on flight/PIL{i} happened twice", $"[pair: c{2 * i} + c{2 * i + 1}]");
+        }
+
+        _investigator.Look();
+        _investigator.Look();
+        _workers.Started.Count.ShouldBe(_investigator.MostAtOnce, "a backlog starts a few, not one per pair");
+        _investigator.Runs.Count.ShouldBe(_investigator.MostAtOnce);
+
+        // One run ends: the next look starts one more, and the live runs stay at the most at once.
+        var ended = _investigator.Runs[0];
+        await _investigator.SettledAsync();
+        _investigator.Outcome(ended.Name, ended.Key, Investigator.ActionOutcome, "sent a go-around: job j962 shows its worker hung on a prompt").ShouldBeNull();
+        await _investigator.SettledAsync();
+        _investigator.Look();
+
+        _workers.Started.Count.ShouldBe(_investigator.MostAtOnce + 1);
+        _investigator.Runs.Count.ShouldBe(_investigator.MostAtOnce);
+        _investigator.Runs.ShouldNotContain(r => r.Key == ended.Key);
+    }
+
+    [Fact]
+    public void ACardWaitingToRingWhileTheMostRunsAreLiveRingsSayingSo()
+    {
+        for (var i = 1; i <= 2; i++)
+        {
+            _state.PutFlight(Flight($"PIL{i}", TimeSpan.FromHours(1)));
+            _state.RaiseCard(CardBin.Handled, CardKinds.RepeatTask, $"flight/PIL{i}", $"Find the cause: pr-red on flight/PIL{i} happened twice", $"[pair: c{2 * i} + c{2 * i + 1}]");
+        }
+        _investigator.Look();
+        _investigator.Runs.Count.ShouldBe(_investigator.MostAtOnce);
+
+        var card = RingBound("flight/PIL9/node");
+
+        Card(card.Id).Bin.ShouldBe(CardBin.Ring);
+        Card(card.Id).Detail.ShouldNotBeNull().ShouldContain("investigators are running already, the most at once");
+        _investigator.Runs.Count.ShouldBe(_investigator.MostAtOnce);
+    }
+
     [Fact]
     public void ASecondTriggerOnTheSameSubjectJoinsTheRunningInvestigation()
     {

@@ -57,15 +57,29 @@ public sealed class SessionWaitTests : IAsyncLifetime
         output.ShouldStartWith("b2c3d4e5  stargazer  idle");
     }
 
+    /// <summary>
+    /// #1601: the wait's 1 s ran on the wall clock under a 4 s guard, and a full local run's loaded test process ran the timeout's
+    /// continuation 5 s late. The timeout runs on the command's clock and counts from the node's snapshot: the test moves it past the
+    /// timeout once its timer is set, which is once the wait knows the session, and the guard is left only to catch a hang.
+    /// </summary>
     [Fact]
     public async Task ASessionLeftWorkingTimesOutNamingItsState()
     {
         _node.State.PutSession(Row("c3d4e5f6", SessionState.Working));
+        var clock = new TimerTime(DateTimeOffset.UtcNow);
+        var output = new StringWriter();
+        var error = new StringWriter();
 
-        var (exit, output, _) = await Wait("c3d4e5f6", "--timeout", "1s").WaitAsync(TimeSpan.FromSeconds(4), Ct);
+        var waiting = PilotCommand.InvokeAsync(["--node-socket", _node.SocketPath, "session", "wait", "c3d4e5f6", "--timeout", "1s"], _node.Folder, output, error,
+            "cli", bySession: true, console: false, Ct, nodeClock: clock);
+        // The session's timeout is set once the snapshot is read, and it is the only timer on the command's clock against a live node
+        // (NodeWait sets one only after a refused connect; the snapshot's own guard is on the system clock).
+        await clock.WhenWaiting(1).WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        waiting.IsCompleted.ShouldBeFalse("nothing times out before its clock has moved");
+        clock.Advance(TimeSpan.FromSeconds(1));
 
-        exit.ShouldBe(PilotCommand.ExitTimedOut);
-        output.ShouldContain("timed out after 1s; stargazer is working");
+        (await waiting.WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldBe(PilotCommand.ExitTimedOut, error.ToString());
+        output.ToString().ShouldContain("timed out after 1s; stargazer is working");
     }
 
     [Fact]

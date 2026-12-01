@@ -123,7 +123,9 @@ public class StalenessTests
             Detail = "job | started | duration | result | failed\nj9 | 2026-11-05 19:10 | 4 m | failed | ParserTests.Parses (the flight's)",
         };
         var item = Read([Flight(age: TimeSpan.FromHours(2))], [leg], [card]).Stale.ShouldHaveSingleItem();
-        (item.Kind, item.Subject).ShouldBe((StaleKind.Leg, "DIR178/main"));
+        (item.Kind, item.Subject).ShouldBe((StaleKind.LegStale, "DIR178/main"));
+        StaleSection.Line(item).ShouldNotContain("rechecking", Case.Sensitive, "a leg past its go-arounds is not rechecking (#809)");
+        StaleWatch.BoundKey(item.Kind).ShouldNotBe(StaleWatch.BoundKey(StaleKind.Leg), "its raise does not hold back a recheck's");
         item.Cause.ShouldContain($"go-around {StaleLegs.MostGoArounds + 1}");
         item.Cause.ShouldContain("card c4");
         item.Cause.ShouldNotContain("ParserTests", Case.Sensitive, "the cause is the flight's one-line summary; the table is its detail");
@@ -140,7 +142,7 @@ public class StalenessTests
             Kind = JobKind.Check, EndedAt = Now - TimeSpan.FromHours(7) + TimeSpan.FromMinutes(3), FirstTestFailed = "ParserTests.Parses",
         };
         var item = Read([Flight(age: TimeSpan.FromHours(8))], [Leg("DIR178", started: Now - TimeSpan.FromHours(5))], jobs: [check])
-            .Stale.Single(i => i.Kind == StaleKind.Leg);
+            .Stale.Single(i => i.Kind == StaleKind.LegStale);
         item.AgeText.ShouldBe("7 h", "the leg's first start is its earliest check job when that is older than its start");
         item.Cause.ShouldContain("flying 7 h");
         item.Detail.ShouldNotBeNull().ShouldContain("j7");
@@ -151,7 +153,7 @@ public class StalenessTests
     public void ALegUnderBothStaleLimitsIsNotAStaleLeg()
     {
         var leg = Leg("DIR178", started: Now - TimeSpan.FromHours(5)) with { GoArounds = StaleLegs.MostGoArounds };
-        Read([Flight(age: TimeSpan.FromHours(5))], [leg]).Stale.ShouldNotContain(i => i.Kind == StaleKind.Leg);
+        Read([Flight(age: TimeSpan.FromHours(5))], [leg]).Stale.ShouldNotContain(i => i.Kind == StaleKind.LegStale);
     }
 
     [Fact]

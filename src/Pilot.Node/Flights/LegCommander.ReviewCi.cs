@@ -1,0 +1,24 @@
+using Pilot.Contracts;
+
+namespace Pilot.Node.Flights;
+
+public sealed partial class LegCommander
+{
+    /// <summary>
+    /// Why a reviewer's pass is refused for its PR's CI, or null when the checks are not failing (#1351). Three flights' reviews passed heads
+    /// that every CI run had failed, and their PRs read <c>pilot: passed</c>: a fixer's push it had not built (tianwen #2508), a Gui test no
+    /// leg's check ran (PIL1190), and Slow tests only CI runs (PIL1410). A pass waits for green; changes name the failure. Checks still
+    /// running or not read are no refusal: the merge waits for green CI by itself. A person's pass-anyway of changes is theirs, and is not asked.
+    /// </summary>
+    private async Task<string?> RedCiAsync(FlightRow flight, CancellationToken cancellationToken)
+    {
+        if (flight.PullRequest is not { } number
+            || await OffLockAsync(flight, () => github.ChecksSummaryAsync(flight.RepoPath, number, cancellationToken)) is not { Status: ChoiceStatus.Failing } red)
+        {
+            return null;
+        }
+        var failed = red.FailedName is { Length: > 0 } name ? $"{name}{(red.FailedLink is { Length: > 0 } link ? $", {link}" : "")}" : "a check";
+        return $"{flight.Code}'s PR #{number} has CI failing ({failed}): a pass waits for green CI. Give changes with the failure under `## Blocking`, " +
+            "naming the failing test or step, or wait for the run that is meant to fix it";
+    }
+}
