@@ -783,7 +783,10 @@ public enum FlightPhase
     /// <summary>It waits for admission (<see cref="FlightRow.Queued"/>, or its first planned leg's <see cref="LegRow.Queued"/> with no leg flying); not flying yet.</summary>
     Queued,
 
-    /// <summary>Its review asked for changes and a fix leg is under way or planned.</summary>
+    /// <summary>
+    /// Its review's verdict is in (changes, or a pass with notes) and a leg making them is under way or planned: the PR's <c>pilot: fixing</c>
+    /// label (#1436).
+    /// </summary>
     MakingChanges,
 
     /// <summary>A worker flies one of its legs.</summary>
@@ -798,8 +801,9 @@ public static class FlightPhases
 {
     /// <summary>
     /// The flight's phase. Precedence, first match wins: Landed, OnHold, Held, Conflicts (the review's label override says conflicts),
-    /// then by its legs: a leg Flying (MakingChanges when its review asked for changes, else Flying), Failed (a leg Failed),
-    /// Queued (see <see cref="QueuedWhy"/>), MakingChanges (review changes with a leg Planned), else BetweenLegs.
+    /// then by its legs: a leg Flying (MakingChanges when its review has a verdict, changes or passed, else Flying), Failed (a leg Failed),
+    /// Queued (see <see cref="QueuedWhy"/>), MakingChanges (a verdict with a leg Planned), else BetweenLegs. A verdict with a leg left is
+    /// the review's fixes being made, which the PR's label says as <c>pilot: fixing</c> by the same rule (#1436).
     /// <paramref name="legs"/> may hold other flights' legs, or none: a flight whose row says it queues is Queued without them.
     /// </summary>
     public static FlightPhase Of(FlightRow flight, IEnumerable<LegRow> legs)
@@ -821,10 +825,12 @@ public static class FlightPhases
             return FlightPhase.Conflicts;
         }
         var own = legs.Where(l => l.Flight == flight.Code).ToList();
-        var changes = flight.Review?.State == ReviewState.Changes;
+        var changes = flight.Review?.State is ReviewState.Changes or ReviewState.Passed;
+        // A pass does not count a leg already flying when it was given: a PR review's approve passes the flight over a fix round under way (PIL483).
+        bool Fixing(LegRow leg) => flight.Review?.State != ReviewState.Passed || flight.Review.FinishedAt is not { } verdict || leg.StartedAt is not { } started || started >= verdict;
         if (own.Any(l => l.State == LegState.Flying))
         {
-            return changes ? FlightPhase.MakingChanges : FlightPhase.Flying;
+            return changes && own.Any(l => l.State == LegState.Flying && Fixing(l)) ? FlightPhase.MakingChanges : FlightPhase.Flying;
         }
         if (own.Any(l => l.State == LegState.Failed))
         {

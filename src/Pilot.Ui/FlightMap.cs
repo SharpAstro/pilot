@@ -361,7 +361,7 @@ internal sealed class FlightMap
         FlightPhase.Failed when line.LegRows.Where(l => l.State == LegState.Failed).OrderBy(l => l.Order).FirstOrDefault() is { } leg
             => new($"leg failed: {leg.Name}", $"Leg {leg.Name} failed; no leg flies. Go around or ground it."),
         FlightPhase.Failed => new("a leg failed", "A leg failed; no leg flies."),
-        FlightPhase.MakingChanges => new("making review changes", "Making the changes the review asked for."),
+        FlightPhase.MakingChanges => new("fixing", "Making the changes or notes the review left: the PR changes again before it merges, and its label reads pilot: fixing."),
         FlightPhase.OnHold when FlightWaiting.OnHoldText(line.Row) is { } hold => new(hold, Capital(hold) + "."),
         _ => null,
     };
