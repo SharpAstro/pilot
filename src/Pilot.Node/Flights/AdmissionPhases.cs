@@ -7,7 +7,7 @@ namespace Pilot.Node.Flights;
 /// (<see cref="FleetAdmission"/>) alike, so the two cannot drift. A flight holds its repo only while a step of it runs: a leg that flies
 /// (its worker Idle included), its planner before the plan is said, its reviewer while the review is Reviewing, a fixer, or a start of it
 /// still out. A live session whose step is over (a done leg's worker before the node ends it, a validator of the next planned leg, a
-/// planner whose plan is said, a reviewer past its verdict) holds nothing, so the flight's next start is ranked against the flights queued
+/// planner whose plan is said, a reviewer past its verdict, a worker whose leg waits on a file or a time) holds nothing, so the flight's next start is ranked against the flights queued
 /// for the repo in <see cref="Admission"/>'s order, not passed ahead of them as the repo's holder (DE1, 2026-12-01: PIL1514's idle planner,
 /// its done worker and a validator each made it the older holder, and PIL1518's queued review waited behind all of them).
 /// </summary>
@@ -49,7 +49,9 @@ public static class AdmissionPhases
         var starts = startsOut as IReadOnlyCollection<AdmissionRole> ?? [.. startsOut];
         // A session's own Leg text does not name a leg row (a validator's is '<leg>-validator', a ticker's '<leg>-ticker'), so the step a
         // session belongs to is read off the flight: its legs, its plan and its review.
-        var anyFlying = legs is null || legs.Any(l => l.State == LegState.Flying);
+        // A flying leg whose worker waits (LegRow.Wait) holds nothing while it waits (#1211: PIL1192's leg waited until the next morning for a
+        // release and held pilot from PIL1205 and PIL1208 for 21 hours). Its wake takes its turn as a start does (LegWatch.WakeWaits).
+        var anyFlying = legs is null || legs.Any(l => l.State == LegState.Flying && l.Wait is null);
         // A planner is still planning until its plan is said: no plan yet, or one said before this planner started (a design replan, an overlap
         // answer and plan-flight on a flight with legs start a planner while PlannedLegs is still set from the first plan).
         bool Planning(SessionRow planner) => legs is null || flight.PlannedLegs is null || flight.PlanSaidAt is { } said && planner.StartedAt > said;
