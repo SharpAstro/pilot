@@ -131,6 +131,20 @@ public sealed class TerminalCardLinksTests : IAsyncLifetime
         CardLinks.Osc8(line, enabled: false).ShouldBeSameAs(line);
     }
 
+    [Fact]
+    public void AReplyLineOfAnotherNodeCarriesItsNameInTheLinkForCardIdsArePerNode()
+    {
+        // pilot dismiss c3 --node DE1 names DE1's c3: a link without ?node= would open this node's c3 (or the missed toast).
+        var said = new StringWriter();
+        var writer = new CardLinkWriter(said, () => "DE1");
+        writer.WriteLine("ok: dismiss card/c3");
+        said.ToString().ShouldBe($"ok: dismiss card/{Osc8("pilot://card/c3?node=DE1", "c3")}{Environment.NewLine}");
+
+        var here = new StringWriter();
+        new CardLinkWriter(here, () => null).WriteLine("ok: c3");
+        here.ToString().ShouldBe($"ok: {Osc8("pilot://card/c3", "c3")}{Environment.NewLine}");
+    }
+
     private async Task<string> Dismiss(bool terminalLinks)
     {
         // A subject of its own per call: raising the same kind and subject again gives back the card already dismissed.

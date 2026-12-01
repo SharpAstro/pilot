@@ -29,27 +29,27 @@ internal static partial class CardLinks
     /// Wraps each card id in <paramref name="line"/> in an OSC 8 hyperlink (ESC ] 8 ;; url BEL text ESC ] 8 ;; BEL) when
     /// <paramref name="enabled"/>, else gives the line back unchanged byte for byte.
     /// </summary>
-    internal static string Osc8(string line, bool enabled) =>
-        enabled ? CardId().Replace(line, m => $"{Esc}]8;;{ToastLink.ForCard(m.Value)}{Bel}{m.Value}{Esc}]8;;{Bel}") : line;
+    internal static string Osc8(string line, bool enabled, string? node = null) =>
+        enabled ? CardId().Replace(line, m => $"{Esc}]8;;{ToastLink.ForCard(m.Value, node)}{Bel}{m.Value}{Esc}]8;;{Bel}") : line;
 }
 
 /// <summary>
 /// Wraps the host's output for the node's reply lines: each card id in a string written through it becomes an OSC 8 link
 /// (<see cref="CardLinks.Osc8"/>). Only strings are rewritten, as the reply lines are written as strings.
 /// </summary>
-internal sealed class CardLinkWriter(TextWriter inner) : TextWriter
+internal sealed class CardLinkWriter(TextWriter inner, Func<string?>? node = null) : TextWriter
 {
     public override System.Text.Encoding Encoding => inner.Encoding;
 
     public override void Write(char value) => inner.Write(value);
 
-    public override void Write(string? value) => inner.Write(value is null ? null : CardLinks.Osc8(value, true));
+    public override void Write(string? value) => inner.Write(value is null ? null : CardLinks.Osc8(value, true, node?.Invoke()));
 
-    public override void WriteLine(string? value) => inner.WriteLine(value is null ? null : CardLinks.Osc8(value, true));
+    public override void WriteLine(string? value) => inner.WriteLine(value is null ? null : CardLinks.Osc8(value, true, node?.Invoke()));
 
-    public override Task WriteAsync(string? value) => inner.WriteAsync(value is null ? null : CardLinks.Osc8(value, true));
+    public override Task WriteAsync(string? value) => inner.WriteAsync(value is null ? null : CardLinks.Osc8(value, true, node?.Invoke()));
 
-    public override Task WriteLineAsync(string? value) => inner.WriteLineAsync(value is null ? null : CardLinks.Osc8(value, true));
+    public override Task WriteLineAsync(string? value) => inner.WriteLineAsync(value is null ? null : CardLinks.Osc8(value, true, node?.Invoke()));
 
     public override Task FlushAsync() => inner.FlushAsync();
 

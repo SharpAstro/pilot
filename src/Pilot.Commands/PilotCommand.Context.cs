@@ -17,6 +17,8 @@ public static partial class PilotCommand
         private readonly string cwd;
         private readonly TextWriter output;
         private readonly TextWriter replyOutput;
+        // The other node a command targets (for ?node= in the reply lines' card links); set by the action that runs, null for this node.
+        private string? replyNode;
         private readonly TextWriter error;
         private readonly string who;
         private readonly bool bySession;
@@ -51,7 +53,7 @@ public static partial class PilotCommand
             this.cwd = cwd;
             this.output = output;
             // Where the node's reply lines go: card ids in them are OSC 8 links when the host says its terminal takes them, else the output itself.
-            replyOutput = terminalLinks ? new CardLinkWriter(output) : output;
+            replyOutput = terminalLinks ? new CardLinkWriter(output, () => replyNode) : output;
             this.error = error;
             this.who = who;
             this.bySession = bySession;
@@ -96,6 +98,8 @@ public static partial class PilotCommand
                     return 2;
                 }
                 hereSocket = parseResult.GetValue(socket);
+                // Card ids are per node: the reply lines' links carry ?node= when --node names another node, as card open's do.
+                replyNode = OtherNode(parseResult);
                 using var client = await NodeTargets.ConnectAsync(target, hereSocket, ct, here: here);
                 try
                 {

@@ -435,6 +435,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
     }
 
+    /// <summary>How long until a lit card's time runs out (zero or less once it has), or null when no card is lit.</summary>
+    public TimeSpan? HighlightRemaining(DateTimeOffset now) => HighlightedCard is null ? null : _highlightUntil - now;
+
     /// <summary>Ends a highlight that has run its time; read from the chrome's clock on the frames already drawn, so nothing polls.</summary>
     public void ExpireHighlight(DateTimeOffset now)
     {
@@ -644,13 +647,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var muted = Contrast.Readable(Dim, ground, Bright);
         // A palette whose muted ink does not reach AA on this fill (Night: its warn tint) takes whichever of the palette's inks reads best on it for the id: legible beats dim.
         var pal = Palette.Current;
+        var night = ReferenceEquals(pal, Palette.Night);
         var ink = Contrast.Ratio(muted, ground) >= Contrast.AA ? muted
-            : new[] { Bright, pal.Failed, pal.Ground, new RGBAColor32(0, 0, 0, 0xff) }.MaxBy(c => Contrast.Ratio(c, ground));
-        // Night has no ink that reaches AA on a tinted or focus fill: the best one is lightened in tenths, as little as it takes, so the id reads.
-        for (var t = 0.1; t <= 1.0 && Contrast.Ratio(ink, ground) < Contrast.AA; t += 0.1)
-        {
-            ink = Contrast.Mix(ink, new RGBAColor32(0xff, 0xff, 0xff, 0xff), t);
-        }
+            : (night ? new[] { Bright, pal.Failed } : new[] { Bright, pal.Failed, pal.Ground, new RGBAColor32(0, 0, 0, 0xff) }).MaxBy(c => Contrast.Ratio(c, ground));
+        // Night has no ink that reaches AA on a tinted or focus fill: the best one is lightened as little as it takes, toward pure red there (Night
+        // is red-only, #406, so an id never gets green or blue), toward white elsewhere. Contrast.Readable is the one lightening loop.
+        ink = Contrast.Readable(ink, ground, night ? new RGBAColor32(0xff, 0, 0, 0xff) : new RGBAColor32(0xff, 0xff, 0xff, 0xff));
         var id = Layout.Builder.Text(card.Id, 10f, ink).Selectable().WithTooltip(card.Id, Layout.DockSide.Left).WAuto();
         Layout.Node copy = _hoverCard == card.Id && CopyText is { } put
             ? Layout.Builder.Text("Copy", 10f, Contrast.Readable(Link, ground, Bright), TextAlign.Center).BgHover(CardHover)

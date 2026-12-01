@@ -1395,6 +1395,12 @@ loop.CheckNeedsRedraw = () =>
         var due = router.TooltipDelay - sinceMove + TimeSpan.FromMilliseconds(10);
         idle = due < idle ? due : idle;
     }
+    // A card a link lit ends on its deadline, which no event says: the check is asked again just past it, and the frame that ends it is owed then.
+    var lit = chrome.HighlightOwes();
+    if (lit is { Due: false } waiting && waiting.Wait + TimeSpan.FromMilliseconds(10) < idle)
+    {
+        idle = waiting.Wait + TimeSpan.FromMilliseconds(10);
+    }
     loop.IdleCheckInterval = idle;
     while (gate?.TryDequeue(out var handed) == true)
     {
@@ -1416,7 +1422,8 @@ loop.CheckNeedsRedraw = () =>
     }
 
     var cause = renderer.FontAtlasDirty ? FrameCause.Glyphs : router.TooltipNeedsFrame ? FrameCause.Tooltip
-        : chrome.Notifications.HoverPending ? FrameCause.Hover : chrome.Notifications.Animating ? FrameCause.Fade : (FrameCause?)null;
+        : chrome.Notifications.HoverPending ? FrameCause.Hover : chrome.Notifications.Animating ? FrameCause.Fade
+        : lit is { Due: true } ? FrameCause.Fade : (FrameCause?)null;
     if (cause is { } owed)
     {
         frameWatch.Asked(owed);

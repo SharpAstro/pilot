@@ -185,6 +185,66 @@ public sealed class CardHighlightTests
     }
 
     [Fact]
+    public void ALitCardOwesTheWindowsLoopAFrameAtItsDeadlineSoAnIdleWindowClearsIt()
+    {
+        // The loop draws a frame only when one is owed (Program.cs CheckNeedsRedraw asks HighlightOwes): rendering is not forced here as At() does.
+        using var w = new Window(Many(3), BarStates.Docked);
+        w.Chrome.HighlightOwes().ShouldBeNull("nothing lit, nothing owed");
+        w.Chrome.OpenCardLink(Link("c2")).ShouldBeNull();
+
+        var early = w.Chrome.HighlightOwes().ShouldNotBeNull();
+        early.Due.ShouldBeFalse();
+        early.Wait.ShouldBe(CardsView<RgbaImage>.HighlightFor, "the loop is asked again at the deadline, a timed wake and not a spin");
+
+        w.Now = T0 + CardsView<RgbaImage>.HighlightFor;
+        w.Chrome.HighlightOwes()!.Value.Due.ShouldBeTrue("the frame that ends it is owed");
+        w.Frame();
+        w.Chrome.Cards.HighlightedCard.ShouldBeNull();
+        w.Chrome.HighlightOwes().ShouldBeNull("once cleared nothing is owed, so the idle window stays idle");
+    }
+
+    [Fact]
+    public void NightDrawsEveryCardIdInRedAloneWhetherPlainFocusedOrLit()
+    {
+        // Night is red-only (#406): an id lightened toward white would get green and blue. Plain, page-focused and lit ids all keep G and B at zero.
+        foreach (var how in new[] { "plain", "focused", "lit" })
+        {
+            var was = Palette.Current;
+            try
+            {
+                Palette.Current = Palette.Night;
+                using var renderer = new RgbaImageRenderer(400, 1400);
+                var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
+                var screen = Many(3);
+                view.Focus = how == "focused" ? "PIL1484" : null;
+                if (how == "lit")
+                {
+                    view.Highlight("c2", T0);
+                }
+                view.Render(screen, new RectF32(0, 0, 340f, 1400f));
+                var arranged = DIR.Lib.Layout.Engine.Arrange(view.Tree(screen), new Rect<float>(0, 0, 340f, 1400), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+                foreach (var id in new[] { "c1", "c2", "c3" })
+                {
+                    var at = arranged.Single(a => a.Node is DIR.Lib.Layout.Node.Leaf { Content: DIR.Lib.Layout.Content.Text t } && t.Value.Trim() == id).Bounds;
+                    var pixels = renderer.Surface.Pixels;
+                    for (var y = (int)at.Y; y < (int)(at.Y + at.Height); y++)
+                    {
+                        for (var x = (int)at.X; x < (int)(at.X + at.Width); x++)
+                        {
+                            var i = (y * (int)renderer.Width + x) * 4;
+                            (pixels[i + 1], pixels[i + 2]).ShouldBe(((byte)0, (byte)0), $"{how} {id} at {x},{y}");
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                Palette.Current = was;
+            }
+        }
+    }
+
+    [Fact]
     public void ACollapsedBarOpensAsTheOverlayWithTheCardLitAndStaysUntilThePointerHasBeenInItAndLeft()
     {
         using var w = new Window(Many(3), BarStates.Collapsed);
