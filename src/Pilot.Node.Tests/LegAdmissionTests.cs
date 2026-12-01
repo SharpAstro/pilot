@@ -332,6 +332,31 @@ public sealed class LegAdmissionTests : LegCommanderTestsBase
     }
 
     [Fact]
+    public async Task AFlightsOlderWaitGivesWayToItsQueuedLegsOwnReasonOnTheSweep()
+    {
+        // pilot #1500: SE1's PIL1396 read "PIL1459 on DE1 holds it" (landed) on its flight line while its queued leg named PIL1464.
+        Settings(cap: 0, oneFlightPerRepo: true);
+        await Flight(1, "one");
+        await Flight(2, "two");
+        (await Leg(Verbs.StartLeg, Verbs.LegTarget("TIA1", "one"))).Ok.ShouldBeTrue();
+        (await Leg(Verbs.StartLeg, Verbs.LegTarget("TIA2", "two"))).Ok.ShouldBeTrue();
+        Leg1("TIA2", "two").Queued.ShouldNotBeNull().ShouldContain("TIA1 holds it");
+        // A wait left on the flight by an earlier start that nobody asks any more, naming a holder that has landed since.
+        _state.UpdateFlight("TIA2", f => f with { Queued = "waiting for the repo tianwen: TIA9 holds it (a leg is flying)", QueuedSince = DateTimeOffset.UtcNow.AddHours(-1) });
+        FlightPhases.QueuedWhy(_state.Flights().Single(f => f.Code == "TIA2"), _state.Legs("TIA2")).ShouldNotBeNull().ShouldContain("TIA9");
+
+        await _legs.AdvanceAllAsync(Ct);
+
+        var flight = _state.Flights().Single(f => f.Code == "TIA2");
+        (flight.Queued, flight.QueuedSince, flight.QueuedBehind).ShouldBe((null, null, null));
+        // The leg still waits for TIA1, whose leg flies, and that is what the flight's line says now.
+        Leg1("TIA2", "two").Queued.ShouldNotBeNull().ShouldContain("TIA1 holds it");
+        FlightPhases.QueuedWhy(flight, _state.Legs("TIA2")).ShouldNotBeNull().ShouldContain("TIA1 holds it");
+        _workers.Started.Select(w => w.Name).ShouldNotContain("du1-tia2-two");
+        NoRings();
+    }
+
+    [Fact]
     public async Task AFlightWhoseOnlyStepLeftIsItsReviewGoesBeforeAnOlderFlightsGoAround()
     {
         // TIA1 is older and its failed leg goes around; TIA2 is younger with its legs done, its PR open and its review queued.

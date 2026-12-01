@@ -66,6 +66,9 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     /// <summary>The kind of ring for a leg's validator that stopped without its answer.</summary>
     public const string ValidationStalled = "validation-stalled";
 
+    /// <summary>What a <see cref="ValidationStalled"/> card is closed with once its leg no longer waits for its validator (#1469).</summary>
+    public const string ValidationMovedOn = "its leg no longer waits for its validator";
+
     /// <summary>A leg past <see cref="StaleLegs.MostGoArounds"/> go-arounds or <see cref="StaleLegs.MostFlying"/> flying: a Handled line, once per leg, with its check runs as a table.</summary>
     public const string LegStale = "leg-stale";
 
@@ -1313,6 +1316,14 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
     private async Task LookAtValidatorsAsync(SessionRow[] sessions, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var validating = LegsInPlay().Where(l => l is { State: LegState.Planned, Validation: LegValidation.Pending, ValidatorJob: not null }).ToArray();
+        // A stalled card still open once its leg no longer waits for its validator (flying, done, removed, its validation answered) offers
+        // to start or remove a leg that has moved on: closed as the node's own (pilot #1469, PIL1437's c33883 open over a flying leg). A
+        // leg still Planned/Pending keeps its card while a validator is being started again with no job yet.
+        var waitingOnValidation = LegsInPlay().Where(l => l is { State: LegState.Planned, Validation: LegValidation.Pending }).Select(Subject).ToHashSet(StringComparer.Ordinal);
+        foreach (var moved in state.Cards(openOnly: true).Where(c => c.Kind == ValidationStalled && !waitingOnValidation.Contains(c.Subject)).Select(c => c.Subject).Distinct().ToArray())
+        {
+            state.CloseCardsAbout(moved, ValidationMovedOn, ValidationStalled);
+        }
         // A told state belongs to a subject and validator job: dropped once the leg leaves Planned/Pending or gets a new validator.
         foreach (var subject in _validatorTold.Keys.ToArray())
         {

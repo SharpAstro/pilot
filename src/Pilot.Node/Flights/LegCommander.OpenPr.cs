@@ -71,6 +71,22 @@ public sealed partial class LegCommander
             var pr = await github.PullRequestAsync(repaired.RepoPath, repaired.Branch, cancellationToken);
             if (pr is null || !string.Equals(pr.State, "OPEN", StringComparison.OrdinalIgnoreCase))
             {
+                // A flight made untitled (its title could not be read then, pilot #1401) asks again, so its PR, and the commit it lands as, read
+                // what it is about and not "issue #N". A second failure is said, and the PR falls back to the item as before.
+                if (title.Length == 0 && string.IsNullOrWhiteSpace(repaired.Title) && flights.Trackers?.Of(repaired.Tracker) is { } tracker)
+                {
+                    try
+                    {
+                        if ((await tracker.TitleAsync(repaired.RepoPath, repaired.Issue, cancellationToken))?.Trim() is { Length: > 0 } found)
+                        {
+                            repaired = repaired with { Title = found };
+                        }
+                    }
+                    catch (FlightException ex)
+                    {
+                        Error.WriteLine($"open-pr {repaired.Code}: {repaired.Item.Noun}'s title could not be read again, so its PR is named by the item: {ex.Message}");
+                    }
+                }
                 pr = await github.CreateAsync(repaired.RepoPath, repaired.Branch, BaseBranch(repaired), PrTitle(repaired, title), PrBody(repaired, legs, DesignRecord?.Section(repaired)), cancellationToken);
                 // The node label rides the PR as an issue's label (a PR is one on GitHub), not through SetPilotLabelAsync, which
                 // would swap out the PR's state labels. A refusal is noted, not fatal to the PR.
@@ -105,7 +121,7 @@ public sealed partial class LegCommander
         var (repaired, pr, mergedBase) = opened;
         // A push that moved the head of a holding flight ends the hold: the fresh review and checks gate the merge as for any push.
         var beforeOpen = FlightOf(Verbs.FlightTarget(flight.Code));
-        Record(flight.Code, f => f with { Base = repaired.Base, PullRequest = pr.Number, PullRequestUrl = pr.Url, MergedHead = mergedBase ? null : f.MergedHead });
+        Record(flight.Code, f => f with { Base = repaired.Base, PullRequest = pr.Number, PullRequestUrl = pr.Url, MergedHead = mergedBase ? null : f.MergedHead, Title = f.Title is { Length: > 0 } ? f.Title : repaired.Title });
         EndHoldPastReview(beforeOpen, pr.Head, "flight pr");
         await TellDesignsAsync(FlightOf(Verbs.FlightTarget(flight.Code)), cancellationToken);
         // The PR opened, so a conflict that held its opening is resolved.

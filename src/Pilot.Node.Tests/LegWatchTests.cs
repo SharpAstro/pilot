@@ -1243,6 +1243,25 @@ public sealed class LegWatchTests
         Open().Where(c => c.Kind == LegWatch.ValidationStalled).ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(LegState.Flying, LegValidation.Pending)]
+    [InlineData(LegState.Done, LegValidation.Pending)]
+    [InlineData(LegState.Planned, LegValidation.Go)]
+    public async Task AValidationStalledCardStillOpenOnceItsLegMovedOnIsClosedAsTheNodesOwn(LegState state, LegValidation validation)
+    {
+        // pilot #1469: PIL1437's second card c33883 stayed open, offering Start without validation, over a leg that was flying.
+        await IdleValidatorTold();
+        _time.Advance(TimeSpan.FromMinutes(4));
+        await _watch.LookAsync(Ct);
+        var card = Open().ShouldHaveSingleItem();
+
+        _state.PutLeg(_state.Legs().Single(l => l.Name == "render") with { State = state, Validation = validation });
+        await _watch.LookAsync(Ct);
+
+        Open().Where(c => c.Kind == LegWatch.ValidationStalled).ShouldBeEmpty();
+        _state.Cards().Single(c => c.Id == card.Id).Outcome.ShouldBe(LegWatch.ValidationMovedOn);
+    }
+
     [Fact]
     public async Task AnyPrsReviewerIsWatchedAsAFlightsIs()
     {

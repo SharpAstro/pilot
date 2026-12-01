@@ -492,7 +492,8 @@ public interface IGitHub
     /// <exception cref="FlightException">gh could not save it.</exception>
     Task EditPullRequestBodyAsync(string repoPath, int number, string body, CancellationToken cancellationToken) => Task.CompletedTask;
 
-    /// <summary>Issue <paramref name="number"/>'s title, or null when gh cannot say.</summary>
+    /// <summary>Issue <paramref name="number"/>'s title, or null when it has none.</summary>
+    /// <exception cref="FlightException">gh could not read it (pilot #1401), said with gh's exit and words.</exception>
     Task<string?> IssueTitleAsync(string repoPath, int number, CancellationToken cancellationToken);
 
     /// <summary>PR <paramref name="number"/> of <paramref name="repo"/> (<c>owner/name</c>), with its title, author and base: any repo, cloned here or not.</summary>
