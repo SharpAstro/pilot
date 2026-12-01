@@ -53,24 +53,10 @@ public static class CheckScope
     {
         var tests = TestFiles(plane);
         var classes = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var file in changed)
+        // The file-to-class rule is UnrelatedFailures'; here only the classes the plane has are kept.
+        foreach (var name in changed.SelectMany(UnrelatedFailures.TestClassesOf).Where(tests.Contains))
         {
-            if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-            var stem = Path.GetFileNameWithoutExtension(file.Trim());
-            foreach (var name in new[] { stem, stem.Split('.')[0] }.Distinct())
-            {
-                if (name.EndsWith("Tests", StringComparison.Ordinal) && tests.Contains(name))
-                {
-                    classes.Add(name);
-                }
-                else if (tests.Contains(name + "Tests"))
-                {
-                    classes.Add(name + "Tests");
-                }
-            }
+            classes.Add(name);
         }
         return classes.Count == 0 ? null : $"'{string.Join('|', classes.Select(c => "FullyQualifiedName~" + c))}'";
     }
