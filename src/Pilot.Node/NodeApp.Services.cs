@@ -56,7 +56,7 @@ public static partial class NodeApp
         // working set moves between any two calls, so two `pilot status` outputs of one node would never be equal).
         builder.Services.AddSingleton<Func<NodeHeapRow>>(_ => () => NodeHeap.Read());
         builder.Services.AddHostedService(services => new GhCallLog(services.GetRequiredService<NodeTraffic>().GhCalls, line => services.GetRequiredService<RollingLog>().Write(line), services.GetRequiredService<TimeProvider>(),
-            GhCli.ReadBudgetAsync, NodeTraffic.Shared.GhBudget));
+            services.GetService<GhBudgetReader>()?.Read ?? GhCli.ReadBudgetAsync, NodeTraffic.Shared.GhBudget));
         builder.Services.AddHostedService(services => new TrafficLog(services.GetRequiredService<NodeTraffic>(), services.GetRequiredService<RollingLog>(), services.GetRequiredService<TimeProvider>()));
     }
 
