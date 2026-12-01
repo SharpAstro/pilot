@@ -84,6 +84,9 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
 
     private readonly ListScrollController _shortScroll = new() { Mode = ScrollBarMode.Interactive };
 
+    /// <summary>How far a short window's page scroll (<see cref="WhenShort"/>) is moved, for a test to tell it from a scroll nested in it (#747).</summary>
+    internal float ShortPageOffset => _shortScroll.Offset;
+
     /// <summary>Takes the height of the room <paramref name="bounds"/> the page is rendered in, for <see cref="WhenShort"/>; call it before building the tree.</summary>
     protected void NoteHeight(RectF32 bounds) => PageHeight = Scale.ToDesignY(bounds.Height);
 
