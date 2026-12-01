@@ -2088,7 +2088,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             }
             if (!_running.IsEmpty)
             {
-                return _running.Count == 1 ? "a benchmark runs alone: another job is running" : $"a benchmark runs alone: {_running.Count} jobs are running";
+                // Named, not "another job" (PIL759's review, #762): a benchmark behind a benchmark says which one it waits for.
+                var ids = _running.Keys.Order(StringComparer.Ordinal).ToList();
+                return state.Jobs().FirstOrDefault(j => j.Kind == JobKind.Bench && ids.Contains(j.Id)) is { } bench
+                    ? $"a benchmark runs alone: benchmark {bench.Id} is running"
+                    : ids.Count == 1 ? $"a benchmark runs alone: job {ids[0]} is running"
+                    : $"a benchmark runs alone: {ids.Count} jobs are running ({string.Join(", ", ids.Take(3))}{(ids.Count > 3 ? " and more" : "")})";
             }
             return cpuNow is { } cpu && cpu > BenchQuietCpu
                 ? $"a benchmark waits for a quiet CPU ({cpu:0}% now, {BenchQuietCpu:0}% at most)"

@@ -37,7 +37,7 @@ public sealed class BenchSlotTests : JobTestsBase
         var row = Row(bench);
         row.Kind.ShouldBe(JobKind.Bench);
         row.State.ShouldBe(JobState.Queued);
-        row.Step.ShouldNotBeNull().ShouldContain("another job is running");
+        row.Step.ShouldNotBeNull().ShouldContain($"job {first} is running");
 
         await gone(first);
         _cpu = 60;
@@ -91,7 +91,8 @@ public sealed class BenchSlotTests : JobTestsBase
 
         // The second bench waits even with the machine idle, and heads the queue ahead of the plain run.
         Row(second).State.ShouldBe(JobState.Queued);
-        Row(second).Step.ShouldNotBeNull().ShouldContain("runs alone");
+        // It names the benchmark it waits for, not the CPU or "another job" (PIL759's review, #762).
+        Row(second).Step.ShouldNotBeNull().ShouldContain($"a benchmark runs alone: benchmark {first} is running");
         Row(plain).State.ShouldBe(JobState.Queued);
         Row(plain).Step.ShouldNotBeNull().ShouldContain("queued, 1 ahead");
 
