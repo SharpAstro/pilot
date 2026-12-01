@@ -114,10 +114,11 @@ public sealed partial class GhCli
 
     public async Task<string?> IssueTitleAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
-        var (exit, output, _) = await RunAsync(["issue", "view", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--json", "title"], repoPath, cancellationToken);
+        var (exit, output, error) = await RunAsync(["issue", "view", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--json", "title"], repoPath, cancellationToken);
         if (exit != 0)
         {
-            return null;
+            // A failed read is no issue without a title (pilot #1401: PIL1391 was made untitled when gh failed, and its PR said "issue #1391").
+            throw new FlightException($"gh could not read issue #{number}'s title (exit {exit}): {(error.Trim().Length > 0 ? error : output).Trim()}");
         }
         using var doc = JsonDocument.Parse(output);
         return doc.RootElement.TryGetProperty("title", out var title) ? title.GetString() : null;
