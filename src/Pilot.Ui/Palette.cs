@@ -20,6 +20,7 @@ internal sealed record Palette(
     RGBAColor32 RowAltBg,
     RGBAColor32 RowHoverBg,
     RGBAColor32 RowFocusBg,
+    RGBAColor32 RowFocusHoverBg,
     RGBAColor32 Bright,
     RGBAColor32 Body,
     RGBAColor32 Dim,
@@ -98,6 +99,7 @@ internal sealed record Palette(
     RGBAColor32 RouteAhead,
     RGBAColor32 FailedBg,
     RGBAColor32 FailedFocusBg,
+    RGBAColor32 FailedFocusHoverBg,
     RGBAColor32 FailedText,
     RGBAColor32 RetryBg,
     RGBAColor32 RetryHover,
@@ -182,6 +184,8 @@ internal sealed record Palette(
         RowAltBg: new(0x16, 0x17, 0x1e, 0xff),
         RowHoverBg: new(0x22, 0x24, 0x2e, 0xff),
         RowFocusBg: new(0x26, 0x33, 0x4a, 0xff),
+        // A selected row under the pointer: RowFocusBg a little lighter, lighter than both the focus and hover fills; Bright is 8.6:1 on it, Body 6.3:1.
+        RowFocusHoverBg: new(0x32, 0x3e, 0x5a, 0xff),
         Bright: new(0xe6, 0xe7, 0xee, 0xff),
         Body: new(0xc4, 0xc6, 0xd0, 0xff),
         Dim: new(0x86, 0x89, 0x98, 0xff),
@@ -266,6 +270,8 @@ internal sealed record Palette(
         FailedBg: new(0x4a, 0x1a, 0x1e, 0xff),
         // The same red with the row selected: FailedText is 4.9:1 on it, Body 6:1.
         FailedFocusBg: new(0x66, 0x24, 0x2a, 0xff),
+        // That selected red row under the pointer, a step lighter: FailedText is 4.67:1 on it, Body 6.2:1 (a lift past this drops FailedText under 4.5:1).
+        FailedFocusHoverBg: new(0x6c, 0x28, 0x2e, 0xff),
         FailedText: new(0xff, 0x8a, 0x8a, 0xff),
         RetryBg: new(0xf3, 0xd9, 0xd9, 0xff),
         RetryHover: new(0xff, 0xff, 0xff, 0xff),
@@ -282,9 +288,9 @@ internal sealed record Palette(
     /// <summary>
     /// The Standard palette with the accent roles taken from <paramref name="accent"/> (a colour that reads on dark chrome); null is exactly
     /// <see cref="BuiltIn"/>. Which roles follow the desktop and which are meaning:
-    /// ACCENT (follow it): RailAccent (a mark), Link and LinkSoft (text), RowFocusBg and SelectionBg (tints mixed from the accent and the
+    /// ACCENT (follow it): RailAccent (a mark), Link and LinkSoft (text), RowFocusBg, RowFocusHoverBg (the focus fill lifted toward Bright by the largest step that still reads) and SelectionBg (tints mixed from the accent and the
     /// ground), LitBg/LitHover, Chosen, PillLit/PillLitHover and Button/ButtonHover (fills mixed from the accent and the ground, hover mixed
-    /// toward Bright). MEANING (always literal): Flying, Held, Landed (a state colour, not an accent), Failed and its tints, Ok, Running,
+    /// toward Bright). MEANING (always literal): Flying, Held, Landed (a state colour, not an accent), Failed and its tints (FailedFocusBg, FailedFocusHoverBg), Ok, Running,
     /// severities, lights, Armed, Go, Danger, Retry. Night is another record and never takes an accent.
     /// Each accent role is measured (WCAG) against what it is drawn on and falls back to the built-in blue for that role when it misses
     /// 3:1 as a mark or 4.5:1 as text; SelectionBg and RowFocusBg also fall back when the accent's hue is near Held or Failed, so a selected row
@@ -331,6 +337,21 @@ internal sealed record Palette(
         {
             focus = b.RowFocusBg;
         }
+        // The accent's own focus fill is lifted toward Bright by the largest step that still reads; never to a fill that is not lighter than focus.
+        var focusHover = b.RowFocusHoverBg;
+        if (focus != b.RowFocusBg)
+        {
+            focusHover = focus;
+            foreach (var t in new[] { 0.10, 0.08, 0.06, 0.04, 0.02 })
+            {
+                var h = Contrast.Mix(focus, b.Bright, t);
+                if (Contrast.Ratio(h, b.Bright) >= TextRatio && Contrast.Ratio(h, b.Body) >= TextRatio)
+                {
+                    focusHover = h;
+                    break;
+                }
+            }
+        }
         var selection = stateLike ? b.SelectionBg : Fill(0.5, b.SelectionText, b.SelectionBg, mark: false);
         var lit = Pair(0.55, b.Strong, b.LitBg, b.LitHover);
         var pill = Pair(0.45, b.Strong, b.PillLit, b.PillLitHover);
@@ -343,6 +364,7 @@ internal sealed record Palette(
             Link = link,
             LinkSoft = linkSoft,
             RowFocusBg = focus,
+            RowFocusHoverBg = focusHover,
             SelectionBg = selection,
             LitBg = lit.Fill,
             LitHover = lit.Hover,
@@ -365,6 +387,8 @@ internal sealed record Palette(
         RowAltBg: new(0x0c, 0x00, 0x00, 0xff),
         RowHoverBg: new(0x26, 0x00, 0x00, 0xff),
         RowFocusBg: new(0x3a, 0x00, 0x00, 0xff),
+        // Above RowFocusBg, red only. No red reads Bright at 4.5:1 in Night (Bright is 3.5:1 even on black), so this keeps the ratio close to RowFocusBg's: Bright 2.9:1 there, 2.8:1 here.
+        RowFocusHoverBg: new(0x44, 0x00, 0x00, 0xff),
         Bright: NightBright,
         Body: new(0xa0, 0x00, 0x00, 0xff),
         Dim: new(0x70, 0x00, 0x00, 0xff),
@@ -445,6 +469,8 @@ internal sealed record Palette(
         RouteAhead: new(0x58, 0x00, 0x00, 0xff),
         FailedBg: new(0x20, 0x00, 0x00, 0xff),
         FailedFocusBg: new(0x30, 0x00, 0x00, 0xff),
+        // Above FailedFocusBg, red only; FailedText (0xff red) is 4.58:1 on it.
+        FailedFocusHoverBg: new(0x34, 0x00, 0x00, 0xff),
         FailedText: new(0xff, 0x00, 0x00, 0xff),
         RetryBg: new(0xf0, 0x00, 0x00, 0xff),
         RetryHover: new(0xff, 0x00, 0x00, 0xff),

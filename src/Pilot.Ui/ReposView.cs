@@ -39,6 +39,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     private static RGBAColor32 RowAltBg => Palette.Current.RowAltBg;
     private static RGBAColor32 RowHoverBg => Palette.Current.RowHoverBg;
     private static RGBAColor32 RowFocusBg => Palette.Current.RowFocusBg;
+    private static RGBAColor32 RowFocusHoverBg => Palette.Current.RowFocusHoverBg;
     private static RGBAColor32 WorktreeBg => Palette.Current.PanelBg;
     private static RGBAColor32 Bright => Palette.Current.Bright;
     private static RGBAColor32 Body => Palette.Current.Body;
@@ -447,6 +448,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             .RowH(RowHeight)
             .BgHover(RowHoverBg)
             .BgFocus(RowFocusBg)
+            .BgFocusHover(RowFocusHoverBg)
             .Clickable(new HitResult.ListItemHit(ListId, index), _ =>
             {
                 ListCursor.MoveTo(index);

@@ -210,6 +210,7 @@ internal sealed partial class FlightsView<TSurface>
             .RowH(RowHeight)
             .BgHover(RowHoverBg)
             .BgFocus(failed ? P.FailedFocusBg : RowFocusBg)
+            .BgFocusHover(failed ? P.FailedFocusHoverBg : RowFocusHoverBg)
             .Clickable(new HitResult.ListItemHit(ListId, index), _ => ListCursor.MoveTo(index))
             // Enter, from the list cursor of either surface, opens the flight's page as a double-click does.
             .Activatable(_ =>

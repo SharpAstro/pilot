@@ -45,6 +45,7 @@ internal sealed partial class FlightsView<TSurface>(Renderer<TSurface> renderer)
     private RGBAColor32 RowAltBg => P.RowAltBg;
     private RGBAColor32 RowHoverBg => P.RowHoverBg;
     private RGBAColor32 RowFocusBg => P.RowFocusBg;
+    private RGBAColor32 RowFocusHoverBg => P.RowFocusHoverBg;
     private RGBAColor32 Bright => P.Bright;
     private RGBAColor32 Body => P.Body;
     private RGBAColor32 Dim => P.Dim;
