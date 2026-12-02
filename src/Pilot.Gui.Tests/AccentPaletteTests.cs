@@ -74,19 +74,33 @@ public sealed class AccentPaletteTests
         Lum(p.FailedFocusHoverBg).ShouldBeGreaterThan(Lum(p.FailedFocusBg));
     }
 
-    // Night is red only: no red reads Bright at 4.5:1 (Bright is 3.5:1 even on black), so Night proves order and channels, not 4.5:1.
+    // Night is red only: no red reads Bright at 4.5:1 (Bright is 3.5:1 even on black), so Night proves order, channels and pure red (a card id) at AA.
     [Fact]
-    public void NightsSelectedHoverFillsAreLighterAndRedOnly()
+    public void NightsSelectedHoverFillSitsBetweenThePlainHoverAndTheFocusFillAndIsRedOnly()
     {
         var n = Palette.Night;
-        Lum(n.RowFocusHoverBg).ShouldBeGreaterThan(Lum(n.RowFocusBg));
+        var pureRed = new RGBAColor32(0xff, 0x00, 0x00, 0xff);
         Lum(n.RowFocusHoverBg).ShouldBeGreaterThan(Lum(n.RowHoverBg));
+        Lum(n.RowFocusHoverBg).ShouldBeLessThan(Lum(n.RowFocusBg));
         Lum(n.FailedFocusHoverBg).ShouldBeGreaterThan(Lum(n.FailedFocusBg));
         Contrast.Ratio(n.FailedFocusHoverBg, n.FailedText).ShouldBeGreaterThanOrEqualTo(4.5);
+        Contrast.Ratio(pureRed, n.RowFocusBg).ShouldBeGreaterThanOrEqualTo(Contrast.AA, "pure red on RowFocusBg");
+        Contrast.Ratio(pureRed, n.RowFocusHoverBg).ShouldBeGreaterThanOrEqualTo(Contrast.AA, "pure red on RowFocusHoverBg");
         foreach (var c in new[] { n.RowFocusHoverBg, n.FailedFocusHoverBg })
         {
             c.Green.ShouldBe((byte)0);
             c.Blue.ShouldBe((byte)0);
+        }
+    }
+
+    // Why the fill is darker than the focus fill: no red-only fill above RowFocusBg carries pure red at 4.5:1.
+    [Fact]
+    public void PureRedIsBelowAAOnEveryRedOnlyFillAboveNightsFocusFill()
+    {
+        var pureRed = new RGBAColor32(0xff, 0x00, 0x00, 0xff);
+        for (var r = Palette.Night.RowFocusBg.Red + 1; r <= 0xff; r++)
+        {
+            Contrast.Ratio(pureRed, new RGBAColor32((byte)r, 0x00, 0x00, 0xff)).ShouldBeLessThan(Contrast.AA, $"pure red on 0x{r:x2}0000");
         }
     }
 
