@@ -37,7 +37,7 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
         }
     }
 
-    /// <summary>Whether <see cref="TextWidth"/> measures with the real font; a page with no width of its own measures once it has a font.</summary>
+    /// <summary>Whether <see cref="TextWidth"/> measures with the real font; a page may narrow it; the default is a font alone.</summary>
     protected virtual bool CanMeasure => !string.IsNullOrEmpty(FontPath);
 
     /// <summary>Starts the frame's text-width memo over; a page calls it where it builds its tree.</summary>

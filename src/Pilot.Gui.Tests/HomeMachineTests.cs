@@ -288,11 +288,35 @@ public sealed class HomeMachineTests : IAsyncDisposable
             }
         }
         checkedCells.ShouldBe(18);
-        // Header and rows share one ProcessColumns, so each header sits over the same width as its cells (right edges line up).
-        foreach (var header in new[] { "pid", "cpu", "memory" })
+        // Header and rows share one ProcessColumns: per machine block, each header's right edge is its cells' right edge (columns are Far-aligned).
+        var textLeaves = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).ToList();
+        static Layout.Content.Text TextContent(Layout.ArrangedNode<float> a) => (Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content;
+        static string TextOf(Layout.ArrangedNode<float> a) => TextContent(a).Value;
+        var headersChecked = 0;
+        foreach (var pidHeader in textLeaves.Where(a => TextOf(a) == "pid"))
         {
-            arranged.Count(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value == header).ShouldBe(3);
+            var blockEnd = textLeaves.Where(a => TextOf(a) == "pid" && a.Bounds.Y > pidHeader.Bounds.Y).Select(a => a.Bounds.Y).DefaultIfEmpty(float.MaxValue).Min();
+            var inBlock = textLeaves.Where(a => a.Bounds.Y >= pidHeader.Bounds.Y && a.Bounds.Y < blockEnd).ToList();
+            var machine = lines.First(l => l.Row.Processes.Any(p => inBlock.Any(a => TextOf(a) == p.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+            var kinds = new (string Header, Func<MachineProcess, string> Cell, float Size)[]
+            {
+                ("pid", p => p.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture), 12f),
+                ("cpu", MachineLine.Cpu, 13f),
+                ("memory", MachineLine.Memory, 13f),
+            };
+            foreach (var (header, cell, size) in kinds)
+            {
+                var h = inBlock.First(a => TextOf(a) == header);
+                measure.MeasureText(header, 11f).Width.ShouldBeLessThanOrEqualTo(h.Bounds.Width, $"{header} header at {width}px");
+                foreach (var process in machine.Row.Processes)
+                {
+                    var c = inBlock.First(a => TextOf(a) == cell(process) && TextContent(a).FontSize == size);
+                    (c.Bounds.X + c.Bounds.Width).ShouldBe(h.Bounds.X + h.Bounds.Width, 0.5f, $"{header} right edge for {cell(process)} at {width}px");
+                }
+                headersChecked++;
+            }
         }
+        headersChecked.ShouldBe(9);
 
         var dir = Path.Combine(Path.GetTempPath(), "pilot-home-measured-columns");
         Directory.CreateDirectory(dir);

@@ -156,6 +156,9 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     /// <summary>The room's width in design units as the last <see cref="Render"/> or <c>Tree(now, width)</c> had it; null before the first. A range row lays its captions out against it (#770).</summary>
     internal float? PageWidth { get; set; }
 
+    // Settings guesses until it has a width of its own, as before the lift.
+    protected override bool CanMeasure => PageWidth is not null && base.CanMeasure;
+
     /// <summary>The page as a tree: what <see cref="Render"/> paints, and what pilot-tui arranges in cells.</summary>
     internal Layout.Node Tree(DateTimeOffset now, float? width = null)
     {
