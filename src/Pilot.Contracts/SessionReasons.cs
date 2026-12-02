@@ -52,4 +52,9 @@ public static class SessionEndReasons
     public const string Investigated = "stopped once investigated";
     /// <summary>An investigator (PIL1285) that gave no outcome within its time: the node ends it and rings what it held.</summary>
     public const string InvestigatorTimedOut = "stopped when the investigator ran out of time";
+    /// <summary>
+    /// A session of a grounded flight (#962), ended once the ground's grace to finish and commit was over. Starts the why of an end-session;
+    /// wound down for good, as unground starts the role afresh rather than resuming it.
+    /// </summary>
+    public const string Grounded = "ended when its flight was grounded";
 }

@@ -144,6 +144,7 @@ internal static class CardKindCatalog
         new("review-loop", "Ring", [LegReview], "ReviewLoopTests.AStuckPointAtTheThirdRoundRaisesAWatchtowerCardNamingItWithEachRoundsFindings", "the review's stored rounds show the loop making no progress (a point back, a blocking point still open, a fix that touched nothing, or 8 rounds with changes), and passing it over the findings is an override that is the person's", [nameof(Verbs.Review), nameof(Verbs.AllowRound)]),
         new("stray-session", "Ring", ["Flights/LegWatch.cs"], "WindDownTests.TheSweepRingsOnceForALiveSessionOfALandedFlightAndOnceForOneTheLedgerDoesNotKnow", "a live session's flight has landed (read from the flight row), or the session ledger does not know it", [nameof(Verbs.Stop)]),
         new("queue-runs-cancelled", "Handled", ["Flights/PrChecks.QueueRuns.cs"], "QueueRunsTests.ARunWhoseQueueBranchIsGoneIsCancelledOnceAndSaidOnOneHandledLine"),
+        new("grounded-sessions-ended", "Handled", ["Flights/LegWatch.Grounded.cs"], "FlightHoldTests.AGroundTellsTheLiveWorkerEndsItPastTheGraceAndTheReleaseStartsAFreshOne"),
         new("done-worker-ended", "Handled", ["Flights/LegWatch.cs"], "StraySessionTests.ALiveWorkerOfADoneLegPastTheGraceIsEndedByTheNodeWithAHandledCardAndNoRing"),
         new("duplicate-worker-ended", "Handled", ["Flights/LegWatch.cs"], "StraySessionTests.AWorkerThatIsNotTheLegsCurrentOneIsEndedByTheNodeWithNoRing"),
 

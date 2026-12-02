@@ -16,7 +16,7 @@ namespace Pilot.Node.Flights;
 /// for its legs, validators, planner or reviewer. A wait or a recheck outcome that came meanwhile is kept, and the first look
 /// after the release takes up every stall from the top, as a fresh one.
 /// </remarks>
-public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationToken, Task<CommandResult>> run, TimeProvider time) : BackgroundService
+public sealed partial class LegWatch(NodeState state, Func<CommandRequest, CancellationToken, Task<CommandResult>> run, TimeProvider time) : BackgroundService
 {
     /// <summary>Where this says what it would have said on stderr: the node's log (pilot #416), nothing for one built without.</summary>
     public TextWriter Error { get; set; } = TextWriter.Null;
@@ -236,6 +236,9 @@ public sealed class LegWatch(NodeState state, Func<CommandRequest, CancellationT
         }
         // A leg left flying on a landed flight (by a landing of an earlier version, or any path that lands without ending its legs) ends here.
         state.EndFlyingLegsOfLanded();
+        // A grounded flight's sessions are told, then ended past the grace; a released one's are started afresh, before any stall look sees them.
+        await LookAtGroundedAsync(sessions, now, cancellationToken);
+        sessions = state.Sessions();
         await LookAtReviewsAsync(sessions, now, cancellationToken);
         await LookAtValidatorsAsync(sessions, now, cancellationToken);
         await LookAtStraysAsync(sessions, now, cancellationToken);

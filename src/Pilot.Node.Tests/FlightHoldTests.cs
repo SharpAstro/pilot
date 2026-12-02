@@ -160,7 +160,7 @@ public sealed class FlightHoldTests : ReviewTestsBase
         _github.AutoMergeDisarmed.ShouldContain(number);
         _github.Dequeued.ShouldContain(number);
         _github.Merged.ShouldBeEmpty();
-        HeldCards().Single().Detail.ShouldNotBeNull().ShouldContain("nothing follows");
+        HeldCards().Single().Detail.ShouldNotBeNull().ShouldContain("10 minutes to finish the edit they are on and commit it; then the node ends them");
     }
 
     [Fact]
@@ -452,21 +452,26 @@ public sealed class FlightHoldTests : ReviewTestsBase
         WorkerSession(_state.Legs(never.Code).Single(), turned: false, at);
         var said = new List<CommandRequest>();
         var time = new Sessions.ManualTime(at);
+        // A grace longer than the looks below: the ground's tell is the only word while held, and nothing is ended (#962).
         var watch = new LegWatch(_state, (c, _) => { said.Add(c); return Task.FromResult(_state.Complete(c, null)); }, time)
         {
             RestartWorker = _legs.RestartWorkerAsync,
+            GroundGrace = TimeSpan.FromHours(2),
         };
         (await Hold(idle)).Error.ShouldBeNull();
         (await Hold(never)).Error.ShouldBeNull();
         var (started, stopped) = (_workers.Started.Count, _workers.Stopped.Count);
 
-        // Well past the idle grace and the first-turn grace, looked at again and again: nothing is said, stopped, started or rung.
+        // Well past the idle grace and the first-turn grace, looked at again and again: each worker is told of the ground once, and
+        // nothing else is said, stopped, started or rung.
         foreach (var _ in Enumerable.Range(0, 3))
         {
             time.Advance(TimeSpan.FromMinutes(10));
             await watch.LookAsync(Ct);
         }
-        said.ShouldBeEmpty();
+        said.Select(c => (c.Verb, c.Target)).Order().ShouldBe(new[] { idle, never }.Select(f => (Verbs.Say, Verbs.SessionTarget(_state.Legs(f.Code).Single().WorkerJob!))).Order());
+        said.ShouldAllBe(c => c.Args![0].Contains("is grounded by me"));
+        said.Clear();
         (_workers.Started.Count, _workers.Stopped.Count).ShouldBe((started, stopped));
         _state.Cards(openOnly: false).ShouldNotContain(c => LegWatch.Kinds.Contains(c.Kind) || c.Kind == "worker-nudged");
         // A restart asked for some other way is refused before the worker is stopped.
@@ -479,12 +484,113 @@ public sealed class FlightHoldTests : ReviewTestsBase
         await watch.LookAsync(Ct);
         await Started(_legs, never.Code);
 
-        // The first look after the release takes up both: the idle worker nudged, the one with no first turn stopped and started afresh.
-        said.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
-            c => c.Verb.ShouldBe(Verbs.Say),
-            c => c.Target.ShouldBe(Verbs.SessionTarget(_state.Legs(idle.Code).Single().WorkerJob!)));
+        // The first look after the release takes up both: the idle worker told to carry on (which is its wake, so no nudge on top of
+        // it), the one with no first turn stopped and started afresh.
+        said.ShouldContain(c => c.Verb == Verbs.Say && c.Target == Verbs.SessionTarget(_state.Legs(idle.Code).Single().WorkerJob!) && c.Args![0].Contains("no longer grounded"));
+        said.ShouldNotContain(c => c.Target == Verbs.SessionTarget(_state.Legs(idle.Code).Single().WorkerJob!) && !c.Args![0].Contains("no longer grounded"));
         (_workers.Started.Count, _workers.Stopped.Count).ShouldBe((started + 1, stopped + 1));
         _state.Cards(openOnly: false).ShouldContain(c => c.Kind == LegWatch.NeverTurned && c.Subject == Verbs.LegTarget(never.Code, "parser") && c.Title.Contains("started again"));
+    }
+
+    /// <summary>A leg watch on the commander's clock whose end-session marks the row ended, as the messenger's does, and records each command.</summary>
+    private LegWatch GroundWatch(List<CommandRequest> sent) =>
+        new(_state, (c, _) =>
+        {
+            sent.Add(c);
+            if (c.Verb == Verbs.EndSession && _state.Sessions().FirstOrDefault(s => Verbs.SessionTarget(s.Id) == c.Target) is { } row)
+            {
+                _state.PutSession(row with { State = SessionState.Ended });
+            }
+            return Task.FromResult(_state.Complete(c, null));
+        }, _clock)
+        {
+            RestartWorker = _legs.RestartWorkerAsync,
+        };
+
+    private async Task<(FlightRow Flight, string Worker)> FlyingWithIdleWorker(string issue)
+    {
+        var flight = await NewFlight(issue, "parser");
+        (await Run(Verbs.StartLeg, Verbs.LegTarget(flight.Code, "parser"), "controller")).Error.ShouldBeNull();
+        await Started(_legs, flight.Code);
+        var leg = _state.Legs(flight.Code).Single();
+        WorkerSession(leg, turned: true, _clock.GetUtcNow());
+        return (flight, leg.WorkerJob!);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AGroundTellsTheLiveWorkerEndsItPastTheGraceAndTheReleaseStartsAFreshOne()
+    {
+        var (flight, first) = await FlyingWithIdleWorker("12");
+        var sent = new List<CommandRequest>();
+        var watch = GroundWatch(sent);
+        (await Hold(flight)).Error.ShouldBeNull();
+        var (started, stopped) = (_workers.Started.Count, _workers.Stopped.Count);
+
+        // At once: told it is grounded, what it may still do and when it is ended; once, however often the watch looks.
+        await watch.LookAsync(Ct);
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        await watch.LookAsync(Ct);
+        var told = sent.ShouldHaveSingleItem();
+        told.Verb.ShouldBe(Verbs.Say);
+        told.Target.ShouldBe(Verbs.SessionTarget(first));
+        told.Args![0].ShouldContain($"{flight.Code} is grounded by me: {Why}");
+        told.Args[0].ShouldContain("commit it");
+        told.Args[0].ShouldContain("10 minutes after the ground");
+
+        // Past the grace: ended by the node's own end-session with the ground's reason, said on one Handled card, and nothing rung.
+        _clock.Advance(watch.GroundGrace);
+        await watch.LookAsync(Ct);
+        var end = sent.Where(c => c.Verb == Verbs.EndSession).ShouldHaveSingleItem();
+        end.Target.ShouldBe(Verbs.SessionTarget(first));
+        end.Args![0].ShouldStartWith(SessionEndReasons.Grounded);
+        end.Args[0].ShouldContain(Why);
+        _state.Cards().Where(c => c.Kind == LegWatch.GroundedSessionsEnded).ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            c => c.Bin.ShouldBe(CardBin.Handled),
+            c => c.Subject.ShouldBe(Verbs.FlightTarget(flight.Code)));
+        _clock.Advance(TimeSpan.FromMinutes(20));
+        await watch.LookAsync(Ct);
+        sent.Count.ShouldBe(2);
+        _state.Sessions().Count(s => s.Flight == flight.Code && s.State is SessionState.Working or SessionState.Waiting or SessionState.Idle).ShouldBe(0);
+        _state.Cards(openOnly: false).ShouldNotContain(c => LegWatch.Kinds.Contains(c.Kind) || c.Kind == LegWatch.StraySession || c.Kind == global::Pilot.Node.Sessions.SessionMessenger.StopUnconfirmedKind);
+        (_workers.Started.Count, _workers.Stopped.Count).ShouldBe((started, stopped));
+
+        // The release starts a fresh worker on the leg, once.
+        (await Run(Verbs.Unground, Verbs.FlightTarget(flight.Code), "me")).Error.ShouldBeNull();
+        await watch.LookAsync(Ct);
+        await Started(_legs, flight.Code);
+        _state.Legs(flight.Code).Single().WorkerJob.ShouldNotBe(first);
+        _workers.Started.Count.ShouldBe(started + 1);
+        await watch.LookAsync(Ct);
+        _workers.Started.Count.ShouldBe(started + 1);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AReleaseInsideTheGraceEndsNothingAndTellsTheSessionToCarryOn()
+    {
+        var (flight, worker) = await FlyingWithIdleWorker("13");
+        var sent = new List<CommandRequest>();
+        var watch = GroundWatch(sent);
+        (await Hold(flight)).Error.ShouldBeNull();
+        await watch.LookAsync(Ct);
+        var started = _workers.Started.Count;
+
+        _clock.Advance(TimeSpan.FromMinutes(2));
+        (await Run(Verbs.Unground, Verbs.FlightTarget(flight.Code), "me")).Error.ShouldBeNull();
+        await watch.LookAsync(Ct);
+        sent.Select(c => c.Args![0]).ShouldSatisfyAllConditions(
+            said => said.Count().ShouldBe(2),
+            said => said.First().ShouldContain("is grounded"),
+            said => said.Last().ShouldContain("no longer grounded"));
+        sent.ShouldAllBe(c => c.Verb == Verbs.Say && c.Target == Verbs.SessionTarget(worker));
+
+        // The grace's end comes and goes with the flight released: nothing is ended or started afresh.
+        _clock.Advance(watch.GroundGrace);
+        await watch.LookAsync(Ct);
+        sent.ShouldNotContain(c => c.Verb == Verbs.EndSession);
+        _workers.Started.Count.ShouldBe(started);
+        _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegWatch.GroundedSessionsEnded);
     }
 
     /// <summary>Who a hold names, with no plane to set up.</summary>
