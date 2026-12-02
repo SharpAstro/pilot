@@ -265,7 +265,7 @@ public sealed class RowFocusHoverTests
     /// The order and the red-only channels are asserted in AccentPaletteTests.NightsSelectedHoverFillSitsBetweenThePlainHoverAndTheFocusFillAndIsRedOnly; this only pins the distinctness.
     /// </summary>
     [Fact]
-    public void NightsFocusHoverFillLiesStrictlyBetweenThePlainHoverAndTheFocusFill()
+    public void NightsFocusHoverFillDiffersFromBothThePlainHoverAndTheFocusFill()
     {
         var n = Palette.Night;
         n.RowFocusHoverBg.ShouldNotBe(n.RowHoverBg);
