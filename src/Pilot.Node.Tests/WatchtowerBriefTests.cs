@@ -10,6 +10,20 @@ public class WatchtowerBriefTests
     /// <summary>The watchtower's rules (the file the node writes, PIL855) with line breaks folded to spaces, so a sentence wrapped across lines still matches.</summary>
     private static string Brief() => string.Join(' ', Briefs.WatchtowerRules("wt", "pilot").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
 
+    [Fact]
+    public void ThePressesAreMcpToolsAndShellPilotIsForReading()
+    {
+        var brief = Brief();
+        foreach (var tool in new[] { "answer", "dismiss", "say", "tell", "leg_start", "leg_plan", "leg_go-around", "flight_merge", "flight_clear", "flight_fold", "flight_connect", "flight_allow-round", "flight_note-end", "flight_planned", "flight_review", "ring", "flag", "handled" })
+        {
+            brief.ShouldContain($"mcp__pilot__{tool}");
+        }
+        // No press verb is written as a shell pilot command (#1691: a shell's quoting of the path missed a permission rule).
+        System.Text.RegularExpressions.Regex.Matches(brief, @"\bpilot(?:\.exe)? (answer|dismiss|say|tell|ring|flag|handled|leg (?:plan|start|go-around|extend)|flight (?:merge|clear|fold|connect|allow-round|note-end|planned|review|create|plan))\b")
+            .Select(m => m.Value).ShouldBeEmpty();
+        brief.ShouldContain("Shell `pilot` is for reading only");
+    }
+
     private static Pilot.Contracts.FlightRow Flight(int i, bool held) => new()
     {
         Code = $"PIL{i}", Repo = "pilot", RepoPath = "/r/pilot", Issue = i, Title = $"A flight about the thing number {i}, with a realistic long title",

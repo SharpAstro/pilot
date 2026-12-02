@@ -105,6 +105,53 @@ public sealed class ClaudePermissionsTests : IDisposable
         rules.ShouldNotContain("Bash(pilot.exe:*)");
     }
 
+    /// <summary>
+    /// Every spelling a shell can give the CLI's path, as (shell tool, command head); the next spelling a press shows up in is one line
+    /// here, and fails <see cref="EverySpellingOfTheCliPathMatchesASessionRule"/> until SessionRules covers it (#1691: a press written
+    /// with the path in single quotes matched nothing).
+    /// </summary>
+    private static IEnumerable<(string Tool, string Head)> Spellings(string cli, string bash)
+    {
+        foreach (var name in new[] { "pilot", "pilot.exe", cli, $"\"{cli}\"", $"'{cli}'" })
+        {
+            yield return ("Bash", name);
+            yield return ("PowerShell", name);
+            yield return ("PowerShell", $"& {name}");
+        }
+        yield return ("Bash", bash);
+        yield return ("Bash", $"\"{bash}\"");
+        yield return ("Bash", $"'{bash}'");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("/run/pilot.sock")]
+    public void EverySpellingOfTheCliPathMatchesASessionRule(string? socket)
+    {
+        const string cli = @"C:\Users\x\AppData\Local\Programs\pilot2\pilot.exe";
+        const string bash = "/c/Users/x/AppData/Local/Programs/pilot2/pilot.exe";
+        var rules = ClaudePermissions.SessionRules(cli, socket);
+        var suffixes = socket is null ? new[] { "" } : ["", $" --node-socket \"{socket}\""];
+        var missed = new List<string>();
+        foreach (var verb in ClaudePermissions.SessionVerbs)
+        {
+            foreach (var suffix in suffixes)
+            {
+                foreach (var (tool, head) in Spellings(cli, bash))
+                {
+                    var command = $"{head}{suffix} {verb} c123 1 --why x";
+                    // Claude Code's prefix rule: Tool(prefix:*) matches a command that starts with prefix.
+                    if (!rules.Any(r => r.StartsWith(tool + "(", StringComparison.Ordinal) && r.EndsWith(":*)", StringComparison.Ordinal)
+                        && command.StartsWith(r[(tool.Length + 1)..^3], StringComparison.Ordinal)))
+                    {
+                        missed.Add($"{tool}: {command}");
+                    }
+                }
+            }
+        }
+        missed.ShouldBeEmpty();
+    }
+
     [Fact]
     public void TheWatchtowersCliPathAsGitBashWritesItIsRuledToo()
     {
