@@ -255,7 +255,10 @@ public sealed partial class LegCommander
         }
         // The plan is said now: a planner started after this is a fresh one that is still planning (AdmissionPhases).
         Record(flight.Code, f => f with { PlanSaidAt = time.GetUtcNow(), PlanSaidLegs = signature });
-        state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), "planned again", PlannedKind);
+        // A plan re-said after its legs changed is one decision replacing another: the old card is closed as superseded, so the repeat
+        // detector does not pair the two cards and raise a find-the-cause task for a deliberate change (pilot #1656).
+        var legsChanged = flight.PlanSaidLegs is not null && flight.PlanSaidLegs != signature;
+        state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), legsChanged ? SupersededOutcome + "the plan was said again with changed legs" : "planned again", PlannedKind);
         // A held flight's card offers nothing to press (the node refuses a start), so it is no card for the person yet: it is Handled
         // until the hold lifts, and then comes to them with its Start (NodeState.RefreshPlannedCard). PIL797's "5 legs planned" sat in
         // For you with only Chat and Dismiss (2026-11-09).

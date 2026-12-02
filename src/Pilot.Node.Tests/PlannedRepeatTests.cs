@@ -33,6 +33,8 @@ public sealed class PlannedRepeatTests : LegCommanderTestsBase
         PlannedCards().Single().Id.ShouldBe(card.Id);
         _state.Flights().Single().PlanSaidAt.ShouldBe(said);
         _state.Cards().Count(c => c.Kind == LegCommander.PlannedKind).ShouldBe(1);
+        new RepeatDetector(_state, new FailureLedger(), TimeProvider.System).Look().ShouldBeEmpty();
+        _state.Cards().ShouldNotContain(c => c.Kind == CardKinds.RepeatTask);
     }
 
     [Fact]
@@ -45,15 +47,22 @@ public sealed class PlannedRepeatTests : LegCommanderTestsBase
         (await Leg(Verbs.Planned, "flight/TIA1", "three legs")).Ok.ShouldBeTrue();
 
         PlannedCards().Single().Id.ShouldNotBe(first.Id);
+        _state.Cards(openOnly: false).Single(c => c.Id == first.Id).Outcome.ShouldNotBeNull().ShouldStartWith(LegCommander.SupersededOutcome);
+        new RepeatDetector(_state, new FailureLedger(), TimeProvider.System).Look().ShouldBeEmpty();
     }
 
     [Fact]
     public async Task APlannedAfterALegWasRemovedIsAccepted()
     {
         await SaidOnce();
+        var first = PlannedCards().Single();
         (await Leg(Verbs.RemoveLeg, "flight/TIA1/render", "not", "needed")).Ok.ShouldBeTrue();
 
         (await Leg(Verbs.Planned, "flight/TIA1", "one leg")).Ok.ShouldBeTrue();
+
+        // Accepted because the legs changed (the signature differs), not because the card was gone: the old card was still open.
+        PlannedCards().Single().Id.ShouldNotBe(first.Id);
+        _state.Cards(openOnly: false).Single(c => c.Id == first.Id).Outcome.ShouldNotBeNull().ShouldStartWith(LegCommander.SupersededOutcome);
     }
 
     [Fact]
