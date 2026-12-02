@@ -189,7 +189,7 @@ public static partial class PilotCommand
                         : throw new UsageException("archive takes a flight's code, or --landed");
                 });
             var flight = new Command("flight", "Flights: create, plan, check what they touch, overlap, connect, disconnect, fly past a package wait, open a PR, review, merge, land")
-                { Subcommands = { create, planFlight, designReplan, planned, touches, overlap, separate, connectOverlap, connect, disconnect, fly, priority, move, adopt, pr, reviewStart, allowRound, ciBudget, branchRetry, hold, clear, ground, unground, merge, land, withdraw, archive } };
+                { Subcommands = { create, planFlight, designReplan, planned, touches, overlap, separate, connectOverlap, connect, disconnect, fly, priority, move, adopt, pr, reviewStart, allowRound, ciBudget, branchRetry, hold, clear, noteEnd, ground, unground, merge, land, withdraw, archive } };
 
             return flight;
         }
