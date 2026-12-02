@@ -111,6 +111,9 @@ internal sealed record JobLine
 /// <summary>What the Background tasks page shows: the node's jobs, and where they come from.</summary>
 internal sealed record JobsScreen(IReadOnlyList<JobLine> Lines, string Source, DateTimeOffset AsOf)
 {
+    /// <summary>Whether the node's snapshot has come (#518): before it, an empty list is not yet read, and the page says it is loading, not "No …".</summary>
+    public bool Read { get; init; } = true;
+
     /// <summary>What In play left out, named (<c>12 finished hidden</c>); null while nothing is hidden.</summary>
     public string? Hidden { get; init; }
 
@@ -615,7 +618,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     {
         if (screen.Lines.Count == 0)
         {
-            return Layout.Builder.Text(screen.Hidden is null ? "No jobs yet: a worker hands one over with pilot run -- <command>" : "No job in play: Everything, above, shows the finished", 16f, Dim, TextAlign.Center).Selectable().Stretch();
+            return Layout.Builder.Text(EmptyState.Line(screen.Read, screen.Source, screen.Hidden is null ? "No jobs yet: a worker hands one over with pilot run -- <command>" : "No job in play: Everything, above, shows the finished"), 16f, Dim, TextAlign.Center).Selectable().Stretch();
         }
 
         var marked = screen.Lines.Any(l => l.Node is not null);

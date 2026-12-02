@@ -53,7 +53,8 @@ internal sealed class NodeFeed : IAsyncDisposable
     private sealed record View(
         SessionRow[] Sessions, FlightRow[] Flights, LegRow[] Legs, CardRow[] Cards, JobRow[] Jobs, UsageRow? Usage, string? Stream,
         string Status, bool Connected, NodeInfo? Node, string? NodeVersion, ReposRow? Repos, SummaryRow[] Summaries, DateTimeOffset? DownSince = null, MachineRow? Machine = null, PullRequestsRow? PullRequests = null,
-        IdeaRow[]? Ideas = null, IdeaMoveRow[]? IdeaMoves = null, MilestoneRow[]? Milestones = null, IssueRow[]? Issues = null, NodeRow? Said = null, AdmissionRow? Admission = null, PrReviewRow[]? PrReviews = null);
+        IdeaRow[]? Ideas = null, IdeaMoveRow[]? IdeaMoves = null, MilestoneRow[]? Milestones = null, IssueRow[]? Issues = null, NodeRow? Said = null, AdmissionRow? Admission = null, PrReviewRow[]? PrReviews = null,
+        bool Read = false);
 
     // The pages built from the view, each kept until a list it reads changes or (for one that counts from the clock) the second
     // turns over. The page builder asks for the same page several times a look (the Flights page four times, the sessions twice)
@@ -249,7 +250,7 @@ internal sealed class NodeFeed : IAsyncDisposable
     {
         var view = Volatile.Read(ref _view);
         var status = view.Status + UpdateNoteOf(view);
-        return _keptJobs.Get(now, [view.Jobs, status], () => new JobsScreen(JobLine.Build(view.Jobs, now), status, now));
+        return _keptJobs.Get(now, [view.Jobs, status, view.Read], () => new JobsScreen(JobLine.Build(view.Jobs, now), status, now) { Read = view.Read });
     }
 
     /// <summary>The summaries the node has kept, one per scope (<see cref="SummaryRow.Scope"/>).</summary>
@@ -274,8 +275,8 @@ internal sealed class NodeFeed : IAsyncDisposable
         var view = Volatile.Read(ref _view);
         var status = view.Status + UpdateNoteOf(view);
         var archivedCount = view.Said?.ArchivedFlights ?? 0;
-        return _keptFlights.Get(now, [view.Flights, view.Sessions, view.Legs, view.Admission, view.PrReviews, archivedCount, status], () =>
-            new FlightsScreen(FlightLine.Build(view.Flights, view.Sessions, now, view.Legs, view.Admission), status, now) { Admission = view.Admission, Rounds = PrRoundLine.Build(view.PrReviews ?? [], view.Sessions), Archived = archivedCount > 0 ? [new ArchivedNode(null, archivedCount)] : [] });
+        return _keptFlights.Get(now, [view.Flights, view.Sessions, view.Legs, view.Admission, view.PrReviews, archivedCount, status, view.Read], () =>
+            new FlightsScreen(FlightLine.Build(view.Flights, view.Sessions, now, view.Legs, view.Admission), status, now) { Admission = view.Admission, Rounds = PrRoundLine.Build(view.PrReviews ?? [], view.Sessions), Archived = archivedCount > 0 ? [new ArchivedNode(null, archivedCount)] : [], Read = view.Read });
     }
 
     /// <summary>
@@ -304,10 +305,13 @@ internal sealed class NodeFeed : IAsyncDisposable
         var repos = Repos(now);
         var view = Volatile.Read(ref _view);
         var status = view.Status + UpdateNoteOf(view);
-        return _keptIdeas.Get(now, [repos, view.Ideas, view.Cards, view.Flights, view.IdeaMoves, view.Milestones, view.Issues, status], () =>
+        // Read once the snapshot is in and the node has read its repos' ideas (an older node says nothing of that, and counts as read).
+        var read = view.Read && view.Said?.IdeasRead != false;
+        return _keptIdeas.Get(now, [repos, view.Ideas, view.Cards, view.Flights, view.IdeaMoves, view.Milestones, view.Issues, status, read], () =>
             new IdeasScreen(view.Ideas ?? [], [.. view.Cards.Where(IdeasScreen.IsAsk)],
                 [.. repos.Lines.Where(l => l.Status.Tracked).Select(l => l.Status.Name).Distinct(StringComparer.OrdinalIgnoreCase)], status, now)
             {
+                Read = read,
                 Flights = view.Flights,
                 Moves = view.IdeaMoves ?? [],
                 Milestones = view.Milestones ?? [],
@@ -325,11 +329,11 @@ internal sealed class NodeFeed : IAsyncDisposable
         var usage = view.Usage;
         var code = view.Node?.MachinePrefix is { Length: > 0 } prefix ? prefix : null;
         var status = view.Status + UpdateNoteOf(view);
-        return _keptScreen.Get(now, [view.Sessions, code, usage, status], () =>
+        return _keptScreen.Get(now, [view.Sessions, code, usage, status, view.Read], () =>
         {
             var lines = SessionLine.Build(view.Sessions, now);
             return new SessionsScreen(code is null ? lines : [.. lines.Select(l => l with { NodeCode = code })], status, now,
-                usage is { HasFigures: true } ? usage.Line(now, TimeZoneInfo.Local) : null, usage?.Account?.Line());
+                usage is { HasFigures: true } ? usage.Line(now, TimeZoneInfo.Local) : null, usage?.Account?.Line()) { Read = view.Read };
         });
     }
 
@@ -545,6 +549,8 @@ internal sealed class NodeFeed : IAsyncDisposable
             Stream = stream,
             Status = snapshot || !view.Connected ? $"live from the node on {_socketPath}" : view.Status,
             Connected = true,
+            // Read once the first snapshot is in, and kept through an outage: what the lists hold then is the last read, not nothing read (#518).
+            Read = view.Read || snapshot,
             DownSince = null,
         });
         Interlocked.Increment(ref _version);
