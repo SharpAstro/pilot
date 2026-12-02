@@ -32,8 +32,9 @@
        Pilot.Gui.csproj); these are what CI restores. -->
   <ItemGroup>
     <!-- The SharpAstro pins below are exact, each for the release that first brought a feature this repo uses:
-         - Console.Lib and Console.Lib.Debug 5.42.3191: the wireframe's SolidStrip passes a leaf that paints its own content on its fill, so a view
-           switch's icon segment is no empty bar (SharpAstro/Console.Lib#118, pilot #1071). It keeps 5.41's CellLayout fill order pressed, focus+hover,
+         - Console.Lib and Console.Lib.Debug 5.43.3241: the wireframe's CutWithRoom stops at a container's content edge, so a page's padding is no
+           room (SharpAstro/Console.Lib#119, pilot #1215). It keeps 5.42's SolidStrip passing a leaf that paints its own content on its fill, so a
+           view switch's icon segment is no empty bar (SharpAstro/Console.Lib#118, pilot #1071), 5.41's CellLayout fill order pressed, focus+hover,
            hover, focus (SharpAstro/Console.Lib#116, pilot #1655) and CON84 (EmptyRows skips a declared border row). Built against DIR.Lib 11.111.
          - DIR.Lib and DIR.Lib.Debug 11.112.11281: an inset button-group face keeps its label's row on a grid of whole rows, so pilot-tui's view switches
            draw their words and icons (SharpAstro/DIR.Lib#351, pilot #1071). It keeps 11.111's Node.FocusHoverBackground/BgFocusHover (SharpAstro/DIR.Lib#349)
@@ -47,8 +48,8 @@
            resting while nothing is owed (7.110: the redraw check paced to the refresh, IdleCheckInterval and Wake), a generation-0 collection between frames
            (7.115: BetweenFramesCollector) and frame damage (AddFrameDamage), which pilot-gui's frame schedule uses (pilot #1443), with
            7.106's caret blink handover (SharpAstro/.github#13) and 7.107's GPU Y'CbCr conversion. -->
-    <PackageVersion Include="Console.Lib" Version="5.42.3191" />
-    <PackageVersion Include="Console.Lib.Debug" Version="5.42.3191" />
+    <PackageVersion Include="Console.Lib" Version="5.43.3241" />
+    <PackageVersion Include="Console.Lib.Debug" Version="5.43.3241" />
     <PackageVersion Include="DIR.Lib" Version="11.112.11281" />
     <PackageVersion Include="DIR.Lib.Debug" Version="11.112.11281" />
     <PackageVersion Include="LAN.Lib" Version="2.4.*" />
