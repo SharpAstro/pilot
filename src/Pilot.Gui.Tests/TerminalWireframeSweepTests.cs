@@ -237,7 +237,7 @@ public static class TerminalWireframeSweepTests
     /// The page drawn with the For you bar docked, as a window opens it (PIL1205): the page has the columns the bar leaves, and a terminal too narrow for that
     /// opens the bar over the page. A finding fails the case unless the baseline already owns its cause on this page: the same page and rule
     /// and the same message with its numbers (rows, cells, which differ at another size) left out, so a docked size the baseline never drew
-    /// is held to the issues the baseline names (Console.Lib #77, #78, pilot #1077) and nothing new passes.
+    /// is held to the issues the baseline names (Console.Lib #78, #108, pilot #1077) and nothing new passes.
     /// </summary>
     internal static async Task RunDocked(string page, string state, int columns, int rows)
     {
@@ -296,8 +296,8 @@ public static class TerminalWireframeSweepTests
     /// The findings on main when the sweep was written, grouped by cause: the case, the rule, and a part of the finding's message.
     /// Later legs empty this list, and add to it only a finding their change moves or raises that is the rule's fault rather than the page's,
     /// with a comment saying why (PIL1191's moved design-page entry, PIL1292's clipped notification card). Console.Lib 5.22's EmptyRows and
-    /// SolidStrip raised the entries below (PIL1075), each tagged with the issue that owns it: Console.Lib #77 (SolidStrip on an empty TextInput),
-    /// #78 (EmptyRows on a scroll viewport), #108 (SolidStrip on a scrolled column's last card clipped to one row), pilot #1077 (rows two cells tall).
+    /// SolidStrip raised the entries below (PIL1075), each tagged with the issue that owns it: Console.Lib #78 (EmptyRows on a scroll viewport), #108 (SolidStrip on a scrolled column's last card clipped to one row), pilot #1077 (rows two cells tall). Console.Lib 5.42 ended #77's
+    /// (SolidStrip on an empty TextInput): a leaf that paints its own content on its fill holds what it shows (pilot #1071).
     /// </summary>
     internal static readonly (string Case, string Rule, string What)[] Baseline =
     [
@@ -309,14 +309,11 @@ public static class TerminalWireframeSweepTests
         // PIL1292: the Notifications page's cards are the one card component in a scrolled column; at 250x60 (the two entries below) the viewport's clip leaves the last card's frame one row tall (the same clip the design page entry above names). Added because it is a false positive of the rule (a frame cut by the clip, not a bar), filed as Console.Lib #108.
         ("notifications | many | 250x60", "SolidStrip", "a filled node one row tall and 243 cells wide holds nothing and is painted solid; a rule should be a thin line, not a bar"), // Console.Lib #108: the List's last card cut to one row by the viewport clip, at row 59 of 60
         ("notifications | long | 250x60", "SolidStrip", "a filled node one row tall and 243 cells wide holds nothing and is painted solid; a rule should be a thin line, not a bar"), // Console.Lib #108: the List's last card cut to one row by the viewport clip, at row 59 of 60
-        ("settings | many | 80x24", "SolidStrip", "a filled node one row tall and 43 cells wide holds nothing and is painted solid; a rule should be a thin line, not a bar"), // Console.Lib #77
         ("pull requests | many | 80x24", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 12 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | many | 80x24", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 14 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | many | 80x24", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 18 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | many | 80x24", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 22 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
-        ("settings | long | 100x30", "SolidStrip", "a filled node one row tall and 63 cells wide holds nothing and is painted solid; a rule should be a thin line, not a bar"), // Console.Lib #77
         ("jobs | long | 100x30", "EmptyRows", "a filled container is arranged 18 rows tall but its content sits on row 12 only; 17 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // Console.Lib #78
-        ("settings | many | 250x60", "SolidStrip", "a filled node one row tall and 175 cells wide holds nothing and is painted solid; a rule should be a thin line, not a bar"), // Console.Lib #77
         ("pull requests | many | 250x60", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 11 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | many | 250x60", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 13 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | many | 250x60", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 17 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
@@ -330,7 +327,6 @@ public static class TerminalWireframeSweepTests
         ("pull requests | many | 250x60", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 57 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("jobs | many | 250x60", "EmptyRows", "a filled container is arranged 18 rows tall but its content sits on row 42 only; 17 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // Console.Lib #78
         ("jobs | long | 160x44", "EmptyRows", "a filled container is arranged 18 rows tall but its content sits on row 26 only; 17 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // Console.Lib #78
-        ("settings | long | 160x44", "SolidStrip", "a filled node one row tall and 85 cells wide holds nothing and is painted solid; a rule should be a thin line, not a bar"), // Console.Lib #77
         ("pull requests | long | 160x44", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 11 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | long | 160x44", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 13 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | long | 160x44", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 21 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
@@ -340,14 +336,11 @@ public static class TerminalWireframeSweepTests
         ("pull requests | long | 250x60", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 13 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | long | 250x60", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 21 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | long | 250x60", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 29 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
-        ("settings | long | 250x60", "SolidStrip", "a filled node one row tall and 175 cells wide holds nothing and is painted solid; a rule should be a thin line, not a bar"), // Console.Lib #77
-        ("settings | many | 100x30", "SolidStrip", "a filled node one row tall and 63 cells wide holds nothing and is painted solid; a rule should be a thin line, not a bar"), // Console.Lib #77
         ("pull requests | many | 100x30", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 12 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | many | 100x30", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 14 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | many | 100x30", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 18 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | many | 100x30", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 22 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | many | 100x30", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 26 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
-        ("settings | many | 160x44", "SolidStrip", "a filled node one row tall and 85 cells wide holds nothing and is painted solid; a rule should be a thin line, not a bar"), // Console.Lib #77
         ("pull requests | many | 160x44", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 12 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | many | 160x44", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 14 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | many | 160x44", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 18 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
@@ -357,7 +350,6 @@ public static class TerminalWireframeSweepTests
         ("pull requests | many | 160x44", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 38 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | many | 160x44", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 42 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("jobs | many | 160x44", "EmptyRows", "a filled container is arranged 18 rows tall but its content sits on row 26 only; 17 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // Console.Lib #78
-        ("settings | long | 80x24", "SolidStrip", "a filled node one row tall and 43 cells wide holds nothing and is painted solid; a rule should be a thin line, not a bar"), // Console.Lib #77
         ("pull requests | long | 80x24", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 12 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | long | 80x24", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 14 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077
         ("pull requests | long | 80x24", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 22 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // pilot #1077

@@ -32,9 +32,12 @@
        Pilot.Gui.csproj); these are what CI restores. -->
   <ItemGroup>
     <!-- The SharpAstro pins below are exact, each for the release that first brought a feature this repo uses:
-         - Console.Lib and Console.Lib.Debug 5.41.3151: resolve CellLayout fills in the order pressed, focus+hover, hover, focus (SharpAstro/Console.Lib#116),
-           so a hovered selected row takes its own fill (pilot #1655). Built against DIR.Lib 11.111; it keeps CON84 (EmptyRows skips a declared border row).
-         - DIR.Lib and DIR.Lib.Debug 11.111.11211: 11.111 adds Node.FocusHoverBackground/BgFocusHover (SharpAstro/DIR.Lib#349). It keeps 11.108's behaviour: layout keeps its per-node facts in two generations of strong references, not weak tables
+         - Console.Lib and Console.Lib.Debug 5.42.3191: the wireframe's SolidStrip passes a leaf that paints its own content on its fill, so a view
+           switch's icon segment is no empty bar (SharpAstro/Console.Lib#118, pilot #1071). It keeps 5.41's CellLayout fill order pressed, focus+hover,
+           hover, focus (SharpAstro/Console.Lib#116, pilot #1655) and CON84 (EmptyRows skips a declared border row). Built against DIR.Lib 11.111.
+         - DIR.Lib and DIR.Lib.Debug 11.112.11281: an inset button-group face keeps its label's row on a grid of whole rows, so pilot-tui's view switches
+           draw their words and icons (SharpAstro/DIR.Lib#351, pilot #1071). It keeps 11.111's Node.FocusHoverBackground/BgFocusHover (SharpAstro/DIR.Lib#349)
+           and 11.108's behaviour: layout keeps its per-node facts in two generations of strong references, not weak tables
            (11.107, SharpAstro/DIR.Lib#342), and a scrolled stack keeps its rows' resolved extents on its controller (11.108, SharpAstro/DIR.Lib#338); both cut the
            Ideas page's cost (pilot #1443). SdlVulkan.Renderer 7.123 builds against 11.103. It keeps 11.95's broken or ellipsised word
            with its whole text on hover (SharpAstro/DIR.Lib#275), 11.94's wrapping toast buttons (SharpAstro/DIR.Lib#318), 11.91's icon controls
@@ -44,10 +47,10 @@
            resting while nothing is owed (7.110: the redraw check paced to the refresh, IdleCheckInterval and Wake), a generation-0 collection between frames
            (7.115: BetweenFramesCollector) and frame damage (AddFrameDamage), which pilot-gui's frame schedule uses (pilot #1443), with
            7.106's caret blink handover (SharpAstro/.github#13) and 7.107's GPU Y'CbCr conversion. -->
-    <PackageVersion Include="Console.Lib" Version="5.41.3151" />
-    <PackageVersion Include="Console.Lib.Debug" Version="5.41.3151" />
-    <PackageVersion Include="DIR.Lib" Version="11.111.11211" />
-    <PackageVersion Include="DIR.Lib.Debug" Version="11.111.11211" />
+    <PackageVersion Include="Console.Lib" Version="5.42.3191" />
+    <PackageVersion Include="Console.Lib.Debug" Version="5.42.3191" />
+    <PackageVersion Include="DIR.Lib" Version="11.112.11281" />
+    <PackageVersion Include="DIR.Lib.Debug" Version="11.112.11281" />
     <PackageVersion Include="LAN.Lib" Version="2.4.*" />
     <!-- Pinned to 1.3.261 (NuGet resolves a range to its lowest version, so this does not float): it carries the ended-after-exit read stream (1.3.231) and the process-creation-lock fix NOD7. The per-user node's socket location, lock, Kestrel hosting, event queue and ring buffer (SharpAstro/Node.Lib), shared with tianwen. -->
     <PackageVersion Include="Node.Lib" Version="[1.3.261,1.4)" />
