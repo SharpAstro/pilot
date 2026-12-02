@@ -31,8 +31,9 @@ public sealed class LayoutDrivenTests
         // The settings range row places its captions under their handles by measured text width and column arithmetic (a caption
         // shows in full only where its run of columns is wide enough), and DIR.Lib's Grid has no column span to declare it; the two
         // field widths (WFixed(Math.Min(..))) and the stacked-or-beside choice are the other hits. Raised from 0 on 2026-11-09 for
-        // PIL770 (the owner's call in review), lowered when DIR.Lib can declare measured caption placement.
-        ["Pilot.Ui/SettingsView.cs"] = 3,
+        // PIL770 (the owner's call in review), lowered when DIR.Lib can declare measured caption placement. The CanMeasure override
+        // (#1661) is the fourth hit: it only keeps the page guessing text widths until it has a width, and places nothing.
+        ["Pilot.Ui/SettingsView.cs"] = 4,
         // The one shared text measure (TextWidth), lifted out of SettingsView (#1661) so Home's process table sizes its measured columns by it
         // too: its one hit is the measure itself, not a view's own layout, and it goes when DIR.Lib offers a measured column.
         ["Pilot.Ui/PilotWidgetBase.cs"] = 1,
