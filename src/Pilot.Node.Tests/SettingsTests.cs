@@ -797,7 +797,11 @@ public sealed class SettingsTests : IDisposable
     {
         var defaults = new RoleModels(null);
         RoleModels.Roles.Select(defaults.Model).ShouldBe(["sonnet", "sonnet", "opus", "opus", "opus", "opus"]);
-        RoleModels.Roles.Select(defaults.Effort).ShouldAllBe(e => e == null);
+        // Every role leaves the effort to Claude Code except the watchtower, which always starts at an effort inside its range (#1654).
+        RoleModels.Roles.Where(r => r != RoleModels.Watchtower).Select(defaults.Effort).ShouldAllBe(e => e == null);
+        defaults.Effort(RoleModels.Watchtower).ShouldBe(RoleModels.DefaultWatchtowerEffort);
+        // What the settings page shows is what a session starts at.
+        RoleModels.BuiltIn(RoleModels.Watchtower).Default.Effort.ShouldBe(defaults.Effort(RoleModels.Watchtower));
         RoleModels.Unset.Model(RoleModels.Worker).ShouldBeNull();
 
         var saved = NodeSettings.With(new NodeSettings(), "worker-range", ["opus"]).Settings!;
@@ -825,7 +829,7 @@ public sealed class SettingsTests : IDisposable
         var page = (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull();
         page.Settings.Single(s => s.Key == "worker-range").ShouldSatisfyAllConditions(s => s.Value.ShouldBe("opus-low..opus-high"), s => s.Source.ShouldBe(SettingSources.ThisNode), s => s.Pending.ShouldBeFalse());
         page.Settings.Single(s => s.Key == "planner-range").ShouldSatisfyAllConditions(s => s.Value.ShouldBe("opus..opus-high"), s => s.Source.ShouldBe(SettingSources.BuiltIn));
-        page.Settings.Single(s => s.Key == "watchtower-range").Value.ShouldBe("sonnet..sonnet-high");
+        page.Settings.Single(s => s.Key == "watchtower-range").Value.ShouldBe("sonnet-medium..sonnet-high");
     }
 
     [Fact]

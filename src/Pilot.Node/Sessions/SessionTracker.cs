@@ -800,7 +800,8 @@ public sealed class SessionTracker : BackgroundService
             Ledger.Record(agent.SessionId, agent.Name, joined, SpendRoles.Of(agent.Name, joined.Role), round, spend, now);
         }
         var built = SessionRowBuilder.Build(agent, facts, record, repo, joined, Hooks.Of(agent.SessionId), Reports.Of(agent.SessionId),
-            JobRecordOf(agent));
+            JobRecordOf(agent),
+            Starts?.Find([agent.SessionId, agent.ShortId], [agent.Name]));
         if (renamed is not null)
         {
             built = built with { Name = renamed };

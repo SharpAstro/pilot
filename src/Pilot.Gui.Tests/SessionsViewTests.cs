@@ -285,4 +285,75 @@ public sealed class SessionsViewTests
             folder.Delete(recursive: true);
         }
     }
+
+    /// <summary>The fleet sample of #1654: DE1, LE1 and SE1 watchtowers (an alias row with no response yet, two full-id rows).</summary>
+    private static SessionsScreen FleetScreen(string[] models, string?[] efforts)
+    {
+        var snapshot = SessionsCapture.LoadSnapshot(SessionsCapture.SamplePath);
+        var template = snapshot.Sessions.First(s => s.Role == SessionRole.Watchtower);
+        var rows = new[] { "de1", "le1", "se1" }
+            .Select((code, n) => template with
+            {
+                Id = $"tower-{code}", Name = $"{code}-watchtower", Model = models[n], Effort = efforts[n],
+                LastResponseAt = n == 0 ? null : template.LastResponseAt, State = SessionState.Idle,
+            })
+            .ToArray();
+        return SessionsCapture.ScreenFor(snapshot with { Sessions = rows }, "fleet");
+    }
+
+    [Fact]
+    public void EveryWatchtowerRowsModelCellReadsNameVersionAndEffort()
+    {
+        var screen = FleetScreen(["sonnet", "claude-sonnet-5-5", "claude-sonnet-5-5"], ["high", "medium", "low"]);
+
+        screen.Lines.Select(l => l.Model).ShouldBe(["Sonnet · high", "Sonnet 5.5 · medium", "Sonnet 5.5 · low"]);
+        var text = SessionsCapture.RowsText(screen);
+        text.ShouldContain("| Sonnet · high |");
+        text.ShouldContain("| Sonnet 5.5 · medium |");
+        text.ShouldContain("| Sonnet 5.5 · low |");
+        text.ShouldNotContain("no response yet | ");
+        // 1500 is a width at which the Model column is drawn; 760 and 1280 hold the page without it.
+        foreach (var width in new[] { 760, 1280, 1500 })
+        {
+            using var renderer = new RgbaImageRenderer((uint)width, 500);
+            var view = SessionsCapture.Render(renderer, screen);
+            PaintedRows(view).Count.ShouldBe(3);
+            var ctx = new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f);
+            var arranged = Layout.Engine.Arrange(view.Tree(screen), new Rect<float>(0, 0, width, 500), ctx);
+            TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+            var drawn = arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>()
+                .Any(t => t.Value.Contains("Sonnet 5.5 · medium", StringComparison.Ordinal));
+            // A Model cell is a text leaf of the arranged page only at the width that draws the column.
+            drawn.ShouldBe(width == 1500);
+        }
+    }
+
+    /// <summary>
+    /// Writes the fleet sample as PNGs (narrow and wide, light and dark) under the CI capture folder, named for two effort sets, "before"
+    /// and "after", both drawn with the current view. The true before captures (the issue's table on main) come from main, not from this test.
+    /// </summary>
+    [Fact]
+    public void TheFleetSampleIsCapturedWithTwoEffortSets()
+    {
+        var folder = Path.Combine(AppContext.BaseDirectory, "text-overlap", "model-column");
+        Directory.CreateDirectory(folder);
+        var sets = new[]
+        {
+            ("before", FleetScreen(["sonnet", "sonnet", "claude-sonnet-5-5"], ["xhigh", null, null])),
+            ("after", FleetScreen(["sonnet", "claude-sonnet-5-5", "claude-sonnet-5-5"], ["high", "medium", "low"])),
+        };
+        foreach (var (tag, screen) in sets)
+        {
+            foreach (var (size, width) in new[] { ("narrow", 1500), ("wide", 1920) })
+            {
+                foreach (var night in new[] { false, true })
+                {
+                    using var renderer = new RgbaImageRenderer((uint)width, 420);
+                    SessionsCapture.Render(renderer, screen, night: night);
+                    var path = Path.Combine(folder, $"sessions-{tag}-{size}-{(night ? "dark" : "light")}.png");
+                    File.WriteAllBytes(path, SharpAstro.Png.PngWriter.Encode([.. renderer.Surface.Pixels], width, 420));
+                }
+            }
+        }
+    }
 }

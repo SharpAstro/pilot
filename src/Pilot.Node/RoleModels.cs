@@ -39,11 +39,11 @@ public sealed partial class RoleModels
     /// <summary>The setting that holds a role's range (<c>worker-range</c>: <c>sonnet-high..opus-xhigh</c>).</summary>
     public static string RangeKey(string role) => role + "-range";
 
-    /// <summary>A role's built-in range: its default model at Claude Code's own effort, up to the max a ladder or a deep review steps to.</summary>
+    /// <summary>A role's built-in range: its default model (the watchtower at medium effort, the others at Claude Code's own effort), up to the max a ladder or a deep review steps to.</summary>
     public static RoleRange BuiltIn(string role) => role switch
     {
         Worker => new RoleRange(new ModelPair("sonnet", null), new ModelPair("opus", "xhigh")),
-        Watchtower => new RoleRange(new ModelPair("sonnet", null), new ModelPair("sonnet", "high")),
+        Watchtower => new RoleRange(new ModelPair("sonnet", DefaultWatchtowerEffort), new ModelPair("sonnet", "high")),
         _ => new RoleRange(new ModelPair("opus", null), new ModelPair("opus", "high")),
     };
 
@@ -51,7 +51,7 @@ public sealed partial class RoleModels
     public static string BuiltInWhy(string role) => role switch
     {
         Worker => "sonnet by default as most legs are routine; a redone leg climbs to opus at xhigh",
-        Watchtower => "sonnet by default as it is the longest-lived session and the costliest per turn; it has no ladder",
+        Watchtower => "sonnet by default as it is the longest-lived session and the costliest per turn; it has no ladder; it starts at medium, so Claude Code's own effort never decides it",
         Planner => "opus by default as it decides everything after it; effort is left to Claude Code",
         Designer => "opus by default as a design is judgement made in conversation, one short turn per brief piece; effort is left to Claude Code",
         Investigator => "opus by default as it decides whether the person is rung and what is filed, in one short run; the watchtower's routine presses stay on sonnet",
@@ -223,7 +223,36 @@ public sealed partial class RoleModels
                 || string.Equals(Verbs.ModelFamily(range.Max.Model), family, StringComparison.Ordinal)));
 
     /// <summary>The effort a session of <paramref name="role"/> starts at, or null for Claude Code's own default.</summary>
-    public string? Effort(string role) => _defaults ? Range(role).Default.Effort : null;
+    public string? Effort(string role)
+    {
+        if (!_defaults)
+        {
+            return null;
+        }
+        var range = Range(role);
+        if (range.Default.Effort is { } set || role != Watchtower)
+        {
+            return range.Default.Effort;
+        }
+        // The watchtower is always started at an effort inside its range: with none named, Claude Code's own effortLevel (the
+        // user's settings.json, once xhigh on DE1) would decide it, outside the range (#1654). Medium, clamped to the range's max.
+        return ClampEffort(DefaultWatchtowerEffort, range.Max.Effort);
+    }
+
+    /// <summary>The effort a watchtower starts at when its range's default names none.</summary>
+    public const string DefaultWatchtowerEffort = "medium";
+
+    /// <summary>The lower of <paramref name="effort"/> and <paramref name="max"/> on <see cref="Efforts"/>; <paramref name="effort"/> when there is no max.</summary>
+    public static string ClampEffort(string effort, string? max)
+    {
+        if (max is null)
+        {
+            return effort;
+        }
+        var cap = Efforts.ToList().IndexOf(max);
+        var at = Efforts.ToList().IndexOf(effort);
+        return cap >= 0 && at > cap ? max : effort;
+    }
 
     // The setting as saved.
     private string? Raw(string key)

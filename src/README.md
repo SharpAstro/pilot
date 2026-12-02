@@ -1763,7 +1763,7 @@ repo roots, update channel and policy, jobs at once, job memory, the LAN port, a
 session it starts (#114, #599). Each role has a range, a `<role>-range` key (`watchtower-range`, `planner-range`,
 `worker-range`, `reviewer-range`) written `<default>..<max>`, each end a model and effort (`sonnet-high..opus-xhigh`).
 The default is what a session of the role starts on and the max is what a deep review or a redone leg climbs to. Built
-in: worker `sonnet..opus-xhigh`, watchtower `sonnet..sonnet-high`, planner and reviewer `opus..opus-high`. A role's range
+in: worker `sonnet..opus-xhigh`, watchtower `sonnet-medium..sonnet-high`, planner and reviewer `opus..opus-high`. A role's range
 is this node's own, else the fleet's, else the built-in. `set node <range> <value> --fleet` sets the fleet layer instead,
 pushed to every node and kept in the `fleet-ranges` field of `settings.json`; a peer may only set a node's fleet layer,
 never its own range, so a peer's push needs `--fleet`. A leg's own `--model` or `--effort` still wins for its worker.
