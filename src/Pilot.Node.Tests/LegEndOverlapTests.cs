@@ -299,7 +299,7 @@ public sealed class LegEndOverlapTests : LegCommanderTestsBase
 
         _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == LegCommander.OverlapKind);
         _workers.Started.Select(w => w.Name).ShouldNotContain(n => n.Contains("planner"));
-        await Eventually.Holds(() => _workers.Started.Any(w => w.Name == "du1-tia1-render-validator"), Ct);
+        await _workers.WhenAsync(s => s.Any(w => w.Name == "du1-tia1-render-validator"), Ct);
         _workers.Started.Select(w => w.Name).ShouldContain("du1-tia1-render-validator");
 
         // A later leg end sharing only the answered file rings nothing; a new shared file rings nothing either (PIL589).
@@ -377,7 +377,7 @@ public sealed class LegEndOverlapTests : LegCommanderTestsBase
         note.Title.ShouldContain("TIA2");
         note.Title.ShouldContain("shared.cs");
         // TIA1's next leg starts; neither flight is held by a pending row.
-        await Eventually.Holds(() => _workers.Started.Any(w => w.Name == "du1-tia1-render-validator"), Ct);
+        await _workers.WhenAsync(s => s.Any(w => w.Name == "du1-tia1-render-validator"), Ct);
         _workers.Started.Select(w => w.Name).ShouldContain("du1-tia1-render-validator");
         tia1.Overlaps.ShouldNotContain(o => o.Answer == OverlapAnswer.Pending);
         tia2.Overlaps.ShouldNotContain(o => o.Answer == OverlapAnswer.Pending);
@@ -398,7 +398,7 @@ public sealed class LegEndOverlapTests : LegCommanderTestsBase
         _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == LegCommander.OverlapKind);
         _state.Cards().ShouldContain(c => c.Kind == LegCommander.OverlapParallelKind);
         // The planner is launched in the background: wait for its start to be recorded.
-        await Eventually.Holds(() => _workers.Started.Any(w => w.Name == "du1-tia2-plan"), Ct);
+        await _workers.WhenAsync(s => s.Any(w => w.Name == "du1-tia2-plan"), Ct);
         _workers.Started.Select(w => w.Name).ShouldContain(n => n.Contains("tia2") && n.Contains("plan"));
     }
 
@@ -432,7 +432,7 @@ public sealed class LegEndOverlapTests : LegCommanderTestsBase
         L("parser").State.ShouldBe(LegState.Done);
         // The sweep called directly does not await the validator's background start: its card comes once the worker is up (the model is too fast to hide it, real git was slow enough to).
         await Eventually.Holds(() => _state.Cards().Any(c => c.Kind == LegCommander.ValidatingKind), Ct);
-        await Eventually.Holds(() => _workers.Started.Any(w => w.Name == "du1-tia1-render-validator"), Ct);
+        await _workers.WhenAsync(s => s.Any(w => w.Name == "du1-tia1-render-validator"), Ct);
         _workers.Started.Select(w => w.Name).ShouldContain("du1-tia1-render-validator");
 
         // A second sweep has nothing left to answer.
@@ -471,7 +471,7 @@ public sealed class LegEndOverlapTests : LegCommanderTestsBase
         _state.Cards().Single(c => c.Kind == LegCommander.OverlapLandedKind).Title.ShouldBe("PIL9 had landed: TIA1 goes on, no answer needed");
         _state.Flights().Single(f => f.Code == "TIA1").Overlaps.Single().Answer.ShouldBe(OverlapAnswer.Connect);
         // The direct sweep does not await the validator's background start.
-        await Eventually.Holds(() => _workers.Started.Any(w => w.Name == "du1-tia1-render-validator"), Ct);
+        await _workers.WhenAsync(s => s.Any(w => w.Name == "du1-tia1-render-validator"), Ct);
         _workers.Started.Select(w => w.Name).ShouldContain("du1-tia1-render-validator");
     }
 
@@ -488,7 +488,7 @@ public sealed class LegEndOverlapTests : LegCommanderTestsBase
         _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == LegCommander.OverlapKind);
         _state.Cards().Single(c => c.Kind == LegCommander.OverlapLandedKind).Title.ShouldBe("TIA1 had landed: TIA2 goes on, no answer needed");
         _state.Flights().Single(f => f.Code == "TIA2").Overlaps.Single().Answer.ShouldBe(OverlapAnswer.Connect);
-        await Eventually.Holds(() => _workers.Started.Any(w => w.Name == "du1-tia2-plan"), Ct);
+        await _workers.WhenAsync(s => s.Any(w => w.Name == "du1-tia2-plan"), Ct);
         // The restarted planner is told the truth: the node closed it, as the other had landed; the controller did not choose a wait.
         var brief = _workers.Started.Last(w => w.Name == "du1-tia2-plan").Brief;
         brief.ShouldContain("TIA1 had landed when the overlap was found, so the node closed it itself");
@@ -637,7 +637,7 @@ public sealed class LegEndOverlapTests : LegCommanderTestsBase
         note.Bin.ShouldBe(CardBin.Handled);
         note.Title.ShouldContain("#77");
         note.Title.ShouldContain("shared.cs");
-        await Eventually.Holds(() => _workers.Started.Any(w => w.Name == "du1-tia1-render-validator"), Ct);
+        await _workers.WhenAsync(s => s.Any(w => w.Name == "du1-tia1-render-validator"), Ct);
         _workers.Started.Select(w => w.Name).ShouldContain("du1-tia1-render-validator");
     }
 
@@ -700,7 +700,7 @@ public sealed class LegEndOverlapTests : LegCommanderTestsBase
         note.Title.ShouldContain("FooTests.cs");
         // The other side is never touched, and the next leg is free.
         _state.Flights().Single(f => f.Code == "TIA2").Overlaps.ShouldBeEmpty();
-        await Eventually.Holds(() => _workers.Started.Any(w => w.Name == "du1-tia1-render-validator"), Ct);
+        await _workers.WhenAsync(s => s.Any(w => w.Name == "du1-tia1-render-validator"), Ct);
         _workers.Started.Select(w => w.Name).ShouldContain("du1-tia1-render-validator");
     }
 
@@ -767,7 +767,7 @@ public sealed class LegEndOverlapTests : LegCommanderTestsBase
         _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.OverlapKind);
         _state.Flights().Single(f => f.Code == "TIA1").Overlaps.ShouldBeEmpty();
         // The flight went on: its next leg is being validated.
-        await Eventually.Holds(() => _workers.Started.Any(w => w.Name == "du1-tia1-render-validator"), Ct);
+        await _workers.WhenAsync(s => s.Any(w => w.Name == "du1-tia1-render-validator"), Ct);
         _workers.Started.Select(w => w.Name).ShouldContain("du1-tia1-render-validator");
     }
 
@@ -889,7 +889,7 @@ public sealed class LegEndOverlapTests : LegCommanderTestsBase
         (await Leg(Verbs.FinishLeg, "flight/TIA1/parser", "done", "parsed")).Ok.ShouldBeTrue();
 
         // Nothing rang and no holder leaked: the next leg is started straight away, with no wait for the mark's life.
-        await Eventually.Holds(() => _workers.Started.Any(w => w.Name == "du1-tia1-render-validator"), Ct);
+        await _workers.WhenAsync(s => s.Any(w => w.Name == "du1-tia1-render-validator"), Ct);
         _workers.Started.Select(w => w.Name).ShouldContain("du1-tia1-render-validator");
     }
 

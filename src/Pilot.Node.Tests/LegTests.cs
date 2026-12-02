@@ -51,10 +51,56 @@ internal sealed class FakeWorkers : IWorkerLauncher
                 Interlocked.Decrement(ref _holding);
             }
         }
-        Started.Add(start);
         var job = $"job{++_next:D5}";
+        List<TaskCompletionSource> seen;
+        lock (_startGate)
+        {
+            Started.Add(start);
+            seen = [.. _awaited.Where(a => a.Holds(Started)).Select(a => a.Seen)];
+            _awaited.RemoveAll(a => seen.Contains(a.Seen));
+        }
         OnStart?.Invoke(job);
+        foreach (var done in seen)
+        {
+            done.TrySetResult();
+        }
         return job;
+    }
+
+    // The waits of WhenAsync, each answered by the start that makes its condition hold (#762: the event itself, not a 10 ms poll of Started).
+    private readonly object _startGate = new();
+    private readonly List<(Func<IReadOnlyList<WorkerStart>, bool> Holds, TaskCompletionSource Seen)> _awaited = [];
+
+    /// <summary>
+    /// Waits for the starts made so far to satisfy <paramref name="holds"/>: at once when they do already, else at the start that makes them.
+    /// A launch in the background is waited for by its own event, and <see cref="Started"/> is never read while a start adds to it. Past
+    /// <paramref name="cap"/> (<see cref="Eventually.Cap"/>) it fails naming every start made.
+    /// </summary>
+    public async Task WhenAsync(Func<IReadOnlyList<WorkerStart>, bool> holds, CancellationToken cancellationToken, TimeSpan? cap = null)
+    {
+        var seen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_startGate)
+        {
+            if (holds(Started))
+            {
+                return;
+            }
+            _awaited.Add((holds, seen));
+        }
+        try
+        {
+            await seen.Task.WaitAsync(cap ?? Eventually.Cap, cancellationToken);
+        }
+        catch (TimeoutException)
+        {
+            string names;
+            lock (_startGate)
+            {
+                _awaited.RemoveAll(a => a.Seen == seen);
+                names = Started.Count == 0 ? "none" : string.Join(", ", Started.Select(s => s.Name));
+            }
+            throw new Shouldly.ShouldAssertException($"the starts waited for were not made within {(cap ?? Eventually.Cap).TotalSeconds:0} s; started: {names}");
+        }
     }
 
     /// <summary>Called with the job as a stop is made, before it is recorded: what a test reads the node's state with at that moment.</summary>
