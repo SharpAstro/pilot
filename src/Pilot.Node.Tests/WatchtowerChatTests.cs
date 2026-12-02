@@ -686,8 +686,8 @@ public sealed partial class WatchtowerChatTests : IDisposable
         brief.ShouldContain("Say back in a line or two what you made, with links");
         // A leg asked for in the chat comes back as the plan card.
         brief.ShouldContain("\"Plan a leg on <code>: …\"");
-        brief.ShouldContain("`pilot leg plan <code> <name> --goal … --done-when …");
-        brief.ShouldContain("`pilot flight planned <code> \"<the plan in a line>\"`");
+        brief.ShouldContain("`mcp__pilot__leg_plan <code> <name> --goal … --done-when …");
+        brief.ShouldContain("`mcp__pilot__flight_planned <code> \"<the plan in a line>\"`");
         brief.ShouldContain("plan card comes back");
         // A choice that is theirs is asked as one; what is theirs alone comes back as the Allow card, never silently.
         // The tool blocks a background session, so it is asked in an ask block instead.
