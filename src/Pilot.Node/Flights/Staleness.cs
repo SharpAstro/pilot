@@ -211,7 +211,7 @@ public static class Staleness
             foreach (var peer in flight.PeerConnections.Where(c => c.UnreachableSince is not null).OrderBy(c => c.UnreachableSince))
             {
                 var off = now - peer.UnreachableSince!.Value;
-                var disconnect = $"disconnect {flight.Code} from {peer.Code} (pilot flight disconnect {flight.Code} {peer.Code}), or bring {peer.Node} back onto the LAN";
+                var disconnect = $"disconnect {flight.Code} from {peer.Code} (mcp__pilot__flight_disconnect {flight.Code} {peer.Code}), or bring {peer.Node} back onto the LAN";
                 Add(new StaleItem
                 {
                     Kind = StaleKind.Unreachable, Subject = flight.Code, Flight = flight.Code, Age = off, AgeText = Say(off),
@@ -418,6 +418,8 @@ public static class Staleness
             [.. cards.Where(c => c.Subject == target || c.Subject.StartsWith(target + "/", StringComparison.Ordinal))], jobs, pullRequests, flights).Waits;
     }
 
+    // An action names a press by its MCP tool or its card's button, never as a shell command: the watchtower copies the shape it reads,
+    // and a shell's quoting of pilot's path can miss a permission rule (#1691). Reading commands (pilot status, pilot sessions) stay shell.
     private static (string Waits, string Action) Waits(FlightRow flight, List<LegRow> legs, List<CardRow> cards, IReadOnlyList<JobRow> jobs, PullRequestsRow? pullRequests, IReadOnlyList<FlightRow> flights)
     {
         if (legs.FirstOrDefault(l => l is { State: LegState.Flying, Recheck: { Outcome: null } }) is { } rechecking)
@@ -428,7 +430,7 @@ public static class Staleness
         {
             var card = cards.FirstOrDefault(c => c.Kind == LegCommander.HoldingTimeoutKind && c.State == CardState.Open);
             return ($"a hold ({holding.Reason}), since {holding.Since.ToUniversalTime():HH:mm} UTC",
-                card is null ? $"clear the hold (pilot flight clear {flight.Code}) or merge it as it is" : $"press \"Merge as it is\" on card {card.Id}");
+                card is null ? $"clear the hold (mcp__pilot__flight_clear {flight.Code}) or merge it as it is" : $"press \"Merge as it is\" on card {card.Id}");
         }
         if (flight.Review is { State: ReviewState.Reviewing } reviewing)
         {
@@ -440,7 +442,7 @@ public static class Staleness
             if (HeldOnLiveConnection(flight, flights))
             {
                 return ($"a connected flight ({(waiting.Length > 0 ? waiting : "none named")})",
-                    "wait for it to land (its own stale line says if it is stuck), or disconnect it if the connection is no longer needed (pilot flight disconnect)");
+                    "wait for it to land (its own stale line says if it is stuck), or disconnect it if the connection is no longer needed (mcp__pilot__flight_disconnect)");
             }
             if (flight.Connections.Length == 0 && flight.PackageWaits.Length > 0)
             {
@@ -454,7 +456,7 @@ public static class Staleness
                 var gone = flight.Connections.Select(code => flights.FirstOrDefault(f => f.Code == code) is { } row
                     ? row.LandedAt is { } at ? $"{code} landed {at.ToUniversalTime():yyyy-MM-dd HH:mm} UTC" : $"{code} is no longer in the air"
                     : $"{code} has no row on this node").ToList();
-                var disconnects = string.Join("; ", flight.Connections.Select(code => $"pilot flight disconnect {flight.Code} {code}"));
+                var disconnects = string.Join("; ", flight.Connections.Select(code => $"mcp__pilot__flight_disconnect {flight.Code} {code}"));
                 return ($"a connected flight ({(waiting.Length > 0 ? waiting : "none named")}): {string.Join(", ", gone)}, but the flight was never released",
                     flight.Connections.Length == 1 ? $"release it with {disconnects}" : $"release it with one disconnect per connection: {disconnects}");
             }
@@ -471,11 +473,11 @@ public static class Staleness
         }
         if (legs.FirstOrDefault(l => l.State == LegState.Flying) is { } flying)
         {
-            return ($"leg {flying.Name} flying", $"ask its worker how it goes (pilot say {flight.Code}/{flying.Name})");
+            return ($"leg {flying.Name} flying", $"ask its worker how it goes (mcp__pilot__say {flight.Code}/{flying.Name})");
         }
         if (legs.FirstOrDefault(l => l.State == LegState.Planned) is { } planned)
         {
-            return ($"leg {planned.Name} {(planned.Queued is { } queued ? $"queued: {queued}" : "to start")}", "start the next leg (pilot leg start), or see why it is queued");
+            return ($"leg {planned.Name} {(planned.Queued is { } queued ? $"queued: {queued}" : "to start")}", "start the next leg (mcp__pilot__leg_start), or see why it is queued");
         }
         if (flight.PullRequest is { } pr)
         {

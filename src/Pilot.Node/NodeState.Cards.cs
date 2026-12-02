@@ -348,7 +348,9 @@ public sealed partial class NodeState
     }
 
     private const string HeldLead = "The flight is ";
-    private const string HeldLeadMiddle = " The node takes no step for it until it is released (pilot flight unground ";
+    private const string HeldLeadMiddle = " The node takes no step for it until it is released (mcp__pilot__flight_unground ";
+    /// <summary>The wording the previous release stored on a hold card; read back so a card raised before an update still loses its note.</summary>
+    private const string LegacyHeldLeadMiddle = " The node takes no step for it until it is released (pilot flight unground ";
     private const string HeldLeadEnd = "); a choice below that would is refused with the hold's words.";
 
     /// <summary>
@@ -369,6 +371,10 @@ public sealed partial class NodeState
                     continue;
                 }
                 var middle = detail.IndexOf(HeldLeadMiddle, StringComparison.Ordinal);
+                if (middle < 0)
+                {
+                    middle = detail.IndexOf(LegacyHeldLeadMiddle, StringComparison.Ordinal);
+                }
                 var end = middle < 0 ? -1 : detail.IndexOf(HeldLeadEnd, middle, StringComparison.Ordinal);
                 if (end < 0)
                 {

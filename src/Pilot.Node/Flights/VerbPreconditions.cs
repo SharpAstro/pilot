@@ -57,7 +57,7 @@ public static class VerbPreconditions
     /// <summary>The words that refuse a step on a flight on the owner's hold; null when it is not held. The one predicate every gate asks.</summary>
     public static string? OnHold(FlightRow flight) =>
         flight.OnHold is { } hold
-            ? $"{flight.Code} is on hold by {hold.By}: {hold.Reason}; pilot flight unground {flight.Code} releases it"
+            ? $"{flight.Code} is on hold by {hold.By}: {hold.Reason}; mcp__pilot__flight_unground {flight.Code} releases it"
             : null;
 
     /// <summary>The words for a flight that is not flying: a held one names what it waits for.</summary>

@@ -416,6 +416,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
             var session = Chain(entry.Pid, parents).Select(p => sessions.GetValueOrDefault(p)).FirstOrDefault(n => n is not null)
                 ?? OwnSessionName(commandLine, byId);
             // The node's own process is named as the node: its card was read as a stranger's for 4 h while the node spun a core (DE1, 2026-11-26).
+            // Its kill command stays the shell line 'pilot node restart', as every other stray's is a shell line (taskkill, kill) a person runs; the card's words for the watchtower (RaiseBusy, the End refusal) name mcp__pilot__node_restart (#1691).
             var self = entry.Pid == Environment.ProcessId;
             var owner = self ? "the node itself" : session is not null ? $"session {session}" : "no job or session of the node's";
             var why = self
@@ -466,7 +467,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         var name = stray.Name.Length > 24 ? stray.Name[..24] : stray.Name;
         var what = endable ? "End it on this card if it should not be computing, or dismiss the card if it should (it is not raised again for a day)."
             // A restart frees the core only until the same work comes round again, and it loses what a trace would show.
-            : self ? $"Find what spins before restarting: take a trace (dotnet-trace collect -p {stray.Pid} --profile dotnet-sampled-thread-time --duration 00:00:00:30) and file the cause. 'pilot node restart' frees the core only until the same work comes round again."
+            : self ? $"Find what spins before restarting: take a trace (dotnet-trace collect -p {stray.Pid} --profile dotnet-sampled-thread-time --duration 00:00:00:30) and file the cause. mcp__pilot__node_restart frees the core only until the same work comes round again."
             : "The node does not end this one: end it by hand if it should not be computing.";
         state.RaiseCard(CardBin.Ring, BusyKind, key,
             self ? $"The node itself has computed without a break for {StrayAge(busyFor)}" : $"{name} {stray.Pid} has computed without a break for {StrayAge(busyFor)}",
@@ -513,7 +514,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         }
         if (stray.Pid == Environment.ProcessId)
         {
-            return state.Complete(command, $"process {stray.Pid} is the node itself; restart it with 'pilot node restart' instead");
+            return state.Complete(command, $"process {stray.Pid} is the node itself; restart it with mcp__pilot__node_restart instead");
         }
         if (stray.Start is null || !ProcessIdentity.SameStart(table.StartOf(stray.Pid), stray.Start))
         {

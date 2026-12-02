@@ -157,7 +157,7 @@ public sealed class WatchtowerTests : IDisposable
         var rules = Briefs.WatchtowerRules("du1-watchtower", "pilot");
         rules.ShouldContain("whose legs are all done, whose PR carries `pilot: changes` and whose PR head is not the head its");
         rules.ShouldContain("`read head`");
-        rules.ShouldContain("start it yourself with `pilot flight review <code>`");
+        rules.ShouldContain("start it yourself with `mcp__pilot__flight_review <code>`");
         brief.ShouldContain("watchtower-rules.md");
     }
 

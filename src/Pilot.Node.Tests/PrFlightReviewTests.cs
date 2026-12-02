@@ -71,7 +71,7 @@ public sealed class PrFlightReviewTests : ReviewTestsBase
 
         var result = await RunPr(Verbs.ReviewPr, "controller");
 
-        result.Error.ShouldNotBeNull().ShouldContain($"flight review {flight.Code}");
+        result.Error.ShouldNotBeNull().ShouldContain($"mcp__pilot__flight_review {flight.Code}");
         _reviews.Of(new PrRef("x", "tianwen", 71)).ShouldBeNull();
     }
 
@@ -85,7 +85,7 @@ public sealed class PrFlightReviewTests : ReviewTestsBase
 
         var result = await RunPr(Verbs.ReviewPr, "controller");
 
-        result.Error.ShouldNotBeNull().ShouldContain($"flight review {flight.Code}");
+        result.Error.ShouldNotBeNull().ShouldContain($"mcp__pilot__flight_review {flight.Code}");
     }
 
     [Fact]

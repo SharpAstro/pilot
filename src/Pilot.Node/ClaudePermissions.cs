@@ -40,8 +40,8 @@ public static class ClaudePermissions
     /// <summary>
     /// The rules a watchtower session starts with (<c>--allowedTools</c>), one per verb of <see cref="SessionVerbs"/> and form, never a
     /// path-wide rule: <c>pilot &lt;verb&gt;</c> and <c>pilot.exe &lt;verb&gt;</c> as a session may write them (SE1's watchtower wrote
-    /// <c>pilot.exe answer c12854 ...</c>, matched no rule and was denied, #1269), and the CLI by full path bare, in double quotes and
-    /// (PowerShell) behind <c>&amp;</c>; each again with the node's <c>--node-socket</c> when it has one; plus pilot's MCP tools. They ride
+    /// <c>pilot.exe answer c12854 ...</c>, matched no rule and was denied, #1269), and the CLI by full path bare, in double quotes, in single quotes
+    /// (the watchtower's press was refused as <c>'&lt;path&gt;' answer</c>, #1691) and (PowerShell) behind <c>&amp;</c> with each; each again with the node's <c>--node-socket</c> when it has one; plus pilot's MCP tools. They ride
     /// on the session's start, so they hold on any machine whatever its settings hold. A path-wide rule would allow every verb (update,
     /// node restart, flight withdraw).
     /// </summary>
@@ -53,7 +53,7 @@ public static class ClaudePermissions
         {
             foreach (var suffix in suffixes)
             {
-                foreach (var name in new[] { "pilot", "pilot.exe", cliPath, $"\"{cliPath}\"" })
+                foreach (var name in new[] { "pilot", "pilot.exe", cliPath, $"\"{cliPath}\"", $"'{cliPath}'" })
                 {
                     forms.Add(Rule("Bash", $"{name}{suffix} {verb}"));
                     forms.Add(Rule("PowerShell", $"{name}{suffix} {verb}"));
@@ -65,6 +65,7 @@ public static class ClaudePermissions
                 {
                     forms.Add(Rule("Bash", $"{bash}{suffix} {verb}"));
                     forms.Add(Rule("Bash", $"\"{bash}\"{suffix} {verb}"));
+                    forms.Add(Rule("Bash", $"'{bash}'{suffix} {verb}"));
                 }
             }
         }

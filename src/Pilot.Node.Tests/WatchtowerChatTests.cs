@@ -198,7 +198,7 @@ public sealed partial class WatchtowerChatTests : IDisposable
         var brief = Briefs.WatchtowerRules("du1-watchtower", "pilot", "DU1");
 
         brief.ShouldContain("the Chat is the fleet chat, held here");
-        brief.ShouldContain("pilot tell --node <name>");
+        brief.ShouldContain("mcp__pilot__tell --node <name>");
         brief.ShouldContain("Say at once in the chat that you passed it on, and end your turn");
         brief.ShouldContain("never wait on the answer");
         brief.ShouldContain("post the outcome in the chat");
@@ -661,7 +661,7 @@ public sealed partial class WatchtowerChatTests : IDisposable
 
         brief.ShouldContain("never say you cannot see another node's flights or cards");
         brief.ShouldContain("`pilot cards --node SE1`");
-        brief.ShouldContain("`pilot tell --node <name>");
+        brief.ShouldContain("`mcp__pilot__tell --node <name>");
         brief.ShouldContain("Never edit or push another node's plane");
     }
 
@@ -675,8 +675,8 @@ public sealed partial class WatchtowerChatTests : IDisposable
         brief.ShouldContain("A message that begins `[node]` is the node's");
         brief.ShouldContain("Answer in plain words");
         // Launching a flight: create-issue, create-flight, plan-flight, said back with links; the planner covers "already flying".
-        var issue = brief.IndexOf("`pilot issue create", StringComparison.Ordinal);
-        var flight = brief.IndexOf("`pilot flight create <issue number>", StringComparison.Ordinal);
+        var issue = brief.IndexOf("`mcp__pilot__issue_create", StringComparison.Ordinal);
+        var flight = brief.IndexOf("`mcp__pilot__flight_create <issue number>", StringComparison.Ordinal);
         issue.ShouldBeGreaterThan(0);
         flight.ShouldBeGreaterThan(issue);
         // The create starts the planner itself, so the recipe no longer tells the chat to plan after it.
@@ -686,8 +686,8 @@ public sealed partial class WatchtowerChatTests : IDisposable
         brief.ShouldContain("Say back in a line or two what you made, with links");
         // A leg asked for in the chat comes back as the plan card.
         brief.ShouldContain("\"Plan a leg on <code>: …\"");
-        brief.ShouldContain("`pilot leg plan <code> <name> --goal … --done-when …");
-        brief.ShouldContain("`pilot flight planned <code> \"<the plan in a line>\"`");
+        brief.ShouldContain("`mcp__pilot__leg_plan <code> <name> --goal … --done-when …");
+        brief.ShouldContain("`mcp__pilot__flight_planned <code> \"<the plan in a line>\"`");
         brief.ShouldContain("plan card comes back");
         // A choice that is theirs is asked as one; what is theirs alone comes back as the Allow card, never silently.
         // The tool blocks a background session, so it is asked in an ask block instead.
@@ -731,9 +731,9 @@ public sealed partial class WatchtowerChatTests : IDisposable
         var brief = Briefs.WatchtowerRules("de1-watchtower", "C:/p/pilot.exe --node-socket s", "DE1");
 
         // Its own CLI, as every other command of the brief, never a bare pilot.
-        brief.ShouldContain("`C:/p/pilot.exe --node-socket s review fix <owner/repo#n>`");
+        brief.ShouldContain("`mcp__pilot__review_fix <owner/repo#n>`");
         // And the fixer is among what it may do.
-        brief.ShouldContain("start a fixer on a PR outside a flight whose review asked for changes (`C:/p/pilot.exe --node-socket s review fix <owner/repo#n>`)");
+        brief.ShouldContain("start a fixer on a PR outside a flight whose review asked for changes (`mcp__pilot__review_fix <owner/repo#n>`)");
         brief.ShouldContain("The node refuses it past its third round, on a design question with no answer yet and on another author's PR not yet given Fix it");
         // Nothing promised that the node refuses it: a design question and a capped flight stay the person's unless they ask
         // for it in the chat (#473).
@@ -745,7 +745,7 @@ public sealed partial class WatchtowerChatTests : IDisposable
     {
         var brief = Briefs.WatchtowerRules("de1-watchtower", "pilot", "DE1");
 
-        brief.ShouldContain("On a leg-failed card, run `pilot leg finish verified --leg <code>/<leg>` for that leg first");
+        brief.ShouldContain("On a leg-failed card, run `mcp__pilot__leg_finish verified --leg <code>/<leg>` for that leg first");
     }
 
     [Fact]

@@ -548,7 +548,7 @@ public sealed class ConnectTests : OverlapTestsBase
         card.Title.ShouldContain("TIA1");
         card.Title.ShouldContain("#77");
         card.Title.ShouldContain("2 h 01 m");
-        card.Detail.ShouldNotBeNull().ShouldContain("pilot flight disconnect TIA2 TIA1");
+        card.Detail.ShouldNotBeNull().ShouldContain("mcp__pilot__flight_disconnect TIA2 TIA1");
     }
 
     [Fact]
@@ -612,6 +612,26 @@ public sealed class ConnectTests : OverlapTestsBase
         MergedHoldCards().ShouldBeEmpty();
     }
 
+    /// <summary>A card the previous release stored names the hold lift as a shell command; it is still recognised, kept while the wait lasts and closed once it is gone (#1691).</summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AMergedHoldCardStoredWithTheOldShellWordingStillClosesWhenTheHoldLifts_1691()
+    {
+        var (flights, clock, _) = await HeldOnAMergedFlightAsync("MERGED");
+        clock.Now += TimeSpan.FromHours(3);
+        await flights.LookAtPeerConnectionsAsync(Ct);
+        var card = MergedHoldCards().ShouldHaveSingleItem();
+        var old = card.Detail.ShouldNotBeNull().Replace("mcp__pilot__flight_disconnect ", "pilot flight disconnect ");
+        _state.UpdateCard(card.Id, card.Title, old, card.Choices, card.Link);
+
+        await flights.LookAtPeerConnectionsAsync(Ct);
+        MergedHoldCards().ShouldHaveSingleItem().Id.ShouldBe(card.Id);
+
+        (await flights.RunAsync(new CommandRequest { Verb = Verbs.Disconnect, Target = "flight/TIA2", Args = ["TIA1"], Who = "tests" }, Ct)).Ok.ShouldBeTrue();
+        await flights.LookAtPeerConnectionsAsync(Ct);
+        MergedHoldCards().ShouldBeEmpty();
+    }
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task AFlightHeldOnTwoMergedFlightsHasOneCardWithALineEachAndALiftKeepsTheOther_818()
@@ -625,8 +645,8 @@ public sealed class ConnectTests : OverlapTestsBase
         await flights.LookAtPeerConnectionsAsync(Ct);
 
         var card = MergedHoldCards().ShouldHaveSingleItem();
-        card.Detail.ShouldNotBeNull().ShouldContain("pilot flight disconnect TIA2 TIA1");
-        card.Detail.ShouldContain("pilot flight disconnect TIA2 TIA3");
+        card.Detail.ShouldNotBeNull().ShouldContain("mcp__pilot__flight_disconnect TIA2 TIA1");
+        card.Detail.ShouldContain("mcp__pilot__flight_disconnect TIA2 TIA3");
 
         (await flights.RunAsync(new CommandRequest { Verb = Verbs.Disconnect, Target = "flight/TIA2", Args = ["TIA1"], Who = "tests" }, Ct)).Ok.ShouldBeTrue();
         await flights.LookAtPeerConnectionsAsync(Ct);

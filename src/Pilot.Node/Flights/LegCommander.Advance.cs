@@ -159,12 +159,8 @@ public sealed partial class LegCommander
             await SettleMoveAsync(flight.Code, cancellationToken);
             return;
         }
-        // The owner's hold (#771): a held flight is advanced by no sweep, no finish and no card, until it is released.
-        if (state.Flights().FirstOrDefault(f => f.Code == flight.Code) is { OnHold: not null })
-        {
-            return;
-        }
-        if (!Models.Advances || state.Flights().FirstOrDefault(f => f.Code == flight.Code) is not { State: FlightState.Flying } current
+        // The owner's hold (#771) and the rest of what keeps the sweep off a flight are SweepAdvances, which WillStartItself reads too.
+        if (state.Flights().FirstOrDefault(f => f.Code == flight.Code) is not { } current || !SweepAdvances(current)
             || await InMaintenanceAsync(current, cancellationToken))
         {
             return;
@@ -326,6 +322,24 @@ public sealed partial class LegCommander
                     ? new CommandRequest { Verb = Verbs.StartReview, Target = Verbs.FlightTarget(current.Code), Who = "node" }
                     : null);
     }
+
+    /// <summary>
+    /// Whether the sweep takes a flight's next step at all (<see cref="AdvanceAsync"/>): the node advances flights, the flight is flying,
+    /// no move of it waits to be settled (such a flight is asked about, never advanced), and it is not on the owner's hold (#771: a held
+    /// flight is advanced by no sweep, no finish and no card, until it is released). Maintenance is asked after this, by
+    /// <see cref="InMaintenanceAsync"/>, which may move the flight.
+    /// </summary>
+    private bool SweepAdvances(FlightRow flight)
+        => Models.Advances && flight is { State: FlightState.Flying, MoveUnknown: null, OnHold: null };
+
+    /// <summary>
+    /// Whether the sweep will start leg <paramref name="legName"/> of flight <paramref name="code"/> itself: it advances the flight
+    /// (<see cref="SweepAdvances"/>), the node is not in maintenance (where <see cref="InMaintenanceAsync"/> moves a flight or holds its
+    /// next leg, and starts none), and the flight's next step is that very start (#1691).
+    /// </summary>
+    public bool WillStartItself(string code, string legName)
+        => !Models.Maintenance && state.Flights().FirstOrDefault(f => f.Code == code) is { } current && SweepAdvances(current)
+            && Due(current)?.Step is { Verb: Verbs.StartLeg } step && step.Target == Verbs.LegTarget(code, legName);
 
     private sealed record DueStep(CommandRequest? Step);
 

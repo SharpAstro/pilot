@@ -55,6 +55,67 @@ public sealed partial class WatchtowerChatTests
         _state.Cards(openOnly: true).Single(c => c.Id == card.Id).Title.ShouldBe(Watchtower.RefusedPrefix + "COD70's review found things to fix");
     }
 
+    private CardRow PlannedStartCard(string code = "PIL9")
+        => _state.RaiseCard(CardBin.ForYou, LegCommander.PlannedKind, Verbs.FlightTarget(code), $"{code}: 2 legs planned", "Start the first leg.",
+            [new CardChoice { Label = "Start leg1", Verb = Verbs.StartLeg, Target = Verbs.LegTarget(code, "leg1") }]);
+
+    private async Task RefuseAsync(WatchtowerStreamTests.FakeProcess process, string cardId)
+    {
+        process.Emit(ShellCall("p1", $"pilot answer {cardId} 1"));
+        process.Emit(ShellResult("p1", AutoModeRefusal, error: true));
+        // Lines are read in order: once a later refusal's card is up, the press's refusal has been handled.
+        process.Emit(ShellCall("p2", "pilot cards"));
+        process.Emit(ShellResult("p2", AutoModeRefusal, error: true));
+        await UntilAsync(() => _state.Cards(openOnly: true).Any(c => c.Kind == Watchtower.RefusedKind), "the later refusal's card");
+    }
+
+    [Fact]
+    public async Task ARefusedStartTheNodeWillMakeItselfRingsNobodyAndLogsIt()
+    {
+        var process = await StreamIdleAsync();
+        var log = new StringWriter();
+        _tower.Error = log;
+        _tower.WillStartItself = (flight, leg) => flight == "PIL9" && leg == "leg1";
+        var card = PlannedStartCard();
+
+        await RefuseAsync(process, card.Id);
+
+        var kept = _state.Cards(openOnly: true).Single(c => c.Id == card.Id);
+        kept.Bin.ShouldBe(CardBin.ForYou);
+        kept.Title.ShouldBe("PIL9: 2 legs planned");
+        _state.Cards(openOnly: true).Where(c => c.Bin == CardBin.Ring && c.Subject.Contains("PIL9")).ShouldBeEmpty();
+        log.ToString().ShouldContain("the node starts leg1 itself");
+    }
+
+    [Fact]
+    public async Task ARefusedStartTheNodeWillNotMakeItselfStillRings()
+    {
+        var process = await StreamIdleAsync();
+        // A held flight, a pending validator or a pending overlap answer: the sweep starts nothing, so the person must.
+        _tower.WillStartItself = (_, _) => false;
+        var card = PlannedStartCard();
+
+        process.Emit(ShellCall("p1", $"pilot answer {card.Id} 1"));
+        process.Emit(ShellResult("p1", AutoModeRefusal, error: true));
+        await UntilAsync(() => _state.Cards(openOnly: true).Single(c => c.Id == card.Id).Bin == CardBin.Ring, "the card to ring");
+
+        _state.Cards(openOnly: true).Single(c => c.Id == card.Id).Title.ShouldStartWith(Watchtower.RefusedPrefix);
+    }
+
+    [Fact]
+    public void APlannedCardThatRangAsARefusedPressSaysTheNodeStartedItWhenItsLegTakesOff()
+    {
+        var card = PlannedStartCard();
+        _state.UpdateCard(card.Id, Watchtower.RefusedPrefix + card.Title, card.Detail, card.Choices, card.Link, bin: CardBin.Ring);
+        _state.PutLeg(new LegRow { Flight = "PIL9", Name = "leg1", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Planned });
+
+        _state.PutLeg(new LegRow { Flight = "PIL9", Name = "leg1", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Flying });
+
+        var closed = _state.Cards().Single(c => c.Id == card.Id);
+        closed.State.ShouldBe(CardState.Closed);
+        closed.Outcome.ShouldNotBeNull().ShouldContain("started it itself");
+    }
+
     [Theory]
     [InlineData("PIL1410c3")]
     [InlineData("pil1410c3")]

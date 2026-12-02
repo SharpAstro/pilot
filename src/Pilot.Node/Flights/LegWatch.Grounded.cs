@@ -59,7 +59,7 @@ public sealed partial class LegWatch
                 var names = string.Join(", ", ended.Select(r => $"{r.Name} ({r.Id})"));
                 state.RaiseCard(CardBin.Handled, GroundedSessionsEnded, Verbs.FlightTarget(flight.Code), $"{flight.Code}'s sessions were ended: it is grounded",
                     $"{names} had {Minutes(GroundGrace)} to finish and commit after {flight.Code} was grounded by {hold.By} ({hold.Reason}), and the node ended "
-                    + $"{(ended.Count == 1 ? "it" : "them")} at the end of the grace; their commits stay in the plane. `pilot flight unground {flight.Code}` starts afresh what was ended.",
+                    + $"{(ended.Count == 1 ? "it" : "them")} at the end of the grace; their commits stay in the plane. `mcp__pilot__flight_unground {flight.Code}` starts afresh what was ended.",
                     summary: $"{flight.Code} is grounded, so the node ended its sessions once their grace was over. Nothing to do; ungrounding it starts them afresh.");
             }
         }

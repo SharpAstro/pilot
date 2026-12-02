@@ -754,7 +754,11 @@ public sealed class AnswerChoiceDesignAnswerTests : PrFixTestsBase
         await Review("acme/widget#7", "comment", Question);
         var card = OpenDesign();
 
-        (await Answer(card, PrReviews.AnswerLabel)).Error.ShouldNotBeNull().ShouldContain("needs words");
+        var refused = (await Answer(card, PrReviews.AnswerLabel)).Error.ShouldNotBeNull();
+        refused.ShouldContain("needs words");
+        // The reply names the press as the MCP tool, never as a shell command the watchtower would copy (#1691).
+        refused.ShouldContain("mcp__pilot__answer");
+        WatchtowerBriefTests.ShellPressesIn(refused).ShouldBeEmpty();
         (await Answer(card, "1")).Error.ShouldNotBeNull().ShouldContain("needs words");
 
         Fixers.ShouldBeEmpty();

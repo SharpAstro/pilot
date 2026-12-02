@@ -22,7 +22,7 @@ public sealed partial class PrReviews
         }
         if (FlightOwner(pr, read.HeadRef, read.Fork) is { } owner)
         {
-            throw new FlightException($"{pr} is {owner.Code}'s PR, which has one review, the flight's: pilot flight review {owner.Code}");
+            throw new FlightException($"{pr} is {owner.Code}'s PR, which has one review, the flight's: mcp__pilot__flight_review {owner.Code}");
         }
 
         // Admission: a review waits for a free Opus slot, and the sweep starts it; an earlier review's own reviewer does not count against it.

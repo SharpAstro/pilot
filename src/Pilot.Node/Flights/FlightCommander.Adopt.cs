@@ -75,7 +75,7 @@ public sealed partial class FlightCommander
         // The node must be down: one that answers now flies its flights itself, and one heard from lately may only be out of reach for a moment.
         if (await AnswersNowAsync(from, cancellationToken))
         {
-            throw new FlightException($"{from} answers now, so it still flies {code}: let it hand the flight over (pilot flight move {code} there), or adopt it once {from} has been silent for {DurationWords(Models.AdoptAfter)}");
+            throw new FlightException($"{from} answers now, so it still flies {code}: let it hand the flight over (mcp__pilot__flight_move {code} there), or adopt it once {from} has been silent for {DurationWords(Models.AdoptAfter)}");
         }
         if (Copy?.Of(from) is not { } copy)
         {

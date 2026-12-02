@@ -45,14 +45,14 @@ public class IdeaBriefTests
     {
         var brief = Briefs.WatchtowerRules("wt", "pilot");
 
-        brief.ShouldContain("pilot idea I381 plan");
+        brief.ShouldContain("mcp__pilot__idea I381 plan");
         brief.ShouldContain("I381 becomes PIL381");
-        brief.ShouldContain("pilot idea I384 fold PIL294");
+        brief.ShouldContain("mcp__pilot__idea I384 fold PIL294");
         brief.ShouldContain("drop I382, done by #377");
-        brief.ShouldContain("pilot idea I381 tidy");
-        brief.ShouldContain("pilot idea I381 move tianwen");
+        brief.ShouldContain("mcp__pilot__idea I381 tidy");
+        brief.ShouldContain("mcp__pilot__idea I381 move tianwen");
         brief.ShouldContain("pilot ideas");
-        brief.ShouldContain("pilot idea \"<their words");
+        brief.ShouldContain("mcp__pilot__idea \"<their words");
         brief.ShouldContain("NEVER plan an idea on your own");
         brief.ShouldContain("`Plan I381: <its title>`");
     }

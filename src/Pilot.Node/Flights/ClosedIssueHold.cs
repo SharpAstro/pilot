@@ -143,7 +143,7 @@ internal static class ClosedIssueHold
         state.CloseCardsAbout(target, $"{code} is on hold: {why}", LegCommander.PrReady, LegCommander.MergeFailed, PrChecks.NodeMergeRefused, LegCommander.NextStepKind, LegCommander.PlannedKind);
         state.CloseCardsAbout(target, "on hold", LegCommander.OnHoldKind);
         state.RaiseCard(CardBin.Handled, LegCommander.OnHoldKind, target, $"{code} is on hold by {By}: {why}",
-            $"The node starts nothing for {code} and takes no outward step until it is released (`pilot flight unground {code}`, or Keep {code} flying on its card). "
+            $"The node starts nothing for {code} and takes no outward step until it is released (`mcp__pilot__flight_unground {code}`, or Keep {code} flying on its card). "
             + LabelHold.RunningNote
             + (took.Count > 0 ? $" {string.Join(", ", took)}." : "")
             + (problem is not null ? $" {problem}." : ""));

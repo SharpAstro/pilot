@@ -309,7 +309,7 @@ public sealed class LandedBranchSweep(NodeState state, LandedBranches branches, 
         var many = all.Count == 1 ? "its branch" : $"{all.Count} branches";
         state.RaiseCard(CardBin.ForYou, FlightCommander.BranchKeptKind, subject,
             all.Count == 1 ? $"{codes[0]} landed, but origin refused deleting its branch {all[0].Branch}" : $"{all.Count} landed branches: origin refused deleting them",
-            $"Origin refused the delete of {many}, pushed once and now left until you answer. {lines} Try deleting again lets the next sweep push once more; Leave them keeps the node from pushing for them again, and `pilot flight branch-retry {string.Join(" ", codes)}` is the way back after that.",
+            $"Origin refused the delete of {many}, pushed once and now left until you answer. {lines} Try deleting again lets the next sweep push once more; Leave them keeps the node from pushing for them again, and `mcp__pilot__flight_branch-retry {string.Join(" ", codes)}` is the way back after that.",
             [
                 new CardChoice { Label = "Try deleting again", Verb = Verbs.BranchRetry, Target = Verbs.FlightTarget(codes[0]), Args = [.. codes.Skip(1)] },
                 new CardChoice { Label = "Leave them", Verb = Verbs.Dismiss, Target = "" },

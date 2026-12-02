@@ -364,7 +364,7 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
             return;
         }
         state.RaiseCard(CardBin.ForYou, RingKind, subject, $"Follow-up issue {repo}#{number} has had no flight for over a day",
-            $"{title}\n\nNothing picks it up until a flight is created on it: pilot flight create {number} --repo {repo}",
+            $"{title}\n\nNothing picks it up until a flight is created on it: mcp__pilot__flight_create {number} --repo {repo}",
             choices: [new CardChoice { Label = "Create its flight", Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(path), Args = [number.ToString(System.Globalization.CultureInfo.InvariantCulture)] }]);
     }
 }

@@ -18,7 +18,7 @@ namespace Pilot.Node.Flights;
 /// A clean plane whose HEAD holds commits not on origin/&lt;flight branch&gt; gets the same once-then-ring treatment (kind <see cref="UnpushedKind"/>),
 /// but only for a branch pushed before (its tracking ref exists: before the first push, unpushed commits are normal) and never
 /// for a leg on 'leg wait'. The words name the way up PILOT.md allows: a worker never pushes; the node does when the leg finishes,
-/// or 'pilot flight pr &lt;code&gt;' for a flight with no flying leg.
+/// or mcp__pilot__flight_pr &lt;code&gt; for a flight with no flying leg.
 /// Nothing is left behind starts here, before a leg finishes or a flight lands.
 /// </summary>
 /// <remarks>
@@ -117,7 +117,7 @@ public sealed class StopGate(NodeState state, Planes planes)
         {
             return null;
         }
-        // Said only where a push is the next step: a flying leg finishes, or every leg is done and 'pilot flight pr' pushes. A failed or
+        // Said only where a push is the next step: a flying leg finishes, or every leg is done and mcp__pilot__flight_pr pushes. A failed or
         // otherwise open leg cannot push, so a nudge would be one the session cannot act on.
         var legs = state.Legs(flight.Code);
         if (!legs.Any(l => l.State == LegState.Flying) && VerbPreconditions.OpenPr(flight, legs) is not null)
@@ -137,7 +137,7 @@ public sealed class StopGate(NodeState state, Planes planes)
         var count = $"{unpushed.Count} commit{(unpushed.Count == 1 ? "" : "s")}";
         var way = state.Legs(flight.Code).Any(l => l.State == LegState.Flying)
             ? "A worker never pushes: finish the leg ('pilot leg finish done ...'), on which the node pushes the branch"
-            : $"A worker never pushes: no leg is flying, so run 'pilot flight pr {flight.Code}', which pushes the branch";
+            : $"A worker never pushes: no leg is flying, so run mcp__pilot__flight_pr {flight.Code}, which pushes the branch";
         var reason = $"{count} in {flight.Worktree} not on origin/{flight.Branch} ({string.Join("; ", unpushed.Take(3))}{(unpushed.Count > 3 ? "; ..." : "")}). {way}; never a bare git push.";
         if (hook.TryGetProperty("stop_hook_active", out var active) && active.ValueKind == JsonValueKind.True)
         {

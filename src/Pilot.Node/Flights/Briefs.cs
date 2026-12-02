@@ -72,7 +72,7 @@ public static partial class Briefs
     internal const string CommandShapeRule =
         "- Run each pilot command alone, exactly as this brief writes it: no `cd … &&` before it, no `;` or `&&` chain, no quotes added\n" +
         "  around its path and no variable for it. Run git in another folder as `git -C <folder> …`, never by cd. Pilot's MCP tools\n" +
-        "  (answer, dismiss, cards, status and the rest) need no shell at all. Keep a note through the node (`pilot note`), never as a\n" +
+        "  (answer, dismiss, cards, status and the rest) need no shell at all. Keep a note through the node (`mcp__pilot__note`), never as a\n" +
         "  file under ~/.claude: a session writing its own settings or memory is refused.\n";
 
     /// <summary>

@@ -10,6 +10,54 @@ public class WatchtowerBriefTests
     /// <summary>The watchtower's rules (the file the node writes, PIL855) with line breaks folded to spaces, so a sentence wrapped across lines still matches.</summary>
     private static string Brief() => string.Join(' ', Briefs.WatchtowerRules("wt", "pilot").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
 
+    [Fact]
+    public void ThePressesAreMcpToolsAndShellPilotIsForReading()
+    {
+        var brief = Brief();
+        foreach (var tool in new[] { "answer", "dismiss", "say", "tell", "leg_start", "leg_plan", "leg_go-around", "flight_merge", "flight_clear", "flight_connect", "flight_allow-round", "flight_note-end", "flight_planned", "flight_review", "ring", "flag", "handled" })
+        {
+            brief.ShouldContain($"mcp__pilot__{tool}");
+        }
+        brief.ShouldContain("Shell `pilot` is for reading only");
+    }
+
+    /// <summary>The commands the brief may write as shell `pilot`: the reading ones, which press nothing. Every other MCP tool is a press.</summary>
+    private static readonly HashSet<string> Reading = ["status", "cards", "sessions", "summary", "repos", "nodes", "orders", "ideas", "run"];
+
+    /// <summary>Each press, as the shell would spell it (<c>flight_merge</c> is <c>pilot flight merge</c>), from the MCP server's own tool list.</summary>
+    internal static IReadOnlyList<string> ShellPresses()
+        => Pilot.Commands.McpServer.Tools(Pilot.Commands.PilotCommand.Build(Path.GetTempPath(), TextWriter.Null, TextWriter.Null)).Keys
+            .Where(t => !Reading.Contains(t)).Select(t => t.Replace('_', ' ')).ToList();
+
+    /// <summary>The shell presses a text writes (<c>pilot answer …</c>, <c>pilot.exe leg go-around …</c>, <c>{pilot} flight ci-budget …</c>).</summary>
+    internal static IReadOnlyList<string> ShellPressesIn(string text)
+    {
+        var verbs = string.Join('|', ShellPresses().OrderByDescending(v => v.Length).Select(System.Text.RegularExpressions.Regex.Escape));
+        return System.Text.RegularExpressions.Regex.Matches(text, $@"\bpilot(?:\.exe)?`? (?:{verbs})(?![\w-])").Select(m => m.Value).ToList();
+    }
+
+    [Fact]
+    public void NoPressIsWrittenAsAShellCommand()
+    {
+        // #1691: a shell's quoting of the path missed a permission rule, so every press, the autopilot paragraph's too, is an MCP tool.
+        ShellPresses().ShouldContain("answer");
+        ShellPresses().ShouldContain("flight ci-budget");
+        ShellPressesIn("run `pilot leg go-around --leg A/b x` now").ShouldNotBeEmpty();
+        var text = Briefs.WatchtowerRules("wt", "pilot", autopilot: true) + Briefs.Watchtower("wt", [], [], [], "pilot", machine: "DU1");
+        ShellPressesIn(text).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void EveryMcpToolTheBriefNamesExists()
+    {
+        var tools = Pilot.Commands.McpServer.Tools(Pilot.Commands.PilotCommand.Build(Path.GetTempPath(), TextWriter.Null, TextWriter.Null)).Keys.ToHashSet();
+        var text = Briefs.WatchtowerRules("wt", "pilot") + Briefs.Watchtower("wt", [], [], [], "pilot", machine: "DU1");
+        var named = System.Text.RegularExpressions.Regex.Matches(text, @"mcp__pilot__([a-z][a-z_-]*[a-z])").Select(m => m.Groups[1].Value).Distinct()
+            .Where(n => n != "verb").ToList();
+        named.ShouldNotBeEmpty();
+        named.Where(n => !tools.Contains(n)).ShouldBeEmpty();
+    }
+
     private static Pilot.Contracts.FlightRow Flight(int i, bool held) => new()
     {
         Code = $"PIL{i}", Repo = "pilot", RepoPath = "/r/pilot", Issue = i, Title = $"A flight about the thing number {i}, with a realistic long title",
@@ -91,7 +139,7 @@ public class WatchtowerBriefTests
         var brief = Briefs.Watchtower("wt", [], [], [], "pilot", machine: "DU1", rulesFile: "C:/data/watchtower-rules.md");
 
         brief.ShouldContain("`C:/data/watchtower-rules.md`");
-        foreach (var moved in new[] { "A review loop is your job", "## What you may not do", "## Getting reviewed work in", "pilot idea I381 plan", "you are the controller's assistant in the window too", "`du1-<flight or card>-<what>`", "## Commands" })
+        foreach (var moved in new[] { "A review loop is your job", "## What you may not do", "## Getting reviewed work in", "mcp__pilot__idea I381 plan", "you are the controller's assistant in the window too", "`du1-<flight or card>-<what>`", "## Commands" })
         {
             rules.ShouldContain(moved);
             brief.ShouldNotContain(moved);
@@ -125,8 +173,8 @@ public class WatchtowerBriefTests
         heading.ShouldBeLessThan(brief.IndexOf("## Where things stand", StringComparison.Ordinal));
         brief.IndexOf("- o1 (from gui): Hold TIA2000", StringComparison.Ordinal).ShouldBeGreaterThan(heading);
         brief.ShouldNotContain("Gone already");
-        brief.ShouldContain("`pilot order \"<their words>\"`");
-        brief.ShouldContain("`pilot order done <id>`");
+        brief.ShouldContain("`mcp__pilot__order \"<their words>\"`");
+        brief.ShouldContain("`mcp__pilot__order_done <id>`");
     }
 
     [Fact]
@@ -145,7 +193,7 @@ public class WatchtowerBriefTests
         brief.ShouldContain("The node plans the");
         brief.ShouldContain("review-notes leg itself");
         brief.ShouldContain("You do not clear the flight: while a note");
-        brief.ShouldContain("`pilot flight clear` and removing the review-notes leg are refused to you");
+        brief.ShouldContain("`mcp__pilot__flight_clear` and removing the review-notes leg are refused to you");
         brief.ShouldNotContain("go to a fixer worker by default");
         brief.ShouldNotContain("make the small ones yourself");
     }
@@ -185,7 +233,7 @@ public class WatchtowerBriefTests
     public void TheBriefTellsItToAnswerWithTheirWordsAsWhy()
     {
         var brief = Brief();
-        brief.ShouldContain("`pilot answer <card> <choice> --why \"<their words, quoted>\"`");
+        brief.ShouldContain("`mcp__pilot__answer <card> <choice> --why \"<their words, quoted>\"`");
         brief.ShouldContain("press it for them in that same turn");
         brief.ShouldContain("in that same turn");
     }
@@ -194,7 +242,7 @@ public class WatchtowerBriefTests
     public void TheBriefSaysHowToDismissACardAtTheirWord()
     {
         var brief = Brief();
-        brief.ShouldContain("`pilot dismiss <card> <reason> --why \"<their words, quoted>\"`");
+        brief.ShouldContain("`mcp__pilot__dismiss <card> <reason> --why \"<their words, quoted>\"`");
         brief.ShouldContain("refuses its dismissal from you unless they ask for it in the chat");
     }
 
@@ -210,7 +258,7 @@ public class WatchtowerBriefTests
         var brief = Brief();
         brief.ShouldContain("A design card (kind pr-review-design) you relay: read it with `pilot cards`, quote its question as the card has it (with its file and line)");
         brief.ShouldContain("make the card's choices the ask block's lines in the card's order");
-        brief.ShouldContain("pressed with `pilot answer <card> <choice> --why`");
+        brief.ShouldContain("pressed with `mcp__pilot__answer <card> <choice> --why`");
         brief.ShouldContain("a card with only the free-text choice asks for their words");
     }
 
