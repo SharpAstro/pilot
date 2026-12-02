@@ -29,12 +29,18 @@ public sealed record NodeRow
     public WatchtowerHealth? Watchtower { get; init; }
 
     /// <summary>
+    /// Whether the node has read its repos' ideas from GitHub since it started (#518): before that, an empty list is not yet read and a page
+    /// says it is loading, not "No ideas yet". Null from an older node, which a client takes as read.
+    /// </summary>
+    public bool? IdeasRead { get; init; }
+
+    /// <summary>
     /// Whether <paramref name="next"/> says something the held row does not: the watchtower's context size, median lifetime and
     /// summary move with the clock and are left out, so only a state, start, count, churn or end reason is a change.
     /// </summary>
     public static bool Differs(NodeRow held, NodeRow next) =>
         held.Maintenance != next.Maintenance || held.Autopilot != next.Autopilot || held.AcceptsFleetFlights != next.AcceptsFleetFlights
-        || held.Account != next.Account || held.CanRunGui != next.CanRunGui || held.GuiReason != next.GuiReason || held.ArchivedFlights != next.ArchivedFlights || WatchtowerDiffers(held.Watchtower, next.Watchtower);
+        || held.Account != next.Account || held.CanRunGui != next.CanRunGui || held.GuiReason != next.GuiReason || held.ArchivedFlights != next.ArchivedFlights || held.IdeasRead != next.IdeasRead || WatchtowerDiffers(held.Watchtower, next.Watchtower);
 
     private static bool WatchtowerDiffers(WatchtowerHealth? held, WatchtowerHealth? next) =>
         held is null || next is null

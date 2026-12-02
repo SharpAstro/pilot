@@ -166,7 +166,10 @@ internal sealed partial class IdeasView<TSurface>
         }
         var ideating = Volatile.Read(ref _noting);
         var empty = OnlyHasDesign && noted.Count == 0 ? WrappedProse.Of("No idea has a design. Link one with Link a design.", 13f, P.Dim).Pad(0f, 8f)
-            : OnlyNeedsDesign && noted.Count == 0 ? WrappedProse.Of("No idea needs a design. Mark one with Mark for design.", 13f, P.Dim).Pad(0f, 8f) : UnsortedEmpty(ideas.Count, noted.Count, !ideating.IsEmpty);
+            : OnlyNeedsDesign && noted.Count == 0 ? WrappedProse.Of("No idea needs a design. Mark one with Mark for design.", 13f, P.Dim).Pad(0f, 8f)
+            // Before the node's snapshot no idea is read yet, not none (#518).
+            : !screen.Read && noted.Count == 0 && ideating.IsEmpty ? WrappedProse.Of(EmptyState.Line(false, screen.Source, ""), 13f, P.Dim).Pad(0f, 8f)
+            : UnsortedEmpty(ideas.Count, noted.Count, !ideating.IsEmpty);
 
         Layout.Node body;
         switch (ViewMode)

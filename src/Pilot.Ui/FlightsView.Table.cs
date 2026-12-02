@@ -57,7 +57,7 @@ internal sealed partial class FlightsView<TSurface>
     {
         if (screen.Lines.Count == 0)
         {
-            return Layout.Builder.Text(screen.Hidden is null ? "No flights yet: New flight, above, makes one" : "No flight in play: Everything, above, shows the landed", 16f, Dim, TextAlign.Center).Stretch();
+            return Layout.Builder.Text(EmptyState.Line(screen.Read, screen.Source, screen.Hidden is null ? "No flights yet: New flight, above, makes one" : "No flight in play: Everything, above, shows the landed"), 16f, Dim, TextAlign.Center).Stretch();
         }
         if (CanvasShown && MapFits(screen))
         {

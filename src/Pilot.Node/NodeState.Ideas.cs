@@ -130,6 +130,7 @@ public sealed partial class NodeState
         var designRead = ReadDesigns();
         lock (_gate)
         {
+            _ideasRead = true;
             var designs = Freshest(designRead);
             PutIdeasLocked([.. _ideas.Where(i => !string.Equals(i.Repo, repo, StringComparison.OrdinalIgnoreCase)), .. read], designs);
         }
@@ -144,10 +145,17 @@ public sealed partial class NodeState
         var designRead = ReadDesigns();
         lock (_gate)
         {
+            _ideasRead = true;
             var designs = Freshest(designRead);
             PutIdeasLocked([.. _ideas.Where(i => !repos.Contains(i.Repo, StringComparer.OrdinalIgnoreCase)), .. read], designs);
         }
     }
+
+    // Set by the first read of the repos' ideas since the node started: what was restored from the store is not a read (#518).
+    private volatile bool _ideasRead;
+
+    /// <summary>Whether the repos' ideas have been read from GitHub since the node started, for its row (#518).</summary>
+    public bool IdeasRead => _ideasRead;
 
     /// <summary>The designs the node keeps (PIL1152): an idea row names the design started from it and its current version, read from here, not from GitHub.</summary>
     public Func<DesignRow[]>? Designs { get; set; }

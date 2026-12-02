@@ -19,6 +19,9 @@ internal sealed record FlightsScreen(IReadOnlyList<FlightLine> Lines, string Sou
     /// <summary>The PR review and review-fix rounds the node runs outside a flight (pilot #1007); empty when none.</summary>
     public IReadOnlyList<PrRoundLine> Rounds { get; init => field = value ?? []; } = [];
 
+    /// <summary>Whether the node's snapshot has come (#518): before it, an empty list is not yet read, and the page says it is loading, not "No …".</summary>
+    public bool Read { get; init; } = true;
+
     /// <summary>What In play left out, named (<c>29 landed hidden</c>); null while nothing is hidden.</summary>
     public string? Hidden { get; init; }
 

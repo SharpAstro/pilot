@@ -12,6 +12,9 @@ internal sealed record IdeasScreen(IReadOnlyList<IdeaRow> Ideas, IReadOnlyList<C
 {
     public static IdeasScreen Empty { get; } = new([], [], [], "no node", DateTimeOffset.MinValue);
 
+    /// <summary>Whether the node's snapshot has come (#518): before it, no idea is not yet read, and the page says it is loading, not "No ideas yet".</summary>
+    public bool Read { get; init; } = true;
+
     /// <summary>The flights, so a planned idea's id leads to its flight.</summary>
     public IReadOnlyList<FlightRow> Flights { get; init; } = [];
 
