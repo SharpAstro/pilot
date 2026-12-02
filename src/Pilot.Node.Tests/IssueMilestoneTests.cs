@@ -72,6 +72,20 @@ public sealed class IssueMilestoneTests : IDisposable
         watch.OpenIssuesOf(Path.Combine(_root, "elsewhere")).ShouldBeNull();
     }
 
+    // #1503: the watch's first pass is a task the follow-up sweep waits on; it is done once the first pass has run.
+    [Fact]
+    public async Task TheWatchsFirstPassIsDoneOnceItsFirstPassHasRun()
+    {
+        var watch = new RepoWatch(_state, _catalog, _repos.Planes(), _github, TimeProvider.System) { Parallelism = 1 };
+        watch.FirstPass.IsCompleted.ShouldBeFalse();
+
+        await watch.StartAsync(Ct);
+        await watch.FirstPass.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        await watch.StopAsync(Ct);
+
+        watch.OpenIssuesOf(Repo).ShouldNotBeNull("the first pass read the repo before it was done");
+    }
+
     private sealed class MirrorSink(NodeMirror mirror) : INodeEventSink
     {
         public int Capacity => 1024;

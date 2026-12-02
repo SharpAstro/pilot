@@ -110,6 +110,55 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         none.ShouldNotBeNull().Repos.ShouldHaveSingleItem().NoFlight.ShouldBe([labelled]);
     }
 
+    // #1503: a clone pilot does not work in asks GitHub nothing, as for the repo watch; a flight's repo and a repo a flight recorded a
+    // follow-up in are read all the same.
+    [Fact]
+    public async Task OnlyTheReposPilotWorksInAndThoseAFlightRecordedAFollowUpInAreRead()
+    {
+        FlightOn(900, "SWP1");
+        _state.PutFlight(_state.Flights().Single() with { RepoFollowUps = [new CrossRepoFollowUp { Repo = "SharpAstro/sdlapp", Issue = 5, Title = "Use the new thing", At = Start }] });
+        _state.PutRepos(new ReposRow
+        {
+            Repos =
+            [
+                new RepoStatus { Name = "tianwen", Path = Repo, GitHub = Repo_ },
+                new RepoStatus { Name = "FreeTypeBindings", Path = Path.Combine(_root, "FreeTypeBindings"), GitHub = "SharpAstro/FreeTypeBindings" },
+                new RepoStatus { Name = "sdlapp", Path = Path.Combine(_root, "sdlapp"), GitHub = "SharpAstro/sdlapp" },
+            ],
+        });
+
+        var lists = _github.IssuesCalls;
+        await new FollowUpSweep(_state, _github, _time) { TrackedRepos = () => [Repo_] }.SweepAsync(Ct);
+        (_github.IssuesCalls - lists).ShouldBe(2, "tianwen, which a flight flies, and sdlapp, where one recorded a follow-up; not FreeTypeBindings");
+
+        lists = _github.IssuesCalls;
+        await new FollowUpSweep(_state, _github, _time).SweepAsync(Ct);
+        (_github.IssuesCalls - lists).ShouldBe(3, "with no tracked list, every repo the node knows, as before");
+    }
+
+    // #1503: the node restarts on every beta update, and the first sweep came before the repo watch had read anything, so it listed every
+    // repo itself; it waits for the watch's first pass.
+    [Fact]
+    public async Task TheFirstSweepWaitsForTheRepoWatchsFirstPass()
+    {
+        FollowUp(TimeSpan.FromHours(2));
+        FlightOn(900, "SWP1");
+        var watched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var sweep = new FollowUpSweep(_state, _github, _time) { StartDelay = TimeSpan.Zero, Interval = TimeSpan.FromDays(1), WatchRead = () => watched.Task };
+
+        await sweep.StartAsync(Ct);
+        await Task.Delay(TimeSpan.FromMilliseconds(300), Ct);
+        _state.FollowUps().ShouldBeNull("no sweep before the watch's first pass");
+
+        watched.SetResult();
+        for (var waited = 0; _state.FollowUps() is null && waited < 200; waited++)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
+        }
+        _state.FollowUps().ShouldNotBeNull("the sweep runs once the watch has read").Repos.ShouldHaveSingleItem();
+        await sweep.StopAsync(Ct);
+    }
+
     [Fact]
     public async Task AClosedFollowUpIsNotCountedAndARepoWithNoneIsNotListed()
     {

@@ -61,6 +61,20 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
     public Func<string, (DateTimeOffset At, MilestoneIssue[] Issues)?>? OpenIssues { get; init; }
 
     /// <summary>
+    /// The GitHub names of the repos pilot works in (<see cref="RepoCatalog.Tracked"/>): only these are read, besides a flight's repo and a
+    /// repo a flight recorded a follow-up in. The repo watch reads only these on GitHub, as a clone pilot does not work in asks GitHub nothing
+    /// (the owner, 2026-10-30); the sweep listed every clone under a root with a GitHub name twice each half hour (FreeTypeBindings,
+    /// sofa-c-mirror, a work org's repos: 24 labelled lists in DE1's 09:15Z quarter after #1684). Null reads every repo the node knows.
+    /// </summary>
+    public Func<IReadOnlyCollection<string>>? TrackedRepos { get; init; }
+
+    /// <summary>
+    /// What the first sweep waits for after <see cref="StartDelay"/>: the repo watch's first pass (<see cref="RepoWatch.FirstPass"/>), so
+    /// its read of each repo stands for the sweep's lists; null waits for nothing.
+    /// </summary>
+    public Func<Task>? WatchRead { get; init; }
+
+    /// <summary>
     /// The fleet whose flights count too. A granted peer that cannot be reached holds new rings (it may hold the flight) until it answers, or until an issue is
     /// past <see cref="RingAfter"/> and <see cref="PeerGrace"/>; null counts this node's flights only.
     /// </summary>
@@ -71,6 +85,10 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
         try
         {
             await Task.Delay(StartDelay, time, stopping);
+            if (WatchRead?.Invoke() is { } first)
+            {
+                await first.WaitAsync(stopping);
+            }
             while (!stopping.IsCancellationRequested)
             {
                 try
@@ -89,13 +107,18 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
         }
     }
 
-    /// <summary>The repos to read: the node's repos with a GitHub name, and the repos its flights are in, each once.</summary>
+    /// <summary>
+    /// The repos to read, each once: the node's repos with a GitHub name that pilot works in (<see cref="TrackedRepos"/>, every one when it
+    /// is null), the repos its flights are in, and the repos its flights recorded a follow-up in (PIL1340), whose issues are there.
+    /// </summary>
     private List<(string Repo, string Path)> Repos()
     {
         var list = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var r in state.Repos()?.Repos ?? [])
+        var known = state.Repos()?.Repos ?? [];
+        var tracked = TrackedRepos?.Invoke() is { } names ? new HashSet<string>(names, StringComparer.OrdinalIgnoreCase) : null;
+        foreach (var r in known)
         {
-            if (r.GitHub is { Length: > 0 } name)
+            if (r.GitHub is { Length: > 0 } name && (tracked is null || tracked.Contains(name)))
             {
                 list.TryAdd(name, r.Path);
             }
@@ -103,6 +126,13 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
         foreach (var f in state.Flights().Where(f => f.Repo.Contains('/') && f.RepoPath.Length > 0))
         {
             list.TryAdd(f.Repo, f.RepoPath);
+        }
+        foreach (var name in state.Flights().SelectMany(f => f.RepoFollowUps).Select(r => r.Repo).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (known.FirstOrDefault(r => string.Equals(r.GitHub, name, StringComparison.OrdinalIgnoreCase)) is { } clone)
+            {
+                list.TryAdd(name, clone.Path);
+            }
         }
         return [.. list.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase).Select(p => (p.Key, p.Value))];
     }
