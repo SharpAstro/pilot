@@ -227,6 +227,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     private static RGBAColor32 RowAltBg => Palette.Current.RowAltBg;
     private static RGBAColor32 RowHoverBg => Palette.Current.RowHoverBg;
     private static RGBAColor32 RowFocusBg => Palette.Current.RowFocusBg;
+    private static RGBAColor32 RowFocusHoverBg => Palette.Current.RowFocusHoverBg;
     private static RGBAColor32 PanelBg => Palette.Current.PanelBg;
     private static RGBAColor32 LogBg => Palette.Current.LogBg;
     private static RGBAColor32 Bright => Palette.Current.Bright;
@@ -716,6 +717,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             .RowH(RowHeight)
             .BgHover(RowHoverBg)
             .BgFocus(RowFocusBg)
+            .BgFocusHover(RowFocusHoverBg)
             .Clickable(new HitResult.ListItemHit(ListId, index), _ => ListCursor.MoveTo(index))
             .WithContextMenu(at => OpenMenu(line, index, at))
             // The same brief as the Home chip (#258), which names the pid of a running job (the row's hover said only that before).

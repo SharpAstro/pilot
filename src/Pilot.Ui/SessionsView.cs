@@ -110,6 +110,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private static RGBAColor32 RowAltBg => Palette.Current.RowAltBg;
     private static RGBAColor32 RowHoverBg => Palette.Current.RowHoverBg;
     private static RGBAColor32 RowFocusBg => Palette.Current.RowFocusBg;
+    private static RGBAColor32 RowFocusHoverBg => Palette.Current.RowFocusHoverBg;
     private static RGBAColor32 MenuBg => Palette.Current.MenuBg;
     private static RGBAColor32 Bright => Palette.Current.Bright;
     private static RGBAColor32 Body => Palette.Current.Body;
@@ -937,6 +938,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             .RowH(RowHeight)
             .BgHover(RowHoverBg)
             .BgFocus(RowFocusBg)
+            .BgFocusHover(RowFocusHoverBg)
             .Clickable(new HitResult.ListItemHit(ListId, index), _ => Select(index))
             // Enter, from the list cursor of either surface, opens the transcript as a double-click does.
             .Activatable(_ =>
