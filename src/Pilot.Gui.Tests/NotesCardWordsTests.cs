@@ -62,6 +62,29 @@ public sealed class NotesCardWordsTests
         arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).ShouldAllBe(a => a.Bounds.X + a.Bounds.Width <= width + 0.5f);
     }
 
+    // pilot #1628: the space before a w is as wide as the space before any other word. Fonts.Lib's hinter applied the x part of DejaVu
+    // Sans's diagonal hints, which FreeType's v40 hinting drops, and moved its w a pixel left of its advance at 12 and 13 px: "Land it
+    // without the notes" on the card's first button drew a 2 px gap before "without" where its other gaps were 4 to 6. Drawn as the pill
+    // draws its label (12 px) and as body text (13 px), the ink gap after "it" is no narrower than the space's advance less a pixel.
+    [Theory]
+    [InlineData(12f)]
+    [InlineData(13f)]
+    public void TheSpaceBeforeAWKeepsItsWidth(float size)
+    {
+        using var renderer = new RgbaImageRenderer(240, 40);
+        renderer.DrawText("it without", SessionsCapture.FontPath, size, new RGBAColor32(0xff, 0xff, 0xff, 0xff),
+            new RectInt(new PointInt(240, 40), new PointInt(0, 0)), TextAlign.Near, TextAlign.Center);
+        var (image, it, space) = (renderer.Surface, renderer.MeasureText("it", SessionsCapture.FontPath, size).Width,
+            renderer.MeasureText("it ", SessionsCapture.FontPath, size).Width - renderer.MeasureText("it", SessionsCapture.FontPath, size).Width);
+
+        bool Inked(int x) => Enumerable.Range(0, 40).Any(y => image.Pixels[(y * 240 + x) * 4 + 3] > 40);
+        var lastOfT = Enumerable.Range(0, (int)it + 1).Last(Inked);
+        var firstOfW = Enumerable.Range((int)it + 1, 60).First(Inked);
+
+        (firstOfW - lastOfT - 1).ShouldBeGreaterThanOrEqualTo((int)Math.Round(space) - 1,
+            $"the space after \"it\" is {space:0.00} px wide at {size} px; its ink gap before the w is {firstOfW - lastOfT - 1} px");
+    }
+
     [Fact]
     public void CapturesOfTheCardBeforeAndAfterAtNarrowAndWideWidths()
     {
