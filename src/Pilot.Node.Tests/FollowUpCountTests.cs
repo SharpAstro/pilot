@@ -62,6 +62,54 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         _state.FollowUps().ShouldNotBeNull().Repos.ShouldBe(row.Repos);
     }
 
+    /// <summary>The repo watch's read of the repo's open issues, as RepoWatch.OpenIssuesOf gives it, taken <paramref name="age"/> before now.</summary>
+    private async Task<Func<string, (DateTimeOffset At, MilestoneIssue[] Issues)?>> WatchReadAsync(TimeSpan age)
+    {
+        var read = (_time.GetUtcNow() - age, await _github.OpenMilestoneIssuesAsync(Repo, Ct));
+        var key = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Repo));
+        return path => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)) == key ? read : null;
+    }
+
+    // #1503: the repo watch has just read every open issue of the repo, labels and creation times with them, so the sweep counts the
+    // same follow-ups from that read and lists nothing of its own: no issue list, no labelled list, no issue view for a titled one.
+    [Fact]
+    public async Task AFreshRepoWatchReadGivesTheFollowUpsWithNoListOfTheSweepsOwn()
+    {
+        var withFlight = FollowUp(TimeSpan.FromHours(2));
+        var labelled = FollowUp(TimeSpan.FromHours(2));
+        var titled = FollowUp(TimeSpan.FromHours(30), labelled: false);
+        _github.AddIssue(Repo, "A plain issue", null);
+        FlightOn(withFlight, "SWP1");
+        var watched = await WatchReadAsync(TimeSpan.FromMinutes(9));
+        var (lists, views) = (_github.IssuesCalls, _github.IssueNowCalls);
+
+        var row = (await new FollowUpSweep(_state, _github, _time) { OpenIssues = watched }.SweepAsync(Ct)).ShouldNotBeNull();
+
+        var repo = row.Repos.ShouldHaveSingleItem();
+        repo.Open.ShouldBe(3);
+        repo.NoFlight.ShouldBe([labelled, titled]);
+        (_github.IssuesCalls, _github.IssueNowCalls).ShouldBe((lists, views), "the watch's read stood for the sweep's lists");
+        // The titled one is past a day by the creation time the watch read, so it rings as from the sweep's own read.
+        _state.Cards().Where(c => c.Kind == FollowUpSweep.RingKind).ShouldHaveSingleItem().Subject.ShouldBe($"follow-up:{Repo_}#{titled}");
+    }
+
+    // A watch read as old as the sweep's interval, or none of the repo, is not stood in for: the sweep lists the repo itself, as before.
+    [Fact]
+    public async Task AStaleOrMissingRepoWatchReadIsListedAsBefore()
+    {
+        var labelled = FollowUp(TimeSpan.FromHours(2));
+        FlightOn(900, "SWP1");
+        var lists = _github.IssuesCalls;
+
+        var stale = await new FollowUpSweep(_state, _github, _time) { OpenIssues = await WatchReadAsync(TimeSpan.FromMinutes(30)) }.SweepAsync(Ct);
+        _github.IssuesCalls.ShouldBe(lists + 1);
+        stale.ShouldNotBeNull().Repos.ShouldHaveSingleItem().NoFlight.ShouldBe([labelled]);
+
+        var none = await new FollowUpSweep(_state, _github, _time) { OpenIssues = _ => null }.SweepAsync(Ct);
+        _github.IssuesCalls.ShouldBe(lists + 2);
+        none.ShouldNotBeNull().Repos.ShouldHaveSingleItem().NoFlight.ShouldBe([labelled]);
+    }
+
     [Fact]
     public async Task AClosedFollowUpIsNotCountedAndARepoWithNoneIsNotListed()
     {
