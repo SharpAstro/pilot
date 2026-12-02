@@ -33,7 +33,7 @@ public sealed class PollerSweep(NodeState state, CommandCallers callers, IProces
     public Func<IReadOnlyList<int>> LivePids { get; init; } = () => [];
 
     /// <summary>The processes seen below a job while it ran (<see cref="JobRunner.KnownOf"/>).</summary>
-    public Func<string, IReadOnlyList<KnownProcess>> KnownOf { get; init; } = _ => [];
+    public Func<string, IReadOnlyList<ProcessIdentity>> KnownOf { get; init; } = _ => [];
 
     /// <summary>Where the sweep says what it did: node.log.</summary>
     public TextWriter Error { get; init; } = TextWriter.Null;
@@ -101,7 +101,7 @@ public sealed class PollerSweep(NodeState state, CommandCallers callers, IProces
                 continue;
             }
             var newest = caller.OrderByDescending(r => r.Hour).First();
-            if (newest.Via != CallerVia.None || InChainOf(newest.Pid, parents, exempt) || !JobProcess.SameStart(table.StartOf(newest.Pid), newest.Start) || !byPid.ContainsKey(newest.Pid))
+            if (newest.Via != CallerVia.None || InChainOf(newest.Pid, parents, exempt) || !ProcessIdentity.SameStart(table.StartOf(newest.Pid), newest.Start) || !byPid.ContainsKey(newest.Pid))
             {
                 continue;
             }
@@ -194,7 +194,7 @@ public sealed class PollerSweep(NodeState state, CommandCallers callers, IProces
         {
             return state.Complete(command, $"no open poller card is about {key}: the caller may have stopped, or its card was dismissed");
         }
-        if (!JobProcess.SameStart(table.StartOf(poller.Pid), poller.Start))
+        if (!ProcessIdentity.SameStart(table.StartOf(poller.Pid), poller.Start))
         {
             return state.Complete(command, $"process {poller.Pid} no longer starts when the sweep saw it, so it may be another by now; end it by hand if it is still the poller: {KillCommand(poller.Pid)}");
         }

@@ -14,15 +14,6 @@ public sealed record JobProcess(int Pid, DateTimeOffset StartedAt, Process? Chil
     /// <summary>What answers for a process that is not a real one the node holds (a test's in-memory launcher); null for a real process.</summary>
     public IJobProcessProbe? Probe { get; init; }
 
-    /// <summary>How far apart two readings of one process's start may be: the same kernel time read two ways differs by a tick or so.</summary>
-    internal static readonly TimeSpan StartTolerance = TimeSpan.FromSeconds(2);
-
-    /// <summary>
-    /// Whether a process that started at <paramref name="actual"/> is the one that started at <paramref name="expected"/>. A
-    /// start that cannot be read now is no match; one that could not be read when the process was first seen matches any.
-    /// </summary>
-    internal static bool SameStart(DateTimeOffset? actual, DateTimeOffset? expected) =>
-        actual is { } a && expected is { } e ? (a - e).Duration() <= StartTolerance : expected is null;
 
     /// <summary>Whether it is still running: its pid is alive and is the process that started then, not another that took the pid.</summary>
     public bool IsAlive()
@@ -88,7 +79,7 @@ public sealed record JobProcess(int Pid, DateTimeOffset StartedAt, Process? Chil
         }
         try
         {
-            if (!process.HasExited && Math.Abs((process.StartTime.ToUniversalTime() - StartedAt.UtcDateTime).TotalSeconds) <= StartTolerance.TotalSeconds)
+            if (!process.HasExited && ProcessIdentity.SameStart(new DateTimeOffset(process.StartTime.ToUniversalTime(), TimeSpan.Zero), StartedAt))
             {
                 return process;
             }

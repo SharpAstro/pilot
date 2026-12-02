@@ -1,8 +1,5 @@
 namespace Pilot.Node.Flights;
 
-/// <summary>A process the node saw below a job while the job's wrapper lived (<see cref="JobTree"/> remembers them); the start tells it from a later process that reused the pid.</summary>
-public readonly record struct KnownProcess(int Pid, DateTimeOffset? Start);
-
 /// <summary>
 /// A pilot job as the finder reads it: the wrapper's pid and start, the time limit it runs under, the scratch folder it works in,
 /// and, once it has ended, when. <paramref name="Known"/> are the descendants seen while it lived.
@@ -14,7 +11,7 @@ public sealed record StrayJob(
     TimeSpan? TimeLimit,
     string? ScratchFolder,
     DateTimeOffset? EndedAt = null,
-    IReadOnlyList<KnownProcess>? Known = null);
+    IReadOnlyList<ProcessIdentity>? Known = null);
 
 /// <summary>
 /// A Claude Code session as the finder reads it: its process while it runs, the plane (folder) it works in, and when it ended.
@@ -184,7 +181,7 @@ public sealed class StrayFinder(IProcessTable table, TimeProvider time, bool? wi
         // 1. Down from each owner's own process, when it is still the process the node recorded (not a later one with the same pid).
         foreach (var owner in owners)
         {
-            if (owner.Pid is { } pid && byPid.ContainsKey(pid) && !assigned.ContainsKey(pid) && JobProcess.SameStart(table.StartOf(pid), owner.Start))
+            if (owner.Pid is { } pid && byPid.ContainsKey(pid) && !assigned.ContainsKey(pid) && ProcessIdentity.SameStart(table.StartOf(pid), owner.Start))
             {
                 assigned[pid] = new Assigned(owner, 0, "the owner's own process", pid);
                 Walk(pid, owner.Start, owner, 1, "below the owner's process", pid);
@@ -219,9 +216,9 @@ public sealed class StrayFinder(IProcessTable table, TimeProvider time, bool? wi
         {
             foreach (var known in owner.Job!.Known!)
             {
-                // A known start only: an unknown one matches any process that took the pid (SameStart accepts a null expected start), so a
+                // A known start only (ProcessIdentity's rule since #937; this check was its first case): an unknown one matched any process that took the pid, so a
                 // protected process recorded with no start was the job's leftover for as long as it ran (wininit, 2026-11-09).
-                if (known.Start is not null && byPid.ContainsKey(known.Pid) && !assigned.ContainsKey(known.Pid) && JobProcess.SameStart(table.StartOf(known.Pid), known.Start))
+                if (known.Start is not null && byPid.ContainsKey(known.Pid) && !assigned.ContainsKey(known.Pid) && ProcessIdentity.SameStart(table.StartOf(known.Pid), known.Start))
                 {
                     assigned[known.Pid] = new Assigned(owner, 1, "started by the job while it ran", known.Pid);
                     Walk(known.Pid, known.Start, owner, 2, "started by the job while it ran", known.Pid);
@@ -313,7 +310,7 @@ public sealed class StrayFinder(IProcessTable table, TimeProvider time, bool? wi
     /// <see cref="MinCpuWindow"/> old; null when there is no such reading.
     /// </summary>
     private static double? CoresSince(int pid, DateTimeOffset? start, TimeSpan? cpu, StrayHistory history, DateTimeOffset now) =>
-        cpu is { } used && history.Cpu.TryGetValue(pid, out var before) && before.Start is not null && JobProcess.SameStart(start, before.Start)
+        cpu is { } used && history.Cpu.TryGetValue(pid, out var before) && before.Start is not null && ProcessIdentity.SameStart(start, before.Start)
             && now - before.At >= MinCpuWindow
             ? (used - before.Cpu).TotalSeconds / (now - before.At).TotalSeconds
             : null;
@@ -449,7 +446,7 @@ public sealed class StrayFinder(IProcessTable table, TimeProvider time, bool? wi
     // An owner still running has no bound. One that ended can only have left what started before it ended; a start the OS would not say
     // is accepted where the evidence is weak anyway (the folder and command line rules, which the node ends only with a known start, and only in a landed flight's plane) and refused where a process could be ended.
     private static bool StartedBeforeEnd(Owner owner, DateTimeOffset? start, bool unknownCounts) =>
-        owner.EndedAt is not { } ended || (start is { } at ? at <= ended + JobProcess.StartTolerance : unknownCounts);
+        owner.EndedAt is not { } ended || (start is { } at ? at <= ended + ProcessIdentity.Tolerance : unknownCounts);
 
     private static string Normalize(string path) => path.Replace('/', '\\').TrimEnd('\\');
 

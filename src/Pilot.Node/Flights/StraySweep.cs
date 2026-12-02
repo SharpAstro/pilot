@@ -48,7 +48,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
     public Func<IReadOnlyList<(string Id, int Pid)>> LivePids { get; init; } = () => [];
 
     /// <summary>The processes seen below a job while it ran that still live (<see cref="JobRunner.KnownOf"/>).</summary>
-    public Func<string, IReadOnlyList<KnownProcess>> KnownOf { get; init; } = _ => [];
+    public Func<string, IReadOnlyList<ProcessIdentity>> KnownOf { get; init; } = _ => [];
 
     /// <summary>Where the sweep says what it did: node.log.</summary>
     public TextWriter Error { get; init; } = TextWriter.Null;
@@ -290,7 +290,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
     private EndOutcome End(Stray stray, DateTimeOffset now, string why)
     {
         // The same process still: the pid may be another's by now.
-        if (!JobProcess.SameStart(table.StartOf(stray.Pid), stray.Start))
+        if (!ProcessIdentity.SameStart(table.StartOf(stray.Pid), stray.Start))
         {
             return EndOutcome.Changed;
         }
@@ -515,7 +515,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         {
             return state.Complete(command, $"process {stray.Pid} is the node itself; restart it with 'pilot node restart' instead");
         }
-        if (stray.Start is null || !JobProcess.SameStart(table.StartOf(stray.Pid), stray.Start))
+        if (stray.Start is null || !ProcessIdentity.SameStart(table.StartOf(stray.Pid), stray.Start))
         {
             return state.Complete(command, $"process {stray.Pid} no longer starts when the sweep saw it, so it may be another by now; end it by hand if it is still the stray: {stray.KillCommand}");
         }
@@ -605,7 +605,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
                     // on a card and never ended. That is the safe direction, and a cleared start cannot be told from a never-read
                     // one without a second field.
                     _lastSeen[row.Id] = _lastSeen.TryGetValue(row.Id, out var before) && before.Pid == pid
-                        ? (before.Start is null || (start is not null && !JobProcess.SameStart(start, before.Start)) ? (pid, null) : before)
+                        ? (before.Start is null || (start is not null && !ProcessIdentity.SameStart(start, before.Start)) ? (pid, null) : before)
                         : (pid, start);
                 }
                 live.Add(new StraySession(row.Name, launched, pid, start, row.Cwd, null, row.Flight, SessionIdsOf(row), row.Role == SessionRole.Watchtower));

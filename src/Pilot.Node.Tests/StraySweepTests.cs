@@ -57,7 +57,7 @@ public sealed class StraySweepTests
     private readonly NodeState _state;
     private readonly StraySweep _sweep;
     private readonly List<(string Id, int Pid)> _live = [];
-    private readonly Dictionary<string, List<KnownProcess>> _known = [];
+    private readonly Dictionary<string, List<ProcessIdentity>> _known = [];
 
     public StraySweepTests()
     {
@@ -254,7 +254,7 @@ public sealed class StraySweepTests
         // later. Within the old 2 s tolerance Explorer read as the job process's child, and the sweep ended Explorer, Edge and the rest.
         Job("j9", 600, Began, TimeSpan.FromHours(2), ended: _time.GetUtcNow().AddMinutes(-10));
         _table.Add(650, 1, "testhost.exe", Began.AddMinutes(1), commandLine: "testhost.exe");
-        _known["j9"] = [new KnownProcess(650, Began.AddMinutes(1))];
+        _known["j9"] = [new ProcessIdentity(650, Began.AddMinutes(1))];
         _table.Add(26484, 650, "explorer.exe", Began.AddMinutes(1) - TimeSpan.FromSeconds(1), commandLine: "explorer.exe");
         _table.Add(26700, 26484, "msedge.exe", Began.AddMinutes(2), commandLine: "msedge.exe");
 
@@ -270,7 +270,7 @@ public sealed class StraySweepTests
         // one read as a stray is a misattribution, and a card would offer its kill command.
         Job("j9", 600, Began, TimeSpan.FromHours(2), ended: _time.GetUtcNow().AddMinutes(-10));
         _table.Add(660, 1, "pwsh.exe", Began.AddMinutes(1), commandLine: "pwsh.exe");
-        _known["j9"] = [new KnownProcess(660, Began.AddMinutes(1))];
+        _known["j9"] = [new ProcessIdentity(660, Began.AddMinutes(1))];
         _table.Add(661, 660, "msedgewebview2.exe", Began.AddMinutes(2), commandLine: "msedgewebview2.exe");
         _table.Add(662, 660, "explorer.exe", Began.AddMinutes(2), commandLine: "explorer.exe");
 
@@ -288,7 +288,7 @@ public sealed class StraySweepTests
         // 1. j9 ended ten minutes ago; a test host it started while it ran lives on, its wrapper long gone: the node ends it.
         Job("j9", 600, Began, TimeSpan.FromHours(2), ended: _time.GetUtcNow().AddMinutes(-10));
         _table.Add(601, 600, "testhost.exe", Began.AddMinutes(1), commandLine: "testhost.exe");
-        _known["j9"] = [new KnownProcess(601, Began.AddMinutes(1))];
+        _known["j9"] = [new ProcessIdentity(601, Began.AddMinutes(1))];
         // 2. j7 still runs, over its limit: named, never ended (the job runner stops its own jobs).
         OverLimitJob();
         // 3. A session the node launched ended ten minutes ago; a process only works in its plane, which may be a person's editor: named, never ended.
@@ -320,7 +320,7 @@ public sealed class StraySweepTests
         // Allowed: j9 ended, the test host it started lives on.
         Job("j9", 600, Began, TimeSpan.FromHours(2), ended: _time.GetUtcNow().AddMinutes(-10));
         _table.Add(601, 600, "testhost.exe", Began.AddMinutes(1), commandLine: "testhost.exe");
-        _known["j9"] = [new KnownProcess(601, Began.AddMinutes(1))];
+        _known["j9"] = [new ProcessIdentity(601, Began.AddMinutes(1))];
         // Refused: owner alive (j7 over its limit).
         OverLimitJob();
         // Refused: tied to an ended node-launched session by its folder only.
