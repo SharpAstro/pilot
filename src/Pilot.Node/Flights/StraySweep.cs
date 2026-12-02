@@ -416,6 +416,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
             var session = Chain(entry.Pid, parents).Select(p => sessions.GetValueOrDefault(p)).FirstOrDefault(n => n is not null)
                 ?? OwnSessionName(commandLine, byId);
             // The node's own process is named as the node: its card was read as a stranger's for 4 h while the node spun a core (DE1, 2026-11-26).
+            // Its kill command stays the shell line 'pilot node restart', as every other stray's is a shell line (taskkill, kill) a person runs; the card's words for the watchtower (RaiseBusy, the End refusal) name mcp__pilot__node_restart (#1691).
             var self = entry.Pid == Environment.ProcessId;
             var owner = self ? "the node itself" : session is not null ? $"session {session}" : "no job or session of the node's";
             var why = self

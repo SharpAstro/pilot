@@ -229,6 +229,8 @@ public sealed class ShortcutTracker(HttpClient http, Func<string?> token) : ITra
         }
     }
 
+    // The token is the person's secret and only a person sets it, in a shell, so these texts keep 'pilot settings set shortcut-token':
+    // the watchtower never sets it (#1691).
     public string? MissingTitle(WorkItem item) =>
         token() is { Length: > 0 }
             ? $"Shortcut did not give a title for {item.Display}: check the story exists and the token may read it, or give a title as in create-flight repo/<path> {item.Display} <title>"
