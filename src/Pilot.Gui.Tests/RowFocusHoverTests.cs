@@ -267,10 +267,10 @@ public sealed class RowFocusHoverTests
         var n = Palette.Night;
         n.RowFocusHoverBg.ShouldNotBe(n.RowHoverBg);
         n.RowFocusHoverBg.ShouldNotBe(n.RowFocusBg);
-        n.RowFocusHoverBg.R.ShouldBeGreaterThan(n.RowHoverBg.R);
-        n.RowFocusHoverBg.R.ShouldBeLessThan(n.RowFocusBg.R);
-        n.RowFocusHoverBg.G.ShouldBe((byte)0);
-        n.RowFocusHoverBg.B.ShouldBe((byte)0);
+        n.RowFocusHoverBg.Red.ShouldBeGreaterThan(n.RowHoverBg.Red);
+        n.RowFocusHoverBg.Red.ShouldBeLessThan(n.RowFocusBg.Red);
+        n.RowFocusHoverBg.Green.ShouldBe((byte)0);
+        n.RowFocusHoverBg.Blue.ShouldBe((byte)0);
     }
 
     [Theory]
