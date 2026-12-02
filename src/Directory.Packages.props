@@ -52,6 +52,9 @@
     <PackageVersion Include="Console.Lib.Debug" Version="5.43.3241" />
     <PackageVersion Include="DIR.Lib" Version="11.112.11281" />
     <PackageVersion Include="DIR.Lib.Debug" Version="11.112.11281" />
+    <!-- Pinned past DIR.Lib's floor (pilot #1628): 2.0.1201's hinter moves no glyph point along x, as FreeType's v40 mode, so a space before a w
+         keeps its width ("Land it without the notes"; SharpAstro/Fonts.Lib#41). Pilot.Ui takes it; drop this once a DIR.Lib pin carries it. -->
+    <PackageVersion Include="SharpAstro.Fonts" Version="2.0.1201" />
     <PackageVersion Include="LAN.Lib" Version="2.4.*" />
     <!-- Pinned to 1.3.261 (NuGet resolves a range to its lowest version, so this does not float): it carries the ended-after-exit read stream (1.3.231) and the process-creation-lock fix NOD7. The per-user node's socket location, lock, Kestrel hosting, event queue and ring buffer (SharpAstro/Node.Lib), shared with tianwen. -->
     <PackageVersion Include="Node.Lib" Version="[1.3.261,1.4)" />
