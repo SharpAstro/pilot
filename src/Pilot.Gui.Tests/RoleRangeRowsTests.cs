@@ -122,7 +122,7 @@ public sealed class RoleRangeRowsTests
         var data = new TheoryData<string, string, int, float>();
         foreach (var (name, value) in new[]
         {
-            ("worker", "sonnet..opus-xhigh"), ("watchtower", "sonnet..sonnet-high"),
+            ("worker", "sonnet..opus-xhigh"), ("watchtower", "sonnet-medium..sonnet-high"),
             ("adjacent", "sonnet-high..sonnet-xhigh"), ("one stop", "opus-medium..opus-medium"),
             // The handles on columns 0 and 1 (6 and 7): 'default' and 'max' span two columns each at the narrow widths and the shift search finds no room, so they stack.
             ("close at the start", "sonnet-low..sonnet-medium"), ("close at the end", "opus-high..opus-xhigh"),
