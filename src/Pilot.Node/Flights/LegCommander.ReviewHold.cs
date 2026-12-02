@@ -32,6 +32,63 @@ public sealed partial class LegCommander
         await RaiseReleasedMergeCardAsync(FlightOf(command.Target), ct);
     }
 
+    /// <summary>
+    /// <c>note-end</c> (#1664): the investigator, the watchtower, a leg's worker or reviewer, or the person gives one not-blocking note of the
+    /// last passed round its end with evidence. The answer is written into that round (the caller in its detail), and a hold with no note left
+    /// unmade is released as <see cref="SettleNodeHoldAsync"/> would; one with notes left stays.
+    /// </summary>
+    private async Task EndNoteAsync(CommandRequest command, CancellationToken ct)
+    {
+        var flight = FlightOf(command.Target);
+        var args = command.Args ?? [];
+        if (args.Length < 2)
+        {
+            throw new FlightException("note-end takes the note's id, its end (not work or addressed) and the evidence");
+        }
+        var id = args[0].Trim();
+        var end = args[1].Trim().ToLowerInvariant();
+        var evidence = string.Join(' ', args.Skip(2)).Trim();
+        if (end == "not" && args.Length > 2 && args[2].Trim().ToLowerInvariant() == "work")
+        {
+            // An MCP call may split "not work" in two words.
+            end = "not work";
+            evidence = string.Join(' ', args.Skip(3)).Trim();
+        }
+        if (end is not ("not work" or "addressed"))
+        {
+            throw new FlightException($"note-end ends a note as 'not work' or 'addressed', not '{args[1]}'");
+        }
+        if (flight.ReviewRounds is not { Length: > 0 } rounds || rounds.OrderBy(r => r.Round).Last() is not { Verdict: ReviewState.Passed } last)
+        {
+            throw new FlightException($"{flight.Code} has no passed review whose notes could end: nothing to settle");
+        }
+        var points = ReviewPoints.Number(rounds).Where(p => p.Round == last.Round).ToList();
+        if (points.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)) is not { } point)
+        {
+            throw new FlightException($"{flight.Code}'s last passed review (round {last.Round}) has no point {id}");
+        }
+        if (point.Blocking)
+        {
+            throw new FlightException($"{point.Id} is a blocking point, not a note: only a re-review settles it");
+        }
+        if (evidence.Length == 0)
+        {
+            throw new FlightException($"note-end needs evidence: say why {point.Id} needs no change, or where it was done");
+        }
+        if (end == "addressed" && !ReviewPoints.HasWhere(evidence))
+        {
+            throw new FlightException($"{point.Id} is addressed with no where: name the file and line, a commit, a leg or a job id");
+        }
+        var by = command.PersonsWord is not null || string.IsNullOrWhiteSpace(command.Who) ? "the person" : command.Who!;
+        var answer = new ReviewPointAnswer(point.Id, end, $"{evidence} (ended by {by})");
+        Record(flight.Code, f => f with { ReviewRounds = [.. rounds.Where(r => r.Round != last.Round), last with { Answers = [.. last.Answers ?? [], answer] }] });
+        var after = FlightOf(command.Target);
+        if (after.Holding is not null && UnmadeNotesOf(after) is not { Count: > 0 })
+        {
+            await ReleaseNotesMadeAsync(after, $"{by} ended {point.Id} ({end}), the last note without an end", ct);
+        }
+    }
+
     /// <summary>The not-blocking notes of the flight's last passed review that have no end yet (pilot #1226).</summary>
     internal IReadOnlyList<ReviewPoints.Point> UnmadeNotesOf(FlightRow flight, string? holdLeg = null) =>
         ReviewFollowUp.UnmadeNotes(flight.ReviewRounds, NoteAnsweringReports(flight, holdLeg));
@@ -468,7 +525,7 @@ public sealed partial class LegCommander
         var title = $"{flight.Code}'s review notes are not done, and no leg is doing them";
         var one = unmade.Count == 1;
         var card = state.RaiseCard(CardBin.Ring, NotesUnmadeKind, subject, title,
-            $"{(removed ? "The owner removed the review-notes leg, so the node plans none again for these notes" : why)}. Notes not done: {string.Join("; ", unmade.Select(p => $"{p.Id} {p.Text.ReplaceLineEndings(" ")}"))}. The flight does not merge with them: plan a review-notes leg by hand (plan-leg), or give the owner's word with a reason (flight clear {flight.Code} <why>).",
+            $"{(removed ? "The owner removed the review-notes leg, so the node plans none again for these notes" : why)}. Notes not done: {string.Join("; ", unmade.Select(p => $"{p.Id} {p.Text.ReplaceLineEndings(" ")}"))}. The flight does not merge with them: plan a review-notes leg by hand (plan-leg), end a note that needs no change or is done with `flight note-end {flight.Code} <id> <not work|addressed> <evidence>`, or give the owner's word with a reason (flight clear {flight.Code} <why>).",
             link: flight.PullRequestUrl,
             summary: $"The review of {flight.Code} passed with {unmade.Count} {(one ? "note" : "notes")}, and no review-notes leg is doing {(one ? "it" : "them")}. It does not merge until each note is done, needs no change, is pilot's to do, or is put off with a reason. Your word, with a reason, lets it land with the {(one ? "note" : "notes")} not done.",
             cause: $"{title} (ask {asked.Count + 1} of the hold from {since:O})");

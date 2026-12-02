@@ -75,6 +75,7 @@ public static partial class RefusedCommand
         new("flight merge", Verbs.Merge, Target.Flight, 1, 1, WhyGoes.Why, ["--squash", "--rebase", "--merge"], ["--method"], MergeArgs, ["flight", "merge", "PIL1", "abc123", "--squash", "--why", "job j9 is green"]),
         new("flight land", Verbs.Land, Target.Flight, 0, 0, WhyGoes.Why, None, None, (_, _) => [], ["flight", "land", "PIL1", "--why", "merged by hand"]),
         new("flight clear", Verbs.Clear, Target.Flight, 0, int.MaxValue, WhyGoes.Args, None, None, (w, _) => w, ["flight", "clear", "PIL1", "the notes are minor"]),
+        new("flight note-end", Verbs.NoteEnd, Target.Flight, 3, int.MaxValue, WhyGoes.Nowhere, None, None, (w, _) => w, ["flight", "note-end", "PIL1", "R1.1", "not work", "the note only repeats a decision"]),
         new("flight ground", Verbs.Ground, Target.Flight, 1, int.MaxValue, WhyGoes.Args, None, None, (w, _) => w, ["flight", "ground", "PIL1", "the owner asked for a hold"]),
         new("flight unground", Verbs.Unground, Target.Flight, 0, int.MaxValue, WhyGoes.Args, None, None, (w, _) => w, ["flight", "unground", "PIL1", "the hold is released"]),
         new("flight connect", Verbs.Connect, Target.Flight, 1, 1, WhyGoes.Nowhere, None, None, (w, _) => w, ["flight", "connect", "PIL1", "PIL2"]),

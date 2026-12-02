@@ -107,6 +107,13 @@ public static partial class PilotCommand
             var clear = Action(new Command("clear", "Clear a flight held in a holding pattern (its review passed with notes) to land: its merge is no longer held") { Arguments = { code, clearWhy } },
                 (p, client, ct) => Send(client, Verbs.Clear, Verbs.FlightTarget(p.GetValue(code)!), p.GetValue(clearWhy) ?? [], who, ct));
 
+            var noteId = new Argument<string>("id") { Description = "The note's id in the last passed review (R<round>.<n>)" };
+            var noteAnswer = new Argument<string>("answer") { Description = "not work (needs no change) or addressed (done, named by file:line, a commit, a leg or a job)" };
+            noteAnswer.AcceptOnlyFromAmong("not work", "addressed");
+            var noteEvidence = Words("evidence", "The evidence: why nothing is to be done, or where it was done");
+            var noteEnd = Action(new Command("note-end", "Record one not-blocking note of a flight's last passed review as ended, with evidence, and settle the hold: no owner's word needed") { Arguments = { code, noteId, noteAnswer, noteEvidence } },
+                (p, client, ct) => Send(client, Verbs.NoteEnd, Verbs.FlightTarget(p.GetValue(code)!), [p.GetValue(noteId)!, p.GetValue(noteAnswer)!, .. p.GetValue(noteEvidence) ?? []], who, ct));
+
             var holdWhy = Words("why", "Not read: the node refuses the command", required: false);
             var hold = Action(new Command("hold", "Refused by the node (pilot #1271): a review that passed with notes has its review-notes leg planned by the node, so there is no holding pattern to take. The leg makes the notes; the owner's word clears a hold with flight clear") { Arguments = { code, holdWhy } },
                 (p, client, ct) => Send(client, Verbs.Hold, Verbs.FlightTarget(p.GetValue(code)!), p.GetValue(holdWhy) ?? [], who, ct));
