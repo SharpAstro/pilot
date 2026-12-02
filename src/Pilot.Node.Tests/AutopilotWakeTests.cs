@@ -167,11 +167,11 @@ public sealed class AutopilotWakeTests : IDisposable
     [Fact]
     public async Task ASecondCardOfTheSameKindIsToldAsFindTheCauseNotAsAFreshCard()
     {
-        var first = _state.RaiseCard(CardBin.Ring, "pr-red", "flight/TIA9", "TIA9's PR is red", "run 1");
+        var first = _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/TIA9", "TIA9's PR is red", "run 1");
         await RunningTowerAsync();
         _state.CloseCard(first.Id, "pressed", "owner");
         _time.Advance(TimeSpan.FromMinutes(5));
-        var second = _state.RaiseCard(CardBin.Ring, "pr-red", "flight/TIA9", "TIA9's PR is red", "run 2");
+        var second = _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/TIA9", "TIA9's PR is red", "run 2");
         Row();
 
         await _tower.LookAsync(Ct);
@@ -226,10 +226,10 @@ public sealed class AutopilotWakeTests : IDisposable
     [Fact]
     public async Task ATaskNotYetToldIsToldAfterARestartAndOnceToldNotAgainAfterAnother()
     {
-        var first = _state.RaiseCard(CardBin.Ring, "pr-red", "flight/TIA9", "TIA9's PR is red", "run 1");
+        var first = _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/TIA9", "TIA9's PR is red", "run 1");
         _state.CloseCard(first.Id, "pressed", "owner");
         _time.Advance(TimeSpan.FromMinutes(5));
-        var second = _state.RaiseCard(CardBin.Ring, "pr-red", "flight/TIA9", "TIA9's PR is red", "run 2");
+        var second = _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/TIA9", "TIA9's PR is red", "run 2");
         // The node found the pair and made the task, then went down before it said anything: its memory of the wake went with it.
         _wakes.Look();
         var task = _state.Cards().Single(c => c.Kind == CardKinds.RepeatTask);
@@ -285,10 +285,10 @@ public sealed class AutopilotWakeTests : IDisposable
     [Fact]
     public void ASecondCardWhoseWakeWasNeverSaidIsToldAsAnyCardOnceTheSwitchIsOff()
     {
-        var first = _state.RaiseCard(CardBin.Ring, "pr-red", "flight/TIA9", "TIA9's PR is red", "run 1");
+        var first = _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/TIA9", "TIA9's PR is red", "run 1");
         _state.CloseCard(first.Id, "pressed", "owner");
         _time.Advance(TimeSpan.FromMinutes(5));
-        var second = _state.RaiseCard(CardBin.Ring, "pr-red", "flight/TIA9", "TIA9's PR is red", "run 2");
+        var second = _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/TIA9", "TIA9's PR is red", "run 2");
         _wakes.Look();
         _wakes.Covered.ShouldContain(second.Id);
         _on = false;
@@ -303,8 +303,8 @@ public sealed class AutopilotWakeTests : IDisposable
         await RunningTowerAsync();
         _wakes.NotePeer("SE1", true);
         _wakes.NotePeer("SE1", false);
-        _state.RaiseCard(CardBin.Ring, "pr-red", "flight/TIA9", "red");
-        _state.RaiseCard(CardBin.Ring, "pr-red", "flight/TIA9", "red");
+        _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/TIA9", "red");
+        _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/TIA9", "red");
         _time.Advance(TimeSpan.FromHours(3));
         Row();
 

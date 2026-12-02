@@ -13,9 +13,9 @@ public sealed record Repeat(string Key, CardRow Task, string Told, string? Secon
 /// Handled card (<see cref="CardKinds.RepeatTask"/>), so it does not push the person; it names both occurrences with their ids, times
 /// and evidence. The same pair never opens a second task, open or closed: the pair is written into the task's detail and read back.
 /// A third occurrence pairs with the second, so it has a task of its own (the first task's cause was not found). A look raises at most
-/// one task per kind and subject (or signature and flight), for the newest pair, so a backlog found at once is one task. The investigator's
-/// own rings are no occurrence of anything, and neither is a <see cref="RoutineKinds">routine kind</see> (a scheduled card, a
-/// PR's lifecycle card, a wait): those recur by design, so only fault kinds on one subject make a task (#1386). A pair whose first
+/// one task per kind and subject (or signature and flight), for the newest pair, so a backlog found at once is one task. Only a
+/// <see cref="FaultKinds">fault kind</see> counts (#1411): a scheduled card, a PR's lifecycle card, a question, a wait or the
+/// investigator's own ring recurs by design (<see cref="RecurringKinds"/>), and a kind in neither list never pairs. A pair whose first
 /// card was closed as superseded by the second (<see cref="LegCommander.SupersededOutcome"/>: a leg-cap card closed by its leg's
 /// removal or by a further leg's card) is one decision and makes no task (#1493). The second occurrence's card is told to the
 /// watchtower with the task, once (the node's wakes).
@@ -26,23 +26,58 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
     public TimeSpan Window { get; init; } = TimeSpan.FromHours(24);
 
     /// <summary>
-    /// Card kinds that recur by design and never count as a repeat (#1386; on 2026-11-27 eight investigators ran, all for these):
-    /// <see cref="Digest.Kind"/> is scheduled twice a day; <see cref="StartGate.WeekKind"/> comes once per 7-day usage window;
-    /// <see cref="TurnOutage.ModelCapCardKind"/> comes once per window per model family (PIL1510), like the week card;
-    /// <see cref="LegCommander.PrReady"/> is the lifecycle of one PR, re-raised as checks run, the queue takes it or a review-notes
-    /// leg lands (the re-raise itself is #1400's); <see cref="CardKinds.SessionWaiting"/> is one card per wait of a session.
-    /// The whole pr-ready kind is routine, "Its merge did not go through" (<c>LegCommander.Merge.cs</c>) included; a repeated merge
-    /// failure still pairs through the <c>merge-failed</c> and <c>merge-dropped</c> kinds.
-    /// This is a deny-list: other recurring kinds (peer-away, update, stray-process) can still pair. An allow-list of fault kinds is the
-    /// owner's design choice and not part of #1386.
+    /// The card kinds a repeat counts for (#1411): faults, something that went wrong on the subject the card names and should not happen
+    /// twice. Two cards of any other kind on one subject make no task. An allow-list, chosen by the owner: before it, a deny-list (#1386) let
+    /// every unlisted kind pair, and turning autopilot on started eight Opus investigators, seven of them for cards meant to come back
+    /// (pr-ready, digest). Every kind a Ring or For-you card can have is classed here or in <see cref="RecurringKinds"/>, which
+    /// <c>RepeatDetectorTests.EveryRingAndForYouKindIsClassedOnce</c> holds against the card catalog, so a new kind counts only once it is
+    /// classed. A kind raised only as Handled needs no class: the look never counts the Handled bin.
     /// </summary>
-    public static IReadOnlySet<string> RoutineKinds { get; } = new HashSet<string>(StringComparer.Ordinal)
+    public static IReadOnlySet<string> FaultKinds { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        Digest.Kind,
-        StartGate.WeekKind,
-        TurnOutage.ModelCapCardKind,
-        LegCommander.PrReady,
-        CardKinds.SessionWaiting,
+        // A worker, validator, reviewer or planner that failed, stalled or stopped, or a session that would not end.
+        "worker-stopped", "worker-idle", "worker-failed", "worker-missing", "worker-never-turned", "leg-failed",
+        "review-stalled", "validation-stalled", "plan-stalled", "start-failed", "stopped-uncommitted", "stopped-unpushed",
+        "stray-session", "stop-unconfirmed",
+        // A leg or flight that cannot go on as planned. A leg past its plan twice is a plan that missed twice (a superseded pair is one decision, #1493).
+        "leg-no-go", "leg-cap", "next-step", "go-around-cap", "conflict-decision", "push-blocked", "push-diverged", "unpushed-head",
+        "sibling-behind", "merged-hold", "holding-timeout", "move-failed", "duplicate-flights", "issue-left-open",
+        // A review that does not converge, or a note left unmade.
+        "review-notes-cap", "notes-unmade", "review-loop",
+        // A merge or a landing that did not go through.
+        "pr-checks-failed", "merge-dropped", "queue-dropped", "drop-unexplained", "lay-failed", "autopilot-merge-refused",
+        "not-landed", "closed-with-work", "pr-ready-restore-failed",
+        // A PR review or its fixer that failed.
+        "pr-fix-pushed-unreviewed", "pr-fixer-work-held", "pr-review-lost", "pr-review-queue-refused", "pr-review-queue-dropped",
+        "pr-fix-failed", "pr-fix-capped", "pr-fix-ended", "pr-fix-follow-up-failed", "pr-fix-follow-up-conflict", "pr-recheck-failed",
+        // The node, its watchtower, designer or jobs, or the machine it runs on.
+        "watchtower-down", "watchtower-refused", "watchtower-churning", "watchtower-still-full", "store", "designer-say-failed",
+        "node-down", "node-in-job", "node-restart-loop", "busy-process", "stray-process", "poller-caller", "toasts-broken",
+        "job-idle", "job-long", "job-told-unanswered", "job-untold",
+        // A repo or a design out of its limits.
+        "pilot-md-too-long", "design-oversize",
+    };
+
+    /// <summary>
+    /// The card kinds that come back by design and never count as a repeat (#1386, #1411): each is listed so that the class of every Ring and
+    /// For-you kind is a decision, read in one place, and not the default of a kind nobody looked at.
+    /// </summary>
+    public static IReadOnlySet<string> RecurringKinds { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        // Scheduled, or once per usage window, limit or update.
+        Digest.Kind, StartGate.WeekKind, TurnOutage.ModelCapCardKind, "account-limit", "turns-outage", "watchtower-stopped", "update",
+        // A flight's or a PR's lifecycle: each comes again as the flight or the PR moves on. The whole pr-ready kind is one, "Its merge did not
+        // go through" included; a repeated merge failure pairs through merge-dropped and queue-dropped.
+        LegCommander.PrReady, "planned", "review-notes", "review-changes", "human-verification", "merged-under-leg", "flight-issue-closed",
+        "branch-kept", "adopt-at-risk", "overlap", "pr-review-ready", "pr-review-merge", "pr-review-waiting", "pr-fix-offer",
+        "pr-fix-head-moved", "pr-closed-issue", "pr-recheck-conflicts", "pr-review-no-fixer", "follow-up-no-flight", "landed-follow-up-no-flight",
+        // A question or a wait on a person, one card per ask.
+        CardKinds.SessionWaiting, "worker-waiting", "owner-decision", "pr-review-design", "assistant-ask", "watchtower-ask", "grant-asked",
+        "idea-conflict", "idea-repo", "maintenance-first-run", "reboot-ready",
+        // A budget or cap a person raises, or a condition outside the node: the disk, nuget.org, a machine busy with other work, a bench's tables.
+        "over-budget", "ci-cap", "disk-low", "package-late", "job-bench-busy", "bench-result",
+        // A failure's own alarm and investigation (the failure ledger pairs its signature itself), and the investigator's own rings.
+        "failure-alert", "failure-investigation", Investigator.RingKind, Investigator.BoundKind,
     };
 
     private static string Pair(string first, string second) => $"[pair: {first} + {second}]";
@@ -86,8 +121,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         var found = new List<Repeat>();
 
         foreach (var group in cards
-            .Where(c => c.Bin != CardBin.Handled && c.Kind != CardKinds.RepeatTask && c.Kind != Watchtower.RaisedKind && !RoutineKinds.Contains(c.Kind)
-                && c.Kind is not (Investigator.RingKind or Investigator.BoundKind or Investigator.GateKind) && c.At >= since)
+            .Where(c => c.Bin != CardBin.Handled && FaultKinds.Contains(c.Kind) && c.At >= since)
             .GroupBy(c => (c.Kind, c.Subject)))
         {
             var two = Newest(group.OrderBy(c => c.At).ThenBy(c => c.Id, Comparer<string>.Create(CardIds.CompareWithinShape)));
