@@ -86,7 +86,10 @@ public sealed class PeerLoadStreamTests
 
         Connection(0).Send(new FlightAddedEvent { Seq = 11, At = T0, Flight = Flight("PIL2") });
         Connection(0).Send(new FlightChangedEvent { Seq = 12, At = T0, Flight = Flight("PIL1", FlightState.Landed) });
-        await Eventually.Holds(() => loads.LoadAsync(Ct).Result.Flights.Length == 2, Ct);
+        // Wait for BOTH deltas: the add (two flights) and the change (PIL1 landed) are applied one after the other, so waiting for the
+        // count alone let the assertion below race the change on a slow runner (merge-queue run 46841953636, PR #1672).
+        await Eventually.Holds(() => loads.LoadAsync(Ct).Result.Flights is { Length: 2 } flights
+            && flights.Single(f => f.Code == "PIL1").State == FlightState.Landed, Ct);
 
         var load = await loads.LoadAsync(Ct);
         load.Flights.Single(f => f.Code == "PIL1").State.ShouldBe(FlightState.Landed);
