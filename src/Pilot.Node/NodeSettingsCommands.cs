@@ -261,7 +261,7 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
                 : key == NodeSettings.SummaryModelKey ? roles.SummaryModelWithSource().Source
                 : (Live(key) ? file : started) is not null ? SettingSources.File : SettingSources.Default,
             Choices = choices,
-            Many = key is NodeSettings.RepoRootsKey or NodeSettings.PriorityReposKey or NodeSettings.RepoTrackersKey or NodeSettings.NoAutoMergeReposKey or NodeSettings.SubTaskReposKey,
+            Many = Many(key),
             Pending = !pinned && !Live(key) && (file ?? Default(key)) != running,
             Deviations = deviations,
             FleetValue = fleetValue,
@@ -342,15 +342,18 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
 
     /// <summary>Whether a setting is in force as soon as it is saved, with no restart: a role's range, the merge
     /// method, the start limits, the priority repos, the job limits, maintenance and whether fleet flights are accepted.</summary>
-    private static bool Live(string key) => NodeSettings.IsLayeredKey(key)
+    internal static bool Live(string key) => NodeSettings.IsLayeredKey(key)
         || key is NodeSettings.MergeMethodKey or NodeSettings.ToastsKey or NodeSettings.McpTransportKey or NodeSettings.StartLimitKey or NodeSettings.PriorityStartLimitKey or NodeSettings.PriorityReposKey or NodeSettings.WeekLimitKey or NodeSettings.WeekPaceKey or NodeSettings.SpendAlertKey or NodeSettings.WatchtowerCompactShareKey or NodeSettings.WatchtowerChatMessagesKey or NodeSettings.WatchtowerCompactIdleKey or NodeSettings.WatchtowerCompactAboveKey or NodeSettings.RepoTrackersKey or NodeSettings.NoAutoMergeReposKey or NodeSettings.SubTaskReposKey
             or NodeSettings.MaxJobsKey or NodeSettings.JobsPerRepoKey or NodeSettings.JobMemoryKey or NodeSettings.HeavyMemoryKey or NodeSettings.JobPriorityKey or NodeSettings.JobPlaneOutputKey or NodeSettings.JobBuildCacheKey or NodeSettings.MaintenanceKey or NodeSettings.AcceptFleetFlightsKey or NodeSettings.AutopilotKey or NodeSettings.ReviewDeepFirstKey or NodeSettings.DeleteLandedBranchesKey or NodeSettings.UserSkillsKey or NodeSettings.ShortcutTokenKey or NodeSettings.MergeBatchKey or NodeSettings.OpusCapKey or NodeSettings.ReviewLimitKey or NodeSettings.OneFlightPerRepoKey or NodeSettings.PrWatchIdleKey or NodeSettings.AdoptAfterKey or NodeSettings.ArchiveLandedAfterKey or NodeSettings.MaintenanceEveryKey or NodeSettings.MaintenanceIdleKey or NodeSettings.PackageAgeDaysKey or NodeSettings.GitPruneDaysKey or NodeSettings.MaintenancePruneHoursKey or NodeSettings.MaxGoAroundsKey or NodeSettings.ScratchDaysKey or NodeSettings.DesignerKeepKey or NodeSettings.DiskAlertGbKey or NodeSettings.FlightCiBudgetKey or NodeSettings.AutopilotCiGrantsKey or NodeSettings.AutopilotStallMinutesKey or NodeSettings.AutopilotInvestigationsKey || NodeSettings.StaleKeys.Contains(key) || NodeSettings.IsBenchKey(key);
 
     // A value as a row carries it: a list's items a line each (a folder may hold a space), else the one value.
-    private static string Join(string key, IReadOnlyList<string> values) => string.Join(key is NodeSettings.RepoRootsKey or NodeSettings.PriorityReposKey or NodeSettings.RepoTrackersKey or NodeSettings.NoAutoMergeReposKey or NodeSettings.SubTaskReposKey ? '\n' : ' ', values);
+    private static string Join(string key, IReadOnlyList<string> values) => string.Join(Many(key) ? '\n' : ' ', values);
+
+    // Whether a key holds a list whose items are a line each (a folder may hold a space).
+    internal static bool Many(string key) => key is NodeSettings.RepoRootsKey or NodeSettings.PriorityReposKey or NodeSettings.RepoTrackersKey or NodeSettings.NoAutoMergeReposKey or NodeSettings.SubTaskReposKey;
 
     // What a key is when neither the command line nor the file says.
-    private static string Default(string key) => key switch
+    internal static string Default(string key) => key switch
     {
         NodeSettings.LanKey => "off",
         NodeSettings.MaintenanceKey => "off",
@@ -424,7 +427,7 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         _ => "",
     };
 
-    private static (string Label, string Detail, string[] Choices) Describe(string key) => key switch
+    internal static (string Label, string Detail, string[] Choices) Describe(string key) => key switch
     {
         NodeSettings.LanKey => ("On the LAN", "Listen on the LAN and announce it: anyone there may watch, a command needs a grant you allow", ["on", "off"]),
         NodeSettings.MaintenanceKey => ("Maintenance", "While on, this node takes no new flight: a create-flight is refused with the reason; flights in the air, held ones, legs, reviews, landings and jobs carry on", ["on", "off"]),
