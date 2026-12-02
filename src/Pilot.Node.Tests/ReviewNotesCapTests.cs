@@ -35,6 +35,9 @@ public sealed class ReviewNotesCapTests : ReviewTestsBase
         card.Bin.ShouldBe(CardBin.Ring);
         card.Title.ShouldBe($"{flight.Code}: notes again after {LegCommander.MaxReviewNotesLegs} review-notes legs in a row");
         card.Detail.ShouldNotBeNull().ShouldContain("a comment is stale");
+        // The watchtower copies the shape it reads: a press is its MCP tool or the card's button, never a shell command (#1691).
+        WatchtowerBriefTests.ShellPressesIn(card.Detail).ShouldBeEmpty();
+        card.Detail.ShouldContain($"mcp__pilot__leg_plan {flight.Code}");
         card.Choices.Select(c => c.Verb).ShouldBe([Verbs.Clear, Verbs.Dismiss]);
         Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewNotesKind, "the cap's ring stands in place of the delegating card");
 

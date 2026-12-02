@@ -24,7 +24,10 @@ public sealed partial class Watchtower
     // CardLint's longest title: the card's title is never cut, so a longer one is replaced, not shortened.
     private const int MaxTitle = 70;
 
-    /// <summary>Whether the card rang as a refused press (its title starts with <see cref="RefusedPrefix"/> or is <see cref="RefusedTitle"/>).</summary>
+    /// <summary>
+    /// Whether the card rang as a refused press (its title starts with <see cref="RefusedPrefix"/> or is <see cref="RefusedTitle"/>), whatever
+    /// its kind. The one test of it: <see cref="StaleRefused"/> and the leg's take-off read it too.
+    /// </summary>
     internal static bool IsRefusedPress(CardRow card) => card.Title.StartsWith(RefusedPrefix, StringComparison.Ordinal) || card.Title == RefusedTitle;
 
     /// <summary>
@@ -70,7 +73,7 @@ public sealed partial class Watchtower
                 : "answer it yourself";
             // The title says so in 70 characters: the prefix before the card's own title when it fits, else before the button, else the
             // plain words; a card refused before keeps the title it was given then. A title that was replaced is kept in the detail.
-            var refusedBefore = card.Title.StartsWith(RefusedPrefix, StringComparison.Ordinal) || card.Title == RefusedTitle;
+            var refusedBefore = IsRefusedPress(card);
             var title = refusedBefore ? card.Title
                 : (RefusedPrefix + card.Title).Length <= MaxTitle ? RefusedPrefix + card.Title
                 : label is not null && $"{RefusedPrefix}\"{label}\"".Length <= MaxTitle ? $"{RefusedPrefix}\"{label}\""

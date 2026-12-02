@@ -79,6 +79,28 @@ public sealed class WillStartItselfTests : LegCommanderTestsBase
     }
 
     [Fact]
+    public void AFlightWhoseMoveIsNotSettledIsNotStartedByTheNode()
+    {
+        // The sweep asks about the move and starts nothing (AdvanceAsync's SettleMoveAsync branch).
+        Fly();
+        Legs();
+        _state.PutFlight(_state.Flights().Single(f => f.Code == "PIL9") with { MoveUnknown = new FlightMoveUnknown { To = "DE1", Endpoint = "de1:7000", Since = At } });
+
+        _legs.WillStartItself("PIL9", "leg1").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ANodeInMaintenanceStartsNoLegItself()
+    {
+        // In maintenance the sweep moves a flight or holds its next leg (InMaintenanceAsync), and starts none.
+        _legs.Models = new RoleModels(NodeSettings.With(new NodeSettings(), NodeSettings.MaintenanceKey, ["on"]).Settings!);
+        Fly();
+        Legs();
+
+        _legs.WillStartItself("PIL9", "leg1").ShouldBeFalse();
+    }
+
+    [Fact]
     public void APendingOverlapAnswerKeepsTheNodeFromStartingTheLeg()
     {
         Fly(overlaps: [new OverlapRow { Other = "PIL2", Pick = Verbs.OverlapPickFold, Why = "same goal", Answer = OverlapAnswer.Pending, At = At }]);

@@ -700,7 +700,8 @@ public sealed partial class LegCommander
         var max = ReviewNotesLegsInARow(flight).ToString(CultureInfo.InvariantCulture);
         var card = state.RaiseCard(CardBin.Ring, ReviewNotesCapKind, Verbs.FlightTarget(flight.Code), $"{flight.Code}: notes again after {max} review-notes legs in a row",
             $"PR #{flight.PullRequest}. Its re-reviews raised new notes after each of {max} review-notes legs in a row (no clean pass between), so the node plans no more. Notes: {string.Join("; ", notes)}. "
-                + $"Plan one more by hand (pilot leg plan {flight.Code} ...), or clear the hold to land it with the notes not done (pilot flight clear {flight.Code} <why>).",
+                // A press is named by its MCP tool or its button, never as a shell command: the watchtower copies the shape it reads (#1691).
+                + $"Plan one more by hand (mcp__pilot__leg_plan {flight.Code} ...), or press \"Land it without the notes\" to land it with the notes not done.",
             link: flight.PullRequestUrl,
             summary: $"{flight.Code} passed review with notes again after {max} review-notes legs in a row; the node plans no more. Plan one by hand, or clear the hold and land it.",
             cause: $"{flight.Review?.ReviewedHead}:{string.Join('\n', notes)}");

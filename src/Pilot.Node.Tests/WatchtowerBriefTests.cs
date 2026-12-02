@@ -18,10 +18,33 @@ public class WatchtowerBriefTests
         {
             brief.ShouldContain($"mcp__pilot__{tool}");
         }
-        // No press verb is written as a shell pilot command (#1691: a shell's quoting of the path missed a permission rule).
-        System.Text.RegularExpressions.Regex.Matches(brief, @"\bpilot(?:\.exe)? (answer|dismiss|say|tell|ring|flag|handled|leg (?:plan|start|go-around|extend)|flight (?:merge|clear|fold|connect|allow-round|note-end|planned|review|create|plan))\b")
-            .Select(m => m.Value).ShouldBeEmpty();
         brief.ShouldContain("Shell `pilot` is for reading only");
+    }
+
+    /// <summary>The commands the brief may write as shell `pilot`: the reading ones, which press nothing. Every other MCP tool is a press.</summary>
+    private static readonly HashSet<string> Reading = ["status", "cards", "sessions", "summary", "repos", "nodes", "orders", "ideas", "run"];
+
+    /// <summary>Each press, as the shell would spell it (<c>flight_merge</c> is <c>pilot flight merge</c>), from the MCP server's own tool list.</summary>
+    internal static IReadOnlyList<string> ShellPresses()
+        => Pilot.Commands.McpServer.Tools(Pilot.Commands.PilotCommand.Build(Path.GetTempPath(), TextWriter.Null, TextWriter.Null)).Keys
+            .Where(t => !Reading.Contains(t)).Select(t => t.Replace('_', ' ')).ToList();
+
+    /// <summary>The shell presses a text writes (<c>pilot answer …</c>, <c>pilot.exe leg go-around …</c>, <c>{pilot} flight ci-budget …</c>).</summary>
+    internal static IReadOnlyList<string> ShellPressesIn(string text)
+    {
+        var verbs = string.Join('|', ShellPresses().OrderByDescending(v => v.Length).Select(System.Text.RegularExpressions.Regex.Escape));
+        return System.Text.RegularExpressions.Regex.Matches(text, $@"\bpilot(?:\.exe)?`? (?:{verbs})(?![\w-])").Select(m => m.Value).ToList();
+    }
+
+    [Fact]
+    public void NoPressIsWrittenAsAShellCommand()
+    {
+        // #1691: a shell's quoting of the path missed a permission rule, so every press, the autopilot paragraph's too, is an MCP tool.
+        ShellPresses().ShouldContain("answer");
+        ShellPresses().ShouldContain("flight ci-budget");
+        ShellPressesIn("run `pilot leg go-around --leg A/b x` now").ShouldNotBeEmpty();
+        var text = Briefs.WatchtowerRules("wt", "pilot", autopilot: true) + Briefs.Watchtower("wt", [], [], [], "pilot", machine: "DU1");
+        ShellPressesIn(text).ShouldBeEmpty();
     }
 
     [Fact]

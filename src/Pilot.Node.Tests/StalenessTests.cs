@@ -203,7 +203,7 @@ public class StalenessTests
         item.Cause.ShouldContain("SE1");
         item.WaitsOn.ShouldContain("PIL735 on SE1");
         item.AgeText.ShouldBe("1 h");
-        item.Action.ShouldContain("pilot flight disconnect DIR178 PIL735");
+        item.Action.ShouldContain("mcp__pilot__flight_disconnect DIR178 PIL735");
     }
 
     [Fact]
@@ -507,7 +507,7 @@ public class StalenessTests
         {
             var item = Read(flights).Stale.ShouldHaveSingleItem();
             item.WaitsOn.ShouldContain("never released");
-            item.Action.ShouldContain("pilot flight disconnect DIR178 PIL9");
+            item.Action.ShouldContain("mcp__pilot__flight_disconnect DIR178 PIL9");
         }
     }
 
@@ -552,8 +552,10 @@ public class StalenessTests
         item.WaitsOn.ShouldContain("PIL8 has no row on this node");
         item.WaitsOn.ShouldNotContain("left the node");
         item.Action.ShouldContain("one disconnect per connection");
-        item.Action.ShouldContain("pilot flight disconnect DIR178 PIL9");
-        item.Action.ShouldContain("pilot flight disconnect DIR178 PIL8");
+        item.Action.ShouldContain("mcp__pilot__flight_disconnect DIR178 PIL9");
+        item.Action.ShouldContain("mcp__pilot__flight_disconnect DIR178 PIL8");
+        // A press is its MCP tool, never a shell command the watchtower would copy (#1691).
+        WatchtowerBriefTests.ShellPressesIn(item.Action).ShouldBeEmpty();
     }
 
     [Fact]

@@ -862,7 +862,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         else if (choice is { AsksFor: not null })
         {
-            return state.Complete(command, $"{choice.Label} needs words ({choice.AsksFor}): pilot answer {card.Id} {choice.Label} --words <text>; the card stays open");
+            return state.Complete(command, $"{choice.Label} needs words ({choice.AsksFor}): mcp__pilot__answer {card.Id} {choice.Label} with its words; the card stays open");
         }
         if (choice is null)
         {

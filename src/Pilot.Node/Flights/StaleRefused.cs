@@ -17,16 +17,12 @@ public sealed class StaleRefused(NodeState state)
     /// <summary>Whether the stray process of this card's subject is gone, as the stray sweep last read the machine.</summary>
     public Func<string, bool> StrayGone { get; init; } = _ => false;
 
-    /// <summary>Whether a card is a press that was refused (its title says so), whatever its kind.</summary>
-    public static bool IsRefusedPress(CardRow card) =>
-        card.Title.StartsWith(Watchtower.RefusedPrefix, StringComparison.Ordinal) || card.Title == Watchtower.RefusedTitle;
-
     /// <summary>One look; returns how many cards it closed.</summary>
     public async Task<int> CloseAsync(CancellationToken cancellationToken)
     {
         var closed = 0;
         var prs = new Dictionary<PrRef, string?>();
-        foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == Watchtower.RefusedKind || IsRefusedPress(c)).ToList())
+        foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == Watchtower.RefusedKind || Watchtower.IsRefusedPress(c)).ToList())
         {
             if (card.Kind == Watchtower.RefusedKind && await EffectThereAsync(card, cancellationToken) is { } seen)
             {
