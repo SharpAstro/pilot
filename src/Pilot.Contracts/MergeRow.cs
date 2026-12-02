@@ -45,6 +45,12 @@ public sealed record MergeRow
     /// <summary>When it last changed state.</summary>
     public DateTimeOffset? ChangedAt { get; init; }
 
+    /// <summary>When the entry's PR last joined GitHub's merge queue, while it is in it; null otherwise (#867). Optional on the wire.</summary>
+    public DateTimeOffset? InQueueSince { get; init; }
+
+    /// <summary>The check timeout of that queue in minutes, as the base's rules say it, while the PR is in it; null when unknown (#867).</summary>
+    public int? QueueTimeoutMinutes { get; init; }
+
     /// <summary>Whether it still stands in its repo's queue (waiting, updating, checks or merging).</summary>
     [JsonIgnore]
     public bool Open => State is MergeEntryState.Waiting or MergeEntryState.Updating or MergeEntryState.Checks or MergeEntryState.Batched or MergeEntryState.Merging;
