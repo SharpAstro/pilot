@@ -105,7 +105,7 @@ public sealed class CardLegLinkTests
     }
 
     [Theory]
-    [InlineData("pr-checks-failed", "The PR of PIL355 fails its checks. The node could not send the last leg back; redo it from the flight page or with pilot leg go-around, or fix them by hand, then dismiss this.", "this.")]
+    [InlineData("pr-checks-failed", "The PR of PIL355 fails its checks. The node could not send the last leg back; redo it from the flight page or with mcp__pilot__leg_go-around, or fix them by hand, then dismiss this.", "this.")]
     [InlineData("merge-failed", "The merge of PIL355 did not go through because the PR's checks failed. Choose: a fresh worker can fix the last leg (PIL355/parser), the checks can be run again, or the merge can be tried once more as the PR stands.", "stands.")]
     [InlineData("leg-stopped", "The worker of PIL355/parser hit the usage limit. It resumes when the window resets; nothing to do, and the leg keeps its place in the queue until then.", "then.")]
     public void ALongSummaryIsShownWholeAtThePanelsWidth(string kind, string summary, string lastWord)

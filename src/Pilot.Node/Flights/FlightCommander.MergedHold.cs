@@ -104,6 +104,8 @@ public sealed partial class FlightCommander
         $"{held} has been held {(int)age.TotalHours} h {age.Minutes:00} m on {on}, whose {what}. GitHub says {on} is done, yet the hold stayed after the sweep. Lift it with: {DisconnectCommand}{held} {on}";
 
     private const string DisconnectCommand = "mcp__pilot__flight_disconnect ";
+    /// <summary>The wording the previous release stored on a merged-hold card; still read back so such a card closes by itself.</summary>
+    private const string LegacyDisconnectCommand = "pilot flight disconnect ";
 
     /// <summary>
     /// The card's hold lines: those that end with a disconnect command. Any other line a card's detail comes to carry (an owner hold's note)
@@ -115,8 +117,15 @@ public sealed partial class FlightCommander
     /// <summary>The waited-for flight of a hold line: the last word of the disconnect command it ends with; null for any other line.</summary>
     private static string? OnOf(string line)
     {
-        var at = line.LastIndexOf(DisconnectCommand, StringComparison.OrdinalIgnoreCase);
-        return at >= 0 && line[(at + DisconnectCommand.Length)..].Split(' ', StringSplitOptions.RemoveEmptyEntries) is [_, var on] ? on : null;
+        foreach (var command in (ReadOnlySpan<string>)[DisconnectCommand, LegacyDisconnectCommand])
+        {
+            var at = line.LastIndexOf(command, StringComparison.OrdinalIgnoreCase);
+            if (at >= 0 && line[(at + command.Length)..].Split(' ', StringSplitOptions.RemoveEmptyEntries) is [_, var on])
+            {
+                return on;
+            }
+        }
+        return null;
     }
 
     private CardRow? OpenHoldCard(string held) =>
@@ -145,5 +154,6 @@ public sealed partial class FlightCommander
         && HoldLines(card).Any(l => LineIsFor(l, held, on));
 
     private static bool LineIsFor(string line, string held, string on) =>
-        line.EndsWith($"{DisconnectCommand}{held} {on}", StringComparison.OrdinalIgnoreCase);
+        line.EndsWith($"{DisconnectCommand}{held} {on}", StringComparison.OrdinalIgnoreCase)
+        || line.EndsWith($"{LegacyDisconnectCommand}{held} {on}", StringComparison.OrdinalIgnoreCase);
 }

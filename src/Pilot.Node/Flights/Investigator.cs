@@ -797,7 +797,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         var today = Day(time.GetUtcNow());
         state.RaiseCard(CardBin.Ring, BoundKind, Verbs.NodeTarget, $"The investigator bound of {bound} runs a day is reached",
             $"No investigator was started for {trigger} on {key} ({target}): the node started {bound} today. The button allows twice as many for the rest of today only; the allowance lapses at midnight. "
-            + $"'pilot settings set {NodeSettings.AutopilotInvestigationsKey} <n>' raises the bound for good. Or look at it yourself.",
+            + $"mcp__pilot__settings ({NodeSettings.AutopilotInvestigationsKey} <n>) raises the bound for good. Or look at it yourself.",
             [new CardChoice { Label = "Allow twice as many today", Verb = Verbs.AllowInvestigations, Target = Verbs.NodeTarget, Args = [Math.Max(1, bound).ToString(CultureInfo.InvariantCulture), $"{today:yyyy-MM-dd}"] }],
             cause: $"{BoundKind} {today:yyyy-MM-dd}");
     }
