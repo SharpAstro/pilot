@@ -250,12 +250,9 @@ public sealed class RowFocusHoverTests
         rig.Frame();
         rig.FillOf(boundsB).ShouldBe(p.RowHoverBg, $"{key}: another row under the pointer");
         rig.FillOf(boundsA).ShouldBe(wantFocus, $"{key}: the selected row with the pointer elsewhere");
-        rig.Save(key + "-hovered");
+        rig.Save(key + "-hovered-selection-elsewhere");
 
-        if (!failed)
-        {
-            PageTextOverlapTests.Failures(key, rig.Faults(), TextOverlapAllowList.Covers).ShouldBeEmpty();
-        }
+        PageTextOverlapTests.Failures(key, rig.Faults(), TextOverlapAllowList.Covers).ShouldBeEmpty();
     }
 
     [Theory]
