@@ -17,7 +17,7 @@ public sealed class RowFocusHoverTests
 {
     private static readonly RGBAColor32 Red = new(0xe8, 0x1e, 0x2a, 0xff);
     private static readonly string OutFolder = Path.Combine(AppContext.BaseDirectory, "text-overlap", "row-focus-hover");
-    private static readonly string[] Pages = ["sessions", "flights table", "flights canvas", "jobs", "fleet", "repos", "pull requests"];
+    private static readonly string[] Pages = ["sessions", "flights table", "flights grid", "jobs", "fleet", "repos", "pull requests"];
     private static readonly string[] Palettes = ["standard", "red", "night"];
     private static readonly int[] Widths = [1280, 900];
 
@@ -40,7 +40,7 @@ public sealed class RowFocusHoverTests
     public static TheoryData<string, string> FailedCases()
     {
         var data = new TheoryData<string, string>();
-        foreach (var page in new[] { "flights table", "flights canvas" })
+        foreach (var page in new[] { "flights table", "flights grid" })
         {
             foreach (var palette in Palettes)
             {
@@ -62,6 +62,7 @@ public sealed class RowFocusHoverTests
         private readonly IDisposable _scope;
         private readonly RgbaImageRenderer _renderer;
         private readonly PageData _data;
+        private FlightsScreen _flights;
         private readonly string _page;
         private readonly int _width, _height;
 
@@ -73,6 +74,7 @@ public sealed class RowFocusHoverTests
             _scope = Palette.StandardForCapture(palette == "red" ? Red : null);
             _renderer = new RgbaImageRenderer((uint)width, 800u);
             _data = PageData.For("long");
+            _flights = _data.Flights;
             if (withFailed)
             {
                 var at = PageData.Now;
@@ -84,7 +86,7 @@ public sealed class RowFocusHoverTests
                 };
                 var line = FlightLine.Build([failed], [], at, []).Single();
                 line.MoveMark.ShouldNotBeNull();
-                _data = _data with { Flights = _data.Flights with { Lines = [line, .. _data.Flights.Lines] } };
+                _flights = _data.Flights with { Lines = [line, .. _data.Flights.Lines] };
             }
             Chrome = new PilotChrome<RgbaImage>(_renderer, new SessionsView<RgbaImage>(_renderer)) { FontPath = SessionsCapture.FontPath };
             Chrome.Play.ShowEverything();
@@ -94,15 +96,15 @@ public sealed class RowFocusHoverTests
             Chrome.Show(page switch
             {
                 "sessions" => PilotPage.Sessions,
-                "flights table" or "flights canvas" => PilotPage.Flights,
+                "flights table" or "flights grid" => PilotPage.Flights,
                 "jobs" => PilotPage.Jobs,
                 "fleet" => PilotPage.Fleet,
                 "repos" => PilotPage.Repos,
                 _ => PilotPage.PullRequests,
             });
-            if (page == "flights canvas")
+            if (page == "flights grid")
             {
-                Chrome.Flights.Mode = FlightsViewMode.Canvas;
+                Chrome.Flights.Mode = FlightsViewMode.Grid;
             }
             else if (page == "flights table")
             {
@@ -116,7 +118,7 @@ public sealed class RowFocusHoverTests
         public PixelWidgetBase<RgbaImage> Widget => _page switch
         {
             "sessions" => Chrome.Sessions,
-            "flights table" or "flights canvas" => Chrome.Flights,
+            "flights table" or "flights grid" => Chrome.Flights,
             "jobs" => Chrome.Jobs,
             "fleet" => Chrome.Fleet,
             "repos" => Chrome.Repos,
@@ -124,7 +126,7 @@ public sealed class RowFocusHoverTests
         };
 
         public void Frame() =>
-            Chrome.Render(_data.Sessions, _data.Flights, _data.Cards, _data.Jobs, _data.Fleet, _data.Repos, _data.PullRequests, new RectF32(0, 0, _width, _height), _data.Machines, null, _data.Spend);
+            Chrome.Render(_data.Sessions, _flights, _data.Cards, _data.Jobs, _data.Fleet, _data.Repos, _data.PullRequests, new RectF32(0, 0, _width, _height), _data.Machines, null, _data.Spend);
 
         public Rect<float> PageRect
         {
@@ -143,7 +145,7 @@ public sealed class RowFocusHoverTests
             return _page switch
             {
                 "sessions" => Chrome.Sessions.Tree(_data.Sessions),
-                "flights table" or "flights canvas" => Chrome.Flights.Tree(_data.Flights),
+                "flights table" or "flights grid" => Chrome.Flights.Tree(_flights),
                 "jobs" => Chrome.Jobs.Tree(_data.Jobs),
                 "fleet" => Chrome.Fleet.Tree(_data.Fleet),
                 "repos" => Chrome.Repos.Tree(_data.Repos),
