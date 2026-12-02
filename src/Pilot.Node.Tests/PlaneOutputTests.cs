@@ -399,7 +399,36 @@ public sealed class PlaneOutputTests : JobTestsBase
     // pilot #1576: a build killed at ExitWait's deadline said nothing of where it stopped (restore, an MSBuild node, the compiler, a
     // hang). Each line is kept with the second it came at, and a timeout carries the last of them, so the next one names the slow step
     // before any bound is looked at.
-    private static async Task<(int Code, string Output)> Dotnet(string cwd, bool planeOutput, params string[] args)
+    private static Task<(int Code, string Output)> Dotnet(string cwd, bool planeOutput, params string[] args) => DotnetWithin(null, cwd, planeOutput, args);
+
+    // The class's first real build pays for the compiler's first start on the runner (#1576): five times on 2026-12-01 a cold csc.exe took
+    // 17 s and more of a one-file library on Windows CI, where 1 to 2 s is usual, and the very next build of the class took 8 to 10 s. One build of
+    // a lib in its own folder takes that start before any test's build, with a bound of its own; every build a test asserts on keeps the 20 s.
+    private static readonly TimeSpan WarmUpWait = TimeSpan.FromSeconds(60); // budget: a cold compiler start on a loaded CI runner took 17 s and more (#1576)
+    private static readonly SemaphoreSlim WarmGate = new(1, 1);
+    private static bool _warm;
+
+    private async Task WarmCompilerAsync()
+    {
+        await WarmGate.WaitAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            if (_warm)
+            {
+                return;
+            }
+            var (_, lib, _) = LibAndPlanes("warm-up", "w1");
+            var built = await DotnetWithin(WarmUpWait, lib, planeOutput: false, "build", "-c", "Release", "-nologo", "-v:n");
+            built.Code.ShouldBe(0, built.Output);
+            _warm = true;
+        }
+        finally
+        {
+            WarmGate.Release();
+        }
+    }
+
+    private static async Task<(int Code, string Output)> DotnetWithin(TimeSpan? max, string cwd, bool planeOutput, params string[] args)
     {
         var start = new ProcessStartInfo("dotnet") { WorkingDirectory = cwd, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (var arg in args)
@@ -424,7 +453,7 @@ public sealed class PlaneOutputTests : JobTestsBase
         var error = LinesOf(process.StandardError, stderr, timed, clock);
         try
         {
-            await ExitWait.ForAsync(process, command, TestContext.Current.CancellationToken);
+            await ExitWait.ForAsync(process, command, TestContext.Current.CancellationToken, max);
         }
         catch (TimeoutException timeout)
         {
@@ -468,6 +497,7 @@ public sealed class PlaneOutputTests : JobTestsBase
     public async Task ABuildWithThePlaneVariablesPutsEveryProjectUnderThePlaneAndARunNoBuildFindsIt()
     {
         RealLauncher();
+        await WarmCompilerAsync();
         var (org, lib, planes) = LibAndPlanes("slow-one", "p1");
         var plane = planes[0];
         var artifacts = Path.Combine(plane, "artifacts");
@@ -510,6 +540,7 @@ public sealed class PlaneOutputTests : JobTestsBase
     public async Task TwoPlanesBuildingASiblingAtOnceWriteLibsOutputUnderEachPlaneAndNotTheClone()
     {
         RealLauncher();
+        await WarmCompilerAsync();
         var (org, lib, planes) = LibAndPlanes("slow-two", "p1", "p2");
 
         var results = await Task.WhenAll(planes.Select(plane => Dotnet(plane, planeOutput: true, "build", "-c", "Release", "-nologo", "-v:n")));
