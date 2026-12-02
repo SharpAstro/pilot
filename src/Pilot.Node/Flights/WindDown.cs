@@ -4,7 +4,7 @@ using Pilot.Node.Sessions;
 namespace Pilot.Node.Flights;
 
 /// <summary>
-/// Whether a session has outlived its purpose: its flight landed, or the node stopped it for a land or merge. The node's resumes,
+/// Whether a session has outlived its purpose: its flight landed, or the node stopped it for a land, a merge or a ground. The node's resumes,
 /// nudges and compactions skip such a session, and the sweep rings for one still running. The messenger checks a held say again
 /// when the limit ends and refuses the node's own resume of a wound-down session.
 /// </summary>
@@ -24,8 +24,15 @@ public static class WindDown
         {
             return entry.EndReason;
         }
-        return null;
+        return Grounded(entry) ? SessionEndReasons.Grounded : null;
     }
+
+    /// <summary>
+    /// Whether the node ended the session for a ground (#962): its ledger's end reason, which the end-session puts after who ended it, carries
+    /// <see cref="SessionEndReasons.Grounded"/>. Such a session is never resumed: the release starts its role afresh.
+    /// </summary>
+    public static bool Grounded(SessionLedgerEntry? entry) =>
+        entry is { EndReason: { } reason } && reason.Contains(SessionEndReasons.Grounded, StringComparison.Ordinal);
 
     /// <summary>Whether the session known by <paramref name="id"/> (a row id) is wound down; false for one no row knows.</summary>
     public static bool Is(NodeState state, SessionLedger? ledger, string id) =>

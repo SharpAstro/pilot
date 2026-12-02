@@ -9,12 +9,17 @@ namespace Pilot.Node.Flights;
 /// </summary>
 internal static class LabelHold
 {
+    /// <summary>How long a held flight's live sessions have to finish the edit they are on and commit it before the node ends them (#962).</summary>
+    public static readonly TimeSpan Grace = TimeSpan.FromMinutes(10);
+
     /// <summary>
-    /// The honest words on what a hold does to a session already running: a worker's reports go through, a reviewer's or planner's do not
-    /// (<see cref="LegCommander.TakenOnHold"/>), so its work is run again after the release.
+    /// The honest words on what a hold does to a session already running (#962): told at once, ended once <see cref="Grace"/> is over
+    /// (<see cref="LegWatch.GroundGrace"/>), and its role started afresh on the release. A worker's reports still go through meanwhile, a
+    /// reviewer's or planner's do not (<see cref="LegCommander.TakenOnHold"/>).
     /// </summary>
-    public const string RunningNote = "A worker already running finishes its turn (its finish is let through), but nothing follows it. "
-        + "A reviewer or planner already running is refused its report: its review or plan is run again after the release, and its tokens are spent twice.";
+    public static readonly string RunningNote = $"Its live sessions are told at once and given {Grace.TotalMinutes:0} minutes to finish the edit they are on and commit it; then the node ends them "
+        + "(a worker's finish is let through meanwhile, a reviewer's or planner's report is refused). On the release the node starts afresh what it ended: the leg's worker, "
+        + "from its commits, and a validator, planner or reviewer that was ended.";
 
     /// <summary>Who a hold comment names, from its head (<c>pilot: on hold by seb from SE1</c>); null when it names nobody.</summary>
     public static string? CommentBy(string head)
