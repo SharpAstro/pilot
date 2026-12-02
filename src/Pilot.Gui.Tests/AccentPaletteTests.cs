@@ -46,6 +46,45 @@ public sealed class AccentPaletteTests
         }
     }
 
+    private static double Lum(RGBAColor32 c) => Contrast.Luminance(c);
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    public void TheSelectedHoverFillsReadAndAreLighterForEveryAccent(string name)
+    {
+        var p = Palette.StandardFor(Accent(name));
+        AssertSelectedHover(p);
+    }
+
+    [Fact]
+    public void TheSelectedHoverFillsReadAndAreLighterInBuiltIn() => AssertSelectedHover(Palette.BuiltIn);
+
+    private static void AssertSelectedHover(Palette p)
+    {
+        Contrast.Ratio(p.RowFocusHoverBg, p.Bright).ShouldBeGreaterThanOrEqualTo(4.5, "Bright on RowFocusHoverBg");
+        Contrast.Ratio(p.RowFocusHoverBg, p.Body).ShouldBeGreaterThanOrEqualTo(4.5, "Body on RowFocusHoverBg");
+        Contrast.Ratio(p.FailedFocusHoverBg, p.FailedText).ShouldBeGreaterThanOrEqualTo(4.5, "FailedText on FailedFocusHoverBg");
+        Contrast.Ratio(p.FailedFocusHoverBg, p.Body).ShouldBeGreaterThanOrEqualTo(4.5, "Body on FailedFocusHoverBg");
+        Lum(p.RowFocusHoverBg).ShouldBeGreaterThan(Lum(p.RowFocusBg));
+        Lum(p.RowFocusHoverBg).ShouldBeGreaterThan(Lum(p.RowHoverBg));
+        Lum(p.FailedFocusHoverBg).ShouldBeGreaterThan(Lum(p.FailedFocusBg));
+    }
+
+    // Night is red only: no red reads Bright at 4.5:1 (Bright is 3.5:1 even on black), so Night proves order and channels, not 4.5:1.
+    [Fact]
+    public void NightsSelectedHoverFillsAreLighterAndRedOnly()
+    {
+        var n = Palette.Night;
+        Lum(n.RowFocusHoverBg).ShouldBeGreaterThan(Lum(n.RowFocusBg));
+        Lum(n.RowFocusHoverBg).ShouldBeGreaterThan(Lum(n.RowHoverBg));
+        Lum(n.FailedFocusHoverBg).ShouldBeGreaterThan(Lum(n.FailedFocusBg));
+        foreach (var c in new[] { n.RowFocusHoverBg, n.FailedFocusHoverBg })
+        {
+            c.G.ShouldBe((byte)0);
+            c.B.ShouldBe((byte)0);
+        }
+    }
+
     [Fact]
     public void NavyDoesNotReachItsRolesSoTheBlueStays()
     {
