@@ -38,6 +38,21 @@ public sealed record PullRequest(int Number, string State, string Head, string U
 /// <param name="CompletedAt">When it completed; null while it runs.</param>
 public sealed record WorkflowRun(long Id, string Name, string Status, string? Conclusion, string Url, string Event, DateTimeOffset? CompletedAt);
 
+/// <summary>A merge-group workflow run not completed (#867): its id, the queue branch it runs on, its status and when it was made.</summary>
+public sealed record MergeGroupRun(long Id, string Branch, string Status, DateTimeOffset CreatedAt)
+{
+    /// <summary>The branch every merge group of GitHub's merge queue is made on, <c>gh-readonly-queue/&lt;base&gt;/pr-&lt;n&gt;-&lt;sha&gt;</c>.</summary>
+    public const string BranchPrefix = "gh-readonly-queue/";
+
+    /// <summary>The runs of one <c>id, branch, status, created_at</c> line each (tab-separated, as gh's <c>@tsv</c> prints them); a line that does not read is left out.</summary>
+    public static MergeGroupRun[] Parse(string output) =>
+        [.. output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(line => line.Split('\t')).Where(f => f.Length == 4)
+            .Select(f => long.TryParse(f[0], System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0
+                && DateTimeOffset.TryParse(f[3], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var created)
+                ? new MergeGroupRun(id, f[1], f[2], created) : null)
+            .OfType<MergeGroupRun>()];
+}
+
 /// <summary>
 /// A GitHub Actions run on a PR's branch with the runner time it used (PIL795): <paramref name="RunnerMinutes"/> is the sum of its
 /// jobs' durations over every attempt, a job still running counted up to the time asked.
@@ -411,6 +426,15 @@ public interface IGitHub
     /// Null when gh could not say. A no-model review run's rerun schedule is read from it, never held in memory.
     /// </summary>
     Task<RunState?> RunStateAsync(string repoPath, long runId, CancellationToken cancellationToken) => Task.FromResult<RunState?>(null);
+
+    /// <summary>The repo's merge-group workflow runs not completed (queued, waiting or in progress), newest first; null when gh could not say (#867).</summary>
+    Task<MergeGroupRun[]?> OpenQueueRunsAsync(string repoPath, CancellationToken cancellationToken) => Task.FromResult<MergeGroupRun[]?>(null);
+
+    /// <summary>The repo's merge-queue branches now (<see cref="MergeGroupRun.BranchPrefix"/>…, without <c>refs/heads/</c>); null when gh could not say.</summary>
+    Task<string[]?> QueueBranchesAsync(string repoPath, CancellationToken cancellationToken) => Task.FromResult<string[]?>(null);
+
+    /// <summary>Cancels workflow run <paramref name="runId"/>; a <see cref="FlightException"/> with GitHub's words when it refuses.</summary>
+    Task CancelRunAsync(string repoPath, long runId, CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <summary>
     /// Runs the failed jobs of workflow run <paramref name="runId"/> again (<c>gh run rerun --failed</c>). The default does nothing, as a gh

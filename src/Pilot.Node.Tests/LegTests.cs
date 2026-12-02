@@ -1064,6 +1064,32 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>The run ids that were asked to run again, in order.</summary>
     public ConcurrentQueue<long> RunReruns { get; } = [];
 
+    /// <summary>The merge-group runs not completed, as the actions runs read says them (#867); null makes the read fail.</summary>
+    public List<MergeGroupRun>? QueueRuns { get; set; } = [];
+
+    /// <summary>The merge-queue branches that exist; null makes the read fail.</summary>
+    public List<string>? QueueBranches { get; set; } = [];
+
+    /// <summary>The run ids cancelled, in order; a run in <see cref="CancelRefused"/> is refused with its words instead.</summary>
+    public ConcurrentQueue<long> CancelledRuns { get; } = [];
+
+    public Dictionary<long, string> CancelRefused { get; } = [];
+
+    public Task<MergeGroupRun[]?> OpenQueueRunsAsync(string repoPath, CancellationToken cancellationToken) =>
+        Task.FromResult(QueueRuns is null ? null : QueueRuns.Where(r => !CancelledRuns.Contains(r.Id)).ToArray());
+
+    public Task<string[]?> QueueBranchesAsync(string repoPath, CancellationToken cancellationToken) => Task.FromResult(QueueBranches?.ToArray());
+
+    public Task CancelRunAsync(string repoPath, long runId, CancellationToken cancellationToken)
+    {
+        if (CancelRefused.TryGetValue(runId, out var refused))
+        {
+            throw new FlightException($"GitHub would not cancel run {runId}: {refused}");
+        }
+        CancelledRuns.Enqueue(runId);
+        return Task.CompletedTask;
+    }
+
     public Task RerunRunAsync(string repoPath, long runId, CancellationToken cancellationToken)
     {
         RunReruns.Enqueue(runId);
