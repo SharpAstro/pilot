@@ -391,8 +391,9 @@ internal sealed record Palette(
         HeaderBg: new(0x14, 0x00, 0x00, 0xff),
         RowAltBg: new(0x0c, 0x00, 0x00, 0xff),
         RowHoverBg: new(0x26, 0x00, 0x00, 0xff),
-        RowFocusBg: new(0x3a, 0x00, 0x00, 0xff),
-        // Above RowFocusBg, red only. No red reads Bright at 4.5:1 in Night (Bright is 3.5:1 even on black), so this keeps the ratio close to RowFocusBg's: Bright 2.9:1 there, 2.8:1 here.
+        // 0x37 rather than 0x3a so a card id in pure red reaches AA (4.52:1) on a focused row (owner decision on PIL1484c40).
+        RowFocusBg: new(0x37, 0x00, 0x00, 0xff),
+        // Above RowFocusBg, red only. No red reads Bright at 4.5:1 in Night (Bright is 3.5:1 even on black), so this keeps the ratio close to RowFocusBg's: Bright 3.0:1 there, 2.8:1 here.
         RowFocusHoverBg: new(0x44, 0x00, 0x00, 0xff),
         Bright: NightBright,
         Body: new(0xa0, 0x00, 0x00, 0xff),
