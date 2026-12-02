@@ -37,7 +37,8 @@ public sealed partial class GhBudget(TimeProvider time)
     /// What GitHub last said: points left of the limit, when they come back, when it was read; and a refusal's end, with whether it was the
     /// secondary limit (a short pause that leaves the hourly points alone, so a read of points left neither ends nor lengthens it).
     /// </summary>
-    public sealed record Snapshot(int? Remaining, int? Limit, DateTimeOffset? ResetAt, DateTimeOffset? ReadAt, DateTimeOffset? RefusedUntil, bool Secondary = false);
+    /// <param name="FreedAt">When GitHub last said points were left after a refusal or a read of none, lifting the hold (#1550); null before any.</param>
+    public sealed record Snapshot(int? Remaining, int? Limit, DateTimeOffset? ResetAt, DateTimeOffset? ReadAt, DateTimeOffset? RefusedUntil, bool Secondary = false, DateTimeOffset? FreedAt = null);
 
     private Snapshot _now = new(null, null, null, null, null);
 
@@ -48,17 +49,23 @@ public sealed partial class GhBudget(TimeProvider time)
     public void Observe(int remaining, int? limit, DateTimeOffset? resetAt)
     {
         var at = time.GetUtcNow();
-        Swap(s => s with
+        Swap(s =>
         {
-            Remaining = remaining,
-            Limit = limit ?? s.Limit,
-            ResetAt = resetAt ?? s.ResetAt,
-            ReadAt = at,
-            // A secondary hold is a pause of its own: points left say nothing of it. Of the hourly points, none left is a refusal to come and
-            // some left ends one GitHub has lifted.
-            RefusedUntil = s.Secondary && s.RefusedUntil is { } pause && pause > at ? pause
-                : remaining <= 0 ? resetAt ?? s.RefusedUntil ?? at + UnknownReset : null,
-            Secondary = s.Secondary && s.RefusedUntil is { } still && still > at,
+            var next = s with
+            {
+                Remaining = remaining,
+                Limit = limit ?? s.Limit,
+                ResetAt = resetAt ?? s.ResetAt,
+                ReadAt = at,
+                // A secondary hold is a pause of its own: points left say nothing of it. Of the hourly points, none left is a refusal to come and
+                // some left ends one GitHub has lifted.
+                RefusedUntil = s.Secondary && s.RefusedUntil is { } pause && pause > at ? pause
+                    : remaining <= 0 ? resetAt ?? s.RefusedUntil ?? at + UnknownReset : null,
+                Secondary = s.Secondary && s.RefusedUntil is { } still && still > at,
+            };
+            // Points left after a refusal, or after a read of none, and no hold now: GitHub let the node back in (#1550).
+            var freed = remaining > 0 && next.RefusedUntil is null && (s.RefusedUntil is not null || s.Remaining is <= 0);
+            return freed ? next with { FreedAt = at } : next;
         });
     }
 
@@ -87,6 +94,12 @@ public sealed partial class GhBudget(TimeProvider time)
         var until = Current.RefusedUntil;
         return until is { } held && held > time.GetUtcNow() ? held : null;
     }
+
+    /// <summary>
+    /// Whether GitHub has let the node back in since <paramref name="since"/>: no hold now, and points read left after a refusal (#1550). A step a
+    /// refusal parked at a reset it captured then (the next hour's, when GraphQL's and core's windows differ) goes as soon as this is true.
+    /// </summary>
+    public bool FreedSince(DateTimeOffset since) => HeldUntil() is null && Current.FreedAt is { } freed && freed > since;
 
     /// <summary>Whether less than <see cref="LowShare"/> of the limit is left, by GitHub's last word within the hour.</summary>
     public bool Low => Factor > 1;

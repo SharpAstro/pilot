@@ -196,6 +196,29 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         }
     }
 
+    [Fact]
+    public async Task ABudgetGitHubFreesBeforeTheNamedResetRunsTheHeldFinishAtTheNextLook()
+    {
+        // TIA2581/review-notes-2 (2026-12-01): held until the next hour's reset, 11:05, while the node's hold ended at 10:01 with 4,685 points left.
+        var render = await RenderFlying();
+        Hold(5);
+        (await FinishAs(render.Worker!)).Ok.ShouldBeTrue();
+        _state.PutLeg(L("render") with { HeldFinish = L("render").HeldFinish! with { Until = _clock.GetUtcNow().AddMinutes(65) } });
+
+        // The hold ends by its time with nobody reading GitHub: the finish keeps to its time.
+        _clock.Advance(TimeSpan.FromMinutes(6));
+        _github.ArmedUnknown = false;
+        await LetTheWatchRunAsync();
+        L("render").State.ShouldBe(LegState.Flying);
+        _finishRuns.ShouldBe(0);
+
+        // GitHub says points are left: the next look runs it, an hour early.
+        _budget.Observe(4685, 5000, _clock.GetUtcNow().AddMinutes(59));
+        await LetTheWatchRunAsync();
+        L("render").State.ShouldBe(LegState.Done);
+        _finishRuns.ShouldBe(1);
+    }
+
     // A watch whose run delegate answers the finish as the test says first, then lets the commander answer.
     private LegWatch WatchAnswering(Func<CommandRequest, CommandResult?> first)
     {

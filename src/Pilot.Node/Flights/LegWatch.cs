@@ -480,7 +480,8 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
 
     /// <summary>
     /// A flying leg whose finish GitHub's pause refused (<see cref="LegRow.HeldFinish"/>): once its time has passed and GitHub's budget no longer
-    /// holds, the node runs that same finish itself, detached and under its own token, one at a time per leg (pilot #1414).
+    /// holds, the node runs that same finish itself, detached and under its own token, one at a time per leg (pilot #1414). Its time is the reset
+    /// the refusal named, which can be the next hour's: a budget GitHub frees before it ends the wait too (<see cref="GhBudget.FreedSince"/>, #1550).
     /// </summary>
     private void LookAtHeldFinishes(DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -493,7 +494,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         {
             _heldRuns.RemoveAll(t => t.IsCompleted);
         }
-        foreach (var leg in LegsInPlay().Where(l => l is { State: LegState.Flying, HeldFinish: { } held } && held.Until <= now))
+        foreach (var leg in LegsInPlay().Where(l => l is { State: LegState.Flying, HeldFinish: { } held } && (held.Until <= now || GhBudget.FreedSince(held.Since))))
         {
             if (!OnHold(leg.Flight) && _resuming.TryAdd(Subject(leg), 0))
             {

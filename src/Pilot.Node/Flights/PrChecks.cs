@@ -93,7 +93,18 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
     internal HashSet<string> AutoMergedKeys => _autoMerged;
     internal IReadOnlyCollection<string> RefusedCardKeys => _refusedCards.Keys;
 
-    private sealed record MergeTries(List<DateTimeOffset> At, DateTimeOffset NextTry);
+    /// <param name="RateLimited">The last refusal was GitHub's rate limit: a budget freed before <paramref name="NextTry"/> ends the wait (#1550).</param>
+    private sealed record MergeTries(List<DateTimeOffset> At, DateTimeOffset NextTry, bool RateLimited = false);
+
+    /// <summary>GitHub's budget: a merge the rate limit refused is asked again as soon as it is freed, not only at the reset the refusal named.</summary>
+    public GhBudget GhBudget { get; set; } = NodeTraffic.Shared.GhBudget;
+
+    /// <summary>
+    /// Whether a refused merge still waits: its backoff or reset has not come, and, for the rate limit, GitHub has not let the node back in
+    /// since the last try (#1550: the reset a refusal named can be the next hour's while the node's own hold ends in minutes).
+    /// </summary>
+    private bool StillWaiting(MergeTries tries) =>
+        time.GetUtcNow() < tries.NextTry && !(tries.RateLimited && tries.At is [.., var last] && GhBudget.FreedSince(last));
 
     /// <summary>
     /// The waits between the asks (the node's, and an armed merge's) while GitHub's refusal passes by itself (a 5xx, a busy
@@ -838,7 +849,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             {
                 // A passing refusal's backoff has not run out: the merge stays armed and is asked at the look after it.
                 var armedKey = $"armed {flight.Code} {head}";
-                if (_mergeTries.TryGetValue(armedKey, out var armedEarlier) && time.GetUtcNow() < armedEarlier.NextTry)
+                if (_mergeTries.TryGetValue(armedKey, out var armedEarlier) && StillWaiting(armedEarlier))
                 {
                     continue;
                 }
@@ -857,7 +868,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
                     tries.Add(time.GetUtcNow());
                     if (tries.Count < PassingTriesBeforeRing)
                     {
-                        _mergeTries[armedKey] = new MergeTries(tries, NextTry(refusal, result, tries.Count));
+                        _mergeTries[armedKey] = new MergeTries(tries, NextTry(refusal, result, tries.Count), refusal.Action == MergeAction.WaitForRateLimit);
                         continue;
                     }
                     _mergeTries.Remove(armedKey);
@@ -1691,7 +1702,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
             _mergeTries.Remove(key);
         }
         // A passing refusal's backoff has not run out: asked at the look after it.
-        if (_mergeTries.TryGetValue(key, out var earlier) && time.GetUtcNow() < earlier.NextTry || !_autoMerged.Add(key))
+        if (_mergeTries.TryGetValue(key, out var earlier) && StillWaiting(earlier) || !_autoMerged.Add(key))
         {
             return;
         }
@@ -1732,7 +1743,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
         if (retry)
         {
             // Passes by itself: the node asks again on its backoff, no card until the third try fails.
-            _mergeTries[key] = new MergeTries(asked, nextTry);
+            _mergeTries[key] = new MergeTries(asked, nextTry, refusal!.Action == MergeAction.WaitForRateLimit);
             _autoMerged.Remove(key);
             return;
         }
