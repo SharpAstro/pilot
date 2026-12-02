@@ -1,0 +1,54 @@
+using Pilot.Contracts;
+using Pilot.Node.Flights;
+
+namespace Pilot.Node;
+
+public static partial class NodeApp
+{
+    /// <summary>The repos: the catalog, the watches on them and on their PRs, the sync and the commander.</summary>
+    private static void AddRepos(WebApplicationBuilder builder, NodeOptions options, LogWriter logWriter)
+    {
+        builder.Services.AddSingleton<RepoCatalog>();
+        builder.Services.AddSingleton(services => new RepoWatch(
+            services.GetRequiredService<NodeState>(), services.GetRequiredService<RepoCatalog>(), services.GetRequiredService<Planes>(),
+            services.GetRequiredService<IGitHub>(), services.GetRequiredService<TimeProvider>()) { Machine = options.Machine, Error = logWriter });
+        builder.Services.AddHostedService(services => services.GetRequiredService<RepoWatch>());
+        builder.Services.AddSingleton(services =>
+        {
+            var models = services.GetRequiredService<RoleModels>();
+            return new PeerPullRequests(() => services.GetRequiredService<FlightCommander>().Fleet, services.GetRequiredService<TimeProvider>(), () => services.GetRequiredService<PageViews>().Count(ClientPages.PullRequests) > 0 ? PullRequestWatch.DefaultInterval : models.PrWatchIdle, services.GetRequiredService<PeerPresence>().IsAway) { Error = logWriter };
+        });
+        builder.Services.AddHostedService(services => services.GetRequiredService<PeerPullRequests>());
+        builder.Services.AddSingleton(services =>
+        {
+            var models = services.GetRequiredService<RoleModels>();
+            var watch = new PullRequestWatch(services.GetRequiredService<NodeState>(), services.GetRequiredService<RepoCatalog>(), services.GetRequiredService<IGitHub>(), services.GetRequiredService<TimeProvider>())
+            {
+                Budget = NodeTraffic.Shared.GhBudget, Views = services.GetRequiredService<PageViews>(),
+                Machine = options.Machine,
+                Fleet = services.GetRequiredService<FlightCommander>().Fleet,
+                Held = services.GetRequiredService<PeerPullRequests>(),
+                Idle = () => models.PrWatchIdle,
+            };
+            watch.Error = logWriter;
+            // A saved pr-watch-idle counts at once, also for a wait already running.
+            models.Applied += watch.PaceChanged;
+            return watch;
+        });
+        // The recheck listens to the watch's reads: it is built before the watch can make its first.
+        builder.Services.AddHostedService(services =>
+        {
+            services.GetRequiredService<PrRecheck>();
+            return services.GetRequiredService<PullRequestWatch>();
+        });
+        builder.Services.AddSingleton(services =>
+        {
+            var sync = ActivatorUtilities.CreateInstance<RepoSync>(services);
+            sync.Error = logWriter;
+            var jobs = services.GetRequiredService<JobRunner>();
+            sync.Seed = new BuildSeed(services.GetRequiredService<IGit>(), () => jobs.BuildCache, jobs.QueueSeed) { Error = logWriter };
+            return sync;
+        });
+        builder.Services.AddSingleton<RepoCommander>();
+    }
+}

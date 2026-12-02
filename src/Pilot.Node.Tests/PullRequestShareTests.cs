@@ -396,7 +396,8 @@ public sealed class PullRequestShareTests : IDisposable
         var sharing = sources.Where(f => File.ReadAllText(f).Contains("PrReadShare")).Select(Path.GetFileName).Order().ToArray();
         sharing.ShouldBe(["PrReadShare.cs", "PullRequestWatch.cs"]);
         var holding = sources.Where(f => File.ReadAllText(f).Contains("PeerPullRequests")).Select(Path.GetFileName).Order().ToArray();
-        holding.ShouldBe(["NodeApp.Services.cs", "PeerPullRequests.cs", "PullRequestWatch.cs"]);
+        // The composition's repos part (NodeApp.Repos.cs, split from NodeApp.Services.cs at its size limit) wires it.
+        holding.ShouldBe(["NodeApp.Repos.cs", "PeerPullRequests.cs", "PullRequestWatch.cs"]);
 
         var acting = Directory.EnumerateFiles(flights, "*.cs")
             .Where(f => Path.GetFileName(f) is { } n && (n.StartsWith("LegCommander", StringComparison.Ordinal) || n.StartsWith("FlightCommander", StringComparison.Ordinal) || n.StartsWith("LegTools", StringComparison.Ordinal) || n.StartsWith("LabelHold", StringComparison.Ordinal)))

@@ -50,6 +50,19 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     // Each repo's last whole GitHub read: when, and the PRs and ideas it gave, kept for the passes between (#1503).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, KeptHalf> _gitHubHalf = new(StringComparer.OrdinalIgnoreCase);
 
+    // Each repo's newest open-issue list, by its folder, and when it was read: what FollowUpSweep counts its follow-ups from (#1503).
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTimeOffset At, MilestoneIssue[] Issues)> _openIssues = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The repo's open issues, labels and creation times with them, as this watch last read them, and when; null for a repo it has not read
+    /// (not tracked, not on GitHub, or every read failed). FollowUpSweep takes its follow-ups from it rather than listing the same issues
+    /// twice more every half hour, the node's largest GitHub reader after the watch itself (#1503).
+    /// </summary>
+    public (DateTimeOffset At, MilestoneIssue[] Issues)? OpenIssuesOf(string repoPath) =>
+        _openIssues.TryGetValue(IssuesKey(repoPath), out var read) ? read : null;
+
+    private static string IssuesKey(string repoPath) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(repoPath));
+
     /// <summary>A repo's last whole GitHub read; <see cref="Served"/> counts the quiet passes that have served it since (one repo is read by one task a pass).</summary>
     private sealed record KeptHalf(DateTimeOffset At, PullRequestStatus[] Prs, IdeaRow[] Ideas)
     {
@@ -262,6 +275,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             state.PutMilestones(repo.Name, []);
             state.PutIssues(repo.Name, []);
             _gitHubHalf.TryRemove(repo.Path, out _);
+            _openIssues.TryRemove(IssuesKey(repo.Path), out _);
         }
         if (repo.GitHub is not null && onGitHub && !quiet)
         {
@@ -282,6 +296,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             if (openIssues is not null)
             {
                 state.PutIssues(repo.Name, IssueRows.OfIssues(repo.Name, openIssues, allFlights, now));
+                _openIssues[IssuesKey(repo.Path)] = (time.GetUtcNow(), openIssues);
             }
 
             var listed = await Ref("open PRs", async () => await github.OpenPullRequestsAsync(repo.Path, cancellationToken));
