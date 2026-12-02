@@ -11,7 +11,7 @@ public sealed partial class LegCommander
     /// </summary>
     private string? CiStop(FlightRow flight) =>
         state.Flights().FirstOrDefault(f => f.Code == flight.Code)?.Ci is { CappedWhy: { } why }
-            ? $"{flight.Branch} is not pushed: {why}. The node stops pushing for a flight past its CI budget; the For-you card offers continue (one more budget), land what is green, or split: `pilot flight ci-budget {flight.Code} continue`"
+            ? $"{flight.Branch} is not pushed: {why}. The node stops pushing for a flight past its CI budget; the For-you card offers continue (one more budget), land what is green, or split: `mcp__pilot__flight_ci-budget {flight.Code} continue`"
             : null;
 
     /// <summary>

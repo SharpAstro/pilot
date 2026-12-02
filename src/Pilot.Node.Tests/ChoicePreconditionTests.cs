@@ -324,7 +324,7 @@ public sealed class ChoicePreconditionTests
         node.State.PutLeg(Leg("parser", 1, LegState.Flying));
         var card = node.State.RaiseOpen(CardBin.ForYou, "test-card", "flight/TIA1", "a card", null,
             [new CardChoice { Label = "Press", Verb = Verbs.GoAround, Target = "flight/TIA1/parser", Args = ["why"] }]);
-        var words = "TIA1 is on hold by the owner: wait; pilot flight unground TIA1 releases it";
+        var words = "TIA1 is on hold by the owner: wait; mcp__pilot__flight_unground TIA1 releases it";
         node.State.Cards().Single(c => c.Id == card.Id).Choices.First().Note.ShouldBe(words);
 
         var commands = node.App.Services.GetRequiredService<NodeCommands>();

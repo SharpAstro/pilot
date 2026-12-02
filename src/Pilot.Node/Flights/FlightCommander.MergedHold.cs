@@ -103,7 +103,7 @@ public sealed partial class FlightCommander
     private static string HoldLine(string held, string on, string what, TimeSpan age) =>
         $"{held} has been held {(int)age.TotalHours} h {age.Minutes:00} m on {on}, whose {what}. GitHub says {on} is done, yet the hold stayed after the sweep. Lift it with: {DisconnectCommand}{held} {on}";
 
-    private const string DisconnectCommand = "pilot flight disconnect ";
+    private const string DisconnectCommand = "mcp__pilot__flight_disconnect ";
 
     /// <summary>
     /// The card's hold lines: those that end with a disconnect command. Any other line a card's detail comes to carry (an owner hold's note)

@@ -156,7 +156,7 @@ public sealed partial class LegCommander
         // flights", SE1, 2026-11-09): its running jobs end, but for its leg's check, which a cancel would count as a failure; its queued
         // ones wait (JobRunner.FlightHold) and start once it is released.
         var cancelled = flights.CancelHeldJobs?.Invoke(flight.Code, by) ?? 0;
-        var detail = $"{by}: {why}. The node starts nothing for {flight.Code} and takes no outward step (no leg, worker, planner, reviewer, go-around, base merge, push, PR open or merge) until `pilot flight unground {flight.Code}`. "
+        var detail = $"{by}: {why}. The node starts nothing for {flight.Code} and takes no outward step (no leg, worker, planner, reviewer, go-around, base merge, push, PR open or merge) until `mcp__pilot__flight_unground {flight.Code}`. "
             + LabelHold.RunningNote
             + (cancelled > 0 ? $" Its {cancelled} running {(cancelled == 1 ? "job was" : "jobs were")} cancelled (a check runs to its end); its queued ones wait for the release." : "")
             + (took.Count > 0 ? $" {string.Join(", ", took)}." : "")

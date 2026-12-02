@@ -22,7 +22,7 @@ public static class CiBudgets
     public static string DismissKeepsStop(string code) =>
         $"Dismissing this card does not lift the stop: pushes stay stopped until you answer {Answers(code)}";
 
-    private static string Answers(string code) => $"'pilot flight ci-budget {code} {Verbs.CiContinue}' (or {Verbs.CiLandGreen}, {Verbs.CiSplit}).";
+    private static string Answers(string code) => $"'mcp__pilot__flight_ci-budget {code} {Verbs.CiContinue}' (or {Verbs.CiLandGreen}, {Verbs.CiSplit}).";
 
     /// <summary>The Handled line a non-<c>continue</c> answer leaves, so the controller finds it.</summary>
     public const string AnsweredKind = "ci-cap-answered";

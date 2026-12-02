@@ -348,7 +348,7 @@ public sealed partial class NodeState
     }
 
     private const string HeldLead = "The flight is ";
-    private const string HeldLeadMiddle = " The node takes no step for it until it is released (pilot flight unground ";
+    private const string HeldLeadMiddle = " The node takes no step for it until it is released (mcp__pilot__flight_unground ";
     private const string HeldLeadEnd = "); a choice below that would is refused with the hold's words.";
 
     /// <summary>

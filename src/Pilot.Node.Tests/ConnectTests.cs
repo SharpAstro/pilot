@@ -548,7 +548,7 @@ public sealed class ConnectTests : OverlapTestsBase
         card.Title.ShouldContain("TIA1");
         card.Title.ShouldContain("#77");
         card.Title.ShouldContain("2 h 01 m");
-        card.Detail.ShouldNotBeNull().ShouldContain("pilot flight disconnect TIA2 TIA1");
+        card.Detail.ShouldNotBeNull().ShouldContain("mcp__pilot__flight_disconnect TIA2 TIA1");
     }
 
     [Fact]
@@ -625,8 +625,8 @@ public sealed class ConnectTests : OverlapTestsBase
         await flights.LookAtPeerConnectionsAsync(Ct);
 
         var card = MergedHoldCards().ShouldHaveSingleItem();
-        card.Detail.ShouldNotBeNull().ShouldContain("pilot flight disconnect TIA2 TIA1");
-        card.Detail.ShouldContain("pilot flight disconnect TIA2 TIA3");
+        card.Detail.ShouldNotBeNull().ShouldContain("mcp__pilot__flight_disconnect TIA2 TIA1");
+        card.Detail.ShouldContain("mcp__pilot__flight_disconnect TIA2 TIA3");
 
         (await flights.RunAsync(new CommandRequest { Verb = Verbs.Disconnect, Target = "flight/TIA2", Args = ["TIA1"], Who = "tests" }, Ct)).Ok.ShouldBeTrue();
         await flights.LookAtPeerConnectionsAsync(Ct);

@@ -334,7 +334,7 @@ public sealed class CardAnsweringTests
         result.Made.ShouldNotBeNull().ShouldSatisfyAllConditions(
             m => m.ShouldContain("TIA1"),
             m => m.ShouldContain("pushes stay stopped"),
-            m => m.ShouldContain("pilot flight ci-budget TIA1 continue"));
+            m => m.ShouldContain("mcp__pilot__flight_ci-budget TIA1 continue"));
         node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Closed);
         node.State.Flights().Single(f => f.Code == "TIA1").Ci.ShouldNotBeNull().CappedWhy.ShouldBe("past it");
     }
@@ -356,8 +356,8 @@ public sealed class CardAnsweringTests
     public void TheCiCapCardsWordingSaysDismissingItKeepsPushesStopped()
     {
         CardSummaries.For(CiBudgets.CapKind, Subject, "t", []).ShouldContain("does not lift the stop");
-        CardSummaries.For(CiBudgets.CapKind, Subject, "t", []).ShouldContain("pilot flight ci-budget TIA1 continue");
-        CiBudgets.DismissKeepsStop("TIA1").ShouldContain("pilot flight ci-budget TIA1 continue");
+        CardSummaries.For(CiBudgets.CapKind, Subject, "t", []).ShouldContain("mcp__pilot__flight_ci-budget TIA1 continue");
+        CiBudgets.DismissKeepsStop("TIA1").ShouldContain("mcp__pilot__flight_ci-budget TIA1 continue");
     }
 
     [Fact]
