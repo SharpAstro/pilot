@@ -139,7 +139,16 @@ public sealed partial class NodeState
                 // card left offering it is a stale one (COD74, PIL894 and TIA2083 offered "Start <leg>" with that leg flying, 2026-11-09).
                 if (known.State != LegState.Flying && leg.State == LegState.Flying)
                 {
-                    CloseCardsAbout(Verbs.FlightTarget(leg.Flight), $"{leg.Name} took off", LegCommander.PlannedKind);
+                    // A planned card that rang as a refused press says so plainly: the Start it asked for was made without the watchtower (#1691).
+                    var target = Verbs.FlightTarget(leg.Flight);
+                    if (CardsKeyed(LegCommander.PlannedKind, target).Any(c => c.State == CardState.Open && Watchtower.IsRefusedPress(c)))
+                    {
+                        CloseCardsAbout(target, $"{leg.Name} took off: the node started it itself (or you did), nothing to do", LegCommander.PlannedKind);
+                    }
+                    else
+                    {
+                        CloseCardsAbout(target, $"{leg.Name} took off", LegCommander.PlannedKind);
+                    }
                 }
                 // A leg that changed state changes what its flight's verbs would refuse (review, merge, PR: legs not done; a start: another flying).
                 if (known.State != leg.State)

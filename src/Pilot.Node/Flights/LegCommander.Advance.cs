@@ -327,6 +327,11 @@ public sealed partial class LegCommander
                     : null);
     }
 
+    /// <summary>Whether the sweep will start leg <paramref name="legName"/> of flight <paramref name="code"/> itself: the flight is flying and its next step is that very start (#1691).</summary>
+    public bool WillStartItself(string code, string legName)
+        => Models.Advances && state.Flights().FirstOrDefault(f => f.Code == code) is { State: FlightState.Flying, OnHold: null } current
+            && Due(current)?.Step is { Verb: Verbs.StartLeg } step && step.Target == Verbs.LegTarget(code, legName);
+
     private sealed record DueStep(CommandRequest? Step);
 
     // The model the sweep's next step runs on, for the gate's model cap (PIL1510). A leg's start asks with the exact model StartLegAsync

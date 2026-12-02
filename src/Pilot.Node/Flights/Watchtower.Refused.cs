@@ -24,6 +24,15 @@ public sealed partial class Watchtower
     // CardLint's longest title: the card's title is never cut, so a longer one is replaced, not shortened.
     private const int MaxTitle = 70;
 
+    /// <summary>Whether the card rang as a refused press (its title starts with <see cref="RefusedPrefix"/> or is <see cref="RefusedTitle"/>).</summary>
+    internal static bool IsRefusedPress(CardRow card) => card.Title.StartsWith(RefusedPrefix, StringComparison.Ordinal) || card.Title == RefusedTitle;
+
+    /// <summary>
+    /// Whether the node will make a planned card's Start itself, by its sweep (flight code, leg name); null (a watchtower built without it)
+    /// means it will not, so a refused press rings as before (#1691).
+    /// </summary>
+    public Func<string, string, bool>? WillStartItself { get; set; }
+
     private void Refused(string command, string reason)
     {
         if (PilotCall(command) is not { } call)
@@ -48,6 +57,14 @@ public sealed partial class Watchtower
             var label = int.TryParse(choice, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= 1 && n <= card.Choices.Length
                 ? card.Choices[n - 1].Label
                 : card.Choices.FirstOrDefault(c => string.Equals(c.Label, choice, StringComparison.OrdinalIgnoreCase))?.Label;
+            // A refused Start the node's sweep makes itself in a moment rings nobody: the ring would vanish when the leg took off (#1691).
+            if (card.Kind == LegCommander.PlannedKind && WillStartItself is { } willStart
+                && (label is null ? card.Choices : card.Choices.Where(c => c.Label == label)).FirstOrDefault(c => c.Verb == Verbs.StartLeg) is { Target: { } startTarget }
+                && startTarget.Split('/') is [_, var startFlight, var startLeg] && willStart(startFlight, startLeg))
+            {
+                LogStream($"the watchtower's press {label ?? choice} on {card.Id} was refused ({reason}): the node starts {startLeg} itself, so nothing rings");
+                return;
+            }
             var press = label is not null ? $"press \"{label}\" yourself"
                 : card.Choices.Length > 0 ? $"press the button it chose yourself ({string.Join(", ", card.Choices.Select(c => $"\"{c.Label}\""))})"
                 : "answer it yourself";
