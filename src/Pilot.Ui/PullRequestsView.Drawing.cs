@@ -452,6 +452,7 @@ internal sealed partial class PullRequestsView<TSurface>
             .RowH(RowHeight)
             .BgHover(P.RowHoverBg)
             .BgFocus(P.RowFocusBg)
+            .BgFocusHover(P.RowFocusHoverBg)
             .Clickable(new HitResult.ListItemHit(ListId, index), _ => Select(index))
             .Activatable(_ =>
             {

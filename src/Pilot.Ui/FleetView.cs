@@ -517,6 +517,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     private static RGBAColor32 RowAltBg => Palette.Current.RowAltBg;
     private static RGBAColor32 RowHoverBg => Palette.Current.RowHoverBg;
     private static RGBAColor32 RowFocusBg => Palette.Current.RowFocusBg;
+    private static RGBAColor32 RowFocusHoverBg => Palette.Current.RowFocusHoverBg;
     private static RGBAColor32 Bright => Palette.Current.Bright;
     private static RGBAColor32 Body => Palette.Current.Body;
     private static RGBAColor32 Dim => Palette.Current.Dim;
@@ -884,6 +885,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             .RowH(RowHeightOf(line))
             .BgHover(RowHoverBg)
             .BgFocus(RowFocusBg)
+            .BgFocusHover(RowFocusHoverBg)
             .Clickable(new HitResult.ListItemHit(ListId, index), _ => ListCursor.MoveTo(index));
         return index == Selected ? row.Bg(RowFocusBg) : (index & 1) == 1 ? row.Bg(RowAltBg) : row;
     }
