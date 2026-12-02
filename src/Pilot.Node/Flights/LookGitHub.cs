@@ -276,6 +276,7 @@ internal sealed class LookGitHub(IGitHub inner, PrPollSchedule? schedule = null)
     public Task<MergeGroupRun[]?> OpenQueueRunsAsync(string repoPath, CancellationToken cancellationToken) => inner.OpenQueueRunsAsync(repoPath, cancellationToken);
     public Task<string[]?> QueueBranchesAsync(string repoPath, CancellationToken cancellationToken) => inner.QueueBranchesAsync(repoPath, cancellationToken);
     public Task CancelRunAsync(string repoPath, long runId, CancellationToken cancellationToken) => inner.CancelRunAsync(repoPath, runId, cancellationToken);
+    public Task<int?> QueueCheckTimeoutAsync(string repoPath, string branch, CancellationToken cancellationToken) => inner.QueueCheckTimeoutAsync(repoPath, branch, cancellationToken);
     public Task<IssueInfo[]> IssuesAsync(string repoPath, CancellationToken cancellationToken) => inner.IssuesAsync(repoPath, cancellationToken);
     public Task<PullRequestStatus[]> OpenPullRequestsAsync(string repoPath, CancellationToken cancellationToken) => inner.OpenPullRequestsAsync(repoPath, cancellationToken);
     public Task<BaseRun?> BaseRunAsync(string repoPath, string baseBranch, string? workflow, CancellationToken cancellationToken) => inner.BaseRunAsync(repoPath, baseBranch, workflow, cancellationToken);

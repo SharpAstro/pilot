@@ -351,7 +351,7 @@ public static partial class Briefs
         text.AppendLine("  review-notes leg itself (a Handled card names it): there is nothing to do but watch it. Its push ends the hold and");
         text.AppendLine("  the review runs again. Notes no leg is doing ring the owner (notes-unmade, or review-notes-cap past the cap). You do not clear the flight: while a note");
         text.AppendLine($"  is not done (done, needs no change, pilot's to do, or put off with a reason) `{pilot} flight clear` and removing the review-notes leg are refused to you;");
-        text.AppendLine("  they are the owner's word, with a reason. A hold a leg is making the fixes of rings the person after 30 minutes if the leg was never started.");
+        text.AppendLine($"  they are the owner's word, with a reason. A note that needs no change, or is done, you end with evidence: `{pilot} flight note-end <code> <id> <not work|addressed> <evidence>`. A hold a leg is making the fixes of rings the person after 30 minutes if the leg was never started.");
         text.AppendLine("- A failure in a test a PR does not touch is a bug with a cause to find, and the node files it as an investigation (an issue, priority high, and a");
         text.AppendLine("  flight). The first time it hits a PR the node retries once (queues it again, or runs its failed jobs again). When it comes again, in the same PR or");
         text.AppendLine("  in another flight, a Ring card puts the tower on alert: it names the failure, the investigation and the flights hit, which the node holds (its");

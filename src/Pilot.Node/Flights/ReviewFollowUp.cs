@@ -26,6 +26,8 @@ public static partial class ReviewFollowUp
         "all notes are made", "all notes were made", "all notes made", "every note is made", "all of the notes are made", "all notes are answered",
         "already answered by", "answered by the issue", "answered in the issue", "removed by the squash",
         "the squash removes", "the squash drops", "squash removes", "squash drops",
+        // A note whose only ask is the head's CI is no work: the merge already waits for green checks (#1664). A note to fix a failing check is still a note.
+        "ci still running", "ci is still running", "wait for ci", "waiting for ci", "wait for the ci", "checks still running", "checks are still running", "wait for the checks", "wait for checks",
     ];
 
     /// <summary>
@@ -35,7 +37,21 @@ public static partial class ReviewFollowUp
     public static bool IsSettledText(string? text)
     {
         var t = (text ?? "").ReplaceLineEndings(" ").Replace('’', '\'').ToLowerInvariant();
-        return SettledPhrases.Any(p => t.Contains(p, StringComparison.Ordinal));
+        return SettledPhrases.Any(p => ContainsWords(t, p));
+    }
+
+    /// <summary>Whether <paramref name="phrase"/> occurs in <paramref name="text"/> on word boundaries, so "wait for the checks" does not match "wait for the checksum".</summary>
+    private static bool ContainsWords(string text, string phrase)
+    {
+        for (var i = text.IndexOf(phrase, StringComparison.Ordinal); i >= 0; i = text.IndexOf(phrase, i + 1, StringComparison.Ordinal))
+        {
+            var end = i + phrase.Length;
+            if ((i == 0 || !char.IsLetterOrDigit(text[i - 1])) && (end == text.Length || !char.IsLetterOrDigit(text[end])))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>The first file (and line) named in the texts, in order: what was found, then why it was left.</summary>

@@ -295,6 +295,16 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
     /// <summary>The ring of a flight whose PR was closed with work of its own still in its plane.</summary>
     internal const string ClosedWithWork = "closed-with-work";
 
+    /// <summary>Puts when the flight's PR joined GitHub's queue and the queue's check timeout on its live merge entry, or takes them off; written only on a change.</summary>
+    private void NoteQueueTime(string code, DateTimeOffset? since, int? timeout)
+    {
+        if (state.Merges().FirstOrDefault(m => m.Flight == code && m.State is not (MergeEntryState.Merged or MergeEntryState.Dropped)) is { } entry
+            && (entry.InQueueSince != since || entry.QueueTimeoutMinutes != (since is null ? null : timeout)))
+        {
+            state.PutMerge(entry with { InQueueSince = since, QueueTimeoutMinutes = since is null ? null : timeout });
+        }
+    }
+
     /// <summary>The Handled line of a PR the node queued again after the queue's check timeout dropped it (#867).</summary>
     public const string QueueTimeoutRequeuedKind = "queue-timeout-requeued";
 
@@ -382,6 +392,10 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 continue;
             }
             var subject = Verbs.FlightTarget(flight.Code);
+            // How long the PR has been in GitHub's queue, against the queue's check timeout, is put on its merge entry for `pilot merges` (#867).
+            var baseBranch = flight.Base.StartsWith("origin/", StringComparison.Ordinal) ? flight.Base["origin/".Length..] : flight.Base;
+            var timeout = queue.Queued ? await github.QueueCheckTimeoutAsync(flight.RepoPath, baseBranch, cancellationToken) : null;
+            NoteQueueTime(flight.Code, queue.Queued ? queue.JoinedAt : null, timeout);
             if (queue.Queued)
             {
                 state.CloseCardsAbout(subject, "queued again", QueueDropped);

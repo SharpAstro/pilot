@@ -76,7 +76,8 @@ public sealed record CiRun(long Id, string Name, string Status, string? Conclusi
 /// <paramref name="Position"/>; <paramref name="RemovedAt"/> and <paramref name="RemovedReason"/> its last removal from the
 /// queue, when that came after its last joining it. A merge through the queue is a removal too, with the reason <c>merged</c>.
 /// </summary>
-public sealed record MergeQueueState(string State, string Head, bool Queued, int? Position = null, DateTimeOffset? RemovedAt = null, string? RemovedReason = null);
+/// <param name="JoinedAt">When the PR last joined the queue (its last <c>AddedToMergeQueueEvent</c>); null when the timeline does not say (#867).</param>
+public sealed record MergeQueueState(string State, string Head, bool Queued, int? Position = null, DateTimeOffset? RemovedAt = null, string? RemovedReason = null, DateTimeOffset? JoinedAt = null);
 
 /// <summary>
 /// A failed check of a PR: its name (its job's name), its page, the workflow run behind it (null for a check that is no workflow run) and the
@@ -362,6 +363,13 @@ public interface IGitHub
     /// Null when no such rule applies or GitHub would not say.
     /// </summary>
     Task<string?> MergeQueueMethodAsync(string repoPath, string branch, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The check timeout of the merge queue of <paramref name="branch"/>, in minutes: the <c>merge_queue</c> rule's
+    /// <c>parameters.check_response_timeout_minutes</c> of <c>rules/branches/{branch}</c>, read at most once an hour per repo and branch (#867).
+    /// Null when no such rule applies or GitHub would not say.
+    /// </summary>
+    Task<int?> QueueCheckTimeoutAsync(string repoPath, string branch, CancellationToken cancellationToken) => Task.FromResult<int?>(null);
 
     /// <summary>
     /// Whether <paramref name="branch"/> merges its PRs by rebase (<see cref="MergeMethods.Rebases"/> over the merge queue's method and

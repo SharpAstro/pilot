@@ -188,6 +188,44 @@ public sealed partial class GhCli
         return queued;
     }
 
+    // By repo and branch: the queue's check timeout read and when, so it is read at most once an hour (#867).
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int? Minutes, DateTimeOffset At)> _queueTimeouts = new(StringComparer.OrdinalIgnoreCase);
+
+    public async Task<int?> QueueCheckTimeoutAsync(string repoPath, string branch, CancellationToken cancellationToken)
+    {
+        var key = $"{repoPath}\n{branch}";
+        if (_queueTimeouts.TryGetValue(key, out var kept) && DateTimeOffset.UtcNow - kept.At < TimeSpan.FromHours(1))
+        {
+            return kept.Minutes;
+        }
+        var (exit, rules, _) = await GhAsync(["api", $"repos/{{owner}}/{{repo}}/rules/branches/{branch}"], repoPath, cancellationToken);
+        if (exit != 0 || !rules.TrimStart().StartsWith('['))
+        {
+            return null;
+        }
+        var minutes = ParseQueueCheckTimeout(rules);
+        _queueTimeouts[key] = (minutes, DateTimeOffset.UtcNow);
+        return minutes;
+    }
+
+    /// <summary>The <c>merge_queue</c> rule's <c>parameters.check_response_timeout_minutes</c> in a rules array; null when there is none.</summary>
+    internal static int? ParseQueueCheckTimeout(string rulesJson)
+    {
+        try
+        {
+            using var rules = JsonDocument.Parse(rulesJson);
+            return rules.RootElement is { ValueKind: JsonValueKind.Array } array
+                && array.EnumerateArray().FirstOrDefault(rule => rule.ValueKind == JsonValueKind.Object && TextOf(rule, "type") == "merge_queue") is { ValueKind: JsonValueKind.Object } queue
+                && queue.TryGetProperty("parameters", out var parameters) && parameters.ValueKind == JsonValueKind.Object
+                && parameters.TryGetProperty("check_response_timeout_minutes", out var timeout) && timeout.TryGetInt32(out var minutes) && minutes > 0
+                ? minutes : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Whether the rules array holds a <c>merge_queue</c> rule (with or without a method).</summary>
     internal static bool ParseHasMergeQueueRule(string rulesJson)
     {
@@ -551,9 +589,16 @@ public sealed partial class GhCli
             var queued = pr.TryGetProperty("isInMergeQueue", out var inQueue) && inQueue.ValueKind == JsonValueKind.True;
             int? position = pr.TryGetProperty("mergeQueueEntry", out var entry) && entry.ValueKind == JsonValueKind.Object
                 && entry.TryGetProperty("position", out var at) && at.TryGetInt32(out var p) ? p : null;
-            // The last event says whether it left the queue after it last joined.
+            // The last event says whether it left the queue after it last joined; the last join is when it went in.
             DateTimeOffset? removedAt = null;
             string? reason = null;
+            DateTimeOffset? joinedAt = null;
+            if (pr.TryGetProperty("timelineItems", out var joins) && joins.TryGetProperty("nodes", out var events) && events.ValueKind == JsonValueKind.Array)
+            {
+                joinedAt = events.EnumerateArray().Where(e => TextOf(e, "__typename") == "AddedToMergeQueueEvent")
+                    .Select(e => TextOf(e, "createdAt") is { } stamp && DateTimeOffset.TryParse(stamp, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var at) ? at : (DateTimeOffset?)null)
+                    .LastOrDefault(at => at is not null);
+            }
             if (pr.TryGetProperty("timelineItems", out var items) && items.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Array
                 && nodes.GetArrayLength() > 0 && nodes[nodes.GetArrayLength() - 1] is var last
                 && TextOf(last, "__typename") == "RemovedFromMergeQueueEvent")
@@ -561,7 +606,7 @@ public sealed partial class GhCli
                 removedAt = TextOf(last, "createdAt") is { } stamp && DateTimeOffset.TryParse(stamp, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var when) ? when : null;
                 reason = TextOf(last, "reason");
             }
-            return new MergeQueueState(TextOf(pr, "state") ?? "", TextOf(pr, "headRefOid") ?? "", queued, position, removedAt, reason);
+            return new MergeQueueState(TextOf(pr, "state") ?? "", TextOf(pr, "headRefOid") ?? "", queued, position, removedAt, reason, joinedAt);
         }
         catch (JsonException)
         {

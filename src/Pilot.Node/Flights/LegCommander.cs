@@ -120,7 +120,7 @@ public sealed partial class LegCommander(
 
     public static bool Handles(string verb) =>
         verb is Verbs.PlanLeg or Verbs.RemoveLeg or Verbs.StartLeg or Verbs.ValidateLeg or Verbs.Check or Verbs.FinishLeg or Verbs.WaitLeg or Verbs.GoAround or Verbs.HoldForFollowUp or Verbs.Merge or Verbs.RerunChecks or Verbs.MoveFlight
-            or Verbs.OpenPr or Verbs.AddArtifact or Verbs.ExtendBudget or Verbs.StartReview or Verbs.Review or Verbs.AllowRound or Verbs.CiBudget or Verbs.Clear or Verbs.Hold or Verbs.Ground or Verbs.Unground
+            or Verbs.OpenPr or Verbs.AddArtifact or Verbs.ExtendBudget or Verbs.StartReview or Verbs.Review or Verbs.AllowRound or Verbs.CiBudget or Verbs.Clear or Verbs.NoteEnd or Verbs.Hold or Verbs.Ground or Verbs.Unground
             or Verbs.PlanFlight or Verbs.DesignReplan or Verbs.Planned or Verbs.Overlap or Verbs.Touches or Verbs.FlightChanges or Verbs.Fold or Verbs.Separate or Verbs.ConnectOverlap;
 
     /// <summary>How long a command waits for this commander's lock before it is answered as queued; a test sets it to milliseconds.</summary>
@@ -352,6 +352,7 @@ public sealed partial class LegCommander(
                 case Verbs.Clear:
                     await ClearHoldingAsync(command, cancellationToken);
                     break;
+                case Verbs.NoteEnd: await EndNoteAsync(command, cancellationToken); break;
                 case Verbs.Hold:
                     throw new FlightException($"the node plans a review-notes leg itself for a review that passed with notes, so there is no hold to take on {FlightOf(command.Target).Code}: make the fixes in a leg, or give the owner's word with flight clear");
                 case Verbs.Review:
