@@ -40,6 +40,22 @@ public sealed class SessionRowTests : IDisposable
     }
 
     [Fact]
+    public void ARowWithNoResponseYetCarriesTheModelAndEffortTheNodeStartedItWith()
+    {
+        var agent = ClaudeAgentsJson.Parse(AgentRows.List(AgentRows.Background(AgentRows.SessionB, "du1-worker", "busy")))!.Single();
+        var started = new SessionStartOptions("du1-worker", "job", ["--model", "sonnet", "--effort", "high"]);
+
+        var row = SessionRowBuilder.Build(agent, TranscriptFacts.None, null, null, SessionRoleInfo.AdHoc, started: started);
+        (row.Model, row.Effort).ShouldBe(("sonnet", "high"));
+
+        // Without a start record nothing is made up; with a transcript's own words they win.
+        var none = SessionRowBuilder.Build(agent, TranscriptFacts.None, null, null, SessionRoleInfo.AdHoc);
+        (none.Model, none.Effort).ShouldBe((null, null));
+        var said = SessionRowBuilder.Build(agent, TranscriptFacts.None with { Model = "claude-opus-5-5", Effort = "xhigh" }, null, null, SessionRoleInfo.AdHoc, started: started);
+        (said.Model, said.Effort).ShouldBe(("claude-opus-5-5", "xhigh"));
+    }
+
+    [Fact]
     public void AFailedJobWhoseTurnEndedBeforeItsProcessWentIsEndedAfterItsTurnNotFailed()
     {
         var agent = ClaudeAgentsJson.Parse(AgentRows.List(AgentRows.Background(AgentRows.SessionB, "du1-worker", "failed")))!.Single();

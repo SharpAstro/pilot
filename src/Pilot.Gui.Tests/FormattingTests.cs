@@ -39,6 +39,11 @@ public sealed class FormattingTests
     [InlineData("claude-sonnet-5-5", null, "Sonnet 5.5")]
     [InlineData("claude-haiku-5-5[1m]", "low", "Haiku 5.5[1m] · low")]
     [InlineData("some-other-model", "high", "some-other-model · high")]
+    [InlineData("sonnet", "xhigh", "Sonnet · xhigh")]
+    [InlineData("sonnet", null, "Sonnet")]
+    [InlineData("opus[1m]", "high", "Opus[1m] · high")]
+    [InlineData("opus[1m]", null, "Opus[1m]")]
+    [InlineData("haiku", "low", "Haiku · low")]
     [InlineData(null, null, "no response yet")]
     public void ModelsReadAsTheirNames(string? model, string? effort, string expected) => SessionLine.ModelText(model, effort).ShouldBe(expected);
 
