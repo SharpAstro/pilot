@@ -19,7 +19,7 @@ public sealed class WillStartItselfTests : LegCommanderTestsBase
             State = state, CreatedAt = At, OnHold = hold, Overlaps = overlaps ?? [],
         });
 
-    private void Legs(LegValidation? validation = null)
+    private void Legs(LegValidation validation = LegValidation.None)
     {
         _state.PutLeg(new LegRow { Flight = "PIL9", Name = "leg1", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Planned, Validation = validation });
         _state.PutLeg(new LegRow { Flight = "PIL9", Name = "leg2", Order = 2, Goal = "g", DoneWhen = "d", State = LegState.Planned });
