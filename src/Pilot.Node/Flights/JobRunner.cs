@@ -2646,7 +2646,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     }
 
     /// <summary>The descendants of a job seen while it ran that still live: what the stray sweep finds a leftover of the job by (pilot #909).</summary>
-    internal IReadOnlyList<KnownProcess> KnownOf(string id) => Tree.KnownOf(id);
+    internal IReadOnlyList<ProcessIdentity> KnownOf(string id) => Tree.KnownOf(id);
 
     /// <summary>The pid of a running job's wrapper, or null.</summary>
     internal int? PidOf(string id) => _running.TryGetValue(id, out var p) ? p.Pid : null;

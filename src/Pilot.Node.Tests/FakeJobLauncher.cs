@@ -89,7 +89,7 @@ public sealed class FakeJobLauncher(TimeProvider time) : IJobLauncher
     }
 
     public JobProcess Attach(int pid, DateTimeOffset startedAt) =>
-        _table.TryGetValue(pid, out var job) && JobProcess.SameStart(job.StartedAt, startedAt)
+        _table.TryGetValue(pid, out var job) && ProcessIdentity.SameStart(job.StartedAt, startedAt)
             ? job.Process
             : new JobProcess(pid, startedAt) { Probe = GoneProbe.Instance };
 

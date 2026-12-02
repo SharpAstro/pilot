@@ -65,7 +65,7 @@ public sealed class StrayFinderTests
     public void A_jobs_leftover_child_after_the_job_ended_is_a_stray()
     {
         // The wrapper ended at 08:30; dotnet (seen while it lived) is still here, re-parented to init, at 09:00.
-        var job = new StrayJob("j42", 100, Began, TimeSpan.FromMinutes(30), Scratch, EndedAt: Began.AddMinutes(30), Known: [new KnownProcess(102, Began.AddSeconds(2))]);
+        var job = new StrayJob("j42", 100, Began, TimeSpan.FromMinutes(30), Scratch, EndedAt: Began.AddMinutes(30), Known: [new ProcessIdentity(102, Began.AddSeconds(2))]);
         _table.Add(102, 1, "dotnet.exe", Began.AddSeconds(2), TimeSpan.FromMinutes(7), "dotnet test X.csproj", Scratch);
 
         var stray = Find([job]).Strays.ShouldHaveSingleItem();
@@ -86,7 +86,7 @@ public sealed class StrayFinderTests
     {
         // wininit and WmiPrvSE say no start time; recorded as a job's (through a reused parent id) with none, any process with the pid
         // matched, and SE1 listed 151 "strays" still running after job j2356 ended (2026-11-09).
-        var job = new StrayJob("j2356", 100, Began, null, Scratch, EndedAt: Began.AddMinutes(10), Known: [new KnownProcess(1616, null), new KnownProcess(364, null)]);
+        var job = new StrayJob("j2356", 100, Began, null, Scratch, EndedAt: Began.AddMinutes(10), Known: [new ProcessIdentity(1616, null), new ProcessIdentity(364, null)]);
         _table.Entries.Add(new ProcessEntry(1616, 1, "wininit.exe"));
         _table.Entries.Add(new ProcessEntry(364, 1, "WmiPrvSE.exe"));
 
@@ -96,7 +96,7 @@ public sealed class StrayFinderTests
     [Fact]
     public void A_job_that_ended_a_moment_ago_still_has_its_grace()
     {
-        var job = new StrayJob("j42", 100, Began, null, Scratch, EndedAt: _clock.Now - TimeSpan.FromSeconds(30), Known: [new KnownProcess(102, Began.AddSeconds(2))]);
+        var job = new StrayJob("j42", 100, Began, null, Scratch, EndedAt: _clock.Now - TimeSpan.FromSeconds(30), Known: [new ProcessIdentity(102, Began.AddSeconds(2))]);
         _table.Add(102, 1, "dotnet.exe", Began.AddSeconds(2));
 
         Find([job]).Strays.ShouldBeEmpty();
@@ -236,7 +236,7 @@ public sealed class StrayFinderTests
     public void A_reused_pid_is_not_mistaken_for_the_old_process()
     {
         // 102 was a job's child that ended long ago; the pid now belongs to an unrelated process that started 40 minutes in.
-        var job = new StrayJob("j42", 100, Began, null, Scratch, EndedAt: Began.AddMinutes(10), Known: [new KnownProcess(102, Began.AddSeconds(2))]);
+        var job = new StrayJob("j42", 100, Began, null, Scratch, EndedAt: Began.AddMinutes(10), Known: [new ProcessIdentity(102, Began.AddSeconds(2))]);
         _table.Add(102, 900, "chrome.exe", Began.AddMinutes(40), folder: @"C:\Users\me");
 
         Find([job]).Strays.ShouldBeEmpty();

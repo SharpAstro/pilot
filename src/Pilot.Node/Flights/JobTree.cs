@@ -32,7 +32,7 @@ public sealed class JobTree(IProcessTable table)
         var entries = table.Snapshot();
         var children = entries.Where(e => e.Pid != e.ParentPid).ToLookup(e => e.ParentPid);
         var byPid = entries.GroupBy(e => e.Pid).ToDictionary(g => g.Key, g => g.First());
-        var wrapperAlive = byPid.ContainsKey(wrapper.Pid) && JobProcess.SameStart(table.StartOf(wrapper.Pid), wrapper.StartedAt);
+        var wrapperAlive = byPid.ContainsKey(wrapper.Pid) && ProcessIdentity.SameStart(table.StartOf(wrapper.Pid), wrapper.StartedAt);
 
         var found = new List<(Seen Seen, ProcessEntry Entry)>();
         var visitedPids = new HashSet<int>();
@@ -74,7 +74,7 @@ public sealed class JobTree(IProcessTable table)
             // The ones seen earlier that live still, and what they have started since: below a wrapper that has gone, the only way to them.
             foreach (var old in remembered.Values.OrderBy(s => s.Depth).ToList())
             {
-                if (visitedPids.Contains(old.Pid) || !byPid.TryGetValue(old.Pid, out var entry) || !JobProcess.SameStart(table.StartOf(old.Pid), old.Start))
+                if (visitedPids.Contains(old.Pid) || !byPid.TryGetValue(old.Pid, out var entry) || !ProcessIdentity.SameStart(table.StartOf(old.Pid), old.Start))
                 {
                     continue;
                 }
@@ -126,7 +126,7 @@ public sealed class JobTree(IProcessTable table)
     }
 
     // What an ended job's descendants were, kept for the stray sweep while any of them still lives (pilot #909); dropped once none does.
-    private readonly Dictionary<string, List<KnownProcess>> _afterEnd = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<ProcessIdentity>> _afterEnd = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Forgets what was seen of a job, once it has ended. The descendants seen are kept apart (<see cref="KnownOf"/>) until none of them
@@ -138,7 +138,7 @@ public sealed class JobTree(IProcessTable table)
         {
             if (_seen.Remove(jobId, out var map) && map.Count > 0)
             {
-                _afterEnd[jobId] = [.. map.Values.Select(s => new KnownProcess(s.Pid, s.Start))];
+                _afterEnd[jobId] = [.. map.Values.Select(s => new ProcessIdentity(s.Pid, s.Start))];
             }
             DropGone();
         }
@@ -162,7 +162,7 @@ public sealed class JobTree(IProcessTable table)
         var alive = snapshot.Select(e => e.Pid).ToHashSet();
         foreach (var jobId in _afterEnd.Keys.ToList())
         {
-            if (!_afterEnd[jobId].Any(k => alive.Contains(k.Pid) && JobProcess.SameStart(table.StartOf(k.Pid), k.Start)))
+            if (!_afterEnd[jobId].Any(k => alive.Contains(k.Pid) && ProcessIdentity.SameStart(table.StartOf(k.Pid), k.Start)))
             {
                 _afterEnd.Remove(jobId);
             }
@@ -170,11 +170,11 @@ public sealed class JobTree(IProcessTable table)
     }
 
     /// <summary>The descendants seen of a job that still live, with the start each had; none for a job never seen or whose processes are all gone.</summary>
-    public IReadOnlyList<KnownProcess> KnownOf(string jobId)
+    public IReadOnlyList<ProcessIdentity> KnownOf(string jobId)
     {
         lock (_gate)
         {
-            List<KnownProcess> known = _seen.TryGetValue(jobId, out var map) ? [.. map.Values.Select(s => new KnownProcess(s.Pid, s.Start))]
+            List<ProcessIdentity> known = _seen.TryGetValue(jobId, out var map) ? [.. map.Values.Select(s => new ProcessIdentity(s.Pid, s.Start))]
                 : _afterEnd.TryGetValue(jobId, out var kept) ? kept : [];
             // Nothing known: no process table read for it (the sweep asks for every job of the last days).
             if (known.Count == 0)
@@ -189,7 +189,7 @@ public sealed class JobTree(IProcessTable table)
                 return known;
             }
             var alive = snapshot.Select(e => e.Pid).ToHashSet();
-            known = [.. known.Where(k => alive.Contains(k.Pid) && JobProcess.SameStart(table.StartOf(k.Pid), k.Start))];
+            known = [.. known.Where(k => alive.Contains(k.Pid) && ProcessIdentity.SameStart(table.StartOf(k.Pid), k.Start))];
             if (known.Count == 0)
             {
                 _afterEnd.Remove(jobId);
