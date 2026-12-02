@@ -345,7 +345,7 @@ public sealed partial class Watchtower : IStreamRoute
                 return;
             }
         }
-        // Background watchtower rows the node itself ran as a stream (no Claude Code agent behind them); a --bg row is ended by its agent.
+        // Background watchtower rows the node itself ran as a stream (no Claude Code agent behind them); what closes one is the ledger's EndReason (checked below), not its kind.
         foreach (var row in state.Sessions().Where(r => r.Role == SessionRole.Watchtower && r.Kind == SessionKind.Background && r.State is not (SessionState.Ended or SessionState.Failed)))
         {
             if (Ledger.Find([row.SessionId, row.Id, .. row.EarlierSessionIds ?? []]) is { EndReason: { } why, EndedAt: var at })

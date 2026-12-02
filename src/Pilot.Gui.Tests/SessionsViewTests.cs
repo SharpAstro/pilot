@@ -321,11 +321,10 @@ public sealed class SessionsViewTests
             var ctx = new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f);
             var arranged = Layout.Engine.Arrange(view.Tree(screen), new Rect<float>(0, 0, width, 500), ctx);
             TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
-            if (width == 1500)
-            {
-                // A Model cell is painted here, so the overlap check above has seen one.
-                SessionsCapture.RowsText(screen).ShouldContain("Sonnet 5.5 · medium");
-            }
+            var drawn = arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>()
+                .Any(t => t.Value.Contains("Sonnet 5.5 · medium", StringComparison.Ordinal));
+            // A Model cell is a text leaf of the arranged page only at the width that draws the column.
+            drawn.ShouldBe(width == 1500);
         }
     }
 

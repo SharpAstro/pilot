@@ -39,7 +39,7 @@ public sealed partial class RoleModels
     /// <summary>The setting that holds a role's range (<c>worker-range</c>: <c>sonnet-high..opus-xhigh</c>).</summary>
     public static string RangeKey(string role) => role + "-range";
 
-    /// <summary>A role's built-in range: its default model at Claude Code's own effort, up to the max a ladder or a deep review steps to.</summary>
+    /// <summary>A role's built-in range: its default model (the watchtower at medium effort, the others at Claude Code's own effort), up to the max a ladder or a deep review steps to.</summary>
     public static RoleRange BuiltIn(string role) => role switch
     {
         Worker => new RoleRange(new ModelPair("sonnet", null), new ModelPair("opus", "xhigh")),
