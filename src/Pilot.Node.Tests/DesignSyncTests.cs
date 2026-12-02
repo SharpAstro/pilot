@@ -40,13 +40,13 @@ public sealed class DesignSyncTests : IDisposable
     /// <summary>One node: its store, and the sync of it named <paramref name="node"/>.</summary>
     private sealed record Node(DesignStore Store, DesignSync Sync);
 
-    private Node NodeOf(string node)
+    private Node NodeOf(string node, Func<string, (DateTimeOffset At, MilestoneIssue[] Issues)?>? openIssues = null)
     {
         var data = Path.Combine(_root, "data-" + node);
         var options = new NodeOptions(Path.Combine(_root, node + ".sock"), data, RepoRootsGiven: [Path.Combine(_root, "repos")]);
         var store = new DesignStore(data, _time);
         var state = new NodeState(new InMemoryJournal(), _time);
-        return new Node(store, new DesignSync(store, new RepoCatalog(state, options), _github, _time, node));
+        return new Node(store, new DesignSync(store, new RepoCatalog(state, options), _github, _time, node) { OpenIssues = openIssues });
     }
 
     private const string Document = """
@@ -338,6 +338,34 @@ public sealed class DesignSyncTests : IDisposable
         await se2.Sync.MirrorAsync(Ct);
         se2.Store.List().Length.ShouldBe(1);
         _github.IssueComments.Count.ShouldBe(before);
+    }
+
+    // #1503: the repo watch has read the repo's open issues (bodies and labels with them) within the mirror's round, so the second node
+    // reads the design from that read and lists no labelled issues of its own; a read as old as the round, or none, is listed as before.
+    [Fact]
+    public async Task ASecondNodeReadsTheDesignFromTheRepoWatchsFreshReadWithNoListOfItsOwn()
+    {
+        var de1 = NodeOf("DE1");
+        var design = Made(de1);
+        Published(de1.Store, design.Id, 1, "first screen");
+        await de1.Sync.SyncAsync(design.Id, Ct);
+        var issue = de1.Store.Find(design.Id)!.IssueNumber!.Value;
+        var key = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_repo));
+        var read = await _github.OpenMilestoneIssuesAsync(_repo, Ct);
+        (DateTimeOffset, MilestoneIssue[])? Watched(TimeSpan age, string path) =>
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)) == key ? (_time.GetUtcNow() - age, read) : null;
+        var lists = _github.LabelledCalls;
+
+        var se2 = NodeOf("SE2", path => Watched(TimeSpan.FromMinutes(5), path));
+        await se2.Sync.MirrorAsync(Ct);
+
+        se2.Store.List().ShouldHaveSingleItem().Id.ShouldBe($"GH-SharpAstro-pilot-{issue}");
+        _github.LabelledCalls.ShouldBe(lists, "the watch's read stood for the labelled list");
+
+        await NodeOf("SE3", path => Watched(TimeSpan.FromMinutes(10), path)).Sync.MirrorAsync(Ct);
+        _github.LabelledCalls.ShouldBe(lists + 1);
+        await NodeOf("SE4", _ => null).Sync.MirrorAsync(Ct);
+        _github.LabelledCalls.ShouldBe(lists + 2);
     }
 
     [Fact]

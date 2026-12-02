@@ -768,8 +768,12 @@ internal sealed partial class FakeGitHub : IGitHub
         return FolderAt?.Invoke(RepoKey(repoPath), commit, folder);
     }
 
+    /// <summary>How many labelled issue lists were asked for.</summary>
+    public int LabelledCalls;
+
     public async Task<MilestoneIssue[]> LabelledIssuesAsync(string repoPath, string label, CancellationToken cancellationToken)
     {
+        Interlocked.Increment(ref LabelledCalls);
         await DesignCall(cancellationToken);
         return MilestoneIssuesOf.TryGetValue(RepoKey(repoPath), out var list)
             ? [.. list.Values.Where(i => i.Open).Select(Labelled).Where(i => i.Labels?.Contains(label, StringComparer.OrdinalIgnoreCase) == true).OrderByDescending(i => i.Number)]
