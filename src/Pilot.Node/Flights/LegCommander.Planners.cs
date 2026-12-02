@@ -236,6 +236,14 @@ public sealed partial class LegCommander
             }
             throw new FlightException($"{flight.Code} has no leg waiting to start: plan them with plan-leg first");
         }
+        // #1656: the same plan said again while its planned card is open would close that card and raise it anew, which the repeat
+        // detector read as a loop (the watchtower re-said PIL1654's plan). Any change to the legs, a closed card or a cleared plan passes.
+        var signature = LegsSignature(legs);
+        if (flight.PlanSaidAt is not null && flight.PlannedLegs is not null && flight.PlanSaidLegs == signature
+            && state.Cards(openOnly: true).FirstOrDefault(c => c.Kind == PlannedKind && c.Subject == Verbs.FlightTarget(flight.Code)) is { } open)
+        {
+            throw new FlightException($"{flight.Code}'s plan was already said with these legs and its card {open.Id} is open: press Start there, or plan or change a leg first");
+        }
         var summary = string.Join(' ', command.Args ?? []).Trim();
         var lines = legs.Select(l => $"{l.Order}. {l.Name}: {l.Goal}");
         // PIL795: the plan's leg count is kept, so a flight that grows past it (TIA2000 absorbed five unrelated fixes as legs) is noticed.
@@ -246,7 +254,7 @@ public sealed partial class LegCommander
             state.PutFlight(flight with { PlannedLegs = legs.Count });
         }
         // The plan is said now: a planner started after this is a fresh one that is still planning (AdmissionPhases).
-        Record(flight.Code, f => f with { PlanSaidAt = time.GetUtcNow() });
+        Record(flight.Code, f => f with { PlanSaidAt = time.GetUtcNow(), PlanSaidLegs = signature });
         state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), "planned again", PlannedKind);
         // A held flight's card offers nothing to press (the node refuses a start), so it is no card for the person yet: it is Handled
         // until the hold lifts, and then comes to them with its Start (NodeState.RefreshPlannedCard). PIL797's "5 legs planned" sat in
@@ -256,6 +264,10 @@ public sealed partial class LegCommander
             PlannedDetail(string.Join('\n', (summary.Length > 0 ? new[] { summary } : []).Concat(lines)), flight),
             PlannedChoices(flight, first));
     }
+
+    /// <summary>A stable signature of the legs a plan is said with: order, name, goal, done-when, check and items (#1656).</summary>
+    private static string LegsSignature(IEnumerable<LegRow> legs)
+        => string.Join('\u001e', legs.Select(l => string.Join('\u001f', l.Order, l.Name, l.Goal, l.DoneWhen, l.Check ?? "", string.Join('\u001d', l.Checklist.Select(i => i.Text)))));
 
     /// <summary>The line a planned card of a held flight carries in place of Start (#799 rule 6): what the flight waits for.</summary>
     internal const string PlannedWaitingPrefix = "Waiting for ";

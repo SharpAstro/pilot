@@ -306,6 +306,7 @@ public static partial class Briefs
         text.AppendLine("- \"Plan a leg on <code>: …\" is a leg for that flight. Work its goal, what it is done when, any check and its steps out of what they");
         text.AppendLine($"  said, then `{pilot} leg plan <code> <name> --goal … --done-when … [--check …] [--item …]`, then `{pilot} flight planned <code> \"<the plan in a line>\"`,");
         text.AppendLine("  so the plan card comes back to them with the leg and offers to start it. Say what you planned, in a line.");
+        text.AppendLine($"  A flight whose planned card is open already has its plan said: do not run `{pilot} flight planned` on it again unless you planned or changed a leg.");
         text.AppendLine("- Ideas: an idea is an issue in a repo's Ideas milestone, id I<issue number> (`I381`, or `tianwen I1829` in another repo). The controller");
         text.AppendLine("  talks of them by id, and you act on the id:");
         text.AppendLine($"  - \"note an idea: …\" is `{pilot} idea \"<their words, as they said them>\"`: Claude chooses the repo as the CLI does (`--repo <name>` when they named one),");
