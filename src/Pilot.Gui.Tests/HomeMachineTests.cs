@@ -4,6 +4,7 @@ using DIR.Lib;
 using Layout = DIR.Lib.Layout;
 using Pilot.Contracts;
 using Shouldly;
+using SharpAstro.Png;
 using Xunit;
 
 namespace Pilot.Gui.Tests;
@@ -248,6 +249,81 @@ public sealed class HomeMachineTests : IAsyncDisposable
         var arranged = Layout.Engine.Arrange(home.Tree(screen), new Rect<float>(0, 0, 900, 1600), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
         arranged.Any(a => a.Node.Tooltip is { } t && t.Contains(longName)).ShouldBeTrue();
         arranged.Any(a => a.Node.Tooltip == longOwner).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(720)]
+    [InlineData(1600)]
+    public async Task PidCpuAndMemoryCellsAreAsWideAsTheirMeasuredTextNeverCut(int width)
+    {
+        var pages = await TwoNodes(new NodeFilter());
+        MachineLine WithRow(MachineLine line, params MachineProcess[] processes) => line with { Row = line.Row with { Processes = [.. processes] } };
+        var lines = new[]
+        {
+            WithRow(pages.Machines![0], Process(272451, "claude", 100.0, 1234L << 20, "se1-tia1-gpu"), Process(5120, "dotnet", 8.2, 7_400_000_000, "j1")),
+            WithRow(pages.Machines![1], Process(999999, "chrome", 99.9, 12L << 30), Process(77, "pilot-node", 1.5, 120L << 20)),
+            WithRow(pages.Machines![0], Process(100234, "msbuild", 63.4, 1_800_000_000), Process(4, "System", 0, 1L << 20)),
+        };
+        var screen = new HomeScreen(pages.Flights, pages.Sessions, pages.Jobs, pages.Cards, [.. lines]);
+        using var renderer = new RgbaImageRenderer((uint)width, 2400);
+        var home = new HomeView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
+        var measure = new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f);
+        var arranged = Layout.Engine.Arrange(home.Tree(screen), new Rect<float>(0, 0, width, 2400), measure);
+
+        var checkedCells = 0;
+        foreach (var process in lines.SelectMany(l => l.Row.Processes))
+        {
+            var cells = new[]
+            {
+                (process.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture), 12f),
+                (MachineLine.Cpu(process), 13f),
+                (MachineLine.Memory(process), 13f),
+            };
+            foreach (var (text, size) in cells)
+            {
+                // The drawn text is the whole string (no ellipsis), and its measured width fits the cell it is arranged in.
+                var cell = arranged.First(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value == text && t.FontSize == size);
+                measure.MeasureText(text, size).Width.ShouldBeLessThanOrEqualTo(cell.Bounds.Width, $"{text} at {width}px");
+                checkedCells++;
+            }
+        }
+        checkedCells.ShouldBe(18);
+        // Header and rows share one ProcessColumns: per machine block, each header's right edge is its cells' right edge (columns are Far-aligned).
+        var textLeaves = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).ToList();
+        static Layout.Content.Text TextContent(Layout.ArrangedNode<float> a) => (Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content;
+        static string TextOf(Layout.ArrangedNode<float> a) => TextContent(a).Value;
+        var headersChecked = 0;
+        foreach (var pidHeader in textLeaves.Where(a => TextOf(a) == "pid"))
+        {
+            var blockEnd = textLeaves.Where(a => TextOf(a) == "pid" && a.Bounds.Y > pidHeader.Bounds.Y).Select(a => a.Bounds.Y).DefaultIfEmpty(float.MaxValue).Min();
+            var inBlock = textLeaves.Where(a => a.Bounds.Y >= pidHeader.Bounds.Y && a.Bounds.Y < blockEnd).ToList();
+            var machine = lines.First(l => l.Row.Processes.Any(p => inBlock.Any(a => TextOf(a) == p.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+            var kinds = new (string Header, Func<MachineProcess, string> Cell, float Size)[]
+            {
+                ("pid", p => p.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture), 12f),
+                ("cpu", MachineLine.Cpu, 13f),
+                ("memory", MachineLine.Memory, 13f),
+            };
+            foreach (var (header, cell, size) in kinds)
+            {
+                var h = inBlock.First(a => TextOf(a) == header);
+                measure.MeasureText(header, 11f).Width.ShouldBeLessThanOrEqualTo(h.Bounds.Width, $"{header} header at {width}px");
+                foreach (var process in machine.Row.Processes)
+                {
+                    var c = inBlock.First(a => TextOf(a) == cell(process) && TextContent(a).FontSize == size);
+                    (c.Bounds.X + c.Bounds.Width).ShouldBe(h.Bounds.X + h.Bounds.Width, 0.5f, $"{header} right edge for {cell(process)} at {width}px");
+                }
+                headersChecked++;
+            }
+        }
+        headersChecked.ShouldBe(9);
+
+        var dir = Path.Combine(Path.GetTempPath(), "pilot-home-measured-columns");
+        Directory.CreateDirectory(dir);
+        home.Render(screen, new RectF32(0, 0, width, 2400));
+        var file = Path.Combine(dir, $"home-{width}.png");
+        File.WriteAllBytes(file, PngWriter.Encode(renderer.Surface.Pixels, width, 2400));
+        TestContext.Current.SendDiagnosticMessage($"render: {file}");
     }
 
     [Fact]

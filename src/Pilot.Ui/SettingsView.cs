@@ -156,6 +156,9 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     /// <summary>The room's width in design units as the last <see cref="Render"/> or <c>Tree(now, width)</c> had it; null before the first. A range row lays its captions out against it (#770).</summary>
     internal float? PageWidth { get; set; }
 
+    // Settings guesses until it has a width of its own, as before the lift.
+    protected override bool CanMeasure => base.CanMeasure && PageWidth is not null;
+
     /// <summary>The page as a tree: what <see cref="Render"/> paints, and what pilot-tui arranges in cells.</summary>
     internal Layout.Node Tree(DateTimeOffset now, float? width = null)
     {
@@ -163,7 +166,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         // The wall clock, not `now`: _drawnAt only feeds the poll loop's liveness check against DateTimeOffset.UtcNow,
         // so an injected (pinned) clock in the past must not make the page look unseen and stop reading.
         _drawnAt = DateTimeOffset.UtcNow;
-        _measured = null;
+        ResetTextWidth();
         // A host with no render of its own (pilot-tui) hands the room's width in design units, as PullRequests.Tree takes it.
         PageWidth = width ?? PageWidth;
         Read();
@@ -1113,33 +1116,6 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private const float WideRoom = 900f;
     private const float PairGap = 2f;
     private const float TextMargin = 6f;
-
-    // A text's width in design units: measured with the font the page draws with, or a guess where there is none (a terminal, before a first render).
-    // One measure context and one memo a frame (Tree starts them over), not a context per row: the same text at the same size is measured once.
-    private Func<string, float, float>? _measured;
-
-    private Func<string, float, float> TextWidth()
-    {
-        if (_measured is { } cached)
-        {
-            return cached;
-        }
-        if (PageWidth is null || string.IsNullOrEmpty(FontPath))
-        {
-            return _measured = (text, size) => text.Length * size * 0.6f;
-        }
-        var context = MeasureContext();
-        var scale = Scale.X <= 0f ? 1f : Scale.X;
-        var memo = new Dictionary<(string, float), float>();
-        return _measured = (text, size) =>
-        {
-            if (!memo.TryGetValue((text, size), out var width))
-            {
-                memo[(text, size)] = width = context.MeasureText(text, size).Width / scale;
-            }
-            return width;
-        };
-    }
 
     private Layout.Node RangeRowNode(SettingRow setting, int index)
     {

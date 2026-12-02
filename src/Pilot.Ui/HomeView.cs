@@ -305,6 +305,7 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     internal Layout.Node Tree(HomeScreen screen)
     {
         Palette.Use(Night);
+        ResetTextWidth();
         // The node selection holds here as on every page; the pills above bring the others back.
         if (Nodes is { All: false } nodes)
         {
@@ -436,25 +437,44 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     private const float GaugeGap = 8f;
     private const float GaugeSpacing = 28f;
     private const float ProcessRowHeight = 28f;
-    // The process table's numeric and owner columns are sized from their content (the widest of the header and the rows), never past
-    // the old design width (the Most): header and rows read the same ProcessColumns, so they stay aligned column for column.
-    private const float PidMost = 56f;
-    private const float CpuMost = 56f;
-    private const float MemoryMost = 96f;
+    // The process table's pid, cpu and memory columns are as wide as the widest of their header and cells, measured in the real font at each
+    // one's own size (TextWidth), never capped: a number is never cut, the name and working dir columns give way first. The owner is the one
+    // capped column (OwnerMost): its pill ends in an ellipsis with the whole label on hover. Header and rows read the same ProcessColumns,
+    // so they stay aligned column for column.
     private const float OwnerMost = 240f;
-    private const float GlyphWidth = 0.62f;
     private const float PillPadding = 28f;
+    private const float HeaderSize = 11f;
+    // A little air so a right-aligned figure does not touch the gap's edge after rounding.
+    private const float MeasuredSlack = 1f;
 
     private readonly record struct ProcessColumns(float Pid, float Cpu, float Memory, float Owner);
 
-    private static float Fit(float size, float most, string header, IEnumerable<string> cells, float padding = 0f) =>
-        Math.Min(most, cells.Append(header).Max(t => t.Length) * size * GlyphWidth + padding);
+    private float Fit(float size, string header, IEnumerable<string> cells)
+    {
+        var measure = TextWidth();
+        var widest = measure(header, HeaderSize);
+        foreach (var cell in cells)
+        {
+            widest = Math.Max(widest, measure(cell, size));
+        }
+        return MathF.Ceiling(widest) + MeasuredSlack;
+    }
 
-    private ProcessColumns ColumnsOf(HomeScreen screen, MachineLine line) => new(
-        Fit(12f, PidMost, "pid", line.Row.Processes.Select(p => p.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))),
-        Fit(13f, CpuMost, "cpu", line.Row.Processes.Select(MachineLine.Cpu)),
-        Fit(13f, MemoryMost, "memory", line.Row.Processes.Select(MachineLine.Memory)),
-        Fit(12f, OwnerMost, "owner", line.Row.Processes.Select(p => screen.OwnerChip(line, p)?.Label ?? p.Owner ?? ""), PillPadding));
+    private ProcessColumns ColumnsOf(HomeScreen screen, MachineLine line)
+    {
+        var measure = TextWidth();
+        var owner = measure("owner", HeaderSize);
+        foreach (var p in line.Row.Processes)
+        {
+            owner = Math.Max(owner, measure(screen.OwnerChip(line, p)?.Label ?? p.Owner ?? "", 12f) + PillPadding);
+        }
+        return new(
+            Fit(12f, "pid", line.Row.Processes.Select(p => p.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture))),
+            Fit(13f, "cpu", line.Row.Processes.Select(MachineLine.Cpu)),
+            Fit(13f, "memory", line.Row.Processes.Select(MachineLine.Memory)),
+            Math.Min(OwnerMost, owner));
+    }
+
     private const float FolderWidth = 240f;
     private const float ColumnGap = 12f;
 
