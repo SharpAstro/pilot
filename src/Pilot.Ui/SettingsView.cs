@@ -157,7 +157,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     internal float? PageWidth { get; set; }
 
     // Settings guesses until it has a width of its own, as before the lift.
-    protected override bool CanMeasure => PageWidth is not null && base.CanMeasure;
+    protected override bool CanMeasure => base.CanMeasure && PageWidth is not null;
 
     /// <summary>The page as a tree: what <see cref="Render"/> paints, and what pilot-tui arranges in cells.</summary>
     internal Layout.Node Tree(DateTimeOffset now, float? width = null)
