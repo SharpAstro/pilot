@@ -1064,6 +1064,11 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>The run ids that were asked to run again, in order.</summary>
     public ConcurrentQueue<long> RunReruns { get; } = [];
 
+    /// <summary>The merge queue's check timeout in minutes, as the base's rules say it (#867); null when there is none.</summary>
+    public int? QueueCheckTimeout { get; set; }
+
+    public Task<int?> QueueCheckTimeoutAsync(string repoPath, string branch, CancellationToken cancellationToken) => Task.FromResult(QueueCheckTimeout);
+
     public Task RerunRunAsync(string repoPath, long runId, CancellationToken cancellationToken)
     {
         RunReruns.Enqueue(runId);

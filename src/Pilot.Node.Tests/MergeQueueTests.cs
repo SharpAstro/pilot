@@ -55,7 +55,7 @@ public sealed class MergeQueueTests
         GhCli.ParseMergeQueue("""
             {"data":{"repository":{"pullRequest":{"state":"OPEN","headRefOid":"abc123","isMergeQueueEnabled":true,"isInMergeQueue":true,
              "mergeQueueEntry":{"position":2},"timelineItems":{"nodes":[{"__typename":"AddedToMergeQueueEvent","createdAt":"2026-10-24T10:17:23Z"}]}}}}}
-            """).ShouldBe(new MergeQueueState("OPEN", "abc123", Queued: true, Position: 2));
+            """).ShouldBe(new MergeQueueState("OPEN", "abc123", Queued: true, Position: 2, JoinedAt: new DateTimeOffset(2026, 10, 24, 10, 17, 23, TimeSpan.Zero)));
 
     [Fact]
     public void AMergeThroughTheQueueIsARemovalForTheReasonMerged()
@@ -75,7 +75,7 @@ public sealed class MergeQueueTests
         GhCli.ParseMergeQueue("""
             {"data":{"repository":{"pullRequest":{"state":"OPEN","headRefOid":"abc123","isMergeQueueEnabled":true,"isInMergeQueue":true,"mergeQueueEntry":{"position":1},
              "timelineItems":{"nodes":[{"__typename":"RemovedFromMergeQueueEvent","createdAt":"2026-10-24T10:00:00Z","reason":"failed checks"},{"__typename":"AddedToMergeQueueEvent","createdAt":"2026-10-24T10:05:00Z"}]}}}}}
-            """).ShouldBe(new MergeQueueState("OPEN", "abc123", Queued: true, Position: 1));
+            """).ShouldBe(new MergeQueueState("OPEN", "abc123", Queued: true, Position: 1, JoinedAt: new DateTimeOffset(2026, 10, 24, 10, 5, 0, TimeSpan.Zero)));
 
     [Fact]
     public void ABaseWithNoQueueIsNull() =>

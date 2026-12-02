@@ -54,9 +54,16 @@ public static partial class PilotCommand
         return $"{job.Id}  {state}{end}  {job.Command}  ({job.OwnerName ?? "terminal"}, {(int)took.TotalMinutes}m{told}){(job.Shell is { Length: > 0 } shell ? $"  [{shell}]" : "")}{(job.Step is { } step ? $"  · {step}" : "")}{vm}";
     }
 
-    /// <summary>A merge queue entry in a line: <c>TIA61  #63  tianwen  1  abc1234  checks  · merging when checks pass</c>: flight, PR, repo, place, head, state, then why.</summary>
-    internal static string MergeLine(MergeRow merge) =>
-        $"{merge.Flight}  {(merge.Pr is { } pr ? $"#{pr}" : "no PR")}  {merge.Repo}  {(merge.Place is { } place ? place.ToString(CultureInfo.InvariantCulture) : "-")}  {merge.Head[..Math.Min(9, merge.Head.Length)]}  {merge.State.ToString().ToLowerInvariant()}{(merge.Why is { } why ? $"  · {why}" : "")}";
+    /// <summary>
+    /// A merge queue entry in a line: <c>TIA61  #63  tianwen  1  abc1234  checks  · merging when checks pass</c>: flight, PR, repo, place, head, state,
+    /// then why; and while its PR is in GitHub's queue, how long against the queue's check timeout (<c>· in GitHub's queue 14 of 20 min</c>, #867),
+    /// so an entry heading for a timeout drop shows before it happens.
+    /// </summary>
+    internal static string MergeLine(MergeRow merge, DateTimeOffset? now = null) =>
+        $"{merge.Flight}  {(merge.Pr is { } pr ? $"#{pr}" : "no PR")}  {merge.Repo}  {(merge.Place is { } place ? place.ToString(CultureInfo.InvariantCulture) : "-")}  {merge.Head[..Math.Min(9, merge.Head.Length)]}  {merge.State.ToString().ToLowerInvariant()}{(merge.Why is { } why ? $"  · {why}" : "")}"
+        + (merge.InQueueSince is { } since
+            ? string.Create(CultureInfo.InvariantCulture, $"  · in GitHub's queue {Math.Max(0, (int)((now ?? DateTimeOffset.UtcNow) - since).TotalMinutes)}{(merge.QueueTimeoutMinutes is { } limit ? $" of {limit}" : "")} min")
+            : "");
 
     /// <summary>A duration as people write it: <c>90m</c>, <c>2h</c>, <c>45s</c>.</summary>
     internal static bool TryDuration(string text, out TimeSpan span)
