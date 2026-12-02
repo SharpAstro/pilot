@@ -264,7 +264,7 @@ public sealed class OverlapTests1 : OverlapTestsBase
         (closed.State, closed.Outcome).ShouldBe((CardState.Closed, "connect TIA2 to TIA1"));
         _workers.Stopped.ShouldBe(["job00001"]);
         // The fresh planner is launched in the background: wait for its start before asserting on it.
-        await Eventually.Holds(() => _workers.Started.Count >= 2, Ct);
+        await _workers.WhenAsync(s => s.Count >= 2, Ct);
         _workers.Started.Count.ShouldBe(2);
         var fresh = _workers.Started[1];
         fresh.Name.ShouldBe("du1-tia2-plan");
@@ -359,7 +359,7 @@ public sealed class OverlapTests1 : OverlapTestsBase
         await TwoFlights();
         (await Leg(Verbs.PlanFlight, "flight/TIA2")).Ok.ShouldBeTrue();
         // The planner starts in the background (#762): waited for, not read straight after the press.
-        await Eventually.Holds(() => _workers.Started.Count >= 1, Ct);
+        await _workers.WhenAsync(s => s.Count >= 1, Ct);
         var waiting = _workers.Started.ShouldHaveSingleItem();
         waiting.Brief.ShouldNotContain("Overlaps the controller has answered");
         await Ask();
@@ -375,7 +375,7 @@ public sealed class OverlapTests1 : OverlapTestsBase
         (closed.State, closed.Outcome).ShouldBe((CardState.Closed, "plan in parallel with TIA1"));
         _workers.Stopped.ShouldBe(["job00001"]);
         // The fresh planner is launched in the background: wait for its start before asserting on it.
-        await Eventually.Holds(() => _workers.Started.Count >= 2, Ct);
+        await _workers.WhenAsync(s => s.Count >= 2, Ct);
         _workers.Started.Count.ShouldBe(2);
         var fresh = _workers.Started[1];
         fresh.Name.ShouldBe("du1-tia2-plan");
@@ -415,7 +415,7 @@ public sealed class OverlapTests1 : OverlapTestsBase
         (await Leg(Verbs.PlanLeg, "flight/TIA1", "name=parser", "goal=Rework the parser", "done-when=Its check passes")).Ok.ShouldBeTrue();
         (await Leg(Verbs.PlanFlight, "flight/TIA2")).Ok.ShouldBeTrue();
         (await Leg(Verbs.PlanFlight, "flight/TIA1")).Ok.ShouldBeTrue();
-        await Eventually.Holds(() => _workers.Started.Count >= 2, Ct);
+        await _workers.WhenAsync(s => s.Count >= 2, Ct);
         _workers.Started.Select(w => w.Name).ShouldBe(["du1-tia2-plan", "du1-tia1-plan"]);
         await Ask();
         var fold = Cards().Single().Choices.Single(c => c.Verb == Verbs.Fold);
@@ -432,7 +432,7 @@ public sealed class OverlapTests1 : OverlapTestsBase
 
         // Both planners are stopped (the asker's, and the other's, so one planner is one flight's), and one is started on TIA1.
         _workers.Stopped.ShouldBe(["job00001", "job00002"]);
-        await Eventually.Holds(() => _workers.Started.Count >= 3, Ct);
+        await _workers.WhenAsync(s => s.Count >= 3, Ct);
         _workers.Started.Count.ShouldBe(3);
         var fresh = _workers.Started[2];
         fresh.Name.ShouldBe("du1-tia1-plan");
@@ -829,7 +829,7 @@ public sealed class OverlapTests2 : OverlapTestsBase
 
         (await Leg(Verbs.PlanFlight, "flight/TIA2")).Ok.ShouldBeTrue();
 
-        await Eventually.Holds(() => _workers.Started.Count >= 1, Ct);
+        await _workers.WhenAsync(s => s.Count >= 1, Ct);
         var brief = _workers.Started.ShouldHaveSingleItem().Brief;
         var look = brief.IndexOf("## Look first", StringComparison.Ordinal);
         var plan = brief.IndexOf("## Plan each leg", StringComparison.Ordinal);
@@ -864,7 +864,7 @@ public sealed class OverlapTests2 : OverlapTestsBase
         (await Leg(Verbs.PlanFlight, "flight/TIA2")).Ok.ShouldBeTrue();
         (await Ask("both edit src/Parser.cs")).Ok.ShouldBeTrue();
         (await Leg(Verbs.Separate, "flight/TIA2", "TIA1")).Ok.ShouldBeTrue();
-        await Eventually.Holds(() => _workers.Started.Count >= 2, Ct);
+        await _workers.WhenAsync(s => s.Count >= 2, Ct);
         _workers.Started[1].Brief.ShouldContain("both edit src/Parser.cs");
 
         // The fresh planner finds the shared file still changes and connects.
