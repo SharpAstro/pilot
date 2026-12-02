@@ -253,6 +253,20 @@ public sealed class AdmissionTests
     }
 
     [Fact]
+    public void TheGatesAreAskedInOrderAndTheFirstThatWaitsIsWhatAStartIsTold()
+    {
+        // #937: the waits are one ordered list. A starved machine with its Opus cap full says memory, the earlier gate, and the Opus cap once
+        // memory is back.
+        const long Gb = 1024L * 1024 * 1024;
+        var full = new AdmissionInput([new FleetSession("DE1", "du1-tia1-worker", "opus")], [], 1, false) { FreeMemory = Gb / 2, MemoryFloor = Gb * 3 / 2 };
+        var request = new AdmissionRequest(AdmissionRole.Worker, "opus", "DE1");
+
+        Admission.Decide(full, request).ShouldBeOfType<AdmissionDecision.Wait>().Why.ShouldStartWith("waiting for memory");
+        Admission.Decide(full with { FreeMemory = Gb * 2 }, request).ShouldBeOfType<AdmissionDecision.Wait>().Why.ShouldStartWith("waiting for an Opus slot");
+        Admission.Decide(full with { FreeMemory = Gb * 2, OpusCap = 2 }, request).ShouldBeOfType<AdmissionDecision.Admit>();
+    }
+
+    [Fact]
     public void UnderTheMemoryFloorNothingStarts()
     {
         const long Gb = 1024L * 1024 * 1024;

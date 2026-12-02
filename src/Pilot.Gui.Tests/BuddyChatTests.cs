@@ -255,13 +255,19 @@ public sealed class BuddyChatTests
             var clock = Clock;
             Model = new BuddyModel(clock);
             var feed = new BuddyFeed(Model, clock, () => new BuddySettings());
-            Desk = new BuddyDesk(Model, feed, Chat, new FakeGui(), new FakeWindow(), () => new BuddySettings(), _ => { }, clock, TimeZoneInfo.Utc, new object(), () => { });
+            // The desk wakes its host when a chat action it ran in the background ends, after it repaints: counted, so the rig can wait for one.
+            var woken = new SemaphoreSlim(0);
+            Desk = new BuddyDesk(Model, feed, Chat, new FakeGui(), new FakeWindow(), () => new BuddySettings(), _ => { }, clock, TimeZoneInfo.Utc, new object(), () => woken.Release());
             Chat.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
             Say(lines);
             Draw();
             var at = Desk.Geometry!.Layout;
             Desk.ButtonDown(1, at.CatX + 100, at.CatY + 80);
             Desk.ButtonUp(1, at.CatX + 100, at.CatY + 80);
+            // Opening the chat card refreshes it on the thread pool and repaints when that ends (BuddyDesk.RunAsync). Not waited for, that repaint
+            // could land after a test read the desk's version and before it checked it: one extra change, "should be 1 but was 2" (merge group of
+            // #1657, Windows, 2026-12-01). Waited for here, so every test starts from a settled desk.
+            woken.Wait(TimeSpan.FromSeconds(10)).ShouldBeTrue("the chat card's opening refresh ended");
             Chat.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
             Draw();
         }

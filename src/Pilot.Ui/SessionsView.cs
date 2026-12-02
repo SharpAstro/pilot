@@ -14,6 +14,9 @@ namespace Pilot.Ui;
 /// <param name="Account">Whose usage it is, and whose sessions these are, in a line (<see cref="Pilot.Contracts.AccountRow.Line()"/>); null when the node knows none.</param>
 internal sealed record SessionsScreen(IReadOnlyList<SessionLine> Lines, string Source, DateTimeOffset AsOf, string? Usage = null, string? Account = null)
 {
+    /// <summary>Whether the node's snapshot has come (#518): before it, an empty list is not yet read, and the page says it is loading, not "No …".</summary>
+    public bool Read { get; init; } = true;
+
     /// <summary>What In play left out, named (<c>5 ended hidden</c>); null while nothing is hidden.</summary>
     public string? Hidden { get; init; }
 
@@ -834,7 +837,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     {
         if (screen.Lines.Count == 0)
         {
-            return Layout.Builder.Text(screen.Hidden is null ? "No sessions" : "No session in play: Everything, above, shows the ended", 16f, Dim, TextAlign.Center).Stretch();
+            return Layout.Builder.Text(EmptyState.Line(screen.Read, screen.Source, screen.Hidden is null ? "No sessions" : "No session in play: Everything, above, shows the ended"), 16f, Dim, TextAlign.Center).Stretch();
         }
 
         var columns = Table.Fit(Columns());
