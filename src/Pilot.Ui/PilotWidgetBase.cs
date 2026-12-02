@@ -37,9 +37,6 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
         }
     }
 
-    /// <summary>The room's width in design units where a page knows it; a page that has none leaves it null (so <see cref="TextWidth"/> only guesses where SettingsView says so).</summary>
-    internal virtual float? PageWidth { get => null; set { } }
-
     /// <summary>Whether <see cref="TextWidth"/> measures with the real font; a page with no width of its own measures once it has a font.</summary>
     protected virtual bool CanMeasure => !string.IsNullOrEmpty(FontPath);
 
