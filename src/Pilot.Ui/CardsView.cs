@@ -1934,13 +1934,13 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     internal static RGBAColor32 ArmedText => Palette.Current.ArmedText;
 
     /// <summary>The button's colours for a choice's status: green when its checks pass, amber while they run, red when one failed, violet once armed.</summary>
-    internal static (RGBAColor32 Bg, RGBAColor32 Hover)? StatusTint(string? status) => status switch
+    /// <remarks>Which status takes which tone is the contract's one table (<see cref="ChoiceStatus.Rows"/>, #937); this maps a tone to the palette.</remarks>
+    internal static (RGBAColor32 Bg, RGBAColor32 Hover)? StatusTint(string? status) => ChoiceStatus.ToneOf(status) switch
     {
-        ChoiceStatus.Passing or ChoiceStatus.Merged => (Palette.Current.PassTint, Palette.Current.PassTintHover),
-        // A leg wait is the node's own and ends by itself: amber, as checks that run, never the failure red.
-        ChoiceStatus.Pending or ChoiceStatus.WaitsForLegs => (Palette.Current.PendTint, Palette.Current.PendTintHover),
-        ChoiceStatus.Failing or ChoiceStatus.Conflicting or ChoiceStatus.Behind or ChoiceStatus.Blocked or ChoiceStatus.ChangesRequested => (Palette.Current.FailTint, Palette.Current.FailTintHover),
-        ChoiceStatus.Armed or ChoiceStatus.Queued or ChoiceStatus.Merging => (ArmedBg, ArmedBg),
+        ChoiceTone.Pass => (Palette.Current.PassTint, Palette.Current.PassTintHover),
+        ChoiceTone.Pending => (Palette.Current.PendTint, Palette.Current.PendTintHover),
+        ChoiceTone.Fail => (Palette.Current.FailTint, Palette.Current.FailTintHover),
+        ChoiceTone.OnItsWay => (ArmedBg, ArmedBg),
         _ => null,
     };
 
