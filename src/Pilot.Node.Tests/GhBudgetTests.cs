@@ -47,6 +47,27 @@ public sealed class GhBudgetTests
     }
 
     [Fact]
+    public void PointsReadAfterARefusalFreeTheBudgetFromThenAndATimedOutHoldOrAFirstReadDoesNot()
+    {
+        var clock = new Clock(T0);
+        var budget = new GhBudget(clock);
+        budget.Observe(4000, 5000, T0.AddMinutes(30));
+        budget.FreedSince(T0.AddMinutes(-1)).ShouldBeFalse("a first read of points left frees nothing: nothing held");
+
+        budget.Refused(T0.AddMinutes(5));
+        clock.Now = T0.AddMinutes(6);
+        budget.HeldUntil().ShouldBeNull();
+        budget.FreedSince(T0).ShouldBeFalse("a hold that ran out by its time, with nothing read since, says nothing of GitHub");
+
+        budget.Observe(4685, 5000, T0.AddMinutes(60));
+        budget.FreedSince(T0).ShouldBeTrue();
+        budget.FreedSince(T0.AddMinutes(6)).ShouldBeFalse("freed at the read, not after it");
+
+        budget.Refused(T0.AddMinutes(20));
+        budget.FreedSince(T0).ShouldBeFalse("held again");
+    }
+
+    [Fact]
     public void ARefusalWithNoKnownResetHoldsForTheUnknownResetAndAFailureThatIsNotOneHoldsNothing()
     {
         var clock = new Clock(T0);

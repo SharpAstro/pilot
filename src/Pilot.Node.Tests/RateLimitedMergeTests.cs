@@ -14,7 +14,8 @@ public sealed class RateLimitedMergeTests : ReviewTestsBase
 {
     private const string Limit = "GraphQL: API rate limit already exceeded for user ID 1.";
 
-    private PrChecks Checks(TimeProvider clock) => new(_state, _github, clock, _flights, _legs);
+    // Its own budget on the test's clock, so another test's reads of the node's shared one never free it (#1550).
+    private PrChecks Checks(TimeProvider clock) => new(_state, _github, clock, _flights, _legs) { GhBudget = new GhBudget(clock) };
 
     private CardRow[] Refused() => [.. _state.Cards().Where(c => c.Kind == PrChecks.NodeMergeRefused)];
 
@@ -215,6 +216,36 @@ public sealed class RateLimitedMergeTests : ReviewTestsBase
         var cards = Refused();
         cards.ShouldNotBeEmpty();
         cards.ShouldAllBe(c => c.Detail != null && c.Detail.Contains("rate limit"));
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AnArmedMergeIsAskedAgainOnceGitHubLetsTheNodeBackInNotAtALaterReset()
+    {
+        // TIA2579's #2605 (2026-12-01): refused with a reset an hour off, while the node's own hold ended in minutes and the PR sat green.
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var (flight, _) = await Passed("93");
+        _state.PutFlight(F(flight.Code) with { MergeWhenGreen = [_github.Pr!.Head, "squash", "", LegCommander.ArmedByRules] });
+        var clock = new ShiftedClock();
+        var thrown = RateLimited(clock, TimeSpan.FromMinutes(60));
+        var checks = Checks(clock);
+        checks.GhBudget.Refused(clock.GetUtcNow().AddMinutes(5));
+
+        await checks.LookAsync(Ct);
+        thrown().ShouldBe(1);
+
+        // Still held: not asked again.
+        clock.Advance(TimeSpan.FromMinutes(3));
+        await checks.LookAsync(Ct);
+        thrown().ShouldBe(1);
+
+        // The hold over and GitHub says points are left: asked again at the next look, 50 minutes before the reset it named, with no card.
+        clock.Advance(TimeSpan.FromMinutes(3));
+        checks.GhBudget.Observe(4685, 5000, clock.GetUtcNow().AddMinutes(54));
+        await checks.LookAsync(Ct);
+        thrown().ShouldBe(2);
+        NoRefusalRaised();
     }
 
     // A merge laid on its base (a rebase that conflicts, as BranchShapeTests.ARebaseThatConflictsIsLaidAsOneCommit) whose answer is the rate
