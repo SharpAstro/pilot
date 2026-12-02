@@ -33,6 +33,14 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
     /// <summary>Told when a mirror read wrote a design (its title, version or idea links may have changed): the node refreshes the idea rows (#1197 R1.9).</summary>
     public Action? Mirrored { get; set; }
 
+    /// <summary>
+    /// The repo watch's newest read of a repo's open issues, bodies and labels with them (<see cref="RepoWatch.OpenIssuesOf"/>), and when it was
+    /// read (#1503). A read younger than <see cref="MirrorEvery"/> gives the repo's labelled issues, and the repo is not listed again: the
+    /// mirror's labelled list of every tracked repo each round was the node's third GitHub reader (DE1, 2026-12-01: 13 to 24 calls a quarter).
+    /// A repo the watch has no fresh read of is listed as before; null lists every repo.
+    /// </summary>
+    public Func<string, (DateTimeOffset At, MilestoneIssue[] Issues)?>? OpenIssues { get; init; }
+
     private readonly SemaphoreSlim _one = new(1, 1);
     private readonly Lock _kicks = new();
     private readonly List<Task> _running = [];
@@ -418,7 +426,9 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
                 {
                     using var deadline = Deadlined(cancellationToken);
                     var token = deadline.Token;
-                    var issues = await github.LabelledIssuesAsync(info.Path, DesignSyncText.Label, token).ConfigureAwait(false);
+                    var issues = OpenIssues?.Invoke(info.Path) is { } watched && time.GetUtcNow() - watched.At < MirrorEvery
+                        ? [.. watched.Issues.Where(i => i.Open && (i.Labels ?? []).Contains(DesignSyncText.Label, StringComparer.OrdinalIgnoreCase))]
+                        : await github.LabelledIssuesAsync(info.Path, DesignSyncText.Label, token).ConfigureAwait(false);
                     foreach (var issue in issues)
                     {
                         await MirrorOneAsync(info, issue, token).ConfigureAwait(false);
