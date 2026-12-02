@@ -829,7 +829,7 @@ public sealed class SettingsTests : IDisposable
         var page = (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull();
         page.Settings.Single(s => s.Key == "worker-range").ShouldSatisfyAllConditions(s => s.Value.ShouldBe("opus-low..opus-high"), s => s.Source.ShouldBe(SettingSources.ThisNode), s => s.Pending.ShouldBeFalse());
         page.Settings.Single(s => s.Key == "planner-range").ShouldSatisfyAllConditions(s => s.Value.ShouldBe("opus..opus-high"), s => s.Source.ShouldBe(SettingSources.BuiltIn));
-        page.Settings.Single(s => s.Key == "watchtower-range").Value.ShouldBe("sonnet..sonnet-high");
+        page.Settings.Single(s => s.Key == "watchtower-range").Value.ShouldBe("sonnet-medium..sonnet-high");
     }
 
     [Fact]
