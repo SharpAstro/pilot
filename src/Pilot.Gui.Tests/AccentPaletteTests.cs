@@ -13,9 +13,11 @@ public sealed class AccentPaletteTests
     private static readonly RGBAColor32 Red = new(0xe8, 0x1e, 0x2a, 0xff);
     private static readonly RGBAColor32 Amber = new(0xf2, 0xa6, 0x1c, 0xff);
     private static readonly RGBAColor32 Grey = new(0x80, 0x80, 0x80, 0xff);
+    private static readonly RGBAColor32 White = new(0xff, 0xff, 0xff, 0xff);
+    private static readonly RGBAColor32 BrightCyan = new(0x1e, 0xff, 0xff, 0xff);
     private static readonly RGBAColor32 Teal = new(0x4f, 0xd1, 0xc5, 0xff);
 
-    public static TheoryData<string> Names => new() { "navy", "yellow", "red", "amber", "grey" };
+    public static TheoryData<string> Names => new() { "navy", "yellow", "red", "amber", "grey", "white", "cyan" };
 
     private static RGBAColor32 Accent(string name) => name switch
     {
@@ -23,6 +25,8 @@ public sealed class AccentPaletteTests
         "yellow" => PaleYellow,
         "red" => Red,
         "amber" => Amber,
+        "white" => White,
+        "cyan" => BrightCyan,
         _ => Grey,
     };
 
@@ -43,6 +47,46 @@ public sealed class AccentPaletteTests
         foreach (var (fill, words) in new[] { (p.LitBg, p.Strong), (p.PillLit, p.Strong), (p.Chosen, p.Strong), (p.Button, p.Bright) })
         {
             Contrast.Ratio(fill, words).ShouldBeGreaterThanOrEqualTo(4.0);
+        }
+    }
+
+    private static double Lum(RGBAColor32 c) => Contrast.Luminance(c);
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    public void TheSelectedHoverFillsReadAndAreLighterForEveryAccent(string name)
+    {
+        var p = Palette.StandardFor(Accent(name));
+        AssertSelectedHover(p);
+    }
+
+    [Fact]
+    public void TheSelectedHoverFillsReadAndAreLighterInBuiltIn() => AssertSelectedHover(Palette.BuiltIn);
+
+    private static void AssertSelectedHover(Palette p)
+    {
+        Contrast.Ratio(p.RowFocusHoverBg, p.Bright).ShouldBeGreaterThanOrEqualTo(4.5, "Bright on RowFocusHoverBg");
+        Contrast.Ratio(p.RowFocusHoverBg, p.Body).ShouldBeGreaterThanOrEqualTo(4.5, "Body on RowFocusHoverBg");
+        Contrast.Ratio(p.FailedFocusHoverBg, p.FailedText).ShouldBeGreaterThanOrEqualTo(4.5, "FailedText on FailedFocusHoverBg");
+        Contrast.Ratio(p.FailedFocusHoverBg, p.Body).ShouldBeGreaterThanOrEqualTo(4.5, "Body on FailedFocusHoverBg");
+        Lum(p.RowFocusHoverBg).ShouldBeGreaterThan(Lum(p.RowFocusBg), "lighter than the focus fill");
+        Lum(p.RowFocusHoverBg).ShouldBeGreaterThan(Lum(p.RowHoverBg));
+        Lum(p.FailedFocusHoverBg).ShouldBeGreaterThan(Lum(p.FailedFocusBg));
+    }
+
+    // Night is red only: no red reads Bright at 4.5:1 (Bright is 3.5:1 even on black), so Night proves order and channels, not 4.5:1.
+    [Fact]
+    public void NightsSelectedHoverFillsAreLighterAndRedOnly()
+    {
+        var n = Palette.Night;
+        Lum(n.RowFocusHoverBg).ShouldBeGreaterThan(Lum(n.RowFocusBg));
+        Lum(n.RowFocusHoverBg).ShouldBeGreaterThan(Lum(n.RowHoverBg));
+        Lum(n.FailedFocusHoverBg).ShouldBeGreaterThan(Lum(n.FailedFocusBg));
+        Contrast.Ratio(n.FailedFocusHoverBg, n.FailedText).ShouldBeGreaterThanOrEqualTo(4.5);
+        foreach (var c in new[] { n.RowFocusHoverBg, n.FailedFocusHoverBg })
+        {
+            c.Green.ShouldBe((byte)0);
+            c.Blue.ShouldBe((byte)0);
         }
     }
 

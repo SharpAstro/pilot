@@ -110,6 +110,7 @@ internal sealed partial class FlightsView<TSurface>
             .Bg(index == Selected ? (line.MoveMark is not null ? P.FailedFocusBg : RowFocusBg) : line.MoveMark is not null ? P.FailedBg : PanelBg)
             .BgHover(RowHoverBg)
             .BgFocus(line.MoveMark is not null ? P.FailedFocusBg : RowFocusBg)
+            .BgFocusHover(line.MoveMark is not null ? P.FailedFocusHoverBg : RowFocusHoverBg)
             .Clickable(new HitResult.ListItemHit(ListId, index), _ => ListCursor.MoveTo(index))
             .WithContextMenu(at => OpenMenu(line, index, at))
             // The same brief as the Home chip (#258); a cut line keeps its own whole-text tooltip, the innermost.
