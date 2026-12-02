@@ -80,8 +80,8 @@ public sealed class AccentPaletteTests
         Lum(n.FailedFocusHoverBg).ShouldBeGreaterThan(Lum(n.FailedFocusBg));
         foreach (var c in new[] { n.RowFocusHoverBg, n.FailedFocusHoverBg })
         {
-            c.G.ShouldBe((byte)0);
-            c.B.ShouldBe((byte)0);
+            c.Green.ShouldBe((byte)0);
+            c.Blue.ShouldBe((byte)0);
         }
     }
 
