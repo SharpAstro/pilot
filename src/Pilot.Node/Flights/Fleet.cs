@@ -150,8 +150,39 @@ public static class FleetChoice
 /// </summary>
 /// <param name="tokenFile">The held grants.</param>
 /// <param name="heard">The nodes heard announcing themselves on the LAN now; null when this node does not run discovery.</param>
-public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>>? heard = null) : IFleet
+public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>>? heard = null, TimeProvider? time = null) : IFleet
 {
+    // Each peer's load, from a stream kept open (#1445): by name, address and token, so a peer heard at a new address or under a new grant
+    // gets a stream of its own and the old one closes when nobody asks of it.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, PeerLoadStream> _loads = new(StringComparer.OrdinalIgnoreCase);
+
+    private PeerLoadStream LoadsOf(HeldGrant grant, string endpoint) =>
+        _loads.GetOrAdd($"{grant.Key}|{endpoint}|{grant.Token}", _ => new PeerLoadStream(async (since, stream, ct) =>
+        {
+            var client = NodeClient.Remote(endpoint, grant.Token, grant.Name);
+            try
+            {
+                return new ClientPeerEvents(client, await client.OpenEventsAsync(since, stream, ct, PeerLoadStream.KeepAlive).ConfigureAwait(false));
+            }
+            catch
+            {
+                client.Dispose();
+                throw;
+            }
+        }, time ?? TimeProvider.System));
+
+    /// <summary>A stream and the client it was opened on, disposed together.</summary>
+    private sealed class ClientPeerEvents(NodeClient client, NodeEventStream events) : IPeerEvents
+    {
+        public ValueTask<NodeEvent?> ReadAsync(CancellationToken cancellationToken) => events.ReadAsync(cancellationToken);
+
+        public async ValueTask DisposeAsync()
+        {
+            await events.DisposeAsync().ConfigureAwait(false);
+            client.Dispose();
+        }
+    }
+
     /// <summary>How long a peer has to answer a read before it counts as unreachable.</summary>
     public static readonly TimeSpan ReadBudget = TimeSpan.FromSeconds(8);
 
@@ -173,13 +204,13 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             var endpoint = now ?? grant.Address;
             if (endpoint.Length > 0)
             {
-                peers.Add(new RemotePeer(file, grant, endpoint));
+                peers.Add(new RemotePeer(file, grant, endpoint, LoadsOf(grant, endpoint)));
             }
         }
         return peers;
     }
 
-    private sealed class RemotePeer(HeldGrantFile file, HeldGrant grant, string endpoint) : IFleetPeer
+    private sealed class RemotePeer(HeldGrantFile file, HeldGrant grant, string endpoint, PeerLoadStream loads) : IFleetPeer
     {
         public string Endpoint { get; } = endpoint;
 
@@ -200,13 +231,23 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             };
         }, cancellationToken);
 
-        public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) => WithClientAsync(async (client, ct) =>
+        // From the stream kept open for this peer (#1445): its first snapshot once, then the mirror its deltas keep, within the read budget.
+        public async Task<FleetLoad> LoadAsync(CancellationToken cancellationToken)
         {
-            await using var events = await client.OpenEventsAsync(since: null, stream: null, ct).ConfigureAwait(false);
-            var snapshot = await events.ReadAsync(ct).ConfigureAwait(false) as SnapshotEvent
-                ?? throw new IOException($"{Name}'s stream did not start with a snapshot");
-            return new FleetLoad(snapshot.Usage, snapshot.Flights, snapshot.PrReviews, snapshot.Sessions, snapshot.Legs, snapshot.PullRequests);
-        }, cancellationToken);
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            budget.CancelAfter(ReadBudget);
+            FleetLoad load;
+            try
+            {
+                load = await loads.LoadAsync(budget.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException($"{Name} did not answer within {ReadBudget.TotalSeconds:0} s");
+            }
+            KeepHint();
+            return load;
+        }
 
         public async IAsyncEnumerable<PullRequestsRow> PullRequestsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
         {

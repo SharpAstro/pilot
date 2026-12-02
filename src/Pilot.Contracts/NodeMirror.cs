@@ -14,6 +14,13 @@ public sealed class NodeMirror
     /// </summary>
     public bool Slim { get; init; }
 
+    /// <summary>
+    /// A mirror that keeps only what a fleet peer's load reads (pilot #1445): sessions, flights, legs, PR reviews, the usage and pull-request
+    /// rows and the node's own row, with the stream's position. Cards, notes, jobs, merges, ideas, milestones, issues, summaries and the
+    /// machine, admission, follow-up and repo rows are read past (their events still move <see cref="Seq"/>) and held nowhere.
+    /// </summary>
+    public bool Fleet { get; init; }
+
     private readonly Dictionary<string, SessionRow> _sessions = new Dictionary<string, SessionRow>(StringComparer.Ordinal);
     private readonly List<NodeNote> _notes = [];
     private readonly Dictionary<string, FlightRow> _flights = new Dictionary<string, FlightRow>(StringComparer.Ordinal);
@@ -116,7 +123,7 @@ public sealed class NodeMirror
                 _sessions[row.Id] = row;
             }
             _notes.Clear();
-            if (!Slim)
+            if (!Slim && !Fleet)
             {
                 _notes.AddRange(snapshot.Notes);
             }
@@ -131,11 +138,24 @@ public sealed class NodeMirror
                 _legs[(leg.Flight, leg.Name)] = leg;
             }
             _cards.Clear();
-            foreach (var card in snapshot.Cards ?? [])
+            foreach (var card in Fleet ? [] : snapshot.Cards ?? [])
             {
                 _cards[card.Id] = card;
             }
             Node = snapshot.Node;
+            if (Fleet)
+            {
+                Usage = snapshot.Usage;
+                PullRequests = snapshot.PullRequests;
+                _prReviews.Clear();
+                foreach (var review in snapshot.PrReviews ?? [])
+                {
+                    _prReviews[Verbs.PrTarget(review.Repo, review.Number)] = review;
+                }
+                Stream = snapshot.Stream;
+                Seq = snapshot.Seq;
+                return;
+            }
             if (Slim)
             {
                 _jobs.Clear();
@@ -195,6 +215,14 @@ public sealed class NodeMirror
         if (nodeEvent.Seq != Seq + 1)
         {
             throw new InvalidOperationException($"Delta {nodeEvent.Seq} arrived after {Seq}: the stream skipped or repeated");
+        }
+
+        if (Fleet && nodeEvent is NoteAddedEvent or CardAddedEvent or CardChangedEvent or JobAddedEvent or JobChangedEvent or MergeAddedEvent or MergeChangedEvent
+            or MergeRemovedEvent or IdeasChangedEvent or IdeaMovedEvent or MilestonesChangedEvent or IssuesChangedEvent or SummaryChangedEvent
+            or AdmissionChangedEvent or FollowUpsChangedEvent or MachineChangedEvent or ReposChangedEvent)
+        {
+            Seq = nodeEvent.Seq;
+            return;
         }
 
         if (Slim && nodeEvent is NoteAddedEvent or JobAddedEvent or JobChangedEvent or PrReviewAddedEvent or PrReviewChangedEvent or IdeasChangedEvent or IdeaMovedEvent

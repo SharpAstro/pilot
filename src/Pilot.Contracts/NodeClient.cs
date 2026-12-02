@@ -270,7 +270,11 @@ public sealed class NodeClient : IDisposable
     /// Opens the event stream. With no <paramref name="since"/> the first event is a snapshot; with one, the deltas
     /// after it if the node still holds them (and <paramref name="stream"/> is still its stream), else a snapshot.
     /// </summary>
-    public async Task<NodeEventStream> OpenEventsAsync(long? since, string? stream, CancellationToken cancellationToken)
+    /// <param name="keepAlive">
+    /// When set, a ping this often and the stream ended when no pong comes within it again (.NET's <c>KeepAliveTimeout</c>): a reader that
+    /// keeps the stream open (a fleet peer's load, #1445) learns of a peer that stopped answering, where a quiet stream would read as live.
+    /// </param>
+    public async Task<NodeEventStream> OpenEventsAsync(long? since, string? stream, CancellationToken cancellationToken, TimeSpan? keepAlive = null)
     {
         var query = since is { } n
             ? "?since=" + n.ToString(CultureInfo.InvariantCulture) + (stream is { Length: > 0 } ? "&stream=" + Uri.EscapeDataString(stream) : "")
@@ -279,6 +283,11 @@ public sealed class NodeClient : IDisposable
         if (_token is not null)
         {
             socket.Options.SetRequestHeader("Authorization", "Bearer " + _token);
+        }
+        if (keepAlive is { } every)
+        {
+            socket.Options.KeepAliveInterval = every;
+            socket.Options.KeepAliveTimeout = every;
         }
         try
         {
