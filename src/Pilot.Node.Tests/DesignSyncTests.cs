@@ -40,13 +40,13 @@ public sealed class DesignSyncTests : IDisposable
     /// <summary>One node: its store, and the sync of it named <paramref name="node"/>.</summary>
     private sealed record Node(DesignStore Store, DesignSync Sync);
 
-    private Node NodeOf(string node, Func<string, (DateTimeOffset At, MilestoneIssue[] Issues)?>? openIssues = null)
+    private Node NodeOf(string node, Func<string, (DateTimeOffset At, MilestoneIssue[] Issues)?>? openIssues = null, Func<Task>? watchRead = null)
     {
         var data = Path.Combine(_root, "data-" + node);
         var options = new NodeOptions(Path.Combine(_root, node + ".sock"), data, RepoRootsGiven: [Path.Combine(_root, "repos")]);
         var store = new DesignStore(data, _time);
         var state = new NodeState(new InMemoryJournal(), _time);
-        return new Node(store, new DesignSync(store, new RepoCatalog(state, options), _github, _time, node) { OpenIssues = openIssues });
+        return new Node(store, new DesignSync(store, new RepoCatalog(state, options), _github, _time, node) { OpenIssues = openIssues, WatchRead = watchRead });
     }
 
     private const string Document = """
@@ -366,6 +366,31 @@ public sealed class DesignSyncTests : IDisposable
         _github.LabelledCalls.ShouldBe(lists + 1);
         await NodeOf("SE4", _ => null).Sync.MirrorAsync(Ct);
         _github.LabelledCalls.ShouldBe(lists + 2);
+    }
+
+    // #1503: after a restart the mirror is not read until the repo watch's first pass is done, so its read stands for the labelled list;
+    // the round that comes before it skips the mirror and a later round reads it.
+    [Fact]
+    public async Task TheMirrorWaitsForTheRepoWatchsFirstPass()
+    {
+        var de1 = NodeOf("DE1");
+        var design = Made(de1);
+        Published(de1.Store, design.Id, 1, "first screen");
+        await de1.Sync.SyncAsync(design.Id, Ct);
+        var key = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_repo));
+        var read = await _github.OpenMilestoneIssuesAsync(_repo, Ct);
+        var watched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var se2 = NodeOf("SE2", path => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)) == key ? (_time.GetUtcNow(), read) : null, () => watched.Task);
+        var lists = _github.LabelledCalls;
+
+        await se2.Sync.SweepAsync(Ct);
+        se2.Store.List().ShouldBeEmpty("no mirror before the watch's first pass");
+        _github.LabelledCalls.ShouldBe(lists);
+
+        watched.SetResult();
+        await se2.Sync.SweepAsync(Ct);
+        se2.Store.List().ShouldHaveSingleItem().MadeOn.ShouldBe("DE1");
+        _github.LabelledCalls.ShouldBe(lists, "and the watch's read stood for the labelled list");
     }
 
     [Fact]
