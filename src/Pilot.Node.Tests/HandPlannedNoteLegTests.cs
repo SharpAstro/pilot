@@ -72,6 +72,8 @@ public sealed class HandPlannedNoteLegTests : ReviewTestsBase
     public async Task ADoneLegThatFinishedBeforeTheRoundTicksNothingOfIt()
     {
         var (flight, worker) = await HoldingWithLeg("3", "retake-captures");
+        // The node's own hold: a hold the leg holds would write the report into the round's answers, and the report alone is what is tested.
+        _state.PutFlight(F(flight.Code) with { Holding = F(flight.Code).Holding! with { By = "node" } });
         (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "retake-captures"), worker, "done", Made)).Error.ShouldBeNull();
         var verdict = F(flight.Code).Review!.FinishedAt.ShouldNotBeNull();
         var leg = _state.Legs(flight.Code).Single(l => l.Name == "retake-captures");
