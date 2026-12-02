@@ -312,7 +312,8 @@ public sealed class SessionsViewTests
         text.ShouldContain("| Sonnet 5.5 · medium |");
         text.ShouldContain("| Sonnet 5.5 · low |");
         text.ShouldNotContain("no response yet | ");
-        foreach (var width in new[] { 760, 1280 })
+        // 1500 is a width at which the Model column is drawn; 760 and 1280 hold the page without it.
+        foreach (var width in new[] { 760, 1280, 1500 })
         {
             using var renderer = new RgbaImageRenderer((uint)width, 500);
             var view = SessionsCapture.Render(renderer, screen);
@@ -320,15 +321,20 @@ public sealed class SessionsViewTests
             var ctx = new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f);
             var arranged = Layout.Engine.Arrange(view.Tree(screen), new Rect<float>(0, 0, width, 500), ctx);
             TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+            if (width == 1500)
+            {
+                // A Model cell is painted here, so the overlap check above has seen one.
+                SessionsCapture.RowsText(screen).ShouldContain("Sonnet 5.5 · medium");
+            }
         }
     }
 
     /// <summary>
-    /// Writes the fleet sample as PNGs (narrow and wide, light and dark) under the CI capture folder, named before and after:
-    /// the rows as the issue's table shows them, and as the node now sends them.
+    /// Writes the fleet sample as PNGs (narrow and wide, light and dark) under the CI capture folder, named for two effort sets, "before"
+    /// and "after", both drawn with the current view. The true before captures (the issue's table on main) come from main, not from this test.
     /// </summary>
     [Fact]
-    public void TheFleetSampleIsCapturedNarrowAndWideInLightAndDark()
+    public void TheFleetSampleIsCapturedWithTwoEffortSets()
     {
         var folder = Path.Combine(AppContext.BaseDirectory, "text-overlap", "model-column");
         Directory.CreateDirectory(folder);

@@ -43,7 +43,7 @@ public sealed partial class RoleModels
     public static RoleRange BuiltIn(string role) => role switch
     {
         Worker => new RoleRange(new ModelPair("sonnet", null), new ModelPair("opus", "xhigh")),
-        Watchtower => new RoleRange(new ModelPair("sonnet", null), new ModelPair("sonnet", "high")),
+        Watchtower => new RoleRange(new ModelPair("sonnet", DefaultWatchtowerEffort), new ModelPair("sonnet", "high")),
         _ => new RoleRange(new ModelPair("opus", null), new ModelPair("opus", "high")),
     };
 
@@ -51,7 +51,7 @@ public sealed partial class RoleModels
     public static string BuiltInWhy(string role) => role switch
     {
         Worker => "sonnet by default as most legs are routine; a redone leg climbs to opus at xhigh",
-        Watchtower => "sonnet by default as it is the longest-lived session and the costliest per turn; it has no ladder",
+        Watchtower => "sonnet by default as it is the longest-lived session and the costliest per turn; it has no ladder; it starts at medium, so Claude Code's own effort never decides it",
         Planner => "opus by default as it decides everything after it; effort is left to Claude Code",
         Designer => "opus by default as a design is judgement made in conversation, one short turn per brief piece; effort is left to Claude Code",
         Investigator => "opus by default as it decides whether the person is rung and what is filed, in one short run; the watchtower's routine presses stay on sonnet",
