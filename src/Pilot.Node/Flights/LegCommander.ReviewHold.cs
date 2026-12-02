@@ -83,7 +83,8 @@ public sealed partial class LegCommander
         var answer = new ReviewPointAnswer(point.Id, end, $"{evidence} (ended by {by})");
         Record(flight.Code, f => f with { ReviewRounds = [.. rounds.Where(r => r.Round != last.Round), last with { Answers = [.. last.Answers ?? [], answer] }] });
         var after = FlightOf(command.Target);
-        if (after.Holding is not null && UnmadeNotesOf(after) is not { Count: > 0 })
+        // A fresh review due answers the notes itself (#1410): the answer is recorded, the hold stays until that review ends it.
+        if (after.Holding is not null && UnmadeNotesOf(after) is not { Count: > 0 } && !await ReviewDueAsync(after, ct))
         {
             await ReleaseNotesMadeAsync(after, $"{by} ended {point.Id} ({end}), the last note without an end", ct);
         }

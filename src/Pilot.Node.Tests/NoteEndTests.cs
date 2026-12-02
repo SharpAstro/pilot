@@ -103,6 +103,19 @@ public sealed class NoteEndTests : ReviewTestsBase
     }
 
     [Fact]
+    public async Task WhileAFreshReviewIsDueTheAnswerIsRecordedAndTheHoldStays()
+    {
+        var flight = await Reviewed("9", OneNote);
+        // The plane's HEAD is past the head the review read: the fresh review answers the notes and ends the hold.
+        _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review! with { ReviewedHead = "0000000000000000000000000000000000000000" } });
+
+        (await End(flight, Investigator, "R1.1", "not work", "the name is a taste")).Error.ShouldBeNull();
+
+        F(flight.Code).ReviewRounds!.Last().Answers!.Single().Id.ShouldBe("R1.1");
+        F(flight.Code).Holding.ShouldNotBeNull();
+    }
+
+    [Fact]
     public async Task ANoteLeftUnmadeKeepsTheHold()
     {
         var flight = await Reviewed("8", TwoNotes);

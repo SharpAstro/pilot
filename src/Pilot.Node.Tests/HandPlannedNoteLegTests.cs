@@ -60,12 +60,24 @@ public sealed class HandPlannedNoteLegTests : ReviewTestsBase
         (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "retake-captures"), worker, "done", Made)).Error.ShouldBeNull();
 
         _legs.UnmadeNotesOf(F(flight.Code)).ShouldBeEmpty();
-        if (F(flight.Code).Holding is { } still)
-        {
-            (await _legs.SettleNodeHoldAsync(flight.Code, still.Since, Ct)).ShouldBeTrue();
-        }
+        var still = F(flight.Code).Holding.ShouldNotBeNull();
+        (await _legs.SettleNodeHoldAsync(flight.Code, still.Since, Ct)).ShouldBeTrue();
         F(flight.Code).Holding.ShouldBeNull();
         _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
+    }
+
+    [Fact]
+    public async Task TheNodesHoldSettlesWithNoNotesUnmadeCardForAWaitForCiNote()
+    {
+        var (flight, _) = await HoldingWithLeg("5", "retake-captures", "Checked.\n\n## Not blocking\n- wait for CI on the head");
+        var hold = F(flight.Code).Holding.ShouldNotBeNull();
+        _state.PutFlight(F(flight.Code) with { Holding = hold with { By = "node" } });
+        _legs.UnmadeNotesOf(F(flight.Code)).ShouldBeEmpty();
+
+        (await _legs.SettleNodeHoldAsync(flight.Code, hold.Since, Ct)).ShouldBeTrue();
+
+        F(flight.Code).Holding.ShouldBeNull();
+        _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
     }
 
     [Fact]
@@ -90,5 +102,8 @@ public sealed class HandPlannedNoteLegTests : ReviewTestsBase
         ReviewFollowUp.UnmadeNotes([round]).ShouldHaveSingleItem().Text.ShouldContain("rename");
         ReviewFollowUp.IsSettledText("Wait for CI before merging").ShouldBeTrue();
         ReviewFollowUp.IsSettledText("the check lint is failing, fix it").ShouldBeFalse();
+        // Whole words only: a checksum is not the checks.
+        ReviewFollowUp.IsSettledText("wait for the checksum to be written before reading it").ShouldBeFalse();
+        ReviewFollowUp.IsSettledText("wait for the checks, then merge").ShouldBeTrue();
     }
 }
