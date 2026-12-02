@@ -336,13 +336,62 @@ public static class ChoiceStatus
     public const string Unavailable = "unavailable";
 
     /// <summary>
+    /// What every status is, one row each (#937): whether it is a chip and the tone it is drawn in. A status added is one row here, and the
+    /// node and every client read it from it; <c>ChoiceStatusTableTests</c> fails for a status constant with no row.
+    /// </summary>
+    public static IReadOnlyDictionary<string, ChoiceStatusRow> Rows { get; } = new Dictionary<string, ChoiceStatusRow>(StringComparer.Ordinal)
+    {
+        // A button: pressed, its checks' tone on it.
+        [Passing] = new(Chip: false, ChoiceTone.Pass),
+        [Pending] = new(Chip: false, ChoiceTone.Pending),
+        [Failing] = new(Chip: false, ChoiceTone.Fail),
+        [Conflicting] = new(Chip: false, ChoiceTone.Fail),
+        [Behind] = new(Chip: false, ChoiceTone.Fail),
+        // A chip: waited on, blocked by what a press cannot move, or done.
+        [Armed] = new(Chip: true, ChoiceTone.OnItsWay),
+        [Queued] = new(Chip: true, ChoiceTone.OnItsWay),
+        [Merging] = new(Chip: true, ChoiceTone.OnItsWay),
+        [Blocked] = new(Chip: true, ChoiceTone.Fail),
+        [ChangesRequested] = new(Chip: true, ChoiceTone.Fail),
+        // A leg wait is the node's own and ends by itself: the tone of checks that run, never the failure's.
+        [WaitsForLegs] = new(Chip: true, ChoiceTone.Pending),
+        [Merged] = new(Chip: true, ChoiceTone.Pass),
+        // Drawn dead with its note, in no tone of its own.
+        [Unavailable] = new(Chip: false, ChoiceTone.None),
+    };
+
+    /// <summary>
     /// The statuses a choice is not pressed for, which a truth of their own explains: it is waited on (armed, queued, merging, waiting for
     /// its legs), blocked by something a press cannot move (a failed check, requested changes), or done (merged). A client draws it as a chip
-    /// in the button's size and place; the node keeps it over <see cref="Unavailable"/>, whose reason is not the more telling one. One list,
-    /// so the node and every client agree on what is a chip.
+    /// in the button's size and place; the node keeps it over <see cref="Unavailable"/>, whose reason is not the more telling one. Read from
+    /// <see cref="Rows"/>, so the node and every client agree on what is a chip.
     /// </summary>
-    public static bool IsChip(string? status) =>
-        status is Armed or Queued or Blocked or ChangesRequested or WaitsForLegs or Merged or Merging;
+    public static bool IsChip(string? status) => status is not null && Rows.TryGetValue(status, out var row) && row.Chip;
+
+    /// <summary>The tone a status is drawn in (<see cref="ChoiceTone.None"/> for none, or a status this build does not know).</summary>
+    public static ChoiceTone ToneOf(string? status) => status is not null && Rows.TryGetValue(status, out var row) ? row.Tone : ChoiceTone.None;
+}
+
+/// <summary>What a <see cref="ChoiceStatus"/> is to every reader: a chip (not pressed) or a button, and the tone it is drawn in.</summary>
+public readonly record struct ChoiceStatusRow(bool Chip, ChoiceTone Tone);
+
+/// <summary>The colour group a choice is drawn in: a client maps each to its palette's pair.</summary>
+public enum ChoiceTone
+{
+    /// <summary>No tone of its own: the plain button.</summary>
+    None,
+
+    /// <summary>Its checks pass, or it merged: green.</summary>
+    Pass,
+
+    /// <summary>Checks that run, or a wait of the node's own: amber.</summary>
+    Pending,
+
+    /// <summary>A check failed, or GitHub refuses the merge as it is: red.</summary>
+    Fail,
+
+    /// <summary>The merge is on its way (armed, queued, merging): the violet no other status uses.</summary>
+    OnItsWay,
 }
 
 /// <summary>
