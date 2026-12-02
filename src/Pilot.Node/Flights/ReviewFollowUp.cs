@@ -26,6 +26,8 @@ public static partial class ReviewFollowUp
         "all notes are made", "all notes were made", "all notes made", "every note is made", "all of the notes are made", "all notes are answered",
         "already answered by", "answered by the issue", "answered in the issue", "removed by the squash",
         "the squash removes", "the squash drops", "squash removes", "squash drops",
+        // A note whose only ask is the head's CI is no work: the merge already waits for green checks (#1664). A note to fix a failing check is still a note.
+        "ci still running", "ci is still running", "wait for ci", "waiting for ci", "wait for the ci", "checks still running", "checks are still running", "wait for the checks", "wait for checks",
     ];
 
     /// <summary>

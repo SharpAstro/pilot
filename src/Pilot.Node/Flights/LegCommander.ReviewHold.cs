@@ -34,7 +34,20 @@ public sealed partial class LegCommander
 
     /// <summary>The not-blocking notes of the flight's last passed review that have no end yet (pilot #1226).</summary>
     internal IReadOnlyList<ReviewPoints.Point> UnmadeNotesOf(FlightRow flight, string? holdLeg = null) =>
-        ReviewFollowUp.UnmadeNotes(flight.ReviewRounds, state.Legs(flight.Code).Where(l => (l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) || (holdLeg is not null && l.Name == holdLeg)) && l.State == LegState.Done).Select(l => l.Report));
+        ReviewFollowUp.UnmadeNotes(flight.ReviewRounds, NoteAnsweringReports(flight, holdLeg));
+
+    /// <summary>
+    /// The reports that may answer the last passed review's notes (#1664): every Done leg of the flight, whatever its name, that finished
+    /// at or after that review's verdict (a leg that finished before it answered an earlier round), plus the done review-notes legs and the
+    /// hold's leg as before. One helper, so the hold, the merge guard and the follow-up agree.
+    /// </summary>
+    internal IEnumerable<string?> NoteAnsweringReports(FlightRow flight, string? holdLeg = null)
+    {
+        var verdict = flight.Review is { State: ReviewState.Passed, FinishedAt: { } at } ? at : (DateTimeOffset?)null;
+        return state.Legs(flight.Code).Where(l => l.State == LegState.Done
+            && (l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) || (holdLeg is not null && l.Name == holdLeg)
+                || (verdict is { } v && l.FinishedAt is { } done && done >= v))).Select(l => l.Report);
+    }
 
     /// <summary>
     /// While the flight's notes are unmade, only the owner's word clears the hold or takes the review-notes leg out (pilot #1226): the

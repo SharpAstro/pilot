@@ -26,7 +26,7 @@ public sealed partial class LegCommander
         }
         // Pilot #1226: a note of the passing round is made, not work, the node's own or deferred with a reason before the merge, never
         // filed as it is. Only the owner's word (the person's as-is merge) lets one through, and then it is filed as the follow-up it is.
-        var legReports = state.Legs(flight.Code).Where(l => l.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal) && l.State == LegState.Done).Select(l => l.Report).ToList();
+        var legReports = NoteAnsweringReports(flight).ToList();
         var unmade = ReviewFollowUp.UnmadeNotes(flight.ReviewRounds, legReports);
         if (lastRoundNotes && !ownersWord && unmade.Count > 0)
         {
