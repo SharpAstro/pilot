@@ -360,6 +360,15 @@ public sealed record FlightRow
     public DateTimeOffset? PlanSaidAt { get; init; }
 
     /// <summary>
+    /// A stable signature of the legs the plan was said with (#1656): their order, name, goal, done-when, check and items. A second
+    /// <c>planned</c> with the same signature while its planned card is still open repeats the plan, and is refused instead of closing
+    /// and raising that card again. Null until a plan is said on a build that records it; optional and additive, so the wire version
+    /// does not move.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PlanSaidLegs { get; init; }
+
+    /// <summary>
     /// The issues of other flights folded into this one (<c>fold</c>): its planner plans their points as legs after its own,
     /// and its PR closes each beside <see cref="Issue"/>. Null-safe for the reason <see cref="Overlaps"/> is.
     /// </summary>
