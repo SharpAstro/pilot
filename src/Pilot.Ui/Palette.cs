@@ -95,6 +95,7 @@ internal sealed record Palette(
     RGBAColor32 RailDisabled,
     RGBAColor32 Land,
     RGBAColor32 LandHere,
+    RGBAColor32 ChainEdge,
     RGBAColor32 RoutePassed,
     RGBAColor32 RouteAhead,
     RGBAColor32 FailedBg,
@@ -263,6 +264,10 @@ internal sealed record Palette(
         // The map's land is a shade off the ground, the node the window runs on a shade lighter; routes passed are bright, ahead dim.
         Land: new(0x1a, 0x1e, 0x2a, 0xff),
         LandHere: new(0x1e, 0x2a, 0x38, 0xff),
+        // The edge round a picked flight's chained rows on the map (pilot #494), with the land left under their words: LinkedBg, a shade of the
+        // page's ground, all but vanished on the land (1.03:1 over LandHere). A teal mark, 3.58:1 over LandHere and 4.09:1 over Land, and an
+        // edge where the picked row is a blue fill.
+        ChainEdge: new(0x38, 0x8a, 0x8a, 0xff),
         RoutePassed: new(0x6f, 0x9b, 0xd8, 0xff),
         RouteAhead: new(0x5c, 0x5f, 0x6c, 0xff),
         // A flight whose move failed: a red ground for its row and band, words on it (Bright, Body and FailedText are 6:1 or
@@ -465,6 +470,9 @@ internal sealed record Palette(
         RailDisabled: new(0x40, 0x00, 0x00, 0xff),
         Land: new(0x14, 0x00, 0x00, 0xff),
         LandHere: new(0x1c, 0x00, 0x00, 0xff),
+        // A chained row's edge: every Night colour is a red of one hue, and a fill that stepped 1.1:1 over both the land and the picked row hid
+        // the row's Dim words (1.28:1 on it). As an edge the words keep the land; Bright is the one night red a mark reaches 3:1 with (3.3:1).
+        ChainEdge: NightBright,
         RoutePassed: new(0xa0, 0x00, 0x00, 0xff),
         RouteAhead: new(0x58, 0x00, 0x00, 0xff),
         FailedBg: new(0x20, 0x00, 0x00, 0xff),
