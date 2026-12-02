@@ -135,6 +135,8 @@ public sealed class SpendWasteMarkTests : LegHoldTestsBase
 
         var failed = Marks(WasteKinds.FailedStart).ShouldHaveSingleItem();
         (failed.Who, failed.Flight, failed.Reason).ShouldBe(("du1-tia1-parser", "TIA1", "claude refused the start"));
+        // Refused before a session came up: the mark names none (#533), so no session of the name is taken for it.
+        failed.Session.ShouldBe("");
         // A failed leg's worker said how it ended: the go-around gives nobody up.
         Marks(WasteKinds.NoResult).ShouldBeEmpty();
     }
