@@ -8,7 +8,7 @@ namespace Pilot.Node.Flights;
 /// decides nothing. A PR merged on GitHub itself (a person, another tool) is noticed too: its card closes and its flight
 /// lands, as a merge through the card would; one closed without a merge closes its card.
 /// </summary>
-public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time, FlightCommander? flights = null, LegCommander? legs = null) : BackgroundService
+public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time, FlightCommander? flights = null, LegCommander? legs = null) : BackgroundService
 {
     // Reads of a flight's PR inside a look are answered from one read per repo (LookSnapshot); outside a look they go to GitHub as ever.
     private readonly IGitHub github = LookGitHub.Of(gitHub, state.PrPolls);
@@ -1461,6 +1461,7 @@ public sealed class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time,
         }
         await LandMergedWithoutCardAsync(cancellationToken);
         await LookAtQueuesAsync(cancellationToken);
+        await CancelLeftQueueRunsAsync(cancellationToken);
         if (legs is not null)
         {
             // What GitHub refused of a review's marks is set again at each look.

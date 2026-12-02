@@ -284,6 +284,9 @@ public sealed class FakeGitHubTests
     private static readonly Dictionary<string, string> Seeded = new()
     {
         [nameof(FakeGitHub.OpenPrs)] = "seeded by a test: each repo's open PRs, only read by a call",
+        [nameof(FakeGitHub.QueueRuns)] = "seeded by a test: the merge-group runs not completed, only read by a call",
+        [nameof(FakeGitHub.QueueBranches)] = "seeded by a test: the merge-queue branches that exist, only read by a call",
+        [nameof(FakeGitHub.CancelRefused)] = "seeded by a test: the runs whose cancel GitHub refuses, only read by a call",
         [nameof(FakeGitHub.OpenPrsFail)] = "seeded by a test: the repos whose PR listing fails, only read by a call",
         [nameof(FakeGitHub.PrFiles)] = "seeded by a test: the files of each PR, only read by a call",
         [nameof(FakeGitHub.PrFilesFail)] = "seeded by a test: the PRs whose file listing fails, only read by a call",

@@ -548,6 +548,30 @@ public sealed partial class GhCli
         return exit == 0 ? RunState.Parse(output) : null;
     }
 
+    public async Task<MergeGroupRun[]?> OpenQueueRunsAsync(string repoPath, CancellationToken cancellationToken)
+    {
+        // One REST page of the newest merge-group runs: a run left behind by a dropped group is among the last hundred while it still holds a runner.
+        var (exit, output, _) = await RunAsync(["api", "repos/{owner}/{repo}/actions/runs?event=merge_group&per_page=100", "--jq",
+            ".workflow_runs[] | select(.status != \"completed\") | [.id, .head_branch, .status, .created_at] | @tsv"], repoPath, cancellationToken);
+        return exit == 0 ? MergeGroupRun.Parse(output) : null;
+    }
+
+    public async Task<string[]?> QueueBranchesAsync(string repoPath, CancellationToken cancellationToken)
+    {
+        var (exit, output, _) = await RunAsync(["api", "repos/{owner}/{repo}/git/matching-refs/heads/" + MergeGroupRun.BranchPrefix, "--jq", ".[].ref"], repoPath, cancellationToken);
+        return exit != 0 ? null
+            : [.. output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(r => r.StartsWith("refs/heads/", StringComparison.Ordinal) ? r["refs/heads/".Length..] : r)];
+    }
+
+    public async Task CancelRunAsync(string repoPath, long runId, CancellationToken cancellationToken)
+    {
+        var (exit, output, error) = await RunAsync(["api", "-X", "POST", $"repos/{{owner}}/{{repo}}/actions/runs/{runId}/cancel"], repoPath, cancellationToken);
+        if (exit != 0)
+        {
+            throw new FlightException($"GitHub would not cancel run {runId}: {(error.Trim().Length > 0 ? error : output).Trim()}");
+        }
+    }
+
     public async Task RerunRunAsync(string repoPath, long runId, CancellationToken cancellationToken)
     {
         var (exit, _, error) = await RunAsync(["run", "rerun", runId.ToString(System.Globalization.CultureInfo.InvariantCulture), "--failed"], repoPath, cancellationToken);
