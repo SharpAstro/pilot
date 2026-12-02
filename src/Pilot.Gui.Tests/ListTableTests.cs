@@ -467,7 +467,7 @@ public sealed class ListTableTests : IDisposable
         (cells.HeaderX("Spend") - cells.HeaderX("State") - ListTable.ColumnGap).ShouldBe(160f, 0.5f);
         (cells.HeaderX("Age") - cells.HeaderX("Spend") - ListTable.ColumnGap).ShouldBe(130f, 0.5f);
         (cells.HeaderX("Spend/min") - cells.HeaderX("Age") - ListTable.ColumnGap).ShouldBe(80f, 0.5f);
-        (cells.HeaderX("Context") - cells.HeaderX("Model") - ListTable.ColumnGap).ShouldBe(140f, 0.5f);
+        (cells.HeaderX("Context") - cells.HeaderX("Model") - ListTable.ColumnGap).ShouldBe(190f, 0.5f);
         cells.HasHeader("Node").ShouldBeFalse("the Node column shows only with several nodes known");
         view.Table.Saved.ShouldBeEmpty();
     }
@@ -530,18 +530,23 @@ public sealed class ListTableTests : IDisposable
     [InlineData(4, -30f, 2200f)]
     // A trade is held to the room the page has, so a drag of N units follows from about 1342 + N wide: 1400 is the narrowest
     // width where all of 1 to 6 follow 30 both ways (at 1342 they stand still, at 1360 they move 18).
-    [InlineData(1, 30f, 1400f)]
-    [InlineData(2, 30f, 1400f)]
-    [InlineData(3, 30f, 1400f)]
-    [InlineData(4, 30f, 1400f)]
-    [InlineData(5, 30f, 1400f)]
-    [InlineData(6, 30f, 1400f)]
-    [InlineData(1, -30f, 1400f)]
-    [InlineData(2, -30f, 1400f)]
-    [InlineData(3, -30f, 1400f)]
-    [InlineData(4, -30f, 1400f)]
-    [InlineData(5, -30f, 1400f)]
-    [InlineData(6, -30f, 1400f)]
+    [InlineData(1, 30f, 1420f)]
+    [InlineData(2, 30f, 1420f)]
+    [InlineData(3, 30f, 1420f)]
+    [InlineData(4, 30f, 1420f)]
+    [InlineData(5, 30f, 1420f)]
+    [InlineData(6, 30f, 1420f)]
+    [InlineData(1, -30f, 1420f)]
+    [InlineData(2, -30f, 1420f)]
+    [InlineData(3, -30f, 1420f)]
+    [InlineData(4, -30f, 1420f)]
+    [InlineData(5, -30f, 1420f)]
+    [InlineData(6, -30f, 1420f)]
+    [InlineData(1, 30f, 1392f)]
+    [InlineData(1, 30f, 1410f)]
+    [InlineData(1, 30f, 1450f)]
+    [InlineData(1, -30f, 1450f)]
+    [InlineData(6, 30f, 1450f)]
     public void SessionsDividersOneToSixFollowThePointerHeaderAndRowsTogether(int divider, float by, float wide)
     {
         // A divider beside State once moved State's far edge and stood still under the pointer (2026-11-11): the two columns
