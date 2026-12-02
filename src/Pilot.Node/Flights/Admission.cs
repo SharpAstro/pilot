@@ -153,49 +153,74 @@ public static class Admission
         {
             return new AdmissionDecision.Admit();
         }
+        // The gates in order: the first that waits decides, and a cycle the repo's gate breaks admits once every later gate lets it by.
         string? card = null;
-        // Several flights that each hold the repo already (released from a hold together, each with a leg done): one flight per repo
-        // means one of them, the first in the queue's order, and the others wait for it. Each was admitted as a holder before, so
-        // five pilot flights flew at once with the mode on (SE1, 2026-11-09). A deterministic order, so two holders never wait on
-        // each other.
-        if (input.OneFlightPerRepo && flight is not null && flight.HoldsRepo && flight.Phase != AdmissionPhase.Landed
-            && FirstHolder(input, flight) is { } first && first.Key != flight.Key)
+        foreach (var gate in Gates)
         {
-            return new AdmissionDecision.Wait($"waiting for the repo {flight.Repo}: {Name(first, flight)} goes first ({HoldsBecause(first)}); one flight per repo", Name(first, flight));
-        }
-        if (input.OneFlightPerRepo && flight is not null && !flight.HoldsRepo && flight.Phase != AdmissionPhase.Landed)
-        {
-            switch (RepoVerdict(input, flight))
+            switch (gate(input, request, flight))
             {
                 case AdmissionDecision.Wait wait:
                     return wait;
                 case AdmissionDecision.AdmitToBreakCycle breaking:
-                    card = breaking.Card;
+                    card ??= breaking.Card;
                     break;
             }
         }
-        // A starved machine takes on no other session: under the floor, a start waits until memory comes back (#912). Only while a
-        // session of the node's runs, as the job queue's head starts whatever the memory: with none running, nothing of pilot's will
-        // free any, and a browser eating the memory would park every flight for good (review of #934).
-        if (input.FreeMemory is { } free && free < input.MemoryFloor && input.Sessions.Any(s => !s.Meta))
-        {
-            return new AdmissionDecision.Wait($"waiting for memory: {free / (1024.0 * 1024 * 1024):0.0} GB free, {input.MemoryFloor / (1024.0 * 1024 * 1024):0.0} GB needed to start a session");
-        }
-        // Reviews and fixers wait in a queue: at most ReviewLimit at once, whatever their model, since each builds and tests in its own worktree (#912).
-        if (request.Role is AdmissionRole.Reviewer or AdmissionRole.Fixer && input.ReviewLimit > 0
-            && input.Sessions.Where(s => !s.Meta && s.Role is AdmissionRole.Reviewer or AdmissionRole.Fixer).DistinctBy(s => s.Key).ToArray() is { } reviewing
-            && reviewing.Length >= input.ReviewLimit)
-        {
-            return new AdmissionDecision.Wait($"waiting for a review slot: {reviewing.Length} of {input.ReviewLimit} reviews and fixers running: {string.Join(", ", reviewing.Select(s => s.Label))}");
-        }
-        if (IsOpus(request.Model) && input.OpusCap > 0
-            && input.Sessions.Where(s => !s.Meta && IsOpus(s.Model)).DistinctBy(s => s.Key).ToArray() is { } opus && opus.Length >= input.OpusCap)
-        {
-            return new AdmissionDecision.Wait($"waiting for an Opus slot: {opus.Length} of {input.OpusCap} flying: {string.Join(", ", opus.Select(s => (s.Node.Equals(request.Node, StringComparison.OrdinalIgnoreCase) || request.Node is null ? s.Label : $"{s.Label} on {s.Node}") + (s.Note is null ? "" : $" ({s.Note})")))}",
-                string.Join(", ", opus.Select(s => OpusBehind(s, request)).Distinct()));
-        }
         return card is null ? new AdmissionDecision.Admit() : new AdmissionDecision.AdmitToBreakCycle(card);
     }
+
+    /// <summary>
+    /// What a start waits for, as one ordered list (#937: the repo hold, the one-holder rule, the memory floor, the review limit and the Opus
+    /// cap were separate branches of <see cref="Decide"/>). Each gate answers a wait, a cycle to break (the repo's), or null to let the start
+    /// by; a new gate is one line here and one method, and the order is the order a start is told why it waits.
+    /// </summary>
+    private static readonly Func<AdmissionInput, AdmissionRequest, FleetFlight?, AdmissionDecision?>[] Gates =
+    [
+        FirstHolderGate,
+        RepoGate,
+        MemoryGate,
+        ReviewSlotGate,
+        OpusGate,
+    ];
+
+    // Several flights that each hold the repo already (released from a hold together, each with a leg done): one flight per repo
+    // means one of them, the first in the queue's order, and the others wait for it. Each was admitted as a holder before, so
+    // five pilot flights flew at once with the mode on (SE1, 2026-11-09). A deterministic order, so two holders never wait on
+    // each other.
+    private static AdmissionDecision? FirstHolderGate(AdmissionInput input, AdmissionRequest request, FleetFlight? flight) =>
+        input.OneFlightPerRepo && flight is not null && flight.HoldsRepo && flight.Phase != AdmissionPhase.Landed
+        && FirstHolder(input, flight) is { } first && first.Key != flight.Key
+            ? new AdmissionDecision.Wait($"waiting for the repo {flight.Repo}: {Name(first, flight)} goes first ({HoldsBecause(first)}); one flight per repo", Name(first, flight))
+            : null;
+
+    // A flight that does not hold its repo yet waits for the one that does, or is let by to break a cycle of waits.
+    private static AdmissionDecision? RepoGate(AdmissionInput input, AdmissionRequest request, FleetFlight? flight) =>
+        input.OneFlightPerRepo && flight is not null && !flight.HoldsRepo && flight.Phase != AdmissionPhase.Landed
+            ? RepoVerdict(input, flight)
+            : null;
+
+    // A starved machine takes on no other session: under the floor, a start waits until memory comes back (#912). Only while a
+    // session of the node's runs, as the job queue's head starts whatever the memory: with none running, nothing of pilot's will
+    // free any, and a browser eating the memory would park every flight for good (review of #934).
+    private static AdmissionDecision? MemoryGate(AdmissionInput input, AdmissionRequest request, FleetFlight? flight) =>
+        input.FreeMemory is { } free && free < input.MemoryFloor && input.Sessions.Any(s => !s.Meta)
+            ? new AdmissionDecision.Wait($"waiting for memory: {free / (1024.0 * 1024 * 1024):0.0} GB free, {input.MemoryFloor / (1024.0 * 1024 * 1024):0.0} GB needed to start a session")
+            : null;
+
+    // Reviews and fixers wait in a queue: at most ReviewLimit at once, whatever their model, since each builds and tests in its own worktree (#912).
+    private static AdmissionDecision? ReviewSlotGate(AdmissionInput input, AdmissionRequest request, FleetFlight? flight) =>
+        request.Role is AdmissionRole.Reviewer or AdmissionRole.Fixer && input.ReviewLimit > 0
+        && input.Sessions.Where(s => !s.Meta && s.Role is AdmissionRole.Reviewer or AdmissionRole.Fixer).DistinctBy(s => s.Key).ToArray() is { } reviewing
+        && reviewing.Length >= input.ReviewLimit
+            ? new AdmissionDecision.Wait($"waiting for a review slot: {reviewing.Length} of {input.ReviewLimit} reviews and fixers running: {string.Join(", ", reviewing.Select(s => s.Label))}")
+            : null;
+
+    private static AdmissionDecision? OpusGate(AdmissionInput input, AdmissionRequest request, FleetFlight? flight) =>
+        IsOpus(request.Model) && input.OpusCap > 0
+        && input.Sessions.Where(s => !s.Meta && IsOpus(s.Model)).DistinctBy(s => s.Key).ToArray() is { } opus && opus.Length >= input.OpusCap
+            ? new AdmissionDecision.Wait($"waiting for an Opus slot: {opus.Length} of {input.OpusCap} flying: {string.Join(", ", opus.Select(s => (s.Node.Equals(request.Node, StringComparison.OrdinalIgnoreCase) || request.Node is null ? s.Label : $"{s.Label} on {s.Node}") + (s.Note is null ? "" : $" ({s.Note})")))}",
+                string.Join(", ", opus.Select(s => OpusBehind(s, request)).Distinct()))
+            : null;
 
     /// <summary>
     /// The flights of <paramref name="codes"/> (on <paramref name="node"/>) in the order admission would let them go: the ones the
