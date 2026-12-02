@@ -257,6 +257,8 @@ public sealed partial class LegCommander
         Record(flight.Code, f => f with { PlanSaidAt = time.GetUtcNow(), PlanSaidLegs = signature });
         // A plan re-said after its legs changed is one decision replacing another: the old card is closed as superseded, so the repeat
         // detector does not pair the two cards and raise a find-the-cause task for a deliberate change (pilot #1656).
+        // A flight journaled before PlanSaidLegs existed has it null, so its first re-said plan closes the card as "planned again" and the
+        // detector can pair the two cards once. A one-time edge; the refuse path above does not depend on it (R2.1 of PIL1656).
         var legsChanged = flight.PlanSaidLegs is not null && flight.PlanSaidLegs != signature;
         state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), legsChanged ? SupersededOutcome + "the plan was said again with changed legs" : "planned again", PlannedKind);
         // A held flight's card offers nothing to press (the node refuses a start), so it is no card for the person yet: it is Handled
