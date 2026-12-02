@@ -14,7 +14,7 @@ public class WatchtowerBriefTests
     public void ThePressesAreMcpToolsAndShellPilotIsForReading()
     {
         var brief = Brief();
-        foreach (var tool in new[] { "answer", "dismiss", "say", "tell", "leg_start", "leg_plan", "leg_go-around", "flight_merge", "flight_clear", "flight_fold", "flight_connect", "flight_allow-round", "flight_note-end", "flight_planned", "flight_review", "ring", "flag", "handled" })
+        foreach (var tool in new[] { "answer", "dismiss", "say", "tell", "leg_start", "leg_plan", "leg_go-around", "flight_merge", "flight_clear", "flight_connect", "flight_allow-round", "flight_note-end", "flight_planned", "flight_review", "ring", "flag", "handled" })
         {
             brief.ShouldContain($"mcp__pilot__{tool}");
         }
@@ -22,6 +22,17 @@ public class WatchtowerBriefTests
         System.Text.RegularExpressions.Regex.Matches(brief, @"\bpilot(?:\.exe)? (answer|dismiss|say|tell|ring|flag|handled|leg (?:plan|start|go-around|extend)|flight (?:merge|clear|fold|connect|allow-round|note-end|planned|review|create|plan))\b")
             .Select(m => m.Value).ShouldBeEmpty();
         brief.ShouldContain("Shell `pilot` is for reading only");
+    }
+
+    [Fact]
+    public void EveryMcpToolTheBriefNamesExists()
+    {
+        var tools = Pilot.Commands.McpServer.Tools(Pilot.Commands.PilotCommand.Build(Path.GetTempPath(), TextWriter.Null, TextWriter.Null)).Keys.ToHashSet();
+        var text = Briefs.WatchtowerRules("wt", "pilot") + Briefs.Watchtower("wt", [], [], [], "pilot", machine: "DU1");
+        var named = System.Text.RegularExpressions.Regex.Matches(text, @"mcp__pilot__([a-z][a-z_-]*[a-z])").Select(m => m.Groups[1].Value).Distinct()
+            .Where(n => n != "verb").ToList();
+        named.ShouldNotBeEmpty();
+        named.Where(n => !tools.Contains(n)).ShouldBeEmpty();
     }
 
     private static Pilot.Contracts.FlightRow Flight(int i, bool held) => new()
@@ -140,7 +151,7 @@ public class WatchtowerBriefTests
         brief.IndexOf("- o1 (from gui): Hold TIA2000", StringComparison.Ordinal).ShouldBeGreaterThan(heading);
         brief.ShouldNotContain("Gone already");
         brief.ShouldContain("`mcp__pilot__order \"<their words>\"`");
-        brief.ShouldContain("`mcp__pilot__order done <id>`");
+        brief.ShouldContain("`mcp__pilot__order_done <id>`");
     }
 
     [Fact]

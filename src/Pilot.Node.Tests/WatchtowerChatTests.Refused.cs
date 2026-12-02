@@ -73,6 +73,8 @@ public sealed partial class WatchtowerChatTests
     public async Task ARefusedStartTheNodeWillMakeItselfRingsNobodyAndLogsIt()
     {
         var process = await StreamIdleAsync();
+        var log = new StringWriter();
+        _tower.Error = log;
         _tower.WillStartItself = (flight, leg) => flight == "PIL9" && leg == "leg1";
         var card = PlannedStartCard();
 
@@ -82,6 +84,7 @@ public sealed partial class WatchtowerChatTests
         kept.Bin.ShouldBe(CardBin.ForYou);
         kept.Title.ShouldBe("PIL9: 2 legs planned");
         _state.Cards(openOnly: true).Where(c => c.Bin == CardBin.Ring && c.Subject.Contains("PIL9")).ShouldBeEmpty();
+        log.ToString().ShouldContain("the node starts leg1 itself");
     }
 
     [Fact]

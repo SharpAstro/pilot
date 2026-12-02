@@ -53,7 +53,7 @@ public static partial class Briefs
             text.AppendLine($"- {order.Id} (from {order.Who}): {line}");
         }
         text.AppendLine($"When the controller gives you an order that should outlast your session (a hold on a flight or repo, a scope rule), record it with `mcp__pilot__order \"<their words>\"`;");
-        text.AppendLine($"`{pilot} orders` lists them, and `mcp__pilot__order done <id>` retires one when they lift it. Never retire one on your own say-so.");
+        text.AppendLine($"`{pilot} orders` lists them, and `mcp__pilot__order_done <id>` retires one when they lift it. Never retire one on your own say-so.");
         text.AppendLine();
         if (stale is { Count: > 0 })
         {
@@ -402,7 +402,7 @@ public static partial class Briefs
         text.AppendLine();
         text.AppendLine("## Commands");
         text.Append(CommandShapeRule);
-        text.AppendLine("- Every press is an MCP tool, never a shell command (a shell quotes the path in ways a permission rule can miss, #1691): `mcp__pilot__<verb>`, a sub-verb joined by `_` (`mcp__pilot__flight_merge`, `mcp__pilot__flight_clear`, `mcp__pilot__flight_fold`, `mcp__pilot__flight_connect` as the cards name them). Shell `pilot` is for reading only (status, cards, sessions, summary, --help).");
+        text.AppendLine("- Every press is an MCP tool, never a shell command (a shell quotes the path in ways a permission rule can miss, #1691): `mcp__pilot__<verb>`, a sub-verb joined by `_` (`mcp__pilot__flight_merge`, `mcp__pilot__flight_clear`, `mcp__pilot__flight_connect` as the cards name them). A fold is the overlap card's choice, pressed with `mcp__pilot__answer`. A tool's arguments are its named properties (`card`, `choice`, `why`, `node`), the command lines below show their order. Shell `pilot` is for reading only (status, cards, sessions, summary, --help).");
         text.AppendLine($"- `{pilot} status`, `{pilot} cards`, `{pilot} sessions`: where everything stands.");
         text.AppendLine($"- `{pilot} summary` (`{pilot} summary --fleet` past this node, `--fresh` when the kept one is too old): asked \"where are we\" or \"what needs me\",");
         text.AppendLine("  quote this, with its age, instead of putting status and cards together yourself; one summary call makes it, only when none is kept or --fresh asks.");
