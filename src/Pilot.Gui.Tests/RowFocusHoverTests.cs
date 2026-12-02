@@ -9,8 +9,9 @@ using Xunit;
 namespace Pilot.Gui.Tests;
 
 /// <summary>
-/// A list row under the pointer that is also the list cursor's row paints its own brighter fill (RowFocusHoverBg, FailedFocusHoverBg for a failed
-/// flight), not the plain hover fill (pilot#1655). Each list page is drawn on the CPU from the long sample data in the standard palette, a red
+/// A list row under the pointer that is also the list cursor's row paints its own fill (RowFocusHoverBg, FailedFocusHoverBg for a failed
+/// flight), not the plain hover fill (pilot#1655). The standard palettes lift it brighter than the focus fill; Night's is deliberately darker than RowFocusBg
+/// (between it and the plain hover), because pure red reads at AA only on a red channel of 0x37 or below (pilot#1683, a deviation from the issue's "brightest" wording, for the owner's eye). Each list page is drawn on the CPU from the long sample data in the standard palette, a red
 /// accent and Night; the row's fill is the commonest colour inside its rect. The captures go beside the test's output, outside the plane.
 /// </summary>
 public sealed class RowFocusHoverTests
@@ -257,7 +258,20 @@ public sealed class RowFocusHoverTests
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void ASelectedRowUnderThePointerPaintsTheBrighterFillAndAnotherRowThePlainHover(string page, string palette, int width) => Check(page, palette, width, failed: false);
+    public void ASelectedRowUnderThePointerPaintsItsOwnFillAndAnotherRowThePlainHover(string page, string palette, int width) => Check(page, palette, width, failed: false);
+
+    /// <summary>Night's hovered selection is told apart from both neighbours: strictly between the plain hover and the focus fill, red only (pilot#1683).</summary>
+    [Fact]
+    public void NightsFocusHoverFillLiesStrictlyBetweenThePlainHoverAndTheFocusFill()
+    {
+        var n = Palette.Night;
+        n.RowFocusHoverBg.ShouldNotBe(n.RowHoverBg);
+        n.RowFocusHoverBg.ShouldNotBe(n.RowFocusBg);
+        n.RowFocusHoverBg.R.ShouldBeGreaterThan(n.RowHoverBg.R);
+        n.RowFocusHoverBg.R.ShouldBeLessThan(n.RowFocusBg.R);
+        n.RowFocusHoverBg.G.ShouldBe((byte)0);
+        n.RowFocusHoverBg.B.ShouldBe((byte)0);
+    }
 
     [Theory]
     [MemberData(nameof(FailedCases))]
