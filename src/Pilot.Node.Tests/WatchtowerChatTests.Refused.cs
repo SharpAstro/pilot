@@ -59,7 +59,7 @@ public sealed partial class WatchtowerChatTests
         => _state.RaiseCard(CardBin.ForYou, LegCommander.PlannedKind, Verbs.FlightTarget(code), $"{code}: 2 legs planned", "Start the first leg.",
             [new CardChoice { Label = "Start leg1", Verb = Verbs.StartLeg, Target = Verbs.LegTarget(code, "leg1") }]);
 
-    private async Task RefuseAsync(ClaudeStreamFake process, string cardId)
+    private async Task RefuseAsync(WatchtowerStreamTests.FakeProcess process, string cardId)
     {
         process.Emit(ShellCall("p1", $"pilot answer {cardId} 1"));
         process.Emit(ShellResult("p1", AutoModeRefusal, error: true));
@@ -80,7 +80,8 @@ public sealed partial class WatchtowerChatTests
 
         var kept = _state.Cards(openOnly: true).Single(c => c.Id == card.Id);
         kept.Bin.ShouldBe(CardBin.ForYou);
-        kept.Title.ShouldBe($"PIL9: 2 legs planned");
+        kept.Title.ShouldBe("PIL9: 2 legs planned");
+        _state.Cards(openOnly: true).Where(c => c.Bin == CardBin.Ring && c.Subject.Contains("PIL9")).ShouldBeEmpty();
     }
 
     [Fact]
