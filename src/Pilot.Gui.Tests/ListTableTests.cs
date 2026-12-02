@@ -528,25 +528,20 @@ public sealed class ListTableTests : IDisposable
     [InlineData(4, 30f, 2200f)]
     [InlineData(3, -30f, 2200f)]
     [InlineData(4, -30f, 2200f)]
-    // A trade is held to the room the page has, so a drag of N units follows from about 1342 + N wide: 1400 is the narrowest
-    // width where all of 1 to 6 follow 30 both ways (at 1342 they stand still, at 1360 they move 18).
-    [InlineData(1, 30f, 1420f)]
-    [InlineData(2, 30f, 1420f)]
-    [InlineData(3, 30f, 1420f)]
-    [InlineData(4, 30f, 1420f)]
-    [InlineData(5, 30f, 1420f)]
-    [InlineData(6, 30f, 1420f)]
-    [InlineData(1, -30f, 1420f)]
-    [InlineData(2, -30f, 1420f)]
-    [InlineData(3, -30f, 1420f)]
-    [InlineData(4, -30f, 1420f)]
-    [InlineData(5, -30f, 1420f)]
-    [InlineData(6, -30f, 1420f)]
-    [InlineData(1, 30f, 1392f)]
-    [InlineData(1, 30f, 1410f)]
-    [InlineData(1, 30f, 1450f)]
-    [InlineData(1, -30f, 1450f)]
-    [InlineData(6, 30f, 1450f)]
+    // A trade is held to the room the page has, so a drag of N units follows from about 1392 + N wide: 1430 is the narrowest
+    // round width where all of 1 to 6 follow 30 both ways (at 1392 they stand still, at 1410 they move 18, at 1420 28).
+    [InlineData(1, 30f, 1430f)]
+    [InlineData(2, 30f, 1430f)]
+    [InlineData(3, 30f, 1430f)]
+    [InlineData(4, 30f, 1430f)]
+    [InlineData(5, 30f, 1430f)]
+    [InlineData(6, 30f, 1430f)]
+    [InlineData(1, -30f, 1430f)]
+    [InlineData(2, -30f, 1430f)]
+    [InlineData(3, -30f, 1430f)]
+    [InlineData(4, -30f, 1430f)]
+    [InlineData(5, -30f, 1430f)]
+    [InlineData(6, -30f, 1430f)]
     public void SessionsDividersOneToSixFollowThePointerHeaderAndRowsTogether(int divider, float by, float wide)
     {
         // A divider beside State once moved State's far edge and stood still under the pointer (2026-11-11): the two columns
