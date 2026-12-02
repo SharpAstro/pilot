@@ -55,12 +55,14 @@ public sealed class PlannedRepeatTests : LegCommanderTestsBase
     public async Task APlannedAfterALegWasRemovedIsAccepted()
     {
         await SaidOnce();
-        var first = PlannedCards().Single();
         (await Leg(Verbs.RemoveLeg, "flight/TIA1/render", "not", "needed")).Ok.ShouldBeTrue();
+        // Removing a leg closes the planned card itself, so a planned would pass with no card to refuse on. Put an open card back, so the
+        // planned is accepted only because the legs changed (the signature differs), which is what the name says.
+        var first = _state.RaiseCard(CardBin.ForYou, LegCommander.PlannedKind, Verbs.FlightTarget("TIA1"), "TIA1: planned");
+        PlannedCards().Single().Id.ShouldBe(first.Id);
 
         (await Leg(Verbs.Planned, "flight/TIA1", "one leg")).Ok.ShouldBeTrue();
 
-        // Accepted because the legs changed (the signature differs), not because the card was gone: the old card was still open.
         PlannedCards().Single().Id.ShouldNotBe(first.Id);
         _state.Cards(openOnly: false).Single(c => c.Id == first.Id).Outcome.ShouldNotBeNull().ShouldStartWith(LegCommander.SupersededOutcome);
     }
