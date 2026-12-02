@@ -221,7 +221,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         card.Bin.ShouldBe(CardBin.ForYou);
         card.Subject.ShouldBe($"follow-up:{Repo_}#{number}");
         card.Title.ShouldContain($"#{number}");
-        card.Detail.ShouldNotBeNull().ShouldContain($"pilot flight create {number} --repo {Repo_}");
+        card.Detail.ShouldNotBeNull().ShouldContain($"mcp__pilot__flight_create {number} --repo {Repo_}");
     }
 
     [Fact]

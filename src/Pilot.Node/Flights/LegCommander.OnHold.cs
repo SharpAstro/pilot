@@ -85,7 +85,7 @@ public sealed partial class LegCommander
         }
         if (why.Length == 0)
         {
-            throw new FlightException($"ground needs why: `pilot flight ground {flight.Code} <why...>`");
+            throw new FlightException($"ground needs why: `mcp__pilot__flight_ground {flight.Code} <why...>`");
         }
         var target = Verbs.FlightTarget(flight.Code);
         var repeat = flight.OnHold is not null;
@@ -202,7 +202,7 @@ public sealed partial class LegCommander
         }
         if (hold && why.Length == 0)
         {
-            throw new FlightException($"ground needs why: `pilot flight ground {code} <why...>`");
+            throw new FlightException($"ground needs why: `mcp__pilot__flight_ground {code} <why...>`");
         }
         if (flights.Trackers?.Of(TrackerKind.GitHub) is not { } tracker)
         {

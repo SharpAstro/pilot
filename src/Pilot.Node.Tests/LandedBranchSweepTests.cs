@@ -352,7 +352,7 @@ public sealed class LandedBranchSweepTests : IDisposable
         card.Detail.ShouldNotBeNull().ShouldContain("PIL1 ");
         card.Detail.ShouldContain("PIL2 ");
         card.Detail.ShouldContain("remote: refused");
-        card.Detail.ShouldContain("pilot flight branch-retry");
+        card.Detail.ShouldContain("mcp__pilot__flight_branch-retry");
         var retry = card.Choices[0];
         new[] { Verbs.FlightCodeOf(retry.Target)! }.Concat(retry.Args).Order().ShouldBe(["PIL1", "PIL2"]);
         _state.Cards().Single(c => c.Id == first.Id).State.ShouldBe(CardState.Closed);
