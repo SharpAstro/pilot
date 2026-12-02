@@ -162,6 +162,22 @@ public sealed class RefusedEffectTests
     }
 
     [Fact]
+    public async Task NoteEndIsThereOnceTheLastPassedRoundHoldsAnAnswerForTheNote()
+    {
+        (await SeeAsync(Verbs.NoteEnd, "flight/PIL1", "R1.1")).There.ShouldBeNull();
+
+        Put(change: f => f with { ReviewRounds = [new ReviewRound { Round = 1, Verdict = ReviewState.Passed, Findings = "ok\n\n## Not blocking\n- rename x" }] });
+        var not = await SeeAsync(Verbs.NoteEnd, "flight/PIL1", "R1.1");
+        not.There.ShouldBe(false);
+        not.Seen.ShouldBe("R1.1 has no end yet");
+
+        Put(change: f => f with { ReviewRounds = [new ReviewRound { Round = 1, Verdict = ReviewState.Passed, Findings = "ok\n\n## Not blocking\n- rename x", Answers = [new ReviewPointAnswer("R1.1", "not work", "fine")] }] });
+        var there = await SeeAsync(Verbs.NoteEnd, "flight/PIL1", "R1.1");
+        there.There.ShouldBe(true);
+        there.Seen.ShouldBe("R1.1 has an end");
+    }
+
+    [Fact]
     public void TheCommandRoundTripsThroughTheCheckedButtonsArgs()
     {
         var command = new PressedCommand(Verbs.Merge, "flight/PIL1", ["abc", "squash"], "why");

@@ -564,6 +564,12 @@ public static class Verbs
     public const string Clear = "clear";
 
     /// <summary>
+    /// <c>note-end flight/&lt;code&gt; &lt;id&gt; &lt;not work|addressed&gt; &lt;evidence…&gt;</c> (#1664): records one not-blocking note of the last passed review as ended, with
+    /// evidence (needs no change, or done by a commit, leg or job), and settles the hold: released once no note is unmade. No owner's word is needed.
+    /// </summary>
+    public const string NoteEnd = "note-end";
+
+    /// <summary>
     /// <c>hold flight/&lt;code&gt; [why…]</c>: refused by the node, with the reason. It once let the watchtower take a flight held in a
     /// holding pattern and make its notes in the plane; since pilot #1271 the node plans a review-notes leg for every review that passed
     /// with notes, so there is no hold to take. The verb stays so an older client's command is answered with that reason rather than as

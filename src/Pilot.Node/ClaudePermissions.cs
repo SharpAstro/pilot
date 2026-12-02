@@ -34,7 +34,7 @@ public static class ClaudePermissions
     public static readonly IReadOnlyList<string> SessionVerbs =
     [
         "answer", "dismiss", "cards", "status", "tell", "say", "sessions", "review",
-        "flight merge", "flight clear", "flight fold", "flight connect", "flight allow-round", "leg plan", "leg start",
+        "flight merge", "flight clear", "flight fold", "flight connect", "flight allow-round", "flight note-end", "leg plan", "leg start",
     ];
 
     /// <summary>

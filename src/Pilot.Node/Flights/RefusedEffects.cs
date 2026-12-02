@@ -20,7 +20,7 @@ public sealed class RefusedEffects(NodeState state, Func<PrRef, CancellationToke
     // trace the node can read as that command's own.
     private static readonly HashSet<string> Checkable =
     [
-        Verbs.AllowRound, Verbs.Merge, Verbs.Land, Verbs.FinishLeg, Verbs.Clear, Verbs.Ground, Verbs.Unground, Verbs.Connect, Verbs.Disconnect, Verbs.EndSession,
+        Verbs.AllowRound, Verbs.Merge, Verbs.Land, Verbs.FinishLeg, Verbs.Clear, Verbs.Ground, Verbs.Unground, Verbs.Connect, Verbs.Disconnect, Verbs.EndSession, Verbs.NoteEnd,
     ];
 
     /// <summary>Whether the node can say if this command's effect is there.</summary>
@@ -66,6 +66,8 @@ public sealed class RefusedEffects(NodeState state, Func<PrRef, CancellationToke
                 return flight.Holding is null
                     ? new EffectSeen(true, $"{label} is no longer held for clearance")
                     : new EffectSeen(false, $"{label} is still held for clearance");
+            case Verbs.NoteEnd:
+                return NoteEnded(flight, command.Args.FirstOrDefault() ?? "");
             case Verbs.Ground:
                 return flight.OnHold is not null
                     ? new EffectSeen(true, $"{label} is grounded")
@@ -88,6 +90,18 @@ public sealed class RefusedEffects(NodeState state, Func<PrRef, CancellationToke
             default:
                 return new EffectSeen(null, "the node cannot check it");
         }
+    }
+
+    /// <summary>Whether the last passed review round holds an answer for the note (#1664); null with no passed round.</summary>
+    private static EffectSeen NoteEnded(FlightRow flight, string id)
+    {
+        if (flight.ReviewRounds is not { Length: > 0 } rounds || rounds.OrderBy(r => r.Round).Last() is not { Verdict: ReviewState.Passed } last)
+        {
+            return new EffectSeen(null, $"{flight.Code} has no passed review round the node can look at");
+        }
+        return last.Answers?.Any(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)) == true
+            ? new EffectSeen(true, $"{id} has an end")
+            : new EffectSeen(false, $"{id} has no end yet");
     }
 
     private EffectSeen LegFinished(FlightRow flight, string[] parts)
