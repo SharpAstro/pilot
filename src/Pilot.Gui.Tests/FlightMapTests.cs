@@ -389,16 +389,27 @@ public sealed class FlightMapTests
             view.CollectPaintedRegions(regions);
             return regions;
         }
-        // A chained route's row is laid on the linked colour: counted on the stop's line left of it, where only the row's band is drawn.
+        // A chained route's row is edged (pilot #494): the edge's pixels counted left of the stop and above it, down from 46 px up, which holds
+        // the row's top edge (28 map units up, 42 px at the 150% this scene opens at) and stops short of the row above's foot (51 px up);
+        // inside the edge, left of the stop on its line, is the land the row's words are read on.
         int Linked(string stopTip)
         {
             var stop = Regions().Single(r => r.Tooltip is { } t && t.StartsWith(stopTip, StringComparison.Ordinal) && r.Width < 40f);
             var (cx, cy) = ((int)(stop.X + stop.Width / 2f), (int)(stop.Y + stop.Height / 2f));
-            var (image, c, n) = (renderer.Surface, Palette.Standard.LinkedBg, 0);
-            for (var x = cx - 50; x < cx - 14; x++)
+            var (image, c, n) = (renderer.Surface, Palette.Standard.ChainEdge, 0);
+            for (var y = cy - 46; y < cy; y++)
             {
-                var o = (cy * image.Width + x) * 4;
-                n += image.Pixels[o] == c.Red && image.Pixels[o + 1] == c.Green && image.Pixels[o + 2] == c.Blue ? 1 : 0;
+                for (var x = cx - 50; x < cx - 14; x++)
+                {
+                    var o = (y * image.Width + x) * 4;
+                    n += image.Pixels[o] == c.Red && image.Pixels[o + 1] == c.Green && image.Pixels[o + 2] == c.Blue ? 1 : 0;
+                }
+            }
+            var inside = (cy * image.Width + cx - 30) * 4;
+            if (n > 0)
+            {
+                var under = (image.Pixels[inside], image.Pixels[inside + 1], image.Pixels[inside + 2]);
+                new[] { Palette.Standard.Land, Palette.Standard.LandHere }.Any(l => (l.Red, l.Green, l.Blue) == under).ShouldBeTrue("a chained row keeps the land under its words");
             }
             return n;
         }
@@ -417,6 +428,50 @@ public sealed class FlightMapTests
         view.Selected.ShouldBe(1);
         Linked("A/one: flying").ShouldBe(0);
         Linked("PIL51/one: planned").ShouldBe(0);
+    }
+
+    // pilot #494: a picked flight's chain is drawn on the map's land, not the page's ground. Its rows are edged, the land left under their
+    // words, so the edge is a mark: 3:1 over both lands (the window's node's and a peer's) in both palettes, which is past the issue's 1.1:1
+    // step, and told from the picked row's fill.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AChainedRowsEdgeStepsOverTheLandUnderItAndFromThePickedRow(bool night)
+    {
+        var p = night ? Palette.Night : Palette.BuiltIn;
+        Contrast(p.ChainEdge, p.Land).ShouldBeGreaterThanOrEqualTo(3.0);
+        Contrast(p.ChainEdge, p.LandHere).ShouldBeGreaterThanOrEqualTo(3.0);
+        Contrast(p.ChainEdge, p.RowFocusBg).ShouldBeGreaterThanOrEqualTo(1.1);
+        p.ChainEdge.ShouldNotBe(p.LinkedBg, "the page's linked shade is the one that vanished on the land");
+    }
+
+    // With PILOT_TEST_CAPTURE naming a file, the map with SE1's PIL51 picked and its chain lit, in both palettes, beside it.
+    [Fact]
+    public void ThePickedChainIsCapturedOnTheMapWhenAsked()
+    {
+        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is not { Length: > 0 } capture)
+        {
+            return;
+        }
+        var lines = new[]
+        {
+            Line(Flight("A"), De1, null, Leg("A", "one", 1, LegState.Flying)),
+            Line(Flight("PIL51"), De1, null, Leg("PIL51", "one", 1, LegState.Flying)),
+            Line(HeldFor("PIL51", "DE1", "A"), Se1, null, Leg("PIL51", "one", 1, LegState.Planned)),
+        };
+        foreach (var night in new[] { false, true })
+        {
+            using var renderer = new RgbaImageRenderer(1280, 800);
+            var view = new FlightsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Mode = FlightsViewMode.Canvas, Night = new NightSwitch { On = night } };
+            var screen = new FlightsScreen(lines, "test", Live.At);
+            var bounds = new DIR.Lib.RectF32(0, 0, 1280, 800);
+            view.Render(screen, bounds);
+            var regions = new List<DIR.Lib.ClickableRegion>();
+            view.CollectPaintedRegions(regions);
+            regions.Single(r => r.Result is DIR.Lib.HitResult.ButtonHit { Action: "map:PIL51:gate" }).OnClick.ShouldNotBeNull().Invoke(DIR.Lib.InputModifier.None);
+            view.Render(screen, bounds);
+            File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(capture)!, $"map-chain-{(night ? "night" : "day")}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, 1280, 800));
+        }
     }
 
     private static double Luminance(RGBAColor32 c)

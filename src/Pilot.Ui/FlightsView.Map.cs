@@ -657,9 +657,17 @@ internal sealed partial class FlightsView<TSurface>
         var d = route.Destination;
         var c = _map.Continents.First(c => c.Key == route.Node);
         var rowTop = d.Y - FlightMap.RowHeight / 2f + 8f;
-        if (picked || _chain.Contains((route.Node, route.Flight)))
+        var (rowX, rowY, rowW, rowH) = (X(c.X + 6f), Y(rowTop), (c.Width - 12f) * s, (FlightMap.RowHeight - 6f) * s);
+        if (picked)
         {
-            FillRect(X(c.X + 6f), Y(rowTop), (c.Width - 12f) * s, (FlightMap.RowHeight - 6f) * s, picked ? RowFocusBg : P.LinkedBg, 8f * s);
+            FillRect(rowX, rowY, rowW, rowH, RowFocusBg, 8f * s);
+        }
+        else if (_chain.Contains((route.Node, route.Flight)))
+        {
+            // A chained row is edged and keeps the land under its words (pilot #494): LinkedBg all but vanished on the land, and a fill that
+            // shows on it in the red-only night palette hid the row's dim words.
+            FillRect(rowX, rowY, rowW, rowH, P.ChainEdge, 8f * s);
+            FillRect(rowX + thin, rowY + thin, rowW - 2f * thin, rowH - 2f * thin, c.Here ? P.LandHere : P.Land, 8f * s - thin);
         }
         var landed = line?.Row.State == FlightState.Landed || line?.Stale is not null;
         var startX = route.Gate?.X ?? route.Airports.FirstOrDefault()?.X ?? d.X;
