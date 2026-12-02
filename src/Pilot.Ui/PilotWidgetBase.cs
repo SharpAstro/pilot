@@ -37,6 +37,42 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
         }
     }
 
+    /// <summary>The room's width in design units where a page knows it; a page that has none leaves it null (so <see cref="TextWidth"/> only guesses where SettingsView says so).</summary>
+    internal virtual float? PageWidth { get => null; set { } }
+
+    /// <summary>Whether <see cref="TextWidth"/> measures with the real font; a page with no width of its own measures once it has a font.</summary>
+    protected virtual bool CanMeasure => !string.IsNullOrEmpty(FontPath);
+
+    /// <summary>Starts the frame's text-width memo over; a page calls it where it builds its tree.</summary>
+    protected void ResetTextWidth() => _measured = null;
+
+    // A text's width in design units: measured with the font the page draws with, or a guess where there is none (a terminal, before a first render).
+    // One measure context and one memo a frame (Tree starts them over), not a context per row: the same text at the same size is measured once.
+    private Func<string, float, float>? _measured;
+
+    protected Func<string, float, float> TextWidth()
+    {
+        if (_measured is { } cached)
+        {
+            return cached;
+        }
+        if (!CanMeasure || string.IsNullOrEmpty(FontPath))
+        {
+            return _measured = (text, size) => text.Length * size * 0.6f;
+        }
+        var context = MeasureContext();
+        var scale = Scale.X <= 0f ? 1f : Scale.X;
+        var memo = new Dictionary<(string, float), float>();
+        return _measured = (text, size) =>
+        {
+            if (!memo.TryGetValue((text, size), out var width))
+            {
+                memo[(text, size)] = width = context.MeasureText(text, size).Width / scale;
+            }
+            return width;
+        };
+    }
+
     /// <summary>Told the arranged nodes each time the page is rendered (the chrome's <see cref="LiveTextCheck"/>); null when nobody looks.</summary>
     public Action<ImmutableArray<Layout.ArrangedNode<float>>>? Arranged { get; set; }
 

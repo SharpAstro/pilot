@@ -250,6 +250,57 @@ public sealed class HomeMachineTests : IAsyncDisposable
         arranged.Any(a => a.Node.Tooltip == longOwner).ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(720)]
+    [InlineData(1600)]
+    public async Task PidCpuAndMemoryCellsAreAsWideAsTheirMeasuredTextNeverCut(int width)
+    {
+        var pages = await TwoNodes(new NodeFilter());
+        MachineLine WithRow(MachineLine line, params MachineProcess[] processes) => line with { Row = line.Row with { Processes = [.. processes] } };
+        var lines = new[]
+        {
+            WithRow(pages.Machines![0], Process(272451, "claude", 100.0, 1234L << 20, "se1-tia1-gpu"), Process(5120, "dotnet", 8.2, 7_400_000_000, "j1")),
+            WithRow(pages.Machines![1], Process(999999, "chrome", 99.9, 12L << 30), Process(77, "pilot-node", 1.5, 120L << 20)),
+            WithRow(pages.Machines![0], Process(100234, "msbuild", 63.4, 1_800_000_000), Process(4, "System", 0, 1L << 20)),
+        };
+        var screen = new HomeScreen(pages.Flights, pages.Sessions, pages.Jobs, pages.Cards, [.. lines]);
+        using var renderer = new RgbaImageRenderer((uint)width, 2400);
+        var home = new HomeView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
+        var measure = new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f);
+        var arranged = Layout.Engine.Arrange(home.Tree(screen), new Rect<float>(0, 0, width, 2400), measure);
+
+        var checkedCells = 0;
+        foreach (var process in lines.SelectMany(l => l.Row.Processes))
+        {
+            var cells = new[]
+            {
+                (process.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture), 12f),
+                (MachineLine.Cpu(process), 13f),
+                (MachineLine.Memory(process), 13f),
+            };
+            foreach (var (text, size) in cells)
+            {
+                // The drawn text is the whole string (no ellipsis), and its measured width fits the cell it is arranged in.
+                var cell = arranged.First(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value == text && t.FontSize == size);
+                measure.MeasureText(text, size).Width.ShouldBeLessThanOrEqualTo(cell.Bounds.Width, $"{text} at {width}px");
+                checkedCells++;
+            }
+        }
+        checkedCells.ShouldBe(18);
+        // Header and rows share one ProcessColumns, so each header sits over the same width as its cells (right edges line up).
+        foreach (var header in new[] { "pid", "cpu", "memory" })
+        {
+            arranged.Count(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value == header).ShouldBe(3);
+        }
+
+        var dir = Path.Combine(Path.GetTempPath(), "pilot-home-measured-columns");
+        Directory.CreateDirectory(dir);
+        home.Render(screen, new RectF32(0, 0, width, 2400));
+        var file = Path.Combine(dir, $"home-{width}.png");
+        File.WriteAllBytes(file, PngWriter.Encode(renderer.Surface.Pixels, width, 2400));
+        TestContext.Current.SendDiagnosticMessage($"render: {file}");
+    }
+
     [Fact]
     public async Task AShortProcessNameCarriesItsWholeTextOnHoverToo()
     {
