@@ -185,7 +185,7 @@ public sealed class ModelCapTests
         Open(TurnOutage.ModelCapCardKind).ShouldHaveSingleItem().Id.ShouldNotBe(first.Id);
         _state.Cards().Count(c => c.Kind == TurnOutage.ModelCapCardKind).ShouldBe(2);
 
-        RepeatDetector.RoutineKinds.ShouldContain(TurnOutage.ModelCapCardKind);
+        RepeatDetector.RecurringKinds.ShouldContain(TurnOutage.ModelCapCardKind);
         new RepeatDetector(_state, new FailureLedger(), _time).Look().ShouldBeEmpty();
         _state.Cards().ShouldNotContain(c => c.Kind == CardKinds.RepeatTask);
     }

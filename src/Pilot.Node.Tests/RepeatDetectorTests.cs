@@ -70,9 +70,30 @@ public sealed class RepeatDetectorTests
     }
 
     [Fact]
-    public void ARoutineKindSetNamesTheFiveKinds()
+    public void EveryRingAndForYouKindIsClassedOnce()
     {
-        RepeatDetector.RoutineKinds.ShouldBe([Digest.Kind, StartGate.WeekKind, TurnOutage.ModelCapCardKind, LegCommander.PrReady, CardKinds.SessionWaiting], ignoreOrder: true);
+        // #1411: the kinds a Ring or For-you card can have, by the card catalog; a kind raised only as Handled is never counted, so needs no class.
+        var counted = CardKindCatalog.All.Where(e => e.Bins.Split('|').Any(b => b is "Ring" or "ForYou")).Select(e => e.Kind).ToHashSet(StringComparer.Ordinal);
+
+        counted.Where(k => !RepeatDetector.FaultKinds.Contains(k) && !RepeatDetector.RecurringKinds.Contains(k)).Order().ShouldBeEmpty(
+            "class each kind in RepeatDetector: FaultKinds (two on one subject make a find-the-cause task) or RecurringKinds (it comes back by design)");
+        RepeatDetector.FaultKinds.Intersect(RepeatDetector.RecurringKinds).ShouldBeEmpty("a kind is a fault or recurs, not both");
+        RepeatDetector.FaultKinds.Concat(RepeatDetector.RecurringKinds).Where(k => !counted.Contains(k)).Order().ShouldBeEmpty(
+            "a classed kind no Ring or For-you card has any more (renamed, removed, or raised only as Handled now) leaves the lists");
+        RepeatDetector.RecurringKinds.ShouldContain(LegCommander.PrReady);
+        RepeatDetector.RecurringKinds.ShouldContain(Digest.Kind);
+    }
+
+    [Theory]
+    [InlineData("watchtower")]
+    [InlineData("a-kind-nobody-classed")]
+    public void AKindInNeitherListNeverPairs(string kind)
+    {
+        _state.RaiseCard(CardBin.Ring, kind, "flight/PIL1", "first");
+        _time.Advance(TimeSpan.FromHours(1));
+        _state.RaiseCard(CardBin.Ring, kind, "flight/PIL1", "second");
+
+        _detector.Look().ShouldBeEmpty();
     }
 
     [Fact]
@@ -127,11 +148,11 @@ public sealed class RepeatDetectorTests
     [Fact]
     public void TheSecondCardOfAKindOnTheSameSubjectOpensOneHandledTaskNamingBothWithTheirEvidence()
     {
-        var first = _state.RaiseCard(CardBin.Ring, "pr-red", "flight/PIL1", "PIL1's PR is red", "run 1 failed");
+        var first = _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/PIL1", "PIL1's PR is red", "run 1 failed");
         _detector.Look().ShouldBeEmpty();
         _state.CloseCard(first.Id, "pressed", "owner");
         _time.Advance(TimeSpan.FromHours(2));
-        var second = _state.RaiseCard(CardBin.Ring, "pr-red", "flight/PIL1", "PIL1's PR is red", "run 2 failed");
+        var second = _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/PIL1", "PIL1's PR is red", "run 2 failed");
 
         var found = _detector.Look().ShouldHaveSingleItem();
 
@@ -149,9 +170,9 @@ public sealed class RepeatDetectorTests
     [Fact]
     public void ThePairNeverOpensASecondTaskNotWhileOneIsOpenAndNotAfterItClosed()
     {
-        var first = _state.RaiseCard(CardBin.Ring, "pr-red", "flight/PIL1", "red");
+        var first = _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/PIL1", "red");
         _state.CloseCard(first.Id, "pressed", "owner");
-        _state.RaiseCard(CardBin.Ring, "pr-red", "flight/PIL1", "red");
+        _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/PIL1", "red");
         _detector.Look().Count.ShouldBe(1);
         _detector.Look().ShouldBeEmpty();
 
@@ -163,9 +184,9 @@ public sealed class RepeatDetectorTests
     [Fact]
     public void AnEarlierOccurrenceOlderThanTheWindowIsNotACountedOne()
     {
-        _state.RaiseCard(CardBin.Ring, "pr-red", "flight/PIL1", "red");
+        _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/PIL1", "red");
         _time.Advance(TimeSpan.FromHours(25));
-        _state.RaiseCard(CardBin.Ring, "pr-red", "flight/PIL1", "red");
+        _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/PIL1", "red");
 
         _detector.Look().ShouldBeEmpty();
     }
@@ -173,8 +194,8 @@ public sealed class RepeatDetectorTests
     [Fact]
     public void AnotherSubjectOrAnotherKindIsNotARepeat()
     {
-        _state.RaiseCard(CardBin.Ring, "pr-red", "flight/PIL1", "red");
-        _state.RaiseCard(CardBin.Ring, "pr-red", "flight/PIL2", "red");
+        _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/PIL1", "red");
+        _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/PIL2", "red");
         _state.RaiseCard(CardBin.Ring, "leg-failed", "flight/PIL1", "failed");
 
         _detector.Look().ShouldBeEmpty();
@@ -212,14 +233,14 @@ public sealed class RepeatDetectorTests
     [Fact]
     public void AThirdCardOfTheKindPairsWithTheSecondAndHasATaskOfItsOwn()
     {
-        var first = _state.RaiseCard(CardBin.Ring, "pr-red", "flight/PIL1", "red", "run 1");
+        var first = _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/PIL1", "red", "run 1");
         _state.CloseCard(first.Id, "pressed", "owner");
         _time.Advance(TimeSpan.FromMinutes(10));
-        var second = _state.RaiseCard(CardBin.Ring, "pr-red", "flight/PIL1", "red", "run 2");
+        var second = _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/PIL1", "red", "run 2");
         _detector.Look().ShouldHaveSingleItem().Second.ShouldBe(second.Id);
         _state.CloseCard(second.Id, "pressed", "owner");
         _time.Advance(TimeSpan.FromMinutes(10));
-        var third = _state.RaiseCard(CardBin.Ring, "pr-red", "flight/PIL1", "red", "run 3");
+        var third = _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/PIL1", "red", "run 3");
 
         var found = _detector.Look().ShouldHaveSingleItem();
 
@@ -234,7 +255,7 @@ public sealed class RepeatDetectorTests
         var cards = new List<CardRow>();
         for (var i = 1; i <= 3; i++)
         {
-            cards.Add(_state.RaiseCard(CardBin.Ring, "pr-red", "flight/PIL1", "red", $"run {i}"));
+            cards.Add(_state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/PIL1", "red", $"run {i}"));
             _state.CloseCard(cards[^1].Id, "pressed", "owner");
             _time.Advance(TimeSpan.FromMinutes(10));
         }
@@ -256,9 +277,9 @@ public sealed class RepeatDetectorTests
     public void SameMomentCardsOfOneFlightPairByTheirCountNotTheirText()
     {
         var state = CardSeeds.State(_time,
-            CardSeeds.Card("PIL1c10", Start, CardState.Closed, kind: "pr-red", subject: "flight/PIL1"),
-            CardSeeds.Card("PIL1c2", Start, CardState.Closed, kind: "pr-red", subject: "flight/PIL1"),
-            CardSeeds.Card("PIL1c9", Start, CardState.Closed, kind: "pr-red", subject: "flight/PIL1"));
+            CardSeeds.Card("PIL1c10", Start, CardState.Closed, kind: "pr-checks-failed", subject: "flight/PIL1"),
+            CardSeeds.Card("PIL1c2", Start, CardState.Closed, kind: "pr-checks-failed", subject: "flight/PIL1"),
+            CardSeeds.Card("PIL1c9", Start, CardState.Closed, kind: "pr-checks-failed", subject: "flight/PIL1"));
         var detector = new RepeatDetector(state, new FailureLedger(), _time);
 
         var found = detector.Look().ShouldHaveSingleItem();
@@ -273,11 +294,11 @@ public sealed class RepeatDetectorTests
         // Each is closed before the next, as a pressed card is: an open one of the same kind and subject would take the next as an update.
         for (var i = 1; i <= 10; i++)
         {
-            var card = _state.RaiseCard(CardBin.Ring, "pr-red", "flight/PIL1", "red", $"run {i}");
+            var card = _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/PIL1", "red", $"run {i}");
             _state.CloseCard(card.Id, "pressed", "owner");
             _time.Advance(TimeSpan.FromMinutes(5));
         }
-        _state.Cards().Count(c => c.Kind == "pr-red").ShouldBe(10);
+        _state.Cards().Count(c => c.Kind == "pr-checks-failed").ShouldBe(10);
 
         _detector.Look().ShouldHaveSingleItem();
         _detector.Look().ShouldBeEmpty();
