@@ -105,6 +105,33 @@ public sealed class SpendWasteTests
         Waste(ledger).Rows.Select(r => (r.Kind, r.Tokens)).ShouldBe([(WasteKinds.FailedStart, 100L)]);
     }
 
+    [Fact]
+    public void AFailureThatNamesItsSessionCountsThatSessionAndNotAnotherOfTheSameName()
+    {
+        // #533: an unrelated session of the same worker name begun inside the second failure's half hour is not the failed start's.
+        var ledger = new SpendLedger();
+        Spend(ledger, "try1", "du1-pil5-a", "PIL5", "a", "worker", 0, Noon.AddMinutes(-40), 1_000);
+        Spend(ledger, "other", "du1-pil5-a", "PIL5", "a", "worker", 0, Noon.AddMinutes(-20), 300);
+        Spend(ledger, "try2", "du1-pil5-a", "PIL5", "a", "worker", 0, Noon.AddMinutes(-1), 100);
+        ledger.Mark(new WasteMark(WasteKinds.FailedStart, "PIL5", null, "du1-pil5-a", "try1", 0, "boom", Noon.AddMinutes(-30)));
+        ledger.Mark(new WasteMark(WasteKinds.FailedStart, "PIL5", null, "du1-pil5-a", "try2", 0, "boom", Noon));
+
+        Waste(ledger).Rows.Select(r => (r.Kind, r.Tokens)).ShouldBe([(WasteKinds.FailedStart, 100L)]);
+    }
+
+    [Fact]
+    public void AFailureWhoseStartMadeNoSessionCountsNothing()
+    {
+        // A start refused before any session came up (an empty session) spent nothing, and no session of the name is taken for it.
+        var ledger = new SpendLedger();
+        Spend(ledger, "try1", "du1-pil5-a", "PIL5", "a", "worker", 0, Noon.AddMinutes(-12), 1_000);
+        Spend(ledger, "other", "du1-pil5-a", "PIL5", "a", "worker", 0, Noon.AddMinutes(-1), 100);
+        ledger.Mark(new WasteMark(WasteKinds.FailedStart, "PIL5", null, "du1-pil5-a", "", 0, "claude refused the start", Noon.AddMinutes(-10)));
+        ledger.Mark(new WasteMark(WasteKinds.FailedStart, "PIL5", null, "du1-pil5-a", "", 0, "claude refused the start", Noon));
+
+        Waste(ledger).Rows.ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData("the review asked for changes: fix the null check", WasteReasons.Findings)]
     [InlineData("the review asked for changes: nits only, two renames", WasteReasons.Nits)]

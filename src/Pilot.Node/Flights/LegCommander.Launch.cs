@@ -219,10 +219,12 @@ public sealed partial class LegCommander
             {
                 return null;
             }
-            // A start that failed: the ledger counts the second and later ones of a session as waste.
+            // A start that failed: the ledger counts the second and later ones of a session as waste, by the session the start made (its
+            // Claude session id, as the spend is kept by), or none (empty) when no session came up or it is not listed yet (#533).
             if (Ledger is not null && what.IndexOf(',') is > 0 and var comma)
             {
-                Ledger.Mark(new WasteMark(WasteKinds.FailedStart, subject.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal) ? subject[Verbs.FlightTargetPrefix.Length..].Split('/')[0] : null, null, what[..comma], null, 0, failure, time.GetUtcNow()));
+                var made = job is null ? null : state.Sessions().FirstOrDefault(s => s.Id == job)?.SessionId;
+                Ledger.Mark(new WasteMark(WasteKinds.FailedStart, subject.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal) ? subject[Verbs.FlightTargetPrefix.Length..].Split('/')[0] : null, null, what[..comma], made ?? "", 0, failure, time.GetUtcNow()));
             }
             if (quietFailure is not null)
             {
