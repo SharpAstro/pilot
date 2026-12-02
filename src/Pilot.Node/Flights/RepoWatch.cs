@@ -63,6 +63,15 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
 
     private static string IssuesKey(string repoPath) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(repoPath));
 
+    private readonly TaskCompletionSource _firstPass = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// Done once this watch's first pass has run, whether its reads succeeded or not. A node restarts on every beta update, and
+    /// FollowUpSweep's first sweep, 45 s after the start, came before the watch had read the repos, so it listed each one itself again
+    /// (DE1, 2026-12-02 09:19Z, the first sweep after #1684 reached it); it waits for this first.
+    /// </summary>
+    public Task FirstPass => _firstPass.Task;
+
     /// <summary>A repo's last whole GitHub read; <see cref="Served"/> counts the quiet passes that have served it since (one repo is read by one task a pass).</summary>
     private sealed record KeptHalf(DateTimeOffset At, PullRequestStatus[] Prs, IdeaRow[] Ideas)
     {
@@ -134,6 +143,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
                 {
                     await Error.WriteLineAsync($"repo watch: one read failed, reading again: {ex.Message}");
                 }
+                _firstPass.TrySetResult();
                 // A quarter of the pace while GitHub's budget is low or refused (#1403): the issue and PR lists are most of what the node spends.
                 await Task.Delay(NodeTraffic.Shared.GhBudget.Stretch(Interval), time, stopping);
             }
