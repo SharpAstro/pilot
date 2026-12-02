@@ -18,7 +18,7 @@ namespace Pilot.Node.Flights;
 /// A clean plane whose HEAD holds commits not on origin/&lt;flight branch&gt; gets the same once-then-ring treatment (kind <see cref="UnpushedKind"/>),
 /// but only for a branch pushed before (its tracking ref exists: before the first push, unpushed commits are normal) and never
 /// for a leg on 'leg wait'. The words name the way up PILOT.md allows: a worker never pushes; the node does when the leg finishes,
-/// or mcp__pilot__flight_pr /// or 'pilot flight pr &lt;code&gt;' for a flight with no flying leg.lt;code/// or 'pilot flight pr &lt;code&gt;' for a flight with no flying leg.gt; for a flight with no flying leg.
+/// or mcp__pilot__flight_pr &lt;code&gt; for a flight with no flying leg.
 /// Nothing is left behind starts here, before a leg finishes or a flight lands.
 /// </summary>
 /// <remarks>
