@@ -105,7 +105,7 @@ public class WatchtowerBriefTests
         var brief = Briefs.Watchtower("wt", [], [], [], "pilot", machine: "DU1", rulesFile: "C:/data/watchtower-rules.md");
 
         brief.ShouldContain("`C:/data/watchtower-rules.md`");
-        foreach (var moved in new[] { "A review loop is your job", "## What you may not do", "## Getting reviewed work in", "pilot idea I381 plan", "you are the controller's assistant in the window too", "`du1-<flight or card>-<what>`", "## Commands" })
+        foreach (var moved in new[] { "A review loop is your job", "## What you may not do", "## Getting reviewed work in", "mcp__pilot__idea I381 plan", "you are the controller's assistant in the window too", "`du1-<flight or card>-<what>`", "## Commands" })
         {
             rules.ShouldContain(moved);
             brief.ShouldNotContain(moved);
@@ -139,8 +139,8 @@ public class WatchtowerBriefTests
         heading.ShouldBeLessThan(brief.IndexOf("## Where things stand", StringComparison.Ordinal));
         brief.IndexOf("- o1 (from gui): Hold TIA2000", StringComparison.Ordinal).ShouldBeGreaterThan(heading);
         brief.ShouldNotContain("Gone already");
-        brief.ShouldContain("`pilot order \"<their words>\"`");
-        brief.ShouldContain("`pilot order done <id>`");
+        brief.ShouldContain("`mcp__pilot__order \"<their words>\"`");
+        brief.ShouldContain("`mcp__pilot__order done <id>`");
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public class WatchtowerBriefTests
         brief.ShouldContain("The node plans the");
         brief.ShouldContain("review-notes leg itself");
         brief.ShouldContain("You do not clear the flight: while a note");
-        brief.ShouldContain("`pilot flight clear` and removing the review-notes leg are refused to you");
+        brief.ShouldContain("`mcp__pilot__flight_clear` and removing the review-notes leg are refused to you");
         brief.ShouldNotContain("go to a fixer worker by default");
         brief.ShouldNotContain("make the small ones yourself");
     }
@@ -199,7 +199,7 @@ public class WatchtowerBriefTests
     public void TheBriefTellsItToAnswerWithTheirWordsAsWhy()
     {
         var brief = Brief();
-        brief.ShouldContain("`pilot answer <card> <choice> --why \"<their words, quoted>\"`");
+        brief.ShouldContain("`mcp__pilot__answer <card> <choice> --why \"<their words, quoted>\"`");
         brief.ShouldContain("press it for them in that same turn");
         brief.ShouldContain("in that same turn");
     }
@@ -208,7 +208,7 @@ public class WatchtowerBriefTests
     public void TheBriefSaysHowToDismissACardAtTheirWord()
     {
         var brief = Brief();
-        brief.ShouldContain("`pilot dismiss <card> <reason> --why \"<their words, quoted>\"`");
+        brief.ShouldContain("`mcp__pilot__dismiss <card> <reason> --why \"<their words, quoted>\"`");
         brief.ShouldContain("refuses its dismissal from you unless they ask for it in the chat");
     }
 
@@ -224,7 +224,7 @@ public class WatchtowerBriefTests
         var brief = Brief();
         brief.ShouldContain("A design card (kind pr-review-design) you relay: read it with `pilot cards`, quote its question as the card has it (with its file and line)");
         brief.ShouldContain("make the card's choices the ask block's lines in the card's order");
-        brief.ShouldContain("pressed with `pilot answer <card> <choice> --why`");
+        brief.ShouldContain("pressed with `mcp__pilot__answer <card> <choice> --why`");
         brief.ShouldContain("a card with only the free-text choice asks for their words");
     }
 
