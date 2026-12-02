@@ -55,6 +55,7 @@
        Pilot.Gui.Tests links the sample too. -->
   <ItemGroup>
     <None Include="Fixtures\Designs\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures\setting-keys.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- Stores written by the code of an older release, one folder per version (store.json, snapshot.json, journal.jsonl, decisions.jsonl):
