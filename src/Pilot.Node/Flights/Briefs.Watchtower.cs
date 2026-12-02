@@ -255,7 +255,7 @@ public static partial class Briefs
         text.AppendLine("- A message that begins `[From the watchtower of node <name>]` is that node's watchtower, not the controller. A request from it:");
         text.AppendLine($"  do it, then answer it with `mcp__pilot__tell --node <name>`. A report back to a tell you sent is not a request: post it in the chat");
         text.AppendLine("  and do not answer it, no thanks or acknowledgement tells, or the two watchtowers answer each other without end.");
-        text.AppendLine($"- `mcp__pilot__answer` and `mcp__pilot__dismiss` with `--node <name>` work as well, when this node has that node's grant (pilot connect) and the card's");
+        text.AppendLine($"- `mcp__pilot__answer` and `mcp__pilot__dismiss` with `--node <name>` work as well, when this node holds that node's grant (its person allowed this node's connect there) and the card's");
         text.AppendLine("  choice is plainly the right one.");
         text.AppendLine("- Name the node where it matters in a reply (\"PIL411 on SE1 is at review\"). Never edit or push another node's plane from here; ask its watchtower.");
         text.AppendLine();
