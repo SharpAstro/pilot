@@ -55,6 +55,23 @@ public sealed class IssueMilestoneTests : IDisposable
     private Task ReadRepoAsync() =>
         new RepoWatch(_state, _catalog, _repos.Planes(), _github, TimeProvider.System) { Parallelism = 1 }.RefreshAsync(Ct);
 
+    // #1503: the watch keeps its open-issue read of each repo, labels and creation times with it, for FollowUpSweep to count from;
+    // a repo it never read has none.
+    [Fact]
+    public async Task TheWatchKeepsEachReposOpenIssueReadForTheFollowUpSweep()
+    {
+        var watch = new RepoWatch(_state, _catalog, _repos.Planes(), _github, TimeProvider.System) { Parallelism = 1 };
+        watch.OpenIssuesOf(Repo).ShouldBeNull();
+        var before = DateTimeOffset.UtcNow;
+
+        await watch.RefreshAsync(Ct);
+
+        var read = watch.OpenIssuesOf(Repo + Path.DirectorySeparatorChar).ShouldNotBeNull();
+        read.At.ShouldBeGreaterThanOrEqualTo(before);
+        read.Issues.Select(i => i.Number).Order().ShouldBe((await _github.OpenMilestoneIssuesAsync(Repo, Ct)).Select(i => i.Number).Order());
+        watch.OpenIssuesOf(Path.Combine(_root, "elsewhere")).ShouldBeNull();
+    }
+
     private sealed class MirrorSink(NodeMirror mirror) : INodeEventSink
     {
         public int Capacity => 1024;

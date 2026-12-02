@@ -52,6 +52,15 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
     public string Machine { get; init; } = "";
 
     /// <summary>
+    /// The repo watch's newest read of a repo's open issues, by the repo's folder (<see cref="RepoWatch.OpenIssuesOf"/>), and when it was read.
+    /// A read younger than <see cref="Interval"/> holds every open issue with its labels and creation time, so the follow-ups are taken from it
+    /// and the repo is not listed again: the sweep's two lists a repo every half hour (and an issue view for each titled follow-up) were the
+    /// node's largest GitHub reader after the watch (DE1, 2026-12-01: 69 calls a quarter, #1503). A repo the watch has no fresh read of
+    /// (one it does not track, a flight's repo elsewhere, a read that failed) is listed as before; null lists every repo.
+    /// </summary>
+    public Func<string, (DateTimeOffset At, MilestoneIssue[] Issues)?>? OpenIssues { get; init; }
+
+    /// <summary>
     /// The fleet whose flights count too. A granted peer that cannot be reached holds new rings (it may hold the flight) until it answers, or until an issue is
     /// past <see cref="RingAfter"/> and <see cref="PeerGrace"/>; null counts this node's flights only.
     /// </summary>
@@ -284,6 +293,13 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
 
     private async Task<List<(int Number, string Title, DateTimeOffset? CreatedAt)>> OpenFollowUpsAsync(string path, CancellationToken cancellationToken)
     {
+        if (OpenIssues?.Invoke(path) is { } watched && time.GetUtcNow() - watched.At < Interval)
+        {
+            // The watch's read is every open issue: the follow-ups are those labelled or titled so, with the creation time it read.
+            return [.. watched.Issues
+                .Where(i => i.Open && ((i.Labels ?? []).Contains(DeferredRoutes.FollowUpLabel, StringComparer.OrdinalIgnoreCase) || i.Title.StartsWith(TitlePrefix, StringComparison.Ordinal)))
+                .Select(i => (i.Number, i.Title, (DateTimeOffset?)i.CreatedAt))];
+        }
         var found = new Dictionary<int, (int, string, DateTimeOffset?)>();
         foreach (var issue in await github!.LabelledIssuesAsync(path, DeferredRoutes.FollowUpLabel, cancellationToken))
         {
