@@ -454,6 +454,8 @@ if (terminal.IsInputRedirected || terminal.IsOutputRedirected)
     return 2;
 }
 await terminal.InitAsync();
+// The library's icon buttons (the For you bar's pin and open in page) take the page bar's glyphs: emoji where the bar shows emoji.
+terminal.IconStyle = glyphMode == GlyphMode.Emoji ? CellIconStyle.Emoji : CellIconStyle.Plain;
 terminal.EnterAlternateScreen();
 terminal.EnableCellBuffer();
 

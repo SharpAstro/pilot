@@ -19,12 +19,13 @@ namespace Pilot.Gui.Tests;
 /// </summary>
 public sealed class NotificationsBarTests
 {
-    private sealed class BufferedViewport(CellBuffer buffer, int width, int height) : ITerminalViewport
+    private sealed class BufferedViewport(CellBuffer buffer, int width, int height, CellIconStyle icons = CellIconStyle.Plain) : ITerminalViewport
     {
         public (int Column, int Row) Offset => (0, 0);
         public (int Width, int Height) Size => (width, height);
         public TermCell CellSize => new(10, 20);
         public ColorMode ColorMode => ColorMode.TrueColor;
+        public CellIconStyle IconStyle => icons;
         public void SetCaret(int column, int row, CaretStyle style) { }
         public void SetCursorPosition(int left, int top) => buffer.MoveTo(left, top);
         public void Write(string text) => buffer.Write(text);
@@ -294,5 +295,35 @@ public sealed class NotificationsBarTests
             text.ToString().ShouldContain(chrome.Notifications.Feed.BellCount.ToString(), Case.Sensitive, "the rail bell's count is in the terminal frame");
         }
         pageRects[1].ShouldBe(pageRects[0], "the terminal's page is the same size open and collapsed");
+    }
+
+    // The open bar's header in the terminal: the pin and open-in-page are their glyphs on one row, not two empty arcs (the owner's capture,
+    // 2026-12-03: a bordered 28-unit icon button is one row, and its ring was drawn over its glyph until Console.Lib 5.44). Under the emoji
+    // style pilot-tui sets where its page bar shows emoji, they are the bar's kind of button: 📌 and ↗️.
+    [Theory]
+    [InlineData(CellIconStyle.Plain, "◊", "→")]
+    [InlineData(CellIconStyle.Emoji, "\U0001F4CC", "↗️")]
+    public void TheOpenBarsHeaderButtonsAreTheirGlyphsOnOneRowInTheTerminal(CellIconStyle icons, string pin, string openInPage)
+    {
+        const int columns = 160, rows = 44;
+        using var vessel = new RgbaImageRenderer(1, 1);
+        var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel));
+        chrome.Notifications.Open = true;
+        var cards = Ringing();
+        chrome.Notifications.Sync(cards.Open, _ => null, Live.At);
+        var page = Layout.Builder.Text("page", 14f, Palette.Current.Bright).WStar().HStar();
+        var rail = TerminalRail.Tree(PilotPage.Home, GlyphMode.Emoji, null, null, Live.At, _ => { }, null, columns);
+        var arranged = TerminalFrame.Build(rail, page, chrome.Cards.Tree(cards), columns, rows, CellMeasureContext.PixelAuthored, null, (chrome.Notifications, PilotPage.Home));
+        var buffer = new CellBuffer { ColorMode = ColorMode.TrueColor };
+        buffer.Resize(columns, rows);
+        CellLayout.Paint(new BufferedViewport(buffer, columns, rows, icons), arranged);
+
+        var pinAt = arranged.First(a => a.Node.Hit is HitResult.ButtonHit { Action: NotificationsHost.PinAction }).Bounds;
+        pinAt.Height.ShouldBe(1, "the header's 28-unit buttons are one row");
+        var header = string.Concat(Enumerable.Range(0, columns).Select(x => buffer.BackAt(x, pinAt.Y).Glyph));
+        header.ShouldContain("For you", Case.Sensitive, $"the pin sits on the bar's header row: '{header.TrimEnd()}'");
+        header.ShouldContain(pin, Case.Sensitive, $"the pin is drawn: '{header.TrimEnd()}'");
+        header.ShouldContain(openInPage, Case.Sensitive, $"open in page is drawn: '{header.TrimEnd()}'");
+        header.ShouldNotContain("╭", Case.Sensitive, $"no ring's top arc is drawn over a button: '{header.TrimEnd()}'");
     }
 }
