@@ -371,7 +371,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             }
             var run = new InvestigationRun { Key = key, Target = start.Subject, Name = name, StartedAt = start.At, Job = row.Id };
             run.Triggers.AddRange(triggers);
-            foreach (var card in state.Cards(openOnly: true).Where(c => c.Bin == CardBin.ForYou && IsHeld(c.Detail) && string.Equals(SubjectOf(c.Subject, c.Id).Key, key, StringComparison.OrdinalIgnoreCase)))
+            foreach (var card in state.Cards(openOnly: true).Where(c => c.Bin == CardBin.Handled && IsHeld(c.Detail) && string.Equals(SubjectOf(c.Subject, c.Id).Key, key, StringComparison.OrdinalIgnoreCase)))
             {
                 run.Held.Add(card.Id);
             }
@@ -686,7 +686,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             _recovered = true;
             holding = [.. _runs.Values.SelectMany(r => r.Held)];
         }
-        foreach (var card in state.Cards(openOnly: true).Where(c => c.Bin == CardBin.ForYou && IsHeld(c.Detail) && !holding.Contains(c.Id)))
+        foreach (var card in state.Cards(openOnly: true).Where(c => c.Bin == CardBin.Handled && IsHeld(c.Detail) && !holding.Contains(c.Id)))
         {
             if (first || now - card.At >= HeldGrace)
             {
@@ -777,7 +777,9 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             return;
         }
         var detail = Unheld(now.Detail);
-        state.UpdateCard(now.Id, now.Title, QuietPrefix + why + (string.IsNullOrWhiteSpace(detail) ? "" : "\n\n" + detail), now.Choices, now.Link, bin: CardBin.ForYou);
+        state.UpdateCard(now.Id, now.Title, QuietPrefix + why + (string.IsNullOrWhiteSpace(detail) ? "" : "\n\n" + detail), now.Choices, now.Link, bin: CardBin.Handled);
+        // Nothing is asked of the person, so the card is a closed line in Handled, not an open card nobody answers (PIL1699).
+        state.CloseCard(now.Id, "Not a ring (investigator)", "node");
     }
 
     // The bound is a per-day cause: a card raised on an earlier local day closes once the day turns, so it neither keeps ringing

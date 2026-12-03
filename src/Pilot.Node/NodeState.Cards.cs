@@ -76,7 +76,9 @@ public sealed partial class NodeState
         // rings the person. Off, the investigator holds nothing and the path below is as before.
         if (bin == CardBin.Ring && Investigations is { } investigations && investigations.Holds(kind, choices) && NodePresses?.Invoke(kind, subject, detail, choices) != true)
         {
-            var waiting = RaiseCardCore(CardBin.ForYou, kind, subject, title, Investigator.HeldLead + detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out var made);
+            // Filed in Handled, open: no client counts, shows or notifies a Handled card, so a held card is silent until the investigator
+            // rings it (PIL1699 cause 3). It is the one open Handled card; UpdateCard moves it to Ring (or leaves it where it is when quieted).
+            var waiting = RaiseCardCore(CardBin.Handled, kind, subject, title, Investigator.HeldLead + detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out var made, held: true);
             if (made)
             {
                 investigations.Hold(waiting);
@@ -114,19 +116,21 @@ public sealed partial class NodeState
     /// </summary>
     public Func<string, string, string?, IReadOnlyList<CardChoice>?, bool>? NodePresses { get; set; }
 
-    private CardRow RaiseCardCore(CardBin bin, string kind, string subject, string title, string? detail, IReadOnlyList<CardChoice>? choices, string? link, string? askedBy, string? why, string? summary, string? attachment, string? attachmentExt, string? cause, string? aboutCard, out bool created)
+    private CardRow RaiseCardCore(CardBin bin, string kind, string subject, string title, string? detail, IReadOnlyList<CardChoice>? choices, string? link, string? askedBy, string? why, string? summary, string? attachment, string? attachmentExt, string? cause, string? aboutCard, out bool created, bool held = false)
     {
         created = false;
+        // A line is a Handled card born closed; a held card is Handled too but open, and takes the rules of an open card.
+        var line = bin == CardBin.Handled && !held;
         lock (_gate)
         {
-            if (bin != CardBin.Handled && CardsKeyed(kind, subject).FirstOrDefault(c => c.State == CardState.Open) is { } open)
+            if (!line && CardsKeyed(kind, subject).FirstOrDefault(c => c.State == CardState.Open) is { } open)
             {
                 return open;
             }
             // The key a dismissal is remembered by, taken before the hold's words decorate the title: a card dismissed before the hold, one
             // raised during it and one raised after the release all share it, so the hold neither breaks a dismissal nor ends one (#853).
             var key = cause ?? title;
-            if (bin != CardBin.Handled && OnHoldOf(subject) is { } onHold)
+            if (!line && OnHoldOf(subject) is { } onHold)
             {
                 // The owner's hold (#771): the card says so. Its choices are all kept, never stripped: a card raised once (an overlap's Connect
                 // and Plan) is not raised again on the release, so what it offers must still be there; the dispatch gate refuses a button the
@@ -140,7 +144,7 @@ public sealed partial class NodeState
             // nothing is stored, published, rung or said. Read from the cards themselves, so a journal replay or a snapshot restores it.
             // It holds for DismissalHolds after the dismissal: a cause that comes back later (a watchtower that keeps ending again a week on)
             // rings again, and one still there is not nagged about inside the window (PIL855's review).
-            if (bin != CardBin.Handled && CardsKeyed(kind, subject).Where(c => IsPersonsDismissal(c) && (c.Cause ?? c.Title) == key
+            if (!line && CardsKeyed(kind, subject).Where(c => IsPersonsDismissal(c) && (c.Cause ?? c.Title) == key
                     && c.ClosedAt is { } closed && now - closed < DismissalHolds)
                 .OrderByDescending(c => c.ClosedAt).FirstOrDefault() is { } dismissed)
             {
@@ -149,7 +153,7 @@ public sealed partial class NodeState
             // A landed flight (a folded or moved one lands too) has nothing left to ring about: a leg or worker card for it is a card
             // about a cause already settled (#799 rule 2, row c3651). It is not stored or published; the caller gets the card it would
             // have raised, closed. Said nowhere else: a Handled line per look of the watch would only be noise.
-            if (bin != CardBin.Handled && LegFlightOf(subject) is { } landedCode && _flights.TryGetValue(landedCode, out var landed) && landed.State == FlightState.Landed)
+            if (!line && LegFlightOf(subject) is { } landedCode && _flights.TryGetValue(landedCode, out var landed) && landed.State == FlightState.Landed)
             {
                 return new CardRow
                 {
@@ -163,7 +167,7 @@ public sealed partial class NodeState
             // The cards about a replaced card close once the new card exists (_deferredCloses): a Handled line raised in between would take
             // the id this card is about to take.
             var replaced = new List<CardRow>();
-            if (bin != CardBin.Handled && kind == LegCommander.PrReady)
+            if (!line && kind == LegCommander.PrReady)
             {
                 _deferredCloses = replaced;
                 try
@@ -199,10 +203,10 @@ public sealed partial class NodeState
                 Attachment = attachment,
                 AttachmentExt = attachment is null ? null : attachmentExt,
                 At = now,
-                State = bin == CardBin.Handled ? CardState.Closed : CardState.Open,
-                Outcome = bin == CardBin.Handled ? "handled" : null,
-                ClosedBy = bin == CardBin.Handled ? "node" : null,
-                ClosedAt = bin == CardBin.Handled ? now : null,
+                State = line ? CardState.Closed : CardState.Open,
+                Outcome = line ? "handled" : null,
+                ClosedBy = line ? "node" : null,
+                ClosedAt = line ? now : null,
             };
             card = card with { Commits = CommitsOf(card, link) };
             Publish(new CardAddedEvent { Seq = _seq + 1, At = now, Card = card });
@@ -562,8 +566,8 @@ public sealed partial class NodeState
             {
                 return false;
             }
-            // An open card may move between Ring and For-you; never to or from Handled, which is born closed.
-            var nextBin = bin is { } b && b != CardBin.Handled && card.Bin != CardBin.Handled ? b : card.Bin;
+            // An open card may move between Ring and For-you, and out of Handled (the held card, PIL1699, the only open one there); never into it.
+            var nextBin = bin is { } b && b != CardBin.Handled ? b : card.Bin;
             // PIL1290: the words a ring on card/<id> put on the card stay through a rewrite of its detail that does not carry them itself.
             detail = KeepRungWords(card.Detail, detail);
             var next = card with { Title = title, Detail = detail, Choices = Available(choices, kind ?? card.Kind), Link = link, Kind = kind ?? card.Kind, Bin = nextBin };
