@@ -128,6 +128,7 @@ public static partial class Briefs
         text.AppendLine("not hold, a bug, a regression, a test that proves nothing, something the issue asked for that is missing). `## Not blocking`:");
         text.AppendLine("nits and suggestions (naming, style, a comment, a small tidy-up), which a review-notes round makes in this PR. Findings that are all not blocking are a");
         text.AppendLine("pass with notes: the node plans a review-notes leg that makes the small ones in this PR.");
+        text.AppendLine(CiStatusRule);
         if (again is null)
         {
             text.AppendLine();
@@ -191,6 +192,9 @@ public static partial class Briefs
             }
         }
     }
+
+    /// <summary>CI that is pending or running is a status the node waits on, never a finding (#1699).</summary>
+    internal const string CiStatusRule = "CI that is pending, queued or still running is a status, never a finding: the node's CI gate waits on it before the merge. Read CI's result when it is there; if it is not, say so in the verdict's summary line, never under `## Blocking` or `## Not blocking` (a note that only says CI had not finished is dropped by the node).";
 
     internal static void AppendAnswerTable(StringBuilder text, ReReview again, string what = "flight")
     {
