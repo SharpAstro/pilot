@@ -85,7 +85,11 @@ public sealed class ReReviewTests : ReviewTestsBase
         brief.ShouldContain("build or test break");
         brief.ShouldContain("not the whole PR");
         brief.ShouldContain("give `changes`, and the node takes the round as a pass and files it");
-        brief.ShouldContain("Any other finding in untouched text goes under `## Not blocking`", Case.Sensitive, "a finding is made in the PR, not filed, unless it needs a design of its own");
+        // #1699: a re-review raises no new not-blocking nit; what it raises there holds nothing.
+        brief.ShouldContain("judges two things only");
+        brief.ShouldContain("is not raised: it belonged in round 1, and if it matters it is blocking");
+        brief.ShouldContain("holds nothing: no note, no review-notes leg, no later round");
+        brief.ShouldNotContain("Any other finding in untouched text goes under `## Not blocking`");
         brief.ShouldContain("answer it `not addressed`, so the next round makes it");
         brief.IndexOf("## Earlier points", StringComparison.Ordinal).ShouldBeLessThan(brief.IndexOf("new findings", StringComparison.Ordinal));
     }

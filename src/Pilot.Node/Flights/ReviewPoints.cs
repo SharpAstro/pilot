@@ -390,5 +390,35 @@ public static partial class ReviewPoints
         return moved.Count == 0 ? report : string.Join("\n", kept).TrimEnd() + $"\n\n## {LeftHeading}\n" + string.Join("\n", moved) + "\n";
     }
 
+    /// <summary>The heading a re-review's new not-blocking points are kept under (pilot #1699): raised, but holding nothing.</summary>
+    public const string NotHeldHeading = "Raised, not held";
+
+    /// <summary>
+    /// The report with its Not blocking section (items and detail lines) moved under <see cref="NotHeldHeading"/>, so those points are no
+    /// note, no point of the next round and no item of the follow-up: a re-review judges earlier points and its own diff only.
+    /// </summary>
+    public static string MoveNotHeld(string report)
+    {
+        var kept = new List<string>();
+        var moved = new List<string>();
+        var inNot = false;
+        foreach (var raw in report.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            var text = line.Trim();
+            if (text.StartsWith('#') || (text.Length > 4 && text.StartsWith("**", StringComparison.Ordinal) && text.EndsWith("**", StringComparison.Ordinal)))
+            {
+                var name = text.TrimStart('#').Trim().Trim('*', ':', ' ');
+                inNot = name.StartsWith("not blocking", StringComparison.OrdinalIgnoreCase);
+                if (inNot)
+                {
+                    continue;
+                }
+            }
+            (inNot ? moved : kept).Add(line);
+        }
+        return moved.All(l => l.Trim().Length == 0) ? report : string.Join("\n", kept).TrimEnd() + $"\n\n## {NotHeldHeading}\n" + string.Join("\n", moved).Trim('\n') + "\n";
+    }
+
     private static string Short(string text) => text.Length <= 80 ? text : text[..77] + "...";
 }

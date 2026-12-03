@@ -322,6 +322,7 @@ public sealed partial class LegCommander
         var earlier = fromReviewer ? ReviewPoints.Number(flight.ReviewRounds ?? []) : [];
         ReviewPointAnswer[]? answers = null;
         string[]? left = null;
+        string[]? notHeld = null;
         if (earlier.Count > 0)
         {
             if (ReviewPoints.Refusal(earlier, report, ReviewFollowUp.SiblingsOf(flight.RepoPath)) is { } unsettled)
@@ -346,6 +347,14 @@ public sealed partial class LegCommander
                 }
             }
             blocksOnAnswers = blockedBy;
+            // A re-review's new not-blocking points hold nothing (pilot #1699): they belonged in round 1, and if one matters it is blocking.
+            // Kept on the round, out of the report's Not blocking part, so no note, hold, later point or follow-up reads them.
+            if (findings.NotBlocking.Count > 0)
+            {
+                notHeld = [.. findings.NotBlocking];
+                report = ReviewPoints.MoveNotHeld(report);
+                findings = ReviewFindings.Read(report);
+            }
         }
         if (verdict == "changes" && !findings.HasBlocking && !blocksOnAnswers)
         {
@@ -392,7 +401,7 @@ public sealed partial class LegCommander
                 ? [.. f.ReviewRounds ?? [], new ReviewRound
                 {
                     Round = (f.ReviewRounds?.Length ?? 0) + 1, Head = judged.ReviewedHead, Verdict = verdict == "pass" ? ReviewState.Passed : ReviewState.Changes,
-                    Findings = kept, PassedBy = fromReviewer ? null : command.Who, Answers = answers, LeftPoints = left, FixUntouched = fixUntouched, Depth = judged.Depth, Model = judged.Model ?? Models.ReviewerModel(judged.Depth ?? ReviewDepth.Standard),
+                    Findings = kept, PassedBy = fromReviewer ? null : command.Who, Answers = answers, LeftPoints = left, NotHeldPoints = notHeld, FixUntouched = fixUntouched, Depth = judged.Depth, Model = judged.Model ?? Models.ReviewerModel(judged.Depth ?? ReviewDepth.Standard),
                 }]
                 : f.ReviewRounds,
         });

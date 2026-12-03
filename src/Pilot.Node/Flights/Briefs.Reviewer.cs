@@ -217,6 +217,16 @@ public static partial class Briefs
         text.AppendLine("- `not addressed`: no fix and no reason. This blocks the merge.");
         text.AppendLine("\"Still open\", \"unchanged\", \"for later\" and \"to do\" with no reason are refused: a point is settled or it blocks. A point you do not");
         text.AppendLine("mention is refused too, by name.");
+        if (!ownsPr)
+        {
+            // A flight's re-review judges two things only (pilot #1699): each earlier point, and whether the round's own diff has a bug.
+            text.AppendLine($"A re-review judges two things only: each earlier point above, and whether the lines changed since `{again.Last.Head}` have a bug. A fault in those lines blocks, under `## Blocking`.");
+            text.AppendLine($"A new finding in text the fix round did not touch is raised only when it must block: start it with `{ReviewPoints.MustBlockMarker} <kind>`, the kind being one of");
+            text.AppendLine($"{string.Join(", ", ReviewPoints.MustBlockKinds)}. A new not-blocking nit (style, wrapping, a blank line, a looser assertion) is not raised: it belonged in round 1, and if it matters it is blocking.");
+            text.AppendLine("Anything raised under `## Not blocking` in a re-review is recorded and holds nothing: no note, no review-notes leg, no later round. CI that is pending or running is never a finding.");
+            text.AppendLine("A finding that needs a design or a plan of its own goes under `## Blocking` without the prefix, then give `changes`, and the node takes the round as a pass and files it as the follow-up issue.");
+            return;
+        }
         text.AppendLine($"Then the new findings, under `## Blocking` and `## Not blocking`. A fault in the lines changed since `{again.Last.Head}` blocks as always. A new finding");
         text.AppendLine($"in text the fix round did not touch blocks only when it must: start it with `{ReviewPoints.MustBlockMarker} <kind>`, the kind being one of");
         text.AppendLine($"{string.Join(", ", ReviewPoints.MustBlockKinds)}. Any other finding in untouched text goes under `## Not blocking`: it is a note, made by a");
