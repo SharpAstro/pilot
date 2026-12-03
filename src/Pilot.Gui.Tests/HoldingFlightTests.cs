@@ -80,8 +80,11 @@ public sealed class HoldingFlightTests
         var held = Flight(false) with { InvestigatorHold = Looking };
         var line = FlightLine.Build([held], [], Live.At).Single();
         (line.State, line.StateDetail).ShouldBe(("flying", "held: an investigator is looking at " + Looking));
+        foreach (var (mood, palette) in new[] { ("dark", Palette.Night), ("light", Palette.Standard) })
         foreach (var width in new[] { 700, 1400 })
         {
+            // Both palettes are captured (designed light and dark together); the file name carries the mood.
+            Palette.Current = palette;
             using var vessel = new RgbaImageRenderer((uint)width, 900);
             var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
             var flights = chrome.Flights;
@@ -96,7 +99,7 @@ public sealed class HoldingFlightTests
             TextOverlap.Faults(listed).Select(f => f.Line).ShouldBeEmpty();
             if (folder is { Length: > 0 })
             {
-                File.WriteAllBytes(Path.Combine(folder, $"investigator-hold-row-{width}.png"), PngWriter.Encode(vessel.Surface.Pixels, width, 900));
+                File.WriteAllBytes(Path.Combine(folder, $"investigator-hold-row-{mood}-{width}.png"), PngWriter.Encode(vessel.Surface.Pixels, width, 900));
             }
             flights.OpenDetail("TIA1611");
             flights.Render(screen, bounds);
@@ -104,7 +107,7 @@ public sealed class HoldingFlightTests
             TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
             if (folder is { Length: > 0 })
             {
-                File.WriteAllBytes(Path.Combine(folder, $"investigator-hold-{width}.png"), PngWriter.Encode(vessel.Surface.Pixels, width, 900));
+                File.WriteAllBytes(Path.Combine(folder, $"investigator-hold-{mood}-{width}.png"), PngWriter.Encode(vessel.Surface.Pixels, width, 900));
             }
         }
     }
