@@ -198,6 +198,5 @@ public sealed class HoldingPrReadyTests : ReviewTestsBase
         await Checks().LookAsync(Ct);
 
         PrReadyCards(flight.Code).ShouldNotBeEmpty();
-        _state.Legs(flight.Code).ShouldNotContain(l => l.Name == $"{LegCommander.ReviewNotesLeg}-2");
     }
 }

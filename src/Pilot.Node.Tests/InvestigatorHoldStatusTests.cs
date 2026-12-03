@@ -195,7 +195,11 @@ public sealed class InvestigatorHoldStatusTests
         var second = _state.RaiseCard(CardBin.Ring, "pr-red", "flight/PIL1/node", "PIL1's PR is red", "its checks failed",
             [new CardChoice { Label = "Look", Verb = Verbs.Say, Target = "session/abc" }]);
 
-        RangOnce(second);
+        // The held card rings as it would have; the bound itself is said once, on its own ring card.
+        _state.Cards().Single(c => c.Id == second.Id).Bin.ShouldBe(CardBin.Ring);
+        _state.Cards(openOnly: true).Count(c => c.Kind == Investigator.BoundKind).ShouldBe(1);
+        Flight().InvestigatorHold.ShouldBeNull();
+        Status().ShouldBeNull();
     }
 
     [Fact]
