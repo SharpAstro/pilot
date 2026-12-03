@@ -351,13 +351,11 @@ internal sealed partial class PullRequestsView<TSurface>
     // An org's header: its fold mark, its name and its counts (cut with an ellipsis, whole on hover). A click anywhere on it folds it.
     private Layout.Node OrgRow(PullRequestOrgGroup org, int index, bool folded)
     {
-        var header = Layout.Builder.HStack(
+        var header = HeaderOf(Layout.Builder.HStack(
                 Layout.Builder.Icon(folded ? Layout.IconKind.CaretRight : Layout.IconKind.CaretDown, 12f, P.Bright).WFixed(16f).HStar(),
                 Layout.Builder.Text(org.Org, OrgSize, P.Bright).WAuto().HStar(),
-                WrappedProse.OneLine(org.Counts, TextSize, BodyText, selectable: false).WithTooltip(org.Counts).HStar())
-            .WithGap(8f)
-            .Pad(8f, 0f)
-            .RowH(OrgHeight)
+                WrappedProse.OneLine(org.Counts, TextSize, BodyText, vAlign: TextAlign.Center, selectable: false).WithTooltip(org.Counts).HStar())
+            .WithGap(8f), OrgPadY)
             // Day: the button blue, set off from a repo's panel grey. Night: its header red, as dark as the rows' so the red ink on
             // it reads as well as theirs (the button red would take it under 3:1).
             // Selected, the header is lit: in day the selection blue (the focus blue is too near the button blue to tell apart), at night
@@ -371,16 +369,22 @@ internal sealed partial class PullRequestsView<TSurface>
                 ToggleOrg(org.Org);
             })
             .WithTooltip(folded ? $"Show {org.Org}'s repos" : $"Fold {org.Org}'s repos away");
-        return AsRow(header, index, OrgHeight);
+        return AsRow(header, index);
     }
 
     /// <summary>The fill of an org's header the cursor is on: day's selection blue, night's button red.</summary>
     internal RGBAColor32 OrgSelectedBg => NightOrNull is { } night ? night.Button : P.SelectionBg;
 
+    // An org's or a repo's header: its one line (HeaderLine) with padY above and below it (OrgPadY, GroupPadY) and 8 units each side.
+    // The window draws OrgHeight or GroupHeight; a terminal draws the line alone, one row (pilot #1077).
+    private static Layout.Node HeaderOf(Layout.Node line, float padY) =>
+        Layout.Builder.HStack(line.RowH(HeaderLine)).Pad(8f, padY);
+
     // A header is a row of the list as well as a button: the list row is what the arrow keys reach, and the button inside it is the click.
-    private Layout.Node AsRow(Layout.Node header, int index, float height) =>
+    // As tall as its header (HeaderOf).
+    private Layout.Node AsRow(Layout.Node header, int index) =>
         Layout.Builder.HStack(header.WStar())
-            .RowH(height)
+            .WStar()
             .Clickable(new HitResult.ListItemHit(ListId, index), _ => Select(index))
             // Enter folds or unfolds the header.
             .Activatable(_ =>
@@ -425,15 +429,13 @@ internal sealed partial class PullRequestsView<TSurface>
             .Follows(new HitResult.ButtonHit($"prs:repo:{group.Repo}"), _ => OnOpen?.Invoke($"https://github.com/{group.Repo}"))
             .WithTooltip($"Open {group.Repo} on GitHub");
         var count = group.PullRequests.Length;
-        var header = Layout.Builder.HStack(
+        var header = HeaderOf(Layout.Builder.HStack(
                 Layout.Builder.Spacer().WFixed(RepoIndent),
                 Layout.Builder.Icon(folded ? Layout.IconKind.CaretRight : Layout.IconKind.CaretDown, 12f, BodyText).WFixed(16f).HStar(),
                 name.HStar(),
                 Layout.Builder.Spacer().WStar(1000f),
                 CountNode(group.Repo, count))
-            .WithGap(8f)
-            .Pad(8f, 0f)
-            .RowH(GroupHeight)
+            .WithGap(8f), GroupPadY)
             // Selected, lit as a PR's row is: a terminal paints no focus of its own, and the header's own fill hides the row's.
             .Bg(index == Selected ? P.RowFocusBg : P.PanelBg)
             .BgHover(P.RowHoverBg)
@@ -443,13 +445,14 @@ internal sealed partial class PullRequestsView<TSurface>
                 Toggle(group.Repo);
             })
             .WithTooltip(folded ? $"Show {group.Repo}'s PRs" : $"Fold {group.Repo}'s PRs away");
-        return AsRow(header, index, GroupHeight);
+        return AsRow(header, index);
     }
 
     private Layout.Node Row(PullRequestRow pr, int index, IReadOnlyList<(ListColumn Column, Func<PullRequestRow, Layout.Node> Cell)> columns)
     {
-        var row = Table.Row([.. columns.Select(c => c.Column)], Layout.Builder.Spacer().Bg(StripeColor(P, pr.Kind)), [.. columns.Select(c => c.Cell(pr))])
-            .RowH(RowHeight)
+        // RowLine and the table's padding make RowHeight; no fixed height, so a terminal draws the line as one row (pilot #1077).
+        var row = Table.Row([.. columns.Select(c => c.Column)], Layout.Builder.Spacer().Bg(StripeColor(P, pr.Kind)), [.. columns.Select(c => c.Cell(pr))], line: RowLine)
+            .WStar()
             .BgHover(P.RowHoverBg)
             .BgFocus(P.RowFocusBg)
             .BgFocusHover(P.RowFocusHoverBg)

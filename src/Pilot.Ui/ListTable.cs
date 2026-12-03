@@ -238,8 +238,11 @@ internal sealed class ListTable
     /// A row: <paramref name="stripe"/> (a fixed cell, usually a colour) and <paramref name="cells"/>, one for each of
     /// <paramref name="columns"/> in order, in the header's gap and padding. The caller sizes its height and gives it its
     /// background and clicks. <paramref name="padY"/> is the space above and below the cells, for a row lower than the page's usual.
+    /// <paramref name="line"/>, when given, is the cells' own height, and the row is that line and its padding with no height of its
+    /// own to set: the window draws <c>line + 2 * padY</c>, and a terminal, which gives a pixel-authored line a cell per 16 units and
+    /// padding under 16 none, draws one row with nothing empty inside its fill (pilot #1077).
     /// </summary>
-    public Layout.Node Row(IReadOnlyList<ListColumn> columns, Layout.Node stripe, IReadOnlyList<Layout.Node> cells, float padY = 6f)
+    public Layout.Node Row(IReadOnlyList<ListColumn> columns, Layout.Node stripe, IReadOnlyList<Layout.Node> cells, float padY = 6f, float? line = null)
     {
         columns = Dragged(columns);
         var specs = Lay(columns);
@@ -248,7 +251,7 @@ internal sealed class ListTable
         IReadOnlyList<Layout.Node> kept = columns.Any(c => c.Slot >= 0) ? [.. columns.Select(c => c.Slot < cells.Count ? cells[c.Slot] : Layout.Builder.Spacer())] : cells;
         var laid = ToArray(kept);
         var row = Layout.Builder.TableRow(specs, laid, in style, Widths);
-        return Layout.Builder.HStack(stripe.WFixed(StripeWidth).HStar(), row.WStar().HStar())
+        return Layout.Builder.HStack(stripe.WFixed(StripeWidth).HStar(), line is { } height ? row.WStar().HFixed(height) : row.WStar().HStar())
             .WithGap(ColumnGap)
             .Pad(EndPad, padY);
     }
