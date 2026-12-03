@@ -220,7 +220,7 @@ public static partial class Briefs
         if (!ownsPr)
         {
             // A flight's re-review judges two things only (pilot #1699): each earlier point, and whether the round's own diff has a bug.
-            text.AppendLine($"A re-review judges two things only: each earlier point above, and whether the lines changed since `{again.Last.Head}` have a bug. A fault in those lines blocks, under `## Blocking`.");
+            text.AppendLine($"A re-review judges two things only: each earlier point above, and whether the lines changed since `{again.Last.Head}` have a bug. The new findings: a fault in those lines blocks, under `## Blocking`.");
             text.AppendLine($"A new finding in text the fix round did not touch is raised only when it must block: start it with `{ReviewPoints.MustBlockMarker} <kind>`, the kind being one of");
             text.AppendLine($"{string.Join(", ", ReviewPoints.MustBlockKinds)}. A new not-blocking nit (style, wrapping, a blank line, a looser assertion) is not raised: it belonged in round 1, and if it matters it is blocking.");
             text.AppendLine("Anything raised under `## Not blocking` in a re-review is recorded and holds nothing: no note, no review-notes leg, no later round. CI that is pending or running is never a finding.");

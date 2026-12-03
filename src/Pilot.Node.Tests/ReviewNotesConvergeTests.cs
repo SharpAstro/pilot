@@ -84,6 +84,12 @@ public sealed class ReviewNotesConvergeTests : ReviewTestsBase
     public async Task AReReviewWithANewBlockingFaultInItsOwnDiffStillAsksForChanges()
     {
         var flight = await AfterRoundOneChanges("32");
+        // The fix round's own diff: src/Parser.cs changes after round 1's head.
+        var tree = Row(flight.Code).Worktree;
+        Directory.CreateDirectory(Path.Combine(tree, "src"));
+        File.WriteAllText(Path.Combine(tree, "src", "Parser.cs"), "fixed\n");
+        Git(tree, "add", ".");
+        Git(tree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "fix the parser");
         NextRoundStarts(flight.Code);
 
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "changes",

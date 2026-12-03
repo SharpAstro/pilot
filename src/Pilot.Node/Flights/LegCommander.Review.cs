@@ -249,18 +249,6 @@ public sealed partial class LegCommander
         return true;
     }
 
-    /// <summary>The patch-id of the PR's own diff at <paramref name="head"/>: the base...head diff without its index lines and hunk positions; null when git cannot say or the diff is empty.</summary>
-    private async Task<string?> OwnDiffIdAsync(FlightRow flight, string head, CancellationToken cancellationToken)
-    {
-        var diff = await git.RunAsync(["diff", "--no-color", "--no-ext-diff", $"{flight.Base}...{head}"], flight.Worktree, cancellationToken);
-        if (!diff.Ok || diff.Output.Trim().Length == 0)
-        {
-            return null;
-        }
-        var kept = diff.Output.Split('\n').Where(l => !l.StartsWith("index ", StringComparison.Ordinal)).Select(l => l.StartsWith("@@", StringComparison.Ordinal) ? "@@" : l.TrimEnd('\r'));
-        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', kept))));
-    }
-
     /// <summary>
     /// The new Blocking findings (unmarked by must-block) whose named files and lines all lie outside the diff since the last round's head:
     /// what the fix round did not touch. Empty when the diff cannot be read, so nothing is moved and the finding blocks.
