@@ -90,9 +90,13 @@ public sealed class BuddyCursorTests
             {
                 Chat.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
             }
-            Desk = new BuddyDesk(Model, feed, Chat, new FakeGui(), new FakeWindow(), () => new BuddySettings(), _ => { }, clock, TimeZoneInfo.Utc, new object(), () => { }, null, url => Opened.TrySetResult(url));
+            // The desk wakes its host when a chat action it ran in the background ends, after it repaints: counted, so the rig can wait for
+            // one, as BuddyChatTests' rig does.
+            Desk = new BuddyDesk(Model, feed, Chat, new FakeGui(), new FakeWindow(), () => new BuddySettings(), _ => { }, clock, TimeZoneInfo.Utc, new object(), () => _woken.Release(), null, url => Opened.TrySetResult(url));
             Draw();
         }
+
+        private readonly SemaphoreSlim _woken = new(0);
 
         /// <summary>The URL an answer's link press handed to the opener (no process starts).</summary>
         public TaskCompletionSource<string> Opened { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -134,10 +138,14 @@ public sealed class BuddyCursorTests
             Desk.ButtonUp(1, at.X, at.Y);
         }
 
+        // Opening the chat starts its refresh on the thread pool, and the desk repaints when it ends. Waited for, so a test reading
+        // Desk.Version after this cannot see that repaint land later: on a slow Windows runner it landed during
+        // TheChatsLinksAreTheHandAndItsInputIsTheIBeam's pointer moves (Version 1 to 2, pilot #1697's CI, 2026-12-03).
         public void OpenChat()
         {
             var layout = Desk.Geometry!.Layout;
             Click((layout.CatX + 100, layout.CatY + 80));
+            _woken.Wait(TimeSpan.FromSeconds(10)).ShouldBeTrue("the chat card's opening refresh ended");
             Draw();
         }
     }
