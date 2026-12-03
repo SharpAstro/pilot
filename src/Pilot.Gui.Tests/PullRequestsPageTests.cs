@@ -321,6 +321,24 @@ public sealed class PullRequestsPageTests
         }
     }
 
+    // The page as a person sees it, in the Standard palette and at night, for a change to its rows (pilot #1077): written to PILOT_JOB_ARTIFACTS,
+    // or the test's captures folder.
+    [Fact]
+    public void CapturesOfThePageInStandardAndNight()
+    {
+        var dir = Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } given ? given : Path.Combine(AppContext.BaseDirectory, "captures");
+        Directory.CreateDirectory(dir);
+        foreach (var night in new[] { false, true })
+        {
+            using var shot = new RgbaImageRenderer(1280, 700);
+            var (chrome, _) = Chrome(shot);
+            chrome.Show(PilotPage.PullRequests);
+            chrome.Night.On = night;
+            chrome.Render(new SessionsScreen([], "test", Now), null, null, null, null, null, Screen(), new RectF32(0, 0, 1280, 700));
+            File.WriteAllBytes(Path.Combine(dir, $"pr-page-{(night ? "night" : "standard")}-1280.png"), SharpAstro.Png.PngWriter.Encode(shot.Surface.Pixels, 1280, 700));
+        }
+    }
+
     [Fact]
     public void ARowsChipTitleFlightAuthorReviewAndAgeAreWhatTheRowSays()
     {

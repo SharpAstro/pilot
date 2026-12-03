@@ -19,14 +19,31 @@ internal sealed partial class PullRequestsView<TSurface>(Renderer<TSurface> rend
 {
     public const string ListId = "pull-requests";
 
-    /// <summary>One PR's row; every row of every group is this tall.</summary>
+    /// <summary>
+    /// One PR's row; every row of every group is this tall. Each row and header holds one line, and is declared as that line and the
+    /// padding around it (<see cref="RowLine"/>, <see cref="HeaderLine"/>), never as a fixed height: a terminal gives a pixel-authored
+    /// height a cell per 16 units and padding under 16 none, so a 40-unit fixed row took two cells with the second empty inside its
+    /// fill, and a line with its padding takes one (pilot #1077). The window draws the same heights as before.
+    /// </summary>
     public const float RowHeight = 40f;
 
+    /// <summary>A PR row's cells: <see cref="RowHeight"/> less the table's padding above and below them (6 units each).</summary>
+    public const float RowLine = RowHeight - 2 * 6f;
+
+    /// <summary>The line an org's or a repo's header holds: the chips' height, with the rest of the header's height as padding above and below.</summary>
+    public const float HeaderLine = 22f;
+
+    /// <summary>The padding above and below a repo's header line.</summary>
+    public const float GroupPadY = 6f;
+
     /// <summary>A repo's header row.</summary>
-    public const float GroupHeight = 34f;
+    public const float GroupHeight = HeaderLine + 2 * GroupPadY;
+
+    /// <summary>The padding above and below an org's header line.</summary>
+    public const float OrgPadY = 8f;
 
     /// <summary>An org's header row, a little taller than a repo's.</summary>
-    public const float OrgHeight = 38f;
+    public const float OrgHeight = HeaderLine + 2 * OrgPadY;
 
     /// <summary>The row of an org's group that says it has no open PR, or why it could not be read.</summary>
     public const float OrgNoteHeight = 30f;
