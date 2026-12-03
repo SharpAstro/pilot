@@ -35,4 +35,25 @@ public sealed class ReviewBriefReportTests
         brief.ShouldContain("The PR body's line for each leg is that leg's finish report");
         brief.ShouldContain("A body that lags the report is the node's lag (answer it `node's own`), not the worker's point.");
     }
+
+    // pilot #1699: CI that is pending or running is a status, never a finding; the line sits before the first-review and re-review split.
+    [Fact]
+    public void TheReviewerIsToldPendingCiIsAStatusNeverAFinding()
+    {
+        var brief = Briefs.Review(Flight, [], new Briefs.PlaneState("", ""), "pilot");
+
+        brief.ShouldContain(Briefs.CiStatusRule);
+        Briefs.CiStatusRule.ShouldContain("never a finding");
+    }
+
+    [Fact]
+    public void TheReReviewBriefCarriesTheCiStatusRuleToo()
+    {
+        var last = new ReviewRound { Round = 1, Head = "abc1234", Verdict = ReviewState.Changes, Findings = "## Blocking\n- a (src/A.cs:1)\n" };
+
+        var brief = Briefs.Review(Flight, [], new Briefs.PlaneState("", ""), "pilot", again: new Briefs.ReReview(last, new Briefs.PlaneState("", "")));
+
+        brief.ShouldContain("This is round 2");
+        brief.ShouldContain(Briefs.CiStatusRule);
+    }
 }

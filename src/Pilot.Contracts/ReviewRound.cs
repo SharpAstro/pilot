@@ -35,6 +35,12 @@ public sealed record ReviewRound
     public string[]? LeftPoints { get; init; }
 
     /// <summary>
+    /// The new not-blocking points a re-review raised (pilot #1699): recorded, but never a note, never a point of a later round and never
+    /// filed. A re-review judges its earlier points and its own diff only. Null when none, and for a round kept before this existed.
+    /// </summary>
+    public string[]? NotHeldPoints { get; init; }
+
+    /// <summary>
     /// Who passed this round over the reviewer's report (a controller's pass anyway, pilot #1140): the node then kept
     /// <see cref="Findings"/> as the passer's words and a tail repeating the reviewer's report. Null for a reviewer's own verdict and for
     /// a round kept before the passer was stored; only a round that names one is read as a pass anyway, never one whose prose quotes a tail.

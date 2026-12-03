@@ -249,18 +249,6 @@ public sealed partial class LegCommander
         return true;
     }
 
-    /// <summary>The patch-id of the PR's own diff at <paramref name="head"/>: the base...head diff without its index lines and hunk positions; null when git cannot say or the diff is empty.</summary>
-    private async Task<string?> OwnDiffIdAsync(FlightRow flight, string head, CancellationToken cancellationToken)
-    {
-        var diff = await git.RunAsync(["diff", "--no-color", "--no-ext-diff", $"{flight.Base}...{head}"], flight.Worktree, cancellationToken);
-        if (!diff.Ok || diff.Output.Trim().Length == 0)
-        {
-            return null;
-        }
-        var kept = diff.Output.Split('\n').Where(l => !l.StartsWith("index ", StringComparison.Ordinal)).Select(l => l.StartsWith("@@", StringComparison.Ordinal) ? "@@" : l.TrimEnd('\r'));
-        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', kept))));
-    }
-
     /// <summary>
     /// The new Blocking findings (unmarked by must-block) whose named files and lines all lie outside the diff since the last round's head:
     /// what the fix round did not touch. Empty when the diff cannot be read, so nothing is moved and the finding blocks.
@@ -322,6 +310,7 @@ public sealed partial class LegCommander
         var earlier = fromReviewer ? ReviewPoints.Number(flight.ReviewRounds ?? []) : [];
         ReviewPointAnswer[]? answers = null;
         string[]? left = null;
+        string[]? notHeld = null;
         if (earlier.Count > 0)
         {
             if (ReviewPoints.Refusal(earlier, report, ReviewFollowUp.SiblingsOf(flight.RepoPath)) is { } unsettled)
@@ -347,6 +336,15 @@ public sealed partial class LegCommander
             }
             blocksOnAnswers = blockedBy;
         }
+        // A re-review's new not-blocking points hold nothing (pilot #1699): they belonged in round 1, and if one matters it is blocking.
+        // Kept on the round, out of the report's Not blocking part, so no note, hold, later point or follow-up reads them.
+        // A re-review is any review after an earlier round, whether or not that round numbered points (a clean round 1 included).
+        if (fromReviewer && (flight.ReviewRounds?.Length ?? 0) > 0 && findings.NotBlocking.Count > 0)
+        {
+            notHeld = [.. findings.NotBlocking];
+            report = ReviewPoints.MoveNotHeld(report);
+            findings = ReviewFindings.Read(report);
+        }
         if (verdict == "changes" && !findings.HasBlocking && !blocksOnAnswers)
         {
             throw new FlightException("changes needs at least one finding under `## Blocking`; with only not blocking findings (nits, suggestions) give `review pass` with them under `## Not blocking`: a pass with notes");
@@ -370,6 +368,11 @@ public sealed partial class LegCommander
         var now = time.GetUtcNow();
         var fixUntouched = verdict == "changes" ? await FixUntouchedAsync(flight, cancellationToken) : null;
         var kept = fromReviewer ? report : $"{report}{ReviewPoints.Tail(command.Who)}{review.Report})";
+        if (verdict == "pass" && fromReviewer && findings.CiStatusNotes.Count > 0)
+        {
+            // Nothing is lost: the reviewer's words stay in the stored report, with a line that says the node took them as a status (#1699).
+            kept += $"\n\n_The node took {findings.CiStatusNotes.Count} Not blocking line(s) as CI's status, not a note: the CI gate waits on CI before the merge._";
+        }
         Record(flight.Code, f => f with
         {
             Review = f.Review is { } held ? held with { State = verdict == "pass" ? ReviewState.Passed : ReviewState.Changes, Report = kept, FinishedAt = now } : null,
@@ -387,7 +390,7 @@ public sealed partial class LegCommander
                 ? [.. f.ReviewRounds ?? [], new ReviewRound
                 {
                     Round = (f.ReviewRounds?.Length ?? 0) + 1, Head = judged.ReviewedHead, Verdict = verdict == "pass" ? ReviewState.Passed : ReviewState.Changes,
-                    Findings = kept, PassedBy = fromReviewer ? null : command.Who, Answers = answers, LeftPoints = left, FixUntouched = fixUntouched, Depth = judged.Depth, Model = judged.Model ?? Models.ReviewerModel(judged.Depth ?? ReviewDepth.Standard),
+                    Findings = kept, PassedBy = fromReviewer ? null : command.Who, Answers = answers, LeftPoints = left, NotHeldPoints = notHeld, FixUntouched = fixUntouched, Depth = judged.Depth, Model = judged.Model ?? Models.ReviewerModel(judged.Depth ?? ReviewDepth.Standard),
                 }]
                 : f.ReviewRounds,
         });

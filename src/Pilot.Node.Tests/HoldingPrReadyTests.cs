@@ -183,20 +183,20 @@ public sealed class HoldingPrReadyTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task AReReviewThatPassesWithAnotherNoteOnAFlightWithANotesRoundRaisesNoForYouCard()
+    public async Task AReReviewThatPassesWithAnotherNoteOnAFlightWithANotesRoundRaisesThePrReadyCard()
     {
         var flight = await PassedWithNotes("4");
         var worker = await StartedNotesLeg(flight);
         await FinishLeavingTheNoteUnmade(flight, LegCommander.ReviewNotesLeg, worker);
         await Checks().LookAsync(Ct);
 
-        // A later round passes with the first note answered and one new note: the node plans the next leg, and nothing asks the person.
+        // A later round passes with the first note answered and one new note (pilot #1699): the new note holds nothing and plans no leg, so the
+        // flight is ready and the PR-ready card is raised.
         var again = Made + "\n## Not blocking\n- an unused `c2` could be a discard";
         _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { State = ReviewState.Reviewing } });
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", again)).Error.ShouldBeNull();
         await Checks().LookAsync(Ct);
 
-        PrReadyCards(flight.Code).ShouldBeEmpty();
-        _state.Cards(openOnly: false).Where(c => c.Subject == Verbs.FlightTarget(flight.Code) && c.Bin == CardBin.ForYou).ShouldBeEmpty();
+        PrReadyCards(flight.Code).ShouldNotBeEmpty();
     }
 }

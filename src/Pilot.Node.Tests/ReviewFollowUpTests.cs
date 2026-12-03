@@ -59,34 +59,28 @@ public sealed class ReviewFollowUpTests : ReviewTestsBase
     }
 
     [Fact]
-    public async Task ThePassingRoundsNotesNobodyMadeAreFiledAtMergeBesideTheLeftPointAndOnlyOnce()
+    public async Task ARoundTwosNewNotesAreNoNoteSoOnlyTheLeftPointIsFiledAtMergeAndOnlyOnce()
     {
         var code = await SecondRound(FirstReport);
 
+        // #1699: a re-review's new not-blocking points hold nothing and are filed nowhere (they used to hold the flight and be filed at merge).
         (await Run(Verbs.Review, Verbs.FlightTarget(code), Reviewer(code), "pass",
             Answers + "\n## Not blocking\n- E could be tidier in Lexer.cs:8\n- F deserves a comment in Parser.cs:40\n")).Error.ShouldBeNull();
-        // A pass with notes holds the flight; a person clears the hold without making the notes.
-        // Only the person's word clears it with the notes unmade (pilot #1226): a reason, then the as-is merge.
-        (await Run(Verbs.Clear, Verbs.FlightTarget(code), "me", "to merge the notes as follow-ups")).Error.ShouldBeNull();
-        Task<CommandResult> AsIs() => Run(Verbs.Merge, Verbs.FlightTarget(code), "me", _github.Pr!.Head, "squash", LegCommander.MergeAsIs);
-        (await AsIs()).Error.ShouldBeNull();
+        F(code).Holding.ShouldBeNull();
+        Task<CommandResult> Again() => Run(Verbs.Merge, Verbs.FlightTarget(code), "controller", _github.Pr!.Head);
+        (await Again()).Error.ShouldBeNull();
 
         var issue = _github.IssuesCreated.ShouldHaveSingleItem();
-        // The PR-ready card filed the left point first; the merge adds the unmade notes to that same issue's body, where the tick reads them.
         issue.Body.ShouldNotBeNull().ShouldContain("R1.4");
         var body = _github.IssueBodies[F(code).FollowUpIssue!.Value];
         body.ShouldContain("R1.4");
-        body.ShouldContain("E could be tidier");
-        body.ShouldContain("F deserves a comment");
-        body.ShouldContain("merged without being made");
-        _github.IssueComments.ShouldNotContain(c => c.Number == F(code).FollowUpIssue);
-        F(code).FollowUpPoints.ShouldNotBeNull().Length.ShouldBe(3);
+        body.ShouldNotContain("E could be tidier");
+        body.ShouldNotContain("F deserves a comment");
+        F(code).FollowUpPoints.ShouldBe(["R1.4"]);
 
         // A second ask (the flight has landed) files nothing more.
-        var commentsBefore = _github.IssueComments.Count;
-        (await AsIs()).Error.ShouldNotBeNull().ShouldContain("landed");
+        (await Again()).Error.ShouldNotBeNull().ShouldContain("landed");
         _github.IssuesCreated.ShouldHaveSingleItem();
-        _github.IssueComments.Count.ShouldBe(commentsBefore);
     }
 
     [Fact]

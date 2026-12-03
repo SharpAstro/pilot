@@ -81,6 +81,35 @@ public sealed partial record ReviewFindings(bool Structured, IReadOnlyList<strin
         return files;
     }
 
+    /// <summary>
+    /// The Not blocking items the node took as CI's status, not notes (pilot #1699): "CI had not finished when I read it". They stay in
+    /// the report as written but are not in <see cref="NotBlocking"/>, so they hold nothing, plan no review-notes leg and count toward no cap.
+    /// </summary>
+    public IReadOnlyList<string> CiStatusNotes { get; init; } = [];
+
+    /// <summary>
+    /// Whether a finding only reports CI as pending, running, queued, in progress or not finished, and names no fault besides: a status
+    /// the node's CI gate already waits on, never a finding. Conservative: a line that says CI failed, or names a file or a fault, is not one.
+    /// </summary>
+    public static bool IsCiStatusNote(string text)
+    {
+        var item = text.Trim().TrimStart('-', '*', '+', ' ');
+        if (item.Length == 0 || item.Length > 240 || item.Contains('\n') || !CiWord().IsMatch(item) || !CiPending().IsMatch(item))
+        {
+            return false;
+        }
+        return !CiFault().IsMatch(item) && !FileToken().IsMatch(item);
+    }
+
+    [GeneratedRegex(@"\bCI\b|continuous integration|GitHub Actions|\bthe checks\b")]
+    private static partial Regex CiWord();
+
+    [GeneratedRegex(@"\b(?:pending|queued|in progress|(?:still|not yet|yet to)\s+(?:running|finished|complete[d]?|done|green|in)|(?:had\s+not|hadn'?t|has\s+not|hasn'?t|not)\s+(?:yet\s+)?(?:finished|completed?|ended|run)|running|waiting)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex CiPending();
+
+    [GeneratedRegex(@"\b(?:fail\w*|red|errors?|broke\w*|regress\w*|bugs?|timed?\s*out|timeouts?|cancel\w*|flak\w*|slow\w*|hang\w*|should|must|missing|wrong)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex CiFault();
+
     public static ReviewFindings Read(string report)
     {
         var blockingLines = new List<string>();
@@ -130,11 +159,13 @@ public sealed partial record ReviewFindings(bool Structured, IReadOnlyList<strin
                 human[^1] += "\n" + line.Trim();
             }
         }
-        return new ReviewFindings(structured, blocking, notBlocking, human) { BlockingFiles = FilesIn(structured ? blockingLines : report.Split('\n')) };
+        var ciStatus = notBlocking.Where(IsCiStatusNote).ToList();
+        notBlocking.RemoveAll(n => IsCiStatusNote(n));
+        return new ReviewFindings(structured, blocking, notBlocking, human) { CiStatusNotes = ciStatus, BlockingFiles = FilesIn(structured ? blockingLines : report.Split('\n')) };
     }
 
     // "## Blocking", "**Not blocking**" or "Not blocking:" on a line of its own.
-    private static string? Heading(string line)
+    internal static string? Heading(string line)
     {
         var text = line.Trim();
         if (text.StartsWith('#'))

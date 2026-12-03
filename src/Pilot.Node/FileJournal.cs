@@ -117,6 +117,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// owner took the review-notes leg out for, so the hold would plan that leg once more for them; nothing breaks, so there is no reason to refuse the store.
     /// Not bumped for <c>heldFinish</c> on a leg (pilot #1414): it is nullable, and an older node that drops it when it compacts the snapshot only loses the
     /// node's hold of a finish GitHub's pause refused, so that worker's finish is not run for it; nothing breaks, so there is no reason to refuse the store.
+    /// Not bumped for <c>investigatorHold</c> on a flight and <c>notHeldPoints</c> on a review round (pilot #1699): both are nullable, and an older node that drops them when it compacts the snapshot only forgets that a hold is on, or which points a re-review raised without holding.
     /// </remarks>
     public const int StoreContract = 15;
 

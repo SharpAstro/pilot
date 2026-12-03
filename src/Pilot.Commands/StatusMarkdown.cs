@@ -197,7 +197,7 @@ internal static class StatusMarkdown
             text.AppendLine();
         }
 
-        var open = snapshot.Cards.Where(c => c.State == CardState.Open).ToList();
+        var open = snapshot.Cards.Where(c => c.State == CardState.Open && c.Bin != CardBin.Handled).ToList();
         if (open.Count > 0)
         {
             text.AppendLine("## Cards").AppendLine();

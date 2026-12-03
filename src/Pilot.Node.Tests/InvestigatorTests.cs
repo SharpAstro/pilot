@@ -102,11 +102,11 @@ public sealed class InvestigatorTests
     }
 
     [Fact]
-    public void ARingBoundCardWaitsInForYouQuietlyAndStartsOneInvestigatorWithTheCardWholeInItsBrief()
+    public void ARingBoundCardWaitsInHandledQuietlyAndStartsOneInvestigatorWithTheCardWholeInItsBrief()
     {
         var card = RingBound();
 
-        Card(card.Id).Bin.ShouldBe(CardBin.ForYou);
+        Card(card.Id).Bin.ShouldBe(CardBin.Handled);
         var start = _workers.Started.ShouldHaveSingleItem();
         start.Name.ShouldBe("de1-investigate-pil1");
         start.Model.ShouldBe("opus");
@@ -253,7 +253,7 @@ public sealed class InvestigatorTests
         var run = Run();
         run.Held.ShouldBe([first.Id, second.Id]);
         run.Triggers.ShouldBe([InvestigationTrigger.Ring, InvestigationTrigger.Ring, InvestigationTrigger.Repeat]);
-        Card(second.Id).Bin.ShouldBe(CardBin.ForYou);
+        Card(second.Id).Bin.ShouldBe(CardBin.Handled);
     }
 
     [Fact]
@@ -275,7 +275,7 @@ public sealed class InvestigatorTests
         (decision.ByKind, decision.By, decision.Choice).ShouldBe((Investigator.By, name, Investigator.ActionOutcome));
         decision.Reason.ShouldContain("job j962");
         var held = Card(card.Id);
-        held.Bin.ShouldBe(CardBin.ForYou);
+        held.Bin.ShouldBe(CardBin.Handled);
         held.Detail.ShouldNotBeNull().ShouldStartWith(Investigator.QuietPrefix);
         var stop = _workers.StopReasons.ShouldHaveSingleItem();
         stop.Reason.ShouldStartWith(SessionEndReasons.Investigated);
@@ -743,7 +743,7 @@ public sealed class InvestigatorTests
     {
         var card = RingBound();
         await _investigator.SettledAsync();
-        Card(card.Id).Bin.ShouldBe(CardBin.ForYou);
+        Card(card.Id).Bin.ShouldBe(CardBin.Handled);
         Card(card.Id).Detail.ShouldNotBeNull().ShouldStartWith(Investigator.HeldLead);
 
         var (next, _) = Restarted();
@@ -762,7 +762,7 @@ public sealed class InvestigatorTests
         var card = RingBound();
         await _investigator.SettledAsync();
         var held = Card(card.Id);
-        held.Bin.ShouldBe(CardBin.ForYou);
+        held.Bin.ShouldBe(CardBin.Handled);
         held.Detail.ShouldNotBeNull().StartsWith(Investigator.HeldLead, StringComparison.Ordinal).ShouldBeFalse("the owner's hold words go in front");
         Investigator.IsHeld(held.Detail).ShouldBeTrue();
 
@@ -784,7 +784,7 @@ public sealed class InvestigatorTests
 
         _investigator.Look();
 
-        Card(card.Id).Bin.ShouldBe(CardBin.ForYou);
+        Card(card.Id).Bin.ShouldBe(CardBin.Handled);
     }
 
     // A session row for a run the node started, as the listing shows it.
@@ -819,7 +819,7 @@ public sealed class InvestigatorTests
         run.Held.ShouldBe([cardId]);
 
         next.Look();
-        Card(cardId).Bin.ShouldBe(CardBin.ForYou);
+        Card(cardId).Bin.ShouldBe(CardBin.Handled);
         workers.Stopped.ShouldBeEmpty();
     }
 
@@ -919,7 +919,7 @@ public sealed class InvestigatorTests
         _investigator.Look();
 
         _investigator.Runs.ShouldHaveSingleItem();
-        Card(card.Id).Bin.ShouldBe(CardBin.ForYou);
+        Card(card.Id).Bin.ShouldBe(CardBin.Handled);
         _state.Cards().ShouldNotContain(c => c.Kind == Investigator.HandledKind);
     }
 

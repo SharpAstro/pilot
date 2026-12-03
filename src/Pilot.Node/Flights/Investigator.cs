@@ -14,7 +14,7 @@ public enum InvestigationTrigger
     /// <summary>A flight in the air past the stale bound (<see cref="StaleSection"/>).</summary>
     Stale,
 
-    /// <summary>A card on its way to the ring: it waits in For you, quietly, until the run's outcome.</summary>
+    /// <summary>A card on its way to the ring: it waits in Handled (open, silent), until the run's outcome.</summary>
     Ring,
 
     /// <summary>The digest: a run reads it and may file or act.</summary>
@@ -77,7 +77,7 @@ public sealed class InvestigationRun
 /// ends with exactly one outcome, reported back by <see cref="Verbs.Investigated"/>: an issue plus a flight, an action recorded with its
 /// reason, or one ring to the person that says what was tried and what is needed. Each outcome is a Handled line and a decision by
 /// <see cref="DecisionByKinds"/> <c>investigator</c>, and the node ends the session through its own path. With the switch on, a card
-/// bound for the ring waits in For you until a run decides it (<see cref="Holds"/>); with it off nothing here runs and every ring is as before.
+/// bound for the ring waits in Handled, silent, until a run decides it (<see cref="Holds"/>); with it off nothing here runs and every ring is as before.
 /// One run per subject at a time (a second trigger joins it), under the <see cref="StartGate"/> and <see cref="RoleModels.AutopilotInvestigations"/> a local day.
 /// </summary>
 public sealed partial class Investigator(NodeState state, IWorkerLauncher workers, RoleModels models, StartGate gate, FailureLedger failures, TimeProvider time)
@@ -371,7 +371,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             }
             var run = new InvestigationRun { Key = key, Target = start.Subject, Name = name, StartedAt = start.At, Job = row.Id };
             run.Triggers.AddRange(triggers);
-            foreach (var card in state.Cards(openOnly: true).Where(c => c.Bin == CardBin.ForYou && IsHeld(c.Detail) && string.Equals(SubjectOf(c.Subject, c.Id).Key, key, StringComparison.OrdinalIgnoreCase)))
+            foreach (var card in state.Cards(openOnly: true).Where(c => c.Bin == CardBin.Handled && IsHeld(c.Detail) && string.Equals(SubjectOf(c.Subject, c.Id).Key, key, StringComparison.OrdinalIgnoreCase)))
             {
                 run.Held.Add(card.Id);
             }
@@ -390,7 +390,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         On() && models.AutopilotInvestigations > 0
         && kind is not (RingKind or BoundKind or Watchtower.AskKind or CardKinds.AssistantAsk);
 
-    /// <summary>A card just filed in For you on its way to the ring: one run decides whether it rings; past the bound or held by the gate it rings now, saying why.</summary>
+    /// <summary>A card just filed in Handled on its way to the ring: one run decides whether it rings; past the bound or held by the gate it rings now, saying why.</summary>
     public void Hold(CardRow card)
     {
         var (key, target) = SubjectOf(card.Subject, card.Id);
@@ -415,6 +415,26 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
                 _ => "the switch is off, so it rings as it would have",
             };
             RingCard(card.Id, $"Rung without an investigation: {why}.");
+        }
+        SyncStatus();
+    }
+
+    /// <summary>
+    /// Sets each flight's <see cref="FlightRow.InvestigatorHold"/> from the held cards that are open (PIL1699): the hold is the flight's status while
+    /// an investigator works on it, and goes the moment the card is rung or settled, so the single source is the held card itself.
+    /// </summary>
+    private void SyncStatus()
+    {
+        var held = state.Cards(openOnly: true).Where(c => c.Bin == CardBin.Handled && IsHeld(c.Detail) && c.Subject.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal))
+            .GroupBy(c => SubjectOf(c.Subject, c.Id).Key, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.OrderBy(c => c.At).First().Title, StringComparer.OrdinalIgnoreCase);
+        foreach (var flight in state.Flights())
+        {
+            var why = held.GetValueOrDefault(flight.Code);
+            if (why != flight.InvestigatorHold)
+            {
+                state.UpdateFlight(flight.Code, f => f.InvestigatorHold == why ? null : f with { InvestigatorHold = why });
+            }
         }
     }
 
@@ -555,7 +575,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
 
     /// <summary>
     /// The run's one outcome, from <paramref name="who"/> (the investigator's session name): recorded as a Handled line and a decision with the why,
-    /// the held cards rung once (ring) or left in For you with the reason, and the session ended by the node. Returns why it is refused, or null.
+    /// the held cards rung once (ring) or left in Handled with the reason, and the session ended by the node. Returns why it is refused, or null.
     /// </summary>
     public string? Outcome(string who, string subject, string outcome, string why)
     {
@@ -637,6 +657,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
                 Release(run, "the switch was turned off before it decided", SessionEndReasons.Person);
             }
             RingStranded(now, "the switch is off");
+            SyncStatus();
             return;
         }
         foreach (var run in Runs.Where(r => now - r.StartedAt >= RunFor))
@@ -656,6 +677,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         }
 
         RingStranded(now, null);
+        SyncStatus();
         var cards = state.Cards();
         foreach (var task in cards.Where(c => c.Kind == CardKinds.RepeatTask && now - c.At < TimeSpan.FromDays(1)).OrderBy(c => c.At))
         {
@@ -686,7 +708,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             _recovered = true;
             holding = [.. _runs.Values.SelectMany(r => r.Held)];
         }
-        foreach (var card in state.Cards(openOnly: true).Where(c => c.Bin == CardBin.ForYou && IsHeld(c.Detail) && !holding.Contains(c.Id)))
+        foreach (var card in state.Cards(openOnly: true).Where(c => c.Bin == CardBin.Handled && IsHeld(c.Detail) && !holding.Contains(c.Id)))
         {
             if (first || now - card.At >= HeldGrace)
             {
@@ -767,6 +789,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         var detail = Unheld(now.Detail);
         var text = words is null ? detail?.Trim() ?? "" : words + (string.IsNullOrWhiteSpace(detail) ? "" : "\n\n" + detail);
         state.UpdateCard(now.Id, now.Title, text, now.Choices, now.Link, bin: CardBin.Ring);
+        SyncStatus();
         return true;
     }
 
@@ -777,7 +800,10 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             return;
         }
         var detail = Unheld(now.Detail);
-        state.UpdateCard(now.Id, now.Title, QuietPrefix + why + (string.IsNullOrWhiteSpace(detail) ? "" : "\n\n" + detail), now.Choices, now.Link, bin: CardBin.ForYou);
+        state.UpdateCard(now.Id, now.Title, QuietPrefix + why + (string.IsNullOrWhiteSpace(detail) ? "" : "\n\n" + detail), now.Choices, now.Link, bin: CardBin.Handled);
+        // Nothing is asked of the person, so the card is a closed line in Handled, not an open card nobody answers (PIL1699).
+        state.CloseCard(now.Id, "Not a ring (investigator)", "node");
+        SyncStatus();
     }
 
     // The bound is a per-day cause: a card raised on an earlier local day closes once the day turns, so it neither keeps ringing

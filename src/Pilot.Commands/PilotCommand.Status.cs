@@ -215,7 +215,7 @@ public static partial class PilotCommand
                     text.AppendLine($"  {PrReviewWords.Fix(review, snapshot.Sessions)}");
                 }
             }
-            var open = snapshot.Cards.Where(c => c.State == CardState.Open).ToList();
+            var open = snapshot.Cards.Where(c => c.State == CardState.Open && c.Bin != CardBin.Handled).ToList();
             if (open.Count > 0)
             {
                 text.AppendLine($"{open.Count} open {(open.Count == 1 ? "card" : "cards")} ({open.Count(c => c.Bin == CardBin.Ring)} ringing): pilot cards");
