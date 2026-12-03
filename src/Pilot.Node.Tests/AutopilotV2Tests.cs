@@ -88,7 +88,7 @@ public sealed class AutopilotV2Tests : IAsyncLifetime
         // 3. A decision truly the person's: a card bound for the ring is held; the run's ring outcome lets it through once, with what was tried.
         var card = _node.State.RaiseCard(CardBin.Ring, "worker-idle", "flight/TIA7/node", "TIA7 needs a token", "the GitHub token expired (job j971)",
             [new CardChoice { Label = "Renew", Verb = Verbs.Say, Target = "session/abc" }]);
-        _node.State.Cards().Single(c => c.Id == card.Id).Bin.ShouldBe(CardBin.ForYou);
+        _node.State.Cards().Single(c => c.Id == card.Id).ShouldSatisfyAllConditions(c => c.Bin.ShouldBe(CardBin.Handled), c => c.State.ShouldBe(CardState.Open)); // held for the investigator: open in Handled, silent (PIL1699)
         Rings().ShouldBe(rungBefore);
         var run = _node.App.Services.GetRequiredService<Flights.Investigator>().Runs.Single(r => r.Key == "TIA7");
 
