@@ -222,10 +222,10 @@ public sealed class HoldingPatternTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task ALaterRoundsNotesThatDoNotBlockNeedAnEndAndAreNeitherFiledNorMergedAsTheyAre()
+    public async Task ALaterRoundsNewNotesAreRecordedAndHoldNothingNorAreFiled()
     {
-        // #918: PIL909's #910 went round three times for notes that held nothing. Pilot #1226: they are not filed as they are either;
-        // each needs an end, so the flight holds for a second review-notes leg.
+        // #918: PIL909's #910 went round three times for notes that held nothing. Pilot #1699: a re-review's new not-blocking point is
+        // recorded on the round and holds nothing: no second review-notes leg, no hold, no issue filed.
         NodeAdvances();
         var flight = await Reviewed("11", "Checked.\n\n## Not blocking\n- rename `x` to `count`");
         var first = _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg);
@@ -234,15 +234,10 @@ public sealed class HoldingPatternTests : ReviewTestsBase
 
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", EarlierAnswered + "Round 2.\n\n## Not blocking\n- a log line could name the job")).Error.ShouldBeNull();
 
-        _state.Legs(flight.Code).ShouldContain(l => l.Name == $"{LegCommander.ReviewNotesLeg}-2");
+        _state.Legs(flight.Code).ShouldNotContain(l => l.Name == $"{LegCommander.ReviewNotesLeg}-2");
         _github.IssuesCreated.ShouldBeEmpty();
-        F(flight.Code).Holding.ShouldNotBeNull("the flight holds for the notes' leg, it does not merge with them filed");
-
-        // The merge refuses the unmade note, and files nothing (a controller's merge is not the owner's word).
-        _github.Checks = ChoiceStatus.Passing;
-        (await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head[..8])).Error.ShouldNotBeNull();
-        _github.IssuesCreated.ShouldBeEmpty();
-        _github.Merged.ShouldBeEmpty();
+        F(flight.Code).Holding.ShouldBeNull("a note raised in a re-review holds nothing");
+        F(flight.Code).ReviewRounds!.Last().NotHeldPoints.ShouldNotBeNull().ShouldHaveSingleItem().ShouldContain("a log line could name the job");
     }
 
     [Fact]

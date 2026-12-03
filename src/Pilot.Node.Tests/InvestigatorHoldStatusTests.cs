@@ -180,4 +180,41 @@ public sealed class InvestigatorHoldStatusTests
 
         RangOnce(card);
     }
+
+    [Fact]
+    public async Task PastThePerDayBoundTheHoldIsNeverTakenAndRingsOnceWithNoStatus()
+    {
+        var on = NodeSettings.With(new NodeSettings(), NodeSettings.AutopilotKey, ["on"]).Settings.ShouldNotBeNull();
+        _models.Apply(NodeSettings.With(on, NodeSettings.AutopilotInvestigationsKey, ["1"]).Settings.ShouldNotBeNull());
+        Raise();
+        await _investigator.SettledAsync();
+        _investigator.Outcome("de1-investigate-pil1", "PIL1", Investigator.ActionOutcome, "nudged the worker: job j962 shows it moving").ShouldBeNull();
+        await _investigator.SettledAsync();
+        Status().ShouldBeNull();
+
+        var second = _state.RaiseCard(CardBin.Ring, "pr-red", "flight/PIL1/node", "PIL1's PR is red", "its checks failed",
+            [new CardChoice { Label = "Look", Verb = Verbs.Say, Target = "session/abc" }]);
+
+        RangOnce(second);
+    }
+
+    [Fact]
+    public async Task WithTheMostInvestigatorsAlreadyRunningTheNextHoldRingsOnceWithNoStatusAndTheRunningOneKeepsIts()
+    {
+        var one = new Investigator(_state, _workers, _models, new StartGate(_state, _time), new FailureLedger(), _time)
+        {
+            Machine = "DE1", DefaultFolder = "C:/watchtower", Pilot = "pilot", MostAtOnce = 1, RepoOf = _ => "C:/r/pilot",
+        };
+        _state.Investigations = one;
+        Raise();
+        await one.SettledAsync();
+        _state.PutFlight(Flight() with { Code = "PIL2", Issue = 2, Branch = "flight/pil2", Worktree = "C:/r/pilot/.claude/worktrees/PIL2" });
+
+        var busy = _state.RaiseCard(CardBin.Ring, "worker-idle", "flight/PIL2/node", "PIL2's worker is idle", "its session sat idle 40 m (job j963)",
+            [new CardChoice { Label = "Nudge it", Verb = Verbs.Say, Target = "session/def" }]);
+
+        _state.Cards().Single(c => c.Id == busy.Id).Bin.ShouldBe(CardBin.Ring);
+        _state.Flights().Single(f => f.Code == "PIL2").InvestigatorHold.ShouldBeNull();
+        Status().ShouldNotBeNull("the first investigator is still working on its hold");
+    }
 }

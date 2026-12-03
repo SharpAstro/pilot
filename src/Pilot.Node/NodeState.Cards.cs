@@ -72,7 +72,7 @@ public sealed partial class NodeState
         }
         // With the brain to ask (PIL855), a card that would ring is first filed in For you, silent, and rings only on the brain's verdict
         // (RingJudge): the old path, a ring at once, is what runs with no judge, and what the judge itself falls back to.
-        // With the switch on (PIL1285), a card bound for the ring waits in For you, quietly, until an investigator decides it; nothing else
+        // With the switch on (PIL1285), a card bound for the ring waits in Handled, silent, until an investigator decides it; nothing else
         // rings the person. Off, the investigator holds nothing and the path below is as before.
         if (bin == CardBin.Ring && Investigations is { } investigations && investigations.Holds(kind, choices) && NodePresses?.Invoke(kind, subject, detail, choices) != true)
         {

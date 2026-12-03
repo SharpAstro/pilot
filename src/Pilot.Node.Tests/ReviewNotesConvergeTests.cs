@@ -128,4 +128,42 @@ public sealed class ReviewNotesConvergeTests : ReviewTestsBase
         moved.ShouldContain("detail of b");
         moved.ShouldContain("- d");
     }
+
+    // The node's Read accepts these spellings as the not-blocking heading, so MoveNotHeld must move each, or the note still holds the flight.
+    [Theory]
+    [InlineData("## Not blocking")]
+    [InlineData("## Non-blocking")]
+    [InlineData("## Non blocking")]
+    [InlineData("**Not blocking**")]
+    [InlineData("**Non-blocking:**")]
+    [InlineData("Not blocking:")]
+    public void MoveNotHeldMovesEverySpellingOfTheHeadingThatReadTakesAsNotes(string heading)
+    {
+        var report = $"## Blocking\n- a\n\n{heading}\n- b\n";
+        ReviewFindings.Read(report).NotBlocking.ShouldHaveSingleItem();
+
+        var moved = ReviewPoints.MoveNotHeld(report);
+
+        ReviewFindings.Read(moved).NotBlocking.ShouldBeEmpty();
+        ReviewFindings.Read(moved).Blocking.ShouldBe(["- a"]);
+        moved.ShouldContain("- b");
+    }
+
+    [Fact]
+    public async Task ARoundTwoNoteAfterACleanRoundOneHoldsNothing()
+    {
+        // Round 1 passed clean (no numbered points), so a re-review has no earlier point; its note still holds nothing.
+        _legs.Models = new RoleModels(new NodeSettings());
+        var flight = await NewFlight("34", "parser");
+        await Fly(flight, "parser");
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "Checked, nothing to raise.\n")).Error.ShouldBeNull();
+        Row(flight.Code).ReviewRounds!.Last().NotHeldPoints.ShouldBeNull();
+        NextRoundStarts(flight.Code);
+
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "Round 2.\n\n## Non-blocking\n- a comment is stale\n")).Error.ShouldBeNull();
+
+        NothingHolds(flight.Code);
+        Row(flight.Code).ReviewRounds!.Last().NotHeldPoints.ShouldNotBeNull().ShouldHaveSingleItem().ShouldContain("stale");
+    }
 }

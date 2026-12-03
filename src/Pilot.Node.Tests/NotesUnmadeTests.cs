@@ -167,7 +167,7 @@ public sealed class NotesUnmadeTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task ALaterRoundPassingWithANewNotePlansAReviewNotesLegAgainAfterARemove()
+    public async Task ALaterRoundPassingWithANewNoteRecordsItAndPlansNoLegAfterARemove()
     {
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
@@ -177,8 +177,10 @@ public sealed class NotesUnmadeTests : ReviewTestsBase
 
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", EarlierAnswered + "Round 2.\n\n## Not blocking\n- a log line could name the job")).Error.ShouldBeNull();
 
-        _state.Legs(flight.Code).ShouldContain(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg));
-        F(flight.Code).Holding.ShouldNotBeNull().RemovedNotes.ShouldBeNull();
+        // Pilot #1699: a re-review's new note holds nothing and plans no leg; it is kept on the round.
+        _state.Legs(flight.Code).ShouldNotContain(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg));
+        F(flight.Code).Holding.ShouldBeNull();
+        F(flight.Code).ReviewRounds!.Last().NotHeldPoints.ShouldNotBeNull().ShouldHaveSingleItem().ShouldContain("a log line could name the job");
     }
 
     [Fact]
@@ -292,9 +294,9 @@ public sealed class NotesUnmadeTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task ALaterRoundsNotesAreNotFiledAsTheyAreAndNeedAnEndInstead()
+    public async Task ALaterRoundsNewNotesAreNotFiledAndHoldNothing()
     {
-        // #918 filed a later round's notes as they were; pilot #1226: each needs an end, and the flight holds for the leg of them.
+        // #918 filed a later round's notes as they were; pilot #1699: a re-review's new note is recorded on the round and holds nothing.
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("11", Notes);
@@ -305,11 +307,9 @@ public sealed class NotesUnmadeTests : ReviewTestsBase
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", EarlierAnswered + "Round 2.\n\n## Not blocking\n- a log line could name the job")).Error.ShouldBeNull();
 
         _github.IssuesCreated.ShouldBeEmpty();
-        _state.Legs(flight.Code).ShouldContain(l => l.Name == $"{LegCommander.ReviewNotesLeg}-2");
-        F(flight.Code).Holding.ShouldNotBeNull();
-        (await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head[..8])).Error.ShouldNotBeNull();
-        _github.Merged.ShouldBeEmpty();
-        _github.IssuesCreated.ShouldBeEmpty();
+        _state.Legs(flight.Code).ShouldNotContain(l => l.Name == $"{LegCommander.ReviewNotesLeg}-2");
+        F(flight.Code).Holding.ShouldBeNull();
+        F(flight.Code).ReviewRounds!.Last().NotHeldPoints.ShouldNotBeNull().ShouldHaveSingleItem().ShouldContain("a log line could name the job");
     }
 
     [Fact]

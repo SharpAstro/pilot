@@ -89,12 +89,19 @@ public sealed class HoldingFlightTests
             var screen = new FlightsScreen([line], "test", Live.At);
             var bounds = new RectF32(0, 0, width, 900);
             flights.Render(screen, bounds);
+            // A job started by `pilot run` has no PILOT_TEST_CAPTURE, but is given a folder for its artifacts.
+            var folder = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is { Length: > 0 } capture ? Path.GetDirectoryName(capture) ?? "." : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS");
+            // The list row first, with the hold on it, then the flight's page.
+            var listed = Layout.Engine.Arrange(flights.Tree(screen), new Rect<float>(0, 0, width, 900), new PixelMeasureContext<RgbaImage>(vessel, SessionsCapture.FontPath, 1f));
+            TextOverlap.Faults(listed).Select(f => f.Line).ShouldBeEmpty();
+            if (folder is { Length: > 0 })
+            {
+                File.WriteAllBytes(Path.Combine(folder, $"investigator-hold-row-{width}.png"), PngWriter.Encode(vessel.Surface.Pixels, width, 900));
+            }
             flights.OpenDetail("TIA1611");
             flights.Render(screen, bounds);
             var arranged = Layout.Engine.Arrange(flights.Tree(screen), new Rect<float>(0, 0, width, 900), new PixelMeasureContext<RgbaImage>(vessel, SessionsCapture.FontPath, 1f));
             TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
-            // A job started by `pilot run` has no PILOT_TEST_CAPTURE, but is given a folder for its artifacts.
-            var folder = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is { Length: > 0 } capture ? Path.GetDirectoryName(capture) ?? "." : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS");
             if (folder is { Length: > 0 })
             {
                 File.WriteAllBytes(Path.Combine(folder, $"investigator-hold-{width}.png"), PngWriter.Encode(vessel.Surface.Pixels, width, 900));

@@ -45,4 +45,15 @@ public sealed class ReviewBriefReportTests
         brief.ShouldContain(Briefs.CiStatusRule);
         Briefs.CiStatusRule.ShouldContain("never a finding");
     }
+
+    [Fact]
+    public void TheReReviewBriefCarriesTheCiStatusRuleToo()
+    {
+        var last = new ReviewRound { Round = 1, Head = "abc1234", Verdict = ReviewState.Changes, Findings = "## Blocking\n- a (src/A.cs:1)\n" };
+
+        var brief = Briefs.Review(Flight, [], new Briefs.PlaneState("", ""), "pilot", again: new Briefs.ReReview(last, new Briefs.PlaneState("", "")));
+
+        brief.ShouldContain("This is round 2");
+        brief.ShouldContain(Briefs.CiStatusRule);
+    }
 }

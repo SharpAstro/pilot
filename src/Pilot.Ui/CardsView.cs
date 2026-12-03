@@ -132,7 +132,8 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
             .ThenByDescending(s => s.StartedAt)
             .FirstOrDefault();
         return new CardsScreen(
-            [.. all.Where(c => c.State == CardState.Open).OrderBy(c => c.Bin).ThenByDescending(c => c.RungAt)],
+            // An open card in Handled is a hold for an investigator (PIL1699): silent, so it is no For-you card, notification or count.
+            [.. all.Where(c => c.State == CardState.Open && c.Bin != CardBin.Handled).OrderBy(c => c.Bin).ThenByDescending(c => c.RungAt)],
             [.. all.Where(c => c.Bin == CardBin.Handled).OrderByDescending(c => c.At).Take(5)],
             watchtower)
         {

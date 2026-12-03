@@ -405,11 +405,10 @@ public static partial class ReviewPoints
         foreach (var raw in report.Split('\n'))
         {
             var line = raw.TrimEnd('\r');
-            var text = line.Trim();
-            if (text.StartsWith('#') || (text.Length > 4 && text.StartsWith("**", StringComparison.Ordinal) && text.EndsWith("**", StringComparison.Ordinal)))
+            if (ReviewFindings.Heading(line) is { } name)
             {
-                var name = text.TrimStart('#').Trim().Trim('*', ':', ' ');
-                inNot = name.StartsWith("not blocking", StringComparison.OrdinalIgnoreCase);
+                var lower = name.ToLowerInvariant();
+                inNot = lower.StartsWith("not blocking", StringComparison.Ordinal) || lower.StartsWith("non-blocking", StringComparison.Ordinal) || lower.StartsWith("non blocking", StringComparison.Ordinal);
                 if (inNot)
                 {
                     continue;

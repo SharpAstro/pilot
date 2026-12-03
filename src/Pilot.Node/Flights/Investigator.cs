@@ -14,7 +14,7 @@ public enum InvestigationTrigger
     /// <summary>A flight in the air past the stale bound (<see cref="StaleSection"/>).</summary>
     Stale,
 
-    /// <summary>A card on its way to the ring: it waits in For you, quietly, until the run's outcome.</summary>
+    /// <summary>A card on its way to the ring: it waits in Handled (open, silent), until the run's outcome.</summary>
     Ring,
 
     /// <summary>The digest: a run reads it and may file or act.</summary>
@@ -77,7 +77,7 @@ public sealed class InvestigationRun
 /// ends with exactly one outcome, reported back by <see cref="Verbs.Investigated"/>: an issue plus a flight, an action recorded with its
 /// reason, or one ring to the person that says what was tried and what is needed. Each outcome is a Handled line and a decision by
 /// <see cref="DecisionByKinds"/> <c>investigator</c>, and the node ends the session through its own path. With the switch on, a card
-/// bound for the ring waits in For you until a run decides it (<see cref="Holds"/>); with it off nothing here runs and every ring is as before.
+/// bound for the ring waits in Handled, silent, until a run decides it (<see cref="Holds"/>); with it off nothing here runs and every ring is as before.
 /// One run per subject at a time (a second trigger joins it), under the <see cref="StartGate"/> and <see cref="RoleModels.AutopilotInvestigations"/> a local day.
 /// </summary>
 public sealed partial class Investigator(NodeState state, IWorkerLauncher workers, RoleModels models, StartGate gate, FailureLedger failures, TimeProvider time)
@@ -390,7 +390,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         On() && models.AutopilotInvestigations > 0
         && kind is not (RingKind or BoundKind or Watchtower.AskKind or CardKinds.AssistantAsk);
 
-    /// <summary>A card just filed in For you on its way to the ring: one run decides whether it rings; past the bound or held by the gate it rings now, saying why.</summary>
+    /// <summary>A card just filed in Handled on its way to the ring: one run decides whether it rings; past the bound or held by the gate it rings now, saying why.</summary>
     public void Hold(CardRow card)
     {
         var (key, target) = SubjectOf(card.Subject, card.Id);
@@ -575,7 +575,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
 
     /// <summary>
     /// The run's one outcome, from <paramref name="who"/> (the investigator's session name): recorded as a Handled line and a decision with the why,
-    /// the held cards rung once (ring) or left in For you with the reason, and the session ended by the node. Returns why it is refused, or null.
+    /// the held cards rung once (ring) or left in Handled with the reason, and the session ended by the node. Returns why it is refused, or null.
     /// </summary>
     public string? Outcome(string who, string subject, string outcome, string why)
     {

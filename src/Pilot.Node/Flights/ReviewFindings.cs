@@ -165,7 +165,7 @@ public sealed partial record ReviewFindings(bool Structured, IReadOnlyList<strin
     }
 
     // "## Blocking", "**Not blocking**" or "Not blocking:" on a line of its own.
-    private static string? Heading(string line)
+    internal static string? Heading(string line)
     {
         var text = line.Trim();
         if (text.StartsWith('#'))
