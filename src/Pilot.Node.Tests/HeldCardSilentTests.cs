@@ -82,7 +82,7 @@ public sealed class HeldCardSilentTests
         var card = CapCard();
         await _investigator.SettledAsync();
 
-        _investigator.Outcome("de1-investigate-pil1", "PIL1", Investigator.ActionOutcome, "planned the review-notes leg by hand: job j1").ShouldBeNull();
+        _investigator.Outcome("de1-investigate-pil1", "PIL1", Investigator.ActionOutcome, "planned the review-notes leg by hand: job j962 shows the notes are done").ShouldBeNull();
         await _investigator.SettledAsync();
 
         var settled = Card(card.Id);
