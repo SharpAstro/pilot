@@ -48,7 +48,6 @@ public sealed class TerminalListKeysTests
             Input = new TerminalInput<RgbaImage>(Chrome, sessions, sessions.Ui.Focus, () => { }, () => { })
             {
                 Router = CellInputRouter.Create(Surface, new BackgroundTaskTracker(), () => { }),
-                HitTest = (tree, column, row) => CellLayout.HitTest(tree, column, row),
             };
             // As Program.cs: the terminal keeps the Flights list (cells cannot draw the map).
             Chrome.Flights.CanvasAvailable = false;

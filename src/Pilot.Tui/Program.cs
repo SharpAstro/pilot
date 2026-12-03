@@ -105,7 +105,6 @@ var surface = new CellInputSurface(sessions.Ui);
 var input = new TerminalInput<RgbaImage>(chrome, sessions, focus, Redraw, stop.Cancel)
 {
     Router = CellInputRouter.Create(surface, tracker, Redraw),
-    HitTest = (tree, column, row) => CellLayout.HitTest(tree, column, row),
 };
 
 // The same wiring as the window's: a verb on the node for each button, and Plan a leg said in the chat.

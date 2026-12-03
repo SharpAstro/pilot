@@ -45,6 +45,9 @@ public sealed class TerminalHoverTests
         private readonly CellInputSurface _surface;
         private readonly CardsScreen _cards = CardsScreen.From([Card("c1", "Short card"), Card("c2", LongTitle)]);
         public FakeClock Clock { get; } = new();
+
+        /// <summary>Every page the page bar was asked to show.</summary>
+        public List<PilotPage> Shown { get; } = [];
         public TerminalInput<RgbaImage> Input { get; }
         public CellBuffer Buffer { get; } = new() { ColorMode = ColorMode.TrueColor };
         public ImmutableArray<Layout.ArrangedNode<int>> Arranged { get; private set; }
@@ -59,7 +62,6 @@ public sealed class TerminalHoverTests
             Input = new TerminalInput<RgbaImage>(_chrome, sessions, sessions.Ui.Focus, () => { }, () => { })
             {
                 Router = router,
-                HitTest = (tree, column, row) => CellLayout.HitTest(tree, column, row),
             };
             Buffer.Resize(Columns, Rows);
             Frame();
@@ -69,7 +71,7 @@ public sealed class TerminalHoverTests
         public void Frame()
         {
             var page = Layout.Builder.Text("elsewhere", 14f, Palette.Current.Bright).WStar().RowH(16f);
-            var rail = TerminalRail.Tree(PilotPage.Home, GlyphMode.Emoji, null, null, Live.At, _ => { }, null, Columns);
+            var rail = TerminalRail.Tree(PilotPage.Home, GlyphMode.Emoji, null, null, Live.At, Shown.Add, null, Columns);
             Arranged = TerminalFrame.Build(rail, page, _chrome.Cards.Tree(_cards), Columns, Rows, CellMeasureContext.PixelAuthored, Input.Router.Tooltip);
             TerminalFrame.Paint(() => { }, () => CellLayout.Paint(new BufferedViewport(Buffer, Columns, Rows), Arranged, _surface));
             Input.Painted();
@@ -82,6 +84,17 @@ public sealed class TerminalHoverTests
 
         /// <summary>A pointer move with no button, as a terminal with any-motion tracking reports it.</summary>
         public void Move(int column, int row) => Input.Handle(new InputEvent.MouseMove(column, row), null);
+
+        /// <summary>
+        /// One SGR mouse report as the terminal sends it (<c>ESC[&lt;pb;x;yM</c>, or <c>m</c> for a release), through Console.Lib's own
+        /// mapping as Program.cs hands it on, and the frame painted after it. Windows Terminal reports a hover as pb 35.
+        /// </summary>
+        public void Report(int pb, int column, int row, bool release = false)
+        {
+            var raw = new ConsoleInputEvent(new MouseEvent(pb & 0x43, column * 10, row * 20, release) { IsMotion = (pb & 0x20) != 0 }, ConsoleKey.None, 0);
+            Input.Handle(raw.ToCellInputEvent(new TermCell(10, 20)), null);
+            Frame();
+        }
 
         public void Dispose() => _vessel.Dispose();
     }
@@ -98,6 +111,27 @@ public sealed class TerminalHoverTests
 
         var after = rig.Buffer.BackAt(at.X, at.Y).Style.Background;
         after.ShouldNotBe(before);
+    }
+
+    // A hover clicks nothing and a click clicks once. The host handed TerminalInput Console.Lib's CellLayout.HitTest as its lookup, and
+    // that invokes what it finds: every move over the page bar switched to the page under the pointer (and over a list picked the row),
+    // and one click switched twice, once in the lookup and once by the router. Reports as Windows Terminal sent them (2026-12-03).
+    [Fact]
+    public void AHoverOverThePageBarSwitchesNothingAndOneClickSwitchesOnce()
+    {
+        using var rig = new Rig();
+        var flights = rig.Arranged.First(a => a.Bounds.Y == 0 && a.Node.Hit is HitResult.ButtonHit { Action: var action }
+            && action.Contains("flights", StringComparison.OrdinalIgnoreCase)).Bounds;
+        rig.Shown.Clear();
+
+        rig.Report(35, flights.X - 3, 0);
+        rig.Report(35, flights.X, 0);
+        rig.Report(35, flights.X + 1, 0);
+        rig.Shown.ShouldBeEmpty("a hover is not a click");
+
+        rig.Report(0, flights.X, 0);
+        rig.Report(0, flights.X, 0, release: true);
+        rig.Shown.ShouldBe([PilotPage.Flights], "one click shows the page once");
     }
 
     [Fact]
