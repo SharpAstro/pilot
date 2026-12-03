@@ -49,8 +49,23 @@ internal sealed class TerminalInput<TSurface>(
     /// <summary>The last frame's arranged tree: what a click on the chat composer is resolved on.</summary>
     public ImmutableArray<Layout.ArrangedNode<int>> Arranged { get; set; } = ImmutableArray<Layout.ArrangedNode<int>>.Empty;
 
-    /// <summary>Console.Lib's hit test on the arranged tree (Pilot.Ui does not reference Console.Lib; the host and the tests pass <c>CellLayout.HitTest</c>).</summary>
-    public required Func<ImmutableArray<Layout.ArrangedNode<int>>, int, int, HitResult?> HitTest { get; init; }
+    /// <summary>
+    /// What the frame declared under a cell, from the router's widgets: a lookup that runs nothing. This was Console.Lib's
+    /// <c>CellLayout.HitTest</c>, passed in by the host, and that one CLICKS what it finds (it invokes the node's OnClick before it
+    /// returns): the hover path asked it on every move, so a pointer passing over the page bar switched pages and over a list picked
+    /// rows, and a press was clicked twice, once here and once by the router, so a toggle flipped and flipped back.
+    /// </summary>
+    private HitResult? HitAt(int column, int row)
+    {
+        foreach (var widget in _router.Widgets())
+        {
+            if (widget.HitTest(column, row) is { } hit)
+            {
+                return hit;
+            }
+        }
+        return null;
+    }
 
     // The chat's box on the Chat page, and the box of the chat with the designer while a design's page is open (PIL1151).
     private IReadOnlyList<TextInputState> ChatBoxIfShown() =>
@@ -158,20 +173,20 @@ internal sealed class TerminalInput<TSurface>(
 
         // The For you bar's bell and toasts act as the window's do (the library declares them with no click action of their own), and the
         // pointer on a toast stops its countdown.
-        if (evt is InputEvent.MouseDown { Button: MouseButton.Left } down && chrome.Gallery.Viewing is null && chrome.PressNotification(HitTest(Arranged, (int)down.X, (int)down.Y)))
+        if (evt is InputEvent.MouseDown { Button: MouseButton.Left } down && chrome.Gallery.Viewing is null && chrome.PressNotification(HitAt((int)down.X, (int)down.Y)))
         {
             return;
         }
         if (evt is InputEvent.MouseMove moved)
         {
-            chrome.Notifications.Hover(HitTest(Arranged, (int)moved.X, (int)moved.Y));
+            chrome.Notifications.Hover(HitAt((int)moved.X, (int)moved.Y));
         }
 
         Router.Handle(evt);
 
         // The composer is drawn from the editor's lines, so a click on it also places the caret where it landed.
         if (evt is InputEvent.MouseUp(var x, var y, MouseButton.Left) && chrome.Page is PilotPage.Chat or PilotPage.Designs
-            && HitTest(Arranged, (int)x, (int)y) is HitResult.ButtonHit { Action: "chat:composer" })
+            && HitAt((int)x, (int)y) is HitResult.ButtonHit { Action: "chat:composer" })
         {
             (chrome.Page == PilotPage.Chat ? chrome.Chat : chrome.Designs.Chat).PlaceComposerCaret(Arranged, (int)x, (int)y);
         }

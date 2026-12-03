@@ -192,7 +192,6 @@ public sealed class NotificationsHandleTests
         var input = new TerminalInput<RgbaImage>(chrome, sessions, sessions.Ui.Focus, () => { }, () => { })
         {
             Router = CellInputRouter.Create(surface, new BackgroundTaskTracker(), () => { }),
-            HitTest = (tree, column, row) => CellLayout.HitTest(tree, column, row),
         };
         chrome.Notifications.Open = false;
         chrome.Show(PilotPage.Jobs);
@@ -255,7 +254,6 @@ public sealed class NotificationsHandleTests
         var input = new TerminalInput<RgbaImage>(chrome, sessions, sessions.Ui.Focus, () => { }, () => { })
         {
             Router = CellInputRouter.Create(surface, new BackgroundTaskTracker(), () => { }),
-            HitTest = (tree, column, row) => CellLayout.HitTest(tree, column, row),
         };
         chrome.Notifications.Open = false;
         chrome.Show(PilotPage.Jobs);

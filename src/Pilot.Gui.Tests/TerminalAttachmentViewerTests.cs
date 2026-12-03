@@ -39,7 +39,6 @@ public sealed class TerminalAttachmentViewerTests
         var input = new TerminalInput<RgbaImage>(chrome, sessions, sessions.Ui.Focus, () => { }, () => { })
         {
             Router = CellInputRouter.Create(surface, new BackgroundTaskTracker(), () => { }),
-            HitTest = (tree, column, row) => CellLayout.HitTest(tree, column, row),
         };
         chrome.Show(PilotPage.Jobs);
         ImmutableArray<Layout.ArrangedNode<int>> Frame()

@@ -58,7 +58,6 @@ public sealed class TerminalInputTests
             Input = new TerminalInput<RgbaImage>(Chrome, sessions, Focus, () => { }, () => Quit())
             {
                 Router = CellInputRouter.Create(Surface, new BackgroundTaskTracker(), () => { }),
-                HitTest = (tree, column, row) => CellLayout.HitTest(tree, column, row),
             };
             Frame();
         }
