@@ -80,13 +80,15 @@ public sealed class HoldingFlightTests
         var held = Flight(false) with { InvestigatorHold = Looking };
         var line = FlightLine.Build([held], [], Live.At).Single();
         (line.State, line.StateDetail).ShouldBe(("flying", "held: an investigator is looking at " + Looking));
-        foreach (var (mood, palette) in new[] { ("dark", Palette.Night), ("light", Palette.Standard) })
+        var seen = new Dictionary<string, string>();
+        foreach (var (mood, night) in new[] { ("night", true), ("standard", false) })
         foreach (var width in new[] { 700, 1400 })
         {
-            // Both palettes are captured (designed light and dark together); the file name carries the mood.
-            Palette.Current = palette;
+            // Both palettes are captured (designed light and dark together); the file name carries the palette it holds.
             using var vessel = new RgbaImageRenderer((uint)width, 900);
             var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+            // The flights view calls Palette.Use(Night) from the chrome switch, so this is what makes the pass night.
+            chrome.Night.On = night;
             var flights = chrome.Flights;
             flights.Mode = FlightsViewMode.List;
             var screen = new FlightsScreen([line], "test", Live.At);
@@ -97,6 +99,7 @@ public sealed class HoldingFlightTests
             // The list row first, with the hold on it, then the flight's page.
             var listed = Layout.Engine.Arrange(flights.Tree(screen), new Rect<float>(0, 0, width, 900), new PixelMeasureContext<RgbaImage>(vessel, SessionsCapture.FontPath, 1f));
             TextOverlap.Faults(listed).Select(f => f.Line).ShouldBeEmpty();
+            seen[$"row-{mood}-{width}"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(PngWriter.Encode(vessel.Surface.Pixels, width, 900)));
             if (folder is { Length: > 0 })
             {
                 File.WriteAllBytes(Path.Combine(folder, $"investigator-hold-row-{mood}-{width}.png"), PngWriter.Encode(vessel.Surface.Pixels, width, 900));
@@ -105,10 +108,17 @@ public sealed class HoldingFlightTests
             flights.Render(screen, bounds);
             var arranged = Layout.Engine.Arrange(flights.Tree(screen), new Rect<float>(0, 0, width, 900), new PixelMeasureContext<RgbaImage>(vessel, SessionsCapture.FontPath, 1f));
             TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+            seen[$"page-{mood}-{width}"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(PngWriter.Encode(vessel.Surface.Pixels, width, 900)));
             if (folder is { Length: > 0 })
             {
                 File.WriteAllBytes(Path.Combine(folder, $"investigator-hold-{mood}-{width}.png"), PngWriter.Encode(vessel.Surface.Pixels, width, 900));
             }
+        }
+        // A render that ignores the palette would give two identical images and pass everything above.
+        foreach (var width in new[] { 700, 1400 })
+        foreach (var kind in new[] { "row", "page" })
+        {
+            seen[$"{kind}-night-{width}"].ShouldNotBe(seen[$"{kind}-standard-{width}"], $"{kind} at {width} is drawn the same in night and standard");
         }
     }
 }
