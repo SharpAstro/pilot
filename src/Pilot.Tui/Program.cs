@@ -153,6 +153,10 @@ pullRequests.OnRefresh = async ct =>
     }
 };
 pullRequests.Changed = Redraw;
+// A row's Review is `pilot review pr` on this node, and Address review on a PR no flight owns is `pilot review fix` (fix-pr), as in the
+// window. The view hides a button whose hook is null, so pilot-tui showed neither until these were wired here too.
+pullRequests.OnReview = async (pr, ct) => Refused((await client.SendAsync(DashboardCommands.ReviewPrRequest(pr, Who), ct)));
+pullRequests.OnFixReview = async (pr, ct) => Refused((await client.SendAsync(DashboardCommands.FixPrRequest(pr, Who), ct)));
 // A press of a button that asks the node answers with the node's refusal in its words, or null when it took it: the page says
 // working at once and the outcome where it was pressed.
 flights.Changed = Redraw;
@@ -604,6 +608,16 @@ while (!stop.IsCancellationRequested)
     await Task.Delay(30);
 }
 return 0;
+
+// A command the node refused, in its words, thrown as a page's press expects; a command it took returns.
+static void Refused(ResponseEnvelope<CommandResult> envelope)
+{
+    var refused = !envelope.Success ? envelope.Error : envelope.Response is { Ok: false } answer ? answer.Error : null;
+    if (refused is not null)
+    {
+        throw new InvalidOperationException(refused);
+    }
+}
 
 void Handle(ConsoleInputEvent raw)
 {
