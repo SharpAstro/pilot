@@ -156,4 +156,28 @@ public class ReviewFindingsTests
         var f = ReviewFindings.Read($"## Not blocking\n{item}\n");
         f.NotBlocking.ShouldHaveSingleItem();
     }
+
+    // pilot #1699: a note that only says CI was pending or running is a status, not a note.
+    [Theory]
+    [InlineData("- CI had not finished when I read it")]
+    [InlineData("- CI for the full suite was still running when I looked")]
+    [InlineData("- CI is pending")]
+    [InlineData("- The CI run is queued.")]
+    [InlineData("- CI is in progress")]
+    public void ACiStatusNoteIsRecognised(string item) => ReviewFindings.IsCiStatusNote(item).ShouldBeTrue();
+
+    [Theory]
+    [InlineData("- CI failed on the Windows leg")]
+    [InlineData("- CI is still running but src/Foo.cs has a stale comment")]
+    [InlineData("- a comment is stale")]
+    [InlineData("- CI is pending and the test is wrong")]
+    public void ANoteThatNamesAFaultBesidesCiIsNotAStatus(string item) => ReviewFindings.IsCiStatusNote(item).ShouldBeFalse();
+
+    [Fact]
+    public void ReadKeepsCiStatusNotesApartFromTheNotes()
+    {
+        var f = ReviewFindings.Read("## Not blocking\n- CI had not finished when I read it\n- a comment is stale\n");
+        f.NotBlocking.ShouldBe(["- a comment is stale"]);
+        f.CiStatusNotes.ShouldBe(["- CI had not finished when I read it"]);
+    }
 }

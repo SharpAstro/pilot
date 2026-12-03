@@ -373,8 +373,7 @@ public sealed partial class LegCommander
         if (verdict == "pass" && fromReviewer && findings.CiStatusNotes.Count > 0)
         {
             // Nothing is lost: the reviewer's words stay in the stored report, with a line that says the node took them as a status (#1699).
-            kept += "\n\n_The node took " + (findings.CiStatusNotes.Count == 1 ? "a Not blocking line" : $"{findings.CiStatusNotes.Count} Not blocking lines")
-                + " as CI's status, not a note: the CI gate waits on CI before the merge._";
+            kept += $"\n\n_The node took {findings.CiStatusNotes.Count} Not blocking line(s) as CI's status, not a note: the CI gate waits on CI before the merge._";
         }
         Record(flight.Code, f => f with
         {
