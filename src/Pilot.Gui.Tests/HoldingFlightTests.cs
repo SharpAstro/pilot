@@ -3,6 +3,7 @@ using DIR.Lib;
 using Layout = DIR.Lib.Layout;
 using Pilot.Contracts;
 using Pilot.Ui;
+using SharpAstro.Png;
 using Shouldly;
 using Xunit;
 
@@ -69,5 +70,35 @@ public sealed class HoldingFlightTests
             string.Join(" ", text).Replace("  ", " ").ShouldContain("holding: " + Reason);
         }
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+    }
+
+    private const string Looking = "PIL1699's worker is idle: its session sat idle 40 m with the leg unfinished and a long path C:/r/pilot/.claude/worktrees/pil1699/src/Pilot.Node/Flights/Investigator.cs";
+
+    [Fact]
+    public void AnInvestigatorHoldIsTheFlightsStatusInTheRowAndOnItsPage()
+    {
+        var held = Flight(false) with { InvestigatorHold = Looking };
+        var line = FlightLine.Build([held], [], Live.At).Single();
+        (line.State, line.StateDetail).ShouldBe(("flying", "held: an investigator is looking at " + Looking));
+        foreach (var width in new[] { 700, 1400 })
+        {
+            using var vessel = new RgbaImageRenderer((uint)width, 900);
+            var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+            var flights = chrome.Flights;
+            flights.Mode = FlightsViewMode.List;
+            var screen = new FlightsScreen([line], "test", Live.At);
+            var bounds = new RectF32(0, 0, width, 900);
+            flights.Render(screen, bounds);
+            flights.OpenDetail("TIA1611");
+            flights.Render(screen, bounds);
+            var arranged = Layout.Engine.Arrange(flights.Tree(screen), new Rect<float>(0, 0, width, 900), new PixelMeasureContext<RgbaImage>(vessel, SessionsCapture.FontPath, 1f));
+            TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+            // A job started by `pilot run` has no PILOT_TEST_CAPTURE, but is given a folder for its artifacts.
+            var folder = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is { Length: > 0 } capture ? Path.GetDirectoryName(capture) ?? "." : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS");
+            if (folder is { Length: > 0 })
+            {
+                File.WriteAllBytes(Path.Combine(folder, $"investigator-hold-{width}.png"), PngWriter.Encode(vessel.Surface.Pixels, width, 900));
+            }
+        }
     }
 }
