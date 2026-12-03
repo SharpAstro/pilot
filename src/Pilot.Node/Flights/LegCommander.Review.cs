@@ -339,7 +339,7 @@ public sealed partial class LegCommander
         // A re-review's new not-blocking points hold nothing (pilot #1699): they belonged in round 1, and if one matters it is blocking.
         // Kept on the round, out of the report's Not blocking part, so no note, hold, later point or follow-up reads them.
         // A re-review is any review after an earlier round, whether or not that round numbered points (a clean round 1 included).
-        if (fromReviewer && (flight.ReviewRounds?.Count ?? 0) > 0 && findings.NotBlocking.Count > 0)
+        if (fromReviewer && (flight.ReviewRounds?.Length ?? 0) > 0 && findings.NotBlocking.Count > 0)
         {
             notHeld = [.. findings.NotBlocking];
             report = ReviewPoints.MoveNotHeld(report);
