@@ -458,6 +458,14 @@ public sealed record FlightRow
     public FlightOnHold? OnHold { get; init; }
 
     /// <summary>
+    /// Why an investigator holds the flight (PIL1699): a card bound for the ring is held for an investigator, and that hold is the flight's status,
+    /// not a card, so nothing reaches the person unless the investigator fails. The title of the held card; null while no investigator holds one.
+    /// Optional, so the wire version does not move.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InvestigatorHold { get; init; }
+
+    /// <summary>
     /// What the node says went stale about the flight (#736): the timeline since it last moved and the one-line cause, kept
     /// until it moves or its cause changes. Null while nothing is stale. Optional, so the wire version does not move.
     /// </summary>
@@ -976,6 +984,7 @@ public static class FlightWaiting
     public static string? HoldingText(FlightRow flight, string? capCard = null) =>
         flight.Ci?.CappedWhy is { } capped ? $"stopped: CI budget ({capped}){(capCard is null ? "" : $", card {capCard}")}: pushes wait for your answer"
         : flight.Holding is { } holding ? $"holding: {holding.Reason}"
+        : flight.InvestigatorHold is { Length: > 0 } looking ? $"held: an investigator is looking at {looking}"
         : null;
 
     /// <summary>The id of the open <see cref="CardKinds.CiCap"/> card about <paramref name="flight"/> among <paramref name="cards"/>, for <see cref="HoldingText"/>; null when none is open.</summary>

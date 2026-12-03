@@ -416,6 +416,26 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             };
             RingCard(card.Id, $"Rung without an investigation: {why}.");
         }
+        SyncStatus();
+    }
+
+    /// <summary>
+    /// Sets each flight's <see cref="FlightRow.InvestigatorHold"/> from the held cards that are open (PIL1699): the hold is the flight's status while
+    /// an investigator works on it, and goes the moment the card is rung or settled, so the single source is the held card itself.
+    /// </summary>
+    private void SyncStatus()
+    {
+        var held = state.Cards(openOnly: true).Where(c => c.Bin == CardBin.Handled && IsHeld(c.Detail) && c.Subject.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal))
+            .GroupBy(c => SubjectOf(c.Subject, c.Id).Key, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.OrderBy(c => c.At).First().Title, StringComparer.OrdinalIgnoreCase);
+        foreach (var flight in state.Flights())
+        {
+            var why = held.GetValueOrDefault(flight.Code);
+            if (why != flight.InvestigatorHold)
+            {
+                state.UpdateFlight(flight.Code, f => f.InvestigatorHold == why ? null : f with { InvestigatorHold = why });
+            }
+        }
     }
 
     /// <summary>
@@ -637,6 +657,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
                 Release(run, "the switch was turned off before it decided", SessionEndReasons.Person);
             }
             RingStranded(now, "the switch is off");
+            SyncStatus();
             return;
         }
         foreach (var run in Runs.Where(r => now - r.StartedAt >= RunFor))
@@ -656,6 +677,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         }
 
         RingStranded(now, null);
+        SyncStatus();
         var cards = state.Cards();
         foreach (var task in cards.Where(c => c.Kind == CardKinds.RepeatTask && now - c.At < TimeSpan.FromDays(1)).OrderBy(c => c.At))
         {
@@ -767,6 +789,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         var detail = Unheld(now.Detail);
         var text = words is null ? detail?.Trim() ?? "" : words + (string.IsNullOrWhiteSpace(detail) ? "" : "\n\n" + detail);
         state.UpdateCard(now.Id, now.Title, text, now.Choices, now.Link, bin: CardBin.Ring);
+        SyncStatus();
         return true;
     }
 
@@ -780,6 +803,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         state.UpdateCard(now.Id, now.Title, QuietPrefix + why + (string.IsNullOrWhiteSpace(detail) ? "" : "\n\n" + detail), now.Choices, now.Link, bin: CardBin.Handled);
         // Nothing is asked of the person, so the card is a closed line in Handled, not an open card nobody answers (PIL1699).
         state.CloseCard(now.Id, "Not a ring (investigator)", "node");
+        SyncStatus();
     }
 
     // The bound is a per-day cause: a card raised on an earlier local day closes once the day turns, so it neither keeps ringing
