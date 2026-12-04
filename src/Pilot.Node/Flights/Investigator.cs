@@ -689,10 +689,67 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             var since = (now - item.Age).ToUnixTimeSeconds() / 60;
             Take($"stale:{item.Flight}:{since}", InvestigationTrigger.Stale, item.Flight!, Verbs.FlightTarget(item.Flight!), $"Past the stale bound: {StaleSection.Line(item, state.Flights())}");
         }
+        (HashSet<string> Items, List<string> Ids)? covered = null;
         foreach (var digest in cards.Where(c => c.Kind == Digest.Kind && c.State == CardState.Open))
         {
-            Take($"digest:{digest.Id}", InvestigationTrigger.Digest, "digest", Verbs.NodeTarget, $"The digest {digest.Id}, raised {Stamp(digest.At)}: {digest.Title}\n{digest.Detail}");
+            var seen = $"digest:{digest.Id}";
+            lock (_lock)
+            {
+                if (_seen.Contains(seen))
+                {
+                    continue;
+                }
+            }
+            // A digest is taken only when it carries news (#1701): an item the last decided digest did not list.
+            covered ??= CoveredByDecidedDigest(cards);
+            var news = Digest.NewsItems(state, digest).Where(i => !covered.Value.Items.Contains(i)).ToList();
+            if (news.Count == 0)
+            {
+                lock (_lock)
+                {
+                    _seen.Add(seen);
+                }
+                Log?.Invoke($"investigator: digest {digest.Id} carries no news against {(covered.Value.Ids.Count > 0 ? $"the decided digest {string.Join(", ", covered.Value.Ids)}" : "any decided digest (it lists nothing)")}, so no investigator is started");
+                continue;
+            }
+            Take(seen, InvestigationTrigger.Digest, "digest", Verbs.NodeTarget, $"The digest {digest.Id}, raised {Stamp(digest.At)}: {digest.Title}\n{digest.Detail}");
         }
+    }
+
+    // The items the digest last decided by an investigator listed, read from the store so a restart keeps them: the newest decision on the
+    // digest key, and the digests named by the seen lines of the start and join cards between that run's start and its decision. A run
+    // released with no outcome made no decision, so it covers nothing.
+    private (HashSet<string> Items, List<string> Ids) CoveredByDecidedDigest(IReadOnlyList<CardRow> cards)
+    {
+        var items = new HashSet<string>(StringComparer.Ordinal);
+        var ids = new List<string>();
+        var decided = state.Decisions()
+            .Where(d => d.Kind == DecisionKind && d.ByKind == By && d.Subject == Verbs.NodeTarget && d.Question.StartsWith("What does digest need", StringComparison.Ordinal))
+            .OrderByDescending(d => d.At).ThenByDescending(d => d.Seq).FirstOrDefault();
+        if (decided is null)
+        {
+            return (items, ids);
+        }
+        var start = cards.Where(c => c.Kind == StartKind && c.Subject == Verbs.NodeTarget && c.At <= decided.At && KeyOfStartTitle(c.Title) == "digest")
+            .OrderByDescending(c => c.At).FirstOrDefault();
+        if (start is null)
+        {
+            return (items, ids);
+        }
+        foreach (var card in cards.Where(c => (c.Id == start.Id || (c.Kind == JoinKind && c.Subject == Verbs.NodeTarget && c.At >= start.At && c.At <= decided.At))))
+        {
+            foreach (var line in (card.Detail ?? "").Split('\n').Where(l => l.StartsWith(SeenLead + "digest:", StringComparison.Ordinal)))
+            {
+                var id = line[(SeenLead.Length + "digest:".Length)..].Trim();
+                if (ids.Contains(id) || cards.FirstOrDefault(c => c.Id == id && c.Kind == Digest.Kind) is not { } digest)
+                {
+                    continue;
+                }
+                ids.Add(id);
+                items.UnionWith(Digest.NewsItems(state, digest));
+            }
+        }
+        return (items, ids);
     }
 
     // A card held for an investigator that no live run holds is stranded: its run died with the node (an update, a settings save) or

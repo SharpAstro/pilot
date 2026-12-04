@@ -182,7 +182,9 @@ public sealed class InvestigatorTests
     [Fact]
     public void TheDigestStartsOneThatReadsIt()
     {
-        var digest = _state.RaiseCard(CardBin.ForYou, Digest.Kind, Verbs.NodeTarget, "Digest: 2 landed", "Landed: PIL1, PIL2\nParked: PIL3 held");
+        // A digest made by Digest, with an item (#1701): a flight landed since the last one. Its hand-written detail would have no items.
+        _state.PutFlight(Flight("PIL1", TimeSpan.FromDays(2)) with { State = FlightState.Landed, LandedAt = Start.AddHours(-1), Title = "Work of PIL1" });
+        var digest = new Digest(_state, _time).Raise(_time.GetUtcNow());
 
         _investigator.Look();
 
@@ -190,7 +192,7 @@ public sealed class InvestigatorTests
         start.Name.ShouldBe("de1-investigate-digest");
         start.RepoPath.ShouldBe("C:/watchtower");
         start.Brief.ShouldContain(digest.Id);
-        start.Brief.ShouldContain("Parked: PIL3 held");
+        start.Brief.ShouldContain("- PIL1: Work of PIL1");
     }
 
     /// <summary>
