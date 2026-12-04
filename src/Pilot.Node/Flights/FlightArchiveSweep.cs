@@ -149,7 +149,7 @@ public sealed class FlightArchiveSweep(NodeState state, FlightArchiver archiver,
         if (held > 0)
         {
             var groups = string.Join(", ", heldBy.OrderByDescending(g => g.Value).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Value} {g.Key}"));
-            heldPart = $"held back {held}: {groups}";
+            heldPart = $"{HeldLead} {held}: {groups}";
             var now = time.GetUtcNow();
             heldDue = _lastHeld != heldPart || now - _lastHeldAt >= HeldSaidAgainAfter;
             if (heldDue)
@@ -170,13 +170,16 @@ public sealed class FlightArchiveSweep(NodeState state, FlightArchiver archiver,
             {
                 title += ", " + heldPart;
             }
-            state.RaiseCard(CardBin.Handled, SummaryKind, "archive", title);
+            // A held part not due rides in the detail, so a restart can tell a hold it did not repeat from nothing held.
+            state.RaiseCard(CardBin.Handled, SummaryKind, "archive", title, detail: !heldDue ? heldPart : null);
         }
         return archived;
     }
 
-    // At the first sweep, what was last said of the held part is read from the newest summary card, so a restart does not say it again within the day;
-    // a newest card with no held part means nothing was held when it was said, so a hold after it is said at once.
+    // At the first sweep, what was last said of the held part is read from the store, so a restart does not say it again within the day. The newest
+    // summary card says whether a hold stood when it was raised: in its title when it was said, in its detail when it was not due and so kept
+    // out of the title; a newest card with neither means nothing was held, so a hold after it is said at once. When it was said is the At of
+    // the newest summary card whose title carries the held part.
     private void SeedHeld()
     {
         if (_heldSeeded)
@@ -184,13 +187,24 @@ public sealed class FlightArchiveSweep(NodeState state, FlightArchiver archiver,
             return;
         }
         _heldSeeded = true;
-        var card = state.Cards().Where(c => c.Kind == SummaryKind).OrderByDescending(c => c.At).FirstOrDefault();
-        if (card is not null && card.Title.Contains("held back", StringComparison.Ordinal))
+        var cards = state.Cards().Where(c => c.Kind == SummaryKind).OrderByDescending(c => c.At).ToList();
+        if (cards.FirstOrDefault() is not { } newest)
         {
-            _lastHeld = card.Title[card.Title.IndexOf("held back", StringComparison.Ordinal)..];
-            _lastHeldAt = card.At;
+            return;
         }
+        var standing = HeldPartOf(newest.Title) ?? (newest.Detail is { } detail && detail.StartsWith(HeldLead, StringComparison.Ordinal) ? detail : null);
+        if (standing is null || cards.FirstOrDefault(c => HeldPartOf(c.Title) is not null) is not { } said)
+        {
+            return;
+        }
+        _lastHeld = standing;
+        _lastHeldAt = said.At;
     }
+
+    private const string HeldLead = "held back";
+
+    private static string? HeldPartOf(string title) =>
+        title.IndexOf(HeldLead, StringComparison.Ordinal) is var at and >= 0 ? title[at..] : null;
 
     // A brought-back flight is as old as its restoring, so the sweep does not take it away again at the next tick.
     private static DateTimeOffset AgeFrom(FlightRow f) =>

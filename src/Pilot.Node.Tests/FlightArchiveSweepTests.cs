@@ -476,4 +476,42 @@ public sealed class FlightArchiveSweepTests : IDisposable
 
         Summaries(state).Count(c => c.Title.Contains("held back")).ShouldBe(2);
     }
+
+    [Fact]
+    public async Task ARestartAfterASummaryThatLeftTheHeldPartOutDoesNotSayItAgainWithinTheDay()
+    {
+        using var journal = Journal();
+        var (state, time, sweep, _) = await HeldOnce(journal);
+        state.PutFlight(Flight("TIA2", FlightState.Landed, Now.AddDays(-8)));
+        time.Now = Now.AddHours(1);
+        (await sweep.SweepAsync(Ct)).ShouldBe(1);
+        Summaries(state).Count().ShouldBe(2);
+
+        time.Now = Now.AddHours(2);
+        await SweeperAt(state, time).SweepAsync(Ct);
+        Summaries(state).Count().ShouldBe(2);
+
+        time.Now = Now.AddHours(24).AddMinutes(1);
+        await SweeperAt(state, time).SweepAsync(Ct);
+        Summaries(state).Count().ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task ARestartAfterTheHoldClearedWithAFlightArchivedSaysANewHoldAtOnce()
+    {
+        using var journal = Journal();
+        var (state, time, sweep, plane) = await HeldOnce(journal);
+        Directory.Delete(plane, recursive: true);
+        time.Now = Now.AddHours(1);
+        (await sweep.SweepAsync(Ct)).ShouldBe(1);
+        Summaries(state).Count().ShouldBe(2);
+
+        var plane2 = Path.Combine(_root, "plane2");
+        Directory.CreateDirectory(plane2);
+        state.PutFlight(Flight("TIA3", FlightState.Landed, Now.AddDays(-8), plane2));
+        time.Now = Now.AddHours(2);
+        await SweeperAt(state, time).SweepAsync(Ct);
+
+        Summaries(state).Count(c => c.Title.Contains("held back")).ShouldBe(2);
+    }
 }
