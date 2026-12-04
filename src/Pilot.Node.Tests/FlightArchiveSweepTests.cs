@@ -391,4 +391,89 @@ public sealed class FlightArchiveSweepTests : IDisposable
         (await sweep.SweepAsync(Ct)).ShouldBe(1);
         state.Flights().ShouldBeEmpty();
     }
+
+    private async Task<(NodeState State, MovingTime Time, FlightArchiveSweep Sweep, string Plane)> HeldOnce(FileJournal journal)
+    {
+        var time = new MovingTime(Now);
+        var state = new NodeState(journal, time) { Archive = new FlightArchive(_root) };
+        var plane = Path.Combine(_root, "plane");
+        Directory.CreateDirectory(plane);
+        state.PutFlight(Flight("TIA1", FlightState.Landed, Now.AddDays(-8), plane));
+        var sweep = SweeperAt(state, time);
+        await sweep.SweepAsync(Ct);
+        Summaries(state).Single().Title.ShouldBe("archived 0, held back 1: 1 a plane folder on disk");
+        return (state, time, sweep, plane);
+    }
+
+    [Fact]
+    public async Task ALongHeldBackIsNotSaidAgainWithAnotherFlightArchivedLater()
+    {
+        using var journal = Journal();
+        var (state, _, sweep, _) = await HeldOnce(journal);
+        state.PutFlight(Flight("TIA2", FlightState.Landed, Now.AddDays(-8)));
+
+        (await sweep.SweepAsync(Ct)).ShouldBe(1);
+        Summaries(state).Select(c => c.Title).ShouldContain("archived 1");
+        Summaries(state).Count().ShouldBe(2);
+
+        await sweep.SweepAsync(Ct);
+        Summaries(state).Count().ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task TheSameHeldPartIsSaidAgainOnceADayHasPassed()
+    {
+        using var journal = Journal();
+        var (state, time, sweep, _) = await HeldOnce(journal);
+
+        time.Now = Now.AddHours(23);
+        await sweep.SweepAsync(Ct);
+        Summaries(state).Count().ShouldBe(1);
+
+        time.Now = Now.AddHours(24).AddMinutes(1);
+        await sweep.SweepAsync(Ct);
+        Summaries(state).Count().ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task ARestartDoesNotSayTheSameHeldPartAgainWithinTheDay()
+    {
+        using var journal = Journal();
+        var (state, time, _, _) = await HeldOnce(journal);
+
+        time.Now = Now.AddHours(2);
+        await SweeperAt(state, time).SweepAsync(Ct);
+        Summaries(state).Count().ShouldBe(1);
+
+        time.Now = Now.AddHours(25);
+        await SweeperAt(state, time).SweepAsync(Ct);
+        Summaries(state).Count().ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task AChangeInTheHeldFlightsIsSaidAtTheNextSweep()
+    {
+        using var journal = Journal();
+        var (state, _, sweep, plane) = await HeldOnce(journal);
+        state.PutFlight(Flight("TIA2", FlightState.Landed, Now.AddDays(-8), plane));
+
+        await sweep.SweepAsync(Ct);
+
+        Summaries(state).Select(c => c.Title).ShouldContain("archived 0, held back 2: 2 a plane folder on disk");
+    }
+
+    [Fact]
+    public async Task OnceNothingIsHeldALaterHoldIsSaidAtOnce()
+    {
+        using var journal = Journal();
+        var (state, _, sweep, plane) = await HeldOnce(journal);
+        Directory.Delete(plane, recursive: true);
+        (await sweep.SweepAsync(Ct)).ShouldBe(1);
+
+        state.PutFlight(Flight("TIA3", FlightState.Landed, Now.AddDays(-8), Path.Combine(_root, "plane2")));
+        Directory.CreateDirectory(Path.Combine(_root, "plane2"));
+        await sweep.SweepAsync(Ct);
+
+        Summaries(state).Count(c => c.Title.Contains("held back")).ShouldBe(2);
+    }
 }

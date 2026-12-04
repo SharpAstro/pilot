@@ -6,7 +6,9 @@ namespace Pilot.Node.Flights;
 /// Archives landed flights on its own (PIL1083): every <see cref="Interval"/> each flight landed longer ago than the
 /// <see cref="NodeSettings.ArchiveLandedAfterKey"/> setting is archived when <see cref="FlightArchiver.WhyNotAsync"/> says nothing holds it,
 /// a few at a time with the state's lock released between flights and a pause between batches, so a store with hundreds of landed flights
-/// never holds startup or the stream. A flight held back gets one Handled line naming why, repeated only when the reason changes. After a sweep
+/// never holds startup or the stream. A flight held back gets one Handled line naming why, repeated only when the reason changes. The summary
+/// line of a sweep says what it archived, and the held part ('held back N: ...') only when it is due (#1701): it differs from the held part last
+/// said, or a day has passed since it was said, so a long-lived hold-back is said once a day at most, not with every flight archived. After a sweep
 /// archived something the connection release runs, so a flight held on one is let go.
 /// </summary>
 public sealed class FlightArchiveSweep(NodeState state, FlightArchiver archiver, FlightCommander flights, TimeProvider time) : BackgroundService
@@ -38,7 +40,10 @@ public sealed class FlightArchiveSweep(NodeState state, FlightArchiver archiver,
     public TextWriter Error { get; set; } = TextWriter.Null;
 
     // What each held-back flight was last told, so a sweep repeats a line only when its reason changes.
-    private string? _lastSummary;
+    private string? _lastHeld;
+    private DateTimeOffset _lastHeldAt;
+    private bool _heldSeeded;
+    private static readonly TimeSpan HeldSaidAgainAfter = TimeSpan.FromDays(1);
     private readonly Dictionary<string, string> _told = new(StringComparer.OrdinalIgnoreCase);
 
     protected override async Task ExecuteAsync(CancellationToken stopping)
@@ -138,18 +143,52 @@ public sealed class FlightArchiveSweep(NodeState state, FlightArchiver archiver,
             await flights.ReleaseLandedConnectionsAsync(cancellationToken);
         }
         var held = heldBy.Values.Sum();
-        if (archived + held > 0)
+        SeedHeld();
+        string? heldPart = null;
+        var heldDue = false;
+        if (held > 0)
         {
             var groups = string.Join(", ", heldBy.OrderByDescending(g => g.Value).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Value} {g.Key}"));
-            var title = $"archived {archived}, held back {held}{(held > 0 ? ": " + groups : "")}";
-            // The same held flights every 10 minutes say nothing new: a summary that archived nothing and reads as the last one is not raised again.
-            if (archived > 0 || _lastSummary != title)
+            heldPart = $"held back {held}: {groups}";
+            var now = time.GetUtcNow();
+            heldDue = _lastHeld != heldPart || now - _lastHeldAt >= HeldSaidAgainAfter;
+            if (heldDue)
             {
-                state.RaiseCard(CardBin.Handled, SummaryKind, "archive", title);
+                _lastHeld = heldPart;
+                _lastHeldAt = now;
             }
-            _lastSummary = title;
+        }
+        else
+        {
+            // Nothing held any more: a later hold is said at once.
+            _lastHeld = null;
+        }
+        if (archived > 0 || heldDue)
+        {
+            var title = archived > 0 ? $"archived {archived}" : "archived 0";
+            if (heldDue)
+            {
+                title += ", " + heldPart;
+            }
+            state.RaiseCard(CardBin.Handled, SummaryKind, "archive", title);
         }
         return archived;
+    }
+
+    // At the first sweep, what was last said of the held part is read from the newest summary card that carries one, so a restart does not say it again within the day.
+    private void SeedHeld()
+    {
+        if (_heldSeeded)
+        {
+            return;
+        }
+        _heldSeeded = true;
+        var card = state.Cards().Where(c => c.Kind == SummaryKind && c.Title.Contains("held back", StringComparison.Ordinal)).OrderByDescending(c => c.At).FirstOrDefault();
+        if (card is not null)
+        {
+            _lastHeld = card.Title[card.Title.IndexOf("held back", StringComparison.Ordinal)..];
+            _lastHeldAt = card.At;
+        }
     }
 
     // A brought-back flight is as old as its restoring, so the sweep does not take it away again at the next tick.
