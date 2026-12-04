@@ -1,0 +1,170 @@
+using Pilot.Contracts;
+using Pilot.Node.Flights;
+using Pilot.Node.Tests.Sessions;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Node.Tests;
+
+/// <summary>
+/// #1701: a digest can say what its news items are, keyed by what they are about, so a digest that only repeats what was decided has none.
+/// Routine Handled kinds and the whole Autopilot part are never items.
+/// </summary>
+public sealed class DigestNewsTests
+{
+    private static readonly DateTimeOffset Start = new(2026, 12, 5, 9, 0, 0, TimeSpan.Zero);
+
+    private readonly ManualTime _time = new(Start);
+    private readonly NodeState _state;
+    private readonly Digest _digest;
+
+    public DigestNewsTests()
+    {
+        _state = new NodeState(new InMemoryJournal(), _time);
+        _digest = new Digest(_state, _time) { Autopilot = () => true };
+    }
+
+    private CardRow Raise() => _digest.Raise(_time.GetUtcNow());
+
+    private IReadOnlyList<string> News(CardRow card) => Digest.NewsItems(_state, card);
+
+    private FlightRow Flight(string code, FlightState state, DateTimeOffset? landedAt = null, FlightOnHold? hold = null)
+    {
+        var flight = new FlightRow
+        {
+            Code = code, Repo = "pilot", RepoPath = "/r/pilot", Issue = 1, Branch = $"flight/{code}", Worktree = $"/r/pilot/{code}", Base = "origin/main",
+            State = state, CreatedAt = Start.AddDays(-5), LandedAt = landedAt, OnHold = hold, Title = $"Work of {code}",
+        };
+        _state.PutFlight(flight);
+        return flight;
+    }
+
+    [Fact]
+    public void RoutineHandledKindsAndTheAutopilotPartAreNoItems()
+    {
+        foreach (var kind in Digest.RoutineHandledKinds)
+        {
+            _state.RaiseCard(CardBin.Handled, kind, Verbs.NodeTarget, $"A routine line of {kind}", "detail");
+        }
+        _state.RecordDecision("flight/PIL1", "investigation", "what?", ["action"], "action", "de1-investigate-pil1", Investigator.By, "sent a go-around");
+        _state.RecordDecision("flight/PIL3", DecisionKinds.GoAround, "go around?", ["go-around"], "go-around", "watchtower", DecisionByKinds.Watchtower, "stalled");
+        _digest.Ledger = new Pilot.Node.Sessions.SpendLedger();
+
+        var card = Raise();
+
+        card.Detail!.ShouldContain("  Did:");
+        card.Detail!.ShouldContain("Investigator spend");
+        card.Detail!.ShouldContain("A routine line of investigation");
+        News(card).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AHandledLineOutsideTheRoutineSetIsAnItemByTitleEvenPastTheCap()
+    {
+        _state.RaiseCard(CardBin.Handled, "merge-queued", "flight/PIL9", "PIL9's PR #9 was queued", "detail");
+        for (var i = 1; i <= 10; i++)
+        {
+            _time.Advance(TimeSpan.FromMinutes(1));
+            _state.RaiseCard(CardBin.Handled, "line", $"flight/PIL{i}", $"Line {i}", "detail");
+        }
+        _time.Advance(TimeSpan.FromMinutes(1));
+        _state.RaiseCard(CardBin.Handled, "line", "flight/PIL11", "Line 11", "detail");
+
+        var card = Raise();
+
+        card.Detail!.ShouldContain("- and 4 more (pilot cards --all)");
+        card.Detail!.ShouldNotContain("- Line 11");
+        var news = News(card);
+        news.ShouldContain("handled:PIL9's PR #9 was queued");
+        news.ShouldContain("handled:Line 11");
+        news.Count.ShouldBe(12);
+    }
+
+    [Fact]
+    public void ALandedFlightAParkedCardAHeldFlightAndAFailedLegAreItems()
+    {
+        Flight("PIL4", FlightState.Landed, landedAt: Start.AddHours(-1));
+        Flight("PIL5", FlightState.Held);
+        Flight("PIL6", FlightState.Flying);
+        _state.PutLeg(new LegRow { Flight = "PIL6", Name = "digest-items", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Failed, Report = "broke" });
+        var open = _state.RaiseCard(CardBin.ForYou, "ring", "flight/PIL6", "PIL6 needs a look", "detail");
+
+        var news = News(Raise());
+
+        news.ShouldContain("landed:PIL4");
+        news.ShouldContain("held:PIL5");
+        news.ShouldContain("failed:PIL6/digest-items");
+        news.ShouldContain($"card:{open.Id}");
+    }
+
+    [Fact]
+    public void AFlightOnHoldIsAnItemOfItsOwnKind()
+    {
+        Flight("PIL7", FlightState.Flying, hold: new FlightOnHold { By = "the owner", Reason = "wait for the release", Since = Start.AddHours(-2) });
+
+        News(Raise()).ShouldContain("hold:PIL7");
+    }
+
+    [Fact]
+    public void AnArchiveHeldLineIsAnItem()
+    {
+        _state.RaiseCard(CardBin.Handled, FlightArchiveSweep.HeldKind, "flight/PIL8", "PIL8 is kept: its branch holds commits past the merge", "detail");
+
+        News(Raise()).ShouldContain("handled:PIL8 is kept: its branch holds commits past the merge");
+    }
+
+    [Fact]
+    public void TheSameParkedOrStaleSubjectKeepsItsKeyThoughItsAgeChanged()
+    {
+        Flight("PIL5", FlightState.Held);
+        Flight("PIL10", FlightState.Flying, hold: new FlightOnHold { By = "the owner", Reason = "wait", Since = Start.AddDays(-3) });
+        var open = _state.RaiseCard(CardBin.ForYou, "ring", "flight/PIL5", "PIL5 needs a look", "detail");
+
+        var first = Raise();
+        _time.Advance(TimeSpan.FromHours(9));
+        var second = Raise();
+
+        first.Detail.ShouldNotBe(second.Detail);
+        var before = News(first);
+        before.ShouldContain($"card:{open.Id}");
+        before.ShouldContain("held:PIL5");
+        before.ShouldContain("hold:PIL10");
+        News(second).ShouldBe(before);
+    }
+
+    [Fact]
+    public void ANodeRanLineAskedByAnInvestigatorIsNoItemButOneAskedBySomeoneElseIs()
+    {
+        _state.RaiseCard(CardBin.Handled, CardKinds.NodeRan, "flight/PIL395", "The node did for de1-investigate-digest: went around PIL395", "detail", askedBy: "de1-investigate-digest");
+        _state.RaiseCard(CardBin.Handled, CardKinds.NodeRan, "flight/PIL7", "The node did for watchtower: re-reviewed PR #7", "detail", askedBy: "watchtower");
+
+        var news = News(Raise());
+
+        news.ShouldBe(["handled:The node did for watchtower: re-reviewed PR #7"]);
+    }
+
+    [Fact]
+    public void AFollowUpLineThatChangesOnlyInItsCountsKeepsItsKey()
+    {
+        _state.PutFollowUps(new FollowUpsRow { Repos = [new FollowUpRepoRow { Repo = "SharpAstro/pilot", Open = 3, NoFlight = [11, 12] }] });
+        var first = News(Raise());
+        _time.Advance(TimeSpan.FromHours(1));
+        _state.PutFollowUps(new FollowUpsRow { Repos = [new FollowUpRepoRow { Repo = "SharpAstro/pilot", Open = 2, NoFlight = [12] }] });
+
+        var second = News(Raise());
+
+        first.ShouldBe(["follow-up:SharpAstro/pilot"]);
+        second.ShouldBe(first);
+    }
+
+    [Fact]
+    public void AStaleLineIsKeyedBySubjectAndWordEvenWhenItsSummaryNamesAnotherWord()
+    {
+        Flight("PIL5", FlightState.Held);
+
+        var card = Raise();
+
+        // The Stale part exists for a flight open 5 days; its key names the subject and the word that follows it.
+        News(card).ShouldContain(k => k.StartsWith("stale:PIL5, ", StringComparison.Ordinal));
+    }
+}

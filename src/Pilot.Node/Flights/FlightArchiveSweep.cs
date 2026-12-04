@@ -6,7 +6,9 @@ namespace Pilot.Node.Flights;
 /// Archives landed flights on its own (PIL1083): every <see cref="Interval"/> each flight landed longer ago than the
 /// <see cref="NodeSettings.ArchiveLandedAfterKey"/> setting is archived when <see cref="FlightArchiver.WhyNotAsync"/> says nothing holds it,
 /// a few at a time with the state's lock released between flights and a pause between batches, so a store with hundreds of landed flights
-/// never holds startup or the stream. A flight held back gets one Handled line naming why, repeated only when the reason changes. After a sweep
+/// never holds startup or the stream. A flight held back gets one Handled line naming why, repeated only when the reason changes. The summary
+/// line of a sweep says what it archived, and the held part ('held back N: ...') only when it is due (#1701): it differs from the held part last
+/// said, or a day has passed since it was said, so a long-lived hold-back is said once a day at most, not with every flight archived. After a sweep
 /// archived something the connection release runs, so a flight held on one is let go.
 /// </summary>
 public sealed class FlightArchiveSweep(NodeState state, FlightArchiver archiver, FlightCommander flights, TimeProvider time) : BackgroundService
@@ -38,7 +40,10 @@ public sealed class FlightArchiveSweep(NodeState state, FlightArchiver archiver,
     public TextWriter Error { get; set; } = TextWriter.Null;
 
     // What each held-back flight was last told, so a sweep repeats a line only when its reason changes.
-    private string? _lastSummary;
+    private string? _lastHeld;
+    private DateTimeOffset _lastHeldAt;
+    private bool _heldSeeded;
+    private static readonly TimeSpan HeldSaidAgainAfter = TimeSpan.FromDays(1);
     private readonly Dictionary<string, string> _told = new(StringComparer.OrdinalIgnoreCase);
 
     protected override async Task ExecuteAsync(CancellationToken stopping)
@@ -138,19 +143,68 @@ public sealed class FlightArchiveSweep(NodeState state, FlightArchiver archiver,
             await flights.ReleaseLandedConnectionsAsync(cancellationToken);
         }
         var held = heldBy.Values.Sum();
-        if (archived + held > 0)
+        SeedHeld();
+        string? heldPart = null;
+        var heldDue = false;
+        if (held > 0)
         {
             var groups = string.Join(", ", heldBy.OrderByDescending(g => g.Value).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Value} {g.Key}"));
-            var title = $"archived {archived}, held back {held}{(held > 0 ? ": " + groups : "")}";
-            // The same held flights every 10 minutes say nothing new: a summary that archived nothing and reads as the last one is not raised again.
-            if (archived > 0 || _lastSummary != title)
+            heldPart = $"{HeldLead} {held}: {groups}";
+            var now = time.GetUtcNow();
+            heldDue = _lastHeld != heldPart || now - _lastHeldAt >= HeldSaidAgainAfter;
+            if (heldDue)
             {
-                state.RaiseCard(CardBin.Handled, SummaryKind, "archive", title);
+                _lastHeld = heldPart;
+                _lastHeldAt = now;
             }
-            _lastSummary = title;
+        }
+        else
+        {
+            // Nothing held any more: a later hold is said at once.
+            _lastHeld = null;
+        }
+        if (archived > 0 || heldDue)
+        {
+            var title = $"archived {archived}";
+            if (heldDue)
+            {
+                title += ", " + heldPart;
+            }
+            // A held part not due rides in the detail, so a restart can tell a hold it did not repeat from nothing held.
+            state.RaiseCard(CardBin.Handled, SummaryKind, "archive", title, detail: !heldDue ? heldPart : null);
         }
         return archived;
     }
+
+    // At the first sweep, what was last said of the held part is read from the store, so a restart does not say it again within the day. The newest
+    // summary card says whether a hold stood when it was raised: in its title when it was said, in its detail when it was not due and so kept
+    // out of the title; a newest card with neither means nothing was held, so a hold after it is said at once. When it was said is the At of
+    // the newest summary card whose title carries the held part.
+    private void SeedHeld()
+    {
+        if (_heldSeeded)
+        {
+            return;
+        }
+        _heldSeeded = true;
+        var cards = state.Cards().Where(c => c.Kind == SummaryKind).OrderByDescending(c => c.At).ToList();
+        if (cards.FirstOrDefault() is not { } newest)
+        {
+            return;
+        }
+        var standing = HeldPartOf(newest.Title) ?? (newest.Detail is { } detail && detail.StartsWith(HeldLead, StringComparison.Ordinal) ? detail : null);
+        if (standing is null || cards.FirstOrDefault(c => HeldPartOf(c.Title) is not null) is not { } said)
+        {
+            return;
+        }
+        _lastHeld = standing;
+        _lastHeldAt = said.At;
+    }
+
+    private const string HeldLead = "held back";
+
+    private static string? HeldPartOf(string title) =>
+        title.IndexOf(HeldLead, StringComparison.Ordinal) is var at and >= 0 ? title[at..] : null;
 
     // A brought-back flight is as old as its restoring, so the sweep does not take it away again at the next tick.
     private static DateTimeOffset AgeFrom(FlightRow f) =>

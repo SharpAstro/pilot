@@ -84,6 +84,128 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         return card;
     }
 
+    /// <summary>
+    /// The Handled kinds a digest never counts as news (#1701). Each is a line the node writes about its own routine, so a digest whose only
+    /// Handled lines are these has nothing new: the investigator's own lines (an outcome it already decided, its start, a join, a gate, an
+    /// allowance), a peer going away and coming back, an idle-maintenance run and an archive-sweep summary. <see cref="FlightArchiveSweep.HeldKind"/>
+    /// is not here: it is said once per flight and reason, so it is news.
+    /// </summary>
+    public static IReadOnlySet<string> RoutineHandledKinds { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Investigator.HandledKind, Investigator.StartKind, Investigator.JoinKind, Investigator.GateKind, Investigator.AllowanceKind,
+        PeerAway.Kind, PeerAway.Returned, IdleMaintenance.Kind, FlightArchiveSweep.SummaryKind,
+    };
+
+    // The words StaleSection.Line writes after the subject; keep in step with it.
+    private static readonly string[] StaleWords = ["held on an unreachable node", "rechecking", "stale", "ringing", "holding", "open"];
+
+    /// <summary>
+    /// The keys of what a digest card lists as news (#1701), each by what it is about and never by a part that moves by itself (an age, a count):
+    /// <c>handled:title</c>, <c>landed:CODE</c>, <c>hold:CODE</c>, <c>held:CODE</c>, <c>failed:flight/leg</c>, <c>card:id</c>, <c>follow-up:line</c>
+    /// and <c>stale:subject, word</c>. Handled items come from the store (the window <see cref="Compose"/> used), so the MaxLines cap never
+    /// hides one; the rest are read from the detail. The Autopilot part is never read.
+    /// </summary>
+    public static IReadOnlyList<string> NewsItems(NodeState state, CardRow digest)
+    {
+        var cards = state.Cards();
+        var before = cards.Where(c => c.Kind == Kind && c.Id != digest.Id && c.At < digest.At).Select(c => (DateTimeOffset?)c.At).DefaultIfEmpty().Max();
+        var since = before ?? digest.At - TimeSpan.FromHours(12);
+        var keys = new List<string>();
+        // An investigator's own goal-verb run is raised as a NodeRan card asked by it: the Handled twin of its Did line, a decision already made.
+        foreach (var card in cards.Where(c => c.Bin == CardBin.Handled && c.At > since && c.At <= digest.At && !RoutineHandledKinds.Contains(c.Kind)
+            && !(c.Kind == CardKinds.NodeRan && Sessions.SessionRoles.IsInvestigatorName(c.AskedBy))).OrderBy(c => c.At))
+        {
+            AddOnce(keys, $"handled:{card.Title}");
+        }
+        foreach (var key in ReadDetail(digest.Detail ?? ""))
+        {
+            AddOnce(keys, key);
+        }
+        return keys;
+    }
+
+    private static void AddOnce(List<string> keys, string key)
+    {
+        if (!keys.Contains(key, StringComparer.Ordinal))
+        {
+            keys.Add(key);
+        }
+    }
+
+    // Reads the stale, Landed and Parked lines Compose writes; keep the two in step (as Investigator.KeyOfStartTitle is with Begin). A line at
+    // column 0 opens a section; the Handled and Autopilot parts are never read, and the Autopilot part's own lines are indented.
+    private static IEnumerable<string> ReadDetail(string detail)
+    {
+        var section = "";
+        foreach (var raw in detail.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            if (!line.StartsWith("- ", StringComparison.Ordinal))
+            {
+                if (line.Length > 0 && !char.IsWhiteSpace(line[0]))
+                {
+                    section = line.StartsWith($"{StaleSection.Heading}:", StringComparison.Ordinal) ? "stale"
+                        : line.StartsWith("Landed:", StringComparison.Ordinal) ? "landed"
+                        : line.StartsWith("Parked:", StringComparison.Ordinal) ? "parked" : "other";
+                }
+                continue;
+            }
+            var body = line[2..];
+            if (section == "stale")
+            {
+                // The subject is the text up to the first ", "; the word follows it (a quoted summary later in the line cannot take its place).
+                var comma = body.IndexOf(", ", StringComparison.Ordinal);
+                if (comma > 0)
+                {
+                    var rest = body[(comma + 2)..];
+                    var word = StaleWords.FirstOrDefault(w => rest.StartsWith($"{w} ", StringComparison.Ordinal));
+                    if (word is not null)
+                    {
+                        yield return $"stale:{body[..comma]}, {word}";
+                    }
+                }
+            }
+            else if (section == "landed")
+            {
+                var colon = body.IndexOf(':', StringComparison.Ordinal);
+                if (colon > 0)
+                {
+                    yield return $"landed:{body[..colon]}";
+                }
+            }
+            else if (section == "parked" && ParkedKey(body) is { } key)
+            {
+                yield return key;
+            }
+        }
+    }
+
+    private static string? ParkedKey(string body)
+    {
+        var space = body.IndexOf(' ', StringComparison.Ordinal);
+        if (space <= 0)
+        {
+            return null;
+        }
+        var first = body[..space];
+        var rest = body[(space + 1)..];
+        if (first == "follow-ups")
+        {
+            // Keyed by the repo only: a count (N open) or the without-a-flight list shrinking is no news.
+            var colon = rest.IndexOf(':', StringComparison.Ordinal);
+            return colon > 0 ? $"follow-up:{rest[..colon].Trim()}" : null;
+        }
+        if (first.Contains('/', StringComparison.Ordinal) && rest.StartsWith("failed:", StringComparison.Ordinal))
+        {
+            return $"failed:{first}";
+        }
+        if (rest.StartsWith("open: ", StringComparison.Ordinal))
+        {
+            return $"card:{first}";
+        }
+        return rest.StartsWith("held, waiting for", StringComparison.Ordinal) ? $"held:{first}" : $"hold:{first}";
+    }
+
     /// <summary>The digest's title and lines for (<paramref name="since"/>, <paramref name="now"/>].</summary>
     public (string Title, string Detail) Compose(DateTimeOffset since, DateTimeOffset now)
     {
