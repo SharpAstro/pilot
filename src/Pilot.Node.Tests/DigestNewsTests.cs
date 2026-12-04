@@ -52,9 +52,9 @@ public sealed class DigestNewsTests
 
         var card = Raise();
 
-        card.Detail.ShouldContain("  Did:");
-        card.Detail.ShouldContain("Investigator spend");
-        card.Detail.ShouldContain("A routine line of investigation");
+        card.Detail!.ShouldContain("  Did:");
+        card.Detail!.ShouldContain("Investigator spend");
+        card.Detail!.ShouldContain("A routine line of investigation");
         News(card).ShouldBeEmpty();
     }
 
@@ -72,8 +72,8 @@ public sealed class DigestNewsTests
 
         var card = Raise();
 
-        card.Detail.ShouldContain("- and 4 more (pilot cards --all)");
-        card.Detail.ShouldNotContain("- Line 11");
+        card.Detail!.ShouldContain("- and 4 more (pilot cards --all)");
+        card.Detail!.ShouldNotContain("- Line 11");
         var news = News(card);
         news.ShouldContain("handled:PIL9's PR #9 was queued");
         news.ShouldContain("handled:Line 11");

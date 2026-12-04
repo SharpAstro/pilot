@@ -115,7 +115,7 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         {
             AddOnce(keys, $"handled:{card.Title}");
         }
-        foreach (var key in ReadDetail(digest.Detail))
+        foreach (var key in ReadDetail(digest.Detail ?? ""))
         {
             AddOnce(keys, key);
         }
