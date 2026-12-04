@@ -49,7 +49,7 @@ public sealed class InvestigatorDigestNewsTests
     private FlightRow Flight(string code, FlightState state, DateTimeOffset? landedAt = null) => new()
     {
         Code = code, Repo = "pilot", RepoPath = "C:/r/pilot", Issue = 1, Branch = $"flight/{code}", Worktree = $"C:/r/pilot/{code}", Base = "origin/main",
-        State = state, CreatedAt = Start.AddDays(-5), LandedAt = landedAt, Title = $"Work of {code}",
+        State = state, CreatedAt = Start.AddHours(-1), LandedAt = landedAt, Title = $"Work of {code}",
     };
 
     private CardRow Parked(string flight, string title = "needs a look")
