@@ -165,7 +165,7 @@ public sealed class FlightArchiveSweep(NodeState state, FlightArchiver archiver,
         }
         if (archived > 0 || heldDue)
         {
-            var title = archived > 0 ? $"archived {archived}" : "archived 0";
+            var title = $"archived {archived}";
             if (heldDue)
             {
                 title += ", " + heldPart;
@@ -175,7 +175,8 @@ public sealed class FlightArchiveSweep(NodeState state, FlightArchiver archiver,
         return archived;
     }
 
-    // At the first sweep, what was last said of the held part is read from the newest summary card that carries one, so a restart does not say it again within the day.
+    // At the first sweep, what was last said of the held part is read from the newest summary card, so a restart does not say it again within the day;
+    // a newest card with no held part means nothing was held when it was said, so a hold after it is said at once.
     private void SeedHeld()
     {
         if (_heldSeeded)
@@ -183,8 +184,8 @@ public sealed class FlightArchiveSweep(NodeState state, FlightArchiver archiver,
             return;
         }
         _heldSeeded = true;
-        var card = state.Cards().Where(c => c.Kind == SummaryKind && c.Title.Contains("held back", StringComparison.Ordinal)).OrderByDescending(c => c.At).FirstOrDefault();
-        if (card is not null)
+        var card = state.Cards().Where(c => c.Kind == SummaryKind).OrderByDescending(c => c.At).FirstOrDefault();
+        if (card is not null && card.Title.Contains("held back", StringComparison.Ordinal))
         {
             _lastHeld = card.Title[card.Title.IndexOf("held back", StringComparison.Ordinal)..];
             _lastHeldAt = card.At;

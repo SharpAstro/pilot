@@ -131,4 +131,40 @@ public sealed class DigestNewsTests
         before.ShouldContain("hold:PIL10");
         News(second).ShouldBe(before);
     }
+
+    [Fact]
+    public void ANodeRanLineAskedByAnInvestigatorIsNoItemButOneAskedBySomeoneElseIs()
+    {
+        _state.RaiseCard(CardBin.Handled, CardKinds.NodeRan, "flight/PIL395", "The node did for de1-investigate-digest: went around PIL395", "detail", askedBy: "de1-investigate-digest");
+        _state.RaiseCard(CardBin.Handled, CardKinds.NodeRan, "flight/PIL7", "The node did for watchtower: re-reviewed PR #7", "detail", askedBy: "watchtower");
+
+        var news = News(Raise());
+
+        news.ShouldBe(["handled:The node did for watchtower: re-reviewed PR #7"]);
+    }
+
+    [Fact]
+    public void AFollowUpLineThatChangesOnlyInItsCountsKeepsItsKey()
+    {
+        _state.PutFollowUps(new FollowUpsRow { Repos = [new FollowUpRepoRow { Repo = "SharpAstro/pilot", Open = 3, NoFlight = [11, 12] }] });
+        var first = News(Raise());
+        _time.Advance(TimeSpan.FromHours(1));
+        _state.PutFollowUps(new FollowUpsRow { Repos = [new FollowUpRepoRow { Repo = "SharpAstro/pilot", Open = 2, NoFlight = [12] }] });
+
+        var second = News(Raise());
+
+        first.ShouldBe(["follow-up:SharpAstro/pilot"]);
+        second.ShouldBe(first);
+    }
+
+    [Fact]
+    public void AStaleLineIsKeyedBySubjectAndWordEvenWhenItsSummaryNamesAnotherWord()
+    {
+        Flight("PIL5", FlightState.Held);
+
+        var card = Raise();
+
+        // The Stale part exists for a flight open 5 days; its key names the subject and the word that follows it.
+        News(card).ShouldContain(k => k.StartsWith("stale:PIL5, ", StringComparison.Ordinal));
+    }
 }

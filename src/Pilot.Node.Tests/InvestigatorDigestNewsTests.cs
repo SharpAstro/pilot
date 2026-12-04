@@ -123,6 +123,23 @@ public sealed class InvestigatorDigestNewsTests
         _log.Count.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task TheNodeRanLineOfTheDecidedRunsOwnActionStartsNoInvestigator()
+    {
+        await DecidedDigest();
+        Tick();
+        RoutineLines();
+        _state.RaiseCard(CardBin.Handled, CardKinds.NodeRan, "flight/PIL395", $"The node did for {Who}: went around PIL395", "detail", askedBy: Who);
+        Tick();
+        _digest.Raise(_time.GetUtcNow());
+
+        _investigator.Look();
+        await _investigator.SettledAsync();
+
+        _workers.Started.Count.ShouldBe(1);
+        _investigator.Runs.ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData("handled")]
     [InlineData("parked")]

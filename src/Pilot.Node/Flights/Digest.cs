@@ -111,7 +111,9 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         var before = cards.Where(c => c.Kind == Kind && c.Id != digest.Id && c.At < digest.At).Select(c => (DateTimeOffset?)c.At).DefaultIfEmpty().Max();
         var since = before ?? digest.At - TimeSpan.FromHours(12);
         var keys = new List<string>();
-        foreach (var card in cards.Where(c => c.Bin == CardBin.Handled && c.At > since && c.At <= digest.At && !RoutineHandledKinds.Contains(c.Kind)).OrderBy(c => c.At))
+        // An investigator's own goal-verb run is raised as a NodeRan card asked by it: the Handled twin of its Did line, a decision already made.
+        foreach (var card in cards.Where(c => c.Bin == CardBin.Handled && c.At > since && c.At <= digest.At && !RoutineHandledKinds.Contains(c.Kind)
+            && !(c.Kind == CardKinds.NodeRan && Sessions.SessionRoles.IsInvestigatorName(c.AskedBy))).OrderBy(c => c.At))
         {
             AddOnce(keys, $"handled:{card.Title}");
         }
@@ -151,13 +153,15 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
             var body = line[2..];
             if (section == "stale")
             {
-                foreach (var word in StaleWords)
+                // The subject is the text up to the first ", "; the word follows it (a quoted summary later in the line cannot take its place).
+                var comma = body.IndexOf(", ", StringComparison.Ordinal);
+                if (comma > 0)
                 {
-                    var at = body.IndexOf($", {word} ", StringComparison.Ordinal);
-                    if (at > 0)
+                    var rest = body[(comma + 2)..];
+                    var word = StaleWords.FirstOrDefault(w => rest.StartsWith($"{w} ", StringComparison.Ordinal));
+                    if (word is not null)
                     {
-                        yield return $"stale:{body[..at]}, {word}";
-                        break;
+                        yield return $"stale:{body[..comma]}, {word}";
                     }
                 }
             }
@@ -187,7 +191,9 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         var rest = body[(space + 1)..];
         if (first == "follow-ups")
         {
-            return $"follow-up:{body}";
+            // Keyed by the repo only: a count (N open) or the without-a-flight list shrinking is no news.
+            var colon = rest.IndexOf(':', StringComparison.Ordinal);
+            return colon > 0 ? $"follow-up:{rest[..colon].Trim()}" : null;
         }
         if (first.Contains('/', StringComparison.Ordinal) && rest.StartsWith("failed:", StringComparison.Ordinal))
         {
