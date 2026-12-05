@@ -249,11 +249,14 @@ public sealed class Designers(NodeState state, DesignStore store, IWorkerLaunche
         var detail = store.Detail(row.Id);
         var prototype = detail.CurrentFolder is { } current && File.Exists(Path.Combine(current, DesignStore.PrototypeFile))
             ? DesignFiles.AssembledJson(Path.Combine(current, DesignStore.PrototypeFile), out _) ?? File.ReadAllText(Path.Combine(current, DesignStore.PrototypeFile))
-            : DesignFiles.Join(DesignStore.StarterPrototype, [DesignStore.StarterScreen]);
+            : DesignFiles.Join(DesignStore.StarterPrototype, [DesignStore.StarterScreenJson]);
+        var screenFiles = detail.CurrentFolder is { } shown && File.Exists(Path.Combine(shown, DesignStore.PrototypeFile))
+            ? Briefs.ScreenFilesText(shown)
+            : Briefs.StarterFilesText();
         var notes = detail.CurrentFolder is { } folder && File.Exists(Path.Combine(folder, DesignStore.DocumentFile))
             ? File.ReadAllText(Path.Combine(folder, DesignStore.DocumentFile))
             : null;
-        var brief = Briefs.Designer(detail, prototype, notes, Run);
+        var brief = Briefs.Designer(detail, prototype, notes, Run, screenFiles);
         if (row.DesignerTyped.Length > 0)
         {
             brief += "\n" + string.Join("\n\n", row.DesignerTyped) + "\n";

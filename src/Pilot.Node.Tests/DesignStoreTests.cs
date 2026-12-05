@@ -121,7 +121,7 @@ public sealed class DesignStoreTests : IDisposable
         screens.GetArrayLength().ShouldBe(1);
         root.GetProperty("entry").GetString().ShouldBe(screens[0].GetProperty("id").GetString());
         screens[0].GetProperty("root").GetProperty("kind").GetString().ShouldBe("text");
-        File.Exists(Path.Combine(draft, "screens", "home.json")).ShouldBeTrue();
+        File.Exists(Path.Combine(draft, "screens", "home.html")).ShouldBeTrue();
         Directory.Exists(Path.Combine(_data, "designs", "DSN-1", "versions")).ShouldBeFalse("a draft writes nothing under versions/");
     }
 

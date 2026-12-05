@@ -120,6 +120,25 @@ public sealed class DesignPublishTests : IAsyncLifetime
         File.ReadAllText(Path.Combine(screens, "style.css")).ShouldContain("#ff0000");
     }
 
+    [Fact]
+    public async Task ADesignMadeByDesignNewChecksRendersAndPublishesWithNoJsonScreen()
+    {
+        (await Pilot("design", "new", "--", "Starter design")).Exit.ShouldBe(0);
+        (await Pilot("design", "draft", "DSN-1")).Exit.ShouldBe(0);
+        var screens = Path.Combine(DesignFolder(), "draft", "screens");
+        Directory.EnumerateFiles(screens).Select(Path.GetFileName).Order().ShouldBe(["home.html", "style.css"]);
+        File.WriteAllText(Draft("DESIGN.md"), HtmlDocument);
+
+        var (checkExit, checkSaid) = await Pilot("design", "check", "DSN-1");
+        checkExit.ShouldBe(0, checkSaid);
+        (await Pilot("design", "render", "DSN-1")).Exit.ShouldBe(0);
+        var (exit, said) = await Pilot("design", "publish", "DSN-1", "--why", "starter");
+        exit.ShouldBe(0, said);
+
+        var version = Path.Combine(DesignFolder(), "versions", "v1", "screens");
+        Directory.EnumerateFiles(version).Select(Path.GetFileName).Order().ShouldBe(["home.html", "style.css"]);
+    }
+
     private async Task<string> PublishedV1()
     {
         await DraftOf("sample.prototype.json");
