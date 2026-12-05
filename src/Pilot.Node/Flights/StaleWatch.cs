@@ -160,7 +160,8 @@ public sealed class StaleWatch(NodeState state, TimeProvider time) : BackgroundS
     }
 
     // A stopped-uncommitted card whose flying leg has a live job is the job's edit in progress: not rung again, and not recorded as
-    // acted, so a later tick rings it once the job has ended and the card is still open (#1533).
+    // acted, so a later tick rings it once the job has ended and the card is still open (#1533). Stays on HasLiveJob, not the pending
+    // tell of #1705: this ring-again comes after a card's stale bound, long past the seconds a pending tell lasts.
     private bool StopCardOfLiveLeg(CardRow card, string? flight) =>
         card.Kind == StopGate.Kind && flight is not null
         && state.Legs(flight).FirstOrDefault(l => l.State == LegState.Flying) is { } leg
