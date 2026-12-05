@@ -98,6 +98,37 @@ public sealed class DesignHtmlScreensTests : IDisposable
     }
 
     [Fact]
+    public void ASetWidthOnFormControlsChecksCleanAndRendersUnderContentBoxSizing()
+    {
+        // DIR.Lib 11.125 (DIR.Lib#378) sizes a set width as a content box for text inputs and ranges, and as a border box for
+        // buttons, selects and progress bars; a design that sets a width and a padding on each must stay a clean, drawable screen.
+        Mixed();
+        Write("screens/home.html", """
+            <!doctype html>
+            <html>
+            <head><title>Home</title><link rel="stylesheet" href="style.css"></head>
+            <body>
+            <input type="text" class="w">
+            <input type="range" class="w">
+            <select class="w"><option>One</option><option>Two</option></select>
+            <progress class="w" value="3" max="10"></progress>
+            <button class="w" data-action="goto:other">Go</button>
+            </body>
+            </html>
+            """);
+        Write("screens/style.css", "body { background: #101010; padding: 16px; }\n.w { width: 200px; padding: 8px; }\n");
+
+        var problems = DesignChecker.Problems(Prototype, requireDocument: true);
+        problems.ShouldBeEmpty(string.Join("\n", problems));
+        var document = DesignChecker.Load(Prototype, out var loadProblems);
+        document.ShouldNotBeNull(string.Join("; ", loadProblems));
+
+        var renders = Path.Combine(_folder, "renders");
+        DesignChecker.Render(document, renders, "html");
+        File.Exists(Path.Combine(renders, "home.png")).ShouldBeTrue();
+    }
+
+    [Fact]
     public void AMixedDesignKeepsTheDocumentsFrameOrder()
     {
         Mixed();
