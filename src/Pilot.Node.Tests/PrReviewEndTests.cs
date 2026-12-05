@@ -47,6 +47,8 @@ public sealed class PrReviewEndTests : PrReviewTestsBase
     {
         await LeftoverRow();
         var reviewer = Widget().ReviewerJob;
+        var worktree = Widget().Worktree;
+        Directory.Exists(worktree).ShouldBeTrue();
         PrIs("MERGED");
 
         await _reviews.SweepAsync(Ct);
@@ -54,11 +56,9 @@ public sealed class PrReviewEndTests : PrReviewTestsBase
         Widget().State.ShouldBe(PrReviewState.Closed);
         Widget().ClosedAt.ShouldNotBeNull();
         Reads().ShouldBeGreaterThan(0);
-        if (reviewer is not null)
-        {
-            _workers.Stopped.ShouldContain(reviewer);
-        }
-        _git.Worktrees.ShouldNotContain(w => w.Contains("widget", StringComparison.OrdinalIgnoreCase) && w.Contains("pr-", StringComparison.OrdinalIgnoreCase));
+        reviewer.ShouldNotBeNull();
+        _workers.Stopped.ShouldContain(reviewer);
+        Directory.Exists(worktree).ShouldBeFalse();
     }
 
     [Fact]
