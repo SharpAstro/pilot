@@ -1783,19 +1783,19 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>When set, CommentIssueAsync throws it (an exception the caller does not expect, as a GitHub client that broke).</summary>
     public Exception? CommentThrows { get; set; }
 
-    public Task CommentIssueAsync(string repoPath, int number, string body, CancellationToken cancellationToken)
+    public async Task CommentIssueAsync(string repoPath, int number, string body, CancellationToken cancellationToken)
     {
+        await Called(nameof(CommentIssueAsync));
         if (CommentThrows is { } broke)
         {
-            return Task.FromException(broke);
+            throw broke;
         }
         if (CommentFails is { } why)
         {
-            return Task.FromException(new FlightException(why));
+            throw new FlightException(why);
         }
         IssueComments.Enqueue((number, body));
         PrConversation.Enqueue((number, new PrComment(Login ?? "", body, DateTimeOffset.UtcNow)));
-        return Task.CompletedTask;
     }
 
     /// <summary>The conversation comments of PRs, by number, as PrCommentsAsync lists them; a comment made through CommentIssueAsync lands here too.</summary>
@@ -1889,7 +1889,46 @@ internal sealed partial class FakeGitHub : IGitHub
         var id = 9000 + Interlocked.Increment(ref _posted);
         using var doc = System.Text.Json.JsonDocument.Parse(text);
         var state = doc.RootElement.GetProperty("event").GetString() switch { "APPROVE" => "APPROVED", "REQUEST_CHANGES" => "CHANGES_REQUESTED", _ => "COMMENTED" };
-        return Task.FromResult(new PostedReview(id, state, $"https://github.com/{repo}/pull/{number}#pullrequestreview-{id}"));
+        var url = $"https://github.com/{repo}/pull/{number}#pullrequestreview-{id}";
+        var commit = doc.RootElement.TryGetProperty("commit_id", out var head) ? head.GetString() ?? "" : "";
+        ReviewsOnPrs.Enqueue((repo, number, new ReviewOnPr(id, state, commit, DateTimeOffset.UtcNow, Login ?? "", url)));
+        AfterPost?.Invoke();
+        if (PostThenFails is { } cut)
+        {
+            // GitHub has the review; what the node was waiting on is cut off (its stop, a dropped connection).
+            return Task.FromException<PostedReview>(cut);
+        }
+        return Task.FromResult(new PostedReview(id, state, url));
+    }
+
+    /// <summary>Run once a post is recorded on the PR, before it answers: a node stopping while the call is out.</summary>
+    public Action? AfterPost { get; set; }
+
+    /// <summary>When set, a post is recorded on the PR and then fails with it: a review that reached GitHub and whose answer never came back.</summary>
+    public Exception? PostThenFails { get; set; }
+
+    /// <summary>Every review on a PR (repo, number, review): each post, and any a test adds for another author or head.</summary>
+    public ConcurrentQueue<(string Repo, int Number, ReviewOnPr Review)> ReviewsOnPrs { get; } = [];
+
+    /// <summary>When true, ReviewsOfAsync answers null: this GitHub cannot say what is on a PR.</summary>
+    public bool ReviewsCannotSay { get; set; }
+
+    /// <summary>When set, ReviewsOfAsync fails with it (a RateLimitedException, or a FlightException as gh failing).</summary>
+    public FlightException? ReviewsFail { get; set; }
+
+    /// <summary>How many times the reviews of a PR were listed.</summary>
+    public int ReviewsListed => _reviewsListed;
+
+    private int _reviewsListed;
+
+    public Task<IReadOnlyList<ReviewOnPr>?> ReviewsOfAsync(string repo, int number, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _reviewsListed);
+        if (ReviewsFail is { } fails)
+        {
+            return Task.FromException<IReadOnlyList<ReviewOnPr>?>(fails);
+        }
+        return Task.FromResult<IReadOnlyList<ReviewOnPr>?>(ReviewsCannotSay ? null : [.. ReviewsOnPrs.Where(r => r.Repo == repo && r.Number == number).Select(r => r.Review)]);
     }
 }
 

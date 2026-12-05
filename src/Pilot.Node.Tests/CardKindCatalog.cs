@@ -223,7 +223,7 @@ internal static class CardKindCatalog
         new("moved-away", "Handled", [Move], "FlightMoveTests.AHandMoveOutsideMaintenanceMovesTheFlightAsWell"),
 
         // PRs of the person's own, reviewed and rechecked.
-        new("pr-review-ready", "ForYou", [PrReviewsVerdicts], "PrReviewTests.OnlyTheReviewersVerdictRaisesTheCardAndTheWorktreeGoesWhenTheCardCloses"),
+        new("pr-review-ready", "ForYou", [PrReviewsVerdicts, PrReviewsSweep], "PrReviewTests.OnlyTheReviewersVerdictRaisesTheCardAndTheWorktreeGoesWhenTheCardCloses"),
         new("pr-review-waiting", "Handled|ForYou", [Reviews, PrReviewsSweep], "AdmissionReviewTests.APrReviewAtTheOpusCapAnswersQueuedLeavesOneHandledCardAndStartsOnTheSweepAndSaysItOnce"),
         new("pr-fix-pushed-unreviewed", "ForYou", [PrReviewsFixerRounds, PrReviewsFixerHold], "PrRecheckTests.TheFixersPushWhoseReviewCouldNotStartStaysAnOpenCardAfterTheSweep", NodePressed: true),
         new("pr-fixer-work-held", "ForYou", [PrReviewsFixerHold, PrReviewsFixerQueued], "FixerHoldTests.FilesLeftUncommittedInTheFixWorktreeHoldThePrWithOneCard"),
@@ -232,7 +232,7 @@ internal static class CardKindCatalog
         new("pr-review-left", "Handled", [PrReviewsSweep], "RemovalQueueTests.AReviewWhoseWorktreeIsHeldClosesAtOnceWithOneHandledLineAndAQueueEntry"),
         new("pr-review-restarted", "Handled", [PrReviewsSweep], "PrReviewTests.AReviewingRowWhoseSessionIsGoneAfterARestartIsStartedAfreshAtTheFirstSweepOnce"),
         new("pr-review-lost", "ForYou", [PrReviewsSweep], "PrReviewTests.AReviewLostInARestartThatCannotStartAgainTakesItsStatusAndLabelBackAndRaisesACardWithReviewAgain"),
-        new("pr-review-posted", "Handled", [PrReviewsVerdicts], "PrReviewTests.PostsItselfOnAnOpenPr"),
+        new("pr-review-posted", "Handled", [PrReviewsVerdicts, PrReviewsSweep], "PrReviewTests.PostsItselfOnAnOpenPr"),
         new("pr-review-queued", "Handled", [PrReviewsQueue, PrReviewsLand], "PrReviewTests.ACleanCommentOnOnesOwnPrQueuesItAtTheReviewedHeadOnceAndSaysSo"),
         new("pr-review-merge", "ForYou", [PrReviewsQueue], "PrReviewTests.ABaseWithoutAMergeQueueIsMergedDirectlyByTheNodeOnce"),
         new("pr-review-queue-refused", "ForYou", [PrReviewsQueue, PrReviewsLand], SourcePinned),

@@ -575,8 +575,8 @@ public sealed class PrRecheck : IHostedService
         if (review.State != PrReviewState.Reviewing && review.Verdict is "approve" or "comment" && review.QueuedAt is null)
         {
             // The queue watch decides once; a recheck is a new ask, so what it noted before is cleared and it decides again.
-            var fresh = review with { QueueNote = null };
-            state.PutPrReview(fresh);
+            var fresh = state.UpdatePrReview(review, row => row with { QueueNote = null }) ?? review with { QueueNote = null };
+            // Outside the sweep's lock on purpose: a direct merge ends the review here, and a sweep ending it at the same moment is harmless (EndAsync is idempotent).
             var held = await reviews.QueueWhenGreenAsync(fresh, cancellationToken);
             if (held is not null)
             {

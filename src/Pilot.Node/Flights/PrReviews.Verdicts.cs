@@ -102,7 +102,7 @@ public sealed partial class PrReviews
         if (retryAt is { } waitUntil)
         {
             // A rate limit on the PR read passes by itself: no card, the sweep posts it once the limit resets.
-            state.PutPrReview((Of(pr) ?? reviewed) with { PostRetryAt = waitUntil });
+            state.UpdatePrReview(reviewed, row => row with { PostRetryAt = waitUntil });
         }
         else if (!posted)
         {
@@ -114,7 +114,7 @@ public sealed partial class PrReviews
                 (notPosted is { } why ? $"Not posted by the node: {why}\n" : "") + detail.ToString(),
                 sentUnanswered ? [] : [new CardChoice { Label = PostLabel, Verb = Verbs.PostReview, Target = subject }],
                 link: review.Url);
-            state.PutPrReview((Of(pr) ?? reviewed) with { Card = card.Id });
+            state.UpdatePrReview(reviewed, row => row with { Card = card.Id });
         }
 
         // A reviewer that gave its verdict is done with, after a grace to end its turn, as a flight's is. A review the node posted
@@ -242,13 +242,12 @@ public sealed partial class PrReviews
             var pr = PrRef.Parse($"{review.Repo}#{review.Number}")!;
             var subject = Verbs.PrTarget(pr.Repo, pr.Number);
             var (posted, notPosted, retryAt) = await PostIfOpenAsync(pr, subject, cancellationToken);
-            var current = Of(pr) ?? review;
             if (retryAt is { } again)
             {
-                state.PutPrReview(current with { PostRetryAt = again });
+                state.UpdatePrReview(review, row => row with { PostRetryAt = again });
                 continue;
             }
-            state.PutPrReview(current with { PostRetryAt = null });
+            state.UpdatePrReview(review, row => row with { PostRetryAt = null });
             if (posted)
             {
                 continue;
@@ -259,7 +258,7 @@ public sealed partial class PrReviews
                 (notPosted is { } why ? $"Not posted by the node: {why}\n" : "") + $"The draft: {review.Draft}\n{review.Report}",
                 sentUnanswered ? [] : [new CardChoice { Label = PostLabel, Verb = Verbs.PostReview, Target = subject }],
                 link: review.Url);
-            state.PutPrReview((Of(pr) ?? current) with { Card = card.Id });
+            state.UpdatePrReview(review, row => row with { Card = card.Id });
         }
     }
 
@@ -329,8 +328,8 @@ public sealed partial class PrReviews
         // Written again just before it goes: the event follows the login that posts it, which may not be the one at the verdict.
         var draft = DraftOf(pr);
         await WriteDraftAsync(review with { Draft = draft }, login, cancellationToken);
-        var posting = review with { Draft = draft, PostingAt = time.GetUtcNow() };
-        state.PutPrReview(posting);
+        var postingAt = time.GetUtcNow();
+        var posting = state.UpdatePrReview(review, row => row with { Draft = draft, PostingAt = postingAt }) ?? review with { Draft = draft, PostingAt = postingAt };
         PostedReview made;
         try
         {
@@ -339,14 +338,14 @@ public sealed partial class PrReviews
         catch (FlightException)
         {
             // GitHub refused it, so nothing is on the PR: it may be posted again once whatever it said is put right.
-            state.PutPrReview(posting with { PostingAt = null });
+            state.UpdatePrReview(posting, row => row with { PostingAt = null });
             throw;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             throw new FlightException($"{pr}'s review went to GitHub and did not come back ({ex.Message}), so it may be there: look on {review.Url}; it is not posted again");
         }
-        state.PutPrReview(posting with { PostedId = made.Id, PostedState = made.State, PostedUrl = made.Url });
+        state.UpdatePrReview(posting, row => row with { PostedId = made.Id, PostedState = made.State, PostedUrl = made.Url });
         // A head-moved card asks for a review of the new head: this one, started after the card rang, is it (pilot #1514).
         foreach (var moved in state.Cards(openOnly: true).Where(c => c.Kind == FixHeadMovedKind && c.Subject == Verbs.PrTarget(pr.Repo, pr.Number) && c.RungAt <= review.StartedAt).ToArray())
         {

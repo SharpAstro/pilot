@@ -40,6 +40,27 @@ public class StatusPrReviewTests
         markdown.ShouldNotContain("changes, closed");
     }
 
+    [Theory]
+    [InlineData("c7", null, null, null, "approve, on card c7")]
+    [InlineData(null, 4242L, null, null, "approve, posted as review 4242")]
+    [InlineData(null, null, true, null, "approve, post sent and never answered")]
+    [InlineData(null, null, null, true, "approve, queued or merged by the node")]
+    [InlineData(null, null, true, true, "approve, post sent and never answered")]
+    [InlineData(null, null, null, null, "approve, no card")]
+    public void AReviewedRowWithNoCardSaysWhatItHasNeverOnCardAndNothing(string? card, long? posted, bool? posting, bool? queued, string expected)
+    {
+        var review = Review(PrReviewState.Reviewed) with
+        {
+            Verdict = "approve", Fixer = null, Card = card, PostedId = posted,
+            PostingAt = posting is true ? DateTimeOffset.UnixEpoch : null, QueuedAt = queued is true ? DateTimeOffset.UnixEpoch : null,
+        };
+        var snapshot = Snapshot(review);
+
+        PilotCommand.Status(snapshot).ShouldContain(expected);
+        StatusMarkdown.Build(snapshot).ShouldContain(expected);
+        PilotCommand.Status(snapshot).ShouldNotContain("on card \n");
+    }
+
     [Fact]
     public void ALiveFixerIsFixingWithItsRoundAndSessionState()
     {

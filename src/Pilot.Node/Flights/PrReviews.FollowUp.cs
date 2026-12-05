@@ -39,8 +39,7 @@ public sealed partial class PrReviews
                     (title, detail) => state.RaiseCard(CardBin.ForYou, DeferredRoutes.OwnerDecisionKind, Verbs.PrTarget(review.Repo, review.Number), title, detail, link: review.Url),
                     lines =>
                     {
-                        review = review with { DeferredFilings = [.. (review.DeferredFilings ?? []), .. lines] };
-                        state.PutPrReview(review);
+                        review = state.UpdatePrReview(review, row => row with { DeferredFilings = [.. (row.DeferredFilings ?? []), .. lines] }) ?? review;
                     }, call => call(), cancellationToken);
                 fresh = [.. fresh.Except(routed)];
             }
@@ -51,8 +50,8 @@ public sealed partial class PrReviews
                 if (deferred.Count > 0)
                 {
                     await github.CommentIssueAsync(review.ClonePath, review.Number, $"A fixer made the review's points it could and deferred these, not made before the merge:\n\n{ReviewFollowUp.Points(deferred)}", cancellationToken);
-                    review = review with { PointsOnPr = [.. (review.PointsOnPr ?? []), .. deferred.Select(i => i.Key)] };
-                    state.PutPrReview(review);
+                    var deferredKeys = deferred.Select(i => i.Key).ToArray();
+                    review = state.UpdatePrReview(review, row => row with { PointsOnPr = [.. (row.PointsOnPr ?? []), .. deferredKeys] }) ?? review;
                 }
                 return review;
             }
@@ -92,8 +91,8 @@ public sealed partial class PrReviews
             // Past its fix rounds, or another author's PR: the points go on the PR itself as one comment, where its author reads them. No issue.
             var why = rounds >= FixCap(review) ? $"its {rounds} fix rounds are spent" : $"it is {review.Author ?? "someone else"}'s PR, which the node does not fix unasked";
             await github.CommentIssueAsync(review.ClonePath, review.Number, $"The review left these points, not made before the merge because {why}:\n\n{ReviewFollowUp.Points(fresh)}", cancellationToken);
-            review = review with { FollowUpPoints = [.. captured, .. keys], PointsOnPr = [.. (review.PointsOnPr ?? []), .. keys] };
-            state.PutPrReview(review);
+            var madeKeys = keys;
+            review = state.UpdatePrReview(review, row => row with { FollowUpPoints = [.. (row.FollowUpPoints ?? []), .. madeKeys], PointsOnPr = [.. (row.PointsOnPr ?? []), .. madeKeys] }) ?? review;
             return review;
         }
         catch (Exception ex) when (ex is FlightException or IOException or InvalidOperationException)

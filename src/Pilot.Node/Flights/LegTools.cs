@@ -547,6 +547,13 @@ public interface IGitHub
     Task<PostedReview> PostReviewAsync(string repo, int number, string payload, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The reviews on PR <paramref name="number"/> of <paramref name="repo"/>, as GitHub lists them; null when this GitHub cannot say.
+    /// What the node looks at to learn whether a post a restart cut off reached the PR.
+    /// </summary>
+    /// <exception cref="FlightException">gh could not read them (a rate limit is a <see cref="RateLimitedException"/>).</exception>
+    Task<IReadOnlyList<ReviewOnPr>?> ReviewsOfAsync(string repo, int number, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<ReviewOnPr>?>(null);
+
+    /// <summary>
     /// Sets the <see cref="PilotMarks.StatusContext"/> commit status on <paramref name="sha"/> of the repo at
     /// <paramref name="repoPath"/> to <paramref name="state"/> (<c>pending</c>, <c>success</c>, <c>failure</c>), linking to
     /// <paramref name="targetUrl"/>. A status belongs to its commit, so a later head has none until it is set there.
@@ -729,6 +736,9 @@ public interface IGitHub
 
 /// <summary>A review GitHub made: its id, its state (<c>APPROVED</c>, <c>CHANGES_REQUESTED</c>, <c>COMMENTED</c>) and its page.</summary>
 public sealed record PostedReview(long Id, string State, string Url);
+
+/// <summary>A review on a PR as GitHub lists it: who wrote it, its state, the commit it was made at and when it was submitted.</summary>
+public sealed record ReviewOnPr(long Id, string State, string CommitId, DateTimeOffset SubmittedAt, string Login, string Url);
 
 /// <summary>A conversation comment on a PR: who wrote it, what it says, when.</summary>
 public sealed record PrComment(string Author, string Body, DateTimeOffset CreatedAt);

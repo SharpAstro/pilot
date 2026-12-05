@@ -8,12 +8,17 @@ namespace Pilot.Commands;
 /// </summary>
 internal static class PrReviewWords
 {
-    /// <summary>The review's own state: <c>reviewing, name</c>, <c>changes, review closed</c>, or the verdict and its card.</summary>
+    /// <summary>The review's own state: <c>reviewing, name</c>, <c>changes, review closed</c>, or the verdict and its card (or what it has instead).</summary>
     internal static string Review(PrReviewRow review) => review.State switch
     {
         PrReviewState.Reviewing => $"reviewing, {review.Reviewer}",
         PrReviewState.Closed => $"{review.Verdict}, review closed",
-        _ => $"{review.Verdict}, on card {review.Card}",
+        _ when review.Card is { Length: > 0 } card => $"{review.Verdict}, on card {card}",
+        // A review the node posted or merged itself has no card (#1711): say what it has, never 'on card ' and nothing.
+        _ when review.PostedId is { } posted => $"{review.Verdict}, posted as review {posted}",
+        _ when review.PostingAt is not null => $"{review.Verdict}, post sent and never answered",
+        _ when review.QueuedAt is not null => $"{review.Verdict}, queued or merged by the node",
+        _ => $"{review.Verdict}, no card",
     };
 
     /// <summary>The fixer's line, read from the fixer's session: <c>fixing, name, round N, working</c> while it is live, <c>fix ended, ...</c> once it is not.</summary>

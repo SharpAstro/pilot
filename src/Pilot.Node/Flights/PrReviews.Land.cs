@@ -29,7 +29,8 @@ public sealed partial class PrReviews
                 // GitHub did not answer: no note and no card, so the next sweep asks again.
                 return true;
             case LandKind.Merged or LandKind.Queued or LandKind.Armed:
-                state.PutPrReview(review with { QueuedAt = time.GetUtcNow() });
+                var queuedAt = time.GetUtcNow();
+                state.UpdatePrReview(review, row => row with { QueuedAt = queuedAt });
                 if (outcome.Kind == LandKind.Merged)
                 {
                     state.ForgetPullRequest(review.Repo, review.Number);
@@ -41,13 +42,18 @@ public sealed partial class PrReviews
                     _ => $"Merged {review.Repo}#{review.Number} by {outcome.Method} at {at}",
                 };
                 state.RaiseCard(CardBin.Handled, QueuedKind, subject, title, $"Reviewed {review.Verdict}, checks green.", link: review.Url);
+                if (outcome.Kind == LandKind.Merged)
+                {
+                    // Merged by the node itself: the review is over, card or no card (pilot #1711).
+                    await EndGonePrAsync(review, "merged", cancellationToken);
+                }
                 return true;
             case LandKind.Refused when outcome.Answer == MergeAnswerKind.RateLimited:
                 SayPaused(review, outcome.ResetAt, merging: true);
                 return true;
             default:
                 var said = outcome.Said ?? "GitHub refused";
-                state.PutPrReview(review with { QueueNote = $"GitHub refused to merge it: {said}" });
+                state.UpdatePrReview(review, row => row with { QueueNote = $"GitHub refused to merge it: {said}" });
                 state.RaiseCard(CardBin.ForYou, QueueRefusedKind, subject, $"GitHub refused to merge {review.Repo}#{review.Number} by the node: {LegCommander.OneLine(said)}", said,
                     [new CardChoice { Label = $"Merge {review.Repo}#{review.Number} once more", Note = $"at {at}", Verb = Verbs.Merge, Target = subject, Args = [review.Head] }], link: review.Url);
                 return true;
@@ -76,7 +82,7 @@ public sealed partial class PrReviews
         var until = resetAt is { } r && r > now ? r : NodeTraffic.Shared.GhBudget.HeldUntil() is { } held && held > now ? held : (DateTimeOffset?)null;
         var when = until is { } u ? $"at {u.UtcDateTime.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)}Z" : "in a few minutes";
         var note = merging ? $"{PausedNotePrefix}, and the node merges it after the reset {when}" : $"{PausedNotePrefix}, and the node reads it again after the reset {when}";
-        state.PutPrReview(review with { QueueNote = note });
+        state.UpdatePrReview(review, row => row with { QueueNote = note });
         _pausedUntil[Verbs.PrTarget(review.Repo, review.Number)] = until ?? now + GhBudget.UnknownReset;
         var subject = Verbs.PrTarget(review.Repo, review.Number);
         state.RaiseCard(CardBin.Handled, QueuedKind, subject, merging ? $"{review.Repo}#{review.Number} merges after GitHub's limit resets {when}" : $"{review.Repo}#{review.Number} is read again after GitHub's limit resets {when}",

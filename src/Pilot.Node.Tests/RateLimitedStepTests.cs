@@ -240,4 +240,48 @@ public sealed class RateLimitedStepTestsOfTheReviewPost : PrReviewTestsBase
         card.Detail.ShouldNotBeNull().ShouldStartWith("Not posted by the node: gh could not read acme/widget#7: HTTP 500");
         Row("acme/widget", 7).PostRetryAt.ShouldBeNull();
     }
+
+    /// <summary>pilot #1711: the post that waited for the limit writes its retry time to the row it read, never over a fresh review that replaced the row meanwhile.</summary>
+    [Fact]
+    public async Task AFreshReviewThatReplacedTheRowWhileTheRateLimitedPostWasOutIsNotOverwritten()
+    {
+        var (reviews, ask, clock) = Posting();
+        (await ask(Verbs.ReviewPr, "controller")).Error.ShouldBeNull();
+        var limited = true;
+        var replaced = false;
+        _github.OnPullRequestRead = _ =>
+        {
+            if (!limited)
+            {
+                return;
+            }
+            if (replaced)
+            {
+                throw new RateLimitedException($"gh could not read acme/widget#7: {Limit}", clock.GetUtcNow() + TimeSpan.FromMinutes(30));
+            }
+            // The first read is the verdict's: limited, so the row waits for its reset. The second is the sweep's, and a fresh review takes the row meanwhile.
+            throw new RateLimitedException($"gh could not read acme/widget#7: {Limit}", clock.GetUtcNow() + TimeSpan.FromMinutes(30));
+        };
+        (await ask(Verbs.PrVerdict, Row("acme/widget", 7).Reviewer, "comment", "Reads well.")).Error.ShouldBeNull();
+        var pr = new PrRef("acme", "widget", 7);
+        clock.Advance(TimeSpan.FromMinutes(31));
+        _github.OnPullRequestRead = _ =>
+        {
+            if (replaced)
+            {
+                return;
+            }
+            replaced = true;
+            var old = reviews.Of(pr).ShouldNotBeNull();
+            _state.PutPrReview(old with { StartedAt = old.StartedAt.AddMinutes(5), State = PrReviewState.Reviewing, Verdict = null, PostRetryAt = null, PostedId = null, PostingAt = null, Card = null });
+            throw new RateLimitedException($"gh could not read acme/widget#7: {Limit}", clock.GetUtcNow() + TimeSpan.FromMinutes(30));
+        };
+
+        await reviews.SweepAsync(Ct);
+
+        replaced.ShouldBeTrue();
+        var row = reviews.Of(pr).ShouldNotBeNull();
+        row.State.ShouldBe(PrReviewState.Reviewing);
+        row.PostRetryAt.ShouldBeNull();
+    }
 }

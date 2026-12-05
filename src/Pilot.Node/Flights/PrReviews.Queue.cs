@@ -41,7 +41,7 @@ public sealed partial class PrReviews
         var at = CommitRefs.Short(review.Head);
         if (!string.Equals(read.State, "OPEN", StringComparison.OrdinalIgnoreCase))
         {
-            state.PutPrReview(review with { QueueNote = $"the PR is {read.State.ToLowerInvariant()}" });
+            state.UpdatePrReview(review, row => row with { QueueNote = $"the PR is {read.State.ToLowerInvariant()}" });
             return null;
         }
         if (read.Draft)
@@ -62,7 +62,7 @@ public sealed partial class PrReviews
                 if (review.FixRound is > 0)
                 {
                     var why = "the answer to its design question was given and its fixer ended without a push";
-                    state.PutPrReview(review with { QueueNote = why });
+                    state.UpdatePrReview(review, row => row with { QueueNote = why });
                     // The same card the fixer-ended path raises (a fix-missing card, or the close card), never a Merge one; raised once per kind and subject.
                     RaiseDesignFixMissingCard(review, subject, $"{review.Repo}#{review.Number}");
                 }
@@ -71,7 +71,7 @@ public sealed partial class PrReviews
         }
         if (!string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase))
         {
-            state.PutPrReview(review with { QueueNote = $"its head is newer than the review ({CommitRefs.Short(read.Head)} · reviewed {at})" });
+            state.UpdatePrReview(review, row => row with { QueueNote = $"its head is newer than the review ({CommitRefs.Short(read.Head)} · reviewed {at})" });
             return null;
         }
         // No merge while the PR's fixer is live or its worktree holds work the PR lacks (pilot #1291): no note, a later sweep looks again.
@@ -88,7 +88,7 @@ public sealed partial class PrReviews
             {
                 return null;
             }
-            state.PutPrReview(review with { QueueNote = $"its checks fail{(checks.FailedName is { } name ? $" ({name})" : "")}" });
+            state.UpdatePrReview(review, row => row with { QueueNote = $"its checks fail{(checks.FailedName is { } name ? $" ({name})" : "")}" });
             return null;
         }
         if (checks?.Status != ChoiceStatus.Passing)
@@ -101,7 +101,7 @@ public sealed partial class PrReviews
         if (Models.NoAutoMerge(folder) || Models.NoAutoMerge(repoName))
         {
             var why = $"{review.Repo} is set to no-auto-merge";
-            state.PutPrReview(review with { QueueNote = why });
+            state.UpdatePrReview(review, row => row with { QueueNote = why });
             state.RaiseCard(CardBin.ForYou, MergeKind, subject, $"{review.Repo}#{review.Number} is reviewed and green, ready to merge",
                 $"Reviewed {review.Verdict} at {at}, checks green. The node does not merge this repo by itself: merge it when you are ready.",
                 [new CardChoice { Label = "Merge the PR", Verb = Verbs.Merge, Target = subject, Args = [review.Head] }], link: review.Url,
@@ -137,7 +137,7 @@ public sealed partial class PrReviews
             {
                 return null;
             }
-            state.PutPrReview(review with { QueueNote = $"{read.Base} has no merge queue" });
+            state.UpdatePrReview(review, row => row with { QueueNote = $"{read.Base} has no merge queue" });
             state.RaiseCard(CardBin.ForYou, MergeKind, subject, $"{review.Repo}#{review.Number} is reviewed and green, ready to merge",
                 $"Reviewed {review.Verdict} at {at}, checks green. Merge it when you are ready.",
                 [new CardChoice { Label = "Merge the PR", Verb = Verbs.Merge, Target = subject, Args = [review.Head] }], link: review.Url,
@@ -153,12 +153,13 @@ public sealed partial class PrReviews
         if (outcome.Kind == LandKind.Refused)
         {
             var said = outcome.Said ?? "GitHub refused";
-            state.PutPrReview(review with { QueueNote = $"GitHub refused to queue it: {said}" });
+            state.UpdatePrReview(review, row => row with { QueueNote = $"GitHub refused to queue it: {said}" });
             state.RaiseCard(CardBin.ForYou, QueueRefusedKind, subject, $"GitHub refused to queue {review.Repo}#{review.Number}: {LegCommander.OneLine(said)}", said,
                 [new CardChoice { Label = $"Try queueing {review.Repo}#{review.Number} again", Note = $"at {CommitRefs.Short(review.Head)}", Verb = Verbs.Merge, Target = subject, Args = [review.Head] }], link: review.Url);
             return null;
         }
-        state.PutPrReview(review with { QueuedAt = time.GetUtcNow() });
+        var queuedAt = time.GetUtcNow();
+        state.UpdatePrReview(review, row => row with { QueuedAt = queuedAt });
         state.RaiseCard(CardBin.Handled, QueuedKind, subject, $"Queued {review.Repo}#{review.Number} in {read.Base}'s merge queue at {at}",
             $"Reviewed {review.Verdict}, checks green.", link: review.Url);
         return null;
@@ -206,9 +207,14 @@ public sealed partial class PrReviews
             throw new FlightException(outcome.Said ?? "GitHub refused the merge");
         }
         var queued = outcome.Kind == LandKind.Queued;
-        state.PutPrReview(review with { QueuedAt = time.GetUtcNow() });
+        var queuedAt = time.GetUtcNow();
+        state.UpdatePrReview(review, row => row with { QueuedAt = queuedAt });
         state.RaiseCard(CardBin.Handled, QueuedKind, Verbs.PrTarget(pr.Repo, pr.Number),
             queued ? $"Queued {pr} in {read.Base}'s merge queue" : $"Merged {pr}", $"{command.Who} chose Merge at {CommitRefs.Short(head)}.", link: review.Url);
+        if (outcome.Kind == LandKind.Merged)
+        {
+            await EndGonePrAsync(review, "merged", cancellationToken);
+        }
     }
 
     // A hand PR's failed checks looked into. True when its failed jobs were run again, or are being waited on after that, so a later sweep
