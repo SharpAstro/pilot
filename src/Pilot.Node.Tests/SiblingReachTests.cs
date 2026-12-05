@@ -172,9 +172,11 @@ public sealed class SiblingReachTests : IDisposable
 
         const string Build = "dotnet build src/Pilot.slnx -c Release";
         var all = clones.Order(StringComparer.OrdinalIgnoreCase).ToList();
-        SiblingSet.Of(Build, main).Order(StringComparer.OrdinalIgnoreCase).ToList().ShouldBe(all);
+        // The checkout itself is held too (the main clone, for a plane of it): the test asks about the seven siblings.
+        List<string> Siblings(IEnumerable<string> held) => held.Where(p => !p.Equals(main, StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        Siblings(SiblingSet.Of(Build, main)).ShouldBe(all);
         SiblingSet.Of(Build, plane).ShouldBeEmpty();
-        SiblingSet.Of(Build, plane, siblingSource: true).Order(StringComparer.OrdinalIgnoreCase).ToList().ShouldBe(all);
+        Siblings(SiblingSet.Of(Build, plane, siblingSource: true)).ShouldBe(all);
     }
 
     /// <summary>Every 6-level SharpAstroRoot probe in pilot's own projects is opt-in, so no plane of pilot reaches a sibling by default.</summary>
