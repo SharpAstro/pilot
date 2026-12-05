@@ -52,6 +52,8 @@ public sealed class SettledProcessCardTests
     private readonly NodeState _state;
     private readonly StraySweep _sweep;
     private readonly FakeWorkers _workers = new();
+    // Every process that has been made to spin keeps spinning, so one swept for a while does not make another look idle.
+    private readonly HashSet<int> _spinning = [];
     private readonly Investigator _investigator;
 
     public SettledProcessCardTests()
@@ -76,7 +78,11 @@ public sealed class SettledProcessCardTests
         for (var at = TimeSpan.Zero; at < span; at += TimeSpan.FromMinutes(5))
         {
             _time.Advance(TimeSpan.FromMinutes(5));
-            _table.Cpu[pid] += TimeSpan.FromMinutes(5 * cores);
+            _spinning.Add(pid);
+            foreach (var spinning in _spinning)
+            {
+                _table.Cpu[spinning] += TimeSpan.FromMinutes(5 * cores);
+            }
             _sweep.SweepOnce();
         }
     }
