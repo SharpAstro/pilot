@@ -500,7 +500,7 @@ public sealed class DesignerTests : IDisposable
         var brief = Briefs.Designer(detail, "{}", null, "pilot");
         brief.ShouldContain("--why \"<what changed>\"");
         brief.ShouldContain($"at most {DesignWhys.MaxLength} characters");
-        brief.ShouldContain("only `DESIGN.md`, `prototype.json`, `screens/`, `NOTES.md` (when there is one) and `renders/`");
+        brief.ShouldContain("only `DESIGN.md`, `prototype.json`, `screens/` (the `.html` and `.json` screens and `style.css`), `NOTES.md` (when there is one) and `renders/`");
         brief.ShouldContain("nothing needs deleting");
         brief.ShouldNotContain("brief|message|fix");
         Briefs.DesignerPiece("DSN-1", "words").ShouldContain("--why");
