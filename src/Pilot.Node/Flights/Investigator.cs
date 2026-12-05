@@ -104,10 +104,10 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
     public const string RingOutcome = "ring";
     public static readonly IReadOnlyList<string> Outcomes = [IssueOutcome, ActionOutcome, RingOutcome];
 
-    /// <summary>What a card's detail starts with once a run decided it needs nothing of the person.</summary>
     /// <summary>The outcome a card closes with once a run decided it needs nothing of the person.</summary>
     public const string QuietOutcome = "Not a ring (investigator)";
 
+    /// <summary>What a card's detail starts with once a run decided it needs nothing of the person.</summary>
     public const string QuietPrefix = "Not a ring (investigator): ";
 
     /// <summary>What a ringing card's detail starts with: the run's words.</summary>

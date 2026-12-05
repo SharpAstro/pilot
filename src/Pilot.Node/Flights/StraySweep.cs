@@ -232,10 +232,10 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         }
     }
 
-    /// <summary>The card's subject for a process: its pid and its start, so a later process with the same pid is another card.</summary>
     /// <summary>What a process card's subject starts with.</summary>
     public const string SubjectPrefix = "process:";
 
+    /// <summary>The card's subject for a process: its pid and its start, so a later process with the same pid is another card.</summary>
     public static string KeyOf(Stray stray) => KeyOf(stray.Pid, stray.Start);
 
     public static string KeyOf(int pid, DateTimeOffset? start) =>
