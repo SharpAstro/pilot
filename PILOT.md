@@ -10,15 +10,13 @@ is neither built nor tested by CI.
   push, open a PR or merge; the controller lands the flight. Leave nothing uncommitted in the plane, and put scratch
   output outside it.
 - Sibling clones are not yours. **A plane builds against the published packages, as CI does**: the one `SharpAstroRoot` probe in
-  `src/Directory.Build.props` is opt-in (`UseLocalSiblings=true`), so nothing in a plane compiles `DIR.Lib`, `SdlVulkan.Renderer`,
-  `AppShell` or another sibling's source, and its jobs never wait on another repo's build. Only the main clone compiles
-  sibling source. Work for another repo is not a step of this plane: record it with `pilot follow-up <owner/name> --title ...`, never `gh issue create`.
+  `src/Directory.Build.props` is opt-in (`UseLocalSiblings=true`), so nothing in a plane compiles a sibling's source (only the main clone does) and
+  its jobs never wait on another repo's build. A project names a sibling as one `<SiblingReference Include="<package id>" />` (`src/Directory.Build.targets`);
+  `.Debug` twins go only in programs and test projects (`SiblingDebugTwinIds`). Another repo's work is no step here: `pilot follow-up <owner/name> --title ...`, never `gh issue create`.
 - Exceptions are named: a flight whose issue carries `pilot: sibling source` builds on the sibling clones (the node runs
   its jobs with `UseLocalSiblings=true` and holds the clones while they build). A feature that needs an unreleased sibling
   otherwise takes that sibling's preview (prerelease) package. A consumer connected to a producer flies once the
   producer's package is on nuget.org, and its leg bumps the pin to that version.
-- A project takes a sibling as one `<SiblingReference Include="<package id>" [Repo=...] />` line (converted in `src/Directory.Build.targets`),
-  never a hand-written project or package reference pair. `.Debug` twins go only in programs and test projects, by `SiblingDebugTwinIds`, never in a library.
 - The live node is the controller's, one per machine. A plane must not start, stop or restart it, install an update,
   or run `pilot-node setup`: it would touch the real socket, settings and store under `%LOCALAPPDATA%\pilot2\`. Tests
   run a node in memory or on a temporary socket; use those.
