@@ -7,7 +7,7 @@ namespace Pilot.Node.Tests;
 
 /// <summary>
 /// PIL1703: the seven designs on the DE1 store, drawn and checked again from fixtures under <c>Fixtures/Designs/Parity/&lt;id&gt;/</c>, must come out
-/// as they did when the fixtures were recorded on DIR.Lib 11.112: the check lines equal <c>check.txt</c> and each PNG's SHA-256 (of the file bytes
+/// as they did when the hashes were recorded: DIR.Lib 11.112 drawing with SharpAstro.Fonts 2.0.1201 (the hinter that moves no glyph point along x, pilot #1628; DIR.Lib 11.124 carries Fonts 2.0.1411, the same code), so the font must match on both sides. The check lines equal <c>check.txt</c> and each PNG's SHA-256 (of the file bytes
 /// <see cref="DesignChecker.Render"/> writes) equals its line in <c>renders.sha256</c>, with no PNG missing or extra. Setting the environment variable
 /// <c>PILOT_RECORD_DESIGN_PARITY=1</c> writes <c>check.txt</c> and <c>renders.sha256</c> into the source fixture folders instead of asserting; a changed
 /// hash is never re-recorded to make this pass, since the point is that a DIR.Lib bump leaves every design's render byte-identical.
