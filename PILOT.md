@@ -17,6 +17,8 @@ is neither built nor tested by CI.
   its jobs with `UseLocalSiblings=true` and holds the clones while they build). A feature that needs an unreleased sibling
   otherwise takes that sibling's preview (prerelease) package. A consumer connected to a producer flies once the
   producer's package is on nuget.org, and its leg bumps the pin to that version.
+- A project takes a sibling as one `<SiblingReference Include="<package id>" [Repo=...] />` line (converted in `src/Directory.Build.targets`),
+  never a hand-written project or package reference pair. `.Debug` twins go only in programs and test projects, by `SiblingDebugTwinIds`, never in a library.
 - The live node is the controller's, one per machine. A plane must not start, stop or restart it, install an update,
   or run `pilot-node setup`: it would touch the real socket, settings and store under `%LOCALAPPDATA%\pilot2\`. Tests
   run a node in memory or on a temporary socket; use those.

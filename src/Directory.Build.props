@@ -52,6 +52,21 @@
     RuntimeIdentifier in it, which a publish's referenced libraries do not see, and which made a `publish -r` mix a
     package with its sibling's source (CS1704). A publish with a runtime identifier takes the packages, as CI does: the
     SdlVulkan.Renderer clone also targets net10.0-android, which has no win-arm64 runtime pack (NU1101).
+
+    A project takes a sibling by naming it once, as a SiblingReference item, and src/Directory.Build.targets makes the
+    reference (the design is tianwen's). Include is the package id. Repo is the clone's folder under the org root and
+    defaults to the id (Repo="Codecs" for SharpAstro.Png, Repo="DIR.Lib" for DIR.Lib.Html). Project is the project file
+    relative to the org root and defaults to %(Repo)\src\%(Identity)\%(Identity).csproj, so $(SharpAstroRoot) is the prefix
+    of every path. Any other metadata (PrivateAssets, NoWarn and so on) passes through to the reference made. With
+    UseLocalSiblings true it is a ProjectReference to that file, otherwise a PackageReference of the id, whose version is
+    pinned in Directory.Packages.props. The Exists() list above stays hand-written because the node's SiblingWatch reads
+    it; SiblingReachTests holds it and the SiblingReference items in agreement.
+
+    A Debug build on the packages needs the siblings' .Debug twin packages (DIR.Lib.Debug, Console.Lib.Debug,
+    SdlVulkan.Renderer.Debug: the types of the debug inspector). A program or test project lists the plain ids it wants
+    twinned in SiblingDebugTwinIds, every twin its graph takes, directly, through Pilot.Ui or through another twin, and
+    Directory.Build.targets swaps them in; a library never sets it (two builds of one DIR.Lib would meet in a program
+    that takes a library's plain package beside a twin).
   -->
   <PropertyGroup>
     <SharpAstroRoot Condition="'$(SharpAstroRoot)' == '' AND Exists('$(MSBuildThisFileDirectory)..\..\DIR.Lib')">$(MSBuildThisFileDirectory)..\..\</SharpAstroRoot>

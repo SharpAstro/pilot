@@ -30,7 +30,11 @@ dotnet publish src/Pilot.Gui -c Release -r win-arm64
 `Codecs` clones when all of them sit beside this repo, taken together by one switch, `UseLocalSiblings`, and restores the
 packages otherwise (a clone missing makes the whole build use packages), as CI does. A Claude Code worktree takes the
 packages unless it is given `-p:UseLocalSiblings=true`. `-p:UseLocalSiblings=false` builds against the packages; a
-publish with `-r` always does. Run the GUI:
+publish with `-r` always does. A project takes a sibling by naming it once, `<SiblingReference Include="DIR.Lib" />` (the
+package id; `Repo="Codecs"` when the clone is not named as the id; `Project=` overrides the path), which
+`src/Directory.Build.targets` turns into a project reference to the clone or a package reference. The Debug `.Debug` twin
+packages (the inspector's types) are taken only by programs and test projects, which list the ids in
+`SiblingDebugTwinIds`; a library such as `Pilot.Ui` takes the plain packages. Run the GUI:
 
 ```bash
 pilot-gui [--node-socket <path>] [--exit-after 5s]           # the window, live from the node

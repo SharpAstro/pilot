@@ -210,6 +210,103 @@ public sealed class SiblingReachTests : IDisposable
         own.ShouldBeEmpty();
     }
 
+    private static string RealSrc()
+    {
+        var src = new DirectoryInfo(AppContext.BaseDirectory);
+        while (src is not null && !File.Exists(Path.Combine(src.FullName, "src", "Pilot.slnx")))
+        {
+            src = src.Parent;
+        }
+        src.ShouldNotBeNull();
+        return Path.Combine(src.FullName, "src");
+    }
+
+    private static List<string> SrcProjects(string srcDir) =>
+        Directory.EnumerateFiles(srcDir, "*.csproj", SearchOption.AllDirectories)
+            .Where(f => Path.GetRelativePath(srcDir, f).Split(Path.DirectorySeparatorChar).Length == 2)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    /// <summary>
+    /// The switch and the references agree by construction: every SiblingReference in src's projects (Repo and Project defaults
+    /// applied, as src/Directory.Build.targets does) resolves to a project the UseLocalSiblings Exists() list in
+    /// src/Directory.Build.props names, and every project it names is taken by some SiblingReference. So the node, which reads
+    /// that list, holds every clone a build reaches. No project writes a SharpAstroRoot ProjectReference by hand.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Invariant")]
+    public void EverySiblingReferenceIsInTheUseLocalSiblingsListAndEveryListedProjectIsReferenced()
+    {
+        var srcDir = RealSrc();
+        var props = File.ReadAllText(Path.Combine(srcDir, "Directory.Build.props"));
+        var switchAt = props.IndexOf("<UseLocalSiblings ", StringComparison.Ordinal);
+        switchAt.ShouldBeGreaterThanOrEqualTo(0);
+        var switchEnd = props.IndexOf("</UseLocalSiblings>", switchAt, StringComparison.Ordinal);
+        switchEnd.ShouldBeGreaterThan(switchAt);
+        var listed = System.Text.RegularExpressions.Regex.Matches(props[switchAt..switchEnd], @"Exists\('\$\(SharpAstroRoot\)([^']+\.csproj)'\)")
+            .Select(m => m.Groups[1].Value.Replace('/', '\\'))
+            .Where(p => p.Contains('\\'))
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        listed.ShouldNotBeEmpty();
+
+        var referenced = new List<string>();
+        var byHand = new List<string>();
+        foreach (var csproj in SrcProjects(srcDir))
+        {
+            var xml = System.Xml.Linq.XDocument.Load(csproj);
+            foreach (var item in xml.Descendants("SiblingReference"))
+            {
+                var id = item.Attribute("Include")?.Value;
+                id.ShouldNotBeNullOrWhiteSpace($"{Path.GetFileName(csproj)}: a SiblingReference without an Include");
+                var repo = item.Attribute("Repo")?.Value is { Length: > 0 } r ? r : id;
+                var project = item.Attribute("Project")?.Value is { Length: > 0 } p ? p : $@"{repo}\src\{id}\{id}.csproj";
+                referenced.Add(project);
+            }
+            byHand.AddRange(xml.Descendants("ProjectReference")
+                .Where(i => i.Attribute("Include")?.Value.Contains("SharpAstroRoot", StringComparison.Ordinal) == true)
+                .Select(_ => Path.GetFileName(csproj)));
+        }
+
+        byHand.ShouldBeEmpty("a SharpAstroRoot ProjectReference written by hand: name the sibling as a SiblingReference");
+        referenced.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList().ShouldBe(listed);
+    }
+
+    /// <summary>
+    /// The .Debug twins are swapped in by a program or a test project, never by a library: only a project that is an executable
+    /// (OutputType Exe or WinExe) or a test project sets SiblingDebugTwinIds, and no project names a .Debug package itself, since
+    /// src/Directory.Build.targets adds them.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Invariant")]
+    public void OnlyAProgramOrATestProjectSetsSiblingDebugTwinIdsAndNoProjectNamesADebugPackage()
+    {
+        var srcDir = RealSrc();
+        var libraries = new List<string>();
+        var named = new List<string>();
+        foreach (var csproj in SrcProjects(srcDir))
+        {
+            var xml = System.Xml.Linq.XDocument.Load(csproj);
+            var name = Path.GetFileName(csproj);
+            if (xml.Descendants("SiblingDebugTwinIds").Any())
+            {
+                var outputType = xml.Descendants("OutputType").Select(e => e.Value.Trim()).FirstOrDefault();
+                var isProgram = outputType is "Exe" or "WinExe";
+                var isTest = xml.Descendants("IsTestProject").Any(e => e.Value.Trim() == "true");
+                if (!isProgram && !isTest)
+                {
+                    libraries.Add(name);
+                }
+            }
+            named.AddRange(xml.Descendants().Where(e => e.Name.LocalName is "PackageReference" or "SiblingReference")
+                .Where(e => e.Attribute("Include")?.Value.EndsWith(".Debug", StringComparison.Ordinal) == true)
+                .Select(_ => name));
+        }
+
+        libraries.ShouldBeEmpty("a library sets SiblingDebugTwinIds: twins go only in programs and test projects");
+        named.ShouldBeEmpty("a project names a .Debug package itself: list the plain id in SiblingDebugTwinIds");
+    }
+
     public void Dispose()
     {
         try
