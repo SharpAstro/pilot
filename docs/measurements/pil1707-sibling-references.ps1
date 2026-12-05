@@ -41,7 +41,9 @@ foreach ($p in $projects) {
                     if ($type -eq 'ProjectReference' -and $id.StartsWith($org, [StringComparison]::OrdinalIgnoreCase)) {
                         $id = '<org>' + $id.Substring($org.Length)
                     }
-                    $meta = $item.PSObject.Properties | Where-Object { $skip -notcontains $_.Name } |
+                    # The SiblingReference converter (src/Directory.Build.targets) blanks Repo and Project on the item it
+                    # makes: an empty value reads as absent, so it is left out here as well, and a real value would show.
+                    $meta = $item.PSObject.Properties | Where-Object { $skip -notcontains $_.Name -and -not ($_.Name -in 'Repo', 'Project' -and [string]::IsNullOrEmpty($_.Value)) } |
                         Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }
                     $lines.Add((@($p.Name, $config, $switch, $type, $id) + @($meta) | ForEach-Object { "$_" }) -join "`t")
                 }
