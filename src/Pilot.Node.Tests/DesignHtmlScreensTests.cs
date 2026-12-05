@@ -176,7 +176,7 @@ public sealed class DesignHtmlScreensTests : IDisposable
 
         Write("DESIGN.md", Document.Replace("id=home", "id=gone"));
         DesignChecker.Problems(Prototype).ShouldContain(p => p.Contains("screens/home.html is named by no frame block", StringComparison.Ordinal));
-        DesignChecker.Problems(Prototype).ShouldContain(p => p.Contains("which has no screen file (screens/gone.json)", StringComparison.Ordinal));
+        DesignChecker.Problems(Prototype).ShouldContain(p => p.Contains("which has no screen file (screens/gone.html or screens/gone.json)", StringComparison.Ordinal));
     }
 
     [Fact]

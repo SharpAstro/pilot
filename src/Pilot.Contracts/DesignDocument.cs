@@ -292,12 +292,12 @@ public static class DesignFiles
                 }
                 else
                 {
-                    return new AssembledDesign(null, [$"{ScreensFolder}/{name}: a screen is one JSON object"], none);
+                    problems.Add($"{ScreensFolder}/{name}: a screen is one JSON object");
                 }
             }
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                return new AssembledDesign(null, [$"{ScreensFolder}/{name}: {ex.Message}"], none);
+                problems.Add($"{ScreensFolder}/{name}: {ex.Message}");
             }
         }
         if (problems.Count > 0)

@@ -175,7 +175,7 @@ public sealed class DesignDocumentTests : IDisposable
 
         var problems = DesignChecker.Problems(Prototype, requireDocument: true);
 
-        problems.ShouldContain("DESIGN.md | Dismissed | frame: the block names screen 'missing', which has no screen file (screens/missing.json)");
+        problems.ShouldContain("DESIGN.md | Dismissed | frame: the block names screen 'missing', which has no screen file (screens/missing.html or screens/missing.json)");
         problems.ShouldContain("DESIGN.md | - | screen: screens/dismissed.json is named by no frame block; add a cell for it or remove it");
         problems.Length.ShouldBe(2);
     }

@@ -11,6 +11,11 @@ namespace Pilot.Node.Tests;
 /// <see cref="DesignChecker.Render"/> writes) equals its line in <c>renders.sha256</c>, with no PNG missing or extra. Setting the environment variable
 /// <c>PILOT_RECORD_DESIGN_PARITY=1</c> writes <c>check.txt</c> and <c>renders.sha256</c> into the source fixture folders instead of asserting; a changed
 /// hash is never re-recorded to make this pass, since the point is that a DIR.Lib bump leaves every design's render byte-identical.
+///
+/// What this proves: DIR.Lib 11.112 to 11.124 draws every design byte-identically on one font. The hashes were recorded on 11.112 with SharpAstro.Fonts 2.0.1201
+/// (commit 6a51b415, made before the pin change) and come out equal to the 11.124 ones. What it does not prove, and what changes on DE1: before this flight the
+/// live node drew designs with Fonts 2.0.1171 (11.112's dependency; only Pilot.Ui took 2.0.1201), and after it draws with 2.0.1411, the v40-style hinter the GUI
+/// uses (pilot #1628). So every design with text is redrawn on DE1 once the node updates, and its renders are not byte-identical to the ones stored there.
 /// </summary>
 public sealed class DesignRenderParityTests
 {

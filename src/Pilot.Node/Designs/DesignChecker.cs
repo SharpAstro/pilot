@@ -144,7 +144,7 @@ public static class DesignChecker
                 named.Add(frame.Id);
                 if (!known.Contains(frame.Id))
                 {
-                    lines.Add($"{DesignDocument.FileName} | {cell.Heading} | frame: the block names screen '{frame.Id}', which has no screen file (screens/{frame.Id}.json)");
+                    lines.Add($"{DesignDocument.FileName} | {cell.Heading} | frame: the block names screen '{frame.Id}', which has no screen file (screens/{frame.Id}.html or screens/{frame.Id}.json)");
                 }
                 if (frame.Size is { } size && !DesignDocument.IsValidSize(size))
                 {
