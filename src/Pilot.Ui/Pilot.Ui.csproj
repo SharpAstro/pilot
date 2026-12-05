@@ -32,9 +32,6 @@
   <ItemGroup Condition="'$(UseLocalDirLib)' != 'true'">
     <PackageReference Include="DIR.Lib" Condition="'$(Configuration)' != 'Debug'" />
     <PackageReference Include="DIR.Lib.Debug" Condition="'$(Configuration)' == 'Debug'" />
-    <!-- DIR.Lib's text rasteriser, pinned past what DIR.Lib's package asks for (pilot #1628): its hinter moves no glyph point along x, so a space
-         before a w keeps its width ("Land it without the notes"). Every project that draws through Pilot.Ui takes it from here. -->
-    <PackageReference Include="SharpAstro.Fonts" />
   </ItemGroup>
 
   <!-- Console.Lib for PrototypeCells (PIL1098): a design's screens arranged and painted in terminal cells, drawn as a grid by the GUI and played
