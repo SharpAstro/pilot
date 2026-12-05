@@ -13,6 +13,8 @@ namespace Pilot.Node.Flights;
 /// leg has a live worker or a queued or running job is let through with no nudge and no ring (#1392).
 /// The flying leg's own worker or ticker stopping while a job of that leg is live is let through too, and an open card is left
 /// as it is, even when the plane is clean, until the next stop after the job ends (#1533).
+/// So is one whose job of that leg ended during the session's current turn (since its previous stop) with the end relayed to it or still to be told:
+/// that tell starts its next turn (#1705).
 /// The ring offers 'Tell it to commit', 'Tell it to revert them' too when every file is a tracked modification, and 'Tell it to delete them'
 /// instead when every file is untracked.
 /// A clean plane whose HEAD holds commits not on origin/&lt;flight branch&gt; gets the same once-then-ring treatment (kind <see cref="UnpushedKind"/>),
@@ -26,8 +28,16 @@ namespace Pilot.Node.Flights;
 /// session in one of those is none of the node's business. Every other session, and a hook it cannot read, gets no
 /// answer, which lets the stop through.
 /// </remarks>
-public sealed class StopGate(NodeState state, Planes planes)
+public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time = null)
 {
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+
+    /// <summary>The gate's own start: the turn start of a session whose previous stop it never saw, so an older tell never counts (#1705).</summary>
+    private readonly DateTimeOffset _started = (time ?? TimeProvider.System).GetUtcNow();
+
+    /// <summary>When the gate last saw a Stop for each session row id: the start of that session's current turn (#1705).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _lastStop = new(StringComparer.Ordinal);
+
     /// <summary>The ring raised when a session stops a second time with the files still there.</summary>
     public const string Kind = "stopped-uncommitted";
 
@@ -53,6 +63,7 @@ public sealed class StopGate(NodeState state, Planes planes)
 
         // The files are charged to the flying leg's worker. A session that is not it (a Done leg's worker, a redone leg's old one)
         // stopping while that leg's work is live is not told to commit it, and rings nothing: the work is in progress (#1392).
+        var turnStart = NoteStop(flight, sessionId);
         if (IsBystander(flight, sessionId))
         {
             return null;
@@ -61,7 +72,9 @@ public sealed class StopGate(NodeState state, Planes planes)
         // The flying leg's own worker or ticker stopping while a job of that leg is queued or running: the dirty plane is that job's
         // edit in progress (a mutation test, say), and the job's end wakes the session. No nudge, no card, and an open card is neither
         // closed nor rung again; the next stop after the job ends is checked as before (#1533).
-        if (IsOwnerOfLiveWork(flight, sessionId))
+        // So is a job of the leg that ended during this turn and whose end is relayed to the session or still to be told: that tell
+        // starts the next turn, as a running job's end would (#1705). The turn began at the session's previous stop.
+        if (IsOwnerOfLiveWork(flight, sessionId, turnStart))
         {
             return null;
         }
@@ -174,11 +187,48 @@ public sealed class StopGate(NodeState state, Planes planes)
     internal static bool HasLiveJob(NodeState state, string flight, string leg) =>
         state.Jobs().Any(j => j.Flight == flight && j.Leg == leg && j.State is JobState.Queued or JobState.Running);
 
-    /// <summary>Whether the session is the flying leg's current worker or ticker and a job of that leg is live (#1533).</summary>
-    private bool IsOwnerOfLiveWork(FlightRow flight, string sessionId)
+    /// <summary>
+    /// Whether the session is the flying leg's current worker or ticker and a job of that leg is live (#1533) or has a tell pending
+    /// that will start its next turn (#1705).
+    /// </summary>
+    private bool IsOwnerOfLiveWork(FlightRow flight, string sessionId, DateTimeOffset turnStart)
     {
         return Lookup(flight, sessionId) is var (leg, row, current)
-            && current.Contains(row.Id, StringComparer.Ordinal) && HasLiveJob(state, flight.Code, leg.Name);
+            && current.Contains(row.Id, StringComparer.Ordinal)
+            && (HasLiveJob(state, flight.Code, leg.Name) || HasPendingTell(state, flight.Code, leg.Name, row.Id, turnStart));
+    }
+
+    /// <summary>
+    /// Whether a job of this leg ended after <paramref name="turnStart"/> and its end is relayed to session row <paramref name="rowId"/> or still
+    /// to be told to it (or its replacement): the tell starts the session's next turn. A Check job has no owner and is no tell (#1705).
+    /// The turn start is the previous Stop, so the idle gap after it counts as this turn; a job that ends in that gap and is relayed lets one more
+    /// stop through. That is accepted: an idle worker is resumed (ToldWay 'resumed', no tell here), so it is narrow.
+    /// </summary>
+    internal static bool HasPendingTell(NodeState state, string flight, string leg, string rowId, DateTimeOffset turnStart) =>
+        state.Jobs().Any(j => j.Flight == flight && j.Leg == leg && j.Kind != JobKind.Check
+            && j.State is not (JobState.Queued or JobState.Running)
+            && j.EndedAt is { } ended && ended > turnStart
+            && ((j.Owner == rowId && (!j.Told || j.ToldWay == SayWays.Relayed))
+                || j.ToldWay == "replaced-to " + rowId));
+
+    /// <summary>
+    /// The start of the session's current turn: when the gate saw its previous Stop, else the gate's own start. Records this stop, on every path
+    /// once the row is found, and drops entries of rows that ended or are gone, so the map stays bounded.
+    /// </summary>
+    private DateTimeOffset NoteStop(FlightRow flight, string sessionId)
+    {
+        if (Lookup(flight, sessionId) is not var (_, row, _))
+        {
+            return _started;
+        }
+        var turnStart = _lastStop.TryGetValue(row.Id, out var previous) ? previous : _started;
+        _lastStop[row.Id] = _time.GetUtcNow();
+        var live = state.Sessions().Where(s => s.State != SessionState.Ended).Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var id in _lastStop.Keys.Where(id => !live.Contains(id)).ToList())
+        {
+            _lastStop.TryRemove(id, out _);
+        }
+        return turnStart;
     }
 
     /// <summary>
