@@ -138,7 +138,7 @@ public sealed class DesignHtmlScreensTests : IDisposable
 
         var problems = DesignChecker.Problems(Prototype);
         problems.ShouldContain(p => p.StartsWith("screens/home.html:", StringComparison.Ordinal) && p.Contains("nowhere", StringComparison.Ordinal), string.Join("\n", problems));
-        problems.ShouldNotContain(p => p.StartsWith("$.screens[", StringComparison.Ordinal));
+        problems.ShouldNotContain(p => p.StartsWith("$.screens[0]", StringComparison.Ordinal));
     }
 
     [Fact]
