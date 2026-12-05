@@ -51,8 +51,7 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
         """;
 
     /// <summary>The starter's shared stylesheet, <c>screens/style.css</c>.</summary>
-    public const string StarterStyle = "body { padding: 16px; }
-";
+    public const string StarterStyle = "body { padding: 16px; }\n";
 
     /// <summary>A JSON screen as the starter used to be (<c>screens/home.json</c>), kept for tests that build versions by hand.</summary>
     public const string StarterScreenJson = """
