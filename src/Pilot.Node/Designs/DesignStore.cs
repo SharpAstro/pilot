@@ -352,7 +352,7 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
                 {
                     CopyWritable(Path.Combine(from, PrototypeFile), Path.Combine(draft, PrototypeFile));
                     Directory.CreateDirectory(Path.Combine(draft, ScreensFolderName));
-                    foreach (var file in Directory.EnumerateFiles(screens, "*.json"))
+                    foreach (var file in DesignFiles.DesignScreenFiles(screens))
                     {
                         CopyWritable(file, Path.Combine(draft, ScreensFolderName, Path.GetFileName(file)));
                     }
@@ -814,7 +814,7 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
                 if (Directory.Exists(Path.Combine(draft, ScreensFolderName)))
                 {
                     Directory.CreateDirectory(Path.Combine(building, ScreensFolderName));
-                    foreach (var screen in Directory.EnumerateFiles(Path.Combine(draft, ScreensFolderName), "*.json"))
+                    foreach (var screen in DesignFiles.DesignScreenFiles(Path.Combine(draft, ScreensFolderName)))
                     {
                         File.Copy(screen, Path.Combine(building, ScreensFolderName, Path.GetFileName(screen)));
                     }
@@ -882,7 +882,7 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
     public static bool IsVersionFile(string path) =>
         !path.Contains("..", StringComparison.Ordinal) && !path.StartsWith('/') && !path.Contains('\\')
         && (path is PrototypeFile or DocumentFile or NotesFile
-            || path.StartsWith(ScreensFolderName + "/", StringComparison.Ordinal) && path.EndsWith(".json", StringComparison.Ordinal) && path.IndexOf('/', ScreensFolderName.Length + 1) < 0
+            || DesignFiles.IsScreenPath(path)
             || path.StartsWith(DesignChecker.RendersFolderName + "/", StringComparison.Ordinal) && path.EndsWith(".png", StringComparison.Ordinal) && path.IndexOf('/', DesignChecker.RendersFolderName.Length + 1) < 0);
 
     /// <summary>

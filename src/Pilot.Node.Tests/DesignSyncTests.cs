@@ -340,6 +340,28 @@ public sealed class DesignSyncTests : IDisposable
         _github.IssueComments.Count.ShouldBe(before);
     }
 
+    [Fact]
+    public async Task AnHtmlVersionKeepsItsScreensAndStylesheetThroughGitHubAndBack()
+    {
+        var de1 = NodeOf("DE1");
+        var design = Made(de1);
+        Published(de1.Store, design.Id, 1, "html screens");
+        var folder = Path.Combine(de1.Store.FolderOf(design.Id), "versions", "v1", "screens");
+        File.WriteAllText(Path.Combine(folder, "page.html"), "<html><body><p>Hi</p></body></html>");
+        File.WriteAllText(Path.Combine(folder, "style.css"), "body { background: #101010; }");
+        await de1.Sync.SyncAsync(design.Id, Ct);
+        de1.Store.Find(design.Id)!.SyncError.ShouldBeNull();
+
+        var se2 = NodeOf("SE2");
+        await se2.Sync.MirrorAsync(Ct);
+
+        var read = se2.Store.List().Single();
+        var mirrored = Path.Combine(se2.Store.FolderOf(read.Id), "versions", "v1", "screens");
+        File.ReadAllText(Path.Combine(mirrored, "page.html")).ShouldBe("<html><body><p>Hi</p></body></html>");
+        File.ReadAllText(Path.Combine(mirrored, "style.css")).ShouldBe("body { background: #101010; }");
+        File.Exists(Path.Combine(mirrored, "home.json")).ShouldBeTrue();
+    }
+
     // #1503: the repo watch has read the repo's open issues (bodies and labels with them) within the mirror's round, so the second node
     // reads the design from that read and lists no labelled issues of its own; a read as old as the round, or none, is listed as before.
     [Fact]
@@ -434,6 +456,13 @@ public sealed class DesignSyncTests : IDisposable
         DesignStore.IsVersionFile("DESIGN.md").ShouldBeTrue();
         DesignStore.IsVersionFile("renders/home.png").ShouldBeTrue();
         DesignStore.IsVersionFile("screens/home.json").ShouldBeTrue();
+        DesignStore.IsVersionFile("screens/home.html").ShouldBeTrue();
+        DesignStore.IsVersionFile("screens/style.css").ShouldBeTrue();
+        DesignStore.IsVersionFile("screens/other.css").ShouldBeFalse();
+        DesignStore.IsVersionFile("screens/sub/style.css").ShouldBeFalse();
+        DesignStore.IsVersionFile("screens/sub/home.html").ShouldBeFalse();
+        DesignStore.IsVersionFile("screens/../style.css").ShouldBeFalse();
+        DesignStore.IsVersionFile("style.css").ShouldBeFalse();
         DesignStore.IsVersionFile("../x.png").ShouldBeFalse();
         DesignStore.IsVersionFile("renders/../../x.png").ShouldBeFalse();
         DesignStore.IsVersionFile(".github/workflows/x.yml").ShouldBeFalse();

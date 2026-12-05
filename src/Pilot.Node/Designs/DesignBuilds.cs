@@ -193,6 +193,18 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
             text.AppendLine($"- {Path.GetFileNameWithoutExtension(file)}: `{file}`");
         }
         text.AppendLine();
+        text.AppendLine("## Screens");
+        text.AppendLine();
+        var screenFiles = DesignFiles.DesignScreenFiles(Path.Combine(folder, DesignStore.ScreensFolderName)).Order(StringComparer.Ordinal).ToArray();
+        if (screenFiles.Length == 0)
+        {
+            text.AppendLine("(none: an older version holds its screens in prototype.json)");
+        }
+        foreach (var file in screenFiles)
+        {
+            text.AppendLine($"- {DesignStore.ScreensFolderName}/{Path.GetFileName(file)}: `{file}`");
+        }
+        text.AppendLine();
         text.AppendLine("## Prototype");
         text.AppendLine();
         text.AppendLine($"- Path: `{prototype}`");

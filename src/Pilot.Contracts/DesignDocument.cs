@@ -311,6 +311,22 @@ public static class DesignFiles
     private static IEnumerable<string> ScreenFiles(string folder) =>
         Directory.EnumerateFiles(folder).Where(f => f.EndsWith(".json", StringComparison.Ordinal) || f.EndsWith(".html", StringComparison.Ordinal));
 
+    /// <summary>Every file of a <c>screens/</c> folder that is part of a design: the <c>.json</c> and <c>.html</c> screens and the shared <c>style.css</c>. The store, the hash and the assembly all read the folder through this.</summary>
+    public static IEnumerable<string> DesignScreenFiles(string screensFolder) =>
+        Directory.Exists(screensFolder) ? ScreenFiles(screensFolder).Concat(Directory.EnumerateFiles(screensFolder, StyleFile)) : [];
+
+    /// <summary>Whether <paramref name="relativePath"/> (forward slashes, from a version's folder) is a screen file of a design: <c>screens/&lt;name&gt;.json</c>, <c>screens/&lt;name&gt;.html</c> or exactly <c>screens/style.css</c>, no subfolder.</summary>
+    public static bool IsScreenPath(string relativePath)
+    {
+        var prefix = ScreensFolder + "/";
+        if (!relativePath.StartsWith(prefix, StringComparison.Ordinal) || relativePath.IndexOf('/', prefix.Length) >= 0)
+        {
+            return false;
+        }
+        var name = relativePath[prefix.Length..];
+        return name == StyleFile || name.EndsWith(".json", StringComparison.Ordinal) || name.EndsWith(".html", StringComparison.Ordinal);
+    }
+
     /// <summary>A prototype JSON of <paramref name="headerJson"/> with <paramref name="screenJsons"/> as its screens, for showing a draft's parts as the one document the loader reads.</summary>
     public static string Join(string headerJson, IEnumerable<string> screenJsons)
     {
@@ -355,7 +371,7 @@ public static class DesignFiles
         }
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(bytes);
-        foreach (var file in ScreenFiles(folder).Concat(Directory.EnumerateFiles(folder, StyleFile)).OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal))
+        foreach (var file in DesignScreenFiles(folder).OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal))
         {
             hash.AppendData(Encoding.UTF8.GetBytes("\n" + Path.GetFileName(file) + "\n"));
             hash.AppendData(File.ReadAllBytes(file));

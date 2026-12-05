@@ -198,6 +198,33 @@ public sealed class McpDesignResourcesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AnHtmlDesignsScreenRendersAndDocumentLinksResolve()
+    {
+        (await Pilot("design", "new", "--", "Html design")).Exit.ShouldBe(0);
+        (await Pilot("design", "draft", "DSN-1")).Exit.ShouldBe(0);
+        var draft = Path.Combine(DesignFolder(), "draft");
+        File.WriteAllText(Path.Combine(draft, "prototype.json"), """{ "width": 640, "height": 240, "entry": "home", "screens": [] }""");
+        File.WriteAllText(Path.Combine(draft, "DESIGN.md"), "# Html\n\n**Objective:** Html.\n\n## Home\n\n**Objective:** The screen.\n\n```screen id=home\n```\n");
+        foreach (var json in Directory.EnumerateFiles(Path.Combine(draft, "screens"), "*.json"))
+        {
+            File.Delete(json);
+        }
+        File.WriteAllText(Path.Combine(draft, "screens", "home.html"), "<html><body><h1>Hello</h1></body></html>");
+        File.WriteAllText(Path.Combine(draft, "screens", "style.css"), "h1 { color: #ff0000; }\n");
+        (await Pilot("design", "render", "DSN-1")).Exit.ShouldBe(0);
+        (await Pilot("design", "publish", "DSN-1", "--why", "html")).Exit.ShouldBe(0);
+
+        foreach (var uri in new[] { "pilot://designs/DSN-1/versions/1/screens/home", "pilot://designs/DSN-1/draft/screens/home" })
+        {
+            var png = Contents(await ReadOne(uri));
+            png.GetProperty("mimeType").GetString().ShouldBe("image/png");
+            Convert.FromBase64String(png.GetProperty("blob").GetString()!).Length.ShouldBeGreaterThan(0);
+        }
+        var document = Contents(await ReadOne("pilot://designs/DSN-1/versions/1/document")).GetProperty("text").GetString()!;
+        document.ShouldContain("pilot://designs/DSN-1/versions/1/screens/home");
+    }
+
+    [Fact]
     public async Task TheChatIsJson()
     {
         await Published();
