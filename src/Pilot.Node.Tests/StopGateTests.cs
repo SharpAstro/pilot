@@ -21,6 +21,7 @@ public sealed class StopGateTests : IDisposable
     private readonly NodeState _state = new(new InMemoryJournal(), TimeProvider.System);
     private readonly SeededRepos _repos;
     private readonly StopGate _gate;
+    private readonly Clock _clock = new(new DateTimeOffset(2026, 12, 5, 10, 0, 0, TimeSpan.Zero));
 
     public StopGateTests()
     {
@@ -29,7 +30,7 @@ public sealed class StopGateTests : IDisposable
         _repos.Run(Repo, "worktree", "add", "-q", "-b", "flight/tia7", Plane);
         // Claude Code's own worktree for a background session, beside the plane: no flight of the node's.
         _repos.Run(Repo, "worktree", "add", "-q", "-b", "worktree-other", Theirs);
-        _gate = new StopGate(_state, _repos.Planes());
+        _gate = new StopGate(_state, _repos.Planes(), _clock);
         Fly(Flight());
     }
 
@@ -553,6 +554,143 @@ public sealed class StopGateTests : IDisposable
         Rings().ShouldHaveSingleItem();
 
         _state.PutJob(_state.Jobs().Single() with { State = JobState.Succeeded });
+        (await Decide(Plane)).ShouldBeNull();
+        Rings().ShouldBeEmpty();
+    }
+
+    private sealed class Clock(DateTimeOffset start) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = start;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private static string Me => AgentRows.SessionA[..8];
+
+    private void PutEndedJob(string id, string? owner, bool told, string? way, string leg = "parser", JobKind kind = JobKind.Run, DateTimeOffset? ended = null)
+    {
+        var at = ended ?? _clock.Now;
+        _state.PutJob(new JobRow { Id = id, Command = "dotnet test", Cwd = Plane, State = JobState.Succeeded, LogPath = "l", Timeout = TimeSpan.FromMinutes(1),
+            StartedAt = DateTimeOffset.UnixEpoch, Flight = "TIA7", Leg = leg, Kind = kind, Owner = owner, EndedAt = at, Told = told, ToldAt = told ? at : null, ToldWay = way });
+    }
+
+    private async Task StopOnce()
+    {
+        // A first stop the gate records as the previous one: the turn starts here.
+        FlyAsOwner(false, null);
+        (await Decide(Plane)).ShouldBeNull();
+        _clock.Now += TimeSpan.FromSeconds(5);
+    }
+
+    private void Stray() => File.WriteAllText(Path.Combine(Plane, "stray.txt"), "left\n");
+
+    [Theory]
+    [InlineData(false, null, false)]
+    [InlineData(false, null, true)]
+    [InlineData(true, "relayed", false)]
+    [InlineData(true, "relayed", true)]
+    [InlineData(true, "replaced-to", false)]
+    [InlineData(true, "replaced-to", true)]
+    public async Task AJobOfTheLegThatEndedThisTurnWithItsEndRelayedUntoldOrReplacedToTheSessionLetsADirtyStopThrough(bool told, string? way, bool active)
+    {
+        await StopOnce();
+        Stray();
+        var owner = way == "replaced-to" ? "other123" : Me;
+        PutEndedJob("j1", owner, told, way == "replaced-to" ? "replaced-to " + Me : way);
+
+        (await Decide(Plane, active)).ShouldBeNull();
+        Rings().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task TheDir378SequenceEachRelayedEndPassesAndAStopWithNothingNewIsNudgedThenRung()
+    {
+        await StopOnce();
+        Stray();
+        PutEndedJob("j1", Me, true, SayWays.Relayed);
+        (await Decide(Plane)).ShouldBeNull();
+        _clock.Now += TimeSpan.FromSeconds(5);
+
+        PutEndedJob("j2", Me, true, SayWays.Relayed);
+        (await Decide(Plane)).ShouldBeNull();
+        _clock.Now += TimeSpan.FromSeconds(5);
+
+        (await Decide(Plane)).ShouldNotBeNull().ShouldContain("stray.txt");
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        Rings().ShouldHaveSingleItem();
+    }
+
+    public enum Stale { EndedBeforePreviousStop, OtherLeg, OtherSession, Resumed, OwnerEnded, Check }
+
+    [Theory]
+    [InlineData(Stale.EndedBeforePreviousStop)]
+    [InlineData(Stale.OtherLeg)]
+    [InlineData(Stale.OtherSession)]
+    [InlineData(Stale.Resumed)]
+    [InlineData(Stale.OwnerEnded)]
+    [InlineData(Stale.Check)]
+    public async Task AJobThatDoesNotQualifyKeepsTodaysNudgeThenRing(Stale kind)
+    {
+        var started = _clock.Now;
+        await StopOnce();
+        Stray();
+        switch (kind)
+        {
+            case Stale.EndedBeforePreviousStop: PutEndedJob("j1", Me, true, SayWays.Relayed, ended: started + TimeSpan.FromSeconds(-1)); break;
+            case Stale.OtherLeg: PutEndedJob("j1", Me, true, SayWays.Relayed, leg: "other"); break;
+            case Stale.OtherSession: PutEndedJob("j1", "zzzzzzzz", true, SayWays.Relayed); break;
+            case Stale.Resumed: PutEndedJob("j1", Me, true, "resumed"); break;
+            case Stale.OwnerEnded: PutEndedJob("j1", Me, true, "owner-ended"); break;
+            case Stale.Check: PutEndedJob("j1", null, false, null, kind: JobKind.Check); break;
+        }
+
+        (await Decide(Plane)).ShouldNotBeNull().ShouldContain("stray.txt");
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        Rings().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task AFirstStopWithARelayedJobThatEndedBeforeTheGateStartedIsNudgedThenRung()
+    {
+        FlyAsOwner(false, null);
+        Stray();
+        PutEndedJob("j1", Me, true, SayWays.Relayed, ended: _clock.Now - TimeSpan.FromHours(1));
+
+        (await Decide(Plane)).ShouldNotBeNull().ShouldContain("stray.txt");
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        Rings().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task AFirstStopWithARelayedJobThatEndedAfterTheGateStartedIsLetThrough()
+    {
+        FlyAsOwner(false, null);
+        Stray();
+        _clock.Now += TimeSpan.FromSeconds(3);
+        PutEndedJob("j1", Me, true, SayWays.Relayed);
+
+        (await Decide(Plane)).ShouldBeNull();
+        Rings().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AnOpenCardStaysOpenAndUnrungThroughAPendingTellStopAndClosesOnTheNextCleanStop()
+    {
+        FlyAsOwner(false, null);
+        Stray();
+        (await Decide(Plane)).ShouldNotBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        Rings().ShouldHaveSingleItem();
+        _clock.Now += TimeSpan.FromSeconds(5);
+
+        PutEndedJob("j1", Me, true, SayWays.Relayed);
+        (await Decide(Plane)).ShouldBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        Rings().ShouldHaveSingleItem().RungAgainAt.ShouldBeNull();
+
+        _repos.Run(Plane, "add", ".");
+        _repos.Run(Plane, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "stray");
+        _clock.Now += TimeSpan.FromSeconds(5);
         (await Decide(Plane)).ShouldBeNull();
         Rings().ShouldBeEmpty();
     }

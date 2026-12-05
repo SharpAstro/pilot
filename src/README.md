@@ -2194,7 +2194,7 @@ plane's worktree or a folder in it, of a flight not landed) with files not commi
 answers `{"decision":"block","reason":"…"}`, the reason naming the files (`git status --porcelain`, the first three, read with `-uall` so a new folder lists its files) and telling it to commit real work, revert a scratch edit to a tracked file (`git restore --staged --worktree`), or delete an untracked scratch file, and Claude Code carries on with that as the session's next instruction. Once
 per turn: a stop Claude Code marks `stop_hook_active` (one a Stop hook already sent back) is let through, and if the
 files are still there the node rings (`stopped-uncommitted`, about the flying leg, with **Tell it to commit**, **Tell it to revert them** when every file is a tracked modification, and **Tell it to delete them** when every file is untracked); a later
-stop with the plane clean closes the ring. Only a plane the node flies counts, not Claude Code's own worktrees beside
+stop with the plane clean closes the ring. Two exceptions let the flying leg's own worker or ticker stop in a dirty plane with no nudge, no ring, and an open ring left as it is: a job of the leg queued or running (#1533), or one that ended during the session's current turn (since its previous stop) whose end is relayed to the session or still to be told (#1705). Only a plane the node flies counts, not Claude Code's own worktrees beside
 it under `.claude/worktrees`; every other session, a subagent and any other event get no answer. This is why Stop's
 handler is not `async`: Claude Code never reads an async hook's output. It waits for the node at most 2 s, and no
 node, a slow one or a hook it cannot read prints nothing, which lets the stop through.
