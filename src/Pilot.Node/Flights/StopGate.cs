@@ -201,6 +201,8 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
     /// <summary>
     /// Whether a job of this leg ended after <paramref name="turnStart"/> and its end is relayed to session row <paramref name="rowId"/> or still
     /// to be told to it (or its replacement): the tell starts the session's next turn. A Check job has no owner and is no tell (#1705).
+    /// The turn start is the previous Stop, so the idle gap after it counts as this turn; a job that ends in that gap and is relayed lets one more
+    /// stop through. That is accepted: an idle worker is resumed (ToldWay 'resumed', no tell here), so it is narrow.
     /// </summary>
     internal static bool HasPendingTell(NodeState state, string flight, string leg, string rowId, DateTimeOffset turnStart) =>
         state.Jobs().Any(j => j.Flight == flight && j.Leg == leg && j.Kind != JobKind.Check

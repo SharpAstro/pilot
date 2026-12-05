@@ -620,11 +620,10 @@ public sealed class StopGateTests : IDisposable
         Rings().ShouldHaveSingleItem();
     }
 
-    public enum Stale { EndedBeforePreviousStop, EndedBeforeGateStarted, OtherLeg, OtherSession, Resumed, OwnerEnded, Check }
+    public enum Stale { EndedBeforePreviousStop, OtherLeg, OtherSession, Resumed, OwnerEnded, Check }
 
     [Theory]
     [InlineData(Stale.EndedBeforePreviousStop)]
-    [InlineData(Stale.EndedBeforeGateStarted)]
     [InlineData(Stale.OtherLeg)]
     [InlineData(Stale.OtherSession)]
     [InlineData(Stale.Resumed)]
@@ -638,7 +637,6 @@ public sealed class StopGateTests : IDisposable
         switch (kind)
         {
             case Stale.EndedBeforePreviousStop: PutEndedJob("j1", Me, true, SayWays.Relayed, ended: started + TimeSpan.FromSeconds(-1)); break;
-            case Stale.EndedBeforeGateStarted: PutEndedJob("j1", Me, false, null, ended: started - TimeSpan.FromHours(1)); break;
             case Stale.OtherLeg: PutEndedJob("j1", Me, true, SayWays.Relayed, leg: "other"); break;
             case Stale.OtherSession: PutEndedJob("j1", "zzzzzzzz", true, SayWays.Relayed); break;
             case Stale.Resumed: PutEndedJob("j1", Me, true, "resumed"); break;
@@ -649,6 +647,30 @@ public sealed class StopGateTests : IDisposable
         (await Decide(Plane)).ShouldNotBeNull().ShouldContain("stray.txt");
         (await Decide(Plane, active: true)).ShouldBeNull();
         Rings().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task AFirstStopWithARelayedJobThatEndedBeforeTheGateStartedIsNudgedThenRung()
+    {
+        FlyAsOwner(false, null);
+        Stray();
+        PutEndedJob("j1", Me, true, SayWays.Relayed, ended: _clock.Now - TimeSpan.FromHours(1));
+
+        (await Decide(Plane)).ShouldNotBeNull().ShouldContain("stray.txt");
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        Rings().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task AFirstStopWithARelayedJobThatEndedAfterTheGateStartedIsLetThrough()
+    {
+        FlyAsOwner(false, null);
+        Stray();
+        _clock.Now += TimeSpan.FromSeconds(3);
+        PutEndedJob("j1", Me, true, SayWays.Relayed);
+
+        (await Decide(Plane)).ShouldBeNull();
+        Rings().ShouldBeEmpty();
     }
 
     [Fact]
