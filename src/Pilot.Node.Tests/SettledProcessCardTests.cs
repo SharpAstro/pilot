@@ -142,7 +142,8 @@ public sealed class SettledProcessCardTests
         Busy(5001);
         // The same pid with a new start is another process too.
         _table.Starts[5000] = Began.AddHours(40);
-        SweepFor(TimeSpan.FromMinutes(40), 5000);
+        _sweep.SweepOnce();
+        SweepFor(TimeSpan.FromMinutes(35), 5000);
 
         BusyCards().Select(c => c.Subject).Distinct().Count().ShouldBe(3);
         BusyCards().Count(c => c.State == CardState.Open).ShouldBe(2);
