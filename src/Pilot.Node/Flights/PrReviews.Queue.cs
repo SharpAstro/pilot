@@ -211,6 +211,10 @@ public sealed partial class PrReviews
         state.UpdatePrReview(review, row => row with { QueuedAt = queuedAt });
         state.RaiseCard(CardBin.Handled, QueuedKind, Verbs.PrTarget(pr.Repo, pr.Number),
             queued ? $"Queued {pr} in {read.Base}'s merge queue" : $"Merged {pr}", $"{command.Who} chose Merge at {CommitRefs.Short(head)}.", link: review.Url);
+        if (outcome.Kind == LandKind.Merged)
+        {
+            await EndGonePrAsync(review, "merged", cancellationToken);
+        }
     }
 
     // A hand PR's failed checks looked into. True when its failed jobs were run again, or are being waited on after that, so a later sweep

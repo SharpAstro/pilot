@@ -286,6 +286,9 @@ public sealed partial class PrReviews
             var open = state.Cards(openOnly: true).Where(c => c.Subject == subject && PrActingCardKinds.Contains(c.Kind)).ToList();
             if (open.Count == 0)
             {
+                // A reviewed row with no open card of its own and no rule that ends it (no post, its card not closed): GitHub is asked,
+                // at most once per MergeReadEvery, unless the PR watch lists the PR open (pilot #1711, Console.Lib#120).
+                await EndCardlessReviewIfGoneAsync(review, subject, cancellationToken);
                 continue;
             }
             // A Merge card can stand for days: a PR holding only that is read at most every MergeReadEvery, not at every sweep.
@@ -307,13 +310,8 @@ public sealed partial class PrReviews
                 }
                 if (string.Equals(read.State, "MERGED", StringComparison.OrdinalIgnoreCase) || string.Equals(read.State, "CLOSED", StringComparison.OrdinalIgnoreCase))
                 {
-                    var said = read.State.ToLowerInvariant();
-                    ClosePrActingCardsOfGonePr(review, subject, said);
                     _mergeRead.TryRemove(subject, out _);
-                    if (review.State == PrReviewState.Reviewed && !_graced.ContainsKey(subject))
-                    {
-                        await EndAsync(review, $"the PR is {said}", cancellationToken);
-                    }
+                    await EndGonePrAsync(review, read.State.ToLowerInvariant(), cancellationToken);
                     continue;
                 }
                 CloseCardsPastHead(review, read.Head);
@@ -322,6 +320,55 @@ public sealed partial class PrReviews
             {
                 // GitHub not answering is not a reason to close a card: the next sweep looks again.
             }
+        }
+    }
+
+    /// <summary>The one place that decides "the PR is gone, end the review": its PR-acting cards closed, then the review ended unless it is graced (its delayed sweep ends it).</summary>
+    private async Task EndGonePrAsync(PrReviewRow review, string said, CancellationToken cancellationToken)
+    {
+        var subject = Verbs.PrTarget(review.Repo, review.Number);
+        ClosePrActingCardsOfGonePr(review, subject, said);
+        if (Of(PrRef.Parse(subject)!) is { State: PrReviewState.Reviewed } current && !_graced.ContainsKey(subject))
+        {
+            await EndAsync(current, $"the PR is {said}", cancellationToken);
+        }
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _goneRead = new(StringComparer.Ordinal);
+
+    private async Task EndCardlessReviewIfGoneAsync(PrReviewRow review, string subject, CancellationToken cancellationToken)
+    {
+        if (review.State != PrReviewState.Reviewed || review.PostedId is not null || _graced.ContainsKey(subject))
+        {
+            return;
+        }
+        if (review.Card is { } card && state.Cards().Any(c => c.Id == card && c.State == CardState.Closed))
+        {
+            return;
+        }
+        if (state.PullRequests() is { } listed && listed.PullRequests.Any(p => p.Number == review.Number && string.Equals(p.Repo, review.Repo, StringComparison.OrdinalIgnoreCase)))
+        {
+            _goneRead.TryRemove(subject, out _);
+            return;
+        }
+        var now = time.GetUtcNow();
+        if (_goneRead.TryGetValue(subject, out var last) && now - last < MergeReadEvery)
+        {
+            return;
+        }
+        try
+        {
+            var read = await github.PullRequestOfAsync(review.Repo, review.Number, cancellationToken);
+            _goneRead[subject] = now;
+            if (string.Equals(read.State, "MERGED", StringComparison.OrdinalIgnoreCase) || string.Equals(read.State, "CLOSED", StringComparison.OrdinalIgnoreCase))
+            {
+                _goneRead.TryRemove(subject, out _);
+                await EndGonePrAsync(review, read.State.ToLowerInvariant(), cancellationToken);
+            }
+        }
+        catch (FlightException)
+        {
+            // Not answering is not an end: the next sweep reads again.
         }
     }
 }

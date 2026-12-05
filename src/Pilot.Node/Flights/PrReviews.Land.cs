@@ -42,6 +42,11 @@ public sealed partial class PrReviews
                     _ => $"Merged {review.Repo}#{review.Number} by {outcome.Method} at {at}",
                 };
                 state.RaiseCard(CardBin.Handled, QueuedKind, subject, title, $"Reviewed {review.Verdict}, checks green.", link: review.Url);
+                if (outcome.Kind == LandKind.Merged)
+                {
+                    // Merged by the node itself: the review is over, card or no card (pilot #1711).
+                    await EndGonePrAsync(review, "merged", cancellationToken);
+                }
                 return true;
             case LandKind.Refused when outcome.Answer == MergeAnswerKind.RateLimited:
                 SayPaused(review, outcome.ResetAt, merging: true);
