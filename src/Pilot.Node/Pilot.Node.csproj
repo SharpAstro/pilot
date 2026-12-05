@@ -56,29 +56,21 @@
   </ItemGroup>
 
   <!--
-    LAN.Lib (discovery, invites, grants) from the sibling clone when it is there, as the GUI takes DIR.Lib: see the
-    GUI's project for SharpAstroRoot's two probes and why a publish with a runtime identifier takes the package.
+    LAN.Lib (discovery, invites, grants) from the sibling clone when it is there, as the GUI takes DIR.Lib: see
+    src/Directory.Build.props for the switch and why a publish with a runtime identifier takes the package.
   -->
-  <PropertyGroup>
-    <SharpAstroRoot Condition="'$(SharpAstroRoot)' == '' AND Exists('$(MSBuildThisFileDirectory)..\..\..\LAN.Lib')">$(MSBuildThisFileDirectory)..\..\..\</SharpAstroRoot>
-    <SharpAstroRoot Condition="'$(SharpAstroRoot)' == '' AND '$(UseLocalSiblings)' == 'true' AND Exists('$(MSBuildThisFileDirectory)..\..\..\..\..\..\LAN.Lib')">$(MSBuildThisFileDirectory)..\..\..\..\..\..\</SharpAstroRoot>
-    <UseLocalLanLib Condition="'$(UseLocalLanLib)' == '' AND '$(SharpAstroRoot)' != '' AND Exists('$(SharpAstroRoot)LAN.Lib\src\LAN.Lib\LAN.Lib.csproj')">true</UseLocalLanLib>
-  </PropertyGroup>
-  <ItemGroup Condition="'$(UseLocalLanLib)' == 'true'">
+  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
     <ProjectReference Include="$(SharpAstroRoot)LAN.Lib\src\LAN.Lib\LAN.Lib.csproj" />
   </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalLanLib)' != 'true'">
+  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
     <PackageReference Include="LAN.Lib" />
   </ItemGroup>
 
-  <!-- Console.Lib's cell layout and wireframe rules (PIL1098), taken as Pilot.Tui takes it, after SharpAstroRoot is set above. -->
-  <PropertyGroup>
-    <UseLocalConsoleLib Condition="'$(UseLocalConsoleLib)' == '' AND '$(SharpAstroRoot)' != '' AND Exists('$(SharpAstroRoot)Console.Lib\src\Console.Lib\Console.Lib.csproj')">true</UseLocalConsoleLib>
-  </PropertyGroup>
-  <ItemGroup Condition="'$(UseLocalConsoleLib)' == 'true'">
+  <!-- Console.Lib's cell layout and wireframe rules (PIL1098), taken as Pilot.Tui takes it. -->
+  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
     <ProjectReference Include="$(SharpAstroRoot)Console.Lib\src\Console.Lib\Console.Lib.csproj" />
   </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalConsoleLib)' != 'true'">
+  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
     <PackageReference Include="Console.Lib" Condition="'$(Configuration)' != 'Debug'" />
     <PackageReference Include="Console.Lib.Debug" Condition="'$(Configuration)' == 'Debug'" />
   </ItemGroup>
@@ -86,47 +78,35 @@
   <!-- DIR.Lib's Prototype (DIR249): the node loads, checks and renders a design's prototype itself, so publish re-runs the check
        rather than trusting a file. Taken as Pilot.Ui takes it: the sibling clone's source when it is there, else the package
        (DIR.Lib.Debug in Debug), so one DIR.Lib is in the graph. The prototype reader and the renderers are reflection free. -->
-  <PropertyGroup>
-    <UseLocalDirLib Condition="'$(UseLocalDirLib)' == '' AND '$(SharpAstroRoot)' != '' AND Exists('$(SharpAstroRoot)DIR.Lib\src\DIR.Lib\DIR.Lib.csproj')">true</UseLocalDirLib>
-  </PropertyGroup>
-  <ItemGroup Condition="'$(UseLocalDirLib)' == 'true'">
+  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
     <ProjectReference Include="$(SharpAstroRoot)DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
   </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalDirLib)' != 'true'">
+  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
     <PackageReference Include="DIR.Lib" Condition="'$(Configuration)' != 'Debug'" />
     <PackageReference Include="DIR.Lib.Debug" Condition="'$(Configuration)' == 'Debug'" />
   </ItemGroup>
 
   <!-- The PNG encoder for a design's renders, taken as Pilot.Commands takes it. -->
-  <PropertyGroup>
-    <UseLocalSharpAstroPng Condition="'$(UseLocalSharpAstroPng)' == '' AND '$(SharpAstroRoot)' != '' AND Exists('$(SharpAstroRoot)Codecs\src\SharpAstro.Png\SharpAstro.Png.csproj')">true</UseLocalSharpAstroPng>
-  </PropertyGroup>
-  <ItemGroup Condition="'$(UseLocalSharpAstroPng)' == 'true'">
+  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
     <ProjectReference Include="$(SharpAstroRoot)Codecs\src\SharpAstro.Png\SharpAstro.Png.csproj" />
   </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSharpAstroPng)' != 'true'">
+  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
     <PackageReference Include="SharpAstro.Png" />
   </ItemGroup>
 
-  <!-- AppShell's DesktopNotification and AppIdentity (PIL1384): the node's toasts, taken as Pilot.Gui takes AppShell, after SharpAstroRoot is set above. -->
-  <PropertyGroup>
-    <UseLocalAppShell Condition="'$(UseLocalAppShell)' == '' AND '$(SharpAstroRoot)' != '' AND Exists('$(SharpAstroRoot)AppShell\src\SharpAstro.AppShell\SharpAstro.AppShell.csproj')">true</UseLocalAppShell>
-  </PropertyGroup>
-  <ItemGroup Condition="'$(UseLocalAppShell)' == 'true'">
+  <!-- AppShell's DesktopNotification and AppIdentity (PIL1384): the node's toasts, taken as Pilot.Gui takes AppShell. -->
+  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
     <ProjectReference Include="$(SharpAstroRoot)AppShell\src\SharpAstro.AppShell\SharpAstro.AppShell.csproj" />
   </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalAppShell)' != 'true'">
+  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
     <PackageReference Include="SharpAstro.AppShell" />
   </ItemGroup>
 
   <!-- The lock and Kestrel on the socket (SharpAstro/Node.Lib.Hosting), by the same switch as Pilot.Contracts' Node.Lib. -->
-  <PropertyGroup>
-    <UseLocalNodeLib Condition="'$(UseLocalNodeLib)' == '' AND '$(SharpAstroRoot)' != '' AND Exists('$(SharpAstroRoot)Node.Lib\src\Node.Lib.Hosting\Node.Lib.Hosting.csproj')">true</UseLocalNodeLib>
-  </PropertyGroup>
-  <ItemGroup Condition="'$(UseLocalNodeLib)' == 'true'">
+  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
     <ProjectReference Include="$(SharpAstroRoot)Node.Lib\src\Node.Lib.Hosting\Node.Lib.Hosting.csproj" />
   </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalNodeLib)' != 'true'">
+  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
     <PackageReference Include="Node.Lib.Hosting" />
   </ItemGroup>
 
