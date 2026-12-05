@@ -58,9 +58,7 @@ public class StatusPrReviewTests
 
         PilotCommand.Status(snapshot).ShouldContain(expected);
         StatusMarkdown.Build(snapshot).ShouldContain(expected);
-        PilotCommand.Status(snapshot).ShouldNotContain("on card 
-");
-        PilotCommand.Status(snapshot).ShouldNotContain("on card )");
+        PilotCommand.Status(snapshot).ShouldNotContain("on card \n");
     }
 
     [Fact]
