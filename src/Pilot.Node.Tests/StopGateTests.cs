@@ -582,8 +582,7 @@ public sealed class StopGateTests : IDisposable
         _clock.Now += TimeSpan.FromSeconds(5);
     }
 
-    private void Stray() => File.WriteAllText(Path.Combine(Plane, "stray.txt"), "left
-");
+    private void Stray() => File.WriteAllText(Path.Combine(Plane, "stray.txt"), "left\n");
 
     [Theory]
     [InlineData(false, null, false)]
