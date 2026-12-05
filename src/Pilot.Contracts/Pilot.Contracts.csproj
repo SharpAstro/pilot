@@ -31,4 +31,20 @@
     <PackageReference Include="Node.Lib" />
   </ItemGroup>
 
+  <!--
+    DIR.Lib.Html (HtmlPrototype.TranslateScreen) for DesignFiles: dependency-free and AOT safe. It follows the same UseLocalDirLib
+    switch as the projects that reference DIR.Lib, so one build never holds the package beside the sibling's source.
+  -->
+  <PropertyGroup>
+    <SharpAstroRoot Condition="'$(SharpAstroRoot)' == '' AND Exists('$(MSBuildThisFileDirectory)..\..\..\DIR.Lib')">$(MSBuildThisFileDirectory)..\..\..\</SharpAstroRoot>
+    <SharpAstroRoot Condition="'$(SharpAstroRoot)' == '' AND '$(UseLocalSiblings)' == 'true' AND Exists('$(MSBuildThisFileDirectory)..\..\..\..\..\..\DIR.Lib')">$(MSBuildThisFileDirectory)..\..\..\..\..\..\</SharpAstroRoot>
+    <UseLocalDirLib Condition="'$(UseLocalDirLib)' == '' AND '$(SharpAstroRoot)' != '' AND Exists('$(SharpAstroRoot)DIR.Lib\src\DIR.Lib\DIR.Lib.csproj')">true</UseLocalDirLib>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(UseLocalDirLib)' == 'true'">
+    <ProjectReference Include="$(SharpAstroRoot)DIR.Lib\src\DIR.Lib.Html\DIR.Lib.Html.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UseLocalDirLib)' != 'true'">
+    <PackageReference Include="DIR.Lib.Html" />
+  </ItemGroup>
+
 </Project>

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DIR.Lib.Html;
 
 namespace Pilot.Contracts;
 
@@ -180,10 +181,20 @@ public static class DesignFiles
 
     private static string FolderOf(string prototypeFile) => Path.GetDirectoryName(Path.GetFullPath(prototypeFile))!;
 
-    /// <summary>The prototype JSON DIR.Lib's loader takes: the header with the screens of <c>screens/</c> added after any it carries, in the document's frame order when DESIGN.md is beside, else by file name. Null with <paramref name="problem"/> when a file cannot be read.</summary>
+    /// <summary>The one stylesheet the HTML screens share, <c>screens/style.css</c>.</summary>
+    public const string StyleFile = "style.css";
+
+    /// <summary>The prototype JSON DIR.Lib's loader takes: the header with the screens of <c>screens/</c> (JSON and HTML) added after any it carries, in the document's frame order when DESIGN.md is beside, else by file name. Null with <paramref name="problem"/> (a line each) when a file cannot be read or translated.</summary>
     public static string? AssembledJson(string prototypeFile, out string problem)
     {
-        problem = "";
+        var assembled = Assemble(prototypeFile);
+        problem = string.Join('\n', assembled.Problems);
+        return assembled.Json;
+    }
+
+    /// <summary>The assembled prototype of <paramref name="prototypeFile"/>: see <see cref="AssembledDesign"/>.</summary>
+    public static AssembledDesign Assemble(string prototypeFile)
+    {
         string json;
         try
         {
@@ -191,13 +202,13 @@ public static class DesignFiles
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            problem = $"$: {Path.GetFileName(prototypeFile)} cannot be read: {ex.Message}";
-            return null;
+            return new AssembledDesign(null, [$"$: {Path.GetFileName(prototypeFile)} cannot be read: {ex.Message}"], new Dictionary<int, (string, HtmlTranslation)>());
         }
+        var none = new Dictionary<int, (string, HtmlTranslation)>();
         var folder = Path.Combine(FolderOf(prototypeFile), ScreensFolder);
         if (!Directory.Exists(folder))
         {
-            return json;
+            return new AssembledDesign(json, [], none);
         }
         JsonObject? header;
         try
@@ -206,11 +217,11 @@ public static class DesignFiles
         }
         catch (JsonException)
         {
-            return json; // The loader says what is wrong with it.
+            return new AssembledDesign(json, [], none); // The loader says what is wrong with it.
         }
         if (header is null)
         {
-            return json;
+            return new AssembledDesign(json, [], none);
         }
         var screens = new JsonArray();
         var have = new HashSet<string?>();
@@ -224,14 +235,55 @@ public static class DesignFiles
             }
         }
         var order = FrameOrder(prototypeFile);
-        var files = Directory.EnumerateFiles(folder, "*.json")
+        var files = ScreenFiles(folder)
             .OrderBy(f => { var i = order.IndexOf(Path.GetFileNameWithoutExtension(f)); return i < 0 ? int.MaxValue : i; })
-            .ThenBy(f => Path.GetFileName(f), StringComparer.Ordinal);
+            .ThenBy(f => Path.GetFileName(f), StringComparer.Ordinal)
+            .ToList();
+        var clashes = files.GroupBy(f => Path.GetFileNameWithoutExtension(f), StringComparer.Ordinal).Where(g => g.Count() > 1).ToList();
+        if (clashes.Count > 0)
+        {
+            return new AssembledDesign(null, [.. clashes.Select(g =>
+                $"{ScreensFolder}/{Path.GetFileName(g.First())}: screen '{g.Key}' is defined by both {string.Join(" and ", g.Select(f => ScreensFolder + "/" + Path.GetFileName(f)))}; keep one")], none);
+        }
+        string? styleText = null;
+        var styleRead = false;
+        var htmlScreens = new Dictionary<int, (string File, HtmlTranslation Translation)>();
+        var problems = new List<string>();
         foreach (var file in files)
         {
+            var name = Path.GetFileName(file);
             try
             {
-                if (JsonNode.Parse(File.ReadAllText(file)) is JsonObject screen)
+                var text = File.ReadAllText(file);
+                if (name.EndsWith(".html", StringComparison.Ordinal))
+                {
+                    var id = Path.GetFileNameWithoutExtension(file);
+                    if (!styleRead)
+                    {
+                        styleRead = true;
+                        var css = Path.Combine(folder, StyleFile);
+                        styleText = File.Exists(css) ? File.ReadAllText(css) : null;
+                    }
+                    var translation = HtmlPrototype.TranslateScreen(text, id, href => href == StyleFile ? styleText : null);
+                    if (translation.Json is null || translation.Problems.Count > 0)
+                    {
+                        problems.AddRange(translation.Problems.Select(q => $"{ScreensFolder}/{q.File ?? name}:{q.Line}:{q.Column}: {q.Message}"));
+                        continue;
+                    }
+                    if (JsonNode.Parse(translation.Json) is JsonObject translated)
+                    {
+                        if (have.Add(translated["id"]?.GetValue<string>()))
+                        {
+                            htmlScreens[screens.Count] = (name, translation);
+                            screens.Add((JsonNode?)translated);
+                        }
+                    }
+                    else
+                    {
+                        problems.Add($"{ScreensFolder}/{name}: a screen is one JSON object");
+                    }
+                }
+                else if (JsonNode.Parse(text) is JsonObject screen)
                 {
                     if (have.Add(screen["id"]?.GetValue<string>()))
                     {
@@ -240,19 +292,24 @@ public static class DesignFiles
                 }
                 else
                 {
-                    problem = $"{ScreensFolder}/{Path.GetFileName(file)}: a screen is one JSON object";
-                    return null;
+                    return new AssembledDesign(null, [$"{ScreensFolder}/{name}: a screen is one JSON object"], none);
                 }
             }
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                problem = $"{ScreensFolder}/{Path.GetFileName(file)}: {ex.Message}";
-                return null;
+                return new AssembledDesign(null, [$"{ScreensFolder}/{name}: {ex.Message}"], none);
             }
         }
+        if (problems.Count > 0)
+        {
+            return new AssembledDesign(null, [.. problems], none);
+        }
         header["screens"] = screens;
-        return header.ToJsonString();
+        return new AssembledDesign(header.ToJsonString(), [], htmlScreens);
     }
+
+    private static IEnumerable<string> ScreenFiles(string folder) =>
+        Directory.EnumerateFiles(folder).Where(f => f.EndsWith(".json", StringComparison.Ordinal) || f.EndsWith(".html", StringComparison.Ordinal));
 
     /// <summary>A prototype JSON of <paramref name="headerJson"/> with <paramref name="screenJsons"/> as its screens, for showing a draft's parts as the one document the loader reads.</summary>
     public static string Join(string headerJson, IEnumerable<string> screenJsons)
@@ -280,14 +337,14 @@ public static class DesignFiles
         }
     }
 
-    /// <summary>The ids of the screen files under <c>screens/</c> beside <paramref name="prototypeFile"/>, by file name.</summary>
+    /// <summary>The ids of the screen files (<c>.json</c> and <c>.html</c>) under <c>screens/</c> beside <paramref name="prototypeFile"/>, by file name.</summary>
     public static string[] ScreenFileIds(string prototypeFile)
     {
         var folder = Path.Combine(FolderOf(prototypeFile), ScreensFolder);
-        return Directory.Exists(folder) ? [.. Directory.EnumerateFiles(folder, "*.json").Select(f => Path.GetFileNameWithoutExtension(f)).Order(StringComparer.Ordinal)] : [];
+        return Directory.Exists(folder) ? [.. ScreenFiles(folder).Select(f => Path.GetFileNameWithoutExtension(f)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)] : [];
     }
 
-    /// <summary>The hex SHA-256 of a prototype: its file's bytes, and with a <c>screens/</c> folder each screen file's name and bytes in name order.</summary>
+    /// <summary>The hex SHA-256 of a prototype: its file's bytes, and with a <c>screens/</c> folder each screen file's (<c>.json</c>, <c>.html</c> and the shared <c>style.css</c>) name and bytes in ordinal name order.</summary>
     public static string Sha256Of(string prototypeFile)
     {
         var bytes = File.ReadAllBytes(prototypeFile);
@@ -298,7 +355,7 @@ public static class DesignFiles
         }
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(bytes);
-        foreach (var file in Directory.EnumerateFiles(folder, "*.json").OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal))
+        foreach (var file in ScreenFiles(folder).Concat(Directory.EnumerateFiles(folder, StyleFile)).OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal))
         {
             hash.AppendData(Encoding.UTF8.GetBytes("\n" + Path.GetFileName(file) + "\n"));
             hash.AppendData(File.ReadAllBytes(file));
@@ -324,5 +381,34 @@ public static class DesignFiles
         {
             return null;
         }
+    }
+}
+
+/// <summary>
+/// A design version's prototype assembled from its files: <see cref="Json"/> (null when <see cref="Problems"/> says why, a line each, already placed at their files),
+/// and for each HTML screen the file it came from and its translation, so a problem the loader reports at <c>$.screens[i]...</c> can be placed back at the HTML.
+/// </summary>
+public sealed record AssembledDesign(string? Json, string[] Problems, IReadOnlyDictionary<int, (string File, HtmlTranslation Translation)> HtmlScreens)
+{
+    /// <summary>
+    /// A loader problem as a line: <c>screens/&lt;id&gt;.html:&lt;line&gt;:&lt;col&gt;: &lt;message&gt;</c> when <paramref name="path"/> lies under an HTML screen,
+    /// else <c>&lt;path&gt;: &lt;message&gt;</c> as the loader says it.
+    /// </summary>
+    public string Place(string path, string message)
+    {
+        if (path.StartsWith("$.screens[", StringComparison.Ordinal))
+        {
+            var close = path.IndexOf(']', 10);
+            if (close > 10 && int.TryParse(path.AsSpan(10, close - 10), out var index) && HtmlScreens.TryGetValue(index, out var html))
+            {
+                var rest = "$" + path[(close + 1)..];
+                if (html.Translation.TryGetSource(rest, out var at))
+                {
+                    return $"{DesignFiles.ScreensFolder}/{at.File ?? html.File}:{at.Line}:{at.Column}: {message}";
+                }
+                return $"{DesignFiles.ScreensFolder}/{html.File}: {rest}: {message}";
+            }
+        }
+        return $"{path}: {message}";
     }
 }
