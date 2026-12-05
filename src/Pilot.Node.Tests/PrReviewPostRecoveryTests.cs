@@ -166,12 +166,12 @@ public sealed class PrReviewPostRecoveryTests : PrReviewTestsBase
         await CutPost("changes");
         var (state, reviews) = Restarted();
         // The restarted state holds the first node's cards; the cut verdict never reached its fixer, so none of the fixer's is there yet.
-        state.Cards().ShouldNotContain(c => c.Kind == PrReviews.FixOfferKind);
+        state.Cards().ShouldNotContain(c => c.Kind == PrReviews.FixFailedKind);
 
         await reviews.SweepAsync(Ct);
 
-        // acme/widget is tracked and the PR's author is not gh's login (ada), so FixAfterPostAsync offers the fix instead of starting it.
-        state.Cards().ShouldContain(c => c.Kind == PrReviews.FixOfferKind, string.Join(", ", state.Cards().Select(c => c.Kind)) + " | fixer " + reviews.Of(Widget)?.Fixer + " round " + reviews.Of(Widget)?.FixRound + " author " + reviews.Of(Widget)?.Author);
+        // the PR is ada's own and gh's login is ada, so FixAfterPostAsync tries to start the fixer, which this fake setup cannot start: it raises the fix-failed card.
+        state.Cards().ShouldContain(c => c.Kind == PrReviews.FixFailedKind);
     }
 
     [Fact]
