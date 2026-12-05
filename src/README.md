@@ -2268,7 +2268,7 @@ the session still works (#1355). The watchtower's own process is never ended for
 (`NodePress`) never ends a process found by session id either: a quiet one is the person's to end. Anything else is only named. A landed flight is the exception (#1270): when it lands, the node ends the strays of its sessions at once, with no 2 minute grace, those descended from a session and those only working in its plane folder, before the plane is removed, and again on every later sweep; the landing's Handled line names what it ended. Separately, the sweep looks at every process on the machine, the node's or not:
 one that used 0.8 of a core or more in every interval between sweeps for 30 minutes, and is no running job's (a job's time limit bounds
 those), rings a `busy-process` card with its pid, command line, owner (a node session, found by pid or by its session id and name, or none)
-and kill command, and an End press for the person (`end-stray`); the node never presses it, and offers no End for itself or the shell's,
+and kill command, and an End press for the person (`end-stray`); with the investigator on, its action or issue outcome on the card holds that process's card for a day as a person's dismissal does (PIL1709); the node never presses it, and offers no End for itself or the shell's,
 browser's or Windows' own processes. A break in the computing starts the half hour again, and the card closes once the process stops
 computing or is gone. The strays also ride on the machine row (`MachineRow.Strays`, optional, so `NodeWire.Version`
 stays), which `pilot strays` lists with each one's why, command line and kill command, and the Machine part of `pilot status` shows
