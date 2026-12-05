@@ -79,6 +79,26 @@ public sealed class DesignBuildTests : IDisposable
     }
 
     [Fact]
+    public async Task TheIssueListsEachScreenFileOfTheVersionAsItIs()
+    {
+        var design = Design("pilot");
+        var folder = Path.Combine(_store.FolderOf(design.Id), "versions", "v1");
+        Directory.CreateDirectory(Path.Combine(folder, "screens"));
+        File.WriteAllText(Path.Combine(folder, "screens", "home.html"), "<p>x</p>");
+        File.WriteAllText(Path.Combine(folder, "screens", "other.json"), "{}");
+        File.WriteAllText(Path.Combine(folder, "screens", "style.css"), "p {}");
+
+        (await Build(design.Id)).Ok.ShouldBeTrue();
+
+        var text = _github.IssuesCreated.ShouldHaveSingleItem().Body.ShouldNotBeNull();
+        text.ShouldContain("## Screens");
+        text.ShouldContain("- screens/home.html: `" + Path.Combine(folder, "screens", "home.html") + "`");
+        text.ShouldContain("- screens/other.json: `" + Path.Combine(folder, "screens", "other.json") + "`");
+        text.ShouldContain("- screens/style.css: `" + Path.Combine(folder, "screens", "style.css") + "`");
+        text.ShouldContain("## Prototype");
+    }
+
+    [Fact]
     public async Task AVersionWhoseFlightIsStillFlyingIsRefusedNamingTheFlightAndAllowedAgainOnceItLanded()
     {
         var design = Design("pilot");

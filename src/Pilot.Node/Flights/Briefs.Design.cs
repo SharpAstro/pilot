@@ -43,7 +43,7 @@ public static partial class Briefs
             // Designs are node-local: a flight moved to a peer names a folder that is on the node that built it, not on this one (the review of #1179).
             text.AppendLine($"This flight is built to version {v} of design {d.Id}. The version is on the node that built it, in `{folder}`; a flight moved to another node finds it there, not on its own node:");
             text.AppendLine($"- `{DesignStore.DocumentFile}`: the design as a document, its objective and one cell per screen (an older version has `{DesignStore.NotesFile}` instead);");
-            text.AppendLine($"- `{DesignStore.PrototypeFile}` and `{DesignStore.ScreensFolderName}/<id>.json`: the screens as trees, SHA-256 `{d.Sha256 ?? "(not recorded)"}` (an older version holds its screens in `{DesignStore.PrototypeFile}`);");
+            text.AppendLine($"- `{DesignStore.PrototypeFile}` and `{DesignStore.ScreensFolderName}/<id>.html` (with the shared `{DesignStore.ScreensFolderName}/style.css`) or `{DesignStore.ScreensFolderName}/<id>.json`: the screens as HTML or as trees, SHA-256 `{d.Sha256 ?? "(not recorded)"}` (an older version holds its screens in `{DesignStore.PrototypeFile}`);");
             text.AppendLine($"- `{DesignChecker.RendersFolderName}/`: one image of each screen, as the version looks.");
             if (role != DesignRole.Worker)
             {
@@ -61,7 +61,7 @@ public static partial class Briefs
             }
             else if (role == DesignRole.Worker)
             {
-                text.AppendLine($"Read the screens of {d.Id} that your leg's goal names (its `{DesignStore.DocumentFile}` cell and `{DesignStore.ScreensFolderName}/<id>.json` for each), and build those.");
+                text.AppendLine($"Read the screens of {d.Id} that your leg's goal names (its `{DesignStore.DocumentFile}` cell and `{DesignStore.ScreensFolderName}/<id>.html` or `<id>.json` for each, with `{DesignStore.ScreensFolderName}/style.css` for the HTML ones), and build those.");
             }
         }
         if (role == DesignRole.Planner)

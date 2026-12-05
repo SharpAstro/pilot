@@ -100,15 +100,15 @@ internal static class DesignPages
         var notes = DesignPaths.ReadText(DesignPaths.NotesFile(folder));
         var doc = DesignPaths.ReadText(DesignPaths.DocumentFile(folder)) is { } text ? DesignDocument.Parse(text) : null;
         var prototypeFile = DesignPaths.PrototypeFile(folder);
-        var json = File.Exists(prototypeFile) ? DesignFiles.AssembledJson(prototypeFile, out _) : null;
-        if (json is null)
+        var assembled = File.Exists(prototypeFile) ? DesignFiles.Assemble(prototypeFile) : null;
+        if (assembled?.Json is not { } json)
         {
-            return new DesignPage(detail, n, null, notes, [], $"v{n} has no readable prototype.json") { Doc = doc };
+            return new DesignPage(detail, n, null, notes, [], assembled is { Problems.Length: > 0 } ? string.Join("; ", assembled.Problems) : $"v{n} has no readable prototype.json") { Doc = doc };
         }
         var loaded = Prototype.Load(json);
         if (loaded.Document is not { } document)
         {
-            return new DesignPage(detail, n, null, notes, [], string.Join("; ", loaded.Problems.Select(p => $"{p.Path}: {p.Message}"))) { Doc = doc };
+            return new DesignPage(detail, n, null, notes, [], string.Join("; ", loaded.Problems.Select(p => assembled.Place(p.Path, p.Message)))) { Doc = doc };
         }
         var renders = document.Screens.Select(s =>
         {

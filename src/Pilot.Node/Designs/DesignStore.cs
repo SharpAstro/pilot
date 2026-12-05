@@ -39,8 +39,22 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
         }
         """;
 
-    /// <summary>The starter's one screen, <c>screens/home.json</c>: a single text node (DIR.Lib's prototype format).</summary>
+    /// <summary>The starter's one screen, <c>screens/home.html</c>: a body with the 'New design' text, linking the shared <c>style.css</c>.</summary>
     public const string StarterScreen = """
+        <!doctype html>
+        <html>
+        <head><title>Home</title><link rel="stylesheet" href="style.css"></head>
+        <body>
+        <p>New design</p>
+        </body>
+        </html>
+        """;
+
+    /// <summary>The starter's shared stylesheet, <c>screens/style.css</c>.</summary>
+    public const string StarterStyle = "body { padding: 16px; }\n";
+
+    /// <summary>A JSON screen as the starter used to be (<c>screens/home.json</c>), kept for tests that build versions by hand.</summary>
+    public const string StarterScreenJson = """
         { "id": "home", "title": "Home", "root": { "kind": "text", "text": "New design" } }
         """;
 
@@ -352,7 +366,7 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
                 {
                     CopyWritable(Path.Combine(from, PrototypeFile), Path.Combine(draft, PrototypeFile));
                     Directory.CreateDirectory(Path.Combine(draft, ScreensFolderName));
-                    foreach (var file in Directory.EnumerateFiles(screens, "*.json"))
+                    foreach (var file in DesignFiles.DesignScreenFiles(screens))
                     {
                         CopyWritable(file, Path.Combine(draft, ScreensFolderName, Path.GetFileName(file)));
                     }
@@ -382,7 +396,8 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
             {
                 File.WriteAllText(Path.Combine(draft, PrototypeFile), StarterPrototype);
                 Directory.CreateDirectory(Path.Combine(draft, ScreensFolderName));
-                File.WriteAllText(Path.Combine(draft, ScreensFolderName, "home.json"), StarterScreen);
+                File.WriteAllText(Path.Combine(draft, ScreensFolderName, "home.html"), StarterScreen);
+                File.WriteAllText(Path.Combine(draft, ScreensFolderName, DesignFiles.StyleFile), StarterStyle);
                 File.WriteAllText(Path.Combine(draft, DocumentFile), DesignDocument.Starter(DesignTitle.Shown(row.Title) ?? row.Id).Format());
             }
             // The row's title is the owner's latest word (set with no draft, or typed on the page): the new draft's heading says it, so the next version does too.
@@ -814,7 +829,7 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
                 if (Directory.Exists(Path.Combine(draft, ScreensFolderName)))
                 {
                     Directory.CreateDirectory(Path.Combine(building, ScreensFolderName));
-                    foreach (var screen in Directory.EnumerateFiles(Path.Combine(draft, ScreensFolderName), "*.json"))
+                    foreach (var screen in DesignFiles.DesignScreenFiles(Path.Combine(draft, ScreensFolderName)))
                     {
                         File.Copy(screen, Path.Combine(building, ScreensFolderName, Path.GetFileName(screen)));
                     }
@@ -882,7 +897,7 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
     public static bool IsVersionFile(string path) =>
         !path.Contains("..", StringComparison.Ordinal) && !path.StartsWith('/') && !path.Contains('\\')
         && (path is PrototypeFile or DocumentFile or NotesFile
-            || path.StartsWith(ScreensFolderName + "/", StringComparison.Ordinal) && path.EndsWith(".json", StringComparison.Ordinal) && path.IndexOf('/', ScreensFolderName.Length + 1) < 0
+            || DesignFiles.IsScreenPath(path)
             || path.StartsWith(DesignChecker.RendersFolderName + "/", StringComparison.Ordinal) && path.EndsWith(".png", StringComparison.Ordinal) && path.IndexOf('/', DesignChecker.RendersFolderName.Length + 1) < 0);
 
     /// <summary>

@@ -144,7 +144,7 @@ public static class DesignChecker
                 named.Add(frame.Id);
                 if (!known.Contains(frame.Id))
                 {
-                    lines.Add($"{DesignDocument.FileName} | {cell.Heading} | frame: the block names screen '{frame.Id}', which has no screen file (screens/{frame.Id}.json)");
+                    lines.Add($"{DesignDocument.FileName} | {cell.Heading} | frame: the block names screen '{frame.Id}', which has no screen file (screens/{frame.Id}.html or screens/{frame.Id}.json)");
                 }
                 if (frame.Size is { } size && !DesignDocument.IsValidSize(size))
                 {
@@ -152,10 +152,11 @@ public static class DesignChecker
                 }
             }
         }
-        var files = DesignFiles.ScreenFileIds(prototypeFile).ToHashSet(StringComparer.Ordinal);
+        var screens = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(prototypeFile))!, DesignFiles.ScreensFolder);
         foreach (var id in known.Where(id => !named.Contains(id)))
         {
-            var what = files.Contains(id) ? $"screens/{id}.json" : $"screen '{id}'";
+            var what = File.Exists(Path.Combine(screens, id + ".html")) ? $"screens/{id}.html"
+                : File.Exists(Path.Combine(screens, id + ".json")) ? $"screens/{id}.json" : $"screen '{id}'";
             lines.Add($"{DesignDocument.FileName} | - | screen: {what} is named by no frame block; add a cell for it or remove it");
         }
         return lines;
@@ -182,10 +183,10 @@ public static class DesignChecker
     /// <summary>The prototype at <paramref name="prototypeFile"/>, or null with <paramref name="problems"/> (a line each, with its JSON path) when it cannot be read.</summary>
     public static PrototypeDocument? Load(string prototypeFile, out string[] problems)
     {
-        var json = DesignFiles.AssembledJson(prototypeFile, out var problem);
-        if (json is null)
+        var assembled = DesignFiles.Assemble(prototypeFile);
+        if (assembled.Json is not { } json)
         {
-            problems = [problem];
+            problems = assembled.Problems;
             return null;
         }
         var result = Prototype.Load(json);
@@ -194,7 +195,7 @@ public static class DesignChecker
             problems = [];
             return document;
         }
-        problems = [.. result.Problems.Select(p => $"{p.Path}: {p.Message}")];
+        problems = [.. result.Problems.Select(p => assembled.Place(p.Path, p.Message))];
         return null;
     }
 

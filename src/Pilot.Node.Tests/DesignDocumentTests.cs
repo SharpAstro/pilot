@@ -175,7 +175,7 @@ public sealed class DesignDocumentTests : IDisposable
 
         var problems = DesignChecker.Problems(Prototype, requireDocument: true);
 
-        problems.ShouldContain("DESIGN.md | Dismissed | frame: the block names screen 'missing', which has no screen file (screens/missing.json)");
+        problems.ShouldContain("DESIGN.md | Dismissed | frame: the block names screen 'missing', which has no screen file (screens/missing.html or screens/missing.json)");
         problems.ShouldContain("DESIGN.md | - | screen: screens/dismissed.json is named by no frame block; add a cell for it or remove it");
         problems.Length.ShouldBe(2);
     }
@@ -256,8 +256,8 @@ public sealed class DesignDocumentTests : IDisposable
 
         var v1 = Path.Combine(store.FolderOf(row.Id), "versions", "v1");
         Directory.EnumerateFileSystemEntries(v1).Select(Path.GetFileName).Order().ShouldBe(["DESIGN.md", "prototype.json", "renders", "screens"]);
-        File.Exists(Path.Combine(v1, "screens", "home.json")).ShouldBeTrue();
-        new FileInfo(Path.Combine(v1, "screens", "home.json")).IsReadOnly.ShouldBeTrue();
+        File.Exists(Path.Combine(v1, "screens", "home.html")).ShouldBeTrue();
+        new FileInfo(Path.Combine(v1, "screens", "home.html")).IsReadOnly.ShouldBeTrue();
         DesignStore.Sha256Of(Path.Combine(v1, "prototype.json")).ShouldBe(store.Find(row.Id)!.PrototypeSha256);
     }
 }

@@ -1,0 +1,876 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "entry": "opened",
+  "screens": [
+    {
+      "id": "opened",
+      "title": "A design, opened",
+      "root": {
+        "kind": "dock", "background": "ContentBg",
+        "children": [
+          {
+            "kind": "hstack", "side": "top", "size": 52, "padding": 10, "gap": 12, "background": "HeaderBg", "border": "Separator",
+            "children": [
+              { "kind": "hstack", "height": 32, "padding": 6, "gap": 8, "border": "SeparatorStrong", "borderRadius": 4, "children": [
+                { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretLeft", "iconSize": 12, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] },
+                { "kind": "text", "text": "Back to designs", "color": "BodyText" } ] },
+              { "kind": "box", "width": 1, "height": 32, "color": "Separator" },
+              { "kind": "text", "text": "Disk alert", "fontSize": 16, "color": "HeaderText", "padding": 5 },
+              { "kind": "text", "text": "DSN-1", "fontSize": 16, "color": "DimText", "padding": 5 },
+              { "kind": "hstack", "key": "version-chip", "height": 32, "padding": 6, "gap": 6, "border": "Accent", "borderRadius": 4, "action": "goto:github", "tooltip": "See earlier versions", "children": [
+                { "kind": "text", "text": "v3 of 3", "color": "Accent" },
+                { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretDown", "iconSize": 9, "color": "Accent" }, { "kind": "spacer", "height": "star" } ] } ] },
+              { "kind": "spacer", "width": "star" },
+              { "kind": "hstack", "height": 32, "padding": 6, "gap": 6, "border": "Warn", "borderRadius": 4, "tooltip": "For you: 2 need you", "children": [
+                { "kind": "vstack", "height": 20, "gap": 1, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 10, "borderRadius": 5, "color": "Warn" }, { "kind": "box", "width": 16, "height": 2, "color": "Warn" }, { "kind": "box", "width": 4, "height": 3, "borderRadius": 2, "color": "Warn" }, { "kind": "spacer", "height": "star" } ] },
+                { "kind": "text", "text": "2", "color": "Warn" } ] }
+            ]
+          },
+          {
+            "kind": "hstack",
+            "children": [
+              {
+                "kind": "hstack", "width": "star", "height": "star",
+                "children": [
+                  {
+                    "kind": "vstack", "width": "star", "height": "star", "padding": 28, "gap": 16,
+                    "children": [
+                      { "kind": "text", "text": "Disk alert", "fontSize": 28, "color": "HeaderText" },
+                      { "kind": "text", "text": "Let the owner set how little free disk space rings a card.", "fontSize": 16, "color": "BodyText" },
+                      { "kind": "hstack", "gap": 8, "children": [
+                        { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 8, "borderRadius": 4, "color": "Success" }, { "kind": "spacer", "height": "star" } ] },
+                        { "kind": "text", "text": "Synced to SharpAstro/pilot#1171 · 2 minutes ago", "color": "DimText" } ] },
+                      { "kind": "box", "width": "star", "height": 1, "color": "Separator" },
+                      {
+                        "kind": "vstack", "width": "star", "gap": 10,
+                        "children": [
+                          { "kind": "hstack", "width": "star", "gap": 10, "children": [
+                            { "kind": "hstack", "width": 28, "height": 28, "padding": 5, "borderRadius": 14, "border": "SeparatorStrong", "children": [ { "kind": "text", "text": "1", "align": "center", "width": "star", "color": "BodyText" } ] },
+                            { "kind": "text", "text": "Disk alert", "fontSize": 20, "color": "HeaderText", "padding": 1 },
+                            { "kind": "hstack", "height": 24, "padding": 4, "borderRadius": 4, "border": "Separator", "children": [ { "kind": "text", "text": "published in v3", "fontSize": 12, "color": "DimText" } ] },
+                            { "kind": "spacer", "width": "star" } ] },
+                          { "kind": "text", "text": "Shows the setting before a change: the free space now, the threshold, and Save.", "fontSize": 15, "color": "BodyText" },
+                          { "kind": "vstack", "width": "star", "padding": 16, "gap": 10, "background": "#262a31", "borderRadius": 8, "children": [
+                            { "kind": "text", "text": "Proposed design · Disk alert · Desktop 640 x 240", "fontSize": 12, "color": "DimText" },
+                            { "kind": "hstack", "width": "star", "children": [ { "kind": "spacer", "width": "star" }, { "kind": "vstack", "width": 960, "height": 360, "padding": 36, "gap": 20, "background": "ContentBg", "border": "#8a93a6", "borderWidth": 2, "children": [
+                                { "kind": "text", "text": "Disk alert", "fontSize": 33, "color": "HeaderText" },
+                                { "kind": "text", "text": "C: has 10.1 GB free of 930.4 GB", "fontSize": 21, "color": "Warn" },
+                                { "kind": "hstack", "gap": 15, "width": "star", "children": [
+                                  { "kind": "text", "text": "Alert when free space is below", "fontSize": 21, "color": "BodyText", "padding": 9 },
+                                  { "kind": "hstack", "width": 120, "padding": 9, "border": "SeparatorStrong", "borderRadius": 6, "background": "PanelBg", "children": [ { "kind": "text", "text": "14", "fontSize": 21, "align": "far", "width": "star" } ] },
+                                  { "kind": "text", "text": "GB", "fontSize": 21, "color": "DimText", "padding": 9 },
+                                  { "kind": "spacer", "width": "star" },
+                                  { "kind": "hstack", "width": 108, "padding": 9, "borderRadius": 6, "background": "Accent", "children": [ { "kind": "text", "text": "Save", "fontSize": 21, "align": "center", "width": "star", "color": "SelectionText" } ] } ] },
+                                { "kind": "text", "text": "The node rings a card when free space falls below this.", "fontSize": 21, "color": "Warn" } ] }, { "kind": "spacer", "width": "star" } ] } ] },
+                          { "kind": "hstack", "gap": 6, "height": 34, "children": [
+                            { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "background": "Selection", "children": [ { "kind": "vstack", "height": 20, "gap": 1, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 14, "height": 10, "border": "SelectionText", "borderRadius": 1 }, { "kind": "box", "width": 7, "height": 2, "color": "SelectionText" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Desktop", "color": "SelectionText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 8, "border": "BodyText", "borderRadius": 1 }, { "kind": "box", "width": 16, "height": 2, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Laptop", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 11, "height": 15, "border": "BodyText", "borderRadius": 2 }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Tablet", "color": "BodyText" } ] },
+                            { "kind": "hstack", "key": "to-phone", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "action": "goto:sizes", "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 14, "border": "BodyText", "borderRadius": 2 }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Phone", "color": "BodyText" } ] },
+                            { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "hstack", "gap": 2, "children": [ { "kind": "box", "width": 7, "height": 12, "border": "BodyText", "borderRadius": 1 }, { "kind": "vstack", "height": 12, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 7, "border": "BodyText", "borderRadius": 1 }, { "kind": "spacer", "height": "star" } ] } ] }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Rotate", "color": "BodyText" } ] },
+                            { "kind": "hstack", "key": "to-terminal", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "action": "goto:sizes", "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "hstack", "width": 16, "height": 12, "border": "BodyText", "borderRadius": 2, "children": [ { "kind": "spacer", "width": 2 }, { "kind": "vstack", "height": 10, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretRight", "iconSize": 6, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] } ] }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Terminal", "color": "BodyText" } ] },
+                            { "kind": "box", "width": 1, "height": 30, "color": "SeparatorStrong" },
+                            { "kind": "hstack", "key": "to-point", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "action": "goto:asking", "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "Plus", "iconSize": 12, "color": "Accent" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Point at this", "color": "Accent" } ] } ] },
+                          { "kind": "vstack", "width": "star", "gap": 4, "children": [
+                            { "kind": "text", "text": "Notes", "fontSize": 12, "color": "DimText" },
+                            { "kind": "text", "text": "Free space and the hint turn Warn while free space is under the threshold. Save sits at the end of the row.", "color": "BodyText" } ] }
+                        ]
+                      },
+                      {
+                        "kind": "vstack", "width": "star", "gap": 10,
+                        "children": [
+                          { "kind": "hstack", "key": "cell2-head", "width": "star", "gap": 10, "action": "goto:cell", "children": [
+                            { "kind": "hstack", "width": 28, "height": 28, "padding": 5, "borderRadius": 14, "border": "SeparatorStrong", "children": [ { "kind": "text", "text": "2", "align": "center", "width": "star", "color": "BodyText" } ] },
+                            { "kind": "text", "text": "Saved", "fontSize": 20, "color": "HeaderText", "padding": 1 },
+                            { "kind": "hstack", "height": 24, "padding": 4, "borderRadius": 4, "border": "Separator", "children": [ { "kind": "text", "text": "published in v3", "fontSize": 12, "color": "DimText" } ] },
+                            { "kind": "spacer", "width": "star" } ] },
+                          { "kind": "text", "key": "cell2-objective", "text": "Shows what Save did: a line confirms the new threshold.", "fontSize": 15, "color": "BodyText", "action": "goto:typing" }
+                        ]
+                      },
+                      { "kind": "spacer", "height": "star" }
+                    ]
+                  },
+                  { "kind": "vstack", "width": 10, "height": "star", "padding": 2, "children": [ { "kind": "box", "width": 6, "height": 380, "borderRadius": 3, "color": "#ffffff30" }, { "kind": "spacer", "height": "star" } ] }
+                ]
+              },
+              {
+                "kind": "dock", "width": 420, "background": "PanelBg", "border": "Separator",
+                "children": [
+                  { "kind": "hstack", "side": "top", "size": 52, "padding": 12, "gap": 8, "children": [
+                    { "kind": "text", "text": "Designer", "fontSize": 16, "color": "HeaderText" },
+                    { "kind": "spacer", "width": "star" },
+                    { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 8, "borderRadius": 4, "color": "DimText" }, { "kind": "spacer", "height": "star" } ] },
+                    { "kind": "text", "text": "idle, v3 published 09:42", "color": "DimText" } ] },
+                  {
+                    "kind": "hstack", "side": "bottom", "size": 60, "padding": 12, "gap": 8,
+                    "children": [
+                      { "kind": "textInput", "width": "star", "height": 32, "placeholder": "Tell the designer what to change", "bind": "say" },
+                      { "kind": "hstack", "width": 72, "height": 32, "padding": 6, "borderRadius": 4, "background": "Accent", "children": [ { "kind": "text", "text": "Send", "align": "center", "width": "star", "color": "SelectionText" } ] }
+                    ]
+                  },
+                  {
+                    "kind": "vstack", "padding": 12, "gap": 10,
+                    "children": [
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:34", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Disk alert dialog: free space,", "color": "BodyText" },
+                        { "kind": "text", "text": "a threshold in GB and a Save button.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:35", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "published v1: brief", "color": "Success" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:35", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Say what Save did after it is pressed.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:36", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "published v2: message", "color": "Success" },
+                        { "kind": "text", "text": "A new screen, Saved, with a line", "color": "BodyText" },
+                        { "kind": "text", "text": "that confirms the threshold.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:41", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Turn the hint amber when free space", "color": "BodyText" },
+                        { "kind": "text", "text": "is already under the threshold.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:42", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "published v3: message", "color": "Success" },
+                        { "kind": "text", "text": "The hint turns Warn below the threshold.", "color": "BodyText" } ] },
+                      { "kind": "spacer", "height": "star" }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "cell",
+      "title": "One screen, one cell",
+      "root": {
+        "kind": "dock", "background": "ContentBg",
+        "children": [
+          {
+            "kind": "hstack", "side": "top", "size": 52, "padding": 10, "gap": 12, "background": "HeaderBg", "border": "Separator",
+            "children": [
+              { "kind": "hstack", "height": 32, "padding": 6, "gap": 8, "border": "SeparatorStrong", "borderRadius": 4, "children": [
+                { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretLeft", "iconSize": 12, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] },
+                { "kind": "text", "text": "Back to designs", "color": "BodyText" } ] },
+              { "kind": "box", "width": 1, "height": 32, "color": "Separator" },
+              { "kind": "text", "text": "Disk alert", "fontSize": 16, "color": "HeaderText", "padding": 5 },
+              { "kind": "text", "text": "DSN-1", "fontSize": 16, "color": "DimText", "padding": 5 },
+              { "kind": "hstack", "key": "version-chip", "height": 32, "padding": 6, "gap": 6, "border": "Accent", "borderRadius": 4, "action": "goto:github", "tooltip": "See earlier versions", "children": [
+                { "kind": "text", "text": "v3 of 3", "color": "Accent" },
+                { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretDown", "iconSize": 9, "color": "Accent" }, { "kind": "spacer", "height": "star" } ] } ] },
+              { "kind": "spacer", "width": "star" },
+              { "kind": "hstack", "height": 32, "padding": 6, "gap": 6, "border": "Warn", "borderRadius": 4, "tooltip": "For you: 2 need you", "children": [
+                { "kind": "vstack", "height": 20, "gap": 1, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 10, "borderRadius": 5, "color": "Warn" }, { "kind": "box", "width": 16, "height": 2, "color": "Warn" }, { "kind": "box", "width": 4, "height": 3, "borderRadius": 2, "color": "Warn" }, { "kind": "spacer", "height": "star" } ] },
+                { "kind": "text", "text": "2", "color": "Warn" } ] }
+            ]
+          },
+          {
+            "kind": "hstack",
+            "children": [
+              {
+                "kind": "hstack", "width": "star", "height": "star",
+                "children": [
+                  {
+                    "kind": "vstack", "width": "star", "height": "star", "padding": 28, "gap": 16,
+                    "children": [
+                      { "kind": "hstack", "width": "star", "gap": 10, "children": [
+                        { "kind": "text", "text": "Disk alert", "fontSize": 16, "color": "HeaderText" },
+                        { "kind": "spacer", "width": "star" },
+                        { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 8, "borderRadius": 4, "color": "Success" }, { "kind": "spacer", "height": "star" } ] },
+                        { "kind": "text", "text": "Synced to SharpAstro/pilot#1171 · 2 minutes ago", "color": "DimText" } ] },
+                      { "kind": "box", "width": "star", "height": 1, "color": "Separator" },
+                      {
+                        "kind": "vstack", "width": "star", "gap": 10,
+                        "children": [
+                          { "kind": "hstack", "width": "star", "gap": 10, "children": [
+                            { "kind": "hstack", "width": 28, "height": 28, "padding": 5, "borderRadius": 14, "border": "SeparatorStrong", "children": [ { "kind": "text", "text": "2", "align": "center", "width": "star", "color": "BodyText" } ] },
+                            { "kind": "text", "text": "Saved", "fontSize": 20, "color": "HeaderText", "padding": 1 },
+                            { "kind": "hstack", "height": 24, "padding": 4, "borderRadius": 4, "border": "Separator", "children": [ { "kind": "text", "text": "published in v3", "fontSize": 12, "color": "DimText" } ] },
+                            { "kind": "spacer", "width": "star" } ] },
+                          { "kind": "text", "text": "Shows what Save did: a line confirms the new threshold.", "fontSize": 15, "color": "BodyText" },
+                          { "kind": "vstack", "width": "star", "padding": 16, "gap": 10, "background": "#262a31", "borderRadius": 8, "children": [
+                            { "kind": "text", "text": "Proposed design · Saved · Desktop 640 x 240", "fontSize": 12, "color": "DimText" },
+                            { "kind": "hstack", "width": "star", "children": [ { "kind": "spacer", "width": "star" },
+                              { "kind": "vstack", "width": 960, "height": 360, "padding": 36, "gap": 16, "background": "ContentBg", "border": "#8a93a6", "borderWidth": 2, "children": [
+                                { "kind": "text", "text": "Disk alert", "fontSize": 33, "color": "HeaderText" },
+                                { "kind": "text", "text": "C: has 10.1 GB free of 930.4 GB", "fontSize": 21, "color": "Warn" },
+                                { "kind": "hstack", "gap": 15, "width": "star", "children": [
+                                  { "kind": "text", "text": "Alert when free space is below", "fontSize": 21, "color": "BodyText", "padding": 9 },
+                                  { "kind": "hstack", "width": 120, "padding": 9, "border": "SeparatorStrong", "borderRadius": 6, "background": "PanelBg", "children": [ { "kind": "text", "text": "14", "fontSize": 21, "align": "far", "width": "star" } ] },
+                                  { "kind": "text", "text": "GB", "fontSize": 21, "color": "DimText", "padding": 9 },
+                                  { "kind": "spacer", "width": "star" },
+                                  { "kind": "hstack", "width": 108, "padding": 9, "borderRadius": 6, "background": "Accent", "children": [ { "kind": "text", "text": "Save", "fontSize": 21, "align": "center", "width": "star", "color": "SelectionText" } ] } ] },
+                                { "kind": "text", "text": "The node rings a card when free space falls below this.", "fontSize": 21, "color": "Warn" },
+                                { "kind": "text", "text": "Saved. The node alerts below 14 GB free.", "fontSize": 21, "color": "Success" } ] },
+                              { "kind": "spacer", "width": "star" } ] } ] },
+                          { "kind": "hstack", "gap": 6, "height": 34, "children": [ { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "background": "Selection", "children": [ { "kind": "vstack", "height": 20, "gap": 1, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 14, "height": 10, "border": "SelectionText", "borderRadius": 1 }, { "kind": "box", "width": 7, "height": 2, "color": "SelectionText" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Desktop", "color": "SelectionText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 8, "border": "BodyText", "borderRadius": 1 }, { "kind": "box", "width": 16, "height": 2, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Laptop", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 11, "height": 15, "border": "BodyText", "borderRadius": 2 }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Tablet", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 14, "border": "BodyText", "borderRadius": 2 }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Phone", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "hstack", "gap": 2, "children": [ { "kind": "box", "width": 7, "height": 12, "border": "BodyText", "borderRadius": 1 }, { "kind": "vstack", "height": 12, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 7, "border": "BodyText", "borderRadius": 1 }, { "kind": "spacer", "height": "star" } ] } ] }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Rotate", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "hstack", "width": 16, "height": 12, "border": "BodyText", "borderRadius": 2, "children": [ { "kind": "spacer", "width": 2 }, { "kind": "vstack", "height": 10, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretRight", "iconSize": 6, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] } ] }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Terminal", "color": "BodyText" } ] }, { "kind": "box", "width": 1, "height": 30, "color": "SeparatorStrong" }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "Plus", "iconSize": 12, "color": "Accent" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Point at this", "color": "Accent" } ] } ] },
+                          { "kind": "vstack", "width": "star", "gap": 4, "children": [
+                            { "kind": "text", "text": "Notes", "fontSize": 12, "color": "DimText" },
+                            { "kind": "text", "text": "The confirming line sits under the hint and goes again as soon as the value is changed.", "color": "BodyText" } ] }
+                        ]
+                      },
+                      {
+                        "kind": "vstack", "key": "cell-new", "width": "star", "gap": 10,
+                        "children": [
+                          { "kind": "hstack", "width": "star", "gap": 10, "children": [
+                            { "kind": "hstack", "width": 28, "height": 28, "padding": 5, "borderRadius": 14, "border": "SeparatorStrong", "children": [ { "kind": "text", "text": "3", "align": "center", "width": "star", "color": "DimText" } ] },
+                            { "kind": "text", "text": "Screen 3", "fontSize": 20, "color": "DimText", "padding": 1 },
+                            { "kind": "hstack", "height": 24, "padding": 4, "borderRadius": 4, "background": "Accent", "children": [ { "kind": "text", "text": "draft", "fontSize": 12, "color": "SelectionText" } ] },
+                            { "kind": "spacer", "width": "star" } ] },
+                          { "kind": "hstack", "key": "refusal", "width": "star", "padding": 10, "gap": 8, "borderRadius": 6, "border": "Error", "background": "#2a1618", "children": [
+                            { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 8, "borderRadius": 4, "color": "Error" }, { "kind": "spacer", "height": "star" } ] },
+                            { "kind": "text", "text": "This screen has no objective. Say in one or two lines what it shows.", "color": "Error" } ] }
+                        ]
+                      },
+                      { "kind": "hstack", "width": "star", "height": 40, "padding": 10, "gap": 8, "borderRadius": 6, "border": "Separator", "children": [
+                        { "kind": "spacer", "width": "star" },
+                        { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "Plus", "iconSize": 12, "color": "DimText" }, { "kind": "spacer", "height": "star" } ] },
+                        { "kind": "text", "text": "Add a screen", "color": "DimText" },
+                        { "kind": "spacer", "width": "star" } ] },
+                      { "kind": "spacer", "height": "star" }
+                    ]
+                  },
+                  { "kind": "vstack", "width": 10, "height": "star", "padding": 2, "children": [ { "kind": "spacer", "height": 520 }, { "kind": "box", "width": 6, "height": 380, "borderRadius": 3, "color": "#ffffff30" }, { "kind": "spacer", "height": "star" } ] }
+                ]
+              },
+              {
+                "kind": "dock", "width": 420, "background": "PanelBg", "border": "Separator",
+                "children": [
+                  { "kind": "hstack", "side": "top", "size": 52, "padding": 12, "gap": 8, "children": [
+                    { "kind": "text", "text": "Designer", "fontSize": 16, "color": "HeaderText" },
+                    { "kind": "spacer", "width": "star" },
+                    { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 8, "borderRadius": 4, "color": "DimText" }, { "kind": "spacer", "height": "star" } ] },
+                    { "kind": "text", "text": "idle, v3 published 09:42", "color": "DimText" } ] },
+                  {
+                    "kind": "hstack", "side": "bottom", "size": 60, "padding": 12, "gap": 8,
+                    "children": [
+                      { "kind": "textInput", "width": "star", "height": 32, "placeholder": "Tell the designer what to change", "bind": "say" },
+                      { "kind": "hstack", "width": 72, "height": 32, "padding": 6, "borderRadius": 4, "background": "Accent", "children": [ { "kind": "text", "text": "Send", "align": "center", "width": "star", "color": "SelectionText" } ] }
+                    ]
+                  },
+                  {
+                    "kind": "vstack", "padding": 12, "gap": 10,
+                    "children": [
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:34", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Disk alert dialog: free space,", "color": "BodyText" },
+                        { "kind": "text", "text": "a threshold in GB and a Save button.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:35", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "published v1: brief", "color": "Success" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:35", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Say what Save did after it is pressed.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:36", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "published v2: message", "color": "Success" },
+                        { "kind": "text", "text": "A new screen, Saved, with a line", "color": "BodyText" },
+                        { "kind": "text", "text": "that confirms the threshold.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:41", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Turn the hint amber when free space", "color": "BodyText" },
+                        { "kind": "text", "text": "is already under the threshold.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:42", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "published v3: message", "color": "Success" },
+                        { "kind": "text", "text": "The hint turns Warn below the threshold.", "color": "BodyText" } ] },
+                      { "kind": "spacer", "height": "star" }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "sizes",
+      "title": "Any size, per frame",
+      "root": {
+        "kind": "dock", "background": "ContentBg",
+        "children": [
+          {
+            "kind": "hstack", "side": "top", "size": 52, "padding": 10, "gap": 12, "background": "HeaderBg", "border": "Separator",
+            "children": [
+              { "kind": "hstack", "height": 32, "padding": 6, "gap": 8, "border": "SeparatorStrong", "borderRadius": 4, "children": [
+                { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretLeft", "iconSize": 12, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] },
+                { "kind": "text", "text": "Back to designs", "color": "BodyText" } ] },
+              { "kind": "box", "width": 1, "height": 32, "color": "Separator" },
+              { "kind": "text", "text": "Disk alert", "fontSize": 16, "color": "HeaderText", "padding": 5 },
+              { "kind": "text", "text": "DSN-1", "fontSize": 16, "color": "DimText", "padding": 5 },
+              { "kind": "hstack", "key": "version-chip", "height": 32, "padding": 6, "gap": 6, "border": "Accent", "borderRadius": 4, "action": "goto:github", "tooltip": "See earlier versions", "children": [
+                { "kind": "text", "text": "v3 of 3", "color": "Accent" },
+                { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretDown", "iconSize": 9, "color": "Accent" }, { "kind": "spacer", "height": "star" } ] } ] },
+              { "kind": "spacer", "width": "star" },
+              { "kind": "hstack", "height": 32, "padding": 6, "gap": 6, "border": "Warn", "borderRadius": 4, "tooltip": "For you: 2 need you", "children": [
+                { "kind": "vstack", "height": 20, "gap": 1, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 10, "borderRadius": 5, "color": "Warn" }, { "kind": "box", "width": 16, "height": 2, "color": "Warn" }, { "kind": "box", "width": 4, "height": 3, "borderRadius": 2, "color": "Warn" }, { "kind": "spacer", "height": "star" } ] },
+                { "kind": "text", "text": "2", "color": "Warn" } ] }
+            ]
+          },
+          {
+            "kind": "hstack",
+            "children": [
+              {
+                "kind": "hstack", "width": "star", "height": "star",
+                "children": [
+                  {
+                    "kind": "vstack", "width": "star", "height": "star", "padding": 28, "gap": 16,
+                    "children": [
+                      { "kind": "hstack", "width": "star", "gap": 10, "children": [
+                        { "kind": "text", "text": "Disk alert", "fontSize": 16, "color": "HeaderText" },
+                        { "kind": "spacer", "width": "star" },
+                        { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 8, "borderRadius": 4, "color": "Success" }, { "kind": "spacer", "height": "star" } ] },
+                        { "kind": "text", "text": "Synced to SharpAstro/pilot#1171 · 2 minutes ago", "color": "DimText" } ] },
+                      { "kind": "box", "width": "star", "height": 1, "color": "Separator" },
+                      {
+                        "kind": "vstack", "width": "star", "gap": 10,
+                        "children": [
+                          { "kind": "hstack", "width": "star", "gap": 10, "children": [
+                            { "kind": "hstack", "width": 28, "height": 28, "padding": 5, "borderRadius": 14, "border": "SeparatorStrong", "children": [ { "kind": "text", "text": "1", "align": "center", "width": "star", "color": "BodyText" } ] },
+                            { "kind": "text", "text": "Disk alert", "fontSize": 20, "color": "HeaderText", "padding": 1 },
+                            { "kind": "hstack", "height": 24, "padding": 4, "borderRadius": 4, "border": "Separator", "children": [ { "kind": "text", "text": "published in v3", "fontSize": 12, "color": "DimText" } ] },
+                            { "kind": "spacer", "width": "star" } ] },
+                          { "kind": "text", "text": "Shows the setting before a change: the free space now, the threshold, and Save.", "fontSize": 15, "color": "BodyText" },
+                          {
+                            "kind": "hstack", "width": "star", "gap": 24,
+                            "children": [
+                              {
+                                "kind": "vstack", "padding": 16, "gap": 10, "background": "#262a31", "borderRadius": 8,
+                                "children": [
+                                  { "kind": "text", "text": "Proposed design · Disk alert · Phone 390 x 844", "fontSize": 12, "color": "DimText" },
+                                  { "kind": "vstack", "width": 273, "height": 591, "padding": 14, "gap": 10, "background": "ContentBg", "border": "#8a93a6", "borderWidth": 2, "borderRadius": 10, "children": [
+                                    { "kind": "spacer", "height": 18 },
+                                    { "kind": "text", "text": "Disk alert", "fontSize": 18, "color": "HeaderText" },
+                                    { "kind": "text", "text": "C: has 10.1 GB free of 930.4 GB", "fontSize": 11, "color": "Warn" },
+                                    { "kind": "text", "text": "Alert when free space is below", "fontSize": 11, "color": "BodyText" },
+                                    { "kind": "hstack", "gap": 8, "children": [
+                                      { "kind": "hstack", "width": 80, "padding": 6, "border": "SeparatorStrong", "borderRadius": 4, "background": "PanelBg", "children": [ { "kind": "text", "text": "14", "fontSize": 11, "align": "far", "width": "star" } ] },
+                                      { "kind": "text", "text": "GB", "fontSize": 11, "color": "DimText", "padding": 6 } ] },
+                                    { "kind": "text", "text": "The node rings a card when free", "fontSize": 11, "color": "Warn" },
+                                    { "kind": "text", "text": "space falls below this.", "fontSize": 11, "color": "Warn" },
+                                    { "kind": "spacer", "height": "star" },
+                                    { "kind": "hstack", "width": "star", "padding": 8, "borderRadius": 4, "background": "Accent", "children": [ { "kind": "text", "text": "Save", "fontSize": 12, "align": "center", "width": "star", "color": "SelectionText" } ] } ] },
+                                  { "kind": "hstack", "gap": 6, "height": 34, "children": [ { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "gap": 1, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 14, "height": 10, "border": "BodyText", "borderRadius": 1 }, { "kind": "box", "width": 7, "height": 2, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Desktop", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 8, "border": "BodyText", "borderRadius": 1 }, { "kind": "box", "width": 16, "height": 2, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Laptop", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 11, "height": 15, "border": "BodyText", "borderRadius": 2 }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Tablet", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "background": "Selection", "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 14, "border": "SelectionText", "borderRadius": 2 }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Phone", "color": "SelectionText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "hstack", "gap": 2, "children": [ { "kind": "box", "width": 7, "height": 12, "border": "BodyText", "borderRadius": 1 }, { "kind": "vstack", "height": 12, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 7, "border": "BodyText", "borderRadius": 1 }, { "kind": "spacer", "height": "star" } ] } ] }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Rotate", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "hstack", "width": 16, "height": 12, "border": "BodyText", "borderRadius": 2, "children": [ { "kind": "spacer", "width": 2 }, { "kind": "vstack", "height": 10, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretRight", "iconSize": 6, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] } ] }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Terminal", "color": "BodyText" } ] }, { "kind": "box", "width": 1, "height": 30, "color": "SeparatorStrong" }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "Plus", "iconSize": 12, "color": "Accent" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Point at this", "color": "Accent" } ] } ] }
+                                ]
+                              },
+                              {
+                                "kind": "vstack", "padding": 16, "gap": 10, "background": "#262a31", "borderRadius": 8,
+                                "children": [
+                                  { "kind": "text", "text": "Proposed design · Disk alert · Terminal 80 x 24", "fontSize": 12, "color": "DimText" },
+                                  { "kind": "vstack", "width": 640, "height": 384, "padding": 16, "gap": 10, "background": "#000000", "border": "#8a93a6", "borderWidth": 2, "children": [
+                                    { "kind": "text", "text": "Disk alert", "color": "HeaderText" },
+                                    { "kind": "text", "text": "C: has 10.1 GB free of 930.4 GB", "color": "Warn" },
+                                    { "kind": "text", "text": "Alert when free space is below  [   14 ]  GB", "color": "BodyText" },
+                                    { "kind": "text", "text": "The node rings a card when free space falls below this.", "color": "Warn" },
+                                    { "kind": "text", "text": "[ Save ]", "color": "Accent" },
+                                    { "kind": "spacer", "height": "star" },
+                                    { "kind": "text", "text": "Tab next field   Enter save   Esc close", "fontSize": 12, "color": "DimText" } ] },
+                                  { "kind": "hstack", "gap": 6, "height": 34, "children": [ { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "gap": 1, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 14, "height": 10, "border": "BodyText", "borderRadius": 1 }, { "kind": "box", "width": 7, "height": 2, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Desktop", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 8, "border": "BodyText", "borderRadius": 1 }, { "kind": "box", "width": 16, "height": 2, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Laptop", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 11, "height": 15, "border": "BodyText", "borderRadius": 2 }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Tablet", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 14, "border": "BodyText", "borderRadius": 2 }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Phone", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "hstack", "gap": 2, "children": [ { "kind": "box", "width": 7, "height": 12, "border": "BodyText", "borderRadius": 1 }, { "kind": "vstack", "height": 12, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 7, "border": "BodyText", "borderRadius": 1 }, { "kind": "spacer", "height": "star" } ] } ] }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Rotate", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "background": "Selection", "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "hstack", "width": 16, "height": 12, "border": "SelectionText", "borderRadius": 2, "children": [ { "kind": "spacer", "width": 2 }, { "kind": "vstack", "height": 10, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretRight", "iconSize": 6, "color": "SelectionText" }, { "kind": "spacer", "height": "star" } ] } ] }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Terminal", "color": "SelectionText" } ] }, { "kind": "box", "width": 1, "height": 30, "color": "SeparatorStrong" }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "Plus", "iconSize": 12, "color": "Accent" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Point at this", "color": "Accent" } ] } ] }
+                                ]
+                              },
+                              { "kind": "spacer", "width": "star" }
+                            ]
+                          },
+                          { "kind": "vstack", "width": "star", "gap": 4, "children": [
+                            { "kind": "text", "text": "Notes", "fontSize": 12, "color": "DimText" },
+                            { "kind": "text", "text": "Free space and the hint turn Warn while free space is under the threshold. Save sits at the end of the row.", "color": "BodyText" } ] }
+                        ]
+                      },
+                      { "kind": "spacer", "height": "star" }
+                    ]
+                  },
+                  { "kind": "vstack", "width": 10, "height": "star", "padding": 2, "children": [ { "kind": "spacer", "height": 240 }, { "kind": "box", "width": 6, "height": 380, "borderRadius": 3, "color": "#ffffff30" }, { "kind": "spacer", "height": "star" } ] }
+                ]
+              },
+              {
+                "kind": "dock", "width": 420, "background": "PanelBg", "border": "Separator",
+                "children": [
+                  { "kind": "hstack", "side": "top", "size": 52, "padding": 12, "gap": 8, "children": [
+                    { "kind": "text", "text": "Designer", "fontSize": 16, "color": "HeaderText" },
+                    { "kind": "spacer", "width": "star" },
+                    { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 8, "borderRadius": 4, "color": "DimText" }, { "kind": "spacer", "height": "star" } ] },
+                    { "kind": "text", "text": "idle, v3 published 09:42", "color": "DimText" } ] },
+                  {
+                    "kind": "hstack", "side": "bottom", "size": 60, "padding": 12, "gap": 8,
+                    "children": [
+                      { "kind": "textInput", "width": "star", "height": 32, "placeholder": "Tell the designer what to change", "bind": "say" },
+                      { "kind": "hstack", "width": 72, "height": 32, "padding": 6, "borderRadius": 4, "background": "Accent", "children": [ { "kind": "text", "text": "Send", "align": "center", "width": "star", "color": "SelectionText" } ] }
+                    ]
+                  },
+                  {
+                    "kind": "vstack", "padding": 12, "gap": 10,
+                    "children": [
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:34", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Disk alert dialog: free space,", "color": "BodyText" },
+                        { "kind": "text", "text": "a threshold in GB and a Save button.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:35", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "published v1: brief", "color": "Success" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:35", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Say what Save did after it is pressed.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:36", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "published v2: message", "color": "Success" },
+                        { "kind": "text", "text": "A new screen, Saved, with a line", "color": "BodyText" },
+                        { "kind": "text", "text": "that confirms the threshold.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:41", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Turn the hint amber when free space", "color": "BodyText" },
+                        { "kind": "text", "text": "is already under the threshold.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:42", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "published v3: message", "color": "Success" },
+                        { "kind": "text", "text": "The hint turns Warn below the threshold.", "color": "BodyText" } ] },
+                      { "kind": "spacer", "height": "star" }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "typing",
+      "title": "Change it by typing",
+      "root": {
+        "kind": "dock", "background": "ContentBg",
+        "children": [
+          {
+            "kind": "hstack", "side": "top", "size": 52, "padding": 10, "gap": 12, "background": "HeaderBg", "border": "Separator",
+            "children": [
+              { "kind": "hstack", "height": 32, "padding": 6, "gap": 8, "border": "SeparatorStrong", "borderRadius": 4, "children": [
+                { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretLeft", "iconSize": 12, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] },
+                { "kind": "text", "text": "Back to designs", "color": "BodyText" } ] },
+              { "kind": "box", "width": 1, "height": 32, "color": "Separator" },
+              { "kind": "text", "text": "Disk alert", "fontSize": 16, "color": "HeaderText", "padding": 5 },
+              { "kind": "text", "text": "DSN-1", "fontSize": 16, "color": "DimText", "padding": 5 },
+              { "kind": "hstack", "key": "version-chip", "height": 32, "padding": 6, "gap": 6, "border": "Accent", "borderRadius": 4, "action": "goto:github", "tooltip": "See earlier versions", "children": [
+                { "kind": "text", "text": "v3 of 3", "color": "Accent" },
+                { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretDown", "iconSize": 9, "color": "Accent" }, { "kind": "spacer", "height": "star" } ] } ] },
+              { "kind": "spacer", "width": "star" },
+              { "kind": "hstack", "height": 32, "padding": 6, "gap": 6, "border": "Warn", "borderRadius": 4, "tooltip": "For you: 2 need you", "children": [
+                { "kind": "vstack", "height": 20, "gap": 1, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 10, "borderRadius": 5, "color": "Warn" }, { "kind": "box", "width": 16, "height": 2, "color": "Warn" }, { "kind": "box", "width": 4, "height": 3, "borderRadius": 2, "color": "Warn" }, { "kind": "spacer", "height": "star" } ] },
+                { "kind": "text", "text": "2", "color": "Warn" } ] }
+            ]
+          },
+          {
+            "kind": "hstack",
+            "children": [
+              {
+                "kind": "hstack", "width": "star", "height": "star",
+                "children": [
+                  {
+                    "kind": "vstack", "width": "star", "height": "star", "padding": 28, "gap": 16,
+                    "children": [
+                      { "kind": "hstack", "width": "star", "gap": 10, "children": [
+                        { "kind": "text", "text": "Disk alert", "fontSize": 16, "color": "HeaderText" },
+                        { "kind": "spacer", "width": "star" },
+                        { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 8, "borderRadius": 4, "color": "Success" }, { "kind": "spacer", "height": "star" } ] },
+                        { "kind": "text", "text": "Synced to SharpAstro/pilot#1171 · 2 minutes ago", "color": "DimText" } ] },
+                      { "kind": "box", "width": "star", "height": 1, "color": "Separator" },
+                      {
+                        "kind": "vstack", "width": "star", "gap": 10,
+                        "children": [
+                          { "kind": "hstack", "width": "star", "gap": 10, "children": [
+                            { "kind": "hstack", "width": 28, "height": 28, "padding": 5, "borderRadius": 14, "border": "SeparatorStrong", "children": [ { "kind": "text", "text": "2", "align": "center", "width": "star", "color": "BodyText" } ] },
+                            { "kind": "text", "text": "Saved", "fontSize": 20, "color": "HeaderText", "padding": 1 },
+                            { "kind": "hstack", "height": 24, "padding": 4, "borderRadius": 4, "background": "Accent", "children": [ { "kind": "text", "text": "draft", "fontSize": 12, "color": "SelectionText" } ] },
+                            { "kind": "spacer", "width": "star" } ] },
+                          { "kind": "vstack", "key": "objective-editor", "width": "star", "padding": 10, "gap": 6, "borderRadius": 6, "border": "Accent", "borderWidth": 2, "background": "#15181d", "children": [
+                            { "kind": "text", "text": "Objective", "fontSize": 12, "color": "Accent" },
+                            { "kind": "hstack", "gap": 1, "children": [
+                              { "kind": "text", "text": "Shows what Save did: a line confirms the new threshold, and Save rests until the value changes again", "fontSize": 15, "color": "BodyText" },
+                              { "kind": "box", "width": 2, "height": 20, "color": "Accent" } ] } ] },
+                          { "kind": "vstack", "width": "star", "padding": 16, "gap": 10, "background": "#262a31", "borderRadius": 8, "children": [
+                            { "kind": "text", "text": "Proposed design · Saved · Desktop 640 x 240", "fontSize": 12, "color": "DimText" },
+                            { "kind": "hstack", "width": "star", "children": [ { "kind": "spacer", "width": "star" },
+                              { "kind": "vstack", "width": 960, "height": 360, "padding": 36, "gap": 16, "background": "ContentBg", "border": "#8a93a6", "borderWidth": 2, "children": [
+                                { "kind": "text", "text": "Disk alert", "fontSize": 33, "color": "HeaderText" },
+                                { "kind": "text", "text": "C: has 10.1 GB free of 930.4 GB", "fontSize": 21, "color": "Warn" },
+                                { "kind": "hstack", "gap": 15, "width": "star", "children": [
+                                  { "kind": "text", "text": "Alert when free space is below", "fontSize": 21, "color": "BodyText", "padding": 9 },
+                                  { "kind": "hstack", "width": 120, "padding": 9, "border": "SeparatorStrong", "borderRadius": 6, "background": "PanelBg", "children": [ { "kind": "text", "text": "14", "fontSize": 21, "align": "far", "width": "star" } ] },
+                                  { "kind": "text", "text": "GB", "fontSize": 21, "color": "DimText", "padding": 9 },
+                                  { "kind": "spacer", "width": "star" },
+                                  { "kind": "hstack", "width": 108, "padding": 9, "borderRadius": 6, "background": "Accent", "children": [ { "kind": "text", "text": "Save", "fontSize": 21, "align": "center", "width": "star", "color": "SelectionText" } ] } ] },
+                                { "kind": "text", "text": "The node rings a card when free space falls below this.", "fontSize": 21, "color": "Warn" },
+                                { "kind": "text", "text": "Saved. The node alerts below 14 GB free.", "fontSize": 21, "color": "Success" } ] },
+                              { "kind": "spacer", "width": "star" } ] } ] },
+                          { "kind": "hstack", "gap": 6, "height": 34, "children": [ { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "background": "Selection", "children": [ { "kind": "vstack", "height": 20, "gap": 1, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 14, "height": 10, "border": "SelectionText", "borderRadius": 1 }, { "kind": "box", "width": 7, "height": 2, "color": "SelectionText" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Desktop", "color": "SelectionText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 8, "border": "BodyText", "borderRadius": 1 }, { "kind": "box", "width": 16, "height": 2, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Laptop", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 11, "height": 15, "border": "BodyText", "borderRadius": 2 }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Tablet", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 14, "border": "BodyText", "borderRadius": 2 }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Phone", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "hstack", "gap": 2, "children": [ { "kind": "box", "width": 7, "height": 12, "border": "BodyText", "borderRadius": 1 }, { "kind": "vstack", "height": 12, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 7, "border": "BodyText", "borderRadius": 1 }, { "kind": "spacer", "height": "star" } ] } ] }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Rotate", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "hstack", "width": 16, "height": 12, "border": "BodyText", "borderRadius": 2, "children": [ { "kind": "spacer", "width": 2 }, { "kind": "vstack", "height": 10, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretRight", "iconSize": 6, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] } ] }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Terminal", "color": "BodyText" } ] }, { "kind": "box", "width": 1, "height": 30, "color": "SeparatorStrong" }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "Plus", "iconSize": 12, "color": "Accent" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Point at this", "color": "Accent" } ] } ] },
+                          { "kind": "vstack", "width": "star", "gap": 4, "children": [
+                            { "kind": "text", "text": "Notes", "fontSize": 12, "color": "DimText" },
+                            { "kind": "text", "text": "The confirming line sits under the hint and goes again as soon as the value is changed.", "color": "BodyText" } ] },
+                          { "kind": "text", "text": "Draft. Publish it with a reason, or discard it.", "color": "Accent" },
+                          { "kind": "hstack", "width": "star", "gap": 8, "children": [
+                            { "kind": "textInput", "key": "why", "width": 520, "height": 32, "placeholder": "Why this change?", "bind": "why" },
+                            { "kind": "hstack", "key": "publish", "height": 32, "padding": 6, "borderRadius": 4, "background": "Accent", "action": "goto:github", "children": [ { "kind": "text", "text": "Publish v4", "color": "SelectionText" } ] },
+                            { "kind": "hstack", "key": "discard", "height": 32, "padding": 6, "borderRadius": 4, "border": "SeparatorStrong", "action": "goto:opened", "children": [ { "kind": "text", "text": "Discard draft", "color": "BodyText" } ] } ] }
+                        ]
+                      },
+                      { "kind": "spacer", "height": "star" }
+                    ]
+                  },
+                  { "kind": "vstack", "width": 10, "height": "star", "padding": 2, "children": [ { "kind": "spacer", "height": 520 }, { "kind": "box", "width": 6, "height": 380, "borderRadius": 3, "color": "#ffffff30" }, { "kind": "spacer", "height": "star" } ] }
+                ]
+              },
+              {
+                "kind": "dock", "width": 420, "background": "PanelBg", "border": "Separator",
+                "children": [
+                  { "kind": "hstack", "side": "top", "size": 52, "padding": 12, "gap": 8, "children": [
+                    { "kind": "text", "text": "Designer", "fontSize": 16, "color": "HeaderText" },
+                    { "kind": "spacer", "width": "star" },
+                    { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 8, "borderRadius": 4, "color": "DimText" }, { "kind": "spacer", "height": "star" } ] },
+                    { "kind": "text", "text": "idle, v3 published 09:42", "color": "DimText" } ] },
+                  {
+                    "kind": "hstack", "side": "bottom", "size": 60, "padding": 12, "gap": 8,
+                    "children": [
+                      { "kind": "textInput", "width": "star", "height": 32, "placeholder": "Tell the designer what to change", "bind": "say" },
+                      { "kind": "hstack", "width": 72, "height": 32, "padding": 6, "borderRadius": 4, "background": "Accent", "children": [ { "kind": "text", "text": "Send", "align": "center", "width": "star", "color": "SelectionText" } ] }
+                    ]
+                  },
+                  {
+                    "kind": "vstack", "padding": 12, "gap": 10,
+                    "children": [
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:34", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Disk alert dialog: free space,", "color": "BodyText" },
+                        { "kind": "text", "text": "a threshold in GB and a Save button.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:35", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "published v1: brief", "color": "Success" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:35", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Say what Save did after it is pressed.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:36", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "published v2: message", "color": "Success" },
+                        { "kind": "text", "text": "A new screen, Saved, with a line", "color": "BodyText" },
+                        { "kind": "text", "text": "that confirms the threshold.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:41", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Turn the hint amber when free space", "color": "BodyText" },
+                        { "kind": "text", "text": "is already under the threshold.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:42", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "published v3: message", "color": "Success" },
+                        { "kind": "text", "text": "The hint turns Warn below the threshold.", "color": "BodyText" } ] },
+                      { "kind": "spacer", "height": "star" }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "asking",
+      "title": "Or ask in the chat",
+      "root": {
+        "kind": "dock", "background": "ContentBg",
+        "children": [
+          {
+            "kind": "hstack", "side": "top", "size": 52, "padding": 10, "gap": 12, "background": "HeaderBg", "border": "Separator",
+            "children": [
+              { "kind": "hstack", "height": 32, "padding": 6, "gap": 8, "border": "SeparatorStrong", "borderRadius": 4, "children": [
+                { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretLeft", "iconSize": 12, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] },
+                { "kind": "text", "text": "Back to designs", "color": "BodyText" } ] },
+              { "kind": "box", "width": 1, "height": 32, "color": "Separator" },
+              { "kind": "text", "text": "Disk alert", "fontSize": 16, "color": "HeaderText", "padding": 5 },
+              { "kind": "text", "text": "DSN-1", "fontSize": 16, "color": "DimText", "padding": 5 },
+              { "kind": "hstack", "key": "version-chip", "height": 32, "padding": 6, "gap": 6, "border": "Accent", "borderRadius": 4, "action": "goto:github", "tooltip": "See earlier versions", "children": [
+                { "kind": "text", "text": "v3 of 3", "color": "Accent" },
+                { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretDown", "iconSize": 9, "color": "Accent" }, { "kind": "spacer", "height": "star" } ] } ] },
+              { "kind": "spacer", "width": "star" },
+              { "kind": "hstack", "height": 32, "padding": 6, "gap": 6, "border": "Warn", "borderRadius": 4, "tooltip": "For you: 2 need you", "children": [
+                { "kind": "vstack", "height": 20, "gap": 1, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 10, "borderRadius": 5, "color": "Warn" }, { "kind": "box", "width": 16, "height": 2, "color": "Warn" }, { "kind": "box", "width": 4, "height": 3, "borderRadius": 2, "color": "Warn" }, { "kind": "spacer", "height": "star" } ] },
+                { "kind": "text", "text": "2", "color": "Warn" } ] }
+            ]
+          },
+          {
+            "kind": "hstack",
+            "children": [
+              {
+                "kind": "hstack", "width": "star", "height": "star",
+                "children": [
+                  {
+                    "kind": "vstack", "width": "star", "height": "star", "padding": 28, "gap": 16,
+                    "children": [
+                      { "kind": "text", "text": "Disk alert", "fontSize": 28, "color": "HeaderText" },
+                      { "kind": "text", "text": "Let the owner set how little free disk space rings a card.", "fontSize": 16, "color": "BodyText" },
+                      { "kind": "hstack", "gap": 8, "children": [
+                        { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 8, "borderRadius": 4, "color": "Success" }, { "kind": "spacer", "height": "star" } ] },
+                        { "kind": "text", "text": "Synced to SharpAstro/pilot#1171 · 2 minutes ago", "color": "DimText" } ] },
+                      { "kind": "box", "width": "star", "height": 1, "color": "Separator" },
+                      {
+                        "kind": "vstack", "width": "star", "gap": 10,
+                        "children": [
+                          { "kind": "hstack", "width": "star", "gap": 10, "children": [
+                            { "kind": "hstack", "width": 28, "height": 28, "padding": 5, "borderRadius": 14, "border": "SeparatorStrong", "children": [ { "kind": "text", "text": "1", "align": "center", "width": "star", "color": "BodyText" } ] },
+                            { "kind": "text", "text": "Disk alert", "fontSize": 20, "color": "HeaderText", "padding": 1 },
+                            { "kind": "hstack", "height": 24, "padding": 4, "borderRadius": 4, "background": "Accent", "children": [ { "kind": "text", "text": "draft", "fontSize": 12, "color": "SelectionText" } ] },
+                            { "kind": "spacer", "width": "star" } ] },
+                          { "kind": "text", "text": "Shows the setting before a change: the free space now, the threshold, and Save.", "fontSize": 15, "color": "BodyText" },
+                          {
+                            "kind": "vstack", "width": "star", "padding": 16, "gap": 10, "background": "#262a31", "borderRadius": 8, "border": "Accent", "borderWidth": 2,
+                            "children": [
+                              { "kind": "text", "text": "Proposed design · Disk alert · Desktop 640 x 240", "fontSize": 12, "color": "Accent" },
+                              { "kind": "hstack", "width": "star", "children": [ { "kind": "spacer", "width": "star" }, { "kind": "vstack", "width": 960, "height": 360, "padding": 36, "gap": 20, "background": "ContentBg", "border": "#8a93a6", "borderWidth": 2, "children": [
+                                { "kind": "text", "text": "Disk alert", "fontSize": 33, "color": "HeaderText" },
+                                { "kind": "text", "text": "C: has 10.1 GB free of 930.4 GB", "fontSize": 21, "color": "Warn" },
+                                { "kind": "hstack", "gap": 15, "width": "star", "children": [
+                                  { "kind": "text", "text": "Alert when free space is below", "fontSize": 21, "color": "BodyText", "padding": 9 },
+                                  { "kind": "hstack", "width": 120, "padding": 9, "border": "SeparatorStrong", "borderRadius": 6, "background": "PanelBg", "children": [ { "kind": "text", "text": "14", "fontSize": 21, "align": "far", "width": "star" } ] },
+                                  { "kind": "text", "text": "GB", "fontSize": 21, "color": "DimText", "padding": 9 },
+                                  { "kind": "spacer", "width": "star" },
+                                  { "kind": "hstack", "width": 108, "padding": 9, "borderRadius": 6, "background": "Accent", "children": [ { "kind": "text", "text": "Save", "fontSize": 21, "align": "center", "width": "star", "color": "SelectionText" } ] } ] },
+                                { "kind": "text", "text": "The node rings a card when free space falls below this.", "fontSize": 21, "color": "Warn" } ] }, { "kind": "spacer", "width": "star" } ] }
+                            ]
+                          },
+                          { "kind": "hstack", "gap": 6, "height": 34, "children": [ { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "background": "Selection", "children": [ { "kind": "vstack", "height": 20, "gap": 1, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 14, "height": 10, "border": "SelectionText", "borderRadius": 1 }, { "kind": "box", "width": 7, "height": 2, "color": "SelectionText" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Desktop", "color": "SelectionText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 8, "border": "BodyText", "borderRadius": 1 }, { "kind": "box", "width": 16, "height": 2, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Laptop", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 11, "height": 15, "border": "BodyText", "borderRadius": 2 }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Tablet", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 14, "border": "BodyText", "borderRadius": 2 }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Phone", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "hstack", "gap": 2, "children": [ { "kind": "box", "width": 7, "height": 12, "border": "BodyText", "borderRadius": 1 }, { "kind": "vstack", "height": 12, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 7, "border": "BodyText", "borderRadius": 1 }, { "kind": "spacer", "height": "star" } ] } ] }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Rotate", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "hstack", "width": 16, "height": 12, "border": "BodyText", "borderRadius": 2, "children": [ { "kind": "spacer", "width": 2 }, { "kind": "vstack", "height": 10, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretRight", "iconSize": 6, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] } ] }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Terminal", "color": "BodyText" } ] }, { "kind": "box", "width": 1, "height": 30, "color": "SeparatorStrong" }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "background": "Accent", "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "Plus", "iconSize": 12, "color": "SelectionText" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Point at this", "color": "SelectionText" } ] } ] },
+                          { "kind": "vstack", "width": "star", "gap": 4, "children": [
+                            { "kind": "text", "text": "Notes", "fontSize": 12, "color": "DimText" },
+                            { "kind": "text", "text": "Free space and the hint turn Warn while free space is under the threshold. Save sits at the end of the row.", "color": "BodyText" } ] }
+                        ]
+                      },
+                      { "kind": "spacer", "height": "star" }
+                    ]
+                  },
+                  { "kind": "vstack", "width": 10, "height": "star", "padding": 2, "children": [ { "kind": "box", "width": 6, "height": 380, "borderRadius": 3, "color": "#ffffff30" }, { "kind": "spacer", "height": "star" } ] }
+                ]
+              },
+              {
+                "kind": "dock", "width": 420, "background": "PanelBg", "border": "Separator",
+                "children": [
+                  { "kind": "hstack", "side": "top", "size": 52, "padding": 12, "gap": 8, "children": [
+                    { "kind": "text", "text": "Designer", "fontSize": 16, "color": "HeaderText" },
+                    { "kind": "spacer", "width": "star" },
+                    { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 8, "borderRadius": 4, "color": "Accent" }, { "kind": "spacer", "height": "star" } ] },
+                    { "kind": "text", "text": "working: drafting v4", "color": "DimText" } ] },
+                  {
+                    "kind": "vstack", "side": "bottom", "size": 96, "padding": 12, "gap": 8,
+                    "children": [
+                      { "kind": "hstack", "gap": 8, "children": [
+                        { "kind": "hstack", "key": "about-chip", "height": 26, "padding": 4, "gap": 6, "borderRadius": 4, "border": "Accent", "children": [
+                          { "kind": "vstack", "height": 18, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "Plus", "iconSize": 10, "color": "Accent" }, { "kind": "spacer", "height": "star" } ] },
+                          { "kind": "text", "text": "Disk alert", "fontSize": 12, "color": "Accent" } ] } ] },
+                      { "kind": "hstack", "width": "star", "gap": 8, "children": [
+                        { "kind": "textInput", "key": "say", "width": "star", "height": 32, "placeholder": "About \"Disk alert\": what should change?", "bind": "say" },
+                        { "kind": "hstack", "key": "send", "width": 72, "height": 32, "padding": 6, "borderRadius": 4, "background": "Accent", "children": [ { "kind": "text", "text": "Send", "align": "center", "width": "star", "color": "SelectionText" } ] } ] }
+                    ]
+                  },
+                  {
+                    "kind": "vstack", "padding": 12, "gap": 10,
+                    "children": [
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:34", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Disk alert dialog: free space,", "color": "BodyText" },
+                        { "kind": "text", "text": "a threshold in GB and a Save button.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:35", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "published v1: brief", "color": "Success" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:35", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Say what Save did after it is pressed.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:36", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "published v2: message", "color": "Success" },
+                        { "kind": "text", "text": "A new screen, Saved, with a line", "color": "BodyText" },
+                        { "kind": "text", "text": "that confirms the threshold.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:41", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Turn the hint amber when free space", "color": "BodyText" },
+                        { "kind": "text", "text": "is already under the threshold.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:42", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "published v3: message", "color": "Success" },
+                        { "kind": "text", "text": "The hint turns Warn below the threshold.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:50", "fontSize": 12, "color": "DimText" },
+                        { "kind": "hstack", "height": 22, "padding": 3, "borderRadius": 4, "border": "Accent", "children": [ { "kind": "text", "text": "About: Disk alert", "fontSize": 12, "color": "Accent" } ] },
+                        { "kind": "text", "text": "Make Save as wide as the input.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:51", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Drafting v4: Save is 120 wide, the", "color": "BodyText" },
+                        { "kind": "text", "text": "same as the input. Rendering next.", "color": "BodyText" } ] },
+                      { "kind": "spacer", "height": "star" }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "github",
+      "title": "Kept on GitHub",
+      "root": {
+        "kind": "overlay",
+        "children": [
+          {
+            "kind": "dock", "background": "ContentBg",
+            "children": [
+              {
+            "kind": "hstack", "side": "top", "size": 52, "padding": 10, "gap": 12, "background": "HeaderBg", "border": "Separator",
+            "children": [
+              { "kind": "hstack", "height": 32, "padding": 6, "gap": 8, "border": "SeparatorStrong", "borderRadius": 4, "children": [
+                { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretLeft", "iconSize": 12, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] },
+                { "kind": "text", "text": "Back to designs", "color": "BodyText" } ] },
+              { "kind": "box", "width": 1, "height": 32, "color": "Separator" },
+              { "kind": "text", "text": "Disk alert", "fontSize": 16, "color": "HeaderText", "padding": 5 },
+              { "kind": "text", "text": "DSN-1", "fontSize": 16, "color": "DimText", "padding": 5 },
+              { "kind": "hstack", "key": "version-chip", "height": 32, "padding": 6, "gap": 6, "border": "Accent", "borderRadius": 4, "action": "goto:github", "tooltip": "See earlier versions", "children": [
+                { "kind": "text", "text": "v3 of 3", "color": "Accent" },
+                { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretDown", "iconSize": 9, "color": "Accent" }, { "kind": "spacer", "height": "star" } ] } ] },
+              { "kind": "spacer", "width": "star" },
+              { "kind": "hstack", "height": 32, "padding": 6, "gap": 6, "border": "Warn", "borderRadius": 4, "tooltip": "For you: 2 need you", "children": [
+                { "kind": "vstack", "height": 20, "gap": 1, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 10, "borderRadius": 5, "color": "Warn" }, { "kind": "box", "width": 16, "height": 2, "color": "Warn" }, { "kind": "box", "width": 4, "height": 3, "borderRadius": 2, "color": "Warn" }, { "kind": "spacer", "height": "star" } ] },
+                { "kind": "text", "text": "2", "color": "Warn" } ] }
+            ]
+          },
+              {
+                "kind": "hstack",
+                "children": [
+                  {
+                    "kind": "hstack", "width": "star", "height": "star",
+                    "children": [
+                      {
+                        "kind": "vstack", "width": "star", "height": "star", "padding": 28, "gap": 16,
+                        "children": [
+                          { "kind": "text", "text": "Disk alert", "fontSize": 28, "color": "HeaderText" },
+                      { "kind": "text", "text": "Let the owner set how little free disk space rings a card.", "fontSize": 16, "color": "BodyText" },
+                          { "kind": "hstack", "gap": 8, "children": [
+                            { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 8, "borderRadius": 4, "color": "Accent" }, { "kind": "spacer", "height": "star" } ] },
+                            { "kind": "text", "text": "Writing v4 to SharpAstro/pilot#1171...", "color": "Accent" } ] },
+                          { "kind": "box", "width": "star", "height": 1, "color": "Separator" },
+                          {
+                            "kind": "vstack", "width": "star", "gap": 10,
+                            "children": [
+                              { "kind": "hstack", "width": "star", "gap": 10, "children": [
+                                { "kind": "hstack", "width": 28, "height": 28, "padding": 5, "borderRadius": 14, "border": "SeparatorStrong", "children": [ { "kind": "text", "text": "1", "align": "center", "width": "star", "color": "BodyText" } ] },
+                                { "kind": "text", "text": "Disk alert", "fontSize": 20, "color": "HeaderText", "padding": 1 },
+                                { "kind": "hstack", "height": 24, "padding": 4, "borderRadius": 4, "border": "Separator", "children": [ { "kind": "text", "text": "published in v3", "fontSize": 12, "color": "DimText" } ] },
+                                { "kind": "spacer", "width": "star" } ] },
+                              { "kind": "text", "text": "Shows the setting before a change: the free space now, the threshold, and Save.", "fontSize": 15, "color": "BodyText" },
+                              { "kind": "vstack", "width": "star", "padding": 16, "gap": 10, "background": "#262a31", "borderRadius": 8, "children": [
+                            { "kind": "text", "text": "Proposed design · Disk alert · Desktop 640 x 240", "fontSize": 12, "color": "DimText" },
+                            { "kind": "hstack", "width": "star", "children": [ { "kind": "spacer", "width": "star" }, { "kind": "vstack", "width": 960, "height": 360, "padding": 36, "gap": 20, "background": "ContentBg", "border": "#8a93a6", "borderWidth": 2, "children": [
+                                { "kind": "text", "text": "Disk alert", "fontSize": 33, "color": "HeaderText" },
+                                { "kind": "text", "text": "C: has 10.1 GB free of 930.4 GB", "fontSize": 21, "color": "Warn" },
+                                { "kind": "hstack", "gap": 15, "width": "star", "children": [
+                                  { "kind": "text", "text": "Alert when free space is below", "fontSize": 21, "color": "BodyText", "padding": 9 },
+                                  { "kind": "hstack", "width": 120, "padding": 9, "border": "SeparatorStrong", "borderRadius": 6, "background": "PanelBg", "children": [ { "kind": "text", "text": "14", "fontSize": 21, "align": "far", "width": "star" } ] },
+                                  { "kind": "text", "text": "GB", "fontSize": 21, "color": "DimText", "padding": 9 },
+                                  { "kind": "spacer", "width": "star" },
+                                  { "kind": "hstack", "width": 108, "padding": 9, "borderRadius": 6, "background": "Accent", "children": [ { "kind": "text", "text": "Save", "fontSize": 21, "align": "center", "width": "star", "color": "SelectionText" } ] } ] },
+                                { "kind": "text", "text": "The node rings a card when free space falls below this.", "fontSize": 21, "color": "Warn" } ] }, { "kind": "spacer", "width": "star" } ] } ] },
+                              { "kind": "hstack", "gap": 6, "height": 34, "children": [ { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "background": "Selection", "children": [ { "kind": "vstack", "height": 20, "gap": 1, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 14, "height": 10, "border": "SelectionText", "borderRadius": 1 }, { "kind": "box", "width": 7, "height": 2, "color": "SelectionText" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Desktop", "color": "SelectionText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 8, "border": "BodyText", "borderRadius": 1 }, { "kind": "box", "width": 16, "height": 2, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Laptop", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 11, "height": 15, "border": "BodyText", "borderRadius": 2 }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Tablet", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 14, "border": "BodyText", "borderRadius": 2 }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Phone", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "hstack", "gap": 2, "children": [ { "kind": "box", "width": 7, "height": 12, "border": "BodyText", "borderRadius": 1 }, { "kind": "vstack", "height": 12, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 12, "height": 7, "border": "BodyText", "borderRadius": 1 }, { "kind": "spacer", "height": "star" } ] } ] }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Rotate", "color": "BodyText" } ] }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "hstack", "width": 16, "height": 12, "border": "BodyText", "borderRadius": 2, "children": [ { "kind": "spacer", "width": 2 }, { "kind": "vstack", "height": 10, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "CaretRight", "iconSize": 6, "color": "BodyText" }, { "kind": "spacer", "height": "star" } ] } ] }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Terminal", "color": "BodyText" } ] }, { "kind": "box", "width": 1, "height": 30, "color": "SeparatorStrong" }, { "kind": "hstack", "height": 30, "padding": 5, "gap": 6, "borderRadius": 4, "children": [ { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "icon", "icon": "Plus", "iconSize": 12, "color": "Accent" }, { "kind": "spacer", "height": "star" } ] }, { "kind": "text", "text": "Point at this", "color": "Accent" } ] } ] },
+                              { "kind": "vstack", "width": "star", "gap": 4, "children": [
+                            { "kind": "text", "text": "Notes", "fontSize": 12, "color": "DimText" },
+                            { "kind": "text", "text": "Free space and the hint turn Warn while free space is under the threshold. Save sits at the end of the row.", "color": "BodyText" } ] }
+                            ]
+                          },
+                          { "kind": "spacer", "height": "star" }
+                        ]
+                      },
+                      { "kind": "vstack", "width": 10, "height": "star", "padding": 2, "children": [ { "kind": "box", "width": 6, "height": 380, "borderRadius": 3, "color": "#ffffff30" }, { "kind": "spacer", "height": "star" } ] }
+                    ]
+                  },
+                  {
+                "kind": "dock", "width": 420, "background": "PanelBg", "border": "Separator",
+                "children": [
+                  { "kind": "hstack", "side": "top", "size": 52, "padding": 12, "gap": 8, "children": [
+                    { "kind": "text", "text": "Designer", "fontSize": 16, "color": "HeaderText" },
+                    { "kind": "spacer", "width": "star" },
+                    { "kind": "vstack", "height": 20, "children": [ { "kind": "spacer", "height": "star" }, { "kind": "box", "width": 8, "height": 8, "borderRadius": 4, "color": "DimText" }, { "kind": "spacer", "height": "star" } ] },
+                    { "kind": "text", "text": "idle, v3 published 09:42", "color": "DimText" } ] },
+                  {
+                    "kind": "hstack", "side": "bottom", "size": 60, "padding": 12, "gap": 8,
+                    "children": [
+                      { "kind": "textInput", "width": "star", "height": 32, "placeholder": "Tell the designer what to change", "bind": "say" },
+                      { "kind": "hstack", "width": 72, "height": 32, "padding": 6, "borderRadius": 4, "background": "Accent", "children": [ { "kind": "text", "text": "Send", "align": "center", "width": "star", "color": "SelectionText" } ] }
+                    ]
+                  },
+                  {
+                    "kind": "vstack", "padding": 12, "gap": 10,
+                    "children": [
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:34", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Disk alert dialog: free space,", "color": "BodyText" },
+                        { "kind": "text", "text": "a threshold in GB and a Save button.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:35", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "published v1: brief", "color": "Success" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:35", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Say what Save did after it is pressed.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:36", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "published v2: message", "color": "Success" },
+                        { "kind": "text", "text": "A new screen, Saved, with a line", "color": "BodyText" },
+                        { "kind": "text", "text": "that confirms the threshold.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#1b2633", "children": [
+                        { "kind": "text", "text": "You, 09:41", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "Turn the hint amber when free space", "color": "BodyText" },
+                        { "kind": "text", "text": "is already under the threshold.", "color": "BodyText" } ] },
+                      { "kind": "vstack", "width": "star", "padding": 10, "gap": 4, "borderRadius": 6, "background": "#22252b", "children": [
+                        { "kind": "text", "text": "Designer, 09:42", "fontSize": 12, "color": "DimText" },
+                        { "kind": "text", "text": "published v3: message", "color": "Success" },
+                        { "kind": "text", "text": "The hint turns Warn below the threshold.", "color": "BodyText" } ] },
+                      { "kind": "spacer", "height": "star" }
+                    ]
+                  }
+                ]
+              }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "vstack",
+            "children": [
+              { "kind": "spacer", "height": 48 },
+              { "kind": "hstack", "width": "star", "children": [
+                { "kind": "spacer", "width": 300 },
+                {
+                  "kind": "vstack", "key": "versions-pop", "width": 460, "padding": 12, "gap": 8, "background": "PanelBg", "border": "SeparatorStrong", "borderRadius": 6,
+                  "children": [
+                    { "kind": "hstack", "width": "star", "gap": 8, "children": [
+                      { "kind": "text", "text": "Versions", "color": "HeaderText" },
+                      { "kind": "spacer", "width": "star" },
+                      { "kind": "text", "text": "each one written to SharpAstro/pilot#1171", "fontSize": 12, "color": "DimText", "padding": 1 } ] },
+                    { "kind": "hstack", "width": "star", "padding": 8, "gap": 8, "borderRadius": 4, "border": "Accent", "children": [
+                      { "kind": "text", "text": "v4", "color": "Accent" },
+                      { "kind": "text", "text": "Writing v4 to SharpAstro/pilot#1171...", "color": "Accent" } ] },
+                    { "kind": "vstack", "width": "star", "padding": 8, "gap": 4, "borderRadius": 4, "background": "#1b2633", "children": [
+                      { "kind": "hstack", "width": "star", "gap": 8, "children": [ { "kind": "text", "text": "v3", "color": "HeaderText" }, { "kind": "text", "text": "message", "color": "Success" }, { "kind": "spacer", "width": "star" }, { "kind": "text", "text": "09:42", "fontSize": 12, "color": "DimText", "padding": 1 } ] },
+                      { "kind": "text", "text": "The hint turns Warn below the threshold.", "color": "BodyText" },
+                      { "kind": "text", "text": "Comment on the issue: 2 screens as pictures, the reason as text", "fontSize": 12, "color": "DimText" } ] },
+                    { "kind": "vstack", "width": "star", "padding": 8, "gap": 4, "borderRadius": 4, "children": [
+                      { "kind": "hstack", "width": "star", "gap": 8, "children": [ { "kind": "text", "text": "v2", "color": "HeaderText" }, { "kind": "text", "text": "message", "color": "Success" }, { "kind": "spacer", "width": "star" }, { "kind": "text", "text": "09:36", "fontSize": 12, "color": "DimText", "padding": 1 } ] },
+                      { "kind": "text", "text": "A new screen, Saved, confirms the threshold.", "color": "BodyText" } ] },
+                    { "kind": "vstack", "width": "star", "padding": 8, "gap": 4, "borderRadius": 4, "children": [
+                      { "kind": "hstack", "width": "star", "gap": 8, "children": [ { "kind": "text", "text": "v1", "color": "HeaderText" }, { "kind": "text", "text": "brief", "color": "Success" }, { "kind": "spacer", "width": "star" }, { "kind": "text", "text": "09:35", "fontSize": 12, "color": "DimText", "padding": 1 } ] },
+                      { "kind": "text", "text": "One dialog: free space, threshold, Save.", "color": "BodyText" } ] }
+                  ]
+                },
+                { "kind": "spacer", "width": "star" } ] },
+              { "kind": "spacer", "height": "star" }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

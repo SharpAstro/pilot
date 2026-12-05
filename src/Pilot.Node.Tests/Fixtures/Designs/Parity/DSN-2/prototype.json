@@ -1,0 +1,62 @@
+{
+  "width": 720,
+  "height": 120,
+  "entry": "job-card",
+  "screens": [
+    {
+      "id": "job-card",
+      "title": "Job card",
+      "root": {
+        "kind": "hstack",
+        "padding": 20,
+        "gap": 10,
+        "background": "ContentBg",
+        "children": [
+          {
+            "kind": "vstack",
+            "gap": 8,
+            "width": "star",
+            "children": [
+              {
+                "kind": "hstack",
+                "gap": 10,
+                "children": [
+                  { "kind": "text", "text": "j6917", "fontSize": 18, "color": "HeaderText", "key": "job-id" },
+                  { "kind": "text", "text": "dotnet test Pilot.Gui.Tests -c Release", "fontSize": 18, "color": "BodyText", "key": "command" }
+                ]
+              },
+              { "kind": "text", "text": "Running for 4 m 12 s", "color": "DimText", "key": "elapsed" },
+              { "kind": "progress", "value": 0.6, "height": 4, "width": "star", "key": "progress" }
+            ]
+          },
+          {
+            "kind": "hstack",
+            "key": "pause",
+            "width": 84,
+            "padding": 6,
+            "border": "SeparatorStrong",
+            "borderRadius": 4,
+            "background": "PanelBg",
+            "action": "set:state=paused",
+            "children": [
+              { "kind": "text", "text": "Pause", "align": "center", "width": "star", "color": "BodyText" }
+            ]
+          },
+          {
+            "kind": "hstack",
+            "key": "cancel",
+            "width": 84,
+            "padding": 6,
+            "border": "Error",
+            "borderRadius": 4,
+            "background": "PanelBg",
+            "action": "set:state=cancelled",
+            "children": [
+              { "kind": "text", "text": "Cancel", "align": "center", "width": "star", "color": "Error" }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

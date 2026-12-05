@@ -97,7 +97,7 @@ public sealed class DesignerTests : IDisposable
         // The contract: the brief so far, the prototype format and the starter prototype, the loop, and when it may publish.
         start.Brief.ShouldContain("A dashboard for the observatory, dark, with a night list.");
         start.Brief.ShouldContain("prototype.json");
-        start.Brief.ShouldContain("\"entry\":\"home\"");
+        start.Brief.ShouldContain("\"entry\": \"home\"");
         start.Brief.ShouldContain("design draft DSN-1");
         start.Brief.ShouldContain("design check DSN-1");
         start.Brief.ShouldContain("design render DSN-1");
@@ -500,7 +500,7 @@ public sealed class DesignerTests : IDisposable
         var brief = Briefs.Designer(detail, "{}", null, "pilot");
         brief.ShouldContain("--why \"<what changed>\"");
         brief.ShouldContain($"at most {DesignWhys.MaxLength} characters");
-        brief.ShouldContain("only `DESIGN.md`, `prototype.json`, `screens/`, `NOTES.md` (when there is one) and `renders/`");
+        brief.ShouldContain("only `DESIGN.md`, `prototype.json`, `screens/` (the `.html` and `.json` screens and `style.css`), `NOTES.md` (when there is one) and `renders/`");
         brief.ShouldContain("nothing needs deleting");
         brief.ShouldNotContain("brief|message|fix");
         Briefs.DesignerPiece("DSN-1", "words").ShouldContain("--why");
@@ -519,6 +519,41 @@ public sealed class DesignerTests : IDisposable
         var old = Briefs.Designer(new DesignDetail { Row = new DesignRow { Id = "DSN-2", Title = string.Concat(Enumerable.Repeat("oldcut ", 12)).Trim() }, Folder = "f", DraftFolder = "f/draft" }, "{}", null, "pilot");
         old.ShouldContain("designer of DSN-2:");
         old.ShouldNotContain("oldcut");
+    }
+
+    [Fact]
+    public void TheBriefTeachesHtmlScreensAndTheSubsetsDifferencesAndKeepsJsonForExistingOnes()
+    {
+        var detail = new DesignDetail { Row = new DesignRow { Id = "DSN-1" }, Folder = "f", DraftFolder = "f/draft" };
+
+        var brief = Briefs.Designer(detail, "{}", null, "pilot", Briefs.StarterFilesText());
+
+        brief.ShouldContain("draft/screens/<id>.html");
+        brief.ShouldContain("draft/screens/style.css");
+        brief.ShouldContain("<link rel=\"stylesheet\" href=\"style.css\">");
+        brief.ShouldContain("https://github.com/SharpAstro/DIR.Lib/blob/main/src/DIR.Lib/Prototype/html-for-ui.md");
+        brief.ShouldContain("Where it differs from a browser");
+        brief.ShouldContain("A container is a `vstack`");
+        brief.ShouldContain("stretches across it");
+        brief.ShouldContain("A flex row (`hstack`) centres its children across the row");
+        brief.ShouldContain("Anything outside the subset is a problem at its line and column");
+        brief.ShouldContain("do not work around it");
+        brief.ShouldContain("`tabs`, `tree`, `table`, `split` and `busyButton`");
+        brief.ShouldContain("no width or height");
+        brief.ShouldContain("`draft/screens/home.html`:");
+        brief.ShouldContain("New design");
+        brief.ShouldContain("### JSON screens");
+        brief.ShouldContain("an existing screen that is a `draft/screens/<id>.json` stays accepted");
+        brief.ShouldNotContain("—");
+    }
+
+    [Fact]
+    public void TheStarterFilesAreAHomePageAndAStylesheet()
+    {
+        DesignStore.StarterScreen.ShouldContain("<title>Home</title>");
+        DesignStore.StarterScreen.ShouldContain("<link rel=\"stylesheet\" href=\"style.css\">");
+        DesignStore.StarterScreen.ShouldContain("New design");
+        DesignStore.StarterStyle.ShouldNotBeNullOrWhiteSpace();
     }
 
     [Fact]

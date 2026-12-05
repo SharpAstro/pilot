@@ -55,6 +55,8 @@
        Pilot.Gui.Tests links the sample too. -->
   <ItemGroup>
     <None Include="Fixtures\Designs\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The seven DE1 designs as they stood on 2026-12-05 and what DIR.Lib 11.112 drew and said of them (DesignRenderParityTests, PIL1703). -->
+    <None Include="Fixtures\Designs\Parity\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures\setting-keys.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

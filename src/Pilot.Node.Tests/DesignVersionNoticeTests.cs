@@ -37,7 +37,9 @@ public sealed class DesignVersionNoticeTests : OverlapTestsBase
             $"# Rings\n\n**Objective:** Objective of version {number}.\n\n## Home\n\n**Objective:** Objective of the home screen of version {number}.\n\n```screen id=home\nVersion {number}\n```\n");
         // Each version's prototype differs from the one before (its width, and the text of its screen), so its hash does too.
         File.WriteAllText(Path.Combine(draft, DesignStore.PrototypeFile), DesignStore.StarterPrototype.Replace("1280", (1280 + number).ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
-        File.WriteAllText(Path.Combine(draft, DesignStore.ScreensFolderName, "home.json"), DesignStore.StarterScreen.Replace("New design", $"Version {number}", StringComparison.Ordinal));
+        File.Delete(Path.Combine(draft, DesignStore.ScreensFolderName, "home.html"));
+        File.Delete(Path.Combine(draft, DesignStore.ScreensFolderName, DesignFiles.StyleFile));
+        File.WriteAllText(Path.Combine(draft, DesignStore.ScreensFolderName, "home.json"), DesignStore.StarterScreenJson.Replace("New design", $"Version {number}", StringComparison.Ordinal));
         _store.Render(id);
         _store.Publish(id, "version " + number);
     }

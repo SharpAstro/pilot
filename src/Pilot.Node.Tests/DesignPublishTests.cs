@@ -75,6 +75,70 @@ public sealed class DesignPublishTests : IAsyncLifetime
 
         """;
 
+    private const string HtmlDocument = """
+        # Html
+
+        **Objective:** Shows a screen written in HTML.
+
+        ## Home
+
+        **Objective:** The screen.
+
+        ```screen id=home
+        ```
+        """;
+
+    [Fact]
+    public async Task AnHtmlDraftPublishesItsScreenAndStylesheetReadOnlyAndTheNextDraftCarriesThemBack()
+    {
+        (await Pilot("design", "new", "--", "Html design")).Exit.ShouldBe(0);
+        (await Pilot("design", "draft", "DSN-1")).Exit.ShouldBe(0);
+        File.WriteAllText(Draft("prototype.json"), """{ "width": 640, "height": 240, "entry": "home", "screens": [] }""");
+        File.WriteAllText(Draft("DESIGN.md"), HtmlDocument);
+        var screens = Path.Combine(DesignFolder(), "draft", "screens");
+        foreach (var json in Directory.EnumerateFiles(screens, "*.json"))
+        {
+            File.Delete(json);
+        }
+        File.WriteAllText(Path.Combine(screens, "home.html"), "<!doctype html><html><head><link rel=\"stylesheet\" href=\"style.css\"></head><body><h1>Hello</h1></body></html>");
+        File.WriteAllText(Path.Combine(screens, "style.css"), "body { background: #101010; }\nh1 { color: #ff0000; }\n");
+        (await Pilot("design", "render", "DSN-1")).Exit.ShouldBe(0);
+        var (exit, said) = await Pilot("design", "publish", "DSN-1", "--why", "html");
+        exit.ShouldBe(0, said);
+
+        var version = Path.Combine(DesignFolder(), "versions", "v1");
+        foreach (var name in new[] { "home.html", "style.css" })
+        {
+            var file = Path.Combine(version, "screens", name);
+            File.Exists(file).ShouldBeTrue(name);
+            File.GetAttributes(file).HasFlag(FileAttributes.ReadOnly).ShouldBeTrue(name);
+        }
+        File.Exists(Path.Combine(version, "renders", "home.png")).ShouldBeTrue();
+
+        (await Pilot("design", "draft", "DSN-1", "--replace")).Exit.ShouldBe(0);
+        File.ReadAllText(Path.Combine(screens, "home.html")).ShouldContain("<h1>Hello</h1>");
+        File.ReadAllText(Path.Combine(screens, "style.css")).ShouldContain("#ff0000");
+    }
+
+    [Fact]
+    public async Task ADesignMadeByDesignNewChecksRendersAndPublishesWithNoJsonScreen()
+    {
+        (await Pilot("design", "new", "--", "Starter design")).Exit.ShouldBe(0);
+        (await Pilot("design", "draft", "DSN-1")).Exit.ShouldBe(0);
+        var screens = Path.Combine(DesignFolder(), "draft", "screens");
+        Directory.EnumerateFiles(screens).Select(Path.GetFileName).Order().ShouldBe(["home.html", "style.css"]);
+        File.WriteAllText(Draft("DESIGN.md"), HtmlDocument);
+
+        var (checkExit, checkSaid) = await Pilot("design", "check", "DSN-1");
+        checkExit.ShouldBe(0, checkSaid);
+        (await Pilot("design", "render", "DSN-1")).Exit.ShouldBe(0);
+        var (exit, said) = await Pilot("design", "publish", "DSN-1", "--why", "starter");
+        exit.ShouldBe(0, said);
+
+        var version = Path.Combine(DesignFolder(), "versions", "v1", "screens");
+        Directory.EnumerateFiles(version).Select(Path.GetFileName).Order().ShouldBe(["home.html", "style.css"]);
+    }
+
     private async Task<string> PublishedV1()
     {
         await DraftOf("sample.prototype.json");
