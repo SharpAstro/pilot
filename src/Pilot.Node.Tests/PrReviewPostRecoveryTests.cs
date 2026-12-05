@@ -171,7 +171,7 @@ public sealed class PrReviewPostRecoveryTests : PrReviewTestsBase
         await reviews.SweepAsync(Ct);
 
         // acme/widget is tracked and the PR's author is not gh's login (ada), so FixAfterPostAsync offers the fix instead of starting it.
-        state.Cards().ShouldContain(c => c.Kind == PrReviews.FixOfferKind);
+        state.Cards().ShouldContain(c => c.Kind == PrReviews.FixOfferKind, string.Join(", ", state.Cards().Select(c => c.Kind)) + " | fixer " + reviews.Of(Widget)?.Fixer + " round " + reviews.Of(Widget)?.FixRound + " author " + reviews.Of(Widget)?.Author);
     }
 
     [Fact]
