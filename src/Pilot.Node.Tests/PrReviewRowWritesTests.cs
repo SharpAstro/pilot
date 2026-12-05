@@ -135,7 +135,7 @@ public sealed class PrReviewRowWritesTests : PrReviewTestsBase
         _github.Queue = GhAnswers.MergeQueue("idle", _widgetHead);
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 1, 1);
         // Another author's PR: the points go on it as one comment, after an await.
-        _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { Author = "zed" };
+        _state.UpdatePrReview(Current(), row => row with { Author = "zed" }).ShouldNotBeNull();
         var commented = false;
         _github.OnCall = call =>
         {
