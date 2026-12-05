@@ -97,7 +97,7 @@ public sealed class SettledProcessCardTests
         _investigator.Outcome(run.Name, run.Key, outcome, why).ShouldBeNull();
 
     [Theory]
-    [InlineData(Investigator.ActionOutcome, "left it running, card {0}: a build the person started")]
+    [InlineData(Investigator.ActionOutcome, "left it running, job j962, card {0}: a build the person started")]
     [InlineData(Investigator.IssueOutcome, "issue #1709 and flight PIL1709, card {0}: the cause")]
     public async Task ASettledBusyProcessIsNotRaisedOrInvestigatedAgain(string outcome, string why)
     {
@@ -121,7 +121,7 @@ public sealed class SettledProcessCardTests
     {
         Busy(5000);
         var first = BusyCards().Single();
-        Settle(RunOf(first.Id), Investigator.ActionOutcome, $"left it running, card {first.Id}: wanted work");
+        Settle(RunOf(first.Id), Investigator.ActionOutcome, $"left it running, job j962, card {first.Id}: wanted work");
         await _investigator.SettledAsync();
 
         _time.Advance(_state.DismissalHolds + TimeSpan.FromMinutes(1));
@@ -136,7 +136,7 @@ public sealed class SettledProcessCardTests
     {
         Busy(5000);
         var first = BusyCards().Single();
-        Settle(RunOf(first.Id), Investigator.ActionOutcome, $"left it running, card {first.Id}: wanted work");
+        Settle(RunOf(first.Id), Investigator.ActionOutcome, $"left it running, job j962, card {first.Id}: wanted work");
         await _investigator.SettledAsync();
 
         Busy(5001);
