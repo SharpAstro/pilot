@@ -26,10 +26,11 @@ dotnet publish src/Pilot.Node -c Release -r win-arm64     # or linux-x64, osx-ar
 dotnet publish src/Pilot.Gui -c Release -r win-arm64
 ```
 
-`Pilot.Gui` compiles the sibling `DIR.Lib`, `SdlVulkan.Renderer` and `AppShell` clones when they sit beside this
-repo (in a Claude Code worktree too) and restores the packages otherwise, as CI does. `-p:UseLocalDirLib=false
--p:UseLocalAppShell=false -p:UseLocalSdlVulkanRenderer=false` builds against the packages; a publish with `-r` always
-does. Run the GUI:
+`Pilot` compiles the sibling `DIR.Lib`, `SdlVulkan.Renderer`, `AppShell`, `Console.Lib`, `LAN.Lib`, `Node.Lib` and
+`Codecs` clones when all of them sit beside this repo, taken together by one switch, `UseLocalSiblings`, and restores the
+packages otherwise (a clone missing makes the whole build use packages), as CI does. A Claude Code worktree takes the
+packages unless it is given `-p:UseLocalSiblings=true`. `-p:UseLocalSiblings=false` builds against the packages; a
+publish with `-r` always does. Run the GUI:
 
 ```bash
 pilot-gui [--node-socket <path>] [--exit-after 5s]           # the window, live from the node
@@ -378,7 +379,7 @@ progress is held earlier (`ReviewConvergence`). A leg's go-arounds are still cap
 
 **A go-around that touches none of the files its findings name is not pushed.** A review round with changes counts towards the loop's 8-round runaway guard; the loop is otherwise held only when it stops making progress (`ReviewConvergence`). When the last leg finishes a go-around on that round's findings, the node lists the files the leg's own commits changed since the round's head (first-parent, no merges, so a base merge does not count). If the Blocking findings name files and none was changed, the finish is refused before any base merge, check rerun or push: the leg stays flying, no reviewer starts and the round count is unchanged. The refusal names the files and quotes the Blocking items. Finishing again at the same head with a report saying why no named file needs a change goes through, and a Handled card quotes that report. A round whose findings name no file, a first review and a leg that is not a review go-around are never gated, and a failed leg's self-finish applies the same rule.
 
-**A stale sibling is said before the leg starts.** A repo's `UseLocal*` properties compile against the sibling clones
+**A stale sibling is said before the leg starts.** A repo's `UseLocal*` properties (pilot's one `UseLocalSiblings`) compile against the sibling clones
 beside it (`../DIR.Lib`) whatever state they are in, so a clone behind its origin fails a leg's check with errors that
 look like the leg's own. Before `start-leg` the node reads the plane's `Directory.Build.props`, `.targets` and `.csproj`
 files for `UseLocal*` properties and the siblings their `Exists()` probes name (a probe of the repo's own files or a

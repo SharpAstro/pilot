@@ -179,10 +179,13 @@ public sealed class SiblingReachTests : IDisposable
         Siblings(SiblingSet.Of(Build, plane, siblingSource: true)).ShouldBe(all);
     }
 
-    /// <summary>Every 6-level SharpAstroRoot probe in pilot's own projects is opt-in, so no plane of pilot reaches a sibling by default.</summary>
+    /// <summary>
+    /// The one SharpAstroRoot probe lives in src/Directory.Build.props, its plane (5 levels up) probe is opt-in, and no project
+    /// under src carries a SharpAstroRoot or a UseLocal property of its own.
+    /// </summary>
     [Fact]
     [Trait("Category", "Invariant")]
-    public void EverySixLevelProbeInThisRepoAsksForUseLocalSiblings()
+    public void TheOnePlaneProbeIsInDirectoryBuildPropsAsksForUseLocalSiblingsAndNoProjectHasItsOwn()
     {
         var src = new DirectoryInfo(AppContext.BaseDirectory);
         while (src is not null && !File.Exists(Path.Combine(src.FullName, "src", "Pilot.slnx")))
@@ -190,14 +193,21 @@ public sealed class SiblingReachTests : IDisposable
             src = src.Parent;
         }
         src.ShouldNotBeNull();
-        var probes = Directory.EnumerateFiles(Path.Combine(src.FullName, "src"), "*.csproj", SearchOption.AllDirectories)
-            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .SelectMany(f => File.ReadLines(f).Select(line => (File: Path.GetFileName(f), Line: line.Trim())))
-            .Where(l => l.Line.StartsWith("<SharpAstroRoot", StringComparison.Ordinal) && l.Line.Contains(@"..\..\..\..\..\..\", StringComparison.Ordinal))
-            .ToList();
+        var srcDir = Path.Combine(src.FullName, "src");
+        var props = File.ReadAllLines(Path.Combine(srcDir, "Directory.Build.props")).Select(l => l.Trim()).ToList();
 
-        probes.ShouldNotBeEmpty();
-        probes.Where(l => !l.Line.Contains("'$(UseLocalSiblings)' == 'true'", StringComparison.Ordinal)).Select(l => l.File).ShouldBeEmpty();
+        var plane = props.Where(l => l.StartsWith("<SharpAstroRoot", StringComparison.Ordinal) && l.Contains(@"..\..\..\..\..\", StringComparison.Ordinal)).ToList();
+        plane.Count.ShouldBe(1);
+        plane[0].ShouldContain("'$(UseLocalSiblings)' == 'true'");
+        plane[0].ShouldContain("Exists(");
+
+        var own = Directory.EnumerateFiles(srcDir, "*.csproj", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Where(f => File.ReadLines(f).Any(l => l.TrimStart().StartsWith("<SharpAstroRoot", StringComparison.Ordinal)
+                || l.TrimStart().StartsWith("<UseLocal", StringComparison.Ordinal)))
+            .Select(Path.GetFileName)
+            .ToList();
+        own.ShouldBeEmpty();
     }
 
     public void Dispose()
