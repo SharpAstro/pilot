@@ -169,7 +169,6 @@ public sealed class DesignHtmlScreensTests : IDisposable
     public void ADocumentNamesTheRealFileOfAScreenNoFrameNames()
     {
         Mixed();
-        Write("DESIGN.md", Document.Replace("## Other\n\n**Objective:** The JSON screen.\n\n```screen id=other\n```", ""));
         Write("DESIGN.md", Document[..Document.IndexOf("## Other", StringComparison.Ordinal)]);
 
         var problems = DesignChecker.Problems(Prototype);
