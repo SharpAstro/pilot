@@ -64,7 +64,7 @@ public sealed class DesignHtmlScreensTests : IDisposable
         <body>
         <h1>Hello</h1>
         <p>World</p>
-        <button onclick="goto:other">Go</button>
+        <button data-action="goto:other">Go</button>
         </body>
         </html>
         """;
@@ -117,7 +117,7 @@ public sealed class DesignHtmlScreensTests : IDisposable
         Write("screens/home.html", HomeHtml.Replace("<p>World</p>", "<blink>World</blink>"));
 
         var problems = DesignChecker.Problems(Prototype);
-        problems.ShouldContain(p => p.StartsWith("screens/home.html:7:1: ", StringComparison.Ordinal) && p.Contains("<blink>", StringComparison.Ordinal), string.Join("\n", problems));
+        problems.ShouldContain(p => p.StartsWith("screens/home.html:6:1: ", StringComparison.Ordinal) && p.Contains("<blink>", StringComparison.Ordinal), string.Join("\n", problems));
     }
 
     [Fact]
@@ -176,7 +176,7 @@ public sealed class DesignHtmlScreensTests : IDisposable
 
         Write("DESIGN.md", Document.Replace("id=home", "id=gone"));
         DesignChecker.Problems(Prototype).ShouldContain(p => p.Contains("screens/home.html is named by no frame block", StringComparison.Ordinal));
-        DesignChecker.Problems(Prototype).ShouldContain(p => p.Contains("which has no screen file (screens/gone.json or screens/gone.html)", StringComparison.Ordinal));
+        DesignChecker.Problems(Prototype).ShouldContain(p => p.Contains("which has no screen file (screens/gone.json)", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -228,10 +228,11 @@ public sealed class DesignHtmlScreensTests : IDisposable
         {
             File.Delete(json);
         }
+        File.WriteAllText(Path.Combine(draft, "screens", "style.css"), Style);
         File.WriteAllText(Path.Combine(draft, "screens", "home.html"), HomeHtml.Replace("<p>World</p>", "<blink>World</blink>"));
 
         var (exit, said) = await Pilot("design", "check", "DSN-1");
         exit.ShouldBe(1, said);
-        said.ShouldContain("screens/home.html:7:1: ");
+        said.ShouldContain("screens/home.html:6:1: ");
     }
 }

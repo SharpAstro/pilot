@@ -41,7 +41,7 @@ public sealed class DesignHtmlProblemsPageTests : IDisposable
     [Fact]
     public void ALoaderProblemIsShownAtTheHtmlTooAndACleanScreenHasNone()
     {
-        var page = Page("<html>\n<body>\n<button onclick=\"goto:nowhere\">Go</button>\n</body>\n</html>");
+        var page = Page("<html>\n<body>\n<button data-action=\"goto:nowhere\">Go</button>\n</body>\n</html>");
         page.Problem.ShouldNotBeNull();
         page.Problem.ShouldStartWith("screens/home.html:3:");
         page.Problem.ShouldContain("nowhere");
