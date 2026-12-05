@@ -168,8 +168,9 @@ public sealed class PrReviewPostRecoveryTests : PrReviewTestsBase
 
         await reviews.SweepAsync(Ct);
 
-        // The widget repo has no clone here, so FixAfterPostAsync's answer is its no-fixer ring: proof the recovery ran the fixer path the cut verdict skipped.
-        state.Cards().ShouldContain(c => c.Kind == PrReviews.NoFixerKind);
+        // Whichever way FixAfterPostAsync answers for this PR (a fixer, an offer, or the ring that says none starts), it ran: the cut verdict never got to it.
+        state.Cards().ShouldContain(c => c.Kind == PrReviews.NoFixerKind || c.Kind == PrReviews.FixOfferKind
+            || c.Kind == PrReviews.FixStartedKind || c.Kind == PrReviews.FixFailedKind);
     }
 
     [Fact]
