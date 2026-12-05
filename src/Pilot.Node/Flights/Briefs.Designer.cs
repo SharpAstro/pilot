@@ -2,6 +2,7 @@
 using System.Text;
 using DIR.Lib.Prototyping;
 using Pilot.Contracts;
+using Pilot.Node.Designs;
 
 namespace Pilot.Node.Flights;
 
