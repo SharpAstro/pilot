@@ -185,7 +185,7 @@ public sealed class PrReviewPostRecoveryTests : PrReviewTestsBase
         var row = reviews.Of(Widget).ShouldNotBeNull();
         (row.State, row.PostedId).ShouldBe((PrReviewState.Reviewed, null));
         row.PostingAt.ShouldNotBeNull();
-        state.Cards().ShouldNotContain(c => c.Kind is PrReviews.ReadyKind or PrReviews.PostedKind);
+        state.Cards().ShouldNotContain(c => c.Kind == PrReviews.ReadyKind || c.Kind == PrReviews.PostedKind);
         _github.ReviewsListed.ShouldBe(1);
 
         _github.ReviewsFail = null;
