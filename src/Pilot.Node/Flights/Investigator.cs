@@ -104,6 +104,9 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
     public const string RingOutcome = "ring";
     public static readonly IReadOnlyList<string> Outcomes = [IssueOutcome, ActionOutcome, RingOutcome];
 
+    /// <summary>The outcome a card closes with once a run decided it needs nothing of the person.</summary>
+    public const string QuietOutcome = "Not a ring (investigator)";
+
     /// <summary>What a card's detail starts with once a run decided it needs nothing of the person.</summary>
     public const string QuietPrefix = "Not a ring (investigator): ";
 
@@ -859,7 +862,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         var detail = Unheld(now.Detail);
         state.UpdateCard(now.Id, now.Title, QuietPrefix + why + (string.IsNullOrWhiteSpace(detail) ? "" : "\n\n" + detail), now.Choices, now.Link, bin: CardBin.Handled);
         // Nothing is asked of the person, so the card is a closed line in Handled, not an open card nobody answers (PIL1699).
-        state.CloseCard(now.Id, "Not a ring (investigator)", "node");
+        state.CloseCard(now.Id, QuietOutcome, "node");
         SyncStatus();
     }
 

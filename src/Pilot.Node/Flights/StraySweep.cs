@@ -232,11 +232,14 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         }
     }
 
+    /// <summary>What a process card's subject starts with.</summary>
+    public const string SubjectPrefix = "process:";
+
     /// <summary>The card's subject for a process: its pid and its start, so a later process with the same pid is another card.</summary>
     public static string KeyOf(Stray stray) => KeyOf(stray.Pid, stray.Start);
 
     public static string KeyOf(int pid, DateTimeOffset? start) =>
-        $"process:{pid.ToString(CultureInfo.InvariantCulture)}@{(start is { } at ? at.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture) : "unknown")}";
+        $"{SubjectPrefix}{pid.ToString(CultureInfo.InvariantCulture)}@{(start is { } at ? at.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture) : "unknown")}";
 
     // The sweep ends almost nothing: it names a stray on a card, with its kill command, and the person decides. It used to end what it
     // attributed to an ended job, and an attribution through a reused pid ended Explorer, Edge, RuntimeBroker and TabTip (SE1,
