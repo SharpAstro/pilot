@@ -47,6 +47,134 @@ public sealed partial class PrReviews
         }
     }
 
+    private bool _cutLooked;
+
+    /// <summary>The reviews whose post a restart cut off and that are not settled yet, by PR target: a rate limited look stays here for a later sweep.</summary>
+    private readonly HashSet<string> _cutPosts = new(StringComparer.Ordinal);
+
+    /// <summary>How far before its own mark a post may be dated and still be the one this node made (clock skew between the node and GitHub).</summary>
+    private static readonly TimeSpan PostSkew = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// The first sweep after the node starts settles every review whose post a restart cut off: PostingAt set, PostedId never written
+    /// (Console.Lib#120's review, 2026-12-03: the call reached GitHub and the node's own update restart cancelled it before the answer
+    /// was kept, and nothing looked at the row after). GitHub is looked at for a review by gh's login at the row's head, submitted
+    /// at or after PostingAt less a minute: found, it is recorded as the post and what the cut verdict did not do is done (the
+    /// posted line, the card closed, a fixer for a changes verdict), and the sweep's end rule ends the review; not found, GitHub
+    /// never had it, so PostingAt is cleared and the post is retried once; GitHub unable to say gives the not-answered card, with no
+    /// Post choice, as the verdict path raises it. A rate limit leaves the row for a later sweep.
+    /// </summary>
+    private async Task RecoverCutPostsAsync(CancellationToken cancellationToken)
+    {
+        if (!_cutLooked)
+        {
+            _cutLooked = true;
+            foreach (var cut in state.PrReviews().Where(r => r is { State: PrReviewState.Reviewed, PostingAt: not null, PostedId: null }))
+            {
+                _cutPosts.Add(Verbs.PrTarget(cut.Repo, cut.Number));
+            }
+        }
+        foreach (var subject in _cutPosts.ToArray())
+        {
+            var pr = PrRef.Parse(subject);
+            if (pr is null || Of(pr) is not { State: PrReviewState.Reviewed, PostingAt: { } postingAt, PostedId: null } review)
+            {
+                _cutPosts.Remove(subject);
+                continue;
+            }
+            IReadOnlyList<ReviewOnPr>? listed;
+            string? login;
+            string? unable = null;
+            try
+            {
+                login = await github.LoginAsync(cancellationToken);
+                listed = login is { Length: > 0 } ? await github.ReviewsOfAsync(pr.Repo, pr.Number, cancellationToken) : null;
+                if (listed is null)
+                {
+                    unable = login is { Length: > 0 } ? "GitHub cannot list the reviews of the PR" : "gh says it is signed in as no one";
+                }
+            }
+            catch (RateLimitedException)
+            {
+                continue;
+            }
+            catch (FlightException ex) when (GhBudget.IsRefusal(ex.Message))
+            {
+                continue;
+            }
+            catch (FlightException ex)
+            {
+                (login, listed, unable) = (null, null, ex.Message);
+            }
+            if (unable is not null)
+            {
+                _cutPosts.Remove(subject);
+                await RaiseUnansweredAsync(pr, review, subject, unable);
+                continue;
+            }
+            var floor = postingAt - PostSkew;
+            var found = listed!.Where(r => string.Equals(r.Login, login, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(r.CommitId, review.Head, StringComparison.Ordinal) && r.SubmittedAt >= floor)
+                .OrderByDescending(r => r.SubmittedAt).FirstOrDefault();
+            if (found is null)
+            {
+                // GitHub never got it: tried once more, by the sweep's post of a review whose post waited.
+                _cutPosts.Remove(subject);
+                var now = time.GetUtcNow();
+                state.UpdatePrReview(review, row => row with { PostingAt = null, PostRetryAt = now });
+                await Error.WriteLineAsync($"pr reviews: {pr}'s post was cut off before it reached GitHub (a restart), so it is posted again");
+                continue;
+            }
+            await SettleFoundPostAsync(pr, review, subject, found, login!, cancellationToken);
+        }
+    }
+
+    private async Task SettleFoundPostAsync(PrRef pr, PrReviewRow review, string subject, ReviewOnPr found, string login, CancellationToken cancellationToken)
+    {
+        var recorded = state.UpdatePrReview(review, row => row with { PostedId = found.Id, PostedState = found.State, PostedUrl = found.Url });
+        if (recorded is null)
+        {
+            return;
+        }
+        _cutPosts.Remove(subject);
+        state.RaiseCard(CardBin.Handled, PostedKind, subject, $"{pr}: pilot's review posted, {review.Verdict}",
+            $"It went out as the node restarted and was found on GitHub: review {found.Id}, {found.State}, under {login}. {found.Url}", link: found.Url);
+        if (review.Card is { } card)
+        {
+            var outcome = $"{PostLabel}: review {found.Id}, {found.State}, under {login}, found after a restart";
+            state.CloseCard(card, outcome, "node");
+            state.NoteOutcome(card, outcome, found.Url);
+        }
+        await Error.WriteLineAsync($"pr reviews: {pr}'s post was cut off by a restart and is on GitHub as review {found.Id}");
+        // What the cut verdict did not get to: a changes verdict's fixer.
+        await FixAfterPostAsync(pr, cancellationToken);
+        try
+        {
+            var (status, description) = StatusOf(review);
+            await SetStatusAsync(review, status, description, found.Url, cancellationToken);
+            await SetLabelAsync(review, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await Error.WriteLineAsync($"pr reviews: marking {pr}'s recovered post on GitHub failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>The ready card of a review whose post went out and may be on the PR: no Post choice, as a post is never made twice.</summary>
+    private async Task RaiseUnansweredAsync(PrRef pr, PrReviewRow review, string subject, string why)
+    {
+        if (review.Card is { } existing && state.Cards(openOnly: true).Any(c => c.Id == existing))
+        {
+            return;
+        }
+        var card = state.RaiseCard(CardBin.ForYou, ReadyKind, subject,
+            $"{pr}: review ready, {review.Verdict}{(review.Title is { Length: > 0 } title ? $" ({title})" : "")}",
+            $"Not posted by the node: its post went to GitHub at {review.PostingAt:u} and a restart cut off the answer, and {why}, so it may be there: look on {review.Url}; it is not posted again.\nThe draft: {review.Draft}\n{review.Report}",
+            [], link: review.Url);
+        state.UpdatePrReview(review, row => row with { Card = card.Id });
+        await Error.WriteLineAsync($"pr reviews: {pr}'s post was cut off by a restart and GitHub could not say whether it arrived: {why}");
+    }
+
     /// <summary>Ends a review lost in a restart that would not start again: its marks on GitHub taken back, and a For-you card that says why.</summary>
     private async Task TakeBackAsync(PrReviewRow review, PrRef pr, string lost, string why, CancellationToken cancellationToken)
     {
@@ -85,6 +213,7 @@ public sealed partial class PrReviews
         try
         {
             await RecoverLostReviewsAsync(cancellationToken);
+            await RecoverCutPostsAsync(cancellationToken);
             // The reviews and fixers admission holds start by themselves once a slot frees, in the order they asked.
             foreach (var (pr, fix) in _queued.Values.ToArray())
             {

@@ -303,6 +303,54 @@ public sealed partial class GhCli
             : throw new InvalidOperationException($"gh posted the review of {repo}#{number} but did not say which: {output.Trim()}");
     }
 
+    public async Task<IReadOnlyList<ReviewOnPr>?> ReviewsOfAsync(string repo, int number, CancellationToken cancellationToken)
+    {
+        // The repo is written in the path, not the {owner}/{repo} placeholder, which gh fills from the folder it runs in.
+        var (exit, output, error) = await RunAsync(
+            ["api", $"repos/{repo}/pulls/{number.ToString(System.Globalization.CultureInfo.InvariantCulture)}/reviews", "--paginate", "--slurp"],
+            Path.GetTempPath(), cancellationToken);
+        if (exit != 0)
+        {
+            var said = (error.Trim().Length > 0 ? error : output).Trim();
+            throw await FailedAsync($"gh could not list the reviews of {repo}#{number}: {said}", said, cancellationToken);
+        }
+        return ParseReviews(output);
+    }
+
+    /// <summary>
+    /// The answer of <c>gh api repos/&lt;repo&gt;/pulls/&lt;n&gt;/reviews --paginate [--slurp]</c> as reviews: one array, or the array of pages
+    /// <c>--slurp</c> makes. A review with no <c>submitted_at</c> (a pending one, not on the PR yet) is left out.
+    /// </summary>
+    internal static IReadOnlyList<ReviewOnPr> ParseReviews(string json)
+    {
+        var found = new List<ReviewOnPr>();
+        using var doc = JsonDocument.Parse(json);
+        Add(doc.RootElement);
+        return found;
+
+        void Add(JsonElement element)
+        {
+            if (element.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in element.EnumerateArray())
+                {
+                    Add(item);
+                }
+                return;
+            }
+            if (element.ValueKind != JsonValueKind.Object
+                || !element.TryGetProperty("id", out var id) || !id.TryGetInt64(out var reviewId)
+                || !element.TryGetProperty("submitted_at", out var submitted) || submitted.ValueKind != JsonValueKind.String
+                || !DateTimeOffset.TryParse(submitted.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at))
+            {
+                return;
+            }
+            string Text(string name) => element.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+            var login = element.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object && user.TryGetProperty("login", out var l) && l.ValueKind == JsonValueKind.String ? l.GetString() ?? "" : "";
+            found.Add(new ReviewOnPr(reviewId, Text("state"), Text("commit_id"), at, login, Text("html_url")));
+        }
+    }
+
     public async Task SetCommitStatusAsync(string repoPath, string sha, string state, string description, string? targetUrl, CancellationToken cancellationToken)
     {
         // gh fills {owner}/{repo} from the clone it runs in. GitHub keeps a description to 140 characters and refuses more.
