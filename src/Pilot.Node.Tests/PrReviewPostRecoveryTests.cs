@@ -165,12 +165,13 @@ public sealed class PrReviewPostRecoveryTests : PrReviewTestsBase
     {
         await CutPost("changes");
         var (state, reviews) = Restarted();
+        // The restarted state holds the first node's cards; the cut verdict never reached its fixer, so none of the fixer's is there yet.
+        state.Cards().ShouldNotContain(c => c.Kind == PrReviews.NoFixerKind);
 
         await reviews.SweepAsync(Ct);
 
-        // Whichever way FixAfterPostAsync answers for this PR (a fixer, an offer, or the ring that says none starts), it ran: the cut verdict never got to it.
-        state.Cards().ShouldContain(c => c.Kind == PrReviews.NoFixerKind || c.Kind == PrReviews.FixOfferKind
-            || c.Kind == PrReviews.FixStartedKind || c.Kind == PrReviews.FixFailedKind);
+        // acme/widget is an untracked repo here, so FixAfterPostAsync answers with the ring that says no fixer starts.
+        state.Cards().ShouldContain(c => c.Kind == PrReviews.NoFixerKind);
     }
 
     [Fact]

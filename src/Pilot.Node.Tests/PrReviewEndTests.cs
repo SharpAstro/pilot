@@ -46,6 +46,7 @@ public sealed class PrReviewEndTests : PrReviewTestsBase
     public async Task TheLeftoverRowReadMergedIsEndedByOneSweepWithItsWorktreeRemovalAsked()
     {
         await LeftoverRow();
+        var reviewer = Widget().ReviewerJob;
         PrIs("MERGED");
 
         await _reviews.SweepAsync(Ct);
@@ -53,6 +54,11 @@ public sealed class PrReviewEndTests : PrReviewTestsBase
         Widget().State.ShouldBe(PrReviewState.Closed);
         Widget().ClosedAt.ShouldNotBeNull();
         Reads().ShouldBeGreaterThan(0);
+        if (reviewer is not null)
+        {
+            _workers.Stopped.ShouldContain(reviewer);
+        }
+        _git.Worktrees.ShouldNotContain(w => w.Contains("widget", StringComparison.OrdinalIgnoreCase) && w.Contains("pr-", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -90,6 +96,26 @@ public sealed class PrReviewEndTests : PrReviewTestsBase
         await _reviews.SweepAsync(Ct);
         Reads().ShouldBe(first);
         Widget().State.ShouldBe(PrReviewState.Reviewed);
+
+        _clock.Advance(_reviews.MergeReadEvery + TimeSpan.FromSeconds(1));
+        await _reviews.SweepAsync(Ct);
+        Reads().ShouldBe(first + 1);
+        Widget().State.ShouldBe(PrReviewState.Reviewed);
+    }
+
+    [Fact]
+    public async Task AReadThatKeepsFailingIsAskedAtMostOncePerMergeReadEvery()
+    {
+        await LeftoverRow();
+        _github.OnPullRequestRead = _ => throw new FlightException("gh could not read acme/widget#7: HTTP 500");
+        var before = Reads();
+
+        await _reviews.SweepAsync(Ct);
+        var first = Reads();
+        first.ShouldBeGreaterThan(before);
+        await _reviews.SweepAsync(Ct);
+        await _reviews.SweepAsync(Ct);
+        Reads().ShouldBe(first);
 
         _clock.Advance(_reviews.MergeReadEvery + TimeSpan.FromSeconds(1));
         await _reviews.SweepAsync(Ct);

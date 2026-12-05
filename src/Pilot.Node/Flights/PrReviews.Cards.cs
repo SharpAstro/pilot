@@ -356,10 +356,11 @@ public sealed partial class PrReviews
         {
             return;
         }
+        // Stamped before the read, so a read that keeps failing is tried once per MergeReadEvery, not on every sweep.
+        _goneRead[subject] = now;
         try
         {
             var read = await github.PullRequestOfAsync(review.Repo, review.Number, cancellationToken);
-            _goneRead[subject] = now;
             if (string.Equals(read.State, "MERGED", StringComparison.OrdinalIgnoreCase) || string.Equals(read.State, "CLOSED", StringComparison.OrdinalIgnoreCase))
             {
                 _goneRead.TryRemove(subject, out _);

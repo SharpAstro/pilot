@@ -102,7 +102,7 @@ public sealed partial class PrReviews
         if (retryAt is { } waitUntil)
         {
             // A rate limit on the PR read passes by itself: no card, the sweep posts it once the limit resets.
-            state.PutPrReview((Of(pr) ?? reviewed) with { PostRetryAt = waitUntil });
+            state.UpdatePrReview(reviewed, row => row with { PostRetryAt = waitUntil });
         }
         else if (!posted)
         {
@@ -114,7 +114,7 @@ public sealed partial class PrReviews
                 (notPosted is { } why ? $"Not posted by the node: {why}\n" : "") + detail.ToString(),
                 sentUnanswered ? [] : [new CardChoice { Label = PostLabel, Verb = Verbs.PostReview, Target = subject }],
                 link: review.Url);
-            state.PutPrReview((Of(pr) ?? reviewed) with { Card = card.Id });
+            state.UpdatePrReview(reviewed, row => row with { Card = card.Id });
         }
 
         // A reviewer that gave its verdict is done with, after a grace to end its turn, as a flight's is. A review the node posted
@@ -242,13 +242,12 @@ public sealed partial class PrReviews
             var pr = PrRef.Parse($"{review.Repo}#{review.Number}")!;
             var subject = Verbs.PrTarget(pr.Repo, pr.Number);
             var (posted, notPosted, retryAt) = await PostIfOpenAsync(pr, subject, cancellationToken);
-            var current = Of(pr) ?? review;
             if (retryAt is { } again)
             {
-                state.PutPrReview(current with { PostRetryAt = again });
+                state.UpdatePrReview(review, row => row with { PostRetryAt = again });
                 continue;
             }
-            state.PutPrReview(current with { PostRetryAt = null });
+            state.UpdatePrReview(review, row => row with { PostRetryAt = null });
             if (posted)
             {
                 continue;
@@ -259,7 +258,7 @@ public sealed partial class PrReviews
                 (notPosted is { } why ? $"Not posted by the node: {why}\n" : "") + $"The draft: {review.Draft}\n{review.Report}",
                 sentUnanswered ? [] : [new CardChoice { Label = PostLabel, Verb = Verbs.PostReview, Target = subject }],
                 link: review.Url);
-            state.PutPrReview((Of(pr) ?? current) with { Card = card.Id });
+            state.UpdatePrReview(review, row => row with { Card = card.Id });
         }
     }
 

@@ -114,7 +114,7 @@ public sealed partial class PrReviews
             }
             var floor = postingAt - PostSkew;
             var found = listed!.Where(r => string.Equals(r.Login, login, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(r.CommitId, review.Head, StringComparison.Ordinal) && r.SubmittedAt >= floor)
+                    && string.Equals(r.CommitId, review.Head, StringComparison.OrdinalIgnoreCase) && r.SubmittedAt >= floor)
                 .OrderByDescending(r => r.SubmittedAt).FirstOrDefault();
             if (found is null)
             {
@@ -274,10 +274,10 @@ public sealed partial class PrReviews
             foreach (var review in state.PrReviews().Where(r => r is { Verdict: "approve" or "comment", QueuedAt: null, State: not PrReviewState.Reviewing } && PausedReady(r)))
             {
                 // The paused note ends when the sweep asks again: a hold that returns with no note must not leave the old one standing.
-                var again = review.QueueNote is not null && review.QueueNote.StartsWith(PausedNotePrefix, StringComparison.Ordinal) ? review with { QueueNote = null } : review;
-                if (!ReferenceEquals(again, review))
+                var again = review;
+                if (review.QueueNote is not null && review.QueueNote.StartsWith(PausedNotePrefix, StringComparison.Ordinal))
                 {
-                    state.PutPrReview(again);
+                    again = state.UpdatePrReview(review, row => row with { QueueNote = null }) ?? review with { QueueNote = null };
                 }
                 await QueueWhenGreenAsync(again, cancellationToken);
             }
