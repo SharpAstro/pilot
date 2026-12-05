@@ -36,22 +36,54 @@
 
   <!--
     One switch for every sibling library, as tianwen's: -p:UseLocalSiblings=false builds (or publishes) on the published
-    packages, -p:UseLocalSiblings=true on the sibling clones. Unset, each UseLocal* below still self-enables when its
-    clone exists beside a main clone (the projects' own Exists() conditions), and a single one given on the command line
-    wins over this. A plane (.claude\worktrees\<code>) reaches the clones only with UseLocalSiblings=true: its 6-level
-    SharpAstroRoot probe is opt-in, so a flight builds on the packages unless it is an exception (PIL802).
-    Set here, before the project files, so their `== ''` conditions see it. Command-line properties reach every project
-    in the build alike, so the choice is the same everywhere: no RuntimeIdentifier in it, which a publish's referenced
-    libraries do not see, and which made a `publish -r` mix a package with its sibling's source (CS1704).
+    packages, -p:UseLocalSiblings=true on the sibling clones. Unset in a main clone it turns itself on only when every
+    sibling project listed below exists, so a main clone missing any one sibling clone builds everything on packages
+    (before, only that one library took its package). true and false on the command line win. A plane
+    (.claude\worktrees\<code>) reaches the clones only with UseLocalSiblings=true (PIL802): a flight builds on the
+    packages, as CI does, unless its issue carries `pilot: sibling source`, which the node passes to its jobs. Anything
+    else that needs an unreleased sibling takes its preview package.
+
+    SharpAstroRoot, the org root, is probed once here, before anything reads it: two levels up from src in a main clone,
+    five in a plane (src, code, worktrees, .claude, pilot), the plane only with UseLocalSiblings=true. Each probe keeps
+    its Exists(), which the node's SiblingWatch reads to find the clones a job reaches. The projects use it as a path
+    prefix only when the switch is on.
+
+    Command-line properties reach every project in the build alike, so the choice is the same everywhere: no
+    RuntimeIdentifier in it, which a publish's referenced libraries do not see, and which made a `publish -r` mix a
+    package with its sibling's source (CS1704). A publish with a runtime identifier takes the packages, as CI does: the
+    SdlVulkan.Renderer clone also targets net10.0-android, which has no win-arm64 runtime pack (NU1101).
+
+    A project takes a sibling by naming it once, as a SiblingReference item, and src/Directory.Build.targets makes the
+    reference (the design is tianwen's). Include is the package id. Repo is the clone's folder under the org root and
+    defaults to the id (Repo="Codecs" for SharpAstro.Png, Repo="DIR.Lib" for DIR.Lib.Html). Project is the project file
+    relative to the org root and defaults to %(Repo)\src\%(Identity)\%(Identity).csproj, so $(SharpAstroRoot) is the prefix
+    of every path. Any other metadata (PrivateAssets, NoWarn and so on) passes through to the reference made. With
+    UseLocalSiblings true it is a ProjectReference to that file, otherwise a PackageReference of the id, whose version is
+    pinned in Directory.Packages.props. The Exists() list above stays hand-written because the node's SiblingWatch reads
+    it; SiblingReachTests holds it and the SiblingReference items in agreement.
+
+    A Debug build on the packages needs the siblings' .Debug twin packages (DIR.Lib.Debug, Console.Lib.Debug,
+    SdlVulkan.Renderer.Debug: the types of the debug inspector). A program or test project lists the plain ids it wants
+    twinned in SiblingDebugTwinIds, every twin its graph takes, directly, through Pilot.Ui or through another twin, and
+    Directory.Build.targets swaps them in; a library never sets it (two builds of one DIR.Lib would meet in a program
+    that takes a library's plain package beside a twin).
   -->
-  <PropertyGroup Condition="'$(UseLocalSiblings)' != ''">
-    <UseLocalDirLib Condition="'$(UseLocalDirLib)' == ''">$(UseLocalSiblings)</UseLocalDirLib>
-    <UseLocalSdlVulkanRenderer Condition="'$(UseLocalSdlVulkanRenderer)' == ''">$(UseLocalSiblings)</UseLocalSdlVulkanRenderer>
-    <UseLocalAppShell Condition="'$(UseLocalAppShell)' == ''">$(UseLocalSiblings)</UseLocalAppShell>
-    <UseLocalSharpAstroPng Condition="'$(UseLocalSharpAstroPng)' == ''">$(UseLocalSiblings)</UseLocalSharpAstroPng>
-    <UseLocalConsoleLib Condition="'$(UseLocalConsoleLib)' == ''">$(UseLocalSiblings)</UseLocalConsoleLib>
-    <UseLocalLanLib Condition="'$(UseLocalLanLib)' == ''">$(UseLocalSiblings)</UseLocalLanLib>
-    <UseLocalNodeLib Condition="'$(UseLocalNodeLib)' == ''">$(UseLocalSiblings)</UseLocalNodeLib>
+  <PropertyGroup>
+    <SharpAstroRoot Condition="'$(SharpAstroRoot)' == '' AND Exists('$(MSBuildThisFileDirectory)..\..\DIR.Lib')">$(MSBuildThisFileDirectory)..\..\</SharpAstroRoot>
+    <SharpAstroRoot Condition="'$(SharpAstroRoot)' == '' AND '$(UseLocalSiblings)' == 'true' AND Exists('$(MSBuildThisFileDirectory)..\..\..\..\..\DIR.Lib')">$(MSBuildThisFileDirectory)..\..\..\..\..\</SharpAstroRoot>
+    <UseLocalSiblings Condition="'$(UseLocalSiblings)' == ''
+        AND '$(SharpAstroRoot)' != ''
+        AND Exists('$(SharpAstroRoot)DIR.Lib\src\DIR.Lib\DIR.Lib.csproj')
+        AND Exists('$(SharpAstroRoot)DIR.Lib\src\DIR.Lib.Html\DIR.Lib.Html.csproj')
+        AND Exists('$(SharpAstroRoot)Console.Lib\src\Console.Lib\Console.Lib.csproj')
+        AND Exists('$(SharpAstroRoot)SdlVulkan.Renderer\src\SdlVulkan.Renderer\SdlVulkan.Renderer.csproj')
+        AND Exists('$(SharpAstroRoot)AppShell\src\SharpAstro.AppShell\SharpAstro.AppShell.csproj')
+        AND Exists('$(SharpAstroRoot)LAN.Lib\src\LAN.Lib\LAN.Lib.csproj')
+        AND Exists('$(SharpAstroRoot)Node.Lib\src\Node.Lib\Node.Lib.csproj')
+        AND Exists('$(SharpAstroRoot)Node.Lib\src\Node.Lib.Hosting\Node.Lib.Hosting.csproj')
+        AND Exists('$(SharpAstroRoot)Codecs\src\SharpAstro.Png\SharpAstro.Png.csproj')
+        AND Exists('$(SharpAstroRoot)Codecs\src\SharpAstro.Jpeg\SharpAstro.Jpeg.csproj')
+        AND Exists('$(SharpAstroRoot)Codecs\src\SharpAstro.Webp\SharpAstro.Webp.csproj')">true</UseLocalSiblings>
   </PropertyGroup>
 
   <!--

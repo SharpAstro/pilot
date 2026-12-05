@@ -66,8 +66,8 @@ public sealed partial class SiblingWatch(IGit git, TimeProvider time)
         return names;
     }
 
-    // A SharpAstroRoot property: its value, set when its Condition's Exists() probe resolves (pilot's projects reach the org
-    // root through one, 3 levels up from a main clone, 6 from a plane, the latter only with UseLocalSiblings on).
+    // A SharpAstroRoot property: its value, set when its Condition's Exists() probe resolves (pilot's src/Directory.Build.props reaches the org
+    // root through one, probed once there: 2 levels up from src in a main clone, 5 from a plane, the latter only with UseLocalSiblings on).
     [GeneratedRegex(@"<SharpAstroRoot\b([^>]*)>([^<]*)</SharpAstroRoot>", RegexOptions.CultureInvariant)]
     private static partial Regex SharpAstroRootElement();
 
@@ -86,8 +86,8 @@ public sealed partial class SiblingWatch(IGit git, TimeProvider time)
     /// </summary>
     /// <remarks>
     /// <paramref name="useLocalSiblings"/> is the build's <c>UseLocalSiblings</c>: true opens a <c>SharpAstroRoot</c> probe whose
-    /// condition asks for it (pilot's 6-level plane probe, opt-in since PIL802), false reaches nothing (the repo's props then
-    /// turn every <c>UseLocal*</c> off), null leaves each probe to its own <c>Exists()</c>.
+    /// condition asks for it (the plane probe in pilot's src/Directory.Build.props, opt-in since PIL802), false reaches nothing (the repo's props then
+    /// turn <c>UseLocalSiblings</c> off), null leaves each probe to its own <c>Exists()</c>.
     /// </remarks>
     public static IReadOnlyList<string> ReachedClones(string checkout, bool? useLocalSiblings = null)
     {

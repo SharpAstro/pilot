@@ -1,0 +1,71 @@
+<Project>
+
+  <!--
+    SiblingReference: a project names a sibling library once and this block makes the reference, so the switch rule is
+    written here and nowhere else (the item type is documented in Directory.Build.props, beside the switch). With
+    UseLocalSiblings true each SiblingReference becomes a ProjectReference to the sibling clone under the org root;
+    otherwise it becomes a PackageReference of the same id, whose version comes from Directory.Packages.props.
+
+    Include is the package id. Repo defaults to it, and Project to %(Repo)\src\%(Identity)\%(Identity).csproj under
+    $(SharpAstroRoot), in two steps because the Project default reads the defaulted Repo. Any other metadata
+    (PrivateAssets, NoWarn, Aliases and so on) rides along to the reference made. Repo and Project are blanked on it: an
+    empty metadata reads as absent, and Project on a ProjectReference would otherwise be taken by MSBuild as the legacy
+    referenced-project GUID. RemoveMetadata is valid only inside a target, and the references must exist at evaluation,
+    so the blanking is done on the item.
+
+    This is the design of tianwen's src/Directory.Build.targets (tianwen #2645), with pilot's SharpAstroRoot (probed once
+    in Directory.Build.props, two levels up in a main clone and five in a plane) where tianwen's sibling root is ..\..\.
+
+    It sits AHEAD of the SiblingDebugTwinIds block below on purpose: a program's twin swap removes and re-adds
+    PackageReference items by id, so it only sees the ones made here if they already exist.
+
+    The Exists() list in Directory.Build.props stays hand-written and is NOT derived from these items: the node's
+    SiblingWatch reads that list to learn which sibling clones a job compiles and to keep two jobs off one clone. A guard
+    test (SiblingReachTests) holds the list and the SiblingReference items in agreement.
+  -->
+  <ItemGroup Condition="'@(SiblingReference)' != ''">
+    <_SiblingRepoDefaulted Include="@(SiblingReference->HasMetadata('Repo'))" />
+    <_SiblingRepoDefaulted Include="@(SiblingReference->WithMetadataValue('Repo', ''))" Repo="%(Identity)" />
+    <_SiblingResolved Include="@(_SiblingRepoDefaulted->HasMetadata('Project'))" />
+    <_SiblingResolved Include="@(_SiblingRepoDefaulted->WithMetadataValue('Project', ''))" Project="%(Repo)\src\%(Identity)\%(Identity).csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'@(_SiblingResolved)' != '' AND '$(UseLocalSiblings)' == 'true'">
+    <ProjectReference Include="@(_SiblingResolved->'$(SharpAstroRoot)%(Project)')" Repo="" Project="" />
+  </ItemGroup>
+  <ItemGroup Condition="'@(_SiblingResolved)' != '' AND '$(UseLocalSiblings)' != 'true'">
+    <PackageReference Include="@(_SiblingResolved)" Repo="" Project="" />
+  </ItemGroup>
+
+  <!--
+    A Debug build with no sibling checkout takes the siblings' .Debug twin packages (DIR.Lib.Debug, Console.Lib.Debug,
+    SdlVulkan.Renderer.Debug: the same assembly, built Debug, so the inspector types exist), pinned in
+    Directory.Packages.props at the MAJOR.MINOR of the plain packages. The sibling switch still wins (a checkout compiles
+    the sources) and Release is untouched.
+
+    Why this is in .targets and not .props: Directory.Build.props is imported from the top of Microsoft.Common.props,
+    before the SDK defaults $(Configuration) to Debug, so '$(Configuration)' == 'Debug' there compares against an empty
+    string for any build that does not pass the configuration explicitly (every plain `dotnet build`). Directory.Build.targets
+    is imported at the end of Microsoft.Common.targets, where the value is settled. Never test $(Configuration), or anything
+    else the SDK defaults, from Directory.Build.props.
+
+    The swap is made in the PROGRAM that wires the inspector, never in a library: a project's obj/project.assets.json is
+    one file whatever the configuration, so a library that named the twins in Debug would hand them to every program above
+    it, and a program (or a library) that has no twin of its own for something else in the graph would see both DIR.Lib and
+    DIR.Lib.Debug, two builds of one assembly (both ids ship DIR.Lib.dll). So Pilot.Ui, a library, takes the plain ids in
+    every configuration, and each program and test project lists the ids it wants twinned in SiblingDebugTwinIds, every one
+    its graph takes, directly, through Pilot.Ui, or through another twin (Console.Lib.Debug and SdlVulkan.Renderer.Debug
+    depend on DIR.Lib.Debug). The plain ids stay in its graph with all assets excluded, so only the twin's assembly is
+    compiled against and copied. The restore of such a program is configuration-sensitive: CI restores with
+    -p:Configuration=Release.
+  -->
+  <PropertyGroup Condition="'$(SiblingDebugTwinIds)' != '' AND '$(Configuration)' == 'Debug' AND '$(UseLocalSiblings)' != 'true'">
+    <SiblingDebugTwins>true</SiblingDebugTwins>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(SiblingDebugTwins)' == 'true'">
+    <_SiblingTwinId Include="$(SiblingDebugTwinIds)" />
+    <PackageReference Remove="@(_SiblingTwinId)" />
+    <PackageReference Include="@(_SiblingTwinId)" ExcludeAssets="all" />
+    <PackageReference Include="@(_SiblingTwinId->'%(Identity).Debug')" />
+  </ItemGroup>
+
+</Project>

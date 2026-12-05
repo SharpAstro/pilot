@@ -28,8 +28,8 @@
   </ItemGroup>
   <!-- Each .Debug twin (taken in place of its Release package when Configuration is Debug, because only the twin carries
        the debug inspector) must stay on its Release package's pin, or two DIR.Lib builds meet in one graph. -->
-  <!-- Pilot.Gui: the SharpAstro stack. A local build compiles the sibling clones instead (the UseLocal* switches in
-       Pilot.Gui.csproj); these are what CI restores. -->
+  <!-- Pilot.Gui: the SharpAstro stack. A local build compiles the sibling clones instead (the UseLocalSiblings switch in
+       Directory.Build.props); these are what CI restores. -->
   <ItemGroup>
     <!-- The SharpAstro pins below are exact, each for the release that first brought a feature this repo uses:
          - Console.Lib and Console.Lib.Debug 5.44.3291: a one-row icon button draws its glyph, fill and hover, not its ring over the glyph, so the
