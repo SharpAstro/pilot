@@ -90,7 +90,8 @@ public sealed class SettledProcessCardTests
 
     private List<CardRow> BusyCards() => [.. _state.Cards().Where(c => c.Kind == StraySweep.BusyKind)];
 
-    private InvestigationRun RunOf(int pid) => _investigator.Runs.Single(r => r.Key.Contains($"process:{pid}@", StringComparison.Ordinal));
+    // A process card has no flight, so its run is keyed by the card id it holds.
+    private InvestigationRun RunOf(string cardId) => _investigator.Runs.Single(r => r.Held.Contains(cardId));
 
     private void Settle(InvestigationRun run, string outcome, string why) =>
         _investigator.Outcome(run.Name, run.Key, outcome, why).ShouldBeNull();
@@ -104,7 +105,7 @@ public sealed class SettledProcessCardTests
         var card = BusyCards().ShouldHaveSingleItem();
         _workers.Started.Count.ShouldBe(1);
 
-        Settle(RunOf(5000), outcome, string.Format(why, card.Id));
+        Settle(RunOf(card.Id), outcome, string.Format(why, card.Id));
         await _investigator.SettledAsync();
         Card(card.Id).Outcome.ShouldBe(Investigator.QuietOutcome);
 
@@ -119,7 +120,8 @@ public sealed class SettledProcessCardTests
     public async Task PastTheDismissalHoldTheStillBusyProcessIsHeldAgain()
     {
         Busy(5000);
-        Settle(RunOf(5000), Investigator.ActionOutcome, $"left it running, card {BusyCards().Single().Id}: wanted work");
+        var first = BusyCards().Single();
+        Settle(RunOf(first.Id), Investigator.ActionOutcome, $"left it running, card {first.Id}: wanted work");
         await _investigator.SettledAsync();
 
         _time.Advance(_state.DismissalHolds + TimeSpan.FromMinutes(1));
@@ -133,7 +135,8 @@ public sealed class SettledProcessCardTests
     public async Task AnotherProcessRingsOnItsOwnCardWhileTheFirstIsSettled()
     {
         Busy(5000);
-        Settle(RunOf(5000), Investigator.ActionOutcome, $"left it running, card {BusyCards().Single().Id}: wanted work");
+        var first = BusyCards().Single();
+        Settle(RunOf(first.Id), Investigator.ActionOutcome, $"left it running, card {first.Id}: wanted work");
         await _investigator.SettledAsync();
 
         Busy(5001);
