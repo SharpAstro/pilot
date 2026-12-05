@@ -20,23 +20,14 @@
     <PackageReference Include="System.CommandLine" />
   </ItemGroup>
 
-  <!-- DIR.Lib from the sibling clone when it is there, as the GUI takes it: see src/Directory.Build.props for the switch. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="$(SharpAstroRoot)DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="DIR.Lib" Condition="'$(Configuration)' != 'Debug'" />
-    <PackageReference Include="DIR.Lib.Debug" Condition="'$(Configuration)' == 'Debug'" />
-  </ItemGroup>
-
-  <!-- Console.Lib for PrototypeCells (PIL1098): a design's screens arranged and painted in terminal cells, drawn as a grid by the GUI and played
-       by pilot-tui. Taken as Pilot.Tui takes it (the sibling clone's source when it is there, else the package); no SDL, so it stays window free. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="$(SharpAstroRoot)Console.Lib\src\Console.Lib\Console.Lib.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="Console.Lib" Condition="'$(Configuration)' != 'Debug'" />
-    <PackageReference Include="Console.Lib.Debug" Condition="'$(Configuration)' == 'Debug'" />
+  <!-- DIR.Lib, and Console.Lib for PrototypeCells (PIL1098): a design's screens arranged and painted in terminal cells, drawn as a grid
+       by the GUI and played by pilot-tui; no SDL, so it stays window free. Each is one SiblingReference (the sibling clone's source
+       when the switch is on, else the package: see src/Directory.Build.props). A library takes the PLAIN packages in every
+       configuration; the programs above it swap in the .Debug twins (SiblingDebugTwinIds, src/Directory.Build.targets), so
+       this one project does not hand the twins to every program that takes it. -->
+  <ItemGroup>
+    <SiblingReference Include="DIR.Lib" />
+    <SiblingReference Include="Console.Lib" />
   </ItemGroup>
 
   <ItemGroup>

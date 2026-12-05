@@ -14,20 +14,14 @@
   </ItemGroup>
 
   <!-- LAN.Lib for pilot nodes (listening for the nodes' beacon): from the sibling clone when it is there, as the node takes it. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="$(SharpAstroRoot)LAN.Lib\src\LAN.Lib\LAN.Lib.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="LAN.Lib" />
+  <ItemGroup>
+    <SiblingReference Include="LAN.Lib" />
   </ItemGroup>
 
   <!-- The PNG encoder for `pilot gui overlaps` (a screenshot the inspector sends as raw RGBA becomes the card's image). The Codecs clone's
        source when it is there, as Console.Lib and Pilot.Gui take it, so one build of the assembly is in the graph; else the package. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="$(SharpAstroRoot)Codecs\src\SharpAstro.Png\SharpAstro.Png.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="SharpAstro.Png" />
+  <ItemGroup>
+    <SiblingReference Include="SharpAstro.Png" Repo="Codecs" />
   </ItemGroup>
 
   <ItemGroup>

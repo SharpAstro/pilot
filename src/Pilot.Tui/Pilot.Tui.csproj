@@ -10,6 +10,8 @@
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <!-- The .Debug twins its graph takes (src/Directory.Build.targets): Console.Lib, and DIR.Lib through Pilot.Ui and Console.Lib. -->
+    <SiblingDebugTwinIds>DIR.Lib;Console.Lib</SiblingDebugTwinIds>
   </PropertyGroup>
 
   <ItemGroup>
@@ -25,12 +27,8 @@
   </ItemGroup>
 
   <!-- Console.Lib from the sibling clone when it is there, as the GUI takes DIR.Lib: see src/Directory.Build.props for the switch. -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="$(SharpAstroRoot)Console.Lib\src\Console.Lib\Console.Lib.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="Console.Lib" Condition="'$(Configuration)' != 'Debug'" />
-    <PackageReference Include="Console.Lib.Debug" Condition="'$(Configuration)' == 'Debug'" />
+  <ItemGroup>
+    <SiblingReference Include="Console.Lib" />
   </ItemGroup>
 
 </Project>

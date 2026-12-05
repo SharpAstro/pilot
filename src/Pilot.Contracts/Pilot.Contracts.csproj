@@ -19,22 +19,16 @@
     Node.Lib from the sibling clone when it is there, else the package, as the GUI takes DIR.Lib: see src/Directory.Build.props for
     the switch and why a publish with a runtime identifier takes the package.
   -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="$(SharpAstroRoot)Node.Lib\src\Node.Lib\Node.Lib.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="Node.Lib" />
+  <ItemGroup>
+    <SiblingReference Include="Node.Lib" />
   </ItemGroup>
 
   <!--
     DIR.Lib.Html (HtmlPrototype.TranslateScreen) for DesignFiles: dependency-free and AOT safe. It follows the same UseLocalSiblings
     switch as the projects that reference DIR.Lib, so one build never holds the package beside the sibling's source.
   -->
-  <ItemGroup Condition="'$(UseLocalSiblings)' == 'true'">
-    <ProjectReference Include="$(SharpAstroRoot)DIR.Lib\src\DIR.Lib.Html\DIR.Lib.Html.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(UseLocalSiblings)' != 'true'">
-    <PackageReference Include="DIR.Lib.Html" />
+  <ItemGroup>
+    <SiblingReference Include="DIR.Lib.Html" Repo="DIR.Lib" />
   </ItemGroup>
 
 </Project>
