@@ -112,6 +112,71 @@ public sealed class SiblingReachTests : IDisposable
         SiblingSet.UseLocalSiblingsOf([flag]).ShouldBe(expected);
     }
 
+    /// <summary>The sibling clones and the project files pilot takes from them, as the org root holds them.</summary>
+    private static readonly (string Repo, string[] Projects)[] SiblingProjects =
+    [
+        ("AppShell", ["SharpAstro.AppShell"]),
+        ("Codecs", ["SharpAstro.Png", "SharpAstro.Jpeg", "SharpAstro.Webp"]),
+        ("Console.Lib", ["Console.Lib"]),
+        ("DIR.Lib", ["DIR.Lib", "DIR.Lib.Html"]),
+        ("LAN.Lib", ["LAN.Lib"]),
+        ("Node.Lib", ["Node.Lib", "Node.Lib.Hosting"]),
+        ("SdlVulkan.Renderer", ["SdlVulkan.Renderer"]),
+    ];
+
+    /// <summary>
+    /// Pilot's own build files (src/Directory.Build.props and every src project), copied into a main clone and a plane under a
+    /// temp org beside the seven sibling clones: the main clone reaches all seven, a plane none, and a plane of a sibling
+    /// source flight all seven.
+    /// </summary>
+    [Fact]
+    public void PilotsOwnBuildFilesReachTheSevenSiblingClonesFromTheMainCloneAndFromAPlaneOnlyWithSiblingSource()
+    {
+        var real = new DirectoryInfo(AppContext.BaseDirectory);
+        while (real is not null && !File.Exists(Path.Combine(real.FullName, "src", "Pilot.slnx")))
+        {
+            real = real.Parent;
+        }
+        real.ShouldNotBeNull();
+        var realSrc = Path.Combine(real.FullName, "src");
+
+        var org = Path.Combine(_org, "realshape");
+        var main = Path.Combine(org, "pilot");
+        var plane = Path.Combine(main, ".claude", "worktrees", "pil9");
+        foreach (var at in new[] { main, plane })
+        {
+            Directory.CreateDirectory(Path.Combine(at, ".git"));
+            Directory.CreateDirectory(Path.Combine(at, "src"));
+            File.Copy(Path.Combine(realSrc, "Directory.Build.props"), Path.Combine(at, "src", "Directory.Build.props"));
+            foreach (var csproj in Directory.EnumerateFiles(realSrc, "*.csproj", SearchOption.AllDirectories)
+                .Where(f => Path.GetRelativePath(realSrc, f).Split(Path.DirectorySeparatorChar).Length == 2))
+            {
+                var to = Path.Combine(at, "src", Path.GetRelativePath(realSrc, csproj));
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                File.Copy(csproj, to);
+            }
+        }
+
+        var clones = new List<string>();
+        foreach (var (repo, projects) in SiblingProjects)
+        {
+            var clone = Path.Combine(org, repo);
+            clones.Add(clone);
+            Directory.CreateDirectory(Path.Combine(clone, ".git"));
+            foreach (var id in projects)
+            {
+                Directory.CreateDirectory(Path.Combine(clone, "src", id));
+                File.WriteAllText(Path.Combine(clone, "src", id, id + ".csproj"), "<Project />");
+            }
+        }
+
+        const string Build = "dotnet build src/Pilot.slnx -c Release";
+        var all = clones.Order(StringComparer.OrdinalIgnoreCase).ToList();
+        SiblingSet.Of(Build, main).Order(StringComparer.OrdinalIgnoreCase).ToList().ShouldBe(all);
+        SiblingSet.Of(Build, plane).ShouldBeEmpty();
+        SiblingSet.Of(Build, plane, siblingSource: true).Order(StringComparer.OrdinalIgnoreCase).ToList().ShouldBe(all);
+    }
+
     /// <summary>Every 6-level SharpAstroRoot probe in pilot's own projects is opt-in, so no plane of pilot reaches a sibling by default.</summary>
     [Fact]
     [Trait("Category", "Invariant")]
