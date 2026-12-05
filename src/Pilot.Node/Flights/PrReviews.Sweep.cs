@@ -201,7 +201,8 @@ public sealed partial class PrReviews
         {
             state.RaiseCard(CardBin.Handled, LeftKind, subject, $"{review.Repo}#{review.Number}'s review worktree is removed, let go at last");
         }
-        state.PutPrReview(review with { State = PrReviewState.Closed, ClosedAt = time.GetUtcNow(), FixCarriedPatch = null, FixCarriedPatchBase = null });
+        var closedAt = time.GetUtcNow();
+        state.UpdatePrReview(review, row => row with { State = PrReviewState.Closed, ClosedAt = closedAt, FixCarriedPatch = null, FixCarriedPatchBase = null });
         // The Merge card of a reviewed PR outlives the verdict card; a fresh review of the PR is the one thing that retires it.
         state.CloseCardsAbout(subject, why, [ReadyKind, LegWatch.ReviewStalled, PrMarks.RefusedKind, LeftKind, .. why == "a fresh review started" ? new[] { MergeKind, QueueRefusedKind } : []]);
         if (held is not null)

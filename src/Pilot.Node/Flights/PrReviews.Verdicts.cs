@@ -329,8 +329,8 @@ public sealed partial class PrReviews
         // Written again just before it goes: the event follows the login that posts it, which may not be the one at the verdict.
         var draft = DraftOf(pr);
         await WriteDraftAsync(review with { Draft = draft }, login, cancellationToken);
-        var posting = review with { Draft = draft, PostingAt = time.GetUtcNow() };
-        state.PutPrReview(posting);
+        var postingAt = time.GetUtcNow();
+        var posting = state.UpdatePrReview(review, row => row with { Draft = draft, PostingAt = postingAt }) ?? review with { Draft = draft, PostingAt = postingAt };
         PostedReview made;
         try
         {
@@ -339,14 +339,14 @@ public sealed partial class PrReviews
         catch (FlightException)
         {
             // GitHub refused it, so nothing is on the PR: it may be posted again once whatever it said is put right.
-            state.PutPrReview(posting with { PostingAt = null });
+            state.UpdatePrReview(posting, row => row with { PostingAt = null });
             throw;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             throw new FlightException($"{pr}'s review went to GitHub and did not come back ({ex.Message}), so it may be there: look on {review.Url}; it is not posted again");
         }
-        state.PutPrReview(posting with { PostedId = made.Id, PostedState = made.State, PostedUrl = made.Url });
+        state.UpdatePrReview(posting, row => row with { PostedId = made.Id, PostedState = made.State, PostedUrl = made.Url });
         // A head-moved card asks for a review of the new head: this one, started after the card rang, is it (pilot #1514).
         foreach (var moved in state.Cards(openOnly: true).Where(c => c.Kind == FixHeadMovedKind && c.Subject == Verbs.PrTarget(pr.Repo, pr.Number) && c.RungAt <= review.StartedAt).ToArray())
         {

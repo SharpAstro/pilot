@@ -103,13 +103,14 @@ public sealed partial class PrReviews
                 alerts.MarkRetried(site, finding);
                 if (outcome.Done)
                 {
-                    state.PutPrReview(review with { QueuedAt = time.GetUtcNow(), QueueNote = null });
+                    var queuedAt = time.GetUtcNow();
+                    state.UpdatePrReview(review, row => row with { QueuedAt = queuedAt, QueueNote = null });
                     alerts.SayRetried(site, finding, outcome.Kind == LandKind.Merged ? $"merged at {CommitRefs.Short(review.Head)}" : $"queued again at {CommitRefs.Short(review.Head)}");
                     return;
                 }
             }
         }
-        state.PutPrReview(review with { QueueNote = $"GitHub's merge queue let it go: {why}" });
+        state.UpdatePrReview(review, row => row with { QueueNote = $"GitHub's merge queue let it go: {why}" });
         state.RaiseCard(CardBin.ForYou, QueueDroppedKind, target, $"{name} left the merge queue unmerged: {LegCommander.OneLine(why)}",
             $"The node queued {name} at {CommitRefs.Short(review.Head)} for its review's verdict ({review.Verdict}), and GitHub took it out of the queue ({why})."
             + (conflict ? " Its base moved under it: bring it up to date first, or Merge is refused again." : " The PR page says which check failed in the merge group."),

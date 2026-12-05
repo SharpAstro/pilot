@@ -1783,19 +1783,19 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>When set, CommentIssueAsync throws it (an exception the caller does not expect, as a GitHub client that broke).</summary>
     public Exception? CommentThrows { get; set; }
 
-    public Task CommentIssueAsync(string repoPath, int number, string body, CancellationToken cancellationToken)
+    public async Task CommentIssueAsync(string repoPath, int number, string body, CancellationToken cancellationToken)
     {
+        await Called(nameof(CommentIssueAsync));
         if (CommentThrows is { } broke)
         {
-            return Task.FromException(broke);
+            throw broke;
         }
         if (CommentFails is { } why)
         {
-            return Task.FromException(new FlightException(why));
+            throw new FlightException(why);
         }
         IssueComments.Enqueue((number, body));
         PrConversation.Enqueue((number, new PrComment(Login ?? "", body, DateTimeOffset.UtcNow)));
-        return Task.CompletedTask;
     }
 
     /// <summary>The conversation comments of PRs, by number, as PrCommentsAsync lists them; a comment made through CommentIssueAsync lands here too.</summary>
