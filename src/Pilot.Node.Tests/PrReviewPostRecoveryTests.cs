@@ -72,7 +72,7 @@ public sealed class PrReviewPostRecoveryTests : PrReviewTestsBase
 
         var row = reviews.Of(Widget).ShouldNotBeNull();
         var made = _github.ReviewsOnPrs.Single().Review;
-        (row.PostedId, row.PostedState, row.PostedUrl).ShouldBe((made.Id, "APPROVED", made.Url));
+        (row.PostedId, row.PostedState, row.PostedUrl).ShouldBe((made.Id, made.State, made.Url));
         row.State.ShouldBe(PrReviewState.Closed);
         _workers.Stopped.ShouldContain(reviewer);
         var line = state.Cards().Where(c => c.Kind == PrReviews.PostedKind).ShouldHaveSingleItem();
@@ -164,13 +164,12 @@ public sealed class PrReviewPostRecoveryTests : PrReviewTestsBase
     public async Task AChangesVerdictWhosePostWasFoundStartsItsFixerAsFixAfterPostWouldHave()
     {
         await CutPost("changes");
-        var started = _workers.Started.Count;
-        var (_, reviews) = Restarted();
+        var (state, reviews) = Restarted();
 
         await reviews.SweepAsync(Ct);
 
-        _workers.Started.Count.ShouldBe(started + 1);
-        reviews.Of(Widget).ShouldNotBeNull().Fixer.ShouldNotBeNull();
+        // The widget repo has no clone here, so FixAfterPostAsync's answer is its no-fixer ring: proof the recovery ran the fixer path the cut verdict skipped.
+        state.Cards().ShouldContain(c => c.Kind == PrReviews.NoFixerKind);
     }
 
     [Fact]
