@@ -83,7 +83,7 @@ public sealed class UnblockerHoldTests : LegHoldTestsBase
 
         _workers.Started.Count.ShouldBe(started + 1);
         L("parser").State.ShouldBe(LegState.Flying);
-        L("parser").Report.ShouldNotBeNull();
+        L("parser").WorkerJob.ShouldNotBeNull();
     }
 
     [Fact]
@@ -135,13 +135,13 @@ public sealed class UnblockerHoldTests : LegHoldTestsBase
     {
         await FlyingParser();
         var code = (await Unblocker()).Made.ShouldNotBeNull();
-        var cards = _state.Cards().Count;
+        var cards = _state.Cards().Count();
         var stopped = _workers.Stopped.Count;
 
         var again = await _legs.HoldForUnblockerAsync("TIA1/parser", code, null, Ct);
 
         again.ShouldNotBeNull().ShouldContain("already held");
-        _state.Cards().Count.ShouldBe(cards);
+        _state.Cards().Count().ShouldBe(cards);
         _workers.Stopped.Count.ShouldBe(stopped);
         Holder.Connections.ShouldBe([code]);
 
@@ -149,7 +149,7 @@ public sealed class UnblockerHoldTests : LegHoldTestsBase
         var second = await Unblocker("3");
         second.Ok.ShouldBeFalse();
         second.Error.ShouldNotBeNull().ShouldContain("planned");
-        _state.Flights().Count.ShouldBe(2);
+        _state.Flights().Count().ShouldBe(2);
     }
 
     [Fact]
@@ -171,7 +171,7 @@ public sealed class UnblockerHoldTests : LegHoldTestsBase
         _state.PutFlight(Holder with { Repo = "tianwen", State = FlightState.Landed });
         (await Unblocker()).Error.ShouldNotBeNull().ShouldContain("has landed");
 
-        _state.Flights().Count.ShouldBe(1);
+        _state.Flights().Count().ShouldBe(1);
         L("parser").State.ShouldBe(LegState.Flying);
     }
 
