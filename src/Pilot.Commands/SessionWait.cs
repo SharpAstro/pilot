@@ -80,7 +80,11 @@ internal static class SessionWait
                 await using var events = await client.OpenEventsAsync(seq, stream, budget.Token, scope: SnapshotScopes.InPlay, client: ClientKinds.Cli);
                 while (!done && await events.ReadAsync(budget.Token) is { } e)
                 {
-                    seq = e.Seq;
+                    // A history page carries the number of its copy, which can be below a delta already read: it never steps the resume number back.
+                    if (e is not SnapshotHistoryEvent)
+                    {
+                        seq = e.Seq;
+                    }
                     switch (e)
                     {
                         case SnapshotEvent snapshot:

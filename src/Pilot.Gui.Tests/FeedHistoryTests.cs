@@ -105,6 +105,36 @@ public sealed class FeedHistoryTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AViewThatWantsHistoryBeforeTheFirstSnapshotIsAnsweredWithOneAskNotTwo()
+    {
+        var feed = Feed();
+        feed.WantHistory(true);
+        await Connect(feed);
+        await Until(() => !_node.HistoryAsks.IsEmpty);
+        _node.Send(Live.Snapshot(1, "s-1", Live.Row("a", "alpha", SessionState.Working)));
+        await Until(() => feed.Node is not null && feed.Screen(Live.At).Lines.Count == 1);
+        await Task.Delay(50, Ct);
+
+        _node.HistoryAsks.ToArray().ShouldBe([1], "the snapshot's arrival did not clear the ask made before it");
+    }
+
+    [Fact]
+    public async Task TheFeedsOfTheOtherNodesAskTheirHistoryToo()
+    {
+        await using var fleet = new FleetWatch(_ => Feed());
+        fleet.Know([("10.0.0.2:7000", "DE1")]);
+        await Until(() => _node.OpenCount == 1);
+        _node.Send(Live.Snapshot(1, "s-1", Live.Row("a", "alpha", SessionState.Working)));
+
+        fleet.WantHistory(true);
+        await Until(() => !_node.HistoryAsks.IsEmpty);
+        _node.Send(History(1, last: true, Live.Row("gone", "ended on the other node", SessionState.Ended)));
+
+        var feeds = fleet.Feeds("here", Feed(), Live.At);
+        await Until(() => feeds.Any(f => f.Feed.Screen(Live.At).Lines.Any(l => l.Row.Id == "gone")));
+    }
+
+    [Fact]
     public async Task AJumpToAnEndedSessionTheFeedLacksAsksAndThenHoldsIt()
     {
         var feed = Feed();

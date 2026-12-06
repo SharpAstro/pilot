@@ -762,7 +762,11 @@ if (feed is not null && client is not null && clients is not null)
     // The node says the chat changed as the watchtower's words stream: read the feed now, not at the page's next look.
     feed.ChatChanged = chrome.Chat.Refresh;
     // History (PIL1723): the feed starts with what is in play; a view that lists more, or a jump to a row it lacks, asks the node for the rest.
-    chrome.OnNeedHistory = feed.NeedHistory;
+    chrome.OnNeedHistory = () =>
+    {
+        feed.NeedHistory();
+        fleetWatch.NeedHistory();
+    };
     chrome.HistoryHere = () => feed.HistoryHere;
     chrome.Chat.OnRestart = async () =>
     {
@@ -1214,6 +1218,7 @@ if (feed is not null)
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(30), building);
                 feed.WantHistory(chrome.WantsHistory);
+                fleetWatch.WantHistory(chrome.WantsHistory);
                 var now = DateTimeOffset.UtcNow;
                 var version = feed.Version + fleetWatch.Version;
                 var ask = Volatile.Read(ref pagesAsked);

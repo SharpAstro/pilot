@@ -397,6 +397,29 @@ internal sealed class FleetWatch : IAsyncDisposable
         }
     }
 
+    private int _wantsHistory;
+    private int _needsHistory;
+
+    /// <summary>Says whether the pages list history now (the chrome's WantsHistory), to every node's feed, those started later too: each asks its node once.</summary>
+    public void WantHistory(bool wanted)
+    {
+        Volatile.Write(ref _wantsHistory, wanted ? 1 : 0);
+        foreach (var held in _feeds.Values)
+        {
+            held.Feed.WantHistory(wanted);
+        }
+    }
+
+    /// <summary>A jump to a row the feeds may not hold: every node's feed asks its history now (<see cref="NodeFeed.NeedHistory"/>).</summary>
+    public void NeedHistory()
+    {
+        Volatile.Write(ref _needsHistory, 1);
+        foreach (var held in _feeds.Values)
+        {
+            held.Feed.NeedHistory();
+        }
+    }
+
     /// <summary>Knows these nodes from now on: <c>host:port</c>, with the name a node announced when it did.</summary>
     public void Know(IEnumerable<(string Endpoint, string? Name)> nodes) => Know(nodes.Select(n => (n.Endpoint, n.Name, (string?)null)));
 
@@ -410,6 +433,12 @@ internal sealed class FleetWatch : IAsyncDisposable
                 var feed = _feedFor(e);
                 feed.SayPage(Volatile.Read(ref _page));
                 feed.SayShowsCards(Volatile.Read(ref _showsCards));
+                // A node's feed is in play like this window's own: the history its pages list comes when they do, from every node.
+                feed.WantHistory(Volatile.Read(ref _wantsHistory) == 1);
+                if (Volatile.Read(ref _needsHistory) == 1)
+                {
+                    feed.NeedHistory();
+                }
                 feed.Start();
                 return (feed, name, machine);
             });

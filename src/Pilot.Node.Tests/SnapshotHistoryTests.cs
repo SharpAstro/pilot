@@ -60,6 +60,30 @@ public sealed class SnapshotHistoryTests
     }
 
     [Fact]
+    public void ASessionRemovedBetweenTheCopyAndTheWriteOfTheHistoryStaysGone()
+    {
+        var state = InPlaySnapshotTests.BuildSe1State();
+        var sink = new InPlaySnapshotTests.MirrorSink();
+        using var subscription = state.Subscribe(since: null, stream: null, sink, SnapshotScopes.InPlay, ClientKinds.Gui);
+        var old = state.Sessions().First(s => s.Id == $"s{InPlaySnapshotTests.Sessions - 1:00000}");
+        var copies = 0;
+        // The first copy holds the session; a removal lands before its pages are written, which would put it back.
+        state.HistoryCopied = () =>
+        {
+            if (++copies == 1)
+            {
+                state.RemoveSession(old.Id);
+            }
+        };
+
+        state.SendHistory(sink);
+
+        copies.ShouldBe(2, "the copy was made again once a delta had moved the node");
+        sink.Mirror.Sessions.ContainsKey(old.Id).ShouldBeFalse("the history did not bring the removed session back");
+        sink.Events.OfType<SnapshotHistoryEvent>().Last().Last.ShouldBeTrue();
+    }
+
+    [Fact]
     public void HistoryOfAStateWithNoneIsOneEmptyLastPage()
     {
         var state = new NodeState(new InMemoryJournal(), new InPlaySnapshotTests.Clock(InPlaySnapshotTests.Now));

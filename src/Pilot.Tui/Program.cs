@@ -76,7 +76,11 @@ chrome.OnPageShown = page =>
 };
 chrome.OnPageShown(chrome.SaidPage);
 // History (PIL1723): the feed starts with what is in play; a jump to a row it lacks asks the node for the rest.
-chrome.OnNeedHistory = feed.NeedHistory;
+chrome.OnNeedHistory = () =>
+{
+    feed.NeedHistory();
+    fleetWatch.NeedHistory();
+};
 chrome.HistoryHere = () => feed.HistoryHere;
 // The node skips the normal desktop toasts while this window shows the cards (its For you bar or the Notifications page is open).
 chrome.OnCardsShown = shows =>
@@ -499,6 +503,7 @@ while (!stop.IsCancellationRequested)
 
     var now = DateTimeOffset.UtcNow;
     feed.WantHistory(chrome.WantsHistory);
+    fleetWatch.WantHistory(chrome.WantsHistory);
     if (dirty || input.Router.TooltipNeedsFrame || feed.Version + fleetWatch.Version != drawnVersion || now - drawnAt >= TimeSpan.FromSeconds(1))
     {
         dirty = false;

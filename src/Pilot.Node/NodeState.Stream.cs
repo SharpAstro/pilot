@@ -348,16 +348,22 @@ public sealed partial class NodeState
 
     // With a since, only the cards and jobs a client shows are copied (the open and queued ones, and those ended at or after it); the rest
     // are never copied at all. Building the whole and filtering it copied every card and job there ever was under the lock, at every connect (pilot #1716).
-    private SnapshotEvent SnapshotLocked(DateTimeOffset? since) => new SnapshotEvent
+    private SnapshotEvent SnapshotLocked(DateTimeOffset? since) => SnapshotLocked(
+        since is { } cardsFrom ? c => c.State == CardState.Open || (c.ClosedAt ?? c.At) >= cardsFrom : null,
+        since is { } jobsFrom ? j => j.State is JobState.Queued or JobState.Running || (j.EndedAt ?? j.StartedAt) >= jobsFrom : null,
+        sessionKept: null);
+
+    // The one copy of each collection: a predicate keeps only the rows a client shows, and a row it drops is never copied.
+    private SnapshotEvent SnapshotLocked(Func<CardRow, bool>? cardKept, Func<JobRow, bool>? jobKept, Func<SessionRow, bool>? sessionKept) => new SnapshotEvent
     {
         Seq = _seq,
         At = _time.GetUtcNow(),
         Stream = Stream,
-        Sessions = [.. _sessions.Values],
+        Sessions = sessionKept is null ? [.. _sessions.Values] : [.. _sessions.Values.Where(sessionKept)],
         Notes = [.. _notes],
         Flights = WithTokens([.. _flights.Values]),
         Legs = [.. _legs.Values],
-        Cards = since is { } cardsFrom ? [.. _cards.Values.Where(c => c.State == CardState.Open || (c.ClosedAt ?? c.At) >= cardsFrom)] : [.. _cards.Values],
+        Cards = cardKept is null ? [.. _cards.Values] : [.. _cards.Values.Where(cardKept)],
         Usage = WithHold(_usage),
         Machine = _machine,
         Admission = _admission,
@@ -365,7 +371,7 @@ public sealed partial class NodeState
         PullRequests = _pullRequests,
         Repos = _repos,
         Node = _node,
-        Jobs = since is { } jobsFrom ? [.. _jobs.Values.Where(j => j.State is JobState.Queued or JobState.Running || (j.EndedAt ?? j.StartedAt) >= jobsFrom)] : [.. _jobs.Values],
+        Jobs = jobKept is null ? [.. _jobs.Values] : [.. _jobs.Values.Where(jobKept)],
         Merges = [.. _merges.Values],
         PrReviews = [.. _prReviews.Values],
         Ideas = _ideas,
@@ -390,30 +396,25 @@ public sealed partial class NodeState
 
     // The in-play rule, one place (the windows are InPlayWindows, which the GUI's In play reads too). A session is in play unless it ended
     // or failed, and then still when it is archived (In play keeps those), belongs to a flight not landed (the Flights page reads its
-    // workers' tokens and review cost), or ended within InPlayWindows.SessionsEnded. A card, when open or closed within CardsClosed; a job,
+    // workers' tokens and review cost), or ended within InPlayWindows.SessionsEnded. A landed flight's page (its sessions and artifacts) asks the history. A card, when open or closed within CardsClosed; a job,
     // when queued or running or ended within JobsFinished. Every flight and leg is in play.
-    private bool SessionInPlay(SessionRow row, DateTimeOffset now, HashSet<string> flying) =>
+    private bool SessionInPlay(SessionRow row, DateTimeOffset now, HashSet<string> flights) =>
         row.Archived || row.State is not (SessionState.Ended or SessionState.Failed)
-        || row.Flight is { } flight && flying.Contains(flight)
+        || row.Flight is { } flight && flights.Contains(flight)
         || row.EndedAt is { } ended && ended >= now - InPlayWindows.SessionsEnded;
 
     private static bool CardInPlay(CardRow card, DateTimeOffset now) => card.State == CardState.Open || (card.ClosedAt ?? card.At) >= now - InPlayWindows.CardsClosed;
 
     private static bool JobInPlay(JobRow job, DateTimeOffset now) => job.State is JobState.Queued or JobState.Running || (job.EndedAt ?? job.StartedAt) >= now - InPlayWindows.JobsFinished;
 
-    private HashSet<string> FlyingFlightsLocked() => [.. _flights.Values.Where(f => f.State != FlightState.Landed).Select(f => f.Code)];
+    private HashSet<string> FlightCodesLocked() => [.. _flights.Values.Where(f => f.State != FlightState.Landed).Select(f => f.Code)];
 
     // What a client shows of what moves: the default snapshot (ClientSnapshotLocked) less the history, which comes when asked (SendHistory).
     private SnapshotEvent InPlaySnapshotLocked()
     {
         var now = _time.GetUtcNow();
-        var flying = FlyingFlightsLocked();
-        return SnapshotLocked(since: null) with
-        {
-            Sessions = [.. _sessions.Values.Where(r => SessionInPlay(r, now, flying))],
-            Cards = [.. _cards.Values.Where(c => CardInPlay(c, now))],
-            Jobs = [.. _jobs.Values.Where(j => JobInPlay(j, now))],
-        };
+        var flights = FlightCodesLocked();
+        return SnapshotLocked(c => CardInPlay(c, now), j => JobInPlay(j, now), r => SessionInPlay(r, now, flights));
     }
 
     /// <summary>The rows in one page of history: a bound so no message is tens of MB (a session row is the biggest, a few KB).</summary>
@@ -427,50 +428,104 @@ public sealed partial class NodeState
     /// </summary>
     public void SendHistory(INodeEventSink sink)
     {
-        SessionRow[] sessions;
-        CardRow[] cards;
-        JobRow[] jobs;
-        long seq;
-        DateTimeOffset now;
-        lock (_gate)
+        // A delta made between the copy and the write reaches the sink first (Publish writes under the lock), and a page written after it
+        // would put back a row it removed (a session removed, a flight archived with its handled cards). So the pages are written under
+        // the lock, and only when nothing was published since the copy; else the copy is made again. After two tries the last is made
+        // wholly under the lock, so the ask always ends.
+        for (var attempt = 0; ; attempt++)
         {
-            now = _time.GetUtcNow();
-            seq = _seq;
-            var flying = FlyingFlightsLocked();
-            var from = now - ClientHistory;
-            sessions = [.. _sessions.Values.Where(r => !SessionInPlay(r, now, flying))];
-            cards = [.. _cards.Values.Where(c => !CardInPlay(c, now) && (c.ClosedAt ?? c.At) >= from)];
-            jobs = [.. _jobs.Values.Where(j => !JobInPlay(j, now) && (j.EndedAt ?? j.StartedAt) >= from)];
-        }
+            var final = attempt >= 2;
+            List<SnapshotHistoryEvent> pages;
+            long seq;
+            if (final)
+            {
+                lock (_gate)
+                {
+                    pages = HistoryPagesLocked(out seq);
+                    WritePagesLocked(sink, pages);
+                    return;
+                }
+            }
 
+            lock (_gate)
+            {
+                var copy = HistoryRowsLocked(out seq, out var now);
+                pages = [];
+                Spool(copy, seq, now, pages);
+            }
+            HistoryCopied?.Invoke();
+            var serialised = pages.ConvertAll(Serialize);
+            lock (_gate)
+            {
+                if (_seq != seq)
+                {
+                    continue;
+                }
+                WriteHistory(sink, serialised);
+                return;
+            }
+        }
+    }
+
+    /// <summary>Called between the copy of the history's rows and the write of its pages, outside the lock: where a test makes a delta that must not be undone.</summary>
+    public Action? HistoryCopied { get; set; }
+
+    private List<SnapshotHistoryEvent> HistoryPagesLocked(out long seq)
+    {
+        var copy = HistoryRowsLocked(out seq, out var now);
         var pages = new List<SnapshotHistoryEvent>();
+        Spool(copy, seq, now, pages);
+        return pages;
+    }
+
+    private void WritePagesLocked(INodeEventSink sink, List<SnapshotHistoryEvent> pages) => WriteHistory(sink, pages.ConvertAll(Serialize));
+
+    private void WriteHistory(INodeEventSink sink, List<byte[]> serialised)
+    {
+        foreach (var json in serialised)
+        {
+            if (!sink.TryWrite(json))
+            {
+                _sinks.Remove(sink);
+                sink.Overflowed();
+                return;
+            }
+        }
+        StageLog?.Invoke($"client history sent: {serialised.Count} pages");
+    }
+
+    private (SessionRow[] Sessions, CardRow[] Cards, JobRow[] Jobs) HistoryRowsLocked(out long seq, out DateTimeOffset now)
+    {
+        now = _time.GetUtcNow();
+        seq = _seq;
+        var flights = FlightCodesLocked();
+        var from = now - ClientHistory;
+        var at = now;
+        return ([.. _sessions.Values.Where(r => !SessionInPlay(r, at, flights))],
+            [.. _cards.Values.Where(c => !CardInPlay(c, at) && (c.ClosedAt ?? c.At) >= from)],
+            [.. _jobs.Values.Where(j => !JobInPlay(j, at) && (j.EndedAt ?? j.StartedAt) >= from)]);
+    }
+
+    private static void Spool((SessionRow[] Sessions, CardRow[] Cards, JobRow[] Jobs) rows, long seq, DateTimeOffset now, List<SnapshotHistoryEvent> pages)
+    {
         void Add(SessionRow[]? s, CardRow[]? c, JobRow[]? j) => pages.Add(new SnapshotHistoryEvent { Seq = seq, At = now, Page = pages.Count, Last = false, Sessions = s ?? [], Cards = c ?? [], Jobs = j ?? [] });
-        for (var i = 0; i < sessions.Length; i += HistoryPageRows)
+        for (var i = 0; i < rows.Sessions.Length; i += HistoryPageRows)
         {
-            Add(sessions[i..Math.Min(i + HistoryPageRows, sessions.Length)], null, null);
+            Add(rows.Sessions[i..Math.Min(i + HistoryPageRows, rows.Sessions.Length)], null, null);
         }
-        for (var i = 0; i < cards.Length; i += HistoryPageRows)
+        for (var i = 0; i < rows.Cards.Length; i += HistoryPageRows)
         {
-            Add(null, cards[i..Math.Min(i + HistoryPageRows, cards.Length)], null);
+            Add(null, rows.Cards[i..Math.Min(i + HistoryPageRows, rows.Cards.Length)], null);
         }
-        for (var i = 0; i < jobs.Length; i += HistoryPageRows)
+        for (var i = 0; i < rows.Jobs.Length; i += HistoryPageRows)
         {
-            Add(null, null, jobs[i..Math.Min(i + HistoryPageRows, jobs.Length)]);
+            Add(null, null, rows.Jobs[i..Math.Min(i + HistoryPageRows, rows.Jobs.Length)]);
         }
         if (pages.Count == 0)
         {
             Add(null, null, null);
         }
         pages[^1] = pages[^1] with { Last = true };
-
-        foreach (var page in pages)
-        {
-            if (!sink.TryWrite(Serialize(page)))
-            {
-                sink.Overflowed();
-                return;
-            }
-        }
     }
 
     /// <summary>Says how long a client's snapshot took to build under the lock, and how many rows it holds (the node's log, pilot #1716).</summary>

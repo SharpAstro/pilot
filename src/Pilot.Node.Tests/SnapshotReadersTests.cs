@@ -28,9 +28,9 @@ public sealed class SnapshotReadersTests
     };
 
     /// <summary>A node holding a live session and job and, older than any in-play window, an ended session and a finished job; its snapshot log lines are kept.</summary>
-    private static async Task<(NodeHarness Node, List<string> Log)> StartAsync()
+    private static async Task<(NodeHarness Node, List<string> Log)> StartAsync(INodeJournal? journal = null)
     {
-        var node = await NodeHarness.StartAsync(Ct);
+        var node = await NodeHarness.StartAsync(Ct, journal: journal);
         var log = new List<string>();
         node.State.StageLog = line =>
         {
@@ -96,22 +96,88 @@ public sealed class SnapshotReadersTests
         snapshots.ShouldAllBe(s => s.Contains("client cli") && s.Contains("scope inplay"));
     }
 
+    private static string[] Histories(List<string> log)
+    {
+        lock (log)
+        {
+            return [.. log.Where(l => l.StartsWith("client history sent", StringComparison.Ordinal))];
+        }
+    }
+
     [Fact]
-    public async Task AStatusOfALandedFlightAndAJobShowReadEndedRowsAndTakeOneConnectEach()
+    public async Task AStatusOfALandedFlightShowsItsOldEndedSessionAndClosedCardFromHistory()
+    {
+        // A card closed three days ago, made on a node whose clock stood there: the node under test restores it from its journal.
+        var journal = new InMemoryJournal();
+        var seed = new NodeState(journal, new InPlaySnapshotTests.Clock(Old));
+        var card = seed.RaiseCard(CardBin.Handled, "landed", "flight/PIL9", "PIL9 old landing card");
+        seed.CloseCard(card.Id, "seen", "tests");
+        var (node, log) = await StartAsync(journal);
+        await using var _ = node;
+        node.State.PutFlight(new FlightRow
+        {
+            Code = "PIL9", Repo = "pilot", RepoPath = "/r", Issue = 9, Branch = "flight/pil9", Worktree = "/r/w", Base = "main", State = FlightState.Landed, CreatedAt = Old.AddDays(-1),
+        });
+        node.State.PutSession(Session("pil9wrk1", SessionState.Ended, Old) with { Flight = "PIL9", Name = "se1-pil9-oldworker" });
+        var (exit, output) = await Pilot(node, "status", "PIL9");
+
+        exit.ShouldBe(0, output);
+        // A flight's status page names the flight and its plane, not its sessions; what it asks the history for is the ended rows of a landed flight.
+        output.ShouldContain("PIL9");
+        output.ShouldContain("landed");
+        Snapshots(log).Length.ShouldBe(1);
+        Histories(log).Length.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AStatusOfAFlightInTheAirAsksNoHistory()
     {
         var (node, log) = await StartAsync();
         await using var _ = node;
         node.State.PutFlight(new FlightRow
         {
-            Code = "PIL9", Repo = "pilot", RepoPath = "/r", Issue = 9, Branch = "flight/pil9", Worktree = "/r/w", Base = "main", State = FlightState.Landed, CreatedAt = Old,
+            Code = "PIL8", Repo = "pilot", RepoPath = "/r", Issue = 8, Branch = "flight/pil8", Worktree = "/r/w8", Base = "main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UtcNow.AddHours(-1),
         });
 
-        (await Pilot(node, "status", "PIL9")).Exit.ShouldBe(0);
-        var (exit, output) = await Pilot(node, "job", "j-old");
+        var (exit, output) = await Pilot(node, "status", "PIL8");
 
         exit.ShouldBe(0, output);
-        output.ShouldContain("j-old");
+        Snapshots(log).Length.ShouldBe(1);
+        Histories(log).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AJobOfFinishedWorkAsksHistoryAndARunningJobDoesNot()
+    {
+        var (node, log) = await StartAsync();
+        await using var _ = node;
+
+        var running = await Pilot(node, "job", "j-run");
+        running.Exit.ShouldBe(0, running.Output);
+        Snapshots(log).Length.ShouldBe(1);
+        Histories(log).ShouldBeEmpty();
+
+        var finished = await Pilot(node, "job", "j-old");
+        finished.Exit.ShouldBe(0, finished.Output);
+        finished.Output.ShouldContain("j-old");
         Snapshots(log).Length.ShouldBe(2);
+        Histories(log).Length.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task RunConnectsOnceAndAsksNoHistory()
+    {
+        var (node, log) = await StartAsync();
+        await using var _ = node;
+
+        var (exit, output) = await Pilot(node, "run", "--", "echo", "hi");
+
+        exit.ShouldBe(0, output);
+        output.ShouldContain("job ");
+        var snapshots = Snapshots(log);
+        snapshots.Length.ShouldBe(1, "before this leg a run connected once per look at its job, up to 22 times");
+        snapshots[0].ShouldContain("client cli");
+        Histories(log).ShouldBeEmpty();
     }
 
     [Fact]

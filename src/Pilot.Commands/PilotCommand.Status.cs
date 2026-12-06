@@ -293,8 +293,11 @@ public static partial class PilotCommand
                     return 0;
                 }
                 var asked = parseResult.GetValue(statusCode);
-                // A plain status shows what is in play. A landed flight (a code, or --all) shows its ended sessions, cards and jobs too, which is history.
-                var snapshot = await SnapshotAsync(client, ct, history: asked is { Length: > 0 } || parseResult.GetValue(allFlights));
+                // A plain status shows what is in play, and so does a flight in the air (its sessions are all in play). A landed flight, one the
+                // snapshot lacks, or --all (the landed ones) shows its closed cards and ended jobs too, which is history.
+                var everyOne = parseResult.GetValue(allFlights);
+                var snapshot = await SnapshotAsync(client, ct, history: everyOne,
+                    historyIf: asked is { Length: > 0 } ? s => s.Flights.FirstOrDefault(f => string.Equals(f.Code, asked, StringComparison.OrdinalIgnoreCase)) is not { State: not FlightState.Landed } : null);
                 if (asked is { Length: > 0 } && !snapshot.Flights.Any(f => string.Equals(f.Code, asked, StringComparison.OrdinalIgnoreCase)))
                 {
                     var read = await client.SendAsync(new CommandRequest { Verb = Verbs.ArchivedFlight, Target = Verbs.FlightTarget(asked.ToUpperInvariant()), Who = who }, ct);

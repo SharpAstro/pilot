@@ -507,10 +507,11 @@ internal sealed class PilotChrome<TSurface>
 
     /// <summary>
     /// Whether what is shown now lists history an in-play feed starts without (PIL1723): Everything on the Sessions, Background tasks or Cards
-    /// page, or an unfolded Handled list. The host says it to its feed every frame (<c>NodeFeed.WantHistory</c>); it asks the node once.
+    /// page, an unfolded Handled list, or a landed flight's page (its sessions and artifacts). The host says it to its feed every frame (<c>NodeFeed.WantHistory</c>); it asks the node once.
     /// </summary>
     public bool WantsHistory => Page is PilotPage.Sessions or PilotPage.Jobs or PilotPage.Notifications && Play is { InPlay: false }
-        || (Page == PilotPage.Notifications || Notifications.Open) && Cards.HandledOpen;
+        || (Page == PilotPage.Notifications || Notifications.Open) && Cards.HandledOpen
+        || Page == PilotPage.Flights && Flights.OpenIsLanded;
 
     /// <summary>Called when a jump names a row the feed does not hold (a session, a card): the host asks its feed for the history (<c>NodeFeed.NeedHistory</c>).</summary>
     public Action? OnNeedHistory { get; set; }
@@ -520,6 +521,9 @@ internal sealed class PilotChrome<TSurface>
 
     // A card link waiting for the history to bring its card; opened the frame the card is held, said missed once the history is here and it is not.
     private PilotLink? _awaitingCard;
+
+    // A jump to a job the feed does not hold, waiting for the history; selected the frame the job is held, dropped once the history is here without it.
+    private JobLine? _awaitingJob;
 
     /// <summary>
     /// Whether this window shows the cards now: its For you bar is open or the Notifications page is. The node skips the normal desktop toasts
@@ -919,14 +923,14 @@ internal sealed class PilotChrome<TSurface>
             }
             return null;
         }
-        if (HistoryHere?.Invoke() == false)
+        var closed = now.Handled.Any(c => c.Id == id);
+        if (!closed && HistoryHere?.Invoke() == false)
         {
             // An older card is in the history an in-play feed starts without: ask for it, and open the card the frame it is here.
             _awaitingCard = link;
             OnNeedHistory?.Invoke();
             return $"Looking for card {id}: the older cards are coming from the node.";
         }
-        var closed = now.Handled.Any(c => c.Id == id);
         var said = closed
             ? $"Card {id} is closed already; nothing is left to do on it."
             : $"This window does not know card {id}; it may be on another node, or older than the cards it holds.";
@@ -1458,7 +1462,16 @@ internal sealed class PilotChrome<TSurface>
             Switch(PilotPage.Jobs, show);
             if (jobs?.Invoke() is { } screen)
             {
-                Jobs.Select(screen, job);
+                if (screen.Lines.Any(l => l.Key == job.Key))
+                {
+                    Jobs.Select(screen, job);
+                }
+                else
+                {
+                    // A job the feed does not hold is in the history an in-play feed starts without: ask for it, and select it the frame it is here.
+                    _awaitingJob = job;
+                    OnNeedHistory?.Invoke();
+                }
             }
         });
         // A job's Its session: the transcript of the session it wakes, from the moment it was handed over.
@@ -1713,17 +1726,24 @@ internal sealed class PilotChrome<TSurface>
         // Every open card is a notification in the bar's feed; its bell counts them and goes amber while one rings.
         Notifications.HeldOpen = BarHeld;
         Cards.ExpireHighlight(feedNow);
+        if (_awaitingJob is { } waitingJob && jobs is not null)
+        {
+            if (jobs.Lines.Any(l => l.Key == waitingJob.Key))
+            {
+                _awaitingJob = null;
+                Jobs.Select(jobs, waitingJob);
+            }
+            else if (!jobs.HistoryComing)
+            {
+                _awaitingJob = null;
+            }
+        }
         if (cards is not null)
         {
             _cardsNow = cards;
             if (_awaitingCard is { } awaiting && awaiting.CardId is { } wanted)
             {
-                if (cards.Open.Any(c => c.Id == wanted) || cards.Handled.Any(c => c.Id == wanted))
-                {
-                    _awaitingCard = null;
-                    OpenCardLink(awaiting);
-                }
-                else if (HistoryHere?.Invoke() != false)
+                if (cards.Open.Any(c => c.Id == wanted) || cards.Handled.Any(c => c.Id == wanted) || HistoryHere?.Invoke() != false)
                 {
                     _awaitingCard = null;
                     OpenCardLink(awaiting);

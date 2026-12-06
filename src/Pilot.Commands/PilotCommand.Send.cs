@@ -301,15 +301,15 @@ public static partial class PilotCommand
     /// The node's state as the in-play snapshot (PIL1723): the live sessions, the flights, the open and recently closed cards and the queued, running
     /// and recently ended jobs, which is all most commands read. <paramref name="history"/> is for a command that shows ended rows (cards --all, a
     /// job list, a status of a landed flight): it asks the node for the rest and reads the pages to the last, so the snapshot returned holds what the
-    /// whole one did. A node older than wire 35 ignores the scope and sends the whole, and is read as before. <paramref name="kind"/> is the client kind
+    /// whole one did. A node older than wire 35 ignores the scope and sends the whole, and is read as before. <paramref name="historyIf"/> asks for it only when the in-play snapshot proves too little (a row it lacks). <paramref name="kind"/> is the client kind
     /// the node names in its log.
     /// </summary>
-    internal static async Task<SnapshotEvent> SnapshotAsync(NodeClient client, CancellationToken cancellationToken, bool history = false, string kind = ClientKinds.Cli)
+    internal static async Task<SnapshotEvent> SnapshotAsync(NodeClient client, CancellationToken cancellationToken, bool history = false, string kind = ClientKinds.Cli, Func<SnapshotEvent, bool>? historyIf = null)
     {
         await using var events = await client.OpenEventsAsync(since: null, stream: null, cancellationToken, scope: SnapshotScopes.InPlay, client: kind);
         var snapshot = await events.ReadAsync(cancellationToken) as SnapshotEvent
             ?? throw new IOException("the node's stream did not start with a snapshot");
-        if (!history || (await client.GetNodeAsync(cancellationToken)).WireVersion < 35)
+        if (!(history || historyIf?.Invoke(snapshot) == true) || (await client.GetNodeAsync(cancellationToken)).WireVersion < 35)
         {
             return snapshot;
         }

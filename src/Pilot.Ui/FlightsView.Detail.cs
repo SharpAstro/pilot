@@ -24,6 +24,9 @@ internal sealed partial class FlightsView<TSurface>
     /// <summary>The open page's flight code, or null.</summary>
     public string? OpenCode => _openCode;
 
+    /// <summary>Whether the open page is a landed flight's: its sessions and artifacts are history an in-play feed starts without (PIL1723).</summary>
+    public bool OpenIsLanded => _openCode is { } open && _screen.Lines.FirstOrDefault(l => l.Code == open) is { Row.State: FlightState.Landed };
+
     /// <summary>The flight the page is about: the one open, else the one selected; the cards panel lights its cards.</summary>
     public string? FocusCode => _openCode ?? (Selected >= 0 && Selected < _screen.Lines.Count ? _screen.Lines[Selected].Code : null);
 

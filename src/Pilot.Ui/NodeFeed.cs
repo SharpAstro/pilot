@@ -440,7 +440,14 @@ internal sealed class NodeFeed : IAsyncDisposable
                     // Nothing to ask the node's wire of (a test's stream): an in-play feed was opened for the current wire.
                     Volatile.Write(ref _wire, 1);
                 }
-                if (since is not null && Volatile.Read(ref _asked) == 1 && Volatile.Read(ref _arrived) == 0)
+                if (since is null)
+                {
+                    // A snapshot is what comes first: the history of the last connection is gone, and an ask made from here on (the opening task's,
+                    // after the node says its wire) belongs to this connection, so the snapshot's arrival must not clear it and have it asked twice.
+                    Volatile.Write(ref _asked, 0);
+                    Volatile.Write(ref _arrived, 0);
+                }
+                else if (Volatile.Read(ref _asked) == 1 && Volatile.Read(ref _arrived) == 0)
                 {
                     // A resume in the middle of an answer: the rest of it is lost, so it is asked again.
                     Volatile.Write(ref _asked, 0);
@@ -471,7 +478,7 @@ internal sealed class NodeFeed : IAsyncDisposable
                             firstEvent = false;
                             var readMs = connecting.ElapsedMilliseconds - readFrom;
                             var applying = System.Diagnostics.Stopwatch.StartNew();
-                            Apply(next);
+                            Apply(next, firstOfNewConnection: since is null);
                             Log?.Invoke($"pilot-gui: first connection: open {openedMs} ms, first {next.GetType().Name} read {readMs} ms, applied {applying.ElapsedMilliseconds} ms, {connecting.ElapsedMilliseconds} ms in all, scope {(_inPlay ? SnapshotScopes.InPlay : SnapshotScopes.Full)}, {SizeOf(next)}");
                             TryAskHistory();
                             continue;
@@ -629,9 +636,9 @@ internal sealed class NodeFeed : IAsyncDisposable
         ? $"{s.Sessions?.Length ?? 0} sessions, {s.Flights?.Length ?? 0} flights, {s.Cards?.Length ?? 0} cards, {s.Jobs?.Length ?? 0} jobs read"
         : $"a {next.GetType().Name}";
 
-    private void Apply(NodeEvent next)
+    private void Apply(NodeEvent next, bool firstOfNewConnection = false)
     {
-        if (next is SnapshotEvent)
+        if (next is SnapshotEvent && !firstOfNewConnection)
         {
             // A fresh snapshot is only what the node held in play: the history of the last connection is gone with it.
             Volatile.Write(ref _asked, 0);
@@ -723,8 +730,15 @@ internal sealed class NodeFeed : IAsyncDisposable
         Interlocked.Increment(ref _version);
     }
 
+    private int _disposed;
+
     public async ValueTask DisposeAsync()
     {
+        // A feed a fleet owns is disposed by it and may be again by whoever made it: the second is nothing.
+        if (Interlocked.Exchange(ref _disposed, 1) == 1)
+        {
+            return;
+        }
         await _stop.CancelAsync().ConfigureAwait(false);
         if (_run is { } run)
         {

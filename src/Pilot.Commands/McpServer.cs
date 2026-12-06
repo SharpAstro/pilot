@@ -586,7 +586,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
                     return (await McpDesigns.ReadAsync(read.Uri!, client, remote: !here && target is not null, target, Who, token), (SnapshotEvent?)null);
                 }
                 // The flights and legs are all in the in-play snapshot; the cards and sessions resources list the ended ones too, which is history.
-                var withHistory = resource!.Name is "cards" or not ("flights" or "legs");
+                var withHistory = resource!.Name is "cards" or "sessions";
                 return ((ResourceReadResult?)null, await PilotCommand.SnapshotAsync(client, token, history: withHistory, kind: ClientKinds.Mcp));
             }, _ => Task.CompletedTask, cancellationToken);
             if (designRead is not null)
