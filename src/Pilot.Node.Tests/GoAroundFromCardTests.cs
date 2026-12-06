@@ -100,6 +100,20 @@ public sealed class GoAroundFromCardTests : IDisposable
     }
 
     [Fact]
+    public async Task AStrayCardRaisedAboutTheGoAroundsNewWorkerBeforeItsRecordIsClosedByTheRecord()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct, git: _repos.Git);
+        var why = "the PR conflicts with its base: rebase the plane onto its base, resolving every conflict so both sides' work stays, rerun the check, and push";
+        var card = Ready(node, LegCommander.PrReady, new CardChoice { Label = "Redo leg parser", Verb = Verbs.GoAround, Target = Verbs.LegTarget("TIA1", "parser"), Args = [why] });
+        // The sweep rang Stop for the new session as it showed in the listing, before the start was recorded (#1724).
+        node.Workers.OnStart = job => node.State.RaiseCard(CardBin.Ring, LegWatch.StraySession, Verbs.SessionTarget(job), "a stray session", "it should not run", []);
+
+        (await Answer(node, card, "Redo leg parser")).Error.ShouldBeNull();
+
+        node.State.Cards(openOnly: true).Count(c => c.Kind == LegWatch.StraySession).ShouldBe(0);
+    }
+
+    [Fact]
     public async Task AGoAroundRefusedLeavesItsCardOpen()
     {
         await using var node = await NodeHarness.StartAsync(Ct, git: _repos.Git);

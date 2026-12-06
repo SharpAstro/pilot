@@ -326,6 +326,44 @@ public sealed class StraySessionTests
     }
 
     [Fact]
+    public async Task ALegsStartOutMeansTheLiveWorkerOfARedoneLegIsNotAStray()
+    {
+        // #1724: the record has not put the new WorkerJob yet; the leg still names the old, ended job.
+        FinishLegAndPutWorker();
+        var watch = NewWatch();
+        watch.LegsStarting = code => code == "TIA1";
+
+        await watch.LookAsync(Ct);
+
+        Strays().ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task AWorkerTheLegsRecordNamesIsNotAStrayEvenOnceTheStartIsNoLongerOut()
+    {
+        // #1724: record() puts WorkerJob before the reservation ends, so the sweep must read the leg fresh.
+        FinishLegAndPutWorker();
+        _state.PutLeg(_state.Legs("TIA1").First(l => l.Name == "parser") with { WorkerJob = "work1111" });
+        var watch = NewWatch();
+
+        await watch.LookAsync(Ct);
+
+        Strays().ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ARedoneLegsLiveWorkerStillRingsWhenNoStartIsOutAndTheRecordNamesAnotherJob()
+    {
+        FinishLegAndPutWorker();
+        var watch = NewWatch();
+        watch.LegsStarting = _ => false;
+
+        await watch.LookAsync(Ct);
+
+        Strays().ShouldBe(1);
+    }
+
+    [Fact]
     public async Task ASessionTheLedgerEndsByTheWatchtowerClosesItsCardNamingTheWatchtower()
     {
         FinishLegAndPutWorker();
