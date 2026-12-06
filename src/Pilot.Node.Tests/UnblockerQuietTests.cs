@@ -55,7 +55,7 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
         var code = await MakeFlight();
         var run = _investigator.Runs.ShouldHaveSingleItem();
 
-        (await _investigator.OutcomeAsync(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {code}: the parser needs a fix (j962)")).ShouldBeNull();
+        (await _investigator.OutcomeAsync(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {code}: the parser needs a fix (j962)", Ct)).ShouldBeNull();
 
         var leg = L("parser");
         (leg.State, leg.WorkerJob).ShouldBe((LegState.Planned, null));
@@ -74,7 +74,7 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
         _investigator.Begin(InvestigationTrigger.Stale, "TIA1", Verbs.FlightTarget("TIA1"), Evidence).ShouldBe(InvestigationStart.Started);
         var run = _investigator.Runs.ShouldHaveSingleItem();
 
-        (await _investigator.OutcomeAsync(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {before}: a fix (j962)")).ShouldBeNull();
+        (await _investigator.OutcomeAsync(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {before}: a fix (j962)", Ct)).ShouldBeNull();
 
         L("parser").State.ShouldBe(LegState.Flying);
         _state.Flights().Single(f => f.Code == "TIA1").Connections.ShouldBeEmpty();
@@ -90,7 +90,7 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
         _investigator.HoldForUnblocker = (_, _, _) => throw new FlightException("no hold today");
         var run = _investigator.Runs.ShouldHaveSingleItem();
 
-        (await _investigator.OutcomeAsync(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {code}: a fix (j962)")).ShouldBeNull();
+        (await _investigator.OutcomeAsync(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {code}: a fix (j962)", Ct)).ShouldBeNull();
 
         var detail = _state.Cards().Single(c => c.Kind == Investigator.HandledKind).Detail.ShouldNotBeNull();
         detail.ShouldContain("Did not hold TIA1/parser");
