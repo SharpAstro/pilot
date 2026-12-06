@@ -179,7 +179,7 @@ internal sealed partial class PullRequestsView<TSurface>
         return -1;
     }
 
-    /// <summary>Whether <paramref name="pr"/> passes the pills.</summary>
+    /// <summary>Whether <paramref name="pr"/> passes the filter bar.</summary>
     internal static bool Passes(PullRequestFilter? filter, PullRequestsRow row, PullRequestRow pr) => filter switch
     {
         PullRequestFilter.Mine => row.IsMine(pr),
@@ -189,7 +189,7 @@ internal sealed partial class PullRequestsView<TSurface>
     };
 
     /// <summary>
-    /// The orgs the pills and the search leave, in the order <see cref="PullRequestsRow.OrgGroups"/> gives, each with the counts of all
+    /// The orgs the filter bar and the search leave, in the order <see cref="PullRequestsRow.OrgGroups"/> gives, each with the counts of all
     /// its PRs and the repos that are left. An org left with no repo is kept only when its read failed, or when nothing narrows the
     /// list (then it has no open PR, and says so).
     /// </summary>

@@ -81,7 +81,7 @@ internal sealed partial class PullRequestsView<TSurface>
     private ((RGBAColor32 Bg, RGBAColor32 Hover) Lit, (RGBAColor32 Bg, RGBAColor32 Hover)? Plain) Tints() =>
         NightOrNull is { } night ? ((night.RowFocusBg, night.ButtonHover), (night.Button, night.ButtonHover)) : (NodeFilter.Lit, null);
 
-    // The row above the list: the pills that narrow it (a segmented choice: one lit), the repo search and how much of the list is shown.
+    // The row above the list: the filter bar that narrows it (a segmented choice: one lit), the repo search and how much of the list is shown.
     private Layout.Node Toolbar(int shown, int total, float width)
     {
         var items = new List<Layout.Node>();
