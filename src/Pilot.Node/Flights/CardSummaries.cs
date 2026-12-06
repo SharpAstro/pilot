@@ -113,6 +113,7 @@ public static partial class CardSummaries
             "worker-resumed" => $"The worker of {what} was resumed after its usage limit reset. Nothing to do.",
             LegWatch.PlanStalled => $"The planner of {what} stalled before it handed in legs. The card's choice tells it to finish, or plans the flight again.",
             LegWatch.FollowUpResumedKind => $"{what} failed while its flight waited on a --package follow-up, and that follow-up's flight has landed. The node sent the leg round again with a fresh worker by itself; nothing to do.",
+            LegCommander.UnblockerHoldKind => $"{what} was held for the flight made to unblock it in the same repo: its worker ended and its flight waits for that flight, so the repo is free for it. The leg starts again with a fresh worker, told to merge origin/main first, once that flight has landed. Nothing to do.",
             LegCommander.HoldKind =>$"{what} is held until a package a sibling repo is publishing reaches nuget.org. The node starts it again by itself; nothing to do.",
             LegCommander.MoveFailedKind => $"The move of {what} to another node failed and it stays flying here. The move can be run once more when the cause is dealt with.",
             LegCommander.MovedAwayKind => $"{what} was handed over to another node, which flies it from here. Nothing to do.",

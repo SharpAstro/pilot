@@ -321,7 +321,8 @@ public sealed partial class LegCommander
             return;
         }
         // A leg that flew before and was held for a package is flown again from what the plane holds, as a go-around is.
-        var resumed = leg.Worker is not null && leg.Report?.StartsWith("resumed:", StringComparison.Ordinal) == true ? leg.Report : null;
+        // So is a leg held for an unblocker flight (#1721): its report starts with the held line, and the brief says why the earlier worker was stopped.
+        var resumed = leg.Worker is not null && leg.Report is { } report && (report.StartsWith("resumed:", StringComparison.Ordinal) || report.StartsWith(HeldForUnblockerLead, StringComparison.Ordinal)) ? leg.Report : null;
         // A fresh worker steps up the ladder by attempt (PIL402). Only a fresh session does: a nudge, Resume or wake keeps the
         // model its session started with, as a changed model would drop the session's prompt cache.
         var (attemptModel, attemptEffort) = Models.WorkerFor(leg.Model, leg.Effort, leg.GoArounds + 1);

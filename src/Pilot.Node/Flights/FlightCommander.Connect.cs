@@ -51,7 +51,7 @@ public sealed partial class FlightCommander
         {
             throw new FlightException($"connect needs the code of a flight {flight.Code} waits for, as in connect flight/{flight.Code} TIA1611");
         }
-        if (other.Code == flight.Code || WaitsFor(other, flight.Code))
+        if (other.Code == flight.Code || WaitsFor(state, other, flight.Code))
         {
             throw new FlightException($"{flight.Code} cannot wait for {other.Code}: {other.Code} already waits for {flight.Code}, so neither would leave");
         }

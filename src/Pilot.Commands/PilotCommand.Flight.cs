@@ -30,11 +30,12 @@ public static partial class PilotCommand
             var title = Words("title", "What it is for, in a line", required: false);
             var repo = new Option<string?>("--repo") { Description = RepoOptionDescription };
             var anyway = new Option<bool>(Verbs.AnywayFlag) { Description = "Create it although the issue carries another node's pilot node: label (says so on the issue), or although it already has a live flight (needs --why)" };
+            var unblocks = new Option<string?>(Verbs.UnblocksFlag) { Description = "Make the flight to unblock a flying leg of this repo, as PIL9/parser: that leg is held for it (its worker ends, its flight waits for this one) and starts again once this flight has landed" };
             // --why: --anyway overrides a gate, and the node refuses an override with no why naming the evidence (#926: the gate asked for
             // a --why the command did not take, and a --why typed anyway became title words).
-            var create = Action(new Command("create", "A flight on an issue of this repo, and its plane") { Arguments = { issue, title }, Options = { repo, anyway, actingOn } },
+            var create = Action(new Command("create", "A flight on an issue of this repo, and its plane") { Arguments = { issue, title }, Options = { repo, anyway, unblocks, actingOn } },
                 (p, client, ct) => Send(client, Verbs.CreateFlight, Verbs.RepoTarget(RepoPath(client, p.GetValue(repo), cwd)),
-                    [p.GetValue(issue)!, .. p.GetValue(title) ?? [], .. p.GetValue(anyway) ? new[] { Verbs.AnywayFlag } : []], who, ct, p.GetValue(actingOn)));
+                    [p.GetValue(issue)!, .. p.GetValue(title) ?? [], .. p.GetValue(anyway) ? new[] { Verbs.AnywayFlag } : [], .. p.GetValue(unblocks) is { Length: > 0 } leg ? new[] { $"{Verbs.UnblocksFlag}={leg}" } : []], who, ct, p.GetValue(actingOn)));
 
             var other = Arg("other", "The flight it waits for");
             var connect = Action(new Command("connect", "The flight holds until the other, a flight of this node or of a reachable one, has landed") { Arguments = { code, other } },

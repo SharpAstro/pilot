@@ -472,7 +472,7 @@ public sealed partial class FlightCommander
             {
                 var target = state.Flights().FirstOrDefault(f => string.Equals(f.Code, foldedInto, StringComparison.OrdinalIgnoreCase));
                 var connections = waiting.Connections.Where(c => c != flight.Code).ToList();
-                if (target is not null && target.Code != waiting.Code && !connections.Contains(target.Code, StringComparer.Ordinal) && !WaitsFor(target, waiting.Code))
+                if (target is not null && target.Code != waiting.Code && !connections.Contains(target.Code, StringComparer.Ordinal) && !WaitsFor(state, target, waiting.Code))
                 {
                     connections.Add(target.Code);
                 }

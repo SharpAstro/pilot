@@ -104,7 +104,7 @@ public sealed partial class FlightCommander
                     || current.RepoFollowUps.Any(u => Same(u, followUp) || string.Equals(u.Flight, code, StringComparison.Ordinal))
                     || current.Connections.Contains(code, StringComparer.Ordinal)
                     || current.PeerConnections.Any(c => string.Equals(c.Code, code, StringComparison.Ordinal))
-                    || state.Flights().FirstOrDefault(f => f.Code == code) is { } other && WaitsFor(other, waiter.Code))
+                    || state.Flights().FirstOrDefault(f => f.Code == code) is { } other && WaitsFor(state, other, waiter.Code))
                 {
                     continue;
                 }

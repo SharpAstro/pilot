@@ -104,7 +104,13 @@ public static partial class Briefs
         if (why is not null || resumed is not null)
         {
             text.AppendLine();
-            if (resumed is not null)
+            if (resumed is not null && resumed.StartsWith(LegCommander.HeldForUnblockerLead, StringComparison.Ordinal))
+            {
+                text.AppendLine("## Resumed after a hold for an unblocker");
+                text.AppendLine($"An earlier worker flew this leg until the node stopped it, because a flight made to unblock it had to land first. That flight has landed: {resumed}");
+                text.AppendLine("Merge origin/main before your first step, so the unblocker's work is in the plane.");
+            }
+            else if (resumed is not null)
             {
                 text.AppendLine("## Resumed after a hold");
                 text.AppendLine($"An earlier worker flew this leg until its restore failed on a package that was being published, and the node held the leg: {resumed}");
