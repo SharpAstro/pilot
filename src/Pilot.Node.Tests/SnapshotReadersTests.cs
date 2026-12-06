@@ -28,9 +28,9 @@ public sealed class SnapshotReadersTests
     };
 
     /// <summary>A node holding a live session and job and, older than any in-play window, an ended session and a finished job; its snapshot log lines are kept.</summary>
-    private static async Task<(NodeHarness Node, List<string> Log)> StartAsync(INodeJournal? journal = null, int? olderWire = null)
+    private static async Task<(NodeHarness Node, List<string> Log)> StartAsync(INodeJournal? journal = null, int? olderWire = null, FakeJobLauncher? jobLauncher = null)
     {
-        var node = await NodeHarness.StartAsync(Ct, journal: journal, olderWire: olderWire);
+        var node = await NodeHarness.StartAsync(Ct, journal: journal, jobLauncher: jobLauncher, olderWire: olderWire);
         var log = new List<string>();
         node.State.StageLog = line =>
         {
@@ -167,13 +167,20 @@ public sealed class SnapshotReadersTests
     [Fact]
     public async Task RunConnectsOnceAndAsksNoHistory()
     {
-        var (node, log) = await StartAsync();
+        // The job runs on the in-memory launcher (#933): `echo hi` prints its line and ends with 0, and no real shell starts.
+        var launcher = new FakeJobLauncher(TimeProvider.System);
+        var (node, log) = await StartAsync(jobLauncher: launcher);
         await using var _ = node;
+        var (changes, subscription) = StateChanges.Watch(node.State);
+        using var __ = subscription;
 
         var (exit, output) = await Pilot(node, "run", "--", "echo", "hi");
 
         exit.ShouldBe(0, output);
         output.ShouldContain("job ");
+        // The run's job is the only one not seeded; waited for as the state changes (no timer) until the fake ended it.
+        await changes.UntilAsync(() => node.State.Jobs().Any(j => j.Id is not ("j-run" or "j-old") && j.EndedAt is not null), TimeSpan.FromSeconds(25), Ct, "the run's job did not end");
+        launcher.Starts.Count.ShouldBe(1);
         var snapshots = Snapshots(log);
         snapshots.Length.ShouldBe(1, "before this leg a run connected once per look at its job, up to 22 times");
         snapshots[0].ShouldContain("client cli");
