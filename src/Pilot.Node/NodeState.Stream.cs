@@ -64,7 +64,11 @@ public sealed partial class NodeState
                 // As the rows, not as bytes: the event stream serialises it while it sends, a fragment at a time, so a
                 // snapshot of tens of MB is never one array on the LOH nor one write into Kestrel's pinned blocks (#794).
                 // A client's snapshot holds what a client can show (ClientSnapshotLocked), not the node's whole history.
-                sink.TryWriteSnapshot(ClientSnapshotLocked());
+                var building = System.Diagnostics.Stopwatch.StartNew();
+                var snapshot = ClientSnapshotLocked();
+                var builtMs = building.Elapsed.TotalMilliseconds;
+                sink.TryWriteSnapshot(snapshot);
+                StageLog?.Invoke($"client snapshot built in {builtMs:0.#} ms under the lock: {snapshot.Sessions?.Length ?? 0} sessions, {snapshot.Flights?.Length ?? 0} flights, {snapshot.Cards?.Length ?? 0} cards, {snapshot.Jobs?.Length ?? 0} jobs");
             }
             _sinks.Add(sink);
         }
@@ -337,7 +341,11 @@ public sealed partial class NodeState
         _seq = snapshot.Seq;
     }
 
-    private SnapshotEvent SnapshotLocked() => new SnapshotEvent
+    private SnapshotEvent SnapshotLocked() => SnapshotLocked(since: null);
+
+    // With a since, only the cards and jobs a client shows are copied (the open and queued ones, and those ended at or after it); the rest
+    // are never copied at all. Building the whole and filtering it copied every card and job there ever was under the lock, at every connect (pilot #1716).
+    private SnapshotEvent SnapshotLocked(DateTimeOffset? since) => new SnapshotEvent
     {
         Seq = _seq,
         At = _time.GetUtcNow(),
@@ -346,7 +354,7 @@ public sealed partial class NodeState
         Notes = [.. _notes],
         Flights = WithTokens([.. _flights.Values]),
         Legs = [.. _legs.Values],
-        Cards = [.. _cards.Values],
+        Cards = since is { } cardsFrom ? [.. _cards.Values.Where(c => c.State == CardState.Open || (c.ClosedAt ?? c.At) >= cardsFrom)] : [.. _cards.Values],
         Usage = WithHold(_usage),
         Machine = _machine,
         Admission = _admission,
@@ -354,7 +362,7 @@ public sealed partial class NodeState
         PullRequests = _pullRequests,
         Repos = _repos,
         Node = _node,
-        Jobs = [.. _jobs.Values],
+        Jobs = since is { } jobsFrom ? [.. _jobs.Values.Where(j => j.State is JobState.Queued or JobState.Running || (j.EndedAt ?? j.StartedAt) >= jobsFrom)] : [.. _jobs.Values],
         Merges = [.. _merges.Values],
         PrReviews = [.. _prReviews.Values],
         Ideas = _ideas,
@@ -375,16 +383,10 @@ public sealed partial class NodeState
     // snapshot's 43 MB, which a window held in memory and a peer read whole every five seconds for its fleet view. The open
     // ones and the recent ones are what a window shows; older history stays in the store and the journal, and pilot cards --all
     // reads it from the node (pilot #1443). The journal's own snapshot is SnapshotLocked, whole.
-    private SnapshotEvent ClientSnapshotLocked()
-    {
-        var since = _time.GetUtcNow() - ClientHistory;
-        var whole = SnapshotLocked();
-        return whole with
-        {
-            Cards = [.. (whole.Cards ?? []).Where(c => c.State == CardState.Open || (c.ClosedAt ?? c.At) >= since)],
-            Jobs = [.. (whole.Jobs ?? []).Where(j => j.State is JobState.Queued or JobState.Running || (j.EndedAt ?? j.StartedAt) >= since)],
-        };
-    }
+    private SnapshotEvent ClientSnapshotLocked() => SnapshotLocked(_time.GetUtcNow() - ClientHistory);
+
+    /// <summary>Says how long a client's snapshot took to build under the lock, and how many rows it holds (the node's log, pilot #1716).</summary>
+    public Action<string>? StageLog { get; set; }
 
     /// <summary>Where the spend ledger's tokens per flight come from; unset, no flight carries a figure.</summary>
     public Func<IReadOnlyDictionary<string, long>>? TokensByFlight { get; set; }
