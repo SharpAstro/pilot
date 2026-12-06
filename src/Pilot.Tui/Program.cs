@@ -81,7 +81,7 @@ chrome.OnNeedHistory = () =>
     feed.NeedHistory();
     fleetWatch.NeedHistory();
 };
-chrome.HistoryHere = () => feed.HistoryHere;
+chrome.HistoryHere = () => feed.HistoryHere && fleetWatch.HistoryHere;
 // The node skips the normal desktop toasts while this window shows the cards (its For you bar or the Notifications page is open).
 chrome.OnCardsShown = shows =>
 {

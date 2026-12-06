@@ -348,13 +348,17 @@ internal sealed record FleetPages(SessionsScreen Sessions, FlightsScreen Flights
         // A node's machine as it last sampled it; none from a node that sends no row (an older one), and none from one the window
         // cannot reach, whose last figures may be long out of date.
         var machines = reach.Where(f => !Unreachable(f.Reach)).Select(f => (f.Mark, Row: f.Feed.Machine)).Where(f => f.Row is not null).Select(f => new MachineLine(Mark(f.Mark), f.Row!)).ToList();
+        // History is coming while any shown node's has been asked and has not arrived: this window's node's lands first, and a pending
+        // jump to a peer's ended row must not stop waiting before the peer's pages are in (PIL1723 R1.1). A peer the window cannot
+        // reach is left out, or its wait would never end.
+        var coming = here.HistoryComing || reach.Any(f => !f.Mark.Here && f.Reach.Connected && f.Feed.HistoryComing);
         var source = several ? $"{hereSessions.Source} · {filter.Choices.Count} nodes{(filter.All ? "" : $", showing {string.Join(", ", filter.Choices.Where(c => filter.Shows(c)).Select(c => c.Name))}")}" : hereSessions.Source;
         return new FleetPages(
-            hereSessions with { Lines = sessions, Source = source },
-            new FlightsScreen(flights, several ? source : here.Flights(now).Source, now) { Admission = here.Flights(now).Admission, Rounds = rounds, Archived = [.. reach.Where(f => !Unreachable(f.Reach) && f.Feed.ArchivedFlights > 0).Select(f => new ArchivedNode(Mark(f.Mark), f.Feed.ArchivedFlights))], Read = here.Flights(now).Read },
-            new JobsScreen(jobs, several ? source : here.JobsPage(now).Source, now) { Read = here.JobsPage(now).Read, HistoryComing = here.JobsPage(now).HistoryComing },
+            hereSessions with { Lines = sessions, Source = source, HistoryComing = coming },
+            new FlightsScreen(flights, several ? source : here.Flights(now).Source, now) { Admission = here.Flights(now).Admission, Rounds = rounds, Archived = [.. reach.Where(f => !Unreachable(f.Reach) && f.Feed.ArchivedFlights > 0).Select(f => new ArchivedNode(Mark(f.Mark), f.Feed.ArchivedFlights))], Read = here.Flights(now).Read, HistoryComing = coming },
+            new JobsScreen(jobs, several ? source : here.JobsPage(now).Source, now) { Read = here.JobsPage(now).Read, HistoryComing = coming },
             [.. shown.SelectMany(f => f.Feed.Jobs())],
-            cards with { HistoryComing = here.HistoryComing },
+            cards with { HistoryComing = coming },
             new ReposScreen(repos, several ? source : hereSessions.Source, now)
             {
                 Unread = reposUnread,

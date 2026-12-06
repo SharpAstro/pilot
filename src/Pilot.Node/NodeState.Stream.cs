@@ -396,7 +396,7 @@ public sealed partial class NodeState
 
     // The in-play rule, one place (the windows are InPlayWindows, which the GUI's In play reads too). A session is in play unless it ended
     // or failed, and then still when it is archived (In play keeps those), belongs to a flight not landed (the Flights page reads its
-    // workers' tokens and review cost), or ended within InPlayWindows.SessionsEnded. A landed flight's page (its sessions and artifacts) asks the history. A card, when open or closed within CardsClosed; a job,
+    // workers' tokens and review cost), or ended within InPlayWindows.SessionsEnded. A landed flight's sessions are history: its page (its sessions and artifacts) and Everything on the Flights page ask for them, and the rows say they are coming meanwhile. A card, when open or closed within CardsClosed; a job,
     // when queued or running or ended within JobsFinished. Every flight and leg is in play.
     private bool SessionInPlay(SessionRow row, DateTimeOffset now, HashSet<string> flights) =>
         row.Archived || row.State is not (SessionState.Ended or SessionState.Failed)
@@ -407,13 +407,13 @@ public sealed partial class NodeState
 
     private static bool JobInPlay(JobRow job, DateTimeOffset now) => job.State is JobState.Queued or JobState.Running || (job.EndedAt ?? job.StartedAt) >= now - InPlayWindows.JobsFinished;
 
-    private HashSet<string> FlightCodesLocked() => [.. _flights.Values.Where(f => f.State != FlightState.Landed).Select(f => f.Code)];
+    private HashSet<string> UnlandedFlightCodesLocked() => [.. _flights.Values.Where(f => f.State != FlightState.Landed).Select(f => f.Code)];
 
     // What a client shows of what moves: the default snapshot (ClientSnapshotLocked) less the history, which comes when asked (SendHistory).
     private SnapshotEvent InPlaySnapshotLocked()
     {
         var now = _time.GetUtcNow();
-        var flights = FlightCodesLocked();
+        var flights = UnlandedFlightCodesLocked();
         return SnapshotLocked(c => CardInPlay(c, now), j => JobInPlay(j, now), r => SessionInPlay(r, now, flights));
     }
 
@@ -498,7 +498,7 @@ public sealed partial class NodeState
     {
         now = _time.GetUtcNow();
         seq = _seq;
-        var flights = FlightCodesLocked();
+        var flights = UnlandedFlightCodesLocked();
         var from = now - ClientHistory;
         var at = now;
         return ([.. _sessions.Values.Where(r => !SessionInPlay(r, at, flights))],

@@ -410,6 +410,12 @@ internal sealed class FleetWatch : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Whether every other node the window reaches has sent its history (or has none to send): a jump to a peer's ended row waits on this
+    /// as well as on this window's own feed (PIL1723 R1.1). A node it cannot reach is not waited on.
+    /// </summary>
+    public bool HistoryHere => _feeds.Values.All(held => held.Feed.HistoryHere || !held.Feed.Reach.Connected);
+
     /// <summary>A jump to a row the feeds may not hold: every node's feed asks its history now (<see cref="NodeFeed.NeedHistory"/>).</summary>
     public void NeedHistory()
     {

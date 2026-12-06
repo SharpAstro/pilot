@@ -767,7 +767,7 @@ if (feed is not null && client is not null && clients is not null)
         feed.NeedHistory();
         fleetWatch.NeedHistory();
     };
-    chrome.HistoryHere = () => feed.HistoryHere;
+    chrome.HistoryHere = () => feed.HistoryHere && fleetWatch.HistoryHere;
     chrome.Chat.OnRestart = async () =>
     {
         var refused = await ChatCommands.RestartWatchtowerAsync(client, GuiSay.Who, cts.Token);

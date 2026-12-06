@@ -506,10 +506,11 @@ internal sealed class PilotChrome<TSurface>
     public string? SaidPage => SaidOf(Page);
 
     /// <summary>
-    /// Whether what is shown now lists history an in-play feed starts without (PIL1723): Everything on the Sessions, Background tasks or Cards
-    /// page, an unfolded Handled list, or a landed flight's page (its sessions and artifacts). The host says it to its feed every frame (<c>NodeFeed.WantHistory</c>); it asks the node once.
+    /// Whether what is shown now lists history an in-play feed starts without (PIL1723): Everything on the Sessions, Background tasks, Cards or
+    /// Flights page (Everything there lists the landed flights, whose rows count their ended sessions), an unfolded Handled list, or a landed
+    /// flight's page (its sessions and artifacts). The host says it to its feed every frame (<c>NodeFeed.WantHistory</c>); it asks the node once.
     /// </summary>
-    public bool WantsHistory => Page is PilotPage.Sessions or PilotPage.Jobs or PilotPage.Notifications && Play is { InPlay: false }
+    public bool WantsHistory => Page is PilotPage.Sessions or PilotPage.Jobs or PilotPage.Notifications or PilotPage.Flights && Play is { InPlay: false }
         || (Page == PilotPage.Notifications || Notifications.Open) && Cards.HandledOpen
         || Page == PilotPage.Flights && Flights.OpenIsLanded;
 

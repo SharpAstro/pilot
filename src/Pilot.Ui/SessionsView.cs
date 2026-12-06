@@ -41,6 +41,10 @@ internal sealed record SessionsScreen(IReadOnlyList<SessionLine> Lines, string S
     /// <summary>The header's count, naming what is hidden: <c>6 sessions · 4 live · 5 ended hidden</c>.</summary>
     public string Summary => (Hidden is null ? Counts : $"{Counts} · {Hidden}") + (HistoryComing ? " · ended sessions are coming" : "");
 
+    // While the history is coming the ended rows held are only those the in-play snapshot carried: the hidden count is a count so far, not the
+    // whole, and says so rather than read a small number that then jumps (PIL1723 R1.12).
+    private string SoFar => HistoryComing ? " so far" : "";
+
     /// <summary>
     /// The sessions in play: working, waiting and idle. The ended and failed go; an archived row is the archive toggle's to
     /// show or hide, so it is neither kept nor counted here.
@@ -52,7 +56,7 @@ internal sealed record SessionsScreen(IReadOnlyList<SessionLine> Lines, string S
         var kept = Lines.Where(l => Moves(l) || l.Key == keep).ToList();
         var hidden = Lines.Count - kept.Count;
         var outside = keep is null ? null : Lines.FirstOrDefault(l => l.Key == keep && !Moves(l));
-        return this with { Lines = kept, Hidden = hidden > 0 ? $"{hidden} ended hidden" : null, Outside = outside is null ? null : $"{outside.Name} is outside In play" };
+        return this with { Lines = kept, Hidden = hidden > 0 ? $"{hidden} ended hidden{SoFar}" : null, Outside = outside is null ? null : $"{outside.Name} is outside In play" };
     }
 }
 

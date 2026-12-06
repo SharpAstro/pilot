@@ -354,8 +354,9 @@ internal sealed class NodeFeed : IAsyncDisposable
         var view = Volatile.Read(ref _view);
         var status = view.Status + UpdateNoteOf(view);
         var archivedCount = view.Said?.ArchivedFlights ?? 0;
-        return _keptFlights.Get(now, [view.Flights, view.Sessions, view.Legs, view.Admission, view.PrReviews, archivedCount, status, view.Read], () =>
-            new FlightsScreen(FlightLine.Build(view.Flights, view.Sessions, now, view.Legs, view.Admission), status, now) { Admission = view.Admission, Rounds = PrRoundLine.Build(view.PrReviews ?? [], view.Sessions), Archived = archivedCount > 0 ? [new ArchivedNode(null, archivedCount)] : [], Read = view.Read });
+        var coming = HistoryComing;
+        return _keptFlights.Get(now, [view.Flights, view.Sessions, view.Legs, view.Admission, view.PrReviews, archivedCount, status, view.Read, coming], () =>
+            new FlightsScreen(FlightLine.Build(view.Flights, view.Sessions, now, view.Legs, view.Admission), status, now) { Admission = view.Admission, Rounds = PrRoundLine.Build(view.PrReviews ?? [], view.Sessions), Archived = archivedCount > 0 ? [new ArchivedNode(null, archivedCount)] : [], Read = view.Read }.Coming(coming));
     }
 
     /// <summary>

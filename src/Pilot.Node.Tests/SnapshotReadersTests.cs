@@ -28,9 +28,9 @@ public sealed class SnapshotReadersTests
     };
 
     /// <summary>A node holding a live session and job and, older than any in-play window, an ended session and a finished job; its snapshot log lines are kept.</summary>
-    private static async Task<(NodeHarness Node, List<string> Log)> StartAsync(INodeJournal? journal = null)
+    private static async Task<(NodeHarness Node, List<string> Log)> StartAsync(INodeJournal? journal = null, int? olderWire = null)
     {
-        var node = await NodeHarness.StartAsync(Ct, journal: journal);
+        var node = await NodeHarness.StartAsync(Ct, journal: journal, olderWire: olderWire);
         var log = new List<string>();
         node.State.StageLog = line =>
         {
@@ -105,7 +105,7 @@ public sealed class SnapshotReadersTests
     }
 
     [Fact]
-    public async Task AStatusOfALandedFlightShowsItsOldEndedSessionAndClosedCardFromHistory()
+    public async Task AStatusOfALandedFlightAsksTheHistoryOnceOnItsOneConnect()
     {
         // A card closed three days ago, made on a node whose clock stood there: the node under test restores it from its journal.
         var journal = new InMemoryJournal();
@@ -230,14 +230,42 @@ public sealed class SnapshotReadersTests
     }
 
     [Fact]
-    public async Task AReaderOfAnOlderNodeIsReadAsBeforeBecauseItsSnapshotIsWhole()
+    public async Task AStreamOpenedWithNoScopeIsWholeAsBefore()
     {
-        // A node below wire 35 ignores the scope and sends the whole snapshot: the default scope is that stream, and a command reads it unchanged.
+        // A client that names no scope (one built before wire 35) gets the whole snapshot from a current node, as it always did.
         var (node, _) = await StartAsync();
         await using var _ = node;
         await using var events = await node.Client.OpenEventsAsync(since: null, stream: null, Ct);
         var whole = (await events.ReadAsync(Ct)).ShouldBeOfType<SnapshotEvent>();
 
         whole.Sessions.Select(s => s.Id).Order().ShouldBe(["live0001", "old00001"]);
+    }
+
+    [Fact]
+    public async Task AReaderOfAnOlderNodeAsksNoHistoryAndShowsTheEndedRowsFromItsWholeSnapshot()
+    {
+        // A node that says wire 34 reads no scope and sends the whole snapshot: SnapshotAsync's older-node branch takes it as it is and asks nothing.
+        var journal = new InMemoryJournal();
+        var seed = new NodeState(journal, new InPlaySnapshotTests.Clock(Old));
+        var card = seed.RaiseCard(CardBin.Handled, "landed", "flight/PIL9", "PIL9 old landing card");
+        seed.CloseCard(card.Id, "seen", "tests");
+        var (node, log) = await StartAsync(journal, olderWire: 34);
+        await using var _ = node;
+        (await node.Client.GetNodeAsync(Ct)).WireVersion.ShouldBe(34);
+
+        var (jobsExit, jobs) = await Pilot(node, "jobs");
+        var (cardsExit, cards) = await Pilot(node, "cards", "--all");
+        var snapshot = await PilotCommand.SnapshotAsync(node.Client, Ct, history: true, kind: ClientKinds.Mcp);
+
+        jobsExit.ShouldBe(0, jobs);
+        jobs.ShouldContain("j-run");
+        jobs.ShouldContain("j-old");
+        cardsExit.ShouldBe(0, cards);
+        cards.ShouldContain(card.Id);
+        snapshot.Sessions.Select(s => s.Id).Order().ShouldBe(["live0001", "old00001"]);
+        Histories(log).ShouldBeEmpty();
+        var snapshots = Snapshots(log);
+        snapshots.Length.ShouldBe(3);
+        snapshots.ShouldAllBe(s => s.Contains("scope full"));
     }
 }

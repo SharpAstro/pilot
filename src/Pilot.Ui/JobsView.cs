@@ -156,6 +156,9 @@ internal sealed record JobsScreen(IReadOnlyList<JobLine> Lines, string Source, D
     /// <summary>The header's count, naming what is hidden: <c>3 jobs · 1 running · 12 finished hidden</c>.</summary>
     public string Summary => (Hidden is null ? Counts : $"{Counts} · {Hidden}") + (HistoryComing ? " · finished jobs are coming" : "");
 
+    // While the history is coming the finished rows held are only those the in-play snapshot carried: the hidden count is a count so far (PIL1723 R1.12).
+    private string SoFar => HistoryComing ? " so far" : "";
+
     /// <summary>
     /// The jobs in play: running and queued, and what finished in the last <see cref="PlayFilter.JobsFinished"/> before
     /// <see cref="AsOf"/>, so a result just in is still seen.
@@ -168,7 +171,7 @@ internal sealed record JobsScreen(IReadOnlyList<JobLine> Lines, string Source, D
         var kept = Lines.Where(l => Moves(l) || l.Key == keep).ToList();
         var hidden = Lines.Count - kept.Count;
         var outside = keep is null ? null : Lines.FirstOrDefault(l => l.Key == keep && !Moves(l));
-        return this with { Lines = kept, Hidden = hidden > 0 ? $"{hidden} finished hidden" : null, Outside = outside is null ? null : $"{outside.Id} is outside In play" };
+        return this with { Lines = kept, Hidden = hidden > 0 ? $"{hidden} finished hidden{SoFar}" : null, Outside = outside is null ? null : $"{outside.Id} is outside In play" };
     }
 }
 
