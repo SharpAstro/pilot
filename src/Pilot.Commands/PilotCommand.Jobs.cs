@@ -396,7 +396,7 @@ public static partial class PilotCommand
                     return 1;
                 }
                 await output.WriteLineAsync(JobLine(job));
-                await output.WriteLineAsync($"  in {job.Cwd}, for {job.OwnerName ?? "a terminal"}; log {job.LogPath}");
+                await output.WriteLineAsync($"  in {job.Cwd}, for {job.OwnerName ?? "a terminal"}; log {job.LogPath} (read it with `pilot job {job.Id} log [--grep <pattern>]`)");
                 if (job.ArtifactsNote is { } artifactsNote)
                 {
                     await output.WriteLineAsync($"  artifacts: {artifactsNote}");

@@ -9,6 +9,12 @@ namespace Pilot.Node.Flights;
 /// </summary>
 public static class JobLogs
 {
+    /// <summary>
+    /// How a session reads job <paramref name="jobId"/>'s output: the <c>pilot job</c> command, which its allow rule covers, never the log's path,
+    /// which lies outside its plane and stops it on a permission prompt (#1730). One wording for every message, so they cannot drift.
+    /// </summary>
+    public static string ReadWith(string jobId) => $"`pilot job {jobId} log` prints the whole output, and `pilot job {jobId} log --grep <pattern>` only the lines matching it (add `-C <n>` for context)";
+
     /// <summary>The log at <paramref name="path"/>'s last lines, or null when there is no such file (a job still queued).</summary>
     public static JobLog? Tail(string path, int lineLimit = JobLog.LineLimit, int byteLimit = JobLog.ByteLimit)
     {

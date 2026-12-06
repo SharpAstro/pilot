@@ -305,7 +305,7 @@ public sealed class BenchRun(NodeState state, NodeOptions options, RepoCatalog r
         text.AppendLine();
         text.Append("Job ").Append(job.Id).Append(' ')
             .Append(job.State == JobState.Succeeded ? "succeeded (exit 0)" : job.ExitCode is { } code ? $"failed (exit {code})" : $"ended: {job.Error ?? job.State.ToString().ToLowerInvariant()}")
-            .Append(", log ").AppendLine(job.LogPath);
+            .Append(", log: `pilot job ").Append(job.Id).AppendLine(" log` (add `--grep <pattern>` to search it)");
         if (WhereItRan(job) is { } where)
         {
             text.AppendLine().AppendLine(where);
