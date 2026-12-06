@@ -32,15 +32,15 @@
        Directory.Build.props); these are what CI restores. -->
   <ItemGroup>
     <!-- The SharpAstro pins below are exact, each for the release that first brought a feature this repo uses:
-         - Console.Lib and Console.Lib.Debug 5.47.3361: built against DIR.Lib 11.116 or later, so its CellMeasureContext overrides
+         - Console.Lib and Console.Lib.Debug 5.47.3361: built against DIR.Lib 11.119, so its CellMeasureContext overrides
            IMeasureContext.IsCellGrid and answers true at runtime (5.44.3291 was built against 11.111, before the member existed, so it
            kept the default false and a Segmented arranged its pixel form 0 rows high in pilot-tui; SharpAstro/DIR.Lib#386, pilot #1715).
-           It keeps 5.44's one-row icon button draws its glyph, fill and hover, not its ring over the glyph, so the
-           For you bar's pin and open in page show in pilot-tui; and ITerminalViewport.IconStyle, which pilot-tui sets to Emoji where its page bar
+           It keeps 5.44's one-row icon button, which draws its glyph, fill and hover, not its ring over the glyph, so the
+           For you bar's pin and open in page show in pilot-tui, and ITerminalViewport.IconStyle, which pilot-tui sets to Emoji where its page bar
            shows emoji (SharpAstro/Console.Lib#120). It keeps 5.43's CutWithRoom stopping at a container's content edge, so a page's padding is no
            room (SharpAstro/Console.Lib#119, pilot #1215), 5.42's SolidStrip passing a leaf that paints its own content on its fill, so a
            view switch's icon segment is no empty bar (SharpAstro/Console.Lib#118, pilot #1071), 5.41's CellLayout fill order pressed, focus+hover,
-           hover, focus (SharpAstro/Console.Lib#116, pilot #1655) and CON84 (EmptyRows skips a declared border row). Built against DIR.Lib 11.111.
+           hover, focus (SharpAstro/Console.Lib#116, pilot #1655) and CON84 (EmptyRows skips a declared border row).
          - DIR.Lib, DIR.Lib.Debug and DIR.Lib.Html 11.128.13361: Segmented, SegmentedMany and every CellForm node arrange their one-row cell
            form under Console.Lib's cell mappings (PixelAuthored and CellAuthored), each segment's word and hit on that row
            (SharpAstro/DIR.Lib#386, pilot #1715). It keeps 11.126's HtmlGuide: HtmlGuide (11.126, SharpAstro/DIR.Lib#381) ships html-for-ui.md inside DIR.Lib.Html, so
