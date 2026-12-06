@@ -357,8 +357,11 @@ internal sealed class NodeFeed : IAsyncDisposable
                 // they arrive, so the pages are built again with them.
                 var opening = Task.Run(async () =>
                 {
-                    await AskVersionAsync(cancellationToken).ConfigureAwait(false);
-                    Interlocked.Increment(ref _version);
+                    // Only an answer bumps Version: a bump with nothing new would wake a reader waiting for the snapshot before it is applied.
+                    if (await AskVersionAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        Interlocked.Increment(ref _version);
+                    }
                     if (Volatile.Read(ref _page) is not null || Volatile.Read(ref _showsCards))
                     {
                         await SayAsync(events, Volatile.Read(ref _page), Volatile.Read(ref _showsCards), cancellationToken).ConfigureAwait(false);
@@ -431,21 +434,23 @@ internal sealed class NodeFeed : IAsyncDisposable
     }
 
     // Once per connection: the node's version for UpdateNote and the fixed fields of what it is; what changes comes down the stream (NodeRow).
-    // A node that does not say leaves the last answer.
-    private async Task AskVersionAsync(CancellationToken cancellationToken)
+    // A node that does not say leaves the last answer. True when an answer came and the view took it.
+    private async Task<bool> AskVersionAsync(CancellationToken cancellationToken)
     {
         if (_nodeVersion is null && _nodeInfo is null)
         {
-            return;
+            return false;
         }
         try
         {
             var info = _nodeInfo is null ? null : await _nodeInfo(cancellationToken).ConfigureAwait(false);
             var version = info?.Version ?? (_nodeVersion is null ? null : await _nodeVersion(cancellationToken).ConfigureAwait(false));
             ImmutableInterlocked.Update(ref _view, view => view with { NodeVersion = version ?? view.NodeVersion, Node = info ?? view.Node });
+            return true;
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or System.Net.Sockets.SocketException or System.Text.Json.JsonException)
         {
+            return false;
         }
     }
 
