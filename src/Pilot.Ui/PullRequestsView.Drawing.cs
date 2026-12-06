@@ -98,7 +98,7 @@ internal sealed partial class PullRequestsView<TSurface>
         }
         IReadOnlySet<string> chosen = Filter is { } active ? new HashSet<string>(StringComparer.Ordinal) { FilterAction(active) } : new HashSet<string>();
         items.Add(NodeFilter.Bar(options, chosen, (key, _) => { var picked = byKey[key]; Filter = Filter == picked ? null : picked; }, _filterCursor, FilterBarListId, Night?.Palette)
-            .WAuto().HAuto());
+            .WAuto().HClamp(AboutCard.HeaderButton, 0f));
         items.Add(Layout.Builder.TextInput(Search, TextSize, Palette.Input).WStar(1f, SearchFloor, SearchWidth).HFixed(AboutCard.HeaderButton));
         // What the node refused of the last button pressed on a row, in its words, where the count of the list is: a place that is
         // always there, so a refusal moves nothing. Drawn from the slot's left edge, never far-aligned: a run wider than its slot would grow
@@ -118,9 +118,9 @@ internal sealed partial class PullRequestsView<TSurface>
             items.Add(Layout.Builder.Spacer().WStar(1f, RefusalFloor));
             items.Add(Layout.Builder.Text(shown == total ? "" : $"showing {shown} of {total}", 12f, BodyText, TextAlign.Far).WAuto());
         }
-        // Not a fixed-height row: the bar wraps onto rows on a narrow page, and a fixed row would clip the second. The vertical padding makes a
-        // one-line bar the same ToolbarHeight as before (28 + 2 * 4 = 36), so nothing moves when it does not wrap.
-        return Layout.Builder.HStack([.. items]).WithGap(8f).Pad(0f, (ToolbarHeight - AboutCard.HeaderButton) / 2f).HAuto();
+        // Not a fixed-height row: the bar wraps onto rows on a narrow page, and a fixed row would clip the second. The row and the bar have
+        // the heights they had as a minimum, so a one-line bar moves nothing and a wrapped one grows the row.
+        return Layout.Builder.HStack([.. items]).WithGap(8f).HClamp(ToolbarHeight, 0f);
     }
 
     private readonly ListCursor _filterCursor = new();
