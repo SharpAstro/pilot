@@ -173,7 +173,8 @@ public sealed class PullRequestsPageTests
         var search = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.TextInput }).Bounds;
         foreach (var action in new[] { "prs:filter:mine", "prs:filter:flights", "prs:filter:needs-me" })
         {
-            (Button(arranged, action).Y, Button(arranged, action).Height).ShouldBe((search.Y, search.Height), action);
+            // A segment fills its accent bar inside the bar's 1-unit ring (PIL1728), so the bar is the search box's height.
+            (Button(arranged, action).Y, Button(arranged, action).Height).ShouldBe((search.Y + 1f, search.Height - 2f), action);
         }
         search.Height.ShouldBe(help.Height);
         Button(arranged, "prs:filter:mine").X.ShouldBeLessThan(Button(arranged, "prs:filter:flights").X);
@@ -609,10 +610,8 @@ public sealed class PullRequestsPageTests
         Arrange(renderer, page, screen);
         Numbers(page).ShouldBe([300, 252, 1799]);
 
-        // The lit pill is the one chosen, drawn in the tint the node pills use, and its tooltip says how to go back.
+        // The chosen segment's tooltip says how to go back (its look is the shared accent bar's, PageChoiceBarTests).
         var arranged = Arrange(renderer, page, screen);
-        arranged.Single(a => a.Node.Hit is HitResult.ButtonHit { Action: "prs:filter:needs-me" }).Node.Background.ShouldBe(NodeFilter.Lit.Bg);
-        arranged.Single(a => a.Node.Hit is HitResult.ButtonHit { Action: "prs:filter:mine" }).Node.Background.ShouldNotBe(NodeFilter.Lit.Bg);
         arranged.Single(a => a.Node.Hit is HitResult.ButtonHit { Action: "prs:filter:needs-me" }).Node.Tooltip.ShouldBe("Showing only Needs me; click again to show every pull request");
         arranged.Single(a => a.Node.Hit is HitResult.ButtonHit { Action: "prs:filter:mine" }).Node.Tooltip.ShouldBe("Show only Mine");
 
