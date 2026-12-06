@@ -91,6 +91,9 @@ internal sealed record LegDetail
     /// <summary>Each artifact at its latest, newest first.</summary>
     public required IReadOnlyList<ArtifactLine> Artifacts { get; init; }
 
+    /// <summary>What a failed leg waits for (pilot #1718): each --package and chained follow-up of its flight in chain order, with a live state; null when the leg waits for nothing.</summary>
+    public LegWaitsFor? Waits { get; init; }
+
     /// <summary>The redo (go-arounds) its current worker is on, and the model and effort of the current worker, as recorded on the row; null when none is.</summary>
     public static string? AttemptOf(LegRow leg) =>
         Verbs.AttemptOf(leg);
@@ -207,7 +210,7 @@ internal sealed record FlightDetail
     /// <summary>The flight's own planner and reviewer sessions: live first, then ended, newest first.</summary>
     public IReadOnlyList<LegSessionLine> Sessions { get; init; } = [];
 
-    public static FlightDetail From(FlightLine line, DateTimeOffset now, SpendFlightReport? spend = null, IReadOnlyList<DecisionRow>? decisions = null) => new()
+    public static FlightDetail From(FlightLine line, DateTimeOffset now, SpendFlightReport? spend = null, IReadOnlyList<DecisionRow>? decisions = null, IReadOnlyList<FlightLine>? flights = null) => new()
     {
         Line = line,
         Decisions = decisions is null ? [] : [.. decisions.OrderBy(d => d.At).ThenBy(d => d.Seq)],
@@ -216,7 +219,7 @@ internal sealed record FlightDetail
             .Select(s => LegSessionLine.From(s, s.Role == SessionRole.Planner ? "planner" : "reviewer", now))
             .OrderByDescending(l => l.IsLive).ThenByDescending(l => l.Row.StartedAt)],
         Spend = spend is { Messages: > 0 } ? spend : null,
-        Legs = [.. line.LegRows.OrderBy(l => l.Order).Select(l => LegDetail.From(l, now, line.AllSessions))],
+        Legs = [.. line.LegRows.OrderBy(l => l.Order).Select(l => LegDetail.From(l, now, line.AllSessions) with { Waits = LegWaitsFor.Of(l, line.Row, flights ?? [line]) })],
     };
 
     /// <summary>The page as a dump writes it, one line per leg, step and artifact.</summary>

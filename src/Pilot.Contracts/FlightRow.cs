@@ -769,15 +769,34 @@ public sealed record CrossRepoFollowUp
     /// <summary>The node that flight flies on; null while there is none.</summary>
     public string? Node { get; init; }
 
+    /// <summary>
+    /// The code of the flight whose follow-up this is, for a row the node recorded itself (pilot #1718): when a flight made for a <c>--package</c> follow-up
+    /// lands having follow-ups of its own, the waiting flight records each as a <c>--package</c> wait that came via it. Null for one a person or worker filed.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Via { get; init; }
+
     /// <summary>When the issue was opened.</summary>
     public DateTimeOffset At { get; init; }
 
     /// <summary>Why the last try at making its flight failed; null when none failed or the flight exists.</summary>
     public string? Problem { get; init; }
 
+    /// <summary>When the node saw the follow-up's flight landed (here, or reported by a peer, or archived); null until then. The one source of "landed" for the restart of a failed leg and the leg view (pilot #1718).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? Landed { get; init; }
+
+    /// <summary>
+    /// When the node's sweep looked at the filing flight's failed legs for this landing, once every follow-up had landed; null until then. It marks
+    /// the look, not a restart: it is set whether or not a leg qualified to go round, and keeps the restart to once per landing (pilot #1718). Whether
+    /// a leg was in fact sent round is its own latest go-around's (<see cref="FollowUpWait.Restarted"/>).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? Resumed { get; init; }
+
     /// <summary>The one line status and the PR body show: the issue, its title, its flight (or that there is none yet) and whether the package is needed.</summary>
     public string Line() =>
-        $"{Repo}#{Issue}: {Title} ({(Flight is { Length: > 0 } f ? $"flight {f}{(Node is { Length: > 0 } n ? $" on {n}" : "")}{(Problem is { Length: > 0 } fp ? $"; not connected: {fp}" : "")}" : $"no flight yet{(Problem is { Length: > 0 } p ? $"; last try: {p}" : "")}")}{(Package ? ", this flight waits for its package" : ", made at land")})";
+        $"{Repo}#{Issue}: {Title} ({(Flight is { Length: > 0 } f ? $"flight {f}{(Node is { Length: > 0 } n ? $" on {n}" : "")}{(Problem is { Length: > 0 } fp ? $"; not connected: {fp}" : "")}" : $"no flight yet{(Problem is { Length: > 0 } p ? $"; last try: {p}" : "")}")}{(Package ? ", this flight waits for its package" : ", made at land")}{(Via is { Length: > 0 } via ? $", via {via}" : "")})";
 }
 
 /// <summary>A producer's package a connected consumer now takes: the version the node found on nuget.org when the consumer's wait was met.</summary>

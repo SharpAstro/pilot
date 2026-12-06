@@ -612,6 +612,33 @@ internal sealed partial class FlightsView<TSurface>
         }
     }
 
+    // "Waits for": each follow-up's flight as a link in chain order with its state in words, then what happens next. The row wraps at a narrow width, each part whole.
+    private Layout.Node WaitsRow(FlightLine line, LegWaitsFor waits)
+    {
+        var parts = new List<Layout.Node> { Layout.Builder.Text("Waits for", 11f, Faint).WFixed(DetailLabelWidth) };
+        for (var i = 0; i < waits.Items.Count; i++)
+        {
+            var item = waits.Items[i];
+            if (i > 0)
+            {
+                parts.Add(Layout.Builder.Text(LegWaitsFor.Separator, 12f, Dim).WAuto());
+            }
+            if (!item.Known)
+            {
+                // Its flight is not in the snapshot, so there is nothing to open: plain text, not a link that does nothing.
+                parts.Add(Layout.Builder.Text(item.Text, 12f, Body).WAuto().Selectable().WithTooltip($"{item.Code}: {item.State}"));
+                continue;
+            }
+            var open = item.Code;
+            // The state in the tooltip already names a peer's node, so the node is said once.
+            parts.Add(Layout.Builder.Text(item.Text, 12f, P.Link).WAuto().BgHover(RowHoverBg)
+                .Follows(new HitResult.ButtonHit($"flight:{line.Code}:wait:{item.Code}"), _ => OpenDetail(open))
+                .WithTooltip($"{item.Code}: {item.State}"));
+        }
+        parts.Add(Layout.Builder.Text(": " + waits.Tail, 12f, Body).WAuto().Selectable());
+        return FlowRow.Of(4f, 6f, parts);
+    }
+
     private Layout.Node LegBlock(FlightLine line, LegDetail leg)
     {
         var code = line.Code;
@@ -652,6 +679,10 @@ internal sealed partial class FlightsView<TSurface>
         foreach (var step in leg.Steps)
         {
             rows.Add(Labelled(Layout.Builder.Text(step.Done ? "[x]" : "[ ]", 12f, step.Done ? Flying : Dim).Selectable(), 28f, 8f, Prose(step.Text, 12f, step.Done ? Dim : Body)));
+        }
+        if (leg.Waits is { } waits)
+        {
+            rows.Add(WaitsRow(line, waits));
         }
         if (leg.Report is { } report)
         {
