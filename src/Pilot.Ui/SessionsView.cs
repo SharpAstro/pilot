@@ -783,7 +783,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private Layout.Node Header(SessionsScreen screen) =>
         TopBar.Build(new PageHeader("sessions")
         {
-            Counts = screen.Counts,
+            Counts = screen.Counts + (screen.HistoryComing ? " · ended sessions are coming" : ""),
             Hidden = screen.Hidden,
             HiddenAction = "sessions:play-all",
             Buttons = [.. HeaderButtons()],

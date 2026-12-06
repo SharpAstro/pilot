@@ -612,7 +612,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     private Layout.Node Header(JobsScreen screen) =>
         TopBar.Build(new PageHeader("background tasks")
         {
-            Counts = screen.Counts,
+            Counts = screen.Counts + (screen.HistoryComing ? " · finished jobs are coming" : ""),
             Hidden = screen.Hidden,
             HiddenAction = "jobs:play-all",
             Source = PageHeader.SourceLine(screen.Source, screen.AsOf, screen.Outside),
