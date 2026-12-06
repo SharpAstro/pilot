@@ -674,7 +674,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         {
             return null;
         }
-        var target = Verbs.LegTarget(subject.Code, leg.Name);
+        var target = $"{subject.Code}/{leg.Name}";
         try
         {
             var said = Task.Run(() => hold(target, unblocker.Code, CancellationToken.None)).GetAwaiter().GetResult();

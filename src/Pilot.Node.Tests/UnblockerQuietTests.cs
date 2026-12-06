@@ -104,18 +104,23 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
     {
         await FlyingParser();
         var code = await MakeFlight($"{Verbs.UnblocksFlag}=TIA1/parser");
-        var card = _state.RaiseCard(CardBin.Handled, "worker-idle", "flight/TIA1/parser", "TIA1 is stuck", "its worker idle");
-
-        var began = _investigator.Begin(trigger, "TIA1", Verbs.FlightTarget("TIA1"), Evidence, trigger == InvestigationTrigger.Ring ? card.Id : null);
-
-        began.ShouldBe(InvestigationStart.Quiet);
-        _investigator.Runs.ShouldBeEmpty();
-        _workers.Started.Count(s => s.Name.Contains("investigate")).ShouldBe(0);
+        var started = _workers.Started.Count;
         if (trigger == InvestigationTrigger.Ring)
         {
+            // The real path: a ring card about to ring is held by the investigator, which quiets it.
+            var card = _state.RaiseCard(CardBin.Ring, "worker-idle", "flight/TIA1/parser", "TIA1 is stuck", "its worker idle",
+                [new CardChoice { Label = "Nudge it", Verb = Verbs.Say, Target = "session/abc" }]);
             var now = _state.Cards().Single(c => c.Id == card.Id);
+            now.Bin.ShouldBe(CardBin.Handled);
             now.Detail.ShouldNotBeNull().ShouldContain(code);
         }
+        else
+        {
+            _investigator.Begin(trigger, "TIA1", Verbs.FlightTarget("TIA1"), Evidence).ShouldBe(InvestigationStart.Quiet);
+        }
+
+        _investigator.Runs.ShouldBeEmpty();
+        _workers.Started.Count.ShouldBe(started);
     }
 
     [Fact]
