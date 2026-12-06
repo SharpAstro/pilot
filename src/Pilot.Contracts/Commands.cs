@@ -98,7 +98,7 @@ public sealed record CommandResult
     /// <summary>
     /// Which way a verb that can go more than one way went, when it did: <c>say session</c> answers
     /// <see cref="SayWays.Resumed"/> or <see cref="SayWays.Relayed"/>. Null for a verb that goes one way only. A refusal carries one
-    /// only when it was no verdict on the command, or to say how a push was refused (<see cref="RefusalWays"/>).
+    /// only when it was no verdict on the command, or to say how a push was refused, or that a <c>card-show</c>'s card is not on the node (<see cref="RefusalWays"/>).
     /// </summary>
     public string? Way { get; init; }
 
@@ -1190,7 +1190,8 @@ public static class Verbs
 
     /// <summary>
     /// <c>card-show card/&lt;id&gt;</c> (PIL1716): the one card the id names, open or closed, as <see cref="CommandResult.Card"/>, read from the node's card state with no
-    /// snapshot built or sent. An id the node does not know is refused, saying to try another node or <c>pilot cards --all</c>. Changes nothing. The member is optional, so <see cref="NodeWire.Version"/> stays; an older node refuses the verb.
+    /// snapshot built or sent. An id the node does not know is refused with <see cref="RefusalWays.NotHere"/>, saying to try another node or <c>pilot cards --all</c>. Changes nothing.
+    /// The member is optional, so <see cref="NodeWire.Version"/> stays; an older node refuses the verb with no way, which a caller reads as no answer about the card.
     /// </summary>
     public const string CardShow = "card-show";
 
@@ -1328,8 +1329,15 @@ public static class RefusalWays
     /// <summary>GitHub's rate limit stopped the command: it passes by itself, so a caller waits for the reset and asks again, ringing no one (PIL1390).</summary>
     public const string RateLimited = "rate-limited";
 
+    /// <summary>
+    /// A <c>card-show</c> whose card this node does not hold, open or closed (PIL1716): the node's own final no about that card, which a window says in its
+    /// panel at once. Any other refusal of the verb (an older node that knows no <c>card-show</c>, a handler that threw) carries no way and is no answer
+    /// about the card, so a window keeps waiting for the snapshot.
+    /// </summary>
+    public const string NotHere = "not-here";
+
     /// <summary>Whether <paramref name="way"/> is one of these.</summary>
-    public static bool Is(string? way) => way is Busy or ProtectedBranch or HandedOn or RateLimited;
+    public static bool Is(string? way) => way is Busy or ProtectedBranch or HandedOn or RateLimited or NotHere;
 }
 
 /// <summary>The ways an <c>edit-idea</c> went (<see cref="CommandResult.Way"/>).</summary>

@@ -766,7 +766,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         var id = command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal) ? command.Target[Verbs.CardTargetPrefix.Length..] : command.Target;
         return state.FindCard(id) is { } card
             ? state.Complete(command, null) with { Card = card }
-            : state.Complete(command, $"card {id} is not on this node (it may be on another; try --node <name>, or pilot cards --all).");
+            : state.Complete(command, $"card {id} is not on this node (it may be on another; try --node <name>, or pilot cards --all).", way: RefusalWays.NotHere);
     }
 
     /// <summary>
