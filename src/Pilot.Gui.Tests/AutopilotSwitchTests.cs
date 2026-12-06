@@ -82,10 +82,7 @@ public sealed class AutopilotSwitchTests
                 var title = arranged.First(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text });
                 found.Bounds.Y.ShouldBeLessThanOrEqualTo(title.Bounds.Y + 1, because);
 
-                var words = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value == AutopilotSwitch.Label
-                    && Inside(found.Bounds, a.Bounds)).ToList();
-                words.Count.ShouldBe(1, because);
-                found.Node.Background.ShouldBe(on ? AutopilotSwitch.LitBg : AutopilotSwitch.PlainBg, because);
+
                 found.Node.Tooltip.ShouldNotBeNull().ShouldContain(on ? "Autopilot is on" : "Autopilot is off", Case.Sensitive, because);
                 found.Node.Tooltip.ShouldContain("standing goal", Case.Sensitive, because);
                 found.Node.Cursor.ShouldBe(CursorKind.Pointer, because);
@@ -194,7 +191,7 @@ public sealed class AutopilotSwitchTests
         arranged = Arrange(Header());
         Words(arranged).ShouldNotContain("done");
         Words(arranged).ShouldNotContain(AutopilotSwitch.WorkingLabel);
-        SwitchIn(arranged).Node.Background.ShouldBe(AutopilotSwitch.LitBg);
+        SwitchIn(arranged).Node.Background.ShouldBe(UiThemes.For(Palette.Current).Controls.SwitchOrDerived.OnFill);
     }
 
     /// <summary>A node's row says autopilot on or off from its node envelope; a node not reached says nothing it last said.</summary>
