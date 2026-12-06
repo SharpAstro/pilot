@@ -105,6 +105,9 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// <summary>Whether a plan: start of the flight is out and not recorded yet (#1616); wired from the commander as StartedPlanner is.</summary>
     public Func<string, bool> PlannerStarting { get; set; } = _ => false;
 
+    /// <summary>Whether a leg session start (worker, ticker, validator or go-around) is out for the flight and not recorded yet (#1724): its brand-new worker is not a duplicate; wired from the commander.</summary>
+    public Func<string, bool> LegsStarting { get; set; } = _ => false;
+
     /// <summary>
     /// Whether a leg's wake, its wait come, waits for admission (#1211): a waiting leg holds no repo, so another flight may have taken it. Wired to
     /// <see cref="LegCommander.WakeWaits"/>; a watch without admission wakes at once.
@@ -1989,6 +1992,16 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     // The sessions already rung for: once each, not every look.
     private readonly HashSet<string> _strays = new(StringComparer.Ordinal);
 
+    /// <summary>Whether the row is the leg's new worker (#1724): a legs start is out, or the leg's fresh record already names this job.</summary>
+    private bool IsNewWorker(string flight, string legName, string rowId)
+    {
+        if (LegsStarting(flight))
+        {
+            return true;
+        }
+        return state.Legs(flight).FirstOrDefault(l => l.Name == legName) is { State: not LegState.Done, WorkerJob: { } fresh } && fresh == rowId;
+    }
+
     /// <summary>
     /// A live background session whose flight has landed, whose leg is done or was redone (its worker is no longer the leg's), or
     /// that the ledger has no entry for rings once, with Stop as the way on. Every look sees it again; the card is raised once.
@@ -2030,6 +2043,15 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                 {
                     Ledger.Adopt(row, pr);
                 }
+                continue;
+            }
+            // #1724: a leg's brand-new worker is not "redone and has another worker". While a legs start is out the record has not put
+            // its WorkerJob yet; and record() puts WorkerJob before the start's reservation ends, so the leg is re-read after LegsStarting.
+            if (why is null && row is { Role: SessionRole.Worker, Flight: { } startingFlight, Leg: { } startingLeg }
+                && state.Legs(startingFlight).FirstOrDefault(l => l.Name == startingLeg) is { State: not LegState.Done, WorkerJob: { } named } && named != row.Id
+                && IsNewWorker(startingFlight, startingLeg, row.Id))
+            {
+                // Not a duplicate and not a stranger either: skipped whole, so the stranger check below never rings it.
                 continue;
             }
             // Precedence is deliberate: `&&` binds tighter than `||`, so StrayGrace applies only to a Done leg's worker; a session that is
