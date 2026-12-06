@@ -2356,6 +2356,11 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         {
             return;
         }
+        // A flight held for an unblocker that has not landed raises no worker card for its legs (#1721): the unblocker's landing starts the leg again.
+        if (kind.StartsWith("worker-", StringComparison.Ordinal) && LegCommander.UnblockerHeldFor(state, leg.Flight) is not null)
+        {
+            return;
+        }
         var choices = Choices(leg, worker, kind);
         // What the next worker runs on is for the detail, not the button that starts it.
         state.RaiseCard(CardBin.Ring, kind, Subject(leg), title, detail is null ? null : detail + NextWorker(leg, detail), choices, summary: RingSummary(leg, kind, choices, lead));

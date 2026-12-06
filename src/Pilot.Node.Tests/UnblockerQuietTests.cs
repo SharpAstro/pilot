@@ -1,0 +1,146 @@
+using Pilot.Contracts;
+using Pilot.Node.Flights;
+using Pilot.Node.Sessions;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Node.Tests;
+
+/// <summary>
+/// A stuck leg waiting on an unblocker is left alone (#1721): the investigator's brief says to file its same-repo fix with --unblocks, an issue outcome naming such a
+/// flight holds the leg for it, Begin starts no run on a flight held for an unblocker that has not landed, and the leg watch raises no worker card for it.
+/// The node's own state, fake workers, fake git and a fake clock; no real process.
+/// </summary>
+public sealed class UnblockerQuietTests : LegHoldTestsBase
+{
+    private readonly NodeSettings _settings = NodeSettings.With(new NodeSettings(), NodeSettings.AutopilotKey, ["on"]).Settings.ShouldNotBeNull();
+    private readonly Investigator _investigator;
+
+    public UnblockerQuietTests()
+    {
+        _flights.HoldForUnblocker = _legs.HoldForUnblockerAsync;
+        var models = new RoleModels(_settings);
+        models.Apply(_settings);
+        _investigator = new Investigator(_state, _workers, models, new StartGate(_state, _time), new FailureLedger(), _time)
+        {
+            Machine = "DU1",
+            DefaultFolder = "C:/watchtower",
+            Pilot = "pilot",
+            HoldForUnblocker = (target, unblocker, ct) => _legs.HoldForUnblockerAsync(target, unblocker, null, ct),
+        };
+        _state.Investigations = _investigator;
+    }
+
+    private async Task<string> MakeFlight(params string[] extra) =>
+        (await _flights.RunAsync(new CommandRequest { Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(Repo), Args = ["2", "Fix the thing", .. extra], Who = "tests" }, Ct))
+            .Made.ShouldNotBeNull();
+
+    private static readonly string[] Evidence = ["its worker idle"];
+
+    [Fact]
+    public void TheBriefTellsTheInvestigatorToPassUnblocksWhenTheSubjectIsAStuckLegWhoseFixIsInItsRepo()
+    {
+        var brief = Briefs.Investigator("du1-investigate-tia1", "TIA1", "flight/TIA1", [InvestigationTrigger.Ring], Evidence, "pilot");
+
+        brief.ShouldContain($"{Verbs.UnblocksFlag}=<code>/<leg>");
+        brief.ShouldContain("cannot go on until a fix in its own repo lands");
+    }
+
+    [Fact]
+    public async Task AnIssueOutcomeNamingAFlightMadeDuringTheRunHoldsTheFlyingLegForItAndSaysSo()
+    {
+        await FlyingParser();
+        _investigator.Begin(InvestigationTrigger.Stale, "TIA1", Verbs.FlightTarget("TIA1"), Evidence).ShouldBe(InvestigationStart.Started);
+        _time.Advance(TimeSpan.FromMinutes(1));
+        var code = await MakeFlight();
+        var run = _investigator.Runs.ShouldHaveSingleItem();
+
+        _investigator.Outcome(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {code}: the parser needs a fix (j962)").ShouldBeNull();
+
+        var leg = L("parser");
+        (leg.State, leg.WorkerJob).ShouldBe((LegState.Planned, null));
+        leg.Report.ShouldNotBeNull().ShouldStartWith($"held for unblocker {code}");
+        _state.Flights().Single(f => f.Code == "TIA1").Connections.ShouldBe([code]);
+        _state.Cards().Single(c => c.Kind == Investigator.HandledKind).Detail.ShouldNotBeNull().ShouldContain($"Held TIA1/parser for {code}");
+    }
+
+    [Fact]
+    public async Task AnIssueOutcomeNamingAFlightThatAlreadyUnblocksOrWasMadeBeforeTheRunHoldsNothing()
+    {
+        await FlyingParser();
+        var before = await MakeFlight();
+        _time.Advance(TimeSpan.FromMinutes(1));
+        _investigator.Begin(InvestigationTrigger.Stale, "TIA1", Verbs.FlightTarget("TIA1"), Evidence).ShouldBe(InvestigationStart.Started);
+        var run = _investigator.Runs.ShouldHaveSingleItem();
+
+        _investigator.Outcome(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {before}: a fix (j962)").ShouldBeNull();
+
+        L("parser").State.ShouldBe(LegState.Flying);
+        _state.Flights().Single(f => f.Code == "TIA1").Connections.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ARefusedHoldIsSaidInTheHandledLineAndNeverRefusesTheOutcome()
+    {
+        await FlyingParser();
+        _investigator.Begin(InvestigationTrigger.Stale, "TIA1", Verbs.FlightTarget("TIA1"), Evidence);
+        _time.Advance(TimeSpan.FromMinutes(1));
+        var code = await MakeFlight();
+        _investigator.HoldForUnblocker = (_, _, _) => throw new FlightException("no hold today");
+        var run = _investigator.Runs.ShouldHaveSingleItem();
+
+        _investigator.Outcome(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {code}: a fix (j962)").ShouldBeNull();
+
+        _state.Cards().Single(c => c.Kind == Investigator.HandledKind).Detail.ShouldNotBeNull().ShouldContain("Did not hold TIA1/parser").ShouldContain("no hold today");
+    }
+
+    [Theory]
+    [InlineData(InvestigationTrigger.Repeat)]
+    [InlineData(InvestigationTrigger.Stale)]
+    [InlineData(InvestigationTrigger.Ring)]
+    public async Task BeginStartsNoRunOnAFlightHeldForAnUnblockerThatHasNotLandedAndQuietsTheCardNamingIt(InvestigationTrigger trigger)
+    {
+        await FlyingParser();
+        var code = await MakeFlight($"{Verbs.UnblocksFlag}=TIA1/parser");
+        var card = _state.RaiseCard(CardBin.Handled, "worker-idle", "flight/TIA1/parser", "TIA1 is stuck", "its worker idle");
+
+        var began = _investigator.Begin(trigger, "TIA1", Verbs.FlightTarget("TIA1"), Evidence, trigger == InvestigationTrigger.Ring ? card.Id : null);
+
+        began.ShouldBe(InvestigationStart.Quiet);
+        _investigator.Runs.ShouldBeEmpty();
+        _workers.Started.Count(s => s.Name.Contains("investigate")).ShouldBe(0);
+        if (trigger == InvestigationTrigger.Ring)
+        {
+            var now = _state.Cards().Single(c => c.Id == card.Id);
+            now.Detail.ShouldNotBeNull().ShouldContain(code);
+        }
+    }
+
+    [Fact]
+    public async Task OnceTheUnblockerHasLandedTheFlightIsInvestigatedAgain()
+    {
+        await FlyingParser();
+        var code = await MakeFlight($"{Verbs.UnblocksFlag}=TIA1/parser");
+        _state.PutFlight(_state.Flights().Single(f => f.Code == code) with { State = FlightState.Landed });
+
+        _investigator.Begin(InvestigationTrigger.Stale, "TIA1", Verbs.FlightTarget("TIA1"), Evidence).ShouldBe(InvestigationStart.Started);
+    }
+
+    [Fact]
+    public async Task TheLegWatchRaisesNoWorkerCardForALegOfAFlightHeldForAnUnblocker()
+    {
+        await FlyingParser();
+        await MakeFlight($"{Verbs.UnblocksFlag}=TIA1/parser");
+        _state.PutLeg(L("render") with { State = LegState.Flying, Worker = "du1-tia1-render", WorkerJob = "w9", StartedAt = Start });
+        _state.PutSession(new SessionRow
+        {
+            Id = "w9", SessionId = "w9-0000-4000-8000-000000000000", Name = "du1-tia1-render", Kind = SessionKind.Background, Cwd = "/work/tia1", Role = SessionRole.Worker,
+            Flight = "TIA1", Leg = "render", ContextWindow = 200_000, State = SessionState.Failed, LastResponseAt = Start, StartedAt = Start,
+        });
+        var watch = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, null)), _time) { Pilot = "pilot" };
+
+        await watch.LookAsync(Ct);
+
+        _state.Cards(openOnly: true).Where(c => c.Kind.StartsWith("worker-", StringComparison.Ordinal)).ShouldBeEmpty();
+    }
+}

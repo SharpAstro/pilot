@@ -44,6 +44,9 @@ public enum InvestigationStart
     /// so a backlog starts one after another as runs end, and a held card rings saying so (#1411).
     /// </summary>
     Busy,
+
+    /// <summary>The subject is a flight held for an unblocker that has not landed (#1721): no run, and the card that waited is quieted with the unblocker named.</summary>
+    Quiet,
 }
 
 /// <summary>One live investigator run: its subject, the session, what triggered it, the evidence it was given and the cards it holds back from the ring.</summary>
@@ -160,6 +163,9 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
 
     /// <summary>The checkout a run of a flight's subject starts in (its repo's main checkout); with null, or for a subject of no flight, <see cref="DefaultFolder"/>.</summary>
     public Func<string, string?>? RepoOf { get; set; }
+
+    /// <summary>Holds a flight's leg (<c>PIL9/parser</c>) for an unblocker flight (<see cref="LegCommander.HoldForUnblockerAsync"/>); null where there is none.</summary>
+    public Func<string, string, CancellationToken, Task<string?>>? HoldForUnblocker { get; set; }
 
     /// <summary>Where a run about no flight starts (the watchtower's folder on a node).</summary>
     public string DefaultFolder { get; init; } = ".";
@@ -451,6 +457,16 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         {
             return InvestigationStart.Off;
         }
+        // A flight held for an unblocker that has not landed is left alone (#1721): nothing is stuck that the unblocker does not settle.
+        if (target.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal) && LegCommander.UnblockerHeldFor(state, key) is { } unblocker)
+        {
+            Log?.Invoke($"investigator: {trigger} on {key} is quiet: it is held for {unblocker}");
+            if (held is not null)
+            {
+                QuietCard(held, $"{key} is held for its unblocker {unblocker}, which has not landed; nothing is stuck until it does");
+            }
+            return InvestigationStart.Quiet;
+        }
         InvestigationRun run;
         lock (_lock)
         {
@@ -616,7 +632,8 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             ActionOutcome => "acted",
             _ => "rang the person",
         };
-        state.RaiseCard(CardBin.Handled, HandledKind, run.Target, $"The investigator of {run.Key} {words}", $"{why}\nTriggered by: {string.Join(", ", run.Triggers.Distinct())} ({run.Name}).");
+        var holdSaid = outcome == IssueOutcome ? HoldForNamedUnblocker(run, why) : null;
+        state.RaiseCard(CardBin.Handled, HandledKind, run.Target, $"The investigator of {run.Key} {words}", $"{why}\n{(holdSaid is null ? "" : holdSaid + "\n")}Triggered by: {string.Join(", ", run.Triggers.Distinct())} ({run.Name}).");
         state.RecordDecision(run.Target, DecisionKind, $"What does {run.Key} need ({string.Join(", ", run.Triggers.Distinct())})?", [.. Outcomes], outcome, who, By, why);
         if (outcome == RingOutcome)
         {
@@ -638,6 +655,35 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         End(run, $"{SessionEndReasons.Investigated}: {outcome}");
         Log?.Invoke($"investigator: {run.Name} ended with {outcome} ({Cut(why)})");
         return null;
+    }
+
+    // The issue outcome's why names a flight of this node in the subject flight's repo made during the run: when it has no Unblocks yet and the subject has
+    // a flying leg, the leg is held for it as --unblocks would have (#1721). A refusal is said in the Handled line and never refuses the outcome.
+    private string? HoldForNamedUnblocker(InvestigationRun run, string why)
+    {
+        if (HoldForUnblocker is not { } hold || !run.Target.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal)
+            || state.Flights().FirstOrDefault(f => string.Equals(f.Code, run.Key, StringComparison.OrdinalIgnoreCase)) is not { } subject
+            || state.Legs(subject.Code).FirstOrDefault(l => l.State == LegState.Flying) is not { } leg)
+        {
+            return null;
+        }
+        var named = System.Text.RegularExpressions.Regex.Matches(why, "[A-Za-z0-9]+").Select(m => m.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var unblocker = state.Flights().FirstOrDefault(f => named.Contains(f.Code) && !string.Equals(f.Code, subject.Code, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(f.Repo, subject.Repo, StringComparison.OrdinalIgnoreCase) && f.Unblocks is null && f.CreatedAt >= run.StartedAt && f.State != FlightState.Landed);
+        if (unblocker is null)
+        {
+            return null;
+        }
+        var target = Verbs.LegTarget(subject.Code, leg.Name);
+        try
+        {
+            var said = Task.Run(() => hold(target, unblocker.Code, CancellationToken.None)).GetAwaiter().GetResult();
+            return $"Held {target} for {unblocker.Code}: {said ?? "done"}";
+        }
+        catch (Exception ex)
+        {
+            return $"Did not hold {target} for {unblocker.Code}: {ex.Message}";
+        }
     }
 
     /// <summary>

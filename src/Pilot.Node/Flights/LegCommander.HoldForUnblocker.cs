@@ -15,6 +15,25 @@ public sealed partial class LegCommander
     public const string UnblockerHoldKind = "leg-held-for-unblocker";
 
     /// <summary>
+    /// The unblocker flight that <paramref name="flight"/> is held for (a planned leg whose report starts "held for unblocker CODE") while that flight has not
+    /// landed, or null: a stuck leg waiting on it is left alone, so no investigator starts on it and no worker card is raised for its legs (#1721).
+    /// </summary>
+    public static string? UnblockerHeldFor(NodeState state, string flight)
+    {
+        const string lead = "held for unblocker ";
+        foreach (var leg in state.Legs(flight).Where(l => l.State == LegState.Planned && l.Report?.StartsWith(lead, StringComparison.Ordinal) == true))
+        {
+            var rest = leg.Report![lead.Length..];
+            var code = new string([.. rest.TakeWhile(char.IsLetterOrDigit)]);
+            if (code.Length > 0 && state.Flights().FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase)) is { } other && other.State != FlightState.Landed)
+            {
+                return other.Code;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
     /// Why <paramref name="target"/> (<c>PIL9/parser</c>) cannot be held for a flight made in <paramref name="repo"/> to unblock it, or null when it can. Read
     /// before the unblocker is made, so a refusal changes nothing.
     /// </summary>
