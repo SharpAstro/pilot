@@ -17,7 +17,12 @@ public sealed class HeaderBarCaptureTests
 
     private static string? CaptureFolder()
     {
+        // A pilot run job cannot set the variable, so its artifact folder takes the captures when it is not set (as PILOT_FRAME_TIMES does).
         var folder = Environment.GetEnvironmentVariable("PILOT_HEADERBAR_CAPTURES");
+        if (string.IsNullOrEmpty(folder) && Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts)
+        {
+            folder = Path.Combine(artifacts, "captures");
+        }
         if (string.IsNullOrEmpty(folder))
         {
             return null;
@@ -64,6 +69,40 @@ public sealed class HeaderBarCaptureTests
             chrome.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, data.Fleet, data.Repos, data.PullRequests, new RectF32(0, 0, width, 220), data.Machines, null, data.Spend);
             var name = $"{page.ToString().ToLowerInvariant()}-{label}-{(night ? "night" : "standard")}-{tag}.png";
             File.WriteAllBytes(Path.Combine(folder, name), PngWriter.Encode([.. renderer.Surface.Pixels], width, 220));
+        }
+    }
+
+    /// <summary>The PR page (its filter row under the header) and the Spend header (PIL1728): the same set, named pullrequests-... and spend-...</summary>
+    [Fact]
+    public void ThePullRequestsAndSpendCapturesAreWritten()
+    {
+        PageTime.Zone = TimeZoneInfo.Utc;
+        if (CaptureFolder() is not { } folder)
+        {
+            return;
+        }
+        var data = PageData.For("sample");
+        foreach (var night in new[] { false, true })
+        foreach (var (width, label) in new[] { (480, "narrow"), (1600, "wide") })
+        foreach (var (nodes, down, longName, tag) in new[] { (1, false, false, "n1"), (2, false, false, "n2"), (3, true, false, "n3-down") })
+        foreach (var page in new[] { PilotPage.PullRequests, PilotPage.Spend })
+        {
+            using var renderer = new RgbaImageRenderer((uint)width, 320u);
+            var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+            chrome.Cards.Clock = () => Now;
+            chrome.Night.On = night;
+            chrome.Nodes.Choices = Marks(nodes, longName);
+            if (down)
+            {
+                chrome.Nodes.Down = new Dictionary<string, DateTimeOffset?> { [chrome.Nodes.Choices[^1].Key] = Now.AddHours(-3) };
+            }
+            chrome.Show(page);
+            if (page == PilotPage.PullRequests)
+            {
+                chrome.PullRequests.Filter = PullRequestFilter.Mine;
+            }
+            chrome.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, data.Fleet, data.Repos, data.PullRequests, new RectF32(0, 0, width, 320), data.Machines, null, data.Spend);
+            File.WriteAllBytes(Path.Combine(folder, $"{page.ToString().ToLowerInvariant()}-{label}-{(night ? "night" : "standard")}-{tag}.png"), PngWriter.Encode([.. renderer.Surface.Pixels], width, 320));
         }
     }
 
