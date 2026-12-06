@@ -97,9 +97,15 @@ internal sealed class AutopilotSwitch
     /// </summary>
     public Layout.Node Button(Palette? night = null)
     {
-        var working = Presses.PendingOf(Action) is not null;
-        return Layout.Builder.Switch(Shown, OnToggle is { } toggle ? _ => Press(toggle) : null, UiThemes.For(night ?? Palette.Current), Layout.SwitchSize.Small,
-            stateLabel: working ? WorkingLabel : Label, changing: working, refusedReason: Refused, tooltip: Tooltip, hit: new HitResult.ButtonHit(Action));
+        var theme = UiThemes.For(night ?? Palette.Current);
+        var hit = new HitResult.ButtonHit(Action);
+        // While the node has the press the knob parks in the middle, the label says "Setting…" and the track has no hit: a press that
+        // missed would read the same, and no second one is taken.
+        return Presses.Button(Action, Action,
+            () => Layout.Builder.Switch(Shown, OnToggle is { } toggle ? _ => Press(toggle) : null, theme, Layout.SwitchSize.Small,
+                stateLabel: Label, refusedReason: Refused, tooltip: Tooltip, hit: hit),
+            _ => Layout.Builder.Switch(Shown, null, theme, Layout.SwitchSize.Small, stateLabel: WorkingLabel, changing: true, tooltip: Tooltip),
+            doneMark: false);
     }
 }
 
