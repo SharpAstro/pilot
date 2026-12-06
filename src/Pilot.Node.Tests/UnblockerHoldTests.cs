@@ -83,9 +83,9 @@ public sealed class UnblockerHoldTests : LegHoldTestsBase
 
         _workers.Started.Count.ShouldBe(started + 1);
         L("parser").State.ShouldBe(LegState.Flying);
+        L("parser").WorkerJob.ShouldNotBeNull();
     }
 
-    }
     [Fact]
     public async Task AnUnblockerThatAlreadyWaitsForTheHolderIsRefusedBeforeAnythingChanges()
     {
