@@ -361,6 +361,8 @@ public sealed partial class LegCommander
                 HoldForLeg(flight.Code, leg.Name);
                 Gate.Taken($"{Verbs.StartLeg} {target}");
                 state.PutLeg(now with { State = LegState.Flying, AttemptModel = attemptModel, AttemptEffort = attemptEffort, Worker = worker, WorkerJob = job, StartedAt = time.GetUtcNow(), StartHead = startHead, TickerJob = null, Report = resumed, Wait = null, HeldFinish = null, Queued = null });
+                // #1724: a stray card about the job just started (raised before the record) is moot: it is the leg's new worker.
+                state.CloseCardsAbout(Verbs.SessionTarget(job), "it is the leg's new worker", LegWatch.StraySession);
                 // No StampAdmitted here: the admission pass in LegCommander.Launch stamps when it clears a leg's Queued, before a worker is started.
                 state.CloseCardsAbout(target, $"{flight.Code}/{leg.Name} started", NoGoKind, ValidatingKind);
                 // A ring that this step could not be taken by itself is moot once it is.

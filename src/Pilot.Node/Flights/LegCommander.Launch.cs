@@ -113,6 +113,9 @@ public sealed partial class LegCommander
     /// <summary>A leg session or a reviewer of the flight is being started: the sweep leaves its next step until it is up.</summary>
     internal bool Starting(string code) => IsStarting(LegsKey(code)) || IsStarting(ReviewKey(code));
 
+    /// <summary>A leg session start (worker, ticker, validator, go-around) of the flight is out and not recorded yet (#1724).</summary>
+    internal bool LegsStarting(string code) => IsStarting(LegsKey(code));
+
     private void RefuseIfStarting(string key, string what, bool coalesce = false)
     {
         if (IsStarting(key))

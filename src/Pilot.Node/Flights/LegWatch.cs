@@ -105,6 +105,9 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// <summary>Whether a plan: start of the flight is out and not recorded yet (#1616); wired from the commander as StartedPlanner is.</summary>
     public Func<string, bool> PlannerStarting { get; set; } = _ => false;
 
+    /// <summary>Whether a leg session start (worker, ticker, validator or go-around) is out for the flight and not recorded yet (#1724): its brand-new worker is not a duplicate; wired from the commander.</summary>
+    public Func<string, bool> LegsStarting { get; set; } = _ => false;
+
     /// <summary>
     /// Whether a leg's wake, its wait come, waits for admission (#1211): a waiting leg holds no repo, so another flight may have taken it. Wired to
     /// <see cref="LegCommander.WakeWaits"/>; a watch without admission wakes at once.
@@ -1993,6 +1996,16 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// A live background session whose flight has landed, whose leg is done or was redone (its worker is no longer the leg's), or
     /// that the ledger has no entry for rings once, with Stop as the way on. Every look sees it again; the card is raised once.
     /// </summary>
+    /// <summary>Whether the row is the leg's new worker (#1724): a legs start is out, or the leg's fresh record already names this job.</summary>
+    private bool IsNewWorker(string flight, string legName, string rowId)
+    {
+        if (LegsStarting(flight))
+        {
+            return true;
+        }
+        return state.Legs(flight).FirstOrDefault(l => l.Name == legName) is { State: not LegState.Done, WorkerJob: { } fresh } && fresh == rowId;
+    }
+
     private async Task LookAtStraysAsync(SessionRow[] sessions, DateTimeOffset now, CancellationToken cancellationToken)
     {
         // A stray card for a session that is no longer live closes: Stop it would have nothing to stop.
@@ -2032,11 +2045,13 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                 }
                 continue;
             }
+            // #1724: a leg's brand-new worker is not "redone and has another worker". While a legs start is out the record has not put
+            // its WorkerJob yet; and record() puts WorkerJob before the start's reservation ends, so the leg is re-read after LegsStarting.
             // Precedence is deliberate: `&&` binds tighter than `||`, so StrayGrace applies only to a Done leg's worker; a session that is
             // not the leg's current worker (a redone leg's old worker, a ticker) is a duplicate at once, inside StrayGrace too.
             if (why is null && row is { Role: SessionRole.Worker, Flight: { } flight, Leg: { } legName }
                 && state.Legs(flight).FirstOrDefault(l => l.Name == legName) is { } leg
-                && (leg is { State: LegState.Done, FinishedAt: { } finished } && now - finished > StrayGrace || (leg.WorkerJob is not null && leg.WorkerJob != row.Id)))
+                && (leg is { State: LegState.Done, FinishedAt: { } finished } && now - finished > StrayGrace || (leg.WorkerJob is not null && leg.WorkerJob != row.Id && !IsNewWorker(flight, legName, row.Id))))
             {
                 why = leg.State == LegState.Done ? $"its leg {flight}/{legName} is done" : $"its leg {flight}/{legName} was redone and has another worker";
                 doneLeg = leg.State == LegState.Done;
