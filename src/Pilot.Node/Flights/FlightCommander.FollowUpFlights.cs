@@ -75,6 +75,46 @@ public sealed partial class FlightCommander
         }
     }
 
+    /// <summary>
+    /// A follow-up's own follow-up passes the wait on (pilot #1718): for every live flight holding a <c>--package</c> wait whose flight is
+    /// <paramref name="landed"/> (a chained row too), each follow-up of <paramref name="landed"/> that has a flight becomes a chained row
+    /// (<see cref="CrossRepoFollowUp.Via"/>) on it, and the flight is connected to that one. Skips the flight itself and one it already waits on;
+    /// refuses nothing, a failed connect is said on the row. Idempotent. Called under the lock, with the landing's follow-ups made.
+    /// </summary>
+    private async Task ChainFollowUpsAsync(string landed, CancellationToken cancellationToken)
+    {
+        var source = state.Flights().FirstOrDefault(f => f.Code == landed);
+        if (source is null)
+        {
+            return;
+        }
+        var made = source.RepoFollowUps.Where(u => u.Flight is { Length: > 0 }).ToList();
+        if (made.Count == 0)
+        {
+            return;
+        }
+        foreach (var waiter in state.Flights().Where(f => f.State != FlightState.Landed && f.Code != landed
+            && f.RepoFollowUps.Any(u => u.Package && string.Equals(u.Flight, landed, StringComparison.Ordinal))).ToList())
+        {
+            foreach (var followUp in made)
+            {
+                var current = state.Flights().First(f => f.Code == waiter.Code);
+                var code = followUp.Flight!;
+                if (string.Equals(code, waiter.Code, StringComparison.Ordinal)
+                    || current.RepoFollowUps.Any(u => Same(u, followUp) || string.Equals(u.Flight, code, StringComparison.Ordinal))
+                    || current.Connections.Contains(code, StringComparer.Ordinal)
+                    || current.PeerConnections.Any(c => string.Equals(c.Code, code, StringComparison.Ordinal))
+                    || state.Flights().FirstOrDefault(f => f.Code == code) is { } other && WaitsFor(other, waiter.Code))
+                {
+                    continue;
+                }
+                var row = followUp with { Package = true, Via = landed, Landed = null, Resumed = null, Point = null, Problem = null, At = time.GetUtcNow() };
+                state.UpdateFlight(waiter.Code, f => f with { RepoFollowUps = [.. f.RepoFollowUps, row] });
+                await ConnectFilingAsync(waiter.Code, [new FollowUpFlight(row, code, followUp.Node is { Length: > 0 } n && n != "this node" ? n : Machine)], cancellationToken);
+            }
+        }
+    }
+
     /// <summary>The flight of the follow-up (made, or already there and recorded) with its node; null when none could be made here.</summary>
     private async Task<(string Code, string Node)?> EnsureLocalAsync(FlightRow filing, CrossRepoFollowUp followUp, bool atLand, CancellationToken cancellationToken)
     {
@@ -248,6 +288,10 @@ public sealed partial class FlightCommander
             return true;
         });
         await ConnectFilingAsync(landing.Code, toConnect, cancellationToken);
+        if (landing.State == FlightState.Landed)
+        {
+            await ChainFollowUpsAsync(landing.Code, cancellationToken);
+        }
     }
 
     /// <summary><c>ensure-follow-ups</c> (the verb already holds the lock): the same step, answered with what is left.</summary>

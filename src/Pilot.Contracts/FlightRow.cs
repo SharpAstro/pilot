@@ -769,6 +769,13 @@ public sealed record CrossRepoFollowUp
     /// <summary>The node that flight flies on; null while there is none.</summary>
     public string? Node { get; init; }
 
+    /// <summary>
+    /// The code of the flight whose follow-up this is, for a row the node recorded itself (pilot #1718): when a flight made for a <c>--package</c> follow-up
+    /// lands having follow-ups of its own, the waiting flight records each as a <c>--package</c> wait that came via it. Null for one a person or worker filed.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Via { get; init; }
+
     /// <summary>When the issue was opened.</summary>
     public DateTimeOffset At { get; init; }
 
@@ -785,7 +792,7 @@ public sealed record CrossRepoFollowUp
 
     /// <summary>The one line status and the PR body show: the issue, its title, its flight (or that there is none yet) and whether the package is needed.</summary>
     public string Line() =>
-        $"{Repo}#{Issue}: {Title} ({(Flight is { Length: > 0 } f ? $"flight {f}{(Node is { Length: > 0 } n ? $" on {n}" : "")}{(Problem is { Length: > 0 } fp ? $"; not connected: {fp}" : "")}" : $"no flight yet{(Problem is { Length: > 0 } p ? $"; last try: {p}" : "")}")}{(Package ? ", this flight waits for its package" : ", made at land")})";
+        $"{Repo}#{Issue}: {Title} ({(Flight is { Length: > 0 } f ? $"flight {f}{(Node is { Length: > 0 } n ? $" on {n}" : "")}{(Problem is { Length: > 0 } fp ? $"; not connected: {fp}" : "")}" : $"no flight yet{(Problem is { Length: > 0 } p ? $"; last try: {p}" : "")}")}{(Package ? ", this flight waits for its package" : ", made at land")}{(Via is { Length: > 0 } via ? $", via {via}" : "")})";
 }
 
 /// <summary>A producer's package a connected consumer now takes: the version the node found on nuget.org when the consumer's wait was met.</summary>

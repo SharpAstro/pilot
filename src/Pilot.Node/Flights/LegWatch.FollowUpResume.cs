@@ -40,7 +40,8 @@ public sealed partial class LegWatch
             foreach (var leg in state.Legs(row.Code).Where(l => l.State == LegState.Failed && l.FinishedAt is { } at && at >= earliest).ToList())
             {
                 var target = Verbs.LegTarget(row.Code, leg.Name);
-                var why = $"{codes} landed ({issues}), the follow-up this leg waited on: it goes round with a fresh worker and the pin bumped";
+                var landedNames = string.Join(", ", made.Select(u => $"{u.Flight} landed"));
+                var why = $"{landedNames} ({issues}), the follow-up this leg waited on: it goes round with a fresh worker and the pin bumped";
                 var sent = await run(new CommandRequest { Verb = Verbs.GoAround, Target = target, Args = [why], Who = Who }, cancellationToken).ToEndAsync(cancellationToken);
                 if (!sent.Ok)
                 {
