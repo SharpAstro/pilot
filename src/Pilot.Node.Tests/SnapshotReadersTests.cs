@@ -171,20 +171,23 @@ public sealed class SnapshotReadersTests
         var launcher = new FakeJobLauncher(TimeProvider.System);
         var (node, log) = await StartAsync(jobLauncher: launcher);
         await using var _ = node;
-        var (changes, subscription) = StateChanges.Watch(node.State);
-        using var __ = subscription;
 
         var (exit, output) = await Pilot(node, "run", "--", "echo", "hi");
 
         exit.ShouldBe(0, output);
         output.ShouldContain("job ");
-        // The run's job is the only one not seeded; waited for as the state changes (no timer) until the fake ended it.
-        await changes.UntilAsync(() => node.State.Jobs().Any(j => j.Id is not ("j-run" or "j-old") && j.EndedAt is not null), TimeSpan.FromSeconds(25), Ct, "the run's job did not end");
-        launcher.Starts.Count.ShouldBe(1);
+        // Counted before the test's own watch below subscribes, which builds a snapshot of its own.
         var snapshots = Snapshots(log);
+        var histories = Histories(log);
         snapshots.Length.ShouldBe(1, "before this leg a run connected once per look at its job, up to 22 times");
         snapshots[0].ShouldContain("client cli");
-        Histories(log).ShouldBeEmpty();
+        histories.ShouldBeEmpty();
+        // The run's job is the only one not seeded; waited for as the state changes (no timer) until the fake ended it. The wait looks
+        // at the state before it waits, so a job that ended before the watch subscribed is seen.
+        var (changes, subscription) = StateChanges.Watch(node.State);
+        using var __ = subscription;
+        await changes.UntilAsync(() => node.State.Jobs().Any(j => j.Id is not ("j-run" or "j-old") && j.EndedAt is not null), TimeSpan.FromSeconds(25), Ct, "the run's job did not end");
+        launcher.Starts.Count.ShouldBe(1);
     }
 
     [Fact]
