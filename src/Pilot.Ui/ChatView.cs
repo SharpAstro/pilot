@@ -291,6 +291,9 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
     public bool Readable(NodeMark node) => node.Here || (CanRead?.Invoke(node) ?? LoadOn is not null);
 
     // The top bar's node pills on this page: one choice of watchtower, the current one lit; none while there is one node.
+    // They stay separate pills, not the other headers' joined accent bar (PIL1713): a down node, or one whose chat cannot be read,
+    // is drawn dim here, and DIR.Lib's Segmented has no per-segment ink yet (SharpAstro/DIR.Lib#385). Once it has, this row can
+    // become the same bar.
     private List<Layout.Node> NodePills()
     {
         var pills = new List<Layout.Node>();

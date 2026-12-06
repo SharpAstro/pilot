@@ -148,6 +148,8 @@ public sealed class TerminalHeaderTests
         bad.ShouldBeEmpty(string.Join('\n', bad));
     }
 
+    [ThreadStatic] private static string? LastDump;
+
     // The Flights header's buttons by row, at one terminal size, and the header's height.
     private static (SortedSet<int> Rows, int Right, int MaxRight, int Height) FlightsHeaderRows(int columns, int rows)
     {
@@ -162,12 +164,15 @@ public sealed class TerminalHeaderTests
         var max = 0;
         for (var i = from + 1; i < arranged.Length && arranged[i].Depth > header.Depth; i++)
         {
-            if (arranged[i].Node.Hit is HitResult.ButtonHit && arranged[i].Node.Background is not null)
+            // A header bar's segment (PIL1713) keeps its own ButtonHit, so it counts as a button of its row like the rest.
+            if (arranged[i].Node.Hit is HitResult.ButtonHit && arranged[i].Bounds.Width > 0 && arranged[i].Bounds.Height > 0)
             {
                 set.Add(arranged[i].Bounds.Y);
                 max = Math.Max(max, arranged[i].Bounds.X + arranged[i].Bounds.Width);
             }
         }
+        LastDump = string.Join('\n', Enumerable.Range(from, arranged.Length - from).TakeWhile(i => i == from || arranged[i].Depth > header.Depth)
+            .Select(i => $"y{arranged[i].Bounds.Y} x{arranged[i].Bounds.X} {arranged[i].Bounds.Width}x{arranged[i].Bounds.Height} d{arranged[i].Depth} {arranged[i].Node.Hit?.GetType().Name} {(arranged[i].Node is Layout.Node.Leaf { Content: Layout.Content.Text t } ? t.Value : "")}"));
         return (set, header.Bounds.X + header.Bounds.Width, max, header.Bounds.Height);
     }
 
@@ -193,7 +198,7 @@ public sealed class TerminalHeaderTests
         var (rows, _, _, height) = FlightsHeaderRows(100, 30);
         rows.Count.ShouldBeGreaterThan(1);
         (rows.Max - rows.Min + 1).ShouldBe(rows.Count, $"the header's buttons stand on rows {string.Join(", ", rows)}");
-        height.ShouldBe(rows.Count + 1, $"the header's buttons stand on rows {string.Join(", ", rows)}");
+        height.ShouldBe(rows.Count + 1, $"the header's buttons stand on rows {string.Join(", ", rows)}\n{LastDump}");
     }
 
     /// <summary>The Pull requests page's search box, which is the window's box with no terminal tree of its own: one row high and within the page.</summary>
@@ -218,5 +223,169 @@ public sealed class TerminalHeaderTests
         input.Width.ShouldBeGreaterThan(0);
         input.X.ShouldBeGreaterThanOrEqualTo(0);
         (input.X + input.Width).ShouldBeLessThanOrEqualTo(columns);
+    }
+
+    /// <summary>
+    /// The header's node and In play bars in cells (PIL1713): Console.Lib draws DIR.Lib's Segmented accent bar one row high, every segment
+    /// of a bar on the same row with its word on that row and a hit of its own, narrow and wide, with two and three nodes and one down,
+    /// on the Sessions, Flights and Jobs pages. The bar's Line() still dumps the chosen segment in brackets.
+    /// </summary>
+    [Theory]
+    [InlineData(160, 44, 2, false)]
+    [InlineData(160, 44, 3, true)]
+    [InlineData(250, 50, 2, false)]
+    [InlineData(250, 50, 3, true)]
+    public void TheNodeAndInPlayBarsAreOneRowWithEverySegmentsWordAndHit(int columns, int rows, int nodes, bool down)
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var chrome = NewChrome(renderer);
+        chrome.Nodes.Choices = [.. chrome.Nodes.Choices.Take(nodes)];
+        if (down)
+        {
+            chrome.Nodes.Down = new Dictionary<string, DateTimeOffset?> { [chrome.Nodes.Choices[^1].Key] = Live.At.AddHours(-3) };
+        }
+        var keys = chrome.Nodes.Choices.Select(c => c.Key).ToArray();
+        var now = Live.At;
+        var sessions = new SessionsScreen(SessionLine.Order([SessionLine.From(Live.Row("aaaa0000", "worker", SessionState.Working), now)]), "test", now);
+        var pages = new (string Name, PilotPage Id, Layout.Node Tree)[]
+        {
+            ("sessions", PilotPage.Sessions, chrome.Sessions.Tree(sessions)),
+            ("flights", PilotPage.Flights, chrome.Flights.Build(Flights(now))),
+            ("jobs", PilotPage.Jobs, chrome.Jobs.Tree(new JobsScreen([], "test", now))),
+        };
+        var bad = new List<string>();
+        foreach (var (name, id, page) in pages)
+        {
+            var rail = TerminalRail.Tree(id, GlyphMode.Emoji, null, null, now, _ => { }, null, columns);
+            var arranged = Layout.Engine.Arrange(TerminalFrame.Tree(rail, page, null), new Rect<int>(0, 0, columns, rows), CellMeasureContext.PixelAuthored);
+            var expected = new List<string> { "nodes:all" };
+            expected.AddRange(keys.Select(k => $"nodes:{k}"));
+            expected.AddRange(["play:in-play", "play:everything"]);
+            var rowsOf = new Dictionary<string, int>();
+            foreach (var action in expected)
+            {
+                var found = arranged.Where(a => HeaderBar.Is(a.Node, action)).ToList();
+                if (found.Count != 1)
+                {
+                    bad.Add($"{name} {columns}x{rows}: {action} found {found.Count} times");
+                    continue;
+                }
+                var seg = found[0];
+                rowsOf[action] = seg.Bounds.Y;
+                if (seg.Bounds.Height != 1 || seg.Bounds.Width < 3)
+                {
+                    bad.Add($"{name} {columns}x{rows}: {action} is {seg.Bounds.Width}x{seg.Bounds.Height}");
+                }
+                if (seg.Bounds.X + seg.Bounds.Width > columns)
+                {
+                    bad.Add($"{name} {columns}x{rows}: {action} runs past the page");
+                }
+                var from = arranged.IndexOf(seg);
+                var words = 0;
+                for (var j = from; j < arranged.Length && (j == from || arranged[j].Depth > seg.Depth); j++)
+                {
+                    if (arranged[j].Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.Length > 0)
+                    {
+                        words++;
+                        if (arranged[j].Bounds.Y != seg.Bounds.Y)
+                        {
+                            bad.Add($"{name} {columns}x{rows}: the word of {action} is on row {arranged[j].Bounds.Y}, its segment on {seg.Bounds.Y}");
+                        }
+                    }
+                }
+                if (words == 0)
+                {
+                    bad.Add($"{name} {columns}x{rows}: {action} has no word");
+                }
+            }
+            // A bar is one line: its segments share a row.
+            foreach (var group in new[] { expected.Where(a => a.StartsWith("nodes:")), expected.Where(a => a.StartsWith("play:")) })
+            {
+                var bar = group.Where(rowsOf.ContainsKey).Select(a => rowsOf[a]).Distinct().ToList();
+                if (bar.Count > 1)
+                {
+                    bad.Add($"{name} {columns}x{rows}: a bar stands on rows {string.Join(", ", bar)}");
+                }
+            }
+        }
+        bad.ShouldBeEmpty(string.Join('\n', bad));
+        chrome.Nodes.Line().ShouldStartWith("[All nodes] SE1");
+    }
+
+    /// <summary>
+    /// The page's list keeps Up and Down with both header bars on the terminal frame (PIL1713), through the same router and frame as
+    /// <see cref="TerminalListKeysTests"/>. Every segment carries its own ButtonHit, so the bars own no row. DIR.Lib 11.128's
+    /// Segmented still declared a list on each bar, and with more than one list on the frame and none focused or pressed,
+    /// DeclaredList.Active picked none, so Down stopped moving the page's row (CI run 47613482915); 11.129 (DIR.Lib#389) declares no
+    /// list when every segment has its own hit.
+    /// </summary>
+    [Theory]
+    [InlineData("Sessions", 2)]
+    [InlineData("Sessions", 3)]
+    [InlineData("Flights", 3)]
+    [InlineData("Jobs", 3)]
+    public void ThePagesListKeepsUpAndDownWithTheBarsOnTheFrame(string page, int nodes)
+    {
+        var (rig, selected) = TerminalListKeysTests.Shown(page);
+        using (rig)
+        {
+            NodeMark[] marks = [Here, new("b", "b", "LE1", false), new("c", "c", "SE2", false)];
+            rig.Chrome.Nodes.Choices = [.. marks.Take(nodes)];
+            var arranged = rig.Frame();
+            arranged.Count(a => HeaderBar.IsSegment(a.Node)).ShouldBe(nodes + 1 + 2, $"{page}: the node bar (All nodes and {nodes} nodes) and the In play bar are on the frame");
+            arranged.Count(a => a.Node.Hit is HitResult.ListItemHit).ShouldBeGreaterThanOrEqualTo(3, $"{page} declares its rows as ListItemHit");
+            var first = selected();
+
+            rig.Key(InputKey.Down);
+            rig.Frame();
+            rig.Key(InputKey.Down);
+            rig.Frame();
+            selected().ShouldBe(first + 2, $"{page} with {nodes} nodes: Down, Down");
+
+            rig.Key(InputKey.Up);
+            rig.Frame();
+            selected().ShouldBe(first + 1, $"{page} with {nodes} nodes: Up");
+            rig.Chrome.Nodes.Picked.Count.ShouldBe(0, "no arrow picks a node");
+        }
+    }
+
+    /// <summary>
+    /// A text dump of the Sessions header in cells (PIL1713), narrow and wide, three nodes with one down: the words of the arranged tree
+    /// placed at their cells. Written only where PILOT_HEADERBAR_CAPTURES names a folder (outside the plane), beside the GUI captures.
+    /// </summary>
+    [Fact]
+    public void TheTerminalHeaderCaptureIsWritten()
+    {
+        // A pilot run job cannot set the variable, so its artifact folder takes the dumps when it is not set (as PageFrameTimeTests does).
+        var folder = Environment.GetEnvironmentVariable("PILOT_HEADERBAR_CAPTURES") is { Length: > 0 } given ? given
+            : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS");
+        if (string.IsNullOrEmpty(folder))
+        {
+            return;
+        }
+        Directory.CreateDirectory(folder);
+        foreach (var (columns, rows, label) in new[] { (100, 12, "narrow"), (250, 12, "wide") })
+        {
+            using var renderer = new RgbaImageRenderer(1, 1);
+            var chrome = NewChrome(renderer);
+            chrome.Nodes.Choices = [.. chrome.Nodes.Choices.Take(3)];
+            chrome.Nodes.Down = new Dictionary<string, DateTimeOffset?> { [chrome.Nodes.Choices[^1].Key] = Live.At.AddHours(-3) };
+            var now = Live.At;
+            var sessions = new SessionsScreen(SessionLine.Order([SessionLine.From(Live.Row("aaaa0000", "worker", SessionState.Working), now)]), "test", now);
+            var rail = TerminalRail.Tree(PilotPage.Sessions, GlyphMode.Emoji, null, null, now, _ => { }, null, columns);
+            var arranged = Layout.Engine.Arrange(TerminalFrame.Tree(rail, chrome.Sessions.Tree(sessions), null), new Rect<int>(0, 0, columns, rows), CellMeasureContext.PixelAuthored);
+            var grid = Enumerable.Range(0, rows).Select(_ => new string(' ', columns).ToCharArray()).ToArray();
+            foreach (var a in arranged)
+            {
+                if (a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && a.Bounds.Y >= 0 && a.Bounds.Y < rows)
+                {
+                    for (var k = 0; k < t.Value.Length && a.Bounds.X + k < columns && a.Bounds.X + k >= 0; k++)
+                    {
+                        grid[a.Bounds.Y][a.Bounds.X + k] = t.Value[k];
+                    }
+                }
+            }
+            File.WriteAllLines(Path.Combine(folder, $"sessions-tui-{label}-n3-down.txt"), grid.Select(r => new string(r).TrimEnd()));
+        }
     }
 }
