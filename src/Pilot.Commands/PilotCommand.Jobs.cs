@@ -238,7 +238,8 @@ public static partial class PilotCommand
                 });
             var jobsCommand = Action(new Command("jobs", "The node's jobs, running first"), async (_, client, ct) =>
             {
-                var all = (await SnapshotAsync(client, ct)).Jobs;
+                // The list shows the finished jobs too (the newest 20), so the history is asked for.
+                var all = (await SnapshotAsync(client, ct, history: true)).Jobs;
                 var jobs = all.OrderBy(j => j.State switch { JobState.Running => 0, JobState.Queued => 1, _ => 2 })
                 .ThenByDescending(j => j.StartedAt).Take(20).ToList();
                 await output.WriteAsync(jobs.Count == 0 ? "No jobs.\n" : string.Concat(jobs.Select(j => JobLine(j) + "\n")));
@@ -369,7 +370,7 @@ public static partial class PilotCommand
             var jobId = Arg("job", "The job's id, as j3");
             var jobShow = Action(new Command("job", "One job: how it stands, and where its whole output is") { Arguments = { jobId } }, async (p, client, ct) =>
             {
-                if ((await SnapshotAsync(client, ct)).Jobs.FirstOrDefault(j => j.Id == p.GetValue(jobId)) is not { } job)
+                if ((await SnapshotAsync(client, ct, history: true)).Jobs.FirstOrDefault(j => j.Id == p.GetValue(jobId)) is not { } job)
                 {
                     await output.WriteLineAsync($"refused: there is no job {p.GetValue(jobId)}");
                     return 1;

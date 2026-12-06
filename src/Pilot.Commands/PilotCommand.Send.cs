@@ -297,10 +297,50 @@ public static partial class PilotCommand
         return 1;
     }
 
-    internal static async Task<SnapshotEvent> SnapshotAsync(NodeClient client, CancellationToken cancellationToken)
+    /// <summary>
+    /// The node's state as the in-play snapshot (PIL1723): the live sessions, the flights, the open and recently closed cards and the queued, running
+    /// and recently ended jobs, which is all most commands read. <paramref name="history"/> is for a command that shows ended rows (cards --all, a
+    /// job list, a status of a landed flight): it asks the node for the rest and reads the pages to the last, so the snapshot returned holds what the
+    /// whole one did. A node older than wire 35 ignores the scope and sends the whole, and is read as before. <paramref name="kind"/> is the client kind
+    /// the node names in its log.
+    /// </summary>
+    internal static async Task<SnapshotEvent> SnapshotAsync(NodeClient client, CancellationToken cancellationToken, bool history = false, string kind = ClientKinds.Cli)
     {
-        await using var events = await client.OpenEventsAsync(since: null, stream: null, cancellationToken);
-        return await events.ReadAsync(cancellationToken) as SnapshotEvent
+        await using var events = await client.OpenEventsAsync(since: null, stream: null, cancellationToken, scope: SnapshotScopes.InPlay, client: kind);
+        var snapshot = await events.ReadAsync(cancellationToken) as SnapshotEvent
             ?? throw new IOException("the node's stream did not start with a snapshot");
+        if (!history || (await client.GetNodeAsync(cancellationToken)).WireVersion < 35)
+        {
+            return snapshot;
+        }
+        await events.AskHistoryAsync(cancellationToken);
+        var sessions = snapshot.Sessions.ToDictionary(r => r.Id);
+        var cards = snapshot.Cards.ToDictionary(r => r.Id);
+        var jobs = snapshot.Jobs.ToDictionary(r => r.Id);
+        // Deltas that arrive before the pages are skipped: the rows they carry are newer than the snapshot's, and a command reads one moment.
+        while (await events.ReadAsync(cancellationToken) is { } next)
+        {
+            if (next is not SnapshotHistoryEvent page)
+            {
+                continue;
+            }
+            foreach (var row in page.Sessions)
+            {
+                sessions.TryAdd(row.Id, row);
+            }
+            foreach (var row in page.Cards)
+            {
+                cards.TryAdd(row.Id, row);
+            }
+            foreach (var row in page.Jobs)
+            {
+                jobs.TryAdd(row.Id, row);
+            }
+            if (page.Last)
+            {
+                break;
+            }
+        }
+        return snapshot with { Sessions = [.. sessions.Values], Cards = [.. cards.Values], Jobs = [.. jobs.Values] };
     }
 }

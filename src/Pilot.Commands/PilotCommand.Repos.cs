@@ -102,7 +102,7 @@ public static partial class PilotCommand
                     // The stream stays open and says the page shown: the node counts this command as a viewer until it ends or the stream closes.
                     try
                     {
-                        await using var events = await client.OpenEventsAsync(since: null, stream: null, ct);
+                        await using var events = await client.OpenEventsAsync(since: null, stream: null, ct, scope: SnapshotScopes.InPlay, client: ClientKinds.Cli);
                         if (await events.ReadAsync(ct) is not SnapshotEvent snapshot)
                         {
                             await error.WriteLineAsync("pilot: the node's stream did not start with a snapshot");

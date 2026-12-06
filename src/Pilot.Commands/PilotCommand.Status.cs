@@ -292,8 +292,9 @@ public static partial class PilotCommand
                     await WriteAsync(parseResult.GetValue(outputFormat), () => ArchivedList(archivedRows, number, markdown: false), () => ArchivedList(archivedRows, number, markdown: true));
                     return 0;
                 }
-                var snapshot = await SnapshotAsync(client, ct);
                 var asked = parseResult.GetValue(statusCode);
+                // A plain status shows what is in play. A landed flight (a code, or --all) shows its ended sessions, cards and jobs too, which is history.
+                var snapshot = await SnapshotAsync(client, ct, history: asked is { Length: > 0 } || parseResult.GetValue(allFlights));
                 if (asked is { Length: > 0 } && !snapshot.Flights.Any(f => string.Equals(f.Code, asked, StringComparison.OrdinalIgnoreCase)))
                 {
                     var read = await client.SendAsync(new CommandRequest { Verb = Verbs.ArchivedFlight, Target = Verbs.FlightTarget(asked.ToUpperInvariant()), Who = who }, ct);
@@ -346,7 +347,8 @@ public static partial class PilotCommand
             var attachmentsOwner = new Argument<string?>("flight-or-session") { Description = "A flight's code or a session's name; none lists every one", Arity = ArgumentArity.ZeroOrOne };
             var attachments = Action(new Command("attachments", "The images the node keeps copies of, with where each is") { Arguments = { attachmentsOwner } }, async (p, client, ct) =>
             {
-                var snapshot = await SnapshotAsync(client, ct);
+                // The images of ended sessions and closed cards are listed too: history.
+                var snapshot = await SnapshotAsync(client, ct, history: true);
                 var owner = p.GetValue(attachmentsOwner);
                 string? dataFolder = null;
                 try
