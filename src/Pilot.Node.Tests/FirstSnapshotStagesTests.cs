@@ -92,6 +92,8 @@ public sealed class FirstSnapshotStagesTests(Xunit.ITestOutputHelper output)
         snapshot.Sessions!.Length.ShouldBe(Sessions);
         snapshot.Flights!.Length.ShouldBe(Flights);
         snapshot.Jobs!.Length.ShouldBe(0, "every job ended 30 days ago, past a client's history");
-        lines.ShouldHaveSingleItem().ShouldContain("client snapshot built in");
+        var line = lines.ShouldHaveSingleItem();
+        line.ShouldContain("client snapshot built in");
+        line.ShouldContain("client unknown, scope full");
     }
 }

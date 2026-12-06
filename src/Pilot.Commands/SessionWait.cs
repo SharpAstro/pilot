@@ -71,15 +71,20 @@ internal static class SessionWait
         string? stream = null;
         string? kind = null, detail = null;
         var done = false;
+        var askedHistory = false;
 
         try
         {
             while (!done)
             {
-                await using var events = await client.OpenEventsAsync(seq, stream, budget.Token);
+                await using var events = await client.OpenEventsAsync(seq, stream, budget.Token, scope: SnapshotScopes.InPlay, client: ClientKinds.Cli);
                 while (!done && await events.ReadAsync(budget.Token) is { } e)
                 {
-                    seq = e.Seq;
+                    // A history page carries the number of its copy, which can be below a delta already read: it never steps the resume number back.
+                    if (e is not SnapshotHistoryEvent)
+                    {
+                        seq = e.Seq;
+                    }
                     switch (e)
                     {
                         case SnapshotEvent snapshot:
@@ -95,6 +100,14 @@ internal static class SessionWait
                             if (watched is null)
                             {
                                 watched = SessionNames.Find(snapshot.Sessions, session);
+                                if (watched is null && !askedHistory && (await client.GetNodeAsync(budget.Token)).WireVersion >= 35)
+                                {
+                                    // An in-play snapshot holds the live sessions and those ended within the hour: a session ended longer ago is history,
+                                    // asked for once, and looked for again on its last page.
+                                    askedHistory = true;
+                                    await events.AskHistoryAsync(budget.Token);
+                                    continue;
+                                }
                                 if (watched is null)
                                 {
                                     await error.WriteLineAsync($"pilot: There is no session {session}: give its row id, or the name of one live session, as pilot sessions lists them");
@@ -104,6 +117,22 @@ internal static class SessionWait
                             else
                             {
                                 watched = rows.GetValueOrDefault(watched.Id) ?? Follower(rows, watched);
+                            }
+                            break;
+                        case SnapshotHistoryEvent page:
+                            foreach (var old in page.Sessions)
+                            {
+                                rows.TryAdd(old.Id, old);
+                            }
+                            if (watched is not null || !page.Last)
+                            {
+                                continue;
+                            }
+                            watched = SessionNames.Find([.. rows.Values], session);
+                            if (watched is null)
+                            {
+                                await error.WriteLineAsync($"pilot: There is no session {session}: give its row id, or the name of one live session, as pilot sessions lists them");
+                                return 1;
                             }
                             break;
                         case SessionAddedEvent or SessionChangedEvent:

@@ -20,6 +20,9 @@ internal sealed record SessionsScreen(IReadOnlyList<SessionLine> Lines, string S
     /// <summary>What In play left out, named (<c>5 ended hidden</c>); null while nothing is hidden.</summary>
     public string? Hidden { get; init; }
 
+    /// <summary>True while the node is sending the history an in-play snapshot left out, so the page says so in words (no spinner).</summary>
+    public bool HistoryComing { get; init; }
+
     /// <summary>The session a jump opened that In play would have left out, named; null while there is none.</summary>
     public string? Outside { get; init; }
 
@@ -36,7 +39,11 @@ internal sealed record SessionsScreen(IReadOnlyList<SessionLine> Lines, string S
     }
 
     /// <summary>The header's count, naming what is hidden: <c>6 sessions · 4 live · 5 ended hidden</c>.</summary>
-    public string Summary => Hidden is null ? Counts : $"{Counts} · {Hidden}";
+    public string Summary => (Hidden is null ? Counts : $"{Counts} · {Hidden}") + (HistoryComing ? " · ended sessions are coming" : "");
+
+    // While the history is coming the ended rows held are only those the in-play snapshot carried: the hidden count is a count so far, not the
+    // whole, and says so rather than read a small number that then jumps (PIL1723 R1.12).
+    private string SoFar => HistoryComing ? " so far" : "";
 
     /// <summary>
     /// The sessions in play: working, waiting and idle. The ended and failed go; an archived row is the archive toggle's to
@@ -49,7 +56,7 @@ internal sealed record SessionsScreen(IReadOnlyList<SessionLine> Lines, string S
         var kept = Lines.Where(l => Moves(l) || l.Key == keep).ToList();
         var hidden = Lines.Count - kept.Count;
         var outside = keep is null ? null : Lines.FirstOrDefault(l => l.Key == keep && !Moves(l));
-        return this with { Lines = kept, Hidden = hidden > 0 ? $"{hidden} ended hidden" : null, Outside = outside is null ? null : $"{outside.Name} is outside In play" };
+        return this with { Lines = kept, Hidden = hidden > 0 ? $"{hidden} ended hidden{SoFar}" : null, Outside = outside is null ? null : $"{outside.Name} is outside In play" };
     }
 }
 
@@ -448,6 +455,12 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         {
             screen = screen with { Lines = [.. screen.Lines.Where(l => !l.Row.Archived)] };
         }
+        if (_pendingFirst is { } jump && Play is { InPlay: true } && screen.Lines.FirstOrDefault(jump) is { } outside
+            && !screen.InPlay().Lines.Any(l => l.Key == outside.Key))
+        {
+            // A jump to an ended session: shown whatever In play says, named as outside it, as a jump has always been.
+            Pin(outside);
+        }
         if (_pinned is not null && SelectedId != _pinned)
         {
             _pinned = null;
@@ -463,9 +476,10 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         if (_pendingFirst is { } wanted)
         {
             // Asked for from another page: on the screen as filtered now, not as it was when the page was asked for.
-            _pendingFirst = null;
+            _pendingFirst = screen.HistoryComing ? wanted : null;
             if (screen.Lines.FirstOrDefault(wanted) is { } first)
             {
+                _pendingFirst = null;
                 SelectedId = first.Key;
                 // The rows come in order of state, waiting first: the first of them is at the head of the list, so the
                 // top of the list is where it, and the others waiting with it, are on screen.
@@ -518,6 +532,9 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     /// it holds as they reorder. Nothing happens if no row matches.
     /// </summary>
     public void SelectFirst(Func<SessionLine, bool> match) => _pendingFirst = match;
+
+    /// <summary>Whether the last page built held a row <paramref name="match"/> finds, before In play left any out: false says the feed may not have it yet (its history is not here).</summary>
+    public bool Holds(Func<SessionLine, bool> match) => _whole.Any(match);
 
     /// <summary>The cursor stepped onto a row (a key or a click): the session it follows is that row's.</summary>
     protected override void CursorMoved(int index)
@@ -770,7 +787,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private Layout.Node Header(SessionsScreen screen) =>
         TopBar.Build(new PageHeader("sessions")
         {
-            Counts = screen.Counts,
+            Counts = screen.Counts + (screen.HistoryComing ? " · ended sessions are coming" : ""),
             Hidden = screen.Hidden,
             HiddenAction = "sessions:play-all",
             Buttons = [.. HeaderButtons()],
@@ -838,7 +855,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     {
         if (screen.Lines.Count == 0)
         {
-            return Layout.Builder.Text(EmptyState.Line(screen.Read, screen.Source, screen.Hidden is null ? "No sessions" : "No session in play: Everything, above, shows the ended"), 16f, Dim, TextAlign.Center).Stretch();
+            return Layout.Builder.Text(EmptyState.Line(screen.Read, screen.Source, screen.HistoryComing ? "No session in play yet: the ended ones are coming from the node" : screen.Hidden is null ? "No sessions" : "No session in play: Everything, above, shows the ended"), 16f, Dim, TextAlign.Center).Stretch();
         }
 
         var columns = Table.Fit(Columns());

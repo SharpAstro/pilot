@@ -70,6 +70,16 @@ pilot-gui --snapshot <file.json> [--capture out.png]         # a snapshot file i
   node filter and selection it left; Escape and the **← Back** pill on a transcript or a flight's page are the same Back.
 - **Live:** the window follows the node's event stream, resumes with `since` after a drop, and says so in its header
   while no node answers, trying again every 2 s. The selection follows its session as the rows reorder.
+- **The event stream's scope, history and client kind (NodeWire 35):** `?scope=inplay` sends a first snapshot of only what is in play (live
+  sessions, flights, open and recently closed cards, queued, running and recently ended jobs); `?client=<kind>` (`gui`, `tui`, `cli`, `mcp`,
+  `buddy`, `peer`, `watchtower`) is named in node.log's snapshot line so snapshots per hour by kind can be counted. A client that shows ended rows
+  says `history` on the stream and gets paged `snapshotHistory` events (the rest within the node's 7-day client history); an older node ignores
+  the scope and sends the whole. Every reader takes in-play: the CLI (`PilotCommand.SnapshotAsync`, `history: true` only for `cards --all`,
+  `jobs`, `attachments` and `status --all`; `job <id>` and `status <code>` ask it only when the row is not in play, a flight in the air never;
+  `pilot run` reads one stream for its whole run, where it once connected up to 22 times), the MCP resources (history for `cards` and `sessions`), `session wait`
+  (history once, for a session not in play), the buddy and the fleet peers. A landed flight's sessions are history: its page asks for them, and the window asks every node's feed (the fleet's
+  too) when a view lists history or a jump names a row it lacks. The node writes a history page set only if nothing was published since its copy
+  of the rows, else copies again, so a row a delta removed never comes back.
 - **Say:** type in the bar at the foot (Ctrl+S takes the keyboard there from anywhere) and Enter says it to the selected session (the node's `say`: an idle background
   session is resumed with it, a busy or interactive one gets it as a message). `--say` finds a session by row id,
   session id or its start, or name. With text in the bar, a **Say to all shown (N)** pill in the header says it to every shown row

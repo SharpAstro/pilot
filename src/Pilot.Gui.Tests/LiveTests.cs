@@ -34,33 +34,110 @@ internal static class Live
     public static SessionAddedEvent Added(long seq, SessionRow row) => new() { Seq = seq, At = At, Session = row };
 }
 
-/// <summary>A node's event stream the test writes into, and every open the feed asked for.</summary>
+/// <summary>
+/// A count that a test awaits instead of polling it: <see cref="AtLeast"/> completes when <see cref="Raise"/> has been called that many times,
+/// and fails after a deadline so a wait never outlives its test.
+/// </summary>
+internal sealed class Signal
+{
+    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
+
+    private readonly Lock _lock = new();
+    private readonly List<(int Count, TaskCompletionSource Done)> _waiters = [];
+    private int _count;
+
+    public int Count
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _count;
+            }
+        }
+    }
+
+    public void Raise()
+    {
+        List<TaskCompletionSource> due;
+        lock (_lock)
+        {
+            _count++;
+            due = [.. _waiters.Where(w => w.Count <= _count).Select(w => w.Done)];
+            _waiters.RemoveAll(w => w.Count <= _count);
+        }
+        foreach (var done in due)
+        {
+            done.TrySetResult();
+        }
+    }
+
+    public Task AtLeast(int count)
+    {
+        lock (_lock)
+        {
+            if (_count >= count)
+            {
+                return Task.CompletedTask;
+            }
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _waiters.Add((count, done));
+            return done.Task.WaitAsync(Deadline, TestContext.Current.CancellationToken);
+        }
+    }
+}
+
+/// <summary>
+/// A node's event stream the test writes into, and every open the feed asked for. Each open, history ask and page said raises a
+/// <see cref="Signal"/>, and <see cref="SendApplied"/> completes once the feed has applied the event (it is back for the next one), so a
+/// test awaits what it waits for and never polls the wall clock.
+/// </summary>
 internal sealed class FakeNode
 {
     private readonly Lock _lock = new();
-    private Channel<NodeEvent?>? _current;
+    private Channel<(NodeEvent? Event, TaskCompletionSource? Applied)>? _current;
+    private readonly Signal _opened = new();
+    private readonly Signal _asked = new();
+    private readonly Signal _said = new();
 
     public List<(long? Since, string? Stream)> Opens { get; } = [];
 
     /// <summary>What the feed said over each stream, as (which open it came over, the page, whether it shows the cards).</summary>
     public System.Collections.Concurrent.ConcurrentQueue<(int Open, string? Page, bool? ShowsCards)> Said { get; } = new();
 
+    /// <summary>The history asks the feed made, as the open each came over.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<int> HistoryAsks { get; } = new();
+
     /// <summary>When set, an open fails with this, as when no node listens.</summary>
     public Exception? Refuse { get; set; }
 
+    /// <summary>Completes once the feed has opened <paramref name="count"/> streams.</summary>
+    public Task Opened(int count) => _opened.AtLeast(count);
+
+    /// <summary>Completes once the feed has asked the history <paramref name="count"/> times.</summary>
+    public Task Asked(int count) => _asked.AtLeast(count);
+
+    /// <summary>Completes once the feed has said its page <paramref name="count"/> times; the opening task says it last, after its own history ask.</summary>
+    public Task SaidPage(int count) => _said.AtLeast(count);
+
     public Task<INodeEvents> Open(long? since, string? stream, CancellationToken cancellationToken)
     {
+        Task<INodeEvents> opened;
         lock (_lock)
         {
             Opens.Add((since, stream));
             if (Refuse is { } refuse)
             {
-                return Task.FromException<INodeEvents>(refuse);
+                opened = Task.FromException<INodeEvents>(refuse);
             }
-
-            _current = Channel.CreateUnbounded<NodeEvent?>();
-            return Task.FromResult<INodeEvents>(new Events(_current.Reader, Said, Opens.Count));
+            else
+            {
+                _current = Channel.CreateUnbounded<(NodeEvent?, TaskCompletionSource?)>();
+                opened = Task.FromResult<INodeEvents>(new Events(_current.Reader, Opens.Count, this));
+            }
         }
+        _opened.Raise();
+        return opened;
     }
 
     public int OpenCount
@@ -78,8 +155,19 @@ internal sealed class FakeNode
     {
         lock (_lock)
         {
-            _current!.Writer.TryWrite(nodeEvent);
+            _current!.Writer.TryWrite((nodeEvent, null));
         }
+    }
+
+    /// <summary>Sends <paramref name="nodeEvent"/> and completes once the feed has applied it and is reading again.</summary>
+    public Task SendApplied(NodeEvent nodeEvent)
+    {
+        var applied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_lock)
+        {
+            _current!.Writer.TryWrite((nodeEvent, applied));
+        }
+        return applied.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
     }
 
     /// <summary>Closes the open stream, as a node does that goes away or drops a slow client.</summary>
@@ -87,21 +175,43 @@ internal sealed class FakeNode
     {
         lock (_lock)
         {
-            _current!.Writer.TryWrite(null);
+            _current!.Writer.TryWrite((null, null));
         }
     }
 
-    private sealed class Events(ChannelReader<NodeEvent?> reader, System.Collections.Concurrent.ConcurrentQueue<(int, string?, bool?)> said, int open) : INodeEvents
+    private sealed class Events(ChannelReader<(NodeEvent? Event, TaskCompletionSource? Applied)> reader, int open, FakeNode node) : INodeEvents
     {
-        public async ValueTask<NodeEvent?> ReadAsync(CancellationToken cancellationToken) => await reader.ReadAsync(cancellationToken);
+        private TaskCompletionSource? _last;
+
+        public async ValueTask<NodeEvent?> ReadAsync(CancellationToken cancellationToken)
+        {
+            // Back for the next event: the one before it has been applied.
+            _last?.TrySetResult();
+            var (next, applied) = await reader.ReadAsync(cancellationToken);
+            _last = applied;
+            return next;
+        }
 
         public ValueTask SayPageAsync(string? page, CancellationToken cancellationToken, bool? showsCards = null)
         {
-            said.Enqueue((open, page, showsCards));
+            node.Said.Enqueue((open, page, showsCards));
+            node._said.Raise();
             return ValueTask.CompletedTask;
         }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask AskHistoryAsync(CancellationToken cancellationToken)
+        {
+            node.HistoryAsks.Enqueue(open);
+            node._asked.Raise();
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            // A stream closed while an event waited: the event was the last the feed read on it.
+            _last?.TrySetResult();
+            return ValueTask.CompletedTask;
+        }
     }
 }
 

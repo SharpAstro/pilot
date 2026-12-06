@@ -155,8 +155,9 @@ public static partial class PilotCommand
             var all = new Option<bool>("--all") { Description = "Closed cards and Handled lines too" };
             var cards = Action(new Command("cards", "Open cards, rings first") { Options = { all } }, async (p, client, ct) =>
             {
-                var snapshot = await SnapshotAsync(client, ct);
                 var everything = p.GetValue(all);
+                // The closed cards and Handled lines of --all are history: only then does the node send them.
+                var snapshot = await SnapshotAsync(client, ct, history: everything);
                 await WriteAsync(p.GetValue(outputFormat), () => Cards(snapshot, all: everything), links => CardsMarkdown.Build(snapshot, everything, links, OtherNode(p)));
                 return 0;
             });

@@ -289,15 +289,35 @@ public sealed class NodeClient : IDisposable
     /// Opens the event stream. With no <paramref name="since"/> the first event is a snapshot; with one, the deltas
     /// after it if the node still holds them (and <paramref name="stream"/> is still its stream), else a snapshot.
     /// </summary>
+    /// <param name="scope">
+    /// <see cref="SnapshotScopes.InPlay"/> for a first snapshot of only what is in play (a node at NodeWire 35 or newer; an older one ignores it and
+    /// sends the whole), whose rest comes by <see cref="NodeEventStream.AskHistoryAsync"/>; null for the whole, as before.
+    /// </param>
+    /// <param name="client">The client's kind (<see cref="ClientKinds"/>), which the node names in its log; null is unknown.</param>
     /// <param name="keepAlive">
     /// When set, a ping this often and the stream ended when no pong comes within it again (.NET's <c>KeepAliveTimeout</c>): a reader that
     /// keeps the stream open (a fleet peer's load, #1445) learns of a peer that stopped answering, where a quiet stream would read as live.
     /// </param>
-    public async Task<NodeEventStream> OpenEventsAsync(long? since, string? stream, CancellationToken cancellationToken, TimeSpan? keepAlive = null)
+    public async Task<NodeEventStream> OpenEventsAsync(long? since, string? stream, CancellationToken cancellationToken, TimeSpan? keepAlive = null, string? scope = null, string? client = null)
     {
-        var query = since is { } n
-            ? "?since=" + n.ToString(CultureInfo.InvariantCulture) + (stream is { Length: > 0 } ? "&stream=" + Uri.EscapeDataString(stream) : "")
-            : "";
+        var parts = new List<string>();
+        if (since is { } n)
+        {
+            parts.Add("since=" + n.ToString(CultureInfo.InvariantCulture));
+            if (stream is { Length: > 0 })
+            {
+                parts.Add("stream=" + Uri.EscapeDataString(stream));
+            }
+        }
+        if (scope is { Length: > 0 })
+        {
+            parts.Add("scope=" + Uri.EscapeDataString(scope));
+        }
+        if (client is { Length: > 0 })
+        {
+            parts.Add("client=" + Uri.EscapeDataString(client));
+        }
+        var query = parts.Count == 0 ? "" : "?" + string.Join('&', parts);
         var socket = new ClientWebSocket();
         if (_token is not null)
         {
@@ -407,6 +427,13 @@ public sealed class NodeEventStream : IAsyncDisposable
             Next = next;
             return next;
         }
+    }
+
+    /// <summary>Asks the node for the history an in-play snapshot left out (a node at NodeWire 35 or newer): paged <see cref="SnapshotHistoryEvent"/>s follow on this stream.</summary>
+    public async ValueTask AskHistoryAsync(CancellationToken cancellationToken)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new ClientPage { History = true }, PilotJsonContext.Default.ClientPage);
+        await _socket.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Tells the node which page this client shows (<see cref="ClientPages"/>), or none with null; it holds until the stream closes or this says another.</summary>

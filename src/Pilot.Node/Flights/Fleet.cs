@@ -162,7 +162,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             var client = NodeClient.Remote(endpoint, grant.Token, grant.Name);
             try
             {
-                return new ClientPeerEvents(client, await client.OpenEventsAsync(since, stream, ct, PeerLoadStream.KeepAlive).ConfigureAwait(false));
+                return new ClientPeerEvents(client, await client.OpenEventsAsync(since, stream, ct, PeerLoadStream.KeepAlive, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false));
             }
             catch
             {
@@ -252,7 +252,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
         public async IAsyncEnumerable<PullRequestsRow> PullRequestsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
         {
             using var client = NodeClient.Remote(Endpoint, grant.Token, grant.Name);
-            await using var events = await client.OpenEventsAsync(since: null, stream: null, cancellationToken).ConfigureAwait(false);
+            await using var events = await client.OpenEventsAsync(since: null, stream: null, cancellationToken, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false);
             KeepHint();
             while (await events.ReadAsync(cancellationToken).ConfigureAwait(false) is { } next)
             {
