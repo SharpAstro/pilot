@@ -98,14 +98,14 @@ internal sealed partial class PullRequestsView<TSurface>
         }
         IReadOnlySet<string> chosen = Filter is { } active ? new HashSet<string>(StringComparer.Ordinal) { FilterAction(active) } : new HashSet<string>();
         items.Add(NodeFilter.Bar(options, chosen, (key, _) => { var picked = byKey[key]; Filter = Filter == picked ? null : picked; }, _filterCursor, FilterBarListId, Night?.Palette)
-            .WAuto().HFixed(AboutCard.HeaderButton));
+            .WAuto().HAuto());
         items.Add(Layout.Builder.TextInput(Search, TextSize, Palette.Input).WStar(1f, SearchFloor, SearchWidth).HFixed(AboutCard.HeaderButton));
         // What the node refused of the last button pressed on a row, in its words, where the count of the list is: a place that is
         // always there, so a refusal moves nothing. Drawn from the slot's left edge, never far-aligned: a run wider than its slot would grow
-        // leftwards over the pills. Cut to the room it has with an ellipsis, whole on hover.
+        // leftwards over the bar. Cut to the room it has with an ellipsis, whole on hover.
         // The search box gives way before the refusal does: a star between a floor and its usual width, beside a slot with a floor of its own.
         // The engine clamps a star slot to zero when the fixed parts take the row, and a text in a zero slot is not cut at all, so the
-        // refusal always has RefusalFloor to be cut to (with an ellipsis), whatever the width, and the pills never move for it.
+        // refusal always has RefusalFloor to be cut to (with an ellipsis), whatever the width, and the bar never moves for it.
         if (Refusal() is { } refused)
         {
             // An empty count slot stays, so the row has the same parts and gaps with a refusal as without: the search box, which gives way
@@ -118,7 +118,9 @@ internal sealed partial class PullRequestsView<TSurface>
             items.Add(Layout.Builder.Spacer().WStar(1f, RefusalFloor));
             items.Add(Layout.Builder.Text(shown == total ? "" : $"showing {shown} of {total}", 12f, BodyText, TextAlign.Far).WAuto());
         }
-        return Layout.Builder.HStack([.. items]).WithGap(8f).RowH(ToolbarHeight);
+        // Not a fixed-height row: the bar wraps onto rows on a narrow page, and a fixed row would clip the second. The vertical padding makes a
+        // one-line bar the same ToolbarHeight as before (28 + 2 * 4 = 36), so nothing moves when it does not wrap.
+        return Layout.Builder.HStack([.. items]).WithGap(8f).Pad(0f, (ToolbarHeight - AboutCard.HeaderButton) / 2f).HAuto();
     }
 
     private readonly ListCursor _filterCursor = new();

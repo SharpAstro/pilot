@@ -118,9 +118,6 @@ internal sealed class SpendView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     private static RGBAColor32 Dim => Palette.Current.Dim;
     private static RGBAColor32 Held => Palette.Current.Held;
     private static RGBAColor32 RowAltBg => Palette.Current.RowAltBg;
-    private static RGBAColor32 Button => Palette.Current.Button;
-    private static RGBAColor32 ButtonHover => Palette.Current.ButtonHover;
-    private static RGBAColor32 Active => Palette.Current.RowFocusBg;
 
     private readonly ListScrollController _scroll = new() { Mode = ScrollBarMode.Interactive };
 

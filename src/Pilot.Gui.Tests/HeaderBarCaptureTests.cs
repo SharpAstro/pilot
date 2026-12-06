@@ -17,9 +17,11 @@ public sealed class HeaderBarCaptureTests
 
     private static string? CaptureFolder()
     {
-        // A pilot run job cannot set the variable, so its artifact folder takes the captures when it is not set (as PILOT_FRAME_TIMES does).
+        // A pilot run job has an artifact folder, but every Gui test run through it would then write all these PNGs: the folder takes them
+        // only when PILOT_TEST_CAPTURE asks for captures (as the other capture tests are), so a plain run writes nothing.
         var folder = Environment.GetEnvironmentVariable("PILOT_HEADERBAR_CAPTURES");
-        if (string.IsNullOrEmpty(folder) && Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts)
+        if (string.IsNullOrEmpty(folder) && Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is { Length: > 0 }
+            && Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts)
         {
             folder = Path.Combine(artifacts, "captures");
         }
