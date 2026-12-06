@@ -111,7 +111,7 @@ public sealed class HeaderBarTests
         Contrast.Ratio(style.TintInk, style.TintFill).ShouldBeGreaterThanOrEqualTo(4.5);
 
         // And what is drawn: the chosen segment really paints that fill with a pixel of that ink in it, the unchosen one its tint and ink.
-        var renderer = new RgbaImageRenderer(900u, 80u);
+        using var renderer = new RgbaImageRenderer(900u, 80u);
         var widget = new BarWidget(renderer) { FontPath = SessionsCapture.FontPath };
         var bar = Nodes(Se1, De1).Pills(night ? Palette.Night : null).Single();
         widget.Tree = bar.Pad(8f, 8f);
@@ -177,7 +177,7 @@ public sealed class HeaderBarTests
         // A segment with a hit of its own is not a list item: the bar declares no list, so Up/Down/Left/Right stay the page's
         // (a second declared list on the frame leaves no active one, and the page's rows would stop taking keys).
         var nodes = Nodes(Se1, De1, Le1);
-        var renderer = new RgbaImageRenderer(900u, 80u);
+        using var renderer = new RgbaImageRenderer(900u, 80u);
         var widget = new BarWidget(renderer) { FontPath = SessionsCapture.FontPath };
         var router = new InputRouter(widget.Ui, new BackgroundTaskTracker(), static () => { }) { Widgets = () => [widget] };
         widget.Tree = nodes.Pills().Single().Pad(8f, 8f);

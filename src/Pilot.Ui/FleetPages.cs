@@ -93,10 +93,15 @@ internal sealed class NodeFilter
     /// <summary>The value of the All nodes segment: no node's key (a key is where a node is reached).</summary>
     internal const string AllValue = "\u0001all";
 
-    /// <summary>The bar's list id, for Left/Right and Enter/Space.</summary>
+    /// <summary>
+    /// The list id and cursor the library's Segmented takes. While every segment carries its own hit (<c>nodes:*</c>) the library
+    /// keeps that hit, so no segment is a list item and the bar takes no Left/Right or Enter/Space: arrows stay the page's
+    /// (<c>HeaderBarTests.TheBarsSegmentsStayOffTheArrowWalkSoAPagesListKeepsItsKeys</c>). The id names the bar should it ever take keys.
+    /// </summary>
     internal const string BarListId = "header:nodes";
 
-    // One cursor per window (the filter is per window), so the bar's keys never move a page's own row cursor.
+    // One cursor per window (the filter is per window), so the bar can never move a page's own row cursor; unused while every
+    // segment has its own hit (see BarListId).
     private readonly ListCursor _cursor = new();
 
     /// <summary>
@@ -129,8 +134,6 @@ internal sealed class NodeFilter
             }
         }, UiThemes.For(night ?? Palette.Current), _cursor, BarListId, SegmentedLook.Accent, fontSize: 12f);
     }
-
-    private static RGBAColor32 DimText => Palette.Current.Dim;
 
     /// <summary>The choices whose node was heard but cannot be reached now, by key, with when it went quiet (none when that is not known); set by each merge.</summary>
     public IReadOnlyDictionary<string, DateTimeOffset?> Down { get; set; } = new Dictionary<string, DateTimeOffset?>();
@@ -241,9 +244,10 @@ internal sealed class PlayFilter
         }
     }
 
-    /// <summary>The bar's list id, for Left/Right and Enter/Space.</summary>
+    /// <summary>The list id the library's Segmented takes; unused while each segment carries its own hit (<c>play:*</c>), as <see cref="NodeFilter.BarListId"/> says.</summary>
     internal const string BarListId = "header:play";
 
+    // The cursor the library's Segmented takes; unused while each segment has its own hit.
     private readonly ListCursor _cursor = new();
 
     /// <summary>The header's In play | Everything bar (PIL1713): one joined accent bar beside the node bar, the shown one chosen.</summary>

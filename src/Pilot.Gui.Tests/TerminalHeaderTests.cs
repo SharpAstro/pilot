@@ -164,8 +164,8 @@ public sealed class TerminalHeaderTests
         var max = 0;
         for (var i = from + 1; i < arranged.Length && arranged[i].Depth > header.Depth; i++)
         {
-            // A header bar's segment (PIL1713) carries the library's list-item hit, not a ButtonHit, and is a button of its row too.
-            if ((arranged[i].Node.Hit is HitResult.ButtonHit && arranged[i].Bounds.Width > 0 && arranged[i].Bounds.Height > 0) || HeaderBar.ActionOf(arranged[i].Node.Hit) is not null)
+            // A header bar's segment (PIL1713) keeps its own ButtonHit, so it counts as a button of its row like the rest.
+            if (arranged[i].Node.Hit is HitResult.ButtonHit && arranged[i].Bounds.Width > 0 && arranged[i].Bounds.Height > 0)
             {
                 set.Add(arranged[i].Bounds.Y);
                 max = Math.Max(max, arranged[i].Bounds.X + arranged[i].Bounds.Width);
@@ -264,7 +264,7 @@ public sealed class TerminalHeaderTests
             var rowsOf = new Dictionary<string, int>();
             foreach (var action in expected)
             {
-                var found = arranged.Where(a => HeaderBar.Is(a.Node, action, keys)).ToList();
+                var found = arranged.Where(a => HeaderBar.Is(a.Node, action)).ToList();
                 if (found.Count != 1)
                 {
                     bad.Add($"{name} {columns}x{rows}: {action} found {found.Count} times");

@@ -122,7 +122,7 @@ public sealed class TopBarTests
             // The node pills stand left of the page's own things, after its name.
             if (settingsPage)
             {
-                arranged.Any(a => a.Node.Hit is HitResult.ListItemHit { ListId: "header:nodes" }).ShouldBeFalse(page);
+                arranged.Any(a => HeaderBar.IsNodeSegment(a.Node)).ShouldBeFalse(page);
                 continue;
             }
             Button(arranged, chatPage ? "chat:node:a" : "nodes:all").X.ShouldBeGreaterThan(name.X + name.Width, page);
@@ -201,8 +201,17 @@ public sealed class TopBarTests
                 item.Bounds.Height.ShouldBeLessThanOrEqualTo(TopBar.RowHeight, page);
             }
 
-            // Whatever the page puts in the bar's row is on its one row: the pills' middle is the ?'s middle.
-            foreach (var pill in arranged.Where(a => a.Node.Hit is HitResult.ListItemHit { ListId: "header:nodes" or "header:play" }))
+            // Whatever the page puts in the bar's row is on its one row: the segments' middle is the ?'s middle. The pages with bars
+            // carry All nodes, a and b (3 segments), and Sessions, Flights and Background tasks also In play and Everything (2 more),
+            // so the loop cannot go empty again unnoticed (it once matched a hit no segment carries).
+            var segments = arranged.Where(a => HeaderBar.IsSegment(a.Node)).ToList();
+            segments.Count.ShouldBe(page switch
+            {
+                "settings" or "chat" => 0,
+                "sessions" or "flights" or "background tasks" => 5,
+                _ => 3,
+            }, page);
+            foreach (var pill in segments)
             {
                 (pill.Bounds.Y + pill.Bounds.Height / 2f).ShouldBe(help.Y + help.Height / 2f, 0.6f, page);
             }
@@ -265,7 +274,7 @@ public sealed class TopBarTests
         {
             var arranged = Layout.Engine.Arrange(chrome.Home.Tree(screen), new Rect<int>(0, 0, 260, 60), CellMeasureContext.PixelAuthored);
             var pill = arranged.First(a => HeaderBar.Is(a.Node, action));
-            pill.Node.OnClick?.Invoke(InputModifier.None);
+            CellLayout.HitTest(arranged, pill.Bounds.X + 1, pill.Bounds.Y);
         }
 
         Dump().ShouldContain("SE1 · TIA1");

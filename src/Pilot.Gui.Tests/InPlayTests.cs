@@ -66,7 +66,7 @@ public sealed partial class InPlayTests
     {
         var arranged = Arrange(tree);
         var target = arranged.First(a => HeaderBar.Is(a.Node, action));
-        target.Node.OnClick?.Invoke(InputModifier.None);
+        CellLayout.HitTest(arranged, target.Bounds.X + 1, target.Bounds.Y);
     }
 
     private static RgbaImageRenderer NewRenderer() => new(1280, 800);
