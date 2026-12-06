@@ -45,6 +45,9 @@ internal sealed class FakeNode
     /// <summary>What the feed said over each stream, as (which open it came over, the page, whether it shows the cards).</summary>
     public System.Collections.Concurrent.ConcurrentQueue<(int Open, string? Page, bool? ShowsCards)> Said { get; } = new();
 
+    /// <summary>The history asks the feed made, as the open each came over.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<int> HistoryAsks { get; } = new();
+
     /// <summary>When set, an open fails with this, as when no node listens.</summary>
     public Exception? Refuse { get; set; }
 
@@ -59,7 +62,7 @@ internal sealed class FakeNode
             }
 
             _current = Channel.CreateUnbounded<NodeEvent?>();
-            return Task.FromResult<INodeEvents>(new Events(_current.Reader, Said, Opens.Count));
+            return Task.FromResult<INodeEvents>(new Events(_current.Reader, Said, Opens.Count, HistoryAsks));
         }
     }
 
@@ -91,13 +94,19 @@ internal sealed class FakeNode
         }
     }
 
-    private sealed class Events(ChannelReader<NodeEvent?> reader, System.Collections.Concurrent.ConcurrentQueue<(int, string?, bool?)> said, int open) : INodeEvents
+    private sealed class Events(ChannelReader<NodeEvent?> reader, System.Collections.Concurrent.ConcurrentQueue<(int, string?, bool?)> said, int open, System.Collections.Concurrent.ConcurrentQueue<int> historyAsks) : INodeEvents
     {
         public async ValueTask<NodeEvent?> ReadAsync(CancellationToken cancellationToken) => await reader.ReadAsync(cancellationToken);
 
         public ValueTask SayPageAsync(string? page, CancellationToken cancellationToken, bool? showsCards = null)
         {
             said.Enqueue((open, page, showsCards));
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask AskHistoryAsync(CancellationToken cancellationToken)
+        {
+            historyAsks.Enqueue(open);
             return ValueTask.CompletedTask;
         }
 
