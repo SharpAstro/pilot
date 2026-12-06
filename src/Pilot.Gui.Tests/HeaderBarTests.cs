@@ -178,9 +178,9 @@ public sealed class HeaderBarTests
     {
         // A segment with a hit of its own is not a list item, so no row belongs to the bar's list. A declared list on the bar would
         // still count: with two lists on the frame and nothing focused or pressed, DeclaredList.Active picks none, and the page's
-        // rows stop taking Up/Down. DIR.Lib 11.128's Segmented declares that list, so the case with the bars is red until
-        // DIR.Lib#389 declares none when every segment has its own hit; the case without them shows the page's list alone takes
-        // the keys, so the rig is sound.
+        // rows stop taking Up/Down. DIR.Lib 11.128's Segmented declared that list, and the case with the bars was red; 11.129
+        // (DIR.Lib#389) declares none when every segment has its own hit. The case without the bars shows the page's list alone
+        // takes the keys, so the rig is sound.
         var nodes = Nodes(Se1, De1, Le1);
         var play = new PlayFilter();
         const string listId = "page";
@@ -228,6 +228,45 @@ public sealed class HeaderBarTests
         var stamp = WentQuiet.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
         arranged.Any(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value == $"DE1 · last heard {stamp}").ShouldBeTrue();
         arranged.Any(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value == "SE1 (this)").ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(500f)]
+    [InlineData(900f)]
+    public void ANodeBarWiderThanThePageWrapsOntoRowsOfJoinedSegmentsInsideIt(float width)
+    {
+        // Twelve nodes are wider than a 500 or 900 unit page: before the bar wrapped (DIR.Lib#389), LE4 to LE11 ran past the page
+        // (PageTextOverlapTests' many-nodes sweep). Wrapped, every segment keeps its word and its own hit, stands inside the page,
+        // and the segments on one row stay joined.
+        var marks = new[] { Se1, De1, Le1 }.Concat(Enumerable.Range(2, 10).Select(i => new NodeMark($"le{i}", $"le{i}", $"LE{i}", false))).ToArray();
+        var nodes = Nodes(marks);
+        using var renderer = new RgbaImageRenderer((uint)width, 400u);
+        var arranged = Layout.Engine.Arrange(TopBar.Build(new PageHeader("flights"), Parts(nodes, new PlayFilter())),
+            new Rect<float>(0, 0, width, 400), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+
+        var segments = arranged.Where(a => HeaderBar.IsNodeSegment(a.Node)).Select(a => (Action: ((HitResult.ButtonHit)a.Node.Hit!).Action, a.Bounds)).ToList();
+        segments.Select(s => s.Action).ShouldBe(["nodes:all", .. marks.Select(m => $"nodes:{m.Key}")], "every segment once, with its own hit");
+        foreach (var (action, bounds) in segments)
+        {
+            bounds.X.ShouldBeGreaterThanOrEqualTo(-0.5f, action);
+            (bounds.X + bounds.Width).ShouldBeLessThanOrEqualTo(width + 0.5f, $"{action} stands inside the {width} unit page");
+        }
+        var rows = segments.GroupBy(s => MathF.Round(s.Bounds.Y)).ToList();
+        rows.Count.ShouldBeGreaterThan(1, "the bar wraps onto rows");
+        foreach (var row in rows)
+        {
+            var line = row.OrderBy(s => s.Bounds.X).ToList();
+            for (var i = 1; i < line.Count; i++)
+            {
+                (line[i].Bounds.X - (line[i - 1].Bounds.X + line[i - 1].Bounds.Width)).ShouldBeLessThanOrEqualTo(6f, "joined on its row, not separate pills");
+            }
+        }
+        foreach (var label in new[] { "All nodes", "SE1 (this)", "DE1", "LE11" })
+        {
+            var word = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value == label).Bounds;
+            segments.Any(s => word.X >= s.Bounds.X - 0.5f && word.X + word.Width <= s.Bounds.X + s.Bounds.Width + 0.5f
+                && word.Y >= s.Bounds.Y - 0.5f && word.Y + word.Height <= s.Bounds.Y + s.Bounds.Height + 0.5f).ShouldBeTrue($"'{label}' is drawn inside its segment");
+        }
     }
 
     [Fact]

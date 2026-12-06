@@ -314,9 +314,9 @@ public sealed class TerminalHeaderTests
 
     /// <summary>
     /// The page's list keeps Up and Down with both header bars on the terminal frame (PIL1713), through the same router and frame as
-    /// <see cref="TerminalListKeysTests"/>. Every segment carries its own ButtonHit, so the bars own no row; but DIR.Lib 11.128's
-    /// Segmented still declares a list on each bar, and with more than one list on the frame and none focused or pressed,
-    /// DeclaredList.Active picks none, so Down stops moving the page's row (CI run 47613482915). Red until DIR.Lib#389 declares no
+    /// <see cref="TerminalListKeysTests"/>. Every segment carries its own ButtonHit, so the bars own no row. DIR.Lib 11.128's
+    /// Segmented still declared a list on each bar, and with more than one list on the frame and none focused or pressed,
+    /// DeclaredList.Active picked none, so Down stopped moving the page's row (CI run 47613482915); 11.129 (DIR.Lib#389) declares no
     /// list when every segment has its own hit.
     /// </summary>
     [Theory]

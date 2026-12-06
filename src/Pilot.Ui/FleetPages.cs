@@ -95,10 +95,10 @@ internal sealed class NodeFilter
 
     /// <summary>
     /// The list id and cursor the library's Segmented takes. Every segment carries its own hit (<c>nodes:*</c>), which the library
-    /// keeps over its list-item one, so no painted row is an item of this list. In 11.128 the library still declares the list on the
-    /// bar, and on a terminal frame that list wins the arrow keys from the page's own list, so Up/Down stop moving the page's row
-    /// (TerminalListKeysTests). DIR.Lib#389 declares no list when every segment has its own hit; until it ships the page's arrows
-    /// are the bar's (<c>HeaderBarTests.TheBarsSegmentsStayOffTheArrowWalkSoAPagesListKeepsItsKeys</c>,
+    /// keeps over its list-item one, so no painted row is an item of this list. Since 11.129 (DIR.Lib#389) the library declares no
+    /// list for a bar whose every segment has its own hit, so the bar never wins the arrow keys from the page's own list (11.128
+    /// declared it, and on a terminal frame Up/Down stopped moving the page's row:
+    /// <c>HeaderBarTests.TheBarsSegmentsStayOffTheArrowWalkSoAPagesListKeepsItsKeys</c>,
     /// <c>TerminalHeaderTests.ThePagesListKeepsUpAndDownWithTheBarsOnTheFrame</c>).
     /// </summary>
     internal const string BarListId = "header:nodes";
@@ -110,6 +110,8 @@ internal sealed class NodeFilter
     /// <summary>
     /// The header's node bar (PIL1713): one joined accent bar, All nodes first, then each node, the shown ones chosen; nothing while
     /// there is one node. A down node keeps its "last heard" wording (the library has no per-segment ink to dim it, see the DIR.Lib follow-up).
+    /// It wraps (DIR.Lib#389): a fleet whose bar is wider than the page breaks onto rows, each a joined bar inside the page, every word kept,
+    /// where the unwrapped bar ran past a narrow page (PageTextOverlapTests' many-nodes sweep).
     /// </summary>
     public IEnumerable<Layout.Node> Pills(Palette? night = null)
     {
@@ -135,7 +137,7 @@ internal sealed class NodeFilter
             {
                 Pick(value, modifiers);
             }
-        }, UiThemes.For(night ?? Palette.Current), _cursor, BarListId, SegmentedLook.Accent, fontSize: 12f);
+        }, UiThemes.For(night ?? Palette.Current), _cursor, BarListId, SegmentedLook.Accent, wrap: true, fontSize: 12f);
     }
 
     /// <summary>The choices whose node was heard but cannot be reached now, by key, with when it went quiet (none when that is not known); set by each merge.</summary>
@@ -247,13 +249,13 @@ internal sealed class PlayFilter
         }
     }
 
-    /// <summary>The list id the library's Segmented takes. Each segment carries its own hit (<c>play:*</c>), so no row is its item, but until DIR.Lib#389 the library still declares the list and it takes a terminal page's arrows, as <see cref="NodeFilter.BarListId"/> says.</summary>
+    /// <summary>The list id the library's Segmented takes. Each segment carries its own hit (<c>play:*</c>), so no row is its item, and since DIR.Lib#389 the library declares no list for the bar, so it leaves a page's arrows alone, as <see cref="NodeFilter.BarListId"/> says.</summary>
     internal const string BarListId = "header:play";
 
     // The cursor the library's Segmented takes; no row is its item, since each segment has its own hit.
     private readonly ListCursor _cursor = new();
 
-    /// <summary>The header's In play | Everything bar (PIL1713): one joined accent bar beside the node bar, the shown one chosen.</summary>
+    /// <summary>The header's In play | Everything bar (PIL1713): one joined accent bar beside the node bar, the shown one chosen. It wraps as the node bar does, so on a page too narrow for both words the second goes to a row of its own, never past the page.</summary>
     public IEnumerable<Layout.Node> Pills(Palette? night = null)
     {
         Layout.ButtonGroupOption<bool>[] options =
@@ -261,7 +263,7 @@ internal sealed class PlayFilter
             new(true, "In play") { Hit = new HitResult.ButtonHit("play:in-play") },
             new(false, "Everything") { Hit = new HitResult.ButtonHit("play:everything") },
         ];
-        yield return Layout.Builder.Segmented<bool>(options, InPlay, inPlay => Set(inPlay), UiThemes.For(night ?? Palette.Current), _cursor, BarListId, SegmentedLook.Accent, fontSize: 12f);
+        yield return Layout.Builder.Segmented<bool>(options, InPlay, inPlay => Set(inPlay), UiThemes.For(night ?? Palette.Current), _cursor, BarListId, SegmentedLook.Accent, wrap: true, fontSize: 12f);
     }
 
     /// <summary>The pills in a line, for a dump or a test: <c>[In play] Everything</c>, the shown one bracketed.</summary>
