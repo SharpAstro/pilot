@@ -80,19 +80,22 @@ public sealed class HeaderBarCaptureTests
         foreach (var (width, label) in new[] { (480, "narrow"), (1600, "wide") })
         foreach (var (nodes, down, longName, tag) in new[] { (1, false, false, "n1"), (2, false, false, "n2"), (3, true, false, "n3-down"), (3, true, true, "n3-long") })
         {
-            using var renderer = new RgbaImageRenderer((uint)width, 120u);
-            var chat = new ChatView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
-            chat.Load = (_, _) => Task.FromResult(new ChatPage { Entries = [], Total = 0 });
-            chat.OnRestart = () => Task.FromResult<string?>(null);
-            chat.Night = new NightSwitch { On = night };
-            var filter = new NodeFilter { Choices = Marks(nodes, longName) };
+            using var renderer = new RgbaImageRenderer((uint)width, 220u);
+            var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+            chrome.Cards.Clock = () => Now;
+            chrome.Night.On = night;
+            chrome.Chat.Load = (_, _) => Task.FromResult(new ChatPage { Entries = [], Total = 0 });
+            chrome.Chat.OnSend = _ => Task.FromResult<string?>(null);
+            chrome.Chat.OnRestart = () => Task.FromResult<string?>(null);
+            chrome.Nodes.Choices = Marks(nodes, longName);
             if (down)
             {
-                filter.Down = new Dictionary<string, DateTimeOffset?> { [filter.Choices[^1].Key] = Now.AddHours(-3) };
+                chrome.Nodes.Down = new Dictionary<string, DateTimeOffset?> { [chrome.Nodes.Choices[^1].Key] = Now.AddHours(-3) };
             }
-            chat.Nodes = filter;
-            chat.Render(new RectF32(0, 0, width, 120));
-            File.WriteAllBytes(Path.Combine(folder, $"chat-{label}-{(night ? "night" : "standard")}-{tag}.png"), PngWriter.Encode([.. renderer.Surface.Pixels], width, 120));
+            chrome.Show(PilotPage.Chat);
+            var data = PageData.For("sample");
+            chrome.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, data.Fleet, data.Repos, data.PullRequests, new RectF32(0, 0, width, 220), data.Machines, null, data.Spend);
+            File.WriteAllBytes(Path.Combine(folder, $"chat-{label}-{(night ? "night" : "standard")}-{tag}.png"), PngWriter.Encode([.. renderer.Surface.Pixels], width, 220));
         }
     }
 }
