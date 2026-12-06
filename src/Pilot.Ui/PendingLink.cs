@@ -11,17 +11,11 @@ internal sealed class PendingLink(PilotLink link, TimeProvider clock)
     /// <summary>How long a card link waits for its card, from when the link was taken.</summary>
     public static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
-    private long _taken = clock.GetTimestamp();
+    // A hand-off makes a new PendingLink, so its deadline runs from its own taking.
+    private readonly long _taken = clock.GetTimestamp();
 
     /// <summary>The link waiting to open.</summary>
-    public PilotLink Link { get; private set; } = link;
-
-    /// <summary>Takes a newer link (a hand-off): it replaces the one waiting, and its deadline runs from now.</summary>
-    public void Replace(PilotLink next)
-    {
-        Link = next;
-        _taken = clock.GetTimestamp();
-    }
+    public PilotLink Link { get; } = link;
 
     /// <summary>
     /// Whether the link is due to open on <paramref name="cards"/>. A card id is unique on its node and a card row carries no node, so a link with

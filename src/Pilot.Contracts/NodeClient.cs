@@ -256,21 +256,26 @@ public sealed class NodeClient : IDisposable
             : throw new HttpRequestException($"The node did not list its sessions: {envelope?.Error}");
     }
 
-    /// <summary>
-    /// <c>POST /api/v1/commands</c>: the command's result, whether the node did it or refused it. The same result
-    /// arrives on the event stream.
-    /// </summary>
     /// <summary>One card by id, open or closed, read with the <c>card-show</c> verb (PIL1716): no snapshot is built or sent. <see cref="CardLookup.Refusal"/> says what to do when the node does not know it.</summary>
     public async Task<CardLookup> ShowCardAsync(string id, CancellationToken cancellationToken)
     {
         var answer = await SendAsync(new CommandRequest { Verb = Verbs.CardShow, Target = Verbs.CardTarget(id), Who = "card-show" }, cancellationToken).ConfigureAwait(false);
         if (answer is { Success: true, Response: { Ok: true, Card: { } card } })
         {
-            return new CardLookup(card, null);
+            return new CardLookup(card, null, false);
         }
-        return new CardLookup(null, answer.Response?.Error ?? answer.Error ?? $"the node did not answer for card {id}");
+        // Only the node's own command result saying no is a refusal; a failed envelope (a refused connection, a 401 or 403, a bad gateway) is
+        // not an answer about the card, so the caller keeps waiting for the snapshot.
+        return answer is { Success: true, Response: { Ok: false } refused }
+            ? new CardLookup(null, refused.Error ?? $"the node does not know card {id}", true)
+            : new CardLookup(null, answer.Response?.Error ?? answer.Error ?? $"the node did not answer for card {id}", false);
     }
 
+
+    /// <summary>
+    /// <c>POST /api/v1/commands</c>: the command's result, whether the node did it or refused it. The same result
+    /// arrives on the event stream.
+    /// </summary>
     public async Task<ResponseEnvelope<CommandResult>> SendAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         using var response = await _http.PostAsJsonAsync(NodeWire.CommandsRoute, command, PilotJsonContext.Default.CommandRequest, cancellationToken).ConfigureAwait(false);
@@ -429,5 +434,8 @@ public sealed class NodeEventStream : IAsyncDisposable
     }
 }
 
-/// <summary>What <see cref="NodeClient.ShowCardAsync"/> read: the card, or the node's words for why there is none.</summary>
-public sealed record CardLookup(CardRow? Card, string? Refusal);
+/// <summary>
+/// What <see cref="NodeClient.ShowCardAsync"/> read: the card, or why there is none. <paramref name="NodeRefused"/> is true only when the node itself
+/// answered that it does not hold the card (a final no); a transport failure, a timeout or a 401/403 leaves it false and the link keeps waiting.
+/// </summary>
+public sealed record CardLookup(CardRow? Card, string? Refusal, bool NodeRefused = false);

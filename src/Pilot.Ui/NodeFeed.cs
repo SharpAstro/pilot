@@ -350,12 +350,20 @@ internal sealed class NodeFeed : IAsyncDisposable
                 var connecting = System.Diagnostics.Stopwatch.StartNew();
                 await using var events = await _open(since, stream, cancellationToken).ConfigureAwait(false);
                 var openedMs = connecting.ElapsedMilliseconds;
-                await AskVersionAsync(cancellationToken).ConfigureAwait(false);
                 Volatile.Write(ref _live, events);
-                if (Volatile.Read(ref _page) is not null || Volatile.Read(ref _showsCards))
+                // What the node is (its version and role ranges) and the page this window shows are asked beside the read of the first snapshot,
+                // not before it: the node already holds the snapshot for this client, and on a cold process these are HTTP calls that each pay
+                // their own first-use cost (connection, JIT) in front of a read that was ready (pilot #1716). The answers bump Version when
+                // they arrive, so the pages are built again with them.
+                var opening = Task.Run(async () =>
                 {
-                    await SayAsync(events, Volatile.Read(ref _page), Volatile.Read(ref _showsCards), cancellationToken).ConfigureAwait(false);
-                }
+                    await AskVersionAsync(cancellationToken).ConfigureAwait(false);
+                    Interlocked.Increment(ref _version);
+                    if (Volatile.Read(ref _page) is not null || Volatile.Read(ref _showsCards))
+                    {
+                        await SayAsync(events, Volatile.Read(ref _page), Volatile.Read(ref _showsCards), cancellationToken).ConfigureAwait(false);
+                    }
+                }, CancellationToken.None);
                 try
                 {
                     var firstEvent = true;
@@ -379,6 +387,15 @@ internal sealed class NodeFeed : IAsyncDisposable
                 finally
                 {
                     Interlocked.CompareExchange(ref _live, null, events);
+                    // The opening asks end with the connection (they carry its token); none of them throws past its own catch, but one cancelled
+                    // or failed is no reason to keep this connection's disposal waiting.
+                    try
+                    {
+                        await opening.ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or InvalidOperationException)
+                    {
+                    }
                 }
 
                 SetStatus($"the node on {_socketPath} closed the stream; reconnecting", connected: false);

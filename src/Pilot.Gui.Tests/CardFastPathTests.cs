@@ -101,19 +101,164 @@ public sealed class CardFastPathTests
         using var renderer = new RgbaImageRenderer(900, 700);
         var chrome = Chrome(renderer);
         fetch.Refusal.ShouldBeNull();
-        fetch.Complete(new CardLookup(null, "The node does not know card c99; it may be on another node. Open the link on that node's window."));
+        fetch.Complete(new CardLookup(null, "card c99 is not on this node (try --node <name>)", true));
 
-        var said = chrome.SayCardRefused("c99", fetch.Refusal.ShouldNotBeNull());
+        fetch.Refusal.ShouldNotBeNull();
+        var said = chrome.SayCardRefused("c99");
         Draw(chrome, null);
-        said.ShouldContain("does not know card c99");
+        said.ShouldContain("does not hold card c99");
+        said.ShouldNotContain("--node", Case.Insensitive, "a window has no such flag");
+        said.ShouldContain("Handled");
         chrome.Notifications.History.Select(n => n.Title).ShouldContain("That card is not here");
         fetch.Merge(null).ShouldBeNull();
     }
 
-    [Fact]
-    public void ANodeLinkNamesTheNodeItsFetchAsks()
+    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
+
+    // A fake node per name: the send records that it was asked and answers as told.
+    private sealed class FakeNodes
     {
-        Link(PilotLink.ForCard("c7") + "?node=DE1").Node.ShouldBe("DE1");
+        public readonly List<string> Asked = [];
+        public readonly Dictionary<string, Func<string, Task<CardLookup>>> Known = [];
+
+        public LinkCardFetch.Send? For(string? node)
+        {
+            var key = node ?? "own";
+            return Known.TryGetValue(key, out var answer)
+                ? (id, _) =>
+                {
+                    Asked.Add($"{key}:{id}");
+                    return answer(id);
+                }
+                : null;
+        }
+    }
+
+    [Fact]
+    public async Task AnOwnNodeLinkAsksThisWindowsClientAndNoOther()
+    {
+        var nodes = new FakeNodes();
+        nodes.Known["own"] = id => Task.FromResult(new CardLookup(Card(id), null));
+        nodes.Known["DE1"] = id => Task.FromResult(new CardLookup(Card(id), null));
+        var fetch = new LinkCardFetch(Link(PilotLink.ForCard("c7")), new StepClock());
+        await fetch.TryAsk(nodes.For, Deadline).ShouldNotBeNull();
+        nodes.Asked.ShouldBe(["own:c7"]);
+        fetch.Answer!.Card!.Id.ShouldBe("c7");
+        fetch.TryAsk(nodes.For, Deadline).ShouldBeNull("asked once");
+    }
+
+    [Fact]
+    public async Task ANodeLinkAsksThatNodesClientNeverThisWindows()
+    {
+        var nodes = new FakeNodes();
+        nodes.Known["own"] = id => Task.FromResult(new CardLookup(null, "wrong node", true));
+        nodes.Known["DE1"] = id => Task.FromResult(new CardLookup(Card(id), null));
+        var fetch = new LinkCardFetch(Link(PilotLink.ForCard("c7") + "?node=DE1"), new StepClock());
+        await fetch.TryAsk(nodes.For, Deadline).ShouldNotBeNull();
+        nodes.Asked.ShouldBe(["DE1:c7"]);
+        fetch.Refusal.ShouldBeNull();
+        fetch.Merge(null)!.Open.Select(c => c.Id).ShouldBe(["c7"]);
+    }
+
+    [Fact]
+    public async Task AnUnknownPeerFallsBackToTheSnapshotWaitAndIsAskedOnceItIsKnown()
+    {
+        var nodes = new FakeNodes();
+        var clock = new StepClock();
+        var link = Link(PilotLink.ForCard("c7") + "?node=DE1");
+        var fetch = new LinkCardFetch(link, clock);
+        var pending = new PendingLink(link, clock);
+
+        fetch.TryAsk(nodes.For, Deadline).ShouldBeNull("DE1 is not known yet: nothing is asked");
+        fetch.Asked.ShouldBeFalse();
+        fetch.Refusal.ShouldBeNull();
+        pending.IsDue(null).ShouldBeFalse("the link keeps waiting for the snapshot");
+
+        nodes.Known["DE1"] = id => Task.FromResult(new CardLookup(Card(id), null));
+        await fetch.TryAsk(nodes.For, Deadline).ShouldNotBeNull();
+        nodes.Asked.ShouldBe(["DE1:c7"]);
+        pending.IsDue(fetch.Merge(null)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task AnUnreachableNodeAndAGrantRefusalLeaveTheLinkToTheSnapshotWait()
+    {
+        var link = Link(PilotLink.ForCard("c7"));
+
+        // The node is down (the window started while it is still starting): the connection is refused.
+        var down = new FakeNodes();
+        down.Known["own"] = _ => throw new HttpRequestException("connection refused");
+        var fetchDown = new LinkCardFetch(link, new StepClock());
+        await fetchDown.TryAsk(down.For, Deadline).ShouldNotBeNull();
+        fetchDown.Answer.ShouldNotBeNull().Card.ShouldBeNull();
+        fetchDown.Refusal.ShouldBeNull("could not ask is not a no");
+
+        // A peer this user holds no grant on answers 403: not the node's answer about the card.
+        var peer = new FakeNodes();
+        peer.Known["own"] = _ => Task.FromResult(new CardLookup(null, "a command from the LAN needs a grant", false));
+        var fetchPeer = new LinkCardFetch(link, new StepClock());
+        await fetchPeer.TryAsk(peer.For, Deadline).ShouldNotBeNull();
+        fetchPeer.Refusal.ShouldBeNull();
+
+        // Neither drops the link: it waits for the snapshot, which holds the card.
+        var pending = new PendingLink(link, new StepClock());
+        pending.IsDue(fetchDown.Merge(null)).ShouldBeFalse();
+        pending.IsDue(fetchPeer.Merge(new CardsScreen([Card("c1")], []))).ShouldBeFalse();
+        pending.IsDue(new CardsScreen([Card("c7"), Card("c1")], [])).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task AnUnknownCardIsSaidOnceAndTheLinkIsDropped()
+    {
+        var nodes = new FakeNodes();
+        nodes.Known["own"] = id => Task.FromResult(new CardLookup(null, $"card {id} is not on this node", true));
+        var link = Link(PilotLink.ForCard("c99"));
+        var fetch = new LinkCardFetch(link, new StepClock());
+        await fetch.TryAsk(nodes.For, Deadline).ShouldNotBeNull();
+        fetch.Refusal.ShouldNotBeNull();
+        fetch.RefusalSaid.ShouldBeFalse();
+
+        using var renderer = new RgbaImageRenderer(900, 700);
+        var chrome = Chrome(renderer);
+        // The window's frame says it once, then marks it said, so the next frame does not say it again.
+        if (fetch is { Refusal: not null, RefusalSaid: false })
+        {
+            fetch.RefusalSaid = true;
+            chrome.SayCardRefused("c99");
+        }
+        fetch.RefusalSaid.ShouldBeTrue();
+        chrome.Notifications.History.Count(n => n.Title == "That card is not here").ShouldBe(1);
+    }
+
+    [Fact]
+    public void TheShownTimeCountsFromTheStartTheCallerNames()
+    {
+        var clock = new StepClock();
+        clock.Advance(TimeSpan.FromSeconds(5));
+        var fetch = new LinkCardFetch(Link(PilotLink.ForCard("c7")), clock, "start", startedAt: 0);
+        fetch.Complete(new CardLookup(Card("c7"), null));
+        fetch.ShownLine().ShouldBe("link card c7 shown 5000 ms after start");
+    }
+
+    [Fact]
+    public void TheSnapshotTakesTheCardOverWithTheHighlightKeptWhereverItsRowFalls()
+    {
+        var fetch = new LinkCardFetch(Link(PilotLink.ForCard("c7")), new StepClock());
+        using var renderer = new RgbaImageRenderer(900, 700);
+        var chrome = Chrome(renderer);
+        fetch.Complete(new CardLookup(Card("c7"), null));
+        Draw(chrome, fetch.Merge(null));
+        chrome.OpenLink(Link(PilotLink.ForCard("c7"))).ShouldBeNull();
+        chrome.Cards.HighlightedCard.ShouldBe("c7");
+
+        // The snapshot holds newer cards ahead of c7, so its row is not first; the highlight (and so the scroll) follows the card, which is not
+        // opened a second time and shown twice.
+        var snapshot = CardsScreen.From([Card("c8") with { At = Now.AddMinutes(5) }, Card("c9") with { At = Now.AddMinutes(4) }, Card("c7")]);
+        var drawn = fetch.Merge(snapshot).ShouldNotBeNull();
+        drawn.ShouldBeSameAs(snapshot);
+        drawn.Open.Count(c => c.Id == "c7").ShouldBe(1);
+        Draw(chrome, drawn);
+        chrome.Cards.HighlightedCard.ShouldBe("c7");
     }
 
     [Fact]

@@ -95,19 +95,6 @@ public sealed class PendingLinkTests
     }
 
     [Fact]
-    public void AHandedOffLinkRestartsTheDeadline()
-    {
-        var clock = new StepClock();
-        var pending = new PendingLink(Link(PilotLink.ForCard("c1")), clock);
-        clock.Advance(TimeSpan.FromSeconds(9));
-        pending.Replace(Link(PilotLink.ForCard("c2")));
-        clock.Advance(TimeSpan.FromSeconds(9));
-        pending.IsDue(null).ShouldBeFalse();
-        clock.Advance(TimeSpan.FromSeconds(2));
-        pending.IsDue(null).ShouldBeTrue();
-    }
-
-    [Fact]
     public void ALinkThatNeedsNoCardsOpensAtOnce()
     {
         var clock = new StepClock();

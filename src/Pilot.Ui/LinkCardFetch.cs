@@ -7,11 +7,17 @@ namespace Pilot.Ui;
 /// panel shows it before the first snapshot (8.5 s on a closed GUI) arrives. <see cref="Merge"/> adds the fetched card to the cards a frame draws until the
 /// feed's own view holds that id; then the feed's row takes over the same card in place. The answer is set from the pool and read on the render thread.
 /// </summary>
-internal sealed class LinkCardFetch(PilotLink link, TimeProvider clock, string how = "start")
+internal sealed class LinkCardFetch(PilotLink link, TimeProvider clock, string how = "start", long? startedAt = null)
 {
-    private readonly long _started = clock.GetTimestamp();
+    /// <summary>How a card is asked of one node: its <c>card-show</c> through that node's client.</summary>
+    public delegate Task<CardLookup> Send(string id, CancellationToken cancellationToken);
+
+    // From when the process started, when the caller says so (a window's start link), so the logged time is the click-to-card time and not the time
+    // since the window came up; from the moment of the fetch otherwise (a hand-off).
+    private readonly long _started = startedAt ?? clock.GetTimestamp();
     private CardLookup? _answer;
     private bool _logged;
+    private int _asked;
 
     /// <summary>Whether the refusal has been said in the panel (once).</summary>
     public bool RefusalSaid { get; set; }
@@ -28,8 +34,46 @@ internal sealed class LinkCardFetch(PilotLink link, TimeProvider clock, string h
     /// <summary>The node's answer, or null while it is awaited.</summary>
     public CardLookup? Answer => Volatile.Read(ref _answer);
 
-    /// <summary>The refusal, once the node has answered with one.</summary>
-    public string? Refusal => Answer is { Card: null } a ? a.Refusal : null;
+    /// <summary>
+    /// The refusal, once the node itself has answered that it does not hold the card. A failed ask (the node down or not yet up, a 401 or 403 from a peer
+    /// that holds no grant for this user, a timeout) is no answer: the link keeps waiting for the snapshot and its deadline.
+    /// </summary>
+    public string? Refusal => Answer is { Card: null, NodeRefused: true } a ? a.Refusal : null;
+
+    /// <summary>Whether the card was asked of a node (or is being).</summary>
+    public bool Asked => Volatile.Read(ref _asked) != 0;
+
+    /// <summary>
+    /// Asks the node the link names, once. <paramref name="resolve"/> gives the send for a node name (null: this window's own node), or null while that
+    /// node is not known yet (a <c>?node=</c> peer the window has not met): then nothing is asked and the next call tries again, so the fetch happens once the
+    /// node is known and until then the snapshot wait covers the link. Returns the task of the ask, or null when nothing was started.
+    /// </summary>
+    public Task? TryAsk(Func<string?, Send?> resolve, TimeSpan deadline)
+    {
+        if (CardId is not { } id || Asked)
+        {
+            return null;
+        }
+        var send = resolve(Link.Node is { Length: > 0 } node ? node : null);
+        if (send is null || Interlocked.Exchange(ref _asked, 1) != 0)
+        {
+            return null;
+        }
+        return AskAsync(send, id, deadline);
+    }
+
+    private async Task AskAsync(Send send, string id, TimeSpan deadline)
+    {
+        using var cts = new CancellationTokenSource(deadline);
+        try
+        {
+            Complete(await send(id, cts.Token).ConfigureAwait(false));
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or IOException)
+        {
+            Complete(new CardLookup(null, $"The node did not answer for card {id}: {ex.Message}", false));
+        }
+    }
 
     /// <summary>
     /// <paramref name="cards"/> with the fetched card added when the feed's view does not hold its id yet (open, or closed into the handled list);

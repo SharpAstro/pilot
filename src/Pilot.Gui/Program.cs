@@ -1133,43 +1133,40 @@ CardsScreen? cards = snapshot is null ? null : CardsScreen.From(snapshot.Cards);
 Pilot.Ui.PendingLink? pendingLink = Pilot.Ui.PilotLink.TryParse(linkArgument, out var startLink) ? new Pilot.Ui.PendingLink(startLink, TimeProvider.System) : null;
 // The card a start or handed link names, asked of its node at once with card-show, so the panel shows it before the first snapshot (PIL1716).
 Pilot.Ui.LinkCardFetch? linkFetch = null;
-void FetchLinkCard(Pilot.Ui.PilotLink link, string how)
+// What a link's fetch asks: this window's own node for a link with no ?node=, else the node the name picks among the nodes the window knows (null
+// while it knows none such: the fetch tries again each frame, and the link's own wait for the snapshot covers the time).
+Pilot.Ui.LinkCardFetch.Send? CardSendFor(string? node)
 {
-    if (link.Kind != Pilot.Ui.PilotLinkKind.Card || link.CardId is not { } id || client is null)
+    var to = client;
+    if (node is not null)
     {
-        return;
+        var found = chrome.Nodes.Choices.FirstOrDefault(c => c.Name.Equals(node, StringComparison.OrdinalIgnoreCase) || c.Key.Equals(node, StringComparison.OrdinalIgnoreCase) || (c.HeldName?.Equals(node, StringComparison.OrdinalIgnoreCase) ?? false));
+        to = found is null ? null : clients?.For(found, command: false);
     }
-    var fetch = new Pilot.Ui.LinkCardFetch(link, TimeProvider.System, how);
-    linkFetch = fetch;
-    tracker.Run(async () =>
+    return to is null ? null : to.ShowCardAsync;
+}
+void AskLinkCard()
+{
+    if (linkFetch?.TryAsk(CardSendFor, Pilot.Ui.PendingLink.Deadline) is { } asking)
     {
-        // The node a ?node= names is asked once the window knows it; this window's own node otherwise.
-        using var deadline = new CancellationTokenSource(Pilot.Ui.PendingLink.Deadline);
-        try
+        tracker.Run(async () =>
         {
-            var to = client;
-            if (link.Node is { Length: > 0 } wanted)
-            {
-                var found = chrome.Nodes.Choices.FirstOrDefault(c => c.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase) || c.Key.Equals(wanted, StringComparison.OrdinalIgnoreCase) || (c.HeldName?.Equals(wanted, StringComparison.OrdinalIgnoreCase) ?? false));
-                to = found is null ? null : clients?.For(found, command: false);
-            }
-            if (to is null)
-            {
-                // Not known yet: the link's own wait for the snapshot covers it.
-                return;
-            }
-            fetch.Complete(await to.ShowCardAsync(id, deadline.Token));
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException)
-        {
-            fetch.Complete(new CardLookup(null, $"The node did not answer for card {id} in time; try the link again once it is up."));
-        }
-        Redraw();
-    }, "card link fetch");
+            await asking;
+            Redraw();
+        }, "card link fetch");
+    }
+}
+void FetchLinkCard(Pilot.Ui.PilotLink link, string how, long? startedAt = null)
+{
+    // A card link is fetched; any other link taken now ends the fetch of an earlier card link, so its late answer says nothing about this one.
+    linkFetch = link.Kind == Pilot.Ui.PilotLinkKind.Card && link.CardId is not null ? new Pilot.Ui.LinkCardFetch(link, TimeProvider.System, how, startedAt) : null;
+    AskLinkCard();
 }
 if (pendingLink is { } startPending)
 {
-    FetchLinkCard(startPending.Link, "start");
+    // The click-to-card time counts from the process start, not from here (the window and renderer come up first).
+    var sinceProcessStart = System.DateTime.Now -System.Diagnostics.Process.GetCurrentProcess().StartTime;
+    FetchLinkCard(startPending.Link, "start", TimeProvider.System.GetTimestamp() - (long)(sinceProcessStart.TotalSeconds * TimeProvider.System.TimestampFrequency));
 }
 JobsScreen? jobs = snapshot is null ? null : new JobsScreen(JobLine.Build(snapshot.Jobs, snapshot.At), screen.Source, snapshot.At);
 FleetScreen? fleet = null;
@@ -1399,12 +1396,13 @@ void RenderFrame()
     chrome.Render(screen, flights, drawn, jobs, fleet, repos, pullRequests, new RectF32(0, 0, width, height), machines, ideas, spendReads?.Screen ?? fileSpend, designReads?.Screen(screen.Source, screen.AsOf, chrome.Designs.OpenId));
     // A link from a toast's click, once the chrome has the cards: a card link waits for the card itself to be in the window's cards (a part-filled
     // first snapshot is not enough), up to 10 s (#1716).
-    if (linkFetch is { Refusal: { } refusal, CardId: { } refusedId, RefusalSaid: false } refused && pendingLink is not null && cards?.Open.Any(c => c.Id == refusedId) != true)
+    AskLinkCard();
+    if (linkFetch is { Refusal: not null, CardId: { } refusedId, RefusalSaid: false } refused && pendingLink is { } waiting && waiting.Link == refused.Link && cards?.Open.Any(c => c.Id == refusedId) != true)
     {
         // The node does not know the card, or could not be asked: said in the panel at once, with what to do.
         refused.RefusalSaid = true;
         pendingLink = null;
-        Say($"pilot-gui: {chrome.SayCardRefused(refusedId, refusal)}");
+        Say($"pilot-gui: {chrome.SayCardRefused(refusedId)}");
         Redraw();
     }
     else if (pendingLink is { } due && due.IsDue(drawn))
@@ -1414,7 +1412,7 @@ void RenderFrame()
         {
             Say($"pilot-gui: {said}");
         }
-        else if (linkFetch?.ShownLine() is { } shownLine)
+        else if (linkFetch is { } shownFetch && shownFetch.Link == due.Link && shownFetch.ShownLine() is { } shownLine)
         {
             Say($"pilot-gui: {shownLine}");
         }
