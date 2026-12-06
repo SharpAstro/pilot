@@ -24,6 +24,7 @@ namespace Pilot.Contracts;
 [JsonSerializable(typeof(NodeEvent))]
 [JsonSerializable(typeof(ClientPage))]
 [JsonSerializable(typeof(SnapshotEvent))]
+[JsonSerializable(typeof(SnapshotHistoryEvent))]
 [JsonSerializable(typeof(SessionRow))]
 [JsonSerializable(typeof(Artifact))]
 [JsonSerializable(typeof(FlightRow))]

@@ -39,17 +39,19 @@ public sealed class EventHub(NodeState state, PageViews views, ILogger<EventHub>
     public int ClientCount => Volatile.Read(ref _clients);
 
     /// <summary>Serves one accepted socket until it closes, the client falls behind, or the node stops.</summary>
-    public async Task ServeAsync(WebSocket socket, long? since, string? stream, CancellationToken stopping)
+    public async Task ServeAsync(WebSocket socket, long? since, string? stream, CancellationToken stopping, string? scope = null, string? kind = null)
     {
+        var named = ClientKinds.Parse(kind);
+        var scoped = scope == SnapshotScopes.InPlay ? SnapshotScopes.InPlay : SnapshotScopes.Full;
         var queue = new EventStreamQueue(socket, DefaultQueueCapacity, SendTimeout)
         {
-            SnapshotSent = (ms, bytes) => logger.LogInformation("Client snapshot serialised and sent in {Ms:0.#} ms, {Bytes} bytes", ms, bytes),
+            SnapshotSent = (ms, bytes) => logger.LogInformation("Client snapshot serialised and sent in {Ms:0.#} ms, {Bytes} bytes, client {Kind}, scope {Scope}", ms, bytes, named, scoped),
         };
         var client = new EventClient(queue);
         Interlocked.Increment(ref _clients);
         try
         {
-            using var subscription = state.Subscribe(since, stream, client);
+            using var subscription = state.Subscribe(since, stream, client, scoped, named);
             Track(client);
             var sender = SendQueuedAsync(client);
             await ReceiveUntilClosedAsync(socket, client, stopping);
@@ -143,7 +145,7 @@ public sealed class EventHub(NodeState state, PageViews views, ILogger<EventHub>
     /// <see cref="PageViews"/> for this client; anything else it sends is ignored. Reading is also what notices it has gone,
     /// and what ends once an evicted client's socket is aborted.
     /// </summary>
-    private async Task ReceiveUntilClosedAsync(WebSocket socket, object client, CancellationToken stopping)
+    private async Task ReceiveUntilClosedAsync(WebSocket socket, EventClient client, CancellationToken stopping)
     {
         var buffer = new byte[1024];
         var message = new MemoryStream();
@@ -170,6 +172,12 @@ public sealed class EventHub(NodeState state, PageViews views, ILogger<EventHub>
                 {
                     if (message.Length is > 0 && message.Length <= MaxMessage && ReadPage(message.GetBuffer().AsSpan(0, (int)message.Length)) is { } said)
                     {
+                        if (said.History is true)
+                        {
+                            state.SendHistory(client);
+                            message.SetLength(0);
+                            continue;
+                        }
                         views.Say(client, said.Page);
                         if (said.ShowsCards is { } cards)
                         {

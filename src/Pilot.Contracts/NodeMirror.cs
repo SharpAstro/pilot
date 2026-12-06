@@ -109,6 +109,28 @@ public sealed class NodeMirror
     /// <summary>The summaries, by scope (<see cref="SummaryRow.FleetScope"/> or a flight's code).</summary>
     public IReadOnlyDictionary<string, SummaryRow> Summaries => _summaries;
 
+    private void ApplyHistory(SnapshotHistoryEvent history)
+    {
+        foreach (var row in history.Sessions)
+        {
+            _sessions.TryAdd(row.Id, row);
+        }
+        if (!Fleet)
+        {
+            foreach (var card in history.Cards)
+            {
+                _cards.TryAdd(card.Id, card);
+            }
+        }
+        if (!Fleet && !Slim)
+        {
+            foreach (var job in history.Jobs)
+            {
+                _jobs.TryAdd(job.Id, job);
+            }
+        }
+    }
+
     /// <summary>
     /// Applies one event. A snapshot replaces everything; a delta must be numbered one past the last, or the mirror
     /// has missed something and throws rather than show a state the node never had.
@@ -210,6 +232,12 @@ public sealed class NodeMirror
         // A chat nudge is not numbered (it carries the last delta's number): it changes no state and moves nothing.
         if (nodeEvent is ChatChangedEvent or OthersShowCardsEvent)
         {
+            return;
+        }
+        // History is unnumbered too, and only fills: a row the mirror holds came by a snapshot or a delta, both newer than anything here.
+        if (nodeEvent is SnapshotHistoryEvent history)
+        {
+            ApplyHistory(history);
             return;
         }
         if (nodeEvent.Seq != Seq + 1)

@@ -172,7 +172,7 @@ internal sealed class PlayFilter
     private static RGBAColor32 ClauseColor => Palette.Current.Link;
 
     /// <summary>How long a finished job stays in play, counted back from the screen's moment.</summary>
-    public static readonly TimeSpan JobsFinished = TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan JobsFinished = Pilot.Contracts.InPlayWindows.JobsFinished;
 
     /// <summary>The GUI's per-user file beside the node's data, <c>%LOCALAPPDATA%\pilot2\gui.json</c>.</summary>
     public static string DefaultFile => Path.Combine(NodeSocket.DefaultDataFolder, "gui.json");
