@@ -213,6 +213,13 @@ public sealed class NodeClient : IDisposable
     public Task<ResponseEnvelope<JobLog>> GetJobLogAsync(string jobId, CancellationToken cancellationToken) =>
         GetEnvelopeAsync(NodeWire.JobLogRoute(jobId), PilotJsonContext.Default.ResponseEnvelopeJobLog, cancellationToken);
 
+    /// <summary>A job's whole output, or with <paramref name="grep"/> only the matching lines (numbered) with <paramref name="context"/> lines around each.</summary>
+    public Task<ResponseEnvelope<JobLog>> GetJobLogWholeAsync(string jobId, string? grep, int context, CancellationToken cancellationToken)
+    {
+        var query = "?all=1" + (grep is { Length: > 0 } ? $"&grep={Uri.EscapeDataString(grep)}" : "") + (context > 0 ? $"&context={context}" : "");
+        return GetEnvelopeAsync(NodeWire.JobLogRoute(jobId) + query, PilotJsonContext.Default.ResponseEnvelopeJobLog, cancellationToken);
+    }
+
     /// <summary><c>GET /api/v1/settings</c>: the node's settings, from its file alone; this machine only.</summary>
     public Task<ResponseEnvelope<SettingsPage>> GetSettingsAsync(CancellationToken cancellationToken) =>
         GetEnvelopeAsync(NodeWire.SettingsRoute, PilotJsonContext.Default.ResponseEnvelopeSettingsPage, cancellationToken);

@@ -253,6 +253,9 @@ public sealed record JobLog
     /// <summary>Whether there is more before <see cref="Lines"/>.</summary>
     public bool Clipped { get; init; }
 
+    /// <summary>For a whole-log read that clipped: what was left out and how to narrow it; null otherwise.</summary>
+    public string? Note { get; init; }
+
     /// <summary>The process id of the job's wrapper, as <see cref="JobRow.Pid"/>; null while it waits.</summary>
     public int? Pid { get; init; }
 

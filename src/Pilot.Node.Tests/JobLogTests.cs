@@ -75,6 +75,92 @@ public sealed class JobLogTests : IDisposable
     public void AJobWithNoLogYetHasNone() => JobLogs.Tail(Path.Combine(_root, "none.log")).ShouldBeNull();
 
     [Fact]
+    public void TheWholeLogIsReadNotItsEnd()
+    {
+        var log = JobLogs.Read(Log(string.Concat(Enumerable.Range(1, 500).Select(i => $"line {i}\n"))))!;
+
+        log.Lines.Length.ShouldBe(500);
+        log.Lines[0].ShouldBe("line 1");
+        log.Clipped.ShouldBeFalse();
+        log.Note.ShouldBeNull();
+    }
+
+    [Fact]
+    public void GrepKeepsMatchesWithTheirLineNumbers()
+    {
+        var log = JobLogs.Read(Log("a\nFailed X\nb\nFailed Y\n"), new System.Text.RegularExpressions.Regex("Failed"))!;
+
+        log.Lines.ShouldBe(["2: Failed X", "4: Failed Y"]);
+    }
+
+    [Fact]
+    public void ContextAddsLinesAroundEachMatchAndSplitsGroups()
+    {
+        var log = JobLogs.Read(Log("1\n2\nhit\n4\n5\n6\n7\nhit\n9\n"), new System.Text.RegularExpressions.Regex("hit"), context: 1)!;
+
+        log.Lines.ShouldBe(["2- 2", "3: hit", "4- 4", "--", "7- 7", "8: hit", "9- 9"]);
+    }
+
+    [Fact]
+    public void ContextOfNeighbouringMatchesIsNotRepeated()
+    {
+        var log = JobLogs.Read(Log("hit\nhit\nx\n"), new System.Text.RegularExpressions.Regex("hit"), context: 1)!;
+
+        log.Lines.ShouldBe(["1: hit", "2: hit", "3- x"]);
+    }
+
+    [Fact]
+    public void ACapClipsAndSaysHowToNarrow()
+    {
+        var log = JobLogs.Read(Log("a\nb\nc\nd\n"), lineCap: 2)!;
+
+        log.Lines.ShouldBe(["a", "b"]);
+        log.Clipped.ShouldBeTrue();
+        log.Note!.ShouldContain("--grep");
+    }
+
+    [Fact]
+    public void AByteCapClips()
+    {
+        var log = JobLogs.Read(Log("aaaaaaaaaa\nbbbbbbbbbb\n"), byteCap: 15)!;
+
+        log.Lines.ShouldBe(["aaaaaaaaaa"]);
+        log.Clipped.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void AMissingFileReadsAsNone() => JobLogs.Read(Path.Combine(_root, "none.log")).ShouldBeNull();
+
+    [Fact]
+    public async Task TheWholeLogRouteServesRunningEndedAndOldJobsAndRefusesUnknownJobsAndBadRegexes()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        var path = Path.Combine(_root, "j8.log");
+        File.WriteAllText(path, "one\nFailed two\nthree\n");
+        foreach (var (id, state, ended) in new[] { ("j8", JobState.Running, (DateTimeOffset?)null), ("j9", JobState.Succeeded, DateTimeOffset.UtcNow), ("j10", JobState.Succeeded, DateTimeOffset.UtcNow.AddDays(-30)) })
+        {
+            node.State.PutJob(new JobRow
+            {
+                Id = id, Command = "dotnet test", Cwd = _root, State = state, LogPath = path, Timeout = TimeSpan.FromHours(1),
+                StartedAt = DateTimeOffset.UtcNow.AddDays(-31), EndedAt = ended,
+            });
+        }
+
+        foreach (var id in new[] { "j8", "j9", "j10" })
+        {
+            (await node.Client.GetJobLogWholeAsync(id, null, 0, Ct)).Response!.Lines.ShouldBe(["one", "Failed two", "three"]);
+        }
+        (await node.Client.GetJobLogWholeAsync("j10", "Failed", 1, Ct)).Response!.Lines.ShouldBe(["1- one", "2: Failed two", "3- three"]);
+        var missing = await node.Client.GetJobLogWholeAsync("j99", null, 0, Ct);
+        var bad = await node.Client.GetJobLogWholeAsync("j8", "(", 0, Ct);
+
+        missing.Success.ShouldBeFalse();
+        missing.Error.ShouldBe("There is no job j99");
+        bad.Success.ShouldBeFalse();
+        bad.Error!.ShouldContain("not a regular expression");
+    }
+
+    [Fact]
     public async Task TheRouteSendsAJobsLogAndSaysWhenThereIsNoSuchJob()
     {
         await using var node = await NodeHarness.StartAsync(Ct);

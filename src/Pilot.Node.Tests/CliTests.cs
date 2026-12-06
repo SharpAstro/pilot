@@ -1256,4 +1256,31 @@ public sealed class CliTests : IAsyncLifetime
         plain.ShouldContain("          -> review asks for changes: pilot review fix SharpAstro/pilot#1\n");
         markdown.ShouldContain("- #1: review asks for changes: pilot review fix SharpAstro/pilot#1\n- #2: ");
     }
+
+    /// <summary>PIL1730: 'pilot job &lt;id&gt; log' prints a job's whole output through the node, with --grep and -C for matches with context.</summary>
+    [Fact]
+    public async Task PilotJobLogPrintsTheWholeLogAndGrepsItWithContext()
+    {
+        var log = Path.Combine(_root, "j77.log");
+        File.WriteAllText(log, "restore\nbuild\nFailed Foo\ntrail\nmore\nmore2\nmore3\nFailed Bar\n");
+        _node.State.PutJob(new JobRow
+        {
+            Id = "j77", Command = "dotnet test", Cwd = _root, State = JobState.Succeeded, LogPath = log, Timeout = TimeSpan.FromHours(1),
+            StartedAt = DateTimeOffset.UtcNow.AddHours(-9), EndedAt = DateTimeOffset.UtcNow.AddHours(-8), ExitCode = 0,
+        });
+
+        var whole = await Pilot(_root, "job", "j77", "log");
+        var grep = await Pilot(_root, "job", "j77", "log", "--grep", "Failed");
+        var context = await Pilot(_root, "job", "j77", "log", "--grep", "Failed Foo", "-C", "1");
+        var unknown = await Pilot(_root, "job", "j99", "log");
+        var bad = await Pilot(_root, "job", "j77", "log", "--grep", "(");
+
+        whole.Output.ShouldContain("restore\nbuild\nFailed Foo\n");
+        grep.Output.ShouldContain("3: Failed Foo\n8: Failed Bar\n");
+        grep.Output.ShouldNotContain("restore");
+        context.Output.ShouldContain("2- build\n3: Failed Foo\n4- trail\n");
+        unknown.Output.ShouldContain("There is no job j99");
+        unknown.Exit.ShouldNotBe(0);
+        bad.Output.ShouldContain("not a regular expression");
+    }
 }

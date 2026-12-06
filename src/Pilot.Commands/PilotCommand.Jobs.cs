@@ -456,6 +456,28 @@ public static partial class PilotCommand
                     return 0;
                 });
             jobShow.Subcommands.Add(artifactJob);
+            var logGrep = new Option<string>("--grep") { Description = "Print only the lines matching this regular expression, as <n>: text" };
+            var logContext = new Option<int>("--context", "-C") { Description = "With --grep, this many lines around each match" };
+            var logJob = Action(new Command("log", "Print a job's whole output through the node: all of it, or only the lines matching --grep (the log file itself is outside a plane)") { Options = { logGrep, logContext } },
+                async (p, client, ct) =>
+                {
+                    var envelope = await client.GetJobLogWholeAsync(p.GetValue(jobId)!, p.GetValue(logGrep), p.GetValue(logContext), ct);
+                    if (envelope is not { Success: true, Response: { } log })
+                    {
+                        await output.WriteLineAsync($"refused: {envelope.Error}");
+                        return 1;
+                    }
+                    foreach (var line in log.Lines)
+                    {
+                        await output.WriteLineAsync(line);
+                    }
+                    if (log.Note is { } note)
+                    {
+                        await output.WriteLineAsync($"[{note}]");
+                    }
+                    return 0;
+                });
+            jobShow.Subcommands.Add(logJob);
 
             return (runCommand, jobsCommand, mergesCommand, spendCommand, decisionsCommand, jobShow, benchCommand);
         }
