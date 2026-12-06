@@ -979,6 +979,9 @@ internal sealed class PilotChrome<TSurface>
         }
     }
 
+    /// <summary>Says in the panel, at once, that a card link's card cannot be shown: the node's refusal, which names what to do (PIL1716).</summary>
+    public string SayCardRefused(string id, string refusal) => LinkMissed(id, "That card is not here", refusal);
+
     private string LinkMissed(string id, string title, string said)
     {
         Notifications.Open = false;
