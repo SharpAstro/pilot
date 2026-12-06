@@ -7,7 +7,7 @@ using Xunit;
 namespace Pilot.Gui.Tests;
 
 /// <summary>
-/// CPU-rendered captures of the Sessions, Flights and Jobs headers (PIL1713), narrow and wide, in Standard and Night, with one, two
+/// CPU-rendered captures of the Sessions, Flights and Jobs headers (PIL1713), narrow (720: at 480 the cards panel covers the bars) and wide, in Standard and Night, with one, two
 /// and three nodes, a node that is down and a long node name. They write PNGs only where PILOT_HEADERBAR_CAPTURES names a folder
 /// (outside the plane); with it unset nothing is written, so CI writes nothing. The light palette does not exist yet (#1288).
 /// </summary>
@@ -50,7 +50,7 @@ public sealed class HeaderBarCaptureTests
         }
         var data = PageData.For("sample");
         foreach (var night in new[] { false, true })
-        foreach (var (width, label) in new[] { (480, "narrow"), (1600, "wide") })
+        foreach (var (width, label) in new[] { (720, "narrow"), (1600, "wide") })
         foreach (var (nodes, down, longName, tag) in new[] { (1, false, false, "n1"), (2, false, false, "n2"), (3, true, false, "n3-down"), (3, true, true, "n3-long") })
         foreach (var page in new[] { PilotPage.Sessions, PilotPage.Flights, PilotPage.Jobs })
         {
@@ -85,7 +85,7 @@ public sealed class HeaderBarCaptureTests
         }
         var data = PageData.For("sample");
         foreach (var night in new[] { false, true })
-        foreach (var (width, label) in new[] { (480, "narrow"), (1600, "wide") })
+        foreach (var (width, label) in new[] { (720, "narrow"), (1600, "wide") })
         foreach (var (nodes, down, longName, tag) in new[] { (1, false, false, "n1"), (2, false, false, "n2"), (3, true, false, "n3-down") })
         foreach (var page in new[] { PilotPage.PullRequests, PilotPage.Spend })
         {
@@ -118,7 +118,7 @@ public sealed class HeaderBarCaptureTests
             return;
         }
         foreach (var night in new[] { false, true })
-        foreach (var (width, label) in new[] { (480, "narrow"), (1600, "wide") })
+        foreach (var (width, label) in new[] { (720, "narrow"), (1600, "wide") })
         foreach (var (nodes, down, longName, tag) in new[] { (1, false, false, "n1"), (2, false, false, "n2"), (3, true, false, "n3-down"), (3, true, true, "n3-long") })
         {
             using var renderer = new RgbaImageRenderer((uint)width, 220u);
