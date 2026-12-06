@@ -146,7 +146,7 @@ public sealed class FollowUpChainTests : PackageWaitTestsBase
 
         var filing = Flight(node, "SDL2");
         filing.RepoFollowUps.Length.ShouldBe(before);
-        filing.RepoFollowUps.ShouldNotContain(u => u.Via is not null);
+        filing.RepoFollowUps.Count(u => u.Via != null).ShouldBe(0);
         filing.Connections.ShouldBe([y]);
     }
 
