@@ -108,7 +108,7 @@ public sealed class TopBarTests
                 var bounds = arranged.Where(a => HeaderBar.Is(a.Node, action)).Select(a => a.Bounds).ToList();
                 bounds.Count.ShouldBe(1, $"{page}: {action}");
                 // A node segment fills its accent bar inside the bar's 1-unit ring, so the bar (not the segment) is the ?'s height.
-                var ring = action.StartsWith("nodes:", StringComparison.Ordinal) ? 1f : 0f;
+                var ring = action.StartsWith("nodes:", StringComparison.Ordinal) || action.StartsWith("chat:node:", StringComparison.Ordinal) ? 1f : 0f;
                 (bounds[0].Y, bounds[0].Height).ShouldBe((question.Y + ring, question.Height - 2 * ring), $"{page}: {action}");
             }
 

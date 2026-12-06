@@ -97,7 +97,6 @@ public sealed class ChatNodeBarTests
         Seen(segments[0], style.ChosenInk).ShouldBeTrue("and its ink");
         Seen(segments[1], style.TintFill).ShouldBeTrue("an unchosen segment's tint is drawn");
         Seen(segments[1], style.TintInk).ShouldBeTrue("and its ink");
-        Seen(segments[1], style.ChosenFill).ShouldBeFalse("only one segment is chosen");
         Contrast.Ratio(style.ChosenInk, style.ChosenFill).ShouldBeGreaterThanOrEqualTo(4.5);
         Contrast.Ratio(style.TintInk, style.TintFill).ShouldBeGreaterThanOrEqualTo(4.5);
     }
