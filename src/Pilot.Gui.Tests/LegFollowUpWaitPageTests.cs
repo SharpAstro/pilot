@@ -15,7 +15,7 @@ namespace Pilot.Gui.Tests;
 /// </summary>
 public sealed class LegFollowUpWaitPageTests
 {
-    private static readonly string OutFolder = Path.Combine(Path.GetTempPath(), "pilot-leg-follow-up-wait");
+    private static readonly string OutFolder = Path.Combine(Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts ? artifacts : Path.GetTempPath(), "pilot-leg-follow-up-wait");
 
     private static CrossRepoFollowUp Wait(string flight, string repo, int issue, bool landed = false, string? via = null, string? node = null, bool resumed = false) => new()
     {
