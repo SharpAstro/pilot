@@ -91,10 +91,10 @@ public sealed partial class FlightCommander(NodeState state, Planes planes, Time
     public Func<string, string, CancellationToken, Task<CommandResult>>? Plan { get; set; }
 
     /// <summary>
-    /// Holds a leg for the flight just made to unblock it (target as <c>PIL9/parser</c>, the unblocker's code, its node when a peer flies it): set by the node to
+    /// Holds a leg for the flight just made to unblock it (target as <c>PIL9/parser</c>, the unblocker's code, on this node): set by the node to
     /// <see cref="LegCommander.HoldForUnblockerAsync"/>. Null where there is none (a test's commander that makes no --unblocks flight).
     /// </summary>
-    public Func<string, string, string?, CancellationToken, Task<string?>>? HoldForUnblocker { get; set; }
+    public Func<string, string, CancellationToken, Task<string?>>? HoldForUnblocker { get; set; }
 
     /// <summary>The quiet card a flight folded into another leaves in place of a landed one.</summary>
     public const string FoldedKind = "folded";

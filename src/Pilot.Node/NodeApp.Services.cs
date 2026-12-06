@@ -378,7 +378,7 @@ public static partial class NodeApp
             services.GetRequiredService<FlightCommander>().Plan = (code, who, token) =>
                 legs.RunAsync(new CommandRequest { Verb = Verbs.PlanFlight, Target = Verbs.FlightTarget(code), Who = who }, token).ToEndAsync(token);
             services.GetRequiredService<FlightCommander>().HoldForUnblocker = legs.HoldForUnblockerAsync;
-            services.GetRequiredService<Investigator>().HoldForUnblocker = (target, unblocker, ct) => legs.HoldForUnblockerAsync(target, unblocker, null, ct);
+            services.GetRequiredService<Investigator>().HoldForUnblocker = legs.HoldForUnblockerAsync;
             return legs;
         });
     }

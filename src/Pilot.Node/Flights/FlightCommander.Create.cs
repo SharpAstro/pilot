@@ -274,9 +274,9 @@ public sealed partial class FlightCommander
             {
                 throw new FlightException("this node has no leg commander to hold the leg");
             }
-            await HoldForUnblocker(target, code, null, cancellationToken);
+            await HoldForUnblocker(target, code, cancellationToken);
         }
-        catch (FlightException ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             state.RaiseCard(CardBin.Ring, LegCommander.NextStepKind, Verbs.FlightTarget(code), $"{code} was made to unblock {target}, but the leg was not held: {LegCommander.OneLine(ex.Message)}", ex.Message);
         }

@@ -26,7 +26,7 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
             Machine = "DU1",
             DefaultFolder = "C:/watchtower",
             Pilot = "pilot",
-            HoldForUnblocker = (target, unblocker, ct) => _legs.HoldForUnblockerAsync(target, unblocker, null, ct),
+            HoldForUnblocker = _legs.HoldForUnblockerAsync,
         };
         _state.Investigations = _investigator;
     }
@@ -55,13 +55,14 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
         var code = await MakeFlight();
         var run = _investigator.Runs.ShouldHaveSingleItem();
 
-        _investigator.Outcome(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {code}: the parser needs a fix (j962)").ShouldBeNull();
+        (await _investigator.OutcomeAsync(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {code}: the parser needs a fix (j962)")).ShouldBeNull();
 
         var leg = L("parser");
         (leg.State, leg.WorkerJob).ShouldBe((LegState.Planned, null));
         leg.Report.ShouldNotBeNull().ShouldStartWith($"held for unblocker {code}");
         _state.Flights().Single(f => f.Code == "TIA1").Connections.ShouldBe([code]);
         _state.Cards().Single(c => c.Kind == Investigator.HandledKind).Detail.ShouldNotBeNull().ShouldContain($"Held TIA1/parser for {code}");
+        _state.Flights().Single(f => f.Code == code).Unblocks.ShouldBe("TIA1/parser");
     }
 
     [Fact]
@@ -73,7 +74,7 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
         _investigator.Begin(InvestigationTrigger.Stale, "TIA1", Verbs.FlightTarget("TIA1"), Evidence).ShouldBe(InvestigationStart.Started);
         var run = _investigator.Runs.ShouldHaveSingleItem();
 
-        _investigator.Outcome(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {before}: a fix (j962)").ShouldBeNull();
+        (await _investigator.OutcomeAsync(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {before}: a fix (j962)")).ShouldBeNull();
 
         L("parser").State.ShouldBe(LegState.Flying);
         _state.Flights().Single(f => f.Code == "TIA1").Connections.ShouldBeEmpty();
@@ -89,7 +90,7 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
         _investigator.HoldForUnblocker = (_, _, _) => throw new FlightException("no hold today");
         var run = _investigator.Runs.ShouldHaveSingleItem();
 
-        _investigator.Outcome(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {code}: a fix (j962)").ShouldBeNull();
+        (await _investigator.OutcomeAsync(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {code}: a fix (j962)")).ShouldBeNull();
 
         var detail = _state.Cards().Single(c => c.Kind == Investigator.HandledKind).Detail.ShouldNotBeNull();
         detail.ShouldContain("Did not hold TIA1/parser");

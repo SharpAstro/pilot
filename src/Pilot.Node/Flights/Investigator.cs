@@ -596,7 +596,33 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
     /// The run's one outcome, from <paramref name="who"/> (the investigator's session name): recorded as a Handled line and a decision with the why,
     /// the held cards rung once (ring) or left in Handled with the reason, and the session ended by the node. Returns why it is refused, or null.
     /// </summary>
-    public string? Outcome(string who, string subject, string outcome, string why)
+    public string? Outcome(string who, string subject, string outcome, string why) => Outcome(who, subject, outcome, why, null);
+
+    /// <summary>
+    /// <see cref="Outcome(string, string, string, string)"/> that first holds the subject's leg for an unblocker flight the why names (#1721), awaiting the
+    /// hold rather than blocking on it. A refused outcome holds nothing.
+    /// </summary>
+    public async Task<string?> OutcomeAsync(string who, string subject, string outcome, string why, CancellationToken cancellationToken = default)
+    {
+        string? holdSaid = null;
+        if (outcome == IssueOutcome && why.Trim().Length > 0 && Standing.NamesEvidence(why.Trim()))
+        {
+            InvestigationRun? run;
+            lock (_lock)
+            {
+                Seed();
+                run = _runs.Values.FirstOrDefault(r => string.Equals(r.Name, who, StringComparison.Ordinal))
+                    ?? (_runs.TryGetValue(KeyOf(subject), out var bySubject) ? bySubject : null);
+            }
+            if (run is not null)
+            {
+                holdSaid = await HoldForNamedUnblockerAsync(run, why, cancellationToken);
+            }
+        }
+        return Outcome(who, subject, outcome, why, holdSaid);
+    }
+
+    private string? Outcome(string who, string subject, string outcome, string why, string? holdSaid)
     {
         why = why.Trim();
         if (!Outcomes.Contains(outcome))
@@ -632,7 +658,6 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             ActionOutcome => "acted",
             _ => "rang the person",
         };
-        var holdSaid = outcome == IssueOutcome ? HoldForNamedUnblocker(run, why) : null;
         state.RaiseCard(CardBin.Handled, HandledKind, run.Target, $"The investigator of {run.Key} {words}", $"{why}\n{(holdSaid is null ? "" : holdSaid + "\n")}Triggered by: {string.Join(", ", run.Triggers.Distinct())} ({run.Name}).");
         state.RecordDecision(run.Target, DecisionKind, $"What does {run.Key} need ({string.Join(", ", run.Triggers.Distinct())})?", [.. Outcomes], outcome, who, By, why);
         if (outcome == RingOutcome)
@@ -659,7 +684,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
 
     // The issue outcome's why names a flight of this node in the subject flight's repo made during the run: when it has no Unblocks yet and the subject has
     // a flying leg, the leg is held for it as --unblocks would have (#1721). A refusal is said in the Handled line and never refuses the outcome.
-    private string? HoldForNamedUnblocker(InvestigationRun run, string why)
+    private async Task<string?> HoldForNamedUnblockerAsync(InvestigationRun run, string why, CancellationToken cancellationToken)
     {
         if (HoldForUnblocker is not { } hold || !run.Target.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal)
             || state.Flights().FirstOrDefault(f => string.Equals(f.Code, run.Key, StringComparison.OrdinalIgnoreCase)) is not { } subject
@@ -677,10 +702,10 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         var target = $"{subject.Code}/{leg.Name}";
         try
         {
-            var said = Task.Run(() => hold(target, unblocker.Code, CancellationToken.None)).GetAwaiter().GetResult();
+            var said = await hold(target, unblocker.Code, cancellationToken);
             return $"Held {target} for {unblocker.Code}: {said ?? "done"}";
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return $"Did not hold {target} for {unblocker.Code}: {ex.Message}";
         }

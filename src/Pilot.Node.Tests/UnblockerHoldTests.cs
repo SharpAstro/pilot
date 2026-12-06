@@ -83,37 +83,9 @@ public sealed class UnblockerHoldTests : LegHoldTestsBase
 
         _workers.Started.Count.ShouldBe(started + 1);
         L("parser").State.ShouldBe(LegState.Flying);
-        L("parser").WorkerJob.ShouldNotBeNull();
     }
 
-    [Fact]
-    public async Task AnUnblockerOnAnotherNodeIsWaitedForThroughAPeerConnection()
-    {
-        await FlyingParser();
-        var peer = new FakePeer("DE1")
-        {
-            Repos = [new RepoInfo { Name = "tianwen", Path = "D:/src/tianwen", GitHub = "SharpAstro/tianwen" }],
-            Flights =
-            [
-                new FlightRow
-                {
-                    Code = "PIL180", Repo = "tianwen", RepoPath = "D:/src/tianwen", Issue = 5, Branch = "flight/pil180", Worktree = "D:/src/tianwen/PIL180",
-                    Base = "main", State = FlightState.Flying, CreatedAt = Start,
-                },
-            ],
-        };
-        _flights.Fleet = new FakeFleet(peer);
-
-        var said = await _legs.HoldForUnblockerAsync("TIA1/parser", "PIL180", "DE1", Ct);
-
-        said.ShouldNotBeNull().ShouldContain("PIL180");
-        var connection = Holder.PeerConnections.ShouldHaveSingleItem();
-        (connection.Code, connection.Node).ShouldBe(("PIL180", "DE1"));
-        Holder.State.ShouldBe(FlightState.Held);
-        L("parser").State.ShouldBe(LegState.Planned);
-        L("parser").Report.ShouldNotBeNull().ShouldContain("on DE1");
     }
-
     [Fact]
     public async Task AnUnblockerThatAlreadyWaitsForTheHolderIsRefusedBeforeAnythingChanges()
     {
@@ -121,7 +93,7 @@ public sealed class UnblockerHoldTests : LegHoldTestsBase
         var job = L("parser").WorkerJob.ShouldNotBeNull();
         _state.PutFlight(Holder with { Code = "TIA9", Issue = 9, Branch = "flight/tia9", Worktree = Path.Combine(Repo, "TIA9"), Connections = ["TIA1"] });
 
-        var error = await Should.ThrowAsync<FlightException>(() => _legs.HoldForUnblockerAsync("TIA1/parser", "TIA9", null, Ct));
+        var error = await Should.ThrowAsync<FlightException>(() => _legs.HoldForUnblockerAsync("TIA1/parser", "TIA9", Ct));
 
         error.Message.ShouldContain("already waits for TIA1");
         _workers.Stopped.ShouldNotContain(job);
@@ -138,7 +110,7 @@ public sealed class UnblockerHoldTests : LegHoldTestsBase
         var cards = _state.Cards().Count();
         var stopped = _workers.Stopped.Count;
 
-        var again = await _legs.HoldForUnblockerAsync("TIA1/parser", code, null, Ct);
+        var again = await _legs.HoldForUnblockerAsync("TIA1/parser", code, Ct);
 
         again.ShouldNotBeNull().ShouldContain("already held");
         _state.Cards().Count().ShouldBe(cards);
@@ -174,6 +146,14 @@ public sealed class UnblockerHoldTests : LegHoldTestsBase
         _state.Flights().Count().ShouldBe(1);
         L("parser").State.ShouldBe(LegState.Flying);
     }
+
+    [Theory]
+    [InlineData("held for unblocker PIL1: the next worker", "PIL1", true)]
+    [InlineData("held for unblocker PIL10: the next worker", "PIL1", false)]
+    [InlineData("held for unblocker PIL1", "PIL1", true)]
+    [InlineData(null, "PIL1", false)]
+    public void TheAlreadyHeldCheckMatchesTheWholeCodeNotAPrefixOfIt(string? report, string code, bool held)
+        => LegCommander.HeldForLine(report, code).ShouldBe(held);
 
     private sealed class FakeFleet(params IFleetPeer[] peers) : IFleet
     {

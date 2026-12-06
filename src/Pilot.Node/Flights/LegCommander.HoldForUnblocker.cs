@@ -33,6 +33,17 @@ public sealed partial class LegCommander
         return null;
     }
 
+    /// <summary>How the report of a leg held for an unblocker starts; the unblocker's code follows.</summary>
+    public const string HeldForUnblockerLead = "held for unblocker ";
+
+    /// <summary>True when <paramref name="report"/> is the held line for exactly <paramref name="unblocker"/>, so PIL1 does not match a line held for PIL10.</summary>
+    internal static bool HeldForLine(string? report, string unblocker)
+    {
+        var prefix = $"held for unblocker {unblocker}";
+        return report is not null && report.StartsWith(prefix, StringComparison.Ordinal)
+            && (report.Length == prefix.Length || !char.IsLetterOrDigit(report[prefix.Length]));
+    }
+
     /// <summary>
     /// Why <paramref name="target"/> (<c>PIL9/parser</c>) cannot be held for a flight made in <paramref name="repo"/> to unblock it, or null when it can. Read
     /// before the unblocker is made, so a refusal changes nothing.
@@ -73,10 +84,10 @@ public sealed partial class LegCommander
     }
 
     /// <summary>
-    /// Holds the leg <paramref name="target"/> (<c>PIL9/parser</c>) for the flight <paramref name="unblocker"/>, which a peer flies when <paramref name="node"/> is set:
-    /// see the class's remarks. A refusal throws before anything changes; the same pair again says so and changes nothing. Returns what the caller is told.
+    /// Holds the leg <paramref name="target"/> (<c>PIL9/parser</c>) for the flight <paramref name="unblocker"/> of this node: see the class's remarks. The unblocker's
+    /// <see cref="FlightRow.Unblocks"/> is set here whichever path made it (create --unblocks, or the investigator's issue outcome). A refusal throws before anything changes; the same pair again says so and changes nothing. Returns what the caller is told.
     /// </summary>
-    public async Task<string?> HoldForUnblockerAsync(string target, string unblocker, string? node, CancellationToken cancellationToken)
+    public async Task<string?> HoldForUnblockerAsync(string target, string unblocker, CancellationToken cancellationToken)
     {
         await _one.WaitAsync(cancellationToken);
         try
@@ -86,7 +97,7 @@ public sealed partial class LegCommander
             var legName = parts.Length == 2 ? parts[1] : "";
             var prefix = $"held for unblocker {unblocker}";
             if (holder is not null && state.Legs(holder.Code).FirstOrDefault(l => l.Name == legName) is { State: LegState.Planned } already
-                && already.Report?.StartsWith(prefix, StringComparison.Ordinal) == true)
+                && HeldForLine(already.Report, unblocker))
             {
                 return $"{holder.Code}/{already.Name} is already held for {unblocker}: nothing changed";
             }
@@ -107,6 +118,10 @@ public sealed partial class LegCommander
                 throw new FlightException($"{holder.Code}/{leg.Name} is {leg.State.ToString().ToLowerInvariant()} now: nothing to hold");
             }
             var legTarget = Verbs.LegTarget(holder.Code, leg.Name);
+            if (state.Flights().FirstOrDefault(f => string.Equals(f.Code, unblocker, StringComparison.OrdinalIgnoreCase)) is { Unblocks: null } made)
+            {
+                state.PutFlight(made with { Unblocks = legTarget });
+            }
             if (leg.WorkerJob is { } job)
             {
                 // The worker ends as a go-around ends one: queued jobs dropped, the session stopped through the node's path.
@@ -114,7 +129,7 @@ public sealed partial class LegCommander
                 await StopQuietly(job, cancellationToken);
             }
             leg = await StopTickerAsync(leg, "its leg is held for an unblocker", cancellationToken);
-            var line = $"{prefix}{(node is { Length: > 0 } ? $" on {node}" : "")}: the next worker merges origin/main before its first step, as {unblocker} lands first";
+            var line = $"{prefix}: the next worker merges origin/main before its first step, as {unblocker} lands first";
             state.PutLeg(leg with
             {
                 State = LegState.Planned, Hold = null, Wait = null, WorkerJob = null, TickerJob = null, FinishedAt = null,
