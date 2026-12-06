@@ -1992,10 +1992,6 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     // The sessions already rung for: once each, not every look.
     private readonly HashSet<string> _strays = new(StringComparer.Ordinal);
 
-    /// <summary>
-    /// A live background session whose flight has landed, whose leg is done or was redone (its worker is no longer the leg's), or
-    /// that the ledger has no entry for rings once, with Stop as the way on. Every look sees it again; the card is raised once.
-    /// </summary>
     /// <summary>Whether the row is the leg's new worker (#1724): a legs start is out, or the leg's fresh record already names this job.</summary>
     private bool IsNewWorker(string flight, string legName, string rowId)
     {
@@ -2006,6 +2002,10 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         return state.Legs(flight).FirstOrDefault(l => l.Name == legName) is { State: not LegState.Done, WorkerJob: { } fresh } && fresh == rowId;
     }
 
+    /// <summary>
+    /// A live background session whose flight has landed, whose leg is done or was redone (its worker is no longer the leg's), or
+    /// that the ledger has no entry for rings once, with Stop as the way on. Every look sees it again; the card is raised once.
+    /// </summary>
     private async Task LookAtStraysAsync(SessionRow[] sessions, DateTimeOffset now, CancellationToken cancellationToken)
     {
         // A stray card for a session that is no longer live closes: Stop it would have nothing to stop.

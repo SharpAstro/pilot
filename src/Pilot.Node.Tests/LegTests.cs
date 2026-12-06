@@ -2370,6 +2370,18 @@ public sealed class LegCommanderTests1 : LegCommanderTestsBase
     }
 
     [Fact]
+    public async Task AStrayCardRaisedAboutAStartedLegsNewWorkerBeforeItsRecordIsClosedByTheRecord()
+    {
+        await FlightWithTwoLegs();
+        // The sweep rang Stop for the new session as it showed in the listing, before the start was recorded (#1724).
+        _workers.OnStart = job => _state.RaiseCard(CardBin.Ring, LegWatch.StraySession, Verbs.SessionTarget(job), "a stray session", "it should not run", []);
+
+        (await Leg(Verbs.StartLeg, "flight/TIA1/parser")).Ok.ShouldBeTrue();
+
+        _state.Cards(openOnly: true).Count(c => c.Kind == LegWatch.StraySession).ShouldBe(0);
+    }
+
+    [Fact]
     [Trait("Category", "Slow")]
     public async Task ALegStartedWithASiblingBehindItsOriginRaisesOneCardNamingItAndThePullAndStillStarts()
     {

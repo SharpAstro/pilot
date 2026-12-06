@@ -341,7 +341,7 @@ public sealed class StraySessionTests
     [Fact]
     public async Task AWorkerTheLegsRecordNamesIsNotAStrayEvenOnceTheStartIsNoLongerOut()
     {
-        // #1724: record() puts WorkerJob before the reservation ends, so the sweep must read the leg fresh.
+        // #1724: pins the existing behaviour: a worker the leg's record names is known by role, whether or not a start is still out.
         FinishLegAndPutWorker();
         _state.PutLeg(_state.Legs("TIA1").First(l => l.Name == "parser") with { WorkerJob = "work1111" });
         var watch = NewWatch();
