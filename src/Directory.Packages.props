@@ -38,6 +38,7 @@
            room (SharpAstro/Console.Lib#119, pilot #1215), 5.42's SolidStrip passing a leaf that paints its own content on its fill, so a
            view switch's icon segment is no empty bar (SharpAstro/Console.Lib#118, pilot #1071), 5.41's CellLayout fill order pressed, focus+hover,
            hover, focus (SharpAstro/Console.Lib#116, pilot #1655) and CON84 (EmptyRows skips a declared border row). Built against DIR.Lib 11.111.
+         - HtmlGuide (11.126, SharpAstro/DIR.Lib#381) ships html-for-ui.md inside DIR.Lib.Html, so the designer brief quotes the browser-differences list of the version it builds with.
          - DIR.Lib, DIR.Lib.Debug and DIR.Lib.Html 11.127.13151: Builder.Segmented and SegmentedMany in SegmentedLook.Accent (11.127, SharpAstro/DIR.Lib#380: one joined, fully round accent bar; pilot #1713) draw the header's In play and node bars. It keeps HtmlPrototype.TranslateScreen (11.123, SharpAstro/DIR.Lib#374) turns a design's HTML and CSS
            into a screen, 11.124 (SharpAstro/DIR.Lib#376) draws its stretch rule (a dropdown with width star keeps its minWidth floor), and 11.125
            (SharpAstro/DIR.Lib#378) sizes a set width or height as a content box (text inputs and ranges; buttons, selects, progress bars, checkboxes and

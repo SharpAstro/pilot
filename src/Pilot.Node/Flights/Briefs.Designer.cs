@@ -1,5 +1,6 @@
 #nullable enable
 using System.Text;
+using DIR.Lib.Html;
 using DIR.Lib.Prototyping;
 using Pilot.Contracts;
 using Pilot.Node.Designs;
@@ -71,11 +72,11 @@ public static partial class Briefs
         text.AppendLine();
         text.AppendLine("## The screens: HTML and CSS");
         text.AppendLine();
-        text.AppendLine("Write each screen as HTML and CSS: `draft/screens/<id>.html`, one screen per file, whose `<body>` is the screen's root (no width or height on it; `prototype.json` keeps the size), with `<title>` as the screen's title and the shared `draft/screens/style.css` linked from each. The subset is documented in html-for-ui.md: https://github.com/SharpAstro/DIR.Lib/blob/main/src/DIR.Lib/Prototype/html-for-ui.md . Its 'Where it differs from a browser' list, as DIR.Lib 11.124 has it:");
+        text.AppendLine("Write each screen as HTML and CSS: `draft/screens/<id>.html`, one screen per file, whose `<body>` is the screen's root (no width or height on it; `prototype.json` keeps the size), with `<title>` as the screen's title and the shared `draft/screens/style.css` linked from each. The subset is documented in html-for-ui.md: https://github.com/SharpAstro/DIR.Lib/blob/main/src/DIR.Lib/Prototype/html-for-ui.md . Its 'Where it differs from a browser' list, as the DIR.Lib this node builds with ships it:");
         text.AppendLine();
-        text.AppendLine(HtmlDifferences);
+        text.AppendLine(HtmlGuide.BrowserDifferences);
         text.AppendLine();
-        text.AppendLine("**Anything outside the subset is a problem at its line and column** in the check output (`screens/<id>.html:<line>:<column>`). Read it and say the thing in HTML that the subset has; do not work around it (no trick that hides the element, no drawing it as an image). Keep a screen in JSON only where HTML cannot say it yet: `tabs`, `tree`, `table`, `split` and `busyButton`. The check lays every screen out at the sizes of the GUI's own sweep");
+        text.AppendLine("**Anything outside the subset is a problem at its line and column** in the check output (`screens/<id>.html:<line>:<column>`). Read it and say the thing in HTML that the subset has; do not work around it (no trick that hides the element, no drawing it as an image). Keep a screen in JSON only where HTML cannot say it yet: `tree`, `split`, `busyButton`, or a table column sized `auto` or `star:<n>`. The check lays every screen out at the sizes of the GUI's own sweep");
         text.AppendLine($"{(detail.Row.Terminals.Length > 0 ? $"and in cells at {string.Join(", ", detail.Row.Terminals)}" : "")}, so a screen that overflows, cuts text or overlaps is a finding. The current screens, each file under its path, are the best example:");
         text.AppendLine();
         if (screenFiles is { Length: > 0 })
