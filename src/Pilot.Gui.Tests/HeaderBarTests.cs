@@ -231,13 +231,14 @@ public sealed class HeaderBarTests
     }
 
     [Theory]
-    [InlineData(500f)]
-    [InlineData(900f)]
-    public void ANodeBarWiderThanThePageWrapsOntoRowsOfJoinedSegmentsInsideIt(float width)
+    [InlineData(360f, true)]
+    [InlineData(500f, true)]
+    [InlineData(900f, false)]
+    public void ANodeBarWiderThanThePageWrapsOntoRowsOfJoinedSegmentsInsideIt(float width, bool wraps)
     {
-        // Twelve nodes are wider than a 500 or 900 unit page: before the bar wrapped (DIR.Lib#389), LE4 to LE11 ran past the page
-        // (PageTextOverlapTests' many-nodes sweep). Wrapped, every segment keeps its word and its own hit, stands inside the page,
-        // and the segments on one row stay joined.
+        // Thirteen segments are wider than a 360 or 500 unit page: before the bar wrapped (DIR.Lib#389), LE4 to LE11 ran past the
+        // page (PageTextOverlapTests' many-nodes sweep). Wrapped, every segment keeps its word and its own hit, stands inside the
+        // page, and the segments on one row stay joined. A 900 unit page holds the whole bar, so it stays one row there.
         var marks = new[] { Se1, De1, Le1 }.Concat(Enumerable.Range(2, 10).Select(i => new NodeMark($"le{i}", $"le{i}", $"LE{i}", false))).ToArray();
         var nodes = Nodes(marks);
         using var renderer = new RgbaImageRenderer((uint)width, 400u);
@@ -252,7 +253,14 @@ public sealed class HeaderBarTests
             (bounds.X + bounds.Width).ShouldBeLessThanOrEqualTo(width + 0.5f, $"{action} stands inside the {width} unit page");
         }
         var rows = segments.GroupBy(s => MathF.Round(s.Bounds.Y)).ToList();
-        rows.Count.ShouldBeGreaterThan(1, "the bar wraps onto rows");
+        if (wraps)
+        {
+            rows.Count.ShouldBeGreaterThan(1, $"the bar is wider than the {width} unit page, so it wraps onto rows");
+        }
+        else
+        {
+            rows.Count.ShouldBe(1, $"the whole bar fits the {width} unit page, so it stays one row");
+        }
         foreach (var row in rows)
         {
             var line = row.OrderBy(s => s.Bounds.X).ToList();
