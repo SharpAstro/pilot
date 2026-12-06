@@ -110,7 +110,7 @@ public sealed partial class LegCommander
             // A refusal (the unblocker waits for the holder) throws before the leg is touched.
             if (!holder.Connections.Contains(unblocker, StringComparer.OrdinalIgnoreCase) && !holder.PeerConnections.Any(c => string.Equals(c.Code, unblocker, StringComparison.OrdinalIgnoreCase)))
             {
-                await OffLockAsync(null, () => flights.ConnectToAsync(holder.Code, unblocker, node, cancellationToken));
+                await OffLockAsync(null, () => flights.ConnectToAsync(holder.Code, unblocker, null, cancellationToken));
             }
             (holder, leg) = LegOf(Verbs.LegTarget(holder.Code, legName));
             if (leg.State is not (LegState.Flying or LegState.Failed))
