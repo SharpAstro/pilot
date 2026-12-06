@@ -306,4 +306,44 @@ public sealed class TerminalHeaderTests
         bad.ShouldBeEmpty(string.Join('\n', bad));
         chrome.Nodes.Line().ShouldStartWith("[All nodes] SE1");
     }
+
+    /// <summary>
+    /// A text dump of the Sessions header in cells (PIL1713), narrow and wide, three nodes with one down: the words of the arranged tree
+    /// placed at their cells. Written only where PILOT_HEADERBAR_CAPTURES names a folder (outside the plane), beside the GUI captures.
+    /// </summary>
+    [Fact]
+    public void TheTerminalHeaderCaptureIsWritten()
+    {
+        // A pilot run job cannot set the variable, so its artifact folder takes the dumps when it is not set (as PageFrameTimeTests does).
+        var folder = Environment.GetEnvironmentVariable("PILOT_HEADERBAR_CAPTURES") is { Length: > 0 } given ? given
+            : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS");
+        if (string.IsNullOrEmpty(folder))
+        {
+            return;
+        }
+        Directory.CreateDirectory(folder);
+        foreach (var (columns, rows, label) in new[] { (100, 12, "narrow"), (250, 12, "wide") })
+        {
+            using var renderer = new RgbaImageRenderer(1, 1);
+            var chrome = NewChrome(renderer);
+            chrome.Nodes.Choices = [.. chrome.Nodes.Choices.Take(3)];
+            chrome.Nodes.Down = new Dictionary<string, DateTimeOffset?> { [chrome.Nodes.Choices[^1].Key] = Live.At.AddHours(-3) };
+            var now = Live.At;
+            var sessions = new SessionsScreen(SessionLine.Order([SessionLine.From(Live.Row("aaaa0000", "worker", SessionState.Working), now)]), "test", now);
+            var rail = TerminalRail.Tree(PilotPage.Sessions, GlyphMode.Emoji, null, null, now, _ => { }, null, columns);
+            var arranged = Layout.Engine.Arrange(TerminalFrame.Tree(rail, chrome.Sessions.Tree(sessions), null), new Rect<int>(0, 0, columns, rows), CellMeasureContext.PixelAuthored);
+            var grid = Enumerable.Range(0, rows).Select(_ => new string(' ', columns).ToCharArray()).ToArray();
+            foreach (var a in arranged)
+            {
+                if (a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && a.Bounds.Y >= 0 && a.Bounds.Y < rows)
+                {
+                    for (var k = 0; k < t.Value.Length && a.Bounds.X + k < columns && a.Bounds.X + k >= 0; k++)
+                    {
+                        grid[a.Bounds.Y][a.Bounds.X + k] = t.Value[k];
+                    }
+                }
+            }
+            File.WriteAllLines(Path.Combine(folder, $"sessions-tui-{label}-n3-down.txt"), grid.Select(r => new string(r).TrimEnd()));
+        }
+    }
 }
