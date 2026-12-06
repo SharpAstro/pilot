@@ -112,7 +112,7 @@ public static class JobLogs
                     }
                     var from = Math.Max(last + 1, i - context);
                     var to = Math.Min(lines.Count - 1, i + context);
-                    if (last >= 0 && from > last + 1)
+                    if (context > 0 && last >= 0 && from > last + 1)
                     {
                         shown.Add("--");
                     }
