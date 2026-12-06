@@ -14,30 +14,26 @@ internal sealed record WaitItem(string Code, string? Node, string State, bool La
 /// <c>... (landed): retrying</c> once every follow-up landed. Built once here from the flight row's <see cref="FlightRow.RepoFollowUps"/> and the
 /// snapshot's flights, so the view does no second lookup.
 /// </summary>
-internal sealed record LegWaitsFor(IReadOnlyList<WaitItem> Items, bool Retrying)
+internal sealed record LegWaitsFor(IReadOnlyList<WaitItem> Items, bool Retrying, bool Restarted = false)
 {
     public const string Separator = "->";
 
-    public string Tail => Retrying ? "retrying" : "retries when all have landed";
+    public string Tail => Restarted ? "retrying" : Retrying ? "all landed: the node retries it shortly" : "retries when all have landed";
 
     public string Text => string.Join($" {Separator} ", Items.Select(i => i.Text)) + ": " + Tail;
 
     /// <summary>The line for <paramref name="leg"/>, or null when it is not failed (or planned again after a restart) or its flight has no --package or chained follow-up.</summary>
     public static LegWaitsFor? Of(LegRow leg, FlightRow flight, IReadOnlyList<FlightLine> flights)
     {
-        var waits = flight.RepoFollowUps.Where(f => f.Package).ToList();
-        if (waits.Count == 0)
+        // The node's own predicate (FollowUpWait, shared with its sweep): a leg it would not send round shows no line.
+        var restarted = FollowUpWait.Restarted(flight, leg);
+        if (!restarted && !FollowUpWait.Waiting(flight, leg))
         {
             return null;
         }
-        var items = waits.Select(w => ItemOf(w, flights)).ToList();
-        var allLanded = items.All(i => i.Landed);
-        var restarted = leg.State is LegState.Planned or LegState.Flying && leg.GoArounds > 0 && allLanded && waits.Any(w => w.Resumed is not null);
-        if (leg.State != LegState.Failed && !restarted)
-        {
-            return null;
-        }
-        return new LegWaitsFor(items, allLanded);
+        // Every --package row is named, one without a flight yet too: it is what the leg still waits for, though the sweep reads only those with a flight.
+        var items = flight.RepoFollowUps.Where(u => u.Package).Select(w => ItemOf(w, flights)).ToList();
+        return new LegWaitsFor(items, items.All(i => i.Landed), restarted);
     }
 
     private static WaitItem ItemOf(CrossRepoFollowUp w, IReadOnlyList<FlightLine> flights)
@@ -48,7 +44,8 @@ internal sealed record LegWaitsFor(IReadOnlyList<WaitItem> Items, bool Retrying)
         }
         var known = flights.FirstOrDefault(f => f.Code == code);
         var landed = w.Landed is not null || known?.Row.State == FlightState.Landed;
-        var node = w.Node is { Length: > 0 } n ? n : null;
+        // A row of this node's own records its machine name, so the node is named only for a flight the snapshot shows on another node, or one it does not show.
+        var node = known is not null ? known.Node?.Name : w.Node is { Length: > 0 } n ? n : null;
         var state = landed ? "landed" : known is not null ? known.State : node is not null ? "on " + node : "no flight yet";
         if (!landed && known is not null && node is not null)
         {

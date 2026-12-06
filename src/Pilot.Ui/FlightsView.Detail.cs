@@ -623,10 +623,17 @@ internal sealed partial class FlightsView<TSurface>
             {
                 parts.Add(Layout.Builder.Text(LegWaitsFor.Separator, 12f, Dim).WAuto().RowH(20f));
             }
-            var open = item.Known ? item.Code : null;
+            if (!item.Known)
+            {
+                // Its flight is not in the snapshot, so there is nothing to open: plain text, not a link that does nothing.
+                parts.Add(Layout.Builder.Text(item.Text, 12f, Body).WAuto().Selectable().WithTooltip($"{item.Code}: {item.State}").RowH(20f));
+                continue;
+            }
+            var open = item.Code;
+            // The state in the tooltip already names a peer's node, so the node is said once.
             parts.Add(Layout.Builder.Text(item.Text, 12f, P.Link).WAuto().BgHover(RowHoverBg)
-                .Follows(new HitResult.ButtonHit($"flight:{line.Code}:wait:{item.Code}"), _ => { if (open is not null) { OpenDetail(open); } })
-                .WithTooltip(item.Node is { } node ? $"{item.Code} on {node}: {item.State}" : $"{item.Code}: {item.State}").RowH(20f));
+                .Follows(new HitResult.ButtonHit($"flight:{line.Code}:wait:{item.Code}"), _ => OpenDetail(open))
+                .WithTooltip($"{item.Code}: {item.State}").RowH(20f));
         }
         parts.Add(Layout.Builder.Text(": " + waits.Tail, 12f, Body).WAuto().Selectable().RowH(20f));
         return FlowRow.Of(4f, 6f, parts);

@@ -180,6 +180,61 @@ public sealed class FollowUpChainTests : PackageWaitTestsBase
         sent.ShouldBeEmpty();
     }
 
+    private static FlightRow PeerFlight(FlightState state) => new()
+    {
+        Code = "PIL180", Repo = "ghostapp", RepoPath = "D:/src/ghostapp", Issue = 9, Branch = "flight/pil180", Worktree = "D:/src/ghostapp/PIL180", Base = "main",
+        State = state, CreatedAt = Start,
+    };
+
+    [Fact]
+    public async Task ASweepRunFromInsideThePeerAskSendsNothingBecauseTheChainIsNotPassedOnYet()
+    {
+        var node = await FilingFlight();
+        var peer = new FakePeer("DE1") { Repos = [new RepoInfo { Name = "ghostapp", Path = "D:/src/ghostapp", GitHub = "SharpAstro/ghostapp" }], Flights = [PeerFlight(FlightState.Flying)] };
+        node.Flights.Fleet = new FakeFleet(peer);
+        _github.UnclonedRepos.Add("ghostapp");
+        Follows(node, "TIA1", Record("SharpAstro/ghostapp", 9));
+        FailParser(node);
+        var (watch, sent) = Watcher(node);
+        var swept = 0;
+        // The window of the review: TIA1 is landed, SDL2 released, the chained row not made yet, the lock let go while the peer is asked.
+        peer.OnSend = async () =>
+        {
+            Flight(node, "SDL2").RepoFollowUps.ShouldNotContain(u => u.Via != null);
+            await watch.LookAsync(Ct);
+            swept++;
+        };
+
+        await LandByMerge(node, "TIA1", 7);
+
+        swept.ShouldBeGreaterThan(0);
+        sent.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APeerReportingTheChainedFlightLandedMarksTheRowAndTheLegIsSentRoundOnceNamingBoth()
+    {
+        var node = await FilingFlight();
+        var peer = new FakePeer("DE1") { Repos = [new RepoInfo { Name = "ghostapp", Path = "D:/src/ghostapp", GitHub = "SharpAstro/ghostapp" }], Flights = [PeerFlight(FlightState.Flying)] };
+        node.Flights.Fleet = new FakeFleet(peer);
+        _github.UnclonedRepos.Add("ghostapp");
+        Follows(node, "TIA1", Record("SharpAstro/ghostapp", 9));
+        FailParser(node);
+        var (watch, sent) = Watcher(node);
+        await LandByMerge(node, "TIA1", 7);
+        await watch.LookAsync(Ct);
+        sent.ShouldBeEmpty();
+
+        peer.Flights = [PeerFlight(FlightState.Landed)];
+        await node.Flights.LookAtPeerConnectionsAsync(Ct);
+
+        Flight(node, "SDL2").RepoFollowUps.Single(u => u.Via is not null).Landed.ShouldNotBeNull();
+        await watch.LookAsync(Ct);
+        await watch.LookAsync(Ct);
+        var around = sent.Where(c => c.Verb == Verbs.GoAround).ToList();
+        around.ShouldHaveSingleItem().Args[0].ShouldContain("PIL180 landed");
+    }
+
     private sealed class FakeFleet(params IFleetPeer[] peers) : IFleet
     {
         IReadOnlyList<IFleetPeer> IFleet.Peers() => peers;
@@ -197,7 +252,9 @@ public sealed class FollowUpChainTests : PackageWaitTestsBase
 
         public RepoInfo[] Repos { get; init; } = [];
 
-        public FlightRow[] Flights { get; init; } = [];
+        public FlightRow[] Flights { get; set; } = [];
+
+        public Func<Task>? OnSend { get; set; }
 
         public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => Task.FromResult(new NodeInfo
         {
@@ -209,7 +266,13 @@ public sealed class FollowUpChainTests : PackageWaitTestsBase
 
         public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) => Task.FromResult(new FleetLoad(null, Flights, []));
 
-        public Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken) =>
-            Task.FromResult(new CommandResult { Verb = command.Verb, Target = command.Target, Who = command.Who, Ok = true, Made = "PIL180", Seq = 1 });
+        public async Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken)
+        {
+            if (OnSend is { } on)
+            {
+                await on();
+            }
+            return new CommandResult { Verb = command.Verb, Target = command.Target, Who = command.Who, Ok = true, Made = "PIL180", Seq = 1 };
+        }
     }
 }

@@ -17,10 +17,10 @@ public sealed class LegFollowUpWaitPageTests
 {
     private static readonly string OutFolder = Path.Combine(Path.GetTempPath(), "pilot-leg-follow-up-wait");
 
-    private static CrossRepoFollowUp Wait(string flight, string repo, int issue, bool landed = false, string? via = null, string? node = null) => new()
+    private static CrossRepoFollowUp Wait(string flight, string repo, int issue, bool landed = false, string? via = null, string? node = null, bool resumed = false) => new()
     {
         Repo = repo, Issue = issue, Title = "A change this flight needs as a published package, with a long title to make the line wrap", Package = true,
-        Flight = flight, Via = via, Node = node, At = Live.At, Landed = landed ? Live.At : null,
+        Flight = flight, Via = via, Node = node, At = Live.At, Landed = landed ? Live.At : null, Resumed = resumed ? Live.At : null,
     };
 
     private static FlightRow Flight(string code, FlightState state, CrossRepoFollowUp[]? waits = null) => new()
@@ -30,8 +30,9 @@ public sealed class LegFollowUpWaitPageTests
         State = state, RepoFollowUps = waits ?? [], CreatedAt = Live.At,
     };
 
-    private static LegRow Leg(string flight, string name, int order, LegState state, int goArounds = 0) => new()
+    private static LegRow Leg(string flight, string name, int order, LegState state, int goArounds = 0, DateTimeOffset? finishedAt = null) => new()
     {
+        FinishedAt = finishedAt ?? (state == LegState.Failed ? Live.At : null),
         Flight = flight, Name = name, Order = order, State = state, GoArounds = goArounds,
         Goal = "Write the encoder against the extensions package's experimental API.",
         DoneWhen = "The capture shows all eight planets.",
@@ -50,8 +51,9 @@ public sealed class LegFollowUpWaitPageTests
         var flying = new[] { Wait("DIR386", "SharpAstro/DIR.Lib", 386, landed: true), Wait("PIL1715", "SharpAstro/pilot", 1715, via: "DIR386", node: peer) };
         var landed = new[] { Wait("DIR386", "SharpAstro/DIR.Lib", 386, landed: true), Wait("PIL1715", "SharpAstro/pilot", 1715, landed: true, via: "DIR386") };
         var waiting = Line(Flight("TIA1611", FlightState.Flying, flying), Leg("TIA1611", "encoder", 1, LegState.Failed));
-        var chained = Line(Flight("TIA1612", FlightState.Flying, landed), Leg("TIA1612", "encoder", 1, LegState.Failed));
-        var all = new[] { waiting, chained, Landed("DIR386"), Flying("PIL1715") };
+        var chained = Line(Flight("TIA1612", FlightState.Flying, landed.Select(w => w with { Resumed = Live.At }).ToArray()), Leg("TIA1612", "encoder", 1, LegState.Planned, goArounds: 1));
+        var peerLine = peer is null ? Flying("PIL1715") : Flying("PIL1715") with { Node = new NodeMark("de1", "de1", peer, false) };
+        var all = new[] { waiting, chained, Landed("DIR386"), peerLine };
         return (waiting, chained, all[2], all);
     }
 
@@ -69,11 +71,32 @@ public sealed class LegFollowUpWaitPageTests
     }
 
     [Fact]
-    public void AChainThatHasAllLandedReadsAsRetrying()
+    public void AChainThatHasAllLandedReadsAsRetryingOnceTheNodeRestartedTheLeg()
     {
         var (_, chained, _, all) = Sample();
 
         EncoderOf(chained, all).Waits.ShouldNotBeNull().Text.ShouldBe("DIR386 (landed) -> PIL1715 (landed): retrying");
+    }
+
+    [Fact]
+    public void AllLandedBeforeTheNodeRestartedItSaysTheNodeRetriesShortly()
+    {
+        var landed = new[] { Wait("DIR386", "SharpAstro/DIR.Lib", 386, landed: true), Wait("PIL1715", "SharpAstro/pilot", 1715, landed: true, via: "DIR386") };
+        var line = Line(Flight("TIA1612", FlightState.Flying, landed), Leg("TIA1612", "encoder", 1, LegState.Failed));
+
+        EncoderOf(line, [line]).Waits.ShouldNotBeNull().Text.ShouldBe("DIR386 (landed) -> PIL1715 (landed): all landed: the node retries it shortly");
+    }
+
+    [Fact]
+    public void ALegTheNodeWillNotRetryHasNoLine()
+    {
+        // Failed again after the node's one restart: the row is Resumed and the leg failed, so nothing will send it round.
+        var again = Line(Flight("COR1", FlightState.Flying, [Wait("DIR386", "SharpAstro/DIR.Lib", 386, landed: true, resumed: true)]), Leg("COR1", "encoder", 1, LegState.Failed, goArounds: 1));
+        EncoderOf(again, [again]).Waits.ShouldBeNull();
+
+        // Failed before the follow-up was recorded: it did not wait for it, and the sweep skips it.
+        var before = Line(Flight("COR2", FlightState.Flying, [Wait("DIR386", "SharpAstro/DIR.Lib", 386)]), Leg("COR2", "encoder", 1, LegState.Failed, finishedAt: Live.At.AddHours(-1)));
+        EncoderOf(before, [before]).Waits.ShouldBeNull();
     }
 
     [Fact]
@@ -175,7 +198,7 @@ public sealed class LegFollowUpWaitPageTests
     }
 
     [Fact]
-    public void APeersFlightNamesItsNodeAndTheLongLineIsCutWithItsWholeTextOnHover()
+    public void APeersFlightNamesItsNodeOnceInItsTooltip()
     {
         var (waiting, _, _, all) = Sample(peer: "DE1");
         using var renderer = new RgbaImageRenderer(600, 900);
@@ -187,7 +210,8 @@ public sealed class LegFollowUpWaitPageTests
         var tips = Layout.Engine.Arrange(chrome.Flights.Tree(screen), new Rect<float>(0, 0, 600, 900), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f))
             .Select(a => a.Node.Tooltip).Where(t => t is { Length: > 0 }).ToList();
 
-        tips.ShouldContain("PIL1715 on DE1: flying on DE1");
+        tips.ShouldContain("PIL1715: flying on DE1");
+        tips.ShouldNotContain(t => t.Contains("on DE1: flying", StringComparison.Ordinal));
     }
 
     [Theory]

@@ -14,6 +14,9 @@ public sealed partial class LegWatch
     /// <summary>The kind of the Handled card that says why the node sent a failed leg round again after a follow-up landed.</summary>
     public const string FollowUpResumedKind = "leg-follow-up-landed";
 
+    /// <summary>How long after a follow-up's flight landed its own follow-ups may still be being made and passed on; the flight that waited on it is not sent round meanwhile.</summary>
+    private static readonly TimeSpan ChainGrace = TimeSpan.FromMinutes(5);
+
     private async Task LookAtFollowUpResumesAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
         foreach (var flight in state.Flights().Where(f => f.State != FlightState.Landed && f.RepoFollowUps.Any(u => u.Package && u.Flight is not null)).ToList())
@@ -29,15 +32,22 @@ public sealed partial class LegWatch
             {
                 continue;
             }
+            // A landed follow-up whose own follow-ups are not yet made or tried is not the whole chain: wait for it (the peer path chains after the release).
+            if (made.Any(u => state.Flights().FirstOrDefault(f => f.Code == u.Flight) is { State: FlightState.Landed, LandedAt: { } landedAt } x
+                && now - landedAt < ChainGrace && x.RepoFollowUps.Any(y => y.Flight is null && y.Problem is null)))
+            {
+                continue;
+            }
+            // Read before the rows are marked: the same predicate the leg view uses (FollowUpWait), so it says only what the sweep does.
+            var wasWaiting = state.Legs(row.Code).Where(l => FollowUpWait.Waiting(row, l)).Select(l => l.Name).ToHashSet(StringComparer.Ordinal);
             // Marked first: a second look, or a release racing this one, finds it done.
             foreach (var followUp in made.Where(u => u.Resumed is null))
             {
                 SetFollowUp(row.Code, followUp, x => x with { Resumed = now });
             }
-            var earliest = made.Min(u => u.At);
             var codes = string.Join(", ", made.Select(u => u.Flight));
             var issues = string.Join(", ", made.Select(u => $"{u.Repo}#{u.Issue.ToString(CultureInfo.InvariantCulture)}"));
-            foreach (var leg in state.Legs(row.Code).Where(l => l.State == LegState.Failed && l.FinishedAt is { } at && at >= earliest).ToList())
+            foreach (var leg in state.Legs(row.Code).Where(l => wasWaiting.Contains(l.Name)).ToList())
             {
                 var target = Verbs.LegTarget(row.Code, leg.Name);
                 var landedNames = string.Join(", ", made.Select(u => $"{u.Flight} landed"));
