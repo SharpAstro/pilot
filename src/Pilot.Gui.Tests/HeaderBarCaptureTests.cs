@@ -66,4 +66,33 @@ public sealed class HeaderBarCaptureTests
             File.WriteAllBytes(Path.Combine(folder, name), PngWriter.Encode([.. renderer.Surface.Pixels], width, 220));
         }
     }
+
+    /// <summary>The fleet chat's header (PIL1728): the same set as the other headers, drawn by the chat page itself.</summary>
+    [Fact]
+    public void TheChatHeaderCapturesAreWritten()
+    {
+        PageTime.Zone = TimeZoneInfo.Utc;
+        if (CaptureFolder() is not { } folder)
+        {
+            return;
+        }
+        foreach (var night in new[] { false, true })
+        foreach (var (width, label) in new[] { (480, "narrow"), (1600, "wide") })
+        foreach (var (nodes, down, longName, tag) in new[] { (1, false, false, "n1"), (2, false, false, "n2"), (3, true, false, "n3-down"), (3, true, true, "n3-long") })
+        {
+            using var renderer = new RgbaImageRenderer((uint)width, 120u);
+            var chat = new ChatView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
+            chat.Load = (_, _) => Task.FromResult(new ChatPage { Entries = [], Total = 0 });
+            chat.OnRestart = () => Task.FromResult<string?>(null);
+            chat.Night = new NightSwitch { On = night };
+            var filter = new NodeFilter { Choices = Marks(nodes, longName) };
+            if (down)
+            {
+                filter.Down = new Dictionary<string, DateTimeOffset?> { [filter.Choices[^1].Key] = Now.AddHours(-3) };
+            }
+            chat.Nodes = filter;
+            chat.Render(new RectF32(0, 0, width, 120));
+            File.WriteAllBytes(Path.Combine(folder, $"chat-{label}-{(night ? "night" : "standard")}-{tag}.png"), PngWriter.Encode([.. renderer.Surface.Pixels], width, 120));
+        }
+    }
 }
