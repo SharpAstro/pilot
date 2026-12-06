@@ -52,6 +52,9 @@ public sealed class EventStreamQueue
 
     public WebSocket Socket { get; }
 
+    /// <summary>Told after each snapshot is sent: how long serialising and sending it took and how many bytes went out (pilot #1716).</summary>
+    public Action<double, long>? SnapshotSent { get; set; }
+
     /// <summary>How far behind the client may fall.</summary>
     public int Capacity { get; }
 
@@ -73,9 +76,11 @@ public sealed class EventStreamQueue
             {
                 if (message is SnapshotEvent snapshot)
                 {
+                    var sending = System.Diagnostics.Stopwatch.StartNew();
                     var stream = new FragmentStream(this);
                     await JsonSerializer.SerializeAsync<NodeEvent>(stream, snapshot, PilotJsonContext.Default.NodeEvent, _stopping.Token);
                     await SendAsync(ReadOnlyMemory<byte>.Empty, endOfMessage: true);
+                    SnapshotSent?.Invoke(sending.Elapsed.TotalMilliseconds, stream.Bytes);
                 }
                 else
                 {
@@ -137,6 +142,8 @@ public sealed class EventStreamQueue
     /// <summary>What the serializer writes a snapshot to: each buffer it flushes goes out as one fragment, in slices of <see cref="FragmentSize"/>.</summary>
     private sealed class FragmentStream(EventStreamQueue queue) : Stream
     {
+        public long Bytes { get; private set; }
+
         public override bool CanRead => false;
         public override bool CanSeek => false;
         public override bool CanWrite => true;
@@ -148,6 +155,7 @@ public sealed class EventStreamQueue
             while (buffer.Length > 0)
             {
                 var slice = buffer[..Math.Min(buffer.Length, FragmentSize)];
+                Bytes += slice.Length;
                 await queue.SendAsync(slice, endOfMessage: false);
                 buffer = buffer[slice.Length..];
             }

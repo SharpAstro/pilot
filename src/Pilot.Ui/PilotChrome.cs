@@ -979,6 +979,13 @@ internal sealed class PilotChrome<TSurface>
         }
     }
 
+    /// <summary>
+    /// Says in the panel, at once, that the node a card link names does not hold its card (PIL1716). The node's own words are CLI advice (flags this window
+    /// has none of), so the window says what happened and what to do in its own.
+    /// </summary>
+    public string SayCardRefused(string id) =>
+        LinkMissed(id, "That card is not here", $"The node does not hold card {id}. It may be on another node: open the link in that node's window, or look under Handled.");
+
     private string LinkMissed(string id, string title, string said)
     {
         Notifications.Open = false;

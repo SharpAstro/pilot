@@ -256,6 +256,25 @@ public sealed class NodeClient : IDisposable
             : throw new HttpRequestException($"The node did not list its sessions: {envelope?.Error}");
     }
 
+    /// <summary>One card by id, open or closed, read with the <c>card-show</c> verb (PIL1716): no snapshot is built or sent. <see cref="CardLookup.Refusal"/> says what to do when the node does not know it.</summary>
+    public async Task<CardLookup> ShowCardAsync(string id, CancellationToken cancellationToken)
+    {
+        var answer = await SendAsync(new CommandRequest { Verb = Verbs.CardShow, Target = Verbs.CardTarget(id), Who = "card-show" }, cancellationToken).ConfigureAwait(false);
+        if (answer is { Success: true, Response: { Ok: true, Card: { } card } })
+        {
+            return new CardLookup(card, null, false);
+        }
+        // Only the node's own answer that it does not hold the card is a refusal: a command result whose way is RefusalWays.NotHere. The node sends a
+        // refused command as a failed envelope (status 400) that still carries its CommandResult, so the result's way is what counts, not Success nor
+        // Ok alone. Every other failure is no answer about the card, and the caller keeps waiting for the snapshot: an envelope with no result (a refused
+        // connection, a 401 or 403, a bad gateway, a body that is not JSON), an older node's "knows no verb card-show" (a 400 with an Ok: false result and
+        // no way), and a handler that threw (a 500, the same).
+        return answer.Response is { Ok: false, Way: RefusalWays.NotHere } refused
+            ? new CardLookup(null, refused.Error ?? $"the node does not know card {id}", true)
+            : new CardLookup(null, answer.Response?.Error ?? answer.Error ?? $"the node did not answer for card {id}", false);
+    }
+
+
     /// <summary>
     /// <c>POST /api/v1/commands</c>: the command's result, whether the node did it or refused it. The same result
     /// arrives on the event stream.
@@ -417,3 +436,10 @@ public sealed class NodeEventStream : IAsyncDisposable
         }
     }
 }
+
+/// <summary>
+/// What <see cref="NodeClient.ShowCardAsync"/> read: the card, or why there is none. <paramref name="NodeRefused"/> is true only when the node itself
+/// answered that it does not hold the card (a final no, <see cref="RefusalWays.NotHere"/>); a transport failure, a timeout, a 401/403, an older node
+/// that knows no <c>card-show</c> or a handler that threw leaves it false and the link keeps waiting.
+/// </summary>
+public sealed record CardLookup(CardRow? Card, string? Refusal, bool NodeRefused = false);

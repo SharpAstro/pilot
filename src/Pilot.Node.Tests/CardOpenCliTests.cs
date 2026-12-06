@@ -62,8 +62,7 @@ public sealed class CardOpenCliTests : IAsyncLifetime
     public async Task ACardOfAnotherNodeCarriesTheNodeInTheLink()
     {
         var card = Raise("Look at me");
-        var snapshot = new SnapshotEvent { Seq = 1, At = DateTimeOffset.UnixEpoch, Stream = "test", Sessions = [], Notes = [], Cards = [.. _node.State.Cards()] };
-        var exit = await PilotCommand.CardOpenAsync(snapshot, card.Id, "DE1", Record, new StringWriter(), new StringWriter());
+        var exit = await PilotCommand.CardOpenAsync(card, "DE1", Record, new StringWriter(), new StringWriter());
         exit.ShouldBe(0);
         _launched.ShouldBe([$"pilot://card/{card.Id}?node=DE1"]);
     }
@@ -93,10 +92,9 @@ public sealed class CardOpenCliTests : IAsyncLifetime
     {
         // R1.6: no handler for pilot: (or no xdg-open) makes Process.Start throw; the command says so and gives the link instead of a stack trace.
         var card = Raise("Look at me");
-        var snapshot = new SnapshotEvent { Seq = 1, At = DateTimeOffset.UnixEpoch, Stream = "test", Sessions = [], Notes = [], Cards = [.. _node.State.Cards()] };
         var output = new StringWriter();
         var error = new StringWriter();
-        var exit = await PilotCommand.CardOpenAsync(snapshot, card.Id, null,
+        var exit = await PilotCommand.CardOpenAsync(card, null,
             _ => throw new System.ComponentModel.Win32Exception("Application not found"), output, error);
         exit.ShouldBe(1);
         error.ToString().ShouldContain($"could not open pilot://card/{card.Id}");
