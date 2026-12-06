@@ -90,7 +90,19 @@ internal sealed class NodeFilter
         Interlocked.Increment(ref _revision);
     }
 
-    /// <summary>The header's pills: All nodes, then each node, the shown ones lit; nothing while there is one node.</summary>
+    /// <summary>The value of the All nodes segment: no node's key (a key is where a node is reached).</summary>
+    internal const string AllValue = "\u0001all";
+
+    /// <summary>The bar's list id, for Left/Right and Enter/Space.</summary>
+    internal const string BarListId = "header:nodes";
+
+    // One cursor per window (the filter is per window), so the bar's keys never move a page's own row cursor.
+    private readonly ListCursor _cursor = new();
+
+    /// <summary>
+    /// The header's node bar (PIL1713): one joined accent bar, All nodes first, then each node, the shown ones chosen; nothing while
+    /// there is one node. A down node keeps its "last heard" wording (the library has no per-segment ink to dim it, see the DIR.Lib follow-up).
+    /// </summary>
     public IEnumerable<Layout.Node> Pills(Palette? night = null)
     {
         if (Choices.Count < 2)
@@ -98,15 +110,24 @@ internal sealed class NodeFilter
             yield break;
         }
         var all = All;
-        var lit = night is null ? Lit : (night.RowFocusBg, night.ButtonHover);
-        (RGBAColor32, RGBAColor32)? plain = night is null ? null : (night.Button, night.ButtonHover);
-        yield return CardsView<RgbaImage>.HeaderPill("All nodes", "nodes:all", ShowAll, all ? lit : plain, night?.Bright);
+        var options = new List<Layout.ButtonGroupOption<string>> { new(AllValue, "All nodes") { Hit = new HitResult.ButtonHit("nodes:all") } };
         foreach (var choice in Choices)
         {
-            var key = choice.Key;
-            var down = Down.ContainsKey(key);
-            yield return CardsView<RgbaImage>.HeaderPill(Label(choice, down ? Down[key] : null, down), $"nodes:{key}", modifiers => Pick(key, modifiers), !all && _picked.Contains(key) ? lit : plain, down ? night?.Dim ?? DimText : night?.Bright);
+            var down = Down.TryGetValue(choice.Key, out var since);
+            options.Add(new(choice.Key, Label(choice, since, down)) { Hit = new HitResult.ButtonHit($"nodes:{choice.Key}") });
         }
+        IReadOnlySet<string> chosen = all ? new HashSet<string> { AllValue } : new HashSet<string>(Choices.Select(c => c.Key).Where(Picked.Contains), StringComparer.Ordinal);
+        yield return Layout.Builder.SegmentedMany<string>([.. options], chosen, (value, modifiers) =>
+        {
+            if (value == AllValue)
+            {
+                ShowAll();
+            }
+            else
+            {
+                Pick(value, modifiers);
+            }
+        }, UiThemes.For(night ?? Palette.Current), _cursor, BarListId, SegmentedLook.Accent, fontSize: 12f);
     }
 
     private static RGBAColor32 DimText => Palette.Current.Dim;
@@ -220,13 +241,20 @@ internal sealed class PlayFilter
         }
     }
 
-    /// <summary>The header's pills, beside the node pills: In play, Everything, the shown one lit.</summary>
+    /// <summary>The bar's list id, for Left/Right and Enter/Space.</summary>
+    internal const string BarListId = "header:play";
+
+    private readonly ListCursor _cursor = new();
+
+    /// <summary>The header's In play | Everything bar (PIL1713): one joined accent bar beside the node bar, the shown one chosen.</summary>
     public IEnumerable<Layout.Node> Pills(Palette? night = null)
     {
-        var lit = night is null ? NodeFilter.Lit : (night.RowFocusBg, night.ButtonHover);
-        (RGBAColor32, RGBAColor32)? plain = night is null ? null : (night.Button, night.ButtonHover);
-        yield return CardsView<RgbaImage>.HeaderPill("In play", "play:in-play", ShowInPlay, InPlay ? lit : plain, night?.Bright);
-        yield return CardsView<RgbaImage>.HeaderPill("Everything", "play:everything", ShowEverything, InPlay ? plain : lit, night?.Bright);
+        Layout.ButtonGroupOption<bool>[] options =
+        [
+            new(true, "In play") { Hit = new HitResult.ButtonHit("play:in-play") },
+            new(false, "Everything") { Hit = new HitResult.ButtonHit("play:everything") },
+        ];
+        yield return Layout.Builder.Segmented<bool>(options, InPlay, inPlay => Set(inPlay), UiThemes.For(night ?? Palette.Current), _cursor, BarListId, SegmentedLook.Accent, fontSize: 12f);
     }
 
     /// <summary>The pills in a line, for a dump or a test: <c>[In play] Everything</c>, the shown one bracketed.</summary>
