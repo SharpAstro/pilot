@@ -377,6 +377,7 @@ public static partial class NodeApp
             // A flight made here is planned at once: the create starts its planner, so no further plan-flight is needed.
             services.GetRequiredService<FlightCommander>().Plan = (code, who, token) =>
                 legs.RunAsync(new CommandRequest { Verb = Verbs.PlanFlight, Target = Verbs.FlightTarget(code), Who = who }, token).ToEndAsync(token);
+            services.GetRequiredService<FlightCommander>().HoldForUnblocker = legs.HoldForUnblockerAsync;
             return legs;
         });
     }

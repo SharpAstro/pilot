@@ -145,7 +145,7 @@ public sealed partial class FlightCommander
     }
 
     /// <summary>Whether <paramref name="flight"/> waits for <paramref name="code"/>, directly or through the flights it waits for.</summary>
-    private bool WaitsFor(FlightRow flight, string code)
+    internal static bool WaitsFor(NodeState state, FlightRow flight, string code)
     {
         var flights = state.Flights().ToDictionary(f => f.Code, StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.Ordinal);

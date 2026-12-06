@@ -365,6 +365,12 @@ public static class Verbs
     public const string AnywayFlag = "--anyway";
 
     /// <summary>
+    /// <c>--unblocks=&lt;code&gt;/&lt;leg&gt;</c> on <c>create-flight</c> (#1721): the new flight unblocks that flying leg of the same repo, which is held for it.
+    /// Carried as one word, so it is never read as a title word.
+    /// </summary>
+    public const string UnblocksFlag = "--unblocks";
+
+    /// <summary>
     /// <c>land flight/&lt;code&gt;</c>: its work is in. Its worktree is removed when it is clean (never when it holds
     /// changes); its branch and code are kept, and flights connected to it are cleared.
     /// </summary>

@@ -130,7 +130,8 @@ public sealed partial class FlightCommander
         }
         var args = command.Args ?? [];
         var anyway = args.Contains(Verbs.AnywayFlag, StringComparer.Ordinal);
-        args = [.. args.Where(a => a != Verbs.AnywayFlag)];
+        var unblocks = args.FirstOrDefault(a => a.StartsWith(Verbs.UnblocksFlag + "=", StringComparison.Ordinal))?[(Verbs.UnblocksFlag.Length + 1)..];
+        args = [.. args.Where(a => a != Verbs.AnywayFlag && !a.StartsWith(Verbs.UnblocksFlag + "=", StringComparison.Ordinal))];
         if (args.Length == 0)
         {
             throw new FlightException("create-flight needs the work item first (an issue number, sc-N or a Shortcut story URL), as in create-flight repo/<path> 1611 [title]");
@@ -148,6 +149,10 @@ public sealed partial class FlightCommander
         // maintenance a node takes none of its own, and sends this one to a node of the fleet that takes it.
         if (Models.Maintenance)
         {
+            if (unblocks is not null)
+            {
+                throw new FlightException($"{Verbs.UnblocksFlag} holds a leg of a flight on this node, which is in maintenance: make the flight when it is out of it");
+            }
             return await RouteAsync(command, item, cancellationToken);
         }
 
@@ -163,6 +168,11 @@ public sealed partial class FlightCommander
 
         // One flight per issue: a flight of this repo on this item that has not landed answers for it, so a second is refused naming
         // that one (the caller steers it). --anyway with a why of the caller's own makes one more, and the why is kept on a Handled card.
+        // --unblocks is checked before anything is made, so a refusal leaves nothing behind.
+        if (unblocks is not null && LegCommander.UnblockRefusal(state, unblocks, repo) is { } notHeld)
+        {
+            throw new FlightException(notHeld);
+        }
         var live = flights.FirstOrDefault(f => f.State != FlightState.Landed && f.Issue == item.Id && f.Tracker == item.Tracker
             && string.Equals(f.Repo, repo, StringComparison.OrdinalIgnoreCase));
         var duplicateWhy = command.Why?.Trim() ?? "";
@@ -234,7 +244,12 @@ public sealed partial class FlightCommander
             Base = plane.Base,
             State = FlightState.Flying,
             CreatedAt = time.GetUtcNow(),
+            Unblocks = unblocks,
         });
+        if (unblocks is not null)
+        {
+            await HoldForUnblockerAsync(code, unblocks, cancellationToken);
+        }
         if (live is not null)
         {
             state.RaiseCard(CardBin.Handled, "second-flight-made", $"flight/{code}", $"{code} was made on {item.Display} beside {live.Code}, with a reason: {LegCommander.OneLine(duplicateWhy)}",
@@ -245,6 +260,26 @@ public sealed partial class FlightCommander
         }
         await LabelAsync(repoPath, item, code, otherNode, cancellationToken);
         return (code, null);
+    }
+
+    /// <summary>
+    /// Holds the leg <paramref name="target"/> for the flight <paramref name="code"/> just made to unblock it. The flight exists by now and the checks ran
+    /// before it was made, so a refusal here (the leg moved meanwhile) is a card, not a lost flight.
+    /// </summary>
+    private async Task HoldForUnblockerAsync(string code, string target, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (HoldForUnblocker is null)
+            {
+                throw new FlightException("this node has no leg commander to hold the leg");
+            }
+            await HoldForUnblocker(target, code, null, cancellationToken);
+        }
+        catch (FlightException ex)
+        {
+            state.RaiseCard(CardBin.Ring, LegCommander.NextStepKind, Verbs.FlightTarget(code), $"{code} was made to unblock {target}, but the leg was not held: {LegCommander.OneLine(ex.Message)}", ex.Message);
+        }
     }
 
     /// <summary>

@@ -138,6 +138,13 @@ public sealed record FlightRow
     /// </summary>
     public CrossRepoFollowUp[] RepoFollowUps { get; init => field = value ?? []; } = [];
 
+    /// <summary>
+    /// The leg of a flying flight this one was made to unblock (<c>flight create --unblocks &lt;code&gt;/&lt;leg&gt;</c>, #1721), as <c>PIL9/parser</c>; null for any other flight.
+    /// Nullable, since a store written before it has none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Unblocks { get; init; }
+
     /// <summary>When it landed; null until then.</summary>
     public DateTimeOffset? LandedAt { get; init; }
 
