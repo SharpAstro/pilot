@@ -94,14 +94,17 @@ internal sealed class NodeFilter
     internal const string AllValue = "\u0001all";
 
     /// <summary>
-    /// The list id and cursor the library's Segmented takes. While every segment carries its own hit (<c>nodes:*</c>) the library
-    /// keeps that hit, so no segment is a list item and the bar takes no Left/Right or Enter/Space: arrows stay the page's
-    /// (<c>HeaderBarTests.TheBarsSegmentsStayOffTheArrowWalkSoAPagesListKeepsItsKeys</c>). The id names the bar should it ever take keys.
+    /// The list id and cursor the library's Segmented takes. Every segment carries its own hit (<c>nodes:*</c>), which the library
+    /// keeps over its list-item one, so no painted row is an item of this list. In 11.128 the library still declares the list on the
+    /// bar, and on a terminal frame that list wins the arrow keys from the page's own list, so Up/Down stop moving the page's row
+    /// (TerminalListKeysTests). DIR.Lib#389 declares no list when every segment has its own hit; until it ships the page's arrows
+    /// are the bar's (<c>HeaderBarTests.TheBarsSegmentsStayOffTheArrowWalkSoAPagesListKeepsItsKeys</c>,
+    /// <c>TerminalHeaderTests.ThePagesListKeepsUpAndDownWithTheBarsOnTheFrame</c>).
     /// </summary>
     internal const string BarListId = "header:nodes";
 
-    // One cursor per window (the filter is per window), so the bar can never move a page's own row cursor; unused while every
-    // segment has its own hit (see BarListId).
+    // One cursor per window (the filter is per window), so the bar can never move a page's own row cursor. No row is its item,
+    // since every segment has its own hit (see BarListId).
     private readonly ListCursor _cursor = new();
 
     /// <summary>
@@ -244,10 +247,10 @@ internal sealed class PlayFilter
         }
     }
 
-    /// <summary>The list id the library's Segmented takes; unused while each segment carries its own hit (<c>play:*</c>), as <see cref="NodeFilter.BarListId"/> says.</summary>
+    /// <summary>The list id the library's Segmented takes. Each segment carries its own hit (<c>play:*</c>), so no row is its item, but until DIR.Lib#389 the library still declares the list and it takes a terminal page's arrows, as <see cref="NodeFilter.BarListId"/> says.</summary>
     internal const string BarListId = "header:play";
 
-    // The cursor the library's Segmented takes; unused while each segment has its own hit.
+    // The cursor the library's Segmented takes; no row is its item, since each segment has its own hit.
     private readonly ListCursor _cursor = new();
 
     /// <summary>The header's In play | Everything bar (PIL1713): one joined accent bar beside the node bar, the shown one chosen.</summary>

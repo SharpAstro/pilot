@@ -6,8 +6,9 @@ namespace Pilot.Gui.Tests;
 /// <summary>
 /// Names the header bars' segments the way the separate pills were named (PIL1713): <c>nodes:all</c>, <c>nodes:&lt;key&gt;</c>,
 /// <c>play:in-play</c>, <c>play:everything</c>. Each segment keeps its own <see cref="HitResult.ButtonHit"/> with that action
-/// (<c>NodeFilter.Pills</c>, <c>PlayFilter.Pills</c>; DIR.Lib's Segmented keeps an option's own hit over its list-item one), which
-/// also keeps the segments off a page's Left/Right walk, so a test finds a segment by its action as it found a pill.
+/// (<c>NodeFilter.Pills</c>, <c>PlayFilter.Pills</c>; DIR.Lib's Segmented keeps an option's own hit over its list-item one), so a
+/// test finds a segment by its action as it found a pill. The own hit does not by itself keep the bar off the arrow keys: in 11.128
+/// the library still declares the bar's list, which takes a terminal page's Up/Down until DIR.Lib#389.
 /// </summary>
 internal static class HeaderBar
 {
