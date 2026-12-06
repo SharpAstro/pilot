@@ -57,6 +57,9 @@ public sealed class FollowUpResumeTests() : LegHoldTestsBase(flightsGitHub: true
         var leg = L("parser");
         leg.GoArounds.ShouldBe(rounds + 1);
         leg.State.ShouldNotBe(LegState.Failed);
+        // The leg view reads the node's restart from the leg's own go-around: the sweep's, at or after its look.
+        leg.GoAroundReasons[^1].By.ShouldBe(FollowUpWait.NodeWho);
+        FollowUpWait.Restarted(Filing, leg).ShouldBeTrue();
         Filing.RepoFollowUps.Single().Landed.ShouldNotBeNull();
         Filing.RepoFollowUps.Single().Resumed.ShouldNotBeNull();
         _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == "leg-failed");
@@ -122,5 +125,30 @@ public sealed class FollowUpResumeTests() : LegHoldTestsBase(flightsGitHub: true
 
         L("parser").State.ShouldBe(LegState.Failed);
         Filing.RepoFollowUps.Single().Resumed.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ALegTheSweepSkippedAndAPersonSentRoundIsNotReadAsTheNodesRestart()
+    {
+        await FlyingParser();
+        FollowUpFlight(FlightState.Landed);
+        await FailParser();
+        // Recorded after the leg failed: the sweep looks and stamps the row, and sends nothing.
+        _time.Advance(TimeSpan.FromHours(1));
+        Recorded(at: _time.GetUtcNow());
+        var rounds = L("parser").GoArounds;
+        await Watch().LookAsync(Ct);
+        Filing.RepoFollowUps.Single().Resumed.ShouldNotBeNull();
+        L("parser").GoArounds.ShouldBe(rounds);
+
+        // A person sends it round by hand after the look.
+        _time.Advance(TimeSpan.FromMinutes(1));
+        (await Leg(Verbs.GoAround, "flight/TIA1/parser", "try it again")).Ok.ShouldBeTrue();
+
+        var leg = L("parser");
+        leg.GoArounds.ShouldBe(rounds + 1);
+        leg.State.ShouldNotBe(LegState.Failed);
+        FollowUpWait.Restarted(Filing, leg).ShouldBeFalse();
+        _state.Cards().ShouldNotContain(c => c.Kind == LegWatch.FollowUpResumedKind);
     }
 }

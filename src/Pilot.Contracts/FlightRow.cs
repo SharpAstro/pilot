@@ -786,7 +786,11 @@ public sealed record CrossRepoFollowUp
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? Landed { get; init; }
 
-    /// <summary>When the node went the filing flight's failed legs around for this landing; null until then. Keeps the restart to once per landing (pilot #1718).</summary>
+    /// <summary>
+    /// When the node's sweep looked at the filing flight's failed legs for this landing, once every follow-up had landed; null until then. It marks
+    /// the look, not a restart: it is set whether or not a leg qualified to go round, and keeps the restart to once per landing (pilot #1718). Whether
+    /// a leg was in fact sent round is its own latest go-around's (<see cref="FollowUpWait.Restarted"/>).
+    /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? Resumed { get; init; }
 

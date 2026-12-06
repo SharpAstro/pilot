@@ -180,11 +180,51 @@ public sealed class FollowUpChainTests : PackageWaitTestsBase
         sent.ShouldBeEmpty();
     }
 
-    private static FlightRow PeerFlight(FlightState state) => new()
+    private static FlightRow PeerFlight(FlightState state, string repo = "ghostapp", int issue = 9) => new()
     {
-        Code = "PIL180", Repo = "ghostapp", RepoPath = "D:/src/ghostapp", Issue = 9, Branch = "flight/pil180", Worktree = "D:/src/ghostapp/PIL180", Base = "main",
+        Code = "PIL180", Repo = repo, RepoPath = $"D:/src/{repo}", Issue = issue, Branch = "flight/pil180", Worktree = $"D:/src/{repo}/PIL180", Base = "main",
         State = state, CreatedAt = Start,
     };
+
+    [Fact]
+    public async Task ASweepAfterThePeersFlightIsRecordedAndBeforeTheChainSendsNothing()
+    {
+        var node = await FilingFlight();
+        // plainapp is cloned here but its issue carries DE1's label: DE1 makes the flight, and the issue is commented once it is recorded, with the
+        // lock let go. DE1 lists the flight once it made it, so the chain's connect finds it.
+        _github.SetIssueLabels(5, "pilot node: DE1");
+        var peer = new FakePeer("DE1") { Repos = [new RepoInfo { Name = "plainapp", Path = "D:/src/plainapp", GitHub = "SharpAstro/plainapp" }] };
+        peer.OnSend = () =>
+        {
+            peer.Flights = [PeerFlight(FlightState.Flying, "plainapp", 5)];
+            return Task.CompletedTask;
+        };
+        node.Flights.Fleet = new FakeFleet(peer);
+        Follows(node, "TIA1", Record("SharpAstro/plainapp", 5));
+        FailParser(node);
+        var (watch, sent) = Watcher(node);
+        var swept = 0;
+        // The window of the review: TIA1 landed, SDL2 released, PIL180 recorded on TIA1's row, the chained row on SDL2 not made yet.
+        _github.OnCall = async call =>
+        {
+            if (call == nameof(FakeGitHub.CommentIssueAsync) && Flight(node, "TIA1").RepoFollowUps.Any(u => u.Flight == "PIL180")
+                && !Flight(node, "SDL2").RepoFollowUps.Any(u => u.Via != null))
+            {
+                Flight(node, "SDL2").State.ShouldBe(FlightState.Flying);
+                await watch.LookAsync(Ct);
+                swept++;
+            }
+        };
+
+        await LandByMerge(node, "TIA1", 7);
+
+        swept.ShouldBeGreaterThan(0);
+        sent.ShouldBeEmpty();
+        var filing = Flight(node, "SDL2");
+        (filing.RepoFollowUps.Single(u => u.Via is not null).Flight, filing.State).ShouldBe(("PIL180", FlightState.Held));
+        // The look in the window marked nothing, so the restart is still to come once PIL180 lands.
+        filing.RepoFollowUps.ShouldAllBe(u => u.Resumed == null);
+    }
 
     [Fact]
     public async Task ASweepRunFromInsideThePeerAskSendsNothingBecauseTheChainIsNotPassedOnYet()

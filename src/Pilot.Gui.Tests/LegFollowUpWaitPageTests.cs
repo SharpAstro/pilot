@@ -30,10 +30,12 @@ public sealed class LegFollowUpWaitPageTests
         State = state, RepoFollowUps = waits ?? [], CreatedAt = Live.At,
     };
 
-    private static LegRow Leg(string flight, string name, int order, LegState state, int goArounds = 0, DateTimeOffset? finishedAt = null) => new()
+    // A leg gone round once by roundBy (the node's sweep, or a person) at roundAt; none when roundBy is null.
+    private static LegRow Leg(string flight, string name, int order, LegState state, DateTimeOffset? finishedAt = null, string? roundBy = null, DateTimeOffset? roundAt = null) => new()
     {
         FinishedAt = finishedAt ?? (state == LegState.Failed ? Live.At : null),
-        Flight = flight, Name = name, Order = order, State = state, GoArounds = goArounds,
+        Flight = flight, Name = name, Order = order, State = state, GoArounds = roundBy is null ? 0 : 1,
+        GoAroundReasons = roundBy is null ? [] : [new GoAroundReason { Why = "DIR386 landed, the follow-up this leg waited on", By = roundBy, At = roundAt ?? Live.At }],
         Goal = "Write the encoder against the extensions package's experimental API.",
         DoneWhen = "The capture shows all eight planets.",
         Report = state == LegState.Failed ? "waiting for the package follow-up: DIR.Lib needs the change before the check can pass" : null,
@@ -51,7 +53,7 @@ public sealed class LegFollowUpWaitPageTests
         var flying = new[] { Wait("DIR386", "SharpAstro/DIR.Lib", 386, landed: true), Wait("PIL1715", "SharpAstro/pilot", 1715, via: "DIR386", node: peer) };
         var landed = new[] { Wait("DIR386", "SharpAstro/DIR.Lib", 386, landed: true), Wait("PIL1715", "SharpAstro/pilot", 1715, landed: true, via: "DIR386") };
         var waiting = Line(Flight("TIA1611", FlightState.Flying, flying), Leg("TIA1611", "encoder", 1, LegState.Failed));
-        var chained = Line(Flight("TIA1612", FlightState.Flying, landed.Select(w => w with { Resumed = Live.At }).ToArray()), Leg("TIA1612", "encoder", 1, LegState.Planned, goArounds: 1));
+        var chained = Line(Flight("TIA1612", FlightState.Flying, landed.Select(w => w with { Resumed = Live.At }).ToArray()), Leg("TIA1612", "encoder", 1, LegState.Planned, roundBy: FollowUpWait.NodeWho));
         var peerLine = peer is null ? Flying("PIL1715") : Flying("PIL1715") with { Node = new NodeMark("de1", "de1", peer, false) };
         var all = new[] { waiting, chained, Landed("DIR386"), peerLine };
         return (waiting, chained, all[2], all);
@@ -91,12 +93,29 @@ public sealed class LegFollowUpWaitPageTests
     public void ALegTheNodeWillNotRetryHasNoLine()
     {
         // Failed again after the node's one restart: the row is Resumed and the leg failed, so nothing will send it round.
-        var again = Line(Flight("COR1", FlightState.Flying, [Wait("DIR386", "SharpAstro/DIR.Lib", 386, landed: true, resumed: true)]), Leg("COR1", "encoder", 1, LegState.Failed, goArounds: 1));
+        var again = Line(Flight("COR1", FlightState.Flying, [Wait("DIR386", "SharpAstro/DIR.Lib", 386, landed: true, resumed: true)]), Leg("COR1", "encoder", 1, LegState.Failed, roundBy: FollowUpWait.NodeWho));
         EncoderOf(again, [again]).Waits.ShouldBeNull();
 
         // Failed before the follow-up was recorded: it did not wait for it, and the sweep skips it.
         var before = Line(Flight("COR2", FlightState.Flying, [Wait("DIR386", "SharpAstro/DIR.Lib", 386)]), Leg("COR2", "encoder", 1, LegState.Failed, finishedAt: Live.At.AddHours(-1)));
         EncoderOf(before, [before]).Waits.ShouldBeNull();
+    }
+
+    [Fact]
+    public void ALegThatWentRoundOtherwiseThanByTheSweepAfterItLookedDoesNotReadAsRetrying()
+    {
+        // The sweep looked (the row is stamped) and skipped the leg; a person then sent it round by hand: the node sent nothing.
+        var waits = new[] { Wait("DIR386", "SharpAstro/DIR.Lib", 386, landed: true, resumed: true) };
+        var byHand = Line(Flight("COR3", FlightState.Flying, waits), Leg("COR3", "encoder", 1, LegState.Planned, roundBy: "the person"));
+        EncoderOf(byHand, [byHand]).Waits.ShouldBeNull();
+
+        // Sent round by the node before the sweep looked (for something else): not this landing's restart either.
+        var earlier = Line(Flight("COR4", FlightState.Flying, waits), Leg("COR4", "encoder", 1, LegState.Flying, roundBy: FollowUpWait.NodeWho, roundAt: Live.At.AddHours(-1)));
+        EncoderOf(earlier, [earlier]).Waits.ShouldBeNull();
+
+        // The sweep's own go-around, at or after its look: retrying.
+        var restarted = Line(Flight("COR5", FlightState.Flying, waits), Leg("COR5", "encoder", 1, LegState.Flying, roundBy: FollowUpWait.NodeWho));
+        EncoderOf(restarted, [restarted]).Waits.ShouldNotBeNull().Text.ShouldBe("DIR386 (landed): retrying");
     }
 
     [Fact]

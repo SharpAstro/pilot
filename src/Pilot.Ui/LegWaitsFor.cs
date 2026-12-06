@@ -11,7 +11,7 @@ internal sealed record WaitItem(string Code, string? Node, string State, bool La
 
 /// <summary>
 /// The "Waits for" line of a leg (pilot #1718 gap 3): <c>DIR386 (landed) -> PIL1715 (flying): retries when all have landed</c>, or
-/// <c>... (landed): retrying</c> once every follow-up landed. Built once here from the flight row's <see cref="FlightRow.RepoFollowUps"/> and the
+/// <c>... (landed): retrying</c> once every follow-up landed and the node sent the leg round. Built once here from the flight row's <see cref="FlightRow.RepoFollowUps"/> and the
 /// snapshot's flights, so the view does no second lookup.
 /// </summary>
 internal sealed record LegWaitsFor(IReadOnlyList<WaitItem> Items, bool Retrying, bool Restarted = false)
