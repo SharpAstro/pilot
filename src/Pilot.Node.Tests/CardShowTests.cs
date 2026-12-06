@@ -46,8 +46,30 @@ public sealed class CardShowTests : IAsyncLifetime
     {
         var found = await _node.Client.ShowCardAsync("c9999", Ct);
         found.Card.ShouldBeNull();
+        found.NodeRefused.ShouldBeTrue();
         found.Refusal.ShouldNotBeNull().ShouldContain("c9999 is not on this node");
         found.Refusal.ShouldContain("--node <name>");
         found.Refusal.ShouldContain("pilot cards --all");
+    }
+
+    [Fact]
+    public async Task ARequestRefusedWithNoCommandResultIsNotTheNodesRefusal()
+    {
+        // A LAN client with no grant gets the node's 403 envelope, which carries no CommandResult: that says nothing about the card.
+        var port = FreePort();
+        await using var lan = await NodeHarness.StartAsync(Ct, lanPort: port);
+        var card = lan.State.RaiseCard(CardBin.ForYou, "test", "node", "Look at me");
+        using var remote = NodeClient.Remote($"127.0.0.1:{port}");
+        var found = await remote.ShowCardAsync(card.Id, Ct);
+        found.Card.ShouldBeNull();
+        found.NodeRefused.ShouldBeFalse();
+        found.Refusal.ShouldNotBeNull().ShouldContain("needs a grant");
+    }
+
+    private static int FreePort()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
     }
 }

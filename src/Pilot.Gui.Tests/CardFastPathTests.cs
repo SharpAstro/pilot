@@ -262,7 +262,7 @@ public sealed class CardFastPathTests
     }
 
     [Fact]
-    public void CapturesOfTheFetchedCardWithALongTitleAtNarrowAndWideWindowsInStandardAndNight()
+    public void CapturesOfTheFetchedCardAndARefusalAtNarrowAndWideWindowsInStandardAndNight()
     {
         if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is not { Length: > 0 } capture)
         {
@@ -286,6 +286,13 @@ public sealed class CardFastPathTests
                     chrome.OpenLink(link).ShouldBeNull();
                     Draw(chrome, fetch.Merge(null), width);
                     File.WriteAllBytes(Path.Combine(dir, $"card-fast-path-{mode}-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, 700));
+
+                    // The node's own "not on this node", said in the panel at once (R2.1).
+                    using var refusedRenderer = new RgbaImageRenderer((uint)width, 700);
+                    var refusedChrome = Chrome(refusedRenderer);
+                    refusedChrome.SayCardRefused("c9999");
+                    Draw(refusedChrome, null, width);
+                    File.WriteAllBytes(Path.Combine(dir, $"card-refused-{mode}-{width}.png"), PngWriter.Encode(refusedRenderer.Surface.Pixels, width, 700));
                 }
             }
         }

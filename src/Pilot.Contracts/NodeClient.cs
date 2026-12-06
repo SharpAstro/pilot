@@ -264,9 +264,11 @@ public sealed class NodeClient : IDisposable
         {
             return new CardLookup(card, null, false);
         }
-        // Only the node's own command result saying no is a refusal; a failed envelope (a refused connection, a 401 or 403, a bad gateway) is
-        // not an answer about the card, so the caller keeps waiting for the snapshot.
-        return answer is { Success: true, Response: { Ok: false } refused }
+        // Only the node's own command result saying no is a refusal. The node sends a refused command as a failed envelope (status 400)
+        // that still carries its CommandResult, so the result is what counts, not Success. A failed envelope with no result (a refused
+        // connection, a 401 or 403, a bad gateway, a body that is not JSON) is not an answer about the card, so the caller keeps waiting
+        // for the snapshot.
+        return answer.Response is { Ok: false } refused
             ? new CardLookup(null, refused.Error ?? $"the node does not know card {id}", true)
             : new CardLookup(null, answer.Response?.Error ?? answer.Error ?? $"the node did not answer for card {id}", false);
     }
