@@ -90,7 +90,29 @@ internal sealed class NodeFilter
         Interlocked.Increment(ref _revision);
     }
 
-    /// <summary>The header's pills: All nodes, then each node, the shown ones lit; nothing while there is one node.</summary>
+    /// <summary>The value of the All nodes segment: no node's key (a key is where a node is reached).</summary>
+    internal const string AllValue = "\u0001all";
+
+    /// <summary>
+    /// The list id and cursor the library's Segmented takes. Every segment carries its own hit (<c>nodes:*</c>), which the library
+    /// keeps over its list-item one, so no painted row is an item of this list. Since 11.129 (DIR.Lib#389) the library declares no
+    /// list for a bar whose every segment has its own hit, so the bar never wins the arrow keys from the page's own list (11.128
+    /// declared it, and on a terminal frame Up/Down stopped moving the page's row:
+    /// <c>HeaderBarTests.TheBarsSegmentsStayOffTheArrowWalkSoAPagesListKeepsItsKeys</c>,
+    /// <c>TerminalHeaderTests.ThePagesListKeepsUpAndDownWithTheBarsOnTheFrame</c>).
+    /// </summary>
+    internal const string BarListId = "header:nodes";
+
+    // One cursor per window (the filter is per window), so the bar can never move a page's own row cursor. No row is its item,
+    // since every segment has its own hit (see BarListId).
+    private readonly ListCursor _cursor = new();
+
+    /// <summary>
+    /// The header's node bar (PIL1713): one joined accent bar, All nodes first, then each node, the shown ones chosen; nothing while
+    /// there is one node. A down node keeps its "last heard" wording (the library has no per-segment ink to dim it, see the DIR.Lib follow-up).
+    /// It wraps (DIR.Lib#389): a fleet whose bar is wider than the page breaks onto rows, each a joined bar inside the page, every word kept,
+    /// where the unwrapped bar ran past a narrow page (PageTextOverlapTests' many-nodes sweep).
+    /// </summary>
     public IEnumerable<Layout.Node> Pills(Palette? night = null)
     {
         if (Choices.Count < 2)
@@ -98,18 +120,25 @@ internal sealed class NodeFilter
             yield break;
         }
         var all = All;
-        var lit = night is null ? Lit : (night.RowFocusBg, night.ButtonHover);
-        (RGBAColor32, RGBAColor32)? plain = night is null ? null : (night.Button, night.ButtonHover);
-        yield return CardsView<RgbaImage>.HeaderPill("All nodes", "nodes:all", ShowAll, all ? lit : plain, night?.Bright);
+        var options = new List<Layout.ButtonGroupOption<string>> { new(AllValue, "All nodes") { Hit = new HitResult.ButtonHit("nodes:all") } };
         foreach (var choice in Choices)
         {
-            var key = choice.Key;
-            var down = Down.ContainsKey(key);
-            yield return CardsView<RgbaImage>.HeaderPill(Label(choice, down ? Down[key] : null, down), $"nodes:{key}", modifiers => Pick(key, modifiers), !all && _picked.Contains(key) ? lit : plain, down ? night?.Dim ?? DimText : night?.Bright);
+            var down = Down.TryGetValue(choice.Key, out var since);
+            options.Add(new(choice.Key, Label(choice, since, down)) { Hit = new HitResult.ButtonHit($"nodes:{choice.Key}") });
         }
+        IReadOnlySet<string> chosen = all ? new HashSet<string> { AllValue } : new HashSet<string>(Choices.Select(c => c.Key).Where(Picked.Contains), StringComparer.Ordinal);
+        yield return Layout.Builder.SegmentedMany<string>([.. options], chosen, (value, modifiers) =>
+        {
+            if (value == AllValue)
+            {
+                ShowAll();
+            }
+            else
+            {
+                Pick(value, modifiers);
+            }
+        }, UiThemes.For(night ?? Palette.Current), _cursor, BarListId, SegmentedLook.Accent, wrap: true, fontSize: 12f);
     }
-
-    private static RGBAColor32 DimText => Palette.Current.Dim;
 
     /// <summary>The choices whose node was heard but cannot be reached now, by key, with when it went quiet (none when that is not known); set by each merge.</summary>
     public IReadOnlyDictionary<string, DateTimeOffset?> Down { get; set; } = new Dictionary<string, DateTimeOffset?>();
@@ -220,13 +249,21 @@ internal sealed class PlayFilter
         }
     }
 
-    /// <summary>The header's pills, beside the node pills: In play, Everything, the shown one lit.</summary>
+    /// <summary>The list id the library's Segmented takes. Each segment carries its own hit (<c>play:*</c>), so no row is its item, and since DIR.Lib#389 the library declares no list for the bar, so it leaves a page's arrows alone, as <see cref="NodeFilter.BarListId"/> says.</summary>
+    internal const string BarListId = "header:play";
+
+    // The cursor the library's Segmented takes; no row is its item, since each segment has its own hit.
+    private readonly ListCursor _cursor = new();
+
+    /// <summary>The header's In play | Everything bar (PIL1713): one joined accent bar beside the node bar, the shown one chosen. It wraps as the node bar does, so on a page too narrow for both words the second goes to a row of its own, never past the page.</summary>
     public IEnumerable<Layout.Node> Pills(Palette? night = null)
     {
-        var lit = night is null ? NodeFilter.Lit : (night.RowFocusBg, night.ButtonHover);
-        (RGBAColor32, RGBAColor32)? plain = night is null ? null : (night.Button, night.ButtonHover);
-        yield return CardsView<RgbaImage>.HeaderPill("In play", "play:in-play", ShowInPlay, InPlay ? lit : plain, night?.Bright);
-        yield return CardsView<RgbaImage>.HeaderPill("Everything", "play:everything", ShowEverything, InPlay ? plain : lit, night?.Bright);
+        Layout.ButtonGroupOption<bool>[] options =
+        [
+            new(true, "In play") { Hit = new HitResult.ButtonHit("play:in-play") },
+            new(false, "Everything") { Hit = new HitResult.ButtonHit("play:everything") },
+        ];
+        yield return Layout.Builder.Segmented<bool>(options, InPlay, inPlay => Set(inPlay), UiThemes.For(night ?? Palette.Current), _cursor, BarListId, SegmentedLook.Accent, wrap: true, fontSize: 12f);
     }
 
     /// <summary>The pills in a line, for a dump or a test: <c>[In play] Everything</c>, the shown one bracketed.</summary>

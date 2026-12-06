@@ -31,7 +31,7 @@ internal static class UiThemes
     private static UiTheme Build(Palette p)
     {
         var accent = InkRatioOn(p, p.RailAccent) >= InkRatio ? p.RailAccent : p.SelectionBg;
-        return new UiTheme
+        var theme = new UiTheme
         {
             Palette = new UiPalette
             {
@@ -54,6 +54,15 @@ internal static class UiThemes
             },
             Metrics = new UiMetrics(12f, 6f, AboutCard.HeaderButton, 24f, AboutCard.HeaderButton),
         };
+        // The accent segmented bar's unchosen ink is BodyText on a tint of the plate. Night's Bright (c80000) is 3.4:1 on its header
+        // (no ink there reads 4.5:1 but the brightest reds), so the bar takes the palette's best-reading red for that ink.
+        var segmented = theme.Controls.SegmentedAccentOrDerived;
+        if (Contrast.Ratio(segmented.TintInk, segmented.TintFill) < InkRatio)
+        {
+            var ink = new[] { p.Bright, p.Failed, p.SelectionBg }.MaxBy(c => Contrast.Ratio(c, p.HeaderBg));
+            theme = theme with { Controls = theme.Controls with { SegmentedAccent = SegmentedAccentStyle.For(theme.Palette with { BodyText = ink }) } };
+        }
+        return theme;
     }
 
     // The ratio of the ink DIR.Lib would pick (BodyText or ContentBg, the better) on a fill.

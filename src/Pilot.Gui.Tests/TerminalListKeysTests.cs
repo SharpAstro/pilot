@@ -30,7 +30,7 @@ public sealed class TerminalListKeysTests
         public Stream OutputStream => Stream.Null;
     }
 
-    private sealed class Rig : IDisposable
+    internal sealed class Rig : IDisposable
     {
         public RgbaImageRenderer Vessel { get; } = new(1, 1);
         public PilotChrome<RgbaImage> Chrome { get; }
@@ -146,7 +146,7 @@ public sealed class TerminalListKeysTests
         }
     }
 
-    private static (Rig Rig, Func<int> Selected) Shown(string name)
+    internal static (Rig Rig, Func<int> Selected) Shown(string name)
     {
         var rig = new Rig();
         var (page, selected, tree) = Prepare(rig, name);

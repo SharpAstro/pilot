@@ -261,7 +261,7 @@ public sealed class MergedFleetTests : IAsyncDisposable
 
         // A click on the header's LE1 pill picks it.
         var le1 = chrome.Nodes.Choices.Single(c => c.Name == "LE1").Key;
-        var pill = arranged.First(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == $"nodes:{le1}");
+        var pill = arranged.First(a => HeaderBar.Is(a.Node, $"nodes:{le1}"));
         CellLayout.HitTest(arranged, pill.Bounds.X + 1, pill.Bounds.Y);
         chrome.Nodes.Line().ShouldBe("All nodes SE1 [LE1]");
 
@@ -282,7 +282,7 @@ public sealed class MergedFleetTests : IAsyncDisposable
 
         // All nodes brings every row back.
         var all = Layout.Engine.Arrange(sessions.Tree(pages.Sessions), new Rect<int>(0, 0, 200, 60), CellMeasureContext.PixelAuthored);
-        var allPill = all.First(a => a.Node.Hit is HitResult.ButtonHit { Action: "nodes:all" });
+        var allPill = all.First(a => HeaderBar.Is(a.Node, "nodes:all"));
         CellLayout.HitTest(all, allPill.Bounds.X + 1, allPill.Bounds.Y);
         _watch.Pages("node.sock", _here, chrome.Nodes, Live.At).Sessions.Lines.Count.ShouldBe(7);
     }

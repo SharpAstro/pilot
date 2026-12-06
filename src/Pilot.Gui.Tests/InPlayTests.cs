@@ -65,7 +65,7 @@ public sealed partial class InPlayTests
     private static void Click(Layout.Node tree, string action)
     {
         var arranged = Arrange(tree);
-        var target = arranged.First(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == action);
+        var target = arranged.First(a => HeaderBar.Is(a.Node, action));
         CellLayout.HitTest(arranged, target.Bounds.X + 1, target.Bounds.Y);
     }
 
