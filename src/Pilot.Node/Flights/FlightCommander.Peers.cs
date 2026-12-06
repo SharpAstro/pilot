@@ -289,6 +289,8 @@ public sealed partial class FlightCommander
                 {
                     // The one place a peer's landing is written on the waiter's follow-up rows (pilot #1718): a failed leg's restart reads it there.
                     MarkFollowUpsLanded(now.Code, landedWaits);
+                    // Read again: the copy above predates the mark, and putting it back would write the mark away.
+                    now = state.Flights().First(f => f.Code == seen.Code);
                     var kept = now.PeerConnections.Where(c => !seen.PeerConnections.Any(s => s.Code == c.Code && s.Node == c.Node))
                         // A wait disconnected while the peers were asked is not put back by the answer about it.
                         .Concat(next.Where(n => now.PeerConnections.Any(c => c.Code == n.Was.Code && c.Node == n.Was.Node)).Select(n => n.Answer))

@@ -211,7 +211,7 @@ public sealed class LegFollowUpWaitPageTests
             .Select(a => a.Node.Tooltip).Where(t => t is { Length: > 0 }).ToList();
 
         tips.ShouldContain("PIL1715: flying on DE1");
-        tips.ShouldNotContain(t => t.Contains("on DE1: flying", StringComparison.Ordinal));
+        tips.ShouldNotContain(t => t!.Contains("on DE1: flying", StringComparison.Ordinal));
     }
 
     [Theory]
