@@ -290,34 +290,43 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
     /// <summary>Whether <paramref name="node"/>'s chat can be shown here: this node's always, another's as <see cref="CanRead"/> says.</summary>
     public bool Readable(NodeMark node) => node.Here || (CanRead?.Invoke(node) ?? LoadOn is not null);
 
-    // The top bar's node pills on this page: one choice of watchtower, the current one lit; none while there is one node.
-    // They stay separate pills, not the other headers' joined accent bar (PIL1713): a down node, or one whose chat cannot be read,
-    // is drawn dim here, and DIR.Lib's Segmented has no per-segment ink yet (SharpAstro/DIR.Lib#385). Once it has, this row can
-    // become the same bar.
-    private List<Layout.Node> NodePills()
+    // The chat page's own cursor and list id for its node bar, so the bar never takes the page's arrow keys (every segment has its own hit).
+    private readonly ListCursor _nodeCursor = new();
+    internal const string NodeBarListId = "chat:nodes";
+
+    // The top bar's node bar on this page (PIL1728): the header's one joined accent bar (NodeFilter.Bar), a single choice of watchtower,
+    // the current one chosen; none while there is one node. A down node or one whose chat cannot be read is told in words ("last heard
+    // 11:00", "chat not readable"), not by dim ink: DIR.Lib's Segmented has no per-segment ink yet, so dimming those segments waits on
+    // SharpAstro/DIR.Lib#385.
+    internal List<Layout.Node> NodeBar()
     {
-        var pills = new List<Layout.Node>();
+        var bar = new List<Layout.Node>();
         if (Nodes is not { Choices.Count: > 1 } nodes)
         {
-            return pills;
+            return bar;
         }
-        var night = Night?.Palette;
-        var lit = night is null ? NodeFilter.Lit : (night.RowFocusBg, night.ButtonHover);
-        (RGBAColor32, RGBAColor32)? plain = night is null ? null : (night.Button, night.ButtonHover);
         var current = Node?.Where;
+        var options = new List<Layout.ButtonGroupOption<string>>();
+        var byKey = new Dictionary<string, NodeMark>(StringComparer.Ordinal);
+        string? chosen = null;
         foreach (var choice in nodes.Choices)
         {
-            var chosen = choice.Here ? current is null : choice.Where == current;
+            if (choice.Here ? current is null : choice.Where == current)
+            {
+                chosen = choice.Key;
+            }
             var down = nodes.Down.TryGetValue(choice.Key, out var since);
             var label = NodeFilter.Label(choice, since, down);
             if (!Readable(choice))
             {
                 label += " · chat not readable";
             }
-            var picked = choice;
-            pills.Add(CardsView<TSurface>.HeaderPill(label, $"chat:node:{choice.Key}", () => SwitchTo(picked), chosen ? lit : plain, down || !Readable(choice) ? night?.Dim ?? Palette.Current.Dim : night?.Bright));
+            byKey[choice.Key] = choice;
+            options.Add(new(choice.Key, label) { Hit = new HitResult.ButtonHit($"chat:node:{choice.Key}") });
         }
-        return pills;
+        IReadOnlySet<string> lit = chosen is null ? new HashSet<string>() : new HashSet<string>(StringComparer.Ordinal) { chosen };
+        bar.Add(NodeFilter.Bar(options, lit, (key, _) => SwitchTo(byKey[key]), _nodeCursor, NodeBarListId, Night?.Palette));
+        return bar;
     }
 
     // What the page reads and sends through now: this node's, or the chosen node's.
@@ -1122,7 +1131,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         {
             Buttons = buttons,
             Source = held.Problem ?? (CurrentLoad() is null ? "not live" : Node is { } at ? $"the conversation with {at.Name}'s watchtower" : $"held by {WatchtowerOwner}'s watchtower"),
-        }, new TopBarParts(null, null, Autopilot, About, Night, NodePills()));
+        }, new TopBarParts(null, null, Autopilot, About, Night, NodeBar()));
 
         if (!ReferenceEquals(Interlocked.Exchange(ref _rowsEpoch, held.Epoch), held.Epoch))
         {
