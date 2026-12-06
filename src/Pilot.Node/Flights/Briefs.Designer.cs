@@ -76,7 +76,7 @@ public static partial class Briefs
         text.AppendLine();
         text.AppendLine(HtmlGuide.BrowserDifferences);
         text.AppendLine();
-        text.AppendLine("**Anything outside the subset is a problem at its line and column** in the check output (`screens/<id>.html:<line>:<column>`). Read it and say the thing in HTML that the subset has; do not work around it (no trick that hides the element, no drawing it as an image). Keep a screen in JSON only where HTML cannot say it yet: `tree`, `split` and `busyButton`. The check lays every screen out at the sizes of the GUI's own sweep");
+        text.AppendLine("**Anything outside the subset is a problem at its line and column** in the check output (`screens/<id>.html:<line>:<column>`). Read it and say the thing in HTML that the subset has; do not work around it (no trick that hides the element, no drawing it as an image). Keep a screen in JSON only where HTML cannot say it yet: `tree`, `split`, `busyButton`, or a table column sized `auto` or `star:<n>`. The check lays every screen out at the sizes of the GUI's own sweep");
         text.AppendLine($"{(detail.Row.Terminals.Length > 0 ? $"and in cells at {string.Join(", ", detail.Row.Terminals)}" : "")}, so a screen that overflows, cuts text or overlaps is a finding. The current screens, each file under its path, are the best example:");
         text.AppendLine();
         if (screenFiles is { Length: > 0 })

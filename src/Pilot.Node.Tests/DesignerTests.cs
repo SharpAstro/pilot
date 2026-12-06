@@ -539,7 +539,7 @@ public sealed class DesignerTests : IDisposable
         brief.ShouldContain("A flex row (`hstack`) centres its children across the row");
         brief.ShouldContain("Anything outside the subset is a problem at its line and column");
         brief.ShouldContain("do not work around it");
-        brief.ShouldContain("`tree`, `split` and `busyButton`");
+        brief.ShouldContain("`tree`, `split`, `busyButton`, or a table column sized `auto` or `star:<n>`");
         brief.ShouldNotContain("`tabs`, `tree`, `table`");
         // The list is the one the pinned DIR.Lib ships (HtmlGuide), so it carries the rules of the version the node builds with.
         brief.ShouldContain(HtmlGuide.BrowserDifferences);
