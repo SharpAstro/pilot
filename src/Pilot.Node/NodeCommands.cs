@@ -537,7 +537,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             {
                 return state.Complete(command, $"{Verbs.Investigated} takes the subject, then {string.Join(", ", Investigator.Outcomes)}, then why");
             }
-            return state.Complete(command, Get<Investigator>().Outcome(command.Who, command.Target, args[0].Trim(), string.Join(' ', args.Skip(1))));
+            return state.Complete(command, await Get<Investigator>().OutcomeAsync(command.Who, command.Target, args[0].Trim(), string.Join(' ', args.Skip(1)), cancellationToken));
         }
         if (command.Verb == Verbs.AnswerGrant)
         {
