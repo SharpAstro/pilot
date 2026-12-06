@@ -347,7 +347,9 @@ internal sealed class NodeFeed : IAsyncDisposable
 
             try
             {
+                var connecting = System.Diagnostics.Stopwatch.StartNew();
                 await using var events = await _open(since, stream, cancellationToken).ConfigureAwait(false);
+                var openedMs = connecting.ElapsedMilliseconds;
                 await AskVersionAsync(cancellationToken).ConfigureAwait(false);
                 Volatile.Write(ref _live, events);
                 if (Volatile.Read(ref _page) is not null || Volatile.Read(ref _showsCards))
@@ -356,8 +358,21 @@ internal sealed class NodeFeed : IAsyncDisposable
                 }
                 try
                 {
+                    var firstEvent = true;
+                    var readFrom = connecting.ElapsedMilliseconds;
                     while (await events.ReadAsync(cancellationToken).ConfigureAwait(false) is { } next)
                     {
+                        if (firstEvent)
+                        {
+                            // The first event of a connection is its snapshot (or a delta on a resume): the stages of a window's start,
+                            // for the controller to read after a real start (pilot #1716). Read covers the node's build and send and our deserialise.
+                            firstEvent = false;
+                            var readMs = connecting.ElapsedMilliseconds - readFrom;
+                            var applying = System.Diagnostics.Stopwatch.StartNew();
+                            Apply(next);
+                            Log?.Invoke($"pilot-gui: first connection: open {openedMs} ms, first {next.GetType().Name} read {readMs} ms, applied {applying.ElapsedMilliseconds} ms, {connecting.ElapsedMilliseconds} ms in all");
+                            continue;
+                        }
                         Apply(next);
                     }
                 }
