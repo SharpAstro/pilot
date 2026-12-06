@@ -65,8 +65,8 @@ public sealed partial class InPlayTests
     private static void Click(Layout.Node tree, string action)
     {
         var arranged = Arrange(tree);
-        var target = arranged.First(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == action);
-        CellLayout.HitTest(arranged, target.Bounds.X + 1, target.Bounds.Y);
+        var target = arranged.First(a => HeaderBar.Is(a.Node, action));
+        target.Node.OnClick?.Invoke(InputModifier.None);
     }
 
     private static RgbaImageRenderer NewRenderer() => new(1280, 800);

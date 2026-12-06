@@ -42,7 +42,7 @@ public sealed class HeaderBarTests
 
     private static Rect<float> Segment(ImmutableArray<Layout.ArrangedNode<float>> arranged, string action)
     {
-        var found = arranged.Where(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == action).ToList();
+        var found = arranged.Where(a => HeaderBar.Is(a.Node, action)).ToList();
         found.Count.ShouldBe(1, action);
         return found[0].Bounds;
     }
@@ -120,7 +120,7 @@ public sealed class HeaderBarTests
         var arranged = Layout.Engine.Arrange(widget.Tree, new Rect<float>(0, 0, 900, 80), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
         bool Seen(string action, RGBAColor32 color)
         {
-            var r = arranged.Single(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == action).Bounds;
+            var r = arranged.Single(a => HeaderBar.Is(a.Node, action)).Bounds;
             var pixels = renderer.Surface.Pixels;
             for (var y = (int)r.Y; y < (int)(r.Y + r.Height); y++)
             {
@@ -150,10 +150,9 @@ public sealed class HeaderBarTests
 
         void Press(string action, InputModifier modifiers = InputModifier.None)
         {
-            var tree = TopBar.Build(new PageHeader("flights"), Parts(nodes, play));
-            var cells = Layout.Engine.Arrange(tree, new Rect<int>(0, 0, 200, 20), CellMeasureContext.PixelAuthored);
-            var target = cells.First(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == action);
-            CellLayout.HitTest(cells, target.Bounds.X + 1, target.Bounds.Y, modifiers);
+            // The press the bar was built with, as the router calls it on a click (the bar's layout is the same on either surface).
+            var arranged = Header(renderer, nodes, play);
+            arranged.First(a => HeaderBar.Is(a.Node, action)).Node.OnClick?.Invoke(modifiers);
         }
 
         nodes.All.ShouldBeTrue();
@@ -173,30 +172,20 @@ public sealed class HeaderBarTests
     }
 
     [Fact]
-    public void LeftRightAndEnterOrSpaceMoveAndPressTheNodeBar()
+    public void TheBarsSegmentsStayOffTheArrowWalkSoAPagesListKeepsItsKeys()
     {
+        // A segment with a hit of its own is not a list item: the bar declares no list, so Up/Down/Left/Right stay the page's
+        // (a second declared list on the frame leaves no active one, and the page's rows would stop taking keys).
         var nodes = Nodes(Se1, De1, Le1);
         var renderer = new RgbaImageRenderer(900u, 80u);
         var widget = new BarWidget(renderer) { FontPath = SessionsCapture.FontPath };
         var router = new InputRouter(widget.Ui, new BackgroundTaskTracker(), static () => { }) { Widgets = () => [widget] };
-        void Paint()
-        {
-            widget.Tree = nodes.Pills().Single().Pad(8f, 8f);
-            widget.Paint(900f, 80f);
-            router.AfterPaint();
-        }
-        Paint();
-        router.Handle(new InputEvent.KeyDown(InputKey.Right)).ShouldBeTrue();
-        Paint();
-        router.Handle(new InputEvent.KeyDown(InputKey.Right)).ShouldBeTrue();
-        Paint();
-        router.Handle(new InputEvent.KeyDown(InputKey.Enter)).ShouldBeTrue();
-        nodes.Picked.Count.ShouldBe(1, "Enter picks the node the keyboard rests on");
-        Paint();
-        router.Handle(new InputEvent.KeyDown(InputKey.Right)).ShouldBeTrue();
-        Paint();
-        router.Handle(new InputEvent.KeyDown(InputKey.Space, InputModifier.Shift)).ShouldBeTrue();
-        nodes.Picked.Count.ShouldBe(2, "Shift+Space adds the next one");
+        widget.Tree = nodes.Pills().Single().Pad(8f, 8f);
+        widget.Paint(900f, 80f);
+        router.AfterPaint();
+        router.Handle(new InputEvent.KeyDown(InputKey.Right)).ShouldBeFalse();
+        router.Handle(new InputEvent.KeyDown(InputKey.Down)).ShouldBeFalse();
+        nodes.Picked.Count.ShouldBe(0);
     }
 
     [Fact]

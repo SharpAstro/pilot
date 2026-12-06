@@ -67,7 +67,7 @@ public sealed class PullRequestsPageTests
     }
 
     private static Rect<float> Button(ImmutableArray<Layout.ArrangedNode<float>> arranged, string action) =>
-        Where(arranged, n => n.Hit is HitResult.ButtonHit b && b.Action == action);
+        Where(arranged, n => HeaderBar.Is(n, action));
 
     private static bool Contains(Rect<float> r, float x, float y) => x >= r.X && x < r.X + r.Width && y >= r.Y && y < r.Y + r.Height;
 
@@ -162,7 +162,9 @@ public sealed class PullRequestsPageTests
         var help = Button(arranged, "about:toggle");
         foreach (var action in new[] { "prs:refresh", "nodes:all", "nodes:b", AutopilotSwitch.Action })
         {
-            (Button(arranged, action).Y, Button(arranged, action).Height).ShouldBe((help.Y, help.Height), action);
+            // A node segment fills its accent bar inside the bar's 1-unit ring, so the bar is the ?'s height.
+            var ring = action.StartsWith("nodes:", StringComparison.Ordinal) ? 1f : 0f;
+            (Button(arranged, action).Y, Button(arranged, action).Height).ShouldBe((help.Y + ring, help.Height - 2 * ring), action);
         }
         Button(arranged, "prs:refresh").X.ShouldBeGreaterThan(Button(arranged, "nodes:b").X);
         Button(arranged, "prs:refresh").X.ShouldBeLessThan(Button(arranged, AutopilotSwitch.Action).X);

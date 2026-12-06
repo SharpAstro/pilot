@@ -58,7 +58,7 @@ public sealed class TopBarTests
 
     private static Rect<float> Button(ImmutableArray<Layout.ArrangedNode<float>> arranged, string action)
     {
-        var found = arranged.Where(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == action).ToList();
+        var found = arranged.Where(a => HeaderBar.Is(a.Node, action)).ToList();
         found.Count.ShouldBe(1, action);
         return found[0].Bounds;
     }
@@ -105,9 +105,11 @@ public sealed class TopBarTests
                     ? new[] { AutopilotSwitch.Action, "about:restart" }
                     : new[] { "nodes:all", "nodes:a", "nodes:b", AutopilotSwitch.Action, "about:restart" })
             {
-                var bounds = arranged.Where(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == action).Select(a => a.Bounds).ToList();
+                var bounds = arranged.Where(a => HeaderBar.Is(a.Node, action)).Select(a => a.Bounds).ToList();
                 bounds.Count.ShouldBe(1, $"{page}: {action}");
-                (bounds[0].Y, bounds[0].Height).ShouldBe((question.Y, question.Height), $"{page}: {action}");
+                // A node segment fills its accent bar inside the bar's 1-unit ring, so the bar (not the segment) is the ?'s height.
+                var ring = action.StartsWith("nodes:", StringComparison.Ordinal) ? 1f : 0f;
+                (bounds[0].Y, bounds[0].Height).ShouldBe((question.Y + ring, question.Height - 2 * ring), $"{page}: {action}");
             }
 
             // Autopilot, then the update light, then ? at the right edge, in that order.
@@ -120,7 +122,7 @@ public sealed class TopBarTests
             // The node pills stand left of the page's own things, after its name.
             if (settingsPage)
             {
-                arranged.Any(a => a.Node.Hit is HitResult.ButtonHit b && b.Action.StartsWith("nodes:", StringComparison.Ordinal)).ShouldBeFalse(page);
+                arranged.Any(a => a.Node.Hit is HitResult.ListItemHit { ListId: "header:nodes" }).ShouldBeFalse(page);
                 continue;
             }
             Button(arranged, chatPage ? "chat:node:a" : "nodes:all").X.ShouldBeGreaterThan(name.X + name.Width, page);
@@ -200,7 +202,7 @@ public sealed class TopBarTests
             }
 
             // Whatever the page puts in the bar's row is on its one row: the pills' middle is the ?'s middle.
-            foreach (var pill in arranged.Where(a => a.Node.Hit is HitResult.ButtonHit { Action: var action } && (action.StartsWith("nodes:", StringComparison.Ordinal) || action.StartsWith("play:", StringComparison.Ordinal))))
+            foreach (var pill in arranged.Where(a => a.Node.Hit is HitResult.ListItemHit { ListId: "header:nodes" or "header:play" }))
             {
                 (pill.Bounds.Y + pill.Bounds.Height / 2f).ShouldBe(help.Y + help.Height / 2f, 0.6f, page);
             }
@@ -240,7 +242,7 @@ public sealed class TopBarTests
 
         foreach (var (page, tree) in Pages(chrome))
         {
-            var has = Arrange(renderer, tree).Any(a => a.Node.Hit is HitResult.ButtonHit { Action: "play:in-play" });
+            var has = Arrange(renderer, tree).Any(a => HeaderBar.Is(a.Node, "play:in-play"));
             has.ShouldBe(page is "sessions" or "flights" or "background tasks", page);
         }
     }
@@ -262,8 +264,8 @@ public sealed class TopBarTests
         void Click(string action)
         {
             var arranged = Layout.Engine.Arrange(chrome.Home.Tree(screen), new Rect<int>(0, 0, 260, 60), CellMeasureContext.PixelAuthored);
-            var pill = arranged.First(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == action);
-            CellLayout.HitTest(arranged, pill.Bounds.X + 1, pill.Bounds.Y);
+            var pill = arranged.First(a => HeaderBar.Is(a.Node, action));
+            pill.Node.OnClick?.Invoke(InputModifier.None);
         }
 
         Dump().ShouldContain("SE1 · TIA1");
