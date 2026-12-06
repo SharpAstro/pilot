@@ -313,6 +313,43 @@ public sealed class TerminalHeaderTests
     }
 
     /// <summary>
+    /// The page's list keeps Up and Down with both header bars on the terminal frame (PIL1713), through the same router and frame as
+    /// <see cref="TerminalListKeysTests"/>. Every segment carries its own ButtonHit, so the bars own no row; but DIR.Lib 11.128's
+    /// Segmented still declares a list on each bar, and with more than one list on the frame and none focused or pressed,
+    /// DeclaredList.Active picks none, so Down stops moving the page's row (CI run 47613482915). Red until DIR.Lib#389 declares no
+    /// list when every segment has its own hit.
+    /// </summary>
+    [Theory]
+    [InlineData("Sessions", 2)]
+    [InlineData("Sessions", 3)]
+    [InlineData("Flights", 3)]
+    [InlineData("Jobs", 3)]
+    public void ThePagesListKeepsUpAndDownWithTheBarsOnTheFrame(string page, int nodes)
+    {
+        var (rig, selected) = TerminalListKeysTests.Shown(page);
+        using (rig)
+        {
+            NodeMark[] marks = [Here, new("b", "b", "LE1", false), new("c", "c", "SE2", false)];
+            rig.Chrome.Nodes.Choices = [.. marks.Take(nodes)];
+            var arranged = rig.Frame();
+            arranged.Count(a => HeaderBar.IsSegment(a.Node)).ShouldBe(nodes + 1 + 2, $"{page}: the node bar (All nodes and {nodes} nodes) and the In play bar are on the frame");
+            arranged.Count(a => a.Node.Hit is HitResult.ListItemHit).ShouldBeGreaterThanOrEqualTo(3, $"{page} declares its rows as ListItemHit");
+            var first = selected();
+
+            rig.Key(InputKey.Down);
+            rig.Frame();
+            rig.Key(InputKey.Down);
+            rig.Frame();
+            selected().ShouldBe(first + 2, $"{page} with {nodes} nodes: Down, Down");
+
+            rig.Key(InputKey.Up);
+            rig.Frame();
+            selected().ShouldBe(first + 1, $"{page} with {nodes} nodes: Up");
+            rig.Chrome.Nodes.Picked.Count.ShouldBe(0, "no arrow picks a node");
+        }
+    }
+
+    /// <summary>
     /// A text dump of the Sessions header in cells (PIL1713), narrow and wide, three nodes with one down: the words of the arranged tree
     /// placed at their cells. Written only where PILOT_HEADERBAR_CAPTURES names a folder (outside the plane), beside the GUI captures.
     /// </summary>

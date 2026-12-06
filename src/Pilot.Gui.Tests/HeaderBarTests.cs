@@ -171,21 +171,47 @@ public sealed class HeaderBarTests
         play.InPlay.ShouldBeTrue();
     }
 
-    [Fact]
-    public void TheBarsSegmentsStayOffTheArrowWalkSoAPagesListKeepsItsKeys()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheBarsSegmentsStayOffTheArrowWalkSoAPagesListKeepsItsKeys(bool withBars)
     {
-        // A segment with a hit of its own is not a list item: the bar declares no list, so Up/Down/Left/Right stay the page's
-        // (a second declared list on the frame leaves no active one, and the page's rows would stop taking keys).
+        // A segment with a hit of its own is not a list item, so no row belongs to the bar's list. A declared list on the bar would
+        // still count: with two lists on the frame and nothing focused or pressed, DeclaredList.Active picks none, and the page's
+        // rows stop taking Up/Down. DIR.Lib 11.128's Segmented declares that list, so the case with the bars is red until
+        // DIR.Lib#389 declares none when every segment has its own hit; the case without them shows the page's list alone takes
+        // the keys, so the rig is sound.
         var nodes = Nodes(Se1, De1, Le1);
-        using var renderer = new RgbaImageRenderer(900u, 80u);
+        var play = new PlayFilter();
+        const string listId = "page";
+        var cursor = new ListCursor();
+        var rows = Enumerable.Range(0, 3)
+            .Select(i => Layout.Builder.Text($"row {i}", 12f).Pad(4f, 4f).Clickable(new HitResult.ListItemHit(listId, i), _ => cursor.MoveTo(i)))
+            .ToArray();
+        Layout.Node[] items = withBars ? [.. nodes.Pills(), .. play.Pills(), Layout.Builder.VStack(rows).ListOf(cursor, listId)] : [Layout.Builder.VStack(rows).ListOf(cursor, listId)];
+        using var renderer = new RgbaImageRenderer(900u, 240u);
         var widget = new BarWidget(renderer) { FontPath = SessionsCapture.FontPath };
         var router = new InputRouter(widget.Ui, new BackgroundTaskTracker(), static () => { }) { Widgets = () => [widget] };
-        widget.Tree = nodes.Pills().Single().Pad(8f, 8f);
-        widget.Paint(900f, 80f);
-        router.AfterPaint();
-        router.Handle(new InputEvent.KeyDown(InputKey.Right)).ShouldBeFalse();
-        router.Handle(new InputEvent.KeyDown(InputKey.Down)).ShouldBeFalse();
-        nodes.Picked.Count.ShouldBe(0);
+        widget.Tree = Layout.Builder.VStack(items).Pad(8f, 8f);
+
+        void Paint()
+        {
+            widget.Paint(900f, 240f);
+            router.AfterPaint();
+        }
+
+        Paint();
+        var first = cursor.Index;
+        router.Handle(new InputEvent.KeyDown(InputKey.Down)).ShouldBeTrue($"the page's list takes Down (bars: {withBars})");
+        Paint();
+        router.Handle(new InputEvent.KeyDown(InputKey.Down)).ShouldBeTrue($"the page's list takes a second Down (bars: {withBars})");
+        Paint();
+        cursor.Index.ShouldBe(first + 2, $"Down, Down (bars: {withBars})");
+        router.Handle(new InputEvent.KeyDown(InputKey.Up)).ShouldBeTrue($"the page's list takes Up (bars: {withBars})");
+        Paint();
+        cursor.Index.ShouldBe(first + 1, $"Up (bars: {withBars})");
+        nodes.Picked.Count.ShouldBe(0, "no arrow picks a node");
+        play.InPlay.ShouldBeTrue("no arrow switches In play");
     }
 
     [Fact]
