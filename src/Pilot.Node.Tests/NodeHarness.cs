@@ -92,7 +92,7 @@ internal sealed class NodeHarness : IAsyncDisposable
     /// <param name="journal">The node's store in place of its files in the data folder: one the test can make fail.</param>
     /// <param name="git">The git the node runs in place of git itself: the in-memory model for a test that is about what the node decides (#952).</param>
     /// <param name="jobLauncher">What starts the node's jobs in place of real shells: an in-memory <c>FakeJobLauncher</c> (#933).</param>
-    public static async Task<NodeHarness> StartAsync(CancellationToken cancellationToken, int retainedDeltas = NodeState.DefaultRetainedDeltas, bool holdFirstListing = false, bool watchtower = false, int? lanPort = null, bool localOnly = false, string? folder = null, NodeTraffic? traffic = null, string? machine = null, INodeJournal? journal = null, Pilot.Node.Flights.IJobLauncher? jobLauncher = null, Pilot.Node.Flights.IGit? git = null, Pilot.Node.Flights.JobPriority? jobPriority = null)
+    public static async Task<NodeHarness> StartAsync(CancellationToken cancellationToken, int retainedDeltas = NodeState.DefaultRetainedDeltas, bool holdFirstListing = false, bool watchtower = false, int? lanPort = null, bool localOnly = false, string? folder = null, NodeTraffic? traffic = null, string? machine = null, INodeJournal? journal = null, Pilot.Node.Flights.IJobLauncher? jobLauncher = null, Pilot.Node.Flights.IGit? git = null, Pilot.Node.Flights.JobPriority? jobPriority = null, int? olderWire = null)
     {
         // Short: a socket path must fit in 107 bytes, and the temp folder on Windows is already long.
         // An existing folder is a restart: the node starts on the data an earlier one left (see StopKeepingFolderAsync).
@@ -132,6 +132,10 @@ internal sealed class NodeHarness : IAsyncDisposable
             var app = NodeApp.Build(options, held, builder =>
             {
                 builder.Services.AddSingleton<IStartupFilter>(new SentFilter(sent));
+                if (olderWire is { } wire)
+                {
+                    builder.Services.AddSingleton<IStartupFilter>(new OlderWireFilter(wire));
+                }
                 // The node's file logger stays: logs/node.log in the temp data folder.
 
                 builder.Logging.SetMinimumLevel(LogLevel.Warning);
@@ -262,6 +266,48 @@ internal sealed class NodeHarness : IAsyncDisposable
                 _all.Add(command);
             }
         }
+    }
+
+    /// <summary>
+    /// Makes the node stand for one of an older wire (<c>olderWire</c>): GET /node says that wire, and below 35 the event stream's scope is not
+    /// read, so every client gets the whole snapshot, as a node before PIL1723 sent it. The node's code is untouched; only what it is asked and says.
+    /// </summary>
+    private sealed class OlderWireFilter(int wire) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, rest) =>
+            {
+                if (context.Request.Path == NodeWire.EventsRoute && wire < 35)
+                {
+                    var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(context.Request.QueryString.Value);
+                    query.Remove("scope");
+                    context.Request.QueryString = QueryString.Create(query);
+                }
+                if (context.Request.Method == "GET" && context.Request.Path == NodeWire.NodeRoute)
+                {
+                    var body = context.Response.Body;
+                    using var held = new MemoryStream();
+                    context.Response.Body = held;
+                    try
+                    {
+                        await rest(context);
+                    }
+                    finally
+                    {
+                        context.Response.Body = body;
+                    }
+                    var said = System.Text.RegularExpressions.Regex.Replace(System.Text.Encoding.UTF8.GetString(held.ToArray()), "\"wireVersion\"\\s*:\\s*\\d+",
+                        $"\"wireVersion\":{wire}", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    var bytes = System.Text.Encoding.UTF8.GetBytes(said);
+                    context.Response.ContentLength = bytes.Length;
+                    await body.WriteAsync(bytes, context.RequestAborted);
+                    return;
+                }
+                await rest(context);
+            });
+            next(app);
+        };
     }
 
     private sealed class SentFilter(SentCommands sent) : IStartupFilter

@@ -35,6 +35,22 @@ internal sealed record FlightsScreen(IReadOnlyList<FlightLine> Lines, string Sou
     public string? Outside { get; init; }
 
     /// <summary>
+    /// True while the node is sending the history an in-play snapshot left out (PIL1723): a landed flight's ended sessions are in it, so the page
+    /// says in words that they are coming rather than count what the snapshot happened to carry.
+    /// </summary>
+    public bool HistoryComing { get; init; }
+
+    /// <summary>
+    /// The page while its node's history is coming or not (<see cref="HistoryComing"/>): while it is, each landed flight's row says its sessions are
+    /// coming instead of a count of the few the in-play snapshot carried (<c>no session</c> for most), which is not what it had.
+    /// </summary>
+    public FlightsScreen Coming(bool coming) => !coming ? this : this with
+    {
+        HistoryComing = true,
+        Lines = [.. Lines.Select(l => l.Row.State == FlightState.Landed ? l with { Sessions = FlightLine.SessionsComing } : l)],
+    };
+
+    /// <summary>
     /// The count without what is hidden: <c>10 flights · 6 flying · 3 held · 1 on hold</c>. A flight on the owner's hold counts as on
     /// hold and not as flying (<see cref="FlightCounts"/>), so the header agrees with the rows that say <c>on hold</c>.
     /// </summary>
@@ -61,7 +77,7 @@ internal sealed record FlightsScreen(IReadOnlyList<FlightLine> Lines, string Sou
     }
 
     /// <summary>The header's count, naming what is hidden: <c>10 flights · 6 flying · 4 held · 29 landed hidden</c>.</summary>
-    public string Summary => Hidden is null ? Counts : $"{Counts} · {Hidden}";
+    public string Summary => (Hidden is null ? Counts : $"{Counts} · {Hidden}") + (HistoryComing && Lines.Any(l => l.Row.State == FlightState.Landed) ? " · landed flights' sessions are coming" : "");
 
     /// <summary>
     /// The flights in play: flying and held. The landed go; one a flight shown waits for stands as its ghost on the canvas,

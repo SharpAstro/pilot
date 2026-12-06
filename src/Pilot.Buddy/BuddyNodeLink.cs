@@ -26,7 +26,7 @@ public sealed class BuddyNodeLink
 
     /// <summary>The link over a node client: its event stream and its node info.</summary>
     public BuddyNodeLink(NodeClient client, BuddyFeed feed, BuddyChat chat, object gate, Action changed, Action<string> log, TimeSpan retry)
-        : this(async (since, stream, ct) => new NodeStreamEvents(await client.OpenEventsAsync(since, stream, ct).ConfigureAwait(false)), client.GetNodeAsync, feed, chat, gate, changed, log, retry)
+        : this(async (since, stream, ct) => new NodeStreamEvents(await client.OpenEventsAsync(since, stream, ct, scope: SnapshotScopes.InPlay, client: ClientKinds.Buddy).ConfigureAwait(false)), client.GetNodeAsync, feed, chat, gate, changed, log, retry)
     {
     }
 

@@ -45,6 +45,31 @@ public sealed class EventStreamTests
     }
 
     [Fact]
+    public async Task AnInPlayStreamGetsTheHistoryOnRequestAsPagesOnTheSameSocket()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        node.State.PutSession(Row("a1b2c3d4", SessionState.Working));
+        node.State.PutSession(Row("b2c3d4e5", SessionState.Ended) with { EndedAt = DateTimeOffset.UtcNow.AddDays(-3) });
+
+        await using var events = await node.Client.OpenEventsAsync(since: null, stream: null, Ct, scope: SnapshotScopes.InPlay, client: ClientKinds.Cli);
+        var snapshot = (await ReadAsync(events)).ShouldBeOfType<SnapshotEvent>();
+        snapshot.Sessions.Select(s => s.Id).ShouldBe(["a1b2c3d4"]);
+
+        await events.AskHistoryAsync(Ct);
+        var mirror = new NodeMirror();
+        mirror.Apply(snapshot);
+        SnapshotHistoryEvent page;
+        do
+        {
+            page = (await ReadAsync(events)).ShouldBeOfType<SnapshotHistoryEvent>();
+            mirror.Apply(page);
+        }
+        while (!page.Last);
+
+        mirror.Sessions.Keys.Order().ShouldBe(["a1b2c3d4", "b2c3d4e5"]);
+    }
+
+    [Fact]
     public async Task AReconnectWithSinceResumesWithoutLoss()
     {
         await using var node = await NodeHarness.StartAsync(Ct);

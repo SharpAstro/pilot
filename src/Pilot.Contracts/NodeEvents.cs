@@ -50,6 +50,7 @@ namespace Pilot.Contracts;
 [JsonDerivedType(typeof(DecisionEvent), "decision")]
 [JsonDerivedType(typeof(ChatChangedEvent), "chatChanged")]
 [JsonDerivedType(typeof(OthersShowCardsEvent), "othersShowCards")]
+[JsonDerivedType(typeof(SnapshotHistoryEvent), "snapshotHistory")]
 public abstract record NodeEvent
 {
     /// <summary>
@@ -291,6 +292,45 @@ public sealed record OthersShowCardsEvent : NodeEvent
 {
     /// <summary>True while some client other than the one it is sent to says it shows the cards.</summary>
     public required bool Shown { get; init; }
+}
+
+/// <summary>
+/// One page of the history an in-play snapshot (<see cref="SnapshotScopes.InPlay"/>) left out, sent when the client asks
+/// (<see cref="ClientPage.History"/>): the ended sessions, the older closed cards and the ended jobs within the node's client
+/// history. Not numbered (its <see cref="NodeEvent.Seq"/> is the last delta's), so a mirror takes it without moving its own number,
+/// and a row a mirror already holds is kept: a delta made since the first snapshot is newer than any row here.
+/// </summary>
+public sealed record SnapshotHistoryEvent : NodeEvent
+{
+    /// <summary>This page, counting from 0.</summary>
+    public required int Page { get; init; }
+
+    /// <summary>True on the last page of this answer.</summary>
+    public required bool Last { get; init; }
+
+    public SessionRow[] Sessions
+    {
+        get => _sessions ?? [];
+        init => _sessions = value;
+    }
+
+    private readonly SessionRow[]? _sessions;
+
+    public CardRow[] Cards
+    {
+        get => _cards ?? [];
+        init => _cards = value;
+    }
+
+    private readonly CardRow[]? _cards;
+
+    public JobRow[] Jobs
+    {
+        get => _jobs ?? [];
+        init => _jobs = value;
+    }
+
+    private readonly JobRow[]? _jobs;
 }
 
 /// <summary>A note on the node: the state the demo verb <c>note node</c> changes.</summary>

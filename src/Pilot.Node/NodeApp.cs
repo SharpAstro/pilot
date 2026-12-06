@@ -290,10 +290,12 @@ public static partial class NodeApp
                 since = n;
             }
             var stream = context.Request.Query["stream"].ToString();
+            var scope = context.Request.Query["scope"].ToString();
+            var kind = context.Request.Query["client"].ToString();
 
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
             using var stopping = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
-            await hub.ServeAsync(socket, since, stream is { Length: > 0 } ? stream : null, stopping.Token);
+            await hub.ServeAsync(socket, since, stream is { Length: > 0 } ? stream : null, stopping.Token, scope, kind);
         });
 
         MapGrantRoutes(app);

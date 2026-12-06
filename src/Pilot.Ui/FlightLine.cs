@@ -44,8 +44,11 @@ internal sealed record FlightLine
     /// <summary>Its legs themselves, in their order, for the selected flight's details.</summary>
     public IReadOnlyList<LegRow> LegRows { get; init; } = [];
 
-    /// <summary>Its sessions: <c>2 sessions · 1 live</c>, or <c>no session</c>.</summary>
+    /// <summary>Its sessions: <c>2 sessions · 1 live</c>, or <c>no session</c>; <see cref="SessionsComing"/> for a landed flight while the history is coming.</summary>
     public required string Sessions { get; init; }
+
+    /// <summary>What a landed flight's row says of its sessions while its node's history is coming (<see cref="FlightsScreen.Coming"/>).</summary>
+    public const string SessionsComing = "sessions coming";
 
     /// <summary>
     /// The sessions working on it now, or waiting on you for it (its planner, a leg's worker or validator, its reviewer), the

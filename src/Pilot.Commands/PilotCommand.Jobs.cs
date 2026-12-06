@@ -125,8 +125,12 @@ public static partial class PilotCommand
                         ? (TryDuration(given, out var span) ? (long)span.TotalSeconds : throw new UsageException($"--timeout takes 90m, 2h or 45s, not {given}"))
                         : 0;
                     // The session to wake: the Claude session running this, by its row on the node; from a terminal, none.
+                    // One in-play stream serves the whole command: the owner and the plane are read from its snapshot, and its deltas say when the
+                    // job leaves Queued, where this once connected up to 22 times (a snapshot per look, every 100 ms).
+                    await using var events = await client.OpenEventsAsync(since: null, stream: null, ct, scope: SnapshotScopes.InPlay, client: ClientKinds.Cli);
+                    var snapshot = await events.ReadAsync(ct) as SnapshotEvent ?? throw new IOException("the node's stream did not start with a snapshot");
                     var owner = sessionId is { Length: > 0 } mine
-                        ? (await SnapshotAsync(client, ct)).Sessions.FirstOrDefault(s => string.Equals(s.SessionId, mine, StringComparison.OrdinalIgnoreCase))
+                        ? snapshot.Sessions.FirstOrDefault(s => string.Equals(s.SessionId, mine, StringComparison.OrdinalIgnoreCase))
                         : null;
                     var target = owner is null ? Verbs.NodeTarget : Verbs.SessionTarget(owner.Id);
                     var runIn = cwd;
@@ -139,7 +143,7 @@ public static partial class PilotCommand
                         var here = Slashed(cwd);
                         // The rule keys on the caller's folder, as #1088 says: a caller standing in a plane stays in it,
                         // whatever session owns the job. Each worktree is resolved once, and only those that exist.
-                        var plane = (await SnapshotAsync(client, ct)).Flights
+                        var plane = snapshot.Flights
                             .Where(f => f.State != FlightState.Landed && Directory.Exists(f.Worktree))
                             .Select(f => (Flight: f, Root: Slashed(f.Worktree)))
                             .FirstOrDefault(x => here.StartsWith(x.Root, comparison));
@@ -164,11 +168,25 @@ public static partial class PilotCommand
                     }
                     // A job may have to wait its turn (the machine is shared between flights): say so, and where it stands. The
                     // node's dispatcher answers a moment after the run, so look for up to two seconds until it has.
-                    var made = (await SnapshotAsync(client, ct)).Jobs.FirstOrDefault(j => j.Id == job);
-                    for (var tries = 0; tries < 20 && made is { State: JobState.Queued, Step: null }; tries++)
+                    var made = snapshot.Jobs.FirstOrDefault(j => j.Id == job);
+                    using var looking = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    looking.CancelAfter(TimeSpan.FromSeconds(2));
+                    try
                     {
-                        await Task.Delay(100, ct);
-                        made = (await SnapshotAsync(client, ct)).Jobs.FirstOrDefault(j => j.Id == job);
+                        // The job is not in the snapshot when the dispatcher added it after; its deltas on the open stream say where it stands.
+                        while ((made is null || made is { State: JobState.Queued, Step: null }) && await events.ReadAsync(looking.Token) is { } next)
+                        {
+                            made = next switch
+                            {
+                                JobAddedEvent { Job: var added } when added.Id == job => added,
+                                JobChangedEvent { Job: var changed } when changed.Id == job => changed,
+                                _ => made,
+                            };
+                        }
+                    }
+                    catch (Exception ex) when (!ct.IsCancellationRequested && (ex is System.Net.WebSockets.WebSocketException or IOException || (ex is OperationCanceledException && looking.IsCancellationRequested)))
+                    {
+                        // Two seconds spent, or the stream went (a cancelled read aborts its socket): the job is handed over, so it is said as it stands.
                     }
                     var how = made is { State: JobState.Queued } ? $"queued ({made.Step})" : "started";
                     await output.WriteLineAsync(owner is null
@@ -238,7 +256,8 @@ public static partial class PilotCommand
                 });
             var jobsCommand = Action(new Command("jobs", "The node's jobs, running first"), async (_, client, ct) =>
             {
-                var all = (await SnapshotAsync(client, ct)).Jobs;
+                // The list shows the finished jobs too (the newest 20), so the history is asked for.
+                var all = (await SnapshotAsync(client, ct, history: true)).Jobs;
                 var jobs = all.OrderBy(j => j.State switch { JobState.Running => 0, JobState.Queued => 1, _ => 2 })
                 .ThenByDescending(j => j.StartedAt).Take(20).ToList();
                 await output.WriteAsync(jobs.Count == 0 ? "No jobs.\n" : string.Concat(jobs.Select(j => JobLine(j) + "\n")));
@@ -369,7 +388,9 @@ public static partial class PilotCommand
             var jobId = Arg("job", "The job's id, as j3");
             var jobShow = Action(new Command("job", "One job: how it stands, and where its whole output is") { Arguments = { jobId } }, async (p, client, ct) =>
             {
-                if ((await SnapshotAsync(client, ct)).Jobs.FirstOrDefault(j => j.Id == p.GetValue(jobId)) is not { } job)
+                // A job still running or ended within the hour is in the in-play snapshot; one ended longer ago is history, asked for only then.
+                var wanted = p.GetValue(jobId);
+                if ((await SnapshotAsync(client, ct, historyIf: s => s.Jobs.All(j => j.Id != wanted))).Jobs.FirstOrDefault(j => j.Id == wanted) is not { } job)
                 {
                     await output.WriteLineAsync($"refused: there is no job {p.GetValue(jobId)}");
                     return 1;
