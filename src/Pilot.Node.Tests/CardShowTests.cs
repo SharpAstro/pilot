@@ -113,7 +113,7 @@ public sealed class CardShowTests : IAsyncLifetime
             var result = answer(command.ShouldNotBeNull());
             raw.Answered = result;
             http.Response.StatusCode = status;
-            await http.Response.WriteAsJsonAsync(ResponseEnvelope<CommandResult>.Fail(result.Error ?? "refused", status, result), PilotJsonContext.Default.ResponseEnvelopeCommandResult, http.RequestAborted);
+            await http.Response.WriteAsJsonAsync(ResponseEnvelope<CommandResult>.Fail(result.Error ?? "refused", status, result), PilotJsonContext.Default.ResponseEnvelopeCommandResult, cancellationToken: http.RequestAborted);
         });
         await app.StartAsync(Ct);
         return raw;
