@@ -775,6 +775,14 @@ public sealed record CrossRepoFollowUp
     /// <summary>Why the last try at making its flight failed; null when none failed or the flight exists.</summary>
     public string? Problem { get; init; }
 
+    /// <summary>When the node saw the follow-up's flight landed (here, or reported by a peer, or archived); null until then. The one source of "landed" for the restart of a failed leg and the leg view (pilot #1718).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? Landed { get; init; }
+
+    /// <summary>When the node went the filing flight's failed legs around for this landing; null until then. Keeps the restart to once per landing (pilot #1718).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? Resumed { get; init; }
+
     /// <summary>The one line status and the PR body show: the issue, its title, its flight (or that there is none yet) and whether the package is needed.</summary>
     public string Line() =>
         $"{Repo}#{Issue}: {Title} ({(Flight is { Length: > 0 } f ? $"flight {f}{(Node is { Length: > 0 } n ? $" on {n}" : "")}{(Problem is { Length: > 0 } fp ? $"; not connected: {fp}" : "")}" : $"no flight yet{(Problem is { Length: > 0 } p ? $"; last try: {p}" : "")}")}{(Package ? ", this flight waits for its package" : ", made at land")})";

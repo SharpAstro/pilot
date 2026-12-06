@@ -20,8 +20,8 @@ public sealed partial class LegCommander
         VerbPreconditions.PackageFollowUps(flight).FirstOrDefault(f => !FollowUpLanded(state, f));
 
     /// <summary>Whether the flight of a follow-up has landed or been archived (which is landed); a flight on a peer, or none, is not known to have.</summary>
-    private static bool FollowUpLanded(NodeState state, CrossRepoFollowUp followUp) =>
-        followUp.Flight is { } code
+    internal static bool FollowUpLanded(NodeState state, CrossRepoFollowUp followUp) =>
+        followUp.Landed is not null || followUp.Flight is { } code
         && (state.Flights().FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase)) is { } row ? row.State == FlightState.Landed : state.ArchivedRow(code) is not null);
 
     /// <summary>The choices a leg-failed card of <paramref name="flight"/>'s <paramref name="leg"/> offers: the hold for a --package follow-up first when there is one, then a fresh worker.</summary>
