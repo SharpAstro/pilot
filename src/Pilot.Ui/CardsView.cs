@@ -59,6 +59,9 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
 {
     public static readonly CardsScreen Empty = new([], []);
 
+    /// <summary>True while the node is sending the history an in-play snapshot left out, so the page says so in words (no spinner).</summary>
+    public bool HistoryComing { get; init; }
+
     /// <summary>How long a card whose PR merged stays on the panel reading Merged, after the node closed it.</summary>
     public static readonly TimeSpan MergedLinger = TimeSpan.FromSeconds(6);
 
@@ -1051,6 +1054,10 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             else
             {
                 blocks.Add(Layout.Builder.Text("Handled", 13f, Dim).Selectable().RowH(22f));
+            }
+            if (screen.HistoryComing && (!folds || HandledOpen))
+            {
+                blocks.Add(Layout.Builder.Text("Older handled cards are coming from the node", 12f, Dim).Selectable().RowH(20f));
             }
             foreach (var card in folds && !HandledOpen ? Enumerable.Empty<CardRow>() : screen.Handled)
             {

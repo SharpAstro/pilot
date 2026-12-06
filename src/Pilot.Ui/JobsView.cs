@@ -117,6 +117,9 @@ internal sealed record JobsScreen(IReadOnlyList<JobLine> Lines, string Source, D
     /// <summary>What In play left out, named (<c>12 finished hidden</c>); null while nothing is hidden.</summary>
     public string? Hidden { get; init; }
 
+    /// <summary>True while the node is sending the history an in-play snapshot left out, so the page says so in words (no spinner).</summary>
+    public bool HistoryComing { get; init; }
+
     /// <summary>The job a jump opened that In play would have left out, named; null while there is none.</summary>
     public string? Outside { get; init; }
 
@@ -151,7 +154,7 @@ internal sealed record JobsScreen(IReadOnlyList<JobLine> Lines, string Source, D
     }
 
     /// <summary>The header's count, naming what is hidden: <c>3 jobs · 1 running · 12 finished hidden</c>.</summary>
-    public string Summary => Hidden is null ? Counts : $"{Counts} · {Hidden}";
+    public string Summary => (Hidden is null ? Counts : $"{Counts} · {Hidden}") + (HistoryComing ? " · finished jobs are coming" : "");
 
     /// <summary>
     /// The jobs in play: running and queued, and what finished in the last <see cref="PlayFilter.JobsFinished"/> before
@@ -619,7 +622,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     {
         if (screen.Lines.Count == 0)
         {
-            return Layout.Builder.Text(EmptyState.Line(screen.Read, screen.Source, screen.Hidden is null ? "No jobs yet: a worker hands one over with pilot run -- <command>" : "No job in play: Everything, above, shows the finished"), 16f, Dim, TextAlign.Center).Selectable().Stretch();
+            return Layout.Builder.Text(EmptyState.Line(screen.Read, screen.Source, screen.HistoryComing ? "No job in play yet: the finished ones are coming from the node" : screen.Hidden is null ? "No jobs yet: a worker hands one over with pilot run -- <command>" : "No job in play: Everything, above, shows the finished"), 16f, Dim, TextAlign.Center).Selectable().Stretch();
         }
 
         var marked = screen.Lines.Any(l => l.Node is not null);

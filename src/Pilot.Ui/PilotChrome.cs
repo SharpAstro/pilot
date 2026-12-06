@@ -506,6 +506,22 @@ internal sealed class PilotChrome<TSurface>
     public string? SaidPage => SaidOf(Page);
 
     /// <summary>
+    /// Whether what is shown now lists history an in-play feed starts without (PIL1723): Everything on the Sessions, Background tasks or Cards
+    /// page, or an unfolded Handled list. The host says it to its feed every frame (<c>NodeFeed.WantHistory</c>); it asks the node once.
+    /// </summary>
+    public bool WantsHistory => Page is PilotPage.Sessions or PilotPage.Jobs or PilotPage.Notifications && Play is { InPlay: false }
+        || (Page == PilotPage.Notifications || Notifications.Open) && Cards.HandledOpen;
+
+    /// <summary>Called when a jump names a row the feed does not hold (a session, a card): the host asks its feed for the history (<c>NodeFeed.NeedHistory</c>).</summary>
+    public Action? OnNeedHistory { get; set; }
+
+    /// <summary>Whether the feed holds its history (or has none to ask for); null says it does, as a capture's feed does.</summary>
+    public Func<bool>? HistoryHere { get; set; }
+
+    // A card link waiting for the history to bring its card; opened the frame the card is held, said missed once the history is here and it is not.
+    private PilotLink? _awaitingCard;
+
+    /// <summary>
     /// Whether this window shows the cards now: its For you bar is open or the Notifications page is. The node skips the normal desktop toasts
     /// while any client does (#1356).
     /// </summary>
@@ -903,6 +919,13 @@ internal sealed class PilotChrome<TSurface>
             }
             return null;
         }
+        if (HistoryHere?.Invoke() == false)
+        {
+            // An older card is in the history an in-play feed starts without: ask for it, and open the card the frame it is here.
+            _awaitingCard = link;
+            OnNeedHistory?.Invoke();
+            return $"Looking for card {id}: the older cards are coming from the node.";
+        }
         var closed = now.Handled.Any(c => c.Id == id);
         var said = closed
             ? $"Card {id} is closed already; nothing is left to do on it."
@@ -957,6 +980,11 @@ internal sealed class PilotChrome<TSurface>
                     Switch(PilotPage.Sessions, _show);
                     ShowOnly(node);
                     Sessions.Transcript.Close();
+                    if (!Sessions.Holds(l => l.Row.Id == id))
+                    {
+                        // An ended session is in the history an in-play feed starts without: ask for it; the pending selection waits for it.
+                        OnNeedHistory?.Invoke();
+                    }
                     Sessions.SelectFirst(l => l.Row.Id == id && (node is null || l.Node?.Key == node.Key || (l.Node is null && node.Here)));
                 });
                 return null;
@@ -1688,6 +1716,19 @@ internal sealed class PilotChrome<TSurface>
         if (cards is not null)
         {
             _cardsNow = cards;
+            if (_awaitingCard is { } awaiting && awaiting.CardId is { } wanted)
+            {
+                if (cards.Open.Any(c => c.Id == wanted) || cards.Handled.Any(c => c.Id == wanted))
+                {
+                    _awaitingCard = null;
+                    OpenCardLink(awaiting);
+                }
+                else if (HistoryHere?.Invoke() != false)
+                {
+                    _awaitingCard = null;
+                    OpenCardLink(awaiting);
+                }
+            }
             Notifications.Sync(cards.Open, c => Cards.NodeOf(c)?.Name, feedNow);
         }
         else

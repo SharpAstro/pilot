@@ -50,7 +50,7 @@ const string Who = "tui";
 
 // No remote is this machine's socket: PILOT_NODE is folded into nodeTarget already, so it is not read again.
 using var client = NodeTargets.Connect(remote, parsed.GetValue(socketOption), here: remote is null);
-await using var feed = NodeFeed.For(client);
+await using var feed = NodeFeed.For(client, ClientKinds.Tui);
 // The fleet beyond this node: every node heard on the LAN or granted to this user, watched on its own stream, its rows
 // merged into every page.
 await using var fleetWatch = new FleetWatch();
@@ -75,6 +75,9 @@ chrome.OnPageShown = page =>
     fleetWatch.SayPage(page);
 };
 chrome.OnPageShown(chrome.SaidPage);
+// History (PIL1723): the feed starts with what is in play; a jump to a row it lacks asks the node for the rest.
+chrome.OnNeedHistory = feed.NeedHistory;
+chrome.HistoryHere = () => feed.HistoryHere;
 // The node skips the normal desktop toasts while this window shows the cards (its For you bar or the Notifications page is open).
 chrome.OnCardsShown = shows =>
 {
@@ -495,6 +498,7 @@ while (!stop.IsCancellationRequested)
     }
 
     var now = DateTimeOffset.UtcNow;
+    feed.WantHistory(chrome.WantsHistory);
     if (dirty || input.Router.TooltipNeedsFrame || feed.Version + fleetWatch.Version != drawnVersion || now - drawnAt >= TimeSpan.FromSeconds(1))
     {
         dirty = false;

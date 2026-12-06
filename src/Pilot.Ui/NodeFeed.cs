@@ -10,6 +10,9 @@ internal interface INodeEvents : IAsyncDisposable
 
     /// <summary>Tells the node which page this client shows (<see cref="ClientPages"/>); a stream that cannot say it ignores it.</summary>
     ValueTask SayPageAsync(string? page, CancellationToken cancellationToken, bool? showsCards = null) => ValueTask.CompletedTask;
+
+    /// <summary>Asks the node for the history an in-play snapshot left out (NodeWire 35); a stream that cannot ask ignores it.</summary>
+    ValueTask AskHistoryAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
 }
 
 /// <summary>
@@ -96,8 +99,9 @@ internal sealed class NodeFeed : IAsyncDisposable
     /// <param name="nodeInfo">Asks the node what it is, on each connection, its version included (null: never asked).</param>
     public NodeFeed(Func<long?, string?, CancellationToken, Task<INodeEvents>> open, string socketPath, TimeSpan? retry = null,
         Func<CancellationToken, Task<string?>>? nodeVersion = null, Func<CancellationToken, Task<NodeInfo>>? nodeInfo = null,
-        Func<DateTimeOffset>? clock = null)
+        Func<DateTimeOffset>? clock = null, bool inPlay = false)
     {
+        _inPlay = inPlay;
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
         _open = open;
         _nodeVersion = nodeVersion;
@@ -107,10 +111,83 @@ internal sealed class NodeFeed : IAsyncDisposable
         _view = new View([], [], [], [], [], null, null, $"connecting to the node on {socketPath}", false, null, null, null, []);
     }
 
-    /// <summary>A feed on the node's own client.</summary>
-    public static NodeFeed For(NodeClient client) =>
-        new(async (since, stream, ct) => new ClientEvents(await client.OpenEventsAsync(since, stream, ct).ConfigureAwait(false)), client.SocketPath,
-            nodeInfo: client.GetNodeAsync);
+    /// <summary>
+    /// A feed on the node's own client, of the in-play scope: its first snapshot holds what is in play, and the history comes when a view
+    /// asks for it (<see cref="WantHistory"/>, <see cref="NeedHistory"/>). <paramref name="kind"/> is the client kind the node names in its log.
+    /// </summary>
+    public static NodeFeed For(NodeClient client, string kind = ClientKinds.Gui) =>
+        new(async (since, stream, ct) => new ClientEvents(await client.OpenEventsAsync(since, stream, ct, scope: SnapshotScopes.InPlay, client: kind).ConfigureAwait(false)), client.SocketPath,
+            nodeInfo: client.GetNodeAsync, inPlay: true);
+
+    // History (NodeWire 35). Only a feed of the in-play scope has any to ask for. _wanted is what the views say now (WantHistory) and
+    // _needed a jump's (NeedHistory, kept until the history arrives); _asked and _arrived are this connection's, and a fresh snapshot
+    // clears them, so a reconnect that gets one asks again only while a view still wants it. _wire: 0 not known yet, 1 a node at 35 or
+    // newer, -1 an older node, which sent the whole snapshot and is never asked.
+    private readonly bool _inPlay;
+    private int _wanted;
+    private int _needed;
+    private int _asked;
+    private int _arrived;
+    private int _wire;
+
+    /// <summary>True while history has been wanted (<see cref="WantHistory"/> or <see cref="NeedHistory"/>) and has not arrived: the pages say it is coming.</summary>
+    public bool HistoryComing => _inPlay && Volatile.Read(ref _wire) >= 0 && Volatile.Read(ref _arrived) == 0 && (Volatile.Read(ref _wanted) == 1 || Volatile.Read(ref _needed) == 1);
+
+    /// <summary>Whether the history has arrived on this connection (or there is none to ask for: an older node sent it whole).</summary>
+    public bool HistoryHere => !_inPlay || Volatile.Read(ref _wire) < 0 || Volatile.Read(ref _arrived) == 1;
+
+    /// <summary>
+    /// Says whether a view shows history now (Everything on a page that lists it, an unfolded Handled list). True asks the node, once per
+    /// connection, from the thread pool; it is safe to say every frame. False lets a reconnect skip the ask.
+    /// </summary>
+    public void WantHistory(bool wanted)
+    {
+        var was = Interlocked.Exchange(ref _wanted, wanted ? 1 : 0);
+        if (wanted && was == 0)
+        {
+            Interlocked.Increment(ref _version);
+        }
+        if (wanted)
+        {
+            TryAskHistory();
+        }
+    }
+
+    /// <summary>A jump to a row the feed does not hold (a toast, a link, a search): asks the history now, whatever the views want, until it arrives.</summary>
+    public void NeedHistory()
+    {
+        if (Interlocked.Exchange(ref _needed, 1) == 0)
+        {
+            Interlocked.Increment(ref _version);
+        }
+        TryAskHistory();
+    }
+
+    private void TryAskHistory()
+    {
+        if (!_inPlay || Volatile.Read(ref _wire) < 1 || Volatile.Read(ref _live) is not { } live
+            || Volatile.Read(ref _wanted) == 0 && Volatile.Read(ref _needed) == 0 || Volatile.Read(ref _arrived) == 1)
+        {
+            return;
+        }
+        if (Interlocked.Exchange(ref _asked, 1) == 1)
+        {
+            return;
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                Log?.Invoke("pilot-gui: asking the node for the history");
+                await live.AskHistoryAsync(_stop.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or InvalidOperationException or System.Net.WebSockets.WebSocketException or IOException)
+            {
+                // The stream went first; the next snapshot clears the ask and a view that still wants history asks again.
+                Interlocked.CompareExchange(ref _asked, 0, 1);
+            }
+        });
+    }
 
     /// <summary>How many landed flights the node has archived, from its node row; 0 from an older node or before the row is in.</summary>
     public int ArchivedFlights => Volatile.Read(ref _view).Said?.ArchivedFlights ?? 0;
@@ -250,7 +327,8 @@ internal sealed class NodeFeed : IAsyncDisposable
     {
         var view = Volatile.Read(ref _view);
         var status = view.Status + UpdateNoteOf(view);
-        return _keptJobs.Get(now, [view.Jobs, status, view.Read], () => new JobsScreen(JobLine.Build(view.Jobs, now), status, now) { Read = view.Read });
+        var coming = HistoryComing;
+        return _keptJobs.Get(now, [view.Jobs, status, view.Read, coming], () => new JobsScreen(JobLine.Build(view.Jobs, now), status, now) { Read = view.Read, HistoryComing = coming });
     }
 
     /// <summary>The summaries the node has kept, one per scope (<see cref="SummaryRow.Scope"/>).</summary>
@@ -266,7 +344,8 @@ internal sealed class NodeFeed : IAsyncDisposable
     public CardsScreen Cards()
     {
         var view = Volatile.Read(ref _view);
-        return _keptCards.Get(null, [view.Cards, view.Sessions], () => CardsScreen.From(view.Cards, view.Sessions));
+        var coming = HistoryComing;
+        return _keptCards.Get(null, [view.Cards, view.Sessions, coming], () => CardsScreen.From(view.Cards, view.Sessions) with { HistoryComing = coming });
     }
 
     /// <summary>The flights as of <paramref name="now"/>, with how many sessions each has.</summary>
@@ -329,11 +408,12 @@ internal sealed class NodeFeed : IAsyncDisposable
         var usage = view.Usage;
         var code = view.Node?.MachinePrefix is { Length: > 0 } prefix ? prefix : null;
         var status = view.Status + UpdateNoteOf(view);
-        return _keptScreen.Get(now, [view.Sessions, code, usage, status, view.Read], () =>
+        var coming = HistoryComing;
+        return _keptScreen.Get(now, [view.Sessions, code, usage, status, view.Read, coming], () =>
         {
             var lines = SessionLine.Build(view.Sessions, now);
             return new SessionsScreen(code is null ? lines : [.. lines.Select(l => l with { NodeCode = code })], status, now,
-                usage is { HasFigures: true } ? usage.Line(now, TimeZoneInfo.Local) : null, usage?.Account?.Line()) { Read = view.Read };
+                usage is { HasFigures: true } ? usage.Line(now, TimeZoneInfo.Local) : null, usage?.Account?.Line()) { Read = view.Read, HistoryComing = coming };
         });
     }
 
@@ -355,6 +435,16 @@ internal sealed class NodeFeed : IAsyncDisposable
                 // not before it: the node already holds the snapshot for this client, and on a cold process these are HTTP calls that each pay
                 // their own first-use cost (connection, JIT) in front of a read that was ready (pilot #1716). The answers bump Version when
                 // they arrive, so the pages are built again with them.
+                if (_inPlay && _nodeInfo is null)
+                {
+                    // Nothing to ask the node's wire of (a test's stream): an in-play feed was opened for the current wire.
+                    Volatile.Write(ref _wire, 1);
+                }
+                if (since is not null && Volatile.Read(ref _asked) == 1 && Volatile.Read(ref _arrived) == 0)
+                {
+                    // A resume in the middle of an answer: the rest of it is lost, so it is asked again.
+                    Volatile.Write(ref _asked, 0);
+                }
                 var opening = Task.Run(async () =>
                 {
                     // Only an answer bumps Version: a bump with nothing new would wake a reader waiting for the snapshot before it is applied.
@@ -362,6 +452,7 @@ internal sealed class NodeFeed : IAsyncDisposable
                     {
                         Interlocked.Increment(ref _version);
                     }
+                    TryAskHistory();
                     if (Volatile.Read(ref _page) is not null || Volatile.Read(ref _showsCards))
                     {
                         await SayAsync(events, Volatile.Read(ref _page), Volatile.Read(ref _showsCards), cancellationToken).ConfigureAwait(false);
@@ -381,10 +472,15 @@ internal sealed class NodeFeed : IAsyncDisposable
                             var readMs = connecting.ElapsedMilliseconds - readFrom;
                             var applying = System.Diagnostics.Stopwatch.StartNew();
                             Apply(next);
-                            Log?.Invoke($"pilot-gui: first connection: open {openedMs} ms, first {next.GetType().Name} read {readMs} ms, applied {applying.ElapsedMilliseconds} ms, {connecting.ElapsedMilliseconds} ms in all");
+                            Log?.Invoke($"pilot-gui: first connection: open {openedMs} ms, first {next.GetType().Name} read {readMs} ms, applied {applying.ElapsedMilliseconds} ms, {connecting.ElapsedMilliseconds} ms in all, scope {(_inPlay ? SnapshotScopes.InPlay : SnapshotScopes.Full)}, {SizeOf(next)}");
+                            TryAskHistory();
                             continue;
                         }
                         Apply(next);
+                        if (next is SnapshotEvent)
+                        {
+                            TryAskHistory();
+                        }
                     }
                 }
                 finally
@@ -444,6 +540,10 @@ internal sealed class NodeFeed : IAsyncDisposable
         try
         {
             var info = _nodeInfo is null ? null : await _nodeInfo(cancellationToken).ConfigureAwait(false);
+            if (info is not null)
+            {
+                Volatile.Write(ref _wire, info.WireVersion >= 35 ? 1 : -1);
+            }
             var version = info?.Version ?? (_nodeVersion is null ? null : await _nodeVersion(cancellationToken).ConfigureAwait(false));
             ImmutableInterlocked.Update(ref _view, view => view with { NodeVersion = version ?? view.NodeVersion, Node = info ?? view.Node });
             return true;
@@ -525,9 +625,25 @@ internal sealed class NodeFeed : IAsyncDisposable
     }
 
     // On the feed thread: the event goes into the mirror, and the mirror out as the next View.
+    private static string SizeOf(NodeEvent next) => next is SnapshotEvent s
+        ? $"{s.Sessions?.Length ?? 0} sessions, {s.Flights?.Length ?? 0} flights, {s.Cards?.Length ?? 0} cards, {s.Jobs?.Length ?? 0} jobs read"
+        : $"a {next.GetType().Name}";
+
     private void Apply(NodeEvent next)
     {
+        if (next is SnapshotEvent)
+        {
+            // A fresh snapshot is only what the node held in play: the history of the last connection is gone with it.
+            Volatile.Write(ref _asked, 0);
+            Volatile.Write(ref _arrived, 0);
+        }
         _mirror.Apply(next);
+        if (next is SnapshotHistoryEvent { Last: true })
+        {
+            Volatile.Write(ref _arrived, 1);
+            Volatile.Write(ref _needed, 0);
+            Log?.Invoke("pilot-gui: the history arrived");
+        }
         if (next is ChatChangedEvent)
         {
             ChatChanged?.Invoke();
@@ -540,11 +656,11 @@ internal sealed class NodeFeed : IAsyncDisposable
         // Only what the event changed is copied out of the mirror; every other list stays the array the last view had. Every
         // list was copied at every event: on DE1 (5,441 sessions, 8,574 jobs, every card) a busy node's stream was hundreds of
         // megabytes a minute of copies, and no reader could tell an unchanged list from a changed one (pilot #1443).
-        SessionRow[]? sessions = snapshot || next is SessionAddedEvent or SessionChangedEvent or SessionRemovedEvent ? [.. _mirror.Sessions.Values] : null;
+        SessionRow[]? sessions = snapshot || next is SessionAddedEvent or SessionChangedEvent or SessionRemovedEvent or SnapshotHistoryEvent ? [.. _mirror.Sessions.Values] : null;
         FlightRow[]? flights = snapshot || next is FlightAddedEvent or FlightChangedEvent or FlightArchivedEvent or FlightWithdrawnEvent ? [.. _mirror.Flights.Values] : null;
         LegRow[]? legs = snapshot || next is LegAddedEvent or LegChangedEvent or LegRemovedEvent or FlightArchivedEvent or FlightWithdrawnEvent ? [.. _mirror.Legs.Values] : null;
-        CardRow[]? cards = snapshot || next is CardAddedEvent or CardChangedEvent or FlightArchivedEvent or FlightWithdrawnEvent ? [.. _mirror.Cards.Values] : null;
-        JobRow[]? jobs = snapshot || next is JobAddedEvent or JobChangedEvent ? [.. _mirror.Jobs.Values] : null;
+        CardRow[]? cards = snapshot || next is SnapshotHistoryEvent or CardAddedEvent or CardChangedEvent or FlightArchivedEvent or FlightWithdrawnEvent ? [.. _mirror.Cards.Values] : null;
+        JobRow[]? jobs = snapshot || next is SnapshotHistoryEvent or JobAddedEvent or JobChangedEvent ? [.. _mirror.Jobs.Values] : null;
         SummaryRow[]? summaries = snapshot || next is SummaryChangedEvent ? [.. _mirror.Summaries.Values] : null;
         var usage = _mirror.Usage;
         var machine = _mirror.Machine;
@@ -627,6 +743,8 @@ internal sealed class NodeFeed : IAsyncDisposable
         public ValueTask<NodeEvent?> ReadAsync(CancellationToken cancellationToken) => stream.ReadAsync(cancellationToken);
 
         public ValueTask SayPageAsync(string? page, CancellationToken cancellationToken, bool? showsCards = null) => stream.SayPageAsync(page, cancellationToken, showsCards);
+
+        public ValueTask AskHistoryAsync(CancellationToken cancellationToken) => stream.AskHistoryAsync(cancellationToken);
 
         public ValueTask DisposeAsync() => stream.DisposeAsync();
     }
