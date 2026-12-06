@@ -120,7 +120,7 @@ public sealed partial class LegCommander
             var legTarget = Verbs.LegTarget(holder.Code, leg.Name);
             if (state.Flights().FirstOrDefault(f => string.Equals(f.Code, unblocker, StringComparison.OrdinalIgnoreCase)) is { Unblocks: null } made)
             {
-                state.PutFlight(made with { Unblocks = legTarget });
+                state.PutFlight(made with { Unblocks = $"{holder.Code}/{leg.Name}" });
             }
             if (leg.WorkerJob is { } job)
             {
