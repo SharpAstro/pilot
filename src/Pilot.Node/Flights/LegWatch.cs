@@ -2047,11 +2047,18 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             }
             // #1724: a leg's brand-new worker is not "redone and has another worker". While a legs start is out the record has not put
             // its WorkerJob yet; and record() puts WorkerJob before the start's reservation ends, so the leg is re-read after LegsStarting.
+            if (why is null && row is { Role: SessionRole.Worker, Flight: { } startingFlight, Leg: { } startingLeg }
+                && state.Legs(startingFlight).FirstOrDefault(l => l.Name == startingLeg) is { State: not LegState.Done, WorkerJob: { } named } && named != row.Id
+                && IsNewWorker(startingFlight, startingLeg, row.Id))
+            {
+                // Not a duplicate and not a stranger either: skipped whole, so the stranger check below never rings it.
+                continue;
+            }
             // Precedence is deliberate: `&&` binds tighter than `||`, so StrayGrace applies only to a Done leg's worker; a session that is
             // not the leg's current worker (a redone leg's old worker, a ticker) is a duplicate at once, inside StrayGrace too.
             if (why is null && row is { Role: SessionRole.Worker, Flight: { } flight, Leg: { } legName }
                 && state.Legs(flight).FirstOrDefault(l => l.Name == legName) is { } leg
-                && (leg is { State: LegState.Done, FinishedAt: { } finished } && now - finished > StrayGrace || (leg.WorkerJob is not null && leg.WorkerJob != row.Id && !IsNewWorker(flight, legName, row.Id))))
+                && (leg is { State: LegState.Done, FinishedAt: { } finished } && now - finished > StrayGrace || (leg.WorkerJob is not null && leg.WorkerJob != row.Id))
             {
                 why = leg.State == LegState.Done ? $"its leg {flight}/{legName} is done" : $"its leg {flight}/{legName} was redone and has another worker";
                 doneLeg = leg.State == LegState.Done;
