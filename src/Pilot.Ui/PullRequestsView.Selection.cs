@@ -57,7 +57,7 @@ internal sealed partial class PullRequestsView<TSurface>
     private (float Start, float End)? _scrollTo;
 
     /// <summary>
-    /// Shows <paramref name="repo"/>'s PR <paramref name="number"/> on its row, as a card's link or a flight's chip asks: the pills
+    /// Shows <paramref name="repo"/>'s PR <paramref name="number"/> on its row, as a card's link or a flight's chip asks: the filter bar
     /// and the search stand aside when they hide it, its group is unfolded, the row is selected (its flight's cards light in the panel)
     /// and scrolled into view. It happens when the page next builds, with the rows it then has. A PR the node does not list yet waits for
     /// the read that does (a few minutes at most): the old selection is cleared meanwhile and the page says the PR has not been read.

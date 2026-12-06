@@ -9,7 +9,7 @@ namespace Pilot.Ui;
 /// did) and then by repo, each in the order of the PR that most needs the person; an org and a repo fold on a click anywhere on
 /// their header, and the folds are saved in <c>gui-settings.json</c> and restored at the next start; a row is a state chip, <c>#123 Title</c> as a link,
 /// the flight's code, the author, pilot's review and when it was updated, in columns that line up across the groups, with
-/// the column for the row's actions at the right. The pills (Mine, Flights, Needs me: a lit one clicked again goes back to every PR) and the repo search narrow the
+/// the column for the row's actions at the right. The filter bar (Mine, Flights, Needs me: a lit one clicked again goes back to every PR) and the repo search narrow the
 /// list; a click selects a row (its flight's cards light in the panel), a double-click or Enter opens its flight or the PR.
 /// Up and Down walk every row, the headers included; Left folds an open header or goes to the row's parent, Right unfolds a folded
 /// header or goes to its first child, and Enter on a header folds or unfolds it.

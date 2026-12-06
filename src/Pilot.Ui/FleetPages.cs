@@ -127,7 +127,7 @@ internal sealed class NodeFilter
             options.Add(new(choice.Key, Label(choice, since, down)) { Hit = new HitResult.ButtonHit($"nodes:{choice.Key}") });
         }
         IReadOnlySet<string> chosen = all ? new HashSet<string> { AllValue } : new HashSet<string>(Choices.Select(c => c.Key).Where(Picked.Contains), StringComparer.Ordinal);
-        yield return Layout.Builder.SegmentedMany<string>([.. options], chosen, (value, modifiers) =>
+        yield return Bar(options, chosen, (value, modifiers) =>
         {
             if (value == AllValue)
             {
@@ -137,8 +137,17 @@ internal sealed class NodeFilter
             {
                 Pick(value, modifiers);
             }
-        }, UiThemes.For(night ?? Palette.Current), _cursor, BarListId, SegmentedLook.Accent, wrap: true, fontSize: 12f);
+        }, _cursor, BarListId, night);
     }
+
+    /// <summary>
+    /// The one node bar both headers draw (PIL1728): a joined, fully round accent bar of <paramref name="options"/> (each with its own
+    /// hit and its words), <paramref name="chosen"/> lit, wrapping onto rows on a narrow page. The header's multi-pick bar and the
+    /// chat's single-choice bar differ only in their options, what is chosen and what a press does; the Segmented call is here once.
+    /// </summary>
+    internal static Layout.Node Bar(IReadOnlyList<Layout.ButtonGroupOption<string>> options, IReadOnlySet<string> chosen,
+        Action<string, InputModifier> pressed, ListCursor cursor, string listId, Palette? night = null) =>
+        Layout.Builder.SegmentedMany<string>([.. options], chosen, pressed, UiThemes.For(night ?? Palette.Current), cursor, listId, SegmentedLook.Accent, wrap: true, fontSize: 12f);
 
     /// <summary>The choices whose node was heard but cannot be reached now, by key, with when it went quiet (none when that is not known); set by each merge.</summary>
     public IReadOnlyDictionary<string, DateTimeOffset?> Down { get; set; } = new Dictionary<string, DateTimeOffset?>();

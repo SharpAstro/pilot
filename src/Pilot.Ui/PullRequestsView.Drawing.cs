@@ -81,26 +81,31 @@ internal sealed partial class PullRequestsView<TSurface>
     private ((RGBAColor32 Bg, RGBAColor32 Hover) Lit, (RGBAColor32 Bg, RGBAColor32 Hover)? Plain) Tints() =>
         NightOrNull is { } night ? ((night.RowFocusBg, night.ButtonHover), (night.Button, night.ButtonHover)) : (NodeFilter.Lit, null);
 
-    // The row above the list: the pills that narrow it (a segmented choice: one lit), the repo search and how much of the list is shown.
+    // The row above the list: the filter bar that narrows it (a segmented choice: one lit), the repo search and how much of the list is shown.
     private Layout.Node Toolbar(int shown, int total, float width)
     {
-        var (lit, plain) = Tints();
         var items = new List<Layout.Node>();
+        // One of few, one chosen (PIL1728): the header's joined accent bar, drawn by the shared NodeFilter.Bar. Each segment keeps its
+        // prs:filter:* hit and tooltip. Clearing is by clicking the chosen segment again (no 'all' segment: a fourth word for "no
+        // filter" beside the bar), as the tooltip says; segment widths never change with the choice.
+        var options = new List<Layout.ButtonGroupOption<string>>();
+        var byKey = new Dictionary<string, PullRequestFilter>(StringComparer.Ordinal);
         foreach (var filter in Enum.GetValues<PullRequestFilter>())
         {
-            var chosen = filter;
-            var isLit = Filter == filter;
-            // One of few, and one lit: the lit one clicked again is no pill, which shows every PR.
-            items.Add(CardsView<TSurface>.HeaderPill(FilterName(filter), FilterAction(filter), () => Filter = isLit ? null : chosen, isLit ? lit : plain, NightOrNull?.Bright)
-                .WithTooltip(FilterTip(filter, isLit)));
+            var key = FilterAction(filter);
+            byKey[key] = filter;
+            options.Add(new(key, FilterName(filter)) { Hit = new HitResult.ButtonHit(key), Tooltip = FilterTip(filter, Filter == filter) });
         }
+        IReadOnlySet<string> chosen = Filter is { } active ? new HashSet<string>(StringComparer.Ordinal) { FilterAction(active) } : new HashSet<string>();
+        items.Add(NodeFilter.Bar(options, chosen, (key, _) => { var picked = byKey[key]; Filter = Filter == picked ? null : picked; }, _filterCursor, FilterBarListId, Night?.Palette)
+            .WAuto().HClamp(AboutCard.HeaderButton, 0f));
         items.Add(Layout.Builder.TextInput(Search, TextSize, Palette.Input).WStar(1f, SearchFloor, SearchWidth).HFixed(AboutCard.HeaderButton));
         // What the node refused of the last button pressed on a row, in its words, where the count of the list is: a place that is
         // always there, so a refusal moves nothing. Drawn from the slot's left edge, never far-aligned: a run wider than its slot would grow
-        // leftwards over the pills. Cut to the room it has with an ellipsis, whole on hover.
+        // leftwards over the bar. Cut to the room it has with an ellipsis, whole on hover.
         // The search box gives way before the refusal does: a star between a floor and its usual width, beside a slot with a floor of its own.
         // The engine clamps a star slot to zero when the fixed parts take the row, and a text in a zero slot is not cut at all, so the
-        // refusal always has RefusalFloor to be cut to (with an ellipsis), whatever the width, and the pills never move for it.
+        // refusal always has RefusalFloor to be cut to (with an ellipsis), whatever the width, and the bar never moves for it.
         if (Refusal() is { } refused)
         {
             // An empty count slot stays, so the row has the same parts and gaps with a refusal as without: the search box, which gives way
@@ -113,8 +118,13 @@ internal sealed partial class PullRequestsView<TSurface>
             items.Add(Layout.Builder.Spacer().WStar(1f, RefusalFloor));
             items.Add(Layout.Builder.Text(shown == total ? "" : $"showing {shown} of {total}", 12f, BodyText, TextAlign.Far).WAuto());
         }
-        return Layout.Builder.HStack([.. items]).WithGap(8f).RowH(ToolbarHeight);
+        // Not a fixed-height row: the bar wraps onto rows on a narrow page, and a fixed row would clip the second. The row and the bar have
+        // the heights they had as a minimum, so a one-line bar moves nothing and a wrapped one grows the row.
+        return Layout.Builder.HStack([.. items]).WithGap(8f).HClamp(ToolbarHeight, 0f);
     }
+
+    private readonly ListCursor _filterCursor = new();
+    internal const string FilterBarListId = "prs:filter";
 
     private const float RefusalFloor = 100f;
     private const float SearchFloor = 110f;

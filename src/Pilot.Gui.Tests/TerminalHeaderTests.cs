@@ -356,9 +356,9 @@ public sealed class TerminalHeaderTests
     [Fact]
     public void TheTerminalHeaderCaptureIsWritten()
     {
-        // A pilot run job cannot set the variable, so its artifact folder takes the dumps when it is not set (as PageFrameTimeTests does).
+        // The job's artifact folder takes the dumps only when PILOT_TEST_CAPTURE asks for captures, so a plain pilot run writes nothing.
         var folder = Environment.GetEnvironmentVariable("PILOT_HEADERBAR_CAPTURES") is { Length: > 0 } given ? given
-            : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS");
+            : Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is { Length: > 0 } ? Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") : null;
         if (string.IsNullOrEmpty(folder))
         {
             return;

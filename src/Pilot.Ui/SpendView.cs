@@ -118,9 +118,6 @@ internal sealed class SpendView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     private static RGBAColor32 Dim => Palette.Current.Dim;
     private static RGBAColor32 Held => Palette.Current.Held;
     private static RGBAColor32 RowAltBg => Palette.Current.RowAltBg;
-    private static RGBAColor32 Button => Palette.Current.Button;
-    private static RGBAColor32 ButtonHover => Palette.Current.ButtonHover;
-    private static RGBAColor32 Active => Palette.Current.RowFocusBg;
 
     private readonly ListScrollController _scroll = new() { Mode = ScrollBarMode.Interactive };
 
@@ -172,21 +169,27 @@ internal sealed class SpendView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             Counts = screen.Counts,
             CountsFit = true,
-            Buttons = [.. SpendScreen.Windows.Select(Pill)],
+            Buttons = [WindowBar()],
             Source = PageHeader.SourceLine(screen.Source, screen.AsOf),
         }, new TopBarParts(Nodes, null, Autopilot, About, Night));
         var page = Layout.Builder.VStack(header, Body_(screen).Stretch()).Bg(Ground).Stretch();
         return About?.Over(page) ?? page;
     }
 
-    private Layout.Node Pill(string window) =>
-        Layout.Builder.Text(window, 12f, Bright, TextAlign.Center)
-            .Pad(10f, 4f)
-            .WAuto()
-            .Bg(window == Window ? Active : Button)
-            .BgHover(ButtonHover)
-            .WithTooltip($"Spend over {SpendText.Window(window)}")
-            .Follows(new HitResult.ButtonHit($"spend:window:{window}"), _ => Pick(window));
+    // The window picker (PIL1728): the header's joined accent bar, drawn by the shared NodeFilter.Bar, one of few chosen. Each segment
+    // keeps its spend:window:* hit and its 'Spend over ...' tooltip.
+    private readonly ListCursor _windowCursor = new();
+    internal const string WindowBarListId = "spend:window";
+
+    private Layout.Node WindowBar()
+    {
+        var options = SpendScreen.Windows.Select(w => new Layout.ButtonGroupOption<string>(w, w)
+        {
+            Hit = new HitResult.ButtonHit($"spend:window:{w}"),
+            Tooltip = $"Spend over {SpendText.Window(w)}",
+        }).ToList();
+        return NodeFilter.Bar(options, new HashSet<string>(StringComparer.Ordinal) { Window }, (w, _) => Pick(w), _windowCursor, WindowBarListId, Night?.Palette);
+    }
 
     private Layout.Node Body_(SpendScreen screen)
     {
