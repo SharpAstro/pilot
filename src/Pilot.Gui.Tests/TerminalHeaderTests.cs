@@ -148,6 +148,8 @@ public sealed class TerminalHeaderTests
         bad.ShouldBeEmpty(string.Join('\n', bad));
     }
 
+    [ThreadStatic] private static string? LastDump;
+
     // The Flights header's buttons by row, at one terminal size, and the header's height.
     private static (SortedSet<int> Rows, int Right, int MaxRight, int Height) FlightsHeaderRows(int columns, int rows)
     {
@@ -162,12 +164,15 @@ public sealed class TerminalHeaderTests
         var max = 0;
         for (var i = from + 1; i < arranged.Length && arranged[i].Depth > header.Depth; i++)
         {
-            if (arranged[i].Node.Hit is HitResult.ButtonHit && arranged[i].Node.Background is not null)
+            // A header bar's segment (PIL1713) carries the library's list-item hit, not a ButtonHit, and is a button of its row too.
+            if ((arranged[i].Node.Hit is HitResult.ButtonHit && arranged[i].Bounds.Width > 0 && arranged[i].Bounds.Height > 0) || HeaderBar.ActionOf(arranged[i].Node.Hit) is not null)
             {
                 set.Add(arranged[i].Bounds.Y);
                 max = Math.Max(max, arranged[i].Bounds.X + arranged[i].Bounds.Width);
             }
         }
+        LastDump = string.Join('\n', Enumerable.Range(from, arranged.Length - from).TakeWhile(i => i == from || arranged[i].Depth > header.Depth)
+            .Select(i => $"y{arranged[i].Bounds.Y} x{arranged[i].Bounds.X} {arranged[i].Bounds.Width}x{arranged[i].Bounds.Height} d{arranged[i].Depth} {arranged[i].Node.Hit?.GetType().Name} {(arranged[i].Node is Layout.Node.Leaf { Content: Layout.Content.Text t } ? t.Value : "")}"));
         return (set, header.Bounds.X + header.Bounds.Width, max, header.Bounds.Height);
     }
 
@@ -193,7 +198,7 @@ public sealed class TerminalHeaderTests
         var (rows, _, _, height) = FlightsHeaderRows(100, 30);
         rows.Count.ShouldBeGreaterThan(1);
         (rows.Max - rows.Min + 1).ShouldBe(rows.Count, $"the header's buttons stand on rows {string.Join(", ", rows)}");
-        height.ShouldBe(rows.Count + 1, $"the header's buttons stand on rows {string.Join(", ", rows)}");
+        height.ShouldBe(rows.Count + 1, $"the header's buttons stand on rows {string.Join(", ", rows)}\n{LastDump}");
     }
 
     /// <summary>The Pull requests page's search box, which is the window's box with no terminal tree of its own: one row high and within the page.</summary>
