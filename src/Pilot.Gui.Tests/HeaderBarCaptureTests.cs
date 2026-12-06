@@ -1,6 +1,7 @@
 using DIR.Lib;
 using Pilot.Contracts;
 using Pilot.Ui;
+using SharpAstro.Png;
 using Xunit;
 
 namespace Pilot.Gui.Tests;
