@@ -244,6 +244,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         await LookAtStraysAsync(sessions, now, cancellationToken);
         LookAtWaiting(sessions, now);
         await LookAtLegWaitsAsync(now, cancellationToken);
+        await LookAtFollowUpResumesAsync(now, cancellationToken);
         await LookAtLegRechecksAsync(now, cancellationToken);
         LookAtHeldFinishes(now, cancellationToken);
         await LookAtStaleLegsAsync(now, cancellationToken);

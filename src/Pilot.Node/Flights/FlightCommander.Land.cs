@@ -179,6 +179,12 @@ public sealed partial class FlightCommander
                 return true;
             });
         }
+        // Its follow-ups' flights are now passed on to the flights that waited on it for a --package follow-up (pilot #1718), before the
+        // consumers are released below, so none resumes on this landing alone.
+        if (foldedInto is null && flight.RepoFollowUps.Length > 0)
+        {
+            await ChainFollowUpsAsync(flight.Code, cancellationToken);
+        }
         var consumers = state.Flights().Where(f => f.State != FlightState.Landed && f.Connections.Contains(flight.Code, StringComparer.Ordinal)).ToList();
         // Every live session of the flight's too, not only the legs' current workers and the current reviewer: its planner,
         // an earlier reviewer, a validator or a renamed copy sat idle in TIA368's plane after it landed, holding the folder
@@ -496,6 +502,7 @@ public sealed partial class FlightCommander
                     await EnsurePeerFollowUpFlightsAsync(flight.Code, null, cancellationToken);
                     return true;
                 });
+                await ChainFollowUpsAsync(flight.Code, cancellationToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

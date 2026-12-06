@@ -264,12 +264,17 @@ public sealed partial class FlightCommander
         foreach (var seen in waiting)
         {
             var next = new List<(PeerConnection Was, PeerConnection Answer)>();
+            var landedWaits = new List<PeerConnection>();
             foreach (var wait in seen.PeerConnections)
             {
-                var (answer, over) = await AnswerAsync(seen, wait, reads.Select(r => r.Read).ToList(), cancellationToken);
+                var (answer, over, landed) = await AnswerAsync(seen, wait, reads.Select(r => r.Read).ToList(), cancellationToken);
                 if (over)
                 {
                     ended++;
+                }
+                if (landed)
+                {
+                    landedWaits.Add(wait);
                 }
                 if (answer is not null)
                 {
@@ -282,6 +287,10 @@ public sealed partial class FlightCommander
                 // Recorded over the flight as it is now, never a copy read before the peers were asked.
                 if (state.Flights().FirstOrDefault(f => f.Code == seen.Code) is { State: not FlightState.Landed } now)
                 {
+                    // The one place a peer's landing is written on the waiter's follow-up rows (pilot #1718): a failed leg's restart reads it there.
+                    MarkFollowUpsLanded(now.Code, landedWaits);
+                    // Read again: the copy above predates the mark, and putting it back would write the mark away.
+                    now = state.Flights().First(f => f.Code == seen.Code);
                     var kept = now.PeerConnections.Where(c => !seen.PeerConnections.Any(s => s.Code == c.Code && s.Node == c.Node))
                         // A wait disconnected while the peers were asked is not put back by the answer about it.
                         .Concat(next.Where(n => now.PeerConnections.Any(c => c.Code == n.Was.Code && c.Node == n.Was.Node)).Select(n => n.Answer))
@@ -327,7 +336,23 @@ public sealed partial class FlightCommander
     }
 
     /// <summary>The wait as the peers' answers leave it (null once it is over), and whether it is over.</summary>
-    private async Task<(PeerConnection? Wait, bool Over)> AnswerAsync(FlightRow flight, PeerConnection wait, IReadOnlyList<PeerRead> reads, CancellationToken cancellationToken)
+    /// <summary>Sets <see cref="CrossRepoFollowUp.Landed"/> on the rows of <paramref name="code"/> whose flight is one of <paramref name="waits"/> (code and node), the peer having reported it landed. Under the lock.</summary>
+    private void MarkFollowUpsLanded(string code, IReadOnlyList<PeerConnection> waits)
+    {
+        if (waits.Count == 0)
+        {
+            return;
+        }
+        var now = time.GetUtcNow();
+        state.UpdateFlight(code, f => f with
+        {
+            RepoFollowUps = [.. f.RepoFollowUps.Select(u => u.Landed is null && u.Flight is { } fc
+                && waits.Any(w => string.Equals(w.Code, fc, StringComparison.OrdinalIgnoreCase) && string.Equals(w.Node, u.Node, StringComparison.OrdinalIgnoreCase))
+                ? u with { Landed = now } : u)],
+        });
+    }
+
+    private async Task<(PeerConnection? Wait, bool Over, bool Landed)> AnswerAsync(FlightRow flight, PeerConnection wait, IReadOnlyList<PeerRead> reads, CancellationToken cancellationToken)
     {
         // A wait recorded before a fold followed its survivor carries the folded flight's branch, PR and issue: those are not read for
         // this code, so they are dropped and the branch is the code's own, until a look at the node says them again.
@@ -342,7 +367,7 @@ public sealed partial class FlightCommander
             var (ended, pr) = await GitHubSaysAsync(flight, wait, cancellationToken);
             if (ended)
             {
-                return (null, true);
+                return (null, true, false);
             }
             // Only a peer this node knows by that name, asked and silent, is "not on the LAN". A peer that answered once is known by the
             // name it gave; one never answered since this node started has none, so the node waited for is not told apart from it by name.
@@ -350,18 +375,18 @@ public sealed partial class FlightCommander
             var nameless = reads.Count(r => r is { Flights: null, Node: null, Unanswered: true });
             if (named is { Unanswered: true })
             {
-                return (await UnreachableAsync(flight, wait, named.Why!, pr), false);
+                return (await UnreachableAsync(flight, wait, named.Why!, pr), false, false);
             }
             if (named is null && nameless > 0)
             {
                 // Which of the silent peers this is cannot be said. A wait already held as unreachable (from before a restart) stays so; any
                 // other is not called unreachable on a guess: the hold says what is known, that the node was not among those reached.
                 return wait.UnreachableSince is not null
-                    ? (wait with { Note = UnreachableNote(wait.Node, wait.UnreachableSince.Value, pr) }, false)
-                    : (wait with { Note = $"{wait.Node} was not among the nodes reached", UnreachableSince = null }, false);
+                    ? (wait with { Note = UnreachableNote(wait.Node, wait.UnreachableSince.Value, pr) }, false, false)
+                    : (wait with { Note = $"{wait.Node} was not among the nodes reached", UnreachableSince = null }, false, false);
             }
             // Not a peer this node has a grant for (or one it holds none for, named): said so, and not reported as off the LAN.
-            return (wait with { Note = $"{wait.Node} is not a node this one holds a grant for", UnreachableSince = null }, false);
+            return (wait with { Note = $"{wait.Node} is not a node this one holds a grant for", UnreachableSince = null }, false, false);
         }
         // The peer's flights of the one repo: its own checkout's path is its own, so the flight is matched by its code.
         var row = read.Flights!.FirstOrDefault(f => string.Equals(f.Code, wait.Code, StringComparison.OrdinalIgnoreCase));
@@ -369,9 +394,9 @@ public sealed partial class FlightCommander
         {
             if ((await GitHubSaysAsync(flight, wait, cancellationToken)).Ended)
             {
-                return (null, true);
+                return (null, true, false);
             }
-            return (wait with { Note = $"{wait.Node} lists no flight {wait.Code}", UnreachableSince = null }, false);
+            return (wait with { Note = $"{wait.Node} lists no flight {wait.Code}", UnreachableSince = null }, false, false);
         }
         // What the node last said of the flight is kept on the wait, for the look that cannot ask it.
         wait = wait with { UnreachableSince = null, Branch = row.Branch, PullRequest = row.PullRequest ?? wait.PullRequest, Issue = row.Issue };
@@ -380,12 +405,12 @@ public sealed partial class FlightCommander
             // Moved to another node: landed there, not landed at all, so the wait follows it (to this node too, made a wait of its own then).
             if (row.MovedTo is { } movedTo)
             {
-                return (wait with { Node = movedTo.To, Note = null }, false);
+                return (wait with { Node = movedTo.To, Note = null }, false, false);
             }
             // Folded into another flight: its work is that one's now, so the wait is for that one.
             if (row.FoldedInto is not { } into)
             {
-                return (null, true);
+                return (null, true, true);
             }
             // The wait now points at the survivor, so what GitHub is asked about is the survivor's branch, PR and issue, never the folded one's.
             // A survivor the peer does not list falls back to the code's plain branch, which is a guess: a flight made from a tracker story
@@ -395,13 +420,13 @@ public sealed partial class FlightCommander
             {
                 Code = into, Note = null,
                 Branch = survivor?.Branch ?? Planes.BranchOf(into), PullRequest = survivor?.PullRequest, Issue = survivor?.Issue,
-            }, false);
+            }, false, false);
         }
         if (row.PullRequest is not null && github is not null && await MergedOnGitHubAsync(flight, row, cancellationToken))
         {
-            return (null, true);
+            return (null, true, true);
         }
-        return (wait with { Note = null }, false);
+        return (wait with { Note = null }, false, false);
     }
 
     /// <summary>
