@@ -77,6 +77,7 @@ public static partial class NodeApp
                     var state = new NodeState(journal, time, options.RetainedDeltas, NodeTraffic.Shared.GhBudget)
                     {
                         Error = logWriter,
+                        StageLog = line => logWriter.WriteLine(line),
                         Designs = () => services.GetRequiredService<Pilot.Node.Designs.DesignStore>().List(),
                         TokensByFlight = () => services.GetRequiredService<SpendLedger>().TokensByFlight(),
                         Archive = new FlightArchive(options.DataFolder) { Error = logWriter },

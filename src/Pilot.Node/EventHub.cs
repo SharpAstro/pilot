@@ -41,7 +41,11 @@ public sealed class EventHub(NodeState state, PageViews views, ILogger<EventHub>
     /// <summary>Serves one accepted socket until it closes, the client falls behind, or the node stops.</summary>
     public async Task ServeAsync(WebSocket socket, long? since, string? stream, CancellationToken stopping)
     {
-        var client = new EventClient(new EventStreamQueue(socket, DefaultQueueCapacity, SendTimeout));
+        var queue = new EventStreamQueue(socket, DefaultQueueCapacity, SendTimeout)
+        {
+            SnapshotSent = (ms, bytes) => logger.LogInformation("Client snapshot serialised and sent in {Ms:0.#} ms, {Bytes} bytes", ms, bytes),
+        };
+        var client = new EventClient(queue);
         Interlocked.Increment(ref _clients);
         try
         {

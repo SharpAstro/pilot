@@ -98,7 +98,7 @@ public sealed record CommandResult
     /// <summary>
     /// Which way a verb that can go more than one way went, when it did: <c>say session</c> answers
     /// <see cref="SayWays.Resumed"/> or <see cref="SayWays.Relayed"/>. Null for a verb that goes one way only. A refusal carries one
-    /// only when it was no verdict on the command, or to say how a push was refused (<see cref="RefusalWays"/>).
+    /// only when it was no verdict on the command, or to say how a push was refused, or that a <c>card-show</c>'s card is not on the node (<see cref="RefusalWays"/>).
     /// </summary>
     public string? Way { get; init; }
 
@@ -150,6 +150,10 @@ public sealed record CommandResult
     /// <summary>A <c>design-show</c>'s design, whole; null for any other command.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DesignDetail? Design { get; init; }
+
+    /// <summary>A <c>card-show</c>'s card, open or closed (PIL1716); null for any other command, and when the node does not know the id (then <see cref="Error"/> says what to do).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CardRow? Card { get; init; }
 
     /// <summary>A <c>design-renders</c>'s pictures, as bytes (PIL1186); null for any other command.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -1184,6 +1188,13 @@ public static class Verbs
     /// <summary>The node's watchtower, as a target: whichever session it is now.</summary>
     public const string WatchtowerTarget = "watchtower";
 
+    /// <summary>
+    /// <c>card-show card/&lt;id&gt;</c> (PIL1716): the one card the id names, open or closed, as <see cref="CommandResult.Card"/>, read from the node's card state with no
+    /// snapshot built or sent. An id the node does not know is refused with <see cref="RefusalWays.NotHere"/>, saying to try another node or <c>pilot cards --all</c>. Changes nothing.
+    /// The member is optional, so <see cref="NodeWire.Version"/> stays; an older node refuses the verb with no way, which a caller reads as no answer about the card.
+    /// </summary>
+    public const string CardShow = "card-show";
+
     /// <summary>What a card target starts with: <c>card/&lt;id&gt;</c>.</summary>
     public const string CardTargetPrefix = "card/";
 
@@ -1318,8 +1329,15 @@ public static class RefusalWays
     /// <summary>GitHub's rate limit stopped the command: it passes by itself, so a caller waits for the reset and asks again, ringing no one (PIL1390).</summary>
     public const string RateLimited = "rate-limited";
 
+    /// <summary>
+    /// A <c>card-show</c> whose card this node does not hold, open or closed (PIL1716): the node's own final no about that card, which a window says in its
+    /// panel at once. Any other refusal of the verb (an older node that knows no <c>card-show</c>, a handler that threw) carries no way and is no answer
+    /// about the card, so a window keeps waiting for the snapshot.
+    /// </summary>
+    public const string NotHere = "not-here";
+
     /// <summary>Whether <paramref name="way"/> is one of these.</summary>
-    public static bool Is(string? way) => way is Busy or ProtectedBranch or HandedOn or RateLimited;
+    public static bool Is(string? way) => way is Busy or ProtectedBranch or HandedOn or RateLimited or NotHere;
 }
 
 /// <summary>The ways an <c>edit-idea</c> went (<see cref="CommandResult.Way"/>).</summary>

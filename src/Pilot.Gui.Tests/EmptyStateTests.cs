@@ -41,7 +41,8 @@ public sealed class EmptyStateTests : IAsyncDisposable
         await Until(() => _node.OpenCount == 1);
         var before = _feed.Version;
         _node.Send(Live.Snapshot(1, "s-1"));
-        await Until(() => _feed.Version > before);
+        // The node-info answer also bumps Version, beside the read of the snapshot, so wait for the snapshot itself.
+        await Until(() => _feed.Version > before && _feed.Connected);
 
         (_feed.Flights(Live.At).Read, _feed.Screen(Live.At).Read, _feed.JobsPage(Live.At).Read, _feed.Ideas(Live.At).Read).ShouldBe((true, true, true, true));
         _feed.Flights(Live.At).Lines.ShouldBeEmpty();
