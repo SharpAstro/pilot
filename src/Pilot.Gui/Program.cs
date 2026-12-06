@@ -1130,8 +1130,7 @@ void Say(string line) => console.Writer.TryWrite(line);
 chrome.TextCheck.Log = line => Say($"pilot-gui: {line}");
 CardsScreen? cards = snapshot is null ? null : CardsScreen.From(snapshot.Cards);
 // The link this window was started with, or a running one was handed, until it has opened.
-Pilot.Ui.PilotLink? pendingLink = Pilot.Ui.PilotLink.TryParse(linkArgument, out var startLink) ? startLink : null;
-var startedAt = Environment.TickCount64;
+Pilot.Ui.PendingLink? pendingLink = Pilot.Ui.PilotLink.TryParse(linkArgument, out var startLink) ? new Pilot.Ui.PendingLink(startLink, TimeProvider.System) : null;
 JobsScreen? jobs = snapshot is null ? null : new JobsScreen(JobLine.Build(snapshot.Jobs, snapshot.At), screen.Source, snapshot.At);
 FleetScreen? fleet = null;
 ReposScreen? repos = null;
@@ -1356,11 +1355,12 @@ void RenderFrame()
         chrome.Flights.Decisions = decisionReads.Flights;
     }
     chrome.Render(screen, flights, cards, jobs, fleet, repos, pullRequests, new RectF32(0, 0, width, height), machines, ideas, spendReads?.Screen ?? fileSpend, designReads?.Screen(screen.Source, screen.AsOf, chrome.Designs.OpenId));
-    // A link from a toast's click, once the chrome has the cards: a fresh window waits for its first snapshot to hold the card (up to 10 s).
-    if (pendingLink is { } link && ((link.Kind != Pilot.Ui.PilotLinkKind.Card && link.Node is null) || cards is { Open.Count: > 0 } || cards is { Handled.Count: > 0 } || Environment.TickCount64 - startedAt > 10_000))
+    // A link from a toast's click, once the chrome has the cards: a card link waits for the card itself to be in the window's cards (a part-filled
+    // first snapshot is not enough), up to 10 s (#1716).
+    if (pendingLink is { } due && due.IsDue(cards))
     {
         pendingLink = null;
-        if (chrome.OpenLink(link) is { } said)
+        if (chrome.OpenLink(due.Link) is { } said)
         {
             Say($"pilot-gui: {said}");
         }
@@ -1408,7 +1408,7 @@ loop.CheckNeedsRedraw = () =>
         // The second launch's link (a toast's click): opened on the next frame, with the cards that window already holds.
         if (Pilot.Ui.PilotLink.TryParse(handed.Payload, out var handedLink))
         {
-            pendingLink = handedLink;
+            pendingLink = new Pilot.Ui.PendingLink(handedLink, TimeProvider.System);
         }
         Say("pilot-gui: another launch asked for this window; raised it.");
         frameWatch.Asked(FrameCause.Handoff);
