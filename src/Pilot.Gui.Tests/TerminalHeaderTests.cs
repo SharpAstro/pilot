@@ -219,4 +219,91 @@ public sealed class TerminalHeaderTests
         input.X.ShouldBeGreaterThanOrEqualTo(0);
         (input.X + input.Width).ShouldBeLessThanOrEqualTo(columns);
     }
+
+    /// <summary>
+    /// The header's node and In play bars in cells (PIL1713): Console.Lib draws DIR.Lib's Segmented accent bar one row high, every segment
+    /// of a bar on the same row with its word on that row and a hit of its own, narrow and wide, with two and three nodes and one down,
+    /// on the Sessions, Flights and Jobs pages. The bar's Line() still dumps the chosen segment in brackets.
+    /// </summary>
+    [Theory]
+    [InlineData(160, 44, 2, false)]
+    [InlineData(160, 44, 3, true)]
+    [InlineData(250, 50, 2, false)]
+    [InlineData(250, 50, 3, true)]
+    public void TheNodeAndInPlayBarsAreOneRowWithEverySegmentsWordAndHit(int columns, int rows, int nodes, bool down)
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var chrome = NewChrome(renderer);
+        chrome.Nodes.Choices = [.. chrome.Nodes.Choices.Take(nodes)];
+        if (down)
+        {
+            chrome.Nodes.Down = new Dictionary<string, DateTimeOffset?> { [chrome.Nodes.Choices[^1].Key] = Live.At.AddHours(-3) };
+        }
+        var keys = chrome.Nodes.Choices.Select(c => c.Key).ToArray();
+        var now = Live.At;
+        var sessions = new SessionsScreen(SessionLine.Order([SessionLine.From(Live.Row("aaaa0000", "worker", SessionState.Working), now)]), "test", now);
+        var pages = new (string Name, PilotPage Id, Layout.Node Tree)[]
+        {
+            ("sessions", PilotPage.Sessions, chrome.Sessions.Tree(sessions)),
+            ("flights", PilotPage.Flights, chrome.Flights.Build(Flights(now))),
+            ("jobs", PilotPage.Jobs, chrome.Jobs.Tree(new JobsScreen([], "test", now))),
+        };
+        var bad = new List<string>();
+        foreach (var (name, id, page) in pages)
+        {
+            var rail = TerminalRail.Tree(id, GlyphMode.Emoji, null, null, now, _ => { }, null, columns);
+            var arranged = Layout.Engine.Arrange(TerminalFrame.Tree(rail, page, null), new Rect<int>(0, 0, columns, rows), CellMeasureContext.PixelAuthored);
+            var expected = new List<string> { "nodes:all" };
+            expected.AddRange(keys.Select(k => $"nodes:{k}"));
+            expected.AddRange(["play:in-play", "play:everything"]);
+            var rowsOf = new Dictionary<string, int>();
+            foreach (var action in expected)
+            {
+                var found = arranged.Where(a => HeaderBar.Is(a.Node, action, keys)).ToList();
+                if (found.Count != 1)
+                {
+                    bad.Add($"{name} {columns}x{rows}: {action} found {found.Count} times");
+                    continue;
+                }
+                var seg = found[0];
+                rowsOf[action] = seg.Bounds.Y;
+                if (seg.Bounds.Height != 1 || seg.Bounds.Width < 3)
+                {
+                    bad.Add($"{name} {columns}x{rows}: {action} is {seg.Bounds.Width}x{seg.Bounds.Height}");
+                }
+                if (seg.Bounds.X + seg.Bounds.Width > columns)
+                {
+                    bad.Add($"{name} {columns}x{rows}: {action} runs past the page");
+                }
+                var from = arranged.IndexOf(seg);
+                var words = 0;
+                for (var j = from; j < arranged.Length && (j == from || arranged[j].Depth > seg.Depth); j++)
+                {
+                    if (arranged[j].Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.Length > 0)
+                    {
+                        words++;
+                        if (arranged[j].Bounds.Y != seg.Bounds.Y)
+                        {
+                            bad.Add($"{name} {columns}x{rows}: the word of {action} is on row {arranged[j].Bounds.Y}, its segment on {seg.Bounds.Y}");
+                        }
+                    }
+                }
+                if (words == 0)
+                {
+                    bad.Add($"{name} {columns}x{rows}: {action} has no word");
+                }
+            }
+            // A bar is one line: its segments share a row.
+            foreach (var group in new[] { expected.Where(a => a.StartsWith("nodes:")), expected.Where(a => a.StartsWith("play:")) })
+            {
+                var bar = group.Where(rowsOf.ContainsKey).Select(a => rowsOf[a]).Distinct().ToList();
+                if (bar.Count > 1)
+                {
+                    bad.Add($"{name} {columns}x{rows}: a bar stands on rows {string.Join(", ", bar)}");
+                }
+            }
+        }
+        bad.ShouldBeEmpty(string.Join('\n', bad));
+        chrome.Nodes.Line().ShouldStartWith("[All nodes] SE1");
+    }
 }
