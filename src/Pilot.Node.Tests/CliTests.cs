@@ -1275,10 +1275,10 @@ public sealed class CliTests : IAsyncLifetime
         var unknown = await Pilot(_root, "job", "j99", "log");
         var bad = await Pilot(_root, "job", "j77", "log", "--grep", "(");
 
-        whole.Output.ShouldContain("restore\nbuild\nFailed Foo\n");
-        grep.Output.ShouldContain("3: Failed Foo\n8: Failed Bar\n");
+        whole.Output.ReplaceLineEndings("\n").ShouldContain("restore\nbuild\nFailed Foo\n");
+        grep.Output.ReplaceLineEndings("\n").ShouldContain("3: Failed Foo\n8: Failed Bar\n");
         grep.Output.ShouldNotContain("restore");
-        context.Output.ShouldContain("2- build\n3: Failed Foo\n4- trail\n");
+        context.Output.ReplaceLineEndings("\n").ShouldContain("2- build\n3: Failed Foo\n4- trail\n");
         unknown.Output.ShouldContain("There is no job j99");
         unknown.Exit.ShouldNotBe(0);
         bad.Output.ShouldContain("not a regular expression");
