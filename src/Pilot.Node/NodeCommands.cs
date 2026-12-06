@@ -749,11 +749,24 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return await Get<PrReviews>().RunAsync(command, cancellationToken);
         }
+        if (command.Verb == Verbs.CardShow)
+        {
+            return ShowCard(command);
+        }
         if (command.Verb is Verbs.Answer or Verbs.Dismiss)
         {
             return await AnswerAsync(command, cancellationToken);
         }
         return state.Execute(command);
+    }
+
+    /// <summary><c>card-show</c> (PIL1716): the card the target names, from the card state under its lock; no snapshot is built.</summary>
+    private CommandResult ShowCard(CommandRequest command)
+    {
+        var id = command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal) ? command.Target[Verbs.CardTargetPrefix.Length..] : command.Target;
+        return state.FindCard(id) is { } card
+            ? state.Complete(command, null) with { Card = card }
+            : state.Complete(command, $"card {id} is not on this node (it may be on another; try --node <name>, or pilot cards --all).");
     }
 
     /// <summary>

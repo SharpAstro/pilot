@@ -151,6 +151,10 @@ public sealed record CommandResult
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DesignDetail? Design { get; init; }
 
+    /// <summary>A <c>card-show</c>'s card, open or closed (PIL1716); null for any other command, and when the node does not know the id (then <see cref="Error"/> says what to do).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CardRow? Card { get; init; }
+
     /// <summary>A <c>design-renders</c>'s pictures, as bytes (PIL1186); null for any other command.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DesignRenders? DesignRenders { get; init; }
@@ -1183,6 +1187,12 @@ public static class Verbs
 
     /// <summary>The node's watchtower, as a target: whichever session it is now.</summary>
     public const string WatchtowerTarget = "watchtower";
+
+    /// <summary>
+    /// <c>card-show card/&lt;id&gt;</c> (PIL1716): the one card the id names, open or closed, as <see cref="CommandResult.Card"/>, read from the node's card state with no
+    /// snapshot built or sent. An id the node does not know is refused, saying to try another node or <c>pilot cards --all</c>. Changes nothing. The member is optional, so <see cref="NodeWire.Version"/> stays; an older node refuses the verb.
+    /// </summary>
+    public const string CardShow = "card-show";
 
     /// <summary>What a card target starts with: <c>card/&lt;id&gt;</c>.</summary>
     public const string CardTargetPrefix = "card/";

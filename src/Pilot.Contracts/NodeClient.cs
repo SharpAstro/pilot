@@ -260,6 +260,17 @@ public sealed class NodeClient : IDisposable
     /// <c>POST /api/v1/commands</c>: the command's result, whether the node did it or refused it. The same result
     /// arrives on the event stream.
     /// </summary>
+    /// <summary>One card by id, open or closed, read with the <c>card-show</c> verb (PIL1716): no snapshot is built or sent. <see cref="CardLookup.Refusal"/> says what to do when the node does not know it.</summary>
+    public async Task<CardLookup> ShowCardAsync(string id, CancellationToken cancellationToken)
+    {
+        var answer = await SendAsync(new CommandRequest { Verb = Verbs.CardShow, Target = Verbs.CardTarget(id), Who = "card-show" }, cancellationToken).ConfigureAwait(false);
+        if (answer is { Success: true, Response: { Ok: true, Card: { } card } })
+        {
+            return new CardLookup(card, null);
+        }
+        return new CardLookup(null, answer.Response?.Error ?? answer.Error ?? $"the node did not answer for card {id}");
+    }
+
     public async Task<ResponseEnvelope<CommandResult>> SendAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         using var response = await _http.PostAsJsonAsync(NodeWire.CommandsRoute, command, PilotJsonContext.Default.CommandRequest, cancellationToken).ConfigureAwait(false);
@@ -417,3 +428,6 @@ public sealed class NodeEventStream : IAsyncDisposable
         }
     }
 }
+
+/// <summary>What <see cref="NodeClient.ShowCardAsync"/> read: the card, or the node's words for why there is none.</summary>
+public sealed record CardLookup(CardRow? Card, string? Refusal);

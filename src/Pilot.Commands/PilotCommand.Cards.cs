@@ -84,15 +84,21 @@ public static partial class PilotCommand
     /// <c>pilot card open</c>: launches the card's link when the node holds the card open; says so, and launches nothing, when it is closed
     /// or not on this node. Returns the exit code. <paramref name="node"/> is the other node's name, when <c>--node</c> named one.
     /// </summary>
-    internal static async Task<int> CardOpenAsync(SnapshotEvent snapshot, string id, string? node, LinkLauncher launch, TextWriter output, TextWriter error)
+    internal static async Task<int> CardOpenAsync(NodeClient client, string id, string? node, LinkLauncher launch, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
-        var card = snapshot.Cards.FirstOrDefault(c => c.Id == id)
-            ?? snapshot.Cards.SingleOrDefault(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
-        if (card is null)
+        // One card by id (card-show): no snapshot is built or sent.
+        var found = await client.ShowCardAsync(id, cancellationToken);
+        if (found.Card is null)
         {
-            await error.WriteLineAsync($"pilot: card {id} is not on this node (it may be on another; try --node <name>, or pilot cards --all).");
+            await error.WriteLineAsync($"pilot: {found.Refusal}");
             return 1;
         }
+        return await CardOpenAsync(found.Card, node, launch, output, error);
+    }
+
+    /// <summary>Launches <paramref name="card"/>'s link when it is open; says so, and launches nothing, when it is closed.</summary>
+    internal static async Task<int> CardOpenAsync(CardRow card, string? node, LinkLauncher launch, TextWriter output, TextWriter error)
+    {
         if (card.State != CardState.Open)
         {
             await error.WriteLineAsync($"Card {card.Id} is closed already; nothing is left to do on it.");
@@ -136,9 +142,8 @@ public static partial class PilotCommand
             var open = Action(new Command("open", "Open the card in the GUI (launches pilot://card/<id>); says so when the card is closed or not on this node") { Arguments = { id } },
                 async (p, client, ct) =>
                 {
-                    var snapshot = await SnapshotAsync(client, ct);
                     // The node's name goes in the link only when --node named one that is not this machine's.
-                    return await CardOpenAsync(snapshot, p.GetValue(id)!, OtherNode(p), LinkLauncherOverride ?? LaunchLink, output, error);
+                    return await CardOpenAsync(client, p.GetValue(id)!, OtherNode(p), LinkLauncherOverride ?? LaunchLink, output, error, ct);
                 });
             return new Command("card", "Work on one card") { Subcommands = { open } };
         }
