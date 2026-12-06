@@ -29,14 +29,14 @@ public class TerminalMeasureContextTests
     public void An_accent_Segmented_arranges_one_row_high_under_PixelAuthored()
     {
         Layout.ButtonGroupOption<M>[] options = [new(M.A, "In play"), new(M.B, "Everything")];
-        var tree = Layout.Builder.Segmented<M>(options, M.A, _ => { }, UiThemes.Current, new Layout.ListCursor(), "m", Layout.SegmentedLook.Accent, null, false, 12f);
+        var tree = Layout.Builder.Segmented<M>(options, M.A, _ => { }, UiThemes.Current, new ListCursor(), "m", SegmentedLook.Accent, null, false, 12f);
         var arranged = Layout.Engine.Arrange(Layout.Builder.HStack(tree), new Rect<int>(0, 0, 100, 5), CellMeasureContext.PixelAuthored).ToList();
 
         arranged.First(n => ReferenceEquals(n.Node, tree.CellForm ?? tree)).Bounds.Height.ShouldBe(1);
         var texts = arranged.Where(n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).ToList();
         texts.Count.ShouldBe(2);
         texts.ShouldAllBe(n => n.Bounds.Width > 0 && n.Bounds.Height == 1);
-        var hits = arranged.Where(n => n.Node.Hit is Layout.HitResult.ListItemHit).ToList();
+        var hits = arranged.Where(n => n.Node.Hit is HitResult.ListItemHit).ToList();
         hits.Count.ShouldBe(2);
         hits.ShouldAllBe(n => n.Bounds.Width > 0 && n.Bounds.Height == 1);
     }
