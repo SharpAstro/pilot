@@ -91,7 +91,9 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
 
         _investigator.Outcome(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {code}: a fix (j962)").ShouldBeNull();
 
-        _state.Cards().Single(c => c.Kind == Investigator.HandledKind).Detail.ShouldNotBeNull().ShouldContain("Did not hold TIA1/parser").ShouldContain("no hold today");
+        var detail = _state.Cards().Single(c => c.Kind == Investigator.HandledKind).Detail.ShouldNotBeNull();
+        detail.ShouldContain("Did not hold TIA1/parser");
+        detail.ShouldContain("no hold today");
     }
 
     [Theory]
@@ -135,7 +137,7 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
         _state.PutSession(new SessionRow
         {
             Id = "w9", SessionId = "w9-0000-4000-8000-000000000000", Name = "du1-tia1-render", Kind = SessionKind.Background, Cwd = "/work/tia1", Role = SessionRole.Worker,
-            Flight = "TIA1", Leg = "render", ContextWindow = 200_000, State = SessionState.Failed, LastResponseAt = Start, StartedAt = Start,
+            Flight = "TIA1", Leg = "render", ContextWindow = 200_000, ContextTokens = 0, SpendWeighted = 0, State = SessionState.Failed, LastResponseAt = Start, StartedAt = Start,
         });
         var watch = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, null)), _time) { Pilot = "pilot" };
 
