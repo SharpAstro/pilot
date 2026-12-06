@@ -638,12 +638,6 @@ internal sealed class NodeFeed : IAsyncDisposable
             Volatile.Write(ref _arrived, 0);
         }
         _mirror.Apply(next);
-        if (next is SnapshotHistoryEvent { Last: true })
-        {
-            Volatile.Write(ref _arrived, 1);
-            Volatile.Write(ref _needed, 0);
-            Log?.Invoke("pilot-gui: the history arrived");
-        }
         if (next is ChatChangedEvent)
         {
             ChatChanged?.Invoke();
@@ -706,6 +700,13 @@ internal sealed class NodeFeed : IAsyncDisposable
             Read = view.Read || snapshot,
             DownSince = null,
         });
+        if (next is SnapshotHistoryEvent { Last: true })
+        {
+            // After the view holds the pages: a reader that sees the history as here must find its rows.
+            Volatile.Write(ref _arrived, 1);
+            Volatile.Write(ref _needed, 0);
+            Log?.Invoke("pilot-gui: the history arrived");
+        }
         Interlocked.Increment(ref _version);
     }
 

@@ -1,5 +1,8 @@
+using DIR.Lib;
+using Layout = DIR.Lib.Layout;
 using Pilot.Contracts;
 using Pilot.Ui;
+using SharpAstro.Png;
 using Shouldly;
 using Xunit;
 
@@ -148,6 +151,68 @@ public sealed class FeedHistoryTests : IAsyncDisposable
         _node.Send(Live.Snapshot(9, "s-2", Live.Row("a", "alpha", SessionState.Working)));
         await Until(() => _node.HistoryAsks.Count == 2);
         _node.HistoryAsks.ToArray().ShouldBe([1, 3]);
+    }
+
+    /// <summary>
+    /// The Sessions page in Everything before and after the history arrives, bright and dark, narrow and wide: the page says in words that the
+    /// ended sessions are coming and then holds them, with no text over text. The frame time of each is measured with SE1's counts of history
+    /// rows (3330 sessions). PILOT_TEST_CAPTURE (or a job's PILOT_JOB_ARTIFACTS) names a folder for the PNGs and the frame times; without it nothing is written.
+    /// </summary>
+    [Theory]
+    [InlineData(700, 1.5f, 700)]
+    [InlineData(1600, 1f, 900)]
+    public void TheSessionsPageInEverythingSaysTheHistoryIsComingThenHoldsItWithoutOverlap(int width, float dpi, int height)
+    {
+        var now = Live.At;
+        var live = Enumerable.Range(0, 30).Select(i => SessionLine.From(Live.Row($"l{i}", $"working session {i} with a name of some length", i % 3 == 0 ? SessionState.Working : SessionState.Idle), now)).ToList();
+        var ended = Enumerable.Range(0, 3330).Select(i => SessionLine.From(Live.Row($"e{i}", $"finished session {i} from long ago with a name of some length", SessionState.Ended), now));
+        var cases = new[]
+        {
+            ("before", new SessionsScreen(live, "live from the node", now) { HistoryComing = true }),
+            ("after", new SessionsScreen([.. live, .. ended], "live from the node", now)),
+        };
+        var capture = (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") ?? Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS")) is { Length: > 0 } dir ? dir : null;
+        if (capture is not null)
+        {
+            Directory.CreateDirectory(capture);
+        }
+        foreach (var (night, palette) in new[] { (false, "bright"), (true, "dark") })
+        {
+            foreach (var (name, screen) in cases)
+            {
+                using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
+                var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath, DpiScale = dpi };
+                chrome.Play.ShowEverything();
+                chrome.Night.On = night;
+                chrome.Show(PilotPage.Sessions);
+                var area = new RectF32(0, 0, width, height);
+                chrome.Render(screen, area);
+                var shown = chrome.PageBounds.ShouldNotBeNull();
+                chrome.Sessions.Table.PageWidth = shown.Width / dpi;
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var frames = new double[3];
+                for (var i = 0; i < frames.Length; i++)
+                {
+                    watch.Restart();
+                    chrome.Render(screen, area);
+                    frames[i] = watch.Elapsed.TotalMilliseconds;
+                }
+                var ctx = new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, dpi);
+                var faults = TextOverlap.Faults(Layout.Engine.Arrange(chrome.Sessions.Tree(screen), new Rect<float>(shown.X, shown.Y, shown.Width, shown.Height), ctx));
+                var line = $"sessions page, Everything, {name}, {screen.Lines.Count} rows, {palette}, {width} wide\tframe {frames[0]:F1} / {frames[1]:F1} / {frames[2]:F1} ms";
+                TestContext.Current.TestOutputHelper?.WriteLine(line);
+                if ((Environment.GetEnvironmentVariable("PILOT_FRAME_TIMES") ?? (capture is null ? null : Path.Combine(capture, "frame-times.txt"))) is { Length: > 0 } file)
+                {
+                    File.AppendAllLines(file, [line]);
+                }
+                if (capture is not null)
+                {
+                    File.WriteAllBytes(Path.Combine(capture, $"sessions-everything-{name}-{palette}-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
+                }
+                faults.Select(f => f.Line).ShouldBeEmpty(line);
+                frames.Skip(1).Max().ShouldBeLessThan(1000d, line);
+            }
+        }
     }
 
     [Fact]
