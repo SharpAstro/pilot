@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DIR.Lib.Html;
 using Pilot.Contracts;
 using Pilot.Node.Designs;
 using Pilot.Node.Flights;
@@ -538,7 +539,11 @@ public sealed class DesignerTests : IDisposable
         brief.ShouldContain("A flex row (`hstack`) centres its children across the row");
         brief.ShouldContain("Anything outside the subset is a problem at its line and column");
         brief.ShouldContain("do not work around it");
-        brief.ShouldContain("`tabs`, `tree`, `table`, `split` and `busyButton`");
+        brief.ShouldContain("`tree`, `split` and `busyButton`");
+        brief.ShouldNotContain("`tabs`, `tree`, `table`");
+        // The list is the one the pinned DIR.Lib ships (HtmlGuide), so it carries the rules of the version the node builds with.
+        brief.ShouldContain(HtmlGuide.BrowserDifferences);
+        brief.ShouldContain("Sizing is content-box");
         brief.ShouldContain("no width or height");
         brief.ShouldContain("`draft/screens/home.html`:");
         brief.ShouldContain("New design");
