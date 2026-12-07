@@ -54,6 +54,19 @@ internal static class UiThemes
             },
             Metrics = new UiMetrics(12f, 6f, AboutCard.HeaderButton, 24f, AboutCard.HeaderButton),
         };
+        // The neutral control roles default to a step of the panel towards white, a grey; night's steps go towards its red. Set before
+        // anything reads theme.Controls, which derives from the palette it sees first.
+        if (ReferenceEquals(p, Palette.Night))
+        {
+            var panel = theme.Palette.PanelBg;
+            theme = theme with { Palette = theme.Palette with
+            {
+                ControlFill = RGBAColor32.Mix(panel, p.Bright, 0.12f),
+                ControlFillHover = RGBAColor32.Mix(panel, p.Bright, 0.22f),
+                ControlFillPressed = RGBAColor32.Mix(panel, p.Bright, 0.32f),
+                ControlEdge = RGBAColor32.Mix(panel, p.Bright, 0.6f),
+            } };
+        }
         // The accent segmented bar's unchosen ink is BodyText on a tint of the plate. Night's Bright (c80000) is 3.4:1 on its header
         // (no ink there reads 4.5:1 but the brightest reds), so the bar takes the palette's best-reading red for that ink.
         var segmented = theme.Controls.SegmentedAccentOrDerived;
@@ -61,6 +74,11 @@ internal static class UiThemes
         {
             var ink = new[] { p.Bright, p.Failed, p.SelectionBg }.MaxBy(c => Contrast.Ratio(c, p.HeaderBg));
             theme = theme with { Controls = theme.Controls with { SegmentedAccent = SegmentedAccentStyle.For(theme.Palette with { BodyText = ink }) } };
+        }
+        // The library derives the off switch's knob and ring in a neutral grey; night paints nothing but red on black, so they take the palette's reds.
+        if (ReferenceEquals(p, Palette.Night))
+        {
+            theme = theme with { Controls = theme.Controls with { Switch = theme.Controls.SwitchOrDerived with { OffKnob = p.Bright, OffHoverKnob = p.Bright, OffEdge = p.Bright, OffKnobEdge = null, LabelInk = p.Bright, DisabledInk = p.Dim } } };
         }
         return theme;
     }

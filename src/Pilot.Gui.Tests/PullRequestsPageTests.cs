@@ -160,12 +160,16 @@ public sealed class PullRequestsPageTests
 
         // Refresh is the page's own button, in the middle of the bar: after the node pills and the counts, before Autopilot, as tall as the ?.
         var help = Button(arranged, "about:toggle");
-        foreach (var action in new[] { "prs:refresh", "nodes:all", "nodes:b", AutopilotSwitch.Action })
+        foreach (var action in new[] { "prs:refresh", "nodes:all", "nodes:b" })
         {
             // A node segment fills its accent bar inside the bar's 1-unit ring, so the bar is the ?'s height.
             var ring = action.StartsWith("nodes:", StringComparison.Ordinal) ? 1f : 0f;
             (Button(arranged, action).Y, Button(arranged, action).Height).ShouldBe((help.Y + ring, help.Height - 2 * ring), action);
         }
+        // The Autopilot switch is a library switch, a track shorter than a button: it sits inside the ?'s height, on its middle (within a unit).
+        var sw = Button(arranged, AutopilotSwitch.Action);
+        sw.Height.ShouldBeLessThanOrEqualTo(help.Height);
+        (sw.Y + sw.Height / 2).ShouldBe(help.Y + help.Height / 2, 2f);
         Button(arranged, "prs:refresh").X.ShouldBeGreaterThan(Button(arranged, "nodes:b").X);
         Button(arranged, "prs:refresh").X.ShouldBeLessThan(Button(arranged, AutopilotSwitch.Action).X);
 

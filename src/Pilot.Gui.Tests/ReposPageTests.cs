@@ -198,10 +198,14 @@ public sealed class ReposPageTests
 
         // Sync, All repos and Autopilot each stood their own height beside the ? (SE1, 2026-10-25).
         var help = Of("about:toggle");
-        foreach (var action in new[] { "repos:sync", "repos:all", AutopilotSwitch.Action })
+        foreach (var action in new[] { "repos:sync", "repos:all" })
         {
             (Of(action).Y, Of(action).Height).ShouldBe((help.Y, help.Height), action);
         }
+        // Autopilot is a library switch, a track shorter than a button: inside the ?'s height, on its middle (within a unit).
+        var sw = Of(AutopilotSwitch.Action);
+        sw.Height.ShouldBeLessThanOrEqualTo(help.Height);
+        (sw.Y + sw.Height / 2).ShouldBe(help.Y + help.Height / 2, 2f);
     }
 
     [Fact]
