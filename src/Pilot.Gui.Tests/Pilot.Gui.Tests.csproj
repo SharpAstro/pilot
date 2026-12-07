@@ -52,6 +52,8 @@
   <!-- Console.Lib, to arrange the shared trees in cells as pilot-tui does: from the sibling clone when it is there. -->
   <ItemGroup>
     <SiblingReference Include="Console.Lib" />
+    <!-- The shared hand-made-text-button scan (EveryTextButtonIsABuilderButtonTests); no .Debug twin. -->
+    <SiblingReference Include="DIR.Lib.Testing" Repo="DIR.Lib" />
   </ItemGroup>
 
   <ItemGroup>
