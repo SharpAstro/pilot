@@ -456,6 +456,7 @@
       "fixDetached": null,
       "fixResumedWork": null,
       "fixRound": null,
+      "fixPushes": null,
       "fixRoundsAllowed": null,
       "designAnswer": null,
       "rounds": null,
