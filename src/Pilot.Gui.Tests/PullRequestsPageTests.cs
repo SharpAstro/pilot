@@ -1364,7 +1364,7 @@ public sealed class PullRequestsPageTests
         page.SelectedHeader.ShouldBe("SharpAstro");
         var org = Header(arranged, "prs:org:SharpAstro").Background.ShouldNotBeNull();
         org.ShouldBe(page.OrgSelectedBg);
-        org.ShouldBe(night ? Palette.Night.Chosen : Palette.Standard.SelectionBg);
+        org.ShouldBe(night ? Palette.Night.FailTint : Palette.Standard.SelectionBg);
         var other = Header(arranged, "prs:org:sebgod").Background.ShouldNotBeNull();
         other.ShouldNotBe(org);
         Contrast(palette.Bright, org).ShouldBeGreaterThanOrEqualTo(night ? 3.0 : 4.5);

@@ -377,8 +377,8 @@ internal sealed partial class PullRequestsView<TSurface>
         return AsRow(header, index);
     }
 
-    /// <summary>The fill of an org's header the cursor is on: day's selection blue, night's button red.</summary>
-    internal RGBAColor32 OrgSelectedBg => NightOrNull is { } night ? night.Chosen : P.SelectionBg;
+    /// <summary>The fill of an org's header the cursor is on: day's selection blue, night's dark red (FailTint, the one the old button red was).</summary>
+    internal RGBAColor32 OrgSelectedBg => NightOrNull is { } night ? night.FailTint : P.SelectionBg;
 
     // An org's or a repo's header: its one line (HeaderLine) with padY above and below it (OrgPadY, GroupPadY) and 8 units each side.
     // The window draws OrgHeight or GroupHeight; a terminal draws the line alone, one row (pilot #1077).
