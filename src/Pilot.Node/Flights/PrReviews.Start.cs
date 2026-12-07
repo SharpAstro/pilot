@@ -79,6 +79,7 @@ public sealed partial class PrReviews
             FixerJob = fixNow?.FixerJob,
             FixWorktree = fixNow?.FixWorktree,
             FixRound = fixNow?.FixRound,
+            FixPushes = fixNow?.FixPushes,
             FixRoundsAllowed = fixNow?.FixRoundsAllowed,
             FixWorktreeBorrowed = fixNow?.FixWorktreeBorrowed,
             FixDetached = fixNow?.FixDetached,

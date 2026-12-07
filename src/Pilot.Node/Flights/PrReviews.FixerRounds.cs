@@ -53,6 +53,45 @@ public sealed partial class PrReviews
     /// <summary>The Handled notice of a merged PR's fixer commits that are already on the base, or on the follow-up branch, so no PR was opened (pilot #1327).</summary>
     public const string FixFollowUpSettledKind = "pr-fix-follow-up-settled";
 
+    /// <summary>
+    /// Whether a fixer the node stops for a moved head had pushed: a commit of its own line of work is in the new head's history. Its own line is the
+    /// first-parent chain of its worktree's HEAD back to the head it worked on (review.Head): every commit it made, a merge it made included, is on
+    /// that chain, while someone else's commit it merged in (a merge, or a pull that merges) is only a merge's second parent. So a head someone else
+    /// built on that merged-in commit is not read as the fixer's push, and its round is given back; a fixer that pushed and then committed again is
+    /// read as pushed, since the commit it pushed is on the chain below its HEAD.
+    /// What it can misread: someone else's commit that came onto the chain itself, by a fast-forward (a pull before the fixer had a commit of its
+    /// own) or by a rebase onto it, reads as the fixer's, so a head built on that commit keeps the round. Accepted: the fixer's brief forbids a
+    /// rebase, and a commit the fixer's worktree took by a fast-forward is what the node reads as the fixer's push everywhere else (a head its
+    /// worktree contains is counted as its push when it ends), so the two readings agree.
+    /// No commit on the chain past the reviewed head means it pushed nothing. When git cannot say, false: a head move is someone else's doing, so
+    /// the round is given back.
+    /// </summary>
+    private async Task<bool> FixerPushedAsync(PrReviewRow review, PullRequest read, string tree, CancellationToken cancellationToken)
+    {
+        if (read.HeadRef is not { Length: > 0 } branch || review.ClonePath is not { Length: > 0 } clone)
+        {
+            return false;
+        }
+        // Rev-list's --first-parent walks only the HEAD side; a ^ exclusion takes the whole history of what it names.
+        var made = await CountAsync(["rev-list", "--count", "--first-parent", "HEAD", $"^{review.Head}"]);
+        if (made is not > 0)
+        {
+            return false;
+        }
+        if (!(await git.RunAsync(["fetch", "--quiet", "origin", $"+refs/heads/{branch}:refs/remotes/origin/{branch}"], clone, cancellationToken)).Ok)
+        {
+            return false;
+        }
+        var notReached = await CountAsync(["rev-list", "--count", "--first-parent", "HEAD", $"^{review.Head}", $"^{read.Head}"]);
+        return notReached < made;
+
+        async Task<int?> CountAsync(string[] args)
+        {
+            var run = await git.RunAsync(args, tree, cancellationToken);
+            return run.Ok && int.TryParse(run.Output.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
+        }
+    }
+
     /// <summary>How many rounds of fixes a PR gets before the person is rung (#249): its own cap of 3, not a flight review loop's (which holds on no progress, #1371).</summary>
     public const int MaxFixRounds = 3;
 
@@ -107,6 +146,8 @@ public sealed partial class PrReviews
                 // nothing is kept for the hold; a patch that cannot be saved keeps the folder as it was and the hold rings (pilot #1513). A borrowed folder is
                 // never removed: its patch is saved and the row forgets it.
                 var fixerName = review.Fixer;
+                // Before the worktree goes: did the stopped fixer's own commits reach the head the PR has now? If not, its round is given back below (pilot #1734).
+                var pushed = review.FixRound is > 0 && await FixerPushedAsync(review, read, movedTree, cancellationToken);
                 (string Patch, string Base)? saved = null;
                 string? notSaved = null;
                 string? notRemoved = null;
@@ -159,9 +200,41 @@ public sealed partial class PrReviews
                 {
                     patchWords = $"Whatever it committed or left uncommitted is kept{(kept ? "" : " in its worktree")} for the hold to push or ring about{(notSaved is null ? "" : $" (no patch could be saved: {LegCommander.OneLine(notSaved)})")}.";
                 }
+                var roundWords = "";
+                if (review.FixRound is { } stoppedRound and > 0)
+                {
+                    // The counts change once the fixer is really ended (the row no longer names it): a folder that could not be removed keeps the fixer on
+                    // the row, the next sweep enters this path again and would count the same stop twice.
+                    if (kept)
+                    {
+                        roundWords = $" Its round {stoppedRound} is counted once its worktree is gone.";
+                    }
+                    else if (pushed)
+                    {
+                        if (Of(pr) is { FixPushes: { } counted } afterPush)
+                        {
+                            state.PutPrReview(afterPush with { FixPushes = counted + 1 });
+                        }
+                        roundWords = $" Its round {stoppedRound} counts: its commits reached the new head.";
+                    }
+                    else
+                    {
+                        // Round 1 on someone else's PR stays at 1: FixRound above 0 is how the node remembers that Fix it was chosen there.
+                        var floor = Own(review, await github.LoginAsync(cancellationToken)) ? 0 : 1;
+                        var back = Math.Max(floor, stoppedRound - 1);
+                        // Written after EndFixerAsync and RecordCarriedPatch, from the latest row, so the review of the new head carries the lowered count.
+                        if (Of(pr) is { } afterEnd)
+                        {
+                            state.PutPrReview(afterEnd with { FixRound = back });
+                        }
+                        roundWords = back < stoppedRound
+                            ? $" Its round {stoppedRound} is given back, so its next fixer is round {stoppedRound} again."
+                            : $" Its round {stoppedRound} stays spent: Fix it was chosen on someone else's PR, and that choice is kept.";
+                    }
+                }
                 state.RaiseCard(CardBin.ForYou, FixHeadMovedKind, subject,
                     $"{pr}: the head moved under {fixerName}, from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)}",
-                    $"Someone else pushed {pr}'s branch while {fixerName} worked on {CommitRefs.Short(review.Head)}, and its worktree does not have the new head {CommitRefs.Short(read.Head)}. It was stopped. {patchWords} A review of the new head comes first; Fix it then starts a fixer on that.",
+                    $"Someone else pushed {pr}'s branch while {fixerName} worked on {CommitRefs.Short(review.Head)}, and its worktree does not have the new head {CommitRefs.Short(read.Head)}. It was stopped. {patchWords} A review of the new head comes first; Fix it then starts a fixer on that.{roundWords}",
                     link: review.Url, summary: saved is null
                         ? $"{pr}'s head moved from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)} under its fixer, which was stopped; review the new head first."
                         : notRemoved is not null
@@ -209,6 +282,11 @@ public sealed partial class PrReviews
             if (!await EndFixerAsync(review, cancellationToken, read.Head))
             {
                 return;
+            }
+            // Counted once the fixer is ended (the row no longer names it), so a folder held open and tried again next sweep is not counted twice (pilot #1734).
+            if (Of(pr) is { FixPushes: { } pushedSoFar } pushedRow)
+            {
+                state.PutPrReview(pushedRow with { FixPushes = pushedSoFar + 1 });
             }
             try
             {

@@ -135,6 +135,9 @@ public sealed record PrReviewRow
     /// <summary>Which round of fixing the fixer is on, 1 for the first; null while there is no fixer.</summary>
     public int? FixRound { get; init; }
 
+    /// <summary>The fix rounds whose fixer's work reached the PR (pilot #1734); FixRound counts fixers started, so a fixer that ended without a push is in that and not in this. Null on a row stored before it, whose pushes are unknown.</summary>
+    public int? FixPushes { get; init; }
+
     /// <summary>
     /// The most fix rounds the PR may have, raised past the cap by 'Allow one more fix round' (pilot #1107): exactly one more than the
     /// rounds it had when allowed, so the next cap rings again. Null while the cap stands; optional on the wire.

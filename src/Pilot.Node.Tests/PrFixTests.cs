@@ -560,7 +560,7 @@ public sealed class PrFixTests3 : PrFixTestsBase
         ring.Link.ShouldNotBeNull().ShouldContain("/pull/7");
         // Nor does the watchtower start a fourth (the review of #470): that is the person's.
         (await _reviews.RunAsync(new CommandRequest { Verb = Verbs.FixPr, Target = "pr/acme/widget#7", Args = [], Who = "du1-watchtower", Autopilot = true }, Ct))
-            .Error.ShouldNotBeNull().ShouldContain("rounds of fixes");
+            .Error.ShouldNotBeNull().ShouldContain("fix rounds are used");
         Fixers.Length.ShouldBe(3);
     }
 

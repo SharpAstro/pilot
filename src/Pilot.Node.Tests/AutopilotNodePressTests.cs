@@ -192,7 +192,7 @@ public sealed class AutopilotNodePressTests
     }
 
     [Theory]
-    [InlineData("3 rounds of fixes have pushed and it still asks for changes, so no more start")]
+    [InlineData("its 3 fix rounds are used (3 pushed) and it still asks for changes, so no more start")]
     [InlineData("it is someone else's PR, and Fix it has not been chosen")]
     [InlineData("its review asks a question of design, which is the author's to decide")]
     public async Task FixItIsLeftToThePersonPastTheCapOnAnotherAuthorsPrOrWithADesignQuestion(string why)

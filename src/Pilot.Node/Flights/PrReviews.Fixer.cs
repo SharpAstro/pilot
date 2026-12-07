@@ -129,12 +129,13 @@ public sealed partial class PrReviews
     {
         var rounds = review.FixRound ?? 0;
         var all = ReviewRing.Rounds(review.Rounds);
-        var detail = $"{rounds} fixers have pushed and the review still asks for changes, so no more start: this is yours.\n"
+        var used = review.FixPushes is { } pushes ? $"{pushes} of its {rounds} fix rounds pushed" : $"{rounds} fix rounds are used";
+        var detail = $"{used} and the review still asks for changes, so no more fixers start: this is yours.\n"
             + (said is null ? "" : $"{said}\n")
             + $"Points after {all}:\n{ReviewRing.Points(review.Rounds)}\n\nThe last review:\n{(review.Report ?? "").Trim()}\n{string.Join('\n', review.Findings.Select(f => f.ToString()))}";
         RaiseOnce(pr, review, CardBin.Ring, FixCappedKind, subject, $"{pr}: changes still asked after {all}",
             detail.TrimEnd(), [new CardChoice { Label = "Allow one more fix round", Verb = Verbs.AllowRound, Target = subject, Args = ["the person allowed one more fix round"] }],
-            $"{pr} has had {all} of review and {rounds} fix rounds, and still asks for changes. Points: {ReviewRing.Counts(review.Rounds)}.");
+            $"{pr} has had {all} of review and {used}, and still asks for changes. Points: {ReviewRing.Counts(review.Rounds)}.");
     }
 
     /// <summary>
@@ -285,7 +286,7 @@ public sealed partial class PrReviews
         var rounds = review.FixRound ?? 0;
         if (rounds >= FixCap(review))
         {
-            return $"{rounds} rounds of fixes have pushed and it still asks for changes, so no more start";
+            return $"its {rounds} fix rounds are used{(review.FixPushes is { } pushed ? $" ({pushed} pushed)" : "")} and it still asks for changes, so no more start";
         }
         if (rounds == 0 && !Own(review, await github.LoginAsync(cancellationToken)))
         {
@@ -678,6 +679,7 @@ public sealed partial class PrReviews
         var fixing = review with
         {
             Fixer = fixer, FixWorktree = worktree, FixRound = (review.FixRound ?? 0) + 1,
+            FixPushes = review.FixPushes ?? (review.FixRound is null or 0 ? 0 : null),
             FixWorktreeBorrowed = borrowed ? true : null, FixDetached = detached ? true : null, FixResumedWork = resumedWork, FixLeftWorktree = null, FixHeldCard = null, FixHeldKey = null,
             // An earlier fixer's patch (pilot #1513) goes into this fixer's brief and is cleared with it, so no later fixer is told of it again.
             FixCarriedPatch = (Of(pr) ?? review) is { FixCarriedPatch: { } carried } && File.Exists(carried) ? carried : null,
