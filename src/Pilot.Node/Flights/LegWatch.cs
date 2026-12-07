@@ -784,8 +784,75 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         }
     }
 
+    /// <summary>The kind of the Handled card that says the node ended a flying leg's current worker by mistake and started a fresh one (#1737).</summary>
+    public const string WorkerEndedRestarted = "worker-ended-restarted";
+
+    /// <summary>The kind of the ring for a flying leg's current worker the node or a person ended on purpose, which is never nudged (#1737).</summary>
+    public const string WorkerEnded = "worker-ended";
+
+    private readonly HashSet<string> _endedHandled = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _endedRestarted = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// A flying leg's current worker that the node or a person ended (its ledger entry has an end by someone other than Claude Code, and
+    /// it is not left mid-resume) is not idle: nobody nudges a session that was stopped on purpose, and nothing rings it as stopped working.
+    /// One the stray sweep ended as a done or replaced leg's worker while the leg flies on it is started afresh once; any other end, a
+    /// refused restart or the same mistake again rings once, naming who ended it and why (#1737). True when the end was handled here.
+    /// </summary>
+    private async Task<bool> EndedOnPurposeAsync(LegRow leg, SessionRow worker, CancellationToken cancellationToken)
+    {
+        if (Ledger is null || (worker.State != SessionState.Ended && !worker.Gone))
+        {
+            return false;
+        }
+        string[] ids = [worker.SessionId, worker.Id, .. worker.EarlierSessionIds ?? []];
+        if (Ledger.Find(ids) is not { EndedAt: not null, EndedBy: { } by } entry || by == SessionLedger.ClaudeEnded || Ledger.LeftMidResume(ids))
+        {
+            return false;
+        }
+        var job = leg.WorkerJob!;
+        var subject = Subject(leg);
+        var reason = entry.EndReason ?? "no reason recorded";
+        var mistake = reason.Contains(SessionEndReasons.LegDone, StringComparison.Ordinal) || reason.Contains(SessionEndReasons.DuplicateWorker, StringComparison.Ordinal);
+        if (!_endedHandled.Add(job))
+        {
+            return true;
+        }
+        if (state.Flights().Any(f => f.State == FlightState.Landed && f.Code == leg.Flight))
+        {
+            return true;
+        }
+        string? failed = null;
+        if (mistake && _endedRestarted.Add(subject))
+        {
+            try
+            {
+                await RestartWorker(leg.Flight, leg.Name, cancellationToken);
+                state.RaiseCard(CardBin.Handled, WorkerEndedRestarted, subject, $"{Name(leg)}'s worker (job {job}) was ended by the node and started again",
+                    $"{by} ended {job} ({reason}) while it was the current worker of {Name(leg)}, which is flying on it. The node started a fresh worker on the leg.",
+                    summary: $"The node ended the worker of {Name(leg)} by mistake and started a fresh one. Nothing to do.");
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                failed = ex.Message;
+            }
+        }
+        var again = mistake && failed is null ? "; a fresh worker was ended the same way once before" : "";
+        var restart = failed is null ? "" : $"; starting a fresh one failed: {failed}";
+        state.RaiseCard(CardBin.Ring, WorkerEnded, subject, $"{Name(leg)}'s worker (job {job}) was ended by {by}: {Clip(reason)}",
+            $"{by} ended {job} with the reason \"{reason}\" while the leg is unfinished{again}{restart}. It is not nudged, since a nudge cannot reach a session that was ended on purpose.",
+            [new CardChoice { Label = Verbs.RestartWorker, Verb = Verbs.GoAround, Target = subject, Args = [$"the last worker was ended by {by}: {reason}"] }],
+            summary: $"The worker of {Name(leg)} was ended by {by} ({Clip(reason)}). Go around starts a fresh one from the branch.");
+        return true;
+    }
+
     private async Task IdleAsync(LegRow leg, SessionRow worker, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        if (await EndedOnPurposeAsync(leg, worker, cancellationToken))
+        {
+            return;
+        }
         // A worker that ended its turn on a wait it recorded (pilot leg wait), on a finish whose check is being rerun (the node tells it
         // the outcome, pilot #487) or on a leg whose check job is queued or running is waiting, as it was told to: the wait, the
         // outcome or the job's end wakes it. Never a nudge to a session that has not taken its first turn either (the first-turn
