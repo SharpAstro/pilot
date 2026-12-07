@@ -72,7 +72,7 @@ internal static class UiThemes
         // The neutral control roles default to a step of the panel towards white, a grey; night's steps go towards its red, and stay dark
         // enough (red channel 0x38 or less) for pure red ink to read 4.5:1 on every step, rest, hover and pressed: no other night red reaches it
         // (Bright c80000 is 3.2:1 on the first step). Its ink for the controls, and the Error ink of a destroying button, are that pure red
-        // (FailedText). Set before anything reads theme.Controls, which derives from the palette it sees first.
+        // (FailedText); SharpAstro/DIR.Lib#397 asks the library to derive the steps from the ink so this goes. Set before anything reads theme.Controls, which derives from the palette it sees first.
         if (ReferenceEquals(p, Palette.Night))
         {
             var panel = theme.Palette.PanelBg;
