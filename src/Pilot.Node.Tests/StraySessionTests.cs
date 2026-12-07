@@ -210,6 +210,35 @@ public sealed class StraySessionTests
         _state.Cards().Where(c => c.Kind == LegWatch.DoneWorkerEnded).ShouldHaveSingleItem().Bin.ShouldBe(CardBin.Handled);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ANewWorkerRowOfADoneLegPastTheGraceIsSparedOnlyWhileALegsStartIsOut(bool starting)
+    {
+        // #1737: a findings go-around starts its worker before the record runs: the leg still says Done with the old WorkerJob.
+        _state.PutLeg(DoneLeg() with { WorkerJob = "old00000" });
+        _state.PutSession(Row("new11111", "de1-tia1-parser", SessionRole.Worker, "TIA1", "parser"));
+        var ended = new List<CommandRequest>();
+        var watch = new LegWatch(_state, (c, _) => { ended.Add(c); return Task.FromResult(_state.Complete(c, null)); }, _time) { Ledger = _ledger };
+        watch.LegsStarting = code => starting && code == "TIA1";
+        _time.Advance(TimeSpan.FromHours(1));
+
+        await watch.LookAsync(Ct);
+
+        if (starting)
+        {
+            ended.ShouldBeEmpty();
+            _state.Cards().Where(c => c.Kind is LegWatch.StraySession or LegWatch.DoneWorkerEnded).ShouldBeEmpty();
+        }
+        else
+        {
+            var end = ended.ShouldHaveSingleItem();
+            end.Verb.ShouldBe(Verbs.EndSession);
+            end.Target.ShouldBe("session/new11111");
+            end.Args!.Single().ShouldStartWith(SessionEndReasons.LegDone);
+        }
+    }
+
     [Fact]
     public async Task AWorkerOfADoneLegInsideTheStrayGraceIsLeftAlone()
     {

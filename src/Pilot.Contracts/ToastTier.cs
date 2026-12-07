@@ -34,7 +34,7 @@ public sealed class ToastTier
 
     private static readonly string[] NormalKinds =
     [
-        "worker-stopped", "merged-hold", "worker-idle", "worker-waiting", "worker-failed", "worker-never-turned", "review-stalled",
+        "worker-stopped", "merged-hold", "worker-idle", "worker-ended", "worker-waiting", "worker-failed", "worker-never-turned", "review-stalled",
         "validation-stalled", "plan-stalled", "session-waiting", "leg-wait-late", "leg-failed", "leg-no-go", "start-failed", "next-step",
         "overlap", "pilot-md-too-long", "package-late", "go-around-cap", "conflict-decision", "holding-timeout", "pr-ready-restore-failed",
         "review-notes-cap", "notes-unmade", "review-loop", "stray-session", "review-changes", "drop-unexplained", "pr-ready",

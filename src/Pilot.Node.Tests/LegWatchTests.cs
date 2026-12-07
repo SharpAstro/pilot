@@ -89,6 +89,123 @@ public sealed class LegWatchTests
 
     private CardRow[] Handled() => [.. _state.Cards().Where(c => c.Bin == CardBin.Handled)];
 
+    // ---- a worker the node or a person ended is never nudged (#1737, second fix) ----
+
+    private SessionLedger EndedLedger(string endReason, string by)
+    {
+        var ledger = new SessionLedger(null, _time);
+        _watch.Ledger = ledger;
+        ledger.Adopt(_state.Sessions().Single());
+        ledger.Stopped(["a1b2c3d4"], endReason, by);
+        return ledger;
+    }
+
+    private async Task LookPastTheGraceAndTheNudgesAsync()
+    {
+        for (var i = 0; i < _watch.MaxNudges + 3; i++)
+        {
+            _time.Advance(_watch.IdleGrace + TimeSpan.FromMinutes(1));
+            await _watch.LookAsync(Ct);
+        }
+    }
+
+    [Fact]
+    public async Task ANodeEndedLegDoneWorkerOfAFlyingLegIsRestartedOnceWithNoNudge()
+    {
+        HookWorkers();
+        Silent("a1b2c3d4", SessionState.Ended);
+        EndedLedger($"{SessionEndReasons.Watchtower}: {SessionEndReasons.LegDone}: its leg TIA1/parser is done", "node");
+
+        _time.Advance(_watch.IdleGrace + TimeSpan.FromMinutes(1));
+        await _watch.LookAsync(Ct);
+        // The fresh worker is up and working; the old one's end is not read again.
+        Worker(SessionState.Working, lastResponse: _time.GetUtcNow(), id: "fresh1");
+        await LookPastTheGraceAndTheNudgesAsync();
+
+        _said.Where(c => c.Verb == Verbs.Say).ShouldBeEmpty();
+        _restartedWorkers.ShouldBe(["TIA1/parser"]);
+        _state.Cards().Where(c => c.Title.Contains("stopped working")).ShouldBeEmpty();
+        var told = Handled().Where(c => c.Kind == LegWatch.WorkerEndedRestarted).ShouldHaveSingleItem();
+        told.Detail.ShouldNotBeNull().ShouldContain("node ended a1b2c3d4");
+        Open().Where(c => c.Bin == CardBin.Ring && c.Kind == LegWatch.WorkerEnded).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AWorkerAPersonEndedGetsNoNudgeAndOneRingNamingWhoEndedIt()
+    {
+        HookWorkers();
+        Worker(SessionState.Ended);
+        EndedLedger($"{SessionEndReasons.Person}: not this one", "sebastian");
+
+        await LookPastTheGraceAndTheNudgesAsync();
+
+        _said.Where(c => c.Verb == Verbs.Say).ShouldBeEmpty();
+        _restartedWorkers.ShouldBeEmpty();
+        var ring = Open().Where(c => c.Bin == CardBin.Ring).ShouldHaveSingleItem();
+        ring.Kind.ShouldBe(LegWatch.WorkerEnded);
+        ring.Title.ShouldContain("sebastian");
+        ring.Title.ShouldContain("not this one");
+        ring.Title.ShouldNotContain("stopped working");
+        ring.Choices.Select(c => c.Verb).ShouldBe([Verbs.GoAround]);
+    }
+
+    [Fact]
+    public async Task ARefusedRestartRingsOnceNamingTheFailureAndTheOtherLegsAreStillLooked()
+    {
+        HookWorkers();
+        _watch.RestartWorker = (_, _, _) => throw new FlightException("a legs start is already out for TIA1");
+        Worker(SessionState.Ended);
+        EndedLedger($"{SessionEndReasons.Watchtower}: {SessionEndReasons.LegDone}: its leg is done", "node");
+
+        await LookPastTheGraceAndTheNudgesAsync();
+
+        _said.Where(c => c.Verb == Verbs.Say).ShouldBeEmpty();
+        var ring = Open().Where(c => c.Bin == CardBin.Ring).ShouldHaveSingleItem();
+        ring.Kind.ShouldBe(LegWatch.WorkerEnded);
+        ring.Detail.ShouldNotBeNull().ShouldContain("a legs start is already out");
+    }
+
+    [Fact]
+    public async Task AWorkerARebootPrepEndedRingsNoWorkerEndedCard()
+    {
+        HookWorkers();
+        Worker(SessionState.Ended);
+        EndedLedger($"{SessionEndReasons.Watchtower}: {SessionEndReasons.RebootPrep}; its state is in x.md", "node");
+
+        await LookPastTheGraceAndTheNudgesAsync();
+
+        _state.Cards().Where(c => c.Kind is LegWatch.WorkerEnded or LegWatch.WorkerEndedRestarted).ShouldBeEmpty();
+        _restartedWorkers.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ANodeEndedWorkerRingsNothingWhileALegsStartIsOut()
+    {
+        HookWorkers();
+        _watch.LegsStarting = _ => true;
+        Worker(SessionState.Ended);
+        EndedLedger(SessionEndReasons.Finished, "node");
+
+        await LookPastTheGraceAndTheNudgesAsync();
+
+        _said.Where(c => c.Verb == Verbs.Say).ShouldBeEmpty();
+        _state.Cards().Where(c => c.Kind is LegWatch.WorkerEnded or LegWatch.WorkerEndedRestarted).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AWorkerClaudeFinishedIsStillNudgedAsBefore()
+    {
+        HookWorkers();
+        Worker(SessionState.Ended);
+        EndedLedger(SessionEndReasons.Finished, SessionLedger.ClaudeEnded);
+
+        await LookPastTheGraceAndTheNudgesAsync();
+
+        _said.Any(c => c.Verb == Verbs.Say).ShouldBeTrue();
+        _restartedWorkers.ShouldBeEmpty();
+        _state.Cards().Where(c => c.Kind is LegWatch.WorkerEnded or LegWatch.WorkerEndedRestarted).ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task AWorkerTheUsageLimitStoppedIsResumedOnlyOnceItsLimitHasReset()
     {

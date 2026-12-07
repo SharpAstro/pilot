@@ -25,7 +25,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     public GhBudget GhBudget { get; set; } = NodeTraffic.Shared.GhBudget;
 
     /// <summary>The kinds of card the watch raises, all about a leg; the watch closes them when its worker works again.</summary>
-    public static readonly string[] Kinds = [Stopped, Idle, Waiting, Failed, Missing, NeverTurned];
+    public static readonly string[] Kinds = [Stopped, Idle, Waiting, Failed, Missing, NeverTurned, WorkerEnded];
 
     /// <summary>The models the redo choice names for its next worker (the worker ladder, PIL402); the node sets it.</summary>
     public RoleModels Models { get; set; } = RoleModels.Unset;
@@ -784,8 +784,85 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         }
     }
 
+    /// <summary>The kind of the Handled card that says the node ended a flying leg's current worker by mistake and started a fresh one (#1737).</summary>
+    public const string WorkerEndedRestarted = "worker-ended-restarted";
+
+    /// <summary>The kind of the ring for a flying leg's current worker the node or a person ended on purpose, which is never nudged (#1737).</summary>
+    public const string WorkerEnded = "worker-ended";
+
+    private readonly HashSet<string> _endedHandled = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _endedRestarted = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// A flying leg's current worker that the node or a person ended (its ledger entry has an end by someone other than Claude Code, and
+    /// it is not left mid-resume) is not idle: nobody nudges a session that was stopped on purpose, and nothing rings it as stopped working.
+    /// One the stray sweep ended as a done or replaced leg's worker while the leg flies on it is started afresh once; any other end, a
+    /// refused restart or the same mistake again rings once, naming who ended it and why (#1737). True when the end was handled here.
+    /// </summary>
+    private async Task<bool> EndedOnPurposeAsync(LegRow leg, SessionRow worker, CancellationToken cancellationToken)
+    {
+        if (Ledger is null || (worker.State != SessionState.Ended && !worker.Gone))
+        {
+            return false;
+        }
+        string[] ids = [worker.SessionId, worker.Id, .. worker.EarlierSessionIds ?? []];
+        if (Ledger.Find(ids) is not { EndedAt: not null, EndedBy: { } by } entry || by == SessionLedger.ClaudeEnded || Ledger.LeftMidResume(ids))
+        {
+            return false;
+        }
+        var job = leg.WorkerJob!;
+        var subject = Subject(leg);
+        var reason = entry.EndReason ?? "no reason recorded";
+        // A reboot made ready ended it so the leg can resume after done: the old path owns it, nothing rings.
+        if (reason.Contains(SessionEndReasons.RebootPrep, StringComparison.Ordinal))
+        {
+            return false;
+        }
+        // A go-around stops the old worker itself and records the new one a moment later: the leg still names the old row meanwhile.
+        if (LegsStarting(leg.Flight))
+        {
+            return true;
+        }
+        var mistake = reason.Contains(SessionEndReasons.LegDone, StringComparison.Ordinal) || reason.Contains(SessionEndReasons.DuplicateWorker, StringComparison.Ordinal);
+        if (!_endedHandled.Add(job))
+        {
+            return true;
+        }
+        if (state.Flights().Any(f => f.State == FlightState.Landed && f.Code == leg.Flight))
+        {
+            return true;
+        }
+        string? failed = null;
+        if (mistake && _endedRestarted.Add(subject))
+        {
+            try
+            {
+                await RestartWorker(leg.Flight, leg.Name, cancellationToken);
+                state.RaiseCard(CardBin.Handled, WorkerEndedRestarted, subject, $"{Name(leg)}'s worker (job {job}) was ended by the node and started again",
+                    $"{by} ended {job} ({reason}) while it was the current worker of {Name(leg)}, which is flying on it. The node started a fresh worker on the leg.",
+                    summary: $"The node ended the worker of {Name(leg)} by mistake and started a fresh one. Nothing to do.");
+                return true;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                failed = ex.Message;
+            }
+        }
+        var again = mistake && failed is null ? "; a fresh worker was ended the same way once before" : "";
+        var restart = failed is null ? "" : $"; starting a fresh one failed: {failed}";
+        state.RaiseCard(CardBin.Ring, WorkerEnded, subject, $"{Name(leg)}'s worker (job {job}) was ended by {by}: {Clip(reason)}",
+            $"{by} ended {job} with the reason \"{reason}\" while the leg is unfinished{again}{restart}. It is not nudged, since a nudge cannot reach a session that was ended on purpose.",
+            [new CardChoice { Label = Verbs.RestartWorker, Verb = Verbs.GoAround, Target = subject, Args = [$"the last worker was ended by {by}: {reason}"] }],
+            summary: $"The worker of {Name(leg)} was ended by {by} ({Clip(reason)}). A fresh worker takes the leg over from the branch.");
+        return true;
+    }
+
     private async Task IdleAsync(LegRow leg, SessionRow worker, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        if (await EndedOnPurposeAsync(leg, worker, cancellationToken))
+        {
+            return;
+        }
         // A worker that ended its turn on a wait it recorded (pilot leg wait), on a finish whose check is being rerun (the node tells it
         // the outcome, pilot #487) or on a leg whose check job is queued or running is waiting, as it was told to: the wait, the
         // outcome or the job's end wakes it. Never a nudge to a session that has not taken its first turn either (the first-turn
@@ -1992,14 +2069,14 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     // The sessions already rung for: once each, not every look.
     private readonly HashSet<string> _strays = new(StringComparer.Ordinal);
 
-    /// <summary>Whether the row is the leg's new worker (#1724): a legs start is out, or the leg's fresh record already names this job.</summary>
+    /// <summary>Whether the row is the leg's new worker (#1724, #1737): a legs start is out for the flight, whatever the leg's state (Done included, a findings go-around), or the leg's fresh record already names this job.</summary>
     private bool IsNewWorker(string flight, string legName, string rowId)
     {
         if (LegsStarting(flight))
         {
             return true;
         }
-        return state.Legs(flight).FirstOrDefault(l => l.Name == legName) is { State: not LegState.Done, WorkerJob: { } fresh } && fresh == rowId;
+        return state.Legs(flight).FirstOrDefault(l => l.Name == legName) is { WorkerJob: { } fresh } && fresh == rowId;
     }
 
     /// <summary>
@@ -2045,10 +2122,12 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                 }
                 continue;
             }
-            // #1724: a leg's brand-new worker is not "redone and has another worker". While a legs start is out the record has not put
-            // its WorkerJob yet; and record() puts WorkerJob before the start's reservation ends, so the leg is re-read after LegsStarting.
+            // #1724, #1737: a leg's brand-new worker is not "redone and has another worker", nor the worker of a done leg: a findings
+            // go-around on a done leg starts its worker before the record runs, so the leg still says Done with the old WorkerJob. While a
+            // legs start is out that holds whatever the leg's state; record() puts WorkerJob before the start's reservation ends, so the leg is
+            // re-read after LegsStarting. The old worker is judged as before.
             if (why is null && row is { Role: SessionRole.Worker, Flight: { } startingFlight, Leg: { } startingLeg }
-                && state.Legs(startingFlight).FirstOrDefault(l => l.Name == startingLeg) is { State: not LegState.Done, WorkerJob: { } named } && named != row.Id
+                && state.Legs(startingFlight).FirstOrDefault(l => l.Name == startingLeg) is { WorkerJob: { } named } && named != row.Id
                 && IsNewWorker(startingFlight, startingLeg, row.Id))
             {
                 // Not a duplicate and not a stranger either: skipped whole, so the stranger check below never rings it.
