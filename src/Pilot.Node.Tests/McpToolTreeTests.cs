@@ -182,13 +182,13 @@ public sealed class McpToolTreeTests(ITestOutputHelper output)
             .Order().ToList();
 
         output.WriteLine("tools with parent arguments or options: " + string.Join("; ", withParents));
-        withParents.ShouldBe(["job_artifact: job"]);
+        withParents.ShouldBe(["job_artifact: job", "job_log: job"]);
         // The schemas agree: no other tool carries a key from an ancestor.
         foreach (var (name, (path, chain)) in McpServer.Tools(Root()))
         {
             var own = chain[^1].Arguments.Select(a => a.Name).Concat(chain[^1].Options.Select(Key)).Append("node").ToHashSet();
             var extra = McpServer.Describe(name, path, chain).InputSchema.Properties.Keys.Where(k => !own.Contains(k)).ToList();
-            extra.ShouldBe(name == "job_artifact" ? ["job"] : []);
+            extra.ShouldBe(name is "job_artifact" or "job_log" ? ["job"] : []);
         }
     }
 }

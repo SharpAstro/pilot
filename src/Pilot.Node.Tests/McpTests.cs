@@ -114,6 +114,7 @@ public sealed class McpTests : IAsyncLifetime
         tools.Keys.ShouldContain("job_cancel");
         tools.Keys.ShouldContain("job_pause");
         tools.Keys.ShouldContain("job_resume");
+        tools.Keys.ShouldContain("job_log");
         tools.Keys.ShouldNotContain("mcp");
 
         // session wait: the tool of the command that replaces polling pilot sessions, its options in the schema.
