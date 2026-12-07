@@ -363,10 +363,39 @@ public static partial class NodeApp
 
         // A job's output, its end, for the Background tasks page; the whole is in its log, on this machine.
         // With its pid, the process tree under it and, when its wrapper has exited while a process it started holds it, that fact.
-        app.MapGet(NodeWire.JobLogPattern, (string id, NodeState state, JobRunner jobs) =>
-            state.Jobs().FirstOrDefault(j => j.Id == id) is not { } job
-                ? Results.Json(ResponseEnvelope<JobLog>.Fail($"There is no job {id}", 404), PilotJsonContext.Default.ResponseEnvelopeJobLog, statusCode: 404)
-                : Results.Json(ResponseEnvelope<JobLog>.Ok(jobs.Describe(job, JobLogs.Tail(job.LogPath) ?? new JobLog { Lines = [], Length = 0 })), PilotJsonContext.Default.ResponseEnvelopeJobLog));
+        // With ?all=1 its whole output instead (bounded), optionally only the lines matching ?grep=<regex> with ?context=<n> around each.
+        // state.Jobs() holds every job, history included, so an old job is found here too.
+        app.MapGet(NodeWire.JobLogPattern, (string id, string? all, string? grep, int? context, NodeState state, JobRunner jobs) =>
+        {
+            if (state.Jobs().FirstOrDefault(j => j.Id == id) is not { } job)
+            {
+                return Results.Json(ResponseEnvelope<JobLog>.Fail($"There is no job {id}", 404), PilotJsonContext.Default.ResponseEnvelopeJobLog, statusCode: 404);
+            }
+            if (all is null && grep is null)
+            {
+                return Results.Json(ResponseEnvelope<JobLog>.Ok(jobs.Describe(job, JobLogs.Tail(job.LogPath) ?? new JobLog { Lines = [], Length = 0 })), PilotJsonContext.Default.ResponseEnvelopeJobLog);
+            }
+            System.Text.RegularExpressions.Regex? pattern = null;
+            if (grep is { Length: > 0 })
+            {
+                try
+                {
+                    pattern = new System.Text.RegularExpressions.Regex(grep, System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+                }
+                catch (ArgumentException ex)
+                {
+                    return Results.Json(ResponseEnvelope<JobLog>.Fail($"--grep {grep} is not a regular expression: {ex.Message}", 400), PilotJsonContext.Default.ResponseEnvelopeJobLog, statusCode: 400);
+                }
+            }
+            try
+            {
+                return Results.Json(ResponseEnvelope<JobLog>.Ok(JobLogs.Read(job.LogPath, pattern, context ?? 0) ?? new JobLog { Lines = [], Length = 0 }), PilotJsonContext.Default.ResponseEnvelopeJobLog);
+            }
+            catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+            {
+                return Results.Json(ResponseEnvelope<JobLog>.Fail($"--grep {grep} took too long to match; make it simpler", 400), PilotJsonContext.Default.ResponseEnvelopeJobLog, statusCode: 400);
+            }
+        });
 
         // One file a job left in its artifacts directory; a name that is not a plain file of that folder is refused.
         app.MapGet(NodeWire.JobArtifactPattern, (string id, string name, NodeState state) =>
