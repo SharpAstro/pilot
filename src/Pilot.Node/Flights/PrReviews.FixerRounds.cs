@@ -133,7 +133,7 @@ public sealed partial class PrReviews
                 // never removed: its patch is saved and the row forgets it.
                 var fixerName = review.Fixer;
                 // Before the worktree goes: did the stopped fixer's own commits reach the head the PR has now? If not, its round is given back below (pilot #1734).
-                var pushed = await FixerPushedAsync(review, read, movedTree, cancellationToken);
+                var pushed = review.FixRound is > 0 && await FixerPushedAsync(review, read, movedTree, cancellationToken);
                 (string Patch, string Base)? saved = null;
                 string? notSaved = null;
                 string? notRemoved = null;
@@ -189,7 +189,13 @@ public sealed partial class PrReviews
                 var roundWords = "";
                 if (review.FixRound is { } stoppedRound and > 0)
                 {
-                    if (pushed)
+                    // The counts change once the fixer is really ended (the row no longer names it): a folder that could not be removed keeps the fixer on
+                    // the row, the next sweep enters this path again and would count the same stop twice.
+                    if (kept)
+                    {
+                        roundWords = $" Its round {stoppedRound} is counted once its worktree is gone.";
+                    }
+                    else if (pushed)
                     {
                         if (Of(pr) is { FixPushes: { } counted } afterPush)
                         {
@@ -199,12 +205,17 @@ public sealed partial class PrReviews
                     }
                     else
                     {
+                        // Round 1 on someone else's PR stays at 1: FixRound above 0 is how the node remembers that Fix it was chosen there.
+                        var floor = Own(review, await github.LoginAsync(cancellationToken)) ? 0 : 1;
+                        var back = Math.Max(floor, stoppedRound - 1);
                         // Written after EndFixerAsync and RecordCarriedPatch, from the latest row, so the review of the new head carries the lowered count.
                         if (Of(pr) is { } afterEnd)
                         {
-                            state.PutPrReview(afterEnd with { FixRound = Math.Max(0, (afterEnd.FixRound ?? stoppedRound) - 1) });
+                            state.PutPrReview(afterEnd with { FixRound = back });
                         }
-                        roundWords = $" Its round {stoppedRound} is given back, so its next fixer is round {stoppedRound} again.";
+                        roundWords = back < stoppedRound
+                            ? $" Its round {stoppedRound} is given back, so its next fixer is round {stoppedRound} again."
+                            : $" Its round {stoppedRound} stays spent: Fix it was chosen on someone else's PR, and that choice is kept.";
                     }
                 }
                 state.RaiseCard(CardBin.ForYou, FixHeadMovedKind, subject,
@@ -248,12 +259,6 @@ public sealed partial class PrReviews
                 }
                 Error.WriteLine($"pr reviews: {pr}'s idle fixer could not be nudged: {refused}");
             }
-            // The head moved to a commit the fixer's worktree has: its round's work reached the PR (pilot #1734).
-            if (Of(pr) is { FixPushes: { } pushedSoFar } pushedRow)
-            {
-                review = pushedRow with { FixPushes = pushedSoFar + 1 };
-                state.PutPrReview(review);
-            }
             var tried = string.Equals(review.Verdict, "changes", StringComparison.OrdinalIgnoreCase) ? []
                 : ReviewFollowUp.ToMake(review).Select(i => i.Key).ToArray();
             if (tried.Length > 0)
@@ -263,6 +268,11 @@ public sealed partial class PrReviews
             if (!await EndFixerAsync(review, cancellationToken, read.Head))
             {
                 return;
+            }
+            // Counted once the fixer is ended (the row no longer names it), so a folder held open and tried again next sweep is not counted twice (pilot #1734).
+            if (Of(pr) is { FixPushes: { } pushedSoFar } pushedRow)
+            {
+                state.PutPrReview(pushedRow with { FixPushes = pushedSoFar + 1 });
             }
             try
             {
