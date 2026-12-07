@@ -755,7 +755,7 @@ public sealed class SettingsPageTests
     [Fact]
     public async Task ThePageCapturedNarrowAndWideWhileTheChecksLoadAndOnceLoaded()
     {
-        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE_DIR") is not { Length: > 0 } dir)
+        if ((Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE_DIR") is { Length: > 0 } named ? named : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS")) is not { Length: > 0 } dir)
         {
             return;
         }
@@ -768,10 +768,11 @@ public sealed class SettingsPageTests
         };
         var measured = Measured(now, TimeSpan.FromSeconds(12));
         measured = measured with { Checks = [.. measured.Checks.Select(c => c.Key == "firewall" ? c with { Line = c.Line + ": a long explanation that goes on, and says what to do about it, and where to look when that does not help" } : c)] };
-        foreach (var width in new[] { 700, 1400 })
+        foreach (var (width, night) in new[] { 700, 1400 }.SelectMany(w => new[] { (w, false), (w, true) }))
         {
             using var renderer = new RgbaImageRenderer((uint)width, 1500);
             var chrome = Chrome(renderer);
+            chrome.Night.On = night;
             var gate = new TaskCompletionSource<SetupChecks>(TaskCreationOptions.RunContinuationsAsynchronously);
             chrome.Settings.Load = _ => Task.FromResult(page);
             chrome.Settings.LoadChecks = (_, _) => gate.Task;
@@ -780,7 +781,7 @@ public sealed class SettingsPageTests
             void Shot(string name)
             {
                 chrome.Render(new SessionsScreen([], "test", Live.At), new RectF32(0, 0, width, 1500));
-                File.WriteAllBytes(Path.Combine(dir, $"settings-{width}-{name}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, 1500));
+                File.WriteAllBytes(Path.Combine(dir, $"settings-{(night ? "night" : "standard")}-{width}-{name}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, 1500));
             }
             Shot("start");
             await WaitAsync(() => chrome.Settings.Page is not null);
