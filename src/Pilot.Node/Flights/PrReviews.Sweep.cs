@@ -252,6 +252,7 @@ public sealed partial class PrReviews
             {
                 await TendFixerAsync(fixing, cancellationToken);
             }
+            await RepairCappedRoundsAsync(cancellationToken);
             foreach (var merged in state.PrReviews().Where(r => r.Fixer is null).ToArray())
             {
                 await FollowUpMergedWithoutFixerAsync(merged, cancellationToken);
