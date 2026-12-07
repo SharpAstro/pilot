@@ -59,7 +59,7 @@ public sealed class GoAroundStraySweepTests : IDisposable
             node.State.PutSession(new SessionRow
             {
                 Id = job, SessionId = job + "-0000-4000-8000-000000000000", Name = "de1-tia1-parser", Kind = SessionKind.Background, Cwd = "/work",
-                Role = SessionRole.Worker, Flight = "TIA1", Leg = "parser", State = SessionState.Working, ContextTokens = 1000, ContextWindow = 200_000,
+                Role = SessionRole.Worker, Flight = "TIA1", Leg = "parser", State = SessionState.Working, ContextTokens = 1000, ContextWindow = 200_000, SpendWeighted = 0,
                 LastResponseAt = DateTimeOffset.UtcNow, StartedAt = DateTimeOffset.UtcNow,
             });
             await watch.LookAsync(Ct);
