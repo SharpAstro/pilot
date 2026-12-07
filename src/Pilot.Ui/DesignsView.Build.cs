@@ -215,7 +215,7 @@ internal sealed partial class DesignsView<TSurface>
         return StartPresses.Button(BuildKey, BuildKey,
             () => Layout.Builder.Button(BuildLabel, Layout.ButtonKind.Standard, () => Build(), UiThemes.Current,
                 tooltip: $"Files an issue with v{version} of {row.Id} and flies it {target}; the review holds the build to this version", hit: new HitResult.ButtonHit(BuildKey)),
-            _ => CardsView<TSurface>.Dead("Building…", $"Building v{version} of {row.Id}")).WAuto().HFixed(AboutCard.HeaderButton);
+            _ => CardsView<TSurface>.Dead("Building…", $"Building v{version} of {row.Id}")).WAuto().HFixed(BackRowH);
     }
 
     /// <summary>The line under the repo question for a repo the node does not list: the command that builds into any repo.</summary>
