@@ -118,7 +118,7 @@ public sealed class SiblingReachTests : IDisposable
         ("AppShell", ["SharpAstro.AppShell"]),
         ("Codecs", ["SharpAstro.Png", "SharpAstro.Jpeg", "SharpAstro.Webp"]),
         ("Console.Lib", ["Console.Lib"]),
-        ("DIR.Lib", ["DIR.Lib", "DIR.Lib.Html"]),
+        ("DIR.Lib", ["DIR.Lib", "DIR.Lib.Html", "DIR.Lib.Testing"]),
         ("LAN.Lib", ["LAN.Lib"]),
         ("Node.Lib", ["Node.Lib", "Node.Lib.Hosting"]),
         ("SdlVulkan.Renderer", ["SdlVulkan.Renderer"]),
