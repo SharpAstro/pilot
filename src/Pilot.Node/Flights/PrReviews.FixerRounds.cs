@@ -53,6 +53,31 @@ public sealed partial class PrReviews
     /// <summary>The Handled notice of a merged PR's fixer commits that are already on the base, or on the follow-up branch, so no PR was opened (pilot #1327).</summary>
     public const string FixFollowUpSettledKind = "pr-fix-follow-up-settled";
 
+    /// <summary>
+    /// Whether a fixer the node stops for a moved head had pushed: one of its own commits (past the head it worked on) is in the new head's history.
+    /// No commit past the reviewed head means it pushed nothing. When git cannot say, false: a head move is someone else's doing, so the round is given back.
+    /// </summary>
+    private async Task<bool> FixerPushedAsync(PrReviewRow review, PullRequest read, string tree, CancellationToken cancellationToken)
+    {
+        if (read.HeadRef is not { Length: > 0 } branch || review.ClonePath is not { Length: > 0 } clone)
+        {
+            return false;
+        }
+        var head = await git.RunAsync(["rev-parse", "HEAD"], tree, cancellationToken);
+        if (!head.Ok || string.Equals(head.Output.Trim(), review.Head, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        if (!(await git.RunAsync(["fetch", "--quiet", "origin", $"+refs/heads/{branch}:refs/remotes/origin/{branch}"], clone, cancellationToken)).Ok)
+        {
+            return false;
+        }
+        var common = await git.RunAsync(["merge-base", "HEAD", read.Head], tree, cancellationToken);
+        var commonHead = common.Output.Trim();
+        return common.Ok && commonHead.Length > 0 && !string.Equals(commonHead, review.Head, StringComparison.OrdinalIgnoreCase)
+            && (await git.RunAsync(["merge-base", "--is-ancestor", review.Head, commonHead], tree, cancellationToken)).Ok;
+    }
+
     /// <summary>How many rounds of fixes a PR gets before the person is rung (#249): its own cap of 3, not a flight review loop's (which holds on no progress, #1371).</summary>
     public const int MaxFixRounds = 3;
 
@@ -107,6 +132,8 @@ public sealed partial class PrReviews
                 // nothing is kept for the hold; a patch that cannot be saved keeps the folder as it was and the hold rings (pilot #1513). A borrowed folder is
                 // never removed: its patch is saved and the row forgets it.
                 var fixerName = review.Fixer;
+                // Before the worktree goes: did the stopped fixer's own commits reach the head the PR has now? If not, its round is given back below (pilot #1734).
+                var pushed = await FixerPushedAsync(review, read, movedTree, cancellationToken);
                 (string Patch, string Base)? saved = null;
                 string? notSaved = null;
                 string? notRemoved = null;
@@ -159,9 +186,26 @@ public sealed partial class PrReviews
                 {
                     patchWords = $"Whatever it committed or left uncommitted is kept{(kept ? "" : " in its worktree")} for the hold to push or ring about{(notSaved is null ? "" : $" (no patch could be saved: {LegCommander.OneLine(notSaved)})")}.";
                 }
+                var roundWords = "";
+                if (review.FixRound is { } stoppedRound and > 0)
+                {
+                    if (pushed)
+                    {
+                        roundWords = $" Its round {stoppedRound} counts: its commits reached the new head.";
+                    }
+                    else
+                    {
+                        // Written after EndFixerAsync and RecordCarriedPatch, from the latest row, so the review of the new head carries the lowered count.
+                        if (Of(pr) is { } afterEnd)
+                        {
+                            state.PutPrReview(afterEnd with { FixRound = Math.Max(0, (afterEnd.FixRound ?? stoppedRound) - 1) });
+                        }
+                        roundWords = $" Its round {stoppedRound} is given back, so its next fixer is round {stoppedRound} again.";
+                    }
+                }
                 state.RaiseCard(CardBin.ForYou, FixHeadMovedKind, subject,
                     $"{pr}: the head moved under {fixerName}, from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)}",
-                    $"Someone else pushed {pr}'s branch while {fixerName} worked on {CommitRefs.Short(review.Head)}, and its worktree does not have the new head {CommitRefs.Short(read.Head)}. It was stopped. {patchWords} A review of the new head comes first; Fix it then starts a fixer on that.",
+                    $"Someone else pushed {pr}'s branch while {fixerName} worked on {CommitRefs.Short(review.Head)}, and its worktree does not have the new head {CommitRefs.Short(read.Head)}. It was stopped. {patchWords} A review of the new head comes first; Fix it then starts a fixer on that.{roundWords}",
                     link: review.Url, summary: saved is null
                         ? $"{pr}'s head moved from {CommitRefs.Short(review.Head)} to {CommitRefs.Short(read.Head)} under its fixer, which was stopped; review the new head first."
                         : notRemoved is not null
