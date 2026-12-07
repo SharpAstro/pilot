@@ -602,7 +602,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             var took = row.EndedAt!.Value - row.StartedAt;
             var how = row.State switch { JobState.Succeeded => "succeeded", JobState.Cancelled => row.Error ?? "was cancelled", _ => $"failed: {row.Error}" };
             var lead = waits is null ? "" : $" and {waits}";
-            var text = $"Repeat: you were told this {Took(now - row.ToldAt!.Value)} ago and have not acted on it{lead}. Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {Took(took)}. The whole output: {JobLogs.ReadWith(row.Id)}. Carry on from here.";
+            var text = $"Repeat: you were told this {Took(now - row.ToldAt!.Value)} ago and have not acted on it{lead}. Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {Took(took)}. {JobLog.ReadWith(row.Id, "the whole output")}. Carry on from here.";
             string way;
             try
             {
@@ -802,7 +802,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             var took = row.EndedAt!.Value - row.StartedAt;
             var predecessor = replacement is null ? "" : $"Your predecessor {ownerRow.Name} ({ownerRow.Id}), the session you replaced, started this job; its result is passed on to you.\n";
             var text = $"{predecessor}Redo: sessions were not taking turns from {window.Since.ToLocalTime():HH:mm} to {window.Until.ToLocalTime():HH:mm}, so the earlier tell of this probably never reached you. "
-                + $"Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {Took(took)}. The whole output: {JobLogs.ReadWith(row.Id)}. Carry on from here.";
+                + $"Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {Took(took)}. {JobLog.ReadWith(row.Id, "the whole output")}. Carry on from here.";
             string way;
             try
             {
@@ -3275,7 +3275,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 return;
             }
             var what = failure.IsBuildError ? $"a build error ({failure.Name})" : $"a failed test ({failure.Name})";
-            var text = $"{handed}Your job {job.Id} (`{job.Command}`, in {job.Cwd}) has {what} so far, and runs on. You will be told how it ends; the output so far: {JobLogs.ReadWith(job.Id)}.";
+            var text = $"{handed}Your job {job.Id} (`{job.Command}`, in {job.Cwd}) has {what} so far, and runs on. You will be told how it ends; {JobLog.ReadWith(job.Id, "the output so far")}.";
             if ((sessions.FirstOrDefault(s => s.Id == target) ?? ownerRow) is { } sayRow && Sessions.SessionMessenger.Choose(sayRow) == SayWays.Resumed)
             {
                 // An owner the say would resume: hold the notice, so a job that ends inside the window is told by its end tell alone.
@@ -3415,7 +3415,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
         var lines = (job.State == JobState.Failed ? CompileErrorBlock(job) : "") + (last is { Length: > 0 } ? "\nIts last lines:\n" + string.Join('\n', last.TakeLast(12)) : "");
         var rerun = _rerunNotes.TryGetValue(job.Id, out var note) ? $" ({note})" : "";
-        var text = $"Your job {job.Id} (`{job.Command}`, in {job.Cwd}) {how}{rerun}, after {Took(took)}.{lines}\nThe whole output: {JobLogs.ReadWith(job.Id)}. Carry on from here.";
+        var text = $"Your job {job.Id} (`{job.Command}`, in {job.Cwd}) {how}{rerun}, after {Took(took)}.{lines}\n{JobLog.ReadWith(job.Id, "the whole output")}. Carry on from here.";
         if (Ready is not null)
         {
             // Pilot #810: the judgement of the owner below reads the session rows, and until the tracker's first poll those are the

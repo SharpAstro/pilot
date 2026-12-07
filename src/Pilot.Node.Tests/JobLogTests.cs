@@ -116,7 +116,63 @@ public sealed class JobLogTests : IDisposable
 
         log.Lines.ShouldBe(["a", "b"]);
         log.Clipped.ShouldBeTrue();
-        log.Note!.ShouldContain("--grep");
+        log.Note.ShouldBe("showing the first 2 of 4 lines; narrow it with --grep <regex> and -C <n>");
+    }
+
+    [Fact]
+    public void AClippedGrepCountsMatchingLines()
+    {
+        var log = JobLogs.Read(Log("hit 1\nx\nhit 2\nhit 3\n"), new System.Text.RegularExpressions.Regex("hit"), lineCap: 2)!;
+
+        log.Lines.ShouldBe(["1: hit 1", "3: hit 2"]);
+        log.Note.ShouldBe("showing the first 2 of 3 matching lines; narrow it with a tighter --grep <regex>");
+    }
+
+    [Fact]
+    public void AClippedGrepWithContextNamesLinesAndMatchesApartAndLeavesNoTrailingSeparator()
+    {
+        // Groups: lines 1-2, then 5-6, then 9-10; three shown lines leave only the first group whole and no lone "--".
+        var log = JobLogs.Read(Log("hit\na\nb\nc\nhit\nd\ne\nf\nhit\ng\n"), new System.Text.RegularExpressions.Regex("hit"), context: 1, lineCap: 3)!;
+
+        log.Lines.ShouldBe(["1: hit", "2- a"]);
+        log.Note.ShouldBe("showing 2 lines: the first 1 of 3 matches, each with up to 1 lines of context; narrow it with a tighter --grep <regex> or a smaller -C <n>");
+    }
+
+    [Fact]
+    public void ALineLongerThanTheByteCapIsCutAndMarkedNotLeftOut()
+    {
+        var log = JobLogs.Read(Log(new string('x', 500) + "\nshort\n"), byteCap: 100)!;
+
+        var first = log.Lines.ShouldHaveSingleItem();
+        first.ShouldStartWith("xxxx");
+        first.ShouldEndWith("[cut: longer than 100 bytes]");
+        (System.Text.Encoding.UTF8.GetByteCount(first) + 1).ShouldBeLessThanOrEqualTo(100);
+        log.Clipped.ShouldBeTrue();
+        log.Note!.ShouldContain("line 1 is longer than 100 bytes and is cut at that size");
+    }
+
+    [Fact]
+    public void ALogFarOverTheCapIsStreamedNotReadWholeAndItsTotalIsCounted()
+    {
+        // 100,000 lines of 100 bytes: 10 MB on disk, 20 MB as one string; the read keeps only its first 5000 lines.
+        var line = new string('y', 99) + "\n";
+        var path = Path.Combine(_root, "big.log");
+        using (var writer = new StreamWriter(path))
+        {
+            for (var i = 0; i < 100_000; i++)
+            {
+                writer.Write(line);
+            }
+        }
+
+        var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        var log = JobLogs.Read(path)!;
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+
+        log.Lines.Length.ShouldBe(JobLogs.WholeLineCap);
+        log.Note.ShouldBe($"showing the first {JobLogs.WholeLineCap} of 100000 lines; narrow it with --grep <regex> and -C <n>");
+        // The kept lines are about 1 MB as strings; reading the file whole would be over 20 MB.
+        allocated.ShouldBeLessThan(4L * 1024 * 1024);
     }
 
     [Fact]

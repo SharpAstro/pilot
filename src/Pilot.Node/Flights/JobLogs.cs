@@ -9,12 +9,6 @@ namespace Pilot.Node.Flights;
 /// </summary>
 public static class JobLogs
 {
-    /// <summary>
-    /// How a session reads job <paramref name="jobId"/>'s output: the <c>pilot job</c> command, which its allow rule covers, never the log's path,
-    /// which lies outside its plane and stops it on a permission prompt (#1730). One wording for every message, so they cannot drift.
-    /// </summary>
-    public static string ReadWith(string jobId) => $"`pilot job {jobId} log` prints the whole output, and `pilot job {jobId} log --grep <pattern>` only the lines matching it (add `-C <n>` for context)";
-
     /// <summary>The log at <paramref name="path"/>'s last lines, or null when there is no such file (a job still queued).</summary>
     public static JobLog? Tail(string path, int lineLimit = JobLog.LineLimit, int byteLimit = JobLog.ByteLimit)
     {
@@ -66,8 +60,11 @@ public static class JobLogs
     /// <summary>
     /// The whole log at <paramref name="path"/>, or with <paramref name="grep"/> only the lines matching it as <c>&lt;n&gt;: text</c>,
     /// each with <paramref name="context"/> lines around it (<c>&lt;n&gt;- text</c>, groups split by <c>--</c>). Bounded by
-    /// <paramref name="lineCap"/> lines and <paramref name="byteCap"/> bytes of text; when it clips, <see cref="JobLog.Note"/> says how to narrow.
-    /// Null when there is no such file. A pure function over the file: the job's writer may still hold it.
+    /// <paramref name="lineCap"/> lines and <paramref name="byteCap"/> bytes of text; when it clips, <see cref="JobLog.Note"/> says what
+    /// it shows of how much, and how to narrow. A single line longer than <paramref name="byteCap"/> is cut at the cap and marked, so
+    /// the answer is never empty. Null when there is no such file. A pure function over the file: the job's writer may still hold it.
+    /// The file is streamed line by line and only what is sent is kept (#1730 review: a suite's megabytes are never held whole); a
+    /// whole-log read past its cap only counts the rest's lines, for the total.
     /// </summary>
     public static JobLog? Read(string path, System.Text.RegularExpressions.Regex? grep = null, int context = 0, int lineCap = WholeLineCap, int byteCap = WholeByteCap)
     {
@@ -83,67 +80,168 @@ public static class JobLogs
         using (stream)
         {
             var length = stream.Length;
-            string text;
-            using (var reader = new StreamReader(stream, Encoding.UTF8))
-            {
-                text = reader.ReadToEnd();
-            }
-            var lines = text.ReplaceLineEndings("\n").Split('\n').ToList();
-            if (lines.Count > 0 && lines[^1].Length == 0)
-            {
-                lines.RemoveAt(lines.Count - 1);
-            }
+            using var reader = new StreamReader(stream, Encoding.UTF8);
             var shown = new List<string>();
-            var total = lines.Count;
+            var bytes = 0;
+            // Full: a line was left out for the caps, so nothing more is kept, only counted.
+            var full = false;
+            // The number of the first line cut at the byte cap, if any.
+            int? cut = null;
+
+            bool Keep(string text, int number)
+            {
+                if (full)
+                {
+                    return false;
+                }
+                var size = Encoding.UTF8.GetByteCount(text) + 1;
+                var wasCut = size > byteCap;
+                if (wasCut)
+                {
+                    text = Cut(text, byteCap);
+                    size = Encoding.UTF8.GetByteCount(text) + 1;
+                }
+                if (shown.Count >= lineCap || bytes + size > byteCap)
+                {
+                    full = true;
+                    return false;
+                }
+                if (wasCut)
+                {
+                    cut ??= number;
+                }
+                shown.Add(text);
+                bytes += size;
+                return true;
+            }
+
+            var notes = new List<string>();
             if (grep is null)
             {
-                shown.AddRange(lines);
+                var total = 0;
+                while (!full && reader.ReadLine() is { } line)
+                {
+                    total++;
+                    Keep(line, total);
+                }
+                if (full)
+                {
+                    total += CountRest(reader);
+                    notes.Add($"showing the first {shown.Count} of {total} lines; narrow it with --grep <regex> and -C <n>");
+                }
             }
             else
             {
                 context = Math.Max(0, context);
-                var hit = new bool[lines.Count];
-                total = 0;
-                for (var i = 0; i < lines.Count; i++)
+                var before = new Queue<(int Number, string Text)>();
+                var after = 0;
+                var lastShown = 0;
+                var matches = 0;
+                var matchesShown = 0;
+                var number = 0;
+                while (reader.ReadLine() is { } line)
                 {
-                    hit[i] = grep.IsMatch(lines[i]);
-                    total += hit[i] ? 1 : 0;
+                    number++;
+                    if (grep.IsMatch(line))
+                    {
+                        matches++;
+                        if (!full)
+                        {
+                            var first = before.Count > 0 ? before.Peek().Number : number;
+                            if (context > 0 && lastShown > 0 && first > lastShown + 1)
+                            {
+                                Keep("--", 0);
+                            }
+                            foreach (var (n, text) in before)
+                            {
+                                if (Keep($"{n}- {text}", n))
+                                {
+                                    lastShown = n;
+                                }
+                            }
+                            if (Keep($"{number}: {line}", number))
+                            {
+                                lastShown = number;
+                                matchesShown++;
+                            }
+                        }
+                        before.Clear();
+                        after = context;
+                    }
+                    else if (after > 0)
+                    {
+                        after--;
+                        if (Keep($"{number}- {line}", number))
+                        {
+                            lastShown = number;
+                        }
+                    }
+                    else if (context > 0)
+                    {
+                        before.Enqueue((number, line));
+                        if (before.Count > context)
+                        {
+                            before.Dequeue();
+                        }
+                    }
                 }
-                var last = -1;
-                for (var i = 0; i < lines.Count; i++)
+                if (full)
                 {
-                    if (!hit[i])
+                    // A group separator with nothing after it says nothing.
+                    if (shown.Count > 0 && shown[^1] == "--")
                     {
-                        continue;
+                        shown.RemoveAt(shown.Count - 1);
                     }
-                    var from = Math.Max(last + 1, i - context);
-                    var to = Math.Min(lines.Count - 1, i + context);
-                    if (context > 0 && last >= 0 && from > last + 1)
-                    {
-                        shown.Add("--");
-                    }
-                    for (var j = from; j <= to; j++)
-                    {
-                        shown.Add($"{j + 1}{(hit[j] ? ':' : '-')} {lines[j]}");
-                    }
-                    last = Math.Max(last, to);
+                    notes.Add(context == 0
+                        ? $"showing the first {matchesShown} of {matches} matching lines; narrow it with a tighter --grep <regex>"
+                        : $"showing {shown.Count} lines: the first {matchesShown} of {matches} matches, each with up to {context} lines of context; narrow it with a tighter --grep <regex> or a smaller -C <n>");
                 }
             }
-            var keep = 0;
-            var bytes = 0;
-            while (keep < shown.Count && keep < lineCap && (bytes += Encoding.UTF8.GetByteCount(shown[keep]) + 1) <= byteCap)
+            if (cut is { } longLine)
             {
-                keep++;
+                notes.Add($"line {longLine} is longer than {byteCap} bytes and is cut at that size, marked {CutMark(byteCap).Trim()}");
             }
-            var clipped = keep < shown.Count;
-            if (clipped)
+            return new JobLog
             {
-                shown.RemoveRange(keep, shown.Count - keep);
-            }
-            var note = clipped
-                ? $"clipped to the first {keep} lines of {(grep is null ? "the log" : $"{total} matches")}; narrow it with --grep <regex> and -C <n>"
-                : null;
-            return new JobLog { Lines = [.. shown], Length = length, Clipped = clipped, Note = note };
+                Lines = [.. shown], Length = length, Clipped = full || cut is not null, Note = notes.Count == 0 ? null : string.Join("; ", notes),
+            };
         }
+    }
+
+    private static string CutMark(int byteCap) => $" [cut: longer than {byteCap} bytes]";
+
+    /// <summary><paramref name="text"/> cut, at a whole character, to fit <paramref name="byteCap"/> bytes with its newline and the cut mark.</summary>
+    private static string Cut(string text, int byteCap)
+    {
+        var mark = CutMark(byteCap);
+        var budget = byteCap - 1 - Encoding.UTF8.GetByteCount(mark);
+        var kept = new StringBuilder();
+        var used = 0;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (used + rune.Utf8SequenceLength > budget)
+            {
+                break;
+            }
+            kept.Append(rune.ToString());
+            used += rune.Utf8SequenceLength;
+        }
+        return kept.Append(mark).ToString();
+    }
+
+    /// <summary>How many lines are left in <paramref name="reader"/>, counted without keeping them: a whole-log read past its cap needs only the total.</summary>
+    private static int CountRest(StreamReader reader)
+    {
+        var buffer = new char[16 * 1024];
+        var lines = 0;
+        var last = '\n';
+        int read;
+        while ((read = reader.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            lines += buffer.AsSpan(0, read).Count('\n');
+            last = buffer[read - 1];
+        }
+        // A last line with no newline after it is a line too.
+        return lines + (last == '\n' ? 0 : 1);
     }
 }

@@ -244,6 +244,17 @@ public sealed record JobLog
     /// <summary>How much of its end is read at most: a test suite's log can be megabytes.</summary>
     public const int ByteLimit = 64 * 1024;
 
+    /// <summary>The command that prints job <paramref name="jobId"/>'s whole output through the node.</summary>
+    public static string ReadCommand(string jobId) => $"pilot job {jobId} log";
+
+    /// <summary>
+    /// How a session reads job <paramref name="jobId"/>'s output (<paramref name="what"/>, say "the whole output"): the <c>pilot job</c> command,
+    /// which its allow rule covers, never the log's path, which lies outside its plane and stops it on a permission prompt (#1730). One wording
+    /// for every message (the node's tells, the bench card, <c>pilot job &lt;id&gt;</c>), so they cannot drift.
+    /// </summary>
+    public static string ReadWith(string jobId, string what) =>
+        $"`{ReadCommand(jobId)}` prints {what}, and `{ReadCommand(jobId)} --grep <pattern>` only its lines matching the pattern (`-C <n>` adds context)";
+
     /// <summary>Its last lines, oldest first; empty while it has written none.</summary>
     public required string[] Lines { get; init; }
 

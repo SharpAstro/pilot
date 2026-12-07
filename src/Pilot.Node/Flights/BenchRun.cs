@@ -297,15 +297,18 @@ public sealed class BenchRun(NodeState state, NodeOptions options, RepoCatalog r
         }
     }
 
+    /// <summary>The body's line for the bench job: how it ended, and the command that reads its output (#1730: not the log's path, outside a plane).</summary>
+    internal static string JobLine(JobRow job) =>
+        $"Job {job.Id} " + (job.State == JobState.Succeeded ? "succeeded (exit 0)" : job.ExitCode is { } code ? $"failed (exit {code})" : $"ended: {job.Error ?? job.State.ToString().ToLowerInvariant()}")
+        + $". {JobLog.ReadWith(job.Id, "its output")}.";
+
     /// <summary>The card and comment body: per ref a heading with the ref and its short commit and then its tables, after the job's exit and log.</summary>
     private static string Body(RepoInfo repo, List<Leg> legs, JobRow job, string cloudTmp)
     {
         var text = new StringBuilder();
         text.Append("# Benchmark of ").AppendLine(repo.Name);
         text.AppendLine();
-        text.Append("Job ").Append(job.Id).Append(' ')
-            .Append(job.State == JobState.Succeeded ? "succeeded (exit 0)" : job.ExitCode is { } code ? $"failed (exit {code})" : $"ended: {job.Error ?? job.State.ToString().ToLowerInvariant()}")
-            .Append(", log: `pilot job ").Append(job.Id).AppendLine(" log` (add `--grep <pattern>` to search it)");
+        text.AppendLine(JobLine(job));
         if (WhereItRan(job) is { } where)
         {
             text.AppendLine().AppendLine(where);

@@ -1283,4 +1283,47 @@ public sealed class CliTests : IAsyncLifetime
         unknown.Exit.ShouldNotBe(0);
         bad.Output.ShouldContain("not a regular expression");
     }
+
+    /// <summary>PIL1730: 'pilot job &lt;id&gt;' names the command that reads the log as the way to read it; the path stays only as a fact.</summary>
+    [Fact]
+    public async Task PilotJobNamesTheLogCommand()
+    {
+        var log = Path.Combine(_root, "j81.log");
+        File.WriteAllText(log, "done\n");
+        _node.State.PutJob(new JobRow
+        {
+            Id = "j81", Command = "dotnet test", Cwd = _root, State = JobState.Succeeded, LogPath = log, Timeout = TimeSpan.FromHours(1),
+            StartedAt = DateTimeOffset.UtcNow.AddHours(-9), EndedAt = DateTimeOffset.UtcNow.AddHours(-8), ExitCode = 0,
+        });
+
+        var show = await Pilot(_root, "job", "j81");
+
+        show.Output.ShouldContain("`pilot job j81 log` prints its whole output, and `pilot job j81 log --grep <pattern>` only its lines matching the pattern");
+    }
+
+    /// <summary>PIL1730 review: an empty or missing log says the job has no output yet, a grep with no match says so, and -C without --grep is refused with its reason.</summary>
+    [Fact]
+    public async Task PilotJobLogSaysWhenThereIsNothingToShowAndRefusesContextWithoutGrep()
+    {
+        var empty = Path.Combine(_root, "j78.log");
+        File.WriteAllText(empty, "");
+        var started = DateTimeOffset.UtcNow.AddMinutes(-1);
+        _node.State.PutJob(new JobRow { Id = "j78", Command = "dotnet test", Cwd = _root, State = JobState.Succeeded, LogPath = empty, Timeout = TimeSpan.FromHours(1), StartedAt = started, EndedAt = started });
+        _node.State.PutJob(new JobRow { Id = "j79", Command = "dotnet test", Cwd = _root, State = JobState.Cancelled, LogPath = Path.Combine(_root, "j79.log"), Timeout = TimeSpan.FromHours(1), StartedAt = started, EndedAt = started });
+        var some = Path.Combine(_root, "j80.log");
+        File.WriteAllText(some, "restore\nbuild\n");
+        _node.State.PutJob(new JobRow { Id = "j80", Command = "dotnet test", Cwd = _root, State = JobState.Succeeded, LogPath = some, Timeout = TimeSpan.FromHours(1), StartedAt = started, EndedAt = started });
+
+        var emptyLog = await Pilot(_root, "job", "j78", "log");
+        var missingLog = await Pilot(_root, "job", "j79", "log");
+        var noMatch = await Pilot(_root, "job", "j80", "log", "--grep", "Failed");
+        var contextAlone = await Pilot(_root, "job", "j80", "log", "-C", "2");
+
+        emptyLog.Output.ShouldContain("job j78 has no output yet");
+        emptyLog.Exit.ShouldBe(0);
+        missingLog.Output.ShouldContain("job j79 has no output yet");
+        noMatch.Output.ShouldContain("no line of job j80's output matches Failed");
+        contextAlone.Output.ShouldContain("refused: -C <n> needs --grep <pattern>");
+        contextAlone.Exit.ShouldNotBe(0);
+    }
 }

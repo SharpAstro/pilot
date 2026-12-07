@@ -396,7 +396,8 @@ public static partial class PilotCommand
                     return 1;
                 }
                 await output.WriteLineAsync(JobLine(job));
-                await output.WriteLineAsync($"  in {job.Cwd}, for {job.OwnerName ?? "a terminal"}; log {job.LogPath} (read it with `pilot job {job.Id} log [--grep <pattern>]`)");
+                await output.WriteLineAsync($"  in {job.Cwd}, for {job.OwnerName ?? "a terminal"}; log {job.LogPath}");
+                await output.WriteLineAsync($"  {JobLog.ReadWith(job.Id, "its whole output")}");
                 if (job.ArtifactsNote is { } artifactsNote)
                 {
                     await output.WriteLineAsync($"  artifacts: {artifactsNote}");
@@ -461,11 +462,29 @@ public static partial class PilotCommand
             var logJob = Action(new Command("log", "Print a job's whole output through the node: all of it, or only the lines matching --grep (the log file itself is outside a plane)") { Options = { logGrep, logContext } },
                 async (p, client, ct) =>
                 {
-                    var envelope = await client.GetJobLogWholeAsync(p.GetValue(jobId)!, p.GetValue(logGrep), p.GetValue(logContext), ct);
+                    var id = p.GetValue(jobId)!;
+                    var grep = p.GetValue(logGrep);
+                    if (p.GetValue(logContext) != 0 && grep is not { Length: > 0 })
+                    {
+                        // -C sets the lines around each match: with no --grep there is no match to put them around.
+                        await output.WriteLineAsync("refused: -C <n> needs --grep <pattern>: it sets how many lines are shown around each match");
+                        return 1;
+                    }
+                    var envelope = await client.GetJobLogWholeAsync(id, grep, p.GetValue(logContext), ct);
                     if (envelope is not { Success: true, Response: { } log })
                     {
                         await output.WriteLineAsync($"refused: {envelope.Error}");
                         return 1;
+                    }
+                    if (log.Length == 0)
+                    {
+                        await output.WriteLineAsync($"job {id} has no output yet");
+                        return 0;
+                    }
+                    if (log.Lines.Length == 0 && grep is { Length: > 0 })
+                    {
+                        await output.WriteLineAsync($"no line of job {id}'s output matches {grep}");
+                        return 0;
                     }
                     foreach (var line in log.Lines)
                     {
