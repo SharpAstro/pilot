@@ -1460,16 +1460,9 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         return Layout.Builder.VStack(Heading("Chat with the designer"), Chat.Tree().HStar()).WithGap(4f);
     }
 
-    // One button of a frame's toolbar: the same height and middle as the rest of the row, filled with the selection colour when it is the size chosen, with the accent when it is Point at this, on.
-    private static Layout.Node ToolButton(string label, string tooltip, string action, Action click, bool chosen = false, bool pointing = false)
-    {
-        var fill = pointing ? Palette.Current.RailAccent : chosen ? Palette.Current.SelectionBg : Chipped;
-        var text = pointing ? Ground : chosen ? Palette.Current.SelectionText : Bright;
-        var node = Layout.Builder.Text(label, 12f, text, TextAlign.Center, TextAlign.Center).Pad(10f, 0f).WAuto().HFixed(ToolButtonH).Bg(fill);
-        return (pointing || chosen ? node : node.BgHover(ChippedHover))
-            .WithTooltip(tooltip)
-            .Follows(new HitResult.ButtonHit(action), _ => click());
-    }
+    // One size of a frame's toolbar when the segmented control does not fit: a library Chip, on for the size chosen (a choice, not an action).
+    private static Layout.Node SizeChip(string label, string tooltip, string action, Action click, bool chosen) =>
+        Layout.Builder.Chip(label, chosen, _ => click(), UiThemes.Current, tooltip: tooltip, hit: new HitResult.ButtonHit(action));
 
     private const float ToolButtonH = AboutCard.HeaderButton;
     private const float ToolGap = 6f;
@@ -1533,9 +1526,9 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         foreach (var target in DesignTargets.BuiltIn)
         {
             var name = target.Name;
-            yield return (name.Length * 7f + 20f, ToolButton(name, $"Show this frame as a {name.ToLowerInvariant()} ({target.Width} x {target.Height})", $"designs:frame-size:{cell}:{index}:{name}", () => PickFrameTarget(cell, index, name), chosen: size == name));
+            yield return (name.Length * 7f + 36f, SizeChip(name, $"Show this frame as a {name.ToLowerInvariant()} ({target.Width} x {target.Height})", $"designs:frame-size:{cell}:{index}:{name}", () => PickFrameTarget(cell, index, name), size == name));
         }
-        yield return ("Terminal".Length * 7f + 20f, ToolButton("Terminal", $"Show this frame as a terminal ({_terminalSize} cells)", $"designs:frame-terminal:{cell}:{index}", () => PickFrameTerminal(cell, index), chosen: size == "Terminal"));
+        yield return ("Terminal".Length * 7f + 36f, SizeChip("Terminal", $"Show this frame as a terminal ({_terminalSize} cells)", $"designs:frame-terminal:{cell}:{index}", () => PickFrameTerminal(cell, index), size == "Terminal"));
     }
 
     // The frame's own toolbar, in one place under every frame, inside its well: the size choice (Desktop, Laptop, Tablet, Phone, Terminal), Rotate and Point at this. The size choice is
@@ -1556,8 +1549,10 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         {
             items.AddRange(SizeButtons(cell, index, size));
         }
-        items.Add(("Rotate".Length * 7f + 20f, ToolButton("Rotate", "Swap this frame's width and height", $"designs:frame-rotate:{cell}:{index}", () => RotateFrame(cell, index))));
-        items.Add(("Point at this".Length * 7f + 20f, ToolButton("Point at this", pointing ? "Pointing: a click on this screen puts that node's key in your message. Click again to play it." : "Click a part of this screen to put its key in your message instead of playing the click", $"designs:frame-point:{cell}:{index}", () => Point(!pointing, cell, index), pointing: pointing)));
+        items.Add(("Rotate".Length * 7f + 40f, Layout.Builder.Button("Rotate", Layout.ButtonKind.Standard, () => RotateFrame(cell, index), UiThemes.Current, tooltip: "Swap this frame's width and height", hit: new HitResult.ButtonHit($"designs:frame-rotate:{cell}:{index}"))));
+        items.Add(("Point at this".Length * 7f + 70f, Layout.Builder.Switch(pointing, on => Point(on, cell, index), UiThemes.Current, "Point at this",
+            tooltip: pointing ? "Pointing: a click on this screen puts that node's key in your message. Click again to play it." : "Click a part of this screen to put its key in your message instead of playing the click",
+            hit: new HitResult.ButtonHit($"designs:frame-point:{cell}:{index}"))));
         List<Layout.Node> rows = [];
         List<Layout.Node> row = [];
         var used = 0f;

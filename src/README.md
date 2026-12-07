@@ -1470,20 +1470,26 @@ that is not in its `NotAButtonSites` list; every entry there says why and the li
 scanner (SharpAstro/DIR.Lib#395 asks for it as a shared test helper). `AccentPaletteTests` holds 4.5:1 for every button,
 switch label and segmented bar ink against its fill, in Standard, each accent and Night.
 
-**What pilot still draws itself, and why** (each is one `NotAButtonSites` reason):
+Choices are never a Button that flips between Accent and Standard: a filter or a pick is a `Builder.Chip` (on = chosen), a
+bool is a `Builder.Switch`, one-of-few is a `Builder.Segmented`. The scanner also follows a `Builder.Text` held in a local
+(`var node = Builder.Text(...); node.Follows(new HitResult.ButtonHit(...))`).
+
+**What pilot still draws itself, and why.** Most are a `NotAButtonSites` entry with its reason; the last group is drawn in ways the
+scanner cannot see (a `SlotHit`, a hit passed in as a variable) and is named here only:
 
 - **Links** (link ink, a hover tint, they open another page, a flight, the browser or a list): the cards' commit, idea,
   leg and Remote Control links, the flight, PR, session and review links of the Repos, Flights, Ideas, Fleet and Pull
   requests pages, the transcript's agent and answer links. Not buttons: a link is not a Standard grey.
-- **Glyph marks with no label**: the about card's close `x`, the wizard's close, the Repos sync clear, a linked thing's
+- **Glyph marks with no label**: the about card's close `x` and its Restart light, the wizard's close, the Repos sync clear, a linked thing's
   remove mark, the Ideas board's drag handle, the open-in-the-browser arrow of a PR link, the card's copy-id mark.
 - **Disclosure rows**: the cards' Handled and Detail folds, the transcript's fold, the Fleet page's hidden-nodes line.
-- **Chips and drop-down triggers**: the Designs versions chip and its tool toggles, the map's zoom readout, the
-  transcript's agent chips and its `+N more` menu, the Settings range pair cells (a segmented control in all but name,
-  on the Settings page's own pair editor).
+- **Chips and drop-down triggers**: the Designs versions chip, the map's zoom readout, the transcript's agent chips and
+  its `+N more` menu.
 - **A row of a list or rail**: the terminal rail's page entries.
 - **Tinted status pills**: the merge, review and choice pills of cards and PR rows (green passing, amber pending, red
-  failing) and the lit filter pills, `ChoicePill`. DIR.Lib has no tinted look yet: SharpAstro/DIR.Lib#396.
+  failing), `CardsView.ChoicePill`. DIR.Lib has no tinted look yet: SharpAstro/DIR.Lib#396.
+- **Not seen by the scanner, so not in the list**: the Settings range pair cells (a segmented control in all but name, on the
+  Settings page's own pair editor) and the transcript's agent chips.
 - **Night's control tweaks**: `UiThemes` sets darker control fills and a pure red ink for Night, so its button inks read
   4.5:1 (the library's derived greys are too light for a red-only palette): SharpAstro/DIR.Lib#397.
 

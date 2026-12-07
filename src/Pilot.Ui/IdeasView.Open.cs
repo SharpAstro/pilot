@@ -53,7 +53,7 @@ internal sealed partial class IdeasView<TSurface>
                         var label = (chosen?.Key == pick ? "● " : "") + (item.IsNew ? $"new milestone: {item.Title}" : item.Title) + (item.Meta.Length > 0 ? " · " + item.Meta : "");
                         var rows = new List<Layout.Node>
                         {
-                            Layout.Builder.Button(label, chosen?.Key == pick ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, () =>
+                            Layout.Builder.Chip(label, chosen?.Key == pick, _ =>
                             {
                                 _picked = pick;
                                 Changed?.Invoke();

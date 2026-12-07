@@ -38,12 +38,16 @@ public class EveryTextButtonIsABuilderButtonTests
     private static readonly (string File, string Hit, string Why)[] NotAButtonSites =
     [
         ("AboutCard.cs", "\"about:close\"", GLYPH),
+        ("AboutCard.cs", "\"about:restart\"", GLYPH),
         ("CardsView.cs", "$\"card:{card.Id}:copyid\"", GLYPH),
         ("CardsView.cs", "$\"card:{card.Id}:detail\"", FOLD),
+        ("CardsView.cs", "$\"card:{card.Id}:detail\"", FOLD),
+        ("CardsView.cs", "$\"toast:{card.Id}:detail\"", FOLD),
         ("CardsView.cs", "$\"card:{card.Id}:leg\"", LINK),
         ("CardsView.cs", "$\"{key}:commit:{commit.Key}\"", LINK),
         ("CardsView.cs", "$\"{key}:idea:{link.Text}\"", LINK),
         ("CardsView.cs", "\"cards:handled\"", FOLD),
+        ("CardsView.cs", "action", TINT),
         ("CardsView.cs", "\"watchtower:rc\"", LINK),
         ("DesignsView.cs", "\"designs:versions\"", CHIP),
         ("FleetPages.cs", "action", FOLD),
@@ -126,7 +130,7 @@ public class EveryTextButtonIsABuilderButtonTests
                 {
                     continue;
                 }
-                if (ChainRoot(source, at) == "Text")
+                if (ChainRoot(source, at) is var root && (root == "Text" || (root.StartsWith('@') && LocalIsText(source, root))))
                 {
                     var arg = Normalise(source.Substring(hitOpen + 1, hitClose - hitOpen - 1));
                     sites.Add(new Site(1 + source.Take(at).Count(c => c == '\n'), arg));
@@ -134,6 +138,41 @@ public class EveryTextButtonIsABuilderButtonTests
             }
         }
         return sites;
+    }
+
+    /// <summary>
+    /// Whether the local named in <paramref name="root"/> ("@name@position") was last assigned, before that position, from a
+    /// fluent chain that starts at <c>Builder.Text</c> (<c>var node = Layout.Builder.Text(...)...;</c>, or a later <c>node = ...</c>).
+    /// </summary>
+    private static bool LocalIsText(string source, string root)
+    {
+        var parts = root.Split('@');
+        var name = parts[1];
+        var position = int.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture);
+        var assignment = new System.Text.RegularExpressions.Regex(@"(?<![\w.])" + System.Text.RegularExpressions.Regex.Escape(name) + @"\s*=(?![=>])");
+        // The assignments before the position, latest first. One that builds on the local itself (pill = pill.Bg(...)) changes nothing about what it is: the one before it decides.
+        var before = assignment.Matches(source).Where(m => m.Index < position).OrderByDescending(m => m.Index).ToList();
+        foreach (var last in before)
+        {
+            // The initializer's root call: the last name of the dotted path before its first '('.
+            var from = last.Index + last.Length;
+            var open = source.IndexOf('(', from);
+            if (open < 0)
+            {
+                return false;
+            }
+            var path = source.Substring(from, open - from).Trim();
+            if (path.Contains(';') || path.Contains('=') || path.Contains('?'))
+            {
+                return false;
+            }
+            if (path.Split('.')[0].Trim() == name)
+            {
+                continue;
+            }
+            return path.Split('.').Last().Trim() == "Text";
+        }
+        return false;
     }
 
     private static string Normalise(string s) => string.Join(' ', s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
@@ -190,6 +229,17 @@ public class EveryTextButtonIsABuilderButtonTests
         while (true)
         {
             i = SkipWhitespaceBack(s, i);
+            if (i >= 0 && (char.IsLetterOrDigit(s[i]) || s[i] == '_'))
+            {
+                // The chain starts at a local (node.Follows(...), pill = pill.BgHover(...).Follows(...)): "@name@where it starts", resolved by LocalIsText.
+                var identifierStart = i;
+                while (identifierStart > 0 && (char.IsLetterOrDigit(s[identifierStart - 1]) || s[identifierStart - 1] == '_'))
+                {
+                    identifierStart--;
+                }
+                var beforeIdentifier = SkipWhitespaceBack(s, identifierStart - 1);
+                return beforeIdentifier >= 0 && s[beforeIdentifier] == '.' ? "" : $"@{s.Substring(identifierStart, i - identifierStart + 1)}@{identifierStart}";
+            }
             if (i < 0 || s[i] != ')')
             {
                 return "";
@@ -227,6 +277,20 @@ public class EveryTextButtonIsABuilderButtonTests
                 {
                     i = receiver;
                     continue;
+                }
+                if (receiver >= 0 && (char.IsLetterOrDigit(s[receiver]) || s[receiver] == '_'))
+                {
+                    // A call on a local (pill.BgHover(...)): the chain starts at the local, unless the receiver is a type or namespace (Builder.Text).
+                    var receiverStart = receiver;
+                    while (receiverStart > 0 && (char.IsLetterOrDigit(s[receiverStart - 1]) || s[receiverStart - 1] == '_'))
+                    {
+                        receiverStart--;
+                    }
+                    var beforeReceiver = SkipWhitespaceBack(s, receiverStart - 1);
+                    if (char.IsLower(s[receiverStart]) && !(beforeReceiver >= 0 && s[beforeReceiver] == '.'))
+                    {
+                        return $"@{s.Substring(receiverStart, receiver - receiverStart + 1)}@{receiverStart}";
+                    }
                 }
             }
             return name;
@@ -376,6 +440,57 @@ public class EveryTextButtonIsABuilderButtonTests
                     .Bg(bg).Clickable(new HitResult.ButtonHit(action), onClick);
             """;
         FindHandMadeTextButtons(planted).Select(s => s.HitArgument).ShouldBe(["action"]);
+    }
+
+    [Fact]
+    public void TheScannerFlagsAHandMadeButtonHeldInALocal()
+    {
+        const string planted = """
+            var node = Layout.Builder.Text(label, 12f, text, TextAlign.Center, TextAlign.Center).Pad(10f, 0f).Bg(fill);
+            return node
+                .WithTooltip(tip)
+                .Follows(new HitResult.ButtonHit(action), _ => click());
+            """;
+        FindHandMadeTextButtons(planted).Select(s => s.HitArgument).ShouldBe(["action"]);
+
+        const string reassigned = """
+            Layout.Node pill;
+            pill = Layout.Builder.Text(label, 12f, c).Pad(10f, 4f);
+            pill = pill.BgHover(h).Follows(new HitResult.ButtonHit(action), _ => click());
+            """;
+        FindHandMadeTextButtons(reassigned).Select(s => s.HitArgument).ShouldBe(["action"]);
+    }
+
+    [Fact]
+    public void TheScannerFlagsAPillMadeInOneBranchAndMadeClickableAfterIt()
+    {
+        // The shape of CardsView.ChoicePill: the local is built in an if and an else, then made clickable from itself.
+        const string planted = """
+            Layout.Node pill;
+            if (wrap)
+            {
+                pill = Layout.Builder.Grid(3, a, b, c).Pad(0f, 4f).Bg(fill);
+            }
+            else
+            {
+                pill = Layout.Builder.Text(working ? $"{label} …" : label, 12f, textColor, TextAlign.Center).Pad(10f, 4f).WAuto().Bg(fill);
+            }
+            if (action is not null)
+            {
+                pill = pill.BgHover(tint?.Hover ?? UiThemes.NeutralNow.Hover).Follows(new HitResult.ButtonHit(action), _ => onClick?.Invoke());
+            }
+            """;
+        FindHandMadeTextButtons(planted).Select(s => s.HitArgument).ShouldBe(["action"]);
+    }
+
+    [Fact]
+    public void TheScannerPassesALocalThatIsABuilderButton()
+    {
+        const string planted = """
+            var node = Layout.Builder.Button("Go", Layout.ButtonKind.Standard, () => Go(), theme);
+            node = node.Follows(new HitResult.ButtonHit("X"), _ => Go());
+            """;
+        FindHandMadeTextButtons(planted).ShouldBeEmpty();
     }
 
     [Fact]

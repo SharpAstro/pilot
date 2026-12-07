@@ -81,7 +81,9 @@ public sealed class AutopilotSwitchTests
                 // The header is the page's top: the switch stands in the same row as the page's first text.
                 var title = arranged.First(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text });
                 found.Bounds.Y.ShouldBeLessThanOrEqualTo(title.Bounds.Y + 1, because);
-
+                // On and off look different: the track is the accent's on fill when on, the neutral off fill when off.
+                var style = UiThemes.For(Palette.Current).Controls.SwitchOrDerived;
+                found.Node.Background.ShouldBe(on ? style.OnFill : style.OffFill, because);
 
                 found.Node.Tooltip.ShouldNotBeNull().ShouldContain(on ? "Autopilot is on" : "Autopilot is off", Case.Sensitive, because);
                 found.Node.Tooltip.ShouldContain("standing goal", Case.Sensitive, because);

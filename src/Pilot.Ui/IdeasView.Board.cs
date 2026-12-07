@@ -271,7 +271,7 @@ internal sealed partial class IdeasView<TSurface>
             var busy = "accept-all:" + section.Key;
             yield return IsBusy(busy)
                 ? CardsView<TSurface>.Dead("Accepting…")
-                : Layout.Builder.Button($"Accept all ({held.Count})", Layout.ButtonKind.Accent, () => Run(() => AcceptAllAsync(section), $"accept milestones for {section.Title}"), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:accept-all:{section.Key}"));
+                : Layout.Builder.Button($"Accept all ({held.Count})", Layout.ButtonKind.Standard, () => Run(() => AcceptAllAsync(section), $"accept milestones for {section.Title}"), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:accept-all:{section.Key}"));
         }
     }
 
@@ -383,7 +383,7 @@ internal sealed partial class IdeasView<TSurface>
         {
             yield return IsBusy("flight:" + item.Key)
                 ? CardsView<TSurface>.Dead("Making flight…")
-                : Layout.Builder.Button(MakeFlightLabel, ready ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, () => Run(() => MakeFlightAsync(item), $"make a flight of {Label(item)}"), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:make-flight:{item.Key}"));
+                : Layout.Builder.Button(MakeFlightLabel, Layout.ButtonKind.Standard, () => Run(() => MakeFlightAsync(item), $"make a flight of {Label(item)}"), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:make-flight:{item.Key}"));
         }
         if (Send is not null)
         {
@@ -468,7 +468,7 @@ internal sealed partial class IdeasView<TSurface>
         yield return Layout.Builder.WrapH(
                 IsBusy(busy)
                     ? CardsView<TSurface>.Dead("Accepting…")
-                    : Layout.Builder.Button("Accept", Layout.ButtonKind.Accent, () => Run(() => AcceptAsync(item), $"accept {Where(suggestion)} for {Label(item)}"), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:accept:{item.Key}")),
+                    : Layout.Builder.Button("Accept", Layout.ButtonKind.Standard, () => Run(() => AcceptAsync(item), $"accept {Where(suggestion)} for {Label(item)}"), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:accept:{item.Key}")),
                 Layout.Builder.Button("✗", Layout.ButtonKind.Standard, () => Decline(item), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:reject:{item.Key}")).WithTooltip("Decline this suggestion"))
             .WithGap(8f).WStar();
     }

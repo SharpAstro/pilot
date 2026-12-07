@@ -301,7 +301,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             Buttons =
             [
                 .. (SyncRepos is null ? (IEnumerable<Layout.Node>)[] : [Presses.Button(SyncKey, SyncKey, () => Layout.Builder.Button("Sync", Layout.ButtonKind.Standard, () => _ = SyncAsync(), UiThemes.Current, hit: new HitResult.ButtonHit(SyncKey)), _ => CardsView<TSurface>.Dead("Syncing…"))]),
-                Layout.Builder.Button("All repos", ShowAll ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, () => ShowAll = !ShowAll, UiThemes.Current, hit: new HitResult.ButtonHit("repos:all")),
+                Layout.Builder.Switch(ShowAll, on => ShowAll = on, UiThemes.Current, "All repos", hit: new HitResult.ButtonHit("repos:all")),
             ],
             Lines = lines,
         }, new TopBarParts(Nodes, null, Autopilot, About, Night));

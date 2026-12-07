@@ -215,7 +215,7 @@ internal sealed partial class DesignsView<TSurface>
         return StartPresses.Button(BuildKey, BuildKey,
             () => Layout.Builder.Button(BuildLabel, Layout.ButtonKind.Standard, () => Build(), UiThemes.Current,
                 tooltip: $"Files an issue with v{version} of {row.Id} and flies it {target}; the review holds the build to this version", hit: new HitResult.ButtonHit(BuildKey)),
-            _ => CardsView<TSurface>.Dead("Building…", $"Building v{version} of {row.Id}")).WAuto().HFixed(BackRowH);
+            _ => CardsView<TSurface>.Dead("Building…", $"Building v{version} of {row.Id}")).WAuto().HFixed(AboutCard.HeaderButton);
     }
 
     /// <summary>The line under the repo question for a repo the node does not list: the command that builds into any repo.</summary>
@@ -266,5 +266,8 @@ internal sealed partial class DesignsView<TSurface>
 
     // One full-width row of the column's one row height, like a version's: a long name ends in an ellipsis and the tooltip says it whole, never a chip wider than its column.
     private static Layout.Node Chip(string label, string hit, string tip, Action press) =>
-        Layout.Builder.Button(label, Layout.ButtonKind.Standard, press, UiThemes.Current, tooltip: tip, hit: new HitResult.ButtonHit(hit)).RowH(26f);
+        Layout.Builder.Button(CardsView<TSurface>.Ellipsize(label, ChipFits), Layout.ButtonKind.Standard, press, UiThemes.Current, tooltip: tip, hit: new HitResult.ButtonHit(hit)).RowH(26f);
+
+    // The characters of a repo or milestone name a chip shows before its ellipsis: the library's button does not cut its label, so the name is cut to what the narrowest column holds.
+    private const int ChipFits = 30;
 }

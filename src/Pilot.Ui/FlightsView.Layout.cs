@@ -346,6 +346,4 @@ internal sealed partial class FlightsView<TSurface>
             .BgHover(RowHoverBg)
             .Follows(new HitResult.ButtonHit(action), _ => OnOpen?.Invoke(location))
             .RowH(20f), location);
-
-    private Layout.Node Pill(string label, string action, Action onClick) => Layout.Builder.Button(label, Layout.ButtonKind.Standard, onClick, UiThemes.Current, hit: new HitResult.ButtonHit(action));
 }

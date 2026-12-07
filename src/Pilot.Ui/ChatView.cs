@@ -1189,7 +1189,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
                     else
                     {
                         // Its room is kept from the start (a blank of the pill's size) so the row and the words' wrap do not move when it appears.
-                        pill = Layout.Builder.Text(" ", 12f, Palette.Current.Dim, TextAlign.Center).Pad(10f, 4f).WAuto();
+                        pill = Layout.Builder.Text(" ", 12f, Palette.Current.Dim, TextAlign.Center).Pad(10f, 0f).WAuto().HFixed(AboutCard.HeaderButton);
                         RedrawAt(due, seenNow);
                     }
                 }

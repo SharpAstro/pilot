@@ -191,7 +191,7 @@ internal sealed partial class IdeasView<TSurface>
 
     // The filter beside the view switch: a click shows only the ideas marked as needing a design, and a click again shows all.
     private Layout.Node DesignFilterPill() =>
-        Layout.Builder.Button(IdeaDesignMark<TSurface>.FilterLabel, OnlyNeedsDesign ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, () =>
+        Layout.Builder.Chip(IdeaDesignMark<TSurface>.FilterLabel, OnlyNeedsDesign, _ =>
         {
             OnlyNeedsDesign = !OnlyNeedsDesign;
             OnlyHasDesign = false;
@@ -200,7 +200,7 @@ internal sealed partial class IdeasView<TSurface>
 
     // Beside it, the filter of #1185: only the ideas that have a design. One filter at a time, so a pressed pill is always what is shown.
     private Layout.Node HasDesignFilterPill() =>
-        Layout.Builder.Button(LinkedThing.HasDesignFilterLabel, OnlyHasDesign ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, () =>
+        Layout.Builder.Chip(LinkedThing.HasDesignFilterLabel, OnlyHasDesign, _ =>
         {
             OnlyHasDesign = !OnlyHasDesign;
             OnlyNeedsDesign = false;
@@ -319,7 +319,7 @@ internal sealed partial class IdeasView<TSurface>
             parts.Add(Layout.Builder.VStack([.. card.Detail.ReplaceLineEndings("\n").Split('\n').Select(l => l.Length == 0 ? Layout.Builder.Spacer().RowH(6f) : WrappedProse.Of(l, 12f, P.Body))]).WithGap(2f).WStar());
         }
         parts.Add(Layout.Builder.WrapH([.. card.Choices.Select((choice, i) =>
-                Layout.Builder.Button(choice.Label, i == 0 ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, () => OnAnswer?.Invoke(card, i + 1), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:ask:{card.Id}:{i + 1}")))])
+                Layout.Builder.Button(choice.Label, Layout.ButtonKind.Standard, () => OnAnswer?.Invoke(card, i + 1), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:ask:{card.Id}:{i + 1}")))])
             .WithGap(8f).WithLineGap(4f).WStar());
         return Layout.Builder.HStack(
                 Layout.Builder.Spacer().Bg(P.Held).WFixed(3f).HStar(),
@@ -415,7 +415,7 @@ internal sealed partial class IdeasView<TSurface>
     }
 
     private Layout.Node ActionPill(string label, IdeaRow idea, Mode mode) =>
-        Layout.Builder.Button(label, _open is { } o && o.Key == KeyOf(idea) && o.Mode == mode ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, () => OpenOn(idea, mode), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:{mode.ToString().ToLowerInvariant()}:{KeyOf(idea)}"));
+        Layout.Builder.Chip(label, _open is { } o && o.Key == KeyOf(idea) && o.Mode == mode, _ => OpenOn(idea, mode), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:{mode.ToString().ToLowerInvariant()}:{KeyOf(idea)}"));
 
     // A button that asks the node, through the press helper: its working word while any press of the idea is with the node (the others
     // dimmed, no hit). <paramref name="kind"/> is the hit's tail after "ideas:" and the idea's key, unless <paramref name="idOf"/> is false (then all of it).

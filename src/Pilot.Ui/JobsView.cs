@@ -808,7 +808,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             buttons.Add(Layout.Builder.Button("Cancel…", Layout.ButtonKind.Standard, () => { _confirmForce = null; _confirmCancel = line.Key; }, UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:cancel")));
             if (job.State == JobState.Running && OnForceCancel is not null)
             {
-                buttons.Add(Layout.Builder.Button("Force cancel…", Layout.ButtonKind.Destructive, () => { _confirmCancel = null; _confirmForce = line.Key; }, UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:force")));
+                buttons.Add(Layout.Builder.Button("Force cancel…", Layout.ButtonKind.Standard, () => { _confirmCancel = null; _confirmForce = line.Key; }, UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:force")));
             }
         }
         if (job.Owner is not null && OnSession is { } session)
@@ -997,7 +997,4 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         var hit = $"job:{line.Row.Id}:{kind}";
         return Presses.Button(line.Key, hit, () => Layout.Builder.Button(label, look, onClick, UiThemes.Current, hit: new HitResult.ButtonHit(hit)), pressed => CardsView<TSurface>.Dead(pressed ? $"{Doing(kind)}…" : label));
     }
-
-    private static Layout.Node Pill(string label, string action, Action onClick, Layout.ButtonKind kind = Layout.ButtonKind.Standard) =>
-        Layout.Builder.Button(label, kind, onClick, UiThemes.Current, hit: new HitResult.ButtonHit(action));
 }

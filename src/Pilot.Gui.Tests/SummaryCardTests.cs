@@ -418,7 +418,7 @@ public sealed class SummaryCardTests
         window.Draw();
 
         window.HasButton(window.Chrome.Home).ShouldBeFalse();
-        window.Arrange(window.Chrome.Home.Tree(Home())).Select(a => a.Node.Tooltip).OfType<string>().ShouldContain(FleetClients.WatchOnly(Other));
+        window.Arrange(window.Chrome.Home.Tree(Home())).Select(a => a.Node.Tooltip ?? a.Node.DisabledReason).OfType<string>().ShouldContain(FleetClients.WatchOnly(Other));
         board.Press(board.Shelf.Fleet(window.Chrome.Nodes));
         window.Sent.ShouldBeEmpty();
     }
@@ -493,7 +493,12 @@ public sealed class SummaryCardTests
         (title.Bounds.Y + title.Bounds.Height / 2).ShouldBe(button.Bounds.Y + button.Bounds.Height / 2, 1.0);
         // Running takes the button's place at its own size, so nothing beside it moves.
         window.Button(window.Chrome.Home).OnClick!.Invoke(InputModifier.None);
-        var running = window.Arrange(window.Chrome.Home.Tree(Home())).Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: "Refreshing…" } });
+        // The label sits inside the library button's padding, so the button is the node that holds the label leaf.
+        var runningArranged = window.Arrange(window.Chrome.Home.Tree(Home()));
+        var label = runningArranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: "Refreshing…" } });
+        var running = runningArranged.Single(a => a.Bounds.Width == SummaryCard.ButtonWidth && a.Bounds.Height == SummaryCard.HeaderHeight
+            && a.Bounds.X <= label.Bounds.X && a.Bounds.Y <= label.Bounds.Y
+            && a.Bounds.X + a.Bounds.Width >= label.Bounds.X + label.Bounds.Width && a.Bounds.Y + a.Bounds.Height >= label.Bounds.Y + label.Bounds.Height);
         (running.Bounds.X, running.Bounds.Y, running.Bounds.Width, running.Bounds.Height).ShouldBe((button.Bounds.X, button.Bounds.Y, button.Bounds.Width, button.Bounds.Height));
         // The reading width: a paragraph is never longer than ProseWidth, however wide the window.
         var below = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: "Nothing is flying" or "1 flight flying" } }).Bounds.Y;

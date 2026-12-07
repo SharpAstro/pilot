@@ -278,7 +278,7 @@ internal sealed record Palette(
     /// The Standard palette with the accent roles taken from <paramref name="accent"/> (a colour that reads on dark chrome); null is exactly
     /// <see cref="BuiltIn"/>. Which roles follow the desktop and which are meaning:
     /// ACCENT (follow it): RailAccent (a mark), Link and LinkSoft (text), RowFocusBg, RowFocusHoverBg (the focus fill lifted toward Bright by the largest step that still reads) and SelectionBg (tints mixed from the accent and the
-    /// ground), LitBg/LitHover, Chosen, PillLit/PillLitHover and Button/ButtonHover (fills mixed from the accent and the ground, hover mixed
+    /// ground), Chosen (a fill mixed from the accent and the ground, hover mixed
     /// toward Bright). MEANING (always literal): Flying, Held, Landed (a state colour, not an accent), Failed and its tints (FailedFocusBg, FailedFocusHoverBg), Ok, Running,
     /// severities, lights, Armed, Go, Danger, Retry. Night is another record and never takes an accent.
     /// Each accent role is measured (WCAG) against what it is drawn on and falls back to the built-in blue for that role when it misses

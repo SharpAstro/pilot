@@ -50,6 +50,13 @@ public sealed class BackRowTests
 
     private static string TextOf(Layout.ArrangedNode<float> a) => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } ? t.Value : "";
 
+    // A Builder.Button is a node with its label a leaf inside it: the text of the leaves within the button's bounds, left to right.
+    private static string LabelIn(List<Layout.ArrangedNode<float>> arranged, Layout.ArrangedNode<float> button) => string.Concat(arranged
+        .Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }
+            && a.Bounds.X >= button.Bounds.X - 0.5f && a.Bounds.Y >= button.Bounds.Y - 0.5f
+            && a.Bounds.X + a.Bounds.Width <= button.Bounds.X + button.Bounds.Width + 0.5f && a.Bounds.Y + a.Bounds.Height <= button.Bounds.Y + button.Bounds.Height + 0.5f)
+        .OrderBy(a => a.Bounds.X).Select(TextOf));
+
     private static PilotChrome<RgbaImage> Chrome(RgbaImageRenderer renderer)
     {
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
@@ -61,7 +68,7 @@ public sealed class BackRowTests
     private static void HeadsItsRow(List<Layout.ArrangedNode<float>> arranged, string hit, string label, string page)
     {
         var pill = arranged.Single(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == hit);
-        TextOf(pill).ShouldBe(label);
+        LabelIn(arranged, pill).ShouldBe(label);
         pill.Node.Tooltip.ShouldBe($"Up to the {page} page (Escape)");
         var row = arranged.Where(a => a.Node is Layout.Node.Leaf && a.Bounds.Y < pill.Bounds.Y + pill.Bounds.Height && a.Bounds.Y + a.Bounds.Height > pill.Bounds.Y).ToList();
         row.Min(a => a.Bounds.X).ShouldBeGreaterThanOrEqualTo(pill.Bounds.X - 0.5f, "the pill is at the left of the page's own first row");
@@ -152,7 +159,7 @@ public sealed class BackRowTests
         chrome.Flights.OpenArchived();
         var arranged = Arrange(chrome.Flights.Tree(Flights()), renderer);
         var pill = arranged.Single(a => a.Node.Hit is HitResult.ButtonHit { Action: "flights:archived-back" });
-        TextOf(pill).ShouldBe("← Flights");
+        LabelIn(arranged, pill).ShouldBe("← Flights");
         pill.Node.Tooltip.ShouldBe("Up to the Flights page (Escape)");
         arranged.Single(a => TextOf(a).StartsWith("Archived flights", StringComparison.Ordinal)).Bounds.X.ShouldBeGreaterThan(pill.Bounds.X);
     }
@@ -172,7 +179,7 @@ public sealed class BackRowTests
         }
         var arranged = Arrange(view.Tree(sessions), renderer);
         var pill = arranged.Single(a => a.Node.Hit is HitResult.ButtonHit { Action: "transcript:back" });
-        TextOf(pill).ShouldBe("← Sessions");
+        LabelIn(arranged, pill).ShouldBe("← Sessions");
         pill.Node.Tooltip.ShouldBe("Up to the Sessions page (Escape)");
         pill.Bounds.X.ShouldBeLessThan(arranged.Where(a => TextOf(a) == "● live" || TextOf(a) == "session ended").Min(a => a.Bounds.X));
     }

@@ -78,7 +78,8 @@ public sealed class TerminalHeaderTests
                 }
                 buttons++;
                 // The chat header's node pills wrap to the bar's second line at 160 columns (see EveryHeaderIsOneRowALineWithNoEmptyRow): still one row high.
-                var wrappedLine = name == "chat" && columns < 250 && hit.Action.StartsWith("chat:node:", StringComparison.Ordinal);
+                // The Repos header's All repos switch (a track and its label) wraps the same way at 160 columns.
+                var wrappedLine = columns < 250 && ((name == "chat" && hit.Action.StartsWith("chat:node:", StringComparison.Ordinal)) || (name == "repos" && hit.Action == "repos:all"));
                 if (button.Bounds.Height != 1 || (button.Bounds.Y != 1 && !(wrappedLine && button.Bounds.Y == 2)))
                 {
                     bad.Add($"{name} {columns}x{rows}: {hit.Action} is rows {button.Bounds.Y}..{button.Bounds.Y + button.Bounds.Height - 1} ({button.Bounds.Height} high)");
@@ -136,7 +137,8 @@ public sealed class TerminalHeaderTests
             var rail = TerminalRail.Tree(id, GlyphMode.Emoji, null, null, Live.At, _ => { }, null, columns);
             var arranged = Layout.Engine.Arrange(TerminalFrame.Tree(rail, page, null), new Rect<int>(0, 0, columns, rows), CellMeasureContext.PixelAuthored);
             var header = arranged.First(a => a.Bounds.Y == 1 && a.Node.Background == Palette.Standard.HeaderBg && a.Bounds.Width > columns / 2);
-            var expected = name == "flights" ? flightsRows : name == "chat" ? chatRows : 2;
+            // Repos at 160: the All repos switch, a track and its label, no longer fits beside the sync button and the corner, so it takes a second line of the bar.
+            var expected = name == "flights" ? flightsRows : name == "chat" ? chatRows : name == "repos" && columns < 250 ? 3 : 2;
             if (header.Bounds.Height != expected)
             {
                 bad.Add($"{name} {columns}x{rows}: the header is {header.Bounds.Height} rows, not {expected}");

@@ -346,7 +346,9 @@ internal sealed partial class FlightsView<TSurface>
         var label = CardsView<TSurface>.Ellipsize(action.Label, ActionFits);
         var whole = label == action.Label ? null : action.Label;
         // Pressed, the node not yet answered: the button reads "…" and takes no second press, as the cards' do.
-        Layout.Node Idle() => whole is null ? Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => Choose(action, line.Code), UiThemes.Current, hit: new HitResult.ButtonHit(id)) : Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => Choose(action, line.Code), UiThemes.Current, hit: new HitResult.ButtonHit(id)).WithTooltip(whole);
+        // The flight's one main action is Accent: the next leg's Start, Open PR, or Release for a flight on hold (the three are never offered together).
+        var kind = action.Verb is Verbs.StartLeg or Verbs.OpenPr or Verbs.Unground ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard;
+        Layout.Node Idle() => whole is null ? Layout.Builder.Button(label, kind, () => Choose(action, line.Code), UiThemes.Current, hit: new HitResult.ButtonHit(id)) : Layout.Builder.Button(label, kind, () => Choose(action, line.Code), UiThemes.Current, hit: new HitResult.ButtonHit(id)).WithTooltip(whole);
         return line.Stale is null
             ? Presses.Button(line.Code, id, Idle, pressed => CardsView<TSurface>.Dead(pressed ? $"{label} …" : label))
             : CardsView<TSurface>.Dead(label).WithTooltip(whole is null ? StaleWhy(line) : $"{whole}: {StaleWhy(line)}");
@@ -581,7 +583,7 @@ internal sealed partial class FlightsView<TSurface>
         return Layout.Builder.HStack([.. cells]).WithGap(ChecklistGap).RowH(ChecklistRowH);
     }
 
-    // A session as a link: name, model and effort, state (or how it ended and when), coloured by state; dead with the stale tooltip while its node is unreachable.
+    // A session as a link: name, model and effort, state (or how it ended and when) in words; dead with the stale tooltip while its node is unreachable.
     private Layout.Node SessionLink(FlightLine line, string? leg, LegSessionLine s, bool earlier)
     {
         var text = $"{s.Name} · {s.Model} · {s.Ended ?? s.State}";
@@ -595,7 +597,6 @@ internal sealed partial class FlightsView<TSurface>
         {
             return CardsView<TSurface>.Dead(text).WithTooltip(StaleWhy(line));
         }
-        var color = earlier ? Dim : s.State == "waiting" ? Held : s.IsLive ? Flying : Dim;
         return Layout.Builder.Button(text, Layout.ButtonKind.Standard, () => open(row, line.Node), UiThemes.Current, hit: new HitResult.ButtonHit(hit)).WAuto();
     }
 

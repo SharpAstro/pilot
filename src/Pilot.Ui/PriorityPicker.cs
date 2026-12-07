@@ -52,7 +52,7 @@ internal static class PriorityPicker<TSurface>
             yield return CardsView<TSurface>.Dead(BusyLabel);
             yield break;
         }
-        yield return Layout.Builder.Button(PillLabel(current, open), open ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, toggle, UiThemes.Current, hit: new HitResult.ButtonHit(ToggleHit(prefix, key)));
+        yield return Layout.Builder.Chip(PillLabel(current, open), open, _ => toggle(), UiThemes.Current, hit: new HitResult.ButtonHit(ToggleHit(prefix, key)));
         if (!open)
         {
             yield break;
@@ -61,7 +61,7 @@ internal static class PriorityPicker<TSurface>
         {
             var chosen = level;
             var hit = PickHit(prefix, key, chosen);
-            Layout.Node Idle() => Layout.Builder.Button(ChoiceLabel(chosen, current), current == chosen ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, () => pick(chosen), UiThemes.Current, hit: new HitResult.ButtonHit(hit));
+            Layout.Node Idle() => Layout.Builder.Chip(ChoiceLabel(chosen, current), current == chosen, _ => pick(chosen), UiThemes.Current, hit: new HitResult.ButtonHit(hit));
             yield return choice is { } through ? through(hit, Idle) : Idle();
         }
     }

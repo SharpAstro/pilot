@@ -560,7 +560,7 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             var cell = Layout.Builder.Text(owner ?? "", 12f, Dim).Selectable().WFixed(width).HStar();
             return owner is { Length: > 0 } ? cell.WithTooltip(owner) : cell;
         }
-                var pill = chip.Kind == HomeChipKind.Session
+        var pill = chip.Kind == HomeChipKind.Session
             ? Layout.Builder.Button(chip.Label, Layout.ButtonKind.Standard, () => OnSession?.Invoke(chip.Session!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:machine:session:{chip.Session!.Key}")).WStar()
             : Layout.Builder.Button(chip.Label, Layout.ButtonKind.Standard, () => OnJob?.Invoke(chip.Job!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:machine:job:{chip.Job!.Key}")).WStar();
         // Centred in the row, the pill one height with the chips of the sections above.
@@ -586,9 +586,9 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         var label = CardsView<TSurface>.Ellipsize(chip.Label, ChipFits);
         var pill = chip.Kind switch
         {
-            // A failed move's chip is red, its words on it Bright (8:1); its reason is the band under the chips, and in its brief.
+            // A failed move's chip only opens the flight (Destructive is for confirming a destroying action); its words and the band under the chips say it failed, and so does its brief.
             HomeChipKind.Flight when chip.Tone == "failed" =>
-                Layout.Builder.Button(label, Layout.ButtonKind.Destructive, () => OnFlight?.Invoke(chip.Flight!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:flight:{chip.Flight!.Code}")),
+                Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnFlight?.Invoke(chip.Flight!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:flight:{chip.Flight!.Code}")),
             // The chip of a stale flight still opens its page (the last known row); its words, not its tint, say why it is dim,
             // and its brief says it again in full (ChipBrief.Flight).
             HomeChipKind.Flight when chip.Tone == "stale" =>

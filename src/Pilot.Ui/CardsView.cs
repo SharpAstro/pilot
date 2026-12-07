@@ -1459,14 +1459,19 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                     ? DeadChoice(label, false)
                     : answering is not null
                         ? DeadChoice(label, answering.Choice == choice.Label)
-                    : Presses.Button(pressKey, action, () => ChoicePill(label, false, action, () =>
+                    : Presses.Button(pressKey, action, () =>
                     {
-                        var typed = words.Text.Trim();
-                        if (typed.Length > 0)
+                        var shown = Ellipsize(label, ButtonFits);
+                        var button = Layout.Builder.Button(shown, Layout.ButtonKind.Standard, () =>
                         {
-                            OnAnswerWords?.Invoke(card, number, typed);
-                        }
-                    }, null, Bright, wrap: true), pressed => DeadChoice(label, pressed)), label);
+                            var typed = words.Text.Trim();
+                            if (typed.Length > 0)
+                            {
+                                OnAnswerWords?.Invoke(card, number, typed);
+                            }
+                        }, UiThemes.Current, hit: new HitResult.ButtonHit(action));
+                        return shown == label ? button : button.WithTooltip(label);
+                    }, pressed => DeadChoice(label, pressed)), label);
                 continue;
             }
             Put(closed
@@ -1780,7 +1785,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         else
         {
-            pill = Layout.Builder.Text(working ? $"{label} …" : label, 12f, textColor, TextAlign.Center).Pad(10f, 4f).WAuto().Bg(fill);
+            // The library's button height (AboutCard.HeaderButton), so a tinted pill stands in a row with the library's buttons at one height.
+            pill = Layout.Builder.Text(working ? $"{label} …" : label, 12f, textColor, TextAlign.Center, TextAlign.Center).Pad(10f, 0f).WAuto().HFixed(AboutCard.HeaderButton).Bg(fill);
         }
         if (action is not null)
         {

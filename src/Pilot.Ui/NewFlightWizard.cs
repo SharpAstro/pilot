@@ -583,9 +583,6 @@ internal sealed class NewFlightWizard
     // A button whose press is with the node: its working word, dimmed, with no hit.
     private static Layout.Node DeadPill(string label) => CardsView<object>.Dead(label);
 
-    private static Layout.Node Pill(string label, string action, Action onClick, bool go = false) =>
-        Layout.Builder.Button(label, go ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, onClick, UiThemes.Current, hit: new HitResult.ButtonHit(action));
-
     /// <summary>A search whose results are worked out again from its text: when its data arrives, or its text is cleared.</summary>
     private interface IRefreshable
     {

@@ -185,8 +185,9 @@ internal sealed partial class ChatView<TSurface>
             var mark = question.MultiSelect ? (on ? "[x] " : "[ ] ") : (on ? "● " : "○ ");
             var hit = $"{AskKey(ask.Id)}:pick:{q}:{i + 1}";
             var label = option.Label;
-            // A long label wraps in a pill the width of the panel rather than running past it.
-            var pill = CardsView<TSurface>.ChoicePill(mark + label, false, hit, () =>
+            // A choice is the library's Chip (on = picked); the mark still says it in words, and a label past the panel ends in an ellipsis with the whole of it on hover.
+            var shown = CardsView<TSurface>.Ellipsize(mark + label, 44);
+            var pill = Layout.Builder.Chip(shown, on, _ =>
             {
                 if (question.MultiSelect)
                 {
@@ -203,7 +204,7 @@ internal sealed partial class ChatView<TSurface>
                     other.Clear();
                 }
                 Changed?.Invoke();
-            }, null, Bright, wrap: true);
+            }, UiThemes.Current, tooltip: shown == mark + label ? null : label, hit: new HitResult.ButtonHit(hit));
             yield return option.Description is { Length: > 0 } description
                 ? Layout.Builder.VStack(pill, WrappedProse.Of(description, 12f, Body).Pad(10f, 0f)).WithGap(2f).WStar()
                 : Layout.Builder.VStack(pill).WStar();

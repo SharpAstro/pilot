@@ -69,7 +69,7 @@ public sealed class AccentPaletteTests
         void Reads(string what, RGBAColor32 ink, RGBAColor32 fill) =>
             Contrast.Ratio(ink, fill).ShouldBeGreaterThanOrEqualTo(UiThemes.InkRatio, $"{name}: {what}");
 
-        foreach (var (kind, style) in new[] { ("Standard", controls.Standard), ("Accent", controls.Accent), ("Destructive", controls.DestructiveOrDerived) })
+        foreach (var (kind, style) in new[] { ("Standard", controls.Standard), ("Accent", controls.Accent), ("Destructive", controls.DestructiveOrDerived), ("Subtle", controls.Subtle) })
         {
             foreach (var (state, fill) in new[] { ("rest", style.RestFill), ("hover", style.HoverFill), ("pressed", style.PressedFill) })
             {
