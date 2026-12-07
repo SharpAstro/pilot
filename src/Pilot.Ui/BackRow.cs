@@ -18,10 +18,7 @@ internal static class BackRow
 
     /// <summary>The "← Page" pill alone: <paramref name="hit"/> is its button id and <paramref name="up"/> what it and Escape do.</summary>
     public static Layout.Node Pill(string page, string hit, Action up) =>
-        Layout.Builder.Text(Label(page), 13f, Palette.Current.Bright, TextAlign.Center).Pad(12f, 5f).WAuto()
-            .Bg(Palette.Current.Button).BgHover(Palette.Current.ButtonHover)
-            .Follows(new HitResult.ButtonHit(hit), _ => up())
-            .WithTooltip(Tooltip(page));
+        Layout.Builder.Button(Label(page), Layout.ButtonKind.Standard, up, UiThemes.Current, tooltip: Tooltip(page), hit: new HitResult.ButtonHit(hit));
 
     /// <summary>
     /// <paramref name="part"/> on the row's middle: a line of words (an ellipsised title) is drawn from the top of its cell, so it sits on the pill's middle only when

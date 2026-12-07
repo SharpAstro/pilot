@@ -941,15 +941,9 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             .WithGap(4f));
     }
 
+    // A narrow buttons column cuts a word like 'Take out of maintenance'; the whole is on hover.
     private static Layout.Node Pill(string label, string action, Action onClick) =>
-        Layout.Builder.Text(label, 12f, Bright, TextAlign.Center)
-            .Pad(10f, 4f)
-            .WAuto()
-            .Bg(Button)
-            .BgHover(ButtonHover)
-            .Follows(new HitResult.ButtonHit(action), _ => onClick())
-            // A narrow buttons column cuts a word like 'Take out of maintenance'; the whole is on hover.
-            .WithTooltip(label);
+        Layout.Builder.Button(label, Layout.ButtonKind.Standard, onClick, UiThemes.Current, tooltip: label, hit: new HitResult.ButtonHit(action));
 }
 
 /// <summary>What the Home and Flights pages say when this window's node is in maintenance.</summary>

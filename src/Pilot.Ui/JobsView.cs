@@ -786,7 +786,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             {
                 // The question replaces the row's buttons, so nothing else can be pressed by a slip while it stands.
                 buttons.Add(Question($"Cancel {job.Id}? It stops now; its output so far stays in its log."));
-                buttons.Add(NodeButton(line, "Cancel job", "cancel-yes", () => { _confirmCancel = null; Press(line, "cancel-yes", cancel); }, Danger, DangerHover));
+                buttons.Add(NodeButton(line, "Cancel job", "cancel-yes", () => { _confirmCancel = null; Press(line, "cancel-yes", cancel); }, Layout.ButtonKind.Destructive));
                 buttons.Add(Pill("Keep running", $"job:{job.Id}:cancel-no", () => _confirmCancel = null));
                 return Panel(facts, line, buttons);
             }
@@ -794,7 +794,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             {
                 // Its own question, as Cancel's: a force kills the wrapper and everything under it with no grace.
                 buttons.Add(Question($"Force cancel {job.Id}? It and every process under it are killed at once; its output so far stays in its log."));
-                buttons.Add(NodeButton(line, "Force cancel job", "force-yes", () => { _confirmForce = null; Press(line, "force-yes", forceYes); }, Danger, DangerHover));
+                buttons.Add(NodeButton(line, "Force cancel job", "force-yes", () => { _confirmForce = null; Press(line, "force-yes", forceYes); }, Layout.ButtonKind.Destructive));
                 buttons.Add(Pill("Keep running", $"job:{job.Id}:force-no", () => _confirmForce = null));
                 return Panel(facts, line, buttons);
             }
@@ -807,10 +807,10 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
                 buttons.Add(NodeButton(line, "Pause", "pause", () => Press(line, "pause", pause)));
             }
             // Cancel (a close x) stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
-            buttons.Add(Pill("Cancel…", $"job:{job.Id}:cancel", () => { _confirmForce = null; _confirmCancel = line.Key; }, Danger, DangerHover));
+            buttons.Add(Pill("Cancel…", $"job:{job.Id}:cancel", () => { _confirmForce = null; _confirmCancel = line.Key; }));
             if (job.State == JobState.Running && OnForceCancel is not null)
             {
-                buttons.Add(Pill("Force cancel…", $"job:{job.Id}:force", () => { _confirmCancel = null; _confirmForce = line.Key; }, Danger, DangerHover));
+                buttons.Add(Pill("Force cancel…", $"job:{job.Id}:force", () => { _confirmCancel = null; _confirmForce = line.Key; }, Layout.ButtonKind.Destructive));
             }
         }
         if (job.Owner is not null && OnSession is { } session)
@@ -994,17 +994,12 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     }
 
     /// <summary>A button of a job's detail that asks the node: its working word, dimmed and with no hit, while any press of the job is with the node.</summary>
-    private Layout.Node NodeButton(JobLine line, string label, string kind, Action onClick, RGBAColor32? bg = null, RGBAColor32? hover = null)
+    private Layout.Node NodeButton(JobLine line, string label, string kind, Action onClick, Layout.ButtonKind look = Layout.ButtonKind.Standard)
     {
         var hit = $"job:{line.Row.Id}:{kind}";
-        return Presses.Button(line.Key, hit, () => Pill(label, hit, onClick, bg, hover), pressed => CardsView<TSurface>.Dead(pressed ? $"{Doing(kind)}…" : label));
+        return Presses.Button(line.Key, hit, () => Pill(label, hit, onClick, look), pressed => CardsView<TSurface>.Dead(pressed ? $"{Doing(kind)}…" : label));
     }
 
-    private static Layout.Node Pill(string label, string action, Action onClick, RGBAColor32? bg = null, RGBAColor32? hover = null) =>
-        Layout.Builder.Text(label, 12f, Bright, TextAlign.Center)
-            .Pad(10f, 4f)
-            .WAuto()
-            .Bg(bg ?? Button)
-            .BgHover(hover ?? ButtonHover)
-            .Follows(new HitResult.ButtonHit(action), _ => onClick());
+    private static Layout.Node Pill(string label, string action, Action onClick, Layout.ButtonKind kind = Layout.ButtonKind.Standard) =>
+        CardsView<TSurface>.Pill(label, action, onClick, kind);
 }

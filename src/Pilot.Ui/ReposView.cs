@@ -424,7 +424,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var cells = new List<Layout.Node>
         {
             Layout.Builder.VStack(
-                toggle.RowH(22f),
+                toggle.RowH(line.Worktrees.Count == 0 ? 22f : AboutCard.HeaderButton),
                 Layout.Builder.HStack(
                         Layout.Builder.Text(line.Status.GitHub ?? line.Status.Path, 11f, Dim).WStar().Whole(line.Status.GitHub ?? line.Status.Path),
                         // The wizard flies this window's own node, so a row of another node offers no New flight.

@@ -583,16 +583,10 @@ internal sealed class NewFlightWizard
     }
 
     // A button whose press is with the node: its working word, dimmed, with no hit.
-    private static Layout.Node DeadPill(string label) =>
-        Layout.Builder.Text(label, 13f, Dim, TextAlign.Center).Pad(12f, 5f).WAuto().Bg(Button);
+    private static Layout.Node DeadPill(string label) => CardsView<object>.Dead(label);
 
     private static Layout.Node Pill(string label, string action, Action onClick, bool go = false) =>
-        Layout.Builder.Text(label, 13f, Bright, TextAlign.Center)
-            .Pad(12f, 5f)
-            .WAuto()
-            .Bg(go ? Go : Button)
-            .BgHover(go ? GoHover : ButtonHover)
-            .Follows(new HitResult.ButtonHit(action), _ => onClick());
+        CardsView<object>.Pill(label, action, onClick, go ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard);
 
     /// <summary>A search whose results are worked out again from its text: when its data arrives, or its text is cleared.</summary>
     private interface IRefreshable

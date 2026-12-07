@@ -347,11 +347,5 @@ internal sealed partial class FlightsView<TSurface>
             .Follows(new HitResult.ButtonHit(action), _ => OnOpen?.Invoke(location))
             .RowH(20f), location);
 
-    private Layout.Node Pill(string label, string action, Action onClick) =>
-        Layout.Builder.Text(label, 12f, Bright, TextAlign.Center)
-            .Pad(10f, 4f)
-            .WAuto()
-            .Bg(Button)
-            .BgHover(ButtonHover)
-            .Follows(new HitResult.ButtonHit(action), _ => onClick());
+    private Layout.Node Pill(string label, string action, Action onClick) => CardsView<TSurface>.Pill(label, action, onClick);
 }
