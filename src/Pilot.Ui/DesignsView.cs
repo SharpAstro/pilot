@@ -985,7 +985,8 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         return BackRow.Of("Designs", "designs:list", Close, [.. parts]).Pad(Gutter, 8f).RowH(BackRowFullH);
     }
 
-    private const float BackRowH = 26f;
+    // One library button high (AboutCard.HeaderButton, 28): the back button, the version chip and Build this version are Builder.Buttons, so the row and every part in it share that height.
+    private const float BackRowH = AboutCard.HeaderButton;
 
     // The row with its 8 above and below.
     private const float BackRowFullH = BackRowH + 16f;
