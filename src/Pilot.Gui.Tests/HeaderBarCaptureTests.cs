@@ -139,4 +139,42 @@ public sealed class HeaderBarCaptureTests
             File.WriteAllBytes(Path.Combine(folder, $"chat-{label}-{(night ? "night" : "standard")}-{tag}.png"), PngWriter.Encode([.. renderer.Surface.Pixels], width, 220));
         }
     }
+
+    /// <summary>
+    /// The header's shared corner (Night and Autopilot, #1288) with the cards panel closed, so the corner the panel otherwise covers is in the
+    /// picture: Sessions, Flights, Chat and Repos, narrow and wide, Standard and Night, autopilot on and off, three nodes with a long name.
+    /// Named corner-...
+    /// </summary>
+    [Fact]
+    public void TheHeaderCornerCapturesAreWritten()
+    {
+        PageTime.Zone = TimeZoneInfo.Utc;
+        if (CaptureFolder() is not { } folder)
+        {
+            return;
+        }
+        var data = PageData.For("sample");
+        foreach (var night in new[] { false, true })
+        foreach (var autopilot in new[] { false, true })
+        foreach (var (width, label) in new[] { (720, "narrow"), (1600, "wide") })
+        foreach (var page in new[] { PilotPage.Sessions, PilotPage.Flights, PilotPage.Chat, PilotPage.Repos })
+        {
+            using var renderer = new RgbaImageRenderer((uint)width, 220u);
+            var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+            chrome.Cards.Clock = () => Now;
+            chrome.Notifications.Open = false;
+            chrome.Night.On = night;
+            chrome.Autopilot.OnToggle = _ => Task.FromResult<string?>(null);
+            chrome.Autopilot.On = autopilot;
+            chrome.Chat.Load = (_, _) => Task.FromResult(new ChatPage { Entries = [], Total = 0 });
+            chrome.Chat.OnSend = _ => Task.FromResult<string?>(null);
+            chrome.Chat.OnRestart = () => Task.FromResult<string?>(null);
+            chrome.Nodes.Choices = Marks(3, longName: true);
+            chrome.Nodes.Pick(chrome.Nodes.Choices[1].Key, InputModifier.None);
+            chrome.Show(page);
+            chrome.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, data.Fleet, data.Repos, data.PullRequests, new RectF32(0, 0, width, 220), data.Machines, null, data.Spend);
+            var name = $"corner-{page.ToString().ToLowerInvariant()}-{label}-{(night ? "night" : "standard")}-autopilot-{(autopilot ? "on" : "off")}.png";
+            File.WriteAllBytes(Path.Combine(folder, name), PngWriter.Encode([.. renderer.Surface.Pixels], width, 220));
+        }
+    }
 }
