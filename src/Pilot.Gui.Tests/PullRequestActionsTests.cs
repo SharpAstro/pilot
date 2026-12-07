@@ -724,8 +724,8 @@ public sealed class PullRequestActionsTests
         // The night palette is pure red on black by design: its floor is the 3:1 every button label there already has.
         foreach (var (palette, floor) in new[] { (Palette.Standard, 4.5), (Palette.Night, 3.0) })
         {
-            Contrast(palette.Bright, palette.Button).ShouldBeGreaterThanOrEqualTo(floor);
-            Contrast(palette.Held, palette.Button).ShouldBeGreaterThanOrEqualTo(floor);
+            Contrast(palette.Bright, UiThemes.Neutral(palette).Bg).ShouldBeGreaterThanOrEqualTo(floor);
+            Contrast(palette.Held, UiThemes.Neutral(palette).Bg).ShouldBeGreaterThanOrEqualTo(floor);
         }
     }
 

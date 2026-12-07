@@ -887,7 +887,7 @@ public sealed class PullRequestsPageTests
                 Contrast(color, ground).ShouldBeGreaterThanOrEqualTo(4.5, $"{name} on {ground}");
             }
         }
-        Contrast(day.Link, day.Button).ShouldBeGreaterThanOrEqualTo(4.5);
+        Contrast(day.Link, UiThemes.Neutral(day).Bg).ShouldBeGreaterThanOrEqualTo(4.5);
         // The column titles, on the ground they are drawn on.
         Contrast(day.Dim, day.Ground).ShouldBeGreaterThanOrEqualTo(4.5);
 
@@ -1158,7 +1158,7 @@ public sealed class PullRequestsPageTests
         header.Background.ShouldNotBeNull();
         // Day: body text on the org's blue at 4.5:1 or more, on its hover too.
         Contrast(Palette.Standard.Body, header.Background!.Value).ShouldBeGreaterThanOrEqualTo(4.5);
-        Contrast(Palette.Standard.Body, Palette.Standard.ButtonHover).ShouldBeGreaterThanOrEqualTo(4.5);
+        Contrast(Palette.Standard.Body, UiThemes.Neutral(Palette.Standard).Hover).ShouldBeGreaterThanOrEqualTo(4.5);
 
         // Night: no darker than the red the rows' ink is read on, never the button red that takes it under 3:1.
         chrome.Night.On = true;
@@ -1364,7 +1364,7 @@ public sealed class PullRequestsPageTests
         page.SelectedHeader.ShouldBe("SharpAstro");
         var org = Header(arranged, "prs:org:SharpAstro").Background.ShouldNotBeNull();
         org.ShouldBe(page.OrgSelectedBg);
-        org.ShouldBe(night ? Palette.Night.Button : Palette.Standard.SelectionBg);
+        org.ShouldBe(night ? Palette.Night.Chosen : Palette.Standard.SelectionBg);
         var other = Header(arranged, "prs:org:sebgod").Background.ShouldNotBeNull();
         other.ShouldNotBe(org);
         Contrast(palette.Bright, org).ShouldBeGreaterThanOrEqualTo(night ? 3.0 : 4.5);
@@ -1377,7 +1377,7 @@ public sealed class PullRequestsPageTests
         page.SelectedHeader.ShouldBe("SharpAstro/DIR.Lib");
         Header(arranged, "prs:group:SharpAstro/DIR.Lib").Background.ShouldBe(palette.RowFocusBg);
         Header(arranged, "prs:group:SharpAstro/pilot").Background.ShouldBe(palette.PanelBg);
-        Header(arranged, "prs:org:SharpAstro").Background.ShouldBe(night ? Palette.Night.HeaderBg : Palette.Standard.Button);
+        Header(arranged, "prs:org:SharpAstro").Background.ShouldBe(night ? Palette.Night.HeaderBg : UiThemes.Neutral(Palette.Standard).Bg);
     }
 
     [Fact]

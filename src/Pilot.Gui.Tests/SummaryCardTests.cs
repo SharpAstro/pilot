@@ -467,8 +467,8 @@ public sealed class SummaryCardTests
         }
         Contrast(style.Code, style.CodeBackground).ShouldBeGreaterThanOrEqualTo(4.5);
         // The button: live (on its fill and lit under the pointer) and disabled or running.
-        Contrast(p.Bright, p.Button).ShouldBeGreaterThanOrEqualTo(4.5);
-        Contrast(p.Bright, p.ButtonHover).ShouldBeGreaterThanOrEqualTo(4.5);
+        Contrast(p.Bright, UiThemes.Neutral(p).Bg).ShouldBeGreaterThanOrEqualTo(4.5);
+        Contrast(p.Bright, UiThemes.Neutral(p).Hover).ShouldBeGreaterThanOrEqualTo(4.5);
         Contrast(p.Body, p.GhostBg).ShouldBeGreaterThanOrEqualTo(4.5);
         // The card is told from the page it sits on, and its fill is not the page's.
         p.PanelBg.ShouldNotBe(p.Ground);
