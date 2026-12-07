@@ -283,16 +283,12 @@ internal sealed class SummaryCard
                     _ => "Asks the watchtower for a new summary now, which replaces this one for everyone. This one is not remade by itself.",
                 };
         var enabled = steerable && !running;
-        var node = Layout.Builder.Text(label, 12f, enabled ? p.Bright : p.Body, TextAlign.Center, TextAlign.Center)
-            .WFixed(ButtonWidth)
-            .HFixed(HeaderHeight)
-            .Bg(enabled ? p.Button : p.GhostBg);
-        // A button that cannot be pressed now is not one: no hit, no hover, no hand. Its words stay at full strength, as a disabled
-        // control's dimmed ones would not meet the contrast floor, and "Refreshing…" is what the person is waiting to read.
+        // A button that cannot be pressed now is the library's disabled one: no hit, no hover, no hand, the reason its tooltip.
         return (enabled
-                ? node.BgHover(p.ButtonHover).Follows(new HitResult.ButtonHit($"summary:{ask.Key}"), _ => board.Press(ask))
-                : node)
-            .WithTooltip(tip);
+                ? Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => board.Press(ask), UiThemes.For(p), tooltip: tip, hit: new HitResult.ButtonHit($"summary:{ask.Key}"))
+                : Layout.Builder.Button(label, Layout.ButtonKind.Standard, static () => { }, UiThemes.For(p), disabledReason: tip))
+            .WFixed(ButtonWidth)
+            .HFixed(HeaderHeight);
     }
 
     /// <summary>The widest the Markdown runs, in design units: past about 80 characters a line is harder to read, and the card is as wide as the window.</summary>

@@ -46,8 +46,8 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private static RGBAColor32 Ok => Palette.Current.Flying;
     private static RGBAColor32 Todo => Palette.Current.Held;
     private static RGBAColor32 Optional => Palette.Current.Away;
-    private static RGBAColor32 Button => Palette.Current.Button;
-    private static RGBAColor32 ButtonHover => Palette.Current.ButtonHover;
+    private static RGBAColor32 Neutral => UiThemes.NeutralNow.Bg;
+    private static RGBAColor32 NeutralHover => UiThemes.NeutralNow.Hover;
     private static RGBAColor32 Chosen => Palette.Current.Chosen;
     private static RGBAColor32 FieldBg => Palette.Current.MenuBg;
 
@@ -1145,16 +1145,16 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             var allowed = PressedRange(setting, EditedText(setting, fleet), i, handle) is not null;
             var action = $"settings:{key}:pair:{pair}";
             var label = RangeCaptions.Label(pair, form);
-            // A pair whose press is with the node reads as working, as the done mark does: off the Button blue that says it can be pressed,
-            // onto the menu ground in the dim ink (4.6:1; Dim on Button is only 3.3:1). A handle's pair keeps its Chosen mark and its Bright ink
+            // A pair whose press is with the node reads as working, as the done mark does: off the neutral grey that says it can be pressed,
+            // onto the menu ground in the dim ink (4.6:1; Dim on the neutral fill is only 3.3:1). A handle's pair keeps its Chosen mark and its Bright ink
             // (5.1:1; Body on Chosen is only 3.7:1), as a chosen working Pill does: it shows it is working by the missing hit alone.
             Layout.Node CellOf(bool working) => Layout.Builder.Text(label, 11f, end ? Bright : working ? Dim : allowed || inside ? Body : Faint, TextAlign.Center).Pad(2f, 4f).WStar().HFixed(ControlH)
-                .Bg(end ? Chosen : working || inside ? FieldBg : Button).WithTooltip(pair);
+                .Bg(end ? Chosen : working || inside ? FieldBg : Neutral).WithTooltip(pair);
             // A pair that can be pressed asks the node, so it goes through Presses (working at once, no second press while it is out);
             // one that cannot is a plain control label.
             var cell = allowed
                 ? Presses.Button(action, action,
-                    () => CellOf(false).BgHover(end ? Chosen : ButtonHover).Follows(new HitResult.ButtonHit(action), _ => PickPair(setting, at)),
+                    () => CellOf(false).BgHover(end ? Chosen : NeutralHover).Follows(new HitResult.ButtonHit(action), _ => PickPair(setting, at)),
                     _ => CellOf(true), doneMark: false)
                 : CellOf(false);
             cells.Add(cell);
@@ -1417,7 +1417,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         {
             rows.Add(Indented(Layout.Builder.Text(Elide(repo.Name), 12f, repo.Name == pick ? Bright : Body))
                 .WithTooltip(repo.Path)
-                .BgHover(ButtonHover)
+                .BgHover(NeutralHover)
                 .Follows(new HitResult.ButtonHit($"settings:{key}:pick:{repo.Name}"), _ => Pick(key, repo.Name)));
         }
         if (fits.Length == 0)
@@ -1428,7 +1428,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         {
             rows.Add(Indented(Layout.Builder.Text($"{fits.Length - OfferedRows} more: type in the field to narrow them", 11f, Dim)));
         }
-        return Layout.Builder.VStack([.. rows]).Bg(Button).WFixed(OfferedWidth).HAuto();
+        return Layout.Builder.VStack([.. rows]).Bg(Neutral).WFixed(OfferedWidth).HAuto();
     }
 
     // A menu row's text, set in from the row's edge.

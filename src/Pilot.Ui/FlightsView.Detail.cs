@@ -416,8 +416,7 @@ internal sealed partial class FlightsView<TSurface>
         var button = line.Stale is not null
             ? CardsView<TSurface>.Dead(action.Label).WithTooltip(StaleWhy(line))
             : CardWorking?.Invoke(card) is not null
-            ? Layout.Builder.Text("Starting…", 12f, Dim, TextAlign.Center, TextAlign.Center)
-                .Bg(P.Button).WithTooltip($"Asking the node to fix {line.Code}'s review findings").WFixed(104f).HStar()
+            ? CardsView<TSurface>.Dead("Starting…", $"Asking the node to fix {line.Code}'s review findings")
             : Layout.Builder.Button(action.Label, Layout.ButtonKind.Standard, () => answer(card, action.Choice), UiThemes.Current, hit: new HitResult.ButtonHit($"flight:{line.Code}:address-review")).WithTooltip(action.Tooltip);
         return Layout.Builder.HStack(button, Layout.Builder.Spacer().WStar()).RowH(32f);
     }
@@ -597,12 +596,7 @@ internal sealed partial class FlightsView<TSurface>
             return CardsView<TSurface>.Dead(text).WithTooltip(StaleWhy(line));
         }
         var color = earlier ? Dim : s.State == "waiting" ? Held : s.IsLive ? Flying : Dim;
-        return Layout.Builder.Text(text, 12f, color)
-            .Pad(10f, 4f)
-            .WAuto()
-            .Bg(Button)
-            .BgHover(ButtonHover)
-            .Follows(new HitResult.ButtonHit(hit), _ => open(row, line.Node));
+        return Layout.Builder.Button(text, Layout.ButtonKind.Standard, () => open(row, line.Node), UiThemes.Current, hit: new HitResult.ButtonHit(hit)).WAuto();
     }
 
     // The sessions of a leg (leg set) or of the flight (planner and reviewer), one line each, labelled with the role; the current one first, earlier ones dim.

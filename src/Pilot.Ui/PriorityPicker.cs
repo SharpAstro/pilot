@@ -24,11 +24,10 @@ internal static class PriorityPicker<TSurface>
         $"{prefix}:priority-{(level is { } l ? l.ToString().ToLowerInvariant() : "none")}:{key}";
 
     /// <summary>The picker's lit colours (the open pill and the current choice): one source for every page that draws it, and for the Ideas board's other lit pills.</summary>
-    internal static (RGBAColor32 Bg, RGBAColor32 Hover) Lit(Palette p) =>
-        ReferenceEquals(p, Palette.Night) ? (p.RowFocusBg, p.ButtonHover) : (p.PillLit, p.PillLitHover);
+    internal static (RGBAColor32 Bg, RGBAColor32 Hover) Lit(Palette p) => UiThemes.Lit(p);
 
     /// <summary>The picker's plain colours: the closed pill and the other choices.</summary>
-    internal static (RGBAColor32 Bg, RGBAColor32 Hover) Tint(Palette p) => (p.Button, p.ButtonHover);
+    internal static (RGBAColor32 Bg, RGBAColor32 Hover) Tint(Palette p) => UiThemes.Neutral(p);
 
     /// <summary>The closed pill's words.</summary>
     internal static string PillLabel(IssuePriority? current, bool open) =>

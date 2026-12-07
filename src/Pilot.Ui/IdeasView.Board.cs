@@ -211,7 +211,7 @@ internal sealed partial class IdeasView<TSurface>
         {
             parts.Add(Layout.Builder.VStack(
                     Layout.Builder.Spacer().HStar(),
-                    Layout.Builder.Progress(section.Progress, P.Button, Link).RowH(8f).WithTooltip($"{section.Closed} of {section.Open + section.Closed} closed"),
+                    Layout.Builder.Progress(section.Progress, UiThemes.Neutral(P).Bg, Link).RowH(8f).WithTooltip($"{section.Closed} of {section.Open + section.Closed} closed"),
                     Layout.Builder.Spacer().HStar())
                 .WFixed(110f).HFixed(HeadHeight));
         }

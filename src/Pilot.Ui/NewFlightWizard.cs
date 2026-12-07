@@ -41,8 +41,6 @@ internal sealed class NewFlightWizard
     private static RGBAColor32 RowHoverBg => Palette.Current.RowHoverBg;
     private static RGBAColor32 ChosenBg => Palette.Current.RowFocusBg;
     private static RGBAColor32 HighlightBg => Palette.Current.HighlightBg;
-    private static RGBAColor32 Button => Palette.Current.Action;
-    private static RGBAColor32 ButtonHover => Palette.Current.ActionHover;
     private static RGBAColor32 Go => Palette.Current.Go;
     private static RGBAColor32 GoHover => Palette.Current.GoHover;
 
@@ -415,7 +413,7 @@ internal sealed class NewFlightWizard
         Layout.Builder.VStack(
                 Layout.Builder.HStack(
                         Layout.Builder.Text(text, 18f, Bright).WStar(),
-                        Layout.Builder.Text("×", 18f, Body, TextAlign.Center).Pad(10f, 0f).WAuto().BgHover(ButtonHover)
+                        Layout.Builder.Text("×", 18f, Body, TextAlign.Center).Pad(10f, 0f).WAuto().BgHover(UiThemes.NeutralNow.Hover)
                             .Follows(new HitResult.ButtonHit("wizard:close"), _ => Close())
                             .WithTooltip("Close the wizard (Escape on the repos)"))
                     .RowH(28f),

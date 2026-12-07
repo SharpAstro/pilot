@@ -88,8 +88,9 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     private static RGBAColor32 Dim => Palette.Current.Dim;
     private static RGBAColor32 RowAltBg => Palette.Current.RowAltBg;
     private static RGBAColor32 RowHoverBg => Palette.Current.RowHoverBg;
-    private static RGBAColor32 Button => Palette.Current.Button;
-    private static RGBAColor32 ButtonHover => Palette.Current.ButtonHover;
+    // A neutral chip or tag ground and its hover (a label, a picker row): the page's own row tones, never a button fill; buttons are the library's.
+    private static RGBAColor32 Chipped => Palette.Current.RowHoverBg;
+    private static RGBAColor32 ChippedHover => Palette.Current.CardHover;
     private static RGBAColor32 Active => Palette.Current.RowFocusBg;
     private static RGBAColor32 Well => Palette.Current.Well;
 
@@ -1004,8 +1005,8 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         yield return Layout.Builder.Text($"v{version} of {Math.Max(total, version)} ▾", 12f, Bright, TextAlign.Center, TextAlign.Center)
             .Pad(10f, 0f)
             .WAuto()
-            .Bg(_versionsOpen ? Active : Button)
-            .BgHover(ButtonHover)
+            .Bg(_versionsOpen ? Active : Chipped)
+            .BgHover(ChippedHover)
             .WithTooltip("See earlier versions")
             .Follows(new HitResult.ButtonHit("designs:versions"), _ => ToggleVersions());
     }
@@ -1042,11 +1043,9 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         var key = IdeaStartKey(idea);
         var text = $"{idea.Id}  {idea.Title}";
         var button = StartPresses.Button(key, key,
-            () => Layout.Builder.Text(IdeaDesignMark<TSurface>.StartLabel, 12f, Bright, TextAlign.Center, TextAlign.Center).Pad(10f, 0f).WAuto().Bg(Button)
-                .BgHover(ButtonHover)
-                .WithTooltip($"Make a design from {idea.Qualified} on {StartNode}: its title and text with its pictures are the first brief")
-                .Follows(new HitResult.ButtonHit(key), _ => StartIdea(idea)),
-            _ => Layout.Builder.Text("Starting…", 12f, Dim, TextAlign.Center, TextAlign.Center).Pad(10f, 0f).WAuto().Bg(Button).WithTooltip($"Making the design of {idea.Qualified} on {StartNode}"));
+            () => Layout.Builder.Button(IdeaDesignMark<TSurface>.StartLabel, Layout.ButtonKind.Standard, () => StartIdea(idea), UiThemes.Current,
+                tooltip: $"Make a design from {idea.Qualified} on {StartNode}: its title and text with its pictures are the first brief", hit: new HitResult.ButtonHit(key)),
+            _ => CardsView<TSurface>.Dead("Starting…", $"Making the design of {idea.Qualified} on {StartNode}"));
         var row = Layout.Builder.HStack(
             WrappedProse.OneLine(text, 13f, Bright, vAlign: TextAlign.Center).WStar().HFixed(26f).Whole($"{idea.Qualified}  {idea.Title}"),
             button.WAuto().HFixed(26f)).WithGap(6f).Pad(4f, 0f).RowH(34f);
@@ -1063,14 +1062,11 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             Start();
             return Task.CompletedTask;
         };
-        Layout.Node Label(string text, RGBAColor32 color) => Layout.Builder.Text(text, 12f, color, TextAlign.Center, TextAlign.Center).Pad(10f, 0f).WAuto().Bg(Button);
         // Through the shared feedback of a node-bound button: Starting… dimmed with no hit while the node makes the design, so no second press is taken.
         var button = StartPresses.Button(StartKey, StartKey,
-            () => Label("Start a design", Bright)
-                .BgHover(ButtonHover)
-                .WithTooltip($"Make a design from the brief on {StartNode}; its designer session starts")
-                .Follows(new HitResult.ButtonHit(StartKey), _ => Start()),
-            _ => Label("Starting…", Dim).WithTooltip($"Making the design on {StartNode}"));
+            () => Layout.Builder.Button("Start a design", Layout.ButtonKind.Accent, () => Start(), UiThemes.Current,
+                tooltip: $"Make a design from the brief on {StartNode}; its designer session starts", hit: new HitResult.ButtonHit(StartKey)),
+            _ => CardsView<TSurface>.Dead("Starting…", $"Making the design on {StartNode}"));
         var caption = _startNote ?? $"Starts on {StartNode}";
         return Layout.Builder.VStack(
             Layout.Builder.HStack(Layout.Builder.TextInput(BriefInput, 12f, Palette.Input).WStar().RowH(26f), button.WAuto().HFixed(26f)).WithGap(6f).RowH(26f),
@@ -1274,8 +1270,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     }
 
     private static Layout.Node LinkButton(string text, string id, string tip, Action press) =>
-        Layout.Builder.Text(text, 12f, Bright, TextAlign.Center, TextAlign.Center).Pad(10f, 0f).WAuto().HFixed(26f).Bg(Button).BgHover(ButtonHover)
-            .WithTooltip(tip).Follows(new HitResult.ButtonHit(id), _ => press());
+        Layout.Builder.Button(text, Layout.ButtonKind.Standard, press, UiThemes.Current, tooltip: tip, hit: new HitResult.ButtonHit(id)).WAuto();
 
     /// <summary>Asked to link a design to an issue: the design's id and <c>&lt;repo&gt;#&lt;n&gt;</c>. The host sends <c>design-issue</c> and answers with <see cref="Typed"/>.</summary>
     public Action<string, string>? OnLinkIssue { get; set; }
@@ -1335,7 +1330,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     private Layout.Node CellNode(DesignPage page, int version, int index, DesignCell cell)
     {
         // The number, the tag, the captions and the Notes label are content the owner copies ("cell 2, published in v2"), so they select like the prose.
-        var number = Layout.Builder.Text((index + 1).ToString(CultureInfo.InvariantCulture), 12f, Dim, TextAlign.Center, TextAlign.Center).Selectable().WFixed(26f).HFixed(26f).Bg(Button);
+        var number = Layout.Builder.Text((index + 1).ToString(CultureInfo.InvariantCulture), 12f, Dim, TextAlign.Center, TextAlign.Center).Selectable().WFixed(26f).HFixed(26f).Bg(Chipped);
         // The heading takes its text's width (an ellipsis and the whole on hover where the row is narrower), then the tag follows it, then the filler takes the rest (PIL1191).
         var heading = (cell.Heading.Length <= 80
             ? Layout.Builder.Text(cell.Heading, 16f, Bright, TextAlign.Near, TextAlign.Center).Selectable().WAuto()
@@ -1468,10 +1463,10 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     // One button of a frame's toolbar: the same height and middle as the rest of the row, filled with the selection colour when it is the size chosen, with the accent when it is Point at this, on.
     private static Layout.Node ToolButton(string label, string tooltip, string action, Action click, bool chosen = false, bool pointing = false)
     {
-        var fill = pointing ? Palette.Current.RailAccent : chosen ? Palette.Current.SelectionBg : Button;
+        var fill = pointing ? Palette.Current.RailAccent : chosen ? Palette.Current.SelectionBg : Chipped;
         var text = pointing ? Ground : chosen ? Palette.Current.SelectionText : Bright;
         var node = Layout.Builder.Text(label, 12f, text, TextAlign.Center, TextAlign.Center).Pad(10f, 0f).WAuto().HFixed(ToolButtonH).Bg(fill);
-        return (pointing || chosen ? node : node.BgHover(ButtonHover))
+        return (pointing || chosen ? node : node.BgHover(ChippedHover))
             .WithTooltip(tooltip)
             .Follows(new HitResult.ButtonHit(action), _ => click());
     }
@@ -1606,8 +1601,8 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             yield return (comment is null
                     ? line.Pad(8f, 4f).RowH(26f)
                     : Layout.Builder.VStack(line, WrappedProse.OneLine(comment, 11f, Dim, selectable: false).RowH(16f).Whole(comment)).WithGap(0f).Pad(8f, 4f).RowH(40f))
-                .Bg(number == page.Version ? Active : Button)
-                .BgHover(ButtonHover)
+                .Bg(number == page.Version ? Active : Chipped)
+                .BgHover(ChippedHover)
                 .WithTooltip(version.At is { } made ? $"Play v{number} · {PageTime.Utc(made)}" : $"Play v{number}")
                 .Follows(new HitResult.ButtonHit($"designs:version:{number}"), _ => PickVersion(number));
         }

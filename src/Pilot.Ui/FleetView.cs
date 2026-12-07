@@ -560,8 +560,6 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     private static RGBAColor32 Away => Palette.Current.Away;
     private static RGBAColor32 Failed => Palette.Current.Failed;
     private static RGBAColor32 Ringing => Palette.Current.Held;
-    private static RGBAColor32 Button => Palette.Current.Button;
-    private static RGBAColor32 ButtonHover => Palette.Current.ButtonHover;
 
     private readonly ListScrollController _scroll = new() { Mode = ScrollBarMode.Interactive };
 

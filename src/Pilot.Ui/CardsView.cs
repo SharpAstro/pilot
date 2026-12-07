@@ -278,8 +278,6 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     private static RGBAColor32 ForYou => Palette.Current.Link;
     private static RGBAColor32 Link => Palette.Current.Link;
     private static RGBAColor32 CardHover => Palette.Current.CardHover;
-    private static RGBAColor32 Button => Palette.Current.Action;
-    private static RGBAColor32 ButtonHover => Palette.Current.ActionHover;
 
     private readonly ListScrollController _scroll = new() { Mode = ScrollBarMode.Interactive };
 
@@ -1766,7 +1764,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     internal static Layout.Node ChoicePill(string label, bool working, string? action, Action? onClick, (RGBAColor32 Bg, RGBAColor32 Hover)? tint, RGBAColor32 textColor,
         string? tooltip = null, Layout.DockSide? tipSide = null, bool wrap = false, RGBAColor32? bg = null)
     {
-        var fill = bg ?? tint?.Bg ?? Button;
+        var fill = bg ?? tint?.Bg ?? UiThemes.NeutralNow.Bg;
         Layout.Node pill;
         if (wrap && Wraps(label))
         {
@@ -1786,7 +1784,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         if (action is not null)
         {
-            pill = pill.BgHover(tint?.Hover ?? ButtonHover).Follows(new HitResult.ButtonHit(action), _ => onClick?.Invoke());
+            pill = pill.BgHover(tint?.Hover ?? UiThemes.NeutralNow.Hover).Follows(new HitResult.ButtonHit(action), _ => onClick?.Invoke());
         }
         return tooltip is null ? pill : tipSide is { } side ? pill.WithTooltip(tooltip, side) : pill.WithTooltip(tooltip);
     }

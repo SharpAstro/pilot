@@ -130,8 +130,6 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private static RGBAColor32 Ended => Palette.Current.Faint;
     private static RGBAColor32 Failed => Palette.Current.Failed;
     private static RGBAColor32 Low => Palette.Current.Low;
-    private static RGBAColor32 AnswerBg => Palette.Current.Action;
-    private static RGBAColor32 AnswerHoverBg => Palette.Current.ActionHover;
 
     // Model, Last response, Spend, Age, Spend/min and the archive button are the columns a narrow window drops, each as it can no longer
     // have its whole width (Optional), so the Session column keeps its SessionMin for the role and the name. The engine
@@ -987,8 +985,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     {
         var name = Layout.Builder.Text(line.ShownName, 12f, Dim);
         var answer = line.AnswerUrl is { } url && OnOpen is { } open
-            ? _links.OnLink(Layout.Builder.Text("Answer in the browser" + Followable.Away, 11f, Bright, TextAlign.Center).Pad(8f, 1f).WAuto().Bg(AnswerBg).BgHover(AnswerHoverBg)
-                .Follows(new HitResult.ButtonHit($"session:{line.Key}:answer"), _ => open(url)), url)
+            ? _links.OnLink(Layout.Builder.Button("Answer in the browser" + Followable.Away, Layout.ButtonKind.Standard, () => open(url), UiThemes.Current, hit: new HitResult.ButtonHit($"session:{line.Key}:answer")).WAuto(), url)
             : null;
         if (line.Row.Subagents is not { Length: > 0 } subagents)
         {

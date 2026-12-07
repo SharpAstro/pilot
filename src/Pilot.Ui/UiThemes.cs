@@ -18,6 +18,21 @@ internal static class UiThemes
     /// <summary>The theme for the palette the page being built paints with.</summary>
     public static UiTheme Current => For(Palette.Current);
 
+    /// <summary>
+    /// The fill of a control pilot still draws itself (a status pill, a picker row, a list header) when it is plain: the library's neutral control
+    /// fill and its hover, so a hand-drawn control and DIR.Lib's Standard button are one grey. Not a button fill: a button is Builder.Button.
+    /// </summary>
+    public static (RGBAColor32 Bg, RGBAColor32 Hover) Neutral(Palette p) => (For(p).Palette.ControlFill, For(p).Palette.ControlFillHover);
+
+    /// <summary>The fill of such a control while it is the chosen one: the palette's Chosen (the accent mixed into the ground; night's own red) and its hover.</summary>
+    public static (RGBAColor32 Bg, RGBAColor32 Hover) Lit(Palette p) => (p.Chosen, Contrast.Mix(p.Chosen, p.Bright, 0.12));
+
+    /// <summary>The neutral pair for the palette the page being built paints with.</summary>
+    public static (RGBAColor32 Bg, RGBAColor32 Hover) NeutralNow => Neutral(Palette.Current);
+
+    /// <summary>The lit pair for the palette the page being built paints with.</summary>
+    public static (RGBAColor32 Bg, RGBAColor32 Hover) LitNow => Lit(Palette.Current);
+
     /// <summary>Ink on an accent fill must read at this ratio (WCAG AA body text).</summary>
     public const double InkRatio = 4.5;
 

@@ -244,8 +244,6 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     private static RGBAColor32 Queued => Palette.Current.Held;
     private static RGBAColor32 Succeeded => Palette.Current.Landed;
     private static RGBAColor32 Failed => Palette.Current.Failed;
-    private static RGBAColor32 Button => Palette.Current.Button;
-    private static RGBAColor32 ButtonHover => Palette.Current.ButtonHover;
 
     /// <summary>
     /// A button that ends something. Its label is Bright: 5.3:1 on it and 4.8:1 on its hover, both AA (4.5:1) for 12 px text.

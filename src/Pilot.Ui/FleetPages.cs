@@ -32,7 +32,7 @@ internal sealed record NodeMark(string Key, string Where, string Name, bool Here
 /// </summary>
 internal sealed class NodeFilter
 {
-    internal static (RGBAColor32 Bg, RGBAColor32 Hover) Lit => (Palette.Current.PillLit, Palette.Current.PillLitHover);
+    internal static (RGBAColor32 Bg, RGBAColor32 Hover) Lit => UiThemes.LitNow;
 
     // Swapped whole, never changed in place: the render thread picks, and the pages are merged off it (pilot-gui builds
     // them on a background task), so a reader always sees one whole set.
