@@ -106,13 +106,13 @@ public sealed class SettingsPageTests
         buttons.ShouldContain(@"settings:repo-roots:remove:C:\src\my org");
 
         Click(regions, "settings:fix:firewall");
-        Click(regions, "settings:update-channel:stable");
+        Click(regions, "settings:update-channel:beta");
         Click(regions, @"settings:repo-roots:remove:C:\src\my org");
         await WaitAsync(() => { lock (sent) { return sent.Count == 3; } });
         lock (sent)
         {
             sent.ShouldContain(s => s.Verb == Verbs.Setup && s.Args.SequenceEqual(new[] { "firewall" }));
-            sent.ShouldContain(s => s.Verb == Verbs.Set && s.Args.SequenceEqual(new[] { "update-channel", "stable" }));
+            sent.ShouldContain(s => s.Verb == Verbs.Set && s.Args.SequenceEqual(new[] { "update-channel", "beta" }));
             sent.ShouldContain(s => s.Verb == Verbs.Set && s.Args.SequenceEqual(new[] { "repo-roots", @"C:\src\sharpastro" }));
         }
     }
@@ -276,10 +276,9 @@ public sealed class SettingsPageTests
         chrome.Settings.CollectPaintedRegions(regions);
         var buttons = regions.Select(r => r.Result).OfType<HitResult.ButtonHit>().Select(b => b.Action).ToList();
 
+        // An on | off row is one switch whose track is the hit of the turn the press makes (both rows are off here).
         buttons.ShouldContain("settings:maintenance:on");
-        buttons.ShouldContain("settings:maintenance:off");
         buttons.ShouldContain("settings:accept-fleet-flights:on");
-        buttons.ShouldContain("settings:accept-fleet-flights:off");
         Click(regions, "settings:maintenance:on");
         Click(regions, "settings:accept-fleet-flights:on");
         await WaitAsync(() => { lock (sent) { return sent.Count == 2; } });
@@ -669,8 +668,9 @@ public sealed class SettingsPageTests
         Click(regions, "settings:lan:off");
         (texts, buttons) = Look(chrome, renderer, now);
         texts.ShouldContain("setting…");
+        // The switch parks its knob and takes no press while the node has it.
         buttons.ShouldNotContain("settings:lan:off");
-        buttons.ShouldContain("settings:lan:on");
+        buttons.ShouldNotContain("settings:lan:on");
         chrome.Settings.Page!.Settings.Single(s => s.Key == "lan").Value.ShouldBe("on");
         // The send runs on the thread pool, so it is waited for; the second press was refused at once, before it.
         await WaitAsync(() => Volatile.Read(ref sends) > 0);
@@ -679,7 +679,7 @@ public sealed class SettingsPageTests
         await WaitAsync(() => chrome.Settings.Said!.StartsWith("refused", StringComparison.Ordinal));
         (texts, buttons) = Look(chrome, renderer, now);
         texts.ShouldNotContain("setting…");
-        texts.ShouldContain("off");
+        texts.ShouldContain("On");
         buttons.ShouldContain("settings:lan:off");
         chrome.Settings.Page.Settings.Single(s => s.Key == "lan").Value.ShouldBe("on");
         chrome.Settings.Said.ShouldBe("refused: the node's command line gives lan, and wins");
@@ -835,7 +835,7 @@ public sealed class SettingsPageTests
         chrome.Show(PilotPage.Settings);
         Draw(chrome);
         await WaitAsync(() => chrome.Settings.Page is not null);
-        await WaitAsync(() => Look(chrome, renderer, DateTimeOffset.UtcNow).Texts.Contains("Choose a repo ▾"));
+        await WaitAsync(() => Look(chrome, renderer, DateTimeOffset.UtcNow).Texts.Contains("Choose a repo"));
         return (chrome, renderer, sent);
     }
 
@@ -863,7 +863,7 @@ public sealed class SettingsPageTests
 
         Click(Regions(chrome), "settings:no-auto-merge-repos:pick:pilot");
         (texts, buttons) = Look(chrome, renderer, now);
-        texts.ShouldContain("pilot ▾");
+        texts.ShouldContain("pilot");
         buttons.ShouldNotContain("settings:no-auto-merge-repos:pick:pilot");
         Click(Regions(chrome), "settings:no-auto-merge-repos:add");
         await WaitAsync(() => { lock (sent) { return sent.Count == 1; } });
@@ -873,7 +873,7 @@ public sealed class SettingsPageTests
             sent.Single().Args.ShouldBe(["no-auto-merge-repos", "tianwen", "widget", "pilot"]);
         }
         // The node took it: the choice is spent.
-        await WaitAsync(() => Look(chrome, renderer, now).Texts.Count(t => t == "Choose a repo ▾") == 2);
+        await WaitAsync(() => Look(chrome, renderer, now).Texts.Count(t => t == "Choose a repo") == 2);
     }
 
     /// <summary>Each entry is a chip whose × sends the list without it; the last one's × takes the setting out.</summary>
@@ -950,7 +950,7 @@ public sealed class SettingsPageTests
             Settings =
             [
                 new SettingRow { Key = "worker-model", Label = "Worker model", Detail = "A leg's worker; default leaves the choice to Claude Code", Value = "none", Saved = "none", Source = SettingSources.File, Choices = ["sonnet", "opus", "haiku", "none"] },
-                new SettingRow { Key = "worker-effort", Label = "Worker effort", Detail = "The effort each worker starts at; default leaves the choice to Claude Code", Value = "none", Source = SettingSources.Default, Choices = ["low", "medium", "high", "none"] },
+                new SettingRow { Key = "worker-effort", Label = "Worker effort", Detail = "The effort each worker starts at; default leaves the choice to Claude Code", Value = "low", Source = SettingSources.Default, Choices = ["low", "medium", "high", "none"] },
             ],
         };
         using var renderer = new RgbaImageRenderer(1280, 2000);
@@ -997,8 +997,8 @@ public sealed class SettingsPageTests
         Look(chrome, renderer, now);
         Click(Regions(chrome), $"settings:no-auto-merge-repos:pick:{longName}");
         var (texts, _) = Look(chrome, renderer, now);
-        texts.ShouldNotContain($"{longName} ▾");
-        texts.ShouldContain(t => t.EndsWith(" ▾", StringComparison.Ordinal) && t.Contains('…'));
+        texts.ShouldNotContain(longName);
+        texts.ShouldContain(t => t.Contains('…') && longName.StartsWith(t.Split('…')[0], StringComparison.Ordinal) && t.Length > 8);
         Hovers(chrome, renderer, now).Tooltips.ShouldContain(longName);
     }
 
@@ -1079,7 +1079,7 @@ public sealed class SettingsPageTests
     }
 
     private static void Click(List<ClickableRegion> regions, string action) =>
-        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+        regions.Where(r => r.Result is HitResult.ButtonHit b && b.Action == action).Select(r => r.OnClick).First(c => c is not null)!.Invoke(InputModifier.None);
 
     private static async Task WaitAsync(Func<bool> done)
     {

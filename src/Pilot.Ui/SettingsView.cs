@@ -1271,7 +1271,8 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         }
         else if (setting.Choices.Length > 0)
         {
-            var current = setting.Saved ?? setting.Value;
+            // A saved value the node does not run yet (Pending) is said by the line under the row; the lit segment is what runs now, so the saved one can be pressed again.
+            var current = setting.Pending ? setting.Value : setting.Saved ?? setting.Value;
             // The wire value for "leave it to Claude Code" is none; the button says default, as the help line does.
             string LabelOf(string choice) => choice == "none" ? "default" : choice;
             parts.Add(Bar($"settings:{setting.Key}", [.. setting.Choices.Select(c => (LabelOf(c), $"settings:{setting.Key}:{c}"))],
@@ -1349,7 +1350,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             }
             var add = $"settings:{key}:add";
             controls.Add(pick is null
-                ? Dead("Add", "choose a repo to add")
+                ? Dead("Add", "choose a repo to add", add)
                 : NodePill("Add", add, () => Act(Verbs.Set, [key, .. entries, Entry(pick)], $"{setting.Label}: adding {pick}…", add, () => ClearPick(key))));
         }
         var field = Field(setting, offering ? "or a folder's path, then Enter" : "add a folder, then Enter", text => [key, .. entries, trackers && !HasTracker(text) ? $"{text}={tracker}" : text]);
@@ -1535,8 +1536,14 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private static Layout.Node Pill(string label, string action, Action onClick, bool opens = false) =>
         Layout.Builder.Button(label, Layout.ButtonKind.Standard, onClick, UiThemes.Current, opens: opens, hit: new HitResult.ButtonHit(action));
 
-    private static Layout.Node Dead(string label, string reason) =>
-        Layout.Builder.Button(label, Layout.ButtonKind.Standard, static () => { }, UiThemes.Current, disabledReason: reason);
+    private static Layout.Node Dead(string label, string reason, string? action = null)
+    {
+        if (action is not null)
+        {
+            Presses.MarkMade(action);
+        }
+        return Layout.Builder.Button(label, Layout.ButtonKind.Standard, static () => { }, UiThemes.Current, disabledReason: reason, hit: action is null ? null : new HitResult.ButtonHit(action));
+    }
 
     // The library's switch on a row, its track the hit action: On/Off beside it, so the state is never the colour alone.
     private static Layout.Node SwitchOf(bool on, Action<bool>? toggle, string action, string? refused = null) =>
@@ -1546,7 +1553,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private Layout.Node NodeSwitch(bool on, string action, Action onToggle) =>
         Presses.Button(action, action,
             () => SwitchOf(on, _ => onToggle(), action, Presses.RefusedOf(action)),
-            _ => Layout.Builder.Switch(on, null, UiThemes.Current, Layout.SwitchSize.Regular, stateLabel: $"{(on ? "On" : "Off")}…", changing: true),
+            _ => Layout.Builder.Switch(on, null, UiThemes.Current, Layout.SwitchSize.Regular, stateLabel: $"{SettingWord}…", changing: true),
             doneMark: false);
 
     private readonly ListCursor _bars = new();
@@ -1562,6 +1569,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         var options = new Layout.ButtonGroupOption<int>[items.Count];
         for (var i = 0; i < items.Count; i++)
         {
+            Presses.MarkMade(items[i].Action);
             options[i] = new Layout.ButtonGroupOption<int>(i, items[i].Label) { Hit = new HitResult.ButtonHit(items[i].Action), DisabledReason = pending >= 0 ? "Waiting for the node" : null };
         }
         return Layout.Builder.Segmented<int>(options, pending >= 0 ? pending : chosen, pick, UiThemes.Current, _bars, listId, SegmentedLook.Accent, wrap: true, fontSize: 12f);
