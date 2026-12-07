@@ -25,7 +25,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     public GhBudget GhBudget { get; set; } = NodeTraffic.Shared.GhBudget;
 
     /// <summary>The kinds of card the watch raises, all about a leg; the watch closes them when its worker works again.</summary>
-    public static readonly string[] Kinds = [Stopped, Idle, Waiting, Failed, Missing, NeverTurned];
+    public static readonly string[] Kinds = [Stopped, Idle, Waiting, Failed, Missing, NeverTurned, WorkerEnded];
 
     /// <summary>The models the redo choice names for its next worker (the worker ladder, PIL402); the node sets it.</summary>
     public RoleModels Models { get; set; } = RoleModels.Unset;
@@ -813,6 +813,16 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         var job = leg.WorkerJob!;
         var subject = Subject(leg);
         var reason = entry.EndReason ?? "no reason recorded";
+        // A reboot made ready ended it so the leg can resume after done: the old path owns it, nothing rings.
+        if (reason.Contains(SessionEndReasons.RebootPrep, StringComparison.Ordinal))
+        {
+            return false;
+        }
+        // A go-around stops the old worker itself and records the new one a moment later: the leg still names the old row meanwhile.
+        if (LegsStarting(leg.Flight))
+        {
+            return true;
+        }
         var mistake = reason.Contains(SessionEndReasons.LegDone, StringComparison.Ordinal) || reason.Contains(SessionEndReasons.DuplicateWorker, StringComparison.Ordinal);
         if (!_endedHandled.Add(job))
         {
@@ -833,7 +843,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                     summary: $"The node ended the worker of {Name(leg)} by mistake and started a fresh one. Nothing to do.");
                 return true;
             }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 failed = ex.Message;
             }
@@ -2115,7 +2125,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             // #1724, #1737: a leg's brand-new worker is not "redone and has another worker", nor the worker of a done leg: a findings
             // go-around on a done leg starts its worker before the record runs, so the leg still says Done with the old WorkerJob. While a
             // legs start is out that holds whatever the leg's state; record() puts WorkerJob before the start's reservation ends, so the leg is
-            // re-read after LegsStarting. The old worker is spared for the same looks (the go-around stops it itself) and is judged as before once it ends.
+            // re-read after LegsStarting. The old worker is judged as before.
             if (why is null && row is { Role: SessionRole.Worker, Flight: { } startingFlight, Leg: { } startingLeg }
                 && state.Legs(startingFlight).FirstOrDefault(l => l.Name == startingLeg) is { WorkerJob: { } named } && named != row.Id
                 && IsNewWorker(startingFlight, startingLeg, row.Id))

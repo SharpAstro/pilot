@@ -198,7 +198,7 @@ public sealed class RebootPrep(NodeState state, TimeProvider time, string folder
             {
                 if (End is not null)
                 {
-                    await End(expected.SessionId, $"the machine is being made ready to reboot; its state is in {expected.File}", cancellationToken);
+                    await End(expected.SessionId, $"{SessionEndReasons.RebootPrep}; its state is in {expected.File}", cancellationToken);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

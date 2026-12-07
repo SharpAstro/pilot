@@ -150,6 +150,49 @@ public sealed class LegWatchTests
     }
 
     [Fact]
+    public async Task ARefusedRestartRingsOnceNamingTheFailureAndTheOtherLegsAreStillLooked()
+    {
+        HookWorkers();
+        _watch.RestartWorker = (_, _, _) => throw new FlightException("a legs start is already out for TIA1");
+        Worker(SessionState.Ended);
+        EndedLedger($"{SessionEndReasons.Watchtower}: {SessionEndReasons.LegDone}: its leg is done", "node");
+
+        await LookPastTheGraceAndTheNudgesAsync();
+
+        _said.Where(c => c.Verb == Verbs.Say).ShouldBeEmpty();
+        var ring = Open().Where(c => c.Bin == CardBin.Ring).ShouldHaveSingleItem();
+        ring.Kind.ShouldBe(LegWatch.WorkerEnded);
+        ring.Detail.ShouldNotBeNull().ShouldContain("a legs start is already out");
+    }
+
+    [Fact]
+    public async Task AWorkerARebootPrepEndedRingsNoWorkerEndedCard()
+    {
+        HookWorkers();
+        Worker(SessionState.Ended);
+        EndedLedger($"{SessionEndReasons.Watchtower}: {SessionEndReasons.RebootPrep}; its state is in x.md", "node");
+
+        await LookPastTheGraceAndTheNudgesAsync();
+
+        _state.Cards().Where(c => c.Kind is LegWatch.WorkerEnded or LegWatch.WorkerEndedRestarted).ShouldBeEmpty();
+        _restartedWorkers.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ANodeEndedWorkerRingsNothingWhileALegsStartIsOut()
+    {
+        HookWorkers();
+        _watch.LegsStarting = _ => true;
+        Worker(SessionState.Ended);
+        EndedLedger(SessionEndReasons.Finished, "node");
+
+        await LookPastTheGraceAndTheNudgesAsync();
+
+        _said.Where(c => c.Verb == Verbs.Say).ShouldBeEmpty();
+        _state.Cards().Where(c => c.Kind is LegWatch.WorkerEnded or LegWatch.WorkerEndedRestarted).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task AWorkerClaudeFinishedIsStillNudgedAsBefore()
     {
         HookWorkers();
