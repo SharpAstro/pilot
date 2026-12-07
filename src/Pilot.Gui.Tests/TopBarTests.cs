@@ -58,9 +58,25 @@ public sealed class TopBarTests
 
     private static Rect<float> Button(ImmutableArray<Layout.ArrangedNode<float>> arranged, string action)
     {
+        // A library Switch with a label carries its hit on its track and on its label: the control is both together.
         var found = arranged.Where(a => HeaderBar.Is(a.Node, action)).ToList();
-        found.Count.ShouldBe(1, action);
-        return found[0].Bounds;
+        found.Count.ShouldBeInRange(1, 2, action);
+        return Union(found.Select(a => a.Bounds));
+    }
+
+    private static Rect<float> Union(IEnumerable<Rect<float>> bounds)
+    {
+        var all = bounds.ToList();
+        var x = all.Min(b => b.X);
+        var y = all.Min(b => b.Y);
+        return new Rect<float>(x, y, all.Max(b => b.X + b.Width) - x, all.Max(b => b.Y + b.Height) - y);
+    }
+
+    /// <summary>A library switch is a track shorter than a button: inside the ?'s height, on its middle (within a unit).</summary>
+    private static void SitsOnTheMiddleOf(Rect<float> sw, Rect<float> question, string because)
+    {
+        sw.Height.ShouldBeLessThanOrEqualTo(question.Height, because);
+        (sw.Y + sw.Height / 2).ShouldBe(question.Y + question.Height / 2, 2f, because);
     }
 
     private static Rect<float> Text(ImmutableArray<Layout.ArrangedNode<float>> arranged, string value)
@@ -107,6 +123,11 @@ public sealed class TopBarTests
             {
                 var bounds = arranged.Where(a => HeaderBar.Is(a.Node, action)).Select(a => a.Bounds).ToList();
                 bounds.Count.ShouldBe(1, $"{page}: {action}");
+                if (action == AutopilotSwitch.Action)
+                {
+                    SitsOnTheMiddleOf(bounds[0], question, $"{page}: {action}");
+                    continue;
+                }
                 // A node segment fills its accent bar inside the bar's 1-unit ring, so the bar (not the segment) is the ?'s height.
                 var ring = action.StartsWith("nodes:", StringComparison.Ordinal) || action.StartsWith("chat:node:", StringComparison.Ordinal) ? 1f : 0f;
                 (bounds[0].Y, bounds[0].Height).ShouldBe((question.Y + ring, question.Height - 2 * ring), $"{page}: {action}");
@@ -233,9 +254,10 @@ public sealed class TopBarTests
         var all = Button(arranged, "repos:all");
         var autopilot = Button(arranged, AutopilotSwitch.Action);
 
+        (sync.Y, sync.Height).ShouldBe((question.Y, question.Height));
+        SitsOnTheMiddleOf(all, question, "repos:all is a library switch");
         foreach (var button in new[] { sync, all })
         {
-            (button.Y, button.Height).ShouldBe((question.Y, question.Height));
             button.X.ShouldBeGreaterThan(Button(arranged, "nodes:b").X);
             (button.X + button.Width).ShouldBeLessThan(autopilot.X);
         }

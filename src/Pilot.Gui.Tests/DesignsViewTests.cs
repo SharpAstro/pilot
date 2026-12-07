@@ -756,9 +756,10 @@ public sealed class DesignsViewTests
         var code = all.Single(a => a.Node.Hit is HitResult.ButtonHit { Action: "designs:flight:PIL1153" }).Bounds;
         var pr = all.Single(a => a.Node.Hit is HitResult.ButtonHit { Action: "designs:pr:PIL1153" }).Bounds;
         var build = all.Single(a => a.Node.Hit is HitResult.ButtonHit { Action: "designs:build" }).Bounds;
-        code.Height.ShouldBe(26f, "one height");
-        pr.Height.ShouldBe(26f, "one height");
-        build.Height.ShouldBe(26f, "one height");
+        // The library's button is 28 high (AboutCard.HeaderButton), the one height of every button.
+        code.Height.ShouldBe(28f, "one height");
+        pr.Height.ShouldBe(28f, "one height");
+        build.Height.ShouldBe(28f, "one height");
         (code.Y + code.Height / 2f).ShouldBe(pr.Y + pr.Height / 2f, 0.5f, "one middle on the built line");
     }
 

@@ -77,7 +77,10 @@ public sealed class TerminalHeaderTests
                     continue;
                 }
                 buttons++;
-                if (button.Bounds.Height != 1 || button.Bounds.Y != 1)
+                // The chat header's node pills wrap to the bar's second line at 160 columns (see EveryHeaderIsOneRowALineWithNoEmptyRow): still one row high.
+                // The Repos header's All repos switch (a track and its label) wraps the same way at 160 columns.
+                var wrappedLine = columns < 250 && ((name == "chat" && hit.Action.StartsWith("chat:node:", StringComparison.Ordinal)) || (name == "repos" && hit.Action == "repos:all"));
+                if (button.Bounds.Height != 1 || (button.Bounds.Y != 1 && !(wrappedLine && button.Bounds.Y == 2)))
                 {
                     bad.Add($"{name} {columns}x{rows}: {hit.Action} is rows {button.Bounds.Y}..{button.Bounds.Y + button.Bounds.Height - 1} ({button.Bounds.Height} high)");
                     continue;
@@ -116,12 +119,13 @@ public sealed class TerminalHeaderTests
     /// The header is its lines and no more, one row each: the bar's line and the source line under it, so two rows on every page at
     /// 250 columns and at 160. Flights at 160 has a second line of the bar: with four nodes, its node pills, the In play pills, its
     /// counts and the view switch at their window widths (the brand, 12 unit gaps, 60 unit segments) do not fit beside the shared
-    /// corner. A 32 unit row that rounds to two rows (a Min clamp) makes every header a row taller, the empty row under each line.
+    /// corner. Chat at 160 has the same second line, for its four node pills: the corner's Night and Autopilot are DIR.Lib switches
+    /// now (a track and its state word, wider than the old pills), so the pills no longer fit beside it. A 32 unit row that rounds to two rows (a Min clamp) makes every header a row taller, the empty row under each line.
     /// </summary>
     [Theory]
-    [InlineData(160, 44, 3)]
-    [InlineData(250, 50, 2)]
-    public void EveryHeaderIsOneRowALineWithNoEmptyRow(int columns, int rows, int flightsRows)
+    [InlineData(160, 44, 3, 3)]
+    [InlineData(250, 50, 2, 2)]
+    public void EveryHeaderIsOneRowALineWithNoEmptyRow(int columns, int rows, int flightsRows, int chatRows)
     {
         using var renderer = new RgbaImageRenderer(1, 1);
         var chrome = NewChrome(renderer);
@@ -133,7 +137,8 @@ public sealed class TerminalHeaderTests
             var rail = TerminalRail.Tree(id, GlyphMode.Emoji, null, null, Live.At, _ => { }, null, columns);
             var arranged = Layout.Engine.Arrange(TerminalFrame.Tree(rail, page, null), new Rect<int>(0, 0, columns, rows), CellMeasureContext.PixelAuthored);
             var header = arranged.First(a => a.Bounds.Y == 1 && a.Node.Background == Palette.Standard.HeaderBg && a.Bounds.Width > columns / 2);
-            var expected = name == "flights" ? flightsRows : 2;
+            // Repos at 160: the All repos switch, a track and its label, no longer fits beside the sync button and the corner, so it takes a second line of the bar.
+            var expected = name == "flights" ? flightsRows : name == "chat" ? chatRows : name == "repos" && columns < 250 ? 3 : 2;
             if (header.Bounds.Height != expected)
             {
                 bad.Add($"{name} {columns}x{rows}: the header is {header.Bounds.Height} rows, not {expected}");

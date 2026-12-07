@@ -187,8 +187,7 @@ internal sealed partial class DesignsView<TSurface>
         Layout.Node Link(string label, string hit, string tip, Action? go) =>
             go is null
                 ? Layout.Builder.Text(label, 12f, Bright, TextAlign.Center, TextAlign.Center).Pad(8f, 0f).WAuto().HFixed(26f)
-                : Layout.Builder.Text(label, 12f, Bright, TextAlign.Center, TextAlign.Center).Pad(8f, 0f).WAuto().HFixed(26f).Bg(Button).BgHover(ButtonHover)
-                    .WithTooltip(tip).Follows(new HitResult.ButtonHit(hit), _ => go());
+                : Layout.Builder.Button(label, Layout.ButtonKind.Standard, go, UiThemes.Current, tooltip: tip, hit: new HitResult.ButtonHit(hit)).WAuto();
         List<Layout.Node> parts =
         [
             Link(code, $"designs:flight:{code}", $"Open the flight {code}", OnFlight is null ? null : () => OnFlight(code)),
@@ -212,14 +211,11 @@ internal sealed partial class DesignsView<TSurface>
             return null;
         }
         var row = page.Detail.Row;
-        Layout.Node Label(string text, RGBAColor32 color) => Layout.Builder.Text(text, 12f, color, TextAlign.Center, TextAlign.Center).Pad(10f, 0f).WAuto().Bg(Button);
         var target = NeedsRepo(row) ? "in the repo you pick" : NeedsMilestone(row) ? $"its idea {row.Ideas()[0]}, in the milestone you pick" : $"in {row.Repo}";
         return StartPresses.Button(BuildKey, BuildKey,
-            () => Label(BuildLabel, Bright)
-                .BgHover(ButtonHover)
-                .WithTooltip($"Files an issue with v{version} of {row.Id} and flies it {target}; the review holds the build to this version")
-                .Follows(new HitResult.ButtonHit(BuildKey), _ => Build()),
-            _ => Label("Building…", Dim).WithTooltip($"Building v{version} of {row.Id}")).WAuto().HFixed(BackRowH);
+            () => Layout.Builder.Button(BuildLabel, Layout.ButtonKind.Standard, () => Build(), UiThemes.Current,
+                tooltip: $"Files an issue with v{version} of {row.Id} and flies it {target}; the review holds the build to this version", hit: new HitResult.ButtonHit(BuildKey)),
+            _ => CardsView<TSurface>.Dead("Building…", $"Building v{version} of {row.Id}")).WAuto().HFixed(BackRowH);
     }
 
     /// <summary>The line under the repo question for a repo the node does not list: the command that builds into any repo.</summary>
@@ -270,6 +266,8 @@ internal sealed partial class DesignsView<TSurface>
 
     // One full-width row of the column's one row height, like a version's: a long name ends in an ellipsis and the tooltip says it whole, never a chip wider than its column.
     private static Layout.Node Chip(string label, string hit, string tip, Action press) =>
-        WrappedProse.OneLine(label, 12f, Bright, selectable: false, vAlign: TextAlign.Center).Pad(10f, 4f).Bg(Button).BgHover(ButtonHover)
-            .WithTooltip(tip).Follows(new HitResult.ButtonHit(hit), _ => press()).RowH(26f);
+        Layout.Builder.Button(CardsView<TSurface>.Ellipsize(label, ChipFits), Layout.ButtonKind.Standard, press, UiThemes.Current, tooltip: tip, hit: new HitResult.ButtonHit(hit)).RowH(26f);
+
+    // The characters of a repo or milestone name a chip shows before its ellipsis: the library's button does not cut its label, so the name is cut to what the narrowest column holds.
+    private const int ChipFits = 30;
 }

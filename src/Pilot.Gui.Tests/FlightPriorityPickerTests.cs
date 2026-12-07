@@ -160,8 +160,9 @@ public sealed class FlightPriorityPickerTests
         var why = FlightsView<RgbaImage>.StaleWhy(line);
         why.ShouldContain("DE1");
         // The pill's own node, not any dead button of the page (Hold and Plan it carry the same reason): it reads the level, has no hit and says why.
-        var pill = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: "Priority: High ▾" } });
-        pill.Node.Hit.ShouldBeNull();
+        // The pill is the library's disabled button: a row holding the word, its reason the tooltip.
+        var pill = arranged.Single(a => a.Node is Layout.Node.Stack st && st.Children.Any(c => c is Layout.Node.Leaf { Content: Layout.Content.Text { Value: "Priority: High ▾" } }));
+        pill.Node.IsDisabled.ShouldBeTrue();
         pill.Node.Tooltip.ShouldBe(why);
     }
 

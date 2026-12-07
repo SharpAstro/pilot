@@ -244,8 +244,7 @@ internal sealed partial class DesignsView<TSurface>
             yield return WrappedProse.Of(DesignLockText.Waiting(edit.Where), 12f, Bright);
             yield return WrappedProse.Of(edit.Text.Length == 0 ? "(empty)" : edit.Text, 12f, Body);
             Layout.Node Label(string text, string id, string tip, string action) =>
-                Layout.Builder.Text(text, 12f, Bright, TextAlign.Center, TextAlign.Center).Pad(10f, 0f).WAuto().HFixed(26f).Bg(Button).BgHover(ButtonHover)
-                    .WithTooltip(tip).Follows(new HitResult.ButtonHit(id), _ => { OnGitHub?.Invoke(row.Id, action, key); });
+                Layout.Builder.Button(text, Layout.ButtonKind.Standard, () => OnGitHub?.Invoke(row.Id, action, key), UiThemes.Current, tooltip: tip, hit: new HitResult.ButtonHit(id)).WAuto();
             if (OnGitHub is not null)
             {
                 yield return Layout.Builder.HStack(
@@ -258,7 +257,7 @@ internal sealed partial class DesignsView<TSurface>
     // The state tag of a cell: published in the version on show, or the filled accent 'draft' while its prose differs from that version's. It is a label, not a button, so it selects as content.
     private static Layout.Node StateTag(string text, bool draft) => draft
         ? Layout.Builder.Text(text, 11f, Ground, TextAlign.Center, TextAlign.Center).Selectable().Pad(6f, 0f).WAuto().HFixed(26f).Bg(Palette.Current.RailAccent)
-        : Layout.Builder.Text(text, 11f, Body, TextAlign.Center, TextAlign.Center).Selectable().Pad(6f, 0f).WAuto().HFixed(26f).Bg(Button);
+        : Layout.Builder.Text(text, 11f, Body, TextAlign.Center, TextAlign.Center).Selectable().Pad(6f, 0f).WAuto().HFixed(26f).Bg(Chipped);
 
     // What a dimmed Publish waits for (#1183): the draft that changes nothing, a why not typed yet, or the why's own problem.
     private string WaitsFor(DesignPage page) =>
@@ -275,15 +274,14 @@ internal sealed partial class DesignsView<TSurface>
             Layout.Builder.Text("Why (required)", 12f, Dim, TextAlign.Near, TextAlign.Center).Selectable().WAuto().HFixed(26f),
             Layout.Builder.TextInput(WhyInput, 12f, Palette.Input).WStar().RowH(26f)).WithGap(8f).RowH(26f);
         var usable = WhyUsable && OnPublishTyped is not null && (page.HasDraftChange || EditUnsaved);
-        Layout.Node Label(string text, RGBAColor32 color) => Layout.Builder.Text(text, 12f, color, TextAlign.Center, TextAlign.Center).Pad(10f, 0f).WAuto().HFixed(26f).Bg(Button);
         var publish = StartPresses.Button(PublishKey, PublishKey,
             () => usable
-                ? Label(PublishLabel(version), Bright).BgHover(ButtonHover).WithTooltip($"Make v{version + 1} of {page.Detail.Row.Id} from the draft, with the why 'owner: …'").Follows(new HitResult.ButtonHit(PublishKey), _ => PublishTyped())
-                : Label(PublishLabel(version), Dim).WithTooltip(WaitsFor(page)),
-            _ => Label("Publishing…", Dim).WithTooltip($"Making v{version + 1}"));
+                ? Layout.Builder.Button(PublishLabel(version), Layout.ButtonKind.Accent, () => PublishTyped(), UiThemes.Current, tooltip: $"Make v{version + 1} of {page.Detail.Row.Id} from the draft, with the why 'owner: …'", hit: new HitResult.ButtonHit(PublishKey))
+                : CardsView<TSurface>.Dead(PublishLabel(version), WaitsFor(page)),
+            _ => CardsView<TSurface>.Dead("Publishing…", $"Making v{version + 1}"));
         var discard = StartPresses.Button(DiscardKey, DiscardKey,
-            () => Label(DiscardLabel, Bright).BgHover(ButtonHover).WithTooltip("Remove the draft: what was typed and not published is gone").Follows(new HitResult.ButtonHit(DiscardKey), _ => DiscardTyped()),
-            _ => Label("Discarding…", Dim).WithTooltip("Removing the draft"));
+            () => Layout.Builder.Button(DiscardLabel, Layout.ButtonKind.Standard, () => DiscardTyped(), UiThemes.Current, tooltip: "Remove the draft: what was typed and not published is gone", hit: new HitResult.ButtonHit(DiscardKey)),
+            _ => CardsView<TSurface>.Dead("Discarding…", "Removing the draft"));
         yield return Layout.Builder.HStack(publish.WAuto().HFixed(26f), discard.WAuto().HFixed(26f)).WithGap(6f).RowH(26f);
         if (_typedNote is { Length: > 0 } note)
         {

@@ -18,6 +18,21 @@ internal static class UiThemes
     /// <summary>The theme for the palette the page being built paints with.</summary>
     public static UiTheme Current => For(Palette.Current);
 
+    /// <summary>
+    /// The fill of a control pilot still draws itself (a status pill, a picker row, a list header) when it is plain: the library's neutral control
+    /// fill and its hover, so a hand-drawn control and DIR.Lib's Standard button are one grey. Not a button fill: a button is Builder.Button.
+    /// </summary>
+    public static (RGBAColor32 Bg, RGBAColor32 Hover) Neutral(Palette p) => (For(p).Palette.ControlFill, For(p).Palette.ControlFillHover);
+
+    /// <summary>The fill of such a control while it is the chosen one: the palette's Chosen (the accent mixed into the ground; night's own red) and its hover.</summary>
+    public static (RGBAColor32 Bg, RGBAColor32 Hover) Lit(Palette p) => (p.Chosen, Contrast.Mix(p.Chosen, p.Bright, 0.12));
+
+    /// <summary>The neutral pair for the palette the page being built paints with.</summary>
+    public static (RGBAColor32 Bg, RGBAColor32 Hover) NeutralNow => Neutral(Palette.Current);
+
+    /// <summary>The lit pair for the palette the page being built paints with.</summary>
+    public static (RGBAColor32 Bg, RGBAColor32 Hover) LitNow => Lit(Palette.Current);
+
     /// <summary>Ink on an accent fill must read at this ratio (WCAG AA body text).</summary>
     public const double InkRatio = 4.5;
 
@@ -54,13 +69,27 @@ internal static class UiThemes
             },
             Metrics = new UiMetrics(12f, 6f, AboutCard.HeaderButton, 24f, AboutCard.HeaderButton),
         };
-        // The accent segmented bar's unchosen ink is BodyText on a tint of the plate. Night's Bright (c80000) is 3.4:1 on its header
-        // (no ink there reads 4.5:1 but the brightest reds), so the bar takes the palette's best-reading red for that ink.
-        var segmented = theme.Controls.SegmentedAccentOrDerived;
-        if (Contrast.Ratio(segmented.TintInk, segmented.TintFill) < InkRatio)
+        // The neutral control roles default to a step of the panel towards white, a grey; night's steps go towards its red, and stay dark
+        // enough (red channel 0x38 or less) for pure red ink to read 4.5:1 on every step, rest, hover and pressed: no other night red reaches it
+        // (Bright c80000 is 3.2:1 on the first step). Its ink for the controls, and the Error ink of a destroying button, are that pure red
+        // (FailedText); SharpAstro/DIR.Lib#397 asks the library to derive the steps from the ink so this goes. Set before anything reads theme.Controls, which derives from the palette it sees first.
+        if (ReferenceEquals(p, Palette.Night))
         {
-            var ink = new[] { p.Bright, p.Failed, p.SelectionBg }.MaxBy(c => Contrast.Ratio(c, p.HeaderBg));
-            theme = theme with { Controls = theme.Controls with { SegmentedAccent = SegmentedAccentStyle.For(theme.Palette with { BodyText = ink }) } };
+            var panel = theme.Palette.PanelBg;
+            theme = theme with { Palette = theme.Palette with
+            {
+                BodyText = p.FailedText,
+                Error = p.FailedText,
+                ControlFill = RGBAColor32.Mix(panel, p.Bright, 0.06f),
+                ControlFillHover = RGBAColor32.Mix(panel, p.Bright, 0.12f),
+                ControlFillPressed = RGBAColor32.Mix(panel, p.Bright, 0.18f),
+                ControlEdge = RGBAColor32.Mix(panel, p.Bright, 0.6f),
+            } };
+        }
+        // The library derives the off switch's knob and ring in a neutral grey; night paints nothing but red on black, so they take the palette's reds.
+        if (ReferenceEquals(p, Palette.Night))
+        {
+            theme = theme with { Controls = theme.Controls with { Switch = theme.Controls.SwitchOrDerived with { OffKnob = p.Bright, OffHoverKnob = p.Bright, OffEdge = p.Bright, OffKnobEdge = null, LabelInk = p.FailedText, DisabledInk = p.Dim } } };
         }
         return theme;
     }

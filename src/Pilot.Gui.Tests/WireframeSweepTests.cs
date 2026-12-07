@@ -79,6 +79,10 @@ public static class WireframeSweepTests
         };
     }
 
+    // The panel sits inside the bar's region by its border, rounded up to whole pixels: 1 px at DPI 1, 2 px at DPI 1.5 (1000 wide: the bar
+    // 550 to 1000, the panel 552 to 1000), so the edges are matched to within 2.5 px, not 1.5 (#1732).
+    private const float BarEdgeSlack = 2.5f;
+
     /// <summary>
     /// The open bar's own region, from the cards panel it holds (<paramref name="panel"/>, the chrome's <c>CardsBounds</c>): the region with the
     /// panel's left and right edges that reaches above it (the bar's Collapse row), the latest painted. Null while the bar is collapsed.
@@ -87,7 +91,7 @@ public static class WireframeSweepTests
         panel is { } p
             ? frame.Regions
                 .Where(r => r.Result is HitResult.ChromeHit
-                    && MathF.Abs(r.Visible.X - p.X) <= 1.5f && MathF.Abs(r.Visible.X + r.Visible.Width - (p.X + p.Width)) <= 1.5f
+                    && MathF.Abs(r.Visible.X - p.X) <= BarEdgeSlack && MathF.Abs(r.Visible.X + r.Visible.Width - (p.X + p.Width)) <= BarEdgeSlack
                     && r.Visible.Y < p.Y - 1.5f && r.Visible.Y + r.Visible.Height >= p.Y + p.Height - 1.5f)
                 .OrderByDescending(r => r.Order)
                 .Select(r => (WireframeRegion?)r)

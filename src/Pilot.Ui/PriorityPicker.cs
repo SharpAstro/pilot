@@ -24,11 +24,10 @@ internal static class PriorityPicker<TSurface>
         $"{prefix}:priority-{(level is { } l ? l.ToString().ToLowerInvariant() : "none")}:{key}";
 
     /// <summary>The picker's lit colours (the open pill and the current choice): one source for every page that draws it, and for the Ideas board's other lit pills.</summary>
-    internal static (RGBAColor32 Bg, RGBAColor32 Hover) Lit(Palette p) =>
-        ReferenceEquals(p, Palette.Night) ? (p.RowFocusBg, p.ButtonHover) : (p.PillLit, p.PillLitHover);
+    internal static (RGBAColor32 Bg, RGBAColor32 Hover) Lit(Palette p) => UiThemes.Lit(p);
 
     /// <summary>The picker's plain colours: the closed pill and the other choices.</summary>
-    internal static (RGBAColor32 Bg, RGBAColor32 Hover) Tint(Palette p) => (p.Button, p.ButtonHover);
+    internal static (RGBAColor32 Bg, RGBAColor32 Hover) Tint(Palette p) => UiThemes.Neutral(p);
 
     /// <summary>The closed pill's words.</summary>
     internal static string PillLabel(IssuePriority? current, bool open) =>
@@ -46,14 +45,14 @@ internal static class PriorityPicker<TSurface>
     /// through its <see cref="Presses"/> passes <paramref name="choice"/>, given each choice's hit and its pill, to make the choice there.
     /// </summary>
     internal static IEnumerable<Layout.Node> Nodes(IssuePriority? current, bool open, bool busy, string prefix, string key, Action toggle, Action<IssuePriority?> pick,
-        (RGBAColor32 Bg, RGBAColor32 Hover) tint, (RGBAColor32 Bg, RGBAColor32 Hover) lit, RGBAColor32 text, Func<string, Func<Layout.Node>, Layout.Node>? choice = null)
+        Func<string, Func<Layout.Node>, Layout.Node>? choice = null)
     {
         if (busy)
         {
             yield return CardsView<TSurface>.Dead(BusyLabel);
             yield break;
         }
-        yield return CardsView<TSurface>.Pill(PillLabel(current, open), ToggleHit(prefix, key), toggle, open ? lit : tint, text);
+        yield return Layout.Builder.Chip(PillLabel(current, open), open, _ => toggle(), UiThemes.Current, hit: new HitResult.ButtonHit(ToggleHit(prefix, key)));
         if (!open)
         {
             yield break;
@@ -62,7 +61,7 @@ internal static class PriorityPicker<TSurface>
         {
             var chosen = level;
             var hit = PickHit(prefix, key, chosen);
-            Layout.Node Idle() => CardsView<TSurface>.Pill(ChoiceLabel(chosen, current), hit, () => pick(chosen), current == chosen ? lit : tint, text);
+            Layout.Node Idle() => Layout.Builder.Chip(ChoiceLabel(chosen, current), current == chosen, _ => pick(chosen), UiThemes.Current, hit: new HitResult.ButtonHit(hit));
             yield return choice is { } through ? through(hit, Idle) : Idle();
         }
     }

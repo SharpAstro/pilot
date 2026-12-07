@@ -47,11 +47,20 @@ public sealed class SayAllTests
         return (view, sent, renderer);
     }
 
-    private static string? PillLabel(SessionsView<RgbaImage> view, SessionsScreen screen) =>
-        Layout.Engine.Arrange(view.Tree(screen), new Rect<int>(0, 0, 400, 40), CellMeasureContext.PixelAuthored)
-            .Where(a => a.Node.Hit is HitResult.ButtonHit { Action: Pill })
-            .Select(a => CellLayout.Describe([a]))
-            .FirstOrDefault();
+    // The pill is the library's button, a node round its label: its words are the text leaves inside it.
+    private static string? PillLabel(SessionsView<RgbaImage> view, SessionsScreen screen)
+    {
+        var arranged = Layout.Engine.Arrange(view.Tree(screen), new Rect<int>(0, 0, 400, 40), CellMeasureContext.PixelAuthored);
+        if (arranged.FirstOrDefault(a => a.Node.Hit is HitResult.ButtonHit { Action: Pill }) is not { Node: not null } pill)
+        {
+            return null;
+        }
+        return string.Concat(arranged
+            .Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text } && a.Bounds.X >= pill.Bounds.X && a.Bounds.Y >= pill.Bounds.Y
+                && a.Bounds.X + a.Bounds.Width <= pill.Bounds.X + pill.Bounds.Width && a.Bounds.Y + a.Bounds.Height <= pill.Bounds.Y + pill.Bounds.Height)
+            .OrderBy(a => a.Bounds.Y).ThenBy(a => a.Bounds.X)
+            .Select(a => ((Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Value));
+    }
 
     [Fact]
     public void SayAllCountFollowsTheShownRowsAndLeavesOutEndedValidatorWatchtowerAndArchivedOnes()

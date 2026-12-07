@@ -115,8 +115,8 @@ public sealed class PackageHoldPageTests
             // What a held flight waits for is drawn in Body (the list's state detail), which a person acts on: never Dim, which fails on the focus row.
             Contrast(p.Body, bg).ShouldBeGreaterThanOrEqualTo(4.5, name);
         }        // The action buttons' words on the button, and the hover.
-        Contrast(p.Bright, p.Button).ShouldBeGreaterThanOrEqualTo(4.5);
-        Contrast(p.Bright, p.ButtonHover).ShouldBeGreaterThanOrEqualTo(4.5);
+        Contrast(p.Bright, UiThemes.Neutral(p).Bg).ShouldBeGreaterThanOrEqualTo(4.5);
+        Contrast(p.Bright, UiThemes.Neutral(p).Hover).ShouldBeGreaterThanOrEqualTo(4.5);
     }
 
     private static (RgbaImageRenderer Renderer, PilotChrome<RgbaImage> Chrome) Paint(int width, int height, FlightLine line, bool detail, FlightsViewMode mode)

@@ -149,7 +149,8 @@ public sealed class DesignTypingViewTestsNotes
         using var rig = Editing(1920, 1080);
 
         var publish = rig.Arranged().Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value == "Publish v3");
-        publish.Node.Tooltip.ShouldBe("Write a why to publish");
+        // The library's button keeps the reason a button is dimmed on the button node, not on its label.
+        rig.Arranged().ShouldContain(a => a.Node.DisabledReason == "Write a why to publish" && publish.Bounds.X >= a.Bounds.X - 0.5f && publish.Bounds.Y >= a.Bounds.Y - 0.5f);
 
         rig.View.Editor.Text = LongNotes;
         rig.View.SaveEdit();

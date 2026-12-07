@@ -293,7 +293,7 @@ internal sealed partial class FlightsView<TSurface>
             artifacts.Add(Layout.Builder.Text("nothing to look at yet", 12f, Dim).RowH(20f));
         }
 
-        var buttons = new List<Layout.Node> { Pill("Open flight", $"flight:{line.Code}:open", () => OpenDetail(line.Code)) };
+        var buttons = new List<Layout.Node> { Layout.Builder.Button("Open flight", Layout.ButtonKind.Standard, () => OpenDetail(line.Code), UiThemes.Current, hit: new HitResult.ButtonHit($"flight:{line.Code}:open")) };
         if (CanCommand && WatchOnly(line) is { } watchedNode)
         {
             buttons.Add(Layout.Builder.Text(SessionsView<TSurface>.SteerHint(watchedNode), 12f, Dim).WAuto());
@@ -346,12 +346,4 @@ internal sealed partial class FlightsView<TSurface>
             .BgHover(RowHoverBg)
             .Follows(new HitResult.ButtonHit(action), _ => OnOpen?.Invoke(location))
             .RowH(20f), location);
-
-    private Layout.Node Pill(string label, string action, Action onClick) =>
-        Layout.Builder.Text(label, 12f, Bright, TextAlign.Center)
-            .Pad(10f, 4f)
-            .WAuto()
-            .Bg(Button)
-            .BgHover(ButtonHover)
-            .Follows(new HitResult.ButtonHit(action), _ => onClick());
 }

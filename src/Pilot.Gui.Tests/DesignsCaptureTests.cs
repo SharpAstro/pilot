@@ -323,7 +323,8 @@ public sealed class DesignsCaptureTests
         chrome.Designs.Players.Count.ShouldBe(2);
         chrome.Designs.FrameCellsOf(0, 1).ShouldNotBeNull();
         var arranged = Layout.Engine.Arrange(chrome.Designs.Tree(screen), new Rect<float>(0, 0, width, height), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f)).ToList();
-        arranged.Count(a => a.Node.Hit is HitResult.ButtonHit { Action: { } act } && act.StartsWith("designs:frame-point:", StringComparison.Ordinal)).ShouldBe(2, "a toolbar for each frame");
+        // The Switch carries its hit on its whole control and its track: one switch per frame is one distinct action.
+        arranged.Select(a => a.Node.Hit).OfType<HitResult.ButtonHit>().Select(h => h.Action).Where(act => act.StartsWith("designs:frame-point:", StringComparison.Ordinal)).Distinct().Count().ShouldBe(2, "a toolbar for each frame");
         TextOverlap.Faults([.. arranged]).Select(f => f.Line).ShouldBeEmpty();
         Keep($"after-design-phone-and-terminal-pilot-gui-{width}.png", SharpAstro.Png.PngWriter.Encode([.. renderer.Surface.Pixels], width, height));
     }
@@ -345,7 +346,7 @@ public sealed class DesignsCaptureTests
         var arranged = TerminalFrame.Build(rail, chrome.Designs.Tree(screen), null, columns, rows, CellMeasureContext.PixelAuthored);
         chrome.Designs.Players.Count.ShouldBe(2);
         chrome.Designs.FrameCellsOf(0, 1).ShouldBe((80, 24));
-        arranged.Count(a => a.Node.Hit is HitResult.ButtonHit { Action: { } act } && act.StartsWith("designs:frame-point:", StringComparison.Ordinal)).ShouldBe(2, "a toolbar for each frame");
+        arranged.Select(a => a.Node.Hit).OfType<HitResult.ButtonHit>().Select(h => h.Action).Where(act => act.StartsWith("designs:frame-point:", StringComparison.Ordinal)).Distinct().Count().ShouldBe(2, "a toolbar for each frame");
         var buttons = string.Join("; ", arranged.Where(a => a.Node.Hit is HitResult.ButtonHit { Action: { } act } && act.StartsWith("designs:frame-", StringComparison.Ordinal)).Select(a => $"{((HitResult.ButtonHit)a.Node.Hit!).Action}@{a.Bounds.X},{a.Bounds.Y} {a.Bounds.Width}x{a.Bounds.Height}"));
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty(buttons);
         var buffer = new CellBuffer { ColorMode = ColorMode.TrueColor };

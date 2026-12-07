@@ -1091,40 +1091,40 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         var buttons = new List<Layout.Node>();
         if (!_scroll.IsFollowingEnd)
         {
-            buttons.Add(CardsView<TSurface>.HeaderPill("Jump to end", "chat:end", () =>
+            buttons.Add(Layout.Builder.Button("Jump to end", Layout.ButtonKind.Standard, () =>
             {
                 _scroll.ScrollToEnd();
                 Changed?.Invoke();
-            }));
+            }, UiThemes.Current, hit: new HitResult.ButtonHit("chat:end")));
         }
         if (Node is not null)
         {
-            buttons.Add(CardsView<TSurface>.HeaderPill("Fleet chat", "chat:back", () => SwitchTo(null)));
+            buttons.Add(Layout.Builder.Button("Fleet chat", Layout.ButtonKind.Standard, () => SwitchTo(null), UiThemes.Current, hit: new HitResult.ButtonHit("chat:back")));
         }
         else if (OnRestart is not null && Load is not null)
         {
             if (_confirmRestart)
             {
                 buttons.Add(Presses.Button(RestartKey, "chat:restart-yes",
-                    () => CardsView<TSurface>.HeaderPill("Stop it and start fresh", "chat:restart-yes", () =>
+                    () => Layout.Builder.Button("Stop it and start fresh", Layout.ButtonKind.Standard, () =>
                     {
                         var restart = RestartAsync();
                         Track?.Invoke(() => restart, "restart the watchtower");
-                    }),
-                    pressed => CardsView<TSurface>.DeadHeaderPill(pressed ? "Restarting…" : "Stop it and start fresh")));
-                buttons.Add(CardsView<TSurface>.HeaderPill("Keep it", "chat:restart-no", () =>
+                    }, UiThemes.Current, hit: new HitResult.ButtonHit("chat:restart-yes")),
+                    pressed => CardsView<TSurface>.Dead(pressed ? "Restarting…" : "Stop it and start fresh")));
+                buttons.Add(Layout.Builder.Button("Keep it", Layout.ButtonKind.Standard, () =>
                 {
                     _confirmRestart = false;
                     Changed?.Invoke();
-                }));
+                }, UiThemes.Current, hit: new HitResult.ButtonHit("chat:restart-no")));
             }
             else
             {
-                buttons.Add(CardsView<TSurface>.HeaderPill("New watchtower", "chat:restart", () =>
+                buttons.Add(Layout.Builder.Button("New watchtower", Layout.ButtonKind.Standard, () =>
                 {
                     _confirmRestart = true;
                     Changed?.Invoke();
-                }));
+                }, UiThemes.Current, hit: new HitResult.ButtonHit("chat:restart")));
             }
         }
         var top = Embedded ? null : TopBar.Build(new PageHeader(Title)
@@ -1183,13 +1183,13 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
                     if (seenNow >= due || Presses.PendingOf(key) is not null)
                     {
                         pill = Presses.Button(key, key,
-                            () => CardsView<TSurface>.Pill("Answer now", key, () => AnswerNow(sendId, answerNow)),
+                            () => Layout.Builder.Button("Answer now", Layout.ButtonKind.Standard, () => AnswerNow(sendId, answerNow), UiThemes.Current, hit: new HitResult.ButtonHit(key)),
                             pressed => CardsView<TSurface>.Dead(pressed ? "Answering…" : "Answer now"));
                     }
                     else
                     {
                         // Its room is kept from the start (a blank of the pill's size) so the row and the words' wrap do not move when it appears.
-                        pill = Layout.Builder.Text(" ", 12f, Palette.Current.Dim, TextAlign.Center).Pad(10f, 4f).WAuto();
+                        pill = Layout.Builder.Text(" ", 12f, Palette.Current.Dim, TextAlign.Center).Pad(10f, 0f).WAuto().HFixed(AboutCard.HeaderButton);
                         RedrawAt(due, seenNow);
                     }
                 }
@@ -1211,8 +1211,8 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
             var row = mine.State switch
             {
                 OutState.Sending => Sent(ShownOut(mine), "you · sending…", null),
-                OutState.Queued => Sent(ShownOut(mine), $"you · queued {++place}", CardsView<TSurface>.Pill("Drop", $"chat:drop:{id:N}", () => Drop(id))),
-                OutState.Failed => FailedLine(ShownOut(mine), mine.Reason ?? "", CardsView<TSurface>.Pill("Retry", $"chat:retry:{id:N}", () => Retry(id)), CardsView<TSurface>.Pill("Edit", $"chat:edit:{id:N}", () => Edit(id))),
+                OutState.Queued => Sent(ShownOut(mine), $"you · queued {++place}", Layout.Builder.Button("Drop", Layout.ButtonKind.Standard, () => Drop(id), UiThemes.Current, hit: new HitResult.ButtonHit($"chat:drop:{id:N}"))),
+                OutState.Failed => FailedLine(ShownOut(mine), mine.Reason ?? "", Layout.Builder.Button("Retry", Layout.ButtonKind.Standard, () => Retry(id), UiThemes.Current, hit: new HitResult.ButtonHit($"chat:retry:{id:N}")), Layout.Builder.Button("Edit", Layout.ButtonKind.Standard, () => Edit(id), UiThemes.Current, hit: new HitResult.ButtonHit($"chat:edit:{id:N}"))),
                 _ => Sent(ShownOut(mine), "you", null),
             };
             rows.Add(row.WStar());
@@ -1462,7 +1462,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         {
             // The choices stay under the text, outside its scroll, so they are always in view and reachable.
             parts.Add(Layout.Builder.WrapH([.. choices.Select((choice, i) => Presses.Button(ChoiceKey, $"chat:choice:{i + 1}",
-                    () => CardsView<TSurface>.Pill(choice, $"chat:choice:{i + 1}", () => Choose(question, choice, $"chat:choice:{i + 1}")),
+                    () => Layout.Builder.Button(choice, Layout.ButtonKind.Standard, () => Choose(question, choice, $"chat:choice:{i + 1}"), UiThemes.Current, hit: new HitResult.ButtonHit($"chat:choice:{i + 1}")),
                     pressed => CardsView<TSurface>.Dead(pressed ? $"{choice} …" : choice)))])
                 .WithGap(ChoiceGap).WithLineGap(ChoiceLineGap).WStar());
         }
@@ -1553,7 +1553,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         Layout.Builder.HStack(
                 Layout.Builder.Spacer().Bg(Prompt).WFixed(3f).HStar(),
                 WrappedProse.Of($"about card {card.Id}{(node is null ? "" : $" · {node.Name}")}: {card.Title}", 12f, Body, QuoteLines).WStar(),
-                CardsView<TSurface>.Pill("Drop", "chat:drop-card", Detach))
+                Layout.Builder.Button("Drop", Layout.ButtonKind.Standard, Detach, UiThemes.Current, hit: new HitResult.ButtonHit("chat:drop-card")))
             .WithGap(8f)
             .Pad(0f, 3f)
             .WStar()
@@ -1564,7 +1564,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         Layout.Builder.HStack(
                 Layout.Builder.Text("About", 12f, Bright, TextAlign.Center, TextAlign.Center).Pad(8f, 0f).WAuto().HFixed(22f).Bg(Palette.Current.SelectionBg),
                 WrappedProse.OneLine(title, 12f, Body, vAlign: TextAlign.Center).WStar().HFixed(22f).Whole(title),
-                CardsView<TSurface>.Pill("Drop", "chat:drop-screen", () => AttachScreen(null)))
+                Layout.Builder.Button("Drop", Layout.ButtonKind.Standard, () => AttachScreen(null), UiThemes.Current, hit: new HitResult.ButtonHit("chat:drop-screen")))
             .WithGap(8f)
             .Pad(0f, 3f)
             .WStar()
@@ -1731,7 +1731,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
             var named = $"picture: {picture.Name} ({picture.Bytes.Length / 1024 + 1} KB), sent with the next message";
             rows.Add(Layout.Builder.HStack(
                 WrappedProse.OneLine(named, 12f, Body, vAlign: TextAlign.Center).WStar().RowH(24f).Whole(named),
-                CardsView<TSurface>.Pill("Drop", "chat:drop-picture", DropPicture).RowH(24f).WAuto()).WithGap(6f).RowH(24f));
+                Layout.Builder.Button("Drop", Layout.ButtonKind.Standard, DropPicture, UiThemes.Current, hit: new HitResult.ButtonHit("chat:drop-picture")).RowH(AboutCard.HeaderButton).WAuto()).WithGap(6f).RowH(AboutCard.HeaderButton));
         }
         var can = !Cells && GetClipboardImage is not null && ResolvePictureTarget().Send is not null ? " · Ctrl+V pastes a picture" : "";
         var hint = (lines > 1 ? $"{lines} lines · Enter sends · Shift+Enter a new line" : "Enter sends · Shift+Enter a new line") + can;

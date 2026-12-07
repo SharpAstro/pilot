@@ -389,12 +389,10 @@ public sealed class FlightMoveTests
         reason.ShouldAllBe(r => r.Bounds.X + r.Bounds.Width <= retry.Bounds.X);
         reason.Select(r => (int)MathF.Round(r.Bounds.Y)).Distinct().Count().ShouldBeGreaterThan(2);
         reason.ShouldAllBe(r => Contrast(r.Color, p.FailedBg) >= 4.5);
-        // The chip is red and its words are on it at the floor.
-        var red = CardsView<RgbaImage>.StatusTint(ChoiceStatus.Failing)!.Value.Bg;
-        var chip = arranged.Single(a => a.Node.Background == red);
-        var chipWords = Runs(arranged, chip.Bounds).Single();
-        chipWords.Text.ShouldBe("TIA1611 · move failed");
-        Contrast(chipWords.Color, red).ShouldBeGreaterThanOrEqualTo(4.5);
+        // The chip is the library's button (colour carries nothing alone: its words say the move failed); its ink is held at 4.5:1 by AccentPaletteTests.
+        var chipWords = Runs(arranged).Single(r => r.Text == "TIA1611 · move failed");
+        arranged.ShouldContain(a => a.Node.Hit is HitResult.ButtonHit && a.Bounds.X <= chipWords.Bounds.X + 0.5f && a.Bounds.Y <= chipWords.Bounds.Y + 0.5f
+            && a.Bounds.X + a.Bounds.Width >= chipWords.Bounds.X + chipWords.Bounds.Width - 0.5f && a.Bounds.Y + a.Bounds.Height >= chipWords.Bounds.Y + chipWords.Bounds.Height - 0.5f);
     }
 
     [Fact]

@@ -20,19 +20,6 @@ internal sealed class AutopilotSwitch
     /// <summary>The word on the switch while the node has a press (the owner, 2026-11-07: "it should show 'Setting...'").</summary>
     public const string WorkingLabel = "Setting…";
 
-    private static RGBAColor32 Bright => Palette.Current.Bright;
-    private static RGBAColor32 Dim => Palette.Current.Dim;
-
-    /// <summary>The fill while autopilot is on: the accent the rail's chosen page and the New flight wizard share.</summary>
-    internal static RGBAColor32 LitBg => Palette.Current.LitBg;
-
-    internal static RGBAColor32 LitHover => Palette.Current.LitHover;
-
-    /// <summary>The fill while it is off: a plain header button's.</summary>
-    internal static RGBAColor32 PlainBg => Palette.Current.Action;
-
-    internal static RGBAColor32 PlainHover => Palette.Current.ActionHover;
-
     /// <summary>Whether the node in view says its autopilot is on. Set by the host from the node's <see cref="Pilot.Contracts.NodeInfo.Autopilot"/>.</summary>
     public bool On { get; set; }
 
@@ -103,27 +90,21 @@ internal sealed class AutopilotSwitch
         ? " This node's setting is changed on that machine"
         : on ? " Click to turn it off" : " Click to turn it on";
 
-    /// <summary>The header's button: lit while on. <paramref name="night"/> is the Flights page's own palette.</summary>
+    /// <summary>
+    /// The header's switch: DIR.Lib's <c>Builder.Switch</c> (on in the accent, off neutral) labelled Autopilot, its track the hit
+    /// <see cref="Action"/>. While the node has the press the knob parks in the middle and the label says <see cref="WorkingLabel"/>; a
+    /// refusal rings the track and shows its reason. <paramref name="night"/> is the Flights page's own palette.
+    /// </summary>
     public Layout.Node Button(Palette? night = null)
     {
-        // As tall as the header's other buttons, its word in their middle.
-        var on = Shown;
-        var working = Presses.PendingOf(Action) is not null;
-        // While the node has the press the switch says so in words ("Setting…"), then shows the state it took, never "done".
-        var button = Layout.Builder.Text(working ? WorkingLabel : Label, 12f, working ? night?.Dim ?? Dim : on ? Bright : night?.Dim ?? Dim, TextAlign.Center, TextAlign.Center)
-            .Pad(AboutCard.HeaderButtonPad, 0f)
-            .WAuto()
-            .HFixed(AboutCard.HeaderButton)
-            .Bg(on ? LitBg : night?.Button ?? PlainBg)
-            .WithTooltip(Tooltip);
-        if (OnToggle is not { } toggle)
-        {
-            return button.BgHover(on ? LitHover : night?.ButtonHover ?? PlainHover);
-        }
-        // The asked state, dimmed, with no hit while the node has it: a press that missed would read the same, and no second one is taken.
+        var theme = UiThemes.For(night ?? Palette.Current);
+        var hit = new HitResult.ButtonHit(Action);
+        // While the node has the press the knob parks in the middle, the label says "Setting…" and the track has no hit: a press that
+        // missed would read the same, and no second one is taken.
         return Presses.Button(Action, Action,
-            () => button.BgHover(on ? LitHover : night?.ButtonHover ?? PlainHover).Follows(new HitResult.ButtonHit(Action), _ => Press(toggle)),
-            _ => button,
+            () => Layout.Builder.Switch(Shown, OnToggle is { } toggle ? _ => Press(toggle) : null, theme, Layout.SwitchSize.Small,
+                stateLabel: Label, refusedReason: Refused, tooltip: Tooltip, hit: hit),
+            _ => Layout.Builder.Switch(Shown, null, theme, Layout.SwitchSize.Small, stateLabel: WorkingLabel, changing: true, tooltip: Tooltip),
             doneMark: false);
     }
 }

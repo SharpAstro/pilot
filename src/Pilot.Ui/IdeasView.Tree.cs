@@ -191,21 +191,21 @@ internal sealed partial class IdeasView<TSurface>
 
     // The filter beside the view switch: a click shows only the ideas marked as needing a design, and a click again shows all.
     private Layout.Node DesignFilterPill() =>
-        CardsView<TSurface>.Pill(IdeaDesignMark<TSurface>.FilterLabel, "ideas:filter-design", () =>
+        Layout.Builder.Chip(IdeaDesignMark<TSurface>.FilterLabel, OnlyNeedsDesign, _ =>
         {
             OnlyNeedsDesign = !OnlyNeedsDesign;
             OnlyHasDesign = false;
             Changed?.Invoke();
-        }, OnlyNeedsDesign ? Lit : Tint, P.Bright);
+        }, UiThemes.Current, hit: new HitResult.ButtonHit("ideas:filter-design"));
 
     // Beside it, the filter of #1185: only the ideas that have a design. One filter at a time, so a pressed pill is always what is shown.
     private Layout.Node HasDesignFilterPill() =>
-        CardsView<TSurface>.Pill(LinkedThing.HasDesignFilterLabel, "ideas:filter-has-design", () =>
+        Layout.Builder.Chip(LinkedThing.HasDesignFilterLabel, OnlyHasDesign, _ =>
         {
             OnlyHasDesign = !OnlyHasDesign;
             OnlyNeedsDesign = false;
             Changed?.Invoke();
-        }, OnlyHasDesign ? Lit : Tint, P.Bright);
+        }, UiThemes.Current, hit: new HitResult.ButtonHit("ideas:filter-has-design"));
 
     // What the pinned section says while it holds nothing, or null once it holds something.
     private Layout.Node? UnsortedEmpty(int ideas, int noted, bool ideating) =>
@@ -222,11 +222,11 @@ internal sealed partial class IdeasView<TSurface>
         {
             yield break;
         }
-        yield return CardsView<TSurface>.Pill($"{(ShowFolded ? "▾" : "▸")} Planned and dropped ({folded.Count})", "ideas:folded", () =>
+        yield return Layout.Builder.Button($"{(ShowFolded ? "▾" : "▸")} Planned and dropped ({folded.Count})", Layout.ButtonKind.Standard, () =>
         {
             ShowFolded = !ShowFolded;
             Changed?.Invoke();
-        }, Tint, P.Body);
+        }, UiThemes.Current, hit: new HitResult.ButtonHit("ideas:folded"));
         if (ShowFolded)
         {
             foreach (var idea in folded)
@@ -319,7 +319,7 @@ internal sealed partial class IdeasView<TSurface>
             parts.Add(Layout.Builder.VStack([.. card.Detail.ReplaceLineEndings("\n").Split('\n').Select(l => l.Length == 0 ? Layout.Builder.Spacer().RowH(6f) : WrappedProse.Of(l, 12f, P.Body))]).WithGap(2f).WStar());
         }
         parts.Add(Layout.Builder.WrapH([.. card.Choices.Select((choice, i) =>
-                CardsView<TSurface>.Pill(choice.Label, $"ideas:ask:{card.Id}:{i + 1}", () => OnAnswer?.Invoke(card, i + 1), i == 0 ? Lit : Tint, P.Bright))])
+                Layout.Builder.Button(choice.Label, Layout.ButtonKind.Standard, () => OnAnswer?.Invoke(card, i + 1), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:ask:{card.Id}:{i + 1}")))])
             .WithGap(8f).WithLineGap(4f).WStar());
         return Layout.Builder.HStack(
                 Layout.Builder.Spacer().Bg(P.Held).WFixed(3f).HStar(),
@@ -415,15 +415,14 @@ internal sealed partial class IdeasView<TSurface>
     }
 
     private Layout.Node ActionPill(string label, IdeaRow idea, Mode mode) =>
-        CardsView<TSurface>.Pill(label, $"ideas:{mode.ToString().ToLowerInvariant()}:{KeyOf(idea)}", () => OpenOn(idea, mode),
-            _open is { } o && o.Key == KeyOf(idea) && o.Mode == mode ? Lit : Tint, P.Bright);
+        Layout.Builder.Chip(label, _open is { } o && o.Key == KeyOf(idea) && o.Mode == mode, _ => OpenOn(idea, mode), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:{mode.ToString().ToLowerInvariant()}:{KeyOf(idea)}"));
 
     // A button that asks the node, through the press helper: its working word while any press of the idea is with the node (the others
     // dimmed, no hit). <paramref name="kind"/> is the hit's tail after "ideas:" and the idea's key, unless <paramref name="idOf"/> is false (then all of it).
-    private Layout.Node NodeButton(IdeaRow idea, string label, string kind, string word, Action onClick, (RGBAColor32 Bg, RGBAColor32 Hover) tint, bool idOf = true)
+    private Layout.Node NodeButton(IdeaRow idea, string label, string kind, string word, Action onClick, Layout.ButtonKind look, bool idOf = true)
     {
         var hit = idOf ? $"ideas:{kind}:{KeyOf(idea)}" : $"ideas:{kind}";
-        return Presses.Button(KeyOf(idea), hit, () => CardsView<TSurface>.Pill(label, hit, onClick, tint, P.Bright), pressed => CardsView<TSurface>.Dead(pressed ? word + "…" : label));
+        return Presses.Button(KeyOf(idea), hit, () => Layout.Builder.Button(label, look, onClick, UiThemes.Current, hit: new HitResult.ButtonHit(hit)), pressed => CardsView<TSurface>.Dead(pressed ? word + "…" : label));
     }
 
     // What the node is doing with an idea, or refused it, under its buttons.
@@ -438,7 +437,7 @@ internal sealed partial class IdeasView<TSurface>
     }
 
     private Layout.Node OpenPill(IdeaRow idea) =>
-        CardsView<TSurface>.Pill("Open on GitHub ↗", $"ideas:open:{KeyOf(idea)}", () => { if (idea.Url.Length > 0) { OnOpen?.Invoke(idea.Url); } }, Tint, Link);
+        Layout.Builder.Button("Open on GitHub ↗", Layout.ButtonKind.Standard, () => { if (idea.Url.Length > 0) { OnOpen?.Invoke(idea.Url); } }, UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:open:{KeyOf(idea)}"));
 
     // A planned or dropped idea: one line, still found by its id, its page one click away.
     private Layout.Node Folded(IdeaRow idea) =>
@@ -450,7 +449,7 @@ internal sealed partial class IdeasView<TSurface>
                         .Follows(new HitResult.ButtonHit($"ideas:flight:{KeyOf(idea)}"), _ => OnFlight?.Invoke(flight)).Pad(4f, 0f).WAuto()
                     : Layout.Builder.Text("", 1f, P.Dim).WAuto(),
                 WrappedProse.Of(idea.Title, 13f, P.Body, 2),
-                CardsView<TSurface>.Pill("Open on GitHub ↗", $"ideas:open:{KeyOf(idea)}", () => { if (idea.Url.Length > 0) { OnOpen?.Invoke(idea.Url); } }, Tint, Link))
+                Layout.Builder.Button("Open on GitHub ↗", Layout.ButtonKind.Standard, () => { if (idea.Url.Length > 0) { OnOpen?.Invoke(idea.Url); } }, UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:open:{KeyOf(idea)}")))
             .WithGap(10f).Pad(10f, 4f).Bg(P.GhostBg).WStar().HAuto();
 
     public override bool HandleInput(InputEvent evt)

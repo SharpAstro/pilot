@@ -48,7 +48,7 @@ internal sealed partial class DesignsView<TSurface>
             var idea = IdeaOf(q);
             var repo = IdeaIds.Parse(q).Ref?.Repo ?? IdeaIds.DefaultRepo;
             parts.Add(LinkedThing.Chip($"designs:for-idea:{repo}", IdeaName(q), idea is null ? null : idea.Title, idea is null ? null : LinkedThing.StateText(idea.State),
-                Bright, ButtonHover, Dim, $"Open the idea {q} on the Ideas page", OnIdea is null ? null : _ => OnIdea(q),
+                Bright, ChippedHover, Dim, $"Open the idea {q} on the Ideas page", OnIdea is null ? null : _ => OnIdea(q),
                 can ? () => OnLinkIdea!(row.Id, q, false) : null, $"Take the link of {IdeaName(q)} to this design away").HFixed(height));
         }
         if (can)
@@ -83,7 +83,7 @@ internal sealed partial class DesignsView<TSurface>
             var q = idea.Qualified;
             var text = LinkedThing.Text(IdeaName(q), idea.Title, LinkedThing.StateText(idea.State));
             rows.Add(WrappedProse.OneLine(text, 12f, Bright, vAlign: TextAlign.Center, selectable: false, cut: true).Pad(10f, 0f).RowH(26f).Whole($"{text}\nLink it to {row.Id}")
-                .Bg(Button).BgHover(ButtonHover)
+                .Bg(Chipped).BgHover(ChippedHover)
                 .Follows(new HitResult.ButtonHit($"designs:pick-idea:{idea.Repo}:{idea.Id}"), _ =>
                 {
                     _pickingIdea = false;

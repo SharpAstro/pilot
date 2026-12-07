@@ -107,9 +107,9 @@ internal sealed partial class FlightsView<TSurface>
         if (CanCommand && OnAction is not null && ArchivableLanded(screen) is { Count: > 0 } landed)
         {
             yield return Presses.Button(ArchiveLandedKey, ArchiveLandedHit,
-                () => CardsView<TSurface>.HeaderPill($"Archive landed ({landed.Count})", ArchiveLandedHit, () => _ = ArchiveLanded(landed), NightOrNull is { } n ? (n.Button, n.ButtonHover) : null, NightOrNull?.Bright)
+                () => Layout.Builder.Button($"Archive landed ({landed.Count})", Layout.ButtonKind.Standard, () => _ = ArchiveLanded(landed), UiThemes.Current, hit: new HitResult.ButtonHit(ArchiveLandedHit))
                     .WithTooltip("Archive the landed flights shown, each on its own node"),
-                pressed => CardsView<TSurface>.DeadHeaderPill(pressed ? $"Archive landed ({landed.Count}) …" : $"Archive landed ({landed.Count})", NightOrNull is { } d ? (d.Button, d.ButtonHover) : null));
+                pressed => CardsView<TSurface>.Dead(pressed ? $"Archive landed ({landed.Count}) …" : $"Archive landed ({landed.Count})"));
         }
         if (screen.ArchivedCount > 0)
         {
@@ -198,11 +198,11 @@ internal sealed partial class FlightsView<TSurface>
             var paging = new List<Layout.Node>();
             if (state is { Loading: false } && state.Number > 1)
             {
-                paging.Add(Pill("← Newer", $"flights:archived-prev:{NodeKey(node.Node)}", () => LoadArchived(node, state.Number - 1)));
+                paging.Add(Layout.Builder.Button("← Newer", Layout.ButtonKind.Standard, () => LoadArchived(node, state.Number - 1), UiThemes.Current, hit: new HitResult.ButtonHit($"flights:archived-prev:{NodeKey(node.Node)}")));
             }
             if (state is { Loading: false } && state.Number * ArchivedPageSize < total)
             {
-                paging.Add(Pill("Older →", $"flights:archived-next:{NodeKey(node.Node)}", () => LoadArchived(node, state.Number + 1)));
+                paging.Add(Layout.Builder.Button("Older →", Layout.ButtonKind.Standard, () => LoadArchived(node, state.Number + 1), UiThemes.Current, hit: new HitResult.ButtonHit($"flights:archived-next:{NodeKey(node.Node)}")));
             }
             if (paging.Count > 0)
             {
@@ -219,7 +219,7 @@ internal sealed partial class FlightsView<TSurface>
         var hit = $"flight:{row.Code}:bring-back";
         var button = CanCommand && OnAction is not null && (node is null || CanSteer?.Invoke(node) != false)
             ? Presses.Button(row.Code, hit,
-                () => Pill("Bring back", hit, () => _ = Run(FlightAction.BringBack(row.Code, node), row.Code, hit)),
+                () => Layout.Builder.Button("Bring back", Layout.ButtonKind.Standard, () => _ = Run(FlightAction.BringBack(row.Code, node), row.Code, hit), UiThemes.Current, hit: new HitResult.ButtonHit(hit)),
                 _ => CardsView<TSurface>.Dead("Bring back …")).WAuto()
             : Layout.Builder.Spacer().WAuto();
         return Layout.Builder.HStack(

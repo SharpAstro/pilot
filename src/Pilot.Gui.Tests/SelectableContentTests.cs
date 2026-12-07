@@ -22,6 +22,8 @@ public sealed class SelectableContentTests
     private static readonly (string Page, Func<string, bool> Is, string Reason)[] Exceptions =
     [
         ("*", t => t == "pilot v2", "the app title in the page header is chrome"),
+        ("*", t => t is "Autopilot" or "Night" or "Setting…", "the header switches' state label is drawn by DIR.Lib's sized Switch beside its track, plain text and no hit (SharpAstro/DIR.Lib follow-up)"),
+        ("settings", t => t is "On" or "Off" or "setting…", "a switch's On/Off word (and \"setting…\" while the node has the press) is drawn by DIR.Lib's Switch beside its track, plain text and no hit"),
         ("*", t => t is "home" or "sessions" or "flights" or "background tasks" or "fleet" or "repos" or "pull requests" or "fleet chat" or "spend" or "designs"
             || t.EndsWith("(this machine)", StringComparison.Ordinal), "a page's title in its header is chrome"),
         ("*", t => t.Contains("· as of ", StringComparison.Ordinal) || t.StartsWith("live from the node", StringComparison.Ordinal), "the header's freshness line is chrome"),

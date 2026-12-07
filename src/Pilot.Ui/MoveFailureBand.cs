@@ -18,7 +18,7 @@ internal static class MoveFailureBand
     private const float StripeWidth = 4f;
     private const float Gap = 10f;
     private const float ButtonGap = 12f;
-    private const float ButtonHeight = 26f;
+    private const float ButtonHeight = AboutCard.HeaderButton;
 
     /// <summary>The band's id for a flight's Retry move button, as the page's other action buttons are named.</summary>
     public static string ActionId(string code) => $"flight:{code}:{Verbs.MoveFlight}";
@@ -44,7 +44,7 @@ internal static class MoveFailureBand
         if (retry is not null && FlightAction.For(line).FirstOrDefault(a => a.Verb == Verbs.MoveFlight) is { } action)
         {
             var hit = idPrefix + ActionId(line.Code);
-            Layout.Node Idle() => CardsView<TSurface>.Pill(action.Label, hit, () => retry(action), (p.RetryBg, p.RetryHover), p.RetryText);
+            Layout.Node Idle() => Layout.Builder.Button(action.Label, Layout.ButtonKind.Standard, () => retry(action), UiThemes.Current, hit: new HitResult.ButtonHit(hit));
             // A Retry that asks the node says it is working, dimmed and with no hit, from the press until the node answers.
             var button = (presses is null ? Idle() : presses.Button(line.Code, hit, Idle, pressed => CardsView<TSurface>.Dead(pressed ? $"{action.Label} …" : action.Label)))
                 .RowH(ButtonHeight);
