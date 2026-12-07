@@ -94,7 +94,7 @@ public sealed class JobLogReadableTests : IDisposable
     }
 }
 
-/// <summary>The repeat of an end tell an idle owner did not act on names the log command too (#1730).</summary>
+/// <summary>The repeat of an end tell an idle owner did not act on, and the redo of a tell that fell in an outage, name the log command too (#1730).</summary>
 public sealed class JobLogReadableTestsOfRepeat : IDisposable
 {
     private sealed class Clock(DateTimeOffset start) : TimeProvider
@@ -108,16 +108,18 @@ public sealed class JobLogReadableTestsOfRepeat : IDisposable
     private readonly string _root = Directory.CreateTempSubdirectory("logrepeat-").FullName;
     private readonly Clock _clock = new(new DateTimeOffset(2026, 11, 6, 10, 0, 0, TimeSpan.Zero));
     private readonly NodeState _state;
+    private readonly TurnOutage _outage;
     private readonly JobRunner _jobs;
     private readonly List<string> _said = [];
 
     public JobLogReadableTestsOfRepeat()
     {
         _state = new NodeState(new InMemoryJournal(), _clock);
+        _outage = new TurnOutage(_state);
         _jobs = new JobRunner(_state, new NodeOptions(Path.Combine(_root, "n.sock"), Path.Combine(_root, "data")), _clock)
         {
             RetellAfter = After,
-            Outage = new TurnOutage(_state),
+            Outage = _outage,
             Say = (command, _) =>
             {
                 _said.Add(command.Args[0]);
@@ -132,13 +134,16 @@ public sealed class JobLogReadableTestsOfRepeat : IDisposable
             Code = "LGR1", Repo = "r", RepoPath = "/r", Issue = 1, Branch = "flight/lgr1", Worktree = "/r/w", Base = "main", State = FlightState.Flying, CreatedAt = _clock.GetUtcNow(),
         });
         _state.PutLeg(new LegRow { Flight = "LGR1", Name = "one", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Flying });
+        Session(_clock.GetUtcNow().AddHours(-1));
+    }
+
+    private void Session(DateTimeOffset lastResponse) =>
         _state.PutSession(new SessionRow
         {
             Id = "w0000001", SessionId = "w0000001-0000-4000-8000-000000000000", Name = "de1-logrepeat-w1", Kind = SessionKind.Background, Cwd = _root,
             Role = SessionRole.Worker, Flight = "LGR1", Leg = "one", ContextTokens = 0, ContextWindow = 200_000, SpendWeighted = 0, State = SessionState.Idle,
-            LastResponseAt = _clock.GetUtcNow().AddHours(-1), StartedAt = _clock.GetUtcNow().AddHours(-2),
+            LastResponseAt = lastResponse, StartedAt = _clock.GetUtcNow().AddHours(-2),
         });
-    }
 
     public void Dispose()
     {
@@ -171,6 +176,33 @@ public sealed class JobLogReadableTestsOfRepeat : IDisposable
         var told = _said.ShouldHaveSingleItem();
         told.ShouldStartWith("Repeat:");
         LogReadable.NamesTheCommand(told, row);
+    }
+
+    [Fact]
+    public async Task TheOutageRedoNamesTheLogCommand()
+    {
+        // The JobRetellTests outage timeline: the login changes, the job is told inside the outage, the session takes a turn again, and the tell is redone.
+        _outage.AccountChanged(_clock.GetUtcNow());
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        var now = _clock.GetUtcNow();
+        var row = new JobRow
+        {
+            Id = "j1", Command = "echo hi", Cwd = _root, Owner = "w0000001", State = JobState.Succeeded, ExitCode = 0,
+            LogPath = Path.Combine(_root, "j1.log"), Timeout = TimeSpan.FromMinutes(1), StartedAt = now.AddMinutes(-2), EndedAt = now.AddMinutes(-1),
+            Told = true, ToldAt = now, ToldWay = SayWays.Relayed,
+        };
+        _state.PutJob(row);
+        _clock.Advance(TimeSpan.FromMinutes(2));
+        Session(_clock.GetUtcNow());
+        _outage.Look(_state.Sessions(), _clock.GetUtcNow());
+        _clock.Advance(TimeSpan.FromSeconds(1));
+
+        (await _jobs.TellUntoldAsync(null, TestContext.Current.CancellationToken)).ShouldBeTrue();
+
+        var told = _said.ShouldHaveSingleItem();
+        told.ShouldStartWith("Redo:");
+        LogReadable.NamesTheCommand(told, row);
+        told.ShouldContain("`pilot job j1 log` prints the whole output");
     }
 }
 
