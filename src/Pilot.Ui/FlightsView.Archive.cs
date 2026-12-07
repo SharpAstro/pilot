@@ -107,9 +107,9 @@ internal sealed partial class FlightsView<TSurface>
         if (CanCommand && OnAction is not null && ArchivableLanded(screen) is { Count: > 0 } landed)
         {
             yield return Presses.Button(ArchiveLandedKey, ArchiveLandedHit,
-                () => CardsView<TSurface>.HeaderPill($"Archive landed ({landed.Count})", ArchiveLandedHit, () => _ = ArchiveLanded(landed), NightOrNull is { } n ? (n.Button, n.ButtonHover) : null, NightOrNull?.Bright)
+                () => CardsView<TSurface>.HeaderPill($"Archive landed ({landed.Count})", ArchiveLandedHit, () => _ = ArchiveLanded(landed))
                     .WithTooltip("Archive the landed flights shown, each on its own node"),
-                pressed => CardsView<TSurface>.DeadHeaderPill(pressed ? $"Archive landed ({landed.Count}) …" : $"Archive landed ({landed.Count})", NightOrNull is { } d ? (d.Button, d.ButtonHover) : null));
+                pressed => CardsView<TSurface>.DeadHeaderPill(pressed ? $"Archive landed ({landed.Count}) …" : $"Archive landed ({landed.Count})"));
         }
         if (screen.ArchivedCount > 0)
         {

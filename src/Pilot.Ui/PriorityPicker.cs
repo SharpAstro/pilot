@@ -46,14 +46,14 @@ internal static class PriorityPicker<TSurface>
     /// through its <see cref="Presses"/> passes <paramref name="choice"/>, given each choice's hit and its pill, to make the choice there.
     /// </summary>
     internal static IEnumerable<Layout.Node> Nodes(IssuePriority? current, bool open, bool busy, string prefix, string key, Action toggle, Action<IssuePriority?> pick,
-        (RGBAColor32 Bg, RGBAColor32 Hover) tint, (RGBAColor32 Bg, RGBAColor32 Hover) lit, RGBAColor32 text, Func<string, Func<Layout.Node>, Layout.Node>? choice = null)
+        Func<string, Func<Layout.Node>, Layout.Node>? choice = null)
     {
         if (busy)
         {
             yield return CardsView<TSurface>.Dead(BusyLabel);
             yield break;
         }
-        yield return CardsView<TSurface>.Pill(PillLabel(current, open), ToggleHit(prefix, key), toggle, open ? lit : tint, text);
+        yield return CardsView<TSurface>.Pill(PillLabel(current, open), ToggleHit(prefix, key), toggle, open ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard);
         if (!open)
         {
             yield break;
@@ -62,7 +62,7 @@ internal static class PriorityPicker<TSurface>
         {
             var chosen = level;
             var hit = PickHit(prefix, key, chosen);
-            Layout.Node Idle() => CardsView<TSurface>.Pill(ChoiceLabel(chosen, current), hit, () => pick(chosen), current == chosen ? lit : tint, text);
+            Layout.Node Idle() => CardsView<TSurface>.Pill(ChoiceLabel(chosen, current), hit, () => pick(chosen), current == chosen ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard);
             yield return choice is { } through ? through(hit, Idle) : Idle();
         }
     }

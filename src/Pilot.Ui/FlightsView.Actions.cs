@@ -91,7 +91,7 @@ internal sealed partial class FlightsView<TSurface>
                 }
                 _ = RunPriority(choices.First(c => c.Level == chosen).Action, line.Code, chosen);
             },
-            PriorityPicker<TSurface>.Tint(P), PriorityPicker<TSurface>.Lit(P), P.Bright,
+            
             (hit, idle) => Presses.Button(key, hit, idle, _ => CardsView<TSurface>.Dead(PriorityPicker<TSurface>.BusyLabel), doneMark: false)))
         {
             yield return node;

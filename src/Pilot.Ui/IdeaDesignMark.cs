@@ -83,8 +83,8 @@ internal static class IdeaDesignMark<TSurface>
     }
 
     /// <summary>The button that marks the idea, or unmarks it once it is marked; while the node has the press it says so and takes no second one.</summary>
-    internal static Layout.Node Button(IdeaRow idea, string hit, bool busy, Action onPress, (RGBAColor32 Bg, RGBAColor32 Hover) tint, RGBAColor32 text) =>
+    internal static Layout.Node Button(IdeaRow idea, string hit, bool busy, Action onPress, Layout.ButtonKind kind) =>
         busy
             ? CardsView<TSurface>.Dead(idea.NeedsDesign ? "Unmarking…" : "Marking…")
-            : CardsView<TSurface>.Pill(idea.NeedsDesign ? UnmarkLabel : MarkLabel, hit, onPress, tint, text);
+            : CardsView<TSurface>.Pill(idea.NeedsDesign ? UnmarkLabel : MarkLabel, hit, onPress, kind);
 }

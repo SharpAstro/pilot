@@ -166,7 +166,7 @@ internal sealed partial class IdeasView<TSurface>
                 }
             }
             Changed?.Invoke();
-        }, Tint, P.Bright);
+        });
     }
 
     // A section's header, then what the node suggested for its items: the new milestones and Accept all. A header that is
@@ -220,7 +220,7 @@ internal sealed partial class IdeasView<TSurface>
             var busy = "suggest:" + section.Key;
             parts.Add(IsBusy(busy)
                 ? CardsView<TSurface>.Dead("Suggesting…")
-                : CardsView<TSurface>.Pill("Suggest milestones", $"ideas:suggest-section:{section.Key}", () => Run(() => SuggestSectionAsync(section), $"suggest milestones for {section.Title}"), Tint, P.Bright));
+                : CardsView<TSurface>.Pill("Suggest milestones", $"ideas:suggest-section:{section.Key}", () => Run(() => SuggestSectionAsync(section), $"suggest milestones for {section.Title}")));
         }
         var head = Layout.Builder.WrapH([.. parts]).WithGap(10f).WithLineGap(4f).WStar().HAuto().Pad(10f, 6f).Bg(dropping ? Lit.Bg : P.PanelBg);
         if (collapsible || target)
@@ -271,7 +271,7 @@ internal sealed partial class IdeasView<TSurface>
             var busy = "accept-all:" + section.Key;
             yield return IsBusy(busy)
                 ? CardsView<TSurface>.Dead("Accepting…")
-                : CardsView<TSurface>.Pill($"Accept all ({held.Count})", $"ideas:accept-all:{section.Key}", () => Run(() => AcceptAllAsync(section), $"accept milestones for {section.Title}"), Lit, P.Bright);
+                : CardsView<TSurface>.Pill($"Accept all ({held.Count})", $"ideas:accept-all:{section.Key}", () => Run(() => AcceptAllAsync(section), $"accept milestones for {section.Title}"), Layout.ButtonKind.Accent);
         }
     }
 
@@ -363,7 +363,7 @@ internal sealed partial class IdeasView<TSurface>
         var ready = !flown && ReadinessOf(item) is { Ready: true };
         if (OnChatAbout is { } chat)
         {
-            yield return CardsView<TSurface>.Pill(CardsView<TSurface>.ChatAboutLabel, $"ideas:chat:{item.Key}", () => chat(ChatAboutText(item)), Tint, P.Bright);
+            yield return CardsView<TSurface>.Pill(CardsView<TSurface>.ChatAboutLabel, $"ideas:chat:{item.Key}", () => chat(ChatAboutText(item)));
         }
         if (idea is not null)
         {
@@ -383,7 +383,7 @@ internal sealed partial class IdeasView<TSurface>
         {
             yield return IsBusy("flight:" + item.Key)
                 ? CardsView<TSurface>.Dead("Making flight…")
-                : CardsView<TSurface>.Pill(MakeFlightLabel, $"ideas:make-flight:{item.Key}", () => Run(() => MakeFlightAsync(item), $"make a flight of {Label(item)}"), ready ? Lit : Tint, P.Bright);
+                : CardsView<TSurface>.Pill(MakeFlightLabel, $"ideas:make-flight:{item.Key}", () => Run(() => MakeFlightAsync(item), $"make a flight of {Label(item)}"), ready ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard);
         }
         if (Send is not null)
         {
@@ -392,18 +392,18 @@ internal sealed partial class IdeasView<TSurface>
             {
                 yield return IsBusy("suggest:" + item.Key)
                     ? CardsView<TSurface>.Dead("Suggesting…")
-                    : CardsView<TSurface>.Pill(SuggestLabel, $"ideas:suggest:{item.Key}", () => Run(() => SuggestAsync(item), $"suggest a milestone for {Label(item)}"), Tint, P.Bright);
+                    : CardsView<TSurface>.Pill(SuggestLabel, $"ideas:suggest:{item.Key}", () => Run(() => SuggestAsync(item), $"suggest a milestone for {Label(item)}"));
             }
             yield return IsBusy("pin:" + item.Key)
                 ? CardsView<TSurface>.Dead(item.Pinned ? "Unpinning…" : "Pinning…")
-                : CardsView<TSurface>.Pill(item.Pinned ? UnpinLabel : PinLabel, $"ideas:pin:{item.Key}", () => Run(() => PinAsync(item), $"{(item.Pinned ? "unpin" : "pin")} {Label(item)}"), Tint, P.Bright);
+                : CardsView<TSurface>.Pill(item.Pinned ? UnpinLabel : PinLabel, $"ideas:pin:{item.Key}", () => Run(() => PinAsync(item), $"{(item.Pinned ? "unpin" : "pin")} {Label(item)}"));
             if (idea is not null)
             {
                 yield return ActionPill(LinkedThing.LinkDesignLabel, idea, Mode.LinkDesign);
-                yield return IdeaDesignMark<TSurface>.Button(idea, $"ideas:design-mark:{item.Key}", IsBusy("design-mark:" + item.Key), () => Run(() => MarkDesignAsync(item, idea), $"{(idea.NeedsDesign ? "unmark" : "mark")} {Label(item)} for design"), Tint, P.Bright);
+                yield return IdeaDesignMark<TSurface>.Button(idea, $"ideas:design-mark:{item.Key}", IsBusy("design-mark:" + item.Key), () => Run(() => MarkDesignAsync(item, idea), $"{(idea.NeedsDesign ? "unmark" : "mark")} {Label(item)} for design"), Layout.ButtonKind.Standard);
             }
             foreach (var node in PriorityPicker<TSurface>.Nodes(item.Priority, _priorityOpen.Contains(item.Key), IsBusy("priority:" + item.Key), "ideas", item.Key, () => { TogglePriority(item.Key); },
-                chosen => Run(() => PriorityAsync(item, chosen), $"set the priority of {Label(item)}"), Tint, Lit, P.Bright))
+                chosen => Run(() => PriorityAsync(item, chosen), $"set the priority of {Label(item)}")))
             {
                 yield return node;
             }
@@ -411,7 +411,7 @@ internal sealed partial class IdeasView<TSurface>
             {
                 yield return IsBusy("ready:" + item.Key)
                     ? CardsView<TSurface>.Dead("Checking…")
-                    : CardsView<TSurface>.Pill(ReadyLabel, $"ideas:ready:{item.Key}", () => Run(() => CheckReadyAsync(item), $"check {Label(item)}"), Tint, P.Bright);
+                    : CardsView<TSurface>.Pill(ReadyLabel, $"ideas:ready:{item.Key}", () => Run(() => CheckReadyAsync(item), $"check {Label(item)}"));
             }
         }
         if (idea is not null)
@@ -425,7 +425,7 @@ internal sealed partial class IdeasView<TSurface>
             {
                 yield return ActionPill("Break up", RowOf(item), Mode.BreakUp);
             }
-            yield return CardsView<TSurface>.Pill("Open on GitHub ↗", $"ideas:open:{item.Key}", () => { if (item.Url.Length > 0) { OnOpen?.Invoke(item.Url); } }, Tint, Link);
+            yield return CardsView<TSurface>.Pill("Open on GitHub ↗", $"ideas:open:{item.Key}", () => { if (item.Url.Length > 0) { OnOpen?.Invoke(item.Url); } });
         }
     }
 
@@ -468,8 +468,8 @@ internal sealed partial class IdeasView<TSurface>
         yield return Layout.Builder.WrapH(
                 IsBusy(busy)
                     ? CardsView<TSurface>.Dead("Accepting…")
-                    : CardsView<TSurface>.Pill("Accept", $"ideas:accept:{item.Key}", () => Run(() => AcceptAsync(item), $"accept {Where(suggestion)} for {Label(item)}"), Lit, P.Bright),
-                CardsView<TSurface>.Pill("✗", $"ideas:reject:{item.Key}", () => Decline(item), Tint, P.Body).WithTooltip("Decline this suggestion"))
+                    : CardsView<TSurface>.Pill("Accept", $"ideas:accept:{item.Key}", () => Run(() => AcceptAsync(item), $"accept {Where(suggestion)} for {Label(item)}"), Layout.ButtonKind.Accent),
+                CardsView<TSurface>.Pill("✗", $"ideas:reject:{item.Key}", () => Decline(item)).WithTooltip("Decline this suggestion"))
             .WithGap(8f).WStar();
     }
 

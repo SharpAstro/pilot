@@ -52,7 +52,7 @@ internal sealed partial class PullRequestsView<TSurface>
         if (OnRefresh is not null)
         {
             // Both labels in one width, so the buttons after it stay where they are while it runs.
-            buttons.Add(CardsView<TSurface>.HeaderPill(Refreshing ? "Refreshing…" : "Refresh", "prs:refresh", () => _ = RefreshAsync(), Refreshing ? lit : plain, night?.Bright).WFixed(100f));
+            buttons.Add(CardsView<TSurface>.HeaderPill(Refreshing ? "Refreshing…" : "Refresh", "prs:refresh", () => _ = RefreshAsync()).WFixed(100f));
         }
         var lines = new List<Layout.Node>();
         if (RefreshError is { } refused)

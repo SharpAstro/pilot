@@ -560,14 +560,13 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             var cell = Layout.Builder.Text(owner ?? "", 12f, Dim).Selectable().WFixed(width).HStar();
             return owner is { Length: > 0 } ? cell.WithTooltip(owner) : cell;
         }
-        var tint = chip.Tone is "queued" ? Amber : Green;
-        var pill = chip.Kind == HomeChipKind.Session
-            ? CardsView<TSurface>.Pill(chip.Label, $"home:machine:session:{chip.Session!.Key}", () => OnSession?.Invoke(chip.Session), tint, fill: true)
-            : CardsView<TSurface>.Pill(chip.Label, $"home:machine:job:{chip.Job!.Key}", () => OnJob?.Invoke(chip.Job), tint, fill: true);
+                var pill = chip.Kind == HomeChipKind.Session
+            ? CardsView<TSurface>.Pill(chip.Label, $"home:machine:session:{chip.Session!.Key}", () => OnSession?.Invoke(chip.Session), fill: true)
+            : CardsView<TSurface>.Pill(chip.Label, $"home:machine:job:{chip.Job!.Key}", () => OnJob?.Invoke(chip.Job), fill: true);
         // Centred in the row, the pill one height with the chips of the sections above.
         return Layout.Builder.VStack(
             Layout.Builder.Spacer().HStar(),
-            pill.WithTooltip(chip.Label).RowH(24f),
+            pill.WithTooltip(chip.Label).RowH(AboutCard.HeaderButton),
             Layout.Builder.Spacer().HStar()).WFixed(width);
     }
 
@@ -585,19 +584,18 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     private Layout.Node Chip(HomeChip chip)
     {
         var label = CardsView<TSurface>.Ellipsize(chip.Label, ChipFits);
-        var tint = TintOf(chip.Tone);
         var pill = chip.Kind switch
         {
             // A failed move's chip is red, its words on it Bright (8:1); its reason is the band under the chips, and in its brief.
             HomeChipKind.Flight when chip.Tone == "failed" =>
-                CardsView<TSurface>.Pill(label, $"home:flight:{chip.Flight!.Code}", () => OnFlight?.Invoke(chip.Flight), tint),
+                CardsView<TSurface>.Pill(label, $"home:flight:{chip.Flight!.Code}", () => OnFlight?.Invoke(chip.Flight), Layout.ButtonKind.Destructive),
             // The chip of a stale flight still opens its page (the last known row); its words, not its tint, say why it is dim,
             // and its brief says it again in full (ChipBrief.Flight).
             HomeChipKind.Flight when chip.Tone == "stale" =>
-                CardsView<TSurface>.Pill(label, $"home:flight:{chip.Flight!.Code}", () => OnFlight?.Invoke(chip.Flight), tint, StaleText),
-            HomeChipKind.Flight => CardsView<TSurface>.Pill(label, $"home:flight:{chip.Flight!.Code}", () => OnFlight?.Invoke(chip.Flight), tint),
-            HomeChipKind.Session => CardsView<TSurface>.Pill(label, $"home:session:{chip.Session!.Key}", () => OnSession?.Invoke(chip.Session), tint),
-            _ => CardsView<TSurface>.Pill(label, $"home:job:{chip.Job!.Key}", () => OnJob?.Invoke(chip.Job), tint),
+                CardsView<TSurface>.Pill(label, $"home:flight:{chip.Flight!.Code}", () => OnFlight?.Invoke(chip.Flight)),
+            HomeChipKind.Flight => CardsView<TSurface>.Pill(label, $"home:flight:{chip.Flight!.Code}", () => OnFlight?.Invoke(chip.Flight)),
+            HomeChipKind.Session => CardsView<TSurface>.Pill(label, $"home:session:{chip.Session!.Key}", () => OnSession?.Invoke(chip.Session)),
+            _ => CardsView<TSurface>.Pill(label, $"home:job:{chip.Job!.Key}", () => OnJob?.Invoke(chip.Job)),
         };
         // The brief opens below the chip, centred, and the tooltip layer keeps it inside the window (flipping above near the bottom).
         var shown = label == chip.Label ? chip.Brief : chip.Brief.Length > 0 ? $"{chip.Label}\n{chip.Brief}" : chip.Label;

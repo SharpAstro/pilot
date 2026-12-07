@@ -20,7 +20,7 @@ internal sealed partial class IdeasView<TSurface>
             Layout.Node? button = Send is null
                 ? null
                 : NodeButton(idea, DesignVersionNotice.ReplanLabel(n), $"replan:{n.Design}", "re-planning",
-                    () => Run(() => ReplanOnDesignAsync(idea, flight.Code, n), $"re-plan {flight.Code} on {n.Design}"), Tint)
+                    () => Run(() => ReplanOnDesignAsync(idea, flight.Code, n), $"re-plan {flight.Code} on {n.Design}"), Layout.ButtonKind.Standard)
                     .WithTooltip(DesignVersionNotice.ReplanTip(flight.Code, n));
             yield return DesignVersionNotice.Row(n, P, button);
         }

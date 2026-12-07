@@ -300,8 +300,8 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             // Sync stays a word for want of a glyph (a refresh mark): SharpAstro/DIR.Lib#151.
             Buttons =
             [
-                .. (SyncRepos is null ? (IEnumerable<Layout.Node>)[] : [Presses.Button(SyncKey, SyncKey, () => CardsView<TSurface>.HeaderPill("Sync", SyncKey, () => _ = SyncAsync()), _ => CardsView<TSurface>.DeadHeaderPill("Syncing…", Lit))]),
-                CardsView<TSurface>.HeaderPill("All repos", "repos:all", () => ShowAll = !ShowAll, ShowAll ? Lit : null),
+                .. (SyncRepos is null ? (IEnumerable<Layout.Node>)[] : [Presses.Button(SyncKey, SyncKey, () => CardsView<TSurface>.HeaderPill("Sync", SyncKey, () => _ = SyncAsync()), _ => CardsView<TSurface>.DeadHeaderPill("Syncing…"))]),
+                CardsView<TSurface>.HeaderPill("All repos", "repos:all", () => ShowAll = !ShowAll, ShowAll ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard),
             ],
             Lines = lines,
         }, new TopBarParts(Nodes, null, Autopilot, About, Night));
@@ -400,7 +400,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             ? Layout.Builder.Text(shownName, 15f, tracked ? Bright : Dim).Whole(line.Name)
             : Layout.Builder.HStack(
                     CardsView<TSurface>.IconPill(IsOpen(line) ? Layout.IconKind.CaretDown : Layout.IconKind.CaretRight, IsOpen(line) ? "Hide worktrees" : "Show worktrees",
-                        $"repo:{line.Key}:worktrees", () => Toggle(line), bare: true, color: Link, hover: RowHoverBg),
+                        $"repo:{line.Key}:worktrees", () => Toggle(line), bare: true),
                     Layout.Builder.Text(shownName, 15f, tracked ? Bright : Dim).WStar().Whole(line.Name))
                 .WithGap(6f);
         var pulls = line.Pulls.Take(2).Select(p => PullText(line, p)).ToList();

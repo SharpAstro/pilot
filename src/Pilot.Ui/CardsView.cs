@@ -1407,8 +1407,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         // While a press is with the node, the card says so on the button pressed and takes no second press: a Merge on a
         // merge-queue repo is several GitHub calls, seconds in which the button looked dead and was pressed again (SE1,
         // 2026-10-25).
-        Layout.Node Button(string label, string action, Action onClick, (RGBAColor32 Bg, RGBAColor32 Hover)? tint = null) =>
-            closed ? Dead(label) : working is not null ? Dead(action == working ? $"{label} …" : label) : Pill(label, action, onClick, tint);
+        Layout.Node Button(string label, string action, Action onClick, Layout.ButtonKind kind = Layout.ButtonKind.Standard) =>
+            closed ? Dead(label, "This card is closed") : working is not null ? Dead(action == working ? $"{label} …" : label, "Waiting for the node") : Pill(label, action, onClick, kind);
         // A button that asks the node goes through the shared helper, which says it is working and takes no second press.
         // Dead too while an answer to the card is underway: pressing again would only be joined (or refused), and the line above says why.
         Layout.Node NodeButton(string label, string action, Action onClick) =>
@@ -1808,67 +1808,40 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             : Layout.Builder.HStack(pill, why).WithGap(8f).WStar().HAuto();
     }
 
-    // A closed card's button as it was, the same size, answering nothing.
-    internal static Layout.Node Dead(string label) =>
-        Layout.Builder.Text(label, 12f, Dim, TextAlign.Center).Pad(10f, 4f).WAuto().Bg(CardBg);
+    /// <summary>A button that answers nothing now (a closed card, a press the node has): DIR.Lib's disabled <see cref="Layout.Builder.Button"/>, its <paramref name="reason"/> the tooltip.</summary>
+    internal static Layout.Node Dead(string label, string reason = DeadReason) =>
+        Layout.Builder.Button(label, Layout.ButtonKind.Standard, static () => { }, UiThemes.Current, disabledReason: reason);
+
+    /// <summary>The tooltip of a button that takes no press: its press is with the node, or its card is closed.</summary>
+    internal const string DeadReason = "Not available now";
 
     /// <summary>
-    /// A button in a page's header row: a pill as tall as the header's ? and +, its word centred in it, so every button on
-    /// the row shares one height and one middle (SE1, 2026-10-25: Sync, All repos and Autopilot each stood their own height).
+    /// A button in a page's header row: DIR.Lib's button (one height, <see cref="AboutCard.HeaderButton"/>, with the header's ? and +),
+    /// <paramref name="kind"/> Accent only for the view's one main action.
     /// </summary>
-    internal static Layout.Node HeaderPill(string label, string action, Action onClick, (RGBAColor32 Bg, RGBAColor32 Hover)? tint = null, RGBAColor32? textColor = null) =>
-        HeaderPill(label, action, _ => onClick(), tint, textColor);
+    internal static Layout.Node HeaderPill(string label, string action, Action onClick, Layout.ButtonKind kind = Layout.ButtonKind.Standard) =>
+        Layout.Builder.Button(label, kind, onClick, UiThemes.Current, hit: new HitResult.ButtonHit(action));
 
-    /// <summary>A header pill with no hit: the working word of a header button whose press is with the node.</summary>
-    internal static Layout.Node DeadHeaderPill(string label, (RGBAColor32 Bg, RGBAColor32 Hover)? tint = null) =>
-        Layout.Builder.Text(label, 12f, Dim, TextAlign.Center, TextAlign.Center)
-            .Pad(AboutCard.HeaderButtonPad, 0f)
-            .WAuto()
-            .HFixed(AboutCard.HeaderButton)
-            .Bg(tint?.Bg ?? HeaderFill);
+    /// <summary>A header button with no hit: the working word of a header button whose press is with the node.</summary>
+    internal static Layout.Node DeadHeaderPill(string label) => Dead(label);
 
-    // In the terminal the selected (tinted) pill is filled and the others are plain text on the header's own background.
-    private static RGBAColor32 HeaderFill => Button;
-
-    /// <summary>A header button whose click is told which modifier keys were held: the node pills' Shift adds to the pick.</summary>
-    internal static Layout.Node HeaderPill(string label, string action, Action<InputModifier> onClick, (RGBAColor32 Bg, RGBAColor32 Hover)? tint = null, RGBAColor32? textColor = null) =>
-        Layout.Builder.Text(label, 12f, textColor ?? Bright, TextAlign.Center, TextAlign.Center)
-            .Pad(AboutCard.HeaderButtonPad, 0f)
-            .WAuto()
-            .HFixed(AboutCard.HeaderButton)
-            .Bg(tint?.Bg ?? HeaderFill)
-            .BgHover(tint?.Hover ?? ButtonHover)
-            .Follows(new HitResult.ButtonHit(action), onClick);
-
-    /// <summary>A small button: what the cards' choices are, and what the Sessions page's archive buttons borrow.</summary>
-    internal static Layout.Node Pill(string label, string action, Action onClick, (RGBAColor32 Bg, RGBAColor32 Hover)? tint = null, RGBAColor32? textColor = null, bool fill = false) =>
-        Layout.Builder.Text(label, 12f, textColor ?? Bright, TextAlign.Center)
-            .Pad(10f, 4f)
-            .W(fill ? Layout.Sizing.Star() : Layout.Sizing.Auto)
-            .Bg(tint?.Bg ?? Button)
-            .BgHover(tint?.Hover ?? ButtonHover)
-            .Follows(new HitResult.ButtonHit(action), _ => onClick());
-
-    /// <summary>
-    /// A button that is only a drawn mark, as the FITS viewer's toolbar draws its buttons: the icon says it better than the
-    /// word, and the <paramref name="tooltip"/> is the word, so nothing is lost to a reader who does not know the mark. Shares
-    /// <see cref="Pill"/>'s plumbing (the id, the click, the hand cursor, the lit background under the pointer). A
-    /// <paramref name="bare"/> one, a fold toggle in a row, has no fill of its own and takes <paramref name="hover"/> under the pointer.
-    /// </summary>
-    internal static Layout.Node IconPill(Layout.IconKind icon, string tooltip, string action, Action onClick, bool bare = false, RGBAColor32? color = null, RGBAColor32? hover = null,
-        float? square = null)
+    /// <summary>A button: what the cards' choices are, and what the Sessions page's archive buttons borrow. <paramref name="fill"/> takes the width it is given.</summary>
+    internal static Layout.Node Pill(string label, string action, Action onClick, Layout.ButtonKind kind = Layout.ButtonKind.Standard, bool fill = false)
     {
-        // A square of a given side (the header's + beside its ?), its mark centred; else padded round the mark.
-        var mark = square is { } side
-            ? Layout.Builder.HStack(Layout.Builder.Spacer().WStar(), Layout.Builder.VStack(Layout.Builder.Spacer().HStar(), Layout.Builder.Icon(icon, IconSize, color ?? Bright), Layout.Builder.Spacer().HStar()).WAuto().HFixed(side),
-                Layout.Builder.Spacer().WStar()).WFixed(side).HFixed(side)
-            : Layout.Builder.Icon(icon, IconSize, color ?? Bright)
-                .Pad(bare ? 4f : 10f, 4f)
-                .WAuto();
-        return (bare ? mark : mark.Bg(square is null ? Button : HeaderFill))
-            .BgHover(hover ?? ButtonHover)
-            .Follows(new HitResult.ButtonHit(action), _ => onClick())
-            .WithTooltip(tooltip);
+        var button = Layout.Builder.Button(label, kind, onClick, UiThemes.Current, hit: new HitResult.ButtonHit(action));
+        return fill ? button.WStar() : button;
+    }
+
+    /// <summary>
+    /// A button that is only a drawn mark: the icon says it better than the word, and the <paramref name="tooltip"/> is the word.
+    /// A <paramref name="bare"/> one, a fold toggle in a row, is the library's Subtle button; else its icon action.
+    /// </summary>
+    internal static Layout.Node IconPill(Layout.IconKind icon, string tooltip, string action, Action onClick, bool bare = false)
+    {
+        var hit = new HitResult.ButtonHit(action);
+        return bare
+            ? Layout.Builder.Button("", Layout.ButtonKind.Subtle, onClick, UiThemes.Current, icon: icon, tooltip: tooltip, hit: hit)
+            : Layout.Builder.IconAction(icon, onClick, UiThemes.Current, tooltip, hit: hit, iconSize: IconSize);
     }
 
     /// <summary>The side of an icon button's mark, design units: the font size of the pill beside it.</summary>
