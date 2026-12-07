@@ -653,8 +653,8 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         if (running == 0 && CatDesk is not null)
         {
             controls.Add(Presses.Button(CatStartAction, CatStartAction,
-                () => Pill("Start", CatStartAction, StartCat).HFixed(ControlH),
-                _ => Pill("Start", CatStartAction, StartCat, working: true).HFixed(ControlH), doneMark: false));
+                () => Pill("Start", CatStartAction, StartCat),
+                _ => Dead("Start…", "Waiting for the cat"), doneMark: false));
         }
         return CatRow("Running", hint, controls);
     }
@@ -679,9 +679,9 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         var on = check.Ok;
         var key = on ? NoBuddyAutostartKey : BuddyAutostartKey;
         var pill = Send is null
-            ? Layout.Builder.Text(on ? "On" : "Off", 12f, Body, TextAlign.Center).Pad(10f, 4f)
-            : NodePill(on ? "On" : "Off", action, () => Act(Verbs.Setup, [key], $"Desktop cat at logon: {(on ? "turning off" : "turning on")}…", action), on, doneMark: false);
-        return CatRow("Start at logon", hint, [pill.WFixed(CatSwitchWidth).HFixed(ControlH)]);
+            ? SwitchOf(on, null, action)
+            : NodeSwitch(on, action, () => Act(Verbs.Setup, [key], $"Desktop cat at logon: {(on ? "turning off" : "turning on")}…", action));
+        return CatRow("Start at logon", hint, [pill]);
     }
 
     // The toasts row: what the node's toasts setting does while the cat shows the cards (#1357), with the setting's own value read from its row.
@@ -716,14 +716,12 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
 
     private const float CatTitleWidth = 130f;
 
-    // A switch: one pill that reads On (chosen) or Off, which turns the other way; what it shows is the file's state after the save.
+    // A switch: the library's, turning the other way; what it shows is the file's state after the save.
     private Layout.Node CatSwitch(string key, bool on, Func<BuddySettings, bool, BuddySettings> set) =>
-        Pill(on ? "On" : "Off", $"settings:{key}", () => Buddy?.Update(s => set(s, !on)), on).WFixed(CatSwitchWidth).HFixed(ControlH);
-
-    private const float CatSwitchWidth = 56f;
+        SwitchOf(on, v => Buddy?.Update(s => set(s, v)), $"settings:{key}");
 
     private IEnumerable<Layout.Node> CatSegments(string key, IReadOnlyList<string> choices, int chosen, Action<int> pick) =>
-        choices.Select((label, i) => Pill(label, $"settings:{key}:{i}", () => pick(i), chosen == i).HFixed(ControlH));
+        [Bar($"settings:{key}", [.. choices.Select((label, i) => (label, $"settings:{key}:{i}"))], chosen, pick)];
 
     private void CatPieces(Action<Part, Layout.Node, string?[]> add, DateTimeOffset now, SetupCheck? logon, SettingsPage page)
     {
@@ -775,7 +773,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         {
             var until = TimeZoneInfo.ConvertTime(cat.SnoozedUntil!.Value, source.Zone).ToString("ddd HH:mm", System.Globalization.CultureInfo.CurrentCulture);
             add(Part.Row, CatRow("Snoozed until", "the cat is asleep to everything until then",
-                    [Layout.Builder.Text(until, 13f, Bright).Selectable().WAuto(), Pill("Wake now", "settings:buddy-wake-now", () => source.Update(s => s.WithSnooze(0, now, source.Zone))).HFixed(ControlH)]),
+                    [Layout.Builder.Text(until, 13f, Bright).Selectable().WAuto(), Pill("Wake now", "settings:buddy-wake-now", () => source.Update(s => s.WithSnooze(0, now, source.Zone)))]),
                 ["Snoozed until", "the cat is asleep to everything until then", "buddy-snoozed-until", "Wake now"]);
         }
     }
@@ -822,7 +820,8 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             Add(Part.Section, Section("Notifications", "how long the Notifications page keeps what happened; what needs you stays until it is answered"));
             Add(Part.Row, Layout.Builder.HStack([
                     Layout.Builder.Text("Keep history for", 13f, Body).Selectable().WAuto(),
-                    .. NotificationsHost.KeepChoices.Select(c => Pill(c.Label, $"settings:keep:{c.Label}", () => bar.KeepFor = c.Keep, bar.KeepFor == c.Keep))])
+                    Bar("settings:keep", [.. NotificationsHost.KeepChoices.Select(c => (c.Label, $"settings:keep:{c.Label}"))],
+                        Array.FindIndex([.. NotificationsHost.KeepChoices], c => c.Keep == bar.KeepFor), i => bar.KeepFor = NotificationsHost.KeepChoices[i].Keep)])
                 .WithGap(8f).CrossCenter().Pad(Gutter, 4f).RowH(34f), "Keep history for", "how long the Notifications page keeps what happened", "notifications");
         }
         var given = read.Given;
@@ -882,7 +881,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         return Layout.Builder.HStack(
                 Layout.Builder.Text("Setup", 15f, Bright).WAuto(),
                 WrappedProse.OneLine(hint, 12f, read.ChecksProblem is null ? Faint : Todo, selectable: false),
-                Pill("refresh", "settings:checks:refresh", () => _ = ReadChecksAsync(refresh: true, waited: true, CancellationToken.None), working: read.Checking))
+                read.Checking ? Dead("refresh", "Reading the checks") : Pill("refresh", "settings:checks:refresh", () => _ = ReadChecksAsync(refresh: true, waited: true, CancellationToken.None)))
             .WithGap(12f).Pad(8f, 10f).RowH(38f);
     }
 
@@ -1024,7 +1023,8 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     // What a setting's editor asks for on one line, in design units: its pills (and the reset after them) or its field. A list is a chip a line,
     // each cut to the room it has, so it asks for what a chip can read in.
     private const float EditorGap = 6f;
-    private const float PillPad = 10f;
+    private const float PillPad = 12f;
+    private const float SwitchNeed = 80f;
     private const float FieldWidth = 220f;
     private const float ListNeed = 240f;
 
@@ -1035,9 +1035,12 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             return ListNeed;
         }
         float PillOf(string label) => measure(label, 12f) + 2 * PillPad;
-        var width = setting.Choices.Length > 0
-            ? setting.Choices.Sum(c => PillOf(c == "none" ? "default" : c)) + (setting.Choices.Length - 1) * EditorGap
-            : FieldWidth;
+        // A switch is its track and its On/Off word; a bar is its segments joined.
+        var width = IsOnOff(setting)
+            ? SwitchNeed
+            : setting.Choices.Length > 0
+                ? setting.Choices.Sum(c => PillOf(c == "none" ? "default" : c))
+                : FieldWidth;
         return setting.Saved is not null && setting.Source != SettingSources.CommandLine ? width + EditorGap + PillOf("reset") : width;
     }
 
@@ -1177,10 +1180,9 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         }
         // The four pills flow onto a second line where the row is too narrow for them on one: Auto wide pills in a stack ran past the page's edge (#770).
         var scope = Layout.Builder.WrapH(
-                Pill("this node", $"settings:{key}:scope:node", () => SetScope(key, false), chosen: !fleet).HFixed(ControlH),
-                Pill("fleet", $"settings:{key}:scope:fleet", () => SetScope(key, true), chosen: fleet).HFixed(ControlH),
-                Pill("default handle", $"settings:{key}:handle:default", () => SetHandle(key, "default"), chosen: handle == "default").HFixed(ControlH),
-                Pill("max handle", $"settings:{key}:handle:max", () => SetHandle(key, "max"), chosen: handle == "max").HFixed(ControlH))
+                Bar($"settings:{key}:scope", [("this node", $"settings:{key}:scope:node"), ("fleet", $"settings:{key}:scope:fleet")], fleet ? 1 : 0, i => SetScope(key, i == 1)),
+                Bar($"settings:{key}:handle", [("default handle", $"settings:{key}:handle:default"), ("max handle", $"settings:{key}:handle:max")],
+                    handle == "default" ? 0 : handle == "max" ? 1 : -1, i => SetHandle(key, i == 0 ? "default" : "max")))
             .WithGap(6f).WithLineGap(4f).WStar().HAuto();
         var pressLine = $"{(fleet ? "setting the fleet's range" : "setting this node's range")}: a press moves {(handle.Length > 0 ? "the " + handle + " handle" : "the nearer handle")}";
         var lines = new List<Layout.Node>(pairLines)
@@ -1192,7 +1194,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         {
             var action = $"settings:{key}:default:{(fleet ? "fleet" : "node")}";
             var args = fleet ? new[] { key, "default", "--fleet" } : [key, "default"];
-            lines.Add(Layout.Builder.HStack(NodePill(fleet ? "reset the fleet's" : "reset", action, () => Act(Verbs.Set, args, $"{setting.Label}: back to the default…", action)), Layout.Builder.Spacer().WStar()).HFixed(ControlH));
+            lines.Add(Layout.Builder.HStack(NodePill(fleet ? "reset the fleet's" : "reset", action, () => Act(Verbs.Set, args, $"{setting.Label}: back to the default…", action)), Layout.Builder.Spacer().WStar()).RowH(ControlH));
         }
         var fleetLine = setting.FleetValue is { } fv ? $"the fleet's range is {fv}" : "no fleet range is set";
         // The tooltip is the line's own whole text: the page cuts it with an ellipsis where it is narrow, and the fleet's range would be unreadable (#887).
@@ -1260,16 +1262,21 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             return ListEditor(setting, width, measure).WStar().HAuto();
         }
         var parts = new List<Layout.Node>();
-        if (setting.Choices.Length > 0)
+        if (IsOnOff(setting))
         {
-            foreach (var choice in setting.Choices)
-            {
-                var chosen = string.Equals(choice, setting.Saved ?? setting.Value, StringComparison.OrdinalIgnoreCase);
-                var action = $"settings:{setting.Key}:{choice}";
-                // The wire value for "leave it to Claude Code" is none; the button says default, as the help line does.
-                var label = choice == "none" ? "default" : choice;
-                parts.Add(NodePill(label, action, () => Act(Verbs.Set, [setting.Key, choice], $"setting {setting.Label} to {label}…", action), chosen, working: SettingWord, doneMark: false));
-            }
+            // An on | off pair is a switch: the node's press parks the knob, its refusal rings the track.
+            var on = string.Equals(setting.Saved ?? setting.Value, "on", StringComparison.OrdinalIgnoreCase);
+            var action = $"settings:{setting.Key}:{(on ? "off" : "on")}";
+            parts.Add(NodeSwitch(on, action, () => Act(Verbs.Set, [setting.Key, on ? "off" : "on"], $"setting {setting.Label} to {(on ? "off" : "on")}…", action)));
+        }
+        else if (setting.Choices.Length > 0)
+        {
+            var current = setting.Saved ?? setting.Value;
+            // The wire value for "leave it to Claude Code" is none; the button says default, as the help line does.
+            string LabelOf(string choice) => choice == "none" ? "default" : choice;
+            parts.Add(Bar($"settings:{setting.Key}", [.. setting.Choices.Select(c => (LabelOf(c), $"settings:{setting.Key}:{c}"))],
+                Array.FindIndex(setting.Choices, c => string.Equals(c, current, StringComparison.OrdinalIgnoreCase)),
+                i => Act(Verbs.Set, [setting.Key, setting.Choices[i]], $"setting {setting.Label} to {LabelOf(setting.Choices[i])}…", $"settings:{setting.Key}:{setting.Choices[i]}")));
         }
         else
         {
@@ -1286,7 +1293,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             parts.Add(Layout.Builder.Spacer().WStar());
             return Layout.Builder.HStack([.. parts]).WithGap(EditorGap).RowH(ControlH);
         }
-        return Layout.Builder.WrapH([.. parts.Select(p => p.HFixed(ControlH))]).WithGap(EditorGap).WithLineGap(4f).WStar().HAuto();
+        return Layout.Builder.WrapH([.. parts.Select(p => p)]).WithGap(EditorGap).WithLineGap(4f).WStar().HAuto();
     }
 
     // The lists of repos (named by folder) offer the node's repos to choose from; repo roots hold folders, which are not repos.
@@ -1295,7 +1302,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     // The most repos the open choice lists at once (the field above narrows them), and the longest an entry is spelt before its middle is elided.
     private const int OfferedRows = 10;
     private const int ChipChars = 44;
-    private const float ControlH = 26f;
+    private const float ControlH = 28f;
     private const float OfferedWidth = 320f;
     private const float OfferedRowH = 24f;
 
@@ -1329,19 +1336,21 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         if (offering)
         {
             controls.Add(read.Repos is null
-                ? Idle(read.ReposProblem is null ? "reading repos…" : "repos not read", read.ReposProblem is null ? "the node's repos are being read" : $"the node did not list its repos: {read.ReposProblem}", Button)
+                ? Dead(read.ReposProblem is null ? "reading repos…" : "repos not read", read.ReposProblem is null ? "the node's repos are being read" : $"the node did not list its repos: {read.ReposProblem}")
                 : ChoosePill(key, pick));
             if (trackers)
             {
+                var trackerItems = new List<(string, string)>();
                 foreach (var which in new[] { "github", "shortcut" })
                 {
-                    controls.Add(Pill(which, $"settings:{key}:tracker:{which}", () => SetTracker(key, which), chosen: tracker == which).HFixed(ControlH));
+                    trackerItems.Add((which, $"settings:{key}:tracker:{which}"));
                 }
+                controls.Add(Bar($"settings:{key}:tracker", trackerItems, tracker == "shortcut" ? 1 : 0, i => SetTracker(key, i == 1 ? "shortcut" : "github")));
             }
             var add = $"settings:{key}:add";
             controls.Add(pick is null
-                ? Idle("Add", "choose a repo to add", FieldBg)
-                : NodePill("Add", add, () => Act(Verbs.Set, [key, .. entries, Entry(pick)], $"{setting.Label}: adding {pick}…", add, () => ClearPick(key))).HFixed(ControlH));
+                ? Dead("Add", "choose a repo to add")
+                : NodePill("Add", add, () => Act(Verbs.Set, [key, .. entries, Entry(pick)], $"{setting.Label}: adding {pick}…", add, () => ClearPick(key))));
         }
         var field = Field(setting, offering ? "or a folder's path, then Enter" : "add a folder, then Enter", text => [key, .. entries, trackers && !HasTracker(text) ? $"{text}={tracker}" : text]);
         if (offering)
@@ -1364,24 +1373,35 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     // The pill that opens the repo menu: the picked repo's name cut to a chip's room, the whole name on hover.
     private Layout.Node ChoosePill(string key, string? pick)
     {
-        var pill = Pill(pick is null ? "Choose a repo ▾" : $"{Elide(pick)} ▾", $"settings:{key}:choose", () => Toggle(key), chosen: pick is not null);
-        return (pick is null ? pill : pill.WithTooltip(pick)).HFixed(ControlH);
+        var pill = Pill(pick is null ? "Choose a repo" : Elide(pick), $"settings:{key}:choose", () => Toggle(key), opens: true);
+        return pick is null ? pill : pill.WithTooltip(pick);
     }
 
     private static bool HasTracker(string text) => text.EndsWith("=github", StringComparison.OrdinalIgnoreCase) || text.EndsWith("=shortcut", StringComparison.OrdinalIgnoreCase);
 
-    // An entry as a chip: its text (a long one elided in the middle to the room the chip has, the whole on hover) and the × that sends the list without it.
+    // An entry as the library's chip with a close mark: its text (a long one elided in the middle to the room the chip has, the whole on hover);
+    // pressing it sends the list without it. The library has no removable chip form, so the chip's own Close icon is the nearest.
     private Layout.Node Chip(SettingRow setting, string entry, string[] entries, float width, Func<string, float, float> measure)
     {
         var action = $"settings:{setting.Key}:remove:{entry}";
-        // The room the text has: the chip's width less its padding (2 x 8), the × pill and a margin for a measure's rounding.
-        var budget = width - 2 * 8f - (measure("×", 12f) + 2 * PillPad) - TextMargin;
-        return Layout.Builder.HStack(
-                Layout.Builder.Text(ElideToFit(entry, budget, measure), 12f, Body, TextAlign.Center).WithTooltip(entry).Selectable().Pad(8f, 4f).WAuto(),
-                // The × stays a typeset rune for want of a close glyph: SharpAstro/DIR.Lib#151.
-                NodePill("×", action, () => Act(Verbs.Set, [setting.Key, .. entries.Where(e => e != entry).DefaultIfEmpty("default")], $"{setting.Label}: removing {entry}…", action)))
-            .WithGap(0f).Bg(FieldBg).WAuto().HFixed(ControlH);
+        // The room the text has: the chip's width less its padding (2 x ChipPad) and the close mark with a margin for a measure's rounding.
+        var budget = width - 2 * ChipPad - ChipIcon - TextMargin;
+        var label = ElideToFit(entry, budget, measure);
+        return Presses.Button(action, action,
+            () => Layout.Builder.Chip(label, false, _ => Act(Verbs.Set, [setting.Key, .. entries.Where(e => e != entry).DefaultIfEmpty("default")], $"{setting.Label}: removing {entry}…", action),
+                UiThemes.Current, Layout.IconKind.Close, tooltip: $"Remove {entry}", hit: new HitResult.ButtonHit(action)),
+            _ => Layout.Builder.Chip(label, false, static _ => { }, UiThemes.Current, Layout.IconKind.Close, disabledReason: "Waiting for the node", hit: new HitResult.ButtonHit(action)),
+            doneMark: false);
     }
+
+    private const float ChipPad = 12f;
+    private const float ChipIcon = 20f;
+
+    // A setting that is one on | off pair is a switch, not two buttons.
+    internal static bool IsOnOff(SettingRow setting) =>
+        !setting.Many && setting.Choices.Length == 2
+        && setting.Choices.Any(c => string.Equals(c, "on", StringComparison.OrdinalIgnoreCase))
+        && setting.Choices.Any(c => string.Equals(c, "off", StringComparison.OrdinalIgnoreCase));
 
     // The node's repos not yet in the list, by name with the folder on hover, narrowed by what the field holds; a press picks one.
     private Layout.Node Offered(string key, RepoInfo[] repos, string[] entries, string? pick)
@@ -1468,10 +1488,6 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         return Elide(text, low);
     }
 
-    // A control that cannot be pressed now, in the shape of a pill.
-    private static Layout.Node Idle(string label, string why, RGBAColor32 background) =>
-        Layout.Builder.Text(label, 12f, Dim, TextAlign.Center).Selectable().Pad(10f, 4f).WAuto().Bg(background).WithTooltip(why).HFixed(ControlH);
-
     // A field's working id is its own: Enter sends, and the field says "saving…" until the node answers (a second Enter is ignored meanwhile).
     private Layout.Node Field(SettingRow setting, string placeholder, Func<string, string[]> args)
     {
@@ -1511,20 +1527,44 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             ? $"{set.Label} set to {(set.Value == "none" ? "default" : set.Value.ReplaceLineEndings(" ").Trim())}"
             : reply.Line.ReplaceLineEndings(" ").Trim();
 
-    // A pill that asks the node, through the press helper: while its press is with the node it reads "label…" (or "working…" when
-    // given), dimmed, with no hit.
-    private Layout.Node NodePill(string label, string action, Action onClick, bool chosen = false, string? working = null, bool doneMark = true) =>
-        // A choice (given its working word) shows the node's new value once taken, not "done" in place of the pill.
-        Presses.Button(action, action, () => Pill(label, action, onClick, chosen), _ => Pill(working ?? label, action, onClick, chosen, working: true), doneMark);
+    // A node-bound button: while its press is with the node it is the library's disabled button reading "label…", and no second press is taken.
+    private Layout.Node NodePill(string label, string action, Action onClick, bool opens = false) =>
+        Presses.Button(action, action, () => Pill(label, action, onClick, opens), _ => Dead($"{label}…", "Waiting for the node"));
 
-    // A pill whose verb is out shows "…" after its label and does not click again until the node answers.
-    private static Layout.Node Pill(string label, string action, Action onClick, bool chosen = false, bool working = false)
+    // The library's Standard button, its hit the row's action id.
+    private static Layout.Node Pill(string label, string action, Action onClick, bool opens = false) =>
+        Layout.Builder.Button(label, Layout.ButtonKind.Standard, onClick, UiThemes.Current, opens: opens, hit: new HitResult.ButtonHit(action));
+
+    private static Layout.Node Dead(string label, string reason) =>
+        Layout.Builder.Button(label, Layout.ButtonKind.Standard, static () => { }, UiThemes.Current, disabledReason: reason);
+
+    // The library's switch on a row, its track the hit action: On/Off beside it, so the state is never the colour alone.
+    private static Layout.Node SwitchOf(bool on, Action<bool>? toggle, string action, string? refused = null) =>
+        Layout.Builder.Switch(on, toggle, UiThemes.Current, Layout.SwitchSize.Regular, stateLabel: on ? "On" : "Off", refusedReason: refused, hit: new HitResult.ButtonHit(action));
+
+    // A switch whose press is with the node: the knob parks in the middle and no second press is taken; a refusal rings the track with its reason.
+    private Layout.Node NodeSwitch(bool on, string action, Action onToggle) =>
+        Presses.Button(action, action,
+            () => SwitchOf(on, _ => onToggle(), action, Presses.RefusedOf(action)),
+            _ => Layout.Builder.Switch(on, null, UiThemes.Current, Layout.SwitchSize.Regular, stateLabel: $"{(on ? "On" : "Off")}…", changing: true),
+            doneMark: false);
+
+    private readonly ListCursor _bars = new();
+
+    // One-of-few as the library's accent Segmented bar, each segment its own hit; while a segment's press is with the node that one shows chosen and the bar takes no press.
+    private Layout.Node Bar(string listId, IReadOnlyList<(string Label, string Action)> items, int chosen, Action<int> pick)
     {
-        var pill = Layout.Builder.Text(working ? $"{label}…" : label, 12f, working && !chosen ? Body : Bright, TextAlign.Center)
-            .Pad(10f, 4f)
-            .WAuto()
-            .Bg(chosen ? Chosen : Button);
-        return working ? pill : pill.BgHover(chosen ? Chosen : ButtonHover).Follows(new HitResult.ButtonHit(action), _ => onClick());
+        var pending = -1;
+        for (var i = 0; i < items.Count && pending < 0; i++)
+        {
+            pending = Presses.PendingOf(items[i].Action) is null ? -1 : i;
+        }
+        var options = new Layout.ButtonGroupOption<int>[items.Count];
+        for (var i = 0; i < items.Count; i++)
+        {
+            options[i] = new Layout.ButtonGroupOption<int>(i, items[i].Label) { Hit = new HitResult.ButtonHit(items[i].Action), DisabledReason = pending >= 0 ? "Waiting for the node" : null };
+        }
+        return Layout.Builder.Segmented<int>(options, pending >= 0 ? pending : chosen, pick, UiThemes.Current, _bars, listId, SegmentedLook.Accent, wrap: true, fontSize: 12f);
     }
 }
 
