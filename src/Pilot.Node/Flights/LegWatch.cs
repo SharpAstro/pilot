@@ -1992,14 +1992,14 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     // The sessions already rung for: once each, not every look.
     private readonly HashSet<string> _strays = new(StringComparer.Ordinal);
 
-    /// <summary>Whether the row is the leg's new worker (#1724): a legs start is out, or the leg's fresh record already names this job.</summary>
+    /// <summary>Whether the row is the leg's new worker (#1724, #1737): a legs start is out for the flight, whatever the leg's state (Done included, a findings go-around), or the leg's fresh record already names this job.</summary>
     private bool IsNewWorker(string flight, string legName, string rowId)
     {
         if (LegsStarting(flight))
         {
             return true;
         }
-        return state.Legs(flight).FirstOrDefault(l => l.Name == legName) is { State: not LegState.Done, WorkerJob: { } fresh } && fresh == rowId;
+        return state.Legs(flight).FirstOrDefault(l => l.Name == legName) is { WorkerJob: { } fresh } && fresh == rowId;
     }
 
     /// <summary>
@@ -2045,10 +2045,12 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                 }
                 continue;
             }
-            // #1724: a leg's brand-new worker is not "redone and has another worker". While a legs start is out the record has not put
-            // its WorkerJob yet; and record() puts WorkerJob before the start's reservation ends, so the leg is re-read after LegsStarting.
+            // #1724, #1737: a leg's brand-new worker is not "redone and has another worker", nor the worker of a done leg: a findings
+            // go-around on a done leg starts its worker before the record runs, so the leg still says Done with the old WorkerJob. While a
+            // legs start is out that holds whatever the leg's state; record() puts WorkerJob before the start's reservation ends, so the leg is
+            // re-read after LegsStarting. The old worker is spared for the same looks (the go-around stops it itself) and is judged as before once it ends.
             if (why is null && row is { Role: SessionRole.Worker, Flight: { } startingFlight, Leg: { } startingLeg }
-                && state.Legs(startingFlight).FirstOrDefault(l => l.Name == startingLeg) is { State: not LegState.Done, WorkerJob: { } named } && named != row.Id
+                && state.Legs(startingFlight).FirstOrDefault(l => l.Name == startingLeg) is { WorkerJob: { } named } && named != row.Id
                 && IsNewWorker(startingFlight, startingLeg, row.Id))
             {
                 // Not a duplicate and not a stranger either: skipped whole, so the stranger check below never rings it.

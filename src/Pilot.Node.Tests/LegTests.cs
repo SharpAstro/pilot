@@ -21,6 +21,9 @@ internal sealed class FakeWorkers : IWorkerLauncher
     /// <summary>Run with the job id once a start is made, as the session showing up in the listing.</summary>
     public Action<string>? OnStart { get; set; }
 
+    /// <summary>Like <see cref="OnStart"/>, for a hook that awaits (a sweep look made while the start is out).</summary>
+    public Func<string, Task>? OnStartAsync { get; set; }
+
     /// <summary>What the next start throws, as the claude CLI refusing it; null to start it.</summary>
     public Exception? Fail { get; set; }
 
@@ -60,6 +63,10 @@ internal sealed class FakeWorkers : IWorkerLauncher
             _awaited.RemoveAll(a => seen.Contains(a.Seen));
         }
         OnStart?.Invoke(job);
+        if (OnStartAsync is { } onStartAsync)
+        {
+            await onStartAsync(job);
+        }
         foreach (var done in seen)
         {
             done.TrySetResult();
