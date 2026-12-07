@@ -36,7 +36,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
     public static IReadOnlySet<string> FaultKinds { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         // A worker, validator, reviewer or planner that failed, stalled or stopped, or a session that would not end.
-        "worker-stopped", "worker-idle", "worker-failed", "worker-missing", "worker-never-turned", "leg-failed",
+        "worker-stopped", "worker-idle", "worker-ended", "worker-failed", "worker-missing", "worker-never-turned", "leg-failed",
         "review-stalled", "validation-stalled", "plan-stalled", "start-failed", "stopped-uncommitted", "stopped-unpushed",
         "stray-session", "stop-unconfirmed",
         // A leg or flight that cannot go on as planned. A leg past its plan twice is a plan that missed twice (a superseded pair is one decision, #1493).

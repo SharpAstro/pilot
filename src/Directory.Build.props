@@ -75,6 +75,7 @@
         AND '$(SharpAstroRoot)' != ''
         AND Exists('$(SharpAstroRoot)DIR.Lib\src\DIR.Lib\DIR.Lib.csproj')
         AND Exists('$(SharpAstroRoot)DIR.Lib\src\DIR.Lib.Html\DIR.Lib.Html.csproj')
+        AND Exists('$(SharpAstroRoot)DIR.Lib\src\DIR.Lib.Testing\DIR.Lib.Testing.csproj')
         AND Exists('$(SharpAstroRoot)Console.Lib\src\Console.Lib\Console.Lib.csproj')
         AND Exists('$(SharpAstroRoot)SdlVulkan.Renderer\src\SdlVulkan.Renderer\SdlVulkan.Renderer.csproj')
         AND Exists('$(SharpAstroRoot)AppShell\src\SharpAstro.AppShell\SharpAstro.AppShell.csproj')

@@ -1466,8 +1466,9 @@ control pilot still draws takes `UiThemes.Neutral(p)` (the library's neutral con
 
 **The guard.** `EveryTextButtonIsABuilderButtonTests` (`Category=Invariant`, listed in `GuiInvariantTraitTests`) scans
 `Pilot.Ui` and fails on a `Builder.Text` made clickable with a `HitResult.ButtonHit` (`.Clickable`, `.Follows`, `.Pressable`)
-that is not in its `NotAButtonSites` list; every entry there says why and the list may only shrink. It is a copy of tianwen's
-scanner (SharpAstro/DIR.Lib#395 asks for it as a shared test helper). `AccentPaletteTests` holds 4.5:1 for every button,
+that is not in its `NotAButtonSites` list; every entry there says why and the list may only shrink. The scan is DIR.Lib.Testing's
+`HandMadeTextButtonScan` (SharpAstro/DIR.Lib#395), not a copy of tianwen's scanner; its `Unlisted` and `Stale` lines come in the pasteable
+`("File", "hit")` form. `AccentPaletteTests` holds 4.5:1 for every button,
 switch label and segmented bar ink against its fill, in Standard, each accent and Night.
 
 Choices are never a Button that flips between Accent and Standard: a filter or a pick is a `Builder.Chip` (on = chosen), a

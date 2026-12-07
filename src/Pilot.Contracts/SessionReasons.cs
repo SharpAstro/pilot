@@ -57,4 +57,6 @@ public static class SessionEndReasons
     /// wound down for good, as unground starts the role afresh rather than resuming it.
     /// </summary>
     public const string Grounded = "ended when its flight was grounded";
+    /// <summary>A session saved and ended by a reboot made ready (#916): the node's own end, so the leg can resume after <c>done</c>. Starts the why of that end-session.</summary>
+    public const string RebootPrep = "the machine is being made ready to reboot";
 }
