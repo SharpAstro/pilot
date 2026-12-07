@@ -281,8 +281,7 @@ internal sealed class TranscriptPane
         // Jump to end: while the reader is up in its history, or held at a moment.
         if (_at is not null || !_scroll.IsFollowingEnd)
         {
-            head.Add(Layout.Builder.Text("Jump to end", 13f, Bright, TextAlign.Center).Pad(12f, 5f).WAuto().Bg(Button).BgHover(ButtonHover)
-                .Follows(new HitResult.ButtonHit("transcript:end"), _ => JumpToEnd()));
+            head.Add(Layout.Builder.Button("Jump to end", Layout.ButtonKind.Standard, JumpToEnd, UiThemes.Current, hit: new HitResult.ButtonHit("transcript:end")).WAuto());
         }
         // Each row the pane's width (the rows come stretched, kept as one node per entry): a paragraph wraps at the width it is given, and an unstretched row gives it none.
         var rows = _entries.Rows(entries, live);
@@ -339,8 +338,7 @@ internal sealed class TranscriptPane
             if (line.AnswerUrl is { } url)
             {
                 body.Add(Layout.Builder.HStack(
-                    _links.OnLink(Layout.Builder.Text("Answer in the browser" + Followable.Away, 12f, Bright, TextAlign.Center).Pad(10f, 3f).WAuto().Bg(Button).BgHover(ButtonHover)
-                        .Follows(new HitResult.ButtonHit("transcript:answer"), _ => _entries.Follow(url)), url),
+                    _links.OnLink(Layout.Builder.Button("Answer in the browser" + Followable.Away, Layout.ButtonKind.Standard, () => _entries.Follow(url), UiThemes.Current, hit: new HitResult.ButtonHit("transcript:answer")).WAuto(), url),
                     Layout.Builder.Spacer().WStar()));
             }
             else
@@ -423,8 +421,8 @@ internal sealed class TranscriptPane
             })];
             // Lit while the open transcript is one of those in it.
             var lit = rest.Any(a => a.Open);
-            chips.Add(Layout.Builder.Text($"+{rest.Count} more ▾", 12f, lit ? Bright : Dim, TextAlign.Center).Pad(10f, 3f).WAuto().Bg(lit ? ButtonHover : Button)
-                .BgHover(ButtonHover)
+            chips.Add(Layout.Builder.Text($"+{rest.Count} more ▾", 12f, lit ? Bright : Dim, TextAlign.Center).Pad(10f, 3f).WAuto().Bg(lit ? UiThemes.NeutralNow.Hover : UiThemes.NeutralNow.Bg)
+                .BgHover(UiThemes.NeutralNow.Hover)
                 .Clickable(new HitResult.ButtonHit("transcript:agents"), _ => _menu.Popover.Toggle())
                 // The menu hangs where the chip was pressed; the press is left to the click.
                 .Pressable(new HitResult.ButtonHit("transcript:agents"), press =>
@@ -446,17 +444,17 @@ internal sealed class TranscriptPane
     /// </summary>
     internal Layout.Node Over(Layout.Node page, float top) =>
         _links.Over(IsOpen && _menu.IsOpen
-            ? Layout.Builder.Overlay(page, Layout.Builder.Dropdown(_menuAt ?? new RectF32(16f, top + ChipRowTop, 0f, ChipHeight), _menu, 13f, Bright, OutputShade, ButtonHover))
+            ? Layout.Builder.Overlay(page, Layout.Builder.Dropdown(_menuAt ?? new RectF32(16f, top + ChipRowTop, 0f, ChipHeight), _menu, 13f, Bright, OutputShade, UiThemes.NeutralNow.Hover))
             : page);
 
     private Layout.Node Chip(string text, string? agent, bool open)
     {
-        var chip = Layout.Builder.Text(text, 12f, open ? Bright : Dim, TextAlign.Center).Pad(10f, 3f).WAuto().Bg(open ? ButtonHover : Button);
+        var chip = Layout.Builder.Text(text, 12f, open ? Bright : Dim, TextAlign.Center).Pad(10f, 3f).WAuto().Bg(open ? UiThemes.NeutralNow.Hover : UiThemes.NeutralNow.Bg);
         var description = agent is null ? null : _entries.Subagents.FirstOrDefault(s => s.Id == agent)?.Description;
         chip = description is null ? chip : chip.WithTooltip(description);
         return open || _line is not { } line
             ? chip
-            : chip.BgHover(ButtonHover).Follows(new HitResult.ButtonHit($"transcript:agent:{agent ?? "main"}"), _ => OpenAgent(line, agent));
+            : chip.BgHover(UiThemes.NeutralNow.Hover).Follows(new HitResult.ButtonHit($"transcript:agent:{agent ?? "main"}"), _ => OpenAgent(line, agent));
     }
 
     /// <summary>Opens the open session's subagent <paramref name="agent"/> (or, null, the session's own transcript).</summary>

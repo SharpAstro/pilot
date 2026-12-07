@@ -15,9 +15,6 @@ internal sealed class NightSwitch
     /// <summary>The word on the switch, lit or not.</summary>
     public const string Label = "Night";
 
-    private static RGBAColor32 Bright => Palette.Current.Bright;
-    private static RGBAColor32 Dim => Palette.Current.Dim;
-
     private bool _on;
 
     /// <summary>Whether the window is painted in the night palette.</summary>
@@ -43,17 +40,8 @@ internal sealed class NightSwitch
     /// <summary>What the switch's tooltip says: the state, and what a click does.</summary>
     public string Tooltip => On ? "Night is on: red on black. Click to turn it off" : "Night is off. Click to paint the window red on black";
 
-    /// <summary>The header's button: lit while on, painted in the night palette itself then.</summary>
-    public Layout.Node Button()
-    {
-        var night = Palette;
-        var button = Layout.Builder.Text(Label, 12f, On ? night!.Bright : Dim, TextAlign.Center, TextAlign.Center)
-            .Pad(AboutCard.HeaderButtonPad, 0f)
-            .WAuto()
-            .HFixed(AboutCard.HeaderButton)
-            .Bg(night?.Button ?? AutopilotSwitch.PlainBg)
-            .BgHover(night?.ButtonHover ?? AutopilotSwitch.PlainHover)
-            .WithTooltip(Tooltip);
-        return button.Follows(new HitResult.ButtonHit(Action), _ => On = !On);
-    }
+    /// <summary>The header's switch: DIR.Lib's <c>Builder.Switch</c> labelled Night, flipping at once; painted in the night palette itself while on.</summary>
+    public Layout.Node Button() =>
+        Layout.Builder.Switch(On, v => On = v, UiThemes.For(Palette ?? Pilot.Ui.Palette.Current), Layout.SwitchSize.Small,
+            stateLabel: Label, tooltip: Tooltip, hit: new HitResult.ButtonHit(Action));
 }

@@ -278,8 +278,6 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     private static RGBAColor32 ForYou => Palette.Current.Link;
     private static RGBAColor32 Link => Palette.Current.Link;
     private static RGBAColor32 CardHover => Palette.Current.CardHover;
-    private static RGBAColor32 Button => Palette.Current.Action;
-    private static RGBAColor32 ButtonHover => Palette.Current.ActionHover;
 
     private readonly ListScrollController _scroll = new() { Mode = ScrollBarMode.Interactive };
 
@@ -969,16 +967,16 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         rows.Add(Layout.Builder.Text("Tasks", 18f, Bright).Selectable().RowH(30f));
         var cleanUp = Presses.Button(CleanUpKey, CleanUpKey,
-            () => Pill("Clean up", CleanUpKey, () =>
+            () => Layout.Builder.Button("Clean up", Layout.ButtonKind.Standard, () =>
             {
                 if (OnCleanUp is { } send)
                 {
                     _ = Presses.PressAsync(CleanUpKey, CleanUpKey, _ => send());
                 }
-            }),
+            }, UiThemes.Current, hit: new HitResult.ButtonHit(CleanUpKey)),
             _ => Dead("Sent to the watchtower…"));
         rows.Add(Layout.Builder.WrapH(
-                Pill("Chat with the watchtower", "cards:chat", () => OnChat?.Invoke()).WStarUpToContent().WithTooltip("Chat with the watchtower"),
+                Layout.Builder.Button("Chat with the watchtower", Layout.ButtonKind.Standard, () => OnChat?.Invoke(), UiThemes.Current, hit: new HitResult.ButtonHit("cards:chat")).WStarUpToContent().WithTooltip("Chat with the watchtower"),
                 cleanUp.WStarUpToContent().WithTooltip(WatchtowerAsks.CleanUp))
             .WithGap(8f).WithLineGap(4f).WStar());
         if (Presses.RefusalLine(CleanUpKey, 11f, Ring, DetailLines) is { } refusal)
@@ -1407,12 +1405,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         // While a press is with the node, the card says so on the button pressed and takes no second press: a Merge on a
         // merge-queue repo is several GitHub calls, seconds in which the button looked dead and was pressed again (SE1,
         // 2026-10-25).
-        Layout.Node Button(string label, string action, Action onClick, (RGBAColor32 Bg, RGBAColor32 Hover)? tint = null) =>
-            closed ? Dead(label) : working is not null ? Dead(action == working ? $"{label} …" : label) : Pill(label, action, onClick, tint);
+        Layout.Node Button(string label, string action, Action onClick, Layout.ButtonKind kind = Layout.ButtonKind.Standard) =>
+            closed ? Dead(label, "This card is closed") : working is not null ? Dead(action == working ? $"{label} …" : label, "Waiting for the node") : Layout.Builder.Button(label, kind, onClick, UiThemes.Current, hit: new HitResult.ButtonHit(action));
         // A button that asks the node goes through the shared helper, which says it is working and takes no second press.
         // Dead too while an answer to the card is underway: pressing again would only be joined (or refused), and the line above says why.
         Layout.Node NodeButton(string label, string action, Action onClick) =>
-            closed || answering is not null ? Dead(label) : Presses.Button(pressKey, action, () => Pill(label, action, onClick), pressed => Dead(pressed ? $"{label} …" : label));
+            closed || answering is not null ? Dead(label) : Presses.Button(pressKey, action, () => Layout.Builder.Button(label, Layout.ButtonKind.Standard, onClick, UiThemes.Current, hit: new HitResult.ButtonHit(action)), pressed => Dead(pressed ? $"{label} …" : label));
         var watched = node is { Here: false } && CanSteer?.Invoke(node) == false ? node : null;
         if (watched is not null)
         {
@@ -1461,14 +1459,19 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                     ? DeadChoice(label, false)
                     : answering is not null
                         ? DeadChoice(label, answering.Choice == choice.Label)
-                    : Presses.Button(pressKey, action, () => ChoicePill(label, false, action, () =>
+                    : Presses.Button(pressKey, action, () =>
                     {
-                        var typed = words.Text.Trim();
-                        if (typed.Length > 0)
+                        var shown = Ellipsize(label, ButtonFits);
+                        var button = Layout.Builder.Button(shown, Layout.ButtonKind.Standard, () =>
                         {
-                            OnAnswerWords?.Invoke(card, number, typed);
-                        }
-                    }, null, Bright, wrap: true), pressed => DeadChoice(label, pressed)), label);
+                            var typed = words.Text.Trim();
+                            if (typed.Length > 0)
+                            {
+                                OnAnswerWords?.Invoke(card, number, typed);
+                            }
+                        }, UiThemes.Current, hit: new HitResult.ButtonHit(action));
+                        return shown == label ? button : button.WithTooltip(label);
+                    }, pressed => DeadChoice(label, pressed)), label);
                 continue;
             }
             Put(closed
@@ -1766,7 +1769,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     internal static Layout.Node ChoicePill(string label, bool working, string? action, Action? onClick, (RGBAColor32 Bg, RGBAColor32 Hover)? tint, RGBAColor32 textColor,
         string? tooltip = null, Layout.DockSide? tipSide = null, bool wrap = false, RGBAColor32? bg = null)
     {
-        var fill = bg ?? tint?.Bg ?? Button;
+        var fill = bg ?? tint?.Bg ?? UiThemes.NeutralNow.Bg;
         Layout.Node pill;
         if (wrap && Wraps(label))
         {
@@ -1782,11 +1785,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         else
         {
-            pill = Layout.Builder.Text(working ? $"{label} …" : label, 12f, textColor, TextAlign.Center).Pad(10f, 4f).WAuto().Bg(fill);
+            // The library's button height (AboutCard.HeaderButton), so a tinted pill stands in a row with the library's buttons at one height.
+            pill = Layout.Builder.Text(working ? $"{label} …" : label, 12f, textColor, TextAlign.Center, TextAlign.Center).Pad(10f, 0f).WAuto().HFixed(AboutCard.HeaderButton).Bg(fill);
         }
         if (action is not null)
         {
-            pill = pill.BgHover(tint?.Hover ?? ButtonHover).Follows(new HitResult.ButtonHit(action), _ => onClick?.Invoke());
+            pill = pill.BgHover(tint?.Hover ?? UiThemes.NeutralNow.Hover).Follows(new HitResult.ButtonHit(action), _ => onClick?.Invoke());
         }
         return tooltip is null ? pill : tipSide is { } side ? pill.WithTooltip(tooltip, side) : pill.WithTooltip(tooltip);
     }
@@ -1808,68 +1812,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             : Layout.Builder.HStack(pill, why).WithGap(8f).WStar().HAuto();
     }
 
-    // A closed card's button as it was, the same size, answering nothing.
-    internal static Layout.Node Dead(string label) =>
-        Layout.Builder.Text(label, 12f, Dim, TextAlign.Center).Pad(10f, 4f).WAuto().Bg(CardBg);
+    /// <summary>A button that answers nothing now (a closed card, a press the node has): DIR.Lib's disabled <see cref="Layout.Builder.Button"/>, its <paramref name="reason"/> the tooltip.</summary>
+    internal static Layout.Node Dead(string label, string reason = DeadReason) =>
+        Layout.Builder.Button(label, Layout.ButtonKind.Standard, static () => { }, UiThemes.Current, disabledReason: reason);
 
-    /// <summary>
-    /// A button in a page's header row: a pill as tall as the header's ? and +, its word centred in it, so every button on
-    /// the row shares one height and one middle (SE1, 2026-10-25: Sync, All repos and Autopilot each stood their own height).
-    /// </summary>
-    internal static Layout.Node HeaderPill(string label, string action, Action onClick, (RGBAColor32 Bg, RGBAColor32 Hover)? tint = null, RGBAColor32? textColor = null) =>
-        HeaderPill(label, action, _ => onClick(), tint, textColor);
-
-    /// <summary>A header pill with no hit: the working word of a header button whose press is with the node.</summary>
-    internal static Layout.Node DeadHeaderPill(string label, (RGBAColor32 Bg, RGBAColor32 Hover)? tint = null) =>
-        Layout.Builder.Text(label, 12f, Dim, TextAlign.Center, TextAlign.Center)
-            .Pad(AboutCard.HeaderButtonPad, 0f)
-            .WAuto()
-            .HFixed(AboutCard.HeaderButton)
-            .Bg(tint?.Bg ?? HeaderFill);
-
-    // In the terminal the selected (tinted) pill is filled and the others are plain text on the header's own background.
-    private static RGBAColor32 HeaderFill => Button;
-
-    /// <summary>A header button whose click is told which modifier keys were held: the node pills' Shift adds to the pick.</summary>
-    internal static Layout.Node HeaderPill(string label, string action, Action<InputModifier> onClick, (RGBAColor32 Bg, RGBAColor32 Hover)? tint = null, RGBAColor32? textColor = null) =>
-        Layout.Builder.Text(label, 12f, textColor ?? Bright, TextAlign.Center, TextAlign.Center)
-            .Pad(AboutCard.HeaderButtonPad, 0f)
-            .WAuto()
-            .HFixed(AboutCard.HeaderButton)
-            .Bg(tint?.Bg ?? HeaderFill)
-            .BgHover(tint?.Hover ?? ButtonHover)
-            .Follows(new HitResult.ButtonHit(action), onClick);
-
-    /// <summary>A small button: what the cards' choices are, and what the Sessions page's archive buttons borrow.</summary>
-    internal static Layout.Node Pill(string label, string action, Action onClick, (RGBAColor32 Bg, RGBAColor32 Hover)? tint = null, RGBAColor32? textColor = null, bool fill = false) =>
-        Layout.Builder.Text(label, 12f, textColor ?? Bright, TextAlign.Center)
-            .Pad(10f, 4f)
-            .W(fill ? Layout.Sizing.Star() : Layout.Sizing.Auto)
-            .Bg(tint?.Bg ?? Button)
-            .BgHover(tint?.Hover ?? ButtonHover)
-            .Follows(new HitResult.ButtonHit(action), _ => onClick());
-
-    /// <summary>
-    /// A button that is only a drawn mark, as the FITS viewer's toolbar draws its buttons: the icon says it better than the
-    /// word, and the <paramref name="tooltip"/> is the word, so nothing is lost to a reader who does not know the mark. Shares
-    /// <see cref="Pill"/>'s plumbing (the id, the click, the hand cursor, the lit background under the pointer). A
-    /// <paramref name="bare"/> one, a fold toggle in a row, has no fill of its own and takes <paramref name="hover"/> under the pointer.
-    /// </summary>
-    internal static Layout.Node IconPill(Layout.IconKind icon, string tooltip, string action, Action onClick, bool bare = false, RGBAColor32? color = null, RGBAColor32? hover = null,
-        float? square = null)
-    {
-        // A square of a given side (the header's + beside its ?), its mark centred; else padded round the mark.
-        var mark = square is { } side
-            ? Layout.Builder.HStack(Layout.Builder.Spacer().WStar(), Layout.Builder.VStack(Layout.Builder.Spacer().HStar(), Layout.Builder.Icon(icon, IconSize, color ?? Bright), Layout.Builder.Spacer().HStar()).WAuto().HFixed(side),
-                Layout.Builder.Spacer().WStar()).WFixed(side).HFixed(side)
-            : Layout.Builder.Icon(icon, IconSize, color ?? Bright)
-                .Pad(bare ? 4f : 10f, 4f)
-                .WAuto();
-        return (bare ? mark : mark.Bg(square is null ? Button : HeaderFill))
-            .BgHover(hover ?? ButtonHover)
-            .Follows(new HitResult.ButtonHit(action), _ => onClick())
-            .WithTooltip(tooltip);
-    }
+    /// <summary>The tooltip of a button that takes no press: its press is with the node, or its card is closed.</summary>
+    internal const string DeadReason = "Not available now";
 
     /// <summary>The side of an icon button's mark, design units: the font size of the pill beside it.</summary>
     internal const float IconSize = 12f;

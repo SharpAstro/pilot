@@ -24,7 +24,8 @@ public sealed class FlightMapCaptureTests
     [InlineData(1800, 1000, true)]
     public void CaptureEachPhaseOnTheMap(int width, int height, bool night)
     {
-        if (Environment.GetEnvironmentVariable("PILOT_MAP_CAPTURES") is not { Length: > 0 } folder)
+        // PILOT_MAP_CAPTURES names the folder; a pilot run job's own artifacts folder is the other place the frames go.
+        if ((Environment.GetEnvironmentVariable("PILOT_MAP_CAPTURES") is { Length: > 0 } named ? named : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS")) is not { Length: > 0 } folder)
         {
             return;
         }

@@ -70,19 +70,26 @@ public sealed class DesignFrameToolbarTests
         public void Dispose() => _renderer.Dispose();
     }
 
+    // The library's Switch (and Chip) carry their hit on more than one node (the whole control and its track); a control counts once, as its outermost node.
+    private static List<Layout.ArrangedNode<float>> OneNodeEach(IEnumerable<Layout.ArrangedNode<float>> nodes) => nodes
+        .GroupBy(a => a.Node.Hit is HitResult.ButtonHit { Action: { } act } ? act : $"{a.Bounds}")
+        .Select(g => g.OrderByDescending(a => a.Bounds.Width * a.Bounds.Height).First())
+        .ToList();
+
     [Fact]
     public void EveryFrameHasSevenButtonsInOneRowOfOneHeight()
     {
         using var rig = new Rig();
         var all = rig.Arranged();
         var own = new System.Text.RegularExpressions.Regex(@"^designs:frame-(size|rotate|terminal|point):0:0(:|$)");
-        var buttons = all.Where(a => a.Node.Hit is HitResult.ButtonHit { Action: { } act } && own.IsMatch(act) || a.Node.Hit is HitResult.ListItemHit { ListId: "designs:frame-sizes:0:0" }).ToList();
+        var buttons = OneNodeEach(all.Where(a => a.Node.Hit is HitResult.ButtonHit { Action: { } act } && own.IsMatch(act) || a.Node.Hit is HitResult.ListItemHit { ListId: "designs:frame-sizes:0:0" }));
         buttons.Count.ShouldBe(7);
         // One vertical middle (the segments are inset inside their control, so their tops differ from the buttons').
         buttons.Select(b => (int)Math.Round(b.Bounds.Y + b.Bounds.Height / 2f)).Distinct().Count().ShouldBe(1, "one row");
         // The five sizes are the library's segments (each inset inside the control, so a little less tall than it); Rotate and Point at this are buttons of the control's height.
-        var plain = buttons.Where(b => b.Node.Hit is HitResult.ButtonHit { Action: { } a } && (a.Contains("rotate") || a.Contains("point"))).ToList();
-        plain.Select(b => b.Bounds.Height).Distinct().Count().ShouldBe(1, "one height");
+        // Point at this is the library's Switch, which keeps its own height; Rotate is a button of the control's height.
+        var plain = buttons.Where(b => b.Node.Hit is HitResult.ButtonHit { Action: { } a } && a.Contains("rotate")).ToList();
+        plain.ShouldNotBeEmpty();
         plain.ShouldAllBe(b => Math.Abs(b.Bounds.Height - AboutCard.HeaderButton) < 0.5f);
         var texts = SentenceRuns.Texts(all.Select(a => a.Node));
         foreach (var label in Labels)
@@ -158,11 +165,13 @@ public sealed class DesignFrameToolbarTests
         rig.Paint(360f);
         var all = rig.Arranged(360f);
         var own = new System.Text.RegularExpressions.Regex(@"^designs:frame-(size|rotate|terminal|point):0:0(:|$)");
-        var buttons = all.Where(a => a.Node.Hit is HitResult.ButtonHit { Action: { } act } && own.IsMatch(act)).ToList();
+        var buttons = OneNodeEach(all.Where(a => a.Node.Hit is HitResult.ButtonHit { Action: { } act } && own.IsMatch(act)));
         buttons.Count.ShouldBe(7);
         buttons.ShouldAllBe(b => b.Bounds.X >= 0f && b.Bounds.X + b.Bounds.Width <= 360f + 0.5f, "inside the window");
         buttons.Select(b => b.Bounds.Y).Distinct().Count().ShouldBeGreaterThan(1, "wrapped onto a second row");
-        buttons.ShouldAllBe(b => Math.Abs(b.Bounds.Height - AboutCard.HeaderButton) < 0.5f, "every one a button of the header height");
+        // The sizes and Rotate are buttons of the header height; Point at this is the library's Switch, which keeps its own.
+        buttons.Where(b => b.Node.Hit is HitResult.ButtonHit { Action: { } a } && !a.StartsWith("designs:frame-point:", StringComparison.Ordinal))
+            .ShouldAllBe(b => Math.Abs(b.Bounds.Height - AboutCard.HeaderButton) < 0.5f, "every one a button of the header height");
     }
 
     [Fact]

@@ -91,7 +91,7 @@ internal sealed partial class FlightsView<TSurface>
                 }
                 _ = RunPriority(choices.First(c => c.Level == chosen).Action, line.Code, chosen);
             },
-            PriorityPicker<TSurface>.Tint(P), PriorityPicker<TSurface>.Lit(P), P.Bright,
+            
             (hit, idle) => Presses.Button(key, hit, idle, _ => CardsView<TSurface>.Dead(PriorityPicker<TSurface>.BusyLabel), doneMark: false)))
         {
             yield return node;
@@ -130,7 +130,7 @@ internal sealed partial class FlightsView<TSurface>
         var hit = AskHit(line.Code);
         var label = Palette.Glyph("🗼 Ask", "Ask");
         return Presses.Button(AskKey(line.Code), hit,
-                () => CardsView<TSurface>.Pill(label, hit, () => AskWatchtower(line, hit)).WithTooltip("Ask the watchtower: why is this not moving, and what moves it?"),
+                () => Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => AskWatchtower(line, hit), UiThemes.Current, hit: new HitResult.ButtonHit(hit)).WithTooltip("Ask the watchtower: why is this not moving, and what moves it?"),
                 _ => CardsView<TSurface>.Dead("…"))
             .WAuto();
     }
@@ -181,7 +181,7 @@ internal sealed partial class FlightsView<TSurface>
 
     /// <summary>The Connect pill of a watch-only row: "asking…", dimmed and with no hit, until the grant answers.</summary>
     private Layout.Node ConnectButton(NodeMark node, string hit) =>
-        Presses.Button($"connect:{node.Where}", hit, () => Pill("Connect", hit, () => AskGrant(node, hit)), _ => CardsView<TSurface>.Dead("asking…"));
+        Presses.Button($"connect:{node.Where}", hit, () => Layout.Builder.Button("Connect", Layout.ButtonKind.Standard, () => AskGrant(node, hit), UiThemes.Current, hit: new HitResult.ButtonHit(hit)), _ => CardsView<TSurface>.Dead("asking…"));
 
     /// <summary>The node of <paramref name="line"/> when it is watched and not commanded, else null.</summary>
     private NodeMark? WatchOnly(FlightLine line) => line.Node is { Here: false } node && CanSteer?.Invoke(node) == false ? node : null;

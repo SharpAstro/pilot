@@ -37,7 +37,7 @@ internal static class ViewSwitch
                 ? new Layout.ButtonGroupOption<T>(choice.Mode, choice.Name) { Hit = new HitResult.ButtonHit(choice.Action) }
                 : new Layout.ButtonGroupOption<T>(choice.Mode, Icon: choice.Icon) { Hit = new HitResult.ButtonHit(choice.Action), Tooltip = choice.Name };
         }
-        var style = new Layout.ButtonGroupStyle(p.RowFocusBg, p.Button, p.Bright, p.Dim, p.ButtonHover)
+        var style = new Layout.ButtonGroupStyle(p.RowFocusBg, UiThemes.Neutral(p).Bg, p.Bright, p.Dim, UiThemes.Neutral(p).Hover)
         {
             Gap = Gap,
             InsetFraction = 0.75f,

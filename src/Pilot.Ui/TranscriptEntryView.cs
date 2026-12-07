@@ -22,8 +22,7 @@ internal sealed class TranscriptEntryView
     internal static RGBAColor32 Failed => Palette.Current.Failed;
     internal static RGBAColor32 Ok => Palette.Current.Ok;
     internal static RGBAColor32 Running => Palette.Current.Running;
-    internal static RGBAColor32 Button => Palette.Current.Action;
-    internal static RGBAColor32 ButtonHover => Palette.Current.ActionHover;
+    internal static RGBAColor32 RowHover => UiThemes.NeutralNow.Hover;
 
     // Unfolded command and output sit in a shaded block, on colours whose contrast against both the block and the pane's
     // ground stays above WCAG's 4.5:1 floor (the tests check it).
@@ -474,7 +473,7 @@ internal sealed class TranscriptEntryView
                 Layout.Builder.Text(said, 13f, Dim).Selectable().WStar(BodyWeight),
                 Stamp(call.At).CollapseBelow(TimeMin))
             .WithGap(6f)
-            .BgHover(ButtonHover)
+            .BgHover(RowHover)
             .Follows(new HitResult.ButtonHit($"transcript:call:{call.Index}"), _ => Toggle(call.Index));
         var body = new List<Layout.Node>();
         // A call that started a subagent leads to its transcript.
@@ -496,8 +495,7 @@ internal sealed class TranscriptEntryView
             {
                 body.Add(Layout.Builder.HStack(
                         // Copy the command stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
-                        Layout.Builder.Text("Copy the command", 12f, Bright, TextAlign.Center).Pad(10f, 3f).WAuto().Bg(Button).BgHover(ButtonHover)
-                            .Follows(new HitResult.ButtonHit($"transcript:copy:{call.Index}"), _ => copy(command)),
+                        Layout.Builder.Button("Copy the command", Layout.ButtonKind.Standard, () => copy(command), UiThemes.Current, hit: new HitResult.ButtonHit($"transcript:copy:{call.Index}")).WAuto(),
                         Layout.Builder.Spacer().WStar()));
             }
         }
@@ -667,7 +665,7 @@ internal sealed class TranscriptEntryView
     private Layout.Node AgentLink(SubagentRow subagent, string label, string action) =>
         OpenAgent is not { } open
             ? Layout.Builder.Text(label, 12f, Dim)
-            : Layout.Builder.Text($"{label} ›", 12f, Tool).WAuto().BgHover(ButtonHover)
+            : Layout.Builder.Text($"{label} ›", 12f, Tool).WAuto().BgHover(RowHover)
                 .Follows(new HitResult.ButtonHit(action), _ => open(subagent));
 
     /// <summary>
@@ -695,7 +693,7 @@ internal sealed class TranscriptEntryView
         }
         var more = count - lines;
         var label = _expanded.Contains(entry.Index) ? "(click to collapse)" : $"… +{more} {(more == 1 ? "line" : "lines")} (click to expand)";
-        return Layout.Builder.Text(label, 11f, Dim).WAuto().BgHover(ButtonHover)
+        return Layout.Builder.Text(label, 11f, Dim).WAuto().BgHover(RowHover)
             .Follows(new HitResult.ButtonHit($"transcript:fold:{entry.Index}"), _ => Toggle(entry.Index));
     }
 

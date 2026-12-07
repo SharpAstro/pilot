@@ -29,22 +29,16 @@ internal sealed record Palette(
     RGBAColor32 Held,
     RGBAColor32 Landed,
     RGBAColor32 PanelBg,
-    RGBAColor32 Button,
-    RGBAColor32 ButtonHover,
     RGBAColor32 Failed,
     RGBAColor32 MenuBg,
     RGBAColor32 GhostBg,
     RGBAColor32 LinkedBg,
     RGBAColor32 SelectionBg,
     RGBAColor32 SelectionText,
-    RGBAColor32 Action,
-    RGBAColor32 ActionHover,
     RGBAColor32 LightOff,
     RGBAColor32 LightText,
     RGBAColor32 Well,
     RGBAColor32 Scrim,
-    RGBAColor32 LitBg,
-    RGBAColor32 LitHover,
     RGBAColor32 Link,
     RGBAColor32 CardHover,
     RGBAColor32 HeldText,
@@ -71,8 +65,6 @@ internal sealed record Palette(
     RGBAColor32 CardBorder,
     RGBAColor32 OutputText,
     RGBAColor32 OutputFailed,
-    RGBAColor32 PillLit,
-    RGBAColor32 PillLitHover,
     RGBAColor32 AmberChip,
     RGBAColor32 AmberChipHover,
     RGBAColor32 StaleChip,
@@ -195,8 +187,6 @@ internal sealed record Palette(
         Held: new(0xf0, 0xb4, 0x3c, 0xff),
         Landed: new(0x6f, 0x9b, 0xd8, 0xff),
         PanelBg: new(0x18, 0x19, 0x21, 0xff),
-        Button: new(0x2a, 0x3a, 0x58, 0xff),
-        ButtonHover: new(0x35, 0x4a, 0x70, 0xff),
         Failed: new(0xe0, 0x5a, 0x5a, 0xff),
         MenuBg: new(0x1f, 0x21, 0x2b, 0xff),
         GhostBg: new(0x14, 0x15, 0x1c, 0xff),
@@ -204,14 +194,10 @@ internal sealed record Palette(
         // Selected text is drawn again on its bar, in the page's brightest ink (6.6:1 on the bar).
         SelectionBg: new(0x2f, 0x4d, 0x8a, 0xff),
         SelectionText: new(0xe6, 0xe7, 0xee, 0xff),
-        Action: new(0x2c, 0x35, 0x4a, 0xff),
-        ActionHover: new(0x3a, 0x46, 0x62, 0xff),
         LightOff: new(0x5c, 0x48, 0x22, 0xff),
         LightText: new(0x1a, 0x14, 0x08, 0xff),
         Well: new(0x12, 0x13, 0x19, 0xff),
         Scrim: new(0x0b, 0x0c, 0x10, 0xf4),
-        LitBg: new(0x3d, 0x6f, 0xb8, 0xff),
-        LitHover: new(0x4c, 0x82, 0xd0, 0xff),
         Link: new(0x8a, 0xb4, 0xf8, 0xff),
         CardHover: new(0x2a, 0x2d, 0x3a, 0xff),
         HeldText: new(0x9a, 0x9d, 0xac, 0xff),
@@ -239,8 +225,6 @@ internal sealed record Palette(
         CardBorder: new(0x6c, 0x72, 0x86, 0xff),
         OutputText: new(0xd0, 0xd3, 0xde, 0xff),
         OutputFailed: new(0xf0, 0x7a, 0x7a, 0xff),
-        PillLit: new(0x2f, 0x5a, 0x8c, 0xff),
-        PillLitHover: new(0x3a, 0x6c, 0xa6, 0xff),
         AmberChip: new(0x6b, 0x52, 0x1c, 0xff),
         AmberChipHover: new(0x85, 0x66, 0x23, 0xff),
         StaleChip: new(0x26, 0x28, 0x32, 0xff),
@@ -294,7 +278,7 @@ internal sealed record Palette(
     /// The Standard palette with the accent roles taken from <paramref name="accent"/> (a colour that reads on dark chrome); null is exactly
     /// <see cref="BuiltIn"/>. Which roles follow the desktop and which are meaning:
     /// ACCENT (follow it): RailAccent (a mark), Link and LinkSoft (text), RowFocusBg, RowFocusHoverBg (the focus fill lifted toward Bright by the largest step that still reads) and SelectionBg (tints mixed from the accent and the
-    /// ground), LitBg/LitHover, Chosen, PillLit/PillLitHover and Button/ButtonHover (fills mixed from the accent and the ground, hover mixed
+    /// ground), Chosen (a fill mixed from the accent and the ground, hover mixed
     /// toward Bright). MEANING (always literal): Flying, Held, Landed (a state colour, not an accent), Failed and its tints (FailedFocusBg, FailedFocusHoverBg), Ok, Running,
     /// severities, lights, Armed, Go, Danger, Retry. Night is another record and never takes an accent.
     /// Each accent role is measured (WCAG) against what it is drawn on and falls back to the built-in blue for that role when it misses
@@ -326,16 +310,6 @@ internal sealed record Palette(
             var c = Contrast.Mix(b.Ground, a, t);
             return Contrast.Ratio(c, words) >= TextRatio && (!mark || Contrast.Ratio(c, b.Ground) >= MarkRatio) ? c : fallback;
         }
-        (RGBAColor32 Fill, RGBAColor32 Hover) Pair(double t, RGBAColor32 words, RGBAColor32 fill, RGBAColor32 hover)
-        {
-            var c = Fill(t, words, fill);
-            if (c == fill)
-            {
-                return (fill, hover);
-            }
-            var h = Contrast.Mix(c, b.Bright, 0.12);
-            return Contrast.Ratio(h, words) >= TextRatio ? (c, h) : (fill, hover);
-        }
 
         var focus = Contrast.Mix(b.RowAltBg, a, 0.22);
         if (stateLike || Contrast.Ratio(focus, b.Bright) < TextRatio || Contrast.Ratio(focus, b.Body) < TextRatio)
@@ -358,9 +332,6 @@ internal sealed record Palette(
             }
         }
         var selection = stateLike ? b.SelectionBg : Fill(0.5, b.SelectionText, b.SelectionBg, mark: false);
-        var lit = Pair(0.55, b.Strong, b.LitBg, b.LitHover);
-        var pill = Pair(0.45, b.Strong, b.PillLit, b.PillLitHover);
-        var button = Pair(0.3, b.Bright, b.Button, b.ButtonHover);
         var chosen = Fill(0.45, b.Strong, b.Chosen);
 
         return b with
@@ -371,12 +342,6 @@ internal sealed record Palette(
             RowFocusBg = focus,
             RowFocusHoverBg = focusHover,
             SelectionBg = selection,
-            LitBg = lit.Fill,
-            LitHover = lit.Hover,
-            PillLit = pill.Fill,
-            PillLitHover = pill.Hover,
-            Button = button.Fill,
-            ButtonHover = button.Hover,
             Chosen = chosen,
         };
     }
@@ -404,8 +369,6 @@ internal sealed record Palette(
         Held: new(0xe0, 0x00, 0x00, 0xff),
         Landed: new(0x60, 0x00, 0x00, 0xff),
         PanelBg: new(0x10, 0x00, 0x00, 0xff),
-        Button: new(0x30, 0x00, 0x00, 0xff),
-        ButtonHover: new(0x44, 0x00, 0x00, 0xff),
         Failed: new(0xf0, 0x00, 0x00, 0xff),
         MenuBg: new(0x18, 0x00, 0x00, 0xff),
         GhostBg: new(0x08, 0x00, 0x00, 0xff),
@@ -413,14 +376,10 @@ internal sealed record Palette(
         // A bar as bright as the palette goes with black on it (4.7:1): the night view has no red dark enough to read its own ink on.
         SelectionBg: new(0xf0, 0x00, 0x00, 0xff),
         SelectionText: new(0x00, 0x00, 0x00, 0xff),
-        Action: new(0x2d, 0x00, 0x00, 0xff),
-        ActionHover: new(0x3b, 0x00, 0x00, 0xff),
         LightOff: new(0x3e, 0x00, 0x00, 0xff),
         LightText: new(0x11, 0x00, 0x00, 0xff),
         Well: new(0x10, 0x00, 0x00, 0xff),
         Scrim: new(0x0a, 0x00, 0x00, 0xf4),
-        LitBg: new(0x5a, 0x00, 0x00, 0xff),
-        LitHover: new(0x6a, 0x00, 0x00, 0xff),
         Link: new(0xc8, 0x00, 0x00, 0xff),
         CardHover: new(0x27, 0x00, 0x00, 0xff),
         HeldText: new(0x86, 0x00, 0x00, 0xff),
@@ -448,8 +407,6 @@ internal sealed record Palette(
         CardBorder: new(0xd0, 0x00, 0x00, 0xff),
         OutputText: new(0xb3, 0x00, 0x00, 0xff),
         OutputFailed: new(0x7d, 0x00, 0x00, 0xff),
-        PillLit: new(0x48, 0x00, 0x00, 0xff),
-        PillLitHover: new(0x56, 0x00, 0x00, 0xff),
         AmberChip: new(0x47, 0x00, 0x00, 0xff),
         AmberChipHover: new(0x58, 0x00, 0x00, 0xff),
         StaleChip: new(0x22, 0x00, 0x00, 0xff),

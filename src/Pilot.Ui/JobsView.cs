@@ -244,8 +244,6 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     private static RGBAColor32 Queued => Palette.Current.Held;
     private static RGBAColor32 Succeeded => Palette.Current.Landed;
     private static RGBAColor32 Failed => Palette.Current.Failed;
-    private static RGBAColor32 Button => Palette.Current.Button;
-    private static RGBAColor32 ButtonHover => Palette.Current.ButtonHover;
 
     /// <summary>
     /// A button that ends something. Its label is Bright: 5.3:1 on it and 4.8:1 on its hover, both AA (4.5:1) for 12 px text.
@@ -778,7 +776,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             // Cancel is disabled on a node this user cannot steer; the pill asks for the grant, and says why.
             // Connect stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
             var connectHit = $"job:{job.Id}:connect";
-            buttons.Add(Presses.Button(line.Key, connectHit, () => Pill("Connect", connectHit, () => AskGrant(line, watched)), _ => CardsView<TSurface>.Dead("asking…")));
+            buttons.Add(Presses.Button(line.Key, connectHit, () => Layout.Builder.Button("Connect", Layout.ButtonKind.Standard, () => AskGrant(line, watched), UiThemes.Current, hit: new HitResult.ButtonHit(connectHit)), _ => CardsView<TSurface>.Dead("asking…")));
         }
         else if (CanCommand && line.Live && OnCancel is { } cancel)
         {
@@ -786,16 +784,16 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             {
                 // The question replaces the row's buttons, so nothing else can be pressed by a slip while it stands.
                 buttons.Add(Question($"Cancel {job.Id}? It stops now; its output so far stays in its log."));
-                buttons.Add(NodeButton(line, "Cancel job", "cancel-yes", () => { _confirmCancel = null; Press(line, "cancel-yes", cancel); }, Danger, DangerHover));
-                buttons.Add(Pill("Keep running", $"job:{job.Id}:cancel-no", () => _confirmCancel = null));
+                buttons.Add(NodeButton(line, "Cancel job", "cancel-yes", () => { _confirmCancel = null; Press(line, "cancel-yes", cancel); }, Layout.ButtonKind.Destructive));
+                buttons.Add(Layout.Builder.Button("Keep running", Layout.ButtonKind.Standard, () => _confirmCancel = null, UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:cancel-no")));
                 return Panel(facts, line, buttons);
             }
             if (_confirmForce == line.Key && OnForceCancel is { } forceYes)
             {
                 // Its own question, as Cancel's: a force kills the wrapper and everything under it with no grace.
                 buttons.Add(Question($"Force cancel {job.Id}? It and every process under it are killed at once; its output so far stays in its log."));
-                buttons.Add(NodeButton(line, "Force cancel job", "force-yes", () => { _confirmForce = null; Press(line, "force-yes", forceYes); }, Danger, DangerHover));
-                buttons.Add(Pill("Keep running", $"job:{job.Id}:force-no", () => _confirmForce = null));
+                buttons.Add(NodeButton(line, "Force cancel job", "force-yes", () => { _confirmForce = null; Press(line, "force-yes", forceYes); }, Layout.ButtonKind.Destructive));
+                buttons.Add(Layout.Builder.Button("Keep running", Layout.ButtonKind.Standard, () => _confirmForce = null, UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:force-no")));
                 return Panel(facts, line, buttons);
             }
             if (line.Paused && OnResume is { } resume)
@@ -807,21 +805,21 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
                 buttons.Add(NodeButton(line, "Pause", "pause", () => Press(line, "pause", pause)));
             }
             // Cancel (a close x) stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
-            buttons.Add(Pill("Cancel…", $"job:{job.Id}:cancel", () => { _confirmForce = null; _confirmCancel = line.Key; }, Danger, DangerHover));
+            buttons.Add(Layout.Builder.Button("Cancel…", Layout.ButtonKind.Standard, () => { _confirmForce = null; _confirmCancel = line.Key; }, UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:cancel")));
             if (job.State == JobState.Running && OnForceCancel is not null)
             {
-                buttons.Add(Pill("Force cancel…", $"job:{job.Id}:force", () => { _confirmCancel = null; _confirmForce = line.Key; }, Danger, DangerHover));
+                buttons.Add(Layout.Builder.Button("Force cancel…", Layout.ButtonKind.Standard, () => { _confirmCancel = null; _confirmForce = line.Key; }, UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:force")));
             }
         }
         if (job.Owner is not null && OnSession is { } session)
         {
-            buttons.Add(Pill("Its session", $"job:{job.Id}:session", () => session(job)));
+            buttons.Add(Layout.Builder.Button("Its session", Layout.ButtonKind.Standard, () => session(job), UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:session")));
         }
         // The log's path is on the job's own machine, so there is nothing to open for a job on another node.
         if (OnOpen is { } open && IsHere(line))
         {
             // Open log stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
-            buttons.Add(Pill("Open log", $"job:{job.Id}:log", () => open(job.LogPath)));
+            buttons.Add(Layout.Builder.Button("Open log", Layout.ButtonKind.Standard, () => open(job.LogPath), UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:log")));
         }
 
         return Panel(facts, line, buttons);
@@ -994,17 +992,9 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     }
 
     /// <summary>A button of a job's detail that asks the node: its working word, dimmed and with no hit, while any press of the job is with the node.</summary>
-    private Layout.Node NodeButton(JobLine line, string label, string kind, Action onClick, RGBAColor32? bg = null, RGBAColor32? hover = null)
+    private Layout.Node NodeButton(JobLine line, string label, string kind, Action onClick, Layout.ButtonKind look = Layout.ButtonKind.Standard)
     {
         var hit = $"job:{line.Row.Id}:{kind}";
-        return Presses.Button(line.Key, hit, () => Pill(label, hit, onClick, bg, hover), pressed => CardsView<TSurface>.Dead(pressed ? $"{Doing(kind)}…" : label));
+        return Presses.Button(line.Key, hit, () => Layout.Builder.Button(label, look, onClick, UiThemes.Current, hit: new HitResult.ButtonHit(hit)), pressed => CardsView<TSurface>.Dead(pressed ? $"{Doing(kind)}…" : label));
     }
-
-    private static Layout.Node Pill(string label, string action, Action onClick, RGBAColor32? bg = null, RGBAColor32? hover = null) =>
-        Layout.Builder.Text(label, 12f, Bright, TextAlign.Center)
-            .Pad(10f, 4f)
-            .WAuto()
-            .Bg(bg ?? Button)
-            .BgHover(hover ?? ButtonHover)
-            .Follows(new HitResult.ButtonHit(action), _ => onClick());
 }

@@ -13,8 +13,6 @@ internal sealed class AboutCard
     private static RGBAColor32 Body => Palette.Current.Body;
     private static RGBAColor32 Dim => Palette.Current.Dim;
     private static RGBAColor32 CardBg => Palette.Current.MenuBg;
-    private static RGBAColor32 ButtonBg => Palette.Current.Action;
-    private static RGBAColor32 ButtonHover => Palette.Current.ActionHover;
 
     /// <summary>The keys, as the card lists them.</summary>
     public static readonly IReadOnlyList<(string Keys, string What)> Keys =
@@ -185,10 +183,8 @@ internal sealed class AboutCard
     /// </summary>
     public Layout.Node Button(Palette? night = null)
     {
-        var help = Layout.Builder.Text("?", 14f, night?.Bright ?? Bright, TextAlign.Center, TextAlign.Center).WFixed(HeaderButton).HFixed(HeaderButton)
-            .Bg(night?.Button ?? ButtonBg).BgHover(night?.ButtonHover ?? ButtonHover)
-            .Follows(new HitResult.ButtonHit("about:toggle"), _ => Toggle())
-            .WithTooltip("Which pilot this is, where its things are, and the keys");
+        var help = Layout.Builder.Button("?", Layout.ButtonKind.Standard, Toggle, UiThemes.For(night ?? Palette.Current), tooltip: "Which pilot this is, where its things are, and the keys", hit: new HitResult.ButtonHit("about:toggle"))
+            .WFixed(HeaderButton).HFixed(HeaderButton);
         return Newer?.Invoke() is { } newer ? Layout.Builder.HStack(Light(newer), help).WithGap(8f).WAuto() : help;
     }
 
@@ -235,7 +231,7 @@ internal sealed class AboutCard
     {
         var bright = night?.Bright ?? Bright;
         var body = night?.Body ?? Body;
-        var hover = night?.ButtonHover ?? ButtonHover;
+        var hover = UiThemes.Neutral(night ?? Palette.Current).Hover;
         var rows = new List<Layout.Node>
         {
             // A Dock measures as wide as the room it is given, where a stack measures to its content: the column's rows

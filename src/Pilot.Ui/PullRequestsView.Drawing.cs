@@ -47,12 +47,11 @@ internal sealed partial class PullRequestsView<TSurface>
     private Layout.Node Header(PullRequestsScreen screen)
     {
         var night = NightOrNull;
-        var (lit, plain) = Tints();
         var buttons = new List<Layout.Node>();
         if (OnRefresh is not null)
         {
             // Both labels in one width, so the buttons after it stay where they are while it runs.
-            buttons.Add(CardsView<TSurface>.HeaderPill(Refreshing ? "Refreshing…" : "Refresh", "prs:refresh", () => _ = RefreshAsync(), Refreshing ? lit : plain, night?.Bright).WFixed(100f));
+            buttons.Add(Layout.Builder.Button(Refreshing ? "Refreshing…" : "Refresh", Layout.ButtonKind.Standard, () => _ = RefreshAsync(), UiThemes.Current, hit: new HitResult.ButtonHit("prs:refresh")).WFixed(100f));
         }
         var lines = new List<Layout.Node>();
         if (RefreshError is { } refused)
@@ -76,10 +75,6 @@ internal sealed partial class PullRequestsView<TSurface>
             Lines = lines,
         }, new TopBarParts(Nodes, null, Autopilot, About, Night));
     }
-
-    // The pills' tints, as the node pills have them: the lit one, and the rest (the day's own button colour, or night's).
-    private ((RGBAColor32 Bg, RGBAColor32 Hover) Lit, (RGBAColor32 Bg, RGBAColor32 Hover)? Plain) Tints() =>
-        NightOrNull is { } night ? ((night.RowFocusBg, night.ButtonHover), (night.Button, night.ButtonHover)) : (NodeFilter.Lit, null);
 
     // The row above the list: the filter bar that narrows it (a segmented choice: one lit), the repo search and how much of the list is shown.
     private Layout.Node Toolbar(int shown, int total, float width)
@@ -271,9 +266,9 @@ internal sealed partial class PullRequestsView<TSurface>
         // A review the row itself reads as running has no Review to offer; its slot says so, as the one for a press the node took does.
         Layout.Node ReviewSlotNode() =>
             pr.Review == PullRequestReview.Reviewing && actions.All(a => a.Kind is not (PullRequestActionKind.Review or PullRequestActionKind.AddressReview))
-                ? Said("Reviewing…", $"Pilot is reviewing {pr.Repo}#{pr.Number}", P.Bright, P.Button, ReviewSlot)
+                ? Said("Reviewing…", $"Pilot is reviewing {pr.Repo}#{pr.Number}", P.Bright, UiThemes.Neutral(P).Bg, ReviewSlot)
                 : PullRequestActions.FlightReviewSaid(pr) is { } flight
-                    ? Said(flight.Label, flight.Tooltip, P.Bright, P.Button, ReviewSlot)
+                    ? Said(flight.Label, flight.Tooltip, P.Bright, UiThemes.Neutral(P).Bg, ReviewSlot)
                     : Slot(ReviewSlot, PullRequestActionKind.Review, PullRequestActionKind.AddressReview);
         var slots = Layout.Builder.HStack(
                 Slot(CardSlot, PullRequestActionKind.Merge, PullRequestActionKind.GoAround),
@@ -294,8 +289,8 @@ internal sealed partial class PullRequestsView<TSurface>
             PullRequestActionKind.GoAround => CardsView<TSurface>.StatusTint(ChoiceStatus.Failing),
             _ => null,
         } : null;
-        var bg = tint?.Bg ?? P.Button;
-        var hover = tint?.Hover ?? P.ButtonHover;
+        var bg = tint?.Bg ?? UiThemes.Neutral(P).Bg;
+        var hover = tint?.Hover ?? UiThemes.Neutral(P).Hover;
         // A merge waiting on a leg of the flight is said, not offered: a press would be refused (#918).
         if (action is { Kind: PullRequestActionKind.Merge, Status: ChoiceStatus.WaitsForLegs })
         {
@@ -371,8 +366,8 @@ internal sealed partial class PullRequestsView<TSurface>
             // Selected, the header is lit: in day the selection blue (the focus blue is too near the button blue to tell apart), at night
             // the button red, the brightest fill its red ink still reads on at 3:1. Stated, not a BgFocus: the cursor's hit is the row
             // around it, not this button, and a terminal paints no focus of its own.
-            .Bg(index == Selected ? OrgSelectedBg : NightOrNull is { } night ? night.HeaderBg : P.Button)
-            .BgHover(NightOrNull is { } dark ? dark.RowHoverBg : P.ButtonHover)
+            .Bg(index == Selected ? OrgSelectedBg : NightOrNull is { } night ? night.HeaderBg : UiThemes.Neutral(P).Bg)
+            .BgHover(NightOrNull is { } dark ? dark.RowHoverBg : UiThemes.Neutral(P).Hover)
             .Follows(new HitResult.ButtonHit($"prs:org:{org.Org}"), _ =>
             {
                 Select(index);
@@ -382,8 +377,8 @@ internal sealed partial class PullRequestsView<TSurface>
         return AsRow(header, index);
     }
 
-    /// <summary>The fill of an org's header the cursor is on: day's selection blue, night's button red.</summary>
-    internal RGBAColor32 OrgSelectedBg => NightOrNull is { } night ? night.Button : P.SelectionBg;
+    /// <summary>The fill of an org's header the cursor is on: day's selection blue, night's dark red (FailTint, the one the old button red was).</summary>
+    internal RGBAColor32 OrgSelectedBg => NightOrNull is { } night ? night.FailTint : P.SelectionBg;
 
     // An org's or a repo's header: its one line (HeaderLine) with padY above and below it (OrgPadY, GroupPadY) and 8 units each side.
     // The window draws OrgHeight or GroupHeight; a terminal draws the line alone, one row (pilot #1077).
@@ -534,8 +529,8 @@ internal sealed partial class PullRequestsView<TSurface>
             return Layout.Builder.Spacer();
         }
         var node = Layout.Builder.Text($"✈ {code}", ChipSize, P.Link, TextAlign.Center, TextAlign.Center).Pad(8f, 0f).WStar()
-            .Bg(P.Button)
-            .BgHover(P.ButtonHover)
+            .Bg(UiThemes.Neutral(P).Bg)
+            .BgHover(UiThemes.Neutral(P).Hover)
             .Follows(new HitResult.ButtonHit($"pr:{pr.Url}:flight"), _ => OnFlight?.Invoke(pr))
             .WithTooltip($"Open flight {code}");
         return Middle(node);

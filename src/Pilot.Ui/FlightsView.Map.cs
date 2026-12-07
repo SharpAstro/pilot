@@ -275,8 +275,8 @@ internal sealed partial class FlightsView<TSurface>
         var pill = Layout.Builder.Text(ZoomText, 12f, Bright, TextAlign.Center)
             .Pad(0f, 5f)
             .WFixed(PillWidth)
-            .Bg(Button)
-            .BgHover(ButtonHover)
+            .Bg(UiThemes.NeutralNow.Bg)
+            .BgHover(UiThemes.NeutralNow.Hover)
             .WithTooltip("Zoom: click to fit or set it. Ctrl+wheel zooms, Ctrl+0 fits, Ctrl+1 is 100%")
             .Follows(new HitResult.ButtonHit("map:zoom"), _ => OpenZoomMenu(x, y));
         return Layout.Builder.Anchored(pill, null, x, y, 0f, true);

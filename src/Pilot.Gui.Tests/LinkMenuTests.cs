@@ -330,12 +330,20 @@ public sealed class LinkMenuTests
 
     // Every link that leaves the app, whatever the page: its text ends in the away mark, and a right-click on it has the menu. The mark
     // alone counts too: a flight's PR link opens the Pull requests page, and the small ↗ beside it is the browser's.
-    private static List<Layout.Node> AwayLinks(Layout.Node tree) =>
-    [
-        .. Layout.Engine.Arrange(tree, new Rect<int>(0, 0, 200, 80), CellMeasureContext.PixelAuthored)
-            .Select(a => a.Node)
-            .Where(n => n.Hit is HitResult.ButtonHit && n is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.EndsWith(Followable.Away.TrimStart(), StringComparison.Ordinal)),
-    ];
+    // A link is a text leaf with the hit, or a library button (a node round its label) whose label ends in the mark.
+    private static List<Layout.Node> AwayLinks(Layout.Node tree)
+    {
+        var arranged = Layout.Engine.Arrange(tree, new Rect<int>(0, 0, 200, 80), CellMeasureContext.PixelAuthored);
+        var mark = Followable.Away.TrimStart();
+        bool IsAway(Layout.ArrangedNode<int> a) => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.EndsWith(mark, StringComparison.Ordinal);
+        return
+        [
+            .. arranged.Where(a => a.Node.Hit is HitResult.ButtonHit
+                    && (IsAway(a) || (a.Node is not Layout.Node.Leaf && arranged.Any(l => IsAway(l) && l.Bounds.X >= a.Bounds.X && l.Bounds.Y >= a.Bounds.Y
+                        && l.Bounds.X + l.Bounds.Width <= a.Bounds.X + a.Bounds.Width && l.Bounds.Y + l.Bounds.Height <= a.Bounds.Y + a.Bounds.Height))))
+                .Select(a => a.Node),
+        ];
+    }
 
     private static void EveryAwayLinkHasTheMenu(string page, List<Layout.Node> links, int atLeast)
     {

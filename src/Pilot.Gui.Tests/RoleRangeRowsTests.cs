@@ -313,7 +313,7 @@ public sealed class RoleRangeRowsTests
         // The pair as drawn now: sonnet-low is below the default handle, so a press on it moves the default and it is drawn as a button.
         Layout.Node.Leaf Cell() => Descendants(chrome.Settings.Tree(DateTimeOffset.UtcNow)).OfType<Layout.Node.Leaf>().Single(l => TextOf(l) == "S low");
         var idle = Cell();
-        idle.Background.ShouldBe(Palette.Current.Button);
+        idle.Background.ShouldBe(UiThemes.NeutralNow.Bg);
         var action = "settings:worker-range:pair:sonnet-low";
         Regions(chrome).Any(r => r.Result is HitResult.ButtonHit b && b.Action == action).ShouldBeTrue();
         Capture(renderer, "idle");

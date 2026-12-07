@@ -37,6 +37,9 @@ internal sealed class Presses
 
     private static readonly ConcurrentDictionary<string, byte> MadeIds = new(StringComparer.Ordinal);
 
+    /// <summary>Records a hit as made for the node by a control the helper cannot wrap (a Segmented bar's segments, a disabled button): the guard in the tests reads it.</summary>
+    internal static void MarkMade(string hit) => MadeIds.TryAdd(hit, 0);
+
     /// <summary>The hit ids of every node-bound button made through <see cref="Button"/> so far, for the test that lists the ones that bypass it.</summary>
     internal static IReadOnlyCollection<string> Made => [.. MadeIds.Keys];
 

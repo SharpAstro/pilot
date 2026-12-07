@@ -29,7 +29,7 @@ internal sealed partial class FlightsView<TSurface>
             {
                 button = line.Stale is null
                     ? Presses.Button(line.Code, hit,
-                        () => Pill(label, hit, () => _ = Run(DesignVersionNotice.Action(line.Code, n) with { Node = line.Node }, line.Code, hit)).WithTooltip(DesignVersionNotice.ReplanTip(line.Code, n)),
+                        () => Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => _ = Run(DesignVersionNotice.Action(line.Code, n) with { Node = line.Node }, line.Code, hit), UiThemes.Current, hit: new HitResult.ButtonHit(hit)).WithTooltip(DesignVersionNotice.ReplanTip(line.Code, n)),
                         pressed => CardsView<TSurface>.Dead(pressed ? $"{label} …" : label))
                     : CardsView<TSurface>.Dead(label).WithTooltip(StaleWhy(line));
             }

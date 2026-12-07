@@ -44,10 +44,60 @@ public sealed class AccentPaletteTests
         }
         (p.RowFocusBg == b.RowFocusBg || Contrast.Ratio(p.RowFocusBg, p.Bright) >= 4.5).ShouldBeTrue("Bright on RowFocusBg");
         (p.SelectionBg == b.SelectionBg || Contrast.Ratio(p.SelectionBg, p.SelectionText) >= 4.5).ShouldBeTrue("SelectionText on SelectionBg");
-        foreach (var (fill, words) in new[] { (p.LitBg, p.Strong), (p.PillLit, p.Strong), (p.Chosen, p.Strong), (p.Button, p.Bright) })
+        Contrast.Ratio(p.Chosen, p.Strong).ShouldBeGreaterThanOrEqualTo(4.0);
+    }
+
+    public static TheoryData<string> Themes => new() { "standard", "night", "navy", "yellow", "red", "amber", "grey", "white", "cyan" };
+
+    private static Palette ThemePalette(string name) => name switch
+    {
+        "standard" => Palette.BuiltIn,
+        "night" => Palette.Night,
+        _ => Palette.StandardFor(Accent(name)),
+    };
+
+    // Every ink of a library control (button, switch label, segmented bar) must read 4.5:1 against the fill it is drawn on, in the
+    // standard palette, every accent and Night: the controls take their colours from UiThemes, so this is the one place the pairs are held.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void EveryButtonSwitchAndBarInkReadsAtFourPointFiveOnItsFill(string name)
+    {
+        var p = ThemePalette(name);
+        var theme = UiThemes.For(p);
+        var controls = theme.Controls;
+        var page = new[] { ("ground", p.Ground), ("panel", p.PanelBg), ("header", p.HeaderBg) };
+        void Reads(string what, RGBAColor32 ink, RGBAColor32 fill) =>
+            Contrast.Ratio(ink, fill).ShouldBeGreaterThanOrEqualTo(UiThemes.InkRatio, $"{name}: {what}");
+
+        foreach (var (kind, style) in new[] { ("Standard", controls.Standard), ("Accent", controls.Accent), ("Destructive", controls.DestructiveOrDerived), ("Subtle", controls.Subtle) })
         {
-            Contrast.Ratio(fill, words).ShouldBeGreaterThanOrEqualTo(4.0);
+            foreach (var (state, fill) in new[] { ("rest", style.RestFill), ("hover", style.HoverFill), ("pressed", style.PressedFill) })
+            {
+                if (fill is { } f)
+                {
+                    Reads($"Button {kind} ink on its {state} fill", style.Ink, f);
+                }
+                else
+                {
+                    foreach (var (where, bg) in page)
+                    {
+                        Reads($"Button {kind} ink on {where}", style.Ink, bg);
+                    }
+                }
+            }
         }
+
+        var sw = controls.SwitchOrDerived;
+        foreach (var (where, bg) in page)
+        {
+            Reads($"Switch label on {where}", sw.LabelInk, bg);
+        }
+
+        var bar = controls.SegmentedAccentOrDerived;
+        Reads("Segmented chosen ink on the chosen fill", bar.ChosenInk, bar.ChosenFill);
+        Reads("Segmented ink on the tint", bar.TintInk, bar.TintFill);
+        Reads("Segmented ink on the tint hover", bar.TintInk, bar.TintHoverFill);
+        Reads("Segmented ink on the tint pressed", bar.TintInk, bar.TintPressedFill);
     }
 
     private static double Lum(RGBAColor32 c) => Contrast.Luminance(c);

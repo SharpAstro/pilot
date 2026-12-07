@@ -10,13 +10,23 @@ namespace Pilot.Gui.Tests;
 /// <summary>The shared priority dropdown (PIL1491): its words, its action ids and which choice is lit, over the nodes it builds, in memory.</summary>
 public sealed class PriorityPickerTests
 {
-    private static readonly (RGBAColor32 Bg, RGBAColor32 Hover) Tint = (new RGBAColor32(1, 1, 1, 255), new RGBAColor32(2, 2, 2, 255));
-    private static readonly (RGBAColor32 Bg, RGBAColor32 Hover) Lit = (new RGBAColor32(9, 9, 9, 255), new RGBAColor32(8, 8, 8, 255));
+    // The library button's fills: Accent is the lit one (the current choice, the open pill), Standard the plain one.
+    private static readonly UiTheme Theme = UiThemes.Current;
+    private static RGBAColor32? Lit => Theme.Controls.Accent.RestFill;
+    private static RGBAColor32? Tint => Theme.Controls.Standard.RestFill;
 
     private static List<Layout.Node> Build(IssuePriority? current, bool open, bool busy = false) =>
-        [.. PriorityPicker<object>.Nodes(current, open, busy, "ideas", "k1", () => { }, _ => { }, Tint, Lit, new RGBAColor32(255, 255, 255, 255))];
+        [.. PriorityPicker<object>.Nodes(current, open, busy, "ideas", "k1", () => { }, _ => { })];
 
-    private static string Text(Layout.Node n) => ((Layout.Content.Text)((Layout.Node.Leaf)n).Content).Value;
+    private static string Text(Layout.Node n) => FirstText(n) ?? "";
+
+    // The word of a library button: the first text leaf in its row.
+    private static string? FirstText(Layout.Node n) => n switch
+    {
+        Layout.Node.Leaf { Content: Layout.Content.Text t } => t.Value,
+        Layout.Node.Stack st => st.Children.Select(FirstText).FirstOrDefault(v => v is not null),
+        _ => null,
+    };
 
     private static string Action(Layout.Node n) => ((HitResult.ButtonHit)n.Hit!).Action;
 
@@ -27,7 +37,7 @@ public sealed class PriorityPickerTests
         nodes.Count.ShouldBe(1);
         Text(nodes[0]).ShouldBe("Priority: High ▾");
         Action(nodes[0]).ShouldBe("ideas:priority:k1");
-        nodes[0].Background.ShouldBe(Tint.Bg);
+        nodes[0].Background.ShouldBe(Tint);
     }
 
     [Fact]
@@ -45,15 +55,15 @@ public sealed class PriorityPickerTests
         // The current choice carries a mark as well as the lit fill, so colour does not tell it alone.
         nodes.Select(Text).ShouldBe(["Priority: Medium ▴", "Urgent", "High", "✓ Medium", "Low", PriorityPicker<object>.NoPriorityLabel]);
         nodes.Select(Action).ShouldBe(["ideas:priority:k1", "ideas:priority-urgent:k1", "ideas:priority-high:k1", "ideas:priority-medium:k1", "ideas:priority-low:k1", "ideas:priority-none:k1"]);
-        nodes[0].Background.ShouldBe(Lit.Bg);
-        nodes.Skip(1).Where(n => n.Background == Lit.Bg).Select(Text).ShouldBe(["✓ Medium"]);
+        nodes[0].Background.ShouldBe(Lit);
+        nodes.Skip(1).Where(n => n.Background == Lit).Select(Text).ShouldBe(["✓ Medium"]);
     }
 
     [Fact]
     public void OpenWithNoneLightsAndMarksTheClearChoice()
     {
         var nodes = Build(null, open: true);
-        nodes.Skip(1).Where(n => n.Background == Lit.Bg).Select(Text).ShouldBe(["✓ " + PriorityPicker<object>.NoPriorityLabel]);
+        nodes.Skip(1).Where(n => n.Background == Lit).Select(Text).ShouldBe(["✓ " + PriorityPicker<object>.NoPriorityLabel]);
         nodes.Skip(1).Count(n => Text(n).StartsWith('✓')).ShouldBe(1);
     }
 
@@ -63,6 +73,6 @@ public sealed class PriorityPickerTests
         var nodes = Build(IssuePriority.Low, open: true, busy: true);
         nodes.Count.ShouldBe(1);
         Text(nodes[0]).ShouldBe("Setting priority…");
-        nodes[0].Hit.ShouldBeNull();
+        nodes[0].IsDisabled.ShouldBeTrue();
     }
 }

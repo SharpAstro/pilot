@@ -14,9 +14,9 @@ internal sealed partial class IdeasView<TSurface>
             case Mode.Plan when _designAsk == KeyOf(idea):
                 yield return WrappedProse.Of(IdeaDesignMark<TSurface>.Question(idea, Name(idea)), 13f, P.Body).WStar();
                 yield return Layout.Builder.WrapH(
-                        NodeButton(idea, IdeaDesignMark<TSurface>.StartLabel, "design-start", "starting its design", () => Run(() => StartDesignAsync(idea), $"start the design of {idea.Id}"), Lit),
-                        CardsView<TSurface>.Pill(IdeaDesignMark<TSurface>.PlanAnywayLabel, $"ideas:plan-anyway:{KeyOf(idea)}", () => PlanAnyway(idea), Tint, P.Bright),
-                        CardsView<TSurface>.Pill("Cancel", $"ideas:cancel:{KeyOf(idea)}", Close, Tint, P.Body))
+                        NodeButton(idea, IdeaDesignMark<TSurface>.StartLabel, "design-start", "starting its design", () => Run(() => StartDesignAsync(idea), $"start the design of {idea.Id}"), Layout.ButtonKind.Accent),
+                        Layout.Builder.Button(IdeaDesignMark<TSurface>.PlanAnywayLabel, Layout.ButtonKind.Standard, () => PlanAnyway(idea), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:plan-anyway:{KeyOf(idea)}")),
+                        Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard, Close, UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:cancel:{KeyOf(idea)}")))
                     .WithGap(8f).WithLineGap(4f).WStar();
                 break;
             case Mode.Plan:
@@ -53,11 +53,11 @@ internal sealed partial class IdeasView<TSurface>
                         var label = (chosen?.Key == pick ? "● " : "") + (item.IsNew ? $"new milestone: {item.Title}" : item.Title) + (item.Meta.Length > 0 ? " · " + item.Meta : "");
                         var rows = new List<Layout.Node>
                         {
-                            CardsView<TSurface>.Pill(label, $"ideas:milestone:{KeyOf(idea)}:{pick}", () =>
+                            Layout.Builder.Chip(label, chosen?.Key == pick, _ =>
                             {
                                 _picked = pick;
                                 Changed?.Invoke();
-                            }, chosen?.Key == pick ? Lit : Tint, P.Bright),
+                            }, UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:milestone:{KeyOf(idea)}:{pick}")),
                         };
                         if (item.Description is { Length: > 0 } description)
                         {
@@ -79,13 +79,13 @@ internal sealed partial class IdeasView<TSurface>
                 {
                     buttons.Add(chosen is null
                         ? Layout.Builder.Text("Plan", 12f, P.Faint, TextAlign.Center).Pad(10f, 4f).Bg(P.GhostBg).WAuto()
-                        : NodeButton(idea, "Plan", "plan-go", "planning", () => Run(() => PlanChosenAsync(idea), $"plan {idea.Id}"), Lit));
+                        : NodeButton(idea, "Plan", "plan-go", "planning", () => Run(() => PlanChosenAsync(idea), $"plan {idea.Id}"), Layout.ButtonKind.Accent));
                 }
                 if (mode == Mode.Edit)
                 {
-                    buttons.Add(CardsView<TSurface>.Pill("Edit on GitHub ↗", $"ideas:edit-github:{KeyOf(idea)}", () => { if (idea.Url.Length > 0) { OnOpen?.Invoke(idea.Url); } }, Tint, Link));
+                    buttons.Add(Layout.Builder.Button("Edit on GitHub ↗", Layout.ButtonKind.Standard, () => { if (idea.Url.Length > 0) { OnOpen?.Invoke(idea.Url); } }, UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:edit-github:{KeyOf(idea)}")));
                 }
-                buttons.Add(CardsView<TSurface>.Pill("Cancel", $"ideas:cancel:{KeyOf(idea)}", Close, Tint, P.Body));
+                buttons.Add(Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard, Close, UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:cancel:{KeyOf(idea)}")));
                 yield return Layout.Builder.WrapH([.. buttons]).WithGap(8f).WithLineGap(4f).WStar();
                 if (mode == Mode.Edit)
                 {
@@ -120,17 +120,17 @@ internal sealed partial class IdeasView<TSurface>
                 yield return free.Count == 0
                     ? Layout.Builder.Text("The node has no other design to link.", 12f, P.Dim).Selectable().RowH(18f)
                     : Layout.Builder.WrapH([.. free.Select(d => NodeButton(idea, LinkedThing.Text(d.Id, DesignTitle.Shown(d.Title), LinkedThing.VersionText(d.Current)), $"design-link:{d.Id}", "linking",
-                            () => Run(() => LinkDesignAsync(idea, d.Id), $"link {d.Id} to {idea.Id}"), Tint, idOf: false))])
+                            () => Run(() => LinkDesignAsync(idea, d.Id), $"link {d.Id} to {idea.Id}"), Layout.ButtonKind.Standard, idOf: false))])
                         .WithGap(8f).WithLineGap(4f).WStar();
-                yield return CardsView<TSurface>.Pill("Cancel", $"ideas:cancel:{KeyOf(idea)}", Close, Tint, P.Body);
+                yield return Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard, Close, UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:cancel:{KeyOf(idea)}"));
                 break;
             case Mode.Move:
                 var repos = _screen.Repos.Where(r => !string.Equals(r, idea.Repo, StringComparison.OrdinalIgnoreCase)).ToList();
                 yield return repos.Count == 0
                     ? Layout.Builder.Text("The node tracks no other repo.", 12f, P.Dim).Selectable().RowH(18f)
-                    : Layout.Builder.WrapH([.. repos.Select(r => NodeButton(idea, r, $"move:{KeyOf(idea)}:{r}", "moving", () => Run(() => MoveAsync(idea, r), $"move {idea.Id}"), Tint, idOf: false))])
+                    : Layout.Builder.WrapH([.. repos.Select(r => NodeButton(idea, r, $"move:{KeyOf(idea)}:{r}", "moving", () => Run(() => MoveAsync(idea, r), $"move {idea.Id}"), Layout.ButtonKind.Standard, idOf: false))])
                         .WithGap(8f).WithLineGap(4f).WStar();
-                yield return CardsView<TSurface>.Pill("Cancel", $"ideas:cancel:{KeyOf(idea)}", Close, Tint, P.Body);
+                yield return Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard, Close, UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:cancel:{KeyOf(idea)}"));
                 break;
         }
     }
@@ -157,9 +157,9 @@ internal sealed partial class IdeasView<TSurface>
             yield return WrappedProse.Of($"Plan it in: {(Proposed(plan) is null ? "new milestone " : "")}{where}" + (plan.Reason is { Length: > 0 } why ? $" ({why})" : ""), 12f, P.Dim).WStar();
         }
         yield return Layout.Builder.WrapH(
-                NodeButton(idea, "Save", "tidy-save", "saving the tidy", () => Run(() => SaveTidyAsync(idea), $"save tidy {idea.Id}"), Lit),
-                CardsView<TSurface>.Pill("Discard", $"ideas:tidy-discard:{KeyOf(idea)}", Close, Tint, P.Body),
-                CardsView<TSurface>.Pill("Edit", $"ideas:tidy-edit:{KeyOf(idea)}", () => EditProposal(idea), Tint, P.Bright))
+                NodeButton(idea, "Save", "tidy-save", "saving the tidy", () => Run(() => SaveTidyAsync(idea), $"save tidy {idea.Id}"), Layout.ButtonKind.Accent),
+                Layout.Builder.Button("Discard", Layout.ButtonKind.Standard, Close, UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:tidy-discard:{KeyOf(idea)}")),
+                Layout.Builder.Button("Edit", Layout.ButtonKind.Standard, () => EditProposal(idea), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:tidy-edit:{KeyOf(idea)}")))
             .WithGap(8f).WithLineGap(4f).WStar();
     }
 
@@ -169,7 +169,7 @@ internal sealed partial class IdeasView<TSurface>
         if (_breakUp is not { } kept || kept.Key != KeyOf(idea))
         {
             yield return Layout.Builder.Text("● Claude is breaking it up…", 12f, P.Held).Selectable().RowH(18f);
-            yield return CardsView<TSurface>.Pill("Cancel", $"ideas:cancel:{KeyOf(idea)}", Close, Tint, P.Body);
+            yield return Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard, Close, UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:cancel:{KeyOf(idea)}"));
             yield break;
         }
         var number = 0;
@@ -189,8 +189,8 @@ internal sealed partial class IdeasView<TSurface>
         }
         yield return WrappedProse.Of($"Accept puts part 1 over {Name(idea)} and makes the other {kept.Parts.Parts.Length - 1} as new issues in its milestone with its priority.", 12f, P.Dim).WStar();
         yield return Layout.Builder.WrapH(
-                NodeButton(idea, "Accept", "breakup-accept", "breaking it up", () => Run(() => AcceptBreakUpAsync(idea), $"accept break-up {idea.Id}"), Lit),
-                CardsView<TSurface>.Pill("Discard", $"ideas:breakup-discard:{KeyOf(idea)}", Close, Tint, P.Body))
+                NodeButton(idea, "Accept", "breakup-accept", "breaking it up", () => Run(() => AcceptBreakUpAsync(idea), $"accept break-up {idea.Id}"), Layout.ButtonKind.Accent),
+                Layout.Builder.Button("Discard", Layout.ButtonKind.Standard, Close, UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:breakup-discard:{KeyOf(idea)}")))
             .WithGap(8f).WithLineGap(4f).WStar();
     }
 
