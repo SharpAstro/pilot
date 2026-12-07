@@ -843,7 +843,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         state.RaiseCard(CardBin.Ring, WorkerEnded, subject, $"{Name(leg)}'s worker (job {job}) was ended by {by}: {Clip(reason)}",
             $"{by} ended {job} with the reason \"{reason}\" while the leg is unfinished{again}{restart}. It is not nudged, since a nudge cannot reach a session that was ended on purpose.",
             [new CardChoice { Label = Verbs.RestartWorker, Verb = Verbs.GoAround, Target = subject, Args = [$"the last worker was ended by {by}: {reason}"] }],
-            summary: $"The worker of {Name(leg)} was ended by {by} ({Clip(reason)}). Go around starts a fresh one from the branch.");
+            summary: $"The worker of {Name(leg)} was ended by {by} ({Clip(reason)}). A fresh worker takes the leg over from the branch.");
         return true;
     }
 

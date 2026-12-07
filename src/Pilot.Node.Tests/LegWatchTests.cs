@@ -116,6 +116,10 @@ public sealed class LegWatchTests
         Silent("a1b2c3d4", SessionState.Ended);
         EndedLedger($"{SessionEndReasons.Watchtower}: {SessionEndReasons.LegDone}: its leg TIA1/parser is done", "node");
 
+        _time.Advance(_watch.IdleGrace + TimeSpan.FromMinutes(1));
+        await _watch.LookAsync(Ct);
+        // The fresh worker is up and working; the old one's end is not read again.
+        Worker(SessionState.Working, lastResponse: _time.GetUtcNow(), id: "fresh1");
         await LookPastTheGraceAndTheNudgesAsync();
 
         _said.Where(c => c.Verb == Verbs.Say).ShouldBeEmpty();
