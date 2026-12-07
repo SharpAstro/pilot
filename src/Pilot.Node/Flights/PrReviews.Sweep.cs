@@ -291,6 +291,39 @@ public sealed partial class PrReviews
         }
     }
 
+    /// <summary>
+    /// Gives back the round of a PR the old code capped by a head-moved stop (pilot #1734, tianwen#2677): its fixer was stopped because someone else
+    /// moved the head and pushed nothing of its own, yet the round stayed spent, so the cap rang and the saved patch's fixer never started. A row
+    /// that counts pushes (<see cref="PrReviewRow.FixPushes"/> set) never needs it, as the stop gives the round back. Runs once by construction:
+    /// the row is below the cap afterwards.
+    /// </summary>
+    private async Task RepairCappedRoundsAsync(CancellationToken cancellationToken)
+    {
+        foreach (var row in state.PrReviews().Where(r => r is { Fixer: null, FixPushes: null, FixCarriedPatch: { Length: > 0 } } && r.Verdict == "changes" && (r.FixRound ?? 0) > 0 && (r.FixRound ?? 0) >= FixCap(r)).ToArray())
+        {
+            var patch = row.FixCarriedPatch!;
+            var subject = Verbs.PrTarget(row.Repo, row.Number);
+            if (!File.Exists(patch))
+            {
+                continue;
+            }
+            var cards = state.Cards().Where(c => c.Subject == subject).ToArray();
+            if (!cards.Any(c => c.Kind == FixCappedKind && c.State == CardState.Open))
+            {
+                continue;
+            }
+            var lastStart = cards.Where(c => c.Kind == FixStartedKind).Select(c => c.RungAt).DefaultIfEmpty(DateTimeOffset.MinValue).Max();
+            if (!cards.Any(c => c.Kind == FixHeadMovedKind && c.RungAt > lastStart))
+            {
+                continue;
+            }
+            var round = row.FixRound ?? 0;
+            state.PutPrReview(row with { FixRound = round - 1, Raised = [.. row.Raised.Where(k => k != FixCappedKind)] });
+            state.CloseCardsAbout(subject, $"its round {round} fixer was stopped by someone else's push and pushed nothing of its own, so the round is given back; the next fixer starts with the patch {Path.GetFileName(patch)}", FixCappedKind);
+            await FixAfterPostAsync(new PrRef(row.Repo.Split('/')[0], row.Repo.Split('/')[1], row.Number), cancellationToken);
+        }
+    }
+
     /// <summary>Ends a review: its reviewer stopped, its worktree removed, its open cards closed. A worktree held open is said on a card and tried again.</summary>
     private async Task EndAsync(PrReviewRow review, string why, CancellationToken cancellationToken)
     {
