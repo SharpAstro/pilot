@@ -86,5 +86,5 @@ internal static class IdeaDesignMark<TSurface>
     internal static Layout.Node Button(IdeaRow idea, string hit, bool busy, Action onPress, Layout.ButtonKind kind) =>
         busy
             ? CardsView<TSurface>.Dead(idea.NeedsDesign ? "Unmarking…" : "Marking…")
-            : CardsView<TSurface>.Pill(idea.NeedsDesign ? UnmarkLabel : MarkLabel, hit, onPress, kind);
+            : Layout.Builder.Button(idea.NeedsDesign ? UnmarkLabel : MarkLabel, kind, onPress, UiThemes.Current, hit: new HitResult.ButtonHit(hit));
 }

@@ -969,16 +969,16 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         rows.Add(Layout.Builder.Text("Tasks", 18f, Bright).Selectable().RowH(30f));
         var cleanUp = Presses.Button(CleanUpKey, CleanUpKey,
-            () => Pill("Clean up", CleanUpKey, () =>
+            () => Layout.Builder.Button("Clean up", Layout.ButtonKind.Standard, () =>
             {
                 if (OnCleanUp is { } send)
                 {
                     _ = Presses.PressAsync(CleanUpKey, CleanUpKey, _ => send());
                 }
-            }),
+            }, UiThemes.Current, hit: new HitResult.ButtonHit(CleanUpKey)),
             _ => Dead("Sent to the watchtower…"));
         rows.Add(Layout.Builder.WrapH(
-                Pill("Chat with the watchtower", "cards:chat", () => OnChat?.Invoke()).WStarUpToContent().WithTooltip("Chat with the watchtower"),
+                Layout.Builder.Button("Chat with the watchtower", Layout.ButtonKind.Standard, () => OnChat?.Invoke(), UiThemes.Current, hit: new HitResult.ButtonHit("cards:chat")).WStarUpToContent().WithTooltip("Chat with the watchtower"),
                 cleanUp.WStarUpToContent().WithTooltip(WatchtowerAsks.CleanUp))
             .WithGap(8f).WithLineGap(4f).WStar());
         if (Presses.RefusalLine(CleanUpKey, 11f, Ring, DetailLines) is { } refusal)
@@ -1408,11 +1408,11 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         // merge-queue repo is several GitHub calls, seconds in which the button looked dead and was pressed again (SE1,
         // 2026-10-25).
         Layout.Node Button(string label, string action, Action onClick, Layout.ButtonKind kind = Layout.ButtonKind.Standard) =>
-            closed ? Dead(label, "This card is closed") : working is not null ? Dead(action == working ? $"{label} …" : label, "Waiting for the node") : Pill(label, action, onClick, kind);
+            closed ? Dead(label, "This card is closed") : working is not null ? Dead(action == working ? $"{label} …" : label, "Waiting for the node") : Layout.Builder.Button(label, kind, onClick, UiThemes.Current, hit: new HitResult.ButtonHit(action));
         // A button that asks the node goes through the shared helper, which says it is working and takes no second press.
         // Dead too while an answer to the card is underway: pressing again would only be joined (or refused), and the line above says why.
         Layout.Node NodeButton(string label, string action, Action onClick) =>
-            closed || answering is not null ? Dead(label) : Presses.Button(pressKey, action, () => Pill(label, action, onClick), pressed => Dead(pressed ? $"{label} …" : label));
+            closed || answering is not null ? Dead(label) : Presses.Button(pressKey, action, () => Layout.Builder.Button(label, Layout.ButtonKind.Standard, onClick, UiThemes.Current, hit: new HitResult.ButtonHit(action)), pressed => Dead(pressed ? $"{label} …" : label));
         var watched = node is { Here: false } && CanSteer?.Invoke(node) == false ? node : null;
         if (watched is not null)
         {
@@ -1814,35 +1814,6 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     /// <summary>The tooltip of a button that takes no press: its press is with the node, or its card is closed.</summary>
     internal const string DeadReason = "Not available now";
-
-    /// <summary>
-    /// A button in a page's header row: DIR.Lib's button (one height, <see cref="AboutCard.HeaderButton"/>, with the header's ? and +),
-    /// <paramref name="kind"/> Accent only for the view's one main action.
-    /// </summary>
-    internal static Layout.Node HeaderPill(string label, string action, Action onClick, Layout.ButtonKind kind = Layout.ButtonKind.Standard) =>
-        Layout.Builder.Button(label, kind, onClick, UiThemes.Current, hit: new HitResult.ButtonHit(action));
-
-    /// <summary>A header button with no hit: the working word of a header button whose press is with the node.</summary>
-    internal static Layout.Node DeadHeaderPill(string label) => Dead(label);
-
-    /// <summary>A button: what the cards' choices are, and what the Sessions page's archive buttons borrow. <paramref name="fill"/> takes the width it is given.</summary>
-    internal static Layout.Node Pill(string label, string action, Action onClick, Layout.ButtonKind kind = Layout.ButtonKind.Standard, bool fill = false)
-    {
-        var button = Layout.Builder.Button(label, kind, onClick, UiThemes.Current, hit: new HitResult.ButtonHit(action));
-        return fill ? button.WStar() : button;
-    }
-
-    /// <summary>
-    /// A button that is only a drawn mark: the icon says it better than the word, and the <paramref name="tooltip"/> is the word.
-    /// A <paramref name="bare"/> one, a fold toggle in a row, is the library's Subtle button; else its icon action.
-    /// </summary>
-    internal static Layout.Node IconPill(Layout.IconKind icon, string tooltip, string action, Action onClick, bool bare = false)
-    {
-        var hit = new HitResult.ButtonHit(action);
-        return bare
-            ? Layout.Builder.Button("", Layout.ButtonKind.Subtle, onClick, UiThemes.Current, icon: icon, tooltip: tooltip, hit: hit)
-            : Layout.Builder.IconAction(icon, onClick, UiThemes.Current, tooltip, hit: hit, iconSize: IconSize);
-    }
 
     /// <summary>The side of an icon button's mark, design units: the font size of the pill beside it.</summary>
     internal const float IconSize = 12f;

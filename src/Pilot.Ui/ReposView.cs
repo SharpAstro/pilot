@@ -300,8 +300,8 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             // Sync stays a word for want of a glyph (a refresh mark): SharpAstro/DIR.Lib#151.
             Buttons =
             [
-                .. (SyncRepos is null ? (IEnumerable<Layout.Node>)[] : [Presses.Button(SyncKey, SyncKey, () => CardsView<TSurface>.HeaderPill("Sync", SyncKey, () => _ = SyncAsync()), _ => CardsView<TSurface>.DeadHeaderPill("Syncing…"))]),
-                CardsView<TSurface>.HeaderPill("All repos", "repos:all", () => ShowAll = !ShowAll, ShowAll ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard),
+                .. (SyncRepos is null ? (IEnumerable<Layout.Node>)[] : [Presses.Button(SyncKey, SyncKey, () => Layout.Builder.Button("Sync", Layout.ButtonKind.Standard, () => _ = SyncAsync(), UiThemes.Current, hit: new HitResult.ButtonHit(SyncKey)), _ => CardsView<TSurface>.Dead("Syncing…"))]),
+                Layout.Builder.Button("All repos", ShowAll ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, () => ShowAll = !ShowAll, UiThemes.Current, hit: new HitResult.ButtonHit("repos:all")),
             ],
             Lines = lines,
         }, new TopBarParts(Nodes, null, Autopilot, About, Night));
@@ -399,8 +399,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var toggle = line.Worktrees.Count == 0
             ? Layout.Builder.Text(shownName, 15f, tracked ? Bright : Dim).Whole(line.Name)
             : Layout.Builder.HStack(
-                    CardsView<TSurface>.IconPill(IsOpen(line) ? Layout.IconKind.CaretDown : Layout.IconKind.CaretRight, IsOpen(line) ? "Hide worktrees" : "Show worktrees",
-                        $"repo:{line.Key}:worktrees", () => Toggle(line), bare: true),
+                    Layout.Builder.Button("", Layout.ButtonKind.Subtle, () => Toggle(line), UiThemes.Current, icon: IsOpen(line) ? Layout.IconKind.CaretDown : Layout.IconKind.CaretRight, tooltip: IsOpen(line) ? "Hide worktrees" : "Show worktrees", hit: new HitResult.ButtonHit($"repo:{line.Key}:worktrees")),
                     Layout.Builder.Text(shownName, 15f, tracked ? Bright : Dim).WStar().Whole(line.Name))
                 .WithGap(6f);
         var pulls = line.Pulls.Take(2).Select(p => PullText(line, p)).ToList();

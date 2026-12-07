@@ -313,7 +313,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     /// <summary>A node-bound button of a page: a pill showing <paramref name="label"/> while nothing of <paramref name="key"/> is with the node, else a dimmed working label made from it.</summary>
     private Layout.Node NodeButton(string key, string hit, string label, Action onClick, bool header = false) =>
         Presses.Button(key, hit,
-            () => header ? CardsView<TSurface>.HeaderPill(label, hit, onClick) : CardsView<TSurface>.Pill(label, hit, onClick),
+            () => header ? Layout.Builder.Button(label, Layout.ButtonKind.Standard, onClick, UiThemes.Current, hit: new HitResult.ButtonHit(hit)) : Layout.Builder.Button(label, Layout.ButtonKind.Standard, onClick, UiThemes.Current, hit: new HitResult.ButtonHit(hit)),
             pressed => CardsView<TSurface>.Dead(pressed ? $"{label} …" : label));
 
     // What the header says about what is left out, and what Archive ended would put away; set by Tree.
@@ -762,7 +762,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
                         .. (OnConnect is not null
                             // Connect stays a word for want of a glyph: SharpAstro/DIR.Lib#151. It reads "asking…" until the grant answers.
                             ? [Presses.Button($"connect:{watched.Where}", $"sessions:connect:{watched.Where}",
-                                () => CardsView<TSurface>.Pill("Connect", $"sessions:connect:{watched.Where}", () => AskGrant(watched, $"sessions:connect:{watched.Where}")),
+                                () => Layout.Builder.Button("Connect", Layout.ButtonKind.Standard, () => AskGrant(watched, $"sessions:connect:{watched.Where}"), UiThemes.Current, hit: new HitResult.ButtonHit($"sessions:connect:{watched.Where}")),
                                 _ => CardsView<TSurface>.Dead("asking…"))]
                             : Array.Empty<Layout.Node>())])
                     .WithGap(12f)
@@ -820,7 +820,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         if (!Transcript.IsOpen && Transcript.Load is not null && Selected >= 0 && Selected < _lines.Count)
         {
             var line = _lines[Selected];
-            yield return CardsView<TSurface>.HeaderPill("Open transcript", "sessions:open-transcript", () => Transcript.Open(line));
+            yield return Layout.Builder.Button("Open transcript", Layout.ButtonKind.Standard, () => Transcript.Open(line), UiThemes.Current, hit: new HitResult.ButtonHit("sessions:open-transcript"));
         }
         // The say bar's text to every shown row say-all would pick: only with text in the bar and a row to tell.
         if (!Transcript.IsOpen && !string.IsNullOrWhiteSpace(SayInput.Text) && SayAllCount is > 0 and var sayAll)
@@ -846,8 +846,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         }
         if (_archivedCount > 0)
         {
-            yield return CardsView<TSurface>.HeaderPill(ShowArchived ? "Hide archived" : $"Show archived ({_archivedCount})", "sessions:show-archived",
-                () => ShowArchived = !ShowArchived);
+            yield return Layout.Builder.Button(ShowArchived ? "Hide archived" : $"Show archived ({_archivedCount})", Layout.ButtonKind.Standard, () => ShowArchived = !ShowArchived, UiThemes.Current, hit: new HitResult.ButtonHit("sessions:show-archived"));
         }
     }
 

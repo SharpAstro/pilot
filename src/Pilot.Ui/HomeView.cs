@@ -561,8 +561,8 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             return owner is { Length: > 0 } ? cell.WithTooltip(owner) : cell;
         }
                 var pill = chip.Kind == HomeChipKind.Session
-            ? CardsView<TSurface>.Pill(chip.Label, $"home:machine:session:{chip.Session!.Key}", () => OnSession?.Invoke(chip.Session), fill: true)
-            : CardsView<TSurface>.Pill(chip.Label, $"home:machine:job:{chip.Job!.Key}", () => OnJob?.Invoke(chip.Job), fill: true);
+            ? Layout.Builder.Button(chip.Label, Layout.ButtonKind.Standard, () => OnSession?.Invoke(chip.Session!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:machine:session:{chip.Session!.Key}")).WStar()
+            : Layout.Builder.Button(chip.Label, Layout.ButtonKind.Standard, () => OnJob?.Invoke(chip.Job!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:machine:job:{chip.Job!.Key}")).WStar();
         // Centred in the row, the pill one height with the chips of the sections above.
         return Layout.Builder.VStack(
             Layout.Builder.Spacer().HStar(),
@@ -588,14 +588,14 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             // A failed move's chip is red, its words on it Bright (8:1); its reason is the band under the chips, and in its brief.
             HomeChipKind.Flight when chip.Tone == "failed" =>
-                CardsView<TSurface>.Pill(label, $"home:flight:{chip.Flight!.Code}", () => OnFlight?.Invoke(chip.Flight), Layout.ButtonKind.Destructive),
+                Layout.Builder.Button(label, Layout.ButtonKind.Destructive, () => OnFlight?.Invoke(chip.Flight!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:flight:{chip.Flight!.Code}")),
             // The chip of a stale flight still opens its page (the last known row); its words, not its tint, say why it is dim,
             // and its brief says it again in full (ChipBrief.Flight).
             HomeChipKind.Flight when chip.Tone == "stale" =>
-                CardsView<TSurface>.Pill(label, $"home:flight:{chip.Flight!.Code}", () => OnFlight?.Invoke(chip.Flight)),
-            HomeChipKind.Flight => CardsView<TSurface>.Pill(label, $"home:flight:{chip.Flight!.Code}", () => OnFlight?.Invoke(chip.Flight)),
-            HomeChipKind.Session => CardsView<TSurface>.Pill(label, $"home:session:{chip.Session!.Key}", () => OnSession?.Invoke(chip.Session)),
-            _ => CardsView<TSurface>.Pill(label, $"home:job:{chip.Job!.Key}", () => OnJob?.Invoke(chip.Job)),
+                Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnFlight?.Invoke(chip.Flight!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:flight:{chip.Flight!.Code}")),
+            HomeChipKind.Flight => Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnFlight?.Invoke(chip.Flight!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:flight:{chip.Flight!.Code}")),
+            HomeChipKind.Session => Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnSession?.Invoke(chip.Session!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:session:{chip.Session!.Key}")),
+            _ => Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnJob?.Invoke(chip.Job!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:job:{chip.Job!.Key}")),
         };
         // The brief opens below the chip, centred, and the tooltip layer keeps it inside the window (flipping above near the bottom).
         var shown = label == chip.Label ? chip.Brief : chip.Brief.Length > 0 ? $"{chip.Label}\n{chip.Brief}" : chip.Label;

@@ -164,7 +164,7 @@ internal sealed partial class ChatView<TSurface>
     // One of the panel's answering buttons: working while the node has the answer, dead without a way to send it.
     private Layout.Node AskButton(string key, string id, string decision, string label, Action press) =>
         Presses.Button(key, $"{key}:{decision}",
-            () => CurrentAnswerAsk() is null ? CardsView<TSurface>.Dead(label) : CardsView<TSurface>.Pill(label, $"{key}:{decision}", press),
+            () => CurrentAnswerAsk() is null ? CardsView<TSurface>.Dead(label) : Layout.Builder.Button(label, Layout.ButtonKind.Standard, press, UiThemes.Current, hit: new HitResult.ButtonHit($"{key}:{decision}")),
             pressed => CardsView<TSurface>.Dead(pressed ? $"{label} …" : label));
 
     // A question: its header and words, an option per row (its mark, its label, what it does) and the Other box.

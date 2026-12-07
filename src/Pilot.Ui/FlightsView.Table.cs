@@ -15,7 +15,7 @@ internal sealed partial class FlightsView<TSurface>
         }
         if (CanCommand && !Wizard.IsOpen && Wizard.LoadRepos is not null)
         {
-            buttons.Add(CardsView<TSurface>.IconPill(Layout.IconKind.Plus, "New flight", "flights:new", () => Wizard.Open()));
+            buttons.Add(Layout.Builder.IconAction(Layout.IconKind.Plus, () => Wizard.Open(), UiThemes.Current, "New flight", hit: new HitResult.ButtonHit("flights:new"), iconSize: 12f));
         }
         buttons.AddRange(ArchiveHeader(screen));
         // Discovering, discovery down, or an ask still waiting: nothing the dashboard waits for is invisible. The nodes heard

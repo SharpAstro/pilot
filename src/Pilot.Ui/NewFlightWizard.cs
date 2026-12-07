@@ -556,23 +556,23 @@ internal sealed class NewFlightWizard
         var buttons = new List<Layout.Node>();
         if (Current is Step.Issues or Step.Review)
         {
-            buttons.Add(Pill("Back", "wizard:back", Back));
+            buttons.Add(Layout.Builder.Button("Back", Layout.ButtonKind.Standard, Back, UiThemes.Current, hit: new HitResult.ButtonHit("wizard:back")));
         }
         if (Current == Step.Issues && CreateIssue is not null)
         {
             buttons.Add(NewIssueOpen
-                ? Presses.Button(IssueKey, IssueKey, () => Pill("Create issue and pick it", IssueKey, () => _ = CreateIssueAsync(), go: true).WithShortcut(NextShortcut), _ => DeadPill("Creating the issue…"))
-                : Pill("New issue", "wizard:new-issue", BeginNewIssue));
+                ? Presses.Button(IssueKey, IssueKey, () => Layout.Builder.Button("Create issue and pick it", Layout.ButtonKind.Accent, () => _ = CreateIssueAsync(), UiThemes.Current, hit: new HitResult.ButtonHit(IssueKey)).WithShortcut(NextShortcut), _ => DeadPill("Creating the issue…"))
+                : Layout.Builder.Button("New issue", Layout.ButtonKind.Standard, BeginNewIssue, UiThemes.Current, hit: new HitResult.ButtonHit("wizard:new-issue")));
         }
         if (Current == Step.Repos && _chosen.Count > 0)
         {
-            buttons.Add(Pill($"Next: {(_chosen.Count == 1 ? "its issue" : $"their issues ({_chosen.Count} repos)")}", "wizard:next", ToIssues, go: true)
+            buttons.Add(Layout.Builder.Button($"Next: {(_chosen.Count == 1 ? "its issue" : $"their issues ({_chosen.Count} repos)")}", Layout.ButtonKind.Accent, ToIssues, UiThemes.Current, hit: new HitResult.ButtonHit("wizard:next"))
                 .WithShortcut(NextShortcut));
         }
         if (Current is Step.Review or Step.Creating)
         {
             buttons.Add(Presses.Button(CreateKey, CreateKey,
-                () => Pill(Picks.Count == 1 ? "Create and plan" : $"Create {Picks.Count} flights and plan them", CreateKey, () => _ = CreateAsync(), go: true).WithShortcut(NextShortcut),
+                () => Layout.Builder.Button(Picks.Count == 1 ? "Create and plan" : $"Create {Picks.Count} flights and plan them", Layout.ButtonKind.Accent, () => _ = CreateAsync(), UiThemes.Current, hit: new HitResult.ButtonHit(CreateKey)).WithShortcut(NextShortcut),
                 _ => DeadPill("Creating…")));
         }
         if (Current == Step.Creating)
@@ -586,7 +586,7 @@ internal sealed class NewFlightWizard
     private static Layout.Node DeadPill(string label) => CardsView<object>.Dead(label);
 
     private static Layout.Node Pill(string label, string action, Action onClick, bool go = false) =>
-        CardsView<object>.Pill(label, action, onClick, go ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard);
+        Layout.Builder.Button(label, go ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, onClick, UiThemes.Current, hit: new HitResult.ButtonHit(action));
 
     /// <summary>A search whose results are worked out again from its text: when its data arrives, or its text is cleared.</summary>
     private interface IRefreshable

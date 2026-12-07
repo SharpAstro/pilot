@@ -346,7 +346,7 @@ internal sealed partial class FlightsView<TSurface>
         var label = CardsView<TSurface>.Ellipsize(action.Label, ActionFits);
         var whole = label == action.Label ? null : action.Label;
         // Pressed, the node not yet answered: the button reads "…" and takes no second press, as the cards' do.
-        Layout.Node Idle() => whole is null ? Pill(label, id, () => Choose(action, line.Code)) : Pill(label, id, () => Choose(action, line.Code)).WithTooltip(whole);
+        Layout.Node Idle() => whole is null ? Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => Choose(action, line.Code), UiThemes.Current, hit: new HitResult.ButtonHit(id)) : Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => Choose(action, line.Code), UiThemes.Current, hit: new HitResult.ButtonHit(id)).WithTooltip(whole);
         return line.Stale is null
             ? Presses.Button(line.Code, id, Idle, pressed => CardsView<TSurface>.Dead(pressed ? $"{label} …" : label))
             : CardsView<TSurface>.Dead(label).WithTooltip(whole is null ? StaleWhy(line) : $"{whole}: {StaleWhy(line)}");
@@ -394,7 +394,7 @@ internal sealed partial class FlightsView<TSurface>
                 ? CardsView<TSurface>.Dead(CardsView<TSurface>.ChatAboutLabel).WithTooltip(StaleWhy(line))
                 : CardWorking?.Invoke(card) is not null
                 ? CardsView<TSurface>.Dead(CardsView<TSurface>.ChatAboutLabel)
-                : Pill(CardsView<TSurface>.ChatAboutLabel, $"flight:{line.Code}:chat-card", () => about(card)));
+                : Layout.Builder.Button(CardsView<TSurface>.ChatAboutLabel, Layout.ButtonKind.Standard, () => about(card), UiThemes.Current, hit: new HitResult.ButtonHit($"flight:{line.Code}:chat-card")));
         }
         return Layout.Builder.HStack([.. cells]).WithGap(12f).Pad(0f, 6f).Bg(RowFocusBg).RowH(40f);
     }
@@ -418,7 +418,7 @@ internal sealed partial class FlightsView<TSurface>
             : CardWorking?.Invoke(card) is not null
             ? Layout.Builder.Text("Starting…", 12f, Dim, TextAlign.Center, TextAlign.Center)
                 .Bg(P.Button).WithTooltip($"Asking the node to fix {line.Code}'s review findings").WFixed(104f).HStar()
-            : Pill(action.Label, $"flight:{line.Code}:address-review", () => answer(card, action.Choice)).WithTooltip(action.Tooltip);
+            : Layout.Builder.Button(action.Label, Layout.ButtonKind.Standard, () => answer(card, action.Choice), UiThemes.Current, hit: new HitResult.ButtonHit($"flight:{line.Code}:address-review")).WithTooltip(action.Tooltip);
         return Layout.Builder.HStack(button, Layout.Builder.Spacer().WStar()).RowH(32f);
     }
 
@@ -449,7 +449,7 @@ internal sealed partial class FlightsView<TSurface>
                     var row = session;
                     // The transcript is read from the node: dead while it cannot be reached.
                     yield return line.Stale is null
-                        ? Pill($"{who}'s transcript", $"flight:{line.Code}:session:{row.Id}", () => open(row, line.Node))
+                        ? Layout.Builder.Button($"{who}'s transcript", Layout.ButtonKind.Standard, () => open(row, line.Node), UiThemes.Current, hit: new HitResult.ButtonHit($"flight:{line.Code}:session:{row.Id}"))
                         : CardsView<TSurface>.Dead($"{who}'s transcript").WithTooltip(StaleWhy(line));
                 }
             }
@@ -468,8 +468,8 @@ internal sealed partial class FlightsView<TSurface>
                 var planHit = $"flight:{line.Code}:plan";
                 yield return line.Stale is null
                     ? Presses.Button(line.Code, planHit,
-                        () => Pill("Plan it", planHit, () =>
-                            _ = Run(new FlightAction($"plan {line.Code}", Verbs.PlanFlight, Verbs.FlightTarget(line.Code), []) { Node = line.Node }, line.Code, planHit)),
+                        () => Layout.Builder.Button("Plan it", Layout.ButtonKind.Standard, () =>
+                            _ = Run(new FlightAction($"plan {line.Code}", Verbs.PlanFlight, Verbs.FlightTarget(line.Code), []) { Node = line.Node }, line.Code, planHit), UiThemes.Current, hit: new HitResult.ButtonHit(planHit)),
                         pressed => CardsView<TSurface>.Dead(pressed ? "Plan it …" : "Plan it"))
                     : CardsView<TSurface>.Dead("Plan it").WithTooltip(StaleWhy(line));
             }
@@ -765,13 +765,13 @@ internal sealed partial class FlightsView<TSurface>
             // Clear of the last finding's line: the pill sat on its marker.
             yield return Layout.Builder.Spacer().HFixed(4f);
             yield return Layout.Builder.HStack(
-                    Pill(open ? "Show less" : "Show all", $"flight:{code}:review-fold", () =>
+                    Layout.Builder.Button(open ? "Show less" : "Show all", Layout.ButtonKind.Standard, () =>
                     {
                         if (!_reportOpen.Remove(code))
                         {
                             _reportOpen.Add(code);
                         }
-                    }),
+                    }, UiThemes.Current, hit: new HitResult.ButtonHit($"flight:{code}:review-fold")),
                     Layout.Builder.Spacer().WStar())
                 .RowH(28f);
         }
