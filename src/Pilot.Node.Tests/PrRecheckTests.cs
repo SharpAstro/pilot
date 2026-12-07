@@ -615,7 +615,7 @@ public sealed class PrRecheckTests2 :PrRecheckTestsBase
     [Fact]
     public async Task ARecheckStartsNoFixerOnceTheRoundsAreCapped() =>
         await NoFixerAsync(r => r with { FixRound = PrReviews.MaxFixRounds },
-            $"{PrReviews.MaxFixRounds} rounds of fixes have pushed and it still asks for changes, so no more start");
+            $"its {PrReviews.MaxFixRounds} fix rounds are used and it still asks for changes, so no more start");
 
     [Fact]
     public async Task ARecheckStartsNoFixerOnSomeoneElsesPrUntilFixItIsChosen() =>

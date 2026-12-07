@@ -191,6 +191,10 @@ public sealed partial class PrReviews
                 {
                     if (pushed)
                     {
+                        if (Of(pr) is { FixPushes: { } counted } afterPush)
+                        {
+                            state.PutPrReview(afterPush with { FixPushes = counted + 1 });
+                        }
                         roundWords = $" Its round {stoppedRound} counts: its commits reached the new head.";
                     }
                     else
@@ -243,6 +247,12 @@ public sealed partial class PrReviews
                     return;
                 }
                 Error.WriteLine($"pr reviews: {pr}'s idle fixer could not be nudged: {refused}");
+            }
+            // The head moved to a commit the fixer's worktree has: its round's work reached the PR (pilot #1734).
+            if (Of(pr) is { FixPushes: { } pushedSoFar } pushedRow)
+            {
+                review = pushedRow with { FixPushes = pushedSoFar + 1 };
+                state.PutPrReview(review);
             }
             var tried = string.Equals(review.Verdict, "changes", StringComparison.OrdinalIgnoreCase) ? []
                 : ReviewFollowUp.ToMake(review).Select(i => i.Key).ToArray();

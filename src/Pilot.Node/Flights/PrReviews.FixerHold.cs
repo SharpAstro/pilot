@@ -295,6 +295,10 @@ public sealed partial class PrReviews
             {
                 return $"git could not push it: {push.Why}";
             }
+            if (Of(pr) is { FixPushes: { } pushedSoFar } pushedRow)
+            {
+                state.PutPrReview(pushedRow with { FixPushes = pushedSoFar + 1 });
+            }
             var now = await github.PullRequestOfAsync(review.Repo, review.Number, cancellationToken);
             if (now.Head.Length > 0 && !string.Equals(now.Head, review.Head, StringComparison.OrdinalIgnoreCase))
             {
