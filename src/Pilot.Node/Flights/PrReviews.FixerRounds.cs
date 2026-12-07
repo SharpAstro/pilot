@@ -54,8 +54,17 @@ public sealed partial class PrReviews
     public const string FixFollowUpSettledKind = "pr-fix-follow-up-settled";
 
     /// <summary>
-    /// Whether a fixer the node stops for a moved head had pushed: one of its own commits (past the head it worked on) is in the new head's history.
-    /// No commit past the reviewed head means it pushed nothing. When git cannot say, false: a head move is someone else's doing, so the round is given back.
+    /// Whether a fixer the node stops for a moved head had pushed: a commit of its own line of work is in the new head's history. Its own line is the
+    /// first-parent chain of its worktree's HEAD back to the head it worked on (review.Head): every commit it made, a merge it made included, is on
+    /// that chain, while someone else's commit it merged in (a merge, or a pull that merges) is only a merge's second parent. So a head someone else
+    /// built on that merged-in commit is not read as the fixer's push, and its round is given back; a fixer that pushed and then committed again is
+    /// read as pushed, since the commit it pushed is on the chain below its HEAD.
+    /// What it can misread: someone else's commit that came onto the chain itself, by a fast-forward (a pull before the fixer had a commit of its
+    /// own) or by a rebase onto it, reads as the fixer's, so a head built on that commit keeps the round. Accepted: the fixer's brief forbids a
+    /// rebase, and a commit the fixer's worktree took by a fast-forward is what the node reads as the fixer's push everywhere else (a head its
+    /// worktree contains is counted as its push when it ends), so the two readings agree.
+    /// No commit on the chain past the reviewed head means it pushed nothing. When git cannot say, false: a head move is someone else's doing, so
+    /// the round is given back.
     /// </summary>
     private async Task<bool> FixerPushedAsync(PrReviewRow review, PullRequest read, string tree, CancellationToken cancellationToken)
     {
@@ -63,8 +72,9 @@ public sealed partial class PrReviews
         {
             return false;
         }
-        var head = await git.RunAsync(["rev-parse", "HEAD"], tree, cancellationToken);
-        if (!head.Ok || string.Equals(head.Output.Trim(), review.Head, StringComparison.OrdinalIgnoreCase))
+        // Rev-list's --first-parent walks only the HEAD side; a ^ exclusion takes the whole history of what it names.
+        var made = await CountAsync(["rev-list", "--count", "--first-parent", "HEAD", $"^{review.Head}"]);
+        if (made is not > 0)
         {
             return false;
         }
@@ -72,10 +82,14 @@ public sealed partial class PrReviews
         {
             return false;
         }
-        var common = await git.RunAsync(["merge-base", "HEAD", read.Head], tree, cancellationToken);
-        var commonHead = common.Output.Trim();
-        return common.Ok && commonHead.Length > 0 && !string.Equals(commonHead, review.Head, StringComparison.OrdinalIgnoreCase)
-            && (await git.RunAsync(["merge-base", "--is-ancestor", review.Head, commonHead], tree, cancellationToken)).Ok;
+        var notReached = await CountAsync(["rev-list", "--count", "--first-parent", "HEAD", $"^{review.Head}", $"^{read.Head}"]);
+        return notReached < made;
+
+        async Task<int?> CountAsync(string[] args)
+        {
+            var run = await git.RunAsync(args, tree, cancellationToken);
+            return run.Ok && int.TryParse(run.Output.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
+        }
     }
 
     /// <summary>How many rounds of fixes a PR gets before the person is rung (#249): its own cap of 3, not a flight review loop's (which holds on no progress, #1371).</summary>

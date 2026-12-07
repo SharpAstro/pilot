@@ -13,6 +13,59 @@ public sealed class FixPushCountTests : PrFixTestsBase
 {
     private CardRow Capped() => _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixCappedKind).ShouldHaveSingleItem();
 
+    private string Origin => Path.Combine(_root, "github", "widget.git");
+
+    /// <summary>
+    /// A fixer ends with a commit in its kept worktree and the PR's head unmoved, so its ended card offers Push its commits; GitHub reads the branch's
+    /// head as the origin has it from then on. Returns the commit.
+    /// </summary>
+    private async Task<string> EndedWithACommitAsync()
+    {
+        RealGit();
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        PrOrigins.Git(FixWorktree, "-c", "user.name=fixer", "-c", "user.email=fixer@example.com", "commit", "-q", "--allow-empty", "-m", "the fix");
+        _state.PutSession(FixerSession(SessionState.Ended));
+        await _reviews.SweepAsync(Ct);
+        _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixEndedKind).ShouldHaveSingleItem()
+            .Choices.ShouldContain(c => c.Verb == Verbs.PushFix);
+        _github.OnPullRequestRead = key =>
+        {
+            if (key == "acme/widget#7")
+            {
+                _github.Prs[key] = _github.Prs[key] with { Head = PrOrigins.Git(Origin, "rev-parse", "refs/heads/feature/seven") };
+            }
+        };
+        return PrOrigins.Git(FixWorktree, "rev-parse", "HEAD");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // real git: the ended fixer's commit is pushed to a bare origin by Push its commits
+    public async Task PushingAnEndedFixersCommitsCountsExactlyOnePush()
+    {
+        var commit = await EndedWithACommitAsync();
+        var pushes = Row.FixPushes.ShouldNotBeNull();
+
+        (await Run(Verbs.PushFix, "acme/widget#7", "person")).Error.ShouldBeNull();
+
+        PrOrigins.Git(Origin, "rev-parse", "refs/heads/feature/seven").ShouldBe(commit);
+        Row.Head.ShouldBe(commit, "the review of the pushed head started, carrying the count");
+        Row.FixPushes.ShouldBe(pushes + 1);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // real git: the ended fixer's commit is pushed to a bare origin by Push its commits
+    public async Task PushingAnEndedFixersCommitsOnARowStoredBeforeFixPushesLeavesItUncounted()
+    {
+        var commit = await EndedWithACommitAsync();
+        _state.PutPrReview(Row with { FixPushes = null });
+
+        (await Run(Verbs.PushFix, "acme/widget#7", "person")).Error.ShouldBeNull();
+
+        PrOrigins.Git(Origin, "rev-parse", "refs/heads/feature/seven").ShouldBe(commit);
+        Row.Head.ShouldBe(commit);
+        Row.FixPushes.ShouldBeNull("a row the old code wrote does not know how many rounds pushed before, so it claims no count");
+    }
+
     [Fact]
     [Trait("Category", "Slow")] // real git: each fixer's worktree is moved to the head it pushed
     public async Task ThreeFixersThatEachPushReachTheCapAndTheCardSaysThreeOfThreePushed()
