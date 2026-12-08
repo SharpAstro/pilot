@@ -344,7 +344,7 @@ public sealed class InvestigatorTests
         var ring = _state.Cards().Single(c => c.Kind == Investigator.RingKind);
         ring.Title.ShouldBe("PIL1 needs you: merge DrawboardLtd/SdlVulkanRenderer#143 so leg pin-fork can bump the submodule");
         ring.Link.ShouldBe("https://github.com/DrawboardLtd/SdlVulkanRenderer/pull/143");
-        ring.Summary.ShouldBe("Only you can do this. When it is done, press Done and the watchtower takes PIL1 up again; what the investigator tried is in the detail.");
+        ring.Summary.ShouldBe("Only you can do this. Once it is done, mark it done and the watchtower takes PIL1 up again; what the investigator tried is in the detail.");
         var done = ring.Choices.ShouldHaveSingleItem();
         done.Label.ShouldBe(Investigator.DoneLabel);
         done.Target.ShouldBe(Verbs.WatchtowerTarget);

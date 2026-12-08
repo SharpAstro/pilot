@@ -678,7 +678,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
                 state.RaiseCard(CardBin.Ring, RingKind, run.Target, $"{run.Key} needs you: {needed}", TriedPrefix + why,
                     [new CardChoice { Label = DoneLabel, Verb = Verbs.Tell, Target = Verbs.WatchtowerTarget, Args = [$"The investigator's ring on {run.Key} is dealt with: I did what it asked ({Cut(needed)}). Take {run.Key} up again from there."] }],
                     link: PullRequestOf(needed) is { } pr ? $"https://github.com/{pr.Repo}/pull/{pr.Number}" : null,
-                    summary: $"Only you can do this. When it is done, press {DoneLabel} and the watchtower takes {run.Key} up again; what the investigator tried is in the detail.");
+                    summary: $"Only you can do this. Once it is done, mark it done and the watchtower takes {run.Key} up again; what the investigator tried is in the detail.");
             }
         }
         else
@@ -936,7 +936,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
     }
 
     /// <summary>The run's own ring's one choice: the person did what it asks.</summary>
-    public const string DoneLabel = "Done";
+    public const string DoneLabel = "Mark it done";
 
     /// <summary>
     /// What a ring's words ask of the person: what follows the last <c>Needed:</c>, on one line and without its closing full stop; null when
