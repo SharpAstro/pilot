@@ -365,9 +365,7 @@ public sealed class InvestigatorTests
 
     [Theory]
     [InlineData("Tried: x. Needed: renew the token.", "renew the token")]
-    [InlineData("Tried: x.
-needed:  your word
-", "your word")]
+    [InlineData("Tried: x.\nneeded:  your word\n", "your word")]
     [InlineData("Tried: x. Needed: .", null)]
     [InlineData("Tried: x.", null)]
     public void NeededIsWhatFollowsTheLastNeeded(string why, string? needed) => Investigator.NeededOf(why).ShouldBe(needed);
