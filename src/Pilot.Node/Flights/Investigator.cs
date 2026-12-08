@@ -635,6 +635,11 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
                 ? $"{Verbs.Investigated} ring needs what was tried and what is needed: they are the ring's words"
                 : $"{Verbs.Investigated} {outcome} needs why, naming the evidence";
         }
+        if (outcome == RingOutcome && NeededOf(why) is null)
+        {
+            // The ask is the card's title (#1741): a ring that does not say what it asks would put boilerplate on the card's face.
+            return $"{Verbs.Investigated} ring needs the one thing the person must do after \"Needed:\" (\"Tried: <what>. Needed: <the one action>.\"): it is the ring's title";
+        }
         if (outcome != RingOutcome && !Standing.NamesEvidence(why))
         {
             return outcome == IssueOutcome
@@ -662,12 +667,18 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         state.RecordDecision(run.Target, DecisionKind, $"What does {run.Key} need ({string.Join(", ", run.Triggers.Distinct())})?", [.. Outcomes], outcome, who, By, why);
         if (outcome == RingOutcome)
         {
-            var rung = run.Held.Count(id => RingCard(id, TriedPrefix + why));
+            // The ask is the face (#1741): a held card keeps its own title and says the ask as its first line; the run's own ring is titled by it.
+            var needed = NeededOf(why) ?? Cut(why);
+            var rung = run.Held.Count(id => RingCard(id, TriedPrefix + why, $"The investigator needs you to: {needed}"));
             if (rung == 0)
             {
-                // One ring per decision: the subject has no card waiting, so the ring is the run's own.
-                state.RaiseCard(CardBin.Ring, RingKind, run.Target, $"{run.Key} needs you: the investigator could not settle it", TriedPrefix + why,
-                    [new CardChoice { Label = "Hand it to the watchtower", Verb = Verbs.Tell, Target = Verbs.WatchtowerTarget, Args = [$"The investigator's ring on {run.Key}: {Cut(why)} Take it up as I would."] }]);
+                // One ring per decision: the subject has no card waiting, so the ring is the run's own. Only the person can do what it asks, so
+                // its choice is not a hand-off that cannot do it but the word that it is done, which sends the watchtower back to the subject.
+                // A PR the ask names is the title's link, so the title opens what is to be done.
+                state.RaiseCard(CardBin.Ring, RingKind, run.Target, $"{run.Key} needs you: {needed}", TriedPrefix + why,
+                    [new CardChoice { Label = DoneLabel, Verb = Verbs.Tell, Target = Verbs.WatchtowerTarget, Args = [$"The investigator's ring on {run.Key} is dealt with: I did what it asked ({Cut(needed)}). Take {run.Key} up again from there."] }],
+                    link: PullRequestOf(needed) is { } pr ? $"https://github.com/{pr.Repo}/pull/{pr.Number}" : null,
+                    summary: $"Only you can do this. When it is done, press {DoneLabel} and the watchtower takes {run.Key} up again; what the investigator tried is in the detail.");
             }
         }
         else
@@ -911,7 +922,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
 
     // Rings a held card once, with the words in front of its detail; false when it is closed, gone or rung already.
     // Rings a held card with its own detail, after the words that say why it rang unheld (none when its own card says that).
-    private bool RingCard(string id, string? words)
+    private bool RingCard(string id, string? words, string? summary = null)
     {
         if (state.Cards(openOnly: true).FirstOrDefault(c => c.Id == id) is not { Bin: not CardBin.Ring } now)
         {
@@ -919,10 +930,35 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         }
         var detail = Unheld(now.Detail);
         var text = words is null ? detail?.Trim() ?? "" : words + (string.IsNullOrWhiteSpace(detail) ? "" : "\n\n" + detail);
-        state.UpdateCard(now.Id, now.Title, text, now.Choices, now.Link, bin: CardBin.Ring);
+        state.UpdateCard(now.Id, now.Title, text, now.Choices, now.Link, summary: summary, bin: CardBin.Ring);
         SyncStatus();
         return true;
     }
+
+    /// <summary>The run's own ring's one choice: the person did what it asks.</summary>
+    public const string DoneLabel = "Done";
+
+    /// <summary>
+    /// What a ring's words ask of the person: what follows the last <c>Needed:</c>, on one line and without its closing full stop; null when
+    /// they name nothing after it. It is the ring's title (#1741).
+    /// </summary>
+    internal static string? NeededOf(string why)
+    {
+        var at = why.LastIndexOf("Needed:", StringComparison.OrdinalIgnoreCase);
+        if (at < 0)
+        {
+            return null;
+        }
+        var needed = why[(at + "Needed:".Length)..].ReplaceLineEndings(" ").Trim().TrimEnd('.').Trim();
+        return needed.Length == 0 ? null : needed;
+    }
+
+    /// <summary>The first PR <paramref name="needed"/> names, as <c>owner/repo#n</c> or a GitHub pull URL; null when it names none.</summary>
+    internal static PrRef? PullRequestOf(string needed) =>
+        PullRequestNames().Matches(needed).Select(m => PrRef.Parse(m.Value)).FirstOrDefault(pr => pr is not null);
+
+    [GeneratedRegex(@"https?://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pull/\d+|[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#\d+")]
+    private static partial Regex PullRequestNames();
 
     private void QuietCard(string id, string why)
     {

@@ -311,6 +311,7 @@ public sealed class InvestigatorTests
         rung.Bin.ShouldBe(CardBin.Ring);
         rung.Detail.ShouldNotBeNull().ShouldStartWith(Investigator.TriedPrefix + "Tried: a go-around");
         rung.Detail.ShouldContain("its session sat idle");
+        rung.Summary.ShouldBe("The investigator needs you to: the GitHub token is expired; renew it");
         _state.Cards().Count(c => c.Bin == CardBin.Ring).ShouldBe(1);
         _state.Decisions(kind: Investigator.DecisionKind).ShouldHaveSingleItem().Choice.ShouldBe(Investigator.RingOutcome);
     }
@@ -329,6 +330,53 @@ public sealed class InvestigatorTests
         ring.Detail.ShouldNotBeNull().ShouldContain("Needed: merge the base fix first.");
         ring.Choices.ShouldHaveSingleItem().Verb.ShouldBe(Verbs.Tell);
     }
+
+    [Fact]
+    public async Task ARingsFaceIsWhatItAsksAndItsTitleOpensThePrItNames()
+    {
+        _state.PutFlight(Flight("PIL1", TimeSpan.FromDays(4)));
+        _investigator.Look();
+        await _investigator.SettledAsync();
+
+        _investigator.Outcome("de1-investigate-pil1", "PIL1", Investigator.RingOutcome,
+            "Tried: a bump of the submodule (j980). Needed: merge DrawboardLtd/SdlVulkanRenderer#143 so leg pin-fork can bump the submodule.").ShouldBeNull();
+
+        var ring = _state.Cards().Single(c => c.Kind == Investigator.RingKind);
+        ring.Title.ShouldBe("PIL1 needs you: merge DrawboardLtd/SdlVulkanRenderer#143 so leg pin-fork can bump the submodule");
+        ring.Link.ShouldBe("https://github.com/DrawboardLtd/SdlVulkanRenderer/pull/143");
+        ring.Summary.ShouldBe("Only you can do this. When it is done, press Done and the watchtower takes PIL1 up again; what the investigator tried is in the detail.");
+        var done = ring.Choices.ShouldHaveSingleItem();
+        done.Label.ShouldBe(Investigator.DoneLabel);
+        done.Target.ShouldBe(Verbs.WatchtowerTarget);
+    }
+
+    [Fact]
+    public async Task ARingThatSaysNothingItNeedsIsRefused()
+    {
+        _state.PutFlight(Flight("PIL1", TimeSpan.FromDays(4)));
+        _investigator.Look();
+        await _investigator.SettledAsync();
+
+        _investigator.Outcome("de1-investigate-pil1", "PIL1", Investigator.RingOutcome, "Tried: a rerun of checks; it still fails.").ShouldNotBeNull().ShouldContain("Needed:");
+
+        _state.Cards().ShouldNotContain(c => c.Kind == Investigator.RingKind);
+        _investigator.Runs.ShouldNotBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Tried: x. Needed: renew the token.", "renew the token")]
+    [InlineData("Tried: x.
+needed:  your word
+", "your word")]
+    [InlineData("Tried: x. Needed: .", null)]
+    [InlineData("Tried: x.", null)]
+    public void NeededIsWhatFollowsTheLastNeeded(string why, string? needed) => Investigator.NeededOf(why).ShouldBe(needed);
+
+    [Theory]
+    [InlineData("merge DrawboardLtd/SdlVulkanRenderer#143 first", "DrawboardLtd/SdlVulkanRenderer#143")]
+    [InlineData("merge https://github.com/SharpAstro/pilot/pull/12.", "SharpAstro/pilot#12")]
+    [InlineData("renew the GitHub token", null)]
+    public void ThePrAnAskNamesIsFound(string needed, string? pr) => (Investigator.PullRequestOf(needed)?.ToString()).ShouldBe(pr);
 
     [Fact]
     public async Task ARunWithNoOutcomeInItsTimeIsEndedAndWhatItHeldRings()
