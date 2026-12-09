@@ -128,16 +128,16 @@ public sealed class DesktopFollowTests : IDisposable
 
         change.ShouldBe(new DesktopLookChange(false, false, true));
         change.Describe(new DesktopLook(Red, true, 2.25f)).ShouldContain("text scale 2.25");
-        using var renderer = new SharpAstro.Png.RgbaImageRenderer(900, 600);
-        var chrome = new PilotChrome<SharpAstro.Png.RgbaImage>(renderer, new SessionsView<SharpAstro.Png.RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath, DpiScale = 1.5f };
+        using var renderer = new RgbaImageRenderer(900, 600);
+        var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath, DpiScale = 1.5f };
         chrome.TextScale = 2.25f;
         chrome.DpiScale.ShouldBe(1.5f);
         chrome.LayoutScale.ShouldBe(1.5f * 2.25f);
         chrome.Home.DpiScale.ShouldBe(1.5f * 2.25f);
         chrome.TextScale = 9f;
-        chrome.TextScale.ShouldBe(PilotChrome<SharpAstro.Png.RgbaImage>.MaxTextScale);
+        chrome.TextScale.ShouldBe(PilotChrome<RgbaImage>.MaxTextScale);
         chrome.TextScale = 0.5f;
-        chrome.TextScale.ShouldBe(PilotChrome<SharpAstro.Png.RgbaImage>.MinTextScale);
+        chrome.TextScale.ShouldBe(PilotChrome<RgbaImage>.MinTextScale);
         chrome.TextScale = float.NaN;
         chrome.TextScale.ShouldBe(1f);
     }
