@@ -135,10 +135,10 @@ internal sealed record Palette(
     private static Palette? _standard;
 
     /// <summary>
-    /// The standard palette: today's colours until <see cref="UseStartupAccent"/> sets it once at startup, then built from the
+    /// The standard palette: today's colours until <see cref="UseDesktopAccent"/> sets it at startup or on a live change, then built from the
     /// desktop accent. Tests and pilot-tui never set it, so they keep the built-in colours.
     /// </summary>
-    public static Palette Standard => _captureStandard.Value ?? _standard ?? BuiltIn;
+    public static Palette Standard => _captureStandard.Value ?? Volatile.Read(ref _standard) ?? BuiltIn;
 
     private static readonly AsyncLocal<Palette?> _captureStandard = new();
 
@@ -161,14 +161,12 @@ internal sealed record Palette(
         public void Dispose() => undo();
     }
 
-    /// <summary>Builds the standard palette from the desktop accent, once, before the first frame; null keeps the built-in colours. Throws when set twice.</summary>
-    public static void UseStartupAccent(RGBAColor32? accent)
-    {
-        if (Interlocked.CompareExchange(ref _standard, StandardFor(accent), null) is not null)
-        {
-            throw new InvalidOperationException("The standard palette is set once, at startup.");
-        }
-    }
+    /// <summary>
+    /// Builds the standard palette from the desktop accent and swaps it in atomically; null keeps (or returns to) the built-in colours.
+    /// Callable again whenever the desktop accent changes: a frame reads <see cref="Standard"/> once and sees the old or the new palette, never a mix.
+    /// <see cref="UiThemes"/> keys its themes on the palette instance, so the new palette gets a fresh theme and the old one is collected with it.
+    /// </summary>
+    public static void UseDesktopAccent(RGBAColor32? accent) => Volatile.Write(ref _standard, accent is null ? null : StandardFor(accent));
 
     /// <summary>Today's Standard colours, with the blue accent literals.</summary>
     internal static Palette BuiltIn { get; } = new(

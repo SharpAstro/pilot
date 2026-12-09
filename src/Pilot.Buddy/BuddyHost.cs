@@ -33,6 +33,9 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
     private readonly string _font = Path.Combine(AppContext.BaseDirectory, "Fonts", "DejaVuSans.ttf");
     private BuddySettings _settings;
     private BuddyTheme.Reading _theme;
+    private int _desktopChanged;
+    private readonly DesktopSettingsWatcher _desktopWatcher;
+    private readonly EventHandler<DesktopSettingsChangedEventArgs> _onDesktopChanged;
     private bool _snoozeSeen;
     private readonly WindowsSessionKind _session = new();
     private readonly BuddyPresence _presence;
@@ -90,7 +93,15 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
         _log = log;
         _settings = BuddySettings.Load(_settingsPath);
         _theme = BuddyTheme.Read();
-        _model = new BuddyModel(_time);
+        // AppShell's hidden settings window follows Windows accent and light/dark changes live. Changed is raised on its thread: it only
+        // marks the change and wakes the loop; the frame re-reads AppShell's in-memory snapshot. Disposed in Dispose, never from Changed.
+        _desktopWatcher = DesktopSettings.StartWatching();
+        DesktopSettings.Changed += _onDesktopChanged = (_, _) =>
+        {
+            Interlocked.Exchange(ref _desktopChanged, 1);
+            Wake();
+        };
+        _model =new BuddyModel(_time);
         _feed = new BuddyFeed(_model, _time, () => _settings) { OtherNode = otherNode };
         _chat = new BuddyChat(new NodeBuddyClient(client), handOff, () => _feed.ChatDisabledReason, _gate);
         _relay = new BuddyRelay(_model, _feed, _time, _gate);
@@ -469,8 +480,8 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
                 }
                 break;
             case EventType.SystemThemeChanged:
-                _theme = BuddyTheme.Read();
-                _desk.Touch();
+                // Only a wake: AppShell's watcher feeds its snapshot, and the frame re-reads it (see DesktopChanged).
+                Interlocked.Exchange(ref _desktopChanged, 1);
                 break;
             case EventType.WindowDisplayChanged or EventType.DisplayAdded or EventType.DisplayRemoved:
                 Place();
@@ -481,6 +492,10 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
     /// <summary>One frame: the scene on the CPU first (its layout and its click-through shape, set before anything shows), then the same scene on the GPU.</summary>
     private void DrawFrame()
     {
+        if (Interlocked.Exchange(ref _desktopChanged, 0) == 1)
+        {
+            _theme = BuddyTheme.Read();
+        }
         var palette = BuddyTheme.PaletteFor(_theme);
         var view = BuddyScene.ViewOf(_model) with { BadgeWhileWalking = !_settings.IsFree };
         var corner = _sceneCorner;
@@ -691,6 +706,8 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
+        DesktopSettings.Changed -= _onDesktopChanged;
+        _desktopWatcher.Dispose();
         _watcher?.Dispose();
         _hotkey.Release();
         _session.Dispose();
