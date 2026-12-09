@@ -19,14 +19,17 @@ public sealed class SessionRowKeepTests
         private readonly RectF32 _area;
         private readonly float _dpi;
 
+        /// <summary>The page sizes FeedHistoryTests times the same page at.</summary>
+        private static int Height(int width) => width >= 1600 ? 900 : 700;
+
         public Page(int width, float dpi)
         {
             _dpi = dpi;
-            _renderer = new RgbaImageRenderer((uint)width, 700);
+            _renderer = new RgbaImageRenderer((uint)width, (uint)Height(width));
             Chrome = new PilotChrome<RgbaImage>(_renderer, new SessionsView<RgbaImage>(_renderer)) { FontPath = SessionsCapture.FontPath, DpiScale = dpi };
             Chrome.Play.ShowEverything();
             Chrome.Show(PilotPage.Sessions);
-            _area = new RectF32(0, 0, width, 700);
+            _area = new RectF32(0, 0, width, Height(width));
         }
 
         public PilotChrome<RgbaImage> Chrome { get; }
@@ -105,31 +108,52 @@ public sealed class SessionRowKeepTests
         return new SessionsScreen([.. lines], "live from the node", Live.At);
     }
 
+    /// <summary>The Everything page FeedHistoryTests times: 30 live sessions over 3330 ended ones.</summary>
+    private static SessionsScreen EverythingScreen()
+    {
+        var live = Enumerable.Range(0, 30).Select(i => SessionLine.From(Live.Row($"l{i}", $"working session {i} with a name of some length", i % 3 == 0 ? SessionState.Working : SessionState.Idle), Live.At));
+        var ended = Enumerable.Range(0, 3330).Select(i => SessionLine.From(Live.Row($"e{i}", $"finished session {i} from long ago with a name of some length", SessionState.Ended), Live.At));
+        return new SessionsScreen([.. live, .. ended], "live from the node", Live.At);
+    }
+
     [Theory]
     [InlineData(1600, 1f)]
     [InlineData(700, 1.5f)]
     public void ARepeatFrameBuildsNoRowAndAChangedSessionBuildsItsOwn(int width, float dpi)
     {
         using var page = new Page(width, dpi);
-        var screen = Screen(3360);
+        var screen = EverythingScreen();
         page.Frame(screen).ShouldBe(3360, "the first frame builds every row");
         page.Frame(screen).ShouldBe(0, "a repeat frame builds none");
         // Where a repeat frame's time goes, split as the keep-rows leg was asked to: row build (the tree), arrange, paint (a whole render, which
         // builds, arranges and paints). Printed, never asserted: the clock is not what this test proves.
-        for (var n = 0; n < 4; n++)
+        // Warmed as FeedHistoryTests warms (40 frames), then each part's best of 15, so a cold memo or a runner sharing its CPU does not read as the cost.
+        for (var n = 0; n < 40; n++)
         {
             page.Frame(screen);
         }
 
-        for (var n = 0; n < 3; n++)
+        // The whole frame first, alone, so the tree and the arrange timed after it cannot disturb what it reuses.
+        double build = double.MaxValue, arrange = double.MaxValue, render = double.MaxValue;
+        for (var n = 0; n < 15; n++)
         {
-            var (build, arrange, render) = page.Split(screen);
-            TestContext.Current.TestOutputHelper?.WriteLine($"repeat frame of 3360 rows at {width} wide: row build {build:F1} ms, arrange {arrange:F1} ms, whole render {render:F1} ms");
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            page.Frame(screen);
+            render = Math.Min(render, watch.Elapsed.TotalMilliseconds);
         }
 
-        page.Frame(Screen(3360)).ShouldBe(0, "the same rows read afresh are the same rows");
+        for (var n = 0; n < 15; n++)
+        {
+            var split = page.Split(screen);
+            build = Math.Min(build, split.Build);
+            arrange = Math.Min(arrange, split.Arrange);
+        }
 
-        var changed = Live.Row("e7", "renamed so the row reads differently", SessionState.Working);
+        TestContext.Current.TestOutputHelper?.WriteLine($"repeat frame of 3360 rows at {width} wide, best of 15 warm: row build {build:F1} ms, arrange {arrange:F1} ms, whole render {render:F1} ms");
+
+        page.Frame(EverythingScreen()).ShouldBe(0, "the same rows read afresh are the same rows");
+
+        var changed = Live.Row("l7", "renamed so the row reads differently", SessionState.Working);
         var edited = screen with { Lines = [.. screen.Lines.Select((l, i) => i == 7 ? SessionLine.From(changed, Live.At) : l)] };
         page.Frame(edited).ShouldBe(1);
         page.Drawn(edited).Texts.ShouldContain(t => t.Contains("renamed so the row", StringComparison.Ordinal));
