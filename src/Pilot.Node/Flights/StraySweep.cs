@@ -7,7 +7,7 @@ namespace Pilot.Node.Flights;
 /// Looks, on a timer, for processes of the node's own tree that should not be there (pilot #909, part 2): a job's or a session's leftovers
 /// (a test host that kept running, a shell that never ended), as <see cref="StrayFinder"/> decides them. Each stray gets one For you card
 /// that names the process (pid, name, command line, age, CPU), its owner, why, and the exact command that ends it; a card a person
-/// dismissed is not raised again for the same pid and start, and it closes once the process is gone. The strays are also put on the
+/// dismissed is not raised again for the same pid and start, and it closes once the process is gone or is no longer a stray. The strays are also put on the
 /// machine row, which <c>pilot strays</c> and <c>pilot status</c> read.
 /// </summary>
 /// <remarks>
@@ -25,6 +25,12 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
 
     /// <summary>What a stray the node ended itself is.</summary>
     public const string KilledKind = "stray-killed";
+
+    /// <summary>
+    /// The outcome a stray card closes with when its process still runs but the sweep no longer names it (a live session or job of its
+    /// folder owns it now, or it left the plane): not "gone", so its later re-raise is no repeat (pilot #1759).
+    /// </summary>
+    public const string StillRunningOutcome = "still running, no longer a stray: ";
 
     /// <summary>What a process that has computed without a break for <see cref="BusyFor"/> is: a Ring card, any process on the machine.</summary>
     public const string BusyKind = "busy-process";
@@ -155,7 +161,9 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         // A card whose process is gone closes; what the node tried and no longer sees is forgotten.
         foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == Kind && !current.Contains(c.Subject)))
         {
-            state.CloseCardsAbout(card.Subject, "the process is gone", Kind);
+            state.CloseCardsAbout(card.Subject, ProcessGone(card.Subject)
+                ? "the process is gone"
+                : StillRunningOutcome + "the sweep no longer finds it a stray (no ended owner claims it now)", Kind);
         }
         foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == BusyKind && !busy.Contains(c.Subject)))
         {
@@ -230,6 +238,31 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Whether the process a card subject <c>process:&lt;pid&gt;@&lt;unix seconds&gt;</c> names is gone: nothing at that pid has that start
+    /// (within <see cref="ProcessIdentity.Tolerance"/>). A key with an unknown start is gone only when no process holds the pid.
+    /// A subject that is not a process key reads as gone.
+    /// </summary>
+    public bool ProcessGone(string subject)
+    {
+        if (!subject.StartsWith(SubjectPrefix, StringComparison.Ordinal))
+        {
+            return true;
+        }
+        var body = subject[SubjectPrefix.Length..];
+        var at = body.IndexOf('@');
+        if (at < 0 || !int.TryParse(body[..at], NumberStyles.None, CultureInfo.InvariantCulture, out var pid))
+        {
+            return true;
+        }
+        var startText = body[(at + 1)..];
+        if (long.TryParse(startText, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds))
+        {
+            return !ProcessIdentity.SameStart(table.StartOf(pid), DateTimeOffset.FromUnixTimeSeconds(seconds));
+        }
+        return table.StartOf(pid) is null && !table.Snapshot().Any(e => e.Pid == pid);
     }
 
     /// <summary>What a process card's subject starts with.</summary>
@@ -591,7 +624,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
                     // Only a plane's folder ties a leftover to an ended session: a repo root is where a person's own tools work too.
                     // A pid whose start was never read is not handed over: it would match whatever process holds that pid now.
                     var known = seen.Start is not null;
-                    ended.Add(new StraySession(row.Name, launched, known ? seen.Pid : null, known ? seen.Start : null, IsPlane(row.Cwd) ? row.Cwd : null, at, row.Flight, SessionIdsOf(row), row.Role == SessionRole.Watchtower));
+                    ended.Add(new StraySession(row.Name, launched, known ? seen.Pid : null, known ? seen.Start : null, IsPlane(row.Cwd) ? row.Cwd : null, at, row.Flight, SessionIdsOf(row), row.Role == SessionRole.Watchtower, launched ? null : row.Subagents?.Select(a => a.Id).ToList()));
                 }
             }
             else
@@ -612,7 +645,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
                         ? (before.Start is null || (start is not null && !ProcessIdentity.SameStart(start, before.Start)) ? (pid, null) : before)
                         : (pid, start);
                 }
-                live.Add(new StraySession(row.Name, launched, pid, start, row.Cwd, null, row.Flight, SessionIdsOf(row), row.Role == SessionRole.Watchtower));
+                live.Add(new StraySession(row.Name, launched, pid, start, row.Cwd, null, row.Flight, SessionIdsOf(row), row.Role == SessionRole.Watchtower, row.Subagents?.Select(a => a.Id).ToList()));
             }
         }
         // Bounded: a session the node no longer holds is forgotten with its row.
@@ -621,7 +654,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         {
             _lastSeen.Remove(gone);
         }
-        // A live session claims what works in a plane before an ended one of the same plane does.
+        // A live session claims what works in a plane before an ended one of the same plane does, and a subagent's worktree (.claude\worktrees\agent-<id>) is its session's plane: only a live row (or one the node did not launch) lists its subagents, so an ended session never gains folders by it (pilot #1758).
         return [.. live, .. ended];
     }
 

@@ -2308,7 +2308,7 @@ when a running job is over its time limit by more than a minute, or when it is b
 session that has been idle for 10 minutes; a process under a session the node did not launch (a person's own) is never one. Each stray
 gets one For you card (`stray-process`, subject `process:<pid>@<start>`) naming the process (pid, name, command line, start, age, CPU
 time), its owner, why, and the exact kill command for the OS (`Stop-Process -Id <pid> -Force`, `kill -9 <pid>`). A dismissal holds for a day for the same
-pid and start (not for a later process that reuses the pid), and the card closes by itself once the process is gone. The node ends a stray
+pid and start (not for a later process that reuses the pid), and the card closes by itself once the process is gone, or, with its own outcome, once the sweep no longer finds it a stray. The node ends a stray
 itself, through `IProcessTable.Kill`, only when it started the owner, the owner has ended, the process descends from the owner (a process
 that only works in the owner's plane or names it on its command line may be a person's editor, so it is named and left), and the start still
 matches; it tries once, says so on a Handled `stray-killed` card, and a process that survives is named again with "tried to end it and it is

@@ -77,11 +77,12 @@ public sealed class StraySweepTests
         Timeout = timeout, StartedAt = started, Pid = wrapper, ProcessStartedAt = started, EndedAt = ended,
     });
 
-    private void Session(string id, string name, SessionState state, string? startReason, DateTimeOffset? ended = null, string cwd = Plane) => _state.PutSession(new SessionRow
+    private void Session(string id, string name, SessionState state, string? startReason, DateTimeOffset? ended = null, string cwd = Plane, string? subagent = null) => _state.PutSession(new SessionRow
     {
         Id = id, SessionId = id + "-0000-4000-8000-000000000000", Name = name, Kind = SessionKind.Background, Cwd = cwd,
         Role = SessionRole.Worker, ContextTokens = 0, ContextWindow = 200_000, State = state, SpendWeighted = 0, StartedAt = Began,
         StartReason = startReason, EndedAt = ended, EndReason = ended is null ? null : SessionEndReasons.Finished,
+        Subagents = subagent is null ? null : [new SubagentRow { Id = subagent }],
     });
 
     // A job j7 that has run three hours of a ten-minute limit, with a test host below its wrapper that has used three hours of CPU.
@@ -436,5 +437,108 @@ public sealed class StraySweepTests
         _sweep.SweepOnce().Select(s => s.Pid).ShouldBe([971], "named on a card, not ended");
 
         _table.Killed.ShouldBeEmpty("the sweep ends nothing: it names, the person decides");
+    }
+
+    private const string Repo = @"C:\repos\tianwen";
+    private const string AgentPlane = Repo + @"\.claude\worktrees\agent-afb87d6ebf5fe422a";
+
+    // pilot #1758: a fixer ended in the subagent's worktree; a training probe works there, its parent gone.
+    private void AgentProbe(string? liveStartReason, bool listed)
+    {
+        Session("f1", "de1-fix-tianwen-2700", SessionState.Ended, SessionStartReasons.PrFix, ended: _time.GetUtcNow().AddMinutes(-10), cwd: AgentPlane);
+        Session("c3", "de1-tianwen-c3", SessionState.Idle, liveStartReason, cwd: Repo, subagent: listed ? "afb87d6ebf5fe422a" : null);
+        _live.Add(("c3", 800));
+        _table.Add(800, 1, "claude.exe", Began.AddHours(1), commandLine: "claude.exe");
+        _table.Add(69424, 128492, "pwsh.exe", Began.AddHours(1), commandLine: "pwsh -NoProfile", folder: AgentPlane);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(SessionStartReasons.LegLaunch)]
+    public void AProcessInASubagentsWorktreeIsItsLiveSessionsAndNotAnEndedFixersOfTheSameFolder(string? liveStartReason)
+    {
+        AgentProbe(liveStartReason, listed: true);
+
+        _sweep.SweepOnce().ShouldBeEmpty();
+
+        Open(StraySweep.Kind).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void WithNoRowListingTheSubagentTheEndedFixerIsStillNamedForItsFolder()
+    {
+        AgentProbe(null, listed: false);
+
+        _sweep.SweepOnce().Select(s => s.Pid).ShouldBe([69424]);
+    }
+
+    [Fact]
+    public void AnEndedNodeLaunchedSessionsListedSubagentDoesNotClaimItsWorktree()
+    {
+        // The guard `launched ? null : row.Subagents`: the ended fixer works in another plane, so only its listed subagent could tie the process to it, and a node-launched session's listing does not.
+        Session("f1", "de1-fix-tianwen-2700", SessionState.Ended, SessionStartReasons.PrFix, ended: _time.GetUtcNow().AddMinutes(-10), cwd: Plane, subagent: "afb87d6ebf5fe422a");
+        _table.Add(69424, 128492, "pwsh.exe", Began.AddHours(1), commandLine: "pwsh -NoProfile", folder: AgentPlane);
+
+        _sweep.SweepOnce().ShouldBeEmpty();
+    }
+
+    private string[] ClosedOutcomes() => [.. _state.Cards(openOnly: false).Where(c => c.Kind == StraySweep.Kind && c.State == CardState.Closed).Select(c => c.Outcome ?? "")];
+
+    // pilot #1759: an ended fixer's leftover, then a live round of the same fixer in the same plane, then that round ends.
+    [Fact]
+    public void AProcessThatRunsOnWhenALiveOwnerTakesItIsNotClosedGoneAndItsReRaiseIsNoRepeat()
+    {
+        Session("f1", "de1-fix-tianwen-2700", SessionState.Ended, SessionStartReasons.PrFix, ended: _time.GetUtcNow().AddMinutes(-10), cwd: Plane);
+        _table.Add(69424, 128492, "pwsh.exe", Began.AddHours(1), commandLine: "pwsh -NoProfile", folder: Plane);
+        _sweep.SweepOnce().Select(s => s.Pid).ShouldBe([69424]);
+        var key = StraySweep.KeyOf(69424, Began.AddHours(1));
+        Open(StraySweep.Kind).ShouldHaveSingleItem().Subject.ShouldBe(key);
+
+        // A live row of the same plane and name under a new id starts: it claims the process.
+        Session("f2", "de1-fix-tianwen-2700", SessionState.Working, SessionStartReasons.PrFix, cwd: Plane);
+        _live.Add(("f2", 801));
+        _table.Add(801, 1, "claude.exe", Began.AddHours(2), commandLine: "claude.exe");
+        _time.Advance(TimeSpan.FromMinutes(5));
+        _sweep.SweepOnce().ShouldBeEmpty();
+
+        var closed = ClosedOutcomes().ShouldHaveSingleItem();
+        closed.ShouldStartWith(StraySweep.StillRunningOutcome);
+        closed.ShouldNotContain("the process is gone");
+
+        // The live row ends; the same process is named again.
+        Session("f2", "de1-fix-tianwen-2700", SessionState.Ended, SessionStartReasons.PrFix, ended: _time.GetUtcNow(), cwd: Plane);
+        _live.Clear();
+        _table.Remove(801);
+        _time.Advance(TimeSpan.FromMinutes(5));
+        _sweep.SweepOnce().Select(s => s.Pid).ShouldBe([69424]);
+        Open(StraySweep.Kind).ShouldHaveSingleItem().Subject.ShouldBe(key);
+
+        new RepeatDetector(_state, new FailureLedger(), _time).Look().ShouldBeEmpty();
+        _state.Cards().ShouldNotContain(c => c.Kind == CardKinds.RepeatTask);
+    }
+
+    [Fact]
+    public void AProcessThatReallyWentStillClosesTheProcessIsGone()
+    {
+        Session("f1", "de1-fix-tianwen-2700", SessionState.Ended, SessionStartReasons.PrFix, ended: _time.GetUtcNow().AddMinutes(-10), cwd: Plane);
+        _table.Add(69424, 128492, "pwsh.exe", Began.AddHours(1), commandLine: "pwsh -NoProfile", folder: Plane);
+        _sweep.SweepOnce().ShouldNotBeEmpty();
+
+        _table.Remove(69424);
+        _sweep.SweepOnce().ShouldBeEmpty();
+
+        ClosedOutcomes().ShouldHaveSingleItem().ShouldBe("the process is gone");
+    }
+
+    [Fact]
+    public void ADifferentProcessAtTheSamePidIsNotTheOneTheCardNamed()
+    {
+        _table.Add(70, 1, "pwsh.exe", Began.AddHours(1));
+        _sweep.ProcessGone(StraySweep.KeyOf(70, Began.AddHours(1))).ShouldBeFalse();
+        _table.Starts[70] = Began.AddHours(2);
+        _sweep.ProcessGone(StraySweep.KeyOf(70, Began.AddHours(1))).ShouldBeTrue();
+        _sweep.ProcessGone(StraySweep.KeyOf(70, null)).ShouldBeFalse();
+        _table.Remove(70);
+        _sweep.ProcessGone(StraySweep.KeyOf(70, null)).ShouldBeTrue();
     }
 }
