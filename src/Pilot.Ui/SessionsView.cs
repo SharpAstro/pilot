@@ -852,6 +852,49 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         }
     }
 
+    // Each session row's node, kept across frames while what its build reads stands (DIR.Lib KeptRows): a repeat frame builds and
+    // measures only the rows whose key changed. The key holds everything Row reads; the handlers in a row read state when they run.
+    private readonly KeptRows<string, RowKey> _kept = new();
+
+    /// <summary>How many session rows were built since the view was made: the observable for "an unchanged row builds nothing".</summary>
+    internal int RowBuilds => _kept.Builds;
+
+    // A reference compared by identity: the palette and theme are records, and a deep compare per row would cost what the keep saves.
+    private readonly record struct Same(object Value)
+    {
+        public bool Equals(Same other) => ReferenceEquals(Value, other.Value);
+        public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(Value);
+    }
+
+    // Known cost, left as is: SessionLine compares its SessionRow's array members (Subagents, EarlierSessionIds, Artifacts) by reference, so a row
+    // holding any of them is rebuilt on every new snapshot (a snapshot decodes fresh arrays); rows with none compare equal and are kept.
+    private sealed record RowKey(SessionLine Line, int Index, bool Selected, string Columns, Same Palette, Same Theme, bool SubagentsOpen,
+        bool WatchOnly, bool CanOpen, bool CanAct, bool CanCopy, string? Pending, (string Hit, bool Refused)? Mark, bool AnswerFocused);
+
+    // Whether the focused link is this session's answer field ("session:<key>:answer"), compared in place: a string built per row per frame
+    // would cost the allocation the keep exists to save.
+    private static bool AnswerFocused(string? focused, string key)
+    {
+        const string Prefix = "session:";
+        const string Suffix = ":answer";
+        return focused is not null
+            && focused.Length == Prefix.Length + key.Length + Suffix.Length
+            && focused.StartsWith(Prefix, StringComparison.Ordinal)
+            && focused.EndsWith(Suffix, StringComparison.Ordinal)
+            && focused.AsSpan(Prefix.Length, key.Length).SequenceEqual(key);
+    }
+
+    private string _shape = "";
+
+    // The fitted columns as one string, the same reference while they are unchanged, so each row's key compares it at a pointer's cost.
+    private string ColumnsShape(IReadOnlyList<ListColumn> columns)
+    {
+        // The dragged widths too: Row lays its cells from them.
+        var text = string.Join('|', columns.Select(c => $"{c.Header}:{c.Width.Value}:{c.Width.Min}:{c.Slot}"))
+            + "#" + string.Join('|', Table.Saved.OrderBy(w => w.Key, StringComparer.Ordinal).Select(w => $"{w.Key}={w.Value}"));
+        return text == _shape ? _shape : _shape = text;
+    }
+
     private Layout.Node Main(SessionsScreen screen)
     {
         if (screen.Lines.Count == 0)
@@ -860,11 +903,21 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         }
 
         var columns = Table.Fit(Columns());
+        var shape = ColumnsShape(columns);
+        var palette = new Same(Palette.Current);
+        var theme = new Same(UiThemes.Current);
         var rows = new List<Layout.Node>(screen.Lines.Count);
+        var focusedLink = _links.Focused;
         for (var i = 0; i < screen.Lines.Count; i++)
         {
             var line = screen.Lines[i];
-            rows.Add(Row(line, i, columns));
+            var selected = i == Selected;
+            var key = new RowKey(line, i, selected, shape, palette, theme, _subagentsOpen.Contains(line.Key),
+                WatchOnly(line) is not null, OnOpen is not null, OnAction is not null, CopyText is not null,
+                selected ? Presses.PendingOf(line.Key) : null,
+                selected && Presses.MarkOf(line.Key) is { } mark ? (mark.Hit, mark.Refused) : null,
+                AnswerFocused(focusedLink, line.Key));
+            rows.Add(_kept.Row(line.Key, key, _ => Row(line, i, columns)));
             // An opened session's subagents under it, one row each: not rows of the list the arrows step through, but
             // each a click from its transcript.
             if (line.Row.Subagents is { Length: > 0 } subagents && _subagentsOpen.Contains(line.Key))
@@ -873,6 +926,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             }
         }
 
+        _kept.EndFrame();
         return Layout.Builder.VStack(
                 Table.Header(columns, Scale),
                 Layout.Builder.VStack([.. rows]).WithScroll(_scroll).Stretch().ListOf(ListCursor, ListId))
@@ -1028,7 +1082,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
                 }
             });
 
-    private void ToggleSubagents(string rowId)
+    internal void ToggleSubagents(string rowId)
     {
         if (!_subagentsOpen.Remove(rowId))
         {

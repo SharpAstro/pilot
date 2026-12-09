@@ -193,7 +193,7 @@ public sealed class FeedHistoryTests : IAsyncDisposable
     /// <summary>
     /// The Sessions page in Everything before and after the history arrives, bright and dark, narrow and wide: the page says in words that the
     /// ended sessions are coming and then holds them, with no text over text. The frame time of each is measured with SE1's counts of history
-    /// rows (3330 sessions). PILOT_TEST_CAPTURE (or a job's PILOT_JOB_ARTIFACTS) names a folder for the PNGs and the frame times; without it nothing is written.
+    /// rows (3330 sessions); it asserts no time (TheEverythingFrameFollowsTheRowsOnScreenNotTheHistory does). PILOT_TEST_CAPTURE (or a job's PILOT_JOB_ARTIFACTS) names a folder for the PNGs and the frame times; without it nothing is written.
     /// </summary>
     [Theory]
     [InlineData(700, 1.5f, 700)]
@@ -247,9 +247,70 @@ public sealed class FeedHistoryTests : IAsyncDisposable
                     File.WriteAllBytes(Path.Combine(capture, $"sessions-everything-{name}-{palette}-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
                 }
                 faults.Select(f => f.Line).ShouldBeEmpty(line);
-                frames.Skip(1).Max().ShouldBeLessThan(1000d, line);
             }
         }
+    }
+
+    // The bound the Everything page's frame is held to: its frame follows the rows on screen, not the length of the history (#1752).
+    // Measured on DE1 (best of 15 alternated frames, rows kept): 1600x900 at DPI 1, 30 rows 2.8 ms and 3360 rows 4.4 ms; 700x700 at DPI 1.5,
+    // 1.1 ms and 3.4 ms. With the keep forgotten each frame the same test read 3.2 / 256.1 ms and 1.3 / 108.1 ms and failed. Before the keep
+    // the first frame after a change cost 630 to 1050 ms. The multiple and floor give 36 ms and 25 ms of room over DE1's 30-row frames
+    // (3x its worst ratio); the budget is 100 ms, 20x the 3360-row frame here and a tenth of the old 1000 ms bound.
+    private const double HistoryMultiple = 4;
+    private const double HistoryFloor = 20;
+    private const double HistoryBudgetMs = 100;
+
+    /// <summary>
+    /// The Everything page with 30 rows and with 3360 rows, timed as ChatFrameTests times its pages: warmed, then alternated, each keeping its best
+    /// frame, so a runner sharing its CPU does not push either over. The rows are kept across frames (KeptRows), so a repeat frame builds and
+    /// measures none of them; forgetting the keep each frame puts the 3360-row frame at 630 to 1050 ms.
+    /// </summary>
+    [Theory]
+    [InlineData(700, 1.5f, 700)]
+    [InlineData(1600, 1f, 900)]
+    public void TheEverythingFrameFollowsTheRowsOnScreenNotTheHistory(int width, float dpi, int height)
+    {
+        var now = Live.At;
+        var live = Enumerable.Range(0, 30).Select(i => SessionLine.From(Live.Row($"l{i}", $"working session {i} with a name of some length", i % 3 == 0 ? SessionState.Working : SessionState.Idle), now)).ToList();
+        var ended = Enumerable.Range(0, 3330).Select(i => SessionLine.From(Live.Row($"e{i}", $"finished session {i} from long ago with a name of some length", SessionState.Ended), now));
+        var few = new SessionsScreen(live, "live from the node", now);
+        var many = new SessionsScreen([.. live, .. ended], "live from the node", now);
+        using var rendererA = new RgbaImageRenderer((uint)width, (uint)height);
+        using var rendererB = new RgbaImageRenderer((uint)width, (uint)height);
+        var small = EverythingChrome(rendererA, dpi);
+        var big = EverythingChrome(rendererB, dpi);
+        var area = new RectF32(0, 0, width, height);
+        for (var i = 0; i < 40; i++)
+        {
+            small.Render(few, area);
+            big.Render(many, area);
+        }
+        double bestFew = double.MaxValue, bestMany = double.MaxValue;
+        for (var i = 0; i < 15; i++)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            small.Render(few, area);
+            bestFew = Math.Min(bestFew, watch.Elapsed.TotalMilliseconds);
+            watch.Restart();
+            big.Render(many, area);
+            bestMany = Math.Min(bestMany, watch.Elapsed.TotalMilliseconds);
+        }
+        var line = $"sessions page, Everything bound, {width} wide\t30 rows {bestFew:F1} ms, 3360 rows {bestMany:F1} ms";
+        TestContext.Current.TestOutputHelper?.WriteLine(line);
+        if (Environment.GetEnvironmentVariable("PILOT_FRAME_TIMES") is { Length: > 0 } file)
+        {
+            File.AppendAllLines(file, [line]);
+        }
+        bestMany.ShouldBeLessThan(HistoryBudgetMs, line);
+        bestMany.ShouldBeLessThan(bestFew * HistoryMultiple + HistoryFloor, line);
+    }
+
+    private static PilotChrome<RgbaImage> EverythingChrome(RgbaImageRenderer renderer, float dpi)
+    {
+        var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath, DpiScale = dpi };
+        chrome.Play.ShowEverything();
+        chrome.Show(PilotPage.Sessions);
+        return chrome;
     }
 
     [Fact]
