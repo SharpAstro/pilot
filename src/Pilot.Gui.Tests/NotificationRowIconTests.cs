@@ -17,7 +17,7 @@ public sealed class NotificationRowIconTests
     private const string LongTitle = "Job j1290 finished with a title that is long enough to wrap onto a second line on a narrow page of the notifications list";
 
     /// <summary>History rows (one line, a wrapped summary, a wrapped title; succeeded and failed) and the open Need you rows.</summary>
-    internal static NotificationsToastPageTests.Window Build(int width, NotificationsViewMode mode)
+    internal static NotificationsToastPageTests.Window Build(int width, bool grid)
     {
         var w = new NotificationsToastPageTests.Window(width, 3000, mode);
         w.Frame(T0, CardsScreen.Empty);
@@ -37,14 +37,15 @@ public sealed class NotificationRowIconTests
     }
 
     [Theory]
-    [InlineData(800, NotificationsViewMode.List)]
-    [InlineData(1600, NotificationsViewMode.List)]
-    [InlineData(2000, NotificationsViewMode.List)]
-    [InlineData(800, NotificationsViewMode.Grid)]
-    [InlineData(1600, NotificationsViewMode.Grid)]
-    [InlineData(2000, NotificationsViewMode.Grid)]
-    public void TheRowsAreCaptured(int width, NotificationsViewMode mode)
+    [InlineData(800, false)]
+    [InlineData(1600, false)]
+    [InlineData(2000, false)]
+    [InlineData(800, true)]
+    [InlineData(1600, true)]
+    [InlineData(2000, true)]
+    public void TheRowsAreCaptured(int width, bool grid)
     {
+        var mode = grid ? NotificationsViewMode.Grid : NotificationsViewMode.List;
         using var w = Build(width, mode);
         var name = $"notification-row-icon-{mode.ToString().ToLowerInvariant()}-{width}";
         w.Save(name);
