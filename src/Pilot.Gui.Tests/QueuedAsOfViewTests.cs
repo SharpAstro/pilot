@@ -69,7 +69,7 @@ public sealed class QueuedAsOfViewTests
     [Fact]
     public void TheFlightsTableAndHomeAreCapturedLightAndDarkAt1280()
     {
-        var folder = Path.Combine(Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts ? artifacts : Path.GetTempPath(), "pilot-queued-as-of");
+        var folder = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is { Length: > 0 } capture ? capture : Path.Combine(Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts ? artifacts : Path.GetTempPath(), "pilot-queued-as-of");
         Directory.CreateDirectory(folder);
         var screen = Screen(Flights());
         foreach (var night in new[] { false, true })
