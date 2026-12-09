@@ -14,6 +14,29 @@ public static class CheckScope
     /// <summary>What a leg planned with <see cref="WholeSuiteKey"/> says in its done-when; a run by its sessions may then take the whole suite.</summary>
     public const string WholeSuiteMark = "The check runs the whole suite on purpose: ";
 
+    private static readonly string[] Marks = [WholeSuiteMark, CiShape.DiffersMark, FilterTerms.NewTestsMark];
+
+    /// <summary>
+    /// The reason a done-when gives after <paramref name="mark"/> (<see cref="WholeSuiteMark"/> or <see cref="CiShape.DiffersMark"/>),
+    /// to the next mark of another reason (plan-leg starts each on its own line) or the end, or null when the mark is absent or says nothing. A review-notes leg carries the source leg's reasons on.
+    /// </summary>
+    public static string? ReasonAfter(string? doneWhen, string mark)
+    {
+        if (string.IsNullOrEmpty(doneWhen))
+        {
+            return null;
+        }
+        var at = doneWhen.IndexOf(mark, StringComparison.Ordinal);
+        if (at < 0)
+        {
+            return null;
+        }
+        var rest = doneWhen[(at + mark.Length)..];
+        var end = Marks.Where(m => m != mark).Select(m => rest.IndexOf("\n" + m, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(-1).Min();
+        var reason = (end < 0 ? rest : rest[..end]).Trim();
+        return reason.Length == 0 ? null : reason;
+    }
+
     private static readonly HashSet<string> Skipped = new(StringComparer.OrdinalIgnoreCase) { ".git", "bin", "obj", "node_modules" };
 
     /// <summary>
@@ -59,6 +82,30 @@ public static class CheckScope
             classes.Add(name);
         }
         return classes.Count == 0 ? null : $"'{string.Join('|', classes.Select(c => "FullyQualifiedName~" + c))}'";
+    }
+
+    /// <summary>
+    /// <paramref name="check"/> with <c>--filter</c> <paramref name="suggestion"/> added to each <c>dotnet test</c> segment that has no
+    /// test filter of any kind (a filtered segment, and a Microsoft.Testing.Platform one carrying its own filter options, stay as they are).
+    /// A bare <c>--</c> tail stays after the filter.
+    /// </summary>
+    public static string Narrow(string check, string suggestion)
+    {
+        var result = new System.Text.StringBuilder();
+        var cursor = 0;
+        foreach (var segment in CheckPaths.Segments(check))
+        {
+            var at = check.IndexOf(segment, cursor, StringComparison.Ordinal);
+            if (at < 0)
+            {
+                return check;
+            }
+            result.Append(check, cursor, at - cursor);
+            var body = segment.TrimEnd();
+            result.Append(WholeSuite(segment) is null ? segment : TestFilters.Append(body, $"--filter {suggestion}") + segment[body.Length..]);
+            cursor = at + segment.Length;
+        }
+        return result.Append(check, cursor, check.Length - cursor).ToString();
     }
 
     /// <summary>The refusal for a check that runs a whole suite: what it is, the suggested filter and where the suite runs.</summary>

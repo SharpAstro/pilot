@@ -106,7 +106,7 @@ public sealed partial class LegCommander
                 {
                     throw new FlightException(mismatch);
                 }
-                doneWhen = $"{doneWhen}\nThe check differs from CI on purpose: {ciDiffers}";
+                doneWhen = $"{doneWhen}\n{CiShape.DiffersMark}{ciDiffers}";
             }
         }
 

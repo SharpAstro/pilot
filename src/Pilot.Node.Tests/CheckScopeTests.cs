@@ -50,6 +50,35 @@ public sealed class CheckScopeTests : IDisposable
         }, Ct);
 
     [Fact]
+    public void TheReasonAfterAMarkIsTheRestOfItsLineWhateverOtherLinesTheDoneWhenCarries()
+    {
+        var doneWhen = $"The parser tests pass\n{FilterTerms.NewTestsMark}FooTests\n{CiShape.DiffersMark}the GUI only builds Debug here\n{CheckScope.WholeSuiteMark}the change renames a type every test uses";
+
+        CheckScope.ReasonAfter(doneWhen, CheckScope.WholeSuiteMark).ShouldBe("the change renames a type every test uses");
+        CheckScope.ReasonAfter(doneWhen, CiShape.DiffersMark).ShouldBe("the GUI only builds Debug here");
+    }
+
+    [Theory]
+    [InlineData("The parser tests pass")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void NoReasonIsReadWhereTheMarkIsAbsent(string? doneWhen) =>
+        CheckScope.ReasonAfter(doneWhen, CheckScope.WholeSuiteMark).ShouldBeNull();
+
+    [Fact]
+    public void AReasonRunningOverSeveralLinesIsCarriedWholeUpToTheNextMark()
+    {
+        var doneWhen = $"d\n{CiShape.DiffersMark}the GUI only builds Debug here,\nso CI's job cannot be matched\n{CheckScope.WholeSuiteMark}everything\nuses it";
+
+        CheckScope.ReasonAfter(doneWhen, CiShape.DiffersMark).ShouldBe("the GUI only builds Debug here,\nso CI's job cannot be matched");
+        CheckScope.ReasonAfter(doneWhen, CheckScope.WholeSuiteMark).ShouldBe("everything\nuses it");
+    }
+
+    [Fact]
+    public void AMarkWithNothingAfterItGivesNoReason() =>
+        CheckScope.ReasonAfter($"d\n{CheckScope.WholeSuiteMark}  \n", CheckScope.WholeSuiteMark).ShouldBeNull();
+
+    [Fact]
     public async Task AnUnfilteredTestOfAProjectIsRefusedWithAFilterFromTheChangedFiles()
     {
         _git.Changed = "src/Pilot.Node/Foo.cs\nsrc/Pilot.Node.Tests/BarTests.cs\nREADME.md\nsrc/Pilot.Node/NoSuchThing.cs\n";
@@ -115,6 +144,17 @@ public sealed class CheckScopeTests : IDisposable
         refusal.ShouldContain("--filter");
         refusal.ShouldContain("--filter-class");
         CheckScope.WholeSuite("dotnet test X -- --filter-class A").ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData("dotnet build X -c Release && dotnet test X -c Release --no-build", "dotnet build X -c Release && dotnet test X -c Release --no-build --filter F")]
+    [InlineData("dotnet test X -- RunConfiguration.Foo=1", "dotnet test X --filter F -- RunConfiguration.Foo=1")]
+    [InlineData("dotnet test X --filter A", "dotnet test X --filter A")]
+    [InlineData("dotnet test X --filter-class A", "dotnet test X --filter-class A")]
+    [InlineData("dotnet build X", "dotnet build X")]
+    public void NarrowFiltersOnlyTheUnfilteredVsTestSegments(string check, string expected)
+    {
+        CheckScope.Narrow(check, "F").ShouldBe(expected);
     }
 
     [Fact]

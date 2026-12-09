@@ -9,6 +9,9 @@ namespace Pilot.Node.Flights;
 /// </summary>
 public static partial class CiShape
 {
+    /// <summary>What a leg planned with ci-differs says in its done-when; plan-leg writes it and a review-notes leg reads it back.</summary>
+    public const string DiffersMark = "The check differs from CI on purpose: ";
+
     /// <summary>
     /// The configuration CI's main build uses and the workflow that says so, and every configuration CI builds (the main one
     /// included), which a check may use as well: tianwen builds Release throughout but for one Debug-only job.

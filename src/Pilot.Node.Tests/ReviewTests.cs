@@ -29,7 +29,7 @@ public abstract class ReviewTestsBase : IDisposable
     /// <summary>The git every commander of the test runs: <see cref="FakeRepoGit"/>, or <see cref="GitCli"/> for a class that is about git itself.</summary>
     private protected readonly IGit _git;
 
-    private readonly TestGit _testGit;
+    private protected readonly TestGit _testGit;
 
     /// <summary>
     /// Real git's cost is the reason these tests were slow (#813): a git run is 100 to 400 ms on Windows and a flight's lifecycle makes
