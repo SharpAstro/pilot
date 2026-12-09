@@ -204,6 +204,8 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
     [Trait("Category", "Slow")]
     public async Task AWholeSuiteLastLegWhoseDiffAgainstTheBaseFailsKeepsTheWholeSuiteWithItsReason()
     {
+        // FakeRepoGit answers an unknown base with an empty diff; only git itself fails one.
+        RealGit();
         _changed = "Stub.Tests/FooTests.cs";
         var (flight, error) = await Reviewed("9", Whole, workflow: false, mark: $"{CheckScope.WholeSuiteKey}={Why}", baseRef: "no-such-base");
 
