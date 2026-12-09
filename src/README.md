@@ -1099,8 +1099,12 @@ the order they came, each saying what it needs (median and peak) and the memory 
 
 Sessions are admitted the same way. Reviews and PR fixers wait in a queue: at most `review-limit` of them run on a node at once
 (2 by default, 0 for no limit, whatever their model), since each builds and tests in its own worktree, and a start past it waits
-for a slot, saying which ones run. And no session starts while the machine's free memory is under 1.5 GB: a claude session and its
-build take 0.5 to 1 GB, so a starved machine takes on no other one until memory comes back (#912).
+for a slot, saying which ones run. And no session starts while the machine's available memory is under 1.5 GB: a claude session and its
+build take 0.5 to 1 GB, so a starved machine takes on no other one until memory comes back (#912). The check reads the machine's available
+memory at the moment the start is asked (Windows' available physical memory, Linux's MemAvailable), the same reading the machine line's
+used figure is the total less; it holds nothing back for sessions still starting. A queued line (`waiting for memory: 1.0 GB available, 1.5 GB
+needed to start a session`) says when the node last asked, `(as of 08:43)`, refreshed on every ask (a row is written when the words change or
+every 5 minutes), and `(as of 05:46, not asked since)` once the node has stopped asking, so it and the machine line agree or the difference is their age (PIL1749).
 
 A job runs **detached** from the node (its own session via `setsid`, and under a Linux systemd unit also its own transient user scope, `systemd-run --user --scope`, outside the node unit's cgroup so the unit's default `KillMode=control-group` does not kill it when the node exits; or on Windows its own hidden console outside the
 node's job object, in a named job object of its own, inheriting only the log and NUL, so no pipe the node holds): its

@@ -274,7 +274,7 @@ public sealed class AdmissionTests
         var starved = new AdmissionInput([Reviewing("se1-pil895-teardown", AdmissionRole.Worker)], [], 3, false) { FreeMemory = Gb / 2, MemoryFloor = Gb * 3 / 2 };
         foreach (var role in new[] { AdmissionRole.Worker, AdmissionRole.Planner, AdmissionRole.Reviewer, AdmissionRole.Fixer })
         {
-            Admission.Decide(starved, new AdmissionRequest(role, "sonnet", "SE1")).ShouldBeOfType<AdmissionDecision.Wait>().Why.ShouldStartWith("waiting for memory: 0.5 GB free, 1.5 GB needed");
+            Admission.Decide(starved, new AdmissionRequest(role, "sonnet", "SE1")).ShouldBeOfType<AdmissionDecision.Wait>().Why.ShouldStartWith("waiting for memory: 0.5 GB available, 1.5 GB needed");
         }
         Admission.Decide(starved with { FreeMemory = Gb * 2 }, new AdmissionRequest(AdmissionRole.Reviewer, "sonnet", "SE1")).ShouldBeOfType<AdmissionDecision.Admit>();
         // A memory that was not read holds nothing back.

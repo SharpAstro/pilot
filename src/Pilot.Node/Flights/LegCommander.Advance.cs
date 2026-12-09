@@ -23,6 +23,19 @@ public sealed partial class LegCommander
     /// <summary>The end of the pause GitHub's rate limit put on a flight's next step (or its review-notes plan), kept until the step has run, even once the time has passed; null when none.</summary>
     public DateTimeOffset? GitHubPauseOf(string code) => _stepHeldUntil.TryGetValue(code, out var until) ? until : null;
 
+    /// <summary>Tests: sets or lifts (null) the pause GitHub's rate limit puts on a flight's next step, as a refused start does.</summary>
+    internal void SetGitHubPause(string code, DateTimeOffset? until)
+    {
+        if (until is { } at)
+        {
+            _stepHeldUntil[code] = at;
+        }
+        else
+        {
+            _stepHeldUntil.TryRemove(code, out _);
+        }
+    }
+
     // When each flight's next step may be asked again after GitHub's rate limit refused it (the limit's reset, or UnknownReset past then when unknown).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _stepHeldUntil = new(StringComparer.Ordinal);
 
@@ -115,13 +128,15 @@ public sealed partial class LegCommander
             {
                 await PrimeAsync(asking, cancellationToken, $"{Verbs.PlanFlight} {Verbs.FlightTarget(code)}");
             }
-            if (Gate.Check(Models.StartLimitFor(state.Flights().FirstOrDefault(f => f.Code == code)?.Repo ?? "")) is null)
+            if (Gate.Check(Models.StartLimitFor(state.Flights().FirstOrDefault(f => f.Code == code)?.Repo ?? "")) is { } planHeld)
             {
-                await RunAsync(new CommandRequest { Verb = Verbs.PlanFlight, Target = Verbs.FlightTarget(code), Who = LegWatch.Who }, cancellationToken).ToEndAsync(cancellationToken);
+                // PIL1749: the sweep does not ask admission while the window holds the planner, so the hold's words replace an admission wait's.
+                HoldReplacesWait(code, null, Gate.HeldAnswer(planHeld));
+                _plannersWaiting[code] = true;
             }
             else
             {
-                _plannersWaiting[code] = true;
+                await RunAsync(new CommandRequest { Verb = Verbs.PlanFlight, Target = Verbs.FlightTarget(code), Who = LegWatch.Who }, cancellationToken).ToEndAsync(cancellationToken);
             }
         }
         // A go-around admission holds (#1521) is sent again in admission's order, so a freed repo goes to the flight it ranks first.
@@ -188,8 +203,12 @@ public sealed partial class LegCommander
         }
         var label =step.Verb == Verbs.StartLeg ? $"start {step.Target.Split('/')[^1]}" : step.Verb == Verbs.StartReview ? "start its reviewer" : "open its PR";
         var stepModel = StepModel(current, step);
-        if (Gate.Hold($"{step.Verb} {step.Target}", Models.StartLimitFor(current.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} waits to {label}", Models.WeekPaceFor(current.Repo), stepModel))
+        if (Gate.HoldBecause($"{step.Verb} {step.Target}", Models.StartLimitFor(current.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} waits to {label}", Models.WeekPaceFor(current.Repo), stepModel) is { } heldBy)
         {
+            if (step.Verb is Verbs.StartLeg or Verbs.StartReview)
+            {
+                HoldReplacesWait(current.Code, StartedLegOf(step), Gate.HeldAnswer(heldBy));
+            }
             return;
         }
         if (_rung.TryGetValue(current.Code, out var failed) && failed == $"failed {step.Target}")
@@ -201,6 +220,10 @@ public sealed partial class LegCommander
         {
             if (time.GetUtcNow() < heldUntil)
             {
+                if (step.Verb is Verbs.StartLeg or Verbs.StartReview)
+                {
+                    HoldReplacesWait(current.Code, StartedLegOf(step), PauseReason(heldUntil));
+                }
                 return;
             }
         }
@@ -254,12 +277,17 @@ public sealed partial class LegCommander
         {
             var at = time.GetUtcNow();
             _stepHeldUntil[current.Code] = result.RateLimitResetAt is { } reset && reset > at ? reset : at + GhBudget.UnknownReset;
+            if (step.Verb is Verbs.StartLeg or Verbs.StartReview)
+            {
+                HoldReplacesWait(current.Code, StartedLegOf(step), PauseReason(_stepHeldUntil[current.Code]));
+            }
             return;
         }
         // PrimeAsync and the lock wait sit between the gate's ask and StartAsync's, so a reading can land in that gap (#1505): the start the
         // gate now holds is a wait, not a miss, and rings no 'could not start'.
-        if (step.Verb == Verbs.StartLeg && Gate.HoldBecause($"{step.Verb} {step.Target}", Models.StartLimitFor(current.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} waits to {label}", Models.WeekPaceFor(current.Repo), StepModel(current, step)) is not null)
+        if (step.Verb == Verbs.StartLeg && Gate.HoldBecause($"{step.Verb} {step.Target}", Models.StartLimitFor(current.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} waits to {label}", Models.WeekPaceFor(current.Repo), StepModel(current, step)) is { } gapHeld)
         {
+            HoldReplacesWait(current.Code, StartedLegOf(step), Gate.HeldAnswer(gapHeld));
             return;
         }
         if (FirstMiss(current.Code, $"{step.Verb} {step.Target}"))

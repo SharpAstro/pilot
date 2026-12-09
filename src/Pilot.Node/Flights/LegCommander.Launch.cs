@@ -351,36 +351,67 @@ public sealed partial class LegCommander
                 break;
         }
         Slots.PublishState();
+        // PIL1749: every ask that still waits stamps QueuedAt; the row is written when the words or who it is behind change, or the stamp is a refresh old.
+        var askedAt = time.GetUtcNow();
         if (leg is not null)
         {
-            if (state.Legs(flight.Code).FirstOrDefault(l => l.Name == leg.Name) is { } now && now.Queued != why)
+            if (state.Legs(flight.Code).FirstOrDefault(l => l.Name == leg.Name) is { } now
+                && (now.Queued != why || (why is not null && (now.QueuedAt is not { } last || askedAt - last >= FlightPhases.QueuedRefresh))))
             {
                 // Stamped before Queued is cleared: a CI look between the two writes then still sees the wait open, never a cleared wait with no end.
                 if (why is null && now.Queued is not null)
                 {
                     StampAdmitted(flight.Code);
                 }
-                state.PutLeg(now with { Queued = why });
+                state.PutLeg(now with { Queued = why, QueuedAt = why is null ? null : askedAt });
             }
         }
         else
         {
             // One write sets Queued and, when the wait ends, AdmittedAt, so a CI look never sees one without the other.
-            var at = time.GetUtcNow();
             state.UpdateFlight(flight.Code, f =>
             {
-                if (f.Queued == why && f.QueuedBehind == behind)
+                if (f.Queued == why && f.QueuedBehind == behind && (why is null || f.QueuedAt is { } last && askedAt - last < FlightPhases.QueuedRefresh))
                 {
                     return f;
                 }
                 var ended = why is null && f.Queued is not null;
                 // QueuedSince is the wait's start: kept while Queued was already set (its text and who it is behind may change between sweeps).
-                DateTimeOffset? since = why is null ? null : f.Queued is not null ? f.QueuedSince ?? at : at;
-                return f with { Queued = why, QueuedSince = since, QueuedBehind = why is null ? null : behind, AdmittedAt = ended ? at : f.AdmittedAt };
+                DateTimeOffset? since = why is null ? null : f.Queued is not null ? f.QueuedSince ?? askedAt : askedAt;
+                return f with { Queued = why, QueuedSince = since, QueuedAt = why is null ? null : askedAt, QueuedBehind = why is null ? null : behind, AdmittedAt = ended ? askedAt : f.AdmittedAt };
             });
         }
         return why is not null;
     }
+
+    /// <summary>
+    /// PIL1749: another hold (the start gate, GitHub's pause) keeps the sweep from asking admission for a start whose flight, or leg, carries an
+    /// admission wait: that hold's own reason replaces the old words, so a queued line never reads 'waiting for memory' while something else holds
+    /// the start. QueuedAt is now, QueuedSince kept, QueuedBehind cleared, AdmittedAt not stamped (the wait goes on). No wait recorded: nothing written
+    /// (the start's Handled card says what holds it). Written when the words change or the stamp is a refresh old, as an ask is.
+    /// </summary>
+    private void HoldReplacesWait(string code, string? legName, string reason)
+    {
+        var at = time.GetUtcNow();
+        if (legName is not null)
+        {
+            if (state.Legs(code).FirstOrDefault(l => l.Name == legName) is { Queued: not null } leg
+                && (leg.Queued != reason || leg.QueuedAt is not { } last || at - last >= FlightPhases.QueuedRefresh))
+            {
+                state.PutLeg(leg with { Queued = reason, QueuedAt = at });
+            }
+            return;
+        }
+        state.UpdateFlight(code, f => f.Queued is null || f.Queued == reason && f.QueuedBehind is null && f.QueuedAt is { } last && at - last < FlightPhases.QueuedRefresh
+            ? f
+            : f with { Queued = reason, QueuedAt = at, QueuedBehind = null, QueuedSince = f.QueuedSince ?? at });
+    }
+
+    /// <summary>GitHub's pause as a queued reason (PIL1749).</summary>
+    private string PauseReason(DateTimeOffset until) => $"waiting for GitHub's rate limit until {until.ToLocalTime():HH:mm}";
+
+    /// <summary>The leg a sweep step starts (its name), or null for a step that is the flight's own (a reviewer, a PR).</summary>
+    private static string? StartedLegOf(CommandRequest step) => step.Verb == Verbs.StartLeg ? step.Target.Split('/')[^1] : null;
 
     /// <summary>PIL1321: records that the flight's admission wait ended now (<see cref="FlightRow.AdmittedAt"/>), for the CI red clock.</summary>
     internal void StampAdmitted(string code)

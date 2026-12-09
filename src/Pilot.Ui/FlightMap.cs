@@ -344,7 +344,7 @@ internal sealed class FlightMap
         }
         var phase = FlightPhases.Of(line.Row, line.LegRows);
         var queuedWhy = phase == FlightPhase.Queued ? FlightPhases.QueuedWhy(line.Row, line.LegRows) : null;
-        return new MapRoute(line.Code, node, gate, airports, destination, plane) { Phase = phase, QueuedWhy = queuedWhy, Note = line.Stale is null ? NoteOf(line, phase, queuedWhy) : null };
+        return new MapRoute(line.Code, node, gate, airports, destination, plane) { Phase = phase, QueuedWhy = queuedWhy, Note = line.Stale is null ? NoteOf(line, phase, line.Queued ?? queuedWhy) : null };
     }
 
     /// <summary>

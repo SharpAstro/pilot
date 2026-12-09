@@ -204,7 +204,7 @@ public static class Admission
     // free any, and a browser eating the memory would park every flight for good (review of #934).
     private static AdmissionDecision? MemoryGate(AdmissionInput input, AdmissionRequest request, FleetFlight? flight) =>
         input.FreeMemory is { } free && free < input.MemoryFloor && input.Sessions.Any(s => !s.Meta)
-            ? new AdmissionDecision.Wait($"waiting for memory: {free / (1024.0 * 1024 * 1024):0.0} GB free, {input.MemoryFloor / (1024.0 * 1024 * 1024):0.0} GB needed to start a session")
+            ? new AdmissionDecision.Wait($"waiting for memory: {free / (1024.0 * 1024 * 1024):0.0} GB available, {input.MemoryFloor / (1024.0 * 1024 * 1024):0.0} GB needed to start a session")
             : null;
 
     // Reviews and fixers wait in a queue: at most ReviewLimit at once, whatever their model, since each builds and tests in its own worktree (#912).

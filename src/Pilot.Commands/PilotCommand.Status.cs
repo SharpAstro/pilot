@@ -54,7 +54,7 @@ public static partial class PilotCommand
     }
 
     /// <summary>The <c>Opus n/cap</c> line (with <c>peers not counted</c> when so) and the flights waiting for admission with why; nothing from a node that has not said.</summary>
-    internal static IEnumerable<string> AdmissionLines(SnapshotEvent snapshot)
+    internal static IEnumerable<string> AdmissionLines(SnapshotEvent snapshot, TimeZoneInfo? zone = null, DateTimeOffset? now = null)
     {
         if (snapshot.Admission is { } admission)
         {
@@ -70,7 +70,7 @@ public static partial class PilotCommand
         }
         foreach (var queued in QueuedFlight.Of(snapshot.Flights, snapshot.Legs, snapshot.Admission))
         {
-            yield return $"queued  {queued.Code}{(queued is { FromField: true, Level: { } level } ? $" [{IssuePriorities.Name(level).ToLowerInvariant()}]" : queued.Priority ? " [priority]" : "")}  {queued.Title}: {queued.Why}";
+            yield return $"queued  {queued.Code}{(queued is { FromField: true, Level: { } level } ? $" [{IssuePriorities.Name(level).ToLowerInvariant()}]" : queued.Priority ? " [priority]" : "")}  {queued.Title}: {FlightPhases.WithAsOf(queued.Why, queued.AskedAt, zone ?? TimeZoneInfo.Local, now ?? DateTimeOffset.UtcNow)}";
         }
     }
 
@@ -147,7 +147,7 @@ public static partial class PilotCommand
         }
         if (!newestOnly && code is null)
         {
-            foreach (var line in AdmissionLines(snapshot))
+            foreach (var line in AdmissionLines(snapshot, zone, now))
             {
                 text.AppendLine(line);
             }

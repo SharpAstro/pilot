@@ -106,6 +106,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// record that a fix round touched none of the files its findings name, so the loop is judged on the other facts; nothing breaks, so there is no reason to refuse the store.
     /// Not bumped for <c>fixPushes</c> on a review (PIL1734): nullable, and an older node that drops it when it compacts the snapshot only loses the count of fix rounds that pushed, so the cap card words the rounds with no push count again; nothing breaks.
     /// Not bumped for <c>reviewNotesLegsAtCleanPass</c> on a flight (PIL1560): nullable, and an older node that drops it only counts the flight's review-notes legs for its life again, as before; nothing breaks.
+    /// Not bumped for <c>queuedAt</c> on a flight and a leg (PIL1749): nullable, and an older node that drops it only loses the as-of time of a queued reason; nothing breaks.
     /// Not bumped for <c>admittedAt</c> on a flight (PIL1321): it is nullable, and an older node that drops it when it compacts the snapshot only loses the
     /// stop of the CI red clock after a queue wait, so the clock counts as it did before; nothing breaks, so there is no reason to refuse the store.
     /// Not bumped for <c>releasedAt</c> on a flight (PIL1458): it is nullable, and an older node that drops it when it compacts the snapshot only loses where a released flight's

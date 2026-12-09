@@ -360,7 +360,7 @@ public sealed partial class LegCommander
                 // A flight in a holding pattern waits on this leg now: the hold says so, and its watch covers the wait.
                 HoldForLeg(flight.Code, leg.Name);
                 Gate.Taken($"{Verbs.StartLeg} {target}");
-                state.PutLeg(now with { State = LegState.Flying, AttemptModel = attemptModel, AttemptEffort = attemptEffort, Worker = worker, WorkerJob = job, StartedAt = time.GetUtcNow(), StartHead = startHead, TickerJob = null, Report = resumed, Wait = null, HeldFinish = null, Queued = null });
+                state.PutLeg(now with { State = LegState.Flying, AttemptModel = attemptModel, AttemptEffort = attemptEffort, Worker = worker, WorkerJob = job, StartedAt = time.GetUtcNow(), StartHead = startHead, TickerJob = null, Report = resumed, Wait = null, HeldFinish = null, Queued = null, QueuedAt = null });
                 // #1724: a stray card about the job just started (raised before the record) is moot: it is the leg's new worker.
                 state.CloseCardsAbout(Verbs.SessionTarget(job), "it is the leg's new worker", LegWatch.StraySession);
                 // No StampAdmitted here: the admission pass in LegCommander.Launch stamps when it clears a leg's Queued, before a worker is started.
@@ -419,6 +419,7 @@ public sealed partial class LegCommander
             else if (heldBy is not null)
             {
                 SayHeld(heldBy);
+                HoldReplacesWait(flight.Code, leg.Name, Gate.HeldAnswer(heldBy));
             }
         }
         else

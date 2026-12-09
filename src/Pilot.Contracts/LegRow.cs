@@ -107,6 +107,9 @@ public sealed record LegRow
     /// </summary>
     public string? Queued { get; init; }
 
+    /// <summary>PIL1749: when the node last asked admission for the wait <see cref="Queued"/> holds (see <see cref="FlightRow.QueuedAt"/>); cleared with it. Nullable and optional.</summary>
+    public DateTimeOffset? QueuedAt { get; init; }
+
     /// <summary>
     /// What its worker waits on without a job (<c>pilot leg wait</c>): a file to appear or a time to come. The worker ends its
     /// turn; the node looks about every minute and wakes it once when it comes. Null when it waits on nothing.

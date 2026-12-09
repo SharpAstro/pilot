@@ -294,6 +294,13 @@ public sealed record FlightRow
     /// </summary>
     public DateTimeOffset? QueuedSince { get; init; }
 
+    /// <summary>
+    /// PIL1749: when the node last asked admission for the wait <see cref="Queued"/> holds; written on a change of words or of who it is behind,
+    /// and again once <see cref="FlightPhases.QueuedRefresh"/> has passed, so a client can say how old the figure in the words is. Cleared with
+    /// <see cref="Queued"/>. Nullable, so a store written before it reads as no time; optional, so the wire version does not move.
+    /// </summary>
+    public DateTimeOffset? QueuedAt { get; init; }
+
     /// <summary>PIL1190: who the flight's own wait is behind (<c>TIA1</c>, <c>TIA1 on SE1</c>, the flights of the Opus sessions counted); null when the wait names no one or there is none.</summary>
     public string? QueuedBehind { get; init; }
 
@@ -921,6 +928,39 @@ public static class FlightPhases
             : flight.Queued ?? own.Where(l => l.State == LegState.Planned && l.Queued is not null).OrderBy(l => l.Order).Select(l => l.Queued).FirstOrDefault();
     }
 
+    /// <summary>How often the node rewrites a queued row that has not changed (PIL1749): a wait older than twice this has stopped being asked.</summary>
+    public static readonly TimeSpan QueuedRefresh = TimeSpan.FromMinutes(5);
+
+    /// <summary>PIL1749: the time of the queued reason <see cref="QueuedWhy"/> returns (the flight's own, else its first queued planned leg's); null when none.</summary>
+    public static DateTimeOffset? QueuedAtOf(FlightRow flight, IEnumerable<LegRow> legs)
+    {
+        if (flight.Queued is not null)
+        {
+            return flight.QueuedAt;
+        }
+        return legs.Where(l => l.Flight == flight.Code && l.State == LegState.Planned && l.Queued is not null).OrderBy(l => l.Order).Select(l => l.QueuedAt).FirstOrDefault();
+    }
+
+    /// <summary>
+    /// PIL1749: a queued reason with when the node last asked: <c>why (as of 08:43)</c>, the date too when it is not today, and
+    /// <c>why (as of 05:46, not asked since)</c> once the time is older than twice <see cref="QueuedRefresh"/>. No time (a row from before it): the reason alone.
+    /// </summary>
+    public static string WithAsOf(string why, DateTimeOffset? askedAt, TimeZoneInfo zone, DateTimeOffset now) =>
+        AsOfNote(askedAt, zone, now) is { } note ? $"{why} ({note})" : why;
+
+    /// <summary>PIL1749: the time part of <see cref="WithAsOf"/> alone (<c>as of 08:43</c>, <c>as of 05:46, not asked since</c>); null when there is no time.</summary>
+    public static string? AsOfNote(DateTimeOffset? askedAt, TimeZoneInfo zone, DateTimeOffset now)
+    {
+        if (askedAt is not { } at)
+        {
+            return null;
+        }
+        var local = TimeZoneInfo.ConvertTime(at, zone);
+        var today = TimeZoneInfo.ConvertTime(now, zone).Date;
+        var text = local.ToString(local.Date == today ? "HH:mm" : "yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        return now - at > QueuedRefresh * 2 ? $"as of {text}, not asked since" : $"as of {text}";
+    }
+
     /// <summary>
     /// PIL1190: what <c>pilot status</c> says of a queued flight: for one with no legs whose own <see cref="FlightRow.Queued"/> is set,
     /// <c>planning queued behind TIA1 since 09:01</c> (<c>planning queued since 09:01: why</c> where it names no one); any other keeps
@@ -933,6 +973,7 @@ public static class FlightPhases
         {
             return null;
         }
+        var reason = WithAsOf(why, QueuedAtOf(flight, all), zone, now);
         if (flight.Queued is not null && !all.Any(l => l.Flight == flight.Code))
         {
             var since = "";
@@ -943,9 +984,9 @@ public static class FlightPhases
                 // The plain time when the wait began today; the date too when it did not (a wait behind the Opus cap can run overnight).
                 since = " since " + local.ToString(local.Date == today ? "HH:mm" : "yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
             }
-            return flight.QueuedBehind is { } behind ? $"planning queued behind {behind}{since}" : $"planning queued{since}: {why}";
+            return flight.QueuedBehind is { } behind ? $"planning queued behind {behind}{since}" : $"planning queued{since}: {reason}";
         }
-        return $"queued: {why}";
+        return $"queued: {reason}";
     }
 }
 

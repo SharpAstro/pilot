@@ -251,6 +251,7 @@ public sealed partial class LegCommander
             GitHubLabel = null,
             GitHubDisagrees = null,
             Queued = null,
+            QueuedAt = null,
             MergeQueue = null,
             Ci = null,
             Review = flight.Review is { } review

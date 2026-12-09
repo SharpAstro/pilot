@@ -91,7 +91,7 @@ public sealed partial class LegCommander
             if (!result.Ok)
             {
                 Error.WriteLine($"go-around of {command.Target} that waited for admission refused on the sweep's send: {result.Error}");
-                state.UpdateFlight(code, f => f.Queued is null ? f : f with { Queued = null, QueuedSince = null, QueuedBehind = null });
+                state.UpdateFlight(code, f => f.Queued is null ? f : f with { Queued = null, QueuedAt = null, QueuedSince = null, QueuedBehind = null });
             }
             // A findings round said only that it waited: now it is said started or, refused, its card is the person's, as when the node
             // does not send the round itself.
@@ -114,7 +114,7 @@ public sealed partial class LegCommander
         foreach (var stale in state.Flights().Where(f => f is { State: FlightState.Flying, Queued: not null } && !_goAroundsWaiting.ContainsKey(f.Code) && !_plannersWaiting.ContainsKey(f.Code)
             && (f.Review is not null || state.Legs(f.Code).Any(l => l.State == LegState.Failed || l is { State: LegState.Planned, Queued: not null }))).ToList())
         {
-            state.UpdateFlight(stale.Code, f => f with { Queued = null, QueuedSince = null, QueuedBehind = null });
+            state.UpdateFlight(stale.Code, f => f with { Queued = null, QueuedAt = null, QueuedSince = null, QueuedBehind = null });
             // A failed leg's watch sends its go-around again; a findings round that waited has no one to send it, so its card is raised,
             // as when the node does not send the round itself.
             if (stale.Review is { State: ReviewState.Changes } review && LastLegOf(stale.Code) is { State: LegState.Done })
