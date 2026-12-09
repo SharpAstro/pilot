@@ -591,7 +591,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
                     // Only a plane's folder ties a leftover to an ended session: a repo root is where a person's own tools work too.
                     // A pid whose start was never read is not handed over: it would match whatever process holds that pid now.
                     var known = seen.Start is not null;
-                    ended.Add(new StraySession(row.Name, launched, known ? seen.Pid : null, known ? seen.Start : null, IsPlane(row.Cwd) ? row.Cwd : null, at, row.Flight, SessionIdsOf(row), row.Role == SessionRole.Watchtower));
+                    ended.Add(new StraySession(row.Name, launched, known ? seen.Pid : null, known ? seen.Start : null, IsPlane(row.Cwd) ? row.Cwd : null, at, row.Flight, SessionIdsOf(row), row.Role == SessionRole.Watchtower, launched ? null : row.Subagents?.Select(a => a.Id).ToList()));
                 }
             }
             else
@@ -612,7 +612,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
                         ? (before.Start is null || (start is not null && !ProcessIdentity.SameStart(start, before.Start)) ? (pid, null) : before)
                         : (pid, start);
                 }
-                live.Add(new StraySession(row.Name, launched, pid, start, row.Cwd, null, row.Flight, SessionIdsOf(row), row.Role == SessionRole.Watchtower));
+                live.Add(new StraySession(row.Name, launched, pid, start, row.Cwd, null, row.Flight, SessionIdsOf(row), row.Role == SessionRole.Watchtower, row.Subagents?.Select(a => a.Id).ToList()));
             }
         }
         // Bounded: a session the node no longer holds is forgotten with its row.
@@ -621,7 +621,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         {
             _lastSeen.Remove(gone);
         }
-        // A live session claims what works in a plane before an ended one of the same plane does.
+        // A live session claims what works in a plane before an ended one of the same plane does, and a subagent's worktree (.claude\worktrees\agent-<id>) is its session's plane: only a live row (or one the node did not launch) lists its subagents, so an ended session never gains folders by it (pilot #1758).
         return [.. live, .. ended];
     }
 

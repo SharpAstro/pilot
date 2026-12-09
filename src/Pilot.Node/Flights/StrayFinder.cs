@@ -19,6 +19,8 @@ public sealed record StrayJob(
 /// <paramref name="SessionIds"/> are the Claude Code session ids the row ran under (its current one and those it continued): a
 /// <c>claude</c> process whose command line starts one of them under the row's name is the session's own process, wherever it hangs.
 /// <paramref name="Watchtower"/> marks the node's watchtower, whose own process the node names but never ends for spinning.
+/// <paramref name="SubagentIds"/> are the ids of the session's subagents: one works in <c>.claude\worktrees\agent-&lt;id&gt;</c>, and what works there
+/// is the session's, so a live or a person's session lists them and an ended node-launched one does not (pilot #1758).
 /// </summary>
 public sealed record StraySession(
     string Name,
@@ -29,7 +31,8 @@ public sealed record StraySession(
     DateTimeOffset? EndedAt = null,
     string? Flight = null,
     IReadOnlyList<string>? SessionIds = null,
-    bool Watchtower = false);
+    bool Watchtower = false,
+    IReadOnlyList<string>? SubagentIds = null);
 
 /// <summary>The CPU time one process had at <paramref name="At"/>; the start tells it from another process with the same pid.</summary>
 public sealed record CpuSample(DateTimeOffset? Start, TimeSpan Cpu, DateTimeOffset At);
@@ -110,6 +113,9 @@ public sealed class StrayFinder(IProcessTable table, TimeProvider time, bool? wi
         public string? Flight { get; init; }
         public IReadOnlyList<string> SessionIds { get; init; } = [];
         public bool Watchtower { get; init; }
+        public IReadOnlyList<string> SubagentIds { get; init; } = [];
+        // A folder tie goes to a live owner or a person's before an ended node-launched one that works in the same folder.
+        public bool Strong => EndedAt is null || !NodeLaunched;
     }
 
     /// <summary>What a process found by its session's command line is tied by: <see cref="Stray.BySession"/> reads it back.</summary>
@@ -142,6 +148,7 @@ public sealed class StrayFinder(IProcessTable table, TimeProvider time, bool? wi
             Flight = s.Flight,
             SessionIds = s.SessionIds ?? [],
             Watchtower = s.Watchtower,
+            SubagentIds = s.SubagentIds ?? [],
         }).Concat(jobs.Select(j => new Owner
         {
             Kind = Kind.Job,
@@ -340,31 +347,81 @@ public sealed class StrayFinder(IProcessTable table, TimeProvider time, bool? wi
         }
 
         // The deepest folder that holds its working folder or is named in its command line: a plane inside the repo beats the repo.
-        Owner? best = null;
-        var bestLength = 0;
-        var how = "";
+        // A subagent's worktree (.claude\worktrees\agent-<id>) is its session's folder too. Candidates are kept so a tie in one folder is
+        // decided on purpose: an owner that is live or a person's beats an ended one that works in the same folder (pilot #1758).
+        var candidates = new List<(Owner Owner, string Folder, string How)>();
         foreach (var owner in owners)
         {
             // A process that started after the owner ended cannot be its leftover, whatever folder it works in.
-            if (owner.Folder is not { Length: > 0 } folder || !StartedBeforeEnd(owner, start, unknownCounts: true))
+            if (!StartedBeforeEnd(owner, start, unknownCounts: true))
             {
                 continue;
             }
-            var normal = Normalize(folder);
-            if (normal.Length <= bestLength)
+            if (owner.Folder is { Length: > 0 } folder)
             {
-                continue;
+                var normal = Normalize(folder);
+                if (Mentions(detail?.WorkingDirectory, normal))
+                {
+                    candidates.Add((owner, normal, $"it works in {folder}"));
+                }
+                else if (Mentions(detail?.CommandLine, normal))
+                {
+                    candidates.Add((owner, normal, $"its command line names {folder}"));
+                }
             }
-            if (Mentions(detail?.WorkingDirectory, normal))
+            foreach (var id in owner.SubagentIds)
             {
-                (best, bestLength, how) = (owner, normal.Length, $"it works in {folder}");
-            }
-            else if (Mentions(detail?.CommandLine, normal))
-            {
-                (best, bestLength, how) = (owner, normal.Length, $"its command line names {folder}");
+                if (SubagentFolder(detail?.WorkingDirectory, id) is { } cwd)
+                {
+                    candidates.Add((owner, cwd, $"it works in {cwd}, the worktree of {owner.Label}'s subagent agent-{id}"));
+                }
+                else if (SubagentFolder(detail?.CommandLine, id) is { } named)
+                {
+                    candidates.Add((owner, named, $"its command line names {named}, the worktree of {owner.Label}'s subagent agent-{id}"));
+                }
             }
         }
-        return best is null ? null : (best, how);
+        (Owner Owner, string Folder, string How)? best = null;
+        foreach (var c in candidates)
+        {
+            if (best is null || c.Folder.Length > best.Value.Folder.Length)
+            {
+                best = c;
+            }
+        }
+        if (best is { } top && !top.Owner.Strong)
+        {
+            foreach (var c in candidates)
+            {
+                if (c.Owner.Strong && string.Equals(c.Folder, top.Folder, StringComparison.OrdinalIgnoreCase))
+                {
+                    best = c;
+                    break;
+                }
+            }
+        }
+        return best is { } found ? (found.Owner, found.How) : null;
+    }
+
+    // The worktree folder of subagent <id> that the text names (ending at a boundary): the path from its start up to and including agent-<id>.
+    private static string? SubagentFolder(string? text, string id)
+    {
+        if (string.IsNullOrEmpty(text) || id.Length == 0)
+        {
+            return null;
+        }
+        var haystack = text.Replace('/', '\\');
+        var marker = $"\\.claude\\worktrees\\agent-{id}";
+        for (var at = haystack.IndexOf(marker, StringComparison.OrdinalIgnoreCase); at >= 0; at = haystack.IndexOf(marker, at + 1, StringComparison.OrdinalIgnoreCase))
+        {
+            var end = at + marker.Length;
+            if (end == haystack.Length || haystack[end] is '\\' or '"' or '\'' or ' ' or ';' or ',')
+            {
+                var startAt = haystack.LastIndexOfAny(['"', '\'', ' ', ';', ',', '='], at) + 1;
+                return haystack[startAt..end];
+            }
+        }
+        return null;
     }
 
     /// <summary>

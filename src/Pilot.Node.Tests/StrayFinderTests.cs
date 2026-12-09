@@ -208,6 +208,38 @@ public sealed class StrayFinderTests
     }
 
     [Fact]
+    public void A_subagents_worktree_belongs_to_its_live_session_ahead_of_an_ended_owner_of_the_same_folder()
+    {
+        const string Agent = @"C:\repos\tianwen\.claude\worktrees\agent-abc123";
+        var ended = new StraySession("de1-fix", true, null, null, Agent, EndedAt: Began.AddMinutes(20));
+        var live = new StraySession("de1-c3", true, 500, Began, @"C:\repos\tianwen", SubagentIds: ["abc123"]);
+        _table.Add(500, 900, "claude.exe", Began);
+        _table.Add(600, 1, "python.exe", Began.AddMinutes(5), commandLine: "python probe.py", folder: Agent);
+
+        // The rule decides, not the list order.
+        Find(sessions: [ended, live]).Strays.ShouldBeEmpty();
+        Find(sessions: [live, ended]).Strays.ShouldBeEmpty();
+
+        // With no subagent listed the ended owner is named for the folder, tied by folder only.
+        var named = Find(sessions: [ended, live with { SubagentIds = null }]).Strays.ShouldHaveSingleItem();
+        named.Owner.ShouldBe("session de1-fix");
+        named.ByFolder.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_command_line_naming_a_subagents_worktree_is_its_sessions_and_the_how_names_the_subagent()
+    {
+        const string Agent = @"C:\repos\tianwen\.claude\worktrees\agent-abc123";
+        // A person's session (never named a stray) lists the subagent; the ended owner of the same folder must not get the process.
+        var mine = new StraySession("my-session", false, 500, Began, @"C:\repos\tianwen", SubagentIds: ["abc123"]);
+        var ended = new StraySession("de1-fix", true, null, null, Agent, EndedAt: Began.AddMinutes(20));
+        _table.Add(500, 900, "claude.exe", Began);
+        _table.Add(600, 1, "python.exe", Began.AddMinutes(5), commandLine: $"python \"{Agent}\\probe.py\"");
+
+        Find(sessions: [ended, mine]).Strays.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void A_process_over_its_jobs_time_limit_is_a_stray()
     {
         // The job started an hour ago with a 30 minute limit and is still running with its child.
