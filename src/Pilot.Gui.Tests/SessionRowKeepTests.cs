@@ -58,22 +58,16 @@ public sealed class SessionRowKeepTests
         }
 
         /// <summary>
-        /// The split of a warm repeat frame in ms: the tree, an arrange of it, and a whole frame. The measure context is built over the page's own
-        /// renderer (as <see cref="Drawn"/> does), because the measure memo is keyed by the renderer: a second renderer would run both cold.
+        /// The row build of a repeat frame in ms: <see cref="SessionsView{TSurface}.Tree"/>, the call a frame makes for its rows, over the same keep,
+        /// so it builds no row (the caller checks that). The arrange and the paint are not timed apart here: the frame arranges through its own
+        /// context inside <see cref="PilotChrome{TSurface}.Render"/>, and an arrange through a context made here would be a cold one, which no repeat
+        /// frame does. They are given as the whole frame minus this build.
         /// </summary>
-        public (double Build, double Arrange, double Render) Split(SessionsScreen screen)
+        public double Build(SessionsScreen screen)
         {
-            var bounds = Chrome.PageBounds.ShouldNotBeNull();
-            var ctx = new PixelMeasureContext<RgbaImage>(_renderer, SessionsCapture.FontPath, _dpi);
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            var tree = View.Tree(screen);
-            var build = watch.Elapsed.TotalMilliseconds;
-            watch.Restart();
-            Layout.Engine.Arrange(tree, new Rect<float>(bounds.X, bounds.Y, bounds.Width, bounds.Height), ctx);
-            var arrange = watch.Elapsed.TotalMilliseconds;
-            watch.Restart();
-            Chrome.Render(screen, _area);
-            return (build, arrange, watch.Elapsed.TotalMilliseconds);
+            View.Tree(screen);
+            return watch.Elapsed.TotalMilliseconds;
         }
 
         /// <summary>The page as painted, hashed: what a frame draws, for a test that a change reached the pixels and not only a count.</summary>
@@ -125,16 +119,16 @@ public sealed class SessionRowKeepTests
         var screen = EverythingScreen();
         page.Frame(screen).ShouldBe(3360, "the first frame builds every row");
         page.Frame(screen).ShouldBe(0, "a repeat frame builds none");
-        // Where a repeat frame's time goes, split as the keep-rows leg was asked to: row build (the tree), arrange, paint (a whole render, which
-        // builds, arranges and paints). Printed, never asserted: the clock is not what this test proves.
+        // Where a repeat frame's time goes: the row build (the tree, over the same keep the frame uses) and the rest of the whole frame (arrange and
+        // paint, inside the chrome's render through its own context). Only parts of the frame itself are timed, so they add up to the whole.
+        // Printed, never asserted: the clock is not what this test proves.
         // Warmed as FeedHistoryTests warms (40 frames), then each part's best of 15, so a cold memo or a runner sharing its CPU does not read as the cost.
         for (var n = 0; n < 40; n++)
         {
             page.Frame(screen);
         }
 
-        // The whole frame first, alone, so the tree and the arrange timed after it cannot disturb what it reuses.
-        double build = double.MaxValue, arrange = double.MaxValue, render = double.MaxValue;
+        double build = double.MaxValue, render = double.MaxValue;
         for (var n = 0; n < 15; n++)
         {
             var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -142,14 +136,14 @@ public sealed class SessionRowKeepTests
             render = Math.Min(render, watch.Elapsed.TotalMilliseconds);
         }
 
+        var builds = page.View.RowBuilds;
         for (var n = 0; n < 15; n++)
         {
-            var split = page.Split(screen);
-            build = Math.Min(build, split.Build);
-            arrange = Math.Min(arrange, split.Arrange);
+            build = Math.Min(build, page.Build(screen));
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"repeat frame of 3360 rows at {width} wide, best of 15 warm: row build {build:F1} ms, arrange {arrange:F1} ms, whole render {render:F1} ms");
+        page.View.RowBuilds.ShouldBe(builds, "the timed build is the repeat frame's: it builds no row");
+        TestContext.Current.TestOutputHelper?.WriteLine($"repeat frame of 3360 rows at {width} wide, best of 15 warm: whole frame {render:F1} ms = row build {build:F1} ms + arrange and paint {render - build:F1} ms");
 
         page.Frame(EverythingScreen()).ShouldBe(0, "the same rows read afresh are the same rows");
 
