@@ -68,7 +68,11 @@ public sealed class NotificationRowIconTests
     public void EveryRowPlacesItsIconByOneRule(int width, bool grid)
     {
         using var w = Build(width, grid);
-        var rows = NotificationsToastPageTests.Rows(w);
+        var radius = NotificationsHost.Colors().CornerRadius;
+        // Grid cards are columns, so narrower than the page: a row is any toast-framed node with a severity icon in it, outermost first.
+        var rows = w.Arranged.Where(a => a.Node.BorderStyle is { } b && b.Radius == radius && a.Bounds.Width > 200f && a.Bounds.Height > 20f
+                && NotificationsToastPageTests.Inside(w, a).Any(IsSeverityIcon))
+            .OrderBy(a => a.Bounds.Y).ThenBy(a => a.Bounds.X).ToList();
         rows.Count.ShouldBeGreaterThanOrEqualTo(9, "six history rows and three open ones");
         float? iconX = null;
         foreach (var row in rows)
@@ -76,13 +80,14 @@ public sealed class NotificationRowIconTests
             var inside = NotificationsToastPageTests.Inside(w, row).ToList();
             var icon = inside.Where(IsSeverityIcon).OrderBy(a => a.Bounds.X).First();
             var word = inside.Where(IsWord).OrderBy(a => a.Bounds.Y).ThenBy(a => a.Bounds.X).First();
-            iconX ??= icon.Bounds.X;
-            icon.Bounds.X.ShouldBe(iconX.Value, 0.5f, "one icon X for every row");
+            var iconOffset = icon.Bounds.X - row.Bounds.X;
+            iconX ??= iconOffset;
+            iconOffset.ShouldBe(iconX.Value, 0.5f, "one icon X, from the row's left edge, for every row");
             word.Bounds.X.ShouldBe(icon.Bounds.X + icon.Bounds.Width + NotificationToast.IconGap, 0.5f,
                 $"the title '{NotificationsToastPageTests.TextOf(word)}' starts IconGap after the icon");
             var iconMiddle = icon.Bounds.Y + icon.Bounds.Height / 2f;
             var wordMiddle = word.Bounds.Y + word.Bounds.Height / 2f;
-            iconMiddle.ShouldBe(wordMiddle, 1f, $"the icon's middle is the first line's middle on '{NotificationsToastPageTests.TextOf(word)}'");
+            iconMiddle.ShouldBe(wordMiddle, 1f, $"the icon's middle is the first line's middle on '{NotificationsToastPageTests.TextOf(word)}' (icon {icon.Bounds}, word {word.Bounds}, row {row.Bounds}; leaves {string.Join(" | ", inside.Where(a => a.Bounds.Y < word.Bounds.Y + 30f).Select(a => $"{a.Node.GetType().Name}:{NotificationsToastPageTests.TextOf(a)}@{a.Bounds}"))})");
         }
     }
 }

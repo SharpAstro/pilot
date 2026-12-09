@@ -1591,10 +1591,11 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             .WithGap(NotificationsHost.Style.Gap).WStar();
         if (narrow)
         {
-            // A narrow page has no room for a column of actions: they stack under the body, inside the same frame.
+            // A narrow page has no room for a column of actions: they stack under the body, inside the same frame. The page row's leading empty line (lines[0], a zero-height
+            // spacer) is left out: the stack's gap after it pushed the title a Gap below the icon's line.
             return NotificationToast.Frame(lit ?? fill, tokens.TintedEdge(severity), shadow: true,
                 [NotificationToast.IconColumn, Layout.Sizing.Star()],
-                NotificationToast.Icon(severity, tokens.Of(severity), NotificationToast.OpenTitleSize), Layout.Builder.VStack([.. lines, actions]).WithGap(NotificationsHost.Style.Gap).WStar());
+                NotificationToast.Icon(severity, tokens.Of(severity), NotificationToast.OpenTitleSize), Layout.Builder.VStack([.. lines.Skip(1), actions]).WithGap(NotificationsHost.Style.Gap).WStar());
         }
         return NotificationToast.Frame(lit ?? fill, tokens.TintedEdge(severity), shadow: true,
             [NotificationToast.IconColumn, Layout.Sizing.Star(2f), Layout.Sizing.Star(1f, 0f, NotificationToast.ActionsWidth)],
