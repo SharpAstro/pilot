@@ -560,7 +560,7 @@ public sealed partial class LegCommander
 
     /// <summary>
     /// A pass with notes plans a review-notes leg by the same path as leg plan: one checklist item per note and a
-    /// commit step, the check of the flight's last leg so the rerun covers the same build, with that leg's whole-suite and ci-differs reasons (read back from its done-when) so plan-leg accepts the copied check. The sweep starts it as any planned leg.
+    /// commit step, the check of the flight's last leg so the rerun covers the same build, with that leg's whole-suite and ci-differs reasons (read back from its done-when) so plan-leg accepts the copied check. A check that ran the whole suite is first narrowed to the flight's test classes (<see cref="CheckScope.Suggest"/> over the flight's diff) when a filter fits and the runner and filter terms accept it; otherwise the whole suite stands with its reason. The sweep starts it as any planned leg.
     /// Planned while the review is Passed and a PR is open: plan-leg has no guard against either (more work on a flight whose merge
     /// is armed takes the merge back), so nothing is bypassed. No second leg is planned while one is planned or flying.
     /// Returns the leg's name, or null when none was planned (the node does not advance, or past <see cref="MaxReviewNotesLegs"/>).
@@ -606,6 +606,11 @@ public sealed partial class LegCommander
             // The check's reasons go with it: plan-leg refuses a whole-suite or off-CI check with no reason (PIL1744c5, pilot #1754).
             if (CheckScope.WholeSuite(check) is not null)
             {
+                check = await NarrowedAsync(flight, check, cancellationToken) ?? check;
+                args[^1] = $"check={check}";
+            }
+            if (CheckScope.WholeSuite(check) is not null)
+            {
                 var why = CheckScope.ReasonAfter(source.DoneWhen, CheckScope.WholeSuiteMark)
                     ?? $"the review-notes leg reruns {source.Name}'s check, which ran the whole suite";
                 args.Add($"{CheckScope.WholeSuiteKey}={why}");
@@ -638,5 +643,25 @@ public sealed partial class LegCommander
             await Error.WriteLineAsync($"review: {flight.Code}'s review-notes leg was not planned, the watchtower is told instead: {ex.Message}");
             return (null, false);
         }
+    }
+
+    /// <summary>The whole-suite <paramref name="check"/> filtered to the test classes of the flight's diff, or null when no filter fits (no suggestion, a failed diff, or a refusal of the narrowed check).</summary>
+    private async Task<string?> NarrowedAsync(FlightRow flight, string check, CancellationToken cancellationToken)
+    {
+        var diff = await git.RunAsync(["diff", "--name-only", $"{flight.Base}...HEAD"], flight.Worktree, cancellationToken);
+        if (diff.ExitCode != 0)
+        {
+            return null;
+        }
+        var changed = diff.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (CheckScope.Suggest(changed, flight.Worktree) is not { } suggestion)
+        {
+            return null;
+        }
+        var narrowed = CheckScope.Narrow(check, suggestion);
+        return CheckScope.WholeSuite(narrowed) is null
+            && TestRunner.Refusal(narrowed, flight.Worktree) is null
+            && FilterTerms.Refusal(narrowed, flight.Worktree) is null
+            ? narrowed : null;
     }
 }

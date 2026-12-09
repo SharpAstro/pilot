@@ -137,6 +137,17 @@ public sealed class CheckScopeTests : IDisposable
         CheckScope.WholeSuite("dotnet test X -- --filter-class A").ShouldNotBeNull();
     }
 
+    [Theory]
+    [InlineData("dotnet build X -c Release && dotnet test X -c Release --no-build", "dotnet build X -c Release && dotnet test X -c Release --no-build --filter F")]
+    [InlineData("dotnet test X -- RunConfiguration.Foo=1", "dotnet test X --filter F -- RunConfiguration.Foo=1")]
+    [InlineData("dotnet test X --filter A", "dotnet test X --filter A")]
+    [InlineData("dotnet test X --filter-class A", "dotnet test X --filter-class A")]
+    [InlineData("dotnet build X", "dotnet build X")]
+    public void NarrowFiltersOnlyTheUnfilteredVsTestSegments(string check, string expected)
+    {
+        CheckScope.Narrow(check, "F").ShouldBe(expected);
+    }
+
     [Fact]
     public void ASourceFileGivesItsTestClassAndATestFileItsOwn()
     {

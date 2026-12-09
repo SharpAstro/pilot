@@ -82,6 +82,30 @@ public static class CheckScope
         return classes.Count == 0 ? null : $"'{string.Join('|', classes.Select(c => "FullyQualifiedName~" + c))}'";
     }
 
+    /// <summary>
+    /// <paramref name="check"/> with <c>--filter</c> <paramref name="suggestion"/> added to each <c>dotnet test</c> segment that has no
+    /// test filter of any kind (a filtered segment, and a Microsoft.Testing.Platform one carrying its own filter options, stay as they are).
+    /// A bare <c>--</c> tail stays after the filter.
+    /// </summary>
+    public static string Narrow(string check, string suggestion)
+    {
+        var result = new System.Text.StringBuilder();
+        var cursor = 0;
+        foreach (var segment in CheckPaths.Segments(check))
+        {
+            var at = check.IndexOf(segment, cursor, StringComparison.Ordinal);
+            if (at < 0)
+            {
+                return check;
+            }
+            result.Append(check, cursor, at - cursor);
+            var body = segment.TrimEnd();
+            result.Append(WholeSuite(segment) is null ? segment : TestFilters.Append(body, $"--filter {suggestion}") + segment[body.Length..]);
+            cursor = at + segment.Length;
+        }
+        return result.Append(check, cursor, check.Length - cursor).ToString();
+    }
+
     /// <summary>The refusal for a check that runs a whole suite: what it is, the suggested filter and where the suite runs.</summary>
     public static string Refusal(string segment, string? suggestion)
     {

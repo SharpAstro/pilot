@@ -24,7 +24,7 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
         Directory.CreateDirectory(Path.Combine(plane, "Stub.Tests"));
         File.WriteAllText(Path.Combine(plane, "Stub.slnx"), "<Solution />\n");
         File.WriteAllText(Path.Combine(plane, "Stub.Tests", "Stub.Tests.csproj"), "<Project />\n");
-        File.WriteAllText(Path.Combine(plane, "Stub.Tests", "FooTests.cs"), "public class FooTests { [Xunit.Fact] public void A() { } }\n");
+        File.WriteAllText(Path.Combine(plane, "Stub.Tests", "Cases.cs"), "public class CasesTests { [Xunit.Fact] public void A() { } }\n");
         if (workflow)
         {
             Directory.CreateDirectory(Path.Combine(plane, ".github", "workflows"));
@@ -55,10 +55,23 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
             (await Run(Verbs.PlanLeg, Verbs.FlightTarget(flight.Code), "controller", [.. plan, $"check={check}", .. extra])).Error.ShouldBeNull();
         }
         await Fly(flight, "parser");
+        if (Changed is { } changed)
+        {
+            var path = Path.Combine(flight.Worktree, changed);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, changed.EndsWith("Tests.cs", StringComparison.Ordinal)
+                ? $"public class {Path.GetFileNameWithoutExtension(changed)} {{ [Xunit.Fact] public void B() {{ }} }}\n"
+                : changed.EndsWith(".cs", StringComparison.Ordinal) ? "public class Changed { }\n" : "<Project />\n");
+            Git(flight.Worktree, "add", ".");
+            Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "the flight's change");
+        }
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Notes)).Error.ShouldBeNull();
         return (flight, error);
     }
+
+    /// <summary>A file the flight's leg commits before its PR opens (repo-relative), so the diff against the base names it; null commits nothing.</summary>
+    private string? Changed;
 
     private LegRow NotesLeg(string code) => _state.Legs(code).Single(l => l.Name == LegCommander.ReviewNotesLeg);
 
@@ -71,6 +84,50 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
         var leg = NotesLeg(flight.Code);
         leg.State.ShouldBeOneOf(LegState.Planned, LegState.Flying);
         leg.Check.ShouldNotBeNull().ShouldStartWith(Whole);
+        leg.DoneWhen.ShouldContain(CheckScope.WholeSuiteMark + Why);
+        error.ToString().ShouldBeEmpty();
+        _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AWholeSuiteLastLegWhoseDiffNamesATestedSourceGetsTheNarrowedCheckAndNoMark()
+    {
+        Changed = "Stub.Tests/FooTests.cs";
+        var (flight, error) = await Reviewed("5", Whole, workflow: false, $"{CheckScope.WholeSuiteKey}={Why}");
+
+        var leg = NotesLeg(flight.Code);
+        leg.Check.ShouldNotBeNull().ShouldContain("FullyQualifiedName~FooTests");
+        CheckScope.WholeSuite(leg.Check).ShouldBeNull();
+        leg.DoneWhen.ShouldNotContain(CheckScope.WholeSuiteMark);
+        error.ToString().ShouldBeEmpty();
+        _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AWholeSuiteLastLegWhoseDiffNamesNoTestedFileKeepsTheWholeSuiteWithItsReason()
+    {
+        Changed = "Directory.Packages.props";
+        var (flight, error) = await Reviewed("6", Whole, workflow: false, $"{CheckScope.WholeSuiteKey}={Why}");
+
+        var leg = NotesLeg(flight.Code);
+        leg.Check.ShouldNotBeNull().ShouldNotContain("--filter");
+        leg.DoneWhen.ShouldContain(CheckScope.WholeSuiteMark + Why);
+        error.ToString().ShouldBeEmpty();
+        _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AWholeSuiteLastLegWhoseSuggestionIsAClassOfAnotherTestProjectKeepsTheWholeSuite()
+    {
+        // BarTests is in the plane, but in a project the check does not run, so the narrowed filter would run nothing.
+        Changed = "Other.Tests/BarTests.cs";
+        var (flight, error) = await Reviewed("7", Whole, workflow: false, $"{CheckScope.WholeSuiteKey}={Why}");
+
+        var leg = NotesLeg(flight.Code);
+        leg.Check.ShouldNotBeNull().ShouldNotContain("--filter");
         leg.DoneWhen.ShouldContain(CheckScope.WholeSuiteMark + Why);
         error.ToString().ShouldBeEmpty();
         _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
@@ -98,7 +155,7 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
     [Trait("Category", "Slow")]
     public async Task ALastLegPlannedWithCiDiffersGetsItsReviewNotesLegWithTheMarkAndReasonCarried()
     {
-        var (flight, error) = await Reviewed("3", "dotnet test Stub.Tests --filter FullyQualifiedName~FooTests", workflow: true, $"ci-differs={Differs}");
+        var (flight, error) = await Reviewed("3", "dotnet test Stub.Tests --filter FullyQualifiedName~CasesTests", workflow: true, $"ci-differs={Differs}");
 
         var leg = NotesLeg(flight.Code);
         leg.State.ShouldBeOneOf(LegState.Planned, LegState.Flying);
