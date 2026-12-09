@@ -19,7 +19,7 @@ public sealed class NotificationRowIconTests
     /// <summary>History rows (one line, a wrapped summary, a wrapped title; succeeded and failed) and the open Need you rows.</summary>
     internal static NotificationsToastPageTests.Window Build(int width, bool grid)
     {
-        var w = new NotificationsToastPageTests.Window(width, 3000, mode);
+        var w = new NotificationsToastPageTests.Window(width, 3000, grid ? NotificationsViewMode.Grid : NotificationsViewMode.List);
         w.Frame(T0, CardsScreen.Empty);
         w.Chrome.Notifications.Open = true;
         var post = (string id, string title, string text, NotificationSeverity severity, int minute) =>
@@ -46,7 +46,7 @@ public sealed class NotificationRowIconTests
     public void TheRowsAreCaptured(int width, bool grid)
     {
         var mode = grid ? NotificationsViewMode.Grid : NotificationsViewMode.List;
-        using var w = Build(width, mode);
+        using var w = Build(width, grid);
         var name = $"notification-row-icon-{mode.ToString().ToLowerInvariant()}-{width}";
         w.Save(name);
         File.Exists(Path.Combine(NotificationsToastPageTests.ArtifactDir(), name + ".png")).ShouldBeTrue();
