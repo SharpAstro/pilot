@@ -299,6 +299,9 @@ SystemAccent.LogOnce(LogLine);
 var desktopFollow = new Pilot.Ui.DesktopFollow();
 Pilot.Ui.DesktopLook DesktopLookNow() => new(SystemAccent.Current, DesktopAppearance.IsDark, (float)DesktopTextScale.Factor);
 desktopFollow.Apply(DesktopLookNow());
+// Windows Accessibility > Text size, entered once on the chrome (PIL1743): at start here, live in the frame's apply step below.
+DesktopTextScale.LogOnce(LogLine);
+chrome.TextScale = desktopFollow.Applied!.TextScale;
 int desktopChanged = 0;
 string WhatRendered()
 {
@@ -1335,6 +1338,11 @@ void RenderFrame()
         if (desktopFollow.Apply(look) is { } change)
         {
             LogLine(change.Describe(look));
+            if (change.TextScale)
+            {
+                // The layout scale changed: every view re-lays out on this frame (the same invalidation a DPI change makes).
+                chrome.TextScale = look.TextScale;
+            }
             Redraw();
         }
     }

@@ -149,11 +149,11 @@ public sealed class PageTextOverlapTests
         $"{key} [{failing.Count} faults]" + string.Concat(failing.Select(f => $"{Environment.NewLine}  {key}: {f.Line}" + (capture is null ? "" : $" (capture: {capture})")));
 
     /// <summary>Writes the page of a failing case as a PNG, as the chrome paints it, to <c>text-overlap/&lt;case&gt;.png</c> beside the test's output; the path.</summary>
-    internal static async Task<string> CaptureOf(string page, string state, int width, float dpi, int height, string key, string folder)
+    internal static async Task<string> CaptureOf(string page, string state, int width, float dpi, int height, string key, string folder, float textScale = 1f, bool night = false)
     {
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, string.Concat(key.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' ? c : '_')) + ".png");
-        using var prepared = await Prepare(page, state, width, dpi, null, height);
+        using var prepared = await Prepare(page, state, width, dpi, night ? c => c.Night.On = true : null, height, textScale: textScale);
         var data = prepared.Data;
         prepared.Chrome.Render(data.Sessions, data.Flights, CardsOf(data, page), data.Jobs, data.Fleet, data.Repos, data.PullRequests, new RectF32(0, 0, width, height), data.Machines, null, data.Spend, DesignsOf(data, page));
         File.WriteAllBytes(path, PngWriter.Encode(prepared.Renderer.Surface.Pixels, width, height));
@@ -163,10 +163,10 @@ public sealed class PageTextOverlapTests
     private static readonly Lock DumpLock = new();
 
     /// <summary>The check over <paramref name="page"/> in <paramref name="state"/>, arranged as the chrome arranges it: the page in the room the rail and the panel leave.</summary>
-    internal static async Task<IReadOnlyList<TextFault>> FaultsOf(string page, string state, int width, float dpi, int height = Height)
+    internal static async Task<IReadOnlyList<TextFault>> FaultsOf(string page, string state, int width, float dpi, int height = Height, float textScale = 1f, bool night = false)
     {
-        using var prepared = await Prepare(page, state, width, dpi, null, height);
-        var ctx = new PixelMeasureContext<RgbaImage>(prepared.Renderer, SessionsCapture.FontPath, dpi);
+        using var prepared = await Prepare(page, state, width, dpi, night ? c => c.Night.On = true : null, height, textScale: textScale);
+        var ctx = new PixelMeasureContext<RgbaImage>(prepared.Renderer, SessionsCapture.FontPath, dpi * textScale);
         return TextOverlap.Faults(Layout.Engine.Arrange(prepared.Tree, prepared.Rect, ctx));
     }
 
@@ -174,12 +174,12 @@ public sealed class PageTextOverlapTests
     /// The page's setup in <paramref name="state"/> (its chrome, a frame, its tree: <c>prepare</c>) and then its arrange, three times (<c>arrange</c>, the
     /// warm one last), in milliseconds: what <see cref="PageFrameTimeTests"/> records for the views a fix touched.
     /// </summary>
-    internal static async Task<(double Prepare, double[] Arrange)> TimedArrange(string page, string state, int width, float dpi, int height)
+    internal static async Task<(double Prepare, double[] Arrange)> TimedArrange(string page, string state, int width, float dpi, int height, float textScale = 1f)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        using var prepared = await Prepare(page, state, width, dpi, null, height);
+        using var prepared = await Prepare(page, state, width, dpi, null, height, textScale: textScale);
         var prepare = watch.Elapsed.TotalMilliseconds;
-        var ctx = new PixelMeasureContext<RgbaImage>(prepared.Renderer, SessionsCapture.FontPath, dpi);
+        var ctx = new PixelMeasureContext<RgbaImage>(prepared.Renderer, SessionsCapture.FontPath, dpi * textScale);
         var arrange = new double[3];
         for (var i = 0; i < arrange.Length; i++)
         {
@@ -257,11 +257,13 @@ public sealed class PageTextOverlapTests
     /// <summary>The cards the page is drawn from: those with a long detail folded under a summary for "card detail", the plain ones otherwise.</summary>
     internal static CardsScreen CardsOf(PageData data, string page) => page == CardDetailPage ? data.CardsWithDetail : data.Cards;
 
-    internal static async Task<Prepared> Prepare(string page, string state, int width, float dpi, Action<PilotChrome<RgbaImage>>? setup = null, int height = Height, Func<uint, uint, RgbaImageRenderer>? renderers = null)
+    internal static async Task<Prepared> Prepare(string page, string state, int width, float dpi, Action<PilotChrome<RgbaImage>>? setup = null, int height = Height, Func<uint, uint, RgbaImageRenderer>? renderers = null, float textScale = 1f)
     {
+        // Pages lay out in design units times the chrome's layout scale: the display scale times the text scale (PIL1743).
+        var layout = dpi * textScale;
         var renderer = renderers is null ? new RgbaImageRenderer((uint)width, (uint)height) : renderers((uint)width, (uint)height);
         var data = PageData.For(state);
-        var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath, DpiScale = dpi };
+        var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath, DpiScale = dpi, TextScale = textScale };
         chrome.Play.ShowEverything();
         chrome.Flights.CanCommand = true;
         chrome.Jobs.CanCommand = true;
@@ -313,8 +315,8 @@ public sealed class PageTextOverlapTests
         var pageWidth = shown.Width;
         Rect<float> PageRect() => new(shown.X, shown.Y, shown.Width, shown.Height);
         // What Render hands the Flights page from its bounds: the room it has, in design units.
-        chrome.Flights.PageWidth = pageWidth / dpi;
-        chrome.Sessions.Table.PageWidth = chrome.Flights.Table.PageWidth = chrome.Jobs.Table.PageWidth = chrome.Repos.Table.PageWidth = chrome.Fleet.Table.PageWidth = pageWidth / dpi;
+        chrome.Flights.PageWidth = pageWidth / layout;
+        chrome.Sessions.Table.PageWidth = chrome.Flights.Table.PageWidth = chrome.Jobs.Table.PageWidth = chrome.Repos.Table.PageWidth = chrome.Fleet.Table.PageWidth = pageWidth / layout;
 
         Layout.Node tree;
         Rect<float> rect = PageRect();
@@ -358,7 +360,7 @@ public sealed class PageTextOverlapTests
                 tree = chrome.Repos.Tree(data.Repos);
                 break;
             case "pull requests":
-                tree = chrome.PullRequests.Tree(data.PullRequests, pageWidth / dpi);
+                tree = chrome.PullRequests.Tree(data.PullRequests, pageWidth / layout);
                 break;
             case "spend":
                 tree = chrome.Spend.Tree(data.Spend);
@@ -385,7 +387,7 @@ public sealed class PageTextOverlapTests
                 tree = await OpenTranscript(chrome, data);
                 break;
             case NotificationsPage:
-                tree = chrome.NotificationsPage.Tree(data.Sessions.Source, data.Sessions.AsOf, pageWidth / dpi);
+                tree = chrome.NotificationsPage.Tree(data.Sessions.Source, data.Sessions.AsOf, pageWidth / layout);
                 break;
             case "wizard repos":
                 tree = await OpenWizard(chrome, data, toIssues: false);

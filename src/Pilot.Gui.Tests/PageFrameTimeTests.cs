@@ -46,6 +46,33 @@ public sealed class PageFrameTimeTests
         arrange.Skip(1).Max().ShouldBeLessThan(1000d, line);
     }
 
+    /// <summary>The same many and long cases at text scale 2.25 (PIL1743): the scale is an in-memory factor, so the arrange stays inside the bound it holds at 1.0.</summary>
+    public static IEnumerable<TheoryDataRow<string, string, int, float, int>> TextScaleCases() =>
+        from page in Pages
+        from state in new[] { "many", "long" }
+        from size in new[] { (500, 1f, 500), (1400, 1f, 900) }
+        select new TheoryDataRow<string, string, int, float, int>(page, state, size.Item1, size.Item2, size.Item3) { TestDisplayName = PageTextOverlapTests.Key(page, state, size.Item1, size.Item2, size.Item3) + " | text scale 2.25" };
+
+    [Theory]
+    [MemberData(nameof(TextScaleCases))]
+    public async Task ArrangeAtTextScale225StaysFarUnderAFrameBudget(string page, string state, int width, float dpi, int height)
+    {
+        var (prepare, arrange) = await PageTextOverlapTests.TimedArrange(page, state, width, dpi, height, 2.25f);
+        var line = $"{PageTextOverlapTests.Key(page, state, width, dpi, height)} | text scale 2.25\tsetup+first frame {prepare:F1} ms\tarrange {arrange[0]:F1} / {arrange[1]:F1} / {arrange[2]:F1} ms";
+        var file = Environment.GetEnvironmentVariable("PILOT_FRAME_TIMES") is { Length: > 0 } given ? given
+            : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } dir ? Path.Combine(dir, "frame-times.txt")
+            : null;
+        if (file is not null)
+        {
+            lock (Gate)
+            {
+                File.AppendAllLines(file, [line]);
+            }
+        }
+        TestContext.Current.TestOutputHelper?.WriteLine(line);
+        arrange.Skip(1).Max().ShouldBeLessThan(1000d, line);
+    }
+
     /// <summary>
     /// The Settings page's whole frame cost (#770): its tree built (the range rows' label forms, every chip's elide, every editor's need, all measured
     /// with the font) and arranged, on the many sample with a repo list of forty long names, picked and listed, at narrow and wide sizes and DPI 1 and 1.5.
