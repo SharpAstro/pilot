@@ -217,26 +217,26 @@ internal sealed class PilotChrome<TSurface>
             Ideas.ShowIdea(idea);
         };
         // Every page reports the nodes it arranged to the one text check, under the name of what it shows now.
-        Sessions.Arranged = nodes => TextCheck.Observe(Sessions.Transcript.Line is null ? "sessions" : "transcript", nodes, DpiScale);
+        Sessions.Arranged = nodes => TextCheck.Observe(Sessions.Transcript.Line is null ? "sessions" : "transcript", nodes, LayoutScale);
         Flights.Arranged = nodes => TextCheck.Observe(
             Flights.Wizard.IsOpen ? "new flight wizard" : Flights.OpenCode is not null ? "flight page" : Flights.Mode == FlightsViewMode.Canvas ? "flights canvas" : "flights table",
-            nodes, DpiScale);
-        Jobs.Arranged = nodes => TextCheck.Observe("jobs", nodes, DpiScale);
-        Fleet.Arranged = nodes => TextCheck.Observe("fleet", nodes, DpiScale);
-        Settings.Arranged = nodes => TextCheck.Observe("settings", nodes, DpiScale);
-        Repos.Arranged = nodes => TextCheck.Observe("repos", nodes, DpiScale);
-        PullRequests.Arranged = nodes => TextCheck.Observe("pull requests", nodes, DpiScale);
-        Chat.Arranged = nodes => TextCheck.Observe("chat", nodes, DpiScale);
-        Cards.Arranged = nodes => TextCheck.Observe("cards panel", nodes, DpiScale);
-        Ideas.Arranged = nodes => TextCheck.Observe("ideas", nodes, DpiScale);
-        Spend.Arranged = nodes => TextCheck.Observe("spend", nodes, DpiScale);
-        Designs.Arranged = nodes => TextCheck.Observe(Designs.OpenId is null ? "designs" : "design page", nodes, DpiScale);
+            nodes, LayoutScale);
+        Jobs.Arranged = nodes => TextCheck.Observe("jobs", nodes, LayoutScale);
+        Fleet.Arranged = nodes => TextCheck.Observe("fleet", nodes, LayoutScale);
+        Settings.Arranged = nodes => TextCheck.Observe("settings", nodes, LayoutScale);
+        Repos.Arranged = nodes => TextCheck.Observe("repos", nodes, LayoutScale);
+        PullRequests.Arranged = nodes => TextCheck.Observe("pull requests", nodes, LayoutScale);
+        Chat.Arranged = nodes => TextCheck.Observe("chat", nodes, LayoutScale);
+        Cards.Arranged = nodes => TextCheck.Observe("cards panel", nodes, LayoutScale);
+        Ideas.Arranged = nodes => TextCheck.Observe("ideas", nodes, LayoutScale);
+        Spend.Arranged = nodes => TextCheck.Observe("spend", nodes, LayoutScale);
+        Designs.Arranged = nodes => TextCheck.Observe(Designs.OpenId is null ? "designs" : "design page", nodes, LayoutScale);
         Notifications.OpenPage = () => Show(PilotPage.Notifications);
         NotificationsPage = new NotificationsView<TSurface>(renderer) { Host = Notifications, Gallery = sessions.Gallery };
-        NotificationsPage.Arranged = nodes => TextCheck.Observe("notifications", nodes, DpiScale);
+        NotificationsPage.Arranged = nodes => TextCheck.Observe("notifications", nodes, LayoutScale);
         Tooltips = new TooltipLayer<TSurface>(renderer);
         NotificationsLayer = new NotificationsLayer<TSurface>(renderer);
-        NotificationsLayer.Arranged = nodes => TextCheck.Observe("toast", nodes, DpiScale);
+        NotificationsLayer.Arranged = nodes => TextCheck.Observe("toast", nodes, LayoutScale);
         More = new RailMoreMenu<TSurface>(renderer);
         Viewer = new AttachmentViewer<TSurface>(renderer, sessions.Gallery);
         Notifications.CardBody = ToastBody;
@@ -261,7 +261,7 @@ internal sealed class PilotChrome<TSurface>
         Repos.OnPullRequest = OpenPullRequest;
         Repos.OnPullRequests = OpenRepoPullRequests;
         Home = new HomeView<TSurface>(renderer);
-        Home.Arranged = nodes => TextCheck.Observe("home", nodes, DpiScale);
+        Home.Arranged = nodes => TextCheck.Observe("home", nodes, LayoutScale);
         // The Designs page's fields (the brief box, the chat with the designer) take text through the same router, as the chat's box does.
         sessions.ShareWith(Flights, Repos, PullRequests, Jobs, Fleet, Settings, Cards, Chat, Designs, Designs.Chat, More, Ideas);
         // PrototypeCellGrid is not shared: its cells are painted through CellLayout and edited by the grid's own handlers, not by a TextInputField the router would focus, and it is built per played frame.
@@ -811,7 +811,7 @@ internal sealed class PilotChrome<TSurface>
     /// The text faults of the page shown, from the nodes its widget painted in the last frame (<see cref="PageFaults"/>, which runs the
     /// one <see cref="TextOverlap"/>): its name, the window's size, the page's and the DPI beside them.
     /// </summary>
-    public PageFaults Faults() => PageFaults.Of(PilotPageNames.Of(Page), TextCheck.Window, [.. PageViewOf(Page).GetCapturedLayout()], DpiScale);
+    public PageFaults Faults() => PageFaults.Of(PilotPageNames.Of(Page), TextCheck.Window, [.. PageViewOf(Page).GetCapturedLayout()], LayoutScale);
 
     // The page shown without a record: where the host keeps the page itself, the host's say, and the chrome's own page follows.
     private void Switch(PilotPage page, Action<PilotPage>? show)
@@ -1606,10 +1606,43 @@ internal sealed class PilotChrome<TSurface>
             ? sessions.Lines.FirstOrDefault(l => l.Row.Id == card.Subject[Verbs.SessionTargetPrefix.Length..] && Equals(l.Node, node))
             : null;
 
+    private float _displayScale = 1f;
+    private float _textScale = 1f;
+
+    /// <summary>The display's own scale (what the window reports). The views lay out with <see cref="LayoutScale"/>, which folds in <see cref="TextScale"/>.</summary>
     public float DpiScale
     {
-        get => Sessions.DpiScale;
+        get => _displayScale;
         set
+        {
+            _displayScale = value;
+            ApplyLayoutScale();
+        }
+    }
+
+    /// <summary>
+    /// Windows Accessibility > Text size as a factor (1 = 100%, clamped 1 to 2.25), entered here once (PIL1743). It is folded into
+    /// <see cref="LayoutScale"/>, so every font size, row height and button height grows with the text in one step and cannot clip;
+    /// nothing else multiplies by it, so it is never applied twice with <see cref="DpiScale"/>.
+    /// </summary>
+    public float TextScale
+    {
+        get => _textScale;
+        set
+        {
+            _textScale = float.IsFinite(value) ? Math.Clamp(value, MinTextScale, MaxTextScale) : 1f;
+            ApplyLayoutScale();
+        }
+    }
+
+    public const float MinTextScale = 1f, MaxTextScale = 2.25f;
+
+    /// <summary>The scale every view lays out with: the display scale times the text scale.</summary>
+    public float LayoutScale => _displayScale * _textScale;
+
+    private void ApplyLayoutScale()
+    {
+        var value = LayoutScale;
         {
             Sessions.DpiScale = value;
             Home.DpiScale = value;
@@ -1830,12 +1863,12 @@ internal sealed class PilotChrome<TSurface>
             Notifications.Pointer = new System.Numerics.Vector2(over.X, over.Y);
         }
         Notifications.PageRect = PageBounds ?? default;
-        Notifications.SetRoom(bounds.Width, DpiScale, RailWidth);
+        Notifications.SetRoom(bounds.Width, LayoutScale, RailWidth);
         // The page is laid out over the whole content; an open bar is laid over its right side, or docked beside it (the page then has what is left), so the
         // page is the same size collapsed and over. A docked bar a narrow window cannot afford opens over the page; the frame takes the toast rule from the page.
         Layout.Node Frame() => Notifications.Frame(Layout.Builder.Fill(key: PageKey).Stretch(), hasPanel ? Layout.Builder.Fill(key: CardsKey).Stretch() : null, Page);
         var tree = Layout.Builder.HStack(Layout.Builder.Fill(key: RailKey).ColW(RailWidth), Frame().Stretch());
-        var measure = new PixelMeasureContext<TSurface>(_renderer, FontPath, DpiScale);
+        var measure = new PixelMeasureContext<TSurface>(_renderer, FontPath, LayoutScale);
         var window = new Rect<float>(bounds.X, bounds.Y, bounds.Width, bounds.Height);
         var arranged = Layout.Engine.Arrange(tree.Stretch(), window, measure);
         PageBounds = CardsBounds = null;

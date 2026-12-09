@@ -454,8 +454,9 @@ public sealed class ListTableTests : IDisposable
     {
         var view = Sessions();
         var screen = SessionsScreenOf();
-        // Wide enough for every optional column, Age and Spend/min among them.
-        var cells = Arranged(view.Tree(screen), 1400f);
+        // Wide enough for every optional column, Age and Spend/min among them: the whole table needs about 1412 (1392 before the action
+        // column grew from 84 to 104 in PIL1743, so "Archive …" reads whole in pilot-tui).
+        var cells = Arranged(view.Tree(screen), 1420f);
         var first = screen.Lines[0];
 
         // Each title sits over its values, and the fixed columns have the widths the page declares: the next column starts a gap after.
@@ -528,20 +529,21 @@ public sealed class ListTableTests : IDisposable
     [InlineData(4, 30f, 2200f)]
     [InlineData(3, -30f, 2200f)]
     [InlineData(4, -30f, 2200f)]
-    // A trade is held to the room the page has, so a drag of N units follows from about 1392 + N wide: 1430 is the narrowest
-    // round width where all of 1 to 6 follow 30 both ways (at 1392 they stand still, at 1410 they move 18, at 1420 28).
-    [InlineData(1, 30f, 1430f)]
-    [InlineData(2, 30f, 1430f)]
-    [InlineData(3, 30f, 1430f)]
-    [InlineData(4, 30f, 1430f)]
-    [InlineData(5, 30f, 1430f)]
-    [InlineData(6, 30f, 1430f)]
-    [InlineData(1, -30f, 1430f)]
-    [InlineData(2, -30f, 1430f)]
-    [InlineData(3, -30f, 1430f)]
-    [InlineData(4, -30f, 1430f)]
-    [InlineData(5, -30f, 1430f)]
-    [InlineData(6, -30f, 1430f)]
+    // A trade is held to the room the page has, so a drag of N units follows from about 1412 + N wide: 1450 is the narrowest
+    // round width where all of 1 to 6 follow 30 both ways (at 1412 they stand still, at 1430 they move 18, at 1440 28). Each was
+    // 20 less while the action column was 84 wide; it is 104 since PIL1743, so "Archive …" reads whole in pilot-tui.
+    [InlineData(1, 30f, 1450f)]
+    [InlineData(2, 30f, 1450f)]
+    [InlineData(3, 30f, 1450f)]
+    [InlineData(4, 30f, 1450f)]
+    [InlineData(5, 30f, 1450f)]
+    [InlineData(6, 30f, 1450f)]
+    [InlineData(1, -30f, 1450f)]
+    [InlineData(2, -30f, 1450f)]
+    [InlineData(3, -30f, 1450f)]
+    [InlineData(4, -30f, 1450f)]
+    [InlineData(5, -30f, 1450f)]
+    [InlineData(6, -30f, 1450f)]
     public void SessionsDividersOneToSixFollowThePointerHeaderAndRowsTogether(int divider, float by, float wide)
     {
         // A divider beside State once moved State's far edge and stood still under the pointer (2026-11-11): the two columns
@@ -749,7 +751,8 @@ public sealed class ListTableTests : IDisposable
     [Fact]
     public void TheActionColumnHasNoGripAndAnOptionalColumnIsNotDraggedWiderThanThePageHasRoomFor()
     {
-        const float Width = 1400f;
+        // Wide enough for every column (the table needs about 1412 since the action column is 104).
+        const float Width = 1420f;
         var view = Sessions();
         var screen = SessionsScreenOf();
         void Render() => view.Render(screen, new RectF32(0f, 0f, Width, PageHeight));
@@ -925,8 +928,9 @@ public sealed class ListTableTests : IDisposable
         var view = Sessions();
         var screen = SessionsScreenOf();
 
-        // Wide enough for everything (Age and Spend/min included), then too narrow for the optional columns: they go from the header and the rows alike.
-        var wide = Arranged(view.Tree(screen), 1400f);
+        // Wide enough for everything (Age and Spend/min included; the table needs about 1412 since the action column is 104), then too narrow for the
+        // optional columns: they go from the header and the rows alike.
+        var wide = Arranged(view.Tree(screen), 1420f);
         var narrow = Arranged(view.Tree(screen), 760f);
         var first = screen.Lines[0];
 

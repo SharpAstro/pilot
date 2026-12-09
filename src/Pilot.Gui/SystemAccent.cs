@@ -1,79 +1,25 @@
-using Pilot.Ui;
+using DIR.Lib;
+using SharpAstro.AppShell;
 
 namespace Pilot.Gui;
 
-/// <summary>Where the raw AccentPalette bytes come from: the bytes, or the reason there are none. A test fakes it.</summary>
-internal interface IAccentSource
-{
-    (byte[]? Bytes, string? Reason) Read();
-}
-
-/// <summary>The Windows registry's AccentPalette; a reason, never an exception, elsewhere or when it cannot be read.</summary>
-internal sealed class RegistryAccentSource : IAccentSource
-{
-    private const string KeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent";
-
-    public (byte[]? Bytes, string? Reason) Read()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return (null, "the desktop publishes no accent colour here (not Windows)");
-        }
-        try
-        {
-            return ReadWindows();
-        }
-        catch (Exception ex)
-        {
-            return (null, $"the accent could not be read ({ex.GetType().Name}: {ex.Message})");
-        }
-    }
-
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static (byte[]? Bytes, string? Reason) ReadWindows()
-    {
-        using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(KeyPath);
-        return key?.GetValue("AccentPalette") is byte[] bytes
-            ? (bytes, null)
-            : (null, @"HKCU Explorer\Accent\AccentPalette has no value");
-    }
-}
-
-/// <summary>Turns a source's answer into an accent or a reason. No static constructor, so a test calling it reads no registry.</summary>
-internal static class AccentResolver
-{
-    /// <summary>Parses what a source gives; null with a reason when it gives none, a short value, or throws.</summary>
-    internal static (DesktopAccent? Accent, string? Reason) Resolve(IAccentSource source)
-    {
-        try
-        {
-            var (bytes, reason) = source.Read();
-            if (bytes is null)
-            {
-                return (null, reason ?? "no accent value");
-            }
-            return DesktopAccent.Parse(bytes) is { } accent
-                ? (accent, null)
-                : (null, $"the accent value is {bytes.Length} bytes, expected {DesktopAccent.PaletteLength}");
-        }
-        catch (Exception ex)
-        {
-            return (null, $"the accent could not be read ({ex.GetType().Name}: {ex.Message})");
-        }
-    }
-}
-
 /// <summary>
-/// The desktop's accent, read once in the static initialiser (never on the render thread). <see cref="Current"/> is null
-/// where none is published and <see cref="Reason"/> says why; <see cref="LogOnce"/> writes it to gui.log at startup.
+/// The desktop's accent for the GUI's dark chrome, read through AppShell (<see cref="DesktopAccent"/>) instead of pilot's own registry reader.
+/// AppShell reads the registry itself and keeps the answer live; <see cref="LogOnce"/> touches it at startup so the first read is not on the render thread.
 /// </summary>
 internal static class SystemAccent
 {
-    public static DesktopAccent? Current { get; }
+    /// <summary>The accent for dark chrome (the GUI's chrome is dark), or null where none is published (see <see cref="Reason"/>).</summary>
+    public static RGBAColor32? Current => Map(DesktopAccent.For(darkChrome: true));
 
-    public static string? Reason { get; }
+    /// <summary>AppShell's colour as pilot's, drawn opaque; null stays null.</summary>
+    internal static RGBAColor32? Map(AccentColor? c) => c is { } v ? new RGBAColor32(v.R, v.G, v.B, 0xff) : null;
 
-    static SystemAccent() => (Current, Reason) = AccentResolver.Resolve(new RegistryAccentSource());
+    /// <summary>The line gui.log gets when there is no accent.</summary>
+    internal static string NoAccentLine(string? reason) => $"pilot-gui: no desktop accent colour: {reason}";
+
+    /// <summary>Why there is no accent; null when there is one.</summary>
+    public static string? Reason => DesktopAccent.Reason;
 
     private static int _logged;
 
@@ -82,7 +28,7 @@ internal static class SystemAccent
     {
         if (Current is null && Interlocked.Exchange(ref _logged, 1) == 0)
         {
-            log($"pilot-gui: no desktop accent colour: {Reason}");
+            log(NoAccentLine(Reason));
         }
     }
 }

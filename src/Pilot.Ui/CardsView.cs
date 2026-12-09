@@ -1812,7 +1812,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             : Layout.Builder.HStack(pill, why).WithGap(8f).WStar().HAuto();
     }
 
-    /// <summary>A button that answers nothing now (a closed card, a press the node has): DIR.Lib's disabled <see cref="Layout.Builder.Button"/>, its <paramref name="reason"/> the tooltip.</summary>
+    /// <summary>A button that answers nothing now (a closed card, a press the node has): DIR.Lib's disabled <c>Layout.Builder.Button</c>, its <paramref name="reason"/> the tooltip.</summary>
     internal static Layout.Node Dead(string label, string reason = DeadReason) =>
         Layout.Builder.Button(label, Layout.ButtonKind.Standard, static () => { }, UiThemes.Current, disabledReason: reason);
 

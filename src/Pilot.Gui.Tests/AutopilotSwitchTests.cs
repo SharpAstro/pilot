@@ -222,4 +222,52 @@ public sealed class AutopilotSwitchTests
         rows.Count(l => l.Contains("autopilot on", StringComparison.Ordinal)).ShouldBe(2);
         rows.Count(l => l.Contains("autopilot off", StringComparison.Ordinal)).ShouldBe(1);
     }
+
+    // The Windows cyan #1CF2D8 is a pale accent: a light knob on it gave 1.4:1, so DIR.Lib #403 (11.136) turns the on knob dark.
+    private static readonly RGBAColor32 Cyan = new(0x1c, 0xf2, 0xd8, 0xff);
+
+    /// <summary>
+    /// With the Standard palette built for cyan #1CF2D8 the Autopilot switch's on knob is dark: the theme's derived on knob (DIR.Lib's
+    /// SwitchStyle.OnKnob, 11.136) reads at least 2.5:1 against the accent track, and a CPU-rendered header shows more pixels of that dark
+    /// colour on the lit switch than on the unlit one.
+    /// <para>
+    /// The issue's Night clause comes to nothing to fix here: the Night switch's on state is painted from <c>Palette.Night</c> (UiThemes.For
+    /// swaps to it while Night is on), and that palette takes no accent, so a desktop accent never reaches its track or knob.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void ThePaleCyanAccentGivesTheAutopilotSwitchADarkOnKnob()
+    {
+        using var scope = Palette.StandardForCapture(Cyan);
+        var style = UiThemes.For(Palette.Current).Controls.SwitchOrDerived;
+        var knob = style.OnKnob;
+        Contrast.Ratio(knob, style.OnFill).ShouldBeGreaterThanOrEqualTo(2.5, "the on knob reads on the accent track");
+        Contrast.Luminance(knob).ShouldBeLessThan(Contrast.Luminance(style.OnFill), "the knob is the darker of the two");
+
+        int KnobPixels(bool on)
+        {
+            const int width = 1600;
+            const int height = 220;
+            var data = PageData.For("sample");
+            using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
+            var chrome = NewChrome(renderer);
+            chrome.Notifications.Open = false;
+            chrome.Autopilot.OnToggle = _ => Task.FromResult<string?>(null);
+            chrome.Autopilot.On = on;
+            chrome.Show(PilotPage.Sessions);
+            chrome.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, data.Fleet, data.Repos, data.PullRequests, new RectF32(0, 0, width, height), data.Machines, null, data.Spend);
+            var pixels = renderer.Surface.Pixels.ToArray();
+            var n = 0;
+            for (var i = 0; i + 3 < pixels.Length; i += 4)
+            {
+                if (pixels[i] == knob.Red && pixels[i + 1] == knob.Green && pixels[i + 2] == knob.Blue)
+                {
+                    n++;
+                }
+            }
+            return n;
+        }
+
+        KnobPixels(on: true).ShouldBeGreaterThan(KnobPixels(on: false), "the lit switch paints the dark knob");
+    }
 }

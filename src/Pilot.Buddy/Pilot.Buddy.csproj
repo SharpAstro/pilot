@@ -25,7 +25,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Pilot.Contracts\Pilot.Contracts.csproj" />
-    <!-- DesktopAccent (the accent the desktop picks for this chrome), which the buddy parses as the GUI does. -->
+    <!-- Palette and the page types the buddy draws with; the desktop accent and light/dark mode come from AppShell (BuddyTheme). -->
     <ProjectReference Include="..\Pilot.Ui\Pilot.Ui.csproj" />
     <!-- NodeTargets: how a node is named and connected to, as the GUI and the CLI do. -->
     <ProjectReference Include="..\Pilot.Commands\Pilot.Commands.csproj" />
