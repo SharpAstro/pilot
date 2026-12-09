@@ -149,7 +149,7 @@ public sealed class CarriedFinishTests() : LegCommanderTestsBase(realGit: true)
             r => r.By.ShouldBe("tests"),
             r => r.Report.ShouldBe(Report));
 
-        await node.Watch.LookAsync(TestContext.Current.CancellationToken);
+        await node.Watch.LookAsync(Ct);
         await UntilAsync(() => node.Checks.Any(j => j.State == JobState.Running), "the carried check job runs");
         node.Parser.State.ShouldBe(LegState.Flying);
         File.WriteAllText(Gate, "go");
@@ -176,7 +176,7 @@ public sealed class CarriedFinishTests() : LegCommanderTestsBase(realGit: true)
         var check = Echoing("two tests failed", 1);
         await using var node = await RestartedAsync(check, flight => Queued(check, flight));
 
-        await node.Watch.LookAsync(TestContext.Current.CancellationToken);
+        await node.Watch.LookAsync(Ct);
         await UntilToldAsync(node);
 
         node.Parser.State.ShouldBe(LegState.Flying);
@@ -199,7 +199,7 @@ public sealed class CarriedFinishTests() : LegCommanderTestsBase(realGit: true)
         var check = Echoing("MSBUILD : error MSB1001: Unknown switch.   Switch: --project", 1);
         await using var node = await RestartedAsync(check, flight => Queued(check, flight));
 
-        await node.Watch.LookAsync(TestContext.Current.CancellationToken);
+        await node.Watch.LookAsync(Ct);
         await UntilToldAsync(node);
 
         node.Parser.State.ShouldBe(LegState.Flying);
@@ -223,7 +223,7 @@ public sealed class CarriedFinishTests() : LegCommanderTestsBase(realGit: true)
         });
         node.Parser.Recheck.ShouldNotBeNull().Resume.ShouldBeTrue();
 
-        await node.Watch.LookAsync(TestContext.Current.CancellationToken);
+        await node.Watch.LookAsync(Ct);
         await UntilAsync(() => node.Parser.State == LegState.Done, "the node reruns the check and finishes the leg");
 
         node.Parser.Report.ShouldBe(Report);
@@ -241,7 +241,7 @@ public sealed class CarriedFinishTests() : LegCommanderTestsBase(realGit: true)
         var check = WaitingFor(0);
         await using var node = await RestartedAsync(check, flight => Queued(check, flight));
 
-        await node.Watch.LookAsync(TestContext.Current.CancellationToken);
+        await node.Watch.LookAsync(Ct);
         await UntilAsync(() => node.Parser.Recheck is { Resume: false } && node.Checks.Any(j => j.State == JobState.Running), "the node's finish is rerunning the check");
 
         var second = await node.Legs.RunAsync(new CommandRequest { Verb = Verbs.FinishLeg, Target = "flight/TIA1/parser", Args = ["done", "again"], Who = "tests" }, Ct);
@@ -267,7 +267,7 @@ public sealed class CarriedFinishTests() : LegCommanderTestsBase(realGit: true)
         var ready = new TaskCompletionSource();
         node.Watch.Ready = ready.Task;
 
-        await node.Watch.LookAsync(TestContext.Current.CancellationToken);
+        await node.Watch.LookAsync(Ct);
         node.Watch.ResumesInFlight.ShouldBe(1);
         var workers = Task.Run(() => node.Legs.RunAsync(new CommandRequest { Verb = Verbs.FinishLeg, Target = "flight/TIA1/parser", Args = ["done", Report], Who = "tests" }, Ct), Ct);
         await UntilAsync(() => node.Parser.Recheck is { Resume: false, Outcome: null } && node.Checks.Any(j => j.State == JobState.Running), "the worker's own finish is rerunning the check");
@@ -299,7 +299,7 @@ public sealed class CarriedFinishTests() : LegCommanderTestsBase(realGit: true)
         await using var node = await RestartedAsync(check, flight => Queued(check, flight));
 
         // Looks without telling: the watch's own loop is not run again once the node's finish has ended, as a node stopping there would not.
-        await node.Watch.LookAsync(TestContext.Current.CancellationToken);
+        await node.Watch.LookAsync(Ct);
         await UntilAsync(() => node.Watch.ResumesInFlight == 0, "the node's finish has ended");
 
         var kept = node.Parser.Recheck.ShouldNotBeNull();
@@ -341,7 +341,7 @@ public sealed class CarriedFinishTests() : LegCommanderTestsBase(realGit: true)
             Ready = Task.CompletedTask,
         };
 
-        await watch.LookAsync(TestContext.Current.CancellationToken);
+        await watch.LookAsync(Ct);
         await UntilAsync(() => watch.ResumesInFlight == 0 && Volatile.Read(ref finishes) == 1, "the node's finish is refused as the flight is busy");
 
         told.ShouldBeEmpty();
@@ -364,7 +364,7 @@ public sealed class CarriedFinishTests() : LegCommanderTestsBase(realGit: true)
         var changed = new LegRecheck { Check = check, Since = DateTimeOffset.UtcNow, Outcome = LegRecheck.ChangedOutcome(check) };
         node.State.PutLeg(node.Parser with { State = LegState.Done, Recheck = changed });
 
-        await node.Watch.LookAsync(TestContext.Current.CancellationToken);
+        await node.Watch.LookAsync(Ct);
 
         node.Said.ShouldBeEmpty();
         node.Parser.Recheck.ShouldBe(changed);
@@ -373,7 +373,6 @@ public sealed class CarriedFinishTests() : LegCommanderTestsBase(realGit: true)
     [Fact(Timeout = 120_000)]
     public async Task AGoAroundOfADoneLegDropsAnOutcomePendingOnItSoTheNewRoundsWorkerIsNotToldIt()
     {
-        TestContext.Current.CancellationToken.ThrowIfCancellationRequested(); // the Timeout ends the test through this token (xUnit1069)
         var check = Echoing("ok", 0);
         await FlightWithTwoLegs();
         await Leg(Verbs.StartLeg, "flight/TIA1/parser");
@@ -401,7 +400,7 @@ public sealed class CarriedFinishTests() : LegCommanderTestsBase(realGit: true)
         var recheck = node.Parser.Recheck.ShouldNotBeNull();
         recheck.Resume.ShouldBeFalse();
         recheck.Outcome.ShouldBe(LegRecheck.CarriedOutcome(check));
-        await node.Watch.LookAsync(TestContext.Current.CancellationToken);
+        await node.Watch.LookAsync(Ct);
         node.Said.ShouldHaveSingleItem().Args[0].ShouldContain("`leg finish done` again");
         node.Parser.State.ShouldBe(LegState.Flying);
     }

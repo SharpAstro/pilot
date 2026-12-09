@@ -1992,7 +1992,7 @@ public sealed class JobTests3 : JobTestsBase
     public async Task ACancelledCheckJobEndsTheProcessesItStarted()
     {
         var marker = Path.Combine(_root, "grandchild.pid");
-        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         var run = _jobs.RunCheckAsync("TIA1", "parser", Grandchild(marker), _root, TimeSpan.FromMinutes(30), cancel.Token);
         var child = await GrandchildPid(marker, run);
 
@@ -2010,7 +2010,7 @@ public sealed class JobTests3 : JobTestsBase
         var marker = Path.Combine(_root, "grandchild.pid");
         // The clock is the test's, so a slow start under load does not eat the budget: it runs out when the test says.
         var (jobs, clock, _, _) = Idle();
-        var run = jobs.RunCheckAsync("TIA1", "parser", Grandchild(marker), _root, TimeSpan.FromMinutes(30), TestContext.Current.CancellationToken);
+        var run = jobs.RunCheckAsync("TIA1", "parser", Grandchild(marker), _root, TimeSpan.FromMinutes(30), Ct);
         jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Kind == JobKind.Check)));
         var child = await GrandchildPid(marker, run);
 
@@ -2032,7 +2032,7 @@ public sealed class JobTests3 : JobTestsBase
         using var node = await Node.StartAsync(_root);
         node.Jobs.MaxRunning = 2;
         var jobId = node.Run(_root, "sleep 90; " + Echo("still going")).Made!;
-        var job = await node.UntilAsync(jobId, j => j is { State: JobState.Running, Pid: not null }, TestContext.Current.CancellationToken);
+        var job = await node.UntilAsync(jobId, j => j is { State: JobState.Running, Pid: not null }, Ct);
         var running = node.Jobs.RunCheckAsync("TIA1", "one", Grandchild(marker), _root, TimeSpan.FromMinutes(30), Ct);
         var waiting = node.Jobs.RunCheckAsync("TIA1", "two", Echo("never"), _root, TimeSpan.FromMinutes(30), Ct);
         var child = await GrandchildPid(marker, running);
@@ -2100,7 +2100,7 @@ public sealed class JobTests3 : JobTestsBase
         {
             using (var first = await Node.StartAsync(_root))
             {
-                var run = first.Jobs.RunCheckAsync("TIA1", "one", command, _root, TimeSpan.FromMinutes(30), TestContext.Current.CancellationToken);
+                var run = first.Jobs.RunCheckAsync("TIA1", "one", command, _root, TimeSpan.FromMinutes(30), Ct);
                 child = await GrandchildPid(marker, run);
                 check = await first.UntilAsync(first.State.Jobs().Single(j => j.Kind == JobKind.Check).Id, j => j.State == JobState.Running, Ct);
                 await first.StopAsync();
@@ -2178,7 +2178,7 @@ public sealed class JobTests3 : JobTestsBase
             // The dispatcher is live and acts on its own loop, so it is held still while the queue is read: with no slot at all it
             // starts nothing it is handed, whatever moment the hand-over reaches it.
             _jobs.MaxRunning = 0;
-            await _jobs.RecoverAsync(TestContext.Current.CancellationToken);
+            await _jobs.RecoverAsync(Ct);
 
             // A running check whose process is alive is followed again, not ended: Running on its own pid, in a slot.
             IsAlive(checkProcess.Id).ShouldBeTrue();

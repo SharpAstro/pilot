@@ -17,11 +17,11 @@
     <PackageVersion Include="Microsoft.MSBuildCache.Local" Version="0.1.340-preview" />
     <PackageVersion Include="Microsoft.MSBuildCache.SharedCompilation" Version="0.1.340-preview" />
   </ItemGroup>
-  <!-- The command lines of pilot, pilot-node and pilot-gui, as tianwen's CLI parses its own (the same version). -->
+  <!-- The command lines of pilot, pilot-node and pilot-gui, as tianwen's CLI parses its own. Pilot is ahead: tianwen main is still on System.CommandLine 2.0.12. -->
   <ItemGroup>
     <PackageVersion Include="System.CommandLine" Version="3.0.1" />
   </ItemGroup>
-  <!-- The GUI's logging, as tianwen's GUI logs (the same version): its own logger, and the renderer's (SdlVulkanLog). -->
+  <!-- The GUI's logging, as tianwen's GUI logs. Pilot is ahead: tianwen main is still on 10.0.12. Its own logger, and the renderer's (SdlVulkanLog). -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.1" />
@@ -31,8 +31,8 @@
   <!-- Pilot.Gui: the SharpAstro stack. A local build compiles the sibling clones instead (the UseLocalSiblings switch in
        Directory.Build.props); these are what CI restores. -->
   <ItemGroup>
-    <!-- The SharpAstro pins below are exact, each for the release that first brought a feature this repo uses:
-         - Console.Lib and Console.Lib.Debug 5.48.3401 (against DIR.Lib 11.138, its nuspec pin): built against DIR.Lib 11.119, so its CellMeasureContext overrides
+    <!-- The SharpAstro pins below are exact; each line names the latest release and the features it keeps from earlier ones:
+         - Console.Lib and Console.Lib.Debug 5.48.3401, the latest (built against DIR.Lib 11.138); it keeps 5.47's behaviour from DIR.Lib 11.119, so its CellMeasureContext overrides
            IMeasureContext.IsCellGrid and answers true at runtime (5.44.3291 was built against 11.111, before the member existed, so it
            kept the default false and a Segmented arranged its pixel form 0 rows high in pilot-tui; SharpAstro/DIR.Lib#386, pilot #1715).
            It keeps 5.44's one-row icon button, which draws its glyph, fill and hover, not its ring over the glyph, so the
@@ -44,7 +44,7 @@
          - DIR.Lib, DIR.Lib.Debug and DIR.Lib.Html 11.138.14491 (DIR.Lib.Testing rides the same version; 11.137 and 11.138 are the latest listed): a switch's on knob turns dark when the light knob would read under 2.5:1 on the
            accent (SharpAstro/DIR.Lib#403, pilot #1743), so a pale accent such as cyan keeps a readable Autopilot switch (11.132 to 11.136 also
            carry SharpAstro/DIR.Lib#402). SharpAstro.AppShell 1.9.471 (below) is the live desktop accent and light/dark mode that pilot reads in place of its own registry readers.
-         - DIR.Lib, DIR.Lib.Debug and DIR.Lib.Html 11.131 and SdlVulkan.Renderer and SdlVulkan.Renderer.Debug 7.128.6441 (7.127.6421 first brought it): the DSN-1 v4
+         - DIR.Lib, DIR.Lib.Debug and DIR.Lib.Html 11.131 and SdlVulkan.Renderer and SdlVulkan.Renderer.Debug 7.128.6441, the latest (7.127.6421 first brought it, and 7.128 keeps it): the DSN-1 v4
            Builder.Switch (a sized track with changing, refusedReason and a state label) and its motion clock, which the renderer's event loop runs
            (SDL224), so the header's Autopilot and Night switches animate with no pilot wiring (pilot #1288). It keeps 11.129's wrap on Segmented.
          - DIR.Lib, DIR.Lib.Debug and DIR.Lib.Html 11.129 (older, still true): Segmented and SegmentedMany take an opt-in wrap, so the header's node
@@ -79,10 +79,10 @@
     <!-- Pilot.Contracts takes it (PIL1703): HtmlPrototype, a design written in HTML and CSS. -->
     <PackageVersion Include="DIR.Lib.Html" Version="11.138.14491" />
     <!-- Pilot.Gui.Tests takes it (PIL1735): HandMadeTextButtonScan, the shared scan of EveryTextButtonIsABuilderButtonTests (SharpAstro/DIR.Lib#395).
-         It has no dependency on DIR.Lib, so its version (11.133) need not match the DIR.Lib pin above, and DIR.Lib itself is not bumped for it. -->
+         It rides the DIR.Lib pin above (same version, 11.138). -->
     <PackageVersion Include="DIR.Lib.Testing" Version="11.138.14491" />
     <PackageVersion Include="LAN.Lib" Version="2.5.*" />
-    <!-- Pinned to 1.4.301 (NuGet resolves a range to its lowest version, so this does not float): it keeps the ended-after-exit read stream (1.3.231) and the process-creation-lock fix NOD7 of 1.3.261. The per-user node's socket location, lock, Kestrel hosting, event queue and ring buffer (SharpAstro/Node.Lib), shared with tianwen. -->
+    <!-- Pinned to 1.4.301 (NuGet resolves a range to its lowest version, so this does not float): it brings 1.4's change: ContainedProcess.Exited and WaitForExitAsync wait on the launch's one exit task (SharpAstro/Node.Lib#11), which pilot's ProcessContainment waits go through. It keeps the ended-after-exit read stream (1.3.231) and the process-creation-lock fix NOD7 of 1.3.261. The per-user node's socket location, lock, Kestrel hosting, event queue and ring buffer (SharpAstro/Node.Lib), shared with tianwen. -->
     <PackageVersion Include="Node.Lib" Version="[1.4.301,1.5)" />
     <PackageVersion Include="Node.Lib.Hosting" Version="[1.4.301,1.5)" />
     <PackageVersion Include="SdlVulkan.Renderer" Version="7.128.6441" />
