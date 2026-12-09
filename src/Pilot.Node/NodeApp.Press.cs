@@ -36,8 +36,7 @@ public static partial class NodeApp
                     },
                     StrayGone = key =>
                     {
-                        var state = services.GetRequiredService<NodeState>();
-                        return services.GetService<StraySweep>() is not null && !state.Strays().Any(s => StraySweep.KeyOf(s.Pid, s.StartedAt) == key);
+                        return services.GetService<StraySweep>() is { } sweep && sweep.ProcessGone(key);
                     },
                 },
                 Error = logWriter,

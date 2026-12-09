@@ -109,6 +109,19 @@ public sealed class RepeatDetectorTests
         _state.Cards().ShouldNotContain(c => c.Kind == CardKinds.RepeatTask);
     }
 
+    [Theory]
+    [InlineData(StraySweep.StillRunningOutcome + "a live session owns it now", false)]
+    [InlineData("the process is gone", true)]
+    public void AStrayProcessPairRaisesATaskOnlyWhenTheFirstCardClosedGone(string outcome, bool task)
+    {
+        _state.RaiseCard(CardBin.Ring, StraySweep.Kind, "process:32912@1796854542", "stray");
+        _state.CloseCardsAbout("process:32912@1796854542", outcome, StraySweep.Kind);
+        _time.Advance(TimeSpan.FromMinutes(5));
+        _state.RaiseCard(CardBin.Ring, StraySweep.Kind, "process:32912@1796854542", "stray again");
+
+        _detector.Look().Count.ShouldBe(task ? 1 : 0);
+    }
+
     [Fact]
     public void ALegCapCardClosedByAFurtherLegsCardRaisesNoTask()
     {
