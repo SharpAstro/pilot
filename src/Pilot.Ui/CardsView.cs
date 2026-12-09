@@ -1249,6 +1249,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             return ClosedRow(card, node, severity, fill, closedInk, linker, titleSize, summarySize, meta, tokens, grid ? GridMeta(null, nodeLabel, whenText, repeats, closedMark: true) : null);
         }
         var head = Layout.Builder.Text($"{(merged ? "merged" : kindWord ?? (card.Bin == CardBin.Ring ? "RING" : "for you"))}{(nodeLabel is null ? "" : $" · {nodeLabel}")}{(when is null ? "" : $" · {when}")}{(closed && !merged ? " · closed" : "")}", 10f, accent).Selectable();
+        // lines[0] is the page row's empty head (a zero-height spacer); the narrow branch skips it and the grid branch reads lines[1] and on, so insert nothing before it.
         var lines = new List<Layout.Node>
         {
             // The stale age (#736) is a word of its own beside the head, so the head says the same whatever the clock reads.
