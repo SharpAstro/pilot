@@ -149,23 +149,27 @@ public sealed class PageTextOverlapTests
         $"{key} [{failing.Count} faults]" + string.Concat(failing.Select(f => $"{Environment.NewLine}  {key}: {f.Line}" + (capture is null ? "" : $" (capture: {capture})")));
 
     /// <summary>Writes the page of a failing case as a PNG, as the chrome paints it, to <c>text-overlap/&lt;case&gt;.png</c> beside the test's output; the path.</summary>
-    internal static async Task<string> CaptureOf(string page, string state, int width, float dpi, int height, string key, string folder, float textScale = 1f, bool night = false)
+    internal static async Task<string> CaptureOf(string page, string state, int width, float dpi, int height, string key, string folder, float textScale = 1f, bool night = false, Action<PilotChrome<RgbaImage>>? setup = null)
     {
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, string.Concat(key.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' ? c : '_')) + ".png");
-        using var prepared = await Prepare(page, state, width, dpi, night ? c => c.Night.On = true : null, height, textScale: textScale);
+        using var prepared = await Prepare(page, state, width, dpi, Setup(night, setup), height, textScale: textScale);
         var data = prepared.Data;
         prepared.Chrome.Render(data.Sessions, data.Flights, CardsOf(data, page), data.Jobs, data.Fleet, data.Repos, data.PullRequests, new RectF32(0, 0, width, height), data.Machines, null, data.Spend, DesignsOf(data, page));
         File.WriteAllBytes(path, PngWriter.Encode(prepared.Renderer.Surface.Pixels, width, height));
         return path;
     }
 
+    /// <summary>The case's setup: Night on when <paramref name="night"/>, then the case's own <paramref name="setup"/> (the For you bar's state, say).</summary>
+    private static Action<PilotChrome<RgbaImage>>? Setup(bool night, Action<PilotChrome<RgbaImage>>? setup) =>
+        !night ? setup : c => { c.Night.On = true; setup?.Invoke(c); };
+
     private static readonly Lock DumpLock = new();
 
     /// <summary>The check over <paramref name="page"/> in <paramref name="state"/>, arranged as the chrome arranges it: the page in the room the rail and the panel leave.</summary>
-    internal static async Task<IReadOnlyList<TextFault>> FaultsOf(string page, string state, int width, float dpi, int height = Height, float textScale = 1f, bool night = false)
+    internal static async Task<IReadOnlyList<TextFault>> FaultsOf(string page, string state, int width, float dpi, int height = Height, float textScale = 1f, bool night = false, Action<PilotChrome<RgbaImage>>? setup = null)
     {
-        using var prepared = await Prepare(page, state, width, dpi, night ? c => c.Night.On = true : null, height, textScale: textScale);
+        using var prepared = await Prepare(page, state, width, dpi, Setup(night, setup), height, textScale: textScale);
         var ctx = new PixelMeasureContext<RgbaImage>(prepared.Renderer, SessionsCapture.FontPath, dpi * textScale);
         return TextOverlap.Faults(Layout.Engine.Arrange(prepared.Tree, prepared.Rect, ctx));
     }
