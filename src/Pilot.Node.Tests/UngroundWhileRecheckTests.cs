@@ -47,7 +47,7 @@ public sealed class UngroundWhileRecheckTests : LegCommanderTestsBase
         await jobs.StartAsync(CancellationToken.None);
         try
         {
-            await jobs.Recovered.WaitAsync(Ceiling, Ct);
+            await jobs.Recovered.WaitAsync(Ceiling, TestContext.Current.CancellationToken);
             _flights.PumpJobs = jobs.Pump;
             var legs = new LegCommander(_state, _workers, new JobCheckRunner(jobs), _github, _git, new Planes(_git), _flights, options, TimeProvider.System);
 

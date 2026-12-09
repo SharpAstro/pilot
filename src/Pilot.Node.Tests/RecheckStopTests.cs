@@ -95,6 +95,7 @@ public sealed class RecheckStopTests : LegCommanderTestsBase
     [Fact(Timeout = 120_000)]
     public async Task AFinishWhoseCheckRerunIsWaitingOnAJobWhenTheNodeStopsLeavesTheRecheckOpenAndTheJobRunning()
     {
+        TestContext.Current.CancellationToken.ThrowIfCancellationRequested(); // the Timeout ends the test through this token (xUnit1069)
         var job = await FinishInterruptedByTheNodeStoppingAsync();
         try
         {
@@ -116,6 +117,7 @@ public sealed class RecheckStopTests : LegCommanderTestsBase
     [InlineData(true)]
     public async Task ThatStateLoadedIntoAFreshNodeStateMarksTheRerunForTheNodeToResumeWhateverItsJobWasAndNeverGivesTheThrewOutcome(bool queued)
     {
+        TestContext.Current.CancellationToken.ThrowIfCancellationRequested(); // the Timeout ends the test through this token (xUnit1069)
         var job = await FinishInterruptedByTheNodeStoppingAsync();
         try
         {
@@ -155,6 +157,7 @@ public sealed class RecheckStopTests : LegCommanderTestsBase
     [Fact(Timeout = 60_000)]
     public async Task ARunnerThatThrowsAnythingButACancellationPastTheReplyDeadlineStillRecordsTheThrewOutcome()
     {
+        TestContext.Current.CancellationToken.ThrowIfCancellationRequested(); // the Timeout ends the test through this token (xUnit1069)
         await FinishWhoseCheckThrowsPastTheDeadlineAsync(new InvalidOperationException("no shell"), nodeStopping: true);
 
         L("parser").Recheck.ShouldNotBeNull().Outcome.ShouldBe(LegRecheck.ThrewOutcome(L("parser").Recheck!.Check, "no shell"));
@@ -163,6 +166,7 @@ public sealed class RecheckStopTests : LegCommanderTestsBase
     [Fact(Timeout = 60_000)]
     public async Task ACancellationWhileTheNodeIsNotStoppingStillRecordsTheThrewOutcome()
     {
+        TestContext.Current.CancellationToken.ThrowIfCancellationRequested(); // the Timeout ends the test through this token (xUnit1069)
         await FinishWhoseCheckThrowsPastTheDeadlineAsync(new TaskCanceledException(), nodeStopping: false);
 
         L("parser").Recheck.ShouldNotBeNull().Outcome.ShouldNotBeNull().ShouldContain("could not be run");
@@ -171,6 +175,7 @@ public sealed class RecheckStopTests : LegCommanderTestsBase
     [Fact(Timeout = 60_000)]
     public async Task ACancellationWhileTheNodeIsStoppingLeavesTheRecheckOpenWithItsSinceAndCheckKept()
     {
+        TestContext.Current.CancellationToken.ThrowIfCancellationRequested(); // the Timeout ends the test through this token (xUnit1069)
         await FinishWhoseCheckThrowsPastTheDeadlineAsync(new TaskCanceledException(), nodeStopping: true);
 
         var recheck = L("parser").Recheck.ShouldNotBeNull();

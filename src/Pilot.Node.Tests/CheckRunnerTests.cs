@@ -37,7 +37,7 @@ public sealed class CheckRunnerTests
     [Fact(Timeout = TestTimeout)]
     public async Task AQuotedPipeIsPassedNotPiped()
     {
-        var run = await new ShellCheckRunner().RunAsync(OperatingSystem.IsWindows() ? "echo \"A|B\"" : "echo 'A|B'", Path.GetTempPath(), Ct);
+        var run = await new ShellCheckRunner().RunAsync(OperatingSystem.IsWindows() ? "echo \"A|B\"" : "echo 'A|B'", Path.GetTempPath(), TestContext.Current.CancellationToken);
 
         run.Passed.ShouldBeTrue(run.Tail);
         run.Tail.ShouldContain("A|B");
@@ -83,7 +83,7 @@ public sealed class CheckRunnerTests
     [Fact(Timeout = TestTimeout)]
     public async Task AFailingCommandFails()
     {
-        var run = await new ShellCheckRunner().RunAsync("exit 3", Path.GetTempPath(), Ct);
+        var run = await new ShellCheckRunner().RunAsync("exit 3", Path.GetTempPath(), TestContext.Current.CancellationToken);
 
         run.Passed.ShouldBeFalse();
         run.ExitCode.ShouldBe(3);
@@ -94,7 +94,7 @@ public sealed class CheckRunnerTests
     [Trait("Category", "Slow")]
     public async Task AProgramsExitCodeIsTheChecks()
     {
-        var run = await new ShellCheckRunner().RunAsync("git --no-such-option", Path.GetTempPath(), Ct);
+        var run = await new ShellCheckRunner().RunAsync("git --no-such-option", Path.GetTempPath(), TestContext.Current.CancellationToken);
 
         run.Passed.ShouldBeFalse();
         run.ExitCode.ShouldBe(129);
@@ -104,7 +104,7 @@ public sealed class CheckRunnerTests
     [Fact(Timeout = TestTimeout)]
     public async Task TheLastCommandDecides()
     {
-        var run = await new ShellCheckRunner().RunAsync("git --no-such-option; git --version", Path.GetTempPath(), Ct);
+        var run = await new ShellCheckRunner().RunAsync("git --no-such-option; git --version", Path.GetTempPath(), TestContext.Current.CancellationToken);
 
         run.Passed.ShouldBeTrue(run.Tail);
     }
@@ -124,7 +124,7 @@ public sealed class CheckRunnerTests
         var watch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            var run = await new ShellCheckRunner().RunAsync(command, Path.GetTempPath(), Ct);
+            var run = await new ShellCheckRunner().RunAsync(command, Path.GetTempPath(), TestContext.Current.CancellationToken);
             watch.Stop();
 
             run.Passed.ShouldBeTrue(run.Tail);
@@ -175,7 +175,7 @@ public sealed class CheckRunnerTests
         var command = OperatingSystem.IsWindows()
             ? $"$p = Start-Process pwsh -ArgumentList '-NoProfile','-Command','Start-Sleep 120' -PassThru -NoNewWindow; Set-Content -Path '{marker}.tmp' -Value $p.Id; Move-Item '{marker}.tmp' '{marker}'; Start-Sleep 120"
             : $"sleep 120 & echo $! > '{marker}.tmp' && mv '{marker}.tmp' '{marker}'; wait";
-        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var run = new ShellCheckRunner().RunAsync(command, Path.GetTempPath(), cancel.Token);
         try
         {
@@ -342,7 +342,7 @@ public sealed class CheckRunnerTests
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Unwrap only rewrites on Windows, where the node runs pwsh.");
 
-        var run = await new ShellCheckRunner().RunAsync("pwsh -NoProfile -c \"git --version; exit `$LASTEXITCODE\"", Path.GetTempPath(), Ct);
+        var run = await new ShellCheckRunner().RunAsync("pwsh -NoProfile -c \"git --version; exit `$LASTEXITCODE\"", Path.GetTempPath(), TestContext.Current.CancellationToken);
 
         run.Passed.ShouldBeTrue(run.Tail);
         run.ExitCode.ShouldBe(0);

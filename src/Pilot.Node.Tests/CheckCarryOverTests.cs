@@ -79,7 +79,7 @@ public sealed class CheckCarryOverTests : JobTestsBase
             var rows = second.State.Jobs();
             var carried = rows.Single(j => j.Id == check.Id);
             (carried.State, carried.QueuedAt, carried.EndedAt).ShouldBe((JobState.Queued, check.QueuedAt, null));
-            var later = await second.UntilAsync(after.Id, j => j.Step is { } step && step.Contains("1 ahead"), Ct);
+            var later = await second.UntilAsync(after.Id, j => j.Step is { } step && step.Contains("1 ahead"), TestContext.Current.CancellationToken);
             later.State.ShouldBe(JobState.Queued);
             (await second.UntilAsync(check.Id, j => j.Step is { } step && step.StartsWith("next in line", StringComparison.Ordinal), Ct)).Id.ShouldBe(check.Id);
             await second.StopAsync();
@@ -98,7 +98,7 @@ public sealed class CheckCarryOverTests : JobTestsBase
         {
             using var second = await Node.StartAsync(_root);
 
-            var run = second.Jobs.RunCheckAsync(Flight, LegName, check.Command, _root, TimeSpan.FromMinutes(30), Ct);
+            var run = second.Jobs.RunCheckAsync(Flight, LegName, check.Command, _root, TimeSpan.FromMinutes(30), TestContext.Current.CancellationToken);
             second.State.Jobs().Count(j => j.Kind == JobKind.Check).ShouldBe(1);
 
             // The slot frees: the carried check runs, and the finish that attached gets its result.
@@ -137,7 +137,7 @@ public sealed class CheckCarryOverTests : JobTestsBase
                 release.Wait(TimeSpan.FromSeconds(30));
             };
             KillBusy(busy);
-            await Task.Run(() => ended.Wait(TimeSpan.FromSeconds(40)), Ct);
+            await Task.Run(() => ended.Wait(TimeSpan.FromSeconds(40)), TestContext.Current.CancellationToken);
             ended.IsSet.ShouldBeTrue();
             second.State.Jobs().Single(j => j.Id == check.Id).EndedAt.ShouldNotBeNull();
             var attach = Task.Run(() => second.Jobs.RunCheckAsync(Flight, LegName, check.Command, _root, TimeSpan.FromMinutes(30), Ct), Ct);
@@ -170,7 +170,7 @@ public sealed class CheckCarryOverTests : JobTestsBase
             Timeout = TimeSpan.FromMinutes(30), StartedAt = DateTimeOffset.UtcNow.AddMinutes(-5), QueuedAt = DateTimeOffset.UtcNow.AddMinutes(-5),
         });
 
-        await _jobs.RecoverAsync(Ct);
+        await _jobs.RecoverAsync(TestContext.Current.CancellationToken);
         var crashed = _state.Jobs().Single(j => j.Id == "jc1");
         (crashed.State, crashed.EndedAt is not null).ShouldBe((JobState.Failed, true));
 
@@ -188,7 +188,7 @@ public sealed class CheckCarryOverTests : JobTestsBase
         using var lifetime = new Lifetime();
         using var node = await Node.StartAsync(_root, lifetime: lifetime);
         var busyId = node.Run(_root, Sleep(90)).Made!;
-        var busy = await node.UntilAsync(busyId, j => j.State == JobState.Running, Ct);
+        var busy = await node.UntilAsync(busyId, j => j.State == JobState.Running, TestContext.Current.CancellationToken);
         try
         {
             using var caller = CancellationTokenSource.CreateLinkedTokenSource(Ct);

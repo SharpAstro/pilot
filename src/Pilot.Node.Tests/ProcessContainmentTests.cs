@@ -95,7 +95,7 @@ public sealed class ProcessContainmentTests
             var contained = ContainedProcess.Contain(Process.GetProcessById(process.Id), ProcessContainment.LimitsFor(JobPriority.BelowNormal));
             contained.Report.Of(ContainedLimit.DiesWithParent)!.Status.ShouldBe(LimitStatus.Applied);
             contained.Dispose();
-            await ExitWait.ForAsync(process, "a pwsh sleeper", Ct, TimeSpan.FromSeconds(60)); // budget: a real pwsh sleeper ended by the job's kill on a loaded machine
+            await ExitWait.ForAsync(process, "a pwsh sleeper", TestContext.Current.CancellationToken, TimeSpan.FromSeconds(60)); // budget: a real pwsh sleeper ended by the job's kill on a loaded machine
         }
         finally
         {
@@ -127,7 +127,7 @@ public sealed class ProcessContainmentTests
         var process = contained.Process;
         try
         {
-            var output = new StreamReader(contained.StandardOutput!).ReadToEndAsync(Ct);
+            var output = new StreamReader(contained.StandardOutput!).ReadToEndAsync(TestContext.Current.CancellationToken);
             var error = new StreamReader(contained.StandardError!).ReadToEndAsync(Ct);
             var waits = Enumerable.Range(0, waiters).Select(_ => Task.Run(() => ProcessContainment.WaitForExitAsync(process, Ct), Ct)).ToArray();
             using (var giveUp = new CancellationTokenSource())
@@ -168,7 +168,7 @@ public sealed class ProcessContainmentTests
             var contained = ContainedProcess.Contain(Process.GetProcessById(process.Id), ProcessContainment.LimitsFor(JobPriority.BelowNormal));
             contained.Release();
             contained.Dispose();
-            await Task.Delay(1500, Ct);
+            await Task.Delay(1500, TestContext.Current.CancellationToken);
             process.HasExited.ShouldBeFalse();
         }
         finally

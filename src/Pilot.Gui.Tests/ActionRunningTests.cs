@@ -22,7 +22,7 @@ public sealed class ActionRunningTests
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var endpoint = $"127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}";
-        var accepted = listener.AcceptTcpClientAsync(Ct).AsTask();
+        var accepted = listener.AcceptTcpClientAsync(TestContext.Current.CancellationToken).AsTask();
         using var client = NodeClient.Remote(endpoint, "token");
         var move = new FlightAction("Retry move", Verbs.MoveFlight, "flight/PIL437", []);
         using var first = CancellationTokenSource.CreateLinkedTokenSource(Ct);
