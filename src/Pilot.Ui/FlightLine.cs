@@ -176,7 +176,7 @@ internal sealed record FlightLine
     {
         var flightRows = flights as IReadOnlyCollection<FlightRow> ?? [.. flights];
         var legRows = legs as IReadOnlyCollection<LegRow> ?? [.. legs ?? []];
-        var queued = QueuedFlight.Of(flightRows, legRows, admission).ToDictionary(q => q.Code, q => q.Why, StringComparer.Ordinal);
+        var queued = QueuedFlight.Of(flightRows, legRows, admission).ToDictionary(q => q.Code, q => FlightPhases.WithAsOf(q.Why, q.AskedAt, TimeZoneInfo.Local, now), StringComparer.Ordinal);
         legs = legRows;
         flights = flightRows;
         var byFlight = sessions.Where(s => s.Flight is not null).ToLookup(s => s.Flight!, StringComparer.Ordinal);
