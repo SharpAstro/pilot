@@ -38,9 +38,9 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
     /// <summary>
     /// A flight whose only leg is planned with <paramref name="check"/> and <paramref name="mark"/> (one plan arg, such as a whole-suite or ci-differs reason),
     /// flown and passed with a note. <paramref name="beforeTheGuard"/> puts the leg straight into the state, as one planned before the guards existed;
-    /// <paramref name="platform"/> makes the plane a Microsoft.Testing.Platform one; <paramref name="baseRef"/> replaces the flight's base (a diff against it fails).
+    /// <paramref name="platform"/> makes the plane a Microsoft.Testing.Platform one; <paramref name="failingDiff"/> makes the flight's diff against its base fail once its PR is open.
     /// </summary>
-    private async Task<(FlightRow Flight, StringWriter Error)> Reviewed(string issue, string check, bool workflow, string? mark = null, bool beforeTheGuard = false, bool platform = false, string? baseRef = null)
+    private async Task<(FlightRow Flight, StringWriter Error)> Reviewed(string issue, string check, bool workflow, string? mark = null, bool beforeTheGuard = false, bool platform = false, bool failingDiff = false)
     {
         NodeAdvances();
         var error = new StringWriter();
@@ -72,11 +72,11 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
             Git(flight.Worktree, "add", ".");
             Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "the flight's change");
         }
-        if (baseRef is not null)
-        {
-            _state.PutFlight(F(flight.Code) with { Base = baseRef });
-        }
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        if (failingDiff)
+        {
+            _testGit.Intercept = (args, _) => args is ["diff", "--name-only", ..] ? new GitRun(128, "", "fatal: bad revision") : null;
+        }
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Notes)).Error.ShouldBeNull();
         return (F(flight.Code), error);
     }
@@ -204,10 +204,8 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
     [Trait("Category", "Slow")]
     public async Task AWholeSuiteLastLegWhoseDiffAgainstTheBaseFailsKeepsTheWholeSuiteWithItsReason()
     {
-        // FakeRepoGit answers an unknown base with an empty diff; only git itself fails one.
-        RealGit();
         _changed = "Stub.Tests/FooTests.cs";
-        var (flight, error) = await Reviewed("9", Whole, workflow: false, mark: $"{CheckScope.WholeSuiteKey}={Why}", baseRef: "no-such-base");
+        var (flight, error) = await Reviewed("9", Whole, workflow: false, mark: $"{CheckScope.WholeSuiteKey}={Why}", failingDiff: true);
 
         var leg = NotesLeg(flight.Code);
         leg.Check.ShouldBe(Whole);
