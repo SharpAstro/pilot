@@ -866,8 +866,8 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(Value);
     }
 
-    // Known cost, left as is: SessionLine compares its SessionRow's Subagents array by reference, so a row with subagents is rebuilt on every
-    // new snapshot (a snapshot decodes a fresh array); rows without any compare equal and are kept.
+    // Known cost, left as is: SessionLine compares its SessionRow's array members (Subagents, EarlierSessionIds, Artifacts) by reference, so a row
+    // holding any of them is rebuilt on every new snapshot (a snapshot decodes fresh arrays); rows with none compare equal and are kept.
     private sealed record RowKey(SessionLine Line, int Index, bool Selected, string Columns, Same Palette, Same Theme, bool SubagentsOpen,
         bool WatchOnly, bool CanOpen, bool CanAct, bool CanCopy, string? Pending, (string Hit, bool Refused)? Mark, bool AnswerFocused);
 
