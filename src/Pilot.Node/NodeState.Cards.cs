@@ -828,7 +828,12 @@ public sealed partial class NodeState
     // An investigator's ring links to the PR its ask names, maybe in another repo, so the commits its text names are the flight's.
     private Dictionary<string, string> CommitsOf(CardRow card, string? link)
     {
-        var repo = (card.Kind == Investigator.RingKind ? FlightRepoOf(card.Subject) : null) ?? CommitRefs.RepoOf(link ?? card.Link);
+        // A ring never takes the repo of the PR its ask names (its subject is flight/, card/ or node): only the flight's, else none.
+        if (card.Kind == Investigator.RingKind)
+        {
+            return CommitRefs.Named(FlightRepoOf(card.Subject), [card.Title, card.Detail, card.Summary, .. card.Choices.Select(c => c.Label), .. card.Choices.Select(c => c.Note)]);
+        }
+        var repo = CommitRefs.RepoOf(link ?? card.Link);
         if (repo is null && card.Subject.StartsWith(Verbs.PrTargetPrefix, StringComparison.Ordinal) && card.Subject.LastIndexOf('#') is > 0 and var hash)
         {
             var named = card.Subject[Verbs.PrTargetPrefix.Length..hash];

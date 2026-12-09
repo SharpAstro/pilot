@@ -384,6 +384,23 @@ public sealed class InvestigatorTests
     }
 
     [Fact]
+    public void AShaInARingOnTheNodeCarriesNoCommitLinkIntoTheRepoTheAskNames()
+    {
+        // The digest's run has the node as its subject, so there is no flight repo: the PR the ask names is not a guess for the sha's repo.
+        _state.PutFlight(Flight("PIL1", TimeSpan.FromDays(2)) with { State = FlightState.Landed, LandedAt = Start.AddHours(-1), Title = "Work of PIL1" });
+        new Digest(_state, _time).Raise(_time.GetUtcNow());
+        _investigator.Look();
+        var run = _investigator.Runs.ShouldHaveSingleItem();
+
+        _investigator.Outcome("de1-investigate-digest", run.Key, Investigator.RingOutcome,
+            "Tried: a bump, see commit a1b2c3d4e. Needed: merge DrawboardLtd/SdlVulkanRenderer#143.").ShouldBeNull();
+
+        var ring = _state.Cards().Single(c => c.Kind == Investigator.RingKind);
+        ring.Link.ShouldBe("https://github.com/DrawboardLtd/SdlVulkanRenderer/pull/143");
+        ring.Commits.Values.ShouldNotContain(url => url.Contains("DrawboardLtd/SdlVulkanRenderer"));
+    }
+
+    [Fact]
     public async Task ARingThatSaysNothingItNeedsIsRefused()
     {
         _state.PutFlight(Flight("PIL1", TimeSpan.FromDays(4)));
