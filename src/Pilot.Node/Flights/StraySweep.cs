@@ -7,7 +7,7 @@ namespace Pilot.Node.Flights;
 /// Looks, on a timer, for processes of the node's own tree that should not be there (pilot #909, part 2): a job's or a session's leftovers
 /// (a test host that kept running, a shell that never ended), as <see cref="StrayFinder"/> decides them. Each stray gets one For you card
 /// that names the process (pid, name, command line, age, CPU), its owner, why, and the exact command that ends it; a card a person
-/// dismissed is not raised again for the same pid and start, and it closes once the process is gone. The strays are also put on the
+/// dismissed is not raised again for the same pid and start, and it closes once the process is gone or is no longer a stray. The strays are also put on the
 /// machine row, which <c>pilot strays</c> and <c>pilot status</c> read.
 /// </summary>
 /// <remarks>
@@ -163,7 +163,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         {
             state.CloseCardsAbout(card.Subject, ProcessGone(card.Subject)
                 ? "the process is gone"
-                : StillRunningOutcome + "no ended owner claims it now: a live session or job of its folder does, or it left the plane", Kind);
+                : StillRunningOutcome + "the sweep no longer finds it a stray (no ended owner claims it now)", Kind);
         }
         foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == BusyKind && !busy.Contains(c.Subject)))
         {

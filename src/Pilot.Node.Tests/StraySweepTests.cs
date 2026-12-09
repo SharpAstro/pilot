@@ -454,7 +454,7 @@ public sealed class StraySweepTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("leg launch")]
+    [InlineData(SessionStartReasons.LegLaunch)]
     public void AProcessInASubagentsWorktreeIsItsLiveSessionsAndNotAnEndedFixersOfTheSameFolder(string? liveStartReason)
     {
         AgentProbe(liveStartReason, listed: true);
@@ -470,6 +470,19 @@ public sealed class StraySweepTests
         AgentProbe(null, listed: false);
 
         _sweep.SweepOnce().Select(s => s.Pid).ShouldBe([69424]);
+    }
+
+    [Fact]
+    public void AnEndedNodeLaunchedSessionsListedSubagentDoesNotClaimItsWorktree()
+    {
+        // The guard `launched ? null : row.Subagents`: an ended fixer that lists the subagent is still named for the folder only, never as the subagent's owner.
+        Session("f1", "de1-fix-tianwen-2700", SessionState.Ended, SessionStartReasons.PrFix, ended: _time.GetUtcNow().AddMinutes(-10), cwd: AgentPlane, subagent: "afb87d6ebf5fe422a");
+        _table.Add(69424, 128492, "pwsh.exe", Began.AddHours(1), commandLine: "pwsh -NoProfile", folder: AgentPlane);
+
+        var stray = _sweep.SweepOnce().ShouldHaveSingleItem();
+
+        stray.Pid.ShouldBe(69424);
+        stray.Reason.ShouldNotContain("subagent");
     }
 
     private string[] ClosedOutcomes() => [.. _state.Cards(openOnly: false).Where(c => c.Kind == StraySweep.Kind && c.State == CardState.Closed).Select(c => c.Outcome ?? "")];

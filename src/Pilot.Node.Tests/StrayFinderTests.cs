@@ -227,7 +227,7 @@ public sealed class StrayFinderTests
     }
 
     [Fact]
-    public void A_command_line_naming_a_subagents_worktree_is_its_sessions_and_the_how_names_the_subagent()
+    public void A_command_line_naming_a_subagents_worktree_is_a_persons_session_and_never_the_ended_owners()
     {
         const string Agent = @"C:\repos\tianwen\.claude\worktrees\agent-abc123";
         // A person's session (never named a stray) lists the subagent; the ended owner of the same folder must not get the process.
@@ -237,6 +237,22 @@ public sealed class StrayFinderTests
         _table.Add(600, 1, "python.exe", Began.AddMinutes(5), commandLine: $"python \"{Agent}\\probe.py\"");
 
         Find(sessions: [ended, mine]).Strays.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(@"C:\my repos\tianwen", false)]
+    [InlineData(@"C:\my repos\tianwen", true)]
+    [InlineData(@"C:\repos\tianwen", false)]
+    public void A_subagents_worktree_path_with_a_space_still_ties_to_its_live_session(string repo, bool quoted)
+    {
+        var agent = repo + @"\.claude\worktrees\agent-abc123";
+        var ended = new StraySession("de1-fix", true, null, null, agent, EndedAt: Began.AddMinutes(20));
+        var live = new StraySession("de1-c3", true, 500, Began, repo, SubagentIds: ["abc123"]);
+        _table.Add(500, 900, "claude.exe", Began);
+        _table.Add(600, 1, "python.exe", Began.AddMinutes(5), commandLine: quoted ? $"python \"{agent}\\probe.py\"" : $"python {agent}\\probe.py");
+
+        Find(sessions: [ended, live]).Strays.ShouldBeEmpty();
+        Find(sessions: [ended, live with { SubagentIds = null }]).Strays.ShouldHaveSingleItem().Owner.ShouldBe("session de1-fix");
     }
 
     [Fact]

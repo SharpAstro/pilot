@@ -79,7 +79,7 @@ public sealed record StrayReading(IReadOnlyList<Stray> Strays, IReadOnlyDictiona
 /// process whose pid was reused (the start time must match what the node recorded). Everything is read through
 /// <see cref="IProcessTable"/> and <see cref="TimeProvider"/>, so a test runs with no real process and no wait.
 /// </remarks>
-public sealed class StrayFinder(IProcessTable table, TimeProvider time, bool? windows = null)
+public sealed partial class StrayFinder(IProcessTable table, TimeProvider time, bool? windows = null)
 {
     /// <summary>How long an owner that has ended may still have processes: a job or a session stops its children itself, but not in the same instant.</summary>
     public static readonly TimeSpan EndedGrace = TimeSpan.FromMinutes(2);
@@ -403,6 +403,9 @@ public sealed class StrayFinder(IProcessTable table, TimeProvider time, bool? wi
         return best is { } found ? (found.Owner, found.How) : null;
     }
 
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?<![^\s])[A-Za-z]:\\")]
+    private static partial System.Text.RegularExpressions.Regex DriveRoot();
+
     // The worktree folder of subagent <id> that the text names (ending at a boundary): the path from its start up to and including agent-<id>.
     private static string? SubagentFolder(string? text, string id)
     {
@@ -417,8 +420,19 @@ public sealed class StrayFinder(IProcessTable table, TimeProvider time, bool? wi
             var end = at + marker.Length;
             if (end == haystack.Length || haystack[end] is '\\' or '"' or '\'' or ' ' or ';' or ',')
             {
-                var startAt = haystack.LastIndexOfAny(['"', '\'', ' ', ';', ',', '='], at) + 1;
-                return haystack[startAt..end];
+                // A space is no boundary inside a path (C:\my repos\x): the path starts at the last drive root in the unquoted run, else after the last space.
+                var startAt = haystack.LastIndexOfAny(['"', '\'', ';', ',', '='], at) + 1;
+                var drive = -1;
+                foreach (System.Text.RegularExpressions.Match m in DriveRoot().Matches(haystack[startAt..at]))
+                {
+                    drive = startAt + m.Index;
+                }
+                if (drive < 0)
+                {
+                    drive = haystack.LastIndexOf(' ', at) + 1;
+                    drive = Math.Max(drive, startAt);
+                }
+                return haystack[drive..end];
             }
         }
         return null;
