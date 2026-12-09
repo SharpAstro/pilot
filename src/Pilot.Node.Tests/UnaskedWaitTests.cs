@@ -18,7 +18,7 @@ public sealed class UnaskedWaitTests : ReviewTestsBase
 
     public UnaskedWaitTests()
     {
-        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings!;
+        var settings = NodeSettings.With(NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings!, "week-pace", ["5"]).Settings!;
         var models = new RoleModels(settings);
         _legs.Models = models;
         _legs.Slots = new AdmissionGate(_state, () => models, "DE1", _clock) { FreeMemory = () => _free };
@@ -106,9 +106,7 @@ public sealed class UnaskedWaitTests : ReviewTestsBase
         var first = Leg().QueuedAt.ShouldNotBeNull();
 
         _clock.Advance(TimeSpan.FromMinutes(1));
-        var field = typeof(LegCommander).GetField("_stepHeldUntil", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).ShouldNotBeNull();
-        var pauses = (System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset>)field.GetValue(_legs)!;
-        pauses[flight.Code] = _clock.GetUtcNow() + TimeSpan.FromHours(1);
+        _legs.SetGitHubPause(flight.Code, _clock.GetUtcNow() + TimeSpan.FromHours(1));
         await _legs.AdvanceAllAsync(Ct);
 
         Leg().Queued.ShouldNotBeNull().ShouldStartWith("waiting for GitHub's rate limit until ");
@@ -116,7 +114,7 @@ public sealed class UnaskedWaitTests : ReviewTestsBase
         F(flight.Code).AdmittedAt.ShouldBeNull();
 
         // The pause lifts: admission is asked again.
-        pauses.TryRemove(flight.Code, out _);
+        _legs.SetGitHubPause(flight.Code, null);
         _clock.Advance(TimeSpan.FromMinutes(1));
         await _legs.AdvanceAllAsync(Ct);
         Leg().Queued.ShouldNotBeNull().ShouldStartWith(Memory);
@@ -143,5 +141,56 @@ public sealed class UnaskedWaitTests : ReviewTestsBase
         held.QueuedAt.ShouldNotBeNull().ShouldBeGreaterThan(asked.QueuedAt!.Value);
         held.QueuedSince.ShouldBe(asked.QueuedSince);
         held.AdmittedAt.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task AWeekSpentAtItsLimitHoldsAPlannerQueuedForMemoryWithTheWeeksWordsAndLiftingAsksAdmissionAgain()
+    {
+        (await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "tests", "1", "Work")).Ok.ShouldBeTrue();
+        (await Run(Verbs.PlanFlight, "flight/TIA1", "tests")).Ok.ShouldBeTrue();
+        var asked = F("TIA1");
+        asked.Queued.ShouldNotBeNull().ShouldStartWith(Memory);
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        _state.PutUsage(new UsageRow
+        {
+            ReadAt = _clock.GetUtcNow(),
+            FiveHour = new UsageWindow { UsedPercent = 10, ResetsAt = _clock.GetUtcNow() + TimeSpan.FromHours(2) },
+            SevenDay = new UsageWindow { UsedPercent = 80, ResetsAt = _clock.GetUtcNow() + TimeSpan.FromDays(3) },
+        }, authoritative: true);
+        await _legs.AdvanceAllAsync(Ct);
+
+        var held = F("TIA1");
+        held.Queued.ShouldNotBeNull().ShouldContain("7-day window");
+        held.Queued.ShouldNotContain(Memory);
+        held.QueuedAt.ShouldNotBeNull().ShouldBeGreaterThan(asked.QueuedAt!.Value);
+        held.AdmittedAt.ShouldBeNull();
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        _state.PutUsage(new UsageRow
+        {
+            ReadAt = _clock.GetUtcNow(),
+            FiveHour = new UsageWindow { UsedPercent = 10, ResetsAt = _clock.GetUtcNow() + TimeSpan.FromHours(2) },
+            SevenDay = new UsageWindow { UsedPercent = 10, ResetsAt = _clock.GetUtcNow() + TimeSpan.FromDays(3) },
+        }, authoritative: true);
+        await _legs.AdvanceAllAsync(Ct);
+        F("TIA1").Queued.ShouldNotBeNull().ShouldStartWith(Memory);
+    }
+
+    [Fact]
+    public async Task AConnectedFlightsWaitIsStampedNowAndNeverKeepsAnOlderAdmissionTime()
+    {
+        (await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "tests", "1", "Work")).Ok.ShouldBeTrue();
+        (await Run(Verbs.PlanFlight, "flight/TIA1", "tests")).Ok.ShouldBeTrue();
+        var asked = F("TIA1");
+        asked.QueuedAt.ShouldNotBeNull();
+        _state.UpdateFlight("TIA1", f => f with { State = FlightState.Held });
+        _clock.Advance(TimeSpan.FromMinutes(10));
+        (await Run(Verbs.PlanFlight, "flight/TIA1", "tests")).Ok.ShouldBeTrue();
+
+        var waiting = F("TIA1");
+        waiting.Queued.ShouldNotBeNull().ShouldNotContain(Memory);
+        waiting.QueuedAt.ShouldNotBeNull().ShouldBeGreaterThan(asked.QueuedAt!.Value.AddMinutes(9));
+        waiting.QueuedBehind.ShouldBeNull();
     }
 }

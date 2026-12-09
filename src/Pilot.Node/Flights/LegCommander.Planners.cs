@@ -131,7 +131,10 @@ public sealed partial class LegCommander
             // Limits: Queued is a snapshot of what the flight waits for now, so it keeps naming a flight whose connection has landed while
             // another remains; and the pickup after a restart needs no legs, so a held flight with legs asked to plan more is not picked up.
             var waits = $"{flight.Code} waits for {FlightWaiting.For(flight)}: its planner starts when that has landed";
-            state.UpdateFlight(flight.Code, f => f.Queued == waits ? f : f with { Queued = waits });
+            // R1.1: a change of words is stamped now, and QueuedBehind (an admission wait's) is cleared, so the time never belongs to an older admission wait.
+            var waitedAt = time.GetUtcNow();
+            state.UpdateFlight(flight.Code, f => f.Queued == waits && f.QueuedAt is { } last && waitedAt - last < FlightPhases.QueuedRefresh ? f
+                : f with { Queued = waits, QueuedAt = waitedAt, QueuedBehind = null, QueuedSince = f.Queued is null ? waitedAt : f.QueuedSince ?? waitedAt });
             _plannersWaiting[flight.Code] = true;
             if (_heldAnswer.Value is { } box)
             {

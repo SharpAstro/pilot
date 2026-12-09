@@ -23,6 +23,19 @@ public sealed partial class LegCommander
     /// <summary>The end of the pause GitHub's rate limit put on a flight's next step (or its review-notes plan), kept until the step has run, even once the time has passed; null when none.</summary>
     public DateTimeOffset? GitHubPauseOf(string code) => _stepHeldUntil.TryGetValue(code, out var until) ? until : null;
 
+    /// <summary>Tests: sets or lifts (null) the pause GitHub's rate limit puts on a flight's next step, as a refused start does.</summary>
+    internal void SetGitHubPause(string code, DateTimeOffset? until)
+    {
+        if (until is { } at)
+        {
+            _stepHeldUntil[code] = at;
+        }
+        else
+        {
+            _stepHeldUntil.TryRemove(code, out _);
+        }
+    }
+
     // When each flight's next step may be asked again after GitHub's rate limit refused it (the limit's reset, or UnknownReset past then when unknown).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _stepHeldUntil = new(StringComparer.Ordinal);
 

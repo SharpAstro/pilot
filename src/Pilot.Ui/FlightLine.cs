@@ -176,19 +176,22 @@ internal sealed record FlightLine
     {
         var flightRows = flights as IReadOnlyCollection<FlightRow> ?? [.. flights];
         var legRows = legs as IReadOnlyCollection<LegRow> ?? [.. legs ?? []];
-        var queued = QueuedFlight.Of(flightRows, legRows, admission).ToDictionary(q => q.Code, q => FlightPhases.WithAsOf(q.Why, q.AskedAt, TimeZoneInfo.Local, now), StringComparer.Ordinal);
+        var queuedFlights = QueuedFlight.Of(flightRows, legRows, admission);
+        var queued = queuedFlights.ToDictionary(q => q.Code, q => FlightPhases.WithAsOf(q.Why, q.AskedAt, TimeZoneInfo.Local, now), StringComparer.Ordinal);
+        // R1.3: the table's detail cell cuts a long reason, so its time goes before the reason, where the cut never reaches (the whole is the tooltip).
+        var detail = queuedFlights.ToDictionary(q => q.Code, q => FlightPhases.AsOfNote(q.AskedAt, TimeZoneInfo.Local, now) is { } note ? $"queued ({note}): {q.Why}" : $"queued: {q.Why}", StringComparer.Ordinal);
         legs = legRows;
         flights = flightRows;
         var byFlight = sessions.Where(s => s.Flight is not null).ToLookup(s => s.Flight!, StringComparer.Ordinal);
         var legsOf = (legs ?? []).ToLookup(l => l.Flight, StringComparer.Ordinal);
-        return Order(flights.Select(f => (From(f, byFlight[f.Code].ToList(), now) with { Legs = LegsText([.. legsOf[f.Code].OrderBy(l => l.Order)]), LegRows = [.. legsOf[f.Code].OrderBy(l => l.Order)] }).Admitted(queued.GetValueOrDefault(f.Code), admission)));
+        return Order(flights.Select(f => (From(f, byFlight[f.Code].ToList(), now) with { Legs = LegsText([.. legsOf[f.Code].OrderBy(l => l.Order)]), LegRows = [.. legsOf[f.Code].OrderBy(l => l.Order)] }).Admitted(queued.GetValueOrDefault(f.Code), detail.GetValueOrDefault(f.Code), admission)));
     }
 
     // What admission says of the flight: why it queues (a flight that is flying and says nothing else), and the priority mark.
-    private FlightLine Admitted(string? queued, AdmissionRow? admission) => this with
+    private FlightLine Admitted(string? queued, string? queuedDetail, AdmissionRow? admission) => this with
     {
         Queued = queued,
-        StateDetail = StateDetail ?? (queued is null || Row.State != FlightState.Flying ? null : $"queued: {queued}"),
+        StateDetail = StateDetail ?? (queued is null || Row.State != FlightState.Flying ? null : queuedDetail),
         PriorityMark = FlightMarks.IsPriority(Row, admission) ? FlightMarks.PriorityMark : null,
         LevelMark = FlightMarks.LevelMark(Row),
     };

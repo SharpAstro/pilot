@@ -11,7 +11,7 @@ namespace Pilot.Gui.Tests;
 /// <summary>
 /// PIL1749: the GUI says a queued reason in the words <c>pilot status</c> does, with the '(as of HH:mm)' time and 'not asked since', from the one
 /// <see cref="FlightPhases.WithAsOf"/>: <see cref="FlightLine.Queued"/>, Home's queued list and the flight map's note. Captures of the Flights
-/// table and Home (light and dark, 1280 px) go under the job's artifacts folder or the temp folder, never the plane.
+/// table and Home (the default palette and the Night switch, 1280 px; pilot has no light palette) go under the job's artifacts folder or the temp folder, never the plane.
 /// </summary>
 public sealed class QueuedAsOfViewTests
 {
@@ -56,6 +56,18 @@ public sealed class QueuedAsOfViewTests
     }
 
     [Fact]
+    public void TheTablesDetailCellOpensWithTheTimeSoTheCutAtItsWidthNeverHidesIt()
+    {
+        var line = Screen(Flights()).Lines.Single(l => l.Code == "PIL1");
+        var detail = line.RowDetail.ShouldNotBeNull();
+        detail.ShouldStartWith("queued (as of ");
+        detail.ShouldEndWith($": {Why}");
+        detail.Substring(0, 24).ShouldContain("as of ");
+        Screen(Flights()).Lines.Single(l => l.Code == "PIL3").RowDetail.ShouldBe($"queued: {Why}");
+        Screen(Flights()).Lines.Single(l => l.Code == "PIL2").RowDetail.ShouldNotBeNull().ShouldContain("not asked since");
+    }
+
+    [Fact]
     public void FreshStaleAndMissingTimesReadAsTheirOwnWords()
     {
         var lines = Screen(Flights()).Lines;
@@ -67,7 +79,7 @@ public sealed class QueuedAsOfViewTests
     }
 
     [Fact]
-    public void TheFlightsTableAndHomeAreCapturedLightAndDarkAt1280()
+    public void TheFlightsTableAndHomeAreCapturedDefaultAndNightAt1280()
     {
         var folder = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is { Length: > 0 } capture ? capture : Path.Combine(Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts ? artifacts : Path.GetTempPath(), "pilot-queued-as-of");
         Directory.CreateDirectory(folder);
@@ -83,7 +95,7 @@ public sealed class QueuedAsOfViewTests
                 chrome.Night.On = night;
                 chrome.Show(page);
                 chrome.Render(new SessionsScreen([], "test", Now), screen, CardsScreen.Empty, new JobsScreen([], "test", Now), null, null, new RectF32(0, 0, 1280, 720));
-                var png = Path.Combine(folder, $"queued-as-of-{label}-{(night ? "dark" : "light")}-1280.png");
+                var png = Path.Combine(folder, $"queued-as-of-{label}-{(night ? "night" : "default")}-1280.png");
                 File.WriteAllBytes(png, PngWriter.Encode(renderer.Surface.Pixels, 1280, 720));
                 new FileInfo(png).Length.ShouldBeGreaterThan(1000);
             }
