@@ -167,6 +167,7 @@ public sealed partial class FlightCommander
         ValidatorJob = null,
         TickerJob = null,
         Queued = null,
+        QueuedAt = null,
         Wait = null,
         Recheck = null,
         StartedAt = null,

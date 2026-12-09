@@ -60,6 +60,21 @@ public class PlanningQueuedStatusTests
     }
 
     [Fact]
+    public void TheTimeOfTheLastAskIsTheTailOfTheReasonAndSaysWhenTheNodeStoppedAsking()
+    {
+        var asked = Flight(null, "waiting for memory: 1.0 GB available") with { QueuedAt = Since.AddHours(1) };
+        foreach (var text in Texts(Snapshot(asked), Since.AddHours(1).AddMinutes(2)))
+        {
+            text.ShouldContain("planning queued since 09:01: waiting for memory: 1.0 GB available (as of 10:01)");
+            text.ShouldNotContain("not asked since");
+        }
+        foreach (var text in Texts(Snapshot(asked), Since.AddHours(3)))
+        {
+            text.ShouldContain("(as of 10:01, not asked since)");
+        }
+    }
+
+    [Fact]
     public void AFlightQueuedForALegKeepsQueuedWhy()
     {
         var leg = new LegRow { Flight = "TIA2508", Name = "one", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Planned, Queued = "waiting for an Opus slot: 1 of 1 flying: x" };

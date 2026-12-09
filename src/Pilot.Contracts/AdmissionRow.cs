@@ -38,8 +38,8 @@ public sealed record AdmissionRow
         (OpusCap > 0 ? $"Opus {OpusCount}/{OpusCap}" : $"Opus {OpusCount} (no cap)") + (PeersNotCounted is null ? "" : ", peers not counted");
 }
 
-/// <summary>One flight waiting for admission and why: its own planner or reviewer's wait, else its first queued leg's.</summary>
-public sealed record QueuedFlight(string Code, string? Title, string Why, bool Priority, DateTimeOffset Since, IssuePriority? Level = null, bool FromField = false)
+/// <summary>One flight waiting for admission and why: its own planner or reviewer's wait, else its first queued leg's. <c>AskedAt</c> is when the node last asked for that reason (PIL1749), for <see cref="FlightPhases.WithAsOf"/>.</summary>
+public sealed record QueuedFlight(string Code, string? Title, string Why, bool Priority, DateTimeOffset Since, IssuePriority? Level = null, bool FromField = false, DateTimeOffset? AskedAt = null)
 {
     /// <summary>
     /// The flights waiting for admission, by Priority (Urgent, High, Medium, unset, Low), then the flights whose only step left is their
@@ -58,7 +58,7 @@ public sealed record QueuedFlight(string Code, string? Title, string Why, bool P
             .Select(x =>
             {
                 var priority = admission?.Priority.Contains(x.Flight.Code) == true;
-                return (Queued: new QueuedFlight(x.Flight.Code, x.Flight.Title, x.Why!, priority, x.Flight.CreatedAt, LevelOf(x.Flight, admission), x.Flight.HasPriorityField),
+                return (Queued: new QueuedFlight(x.Flight.Code, x.Flight.Title, x.Why!, priority, x.Flight.CreatedAt, LevelOf(x.Flight, admission), x.Flight.HasPriorityField, FlightPhases.QueuedAtOf(x.Flight, all.Where(l => l.Flight == x.Flight.Code))),
                     ReviewNext: ReviewNext(x.Flight, all.Where(l => l.Flight == x.Flight.Code)));
             })
             .OrderBy(x => IssuePriorities.Rank(x.Queued.Level)).ThenBy(x => x.ReviewNext ? 0 : 1).ThenBy(x => x.Queued.Since)

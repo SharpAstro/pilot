@@ -351,32 +351,34 @@ public sealed partial class LegCommander
                 break;
         }
         Slots.PublishState();
+        // PIL1749: every ask that still waits stamps QueuedAt; the row is written when the words or who it is behind change, or the stamp is a refresh old.
+        var askedAt = time.GetUtcNow();
         if (leg is not null)
         {
-            if (state.Legs(flight.Code).FirstOrDefault(l => l.Name == leg.Name) is { } now && now.Queued != why)
+            if (state.Legs(flight.Code).FirstOrDefault(l => l.Name == leg.Name) is { } now
+                && (now.Queued != why || (why is not null && (now.QueuedAt is not { } last || askedAt - last >= FlightPhases.QueuedRefresh))))
             {
                 // Stamped before Queued is cleared: a CI look between the two writes then still sees the wait open, never a cleared wait with no end.
                 if (why is null && now.Queued is not null)
                 {
                     StampAdmitted(flight.Code);
                 }
-                state.PutLeg(now with { Queued = why });
+                state.PutLeg(now with { Queued = why, QueuedAt = why is null ? null : askedAt });
             }
         }
         else
         {
             // One write sets Queued and, when the wait ends, AdmittedAt, so a CI look never sees one without the other.
-            var at = time.GetUtcNow();
             state.UpdateFlight(flight.Code, f =>
             {
-                if (f.Queued == why && f.QueuedBehind == behind)
+                if (f.Queued == why && f.QueuedBehind == behind && (why is null || f.QueuedAt is { } last && askedAt - last < FlightPhases.QueuedRefresh))
                 {
                     return f;
                 }
                 var ended = why is null && f.Queued is not null;
                 // QueuedSince is the wait's start: kept while Queued was already set (its text and who it is behind may change between sweeps).
-                DateTimeOffset? since = why is null ? null : f.Queued is not null ? f.QueuedSince ?? at : at;
-                return f with { Queued = why, QueuedSince = since, QueuedBehind = why is null ? null : behind, AdmittedAt = ended ? at : f.AdmittedAt };
+                DateTimeOffset? since = why is null ? null : f.Queued is not null ? f.QueuedSince ?? askedAt : askedAt;
+                return f with { Queued = why, QueuedSince = since, QueuedAt = why is null ? null : askedAt, QueuedBehind = why is null ? null : behind, AdmittedAt = ended ? askedAt : f.AdmittedAt };
             });
         }
         return why is not null;
