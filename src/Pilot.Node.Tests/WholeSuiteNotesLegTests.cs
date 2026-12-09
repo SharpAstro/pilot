@@ -48,7 +48,7 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
         }
         if (extra.Length == 1 && extra[0] == "straight")
         {
-            _state.PutLeg(new LegRow { Flight = flight.Code, Name = "parser", Order = 1, Goal = "Do it", DoneWhen = "It is done", Check = check, State = LegState.Planned });
+            _state.PutLeg(new LegRow { Flight = flight.Code, Name = "parser", Order = 1, Goal = "Do it", DoneWhen = "It is done", Check = check, State = LegState.Planned, Checklist = [new CheckItem { Text = "The step" }] });
         }
         else
         {
@@ -81,13 +81,11 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
     public async Task TheHoldsReplanPlansTheLegTheSameWayWhenItIsMissing()
     {
         var (flight, error) = await Reviewed("2", Whole, workflow: false, $"{CheckScope.WholeSuiteKey}={Why}");
-        (await Run(Verbs.RemoveLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), "me", "plan it again")).Error.ShouldBeNull();
-        _state.Legs(flight.Code).ShouldNotContain(l => l.Name == LegCommander.ReviewNotesLeg);
-        // The owner's removal records the notes as removed; the node's re-plan path is the one under test, so the record is cleared.
-        _state.PutFlight(F(flight.Code) with { Holding = F(flight.Code).Holding! with { RemovedNotes = null } });
-        var unmade = ReviewPoints.Number(F(flight.Code).ReviewRounds ?? []).Where(p => !p.Blocking).ToList();
+        // The leg goes missing with no owner's removal on record, so the hold's own look plans it again.
+        _state.RemoveLeg(flight.Code, LegCommander.ReviewNotesLeg);
 
-        await _legs.PlanOrRingForNotesAsync(F(flight.Code), unmade, "no review-notes leg is on the way", Ct);
+        // The hold's settle is the re-plan path: it plans the leg for notes no leg is doing (PlanOrRingForNotesAsync, ReviewHold.cs:497).
+        (await _legs.SettleNodeHoldAsync(flight.Code, F(flight.Code).Holding!.Since, Ct)).ShouldBeFalse();
 
         var leg = _state.Legs(flight.Code).Single(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg));
         leg.State.ShouldBeOneOf(LegState.Planned, LegState.Flying);
