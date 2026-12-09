@@ -1249,6 +1249,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             return ClosedRow(card, node, severity, fill, closedInk, linker, titleSize, summarySize, meta, tokens, grid ? GridMeta(null, nodeLabel, whenText, repeats, closedMark: true) : null);
         }
         var head = Layout.Builder.Text($"{(merged ? "merged" : kindWord ?? (card.Bin == CardBin.Ring ? "RING" : "for you"))}{(nodeLabel is null ? "" : $" · {nodeLabel}")}{(when is null ? "" : $" · {when}")}{(closed && !merged ? " · closed" : "")}", 10f, accent).Selectable();
+        // lines[0] is the page row's empty head (a zero-height spacer); the narrow branch skips it and the grid branch reads lines[1] and on, so insert nothing before it.
         var lines = new List<Layout.Node>
         {
             // The stale age (#736) is a word of its own beside the head, so the head says the same whatever the clock reads.
@@ -1577,8 +1578,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             body.AddRange(lines.Skip(3));
             body.Add(bottom);
             return NotificationToast.Frame(lit ?? fill, tokens.TintedEdge(severity), shadow: true,
-                [Layout.Sizing.Fixed(NotificationsLayout.ToastIconSize + NotificationsHost.Style.Gap), Layout.Sizing.Star()],
-                NotificationToast.Icon(severity, tokens.Of(severity)), Layout.Builder.VStack([.. body]).WithGap(NotificationsHost.Style.Gap).WStar());
+                [NotificationToast.IconColumn, Layout.Sizing.Star()],
+                NotificationToast.Icon(severity, tokens.Of(severity), NotificationToast.OpenTitleSize), Layout.Builder.VStack([.. body]).WithGap(NotificationsHost.Style.Gap).WStar());
         }
         var topRight = new List<Layout.Node> { WrappedProse.Of(meta, NotificationToast.MetaSize, metaInk).WStar() };
         if (closeCross is not null)
@@ -1591,14 +1592,15 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             .WithGap(NotificationsHost.Style.Gap).WStar();
         if (narrow)
         {
-            // A narrow page has no room for a column of actions: they stack under the body, inside the same frame.
+            // A narrow page has no room for a column of actions: they stack under the body, inside the same frame. The page row's leading empty line (lines[0], a zero-height
+            // spacer) is left out: the stack's gap after it pushed the title a Gap below the icon's line.
             return NotificationToast.Frame(lit ?? fill, tokens.TintedEdge(severity), shadow: true,
-                [Layout.Sizing.Fixed(NotificationsLayout.ToastIconSize + NotificationsHost.Style.Gap), Layout.Sizing.Star()],
-                NotificationToast.Icon(severity, tokens.Of(severity)), Layout.Builder.VStack([.. lines, actions]).WithGap(NotificationsHost.Style.Gap).WStar());
+                [NotificationToast.IconColumn, Layout.Sizing.Star()],
+                NotificationToast.Icon(severity, tokens.Of(severity), NotificationToast.OpenTitleSize), Layout.Builder.VStack([.. lines.Skip(1), actions]).WithGap(NotificationsHost.Style.Gap).WStar());
         }
         return NotificationToast.Frame(lit ?? fill, tokens.TintedEdge(severity), shadow: true,
-            [Layout.Sizing.Fixed(NotificationsLayout.ToastIconSize + NotificationsHost.Style.Gap), Layout.Sizing.Star(2f), Layout.Sizing.Star(1f, 0f, NotificationToast.ActionsWidth)],
-            NotificationToast.Icon(severity, tokens.Of(severity)), Layout.Builder.VStack([.. lines]).WStar(), actions);
+            [NotificationToast.IconColumn, Layout.Sizing.Star(2f), Layout.Sizing.Star(1f, 0f, NotificationToast.ActionsWidth)],
+            NotificationToast.Icon(severity, tokens.Of(severity), NotificationToast.OpenTitleSize), Layout.Builder.VStack([.. lines]).WStar(), actions);
     }
 
     /// <summary>The Notifications page's closed row: one quiet line in the toast's frame toned toward the plain ground (icon, title, the summary in the middle, node and time at the right), with no buttons and no Close.</summary>
@@ -1620,12 +1622,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             // A narrow page and a grid card stack the line's parts: title, summary, then the node and time.
             return NotificationToast.Frame(fill, edge, shadow: false,
-                [Layout.Sizing.Fixed(NotificationsLayout.ToastIconSize + NotificationsHost.Style.Gap), Layout.Sizing.Star()],
-                NotificationToast.Icon(severity, iconInk), Layout.Builder.VStack(title, summary, WrappedProse.Of(gridMeta ?? meta, NotificationToast.MetaSize, ink)).WStar());
+                [NotificationToast.IconColumn, Layout.Sizing.Star()],
+                NotificationToast.Icon(severity, iconInk, titleSize), Layout.Builder.VStack(title, summary, WrappedProse.Of(gridMeta ?? meta, NotificationToast.MetaSize, ink)).WStar());
         }
         return NotificationToast.Frame(fill, edge, shadow: false,
-            [Layout.Sizing.Fixed(NotificationsLayout.ToastIconSize + NotificationsHost.Style.Gap), Layout.Sizing.Star(1.2f), Layout.Sizing.Star(1.6f), Layout.Sizing.Star(0.7f, 0f, 260f)],
-            NotificationToast.Icon(severity, iconInk), title, summary,
+            [NotificationToast.IconColumn, Layout.Sizing.Star(1.2f), Layout.Sizing.Star(1.6f), Layout.Sizing.Star(0.7f, 0f, 260f)],
+            NotificationToast.Icon(severity, iconInk, titleSize), title, summary,
             WrappedProse.Of(meta, NotificationToast.MetaSize, ink));
     }
 

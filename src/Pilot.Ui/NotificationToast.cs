@@ -43,9 +43,30 @@ internal static class NotificationToast
         _ => Layout.IconKind.Info,
     };
 
-    /// <summary>The icon cell of a row: the severity icon at the toast's size, in the severity's colour.</summary>
-    internal static Layout.Node Icon(NotificationSeverity severity, RGBAColor32 ink) =>
-        Layout.Builder.Icon(IconOf(severity), NotificationsLayout.ToastIconSize, ink);
+    /// <summary>
+    /// The gap between the icon's right edge and the title, one value for every row. The toast's padding (the distance from the frame's edge to the
+    /// icon), so the icon has the same air on both sides; the old column left only half of <see cref="NotificationsHost.Style"/>'s Gap.
+    /// </summary>
+    internal static float IconGap => NotificationsHost.Style.Padding;
+
+    /// <summary>The icon column of every row: the icon's width plus <see cref="IconGap"/>. The icon stands at its left edge.</summary>
+    internal static Layout.Sizing IconColumn => Layout.Sizing.Fixed(NotificationsLayout.ToastIconSize + IconGap);
+
+    /// <summary>
+    /// The icon cell of a row: a box one title line tall (a zero-width strut of text at <paramref name="titleSize"/>, so the height is the title's own line)
+    /// with the severity icon centred in it, at the left of the column, and the rest of the cell empty below. On a row of any height the icon's middle is
+    /// the first title line's middle.
+    /// </summary>
+    internal static Layout.Node Icon(NotificationSeverity severity, RGBAColor32 ink, float titleSize)
+    {
+        var line = Layout.Builder.HStack(
+                Layout.Builder.Text(" ", titleSize, ink).WFixed(0f),
+                Layout.Builder.Icon(IconOf(severity), NotificationsLayout.ToastIconSize, ink).WAuto())
+            .CrossCenter()
+            .WStar()
+            .HAuto();
+        return Layout.Builder.VStack(line, Layout.Builder.Spacer().HStar()).WStar();
+    }
 
     /// <summary>The Close cross of an open row: the toast's click box with the cross in it; a null <paramref name="hit"/> draws it dead (a press is with the node).</summary>
     internal static Layout.Node Close(RGBAColor32 ink, string? hit, Action? run)
