@@ -192,6 +192,19 @@ public sealed class BuddyFramePolicyTests
     private static BuddyNotice Ask() => new("card:ask-1", NoticeKind.Ask, "DE1 · DSN-2 designer asks you", "Publish v3 of Desktop cat buddy, or change the bubble first?");
 
     [Fact]
+    public void ADesktopChangeAsksOneFrameAtOnce()
+    {
+        var rig = new Rig();
+        rig.Policy.NeedsFrame().ShouldBeFalse("nothing changed");
+
+        // BuddyHost.Loop calls Redraw when the desktop accent or light/dark mode changed, before it asks NeedsFrame.
+        rig.Policy.Redraw();
+        rig.Policy.NeedsFrame().ShouldBeTrue("the new accent is drawn without waiting for the next breath");
+        rig.Draw();
+        rig.Policy.NeedsFrame().ShouldBeFalse();
+    }
+
+    [Fact]
     public void AnAsleepCatAsksNoFrameBetweenItsBreathingSteps()
     {
         var rig = new Rig();

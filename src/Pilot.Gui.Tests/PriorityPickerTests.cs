@@ -20,11 +20,13 @@ public sealed class PriorityPickerTests
 
     private static string Text(Layout.Node n) => FirstText(n) ?? "";
 
-    // The word of a library button: the first text leaf in its row.
+    // The word of a library button: the first text leaf in its row. Since DIR.Lib 11.134 a Builder.Button's label sits in a one-line Wrap
+    // (it ends in an ellipsis when the room is short), one level under the row, so the walk looks through a Wrap as through a Stack.
     private static string? FirstText(Layout.Node n) => n switch
     {
         Layout.Node.Leaf { Content: Layout.Content.Text t } => t.Value,
         Layout.Node.Stack st => st.Children.Select(FirstText).FirstOrDefault(v => v is not null),
+        Layout.Node.Wrap w => w.Children.Select(FirstText).FirstOrDefault(v => v is not null),
         _ => null,
     };
 

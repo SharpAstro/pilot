@@ -41,7 +41,10 @@
            room (SharpAstro/Console.Lib#119, pilot #1215), 5.42's SolidStrip passing a leaf that paints its own content on its fill, so a
            view switch's icon segment is no empty bar (SharpAstro/Console.Lib#118, pilot #1071), 5.41's CellLayout fill order pressed, focus+hover,
            hover, focus (SharpAstro/Console.Lib#116, pilot #1655) and CON84 (EmptyRows skips a declared border row).
-         - DIR.Lib, DIR.Lib.Debug and DIR.Lib.Html 11.131.13751 and SdlVulkan.Renderer and SdlVulkan.Renderer.Debug 7.127.6421: the DSN-1 v4
+         - DIR.Lib, DIR.Lib.Debug and DIR.Lib.Html 11.136.14281: a switch's on knob turns dark when the light knob would read under 2.5:1 on the
+           accent (SharpAstro/DIR.Lib#403, pilot #1743), so a pale accent such as cyan keeps a readable Autopilot switch (11.132 to 11.136 also
+           carry SharpAstro/DIR.Lib#402). SharpAstro.AppShell 1.9.431 (below) is the live desktop accent and light/dark mode that pilot reads in place of its own registry readers.
+         - DIR.Lib, DIR.Lib.Debug and DIR.Lib.Html 11.131 and SdlVulkan.Renderer and SdlVulkan.Renderer.Debug 7.127.6421: the DSN-1 v4
            Builder.Switch (a sized track with changing, refusedReason and a state label) and its motion clock, which the renderer's event loop runs
            (SDL224), so the header's Autopilot and Night switches animate with no pilot wiring (pilot #1288). It keeps 11.129's wrap on Segmented.
          - DIR.Lib, DIR.Lib.Debug and DIR.Lib.Html 11.129 (older, still true): Segmented and SegmentedMany take an opt-in wrap, so the header's node
@@ -71,10 +74,10 @@
            7.106's caret blink handover (SharpAstro/.github#13) and 7.107's GPU Y'CbCr conversion. -->
     <PackageVersion Include="Console.Lib" Version="5.47.3361" />
     <PackageVersion Include="Console.Lib.Debug" Version="5.47.3361" />
-    <PackageVersion Include="DIR.Lib" Version="11.131.13751" />
-    <PackageVersion Include="DIR.Lib.Debug" Version="11.131.13751" />
+    <PackageVersion Include="DIR.Lib" Version="11.136.14281" />
+    <PackageVersion Include="DIR.Lib.Debug" Version="11.136.14281" />
     <!-- Pilot.Contracts takes it (PIL1703): HtmlPrototype, a design written in HTML and CSS. -->
-    <PackageVersion Include="DIR.Lib.Html" Version="11.131.13751" />
+    <PackageVersion Include="DIR.Lib.Html" Version="11.136.14281" />
     <!-- Pilot.Gui.Tests takes it (PIL1735): HandMadeTextButtonScan, the shared scan of EveryTextButtonIsABuilderButtonTests (SharpAstro/DIR.Lib#395).
          It has no dependency on DIR.Lib, so its version (11.133) need not match the DIR.Lib pin above, and DIR.Lib itself is not bumped for it. -->
     <PackageVersion Include="DIR.Lib.Testing" Version="11.133.13961" />
@@ -84,7 +87,9 @@
     <PackageVersion Include="Node.Lib.Hosting" Version="[1.3.261,1.4)" />
     <PackageVersion Include="SdlVulkan.Renderer" Version="7.127.6421" />
     <PackageVersion Include="SdlVulkan.Renderer.Debug" Version="7.127.6421" />
-    <PackageVersion Include="SharpAstro.AppShell" Version="1.7.*" />
+    <!-- 1.9.431: DesktopAccent, DesktopAppearance (light/dark) and DesktopTextScale, live and read through one DesktopSettings (SharpAstro/AppShell#14, #15),
+         which Pilot.Gui's SystemAccent and Pilot.Buddy's BuddyTheme use instead of reading the registry themselves (pilot #1743). -->
+    <PackageVersion Include="SharpAstro.AppShell" Version="1.9.431" />
     <PackageVersion Include="SharpAstro.Png" Version="3.42.*" />
     <PackageVersion Include="SharpAstro.Jpeg" Version="3.42.*" />
     <PackageVersion Include="SharpAstro.Webp" Version="3.42.*" />

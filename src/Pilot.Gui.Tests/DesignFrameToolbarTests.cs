@@ -147,7 +147,10 @@ public sealed class DesignFrameToolbarTests
     {
         // DIR.Lib#300: no desktop, tablet, phone or terminal mark yet, so the segments keep their words at every width (the library drops a word only where a mark stands for it)
         // and the toolbar wraps Rotate and Point at this onto a second row instead; nothing is cut.
+        // The view learns its width from a render, so it is painted at 700 first: the toolbar breaks its rows for the width it last painted, and a tree
+        // built for 1920 and arranged at 700 squeezes Rotate (since DIR.Lib 11.134 a squeezed button label ends in an ellipsis, so the word would be lost).
         using var rig = new Rig();
+        rig.Paint(700f);
         var texts = SentenceRuns.Texts(rig.Arranged(700f).Select(a => a.Node));
         foreach (var label in new[] { "Desktop", "Laptop", "Tablet", "Phone", "Terminal", "Rotate", "Point at this" })
         {

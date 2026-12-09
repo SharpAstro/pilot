@@ -294,8 +294,15 @@ var tracker = new BackgroundTaskTracker();
 LogLine($"pilot-gui: start, version {NodeFeed.ClientVersion}, args [{string.Join(' ', args)}], node {nodeWhere}");
 // The desktop accent is read once (SystemAccent's static initialiser); say here why there is none.
 SystemAccent.LogOnce(LogLine);
-// The Standard palette is built from it once, before the first frame (null keeps the built-in blue).
-Pilot.Ui.Palette.UseStartupAccent(SystemAccent.Current?.Pick(dark: true));
+// The Standard palette is built from it before the first frame (null keeps the built-in blue), and again whenever the desktop's
+// accent changes (PIL1743): the watcher below only marks the change, and the frame applies it on the UI thread from AppShell's snapshot.
+var desktopFollow = new Pilot.Ui.DesktopFollow();
+Pilot.Ui.DesktopLook DesktopLookNow() => new(SystemAccent.Current, DesktopAppearance.IsDark, (float)DesktopTextScale.Factor);
+desktopFollow.Apply(DesktopLookNow());
+// Windows Accessibility > Text size, entered once on the chrome (PIL1743): at start here, live in the frame's apply step below.
+DesktopTextScale.LogOnce(LogLine);
+chrome.TextScale = desktopFollow.Applied!.TextScale;
+int desktopChanged = 0;
 string WhatRendered()
 {
     var what = chrome.Page.ToString();
@@ -330,6 +337,18 @@ void Ask(FrameCause cause)
     loop.RequestRedraw();
     loop.Wake();
 }
+// AppShell's hidden settings window follows Windows accent and light/dark changes live (WM_SETTINGCHANGE). Changed is raised on its own
+// thread: it only sets a flag and wakes the loop, never reads the registry and never disposes the watcher (that would join its own thread).
+// The watcher is disposed at exit, by the using.
+using var desktopWatcher = DesktopSettings.StartWatching();
+DesktopSettings.Changed += (_, _) =>
+{
+    Volatile.Write(ref desktopChanged, 1);
+    Ask(FrameCause.Change);
+};
+LogLine(desktopWatcher.Reason is { } watchReason
+    ? $"pilot-gui: desktop settings not watched: {watchReason}"
+    : "pilot-gui: watching the desktop accent and light/dark mode");
 // The list pages' column widths a drag on a title's divider set: read from the GUI's own settings file, written back a
 // moment after the pointer is still (and when the window closes), and a drag asks for a frame.
 using var guiSettings = GuiSettingsFile.Open();
@@ -1312,6 +1331,21 @@ loop.OnRender = () =>
 };
 void RenderFrame()
 {
+    // A desktop accent or mode change since the last frame: applied here on the UI thread from AppShell's in-memory snapshot (no registry read).
+    if (Interlocked.Exchange(ref desktopChanged, 0) == 1)
+    {
+        var look = DesktopLookNow();
+        if (desktopFollow.Apply(look) is { } change)
+        {
+            LogLine(change.Describe(look));
+            if (change.TextScale)
+            {
+                // The layout scale changed: every view re-lays out on this frame (the same invalidation a DPI change makes).
+                chrome.TextScale = look.TextScale;
+            }
+            Redraw();
+        }
+    }
     // The background work clicks started: a fault it did not expect is logged here, once, instead of vanishing.
     if (tracker.ProcessCompletions(logger))
     {
