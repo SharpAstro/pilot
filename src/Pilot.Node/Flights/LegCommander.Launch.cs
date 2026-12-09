@@ -384,6 +384,35 @@ public sealed partial class LegCommander
         return why is not null;
     }
 
+    /// <summary>
+    /// PIL1749: another hold (the start gate, GitHub's pause) keeps the sweep from asking admission for a start whose flight, or leg, carries an
+    /// admission wait: that hold's own reason replaces the old words, so a queued line never reads 'waiting for memory' while something else holds
+    /// the start. QueuedAt is now, QueuedSince kept, QueuedBehind cleared, AdmittedAt not stamped (the wait goes on). No wait recorded: nothing written
+    /// (the start's Handled card says what holds it). Written when the words change or the stamp is a refresh old, as an ask is.
+    /// </summary>
+    private void HoldReplacesWait(string code, string? legName, string reason)
+    {
+        var at = time.GetUtcNow();
+        if (legName is not null)
+        {
+            if (state.Legs(code).FirstOrDefault(l => l.Name == legName) is { Queued: not null } leg
+                && (leg.Queued != reason || leg.QueuedAt is not { } last || at - last >= FlightPhases.QueuedRefresh))
+            {
+                state.PutLeg(leg with { Queued = reason, QueuedAt = at });
+            }
+            return;
+        }
+        state.UpdateFlight(code, f => f.Queued is null || f.Queued == reason && f.QueuedBehind is null && f.QueuedAt is { } last && at - last < FlightPhases.QueuedRefresh
+            ? f
+            : f with { Queued = reason, QueuedAt = at, QueuedBehind = null, QueuedSince = f.QueuedSince ?? at });
+    }
+
+    /// <summary>GitHub's pause as a queued reason (PIL1749).</summary>
+    private string PauseReason(DateTimeOffset until) => $"waiting for GitHub's rate limit until {until.ToLocalTime():HH:mm}";
+
+    /// <summary>The leg a sweep step starts (its name), or null for a step that is the flight's own (a reviewer, a PR).</summary>
+    private static string? StartedLegOf(CommandRequest step) => step.Verb == Verbs.StartLeg ? step.Target.Split('/')[^1] : null;
+
     /// <summary>PIL1321: records that the flight's admission wait ended now (<see cref="FlightRow.AdmittedAt"/>), for the CI red clock.</summary>
     internal void StampAdmitted(string code)
     {

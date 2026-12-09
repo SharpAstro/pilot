@@ -143,6 +143,7 @@ public sealed partial class LegCommander
         if (Gate.HoldBecause($"{Verbs.PlanFlight} {Verbs.FlightTarget(flight.Code)}", Models.StartLimitFor(flight.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(flight.Code), $"{flight.Code} waits to start its planner", Models.WeekPaceFor(flight.Repo), Models.Model(RoleModels.Planner)) is { } heldBy)
         {
             SayHeld(heldBy);
+            HoldReplacesWait(flight.Code, null, Gate.HeldAnswer(heldBy));
             _plannersWaiting[flight.Code] = true;
             // The wait is recorded for the stall watch: a planner the gate holds is waiting, not stalled (PIL1190).
             _plannersGateHeld.TryAdd(flight.Code, (time.GetUtcNow(), $"{flight.Code} waits to start its planner: the start gate holds it"));

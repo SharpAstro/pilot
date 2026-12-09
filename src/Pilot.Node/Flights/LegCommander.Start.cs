@@ -419,6 +419,7 @@ public sealed partial class LegCommander
             else if (heldBy is not null)
             {
                 SayHeld(heldBy);
+                HoldReplacesWait(flight.Code, leg.Name, Gate.HeldAnswer(heldBy));
             }
         }
         else
