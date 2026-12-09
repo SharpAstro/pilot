@@ -130,13 +130,57 @@ public sealed class NotificationRowIconTests
         CellLayout.Paint(new BufferedViewport(buffer, columns, rows), arranged);
         var lines = Enumerable.Range(0, rows).Select(y => string.Concat(Enumerable.Range(0, columns).Select(x => buffer.BackAt(x, y).Glyph))).ToList();
 
-        // A title's first word, and the row's leftmost glyph run before it (the icon), must be on one buffer row.
-        foreach (var first in new[] { "Alpha", "Bravo", "Zulu", "PIL795" })
+        // Between the row's border and the title's first word stands exactly that row's severity glyph, on the
+        // title's own buffer row: the border alone (icon gone) or the glyph a row lower fails this.
+        var titles = new (string First, NotificationSeverity Severity)[]
+        {
+            ("Alpha", NotificationSeverity.Success), ("Bravo", NotificationSeverity.Error),
+            ("Zulu", NotificationSeverity.Success), ("PIL795", NotificationSeverity.Info),
+        };
+        foreach (var (first, severity) in titles)
         {
             var row = lines.FindIndex(l => l.Contains(first, StringComparison.Ordinal));
             row.ShouldBeGreaterThanOrEqualTo(0, $"'{first}' is drawn");
-            var before = lines[row][..lines[row].IndexOf(first, StringComparison.Ordinal)];
-            before.Trim().Length.ShouldBeInRange(1, 4, $"an icon glyph sits left of '{first}' on its row: '{lines[row].TrimEnd()}'");
+            var start = lines[row].IndexOf(first, StringComparison.Ordinal);
+            var glyph = GlyphOf(NotificationToast.IconOf(severity), arranged, row);
+            glyph.ShouldNotBeNullOrWhiteSpace($"the terminal draws an icon leaf on '{first}''s row {row}");
+            BetweenBorderAnd(lines[row], start).ShouldBe(glyph, $"the {severity} glyph, and nothing else, left of '{first}' on its row: '{lines[row].TrimEnd()}'");
         }
+
+        // The wrapped Zulu title goes on below its first row with no glyph left of the continuation.
+        var zulu = lines.FindIndex(l => l.Contains("Zulu", StringComparison.Ordinal));
+        var next = lines[zulu + 1];
+        var text = lines[zulu].IndexOf("Zulu", StringComparison.Ordinal);
+        next[text..].Trim().Length.ShouldBeGreaterThan(0, $"the Zulu title wraps onto the next row: '{next.TrimEnd()}'");
+        BetweenBorderAnd(next, text).ShouldBeEmpty($"no glyph left of the Zulu title's continuation: '{next.TrimEnd()}'");
+    }
+
+    /// <summary>The text of a buffer row after its first border glyph and before <paramref name="end"/>, trimmed.</summary>
+    private static string BetweenBorderAnd(string line, int end)
+    {
+        var border = line.IndexOf('│');
+        border.ShouldBeGreaterThanOrEqualTo(0, $"the row is drawn inside a border: '{line.TrimEnd()}'");
+        border.ShouldBeLessThan(end);
+        return line[(border + 1)..end].Trim();
+    }
+
+    /// <summary>
+    /// The glyph the terminal's own painter draws for <paramref name="kind"/>, read by painting that icon alone into a cell
+    /// buffer at the size of the page's icon leaf on <paramref name="row"/>; null when no such leaf is on that row.
+    /// </summary>
+    private static string? GlyphOf(Layout.IconKind kind, IEnumerable<Layout.ArrangedNode<int>> arranged, int row)
+    {
+        var leaf = arranged.Where(a => a.Bounds.Y == row && a.Node is Layout.Node.Leaf { Content: Layout.Content.Icon { Kind: var k } } && k == kind)
+            .Select(a => (Layout.ArrangedNode<int>?)a).FirstOrDefault();
+        if (leaf is not { } found)
+        {
+            return null;
+        }
+        var width = found.Bounds.Width + 2;
+        var probe = new CellBuffer { ColorMode = ColorMode.TrueColor };
+        probe.Resize(width, 1);
+        CellLayout.Paint(new BufferedViewport(probe, width, 1),
+            [new Layout.ArrangedNode<int>(found.Node, new Rect<int>(1, 0, found.Bounds.Width, 1))]);
+        return string.Concat(Enumerable.Range(0, width).Select(x => probe.BackAt(x, 0).Glyph)).Trim();
     }
 }
