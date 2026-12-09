@@ -14,9 +14,11 @@ public static class CheckScope
     /// <summary>What a leg planned with <see cref="WholeSuiteKey"/> says in its done-when; a run by its sessions may then take the whole suite.</summary>
     public const string WholeSuiteMark = "The check runs the whole suite on purpose: ";
 
+    private static readonly string[] Marks = [WholeSuiteMark, CiShape.DiffersMark, FilterTerms.NewTestsMark];
+
     /// <summary>
     /// The reason a done-when gives after <paramref name="mark"/> (<see cref="WholeSuiteMark"/> or <see cref="CiShape.DiffersMark"/>),
-    /// to the end of its line, or null when the mark is absent or says nothing. A review-notes leg carries the source leg's reasons on.
+    /// to the next mark of another reason (plan-leg starts each on its own line) or the end, or null when the mark is absent or says nothing. A review-notes leg carries the source leg's reasons on.
     /// </summary>
     public static string? ReasonAfter(string? doneWhen, string mark)
     {
@@ -30,7 +32,7 @@ public static class CheckScope
             return null;
         }
         var rest = doneWhen[(at + mark.Length)..];
-        var end = rest.IndexOfAny(['\r', '\n']);
+        var end = Marks.Where(m => m != mark).Select(m => rest.IndexOf("\n" + m, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(-1).Min();
         var reason = (end < 0 ? rest : rest[..end]).Trim();
         return reason.Length == 0 ? null : reason;
     }

@@ -66,6 +66,15 @@ public sealed class CheckScopeTests : IDisposable
         CheckScope.ReasonAfter(doneWhen, CheckScope.WholeSuiteMark).ShouldBeNull();
 
     [Fact]
+    public void AReasonRunningOverSeveralLinesIsCarriedWholeUpToTheNextMark()
+    {
+        var doneWhen = $"d\n{CiShape.DiffersMark}the GUI only builds Debug here,\nso CI's job cannot be matched\n{CheckScope.WholeSuiteMark}everything\nuses it";
+
+        CheckScope.ReasonAfter(doneWhen, CiShape.DiffersMark).ShouldBe("the GUI only builds Debug here,\nso CI's job cannot be matched");
+        CheckScope.ReasonAfter(doneWhen, CheckScope.WholeSuiteMark).ShouldBe("everything\nuses it");
+    }
+
+    [Fact]
     public void AMarkWithNothingAfterItGivesNoReason() =>
         CheckScope.ReasonAfter($"d\n{CheckScope.WholeSuiteMark}  \n", CheckScope.WholeSuiteMark).ShouldBeNull();
 

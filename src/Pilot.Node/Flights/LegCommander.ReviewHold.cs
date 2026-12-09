@@ -649,7 +649,7 @@ public sealed partial class LegCommander
     private async Task<string?> NarrowedAsync(FlightRow flight, string check, CancellationToken cancellationToken)
     {
         var diff = await git.RunAsync(["diff", "--name-only", $"{flight.Base}...HEAD"], flight.Worktree, cancellationToken);
-        if (diff.ExitCode != 0)
+        if (!diff.Ok)
         {
             return null;
         }

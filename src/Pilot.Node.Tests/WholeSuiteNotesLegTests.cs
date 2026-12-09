@@ -32,8 +32,15 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
         }
     }
 
-    /// <summary>A flight whose only leg is planned with <paramref name="args"/> (or put straight into the state with the check), flown and passed with a note.</summary>
-    private async Task<(FlightRow Flight, StringWriter Error)> Reviewed(string issue, string check, bool workflow, params string[] extra)
+    /// <summary>A file the flight's leg commits before its PR opens (repo-relative), so the diff against the base names it; null commits nothing.</summary>
+    private string? _changed;
+
+    /// <summary>
+    /// A flight whose only leg is planned with <paramref name="check"/> and <paramref name="mark"/> (one plan arg, such as a whole-suite or ci-differs reason),
+    /// flown and passed with a note. <paramref name="beforeTheGuard"/> puts the leg straight into the state, as one planned before the guards existed;
+    /// <paramref name="platform"/> makes the plane a Microsoft.Testing.Platform one; <paramref name="baseRef"/> replaces the flight's base (a diff against it fails).
+    /// </summary>
+    private async Task<(FlightRow Flight, StringWriter Error)> Reviewed(string issue, string check, bool workflow, string? mark = null, bool beforeTheGuard = false, bool platform = false, string? baseRef = null)
     {
         NodeAdvances();
         var error = new StringWriter();
@@ -41,21 +48,21 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
         (await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "controller", issue, "Flight " + issue)).Ok.ShouldBeTrue();
         var flight = _state.Flights().OrderByDescending(f => f.CreatedAt).First();
         Stub(flight.Worktree, workflow);
-        string[] plan = ["name=parser", "goal=Do it", "done-when=It is done", "item=The step"];
-        if (extra.Length == 0 && check.Length == 0)
+        if (platform)
         {
-            throw new InvalidOperationException("a leg planned with no mark needs a check");
+            File.WriteAllText(Path.Combine(flight.Worktree, "global.json"), """{ "test": { "runner": "Microsoft.Testing.Platform" } }""");
         }
-        if (extra.Length == 1 && extra[0] == "straight")
+        if (beforeTheGuard)
         {
             _state.PutLeg(new LegRow { Flight = flight.Code, Name = "parser", Order = 1, Goal = "Do it", DoneWhen = "It is done", Check = check, State = LegState.Planned, Checklist = [new CheckItem { Text = "The step" }] });
         }
         else
         {
-            (await Run(Verbs.PlanLeg, Verbs.FlightTarget(flight.Code), "controller", [.. plan, $"check={check}", .. extra])).Error.ShouldBeNull();
+            string[] plan = ["name=parser", "goal=Do it", "done-when=It is done", "item=The step", $"check={check}"];
+            (await Run(Verbs.PlanLeg, Verbs.FlightTarget(flight.Code), "controller", [.. plan, .. mark is null ? [] : new[] { mark }])).Error.ShouldBeNull();
         }
         await Fly(flight, "parser");
-        if (Changed is { } changed)
+        if (_changed is { } changed)
         {
             var path = Path.Combine(flight.Worktree, changed);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -65,13 +72,14 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
             Git(flight.Worktree, "add", ".");
             Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "the flight's change");
         }
+        if (baseRef is not null)
+        {
+            _state.PutFlight(F(flight.Code) with { Base = baseRef });
+        }
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Notes)).Error.ShouldBeNull();
-        return (flight, error);
+        return (F(flight.Code), error);
     }
-
-    /// <summary>A file the flight's leg commits before its PR opens (repo-relative), so the diff against the base names it; null commits nothing.</summary>
-    private string? Changed;
 
     private LegRow NotesLeg(string code) => _state.Legs(code).Single(l => l.Name == LegCommander.ReviewNotesLeg);
 
@@ -79,11 +87,11 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
     [Trait("Category", "Slow")]
     public async Task AWholeSuiteLastLegGetsItsReviewNotesLegWithTheSameCheckAndItsReason()
     {
-        var (flight, error) = await Reviewed("1", Whole, workflow: false, $"{CheckScope.WholeSuiteKey}={Why}");
+        var (flight, error) = await Reviewed("1", Whole, workflow: false, mark: $"{CheckScope.WholeSuiteKey}={Why}");
 
         var leg = NotesLeg(flight.Code);
         leg.State.ShouldBeOneOf(LegState.Planned, LegState.Flying);
-        leg.Check.ShouldNotBeNull().ShouldStartWith(Whole);
+        leg.Check.ShouldBe(Whole);
         leg.DoneWhen.ShouldContain(CheckScope.WholeSuiteMark + Why);
         error.ToString().ShouldBeEmpty();
         _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
@@ -93,8 +101,8 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
     [Trait("Category", "Slow")]
     public async Task AWholeSuiteLastLegWhoseDiffNamesATestedSourceGetsTheNarrowedCheckAndNoMark()
     {
-        Changed = "Stub.Tests/FooTests.cs";
-        var (flight, error) = await Reviewed("5", Whole, workflow: false, $"{CheckScope.WholeSuiteKey}={Why}");
+        _changed = "Stub.Tests/FooTests.cs";
+        var (flight, error) = await Reviewed("5", Whole, workflow: false, mark: $"{CheckScope.WholeSuiteKey}={Why}");
 
         var leg = NotesLeg(flight.Code);
         leg.Check.ShouldNotBeNull().ShouldContain("FullyQualifiedName~FooTests");
@@ -108,8 +116,8 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
     [Trait("Category", "Slow")]
     public async Task AWholeSuiteLastLegWhoseDiffNamesNoTestedFileKeepsTheWholeSuiteWithItsReason()
     {
-        Changed = "Directory.Packages.props";
-        var (flight, error) = await Reviewed("6", Whole, workflow: false, $"{CheckScope.WholeSuiteKey}={Why}");
+        _changed = "Directory.Packages.props";
+        var (flight, error) = await Reviewed("6", Whole, workflow: false, mark: $"{CheckScope.WholeSuiteKey}={Why}");
 
         var leg = NotesLeg(flight.Code);
         leg.Check.ShouldNotBeNull().ShouldNotContain("--filter");
@@ -123,8 +131,8 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
     public async Task AWholeSuiteLastLegWhoseSuggestionIsAClassOfAnotherTestProjectKeepsTheWholeSuite()
     {
         // BarTests is in the plane, but in a project the check does not run, so the narrowed filter would run nothing.
-        Changed = "Other.Tests/BarTests.cs";
-        var (flight, error) = await Reviewed("7", Whole, workflow: false, $"{CheckScope.WholeSuiteKey}={Why}");
+        _changed = "Other.Tests/BarTests.cs";
+        var (flight, error) = await Reviewed("7", Whole, workflow: false, mark: $"{CheckScope.WholeSuiteKey}={Why}");
 
         var leg = NotesLeg(flight.Code);
         leg.Check.ShouldNotBeNull().ShouldNotContain("--filter");
@@ -137,11 +145,11 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
     [Trait("Category", "Slow")]
     public async Task TheHoldsReplanPlansTheLegTheSameWayWhenItIsMissing()
     {
-        var (flight, error) = await Reviewed("2", Whole, workflow: false, $"{CheckScope.WholeSuiteKey}={Why}");
+        var (flight, error) = await Reviewed("2", Whole, workflow: false, mark: $"{CheckScope.WholeSuiteKey}={Why}");
         // The leg goes missing with no owner's removal on record, so the hold's own look plans it again.
         _state.RemoveLeg(flight.Code, LegCommander.ReviewNotesLeg);
 
-        // The hold's settle is the re-plan path: it plans the leg for notes no leg is doing (PlanOrRingForNotesAsync, ReviewHold.cs:497).
+        // The hold's settle is the re-plan path: it plans the leg for notes no leg is doing (PlanOrRingForNotesAsync).
         (await _legs.SettleNodeHoldAsync(flight.Code, F(flight.Code).Holding!.Since, Ct)).ShouldBeFalse();
 
         var leg = _state.Legs(flight.Code).Single(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg));
@@ -155,7 +163,7 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
     [Trait("Category", "Slow")]
     public async Task ALastLegPlannedWithCiDiffersGetsItsReviewNotesLegWithTheMarkAndReasonCarried()
     {
-        var (flight, error) = await Reviewed("3", "dotnet test Stub.Tests --filter FullyQualifiedName~CasesTests", workflow: true, $"ci-differs={Differs}");
+        var (flight, error) = await Reviewed("3", "dotnet test Stub.Tests --filter FullyQualifiedName~CasesTests", workflow: true, mark: $"ci-differs={Differs}");
 
         var leg = NotesLeg(flight.Code);
         leg.State.ShouldBeOneOf(LegState.Planned, LegState.Flying);
@@ -168,7 +176,7 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
     [Trait("Category", "Slow")]
     public async Task ALegPlannedBeforeTheGuardWithNoMarkStillGetsAReviewNotesLegWithAReasonTheNodeWrites()
     {
-        var (flight, error) = await Reviewed("4", Whole, workflow: false, "straight");
+        var (flight, error) = await Reviewed("4", Whole, workflow: false, beforeTheGuard: true);
 
         var leg = NotesLeg(flight.Code);
         leg.State.ShouldBeOneOf(LegState.Planned, LegState.Flying);
@@ -176,5 +184,32 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
         leg.DoneWhen.ShouldContain("parser");
         error.ToString().ShouldBeEmpty();
         _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AWholeSuiteLastLegOfAMicrosoftTestingPlatformPlaneKeepsTheWholeSuiteSinceItsRunnerTakesNoFilterOption()
+    {
+        _changed = "Stub.Tests/FooTests.cs";
+        var (flight, error) = await Reviewed("8", Whole, workflow: false, mark: $"{CheckScope.WholeSuiteKey}={Why}", platform: true);
+
+        var leg = NotesLeg(flight.Code);
+        leg.Check.ShouldBe(Whole);
+        leg.DoneWhen.ShouldContain(CheckScope.WholeSuiteMark + Why);
+        error.ToString().ShouldBeEmpty();
+        _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AWholeSuiteLastLegWhoseDiffAgainstTheBaseFailsKeepsTheWholeSuiteWithItsReason()
+    {
+        _changed = "Stub.Tests/FooTests.cs";
+        var (flight, error) = await Reviewed("9", Whole, workflow: false, mark: $"{CheckScope.WholeSuiteKey}={Why}", baseRef: "no-such-base");
+
+        var leg = NotesLeg(flight.Code);
+        leg.Check.ShouldBe(Whole);
+        leg.DoneWhen.ShouldContain(CheckScope.WholeSuiteMark + Why);
+        error.ToString().ShouldBeEmpty();
     }
 }
