@@ -1,0 +1,125 @@
+using Pilot.Contracts;
+using Pilot.Node.Flights;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Node.Tests;
+
+/// <summary>
+/// Pilot #1754: a review-notes leg is planned from the flight's last check with that leg's reasons. A last leg that ran the whole suite
+/// (or built off CI's configuration) was planned with whole-suite=<why> or ci-differs=<why>; the copied check had no reason, plan-leg
+/// refused it and notes-unmade rang (PIL1744c5). Each runs on the in-memory node and FakeRepoGit, no real process.
+/// </summary>
+public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
+{
+    private const string Notes = "Checked.\n\n## Not blocking\n- rename `x` to `count`";
+    private const string Why = "the change renames a type every test uses";
+    private const string Differs = "the GUI project only builds Debug on this machine";
+    private const string Whole = "dotnet test Stub.Tests";
+    private const string Workflow = "name: ci\njobs:\n  build:\n    steps:\n    - run: dotnet build Stub.slnx -c Release\n";
+
+    /// <summary>A stub test project in the plane, so plan-leg's path and filter guards accept the check, and optionally CI's workflow.</summary>
+    private static void Stub(string plane, bool workflow)
+    {
+        Directory.CreateDirectory(Path.Combine(plane, "Stub.Tests"));
+        File.WriteAllText(Path.Combine(plane, "Stub.slnx"), "<Solution />\n");
+        File.WriteAllText(Path.Combine(plane, "Stub.Tests", "Stub.Tests.csproj"), "<Project />\n");
+        File.WriteAllText(Path.Combine(plane, "Stub.Tests", "FooTests.cs"), "public class FooTests { [Xunit.Fact] public void A() { } }\n");
+        if (workflow)
+        {
+            Directory.CreateDirectory(Path.Combine(plane, ".github", "workflows"));
+            File.WriteAllText(Path.Combine(plane, ".github", "workflows", "dotnet.yml"), Workflow);
+        }
+    }
+
+    /// <summary>A flight whose only leg is planned with <paramref name="args"/> (or put straight into the state with the check), flown and passed with a note.</summary>
+    private async Task<(FlightRow Flight, StringWriter Error)> Reviewed(string issue, string check, bool workflow, params string[] extra)
+    {
+        NodeAdvances();
+        var error = new StringWriter();
+        _legs.Error = error;
+        (await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "controller", issue, "Flight " + issue)).Ok.ShouldBeTrue();
+        var flight = _state.Flights().OrderByDescending(f => f.CreatedAt).First();
+        Stub(flight.Worktree, workflow);
+        string[] plan = ["name=parser", "goal=Do it", "done-when=It is done", "item=The step"];
+        if (extra.Length == 0 && check.Length == 0)
+        {
+            throw new InvalidOperationException("a leg planned with no mark needs a check");
+        }
+        if (extra.Length == 1 && extra[0] == "straight")
+        {
+            _state.PutLeg(new LegRow { Flight = flight.Code, Name = "parser", Order = 1, Goal = "Do it", DoneWhen = "It is done", Check = check, State = LegState.Planned });
+        }
+        else
+        {
+            (await Run(Verbs.PlanLeg, Verbs.FlightTarget(flight.Code), "controller", [.. plan, $"check={check}", .. extra])).Error.ShouldBeNull();
+        }
+        await Fly(flight, "parser");
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Notes)).Error.ShouldBeNull();
+        return (flight, error);
+    }
+
+    private LegRow NotesLeg(string code) => _state.Legs(code).Single(l => l.Name == LegCommander.ReviewNotesLeg);
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AWholeSuiteLastLegGetsItsReviewNotesLegWithTheSameCheckAndItsReason()
+    {
+        var (flight, error) = await Reviewed("1", Whole, workflow: false, $"{CheckScope.WholeSuiteKey}={Why}");
+
+        var leg = NotesLeg(flight.Code);
+        leg.State.ShouldBeOneOf(LegState.Planned, LegState.Flying);
+        leg.Check.ShouldNotBeNull().ShouldStartWith(Whole);
+        leg.DoneWhen.ShouldContain(CheckScope.WholeSuiteMark + Why);
+        error.ToString().ShouldBeEmpty();
+        _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task TheHoldsReplanPlansTheLegTheSameWayWhenItIsMissing()
+    {
+        var (flight, error) = await Reviewed("2", Whole, workflow: false, $"{CheckScope.WholeSuiteKey}={Why}");
+        (await Run(Verbs.RemoveLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), "me", "plan it again")).Error.ShouldBeNull();
+        _state.Legs(flight.Code).ShouldNotContain(l => l.Name == LegCommander.ReviewNotesLeg);
+        // The owner's removal records the notes as removed; the node's re-plan path is the one under test, so the record is cleared.
+        _state.PutFlight(F(flight.Code) with { Holding = F(flight.Code).Holding! with { RemovedNotes = null } });
+        var unmade = ReviewPoints.Number(F(flight.Code).ReviewRounds ?? []).Where(p => !p.Blocking).ToList();
+
+        await _legs.PlanOrRingForNotesAsync(F(flight.Code), unmade, "no review-notes leg is on the way", Ct);
+
+        var leg = _state.Legs(flight.Code).Single(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg));
+        leg.State.ShouldBeOneOf(LegState.Planned, LegState.Flying);
+        leg.DoneWhen.ShouldContain(CheckScope.WholeSuiteMark + Why);
+        error.ToString().ShouldBeEmpty();
+        _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ALastLegPlannedWithCiDiffersGetsItsReviewNotesLegWithTheMarkAndReasonCarried()
+    {
+        var (flight, error) = await Reviewed("3", "dotnet test Stub.Tests --filter FullyQualifiedName~FooTests", workflow: true, $"ci-differs={Differs}");
+
+        var leg = NotesLeg(flight.Code);
+        leg.State.ShouldBeOneOf(LegState.Planned, LegState.Flying);
+        leg.DoneWhen.ShouldContain(CiShape.DiffersMark + Differs);
+        error.ToString().ShouldBeEmpty();
+        _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ALegPlannedBeforeTheGuardWithNoMarkStillGetsAReviewNotesLegWithAReasonTheNodeWrites()
+    {
+        var (flight, error) = await Reviewed("4", Whole, workflow: false, "straight");
+
+        var leg = NotesLeg(flight.Code);
+        leg.State.ShouldBeOneOf(LegState.Planned, LegState.Flying);
+        leg.DoneWhen.ShouldContain(CheckScope.WholeSuiteMark);
+        leg.DoneWhen.ShouldContain("parser");
+        error.ToString().ShouldBeEmpty();
+        _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
+    }
+}

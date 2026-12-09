@@ -14,6 +14,27 @@ public static class CheckScope
     /// <summary>What a leg planned with <see cref="WholeSuiteKey"/> says in its done-when; a run by its sessions may then take the whole suite.</summary>
     public const string WholeSuiteMark = "The check runs the whole suite on purpose: ";
 
+    /// <summary>
+    /// The reason a done-when gives after <paramref name="mark"/> (<see cref="WholeSuiteMark"/> or <see cref="CiShape.DiffersMark"/>),
+    /// to the end of its line, or null when the mark is absent or says nothing. A review-notes leg carries the source leg's reasons on.
+    /// </summary>
+    public static string? ReasonAfter(string? doneWhen, string mark)
+    {
+        if (string.IsNullOrEmpty(doneWhen))
+        {
+            return null;
+        }
+        var at = doneWhen.IndexOf(mark, StringComparison.Ordinal);
+        if (at < 0)
+        {
+            return null;
+        }
+        var rest = doneWhen[(at + mark.Length)..];
+        var end = rest.IndexOfAny(['\r', '\n']);
+        var reason = (end < 0 ? rest : rest[..end]).Trim();
+        return reason.Length == 0 ? null : reason;
+    }
+
     private static readonly HashSet<string> Skipped = new(StringComparer.OrdinalIgnoreCase) { ".git", "bin", "obj", "node_modules" };
 
     /// <summary>

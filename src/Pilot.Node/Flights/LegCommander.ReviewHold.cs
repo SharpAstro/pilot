@@ -560,7 +560,7 @@ public sealed partial class LegCommander
 
     /// <summary>
     /// A pass with notes plans a review-notes leg by the same path as leg plan: one checklist item per note and a
-    /// commit step, the check of the flight's last leg so the rerun covers the same build. The sweep starts it as any planned leg.
+    /// commit step, the check of the flight's last leg so the rerun covers the same build, with that leg's whole-suite and ci-differs reasons (read back from its done-when) so plan-leg accepts the copied check. The sweep starts it as any planned leg.
     /// Planned while the review is Passed and a PR is open: plan-leg has no guard against either (more work on a flight whose merge
     /// is armed takes the merge back), so nothing is bypassed. No second leg is planned while one is planned or flying.
     /// Returns the leg's name, or null when none was planned (the node does not advance, or past <see cref="MaxReviewNotesLegs"/>).
@@ -600,9 +600,22 @@ public sealed partial class LegCommander
             "goal=make every one of the review's not-blocking notes in this flight",
             $"done-when=Each of the review's not-blocking notes is made in a commit: {string.Join("; ", clean)}. A note waits only when its change belongs in another repo or is a decision only the owner can make; size is no reason, so a test, a rename, a comment, a doc line or a refactor is made here. Answer every note in the leg's report under a ## Earlier points heading, one table row each, keyed by its id: `| {rowId} | addressed | file:line |` for a note made, or `| {rowId} | deferred: another repo | owner/name: why |` or `| {rowId} | deferred: owner decision | why |` for one that waits (it needs no commit). A report without a row for every note is refused at finish. The check passes.",
         };
-        if (legs.OrderBy(l => l.Order).LastOrDefault(l => l.Check is not null)?.Check is { } check)
+        if (legs.OrderBy(l => l.Order).LastOrDefault(l => l.Check is not null) is { Check: { } check } source)
         {
             args.Add($"check={check}");
+            // The check's reasons go with it: plan-leg refuses a whole-suite or off-CI check with no reason (PIL1744c5, pilot #1754).
+            if (CheckScope.WholeSuite(check) is not null)
+            {
+                var why = CheckScope.ReasonAfter(source.DoneWhen, CheckScope.WholeSuiteMark)
+                    ?? $"the review-notes leg reruns {source.Name}'s check, which ran the whole suite";
+                args.Add($"{CheckScope.WholeSuiteKey}={why}");
+            }
+            if (CiShape.Mismatch(check, CiShape.Of(flight.Worktree)) is not null)
+            {
+                var why = CheckScope.ReasonAfter(source.DoneWhen, CiShape.DiffersMark)
+                    ?? $"the review-notes leg reruns {source.Name}'s check, which differs from CI";
+                args.Add($"ci-differs={why}");
+            }
         }
         args.AddRange(clean.Select(n => $"item={n}"));
         args.Add("item=Commit the changes with a message that names the notes");

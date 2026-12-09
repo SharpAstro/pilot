@@ -50,6 +50,26 @@ public sealed class CheckScopeTests : IDisposable
         }, Ct);
 
     [Fact]
+    public void TheReasonAfterAMarkIsTheRestOfItsLineWhateverOtherLinesTheDoneWhenCarries()
+    {
+        var doneWhen = $"The parser tests pass\n{FilterTerms.NewTestsMark}FooTests\n{CiShape.DiffersMark}the GUI only builds Debug here\n{CheckScope.WholeSuiteMark}the change renames a type every test uses";
+
+        CheckScope.ReasonAfter(doneWhen, CheckScope.WholeSuiteMark).ShouldBe("the change renames a type every test uses");
+        CheckScope.ReasonAfter(doneWhen, CiShape.DiffersMark).ShouldBe("the GUI only builds Debug here");
+    }
+
+    [Theory]
+    [InlineData("The parser tests pass")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void NoReasonIsReadWhereTheMarkIsAbsent(string? doneWhen) =>
+        CheckScope.ReasonAfter(doneWhen, CheckScope.WholeSuiteMark).ShouldBeNull();
+
+    [Fact]
+    public void AMarkWithNothingAfterItGivesNoReason() =>
+        CheckScope.ReasonAfter($"d\n{CheckScope.WholeSuiteMark}  \n", CheckScope.WholeSuiteMark).ShouldBeNull();
+
+    [Fact]
     public async Task AnUnfilteredTestOfAProjectIsRefusedWithAFilterFromTheChangedFiles()
     {
         _git.Changed = "src/Pilot.Node/Foo.cs\nsrc/Pilot.Node.Tests/BarTests.cs\nREADME.md\nsrc/Pilot.Node/NoSuchThing.cs\n";
