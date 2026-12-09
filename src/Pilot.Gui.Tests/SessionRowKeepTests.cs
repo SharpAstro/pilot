@@ -54,6 +54,25 @@ public sealed class SessionRowKeepTests
             return (texts, [.. regions.Select(r => r.Result).OfType<HitResult.ButtonHit>().Select(b => b.Action)]);
         }
 
+        /// <summary>
+        /// The split of a warm repeat frame in ms: the tree, an arrange of it, and a whole frame. The measure context is built over the page's own
+        /// renderer (as <see cref="Drawn"/> does), because the measure memo is keyed by the renderer: a second renderer would run both cold.
+        /// </summary>
+        public (double Build, double Arrange, double Render) Split(SessionsScreen screen)
+        {
+            var bounds = Chrome.PageBounds.ShouldNotBeNull();
+            var ctx = new PixelMeasureContext<RgbaImage>(_renderer, SessionsCapture.FontPath, _dpi);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var tree = View.Tree(screen);
+            var build = watch.Elapsed.TotalMilliseconds;
+            watch.Restart();
+            Layout.Engine.Arrange(tree, new Rect<float>(bounds.X, bounds.Y, bounds.Width, bounds.Height), ctx);
+            var arrange = watch.Elapsed.TotalMilliseconds;
+            watch.Restart();
+            Chrome.Render(screen, _area);
+            return (build, arrange, watch.Elapsed.TotalMilliseconds);
+        }
+
         /// <summary>The page as painted, hashed: what a frame draws, for a test that a change reached the pixels and not only a count.</summary>
         public string Painted(SessionsScreen screen)
         {
@@ -97,22 +116,17 @@ public sealed class SessionRowKeepTests
         page.Frame(screen).ShouldBe(0, "a repeat frame builds none");
         // Where a repeat frame's time goes, split as the keep-rows leg was asked to: row build (the tree), arrange, paint (a whole render, which
         // builds, arranges and paints). Printed, never asserted: the clock is not what this test proves.
-        var bounds = page.Chrome.PageBounds.ShouldNotBeNull();
-        using var measure = new RgbaImageRenderer((uint)width, 700);
-        var ctx = new PixelMeasureContext<RgbaImage>(measure, SessionsCapture.FontPath, dpi);
+        for (var n = 0; n < 4; n++)
+        {
+            page.Frame(screen);
+        }
+
         for (var n = 0; n < 3; n++)
         {
-            var watch = System.Diagnostics.Stopwatch.StartNew();
-            var tree = page.View.Tree(screen);
-            var build = watch.ElapsedMilliseconds;
-            watch.Restart();
-            Layout.Engine.Arrange(tree, new Rect<float>(bounds.X, bounds.Y, bounds.Width, bounds.Height), ctx);
-            var arrange = watch.ElapsedMilliseconds;
-            watch.Restart();
-            page.Frame(screen);
-            var render = watch.ElapsedMilliseconds;
-            TestContext.Current.TestOutputHelper?.WriteLine($"repeat frame of 3360 rows at {width} wide: row build {build} ms, arrange {arrange} ms, whole render {render} ms");
+            var (build, arrange, render) = page.Split(screen);
+            TestContext.Current.TestOutputHelper?.WriteLine($"repeat frame of 3360 rows at {width} wide: row build {build:F1} ms, arrange {arrange:F1} ms, whole render {render:F1} ms");
         }
+
         page.Frame(Screen(3360)).ShouldBe(0, "the same rows read afresh are the same rows");
 
         var changed = Live.Row("e7", "renamed so the row reads differently", SessionState.Working);
