@@ -195,7 +195,7 @@ public static partial class CardSummaries
             CardKinds.NodeRan => "The node ran a command for an assistant session. Nothing to do; the card is the record.",
             CardKinds.RepeatTask => "The same card or failure came a second time. The node opened this task so the cause is found, not the answer pressed again; the watchtower was told. Nothing to do.",
             Investigator.HandledKind => "An investigator decided what its subject needed (an issue and a flight, an action, or a ring) and the node recorded it with the why. Nothing to do; the card is the record.",
-            Investigator.RingKind => $"An investigator looked into {what} and could not settle it without you. The detail says what was tried and the one thing needed.",
+            Investigator.RingKind => $"An investigator looked into {what} and could not settle it without you. The title is the one thing it needs you to do, and opens the PR it names; the detail says what it tried.",
             Investigator.BoundKind => "The node started as many investigators today as the bound allows, so this one was not started. Its button allows twice as many for the rest of that local day only; the card closes when the day turns. mcp__pilot__settings (autopilot-investigations <n>) raises the bound for good.",
             CardKinds.PersonsWord => "The watchtower answered or dismissed a card at the person's word in its chat. Nothing to do; the card is the record.",
             Watchtower.RaisedKind => "A card raised for the person by the watchtower or a session. Read its detail and dismiss it once dealt with.",

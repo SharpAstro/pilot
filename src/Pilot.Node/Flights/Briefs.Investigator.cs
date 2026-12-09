@@ -47,6 +47,7 @@ public static partial class Briefs
         text.AppendLine($"   `{run} {Verbs.Investigated} {key} {Pilot.Node.Flights.Investigator.ActionOutcome} \"<what you did and why, naming the evidence>\"`");
         text.AppendLine("3. **One ring to the person**: only they can settle it (a merge, a setting, a decision of theirs, money, an outside account).");
         text.AppendLine("   The ring's words are yours: what was tried, and the one thing they need to do.");
+        text.AppendLine("   What follows Needed: is the card's title, so make it one imperative sentence that names the PR or page (owner/repo#n), such as \"merge DrawboardLtd/SdlVulkanRenderer#143\".");
         text.AppendLine($"   `{run} {Verbs.Investigated} {key} {Pilot.Node.Flights.Investigator.RingOutcome} \"Tried: <what>. Needed: <the one action>.\"`");
         text.AppendLine();
         text.AppendLine($"Report once; the node records it as a Handled line and a decision, and ends this session itself. Do not stop it yourself.");

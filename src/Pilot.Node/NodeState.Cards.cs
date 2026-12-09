@@ -825,19 +825,23 @@ public sealed partial class NodeState
     }
 
     /// <summary>The commits a card's text names (title, detail, summary, choice notes), each with its commit page: in the repo of the card's link, of its PR, or of its flight's PR (<see cref="CommitRefs"/>).</summary>
+    // An investigator's ring links to the PR its ask names, maybe in another repo, so the commits its text names are the flight's.
     private Dictionary<string, string> CommitsOf(CardRow card, string? link)
     {
+        // A ring never takes the repo of the PR its ask names (its subject is flight/, card/ or node): only the flight's, else none.
+        if (card.Kind == Investigator.RingKind)
+        {
+            return CommitRefs.Named(FlightRepoOf(card.Subject), [card.Title, card.Detail, card.Summary, .. card.Choices.Select(c => c.Label), .. card.Choices.Select(c => c.Note)]);
+        }
         var repo = CommitRefs.RepoOf(link ?? card.Link);
         if (repo is null && card.Subject.StartsWith(Verbs.PrTargetPrefix, StringComparison.Ordinal) && card.Subject.LastIndexOf('#') is > 0 and var hash)
         {
             var named = card.Subject[Verbs.PrTargetPrefix.Length..hash];
             repo = named.Contains('/') ? named : null;
         }
-        if (repo is null && card.Subject.StartsWith("flight/", StringComparison.Ordinal))
-        {
-            var code = card.Subject["flight/".Length..].Split('/')[0];
-            repo = _flights.TryGetValue(code, out var flight) ? CommitRefs.RepoOf(flight.PullRequestUrl) : null;
-        }
-        return CommitRefs.Named(repo, [card.Title, card.Detail, card.Summary, .. card.Choices.Select(c => c.Label), .. card.Choices.Select(c => c.Note)]);
+        return CommitRefs.Named(repo ?? FlightRepoOf(card.Subject), [card.Title, card.Detail, card.Summary, .. card.Choices.Select(c => c.Label), .. card.Choices.Select(c => c.Note)]);
     }
+
+    private string? FlightRepoOf(string subject) =>
+        subject.StartsWith("flight/", StringComparison.Ordinal) && _flights.TryGetValue(subject["flight/".Length..].Split('/')[0], out var flight) ? CommitRefs.RepoOf(flight.PullRequestUrl) : null;
 }
