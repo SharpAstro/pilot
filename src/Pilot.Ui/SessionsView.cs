@@ -874,7 +874,9 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     // The fitted columns as one string, the same reference while they are unchanged, so each row's key compares it at a pointer's cost.
     private string ColumnsShape(IReadOnlyList<ListColumn> columns)
     {
-        var text = string.Join('|', columns.Select(c => $"{c.Header}:{c.Width.Value}:{c.Width.Min}:{c.Slot}"));
+        // The dragged widths too: Row lays its cells from them.
+        var text = string.Join('|', columns.Select(c => $"{c.Header}:{c.Width.Value}:{c.Width.Min}:{c.Slot}"))
+            + "#" + string.Join('|', Table.Saved.OrderBy(w => w.Key, StringComparer.Ordinal).Select(w => $"{w.Key}={w.Value}"));
         return text == _shape ? _shape : _shape = text;
     }
 

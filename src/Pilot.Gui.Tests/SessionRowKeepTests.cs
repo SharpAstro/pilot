@@ -72,6 +72,14 @@ public sealed class SessionRowKeepTests
         var screen = Screen(3360);
         page.Frame(screen).ShouldBe(3360, "the first frame builds every row");
         page.Frame(screen).ShouldBe(0, "a repeat frame builds none");
+        var times = new List<long>();
+        for (var n = 0; n < 3; n++)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            page.Frame(screen);
+            times.Add(watch.ElapsedMilliseconds);
+        }
+        TestContext.Current.TestOutputHelper?.WriteLine($"repeat frame of 3360 rows at {width} wide: {string.Join(" / ", times)} ms");
         page.Frame(Screen(3360)).ShouldBe(0, "the same rows read afresh are the same rows");
 
         var changed = Live.Row("e7", "renamed so the row reads differently", SessionState.Working);
@@ -155,6 +163,7 @@ public sealed class SessionRowKeepTests
         page.Frame(screen).ShouldBe(40);
 
         page.View.Table.Restore(new Dictionary<string, float> { ["Session"] = 420f, ["Spend"] = 120f });
+        page.View.Table.Saved.Count.ShouldBe(2, "restored");
         var viaTree = page.View.RowBuilds;
         page.View.Tree(screen);
         (page.View.RowBuilds - viaTree).ShouldBe(40, "a changed column width is read by every row's layout");
