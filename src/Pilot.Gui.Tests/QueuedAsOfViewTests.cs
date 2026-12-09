@@ -61,7 +61,7 @@ public sealed class QueuedAsOfViewTests
         var lines = Screen(Flights()).Lines;
 
         lines.Single(l => l.Code == "PIL1").Queued.ShouldNotBeNull().ShouldContain("(as of ");
-        lines.Single(l => l.Code == "PIL1").Queued.ShouldNotContain("not asked since");
+        lines.Single(l => l.Code == "PIL1").Queued!.ShouldNotContain("not asked since");
         lines.Single(l => l.Code == "PIL2").Queued.ShouldNotBeNull().ShouldEndWith(", not asked since)");
         lines.Single(l => l.Code == "PIL3").Queued.ShouldBe(Why);
     }
