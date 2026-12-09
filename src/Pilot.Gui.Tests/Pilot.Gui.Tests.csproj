@@ -5,6 +5,8 @@
     <IsPublishable>false</IsPublishable>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- xUnit1069 asks for TestContext.Current.CancellationToken; the tests' Ct helpers are that token already. -->
+    <NoWarn>$(NoWarn);xUnit1069</NoWarn>
     <!-- A test project references the programs, so it takes the same .Debug twins they do (src/Directory.Build.targets): the plain
          ids beside a twin's would be two builds of DIR.Lib in one graph. -->
     <SiblingDebugTwinIds>DIR.Lib;SdlVulkan.Renderer;Console.Lib</SiblingDebugTwinIds>
@@ -16,7 +18,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.v3.mtp-off" />
     <PackageReference Include="xunit.runner.visualstudio">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
