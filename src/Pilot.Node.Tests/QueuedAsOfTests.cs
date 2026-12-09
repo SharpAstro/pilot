@@ -43,7 +43,7 @@ public sealed class QueuedAsOfTests : LegCommanderTestsBase
 
         var row = Row();
         row.Queued.ShouldBe("waiting for memory: 1.0 GB available, 1.5 GB needed to start a session");
-        row.QueuedAt.ShouldBe(_clock.GetUtcNow(), TimeSpan.FromSeconds(5));
+        row.QueuedAt.ShouldNotBeNull().ShouldBe(_clock.GetUtcNow(), TimeSpan.FromSeconds(5));
     }
 
     [Fact]
