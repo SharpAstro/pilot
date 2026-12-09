@@ -101,7 +101,7 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
             Interlocked.Exchange(ref _desktopChanged, 1);
             Wake();
         };
-        _model =new BuddyModel(_time);
+        _model = new BuddyModel(_time);
         _feed = new BuddyFeed(_model, _time, () => _settings) { OtherNode = otherNode };
         _chat = new BuddyChat(new NodeBuddyClient(client), handOff, () => _feed.ChatDisabledReason, _gate);
         _relay = new BuddyRelay(_model, _feed, _time, _gate);
@@ -379,6 +379,12 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
                 {
                     Place();
                 }
+                // A desktop accent or light/dark change asks for a frame at once: consumed before NeedsFrame, which draws only on change.
+                if (Interlocked.Exchange(ref _desktopChanged, 0) == 1)
+                {
+                    _theme = BuddyTheme.Read();
+                    _policy.Redraw();
+                }
                 if (_policy.NeedsFrame())
                 {
                     DrawFrame();
@@ -492,10 +498,6 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
     /// <summary>One frame: the scene on the CPU first (its layout and its click-through shape, set before anything shows), then the same scene on the GPU.</summary>
     private void DrawFrame()
     {
-        if (Interlocked.Exchange(ref _desktopChanged, 0) == 1)
-        {
-            _theme = BuddyTheme.Read();
-        }
         var palette = BuddyTheme.PaletteFor(_theme);
         var view = BuddyScene.ViewOf(_model) with { BadgeWhileWalking = !_settings.IsFree };
         var corner = _sceneCorner;

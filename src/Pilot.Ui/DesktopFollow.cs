@@ -4,7 +4,7 @@ namespace Pilot.Ui;
 
 /// <summary>
 /// What the desktop says the app should look like (PIL1743): its accent for the chrome (null where none is published), whether
-/// apps are in dark mode, and the Text size factor (1 = 100%, used by the next leg). A plain value, so Pilot.Ui takes no AppShell type;
+/// apps are in dark mode, and the Text size factor (1 = 100%, the factor PilotChrome.TextScale takes). A plain value, so Pilot.Ui takes no AppShell type;
 /// Pilot.Gui maps AppShell's snapshot to it.
 /// </summary>
 public sealed record DesktopLook(RGBAColor32? Accent, bool Dark, float TextScale = 1f);
