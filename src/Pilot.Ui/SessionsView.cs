@@ -91,7 +91,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private const float Gutter = 16f;
 
     // Column widths, as they are before a reader drags a divider. The session column takes what the fixed ones leave,
-    // which is a little under 300 at 1280 wide. The Model column (190, wide enough for Name version [1m] · effort) is the first optional one to go on a narrower page.
+    // which is a little under 300 at 1280 wide (said with the action column at 84; at 104 it may be up to 20 less). The Model column (190, wide enough for Name version [1m] · effort) is the first optional one to go on a narrower page.
     private const float ModelWidth = 190f;
     private const float ContextWidth = 160f;
     private const float LastWidth = 120f;
@@ -99,7 +99,11 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private const float SpendWidth = 130f;
     private const float AgeWidth = 80f;
     private const float RateWidth = 90f;
-    private const float ActWidth = 84f;
+    // The action column holds Archive or Restore, and "Archive …" or "Restore …" while the node answers. Since DIR.Lib 11.134 a button's label ends in an
+    // ellipsis at its room instead of running over the button's edge. In pilot-tui (8 units a column) a one-row button keeps a cell of padding and a cell of
+    // ring each side, so the nine-letter working label needs 13 columns, 104 units; at 84 (10 columns) it read "Archi…". In pixels the label and padding
+    // need about 70, so the GUI's column only grows.
+    private const float ActWidth = 104f;
     private const float NodeWidth = 64f;
 
     // The room the Session column keeps for a role and a name ("worker · ORB204 / parser"): the optional columns drop

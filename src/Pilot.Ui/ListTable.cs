@@ -345,8 +345,11 @@ internal sealed class ListTable
                 // A column with no title (the action column) has the width its buttons need, and no name to keep a dragged one under.
                 Resizable = columns[i].Header.Length > 0,
                 DropBelow = columns[i].DropBelow ?? 0f,
-                // No grip on a divider between the slack star that drops and a capped star beside it: dragged, it would jump.
-                GripAfter = !(i + 1 < columns.Count && (BesideDroppingSlack(columns[i], columns[i + 1]) || BesideDroppingSlack(columns[i + 1], columns[i]))),
+                // No grip on a divider between the slack star that drops and a capped star beside it: dragged, it would jump. None either before
+                // a column with no title (the action column): it takes no drag, and a star one (Fleet's buttons) would otherwise give the column
+                // before it a grip that trades with the buttons' room.
+                GripAfter = !(i + 1 < columns.Count && (BesideDroppingSlack(columns[i], columns[i + 1]) || BesideDroppingSlack(columns[i + 1], columns[i])
+                    || columns[i + 1].Header.Length == 0)),
                 MaxWidth = columns[i].DropBelow is not null ? Most(columns, i) : columns[i].Width.IsFixed ? BesideSlackMost(columns, i) : null,
             };
             titles[i] = columns[i].Header;

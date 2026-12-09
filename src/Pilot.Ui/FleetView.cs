@@ -800,7 +800,11 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         Sorted(ListColumn.Fixed("Sessions", SessionsWidth), descendingFirst: true),
         Sorted(ListColumn.Optional("Flights and jobs", WorkWidth), descendingFirst: true),
         Sorted(ListColumn.Fixed("Rings", RingsWidth, RingsMin), descendingFirst: true),
-        ListColumn.Fixed("", ButtonsWidth, ButtonsMin),
+        // The buttons take what the other columns leave, never less than ButtonsWidth: since DIR.Lib 11.134 a button's label ends in an ellipsis at its
+        // room instead of running over the button's edge, and in pilot-tui (8 units a column) a one-row button keeps a cell of padding and a cell of
+        // ring each side, so "Take out of maintenance" needs 27 columns and its working words 29, where ButtonsWidth is 22. A fixed column left that
+        // room empty past the table's end; a page too narrow for the table still narrows the column to ButtonsMin, the whole label on hover.
+        ListColumn.Star("", ButtonsWidth, ButtonsMin),
     ];
 
     // A column that sorts by a click on its title, as its squeezed form does.
