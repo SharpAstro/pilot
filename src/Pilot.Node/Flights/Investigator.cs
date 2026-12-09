@@ -668,7 +668,8 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         if (outcome == RingOutcome)
         {
             // The ask is the face (#1741): a held card keeps its own title and says the ask as its first line; the run's own ring is titled by it.
-            var needed = NeededOf(why) ?? Cut(why);
+            // The whole ask stays in the detail (TriedPrefix + why); the title and the held card's summary carry it clipped to MaxAsk.
+            var needed = ClipAsk(NeededOf(why) ?? Cut(why));
             var rung = run.Held.Count(id => RingCard(id, TriedPrefix + why, $"The investigator needs you to: {needed}"));
             if (rung == 0)
             {
@@ -677,7 +678,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
                 // A PR the ask names is the title's link, so the title opens what is to be done.
                 state.RaiseCard(CardBin.Ring, RingKind, run.Target, $"{run.Key} needs you: {needed}", TriedPrefix + why,
                     [new CardChoice { Label = DoneLabel, Verb = Verbs.Tell, Target = Verbs.WatchtowerTarget, Args = [$"The investigator's ring on {run.Key} is dealt with: I did what it asked ({Cut(needed)}). Take {run.Key} up again from there."] }],
-                    link: PullRequestOf(needed) is { } pr ? $"https://github.com/{pr.Repo}/pull/{pr.Number}" : null,
+                    link: PullRequestOf(NeededOf(why) ?? "") is { } pr ? $"https://github.com/{pr.Repo}/pull/{pr.Number}" : null,
                     summary: $"Only you can do this. Once it is done, the button sends the watchtower back to {run.Key}; what the investigator tried is in the detail.");
             }
         }
@@ -1021,6 +1022,21 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
     private static partial Regex Slug();
 
     private static string Stamp(DateTimeOffset at) => at.ToUniversalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC";
+
+    /// <summary>The longest ask a ring's title or a held card's summary carries; the detail holds the whole of it.</summary>
+    internal const int MaxAsk = 120;
+
+    /// <summary>An ask cut to <see cref="MaxAsk"/> characters at a word, with an ellipsis.</summary>
+    internal static string ClipAsk(string ask)
+    {
+        if (ask.Length <= MaxAsk)
+        {
+            return ask;
+        }
+        var cut = ask[..(MaxAsk - 1)];
+        var space = cut.LastIndexOf(' ');
+        return (space > MaxAsk / 2 ? cut[..space] : cut).TrimEnd() + "…";
+    }
 
     private static string Cut(string? text)
     {

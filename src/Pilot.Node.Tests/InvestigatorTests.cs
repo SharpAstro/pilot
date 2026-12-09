@@ -351,6 +351,39 @@ public sealed class InvestigatorTests
     }
 
     [Fact]
+    public async Task ALongAskIsClippedInTheTitleAndTheWholeOfItStaysInTheDetail()
+    {
+        _state.PutFlight(Flight("PIL1", TimeSpan.FromDays(4)));
+        _investigator.Look();
+        await _investigator.SettledAsync();
+        var ask = "merge DrawboardLtd/SdlVulkanRenderer#143 " + string.Join(' ', Enumerable.Repeat("and then wait for the release to settle", 8));
+
+        _investigator.Outcome("de1-investigate-pil1", "PIL1", Investigator.RingOutcome, $"Tried: a rerun. Needed: {ask}.").ShouldBeNull();
+
+        var ring = _state.Cards().Single(c => c.Kind == Investigator.RingKind);
+        ring.Title.ShouldEndWith("…");
+        ring.Title.Length.ShouldBeLessThanOrEqualTo("PIL1 needs you: ".Length + Investigator.MaxAsk);
+        ring.Detail.ShouldNotBeNull().ShouldContain(ask);
+        ring.Link.ShouldBe("https://github.com/DrawboardLtd/SdlVulkanRenderer/pull/143");
+    }
+
+    [Fact]
+    public async Task AShaInARingsTriedTextLinksToTheFlightsRepoWhenTheAskNamesAPrInAnotherRepo()
+    {
+        _state.PutFlight(Flight("PIL1", TimeSpan.FromDays(4)) with { PullRequestUrl = "https://github.com/SharpAstro/pilot/pull/9" });
+        _investigator.Look();
+        await _investigator.SettledAsync();
+
+        _investigator.Outcome("de1-investigate-pil1", "PIL1", Investigator.RingOutcome,
+            "Tried: a bump, see commit a1b2c3d4e. Needed: merge DrawboardLtd/SdlVulkanRenderer#143.").ShouldBeNull();
+
+        var ring = _state.Cards().Single(c => c.Kind == Investigator.RingKind);
+        ring.Link.ShouldBe("https://github.com/DrawboardLtd/SdlVulkanRenderer/pull/143");
+        ring.Commits.ShouldNotBeEmpty();
+        ring.Commits.Values.ShouldAllBe(url => url.Contains("github.com/SharpAstro/pilot/commit/"));
+    }
+
+    [Fact]
     public async Task ARingThatSaysNothingItNeedsIsRefused()
     {
         _state.PutFlight(Flight("PIL1", TimeSpan.FromDays(4)));
