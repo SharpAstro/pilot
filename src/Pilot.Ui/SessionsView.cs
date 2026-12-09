@@ -866,8 +866,23 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(Value);
     }
 
+    // Known cost, left as is: SessionLine compares its SessionRow's Subagents array by reference, so a row with subagents is rebuilt on every
+    // new snapshot (a snapshot decodes a fresh array); rows without any compare equal and are kept.
     private sealed record RowKey(SessionLine Line, int Index, bool Selected, string Columns, Same Palette, Same Theme, bool SubagentsOpen,
         bool WatchOnly, bool CanOpen, bool CanAct, bool CanCopy, string? Pending, (string Hit, bool Refused)? Mark, bool AnswerFocused);
+
+    // Whether the focused link is this session's answer field ("session:<key>:answer"), compared in place: a string built per row per frame
+    // would cost the allocation the keep exists to save.
+    private static bool AnswerFocused(string? focused, string key)
+    {
+        const string Prefix = "session:";
+        const string Suffix = ":answer";
+        return focused is not null
+            && focused.Length == Prefix.Length + key.Length + Suffix.Length
+            && focused.StartsWith(Prefix, StringComparison.Ordinal)
+            && focused.EndsWith(Suffix, StringComparison.Ordinal)
+            && focused.AsSpan(Prefix.Length, key.Length).SequenceEqual(key);
+    }
 
     private string _shape = "";
 
@@ -892,6 +907,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         var palette = new Same(Palette.Current);
         var theme = new Same(UiThemes.Current);
         var rows = new List<Layout.Node>(screen.Lines.Count);
+        var focusedLink = _links.Focused;
         for (var i = 0; i < screen.Lines.Count; i++)
         {
             var line = screen.Lines[i];
@@ -900,7 +916,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
                 WatchOnly(line) is not null, OnOpen is not null, OnAction is not null, CopyText is not null,
                 selected ? Presses.PendingOf(line.Key) : null,
                 selected && Presses.MarkOf(line.Key) is { } mark ? (mark.Hit, mark.Refused) : null,
-                _links.Focused is { } focused && focused == $"session:{line.Key}:answer");
+                AnswerFocused(focusedLink, line.Key));
             rows.Add(_kept.Row(line.Key, key, _ => Row(line, i, columns)));
             // An opened session's subagents under it, one row each: not rows of the list the arrows step through, but
             // each a click from its transcript.

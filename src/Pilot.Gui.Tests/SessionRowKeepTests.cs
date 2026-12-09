@@ -54,6 +54,29 @@ public sealed class SessionRowKeepTests
             return (texts, [.. regions.Select(r => r.Result).OfType<HitResult.ButtonHit>().Select(b => b.Action)]);
         }
 
+        /// <summary>The page as painted, hashed: what a frame draws, for a test that a change reached the pixels and not only a count.</summary>
+        public string Painted(SessionsScreen screen)
+        {
+            Chrome.Render(screen, _area);
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(_renderer.Surface.Pixels));
+        }
+
+        /// <summary>Presses on the first column divider and moves <paramref name="by"/> to the right, as the window's router does: the real drag.</summary>
+        public void DragFirstDivider(SessionsScreen screen, float by)
+        {
+            Chrome.Render(screen, _area);
+            var regions = new List<ClickableRegion>();
+            View.CollectPaintedRegions(regions);
+            var divider = regions.First(r => r.Result is HitResult.ButtonHit b && b.Action.StartsWith("sessions:table:divider:", StringComparison.Ordinal));
+            var x = divider.X + (divider.Width / 2f);
+            var y = divider.Y + (divider.Height / 2f);
+            var router = new InputRouter(View.Ui, new BackgroundTaskTracker(), () => { }) { Widgets = () => [View] };
+            router.Handle(new InputEvent.MouseDown(x, y));
+            router.Handle(new InputEvent.MouseMove(x + (by / 2f), y));
+            router.Handle(new InputEvent.MouseMove(x + by, y));
+            router.Handle(new InputEvent.MouseUp(x + by, y));
+        }
+
         public void Dispose() => _renderer.Dispose();
     }
 
@@ -72,14 +95,24 @@ public sealed class SessionRowKeepTests
         var screen = Screen(3360);
         page.Frame(screen).ShouldBe(3360, "the first frame builds every row");
         page.Frame(screen).ShouldBe(0, "a repeat frame builds none");
-        var times = new List<long>();
+        // Where a repeat frame's time goes, split as the keep-rows leg was asked to: row build (the tree), arrange, paint (a whole render, which
+        // builds, arranges and paints). Printed, never asserted: the clock is not what this test proves.
+        var bounds = page.Chrome.PageBounds.ShouldNotBeNull();
+        using var measure = new RgbaImageRenderer((uint)width, 700);
+        var ctx = new PixelMeasureContext<RgbaImage>(measure, SessionsCapture.FontPath, dpi);
         for (var n = 0; n < 3; n++)
         {
             var watch = System.Diagnostics.Stopwatch.StartNew();
+            var tree = page.View.Tree(screen);
+            var build = watch.ElapsedMilliseconds;
+            watch.Restart();
+            Layout.Engine.Arrange(tree, new Rect<float>(bounds.X, bounds.Y, bounds.Width, bounds.Height), ctx);
+            var arrange = watch.ElapsedMilliseconds;
+            watch.Restart();
             page.Frame(screen);
-            times.Add(watch.ElapsedMilliseconds);
+            var render = watch.ElapsedMilliseconds;
+            TestContext.Current.TestOutputHelper?.WriteLine($"repeat frame of 3360 rows at {width} wide: row build {build} ms, arrange {arrange} ms, whole render {render} ms");
         }
-        TestContext.Current.TestOutputHelper?.WriteLine($"repeat frame of 3360 rows at {width} wide: {string.Join(" / ", times)} ms");
         page.Frame(Screen(3360)).ShouldBe(0, "the same rows read afresh are the same rows");
 
         var changed = Live.Row("e7", "renamed so the row reads differently", SessionState.Working);
@@ -99,7 +132,7 @@ public sealed class SessionRowKeepTests
         var screen = Screen(60);
         page.Frame(screen);
         page.View.Select(3);
-        page.Frame(screen).ShouldBeLessThanOrEqualTo(2);
+        page.Frame(screen).ShouldBe(2, "the row left (the first, selected at the start) and the row taken");
         // The action column drops on a narrow page; the keep is proved by the counts there.
         if (width >= 1600)
         {
@@ -141,7 +174,7 @@ public sealed class SessionRowKeepTests
 
         release.SetResult(null);
         await press;
-        page.Frame(screen).ShouldBeLessThanOrEqualTo(1);
+        page.Frame(screen).ShouldBe(1, "the row drops its working label");
         page.Frame(screen).ShouldBe(0);
     }
 
@@ -156,20 +189,27 @@ public sealed class SessionRowKeepTests
         var screen = new SessionsScreen(lines, "live from the node", Live.At);
         page.Frame(screen);
 
+        var day = page.Painted(screen);
         page.Chrome.Night.On = true;
         page.Frame(screen).ShouldBe(40, "a night switch recolours every row");
+        var night = page.Painted(screen);
+        night.ShouldNotBe(day, "and the next frame draws it in night colours");
         page.Frame(screen).ShouldBe(0);
         page.Chrome.Night.On = false;
         page.Frame(screen).ShouldBe(40);
+        page.Painted(screen).ShouldBe(day, "back to day, the page draws as it did");
 
-        page.View.Table.Restore(new Dictionary<string, float> { ["Session"] = 420f, ["Spend"] = 120f });
-        page.View.Table.Saved.Count.ShouldBe(2, "restored");
-        var viaTree = page.View.RowBuilds;
-        page.View.Tree(screen);
-        (page.View.RowBuilds - viaTree).ShouldBe(40, "a changed column width is read by every row's layout");
+        // A real drag on the first divider, not a restore: the widths are what the router left in Table.Saved.
+        var beforeDrag = page.Painted(screen);
+        page.DragFirstDivider(screen, 40f);
+        page.View.Table.Saved.ShouldNotBeEmpty("the drag saved the widths");
+        page.Frame(screen).ShouldBe(40, "a dragged column width is read by every row's layout");
+        page.Painted(screen).ShouldNotBe(beforeDrag, "and the next frame draws the new widths");
         page.Frame(screen).ShouldBe(0);
-        page.View.Table.Restore(new Dictionary<string, float> { ["Session"] = 380f });
-        page.Frame(screen).ShouldBe(40, "and so is a render of it");
+        var widths = new Dictionary<string, float>(page.View.Table.Saved);
+        widths[widths.Keys.First()] += 30f;
+        page.View.Table.Restore(widths);
+        page.Frame(screen).ShouldBe(40, "and so is a restored width");
         page.Frame(screen).ShouldBe(0);
 
         page.Drawn(screen).Texts.ShouldNotContain(t => t.Contains("Explore", StringComparison.Ordinal));
