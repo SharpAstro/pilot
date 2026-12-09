@@ -1577,8 +1577,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             body.AddRange(lines.Skip(3));
             body.Add(bottom);
             return NotificationToast.Frame(lit ?? fill, tokens.TintedEdge(severity), shadow: true,
-                [Layout.Sizing.Fixed(NotificationsLayout.ToastIconSize + NotificationsHost.Style.Gap), Layout.Sizing.Star()],
-                NotificationToast.Icon(severity, tokens.Of(severity)), Layout.Builder.VStack([.. body]).WithGap(NotificationsHost.Style.Gap).WStar());
+                [NotificationToast.IconColumn, Layout.Sizing.Star()],
+                NotificationToast.Icon(severity, tokens.Of(severity), NotificationToast.OpenTitleSize), Layout.Builder.VStack([.. body]).WithGap(NotificationsHost.Style.Gap).WStar());
         }
         var topRight = new List<Layout.Node> { WrappedProse.Of(meta, NotificationToast.MetaSize, metaInk).WStar() };
         if (closeCross is not null)
@@ -1593,12 +1593,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             // A narrow page has no room for a column of actions: they stack under the body, inside the same frame.
             return NotificationToast.Frame(lit ?? fill, tokens.TintedEdge(severity), shadow: true,
-                [Layout.Sizing.Fixed(NotificationsLayout.ToastIconSize + NotificationsHost.Style.Gap), Layout.Sizing.Star()],
-                NotificationToast.Icon(severity, tokens.Of(severity)), Layout.Builder.VStack([.. lines, actions]).WithGap(NotificationsHost.Style.Gap).WStar());
+                [NotificationToast.IconColumn, Layout.Sizing.Star()],
+                NotificationToast.Icon(severity, tokens.Of(severity), NotificationToast.OpenTitleSize), Layout.Builder.VStack([.. lines, actions]).WithGap(NotificationsHost.Style.Gap).WStar());
         }
         return NotificationToast.Frame(lit ?? fill, tokens.TintedEdge(severity), shadow: true,
-            [Layout.Sizing.Fixed(NotificationsLayout.ToastIconSize + NotificationsHost.Style.Gap), Layout.Sizing.Star(2f), Layout.Sizing.Star(1f, 0f, NotificationToast.ActionsWidth)],
-            NotificationToast.Icon(severity, tokens.Of(severity)), Layout.Builder.VStack([.. lines]).WStar(), actions);
+            [NotificationToast.IconColumn, Layout.Sizing.Star(2f), Layout.Sizing.Star(1f, 0f, NotificationToast.ActionsWidth)],
+            NotificationToast.Icon(severity, tokens.Of(severity), NotificationToast.OpenTitleSize), Layout.Builder.VStack([.. lines]).WStar(), actions);
     }
 
     /// <summary>The Notifications page's closed row: one quiet line in the toast's frame toned toward the plain ground (icon, title, the summary in the middle, node and time at the right), with no buttons and no Close.</summary>
@@ -1620,12 +1620,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             // A narrow page and a grid card stack the line's parts: title, summary, then the node and time.
             return NotificationToast.Frame(fill, edge, shadow: false,
-                [Layout.Sizing.Fixed(NotificationsLayout.ToastIconSize + NotificationsHost.Style.Gap), Layout.Sizing.Star()],
-                NotificationToast.Icon(severity, iconInk), Layout.Builder.VStack(title, summary, WrappedProse.Of(gridMeta ?? meta, NotificationToast.MetaSize, ink)).WStar());
+                [NotificationToast.IconColumn, Layout.Sizing.Star()],
+                NotificationToast.Icon(severity, iconInk, titleSize), Layout.Builder.VStack(title, summary, WrappedProse.Of(gridMeta ?? meta, NotificationToast.MetaSize, ink)).WStar());
         }
         return NotificationToast.Frame(fill, edge, shadow: false,
-            [Layout.Sizing.Fixed(NotificationsLayout.ToastIconSize + NotificationsHost.Style.Gap), Layout.Sizing.Star(1.2f), Layout.Sizing.Star(1.6f), Layout.Sizing.Star(0.7f, 0f, 260f)],
-            NotificationToast.Icon(severity, iconInk), title, summary,
+            [NotificationToast.IconColumn, Layout.Sizing.Star(1.2f), Layout.Sizing.Star(1.6f), Layout.Sizing.Star(0.7f, 0f, 260f)],
+            NotificationToast.Icon(severity, iconInk, titleSize), title, summary,
             WrappedProse.Of(meta, NotificationToast.MetaSize, ink));
     }
 

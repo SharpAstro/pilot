@@ -52,4 +52,37 @@ public sealed class NotificationRowIconTests
         File.Exists(Path.Combine(NotificationsToastPageTests.ArtifactDir(), name + ".png")).ShouldBeTrue();
         TextOverlap.Faults(w.Arranged).Select(f => f.Line).ShouldBeEmpty();
     }
+
+    private static bool IsSeverityIcon(Layout.ArrangedNode<float> a) =>
+        a.Node is Layout.Node.Leaf { Content: Layout.Content.Icon { Kind: var k } } && k is not Layout.IconKind.Close;
+
+    private static bool IsWord(Layout.ArrangedNode<float> a) => NotificationsToastPageTests.TextOf(a).Trim().Length > 0;
+
+    [Theory]
+    [InlineData(800, false)]
+    [InlineData(1600, false)]
+    [InlineData(2000, false)]
+    [InlineData(800, true)]
+    [InlineData(1600, true)]
+    [InlineData(2000, true)]
+    public void EveryRowPlacesItsIconByOneRule(int width, bool grid)
+    {
+        using var w = Build(width, grid);
+        var rows = NotificationsToastPageTests.Rows(w);
+        rows.Count.ShouldBeGreaterThanOrEqualTo(9, "six history rows and three open ones");
+        float? iconX = null;
+        foreach (var row in rows)
+        {
+            var inside = NotificationsToastPageTests.Inside(w, row).ToList();
+            var icon = inside.Where(IsSeverityIcon).OrderBy(a => a.Bounds.X).First();
+            var word = inside.Where(IsWord).OrderBy(a => a.Bounds.Y).ThenBy(a => a.Bounds.X).First();
+            iconX ??= icon.Bounds.X;
+            icon.Bounds.X.ShouldBe(iconX.Value, 0.5f, "one icon X for every row");
+            word.Bounds.X.ShouldBe(icon.Bounds.X + icon.Bounds.Width + NotificationToast.IconGap, 0.5f,
+                $"the title '{NotificationsToastPageTests.TextOf(word)}' starts IconGap after the icon");
+            var iconMiddle = icon.Bounds.Y + icon.Bounds.Height / 2f;
+            var wordMiddle = word.Bounds.Y + word.Bounds.Height / 2f;
+            iconMiddle.ShouldBe(wordMiddle, 1f, $"the icon's middle is the first line's middle on '{NotificationsToastPageTests.TextOf(word)}'");
+        }
+    }
 }
