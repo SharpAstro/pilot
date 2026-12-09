@@ -669,7 +669,9 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         {
             // The ask is the face (#1741): a held card keeps its own title and says the ask as its first line; the run's own ring is titled by it.
             // The whole ask stays in the detail (TriedPrefix + why); the title and the held card's summary carry it clipped to MaxAsk.
-            var needed = ClipAsk(NeededOf(why) ?? Cut(why));
+            // The refusal above (NeededOf(why) is null) guarantees a ring has a Needed: ask here, so there is no fallback.
+            var asked = NeededOf(why)!;
+            var needed = ClipAsk(asked);
             var rung = run.Held.Count(id => RingCard(id, TriedPrefix + why, $"The investigator needs you to: {needed}"));
             if (rung == 0)
             {
@@ -678,7 +680,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
                 // A PR the ask names is the title's link, so the title opens what is to be done.
                 state.RaiseCard(CardBin.Ring, RingKind, run.Target, $"{run.Key} needs you: {needed}", TriedPrefix + why,
                     [new CardChoice { Label = DoneLabel, Verb = Verbs.Tell, Target = Verbs.WatchtowerTarget, Args = [$"The investigator's ring on {run.Key} is dealt with: I did what it asked ({Cut(needed)}). Take {run.Key} up again from there."] }],
-                    link: PullRequestOf(NeededOf(why) ?? "") is { } pr ? $"https://github.com/{pr.Repo}/pull/{pr.Number}" : null,
+                    link: PullRequestOf(asked) is { } pr ? $"https://github.com/{pr.Repo}/pull/{pr.Number}" : null,
                     summary: $"Only you can do this. Once it is done, the button sends the watchtower back to {run.Key}; what the investigator tried is in the detail.");
             }
         }
