@@ -279,11 +279,11 @@ public sealed class RepoWatchTests : IDisposable
         for (var i = 0; i < 3; i++)
         {
             time.Advance(TimeSpan.FromMinutes(5));
-            await watch.RefreshAsync(Ct, strict: i == 2);
+            await watch.RefreshAsync(Ct, strict: true);
         }
         Ideas(off).ShouldBe(1, "not asked again within the day, an explicit refresh included");
         Open(off).ShouldBe(0);
-        Ideas(on).ShouldBe(4, "the other repo is read on every refresh");
+        Ideas(on).ShouldBe(4, "the other repo is read on every explicit refresh (a quiet pass would keep its last read)");
         Open(on).ShouldBe(4);
 
         time.Advance(watch.IssuesOff.For);
