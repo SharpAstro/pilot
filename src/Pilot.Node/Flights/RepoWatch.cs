@@ -31,7 +31,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     public TimeSpan Interval { get; init; } = DefaultInterval;
 
     /// <summary>The node's one record of repos with issues disabled (#1763), shared with DesignSync and FollowUpSweep.</summary>
-    public IssuesOff IssuesOff { get; init; } = new(time);
+    public required IssuesOff IssuesOff { get; init; }
 
     /// <summary>This node's code, whose label a look sweeps off issues it does not fly; empty sweeps nothing.</summary>
     public string Machine { get; init; } = "";
@@ -293,12 +293,12 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
         }
         if (repo.GitHub is not null && onGitHub && !quiet)
         {
-            // A repo GitHub says has issues disabled (the shared IssuesOff record, #1763) is not asked its Ideas milestone or open issues: its
+            // A repo GitHub says has issues disabled (the shared IssuesOff record, #1763) is not asked its Ideas milestone, milestones or open issues: its
             // rows are empty and its open-issue read is an empty list, so FollowUpSweep and DesignSync take that and ask nothing either.
             // The off holds on an explicit refresh too: GitHub said there are no issues, and asking again within the day gains nothing.
             var issuesOff = IssuesOff.IsOff(repo.GitHub);
 
-            // Reads one of the two issue lists; GitHub's answer that issues are disabled is a fact about the repo, not an error line.
+            // Reads one of the issue lists (Ideas, milestones, open issues); GitHub's answer that issues are disabled is a fact about the repo, not an error line.
             async Task<T?> IssueRef<T>(string what, Func<Task<T?>> read) where T : class
             {
                 if (issuesOff)
@@ -333,7 +333,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
 
             // Beside it, the repo's open milestones and open issues (the ones with no milestone too), each read on its own, so one that
             // fails leaves its own rows as they were.
-            if (await Ref("milestones", async () => await github.MilestonesAsync(repo.Path, cancellationToken)) is { } openMilestones)
+            if (await IssueRef("milestones", async () => await github.MilestonesAsync(repo.Path, cancellationToken)) is { } openMilestones)
             {
                 state.PutMilestones(repo.Name, IssueRows.OfMilestones(repo.Name, openMilestones));
             }
@@ -350,6 +350,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
                 // so `issues` stays null for them, as for a failed read.
                 state.PutIdeas(repo.Name, []);
                 state.PutIssues(repo.Name, []);
+                state.PutMilestones(repo.Name, []);
                 _openIssues[IssuesKey(repo.Path)] = (time.GetUtcNow(), []);
             }
 

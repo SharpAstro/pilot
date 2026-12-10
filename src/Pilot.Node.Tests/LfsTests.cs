@@ -257,7 +257,7 @@ public sealed class LfsTests : IDisposable
 
         var git = new GitCli();
         var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
-        var watch = new RepoWatch(state, new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root])), new Planes(git), new FakeGitHub(), TimeProvider.System);
+        var watch = new RepoWatch(state, new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root])), new Planes(git), new FakeGitHub(), TimeProvider.System) { IssuesOff = new(TimeProvider.System) };
         var sync = new RepoSync(git, new Planes(git), watch);
 
         var outcome = await sync.SyncOneAsync("main", Main, TestContext.Current.CancellationToken);

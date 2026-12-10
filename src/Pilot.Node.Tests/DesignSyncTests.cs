@@ -58,7 +58,7 @@ public sealed class DesignSyncTests : IDisposable
         var options = new NodeOptions(Path.Combine(_root, node + ".sock"), data, RepoRootsGiven: [Path.Combine(_root, "repos")]);
         var store = new DesignStore(data, _time);
         var state = new NodeState(new InMemoryJournal(), _time);
-        return new Node(store, new DesignSync(store, new RepoCatalog(state, options), _github, _time, node) { OpenIssues = openIssues, WatchRead = watchRead });
+        return new Node(store, new DesignSync(store, new RepoCatalog(state, options), _github, _time, node) { IssuesOff = new(_time), OpenIssues = openIssues, WatchRead = watchRead });
     }
 
     private const string Document = """

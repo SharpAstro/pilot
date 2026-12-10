@@ -49,7 +49,7 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
     public Func<Task>? WatchRead { get; init; }
 
     /// <summary>The node's record of repos with issues disabled (#1763), shared with the follow-up sweep: such a repo's designs are not asked for again until it has passed.</summary>
-    public IssuesOff IssuesOff { get; init; } = new(time);
+    public required IssuesOff IssuesOff { get; init; }
 
     private readonly SemaphoreSlim _one = new(1, 1);
     private readonly Lock _kicks = new();

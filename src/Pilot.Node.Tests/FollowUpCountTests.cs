@@ -83,7 +83,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         var watched = await WatchReadAsync(TimeSpan.FromMinutes(9));
         var (lists, views) = (_github.IssuesCalls, _github.IssueNowCalls);
 
-        var row = (await new FollowUpSweep(_state, _github, _time) { OpenIssues = watched }.SweepAsync(Ct)).ShouldNotBeNull();
+        var row = (await new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time), OpenIssues = watched }.SweepAsync(Ct)).ShouldNotBeNull();
 
         var repo = row.Repos.ShouldHaveSingleItem();
         repo.Open.ShouldBe(3);
@@ -101,11 +101,11 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         FlightOn(900, "SWP1");
         var lists = _github.IssuesCalls;
 
-        var stale = await new FollowUpSweep(_state, _github, _time) { OpenIssues = await WatchReadAsync(TimeSpan.FromMinutes(30)) }.SweepAsync(Ct);
+        var stale = await new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time), OpenIssues = await WatchReadAsync(TimeSpan.FromMinutes(30)) }.SweepAsync(Ct);
         _github.IssuesCalls.ShouldBe(lists + 1);
         stale.ShouldNotBeNull().Repos.ShouldHaveSingleItem().NoFlight.ShouldBe([labelled]);
 
-        var none = await new FollowUpSweep(_state, _github, _time) { OpenIssues = _ => null }.SweepAsync(Ct);
+        var none = await new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time), OpenIssues = _ => null }.SweepAsync(Ct);
         _github.IssuesCalls.ShouldBe(lists + 2);
         none.ShouldNotBeNull().Repos.ShouldHaveSingleItem().NoFlight.ShouldBe([labelled]);
     }
@@ -128,11 +128,11 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         });
 
         var lists = _github.IssuesCalls;
-        await new FollowUpSweep(_state, _github, _time) { TrackedRepos = () => [Repo_] }.SweepAsync(Ct);
+        await new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time), TrackedRepos = () => [Repo_] }.SweepAsync(Ct);
         (_github.IssuesCalls - lists).ShouldBe(2, "tianwen, which a flight flies, and sdlapp, where one recorded a follow-up; not FreeTypeBindings");
 
         lists = _github.IssuesCalls;
-        await new FollowUpSweep(_state, _github, _time).SweepAsync(Ct);
+        await new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time) }.SweepAsync(Ct);
         (_github.IssuesCalls - lists).ShouldBe(3, "with no tracked list, every repo the node knows, as before");
     }
 
@@ -144,7 +144,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         FollowUp(TimeSpan.FromHours(2));
         FlightOn(900, "SWP1");
         var watched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var sweep = new FollowUpSweep(_state, _github, _time) { StartDelay = TimeSpan.Zero, Interval = TimeSpan.FromDays(1), WatchRead = () => watched.Task };
+        using var sweep = new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time), StartDelay = TimeSpan.Zero, Interval = TimeSpan.FromDays(1), WatchRead = () => watched.Task };
 
         await sweep.StartAsync(Ct);
         await Task.Delay(TimeSpan.FromMilliseconds(300), Ct);
@@ -215,7 +215,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         await sweep.SweepAsync(Ct);
         _time.Advance(TimeSpan.FromHours(6));
         await sweep.SweepAsync(Ct);
-        await new FollowUpSweep(_state, _github, _time).SweepAsync(Ct);
+        await new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time) }.SweepAsync(Ct);
 
         var card = _state.Cards().Where(c => c.Kind == FollowUpSweep.RingKind).ShouldHaveSingleItem();
         card.Bin.ShouldBe(CardBin.ForYou);
@@ -517,7 +517,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
     {
         FlightOn(1, "PIL1");
         FollowUp(TimeSpan.FromHours(2), labelled: false);
-        var sweep = new FollowUpSweep(_state, _github, _time);
+        var sweep = new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time) };
         _github.IssueNowCalls = 0;
 
         await sweep.SweepAsync(Ct);

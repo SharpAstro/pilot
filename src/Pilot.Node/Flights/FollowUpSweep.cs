@@ -40,7 +40,7 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
     private readonly HashSet<string> _rung = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The node's record of repos with issues disabled (#1763), shared with the design mirror: what either meets, the other skips.</summary>
-    public IssuesOff IssuesOff { get; init; } = new(time);
+    public required IssuesOff IssuesOff { get; init; }
 
     /// <summary>This node's name, as its pull request reads stamp it; empty rings for every repo, as before the fleet was considered.</summary>
     public string Machine { get; init; } = "";

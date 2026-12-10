@@ -36,7 +36,7 @@ public sealed class DesignRecordTests : IDisposable
         _state = new NodeState(new InMemoryJournal(), _time);
         var catalog = new RepoCatalog(_state, options);
         _record = new DesignRecord(_store, catalog, _state, _github);
-        _sync = new DesignSync(_store, catalog, _github, _time, "DE1") { Record = _record };
+        _sync = new DesignSync(_store, catalog, _github, _time, "DE1") { IssuesOff = new(_time), Record = _record };
     }
 
     public void Dispose() => TestDirs.DeleteTree(_root);

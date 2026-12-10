@@ -100,6 +100,7 @@ public sealed class SiblingHoldTests : ReviewTestsBase
         private Task<RepoStatus[]> Look() =>
             new RepoWatch(_state, new RepoCatalog(_state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root])), new Planes(new GitCli()), _github, TimeProvider.System)
             {
+                IssuesOff = new(TimeProvider.System),
                 Machine = "DE1",
                 Parallelism = 1,
             }.RefreshAsync(Ct);

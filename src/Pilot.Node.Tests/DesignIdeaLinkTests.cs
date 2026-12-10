@@ -40,7 +40,7 @@ public sealed class DesignIdeaLinkTests : IDisposable
         var options = new NodeOptions(Path.Combine(_root, node + ".sock"), data, RepoRootsGiven: [Path.Combine(_root, "repos")]);
         var store = new DesignStore(data, _time);
         var state = new NodeState(new InMemoryJournal(), _time) { Designs = store.List };
-        var sync = new DesignSync(store, new RepoCatalog(state, options), _github, _time, node);
+        var sync = new DesignSync(store, new RepoCatalog(state, options), _github, _time, node) { IssuesOff = new(_time) };
         return new Node(state, store, sync, new DesignCommands(state, store, sync: sync));
     }
 

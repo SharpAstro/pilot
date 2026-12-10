@@ -484,8 +484,14 @@ internal sealed partial class FakeGitHub : IGitHub
 
     private void Replace(string repoPath, MilestoneIssue issue) => MilestoneIssuesOf[RepoKey(repoPath)][issue.Number] = issue;
 
-    public Task<Milestone[]> MilestonesAsync(string repoPath, CancellationToken cancellationToken) =>
-        Task.FromResult<Milestone[]>(MilestonesOf.TryGetValue(RepoKey(repoPath), out var list) ? [.. list.Values.OrderBy(m => m.Number)] : []);
+    /// <summary>How many open-milestone lists were asked for, per repo folder (by the same key; #1763).</summary>
+    public ConcurrentDictionary<string, int> OpenMilestoneListsOf { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public Task<Milestone[]> MilestonesAsync(string repoPath, CancellationToken cancellationToken)
+    {
+        OpenMilestoneListsOf.AddOrUpdate(RepoKey(repoPath), 1, (_, n) => n + 1);
+        return Task.FromResult<Milestone[]>(MilestonesOf.TryGetValue(RepoKey(repoPath), out var list) ? [.. list.Values.OrderBy(m => m.Number)] : []);
+    }
 
     public Task<Milestone> CreateMilestoneAsync(string repoPath, string title, string description, CancellationToken cancellationToken)
     {
@@ -2125,7 +2131,7 @@ public abstract class LegCommanderTestsBase : IDisposable
     {
         var git = new GitCli();
         var options = new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1", RepoRootsGiven: [_root]);
-        var watch = new RepoWatch(_state, new RepoCatalog(_state, options), new Planes(git), _github, TimeProvider.System) { Parallelism = 1 };
+        var watch = new RepoWatch(_state, new RepoCatalog(_state, options), new Planes(git), _github, TimeProvider.System) { IssuesOff = new(TimeProvider.System), Parallelism = 1 };
         // The pull's reads share one budget (two minutes by default). Beside a saturated machine and the other classes' git starts this
         // test took 2 m 40 s and once lost its pull to that budget, so the budget is loosened: what is under test is the outcome, not the clock.
         _legs.SiblingSync = new RepoSync(git, new Planes(git), watch) { Timeout = TimeSpan.FromMinutes(10) };

@@ -45,6 +45,7 @@ public sealed class FollowUpNoFlightCardTests : ReviewTestsBase
         var asked = new List<string>();
         var sweep = new FollowUpSweep(_state, _github, _time)
         {
+            IssuesOff = new(_time),
             // The ensure step ran and could not place it (its repo is not cloned): the card stands.
             EnsureFlights = (code, _) =>
             {
@@ -80,7 +81,7 @@ public sealed class FollowUpNoFlightCardTests : ReviewTestsBase
     public async Task AFollowUpNoNodeCanPlaceIsReleasedByDismissingItsCardAndIsNotRungAgain()
     {
         PutLanded(Record());
-        var sweep = new FollowUpSweep(_state, _github, _time) { EnsureFlights = (_, _) => Task.CompletedTask };
+        var sweep = new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time), EnsureFlights = (_, _) => Task.CompletedTask };
         await sweep.SweepAsync(Ct);
         _state.CloseCard(Cards().ShouldHaveSingleItem().Id, "dismissed", "person").ShouldBeTrue();
 
@@ -93,7 +94,7 @@ public sealed class FollowUpNoFlightCardTests : ReviewTestsBase
     public async Task APressOfCreateTheFlightsThatLeavesAFollowUpWithoutAFlightIsRungAgainWithAFreshCard()
     {
         PutLanded(Record());
-        var sweep = new FollowUpSweep(_state, _github, _time) { EnsureFlights = (_, _) => Task.CompletedTask };
+        var sweep = new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time), EnsureFlights = (_, _) => Task.CompletedTask };
         await sweep.SweepAsync(Ct);
         _state.CloseCard(Cards().ShouldHaveSingleItem().Id, "Create the flights", "person").ShouldBeTrue();
 
@@ -108,6 +109,7 @@ public sealed class FollowUpNoFlightCardTests : ReviewTestsBase
         PutLanded(Record());
         var sweep = new FollowUpSweep(_state, _github, _time)
         {
+            IssuesOff = new(_time),
             EnsureFlights = (code, _) =>
             {
                 _state.UpdateFlight(code, f => f with { RepoFollowUps = [.. f.RepoFollowUps.Select(x => x with { Flight = "SDL1", Node = "SE1" })] });
@@ -125,7 +127,7 @@ public sealed class FollowUpNoFlightCardTests : ReviewTestsBase
     {
         PutLanded();
 
-        await new FollowUpSweep(_state, _github, _time).SweepAsync(Ct);
+        await new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time) }.SweepAsync(Ct);
 
         Cards().ShouldBeEmpty();
     }
