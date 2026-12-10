@@ -11,7 +11,7 @@ public static partial class NodeApp
         builder.Services.AddSingleton<RepoCatalog>();
         builder.Services.AddSingleton(services => new RepoWatch(
             services.GetRequiredService<NodeState>(), services.GetRequiredService<RepoCatalog>(), services.GetRequiredService<Planes>(),
-            services.GetRequiredService<IGitHub>(), services.GetRequiredService<TimeProvider>()) { Machine = options.Machine, Error = logWriter });
+            services.GetRequiredService<IGitHub>(), services.GetRequiredService<TimeProvider>()) { Machine = options.Machine, IssuesOff = services.GetRequiredService<IssuesOff>(), Error = logWriter });
         builder.Services.AddHostedService(services => services.GetRequiredService<RepoWatch>());
         builder.Services.AddSingleton(services =>
         {

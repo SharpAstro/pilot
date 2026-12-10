@@ -529,8 +529,14 @@ internal sealed partial class FakeGitHub : IGitHub
         }
     }
 
+    /// <summary>How many Ideas-milestone lists and open-issue lists were asked for, per repo folder (by the same key; #1763).</summary>
+    public ConcurrentDictionary<string, int> MilestoneListsOf { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public ConcurrentDictionary<string, int> OpenIssueListsOf { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public Task<MilestoneIssue[]> MilestoneIssuesAsync(string repoPath, string milestone, CancellationToken cancellationToken)
     {
+        MilestoneListsOf.AddOrUpdate(RepoKey(repoPath), 1, (_, n) => n + 1);
         FailIfIssuesDisabled(repoPath);
         return Task.FromResult<MilestoneIssue[]>(MilestoneIssuesOf.TryGetValue(RepoKey(repoPath), out var list)
             ? [.. list.Values.Where(i => i.Milestone == milestone && !_hidden.ContainsKey(i.Number)).OrderByDescending(i => i.Number).Select(Labelled)]
@@ -616,6 +622,7 @@ internal sealed partial class FakeGitHub : IGitHub
     /// </summary>
     public Task<MilestoneIssue[]> OpenMilestoneIssuesAsync(string repoPath, CancellationToken cancellationToken)
     {
+        OpenIssueListsOf.AddOrUpdate(RepoKey(repoPath), 1, (_, n) => n + 1);
         if (IssuesDisabledOf.ContainsKey(RepoKey(repoPath)))
         {
             return Task.FromException<MilestoneIssue[]>(new FlightException($"gh could not list the issues: the 'SharpAstro/{Path.GetFileName(RepoKey(repoPath))}' repository has disabled issues"));
