@@ -37,7 +37,7 @@ public sealed class OvertakenCapRepeatTests : PrFixTestsBase
         var first = await CappedAsync();
 
         var head = SomeoneElsePushes("someone else");
-        await _reviews.SweepAsync(Ct);
+        (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
         Row.Head.ShouldBe(head);
         (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, "changes", AnswersOf(Row) + "Round report.", "README.md:1 fifth problem")).Error.ShouldBeNull();
 
