@@ -44,7 +44,11 @@ public sealed partial class PrReviews
         {
             state.CloseCardsAbout(subject, OvertakenCapOutcome(reason), FixCappedKind);
         }
-        state.CloseCardsAbout(subject, reason, [.. kinds.Where(k => k != FixCappedKind)]);
+        string[] others = [.. kinds.Where(k => k != FixCappedKind)];
+        if (others.Length > 0)
+        {
+            state.CloseCardsAbout(subject, reason, others);
+        }
     }
 
     /// <summary>The For-you card of a fixer whose session ended with the PR's head where it was, with Fix it to try again.</summary>

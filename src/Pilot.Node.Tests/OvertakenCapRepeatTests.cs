@@ -66,4 +66,20 @@ public sealed class OvertakenCapRepeatTests : PrFixTestsBase
         found.Task.Detail.ShouldNotBeNull().ShouldContain(caps[0].Id);
         found.Task.Detail.ShouldContain(caps[1].Id);
     }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ANewerReviewClosesTheOtherKindsWithTheirOwnOutcomeText()
+    {
+        var first = await CappedAsync();
+        var other = _state.RaiseCard(CardBin.ForYou, PrReviews.PushedUnreviewedKind, Verbs.PrTarget("acme/widget", 7), "pushed, not reviewed");
+
+        SomeoneElsePushes("someone else");
+        (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
+
+        var closed = _state.Cards(openOnly: false).Single(c => c.Id == other.Id).Outcome.ShouldNotBeNull();
+        closed.ShouldNotStartWith(LegCommander.SupersededOutcome);
+        closed.ShouldContain("a newer review started");
+        _state.Cards(openOnly: false).Single(c => c.Id == first.Id).Outcome.ShouldNotBeNull().ShouldStartWith(LegCommander.SupersededOutcome);
+    }
 }

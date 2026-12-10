@@ -17,8 +17,9 @@ public sealed record Repeat(string Key, CardRow Task, string Told, string? Secon
 /// <see cref="FaultKinds">fault kind</see> counts (#1411): a scheduled card, a PR's lifecycle card, a question, a wait or the
 /// investigator's own ring recurs by design (<see cref="RecurringKinds"/>), and a kind in neither list never pairs. A pair whose first
 /// card was closed as superseded by the second (<see cref="LegCommander.SupersededOutcome"/>: a leg-cap card closed by its leg's
-/// removal or by a further leg's card, or a PR's fix-cap card a newer review or a moved head overtook, #1761) is one decision and makes no task (#1493); so is a stray-process pair whose first card closed
-/// <see cref="StraySweep.StillRunningOutcome"/>: the same process, still running, is one event however often a live owner takes it over (#1759). The second occurrence's card is told to the
+/// removal or by a further leg's card, or a PR's fix-cap card a newer review or a moved head overtook, #1761) is one decision and makes no task (#1493);
+/// so is a stray-process pair whose first card closed <see cref="StraySweep.StillRunningOutcome"/>: the same process, still running,
+/// is one event however often a live owner takes it over (#1759). The second occurrence's card is told to the
 /// watchtower with the task, once (the node's wakes).
 /// </summary>
 public sealed class RepeatDetector(NodeState state, FailureLedger failures, TimeProvider time)
