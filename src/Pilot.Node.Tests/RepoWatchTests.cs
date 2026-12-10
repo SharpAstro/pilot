@@ -274,7 +274,7 @@ public sealed class RepoWatchTests : IDisposable
         state.Ideas().ShouldNotContain(i => i.Repo == "sdlvulkan");
         watch.OpenIssuesOf(off).ShouldNotBeNull().Issues.ShouldBeEmpty();
         watch.OpenIssuesOf(off)!.Value.At.ShouldBe(time.GetUtcNow());
-        statuses.Single(s => s.Name == "tianwen").Errors.ShouldBeEmpty();
+        statuses.Single(s => s.Name == "tianwen").Errors.ShouldNotContain(e => !e.StartsWith("git ", StringComparison.Ordinal), "only the fake clone's git errors");
 
         for (var i = 0; i < 3; i++)
         {
