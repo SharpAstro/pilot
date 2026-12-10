@@ -43,7 +43,7 @@ public sealed class DesignLockTests : IDisposable
         var catalog = new RepoCatalog(new NodeState(new InMemoryJournal(), _time), options);
         var locks = new DesignLock(store, catalog, _github, _time, node, peer => _silence.TryGetValue(peer, out var silent) ? silent : null);
         locks.Typed = (id, part, cell, text) => store.Update(id, r => r with { DesignerTyped = [.. r.DesignerTyped, $"{part}/{cell}: {text}"] });
-        return new Node(store, new DesignSync(store, catalog, _github, _time, node) { Lock = locks }, locks);
+        return new Node(store, new DesignSync(store, catalog, _github, _time, node) { IssuesOff = new(_time), Lock = locks }, locks);
     }
 
     private const string Document = """

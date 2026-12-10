@@ -53,14 +53,14 @@ public sealed class IssueMilestoneTests : IDisposable
         _commander.RunAsync(new CommandRequest { Verb = Verbs.SetMilestone, Target = IssueIds.Target("pilot", number), Args = args, Who = "tests" }, Ct);
 
     private Task ReadRepoAsync() =>
-        new RepoWatch(_state, _catalog, _repos.Planes(), _github, TimeProvider.System) { Parallelism = 1 }.RefreshAsync(Ct);
+        new RepoWatch(_state, _catalog, _repos.Planes(), _github, TimeProvider.System) { IssuesOff = new(TimeProvider.System), Parallelism = 1 }.RefreshAsync(Ct);
 
     // #1503: the watch keeps its open-issue read of each repo, labels and creation times with it, for FollowUpSweep to count from;
     // a repo it never read has none.
     [Fact]
     public async Task TheWatchKeepsEachReposOpenIssueReadForTheFollowUpSweep()
     {
-        var watch = new RepoWatch(_state, _catalog, _repos.Planes(), _github, TimeProvider.System) { Parallelism = 1 };
+        var watch = new RepoWatch(_state, _catalog, _repos.Planes(), _github, TimeProvider.System) { IssuesOff = new(TimeProvider.System), Parallelism = 1 };
         watch.OpenIssuesOf(Repo).ShouldBeNull();
         var before = DateTimeOffset.UtcNow;
 
@@ -76,7 +76,7 @@ public sealed class IssueMilestoneTests : IDisposable
     [Fact]
     public async Task TheWatchsFirstPassIsDoneOnceItsFirstPassHasRun()
     {
-        var watch = new RepoWatch(_state, _catalog, _repos.Planes(), _github, TimeProvider.System) { Parallelism = 1 };
+        var watch = new RepoWatch(_state, _catalog, _repos.Planes(), _github, TimeProvider.System) { IssuesOff = new(TimeProvider.System), Parallelism = 1 };
         watch.FirstPass.IsCompleted.ShouldBeFalse();
 
         await watch.StartAsync(Ct);

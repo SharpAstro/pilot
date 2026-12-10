@@ -20,7 +20,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
 
     private readonly ManualTime _time = new(Start);
 
-    private FollowUpSweep Sweep() => new(_state, _github, _time);
+    private FollowUpSweep Sweep() => new(_state, _github, _time) { IssuesOff = new(_time) };
 
     /// <summary>A flight of the repo named as GitHub names it, on <paramref name="issue"/>, so the sweep knows the repo.</summary>
     private void FlightOn(int issue, string code)
@@ -83,7 +83,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         var watched = await WatchReadAsync(TimeSpan.FromMinutes(9));
         var (lists, views) = (_github.IssuesCalls, _github.IssueNowCalls);
 
-        var row = (await new FollowUpSweep(_state, _github, _time) { OpenIssues = watched }.SweepAsync(Ct)).ShouldNotBeNull();
+        var row = (await new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time), OpenIssues = watched }.SweepAsync(Ct)).ShouldNotBeNull();
 
         var repo = row.Repos.ShouldHaveSingleItem();
         repo.Open.ShouldBe(3);
@@ -101,11 +101,11 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         FlightOn(900, "SWP1");
         var lists = _github.IssuesCalls;
 
-        var stale = await new FollowUpSweep(_state, _github, _time) { OpenIssues = await WatchReadAsync(TimeSpan.FromMinutes(30)) }.SweepAsync(Ct);
+        var stale = await new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time), OpenIssues = await WatchReadAsync(TimeSpan.FromMinutes(30)) }.SweepAsync(Ct);
         _github.IssuesCalls.ShouldBe(lists + 1);
         stale.ShouldNotBeNull().Repos.ShouldHaveSingleItem().NoFlight.ShouldBe([labelled]);
 
-        var none = await new FollowUpSweep(_state, _github, _time) { OpenIssues = _ => null }.SweepAsync(Ct);
+        var none = await new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time), OpenIssues = _ => null }.SweepAsync(Ct);
         _github.IssuesCalls.ShouldBe(lists + 2);
         none.ShouldNotBeNull().Repos.ShouldHaveSingleItem().NoFlight.ShouldBe([labelled]);
     }
@@ -128,11 +128,11 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         });
 
         var lists = _github.IssuesCalls;
-        await new FollowUpSweep(_state, _github, _time) { TrackedRepos = () => [Repo_] }.SweepAsync(Ct);
+        await new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time), TrackedRepos = () => [Repo_] }.SweepAsync(Ct);
         (_github.IssuesCalls - lists).ShouldBe(2, "tianwen, which a flight flies, and sdlapp, where one recorded a follow-up; not FreeTypeBindings");
 
         lists = _github.IssuesCalls;
-        await new FollowUpSweep(_state, _github, _time).SweepAsync(Ct);
+        await new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time) }.SweepAsync(Ct);
         (_github.IssuesCalls - lists).ShouldBe(3, "with no tracked list, every repo the node knows, as before");
     }
 
@@ -144,7 +144,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         FollowUp(TimeSpan.FromHours(2));
         FlightOn(900, "SWP1");
         var watched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var sweep = new FollowUpSweep(_state, _github, _time) { StartDelay = TimeSpan.Zero, Interval = TimeSpan.FromDays(1), WatchRead = () => watched.Task };
+        using var sweep = new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time), StartDelay = TimeSpan.Zero, Interval = TimeSpan.FromDays(1), WatchRead = () => watched.Task };
 
         await sweep.StartAsync(Ct);
         await Task.Delay(TimeSpan.FromMilliseconds(300), Ct);
@@ -215,7 +215,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         await sweep.SweepAsync(Ct);
         _time.Advance(TimeSpan.FromHours(6));
         await sweep.SweepAsync(Ct);
-        await new FollowUpSweep(_state, _github, _time).SweepAsync(Ct);
+        await new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time) }.SweepAsync(Ct);
 
         var card = _state.Cards().Where(c => c.Kind == FollowUpSweep.RingKind).ShouldHaveSingleItem();
         card.Bin.ShouldBe(CardBin.ForYou);
@@ -256,7 +256,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         await sweep.SweepAsync(Ct);
         _github.IssuesCalls.ShouldBe(asked, "not asked again within the day");
 
-        _time.Advance(sweep.IssuesOffFor + TimeSpan.FromMinutes(1));
+        _time.Advance(sweep.IssuesOff.For + TimeSpan.FromMinutes(1));
         await sweep.SweepAsync(Ct);
         _github.IssuesCalls.ShouldBeGreaterThan(asked, "asked again once the day is over");
 
@@ -309,6 +309,29 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         await sweep.SweepAsync(Ct);
 
         _github.IssuesCalls.ShouldBe(asked, "the repo was left unread");
+        _state.FollowUps().ShouldNotBeNull().Repos.ShouldBeEmpty();
+        _state.Cards(openOnly: true).Where(c => c.Kind == FollowUpSweep.RingKind).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ARepoAnotherReaderMarkedOffIsNotAskedAndItsRowAndRingsAreSettled()
+    {
+        FollowUp(TimeSpan.FromHours(23));
+        FlightOn(900, "SWP1");
+        var sweep = Sweep();
+        await sweep.SweepAsync(Ct);
+        _time.Advance(TimeSpan.FromHours(2));
+        await sweep.SweepAsync(Ct);
+        _state.Cards(openOnly: true).Where(c => c.Kind == FollowUpSweep.RingKind).ShouldHaveSingleItem();
+        _state.FollowUps().ShouldNotBeNull().Repos.ShouldHaveSingleItem();
+        var asked = _github.IssuesCalls;
+
+        // As the design mirror would have: the shared record has the repo off before this sweep meets the answer.
+        sweep.IssuesOff.Noted("SharpAstro/tianwen", "the 'SharpAstro/tianwen' repository has disabled issues").ShouldBeTrue();
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await sweep.SweepAsync(Ct);
+
+        _github.IssuesCalls.ShouldBe(asked, "the repo was not asked");
         _state.FollowUps().ShouldNotBeNull().Repos.ShouldBeEmpty();
         _state.Cards(openOnly: true).Where(c => c.Kind == FollowUpSweep.RingKind).ShouldBeEmpty();
     }
@@ -494,7 +517,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
     {
         FlightOn(1, "PIL1");
         FollowUp(TimeSpan.FromHours(2), labelled: false);
-        var sweep = new FollowUpSweep(_state, _github, _time);
+        var sweep = new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time) };
         _github.IssueNowCalls = 0;
 
         await sweep.SweepAsync(Ct);
@@ -527,7 +550,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         }
     }
 
-    private FollowUpSweep SweepOn(string machine, IFleet? fleet = null) => new(_state, _github, _time) { Machine = machine, Fleet = () => fleet };
+    private FollowUpSweep SweepOn(string machine, IFleet? fleet = null) => new(_state, _github, _time) { IssuesOff = new(_time), Machine = machine, Fleet = () => fleet };
 
     /// <summary>The repo's pull requests were last read by <paramref name="by"/>.</summary>
     private void ReadBy(string by) =>

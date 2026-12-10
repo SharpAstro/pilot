@@ -39,7 +39,7 @@ public sealed class DesignLandLinksTests : IDisposable
         _state = new NodeState(new InMemoryJournal(), _time);
         _catalog = new RepoCatalog(_state, options);
         _record = new DesignRecord(_store, _catalog, _state, _github);
-        _sync = new DesignSync(_store, _catalog, _github, _time, "DE1") { Record = _record };
+        _sync = new DesignSync(_store, _catalog, _github, _time, "DE1") { IssuesOff = new(_time), Record = _record };
     }
 
     public void Dispose() => TestDirs.DeleteTree(_root);
@@ -306,7 +306,7 @@ public sealed class DesignLandLinksTests : IDisposable
         var data = Path.Combine(_root, "data-se2");
         var other = new DesignStore(data, _time);
         var options = new NodeOptions(Path.Combine(_root, "se2.sock"), data, RepoRootsGiven: [Path.Combine(_root, "repos")]);
-        var second = new DesignSync(other, new RepoCatalog(new NodeState(new InMemoryJournal(), _time), options), _github, _time, "SE2");
+        var second = new DesignSync(other, new RepoCatalog(new NodeState(new InMemoryJournal(), _time), options), _github, _time, "SE2") { IssuesOff = new(_time) };
         await second.MirrorAsync(Ct);
 
         var read = other.List().Single();

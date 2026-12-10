@@ -235,7 +235,8 @@ internal sealed partial class FakeGitHub : IGitHub
     public int IssuesCalls;
 
     public Task<IssueInfo[]> IssuesAsync(string repoPath, CancellationToken cancellationToken) =>
-        Interlocked.Increment(ref IssuesCalls) > 0 && OpenIssuesFail is { } why ? Task.FromException<IssueInfo[]>(new FlightException(why)) : Task.FromResult<IssueInfo[]>([.. Issues.Select(i => new IssueInfo { Number = i.Key, Title = i.Value, Labels = IssueLabels.TryGetValue(i.Key, out var labels) ? [.. InOrder(labels)] : [] })]);
+        Interlocked.Increment(ref IssuesCalls) > 0 && IssuesDisabledOf.ContainsKey(RepoKey(repoPath)) ? Task.FromException<IssueInfo[]>(new FlightException($"gh could not list the issues: the 'SharpAstro/{Path.GetFileName(RepoKey(repoPath))}' repository has disabled issues"))
+        : OpenIssuesFail is { } why ? Task.FromException<IssueInfo[]>(new FlightException(why)) : Task.FromResult<IssueInfo[]>([.. Issues.Select(i => new IssueInfo { Number = i.Key, Title = i.Value, Labels = IssueLabels.TryGetValue(i.Key, out var labels) ? [.. InOrder(labels)] : [] })]);
 
     /// <summary>Each repo's open PRs, by repo folder path; a repo with none listed has none.</summary>
     public Dictionary<string, PullRequestStatus[]> OpenPrs { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -483,8 +484,14 @@ internal sealed partial class FakeGitHub : IGitHub
 
     private void Replace(string repoPath, MilestoneIssue issue) => MilestoneIssuesOf[RepoKey(repoPath)][issue.Number] = issue;
 
-    public Task<Milestone[]> MilestonesAsync(string repoPath, CancellationToken cancellationToken) =>
-        Task.FromResult<Milestone[]>(MilestonesOf.TryGetValue(RepoKey(repoPath), out var list) ? [.. list.Values.OrderBy(m => m.Number)] : []);
+    /// <summary>How many open-milestone lists were asked for, per repo folder (by the same key; #1763).</summary>
+    public ConcurrentDictionary<string, int> OpenMilestoneListsOf { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public Task<Milestone[]> MilestonesAsync(string repoPath, CancellationToken cancellationToken)
+    {
+        OpenMilestoneListsOf.AddOrUpdate(RepoKey(repoPath), 1, (_, n) => n + 1);
+        return Task.FromResult<Milestone[]>(MilestonesOf.TryGetValue(RepoKey(repoPath), out var list) ? [.. list.Values.OrderBy(m => m.Number)] : []);
+    }
 
     public Task<Milestone> CreateMilestoneAsync(string repoPath, string title, string description, CancellationToken cancellationToken)
     {
@@ -510,10 +517,37 @@ internal sealed partial class FakeGitHub : IGitHub
 
     private readonly ConcurrentDictionary<int, byte> _hidden = [];
 
-    public Task<MilestoneIssue[]> MilestoneIssuesAsync(string repoPath, string milestone, CancellationToken cancellationToken) =>
-        Task.FromResult<MilestoneIssue[]>(MilestoneIssuesOf.TryGetValue(RepoKey(repoPath), out var list)
+    /// <summary>
+    /// The repos (by folder, as <see cref="MilestoneIssuesOf"/> keys them) whose issues are disabled: every issue list of one fails with gh's text, as for a repo
+    /// GitHub has the issues of turned off (#1763). Other repos answer as before.
+    /// </summary>
+    public ConcurrentDictionary<string, byte> IssuesDisabledOf { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>How many labelled issue lists were asked for, per repo folder (by the same key), so a test can tell two repos apart.</summary>
+    public ConcurrentDictionary<string, int> LabelledCallsOf { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    // gh's answer for a repo with issues disabled, as the sweeps meet it.
+    private void FailIfIssuesDisabled(string repoPath)
+    {
+        if (IssuesDisabledOf.ContainsKey(RepoKey(repoPath)))
+        {
+            throw new FlightException($"gh could not list the issues: the 'SharpAstro/{Path.GetFileName(RepoKey(repoPath))}' repository has disabled issues");
+        }
+    }
+
+    /// <summary>How many Ideas-milestone lists and open-issue lists were asked for, per repo folder (by the same key; #1763).</summary>
+    public ConcurrentDictionary<string, int> MilestoneListsOf { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public ConcurrentDictionary<string, int> OpenIssueListsOf { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public Task<MilestoneIssue[]> MilestoneIssuesAsync(string repoPath, string milestone, CancellationToken cancellationToken)
+    {
+        MilestoneListsOf.AddOrUpdate(RepoKey(repoPath), 1, (_, n) => n + 1);
+        FailIfIssuesDisabled(repoPath);
+        return Task.FromResult<MilestoneIssue[]>(MilestoneIssuesOf.TryGetValue(RepoKey(repoPath), out var list)
             ? [.. list.Values.Where(i => i.Milestone == milestone && !_hidden.ContainsKey(i.Number)).OrderByDescending(i => i.Number).Select(Labelled)]
             : []);
+    }
 
     /// <summary>When set, CreateIssueInMilestoneAsync fails with it, as gh does when it refuses.</summary>
     public string? CreateIssueInMilestoneFails { get; set; }
@@ -594,6 +628,11 @@ internal sealed partial class FakeGitHub : IGitHub
     /// </summary>
     public Task<MilestoneIssue[]> OpenMilestoneIssuesAsync(string repoPath, CancellationToken cancellationToken)
     {
+        OpenIssueListsOf.AddOrUpdate(RepoKey(repoPath), 1, (_, n) => n + 1);
+        if (IssuesDisabledOf.ContainsKey(RepoKey(repoPath)))
+        {
+            return Task.FromException<MilestoneIssue[]>(new FlightException($"gh could not list the issues: the 'SharpAstro/{Path.GetFileName(RepoKey(repoPath))}' repository has disabled issues"));
+        }
         if (OpenIssuesFail is { } why)
         {
             return Task.FromException<MilestoneIssue[]>(new FlightException(why));
@@ -781,6 +820,8 @@ internal sealed partial class FakeGitHub : IGitHub
     public async Task<MilestoneIssue[]> LabelledIssuesAsync(string repoPath, string label, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref LabelledCalls);
+        LabelledCallsOf.AddOrUpdate(RepoKey(repoPath), 1, (_, n) => n + 1);
+        FailIfIssuesDisabled(repoPath);
         await DesignCall(cancellationToken);
         return MilestoneIssuesOf.TryGetValue(RepoKey(repoPath), out var list)
             ? [.. list.Values.Where(i => i.Open).Select(Labelled).Where(i => i.Labels?.Contains(label, StringComparer.OrdinalIgnoreCase) == true).OrderByDescending(i => i.Number)]
@@ -2090,7 +2131,7 @@ public abstract class LegCommanderTestsBase : IDisposable
     {
         var git = new GitCli();
         var options = new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1", RepoRootsGiven: [_root]);
-        var watch = new RepoWatch(_state, new RepoCatalog(_state, options), new Planes(git), _github, TimeProvider.System) { Parallelism = 1 };
+        var watch = new RepoWatch(_state, new RepoCatalog(_state, options), new Planes(git), _github, TimeProvider.System) { IssuesOff = new(TimeProvider.System), Parallelism = 1 };
         // The pull's reads share one budget (two minutes by default). Beside a saturated machine and the other classes' git starts this
         // test took 2 m 40 s and once lost its pull to that budget, so the budget is loosened: what is under test is the outcome, not the clock.
         _legs.SiblingSync = new RepoSync(git, new Planes(git), watch) { Timeout = TimeSpan.FromMinutes(10) };

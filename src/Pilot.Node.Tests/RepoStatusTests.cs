@@ -83,6 +83,7 @@ public sealed class RepoStatusTests : IDisposable
     private RepoWatch Watch(ScriptedGit git, FakeGitHub github, NodeState state, TimeSpan? interval = null) =>
         new(state, new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root])), new Planes(git), github, TimeProvider.System)
         {
+            IssuesOff = new(TimeProvider.System),
             Interval = interval ?? TimeSpan.FromMinutes(3),
             Parallelism = 1,
         };

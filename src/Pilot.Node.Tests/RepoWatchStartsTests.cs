@@ -127,7 +127,7 @@ public sealed class RepoWatchStartsTests : IDisposable
         var planes = new Planes(git);
         var time = new ManualTime(DateTimeOffset.UtcNow);
         var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
-        var watch = new RepoWatch(state, new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [Repos])), planes, new FakeGitHub(), time) { Parallelism = 1 };
+        var watch = new RepoWatch(state, new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [Repos])), planes, new FakeGitHub(), time) { IssuesOff = new(time), Parallelism = 1 };
         return new Rig { Git = git, Planes = planes, Watch = watch, Time = time };
     }
 

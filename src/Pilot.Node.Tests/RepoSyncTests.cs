@@ -70,7 +70,7 @@ public sealed class RepoSyncTests : IDisposable
 
     private static (RepoSync Sync, RepoWatch Watch) Sync(IGit git, FakeGitHub github, NodeState state, string root, TimeSpan? timeout = null)
     {
-        var watch = new RepoWatch(state, new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [root])), new Planes(git), github, TimeProvider.System) { Parallelism = 1 };
+        var watch = new RepoWatch(state, new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [root])), new Planes(git), github, TimeProvider.System) { IssuesOff = new(TimeProvider.System), Parallelism = 1 };
         return (new RepoSync(git, new Planes(git), watch) { Timeout = timeout ?? TimeSpan.FromMinutes(2) }, watch);
     }
 

@@ -1,5 +1,6 @@
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
 
@@ -17,13 +18,13 @@ public sealed class RepoWatchTests : IDisposable
         TestDirs.DeleteTree(_root);
     }
 
-    private string Clone()
+    private string Clone(string name = "tianwen")
     {
-        var git = Directory.CreateDirectory(Path.Combine(_root, "tianwen", ".git")).FullName;
-        File.WriteAllText(Path.Combine(git, "config"), "[remote \"origin\"]\n\turl = https://github.com/SharpAstro/tianwen.git\n");
+        var git = Directory.CreateDirectory(Path.Combine(_root, name, ".git")).FullName;
+        File.WriteAllText(Path.Combine(git, "config"), $"[remote \"origin\"]\n\turl = https://github.com/SharpAstro/{name}.git\n");
         // A repo pilot works in, so the read asks GitHub of it whether or not a flight is there (RepoCatalog.Tracked).
-        File.WriteAllText(Path.Combine(_root, "tianwen", RepoCatalog.MarkerFile), "# PILOT.md\n");
-        return Path.Combine(_root, "tianwen");
+        File.WriteAllText(Path.Combine(_root, name, RepoCatalog.MarkerFile), "# PILOT.md\n");
+        return Path.Combine(_root, name);
     }
 
     private static FlightRow Flight(string repoPath, int issue, FlightState state) => new()
@@ -41,6 +42,7 @@ public sealed class RepoWatchTests : IDisposable
         }
         var watch = new RepoWatch(state, new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root])), new Planes(new GitCli()), github, TimeProvider.System)
         {
+            IssuesOff = new(TimeProvider.System),
             Machine = "DE1",
             Parallelism = 1,
         };
@@ -64,6 +66,7 @@ public sealed class RepoWatchTests : IDisposable
         state.PutFlight(Flight(repo, 4, FlightState.Landed));
         var watch = new RepoWatch(state, new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root])), new Planes(new GitCli()), github, clock)
         {
+            IssuesOff = new(clock),
             Machine = "DE1",
             Parallelism = 1,
         };
@@ -96,6 +99,7 @@ public sealed class RepoWatchTests : IDisposable
         var state = new NodeState(new InMemoryJournal(), clock);
         var watch = new RepoWatch(state, new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root])), new Planes(new GitCli()), github, clock)
         {
+            IssuesOff = new(clock),
             Machine = "DE1",
             Parallelism = 1,
         };
@@ -236,5 +240,72 @@ public sealed class RepoWatchTests : IDisposable
         var status = (await Look(repo, github)).Single();
 
         status.Errors.Single(e => e.StartsWith("node label sweep", StringComparison.Ordinal)).ShouldContain("no permission");
+    }
+
+    /// <summary>
+    /// A repo GitHub says has issues disabled is asked its Ideas and open-issue lists until that answer and not again within IssuesOff.For (#1763),
+    /// shows no error line for it, has empty issue and idea rows and an empty open-issue read; a repo beside it is read every refresh.
+    /// Slow: the git half runs real git on the clones.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ARepoWithIssuesDisabledIsAskedItsIssueListsUntilGitHubSaysSoAndNotAgainForADay()
+    {
+        var on = Clone();
+        var off = Clone("sdlvulkan");
+        var key = (string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        var github = new FakeGitHub();
+        github.IssuesDisabledOf[key(off)] = 0;
+        var time = new TimerTime(new DateTimeOffset(2026, 12, 11, 9, 0, 0, TimeSpan.Zero));
+        var state = new NodeState(new InMemoryJournal(), time);
+        var log = new StringWriter();
+        // Rows an earlier read left of the repo: the off repo's must be cleared (not merely never written), the other repo's are not its business.
+        state.PutIssues("sdlvulkan", [new IssueRow { Repo = "sdlvulkan", Number = 7, Title = "stale issue" }]);
+        state.PutIdeas("sdlvulkan", [new IdeaRow { Id = "I8", Repo = "sdlvulkan", Title = "stale idea", State = IdeaState.Noted }]);
+        state.PutMilestones("sdlvulkan", [new MilestoneRow { Repo = "sdlvulkan", Number = 1, Title = "stale milestone" }]);
+        state.Issues().ShouldContain(i => i.Repo == "sdlvulkan");
+        state.Ideas().ShouldContain(i => i.Repo == "sdlvulkan");
+        var watch = new RepoWatch(state, new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root])), new Planes(new GitCli()), github, time)
+        {
+            IssuesOff = new(time),
+            Machine = "DE1",
+            Parallelism = 1,
+            Error = log,
+        };
+        int Ideas(string path) => github.MilestoneListsOf.GetValueOrDefault(key(path));
+        int Open(string path) => github.OpenIssueListsOf.GetValueOrDefault(key(path));
+        int Milestones(string path) => github.OpenMilestoneListsOf.GetValueOrDefault(key(path));
+
+        var statuses = await watch.RefreshAsync(Ct);
+        var offStatus = statuses.Single(s => s.Name == "sdlvulkan");
+        Ideas(off).ShouldBe(1);
+        Open(off).ShouldBe(0, "the first answer ends the other read");
+        Milestones(off).ShouldBe(0, "the milestones list is not asked of a repo whose issues are off");
+        offStatus.Errors.ShouldNotContain(e => e.Contains("ideas", StringComparison.Ordinal) || e.Contains("open issues", StringComparison.Ordinal) || e.Contains("milestones", StringComparison.Ordinal));
+        state.Issues().Where(i => i.Repo == "sdlvulkan").ShouldBeEmpty("the stale issue row is cleared");
+        state.Ideas().Where(i => i.Repo == "sdlvulkan").ShouldBeEmpty("the stale idea row is cleared");
+        state.Milestones().Where(m => m.Repo == "sdlvulkan").ShouldBeEmpty("the stale milestone row is cleared");
+        var offRead = watch.OpenIssuesOf(off).ShouldNotBeNull();
+        offRead.Issues.ShouldNotBeNull().Length.ShouldBe(0);
+        watch.OpenIssuesOf(off)!.Value.At.ShouldBe(time.GetUtcNow());
+        statuses.Single(s => s.Name == "tianwen").Errors.ShouldNotContain(e => !e.StartsWith("git ", StringComparison.Ordinal), "only the fake clone's git errors");
+
+        for (var i = 0; i < 3; i++)
+        {
+            time.Advance(TimeSpan.FromMinutes(5));
+            await watch.RefreshAsync(Ct, strict: true);
+        }
+        Ideas(off).ShouldBe(1, "not asked again within the day, an explicit refresh included");
+        Open(off).ShouldBe(0);
+        Ideas(on).ShouldBe(4, "the other repo is read on every explicit refresh (a quiet pass would keep its last read)");
+        Open(on).ShouldBe(4);
+
+        time.Advance(watch.IssuesOff.For);
+        await watch.RefreshAsync(Ct, strict: true);
+        Ideas(off).ShouldBe(2, "asked again once the day is over");
+        Ideas(on).ShouldBe(5);
+
+        var lines = log.ToString().ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        lines.Count(l => l.Contains("SharpAstro/sdlvulkan", StringComparison.Ordinal) && l.Contains("has issues disabled", StringComparison.Ordinal) && l.Contains("24 h", StringComparison.Ordinal)).ShouldBe(2, "one line per answer");
     }
 }

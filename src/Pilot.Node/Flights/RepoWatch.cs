@@ -30,6 +30,9 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
 
     public TimeSpan Interval { get; init; } = DefaultInterval;
 
+    /// <summary>The node's one record of repos with issues disabled (#1763), shared with DesignSync and FollowUpSweep.</summary>
+    public required IssuesOff IssuesOff { get; init; }
+
     /// <summary>This node's code, whose label a look sweeps off issues it does not fly; empty sweeps nothing.</summary>
     public string Machine { get; init; } = "";
 
@@ -57,6 +60,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     /// The repo's open issues, labels and creation times with them, as this watch last read them, and when; null for a repo it has not read
     /// (not tracked, not on GitHub, or every read failed). FollowUpSweep takes its follow-ups from it rather than listing the same issues
     /// twice more every half hour, the node's largest GitHub reader after the watch itself (#1503).
+    /// A repo with issues disabled has a read too: an empty list, from the shared <see cref="IssuesOff"/> record (#1763).
     /// </summary>
     public (DateTimeOffset At, MilestoneIssue[] Issues)? OpenIssuesOf(string repoPath) =>
         _openIssues.TryGetValue(IssuesKey(repoPath), out var read) ? read : null;
@@ -289,8 +293,39 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
         }
         if (repo.GitHub is not null && onGitHub && !quiet)
         {
+            // A repo GitHub says has issues disabled (the shared IssuesOff record, #1763) is not asked its Ideas milestone, milestones or open issues: its
+            // rows are empty and its open-issue read is an empty list, so FollowUpSweep and DesignSync take that and ask nothing either.
+            // The off holds on an explicit refresh too: GitHub said there are no issues, and asking again within the day gains nothing.
+            var issuesOff = IssuesOff.IsOff(repo.GitHub);
+
+            // Reads one of the issue lists (Ideas, milestones, open issues); GitHub's answer that issues are disabled is a fact about the repo, not an error line.
+            async Task<T?> IssueRef<T>(string what, Func<Task<T?>> read) where T : class
+            {
+                if (issuesOff)
+                {
+                    return null;
+                }
+                try
+                {
+                    return await read();
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                {
+                    if (IssuesOff.Noted(repo.GitHub, ex.Message))
+                    {
+                        issuesOff = true;
+                        await Error.WriteLineAsync($"repo watch: {repo.GitHub} has issues disabled, so its issues are not read again for {IssuesOff.For.TotalHours:0} h");
+                    }
+                    else
+                    {
+                        errors.Add($"{what}: {ex.Message}");
+                    }
+                    return null;
+                }
+            }
+
             // Its Ideas milestone, as the issues are read: a read that fails leaves the node's rows of the repo as they were.
-            if (await Ref("ideas", async () => await github.MilestoneIssuesAsync(repo.Path, IdeaIds.Milestone, cancellationToken)) is { } milestone)
+            if (await IssueRef("ideas", async () => await github.MilestoneIssuesAsync(repo.Path, IdeaIds.Milestone, cancellationToken)) is { } milestone)
             {
                 ideas.AddRange(IdeaRows.Of(repo.Name, milestone, allFlights, now));
                 state.PutIdeas(repo.Name, ideas);
@@ -298,15 +333,25 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
 
             // Beside it, the repo's open milestones and open issues (the ones with no milestone too), each read on its own, so one that
             // fails leaves its own rows as they were.
-            if (await Ref("milestones", async () => await github.MilestonesAsync(repo.Path, cancellationToken)) is { } openMilestones)
+            if (await IssueRef("milestones", async () => await github.MilestonesAsync(repo.Path, cancellationToken)) is { } openMilestones)
             {
                 state.PutMilestones(repo.Name, IssueRows.OfMilestones(repo.Name, openMilestones));
             }
-            var openIssues = await Ref("open issues with their milestones", async () => await github.OpenMilestoneIssuesAsync(repo.Path, cancellationToken));
+            var openIssues = await IssueRef("open issues with their milestones", async () => await github.OpenMilestoneIssuesAsync(repo.Path, cancellationToken));
             if (openIssues is not null)
             {
                 state.PutIssues(repo.Name, IssueRows.OfIssues(repo.Name, openIssues, allFlights, now));
                 _openIssues[IssuesKey(repo.Path)] = (time.GetUtcNow(), openIssues);
+            }
+            else if (issuesOff)
+            {
+                // Its read is an empty list, for the sweeps that take OpenIssuesOf (nothing to ask), and its rows are empty. The holds, the
+                // closed-issue hold and the node label sweep below are not given it: an empty list would read as every flight's issue closed,
+                // so `issues` stays null for them, as for a failed read.
+                state.PutIdeas(repo.Name, []);
+                state.PutIssues(repo.Name, []);
+                state.PutMilestones(repo.Name, []);
+                _openIssues[IssuesKey(repo.Path)] = (time.GetUtcNow(), []);
             }
 
             var listed = await Ref("open PRs", async () => await github.OpenPullRequestsAsync(repo.Path, cancellationToken));

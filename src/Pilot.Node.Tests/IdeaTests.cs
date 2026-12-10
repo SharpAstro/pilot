@@ -288,7 +288,7 @@ public sealed class IdeaTests : IDisposable
         _github.AddIssue(Repo, "Seen on GitHub", IdeaIds.Milestone, author: "someone");
         _github.AddIssue(Repo, "Turned down", IdeaIds.Milestone, open: false);
         var catalog = new RepoCatalog(_state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root]));
-        var watch = new RepoWatch(_state, catalog, _repos.Planes(), _github, TimeProvider.System) { Parallelism = 1 };
+        var watch = new RepoWatch(_state, catalog, _repos.Planes(), _github, TimeProvider.System) { IssuesOff = new(TimeProvider.System), Parallelism = 1 };
 
         var status = (await watch.RefreshAsync(Ct)).Single();
 
