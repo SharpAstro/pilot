@@ -122,6 +122,39 @@ public sealed class RepeatDetectorTests
         _detector.Look().Count.ShouldBe(task ? 1 : 0);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(null, true)]
+    public void APrsCapCardRaisesATaskOnlyWhenItsFirstCardWasAnswered(bool? overtakenByHead, bool task)
+    {
+        const string Pr = "pr/acme/widget#7";
+        _state.RaiseCard(CardBin.Ring, PrReviews.FixCappedKind, Pr, "capped");
+        var outcome = overtakenByHead switch
+        {
+            true => PrReviews.OvertakenCapOutcome("the head moved past abc to def"),
+            false => PrReviews.OvertakenCapOutcome("a newer review started at def"),
+            null => "a fixer started",
+        };
+        _state.CloseCardsAbout(Pr, outcome, PrReviews.FixCappedKind);
+        _time.Advance(TimeSpan.FromMinutes(5));
+        _state.RaiseCard(CardBin.Ring, PrReviews.FixCappedKind, Pr, "capped again");
+
+        _detector.Look().Count.ShouldBe(task ? 1 : 0);
+    }
+
+    [Fact]
+    public void AFixFailedPairWhoseFirstCardANewerReviewClosedStillRaisesOneTask()
+    {
+        const string Pr = "pr/acme/widget#7";
+        _state.RaiseCard(CardBin.Ring, PrReviews.FixFailedKind, Pr, "failed");
+        _state.CloseCardsAbout(Pr, "a newer review started at def", PrReviews.FixFailedKind);
+        _time.Advance(TimeSpan.FromMinutes(5));
+        _state.RaiseCard(CardBin.Ring, PrReviews.FixFailedKind, Pr, "failed again");
+
+        _detector.Look().Count.ShouldBe(1);
+    }
+
     [Fact]
     public void ALegCapCardClosedByAFurtherLegsCardRaisesNoTask()
     {

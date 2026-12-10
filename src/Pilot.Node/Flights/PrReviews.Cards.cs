@@ -247,7 +247,7 @@ public sealed partial class PrReviews
         {
             return false;
         }
-        state.CloseCardsAbout(subject, $"the head moved past {CommitRefs.Short(review.Head)} to {CommitRefs.Short(head)}", kinds);
+        CloseOvertaken(subject, $"the head moved past {CommitRefs.Short(review.Head)} to {CommitRefs.Short(head)}", kinds);
         return true;
     }
 

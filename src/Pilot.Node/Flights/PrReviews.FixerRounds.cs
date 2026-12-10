@@ -29,6 +29,28 @@ public sealed partial class PrReviews
     /// <summary>The ring of a changes verdict after the last round of fixes: no further fixer starts.</summary>
     public const string FixCappedKind = "pr-fix-capped";
 
+    /// <summary>The outcome of a <see cref="FixCappedKind"/> card a newer review or a moved head overtook (#1761): superseded, then the reason.</summary>
+    public static string OvertakenCapOutcome(string reason) => LegCommander.SupersededOutcome + reason;
+
+    /// <summary>
+    /// Closes <paramref name="kinds"/> about <paramref name="subject"/> as overtaken by a newer review or a moved head (#1761). A
+    /// <see cref="FixCappedKind"/> card among them closes as <see cref="OvertakenCapOutcome"/>: it is one unanswered decision carried to
+    /// the newer head, so the repeat detector reads it and the next cap as one. The other kinds keep <paramref name="reason"/> as it is
+    /// (a second pr-fix-failed on a newer head is a real repeat).
+    /// </summary>
+    private void CloseOvertaken(string subject, string reason, string[] kinds)
+    {
+        if (kinds.Contains(FixCappedKind))
+        {
+            state.CloseCardsAbout(subject, OvertakenCapOutcome(reason), FixCappedKind);
+        }
+        string[] others = [.. kinds.Where(k => k != FixCappedKind)];
+        if (others.Length > 0)
+        {
+            state.CloseCardsAbout(subject, reason, others);
+        }
+    }
+
     /// <summary>The For-you card of a fixer whose session ended with the PR's head where it was, with Fix it to try again.</summary>
     public const string FixEndedKind = "pr-fix-ended";
 
