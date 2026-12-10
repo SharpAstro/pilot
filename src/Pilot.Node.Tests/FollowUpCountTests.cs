@@ -20,7 +20,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
 
     private readonly ManualTime _time = new(Start);
 
-    private FollowUpSweep Sweep() => new(_state, _github, _time);
+    private FollowUpSweep Sweep() => new(_state, _github, _time) { IssuesOff = new(_time) };
 
     /// <summary>A flight of the repo named as GitHub names it, on <paramref name="issue"/>, so the sweep knows the repo.</summary>
     private void FlightOn(int issue, string code)
@@ -550,7 +550,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         }
     }
 
-    private FollowUpSweep SweepOn(string machine, IFleet? fleet = null) => new(_state, _github, _time) { Machine = machine, Fleet = () => fleet };
+    private FollowUpSweep SweepOn(string machine, IFleet? fleet = null) => new(_state, _github, _time) { IssuesOff = new(_time), Machine = machine, Fleet = () => fleet };
 
     /// <summary>The repo's pull requests were last read by <paramref name="by"/>.</summary>
     private void ReadBy(string by) =>
