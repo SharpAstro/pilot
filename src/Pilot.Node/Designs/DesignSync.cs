@@ -48,6 +48,9 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
     /// </summary>
     public Func<Task>? WatchRead { get; init; }
 
+    /// <summary>The node's record of repos with issues disabled (#1763), shared with the follow-up sweep: such a repo's designs are not asked for again until it has passed.</summary>
+    public IssuesOff IssuesOff { get; init; } = new(time);
+
     private readonly SemaphoreSlim _one = new(1, 1);
     private readonly Lock _kicks = new();
     private readonly List<Task> _running = [];
@@ -421,7 +424,8 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
     /// <summary>
     /// Reads the open issues labelled <see cref="DesignSyncText.Label"/> of the repos the node knows, and keeps each one made on another node (and not linked here) as a read-only design:
     /// its document, prototype and renders read from its branch, under <c>designs/GH-&lt;owner&gt;-&lt;repo&gt;-&lt;n&gt;/</c>. A version already kept is not read again.
-    /// A repo or an issue that cannot be read is left for the next round.
+    /// A repo or an issue that cannot be read is left for the next round, except a repo GitHub says has issues disabled: it is noted in <see cref="IssuesOff"/>
+    /// and not asked for again until <see cref="IssuesOff.For"/> has passed (#1763).
     /// </summary>
     public async Task MirrorAsync(CancellationToken cancellationToken)
     {
@@ -430,6 +434,10 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
         {
             foreach (var info in repos.Tracked().Where(r => r.GitHub is not null))
             {
+                if (IssuesOff.IsOff(info.GitHub!))
+                {
+                    continue;
+                }
                 try
                 {
                     using var deadline = Deadlined(cancellationToken);
@@ -444,6 +452,11 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
                 }
                 catch (Exception ex) when (ex is FlightException or DesignException or IOException or UnauthorizedAccessException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
                 {
+                    if (ex is FlightException && IssuesOff.Noted(info.GitHub!, ex.Message))
+                    {
+                        await Error.WriteLineAsync($"design: {info.GitHub} has issues disabled, so its designs are not read again for {IssuesOff.For.TotalHours:0} h").ConfigureAwait(false);
+                        continue;
+                    }
                     await Error.WriteLineAsync($"design: the designs of {info.GitHub} could not be read: {(ex is OperationCanceledException ? "it took longer than " + Deadline : ex.Message)}").ConfigureAwait(false);
                 }
             }

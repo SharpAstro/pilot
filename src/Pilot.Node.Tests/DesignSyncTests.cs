@@ -40,6 +40,18 @@ public sealed class DesignSyncTests : IDisposable
     /// <summary>One node: its store, and the sync of it named <paramref name="node"/>.</summary>
     private sealed record Node(DesignStore Store, DesignSync Sync);
 
+    /// <summary>A second tracked clone, of SharpAstro/<paramref name="name"/>, as the constructor makes the first.</summary>
+    private string SecondClone(string name)
+    {
+        var path = Path.Combine(_root, "repos", name);
+        Directory.CreateDirectory(Path.Combine(path, ".git"));
+        File.WriteAllText(Path.Combine(path, ".git", "config"), $"[remote \"origin\"]\n\turl = https://github.com/SharpAstro/{name}.git\n");
+        File.WriteAllText(Path.Combine(path, "PILOT.md"), "rules");
+        return path;
+    }
+
+    private int LabelledListsOf(string path) => _github.LabelledCallsOf.TryGetValue(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)), out var n) ? n : 0;
+
     private Node NodeOf(string node, Func<string, (DateTimeOffset At, MilestoneIssue[] Issues)?>? openIssues = null, Func<Task>? watchRead = null)
     {
         var data = Path.Combine(_root, "data-" + node);
@@ -86,6 +98,54 @@ public sealed class DesignSyncTests : IDisposable
     }
 
     private DesignRow Made(Node node, string? repo = "pilot") => node.Store.New(repo, "Disk alert", "Let the owner set a threshold");
+
+    /// <summary>
+    /// A repo GitHub says has issues disabled is asked once and then left alone for a day (#1763: 348 failed lists in 4 days for one such repo on SE1),
+    /// while the other tracked repo is read every round, and the skip is logged once.
+    /// </summary>
+    [Fact]
+    public async Task ARepoWithIssuesDisabledIsAskedOnceAndNotAgainForADay()
+    {
+        var off = SecondClone("tianwen");
+        _github.IssuesDisabledOf[Path.TrimEndingDirectorySeparator(Path.GetFullPath(off))] = 0;
+        var log = new StringWriter();
+        var node = NodeOf("SE2");
+        node.Sync.Error = log;
+
+        await node.Sync.MirrorAsync(Ct);
+        LabelledListsOf(off).ShouldBe(1);
+        LabelledListsOf(_repo).ShouldBe(1);
+
+        for (var round = 0; round < 5; round++)
+        {
+            _time.Advance(node.Sync.MirrorEvery);
+            await node.Sync.MirrorAsync(Ct);
+        }
+        LabelledListsOf(off).ShouldBe(1, "not asked again within the day");
+        LabelledListsOf(_repo).ShouldBe(6, "the other repo is read every round");
+
+        _time.Advance(node.Sync.IssuesOff.For);
+        await node.Sync.MirrorAsync(Ct);
+        LabelledListsOf(off).ShouldBe(2, "asked again once the day is over");
+        LabelledListsOf(_repo).ShouldBe(7);
+
+        var lines = log.ToString().ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        lines.Count(l => l.Contains("tianwen has issues disabled", StringComparison.Ordinal) && l.Contains("24 h", StringComparison.Ordinal)).ShouldBe(2, "once per answer");
+        lines.ShouldNotContain(l => l.Contains("could not be read", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AMirrorAsksNothingOfARepoTheSharedRecordHasOff()
+    {
+        var off = SecondClone("tianwen");
+        var node = NodeOf("SE2");
+        node.Sync.IssuesOff.Noted("SharpAstro/tianwen", "the 'SharpAstro/tianwen' repository has disabled issues").ShouldBeTrue();
+
+        await node.Sync.MirrorAsync(Ct);
+
+        LabelledListsOf(off).ShouldBe(0);
+        LabelledListsOf(_repo).ShouldBe(1);
+    }
 
     [Fact]
     public async Task TheFirstPublishMakesALabelledIssueAndWritesTheBranchTheBodyAndAComment()

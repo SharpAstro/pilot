@@ -256,7 +256,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         await sweep.SweepAsync(Ct);
         _github.IssuesCalls.ShouldBe(asked, "not asked again within the day");
 
-        _time.Advance(sweep.IssuesOffFor + TimeSpan.FromMinutes(1));
+        _time.Advance(sweep.IssuesOff.For + TimeSpan.FromMinutes(1));
         await sweep.SweepAsync(Ct);
         _github.IssuesCalls.ShouldBeGreaterThan(asked, "asked again once the day is over");
 
@@ -309,6 +309,29 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         await sweep.SweepAsync(Ct);
 
         _github.IssuesCalls.ShouldBe(asked, "the repo was left unread");
+        _state.FollowUps().ShouldNotBeNull().Repos.ShouldBeEmpty();
+        _state.Cards(openOnly: true).Where(c => c.Kind == FollowUpSweep.RingKind).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ARepoAnotherReaderMarkedOffIsNotAskedAndItsRowAndRingsAreSettled()
+    {
+        FollowUp(TimeSpan.FromHours(23));
+        FlightOn(900, "SWP1");
+        var sweep = Sweep();
+        await sweep.SweepAsync(Ct);
+        _time.Advance(TimeSpan.FromHours(2));
+        await sweep.SweepAsync(Ct);
+        _state.Cards(openOnly: true).Where(c => c.Kind == FollowUpSweep.RingKind).ShouldHaveSingleItem();
+        _state.FollowUps().ShouldNotBeNull().Repos.ShouldHaveSingleItem();
+        var asked = _github.IssuesCalls;
+
+        // As the design mirror would have: the shared record has the repo off before this sweep meets the answer.
+        sweep.IssuesOff.Noted("SharpAstro/tianwen", "the 'SharpAstro/tianwen' repository has disabled issues").ShouldBeTrue();
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await sweep.SweepAsync(Ct);
+
+        _github.IssuesCalls.ShouldBe(asked, "the repo was not asked");
         _state.FollowUps().ShouldNotBeNull().Repos.ShouldBeEmpty();
         _state.Cards(openOnly: true).Where(c => c.Kind == FollowUpSweep.RingKind).ShouldBeEmpty();
     }

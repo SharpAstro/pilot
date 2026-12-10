@@ -39,14 +39,8 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
 
     private readonly HashSet<string> _rung = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// How long a repo GitHub says has issues disabled is left unread. Such a repo answered so at every sweep, 48 failed reads and
-    /// 48 error lines a day each (cache-apt-pkgs-action, FreeTypeBindings and sofa-c-mirror on DE1, 2026-11-30), and a repo turns
-    /// its issues on rarely; a day later it is asked again.
-    /// </summary>
-    public TimeSpan IssuesOffFor { get; init; } = TimeSpan.FromDays(1);
-
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _issuesOff = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The node's record of repos with issues disabled (#1763), shared with the design mirror: what either meets, the other skips.</summary>
+    public IssuesOff IssuesOff { get; init; } = new(time);
 
     /// <summary>This node's name, as its pull request reads stamp it; empty rings for every repo, as before the fleet was considered.</summary>
     public string Machine { get; init; } = "";
@@ -153,9 +147,11 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
         foreach (var (repo, path) in Repos())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (_issuesOff.TryGetValue(repo, out var off) && now - off < IssuesOffFor)
+            if (IssuesOff.IsOff(repo))
             {
-                // Marked off in the sweep that dropped its row and settled its rings, so there is nothing to keep.
+                // Marked off, by this sweep or another reader (the design mirror): a repo with issues off has no open follow-up, so its row is dropped
+                // and its rings are settled, as when the sweep meets the answer itself.
+                CloseSettled(repo, new HashSet<int>());
                 continue;
             }
             List<(int Number, string Title, DateTimeOffset? CreatedAt)> issues;
@@ -167,10 +163,9 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
             {
                 // One repo gh cannot read never stops the others; unless its issues are off, its last count stays as it was.
                 await Error.WriteLineAsync($"follow-up sweep: {repo} not read: {ex.Message}");
-                if (ex.Message.Contains("has disabled issues", StringComparison.OrdinalIgnoreCase))
+                if (IssuesOff.Noted(repo, ex.Message))
                 {
-                    _issuesOff[repo] = now;
-                    await Error.WriteLineAsync($"follow-up sweep: {repo} has issues disabled, so it is not read again for {IssuesOffFor.TotalHours:0} h");
+                    await Error.WriteLineAsync($"follow-up sweep: {repo} has issues disabled, so it is not read again for {IssuesOff.For.TotalHours:0} h");
                     // A definite answer, not a transient one: a repo with issues off has no open follow-up, so its row is dropped
                     // (no stale count in status or the digest) and its rings are settled, as for a read that found nothing open.
                     CloseSettled(repo, new HashSet<int>());
