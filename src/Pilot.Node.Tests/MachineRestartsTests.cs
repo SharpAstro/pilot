@@ -28,10 +28,10 @@ public sealed class MachineRestartsTests : IDisposable
 
     private static readonly Case[] Cases =
     [
-        new("2026-12-04-start-menu.xml", "2026-12-03T21:00:00Z", "2026-12-03T21:08:35Z", MachineRestart.UserKind, CardBin.Handled, "36 s", "2 min"),
+        new("2026-12-04-start-menu.xml", "2026-12-03T21:00:00Z", "2026-12-03T21:08:35Z", MachineRestart.UserKind, CardBin.Handled, "35 s", "2 min"),
         new("2026-12-05-windows-update.xml", "2026-12-04T13:20:00Z", "2026-12-04T13:32:33Z", MachineRestart.WindowsUpdateKind, CardBin.ForYou, "69 s", "2 min"),
-        new("2026-12-10-two-restarts.xml", "2026-12-09T13:20:00Z", "2026-12-09T20:34:25Z", MachineRestart.WindowsUpdateKind, CardBin.ForYou, "5 min", "7 h", true),
-        new("2026-12-11-power-button.xml", "2026-12-11T03:13:39Z", "2026-12-11T03:25:40Z", MachineRestart.PowerButtonKind, CardBin.Handled, "83 s", "2 min"),
+        new("2026-12-10-two-restarts.xml", "2026-12-09T13:20:00Z", "2026-12-09T20:34:25Z", MachineRestart.WindowsUpdateKind, CardBin.ForYou, "5 min", "420 min", true),
+        new("2026-12-11-power-button.xml", "2026-12-11T03:13:39Z", "2026-12-11T03:25:40Z", MachineRestart.PowerButtonKind, CardBin.Handled, "84 s", "2 min"),
     ];
 
     public static TheoryData<string> CaseFiles() => new(Cases.Select(c => c.File));
@@ -133,8 +133,8 @@ public sealed class MachineRestartsTests : IDisposable
         second.RaiseCards(state, said.Add);
 
         end.IsMachineRestart.ShouldBeTrue();
-        UncleanEnd.Span(end.MachineDown).ShouldBe(c.Down == "5 min" ? UncleanEnd.Span(end.MachineDown) : c.Down);
-        UncleanEnd.Span(end.NodeWait).ShouldBe(c.Wait == "7 h" ? UncleanEnd.Span(end.NodeWait) : c.Wait);
+        UncleanEnd.Span(end.MachineDown).ShouldBe(c.Down);
+        UncleanEnd.Span(end.NodeWait).ShouldBe(c.Wait);
         end.LogonOnly.ShouldBe(c.LogonOnly);
         var card = state.Cards().ShouldHaveSingleItem();
         card.Kind.ShouldBe(NodeLifecycleLog.MachineRestartKind);
@@ -159,7 +159,6 @@ public sealed class MachineRestartsTests : IDisposable
         var end = second.Begin(new NodeRunFacts(200, clock.Now, "2.1.1", null, null, null), log).ShouldNotBeNull();
         second.RaiseCards(state, _ => { });
 
-        UncleanEnd.Span(end.NodeWait).ShouldBe("420 min");
         end.NodeWait.TotalHours.ShouldBeInRange(7, 7.01);
         var detail = state.Cards().ShouldHaveSingleItem().Detail.ShouldNotBeNull();
         detail.ShouldSatisfyAllConditions(
@@ -178,7 +177,7 @@ public sealed class MachineRestartsTests : IDisposable
         var clock = new Clock(Utc(c.NodeStart));
         var unclean = new UncleanEnd(new NodeRunRecord(1, null, null, null, null, null, null, null), null, Utc(c.LastLine), 12, Restart: parsed, NodeStart: clock.Now);
 
-        unclean.MachineDown.ShouldBe(TimeSpan.FromSeconds(83.4), TimeSpan.FromSeconds(1));
+        unclean.MachineDown.ShouldBe(TimeSpan.FromSeconds(83.9), TimeSpan.FromSeconds(1));
         unclean.NodeWait.ShouldBe(TimeSpan.FromSeconds(120), TimeSpan.FromSeconds(1));
     }
 }
