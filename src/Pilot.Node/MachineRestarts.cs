@@ -154,12 +154,17 @@ internal static class MachineRestarts
                 why = "wevtutil did not start";
                 return null;
             }
-            using var cts = new CancellationTokenSource(Deadline);
+            using var cts = new CancellationTokenSource(Deadline + TimeSpan.FromSeconds(1));
             var output = process.StandardOutput.ReadToEndAsync(cts.Token);
             process.StandardError.ReadToEndAsync(cts.Token).ContinueWith(static _ => { }, TaskScheduler.Default);
             try
             {
-                process.WaitForExitAsync(cts.Token).GetAwaiter().GetResult();
+                // The shared bounded wait (#1516): it ends the tree when the deadline passes first.
+                if (!Flights.ProcessContainment.WaitForExitAsync(process, Deadline, TimeProvider.System, cts.Token).GetAwaiter().GetResult())
+                {
+                    why = $"wevtutil took more than {Deadline.TotalSeconds:0} s";
+                    return null;
+                }
                 var text = output.GetAwaiter().GetResult();
                 if (process.ExitCode != 0)
                 {
@@ -170,7 +175,6 @@ internal static class MachineRestarts
             }
             catch (OperationCanceledException)
             {
-                try { process.Kill(entireProcessTree: true); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
                 why = $"wevtutil took more than {Deadline.TotalSeconds:0} s";
                 return null;
             }
