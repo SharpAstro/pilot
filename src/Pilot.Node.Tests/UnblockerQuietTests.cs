@@ -89,7 +89,7 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
         _workers.Stopped.ShouldContain(workerId);
         _state.PutSession(_state.Sessions().Single(x => x.Id == workerId) with { State = SessionState.Ended, WaitingFor = null, WaitingSince = null });
         _investigator.Runs.ShouldNotContain(r => r.Key == "TIA1");
-        var started = _workers.Started.Count;
+        var startedForHeld = _workers.Started.Count(w => w.Name.StartsWith("du1-tia1-", StringComparison.Ordinal));
         var watch = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, null)), _time) { Pilot = "pilot" };
         for (var i = 0; i < 4; i++)
         {
@@ -101,7 +101,7 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
         _investigator.Begin(InvestigationTrigger.Stale, "TIA1", Verbs.FlightTarget("TIA1"), Evidence).ShouldBe(InvestigationStart.Quiet);
         // The unblocker (no legs yet) may be investigated for its own planning; the held flight never is.
         _investigator.Runs.ShouldNotContain(r => r.Key == "TIA1");
-        _workers.Started.Count.ShouldBe(started);
+        _workers.Started.Count(w => w.Name.StartsWith("du1-tia1-", StringComparison.Ordinal)).ShouldBe(startedForHeld);
 
         _state.PutFlight(_state.Flights().Single(f => f.Code == code) with { State = FlightState.Landed });
         _investigator.Begin(InvestigationTrigger.Stale, "TIA1", Verbs.FlightTarget("TIA1"), Evidence).ShouldBe(InvestigationStart.Started);
