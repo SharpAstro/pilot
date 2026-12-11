@@ -140,7 +140,7 @@ public sealed class ClaudeJobSweepTests : IDisposable
         Ledgered("bbbb6666", "se1-pil1766-review", SessionEndReasons.Crashed);
         _state.PutJob(new JobRow
         {
-            Id = "j1766", Command = "dotnet build", Cwd = _root, State = JobState.Done, Owner = "bbbb6666", LogPath = Path.Combine(_root, "j1766.log"),
+            Id = "j1766", Command = "dotnet build", Cwd = _root, State = JobState.Succeeded, Owner = "bbbb6666", LogPath = Path.Combine(_root, "j1766.log"),
             Timeout = TimeSpan.FromMinutes(30), StartedAt = Start - endedAgo - TimeSpan.FromMinutes(5), EndedAt = Start - endedAgo, Told = told,
         });
 
