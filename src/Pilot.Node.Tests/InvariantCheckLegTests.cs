@@ -1,3 +1,4 @@
+using Pilot.Node.Flights;
 using Pilot.Contracts;
 using Shouldly;
 using Xunit;
