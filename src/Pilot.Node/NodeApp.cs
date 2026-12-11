@@ -548,6 +548,7 @@ public static partial class NodeApp
 internal sealed class NodeLifecycleLog(NodeOptions options, RollingLog log, IServiceProvider services) : IHostedService
 {
     public const string DownKind = "node-down";
+    public const string MachineRestartKind = "machine-restart";
     public const string JobKind = "node-in-job";
     public const string RestartLoopKind = "node-restart-loop";
 

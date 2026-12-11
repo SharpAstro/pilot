@@ -13,21 +13,65 @@ namespace Pilot.Node;
 internal sealed record NodeRunRecord(int? Pid, DateTimeOffset? StartedAt, string? Version, string? Parent, string? StartedHow, string? Job,
     DateTimeOffset? EndedAt, string? ExitReason);
 
-/// <summary>What <see cref="NodeExitRecord.Begin"/> found: the previous node left no exit reason.</summary>
-internal sealed record UncleanEnd(NodeRunRecord Previous, string? LastLine, DateTimeOffset DownSince, int Minutes, int? WatchdogSeconds = null)
+/// <summary>
+/// What the machine knows of a restart (#1765), asked once at a start whose previous node ended unclean. Every member is nullable: the real seam
+/// knows only <see cref="BootedAt"/>; the Windows event log (a later leg) adds when and by whom it shut down.
+/// </summary>
+internal sealed record MachineRestart(DateTimeOffset? BootedAt, DateTimeOffset? ShutdownAt = null, string? By = null, string? Kind = null,
+    IReadOnlyList<MachineRestart>? Restarts = null)
 {
-    /// <summary>The gap a person cares about: the watchdog's own measure from the death to the restart when it restarted the node, else the time since the last log line.</summary>
-    public string Gap => WatchdogSeconds is { } s ? (s < 120 ? $"{s} s" : $"{(int)Math.Round(s / 60.0)} min") : $"{Minutes} min";
+    public const string UserKind = "user";
+    public const string PowerButtonKind = "power button";
+    public const string WindowsUpdateKind = "Windows Update";
+    public const string UnknownKind = "unknown";
 
-    public string Title => $"The node was down {Gap}";
+    /// <summary>A restart a person made (the signed-in user, the power button) is no news for them; any other is.</summary>
+    public bool ByThePerson => Kind is UserKind or PowerButtonKind;
+}
+
+/// <summary>What <see cref="NodeExitRecord.Begin"/> found: the previous node left no exit reason, or a ringing signal.</summary>
+internal sealed record UncleanEnd(NodeRunRecord Previous, string? LastLine, DateTimeOffset DownSince, int Minutes, int? WatchdogSeconds = null,
+    MachineRestart? Restart = null, DateTimeOffset? NodeStart = null)
+{
+    /// <summary>A node wait past this after the boot means nobody was signed in: the node starts only at logon.</summary>
+    public static readonly TimeSpan LogonWait = TimeSpan.FromMinutes(15);
+
+    /// <summary>The gap a person cares about: the watchdog's own measure from the death to the restart when it restarted the node, else the time since the last log line.</summary>
+    public string Gap => WatchdogSeconds is { } s ? Span(TimeSpan.FromSeconds(s)) : $"{Minutes} min";
+
+    public string Title => Restart is { BootedAt: { } boot } ? $"The machine restarted at {boot.ToLocalTime():HH:mm}; the node was back {Span(NodeWait)} after the boot" : $"The node was down {Gap}";
+
+    /// <summary>Set when the machine booted after the previous node's last line: the end is the restart, not an outside kill.</summary>
+    public bool IsMachineRestart => Restart is { BootedAt: not null };
+
+    /// <summary>The machine's time down: shutdown to boot when the shutdown is known, else at most from the last log line to the boot.</summary>
+    public TimeSpan MachineDown => Restart is { BootedAt: { } boot } ? Max0(boot - (Restart.ShutdownAt ?? DownSince)) : TimeSpan.Zero;
+
+    /// <summary>The node's wait: the boot to this start.</summary>
+    public TimeSpan NodeWait => Restart is { BootedAt: { } boot } && NodeStart is { } start ? Max0(start - boot) : TimeSpan.Zero;
+
+    public bool LogonOnly => IsMachineRestart && NodeWait > LogonWait;
+
+    /// <summary>A restart by the signed-in user or the power button that the node was quick to follow is a Handled line; the rest is for the person.</summary>
+    public bool Handled => IsMachineRestart && Restart!.ByThePerson && !LogonOnly;
 
     /// <summary>The previous record's reason when it is a console close or a logoff, which says why and still rings; null for no reason or a plain one.</summary>
     public string? Signalled => Previous.ExitReason is { } r && NodeExitRecord.RingsOnNextStart(r) ? r : null;
 
-    public string Said =>
-        $"the previous node (pid {Previous.Pid?.ToString(CultureInfo.InvariantCulture) ?? "?"}, version {Previous.Version ?? "?"}, started at {Previous.StartedAt?.ToString("O", CultureInfo.InvariantCulture) ?? "?"}) " +
-        (Signalled is { } why ? $"was ended by {why}" : "ended with nothing said") +
-        $"; its last log line at {DownSince.ToString("O", CultureInfo.InvariantCulture)} ({Minutes} min before this start) was {(LastLine is { Length: > 0 } ? $"\"{LastLine}\"" : "none")}; down {Gap}";
+    internal static TimeSpan Max0(TimeSpan t) => t < TimeSpan.Zero ? TimeSpan.Zero : t;
+
+    internal static string Span(TimeSpan t) => t.TotalSeconds < 120 ? $"{(int)Math.Round(t.TotalSeconds)} s" : $"{(int)Math.Round(t.TotalMinutes)} min";
+
+    private string Previously =>
+        $"the previous node (pid {Previous.Pid?.ToString(CultureInfo.InvariantCulture) ?? "?"}, version {Previous.Version ?? "?"}, started at {Previous.StartedAt?.ToString("O", CultureInfo.InvariantCulture) ?? "?"})";
+
+    private string LastLineSaid =>
+        $"its last log line at {DownSince.ToString("O", CultureInfo.InvariantCulture)} ({Minutes} min before this start) was {(LastLine is { Length: > 0 } ? $"\"{LastLine}\"" : "none")}";
+
+    public string Said => IsMachineRestart
+        ? $"{Previously} ended with the machine's restart (booted at {Restart!.BootedAt!.Value.ToString("O", CultureInfo.InvariantCulture)}{(Restart.By is { } by ? $", restarted by {by}" : "")}); {LastLineSaid}; " +
+          $"the machine was down {(Restart.ShutdownAt is null ? "at most " : "")}{Span(MachineDown)}, the node waited {Span(NodeWait)} after the boot"
+        : $"{Previously} " + (Signalled is { } why ? $"was ended by {why}" : "ended with nothing said") + $"; {LastLineSaid}; down {Gap}";
 }
 
 /// <summary>What the process knows about itself at start, so a test can say it without a real process.</summary>
@@ -52,7 +96,13 @@ internal sealed class NodeExitRecord(string dataFolder, TimeProvider time)
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, NodeExitRecord> ByFolder = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The one record of the node whose data folder this is, on the system clock; a test builds its own with a fake one.</summary>
-    public static NodeExitRecord For(string dataFolder) => ByFolder.GetOrAdd(dataFolder, f => new NodeExitRecord(f, TimeProvider.System));
+    public static NodeExitRecord For(string dataFolder) => ByFolder.GetOrAdd(dataFolder, f => new NodeExitRecord(f, TimeProvider.System) { Machine = MachineBoot.Read });
+
+    /// <summary>
+    /// What the machine knows of a restart after the given time (the previous node's last log line); asked once, only when the previous end is unclean.
+    /// A record built with <c>new</c> answers null, so a test that sets no seam sees no machine restart.
+    /// </summary>
+    public Func<DateTimeOffset, MachineRestart?> Machine { get; init; } = _ => null;
 
     private readonly object _gate = new();
     private NodeRunRecord? _own;
@@ -69,12 +119,23 @@ internal sealed class NodeExitRecord(string dataFolder, TimeProvider time)
         if (Unclean is { } end)
         {
             say($"pilot-node: {end.Said}");
-            state?.RaiseCard(CardBin.ForYou, NodeLifecycleLog.DownKind, Verbs.NodeTarget, end.Title,
-                $"{char.ToUpperInvariant(end.Said[0])}{end.Said[1..]}." + (end.Signalled is null
-                    ? " Nothing in the log or the run record says why: it was ended from outside (TerminateProcess, a process-tree kill) or its console or job closed."
-                    : ""),
-                [new CardChoice { Label = "I have seen it", Verb = Verbs.Dismiss, Target = "" }],
-                cause: $"node-down:{end.Previous.Pid}:{end.Previous.StartedAt:O}");
+            if (end.IsMachineRestart)
+            {
+                var title = end.Title;
+                state?.RaiseCard(end.Handled ? CardBin.Handled : CardBin.ForYou, NodeLifecycleLog.MachineRestartKind, Verbs.NodeTarget, title,
+                    MachineRestartDetail(end),
+                    end.Handled ? null : [new CardChoice { Label = "I have seen it", Verb = Verbs.Dismiss, Target = "" }],
+                    cause: $"machine-restart:{end.Previous.Pid}:{end.Previous.StartedAt:O}");
+            }
+            else
+            {
+                state?.RaiseCard(CardBin.ForYou, NodeLifecycleLog.DownKind, Verbs.NodeTarget, end.Title,
+                    $"{char.ToUpperInvariant(end.Said[0])}{end.Said[1..]}." + (end.Signalled is null
+                        ? " Nothing in the log or the run record says why: it was ended from outside (TerminateProcess, a process-tree kill) or its console or job closed."
+                        : ""),
+                    [new CardChoice { Label = "I have seen it", Verb = Verbs.Dismiss, Target = "" }],
+                    cause: $"node-down:{end.Previous.Pid}:{end.Previous.StartedAt:O}");
+            }
         }
         if (NodeWatchdog.Decode(_watchdogSaid) is { FastDeaths: >= NodeWatchdog.FastDeathLimit } loop)
         {
@@ -92,6 +153,17 @@ internal sealed class NodeExitRecord(string dataFolder, TimeProvider time)
                 [new CardChoice { Label = "I have seen it", Verb = Verbs.Dismiss, Target = "" }],
                 cause: $"node-in-job:{_own.Pid}:{_own.StartedAt:O}");
         }
+    }
+
+    private static string MachineRestartDetail(UncleanEnd end)
+    {
+        var text = $"{char.ToUpperInvariant(end.Said[0])}{end.Said[1..]}.";
+        if (end.LogonOnly)
+        {
+            text += $" The node waited {UncleanEnd.Span(end.NodeWait)} after the boot because it starts only at logon (the HKCU Run entry), so after an unattended restart it waits for someone to sign in. " +
+                "Options: Windows' \"Use my sign-in info to automatically finish setting up after an update\" (Settings, Accounts, Sign-in options), or a scheduled task that starts the node at boot.";
+        }
+        return text;
     }
 
     /// <summary>What the watchdog told this node about how it was started (<see cref="NodeWatchdog.Variable"/>); a test replaces it.</summary>
@@ -135,7 +207,11 @@ internal sealed class NodeExitRecord(string dataFolder, TimeProvider time)
                 var (line, at) = LastLineBefore(logPath, facts.StartedAt);
                 var since = at ?? previous.StartedAt ?? facts.StartedAt;
                 var minutes = (int)Math.Max(0, Math.Round((time.GetUtcNow() - since).TotalMinutes));
-                Unclean = new UncleanEnd(previous, line, since, minutes, NodeWatchdog.Decode(_watchdogSaid)?.SecondsDown);
+                var watchdogSeconds = NodeWatchdog.Decode(_watchdogSaid)?.SecondsDown;
+                // A watchdog restart is no machine restart (the watchdog outlived the node), so its own gap stays. Otherwise a boot after the last line
+                // (and not after this start, a skewed clock) names the end as the restart.
+                var restart = watchdogSeconds is null && Machine(since) is { BootedAt: { } boot } found && boot > since && boot <= facts.StartedAt ? found : null;
+                Unclean = new UncleanEnd(previous, line, since, minutes, watchdogSeconds, restart, facts.StartedAt);
             }
             _own = facts.ToRecord();
             Environment.SetEnvironmentVariable(NodeWatchdog.Variable, null);
@@ -227,5 +303,40 @@ internal sealed class NodeExitRecord(string dataFolder, TimeProvider time)
         DateTimeOffset? At(string name) => root.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String && p.TryGetDateTimeOffset(out var v) ? v : null;
         int? pid = root.TryGetProperty("pid", out var pp) && pp.ValueKind == JsonValueKind.Number && pp.TryGetInt32(out var n) ? n : null;
         return new NodeRunRecord(pid, At("startedAt"), Str("version"), Str("parent"), Str("startedHow"), Str("job"), At("endedAt"), Str("exitReason"));
+    }
+}
+
+/// <summary>
+/// The real machine seam (#1765): the boot time. On Windows it is the clock minus <see cref="Environment.TickCount64"/>; note that Fast Startup's hybrid
+/// shutdown does not reset TickCount64, so after one the boot reads too early (leg windows-restart-events answers it from the event log). On Linux it is
+/// btime from /proc/stat; elsewhere, or on any error, null.
+/// </summary>
+internal static class MachineBoot
+{
+    public static MachineRestart? Read(DateTimeOffset after) => Read(TimeProvider.System);
+
+    internal static MachineRestart? Read(TimeProvider time)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                return new MachineRestart(time.GetUtcNow() - TimeSpan.FromMilliseconds(Environment.TickCount64));
+            }
+            if (OperatingSystem.IsLinux() && File.Exists("/proc/stat"))
+            {
+                foreach (var line in File.ReadLines("/proc/stat"))
+                {
+                    if (line.StartsWith("btime ", StringComparison.Ordinal) && long.TryParse(line.AsSpan(6), CultureInfo.InvariantCulture, out var seconds))
+                    {
+                        return new MachineRestart(DateTimeOffset.FromUnixTimeSeconds(seconds));
+                    }
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException)
+        {
+        }
+        return null;
     }
 }
