@@ -77,8 +77,12 @@ public sealed class SessionEndWatcherTests : IDisposable
         var first = new NodeExitRecord(_data, clock);
         first.Begin(Facts(100, clock.Now), null);
         var log = Path.Combine(_data, "node.log");
-        File.WriteAllLines(log, [$"{Utc(lastLine).ToLocalTime():yyyy-MM-dd HH:mm:ss.fff} timing: last line"]);
-        // Windows logs the 1074 when the shutdown starts; WM_ENDSESSION, and so EndedAt, comes after it and before the 109.
+        // Windows logs the 1074 when the shutdown starts; WM_ENDSESSION, and so EndedAt, comes after it and before the 109. The watcher logs its own
+        // line at WM_ENDSESSION, just before it sets EndedAt, so the last log line is after the 1074, as on the live node.
+        File.WriteAllLines(log, [
+            $"{Utc(lastLine).ToLocalTime():yyyy-MM-dd HH:mm:ss.fff} timing: last line",
+            $"{Utc(endedAt).ToLocalTime():yyyy-MM-dd HH:mm:ss.fff} pilot-node: {SessionEndWatcher.ReasonFor(0)}",
+        ]);
         clock.Now = Utc(endedAt);
         first.Planned(SessionEndWatcher.ReasonFor(0));
         clock.Now = Utc(nodeStart);

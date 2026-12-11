@@ -226,9 +226,13 @@ internal sealed class NodeExitRecord(string dataFolder, TimeProvider time)
                 var watchdogSeconds = NodeWatchdog.Decode(_watchdogSaid)?.SecondsDown;
                 // A watchdog restart is no machine restart (the watchdog outlived the node), so its own gap stays. Otherwise a boot after the last line
                 // (and not after this start, a skewed clock) names the end as the restart.
-                // The event log is asked from the last log line, not from EndedAt: Windows logs User32 1074 when the shutdown starts, before it sends
-                // WM_ENDSESSION, so a read from EndedAt would drop the 1074 and lose who restarted the machine.
-                var asked = at ?? previous.StartedAt ?? facts.StartedAt;
+                // Windows logs User32 1074 when the shutdown starts, before it sends WM_ENDSESSION, so a read from EndedAt would drop the 1074 and lose
+                // who restarted the machine. Nor is the last log line safe after a session end: the watcher logs its own line at WM_ENDSESSION, and the
+                // node may log more between the 1074 and its death. So a session end is asked from SessionEndLookback before EndedAt (never before the
+                // node started, so an earlier restart cannot be in the window); any other end from its last log line.
+                var asked = previous.ExitReason is { } ended && IsSessionEnd(ended) && previous.EndedAt is { } sessionEnd
+                    ? Later(sessionEnd - SessionEndLookback, previous.StartedAt)
+                    : at ?? previous.StartedAt ?? facts.StartedAt;
                 if (asked > since) { asked = since; }
                 var restart = watchdogSeconds is null && Machine(asked) is { BootedAt: { } boot } found && boot > since && boot <= facts.StartedAt ? found : null;
                 Unclean = new UncleanEnd(previous, line, since, minutes, watchdogSeconds, restart, facts.StartedAt);
@@ -254,6 +258,14 @@ internal sealed class NodeExitRecord(string dataFolder, TimeProvider time)
             Write(_own);
         }
     }
+
+    /// <summary>
+    /// How far before a session end's <c>EndedAt</c> the event log is asked from: Windows logs User32 1074 when a shutdown starts and sends
+    /// WM_ENDSESSION once the apps it asked first have answered, which is seconds, at most a few minutes, later.
+    /// </summary>
+    internal static readonly TimeSpan SessionEndLookback = TimeSpan.FromMinutes(10);
+
+    private static DateTimeOffset Later(DateTimeOffset a, DateTimeOffset? b) => b is { } other && other > a ? other : a;
 
     /// <summary>The last non-empty line of the log stamped before <paramref name="before"/>, and its time; (null, null) when none can be read.</summary>
     internal static (string? Line, DateTimeOffset? At) LastLineBefore(string? logPath, DateTimeOffset before)

@@ -139,7 +139,7 @@ curl --unix-socket <path> http://localhost/api/v1/node
   A Windows shutdown, restart or logoff is the record's exit reason too (#1765): a console process gets no CTRL_SHUTDOWN or CTRL_LOGOFF, so
   `SessionEndWatcher` keeps a hidden top-level window on its own thread (blocking in `GetMessage`, never a poll) that answers
   WM_QUERYENDSESSION and, on WM_ENDSESSION, writes `windows session end: shutdown or restart` or `logoff` with the ENDSESSION flags and one
-  node.log line (an `ENDSESSION_CLOSEAPP` is the Restart Manager closing one app, only logged, no reason). The next start treats it as an unclean end; the event log is asked from the last log line, since Windows logs 1074 before it sends WM_ENDSESSION, and `EndedAt` stays the machine's shutdown time when no 1074 is found.
+  node.log line (an `ENDSESSION_CLOSEAPP` is the Restart Manager closing one app, only logged, no reason). The next start treats it as an unclean end; the event log is asked from 10 min before its `EndedAt` (`SessionEndLookback`, never before the node started), since Windows logs 1074 before it sends WM_ENDSESSION and the watcher's own line is the last log line, and `EndedAt` stays the machine's shutdown time when no 1074 is found.
   On Windows the boot and the shutdown come from the System event log (`MachineRestarts`, one `wevtutil qe System` child process, run
   only for an unclean end, 5 s deadline): User32 1074 gives each shutdown after the last line (process, user, restart or power off,
   reason code), Kernel-General 12 the boot (preferred over `TickCount64`, which a Fast Startup shutdown does not reset); StartMenuExperienceHost or explorer for the signed-in user, and winlogon's power off for
