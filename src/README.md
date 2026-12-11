@@ -136,6 +136,14 @@ curl --unix-socket <path> http://localhost/api/v1/node
   power button that the node followed within 15 min is a Handled line, any other restart is for you, and a wait past 15 min says the
   node starts only at logon and names the options (the sign-in after an update, or a task at boot). The node-down card is for an end
   with no boot after it, and a watchdog restart is never a machine restart.
+  On Windows the boot and the shutdown come from the System event log (`MachineRestarts`, one `wevtutil qe System` child process, run
+  only for an unclean end, 5 s deadline): User32 1074 gives each shutdown after the last line (process, user, restart or power off,
+  reason code), Kernel-General 12 the boot (preferred over `TickCount64`, which a Fast Startup shutdown does not reset); 13 and Kernel-Power
+  109 are read in the same query. StartMenuExperienceHost or explorer for the signed-in user, and winlogon's power off for
+  NT AUTHORITY\SYSTEM with no planned flag (the power button), are the person's (a Handled line when the node followed within 15 min);
+  MoUsoCoreWorker, TrustedInstaller, usoclient and wuauclt are Windows Update, anything else unknown, and both are for you. Several
+  restarts in the gap are each named; the machine down runs from the first shutdown to the last boot. A shutdown with no boot event
+  still names a restart. A failed or timed-out read falls back to the `TickCount64` boot and says why in one `node.log` line.
   A refused second start (already running) writes no reason to the record, since it never took the lock and the record is the
   live holder's; its reason is the line in `node-start.log` (and `node.log`). A node in a kill-on-close job rings a card naming its
   parent, since that job's owner ending takes it down. The silent exits on SE1 on 2026-11-27 left no line before the gap in
