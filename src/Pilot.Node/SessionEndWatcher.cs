@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
 
 namespace Pilot.Node;
 
@@ -12,7 +11,6 @@ namespace Pilot.Node;
 /// hidden top-level window (a message-only window gets no broadcast) and pumps it with GetMessage, which blocks: no spin. WM_ENDSESSION with
 /// wParam TRUE writes the record's exit reason and one node.log line before the window procedure returns; the next start reads the reason and its time.
 /// </summary>
-[SupportedOSPlatform("windows")]
 internal sealed partial class SessionEndWatcher : IDisposable
 {
     internal const string ReasonPrefix = "windows session end:";
