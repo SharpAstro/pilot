@@ -189,6 +189,10 @@ public sealed partial class LegCommander
                     }
                 }
                 var said = report.Length > 0 ? report : leg.Report;
+                if (_leftOutTests.TryRemove(flight.Code, out var leftOutLine))
+                {
+                    notOurs = notOurs is null ? leftOutLine : $"{notOurs}\n{leftOutLine}";
+                }
                 _conflictLadder.TryRemove(flight.Code, out _);
                 await RecordDoneAsync(flight, leg, notOurs is null ? said : string.IsNullOrWhiteSpace(said) ? notOurs : $"{said}\n{notOurs}", push: true, cancellationToken);
                 break;
@@ -504,6 +508,9 @@ public sealed partial class LegCommander
         state.CloseCardsAbout(target, $"{flight.Code}/{leg.Name} pushed and done", PushBlockedKind, "leg-failed");
     }
 
+    // The failed tests the last check rerun left out of the check (#1767), for the done leg's report.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _leftOutTests = new();
+
     /// <summary>The Handled card for a leg the node finished itself after its worker said it failed.</summary>
     public const string SelfFinishedKind = "leg-self-finished";
 
@@ -536,7 +543,13 @@ public sealed partial class LegCommander
         // The tests a failed-checks round's run named ride along too, kept on the leg (#1168): its finish fails while one of them fails.
         if (flight.FailedTests is { Length: > 0 } failedTests)
         {
-            if (InvariantChecks.WithTests(check, failedTests) is var named && named != check)
+            var (named, leftOut) = InvariantChecks.WithTests(check, failedTests, flight.Worktree);
+            if (leftOut.Count > 0)
+            {
+                // No project the check runs defines them (#1767): named in the done leg's report, never put on another project's filter.
+                _leftOutTests[flight.Code] = "not run by the check, no test project it runs declares them: " + string.Join("; ", leftOut.Select(t => InvariantChecks.DefiningProject(flight.Worktree, t) is { } p ? $"{t} (in {p})" : t));
+            }
+            if (named != check)
             {
                 (leg, check) = (leg with { Check = named }, named);
                 state.PutLeg(leg);

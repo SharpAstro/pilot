@@ -30,13 +30,79 @@ public static class InvariantChecks
     /// its name of two parts or more (<c>Pilot.Node.Tests</c> of <c>Pilot.Node.Tests.Foo.Bar</c>) standing in the segment as a word or a project file.
     /// A segment that names none of their projects, has no filter (it runs them all), or runs Microsoft.Testing.Platform is left alone.
     /// </summary>
-    public static string WithTests(string check, IReadOnlyList<string> tests)
+    public static string WithTests(string check, IReadOnlyList<string> tests) => WithTests(check, tests, null).Check;
+
+    /// <summary>
+    /// <see cref="WithTests(string, IReadOnlyList{string})"/> placed by the plane's sources (pilot #1767): a test goes into a segment only when a
+    /// test project that segment runs (<see cref="FilterTerms.Targets"/>, read by <see cref="FilterTerms.Load"/>) declares it, since a test's namespace
+    /// need not name the project whose folder holds it (<c>PDF.Lib.Tests.X</c> lived in <c>PDF.Lib.Corpus.Tests</c>). A segment whose projects cannot be
+    /// found or read, or declare no test, keeps the namespace rule. <c>LeftOut</c> names the tests no segment took, never put on another project's filter.
+    /// A null plane is the plane-less form.
+    /// </summary>
+    public static (string Check, List<string> LeftOut) WithTests(string check, IReadOnlyList<string> tests, string? plane)
     {
         // A theory's arguments are no part of its FullyQualifiedName, and a name a filter cannot carry is left out.
         var names = tests.Select(t => t.IndexOf('(') is var paren and > 0 ? t[..paren] : t)
             .Where(t => t.Length > 0 && !t.Any(c => char.IsWhiteSpace(c) || c is '\'' or '"' or '|' or '&' or '!'))
             .Distinct(StringComparer.Ordinal).ToList();
-        return names.Count == 0 ? check : Rewrite(check, segment => TestsOf(segment, names) is { Count: > 0 } named ? string.Join('|', named.Select(t => "FullyQualifiedName~" + t)) : null, platformTrait: false);
+        if (names.Count == 0)
+        {
+            return (check, []);
+        }
+        var targets = plane is null ? [] : FilterTerms.Targets(check, plane);
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var rewritten = Rewrite(check, segment =>
+        {
+            var named = PlacedBy(targets.FirstOrDefault(t => t.Segment == segment.Trim()), names, plane) ?? TestsOf(segment, names);
+            taken.UnionWith(named);
+            return named.Count > 0 ? string.Join('|', named.Select(t => "FullyQualifiedName~" + t)) : null;
+        }, platformTrait: false);
+        return (rewritten, plane is null ? [] : [.. names.Where(n => !taken.Contains(n))]);
+    }
+
+    // The tests the segment's projects declare; null (the namespace rule) when they cannot be read or declare no test.
+    private static List<string>? PlacedBy(FilterTerms.Target? target, List<string> names, string? plane)
+    {
+        if (target is null || plane is null || FilterTerms.Load(target.Projects, plane) is not { FullNames.Count: > 0 } project)
+        {
+            return null;
+        }
+        return [.. names.Where(n => FilterTerms.Matches(new FilterTerms.Term("FullyQualifiedName~" + n, "FullyQualifiedName", "~", n), project))];
+    }
+
+    /// <summary>
+    /// The folder name of the project whose sources declare a test's class (the source file's nearest folder holding a project file), or null when none does.
+    /// </summary>
+    public static string? DefiningProject(string plane, string test)
+    {
+        var parts = test.Split('.');
+        if (parts.Length < 2 || !Directory.Exists(plane))
+        {
+            return null;
+        }
+        var declaration = new Regex($@"\b(?:class|record|struct)\s+{Regex.Escape(parts[^2])}\b");
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(plane, "*.cs", SearchOption.AllDirectories))
+            {
+                var relative = Path.GetRelativePath(plane, file).Replace('\\', '/');
+                if (relative.Split('/').Any(d => d is "bin" or "obj" or ".git" or "node_modules") || !declaration.IsMatch(File.ReadAllText(file)))
+                {
+                    continue;
+                }
+                for (var dir = Path.GetDirectoryName(file); dir is not null && dir.Length >= plane.Length; dir = Path.GetDirectoryName(dir))
+                {
+                    if (Directory.EnumerateFiles(dir, "*.csproj").Any())
+                    {
+                        return Path.GetFileName(dir);
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+        return null;
     }
 
     // A solution names every project in it; a project, its folder or its project file names that one.

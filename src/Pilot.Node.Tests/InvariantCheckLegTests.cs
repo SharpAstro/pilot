@@ -45,6 +45,30 @@ public sealed class InvariantCheckLegTests : LegCommanderTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
+    public async Task AFailedTestAnotherProjectDefinesIsNotPutOnTheChecksFilterAndTheFlightsFailedTestsIsCleared()
+    {
+        // #1767: the test's namespace names Tianwen.Lib.Tests but Tianwen.Corpus.Tests defines it, so the check must not gain a term that matches nothing.
+        await Create();
+        var plane = _state.Flights().Single(f => f.Code == "TIA1").Worktree;
+        File.WriteAllText(Path.Combine(plane, "Tianwen.Lib.Tests.csproj"), "<Project />");
+        Directory.CreateDirectory(Path.Combine(plane, "Corpus"));
+        File.WriteAllText(Path.Combine(plane, "Corpus", "Tianwen.Corpus.Tests.csproj"), "<Project />");
+        File.WriteAllText(Path.Combine(plane, "Corpus", "ParserTests.cs"), "namespace Tianwen.Lib.Tests;\npublic class ParserTests { [Fact] public void ItParses() { } }\n");
+        const string check = "dotnet test Tianwen.Lib.Tests.csproj --filter FullyQualifiedName~Foo";
+        (await Leg(Verbs.PlanLeg, "flight/TIA1", "name=parser", "goal=Parse", "done-when=It parses", "check=" + check)).Ok.ShouldBeTrue();
+        await Leg(Verbs.StartLeg, "flight/TIA1/parser");
+        _state.UpdateFlight("TIA1", f => f with { FailedTests = ["Tianwen.Lib.Tests.ParserTests.ItParses"] });
+
+        (await Leg(Verbs.FinishLeg, "flight/TIA1/parser", "done", "ok")).Ok.ShouldBeTrue();
+
+        const string widened = "dotnet test Tianwen.Lib.Tests.csproj --filter '(FullyQualifiedName~Foo)|Category=Invariant'";
+        _checks.Runs.Single().Command.ShouldBe(widened);
+        L("parser").Check.ShouldBe(widened);
+        _state.Flights().Single(f => f.Code == "TIA1").FailedTests.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
     public async Task ALegPlannedBeforeGetsTheInvariantTestsOnTheRerun()
     {
         await Create();
