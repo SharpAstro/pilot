@@ -321,4 +321,85 @@ public sealed class TurnOutageTests
         _stopped.ShouldBeEmpty();
         Open().ShouldBeEmpty();
     }
+
+    // The family-cap branches of EndedEarly (PIL1770, R1.3): an Opus worker stopped on Opus's own weekly cap while the account's week read 84 %.
+    private const string CapMail = "b@example.org";
+    private const string Opus = "claude-opus-5-5";
+    private static readonly DateTimeOffset CapWeek = Start.AddDays(6).AddHours(11);
+
+    private static SessionRow CapRow(string id, DateTimeOffset startedAt) => new()
+    {
+        Id = id, SessionId = id + "-0000-4000-8000-000000000000", Name = "du1-tia1-" + id, Kind = SessionKind.Background, Cwd = "/work/tia1",
+        Role = SessionRole.Worker, Flight = "TIA1", ContextTokens = 1_000, ContextWindow = 200_000, State = SessionState.Idle,
+        SpendWeighted = 0, StartedAt = startedAt, Model = Opus, Account = CapMail,
+    };
+
+    private static SessionRow CapStopped(string id, DateTimeOffset startedAt, DateTimeOffset lastResponse) =>
+        CapRow(id, startedAt) with { Gone = true, ApiError = "usage_limit_reached", ApiErrorResetsAt = CapWeek, LastRequestAt = lastResponse, LastResponseAt = lastResponse };
+
+    private void JudgeCaps()
+    {
+        var sessions = _state.Sessions();
+        _outage.JudgeLimit(sessions, _time.GetUtcNow());
+        _outage.Look(sessions, _time.GetUtcNow(), _state.Usage());
+    }
+
+    // Opens Opus's cap from a stopped Opus worker; returns that worker's row.
+    private SessionRow OpenOpusCap()
+    {
+        _state.PutUsage(new UsageRow
+        {
+            Account = new AccountRow { Email = CapMail },
+            FiveHour = new UsageWindow { UsedPercent = 30, ResetsAt = Start.AddHours(3) },
+            SevenDay = new UsageWindow { UsedPercent = 84, ResetsAt = CapWeek },
+            ReadAt = Start.AddMinutes(-1),
+        });
+        var stopped = CapStopped("op100000", Start.AddHours(-1), Start.AddMinutes(-5));
+        _state.PutSession(stopped);
+        JudgeCaps();
+        _outage.CapOf("Opus", _time.GetUtcNow()).ShouldNotBeNull().Until.ShouldBe(CapWeek);
+        _outage.LimitUntil.ShouldBeNull();
+        return stopped;
+    }
+
+    // An Opus session started after the cap was seen answers a turn asked after it: the cap ends by evidence.
+    private void EndOpusCapByATurn()
+    {
+        _time.Advance(TimeSpan.FromMinutes(5));
+        _state.PutSession(CapRow("op200000", _time.GetUtcNow().AddMinutes(-1)) with { LastRequestAt = _time.GetUtcNow(), LastResponseAt = _time.GetUtcNow() });
+        JudgeCaps();
+        _outage.Caps.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AStopOnAFamilysCapThatIsStillOpenIsNotEndedEarly()
+    {
+        var stopped = OpenOpusCap();
+        _time.Advance(TimeSpan.FromHours(30));
+
+        _outage.EndedEarly(stopped, _time.GetUtcNow()).ShouldBeNull();
+    }
+
+    [Fact]
+    public void AStopOnAFamilysCapThatEndedAfterItsLastResponseIsEndedEarlyNamingTheCap()
+    {
+        var stopped = OpenOpusCap();
+        EndOpusCapByATurn();
+
+        _outage.EndedEarly(stopped, _time.GetUtcNow()).ShouldBe("the Opus cap that stopped it has ended");
+    }
+
+    [Fact]
+    public void AStopAfterTheFamilysCapEndedOnANewLimitIsNotEndedEarly()
+    {
+        OpenOpusCap();
+        EndOpusCapByATurn();
+
+        // A worker that began before the cap ended, answered after it, then hit a new limit: the earlier cut does not make it stale.
+        _time.Advance(TimeSpan.FromMinutes(10));
+        var later = CapStopped("op300000", Start.AddHours(-1), _time.GetUtcNow());
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        _outage.EndedEarly(later, _time.GetUtcNow()).ShouldBeNull();
+    }
 }
