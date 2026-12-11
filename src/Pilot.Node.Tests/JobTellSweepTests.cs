@@ -24,8 +24,7 @@ public sealed class JobTellSweepTests : IDisposable
     {
         _jobs = new JobRunner(_state, new NodeOptions(Path.Combine(_root, "n.sock"), Path.Combine(_root, "data")), TimeProvider.System)
         {
-            PumpEvery = TimeSpan.FromMilliseconds(50),
-            Say = (command, _) =>
+                Say = (command, _) =>
             {
                 _said.Enqueue(command);
                 if (_throwTimes > 0)
@@ -67,29 +66,14 @@ public sealed class JobTellSweepTests : IDisposable
             LastResponseAt = DateTimeOffset.UtcNow, StartedAt = DateTimeOffset.UtcNow.AddHours(-1),
         });
 
-    private async Task<JobRow> Until(string id, Func<JobRow, bool> condition)
-    {
-        for (var i = 0; i < 200; i++)
-        {
-            if (_state.Jobs().Single(j => j.Id == id) is var row && condition(row))
-            {
-                return row;
-            }
-            await Task.Delay(50, Ct);
-        }
-        throw new TimeoutException(id);
-    }
-
     [Fact]
     public async Task AnEndedUntoldRowIsToldByTheSweepOnceAndNotAgain()
     {
         Seed("j1");
         Seed("j2", JobKind.Check);
         Seed("j3", owner: null);
-        await _jobs.StartAsync(CancellationToken.None);
-
-        await Until("j1", j => j.Told);
-        await Task.Delay(400, Ct);
+        await _jobs.TellUntoldAsync(null, Ct);
+        await _jobs.TellUntoldAsync(null, Ct);
 
         _said.Count.ShouldBe(1);
         _state.Jobs().Single(j => j.Id == "j2").Told.ShouldBeFalse();
@@ -102,9 +86,8 @@ public sealed class JobTellSweepTests : IDisposable
         _refuse = true;
         Live("w0000001");
         Seed("j1");
-        await _jobs.StartAsync(CancellationToken.None);
-
-        await Task.Delay(600, Ct);
+        await _jobs.TellUntoldAsync(null, Ct);
+        await _jobs.TellUntoldAsync(null, Ct);
 
         _said.Count.ShouldBe(1);
         var card = _state.Cards(openOnly: true).ShouldHaveSingleItem();
@@ -120,10 +103,8 @@ public sealed class JobTellSweepTests : IDisposable
         _refusal = SessionMessenger.FolderGone("w0000001", @"C:\gone\plane");
         Live("w0000001");
         Seed("j1");
-        await _jobs.StartAsync(CancellationToken.None);
-
-        await Until("j1", j => j.Told);
-        await Task.Delay(600, Ct);
+        await _jobs.TellUntoldAsync(null, Ct);
+        await _jobs.TellUntoldAsync(null, Ct);
 
         _said.Count.ShouldBe(1);
         _state.Jobs().Single(j => j.Id == "j1").ToldWay.ShouldBe("gone");
@@ -138,10 +119,8 @@ public sealed class JobTellSweepTests : IDisposable
         Seed("j1");
         _state.RaiseCard(CardBin.Ring, JobRunner.UntoldKind, Verbs.JobTarget("j1"), "Job j1 ended and its owner could not be told");
         _refusal = SessionMessenger.FolderGone("w0000001", @"C:\gone\plane");
-        await _jobs.StartAsync(CancellationToken.None);
-
-        await Until("j1", j => j.Told);
-        await Task.Delay(300, Ct);
+        await _jobs.TellUntoldAsync(null, Ct);
+        await _jobs.TellUntoldAsync(null, Ct);
 
         _state.Cards(openOnly: true).ShouldBeEmpty();
     }
@@ -157,10 +136,8 @@ public sealed class JobTellSweepTests : IDisposable
         _refusal = SavedStateRefusal;
         Live("w0000001");
         Seed("j1");
-        await _jobs.StartAsync(CancellationToken.None);
-
-        await Until("j1", j => j.Told);
-        await Task.Delay(600, Ct);
+        await _jobs.TellUntoldAsync(null, Ct);
+        await _jobs.TellUntoldAsync(null, Ct);
 
         _said.Count.ShouldBe(1);
         _state.Jobs().Single(j => j.Id == "j1").ToldWay.ShouldBe("gone");
@@ -175,10 +152,8 @@ public sealed class JobTellSweepTests : IDisposable
         Seed("j1");
         _state.RaiseCard(CardBin.Ring, JobRunner.UntoldKind, Verbs.JobTarget("j1"), "Job j1 ended and its owner could not be told");
         _refusal = SavedStateRefusal;
-        await _jobs.StartAsync(CancellationToken.None);
-
-        await Until("j1", j => j.Told);
-        await Task.Delay(300, Ct);
+        await _jobs.TellUntoldAsync(null, Ct);
+        await _jobs.TellUntoldAsync(null, Ct);
 
         _state.Cards(openOnly: true).ShouldBeEmpty();
     }
@@ -206,10 +181,8 @@ public sealed class JobTellSweepTests : IDisposable
     {
         _throwTimes = 1;
         Seed("j1");
-        await _jobs.StartAsync(CancellationToken.None);
-
-        await Until("j1", j => j.Told);
-        await Task.Delay(300, Ct);
+        await _jobs.TellUntoldAsync(null, Ct);
+        await _jobs.TellUntoldAsync(null, Ct);
 
         _said.Count.ShouldBe(2);
         // The card the throw rang is closed by the later tell: it would say "could not be told" of a job that was.
@@ -223,10 +196,8 @@ public sealed class JobTellSweepTests : IDisposable
         // As the real messenger does for a session long gone: "There is no session ...".
         _refuse = true;
         Seed("j1", owner: "w0000099");
-        await _jobs.StartAsync(CancellationToken.None);
-
-        await Until("j1", j => j.Told);
-        await Task.Delay(300, Ct);
+        await _jobs.TellUntoldAsync(null, Ct);
+        await _jobs.TellUntoldAsync(null, Ct);
 
         _said.Count.ShouldBe(1);
         _state.Cards(openOnly: true).ShouldBeEmpty();

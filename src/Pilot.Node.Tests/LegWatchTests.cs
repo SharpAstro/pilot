@@ -1039,6 +1039,20 @@ public sealed class LegWatchTests
     }
 
     [Fact]
+    public async Task AStoppedWorkerTheLedgerRecordsAsRefusedItsResumeGetsTheFreshStartOnlyToo()
+    {
+        // The ledger is read for every worker card kind, not only Failed (#1766).
+        Worker(SessionState.Idle, apiError: "overloaded");
+        RefusedLedger(refused: true);
+
+        await _watch.LookAsync(Ct);
+
+        var card = Open().Single(c => c.Kind == LegWatch.Stopped);
+        card.Choices.ShouldHaveSingleItem().Label.ShouldBe(Verbs.RestartWorker);
+        SummaryMatchesChoices(card);
+    }
+
+    [Fact]
     public async Task AnOpenFailedCardOfferingCarryOnLosesItOnceTheRefusalIsRecorded()
     {
         Worker(SessionState.Failed);
