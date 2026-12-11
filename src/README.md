@@ -136,6 +136,10 @@ curl --unix-socket <path> http://localhost/api/v1/node
   power button that the node followed within 15 min is a Handled line, any other restart is for you, and a wait past 15 min says the
   node starts only at logon and names the options (the sign-in after an update, or a task at boot). The node-down card is for an end
   with no boot after it, and a watchdog restart is never a machine restart.
+  A Windows shutdown, restart or logoff is the record's exit reason too (#1765): a console process gets no CTRL_SHUTDOWN or CTRL_LOGOFF, so
+  `SessionEndWatcher` keeps a hidden top-level window on its own thread (blocking in `GetMessage`, never a poll) that answers
+  WM_QUERYENDSESSION and, on WM_ENDSESSION, writes `windows session end: shutdown or restart` or `logoff` with the ENDSESSION flags and one
+  node.log line. The next start treats it as an unclean end, and its time (`EndedAt`) is the machine's shutdown for the machine-restart card.
   On Windows the boot and the shutdown come from the System event log (`MachineRestarts`, one `wevtutil qe System` child process, run
   only for an unclean end, 5 s deadline): User32 1074 gives each shutdown after the last line (process, user, restart or power off,
   reason code), Kernel-General 12 the boot (preferred over `TickCount64`, which a Fast Startup shutdown does not reset); 13 and Kernel-Power

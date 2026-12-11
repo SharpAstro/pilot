@@ -90,8 +90,12 @@ internal sealed class NodeExitRecord(string dataFolder, TimeProvider time)
     /// ring the "down" card at the next start, since a closed console is the open lead for the SE1 exits.
     /// </summary>
     internal static bool RingsOnNextStart(string reason) =>
-        reason.StartsWith("signal ", StringComparison.Ordinal)
+        IsSessionEnd(reason)
+        || reason.StartsWith("signal ", StringComparison.Ordinal)
         && (reason.Contains("CTRL_CLOSE", StringComparison.Ordinal) || reason.Contains("CTRL_LOGOFF", StringComparison.Ordinal) || reason.Contains("SIGHUP", StringComparison.Ordinal));
+
+    /// <summary>A Windows shutdown, restart or logoff heard through the hidden window (<see cref="SessionEndWatcher"/>); its <c>EndedAt</c> is when Windows said so.</summary>
+    internal static bool IsSessionEnd(string reason) => reason.StartsWith(SessionEndWatcher.ReasonPrefix, StringComparison.Ordinal);
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, NodeExitRecord> ByFolder = new(StringComparer.OrdinalIgnoreCase);
 
@@ -216,7 +220,8 @@ internal sealed class NodeExitRecord(string dataFolder, TimeProvider time)
             if (previous is { ExitReason: null, EndedAt: null } || previous is { ExitReason: { } reason } && RingsOnNextStart(reason))
             {
                 var (line, at) = LastLineBefore(logPath, facts.StartedAt);
-                var since = at ?? previous.StartedAt ?? facts.StartedAt;
+                // A session end carries the time Windows said it, which is the machine's shutdown: better than the last log line, and the node's own line of it is no later.
+                var since = previous.ExitReason is { } said && IsSessionEnd(said) && previous.EndedAt is { } endedAt ? endedAt : at ?? previous.StartedAt ?? facts.StartedAt;
                 var minutes = (int)Math.Max(0, Math.Round((time.GetUtcNow() - since).TotalMinutes));
                 var watchdogSeconds = NodeWatchdog.Decode(_watchdogSaid)?.SecondsDown;
                 // A watchdog restart is no machine restart (the watchdog outlived the node), so its own gap stays. Otherwise a boot after the last line

@@ -60,8 +60,11 @@ internal static class NodeEnds
                 // A signal this platform cannot register is one the node cannot say; the others still are.
             }
         }
+        // A Windows shutdown, restart or logoff reaches a console process as no signal; the hidden window's WM_ENDSESSION is what says it (#1765).
+        var sessionEnd = OperatingSystem.IsWindows() ? SessionEndWatcher.Start(say, record) : null;
         return new Registrations(() =>
         {
+            sessionEnd?.Dispose();
             AppDomain.CurrentDomain.UnhandledException -= OnUnhandled;
             TaskScheduler.UnobservedTaskException -= OnUnobserved;
             AppDomain.CurrentDomain.ProcessExit -= OnExit;
