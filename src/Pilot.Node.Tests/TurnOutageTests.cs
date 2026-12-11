@@ -377,6 +377,15 @@ public sealed class TurnOutageTests
         var stopped = OpenOpusCap();
         _time.Advance(TimeSpan.FromHours(30));
 
+        // A cut after the stop that alone would read it as stale: the stored login-change cut moves past the stop's last response (as an
+        // account limit ended by another family's later turn moves it, through Look's PutLoginChanged), while the Opus cap stays open. Only
+        // the open-cap guard holds the stop to the cap's end; without it the judge says the login changed and the Opus worker is resumed
+        // into its own cap.
+        _state.PutLoginChanged(_time.GetUtcNow());
+        _outage.LoginChangedAt.ShouldBe(_time.GetUtcNow());
+        _outage.CapOf("Opus", _time.GetUtcNow()).ShouldNotBeNull().Until.ShouldBe(CapWeek);
+        _outage.LimitUntil.ShouldBeNull();
+
         _outage.EndedEarly(stopped, _time.GetUtcNow()).ShouldBeNull();
     }
 
