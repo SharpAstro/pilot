@@ -99,7 +99,10 @@ public sealed partial record ReviewFindings(bool Structured, IReadOnlyList<strin
                 {
                     continue;
                 }
-                foreach (var segment in span.Split('.'))
+                // A fully qualified name (Pilot.Node.Flights.ReviewFindings.Touches) leads with namespace segments, which are
+                // not types: only the last two segments (the type, or the type and its member) can be one.
+                var segments = span.Split('.');
+                foreach (var segment in segments[Math.Max(0, segments.Length - 2)..])
                 {
                     if (char.IsAsciiLetterUpper(segment[0]) && !types.Contains(segment, StringComparer.OrdinalIgnoreCase))
                     {

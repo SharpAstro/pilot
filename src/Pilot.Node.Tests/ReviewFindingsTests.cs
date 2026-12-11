@@ -215,6 +215,14 @@ public class ReviewFindingsTests
     }
 
     [Fact]
+    public void ANamespaceOfAFullyQualifiedNameIsNotAType()
+    {
+        var f = ReviewFindings.Read("## Blocking\n- `Pilot.Node.Flights.ReviewFindings.Touches` is wrong\n");
+        f.BlockingTypes.ShouldBe(["ReviewFindings", "Touches"]);
+        f.Touches(["src/Pilot.Node/Flights/Flights.cs"]).ShouldBeFalse();
+    }
+
+    [Fact]
     public void ANamedFileIsTouchedByItsTestFileOnly()
     {
         var f = ReviewFindings.Read("## Blocking\n- src/Foo.cs:3 is wrong\n");
