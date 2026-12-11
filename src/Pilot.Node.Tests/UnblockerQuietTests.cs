@@ -81,13 +81,13 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
             WaitingSince = _time.GetUtcNow() - TimeSpan.FromMinutes(30), LastResponseAt = Start, StartedAt = Start,
         });
         var run = _investigator.Runs.ShouldHaveSingleItem();
+        // A stop of the worker ends its session row, as the real launcher's stop does; the fake launcher only records it.
+        _workers.OnStop = job => _state.PutSession(_state.Sessions().Single(x => x.Id == job) with { State = SessionState.Ended, WaitingFor = null, WaitingSince = null });
 
         (await _investigator.OutcomeAsync(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {code}: the fix is in tianwen (j962)", Ct)).ShouldBeNull();
 
         L("parser").Report.ShouldNotBeNull().ShouldStartWith($"held for unblocker {code}");
-        // The hold stopped the waiting worker; the fake workers do not move its session row, so the test does.
         _workers.Stopped.ShouldContain(workerId);
-        _state.PutSession(_state.Sessions().Single(x => x.Id == workerId) with { State = SessionState.Ended, WaitingFor = null, WaitingSince = null });
         _investigator.Runs.ShouldNotContain(r => r.Key == "TIA1");
         var startedForHeld = _workers.Started.Count(w => w.Name.StartsWith("du1-tia1-", StringComparison.Ordinal));
         var watch = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, null)), _time) { Pilot = "pilot" };

@@ -417,13 +417,13 @@ public sealed partial class NodeState
     /// A card about a process an investigator settled as needing nothing of the person (its quiet outcome, closed by the node). Process
     /// subjects only: a process key names one process (pid and start), so a new process is a new subject and still rings, while a
     /// flight's subject outlives its cause and a day's hold there would hide a real second failure from the person and the
-    /// investigator alike (PIL1709). A worker's wait (<see cref="Pilot.Node.Flights.LegWatch.Waiting"/>) with a Cause naming that one wait
-    /// holds too (PIL1768): a new wait or the worker working again changes the cause, so it still rings; worker-idle and the rest come back.
+    /// investigator alike (PIL1709). A worker's wait (<see cref="Pilot.Node.Flights.LegWatch.Waiting"/>) holds too (PIL1768); every one is raised with a
+    /// Cause naming that one wait (<c>LegWatch.WaitCause</c>), so no check for it is needed here: a new wait or the worker working again changes the cause, so it still rings; worker-idle and the rest come back.
     /// </summary>
     internal static bool IsInvestigatorsSettling(CardRow card) =>
         card.State == CardState.Closed && card.Outcome == Pilot.Node.Flights.Investigator.QuietOutcome && card.ClosedBy == "node"
         && (card.Subject.StartsWith(Pilot.Node.Flights.StraySweep.SubjectPrefix, StringComparison.Ordinal)
-            || (card.Kind == Pilot.Node.Flights.LegWatch.Waiting && !string.IsNullOrEmpty(card.Cause)));
+            || card.Kind == Pilot.Node.Flights.LegWatch.Waiting);
 
     /// <summary>The flight code of a subject naming a leg or anything under one (<c>flight/&lt;code&gt;/&lt;leg&gt;</c>); null for a flight's own subject or any other.</summary>
     private static string? LegFlightOf(string subject)

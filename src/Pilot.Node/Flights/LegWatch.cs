@@ -2472,10 +2472,11 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
 
     /// <summary>
     /// The cause naming one worker wait (PIL1768): the worker's row id, when its wait began and what it waits on. A new wait, or the worker
-    /// working and waiting again, changes it; the same wait seen on every look does not.
+    /// working and waiting again, changes it; the same wait seen on every look does not. A row with no <c>WaitingSince</c> falls back to its last
+    /// response, which moves whenever the worker works, so a re-wait still reads as a new one.
     /// </summary>
-    private static string WaitCause(SessionRow worker, string what) =>
-        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"worker {worker.Id} waiting since {worker.WaitingSince:O} on {what}");
+    internal static string WaitCause(SessionRow worker, string what) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"worker {worker.Id} waiting since {worker.WaitingSince ?? worker.LastResponseAt:O} on {what}");
 
     private void Ring(LegRow leg, string kind, string title, string? detail, SessionRow? worker = null, string? lead = null, string? cause = null)
     {
