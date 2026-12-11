@@ -96,7 +96,14 @@ internal sealed class NodeExitRecord(string dataFolder, TimeProvider time)
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, NodeExitRecord> ByFolder = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The one record of the node whose data folder this is, on the system clock; a test builds its own with a fake one.</summary>
-    public static NodeExitRecord For(string dataFolder) => ByFolder.GetOrAdd(dataFolder, f => new NodeExitRecord(f, TimeProvider.System) { Machine = MachineBoot.Read });
+    public static NodeExitRecord For(string dataFolder) => ByFolder.GetOrAdd(dataFolder, f =>
+    {
+        var notes = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        return new NodeExitRecord(f, TimeProvider.System) { Machine = after => MachineBoot.Read(after, TimeProvider.System, notes.Enqueue), MachineNotes = notes };
+    });
+
+    /// <summary>What the real machine seam wants said in node.log (why the event log read fell back); said once by <see cref="RaiseCards"/>.</summary>
+    internal System.Collections.Concurrent.ConcurrentQueue<string>? MachineNotes { get; init; }
 
     /// <summary>
     /// What the machine knows of a restart after the given time (the previous node's last log line); asked once, only when the previous end is unclean.
@@ -116,6 +123,10 @@ internal sealed class NodeExitRecord(string dataFolder, TimeProvider time)
     /// </summary>
     public void RaiseCards(NodeState? state, Action<string> say)
     {
+        while (MachineNotes is not null && MachineNotes.TryDequeue(out var note))
+        {
+            say($"pilot-node: {note}");
+        }
         if (Unclean is { } end)
         {
             say($"pilot-node: {end.Said}");
@@ -307,21 +318,35 @@ internal sealed class NodeExitRecord(string dataFolder, TimeProvider time)
 }
 
 /// <summary>
-/// The real machine seam (#1765): the boot time. On Windows it is the clock minus <see cref="Environment.TickCount64"/>; note that Fast Startup's hybrid
-/// shutdown does not reset TickCount64, so after one the boot reads too early (leg windows-restart-events answers it from the event log). On Linux it is
-/// btime from /proc/stat; elsewhere, or on any error, null.
+/// The real machine seam (#1765). On Windows it reads the System event log (<see cref="MachineRestarts"/>: who shut down, when, and the boot) within a
+/// deadline; when that fails or times out it falls back to the clock minus <see cref="Environment.TickCount64"/> (Fast Startup's hybrid shutdown does not
+/// reset TickCount64, so after one that boot reads too early) and says why. On Linux it is btime from /proc/stat; elsewhere, or on any error, null.
 /// </summary>
 internal static class MachineBoot
 {
-    public static MachineRestart? Read(DateTimeOffset after) => Read(TimeProvider.System);
+    public static MachineRestart? Read(DateTimeOffset after) => Read(after, TimeProvider.System, null);
 
-    internal static MachineRestart? Read(TimeProvider time)
+    internal static MachineRestart? Read(DateTimeOffset after, TimeProvider time, Action<string>? note)
     {
         try
         {
             if (OperatingSystem.IsWindows())
             {
-                return new MachineRestart(time.GetUtcNow() - TimeSpan.FromMilliseconds(Environment.TickCount64));
+                var tickBoot = time.GetUtcNow() - TimeSpan.FromMilliseconds(Environment.TickCount64);
+                var xml = MachineRestarts.Query(after, out var why);
+                if (xml is null)
+                {
+                    note?.Invoke($"machine restart: the System event log could not be read ({why}); the boot is taken from the tick count");
+                    return new MachineRestart(tickBoot);
+                }
+                var parsed = MachineRestarts.Parse(xml, after, time.GetUtcNow());
+                // A shutdown after the last line with no boot event still names a restart: its boot is the tick count's, when that is after the shutdown.
+                return parsed switch
+                {
+                    null => new MachineRestart(tickBoot),
+                    { BootedAt: null } p when p.ShutdownAt is { } down && tickBoot > down => p with { BootedAt = tickBoot },
+                    _ => parsed,
+                };
             }
             if (OperatingSystem.IsLinux() && File.Exists("/proc/stat"))
             {
