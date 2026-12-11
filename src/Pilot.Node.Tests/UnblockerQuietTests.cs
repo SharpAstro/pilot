@@ -88,7 +88,7 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
         // The hold stopped the waiting worker; the fake workers do not move its session row, so the test does.
         _workers.Stopped.ShouldContain(workerId);
         _state.PutSession(_state.Sessions().Single(x => x.Id == workerId) with { State = SessionState.Ended, WaitingFor = null, WaitingSince = null });
-        _investigator.Runs.ShouldBeEmpty();
+        _investigator.Runs.ShouldNotContain(r => r.Key == "TIA1");
         var started = _workers.Started.Count;
         var watch = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, null)), _time) { Pilot = "pilot" };
         for (var i = 0; i < 4; i++)
@@ -99,7 +99,8 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
 
         _state.Cards(openOnly: true).Where(c => c.Kind.StartsWith("worker-", StringComparison.Ordinal)).ShouldBeEmpty();
         _investigator.Begin(InvestigationTrigger.Stale, "TIA1", Verbs.FlightTarget("TIA1"), Evidence).ShouldBe(InvestigationStart.Quiet);
-        _investigator.Runs.ShouldBeEmpty();
+        // The unblocker (no legs yet) may be investigated for its own planning; the held flight never is.
+        _investigator.Runs.ShouldNotContain(r => r.Key == "TIA1");
         _workers.Started.Count.ShouldBe(started);
 
         _state.PutFlight(_state.Flights().Single(f => f.Code == code) with { State = FlightState.Landed });
