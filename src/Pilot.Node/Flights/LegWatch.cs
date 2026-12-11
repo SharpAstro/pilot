@@ -188,6 +188,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     private readonly Dictionary<string, string> _replacedFull = new(StringComparer.Ordinal);
 
     // By worker job: the reset each was resumed after, and how often it was nudged.
+    private readonly Dictionary<string, DateTimeOffset> _resumedEarly = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _resumedAfter = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
     // By worker job: the reset a usage-limit stop was said to be waiting for, so the Handled line is written once, not every look.
     private readonly Dictionary<string, DateTimeOffset> _limitSaid = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
@@ -749,6 +750,25 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         {
             await NotePlaneAsync(leg, cancellationToken, Stopped);
             Ring(leg, Stopped, $"{Name(leg)}'s worker was stopped by the API: {error}", $"the API gave no time the stop clears, so the node cannot resume it by itself ({PlaneState(leg)})", worker);
+            return;
+        }
+        if (now < resets + ResetMargin && Outage.EndedEarly(worker, now) is { } early
+            && !(_resumedEarly.TryGetValue(job, out var earlyFor) && earlyFor >= resets))
+        {
+            // The account limit ended before its reset (PIL1770): resume at once, once per stop.
+            _resumedEarly[job] = resets;
+            var carry = await SayAsync(worker, "The limit that stopped you has ended. Carry on with your leg from where you left off.", cancellationToken);
+            if (carry.Ok)
+            {
+                state.CloseCardsAbout(Subject(leg), "resumed after the limit ended early", Stopped);
+                state.RaiseCard(CardBin.Handled, "worker-resumed", Subject(leg), $"{Name(leg)}'s worker resumed: its usage limit ended early",
+                    $"{error}; the limit ended before its reset at {LocalMoment.Of(resets, now)} because {early}");
+            }
+            else
+            {
+                Ring(leg, Stopped, $"{Name(leg)}'s worker could not be resumed after its limit ended early", $"the node tried to say carry on to it: {carry.Error ?? "no reason given"}", worker,
+                    lead: $"The worker of {Name(leg)} could not be resumed after its usage limit ended early.");
+            }
             return;
         }
         if (now < resets + ResetMargin)
