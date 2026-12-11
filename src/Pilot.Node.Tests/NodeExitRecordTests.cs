@@ -189,7 +189,7 @@ public sealed class NodeExitRecordTests : IDisposable
 
         var (_, state, _) = StartAfterBoot(log, new MachineRestart(T0.AddMinutes(25), T0.AddMinutes(24), "someone", kind), TimeSpan.FromMinutes(2));
 
-        var card = state.Cards(openOnly: true).ShouldHaveSingleItem();
+        var card = state.Cards().ShouldHaveSingleItem();
         card.Kind.ShouldBe(NodeLifecycleLog.MachineRestartKind);
         card.Bin.ShouldBe(bin);
         card.Detail.ShouldNotBeNull().ShouldContain("restarted by someone");
