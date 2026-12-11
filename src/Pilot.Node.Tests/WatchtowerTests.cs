@@ -102,7 +102,7 @@ public sealed class WatchtowerTests : IDisposable
     }
 
     /// <summary>The watchtower's row, as the tracker would put it; its id is the job the fake workers handed out.</summary>
-    private void Row(string id, SessionState state, DateTimeOffset? lastResponse = null, long context = 10_000, string? apiError = null, DateTimeOffset? resetsAt = null, string name = "du1-watchtower") =>
+    private void Row(string id, SessionState state, DateTimeOffset? lastResponse = null, long context = 10_000, string? apiError = null, DateTimeOffset? resetsAt = null, string name = "du1-watchtower", string? account = null, string? model = null) =>
         _state.PutSession(new SessionRow
         {
             Id = id,
@@ -117,6 +117,8 @@ public sealed class WatchtowerTests : IDisposable
             SpendWeighted = 0,
             ApiError = apiError,
             ApiErrorResetsAt = resetsAt,
+            Account = account,
+            Model = model,
             LastResponseAt = lastResponse ?? _time.GetUtcNow(),
             StartedAt = Start,
         });
@@ -647,6 +649,142 @@ public sealed class WatchtowerTests : IDisposable
         _workers.Started.Count.ShouldBe(4);
         await _tower.LookAsync(Ct);
         Open().ShouldNotContain(c => c.Title == "The watchtower cannot start");
+    }
+
+    // ---- a stop the account limit's early end made stale is resumed at once (PIL1770) ----
+
+    private const string Opus = "claude-opus-5-5";
+
+    private async Task<TurnOutage> StoppedOnALimitAsync(string? account = "a@example.org")
+    {
+        var outage = new TurnOutage(_state);
+        _tower.Gate.Outage = outage;
+        await _tower.LookAsync(Ct);
+        Row("job00001", SessionState.Idle, apiError: "usage_limit_reached", resetsAt: Start.AddHours(30), account: account, model: Opus);
+        outage.JudgeLimit(_state.Sessions(), _time.GetUtcNow());
+        await _tower.LookAsync(Ct);
+        _said.ShouldBeEmpty();
+        _state.Cards(openOnly: false).Single(c => c.Kind == Watchtower.Stopped).Bin.ShouldBe(CardBin.Handled);
+        _time.Advance(TimeSpan.FromMinutes(10));
+        return outage;
+    }
+
+    private void ResumedEarlyOnce()
+    {
+        var say = _said.ShouldHaveSingleItem();
+        say.Args[0].ShouldContain("limit that stopped you has ended");
+        Open().ShouldBeEmpty();
+        var resumed = _state.Cards(openOnly: false).Single(c => c.Kind == "watchtower-resumed");
+        resumed.Bin.ShouldBe(CardBin.Handled);
+        resumed.Title.ShouldContain("ended early");
+        resumed.Detail.ShouldNotBeNull().ShouldContain("before its reset");
+    }
+
+    [Fact]
+    public async Task OneStoppedOnALimitThatALaterSessionOfTheSameAccountAndFamilyAnsweredThroughIsResumedAtOnce()
+    {
+        var outage = await StoppedOnALimitAsync();
+        _state.PutSession(new SessionRow
+        {
+            Id = "new00000", SessionId = "new00000-0000-4000-8000-000000000000", Name = "du1-zz9-planner", Kind = SessionKind.Background, Cwd = "/work/zz",
+            Role = SessionRole.Planner, Flight = "ZZ9", State = SessionState.Idle, ContextTokens = 1_000, ContextWindow = 200_000, SpendWeighted = 0, Model = Opus, Account = "a@example.org",
+            StartedAt = _time.GetUtcNow(), LastRequestAt = _time.GetUtcNow(), LastResponseAt = _time.GetUtcNow().AddMinutes(1),
+        });
+        outage.JudgeLimit(_state.Sessions(), _time.GetUtcNow());
+        outage.Look(_state.Sessions(), _time.GetUtcNow(), _state.Usage());
+
+        await _tower.LookAsync(Ct);
+
+        ResumedEarlyOnce();
+        _state.Cards(openOnly: false).Single(c => c.Kind == "watchtower-resumed").Detail.ShouldNotBeNull().ShouldContain("later turn was answered");
+
+        // Once per stop: the same stop a look later says nothing more and starts no fresh watchtower.
+        await _tower.LookAsync(Ct);
+        _said.Count.ShouldBe(1);
+        _workers.Started.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task OneStoppedOnALimitThatAPersonLiftedIsResumedAtOnce()
+    {
+        var outage = await StoppedOnALimitAsync();
+        outage.Lift(_time.GetUtcNow(), "you", null).ShouldBeTrue();
+
+        await _tower.LookAsync(Ct);
+
+        ResumedEarlyOnce();
+    }
+
+    [Fact]
+    public async Task OneStoppedOnALimitOfALoginThatChangedIsResumedAtOnce()
+    {
+        var outage = await StoppedOnALimitAsync();
+        outage.AccountChanged(_time.GetUtcNow());
+
+        await _tower.LookAsync(Ct);
+
+        ResumedEarlyOnce();
+    }
+
+    [Fact]
+    public async Task OneThatRanUnderAnotherAccountThanTheCurrentOneIsResumedOnTheFirstLook()
+    {
+        _tower.Gate.Outage = new TurnOutage(_state);
+        _state.PutUsage(new UsageRow { Account = new AccountRow { Email = "b@example.org" }, ReadAt = Start });
+        await _tower.LookAsync(Ct);
+        Row("job00001", SessionState.Idle, apiError: "usage_limit_reached", resetsAt: Start.AddHours(30), account: "a@example.org", model: Opus);
+
+        await _tower.LookAsync(Ct);
+
+        ResumedEarlyOnce();
+        _state.Cards(openOnly: false).Single(c => c.Kind == "watchtower-resumed").Detail.ShouldNotBeNull().ShouldContain("a@example.org");
+    }
+
+    [Fact]
+    public async Task OneStoppedInsideALiveLimitKeepsItsHandledLineAndSaysNothing()
+    {
+        _state.PutUsage(new UsageRow { Account = new AccountRow { Email = "a@example.org" }, ReadAt = Start });
+        await StoppedOnALimitAsync();
+        await _tower.LookAsync(Ct);
+
+        _said.ShouldBeEmpty();
+        _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == "watchtower-resumed");
+        _workers.Started.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task OneThatStartedBeforeAnEarlierCutAndStoppedOnANewLimitAfterItStillWaits()
+    {
+        var outage = new TurnOutage(_state);
+        _tower.Gate.Outage = outage;
+        await _tower.LookAsync(Ct);
+        _time.Advance(TimeSpan.FromHours(1));
+        outage.AccountChanged(_time.GetUtcNow());
+        _time.Advance(TimeSpan.FromHours(1));
+        Row("job00001", SessionState.Idle, apiError: "usage_limit_reached", resetsAt: Start.AddHours(30), account: "a@example.org", model: Opus);
+
+        await _tower.LookAsync(Ct);
+
+        _said.ShouldBeEmpty();
+        _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == "watchtower-resumed");
+    }
+
+    [Fact]
+    public async Task AnEarlyResumeOfTheWatchtowerThatDidNotTakeWaitsForTheResetWithNoFreshOne()
+    {
+        _tower.Gate.Outage = new TurnOutage(_state);
+        _state.PutUsage(new UsageRow { Account = new AccountRow { Email = "b@example.org" }, ReadAt = Start });
+        await _tower.LookAsync(Ct);
+        Row("job00001", SessionState.Idle, apiError: "usage_limit_reached", resetsAt: Start.AddHours(30), account: "a@example.org", model: Opus);
+        await _tower.LookAsync(Ct);
+        await _tower.LookAsync(Ct);
+        _said.Count.ShouldBe(1);
+        _workers.Started.Count.ShouldBe(1);
+
+        _time.Advance(TimeSpan.FromHours(30) + TimeSpan.FromMinutes(3));
+        await _tower.LookAsync(Ct);
+        _said.Count.ShouldBe(2);
+        _said[1].Args[0].ShouldContain("limit that stopped you has reset");
     }
 
     [Fact]

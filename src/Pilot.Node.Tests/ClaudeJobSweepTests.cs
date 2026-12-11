@@ -133,6 +133,35 @@ public sealed class ClaudeJobSweepTests : IDisposable
         _jobs.Calls.ShouldBeEmpty();
     }
 
+    private async Task<IReadOnlyList<string>> SweepOwnerOfEndedJob(bool told, TimeSpan endedAgo)
+    {
+        Job("bbbb6666", "stopped", "se1-pil1766-review", TimeSpan.FromMinutes(5));
+        Row("bbbb6666", "se1-pil1766-review", SessionState.Failed);
+        Ledgered("bbbb6666", "se1-pil1766-review", SessionEndReasons.Crashed);
+        _state.PutJob(new JobRow
+        {
+            Id = "j1766", Command = "dotnet build", Cwd = _root, State = JobState.Succeeded, Owner = "bbbb6666", LogPath = Path.Combine(_root, "j1766.log"),
+            Timeout = TimeSpan.FromMinutes(30), StartedAt = Start - endedAgo - TimeSpan.FromMinutes(5), EndedAt = Start - endedAgo, Told = told,
+        });
+
+        await Sweep().SweepAsync(Ct);
+
+        return _jobs.Calls;
+    }
+
+    /// <summary>#1766: a job that ended while the node was down is still untold, so its crashed owner's Claude Code job stays for the tell's resume.</summary>
+    [Fact]
+    public async Task A_crashed_owner_of_an_ended_untold_job_keeps_its_claude_job() =>
+        (await SweepOwnerOfEndedJob(told: false, TimeSpan.FromMinutes(1))).ShouldBeEmpty();
+
+    [Fact]
+    public async Task A_crashed_owner_of_an_ended_told_job_is_removed() =>
+        (await SweepOwnerOfEndedJob(told: true, TimeSpan.FromMinutes(1))).ShouldBe(["rm bbbb6666"]);
+
+    [Fact]
+    public async Task A_crashed_owner_of_a_job_untold_for_over_a_day_is_removed() =>
+        (await SweepOwnerOfEndedJob(told: false, TimeSpan.FromDays(1) + TimeSpan.FromMinutes(1))).ShouldBe(["rm bbbb6666"]);
+
     [Fact]
     public async Task A_ledger_job_is_known_by_the_first_eight_characters_of_a_later_session_id()
     {
