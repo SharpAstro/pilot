@@ -189,7 +189,7 @@ public sealed partial class LegCommander
                     }
                 }
                 var said = report.Length > 0 ? report : leg.Report;
-                if (_leftOutTests.TryRemove(flight.Code, out var leftOutLine))
+                if (leg.LeftOutTests is { Length: > 0 } leftOutLine)
                 {
                     notOurs = notOurs is null ? leftOutLine : $"{notOurs}\n{leftOutLine}";
                 }
@@ -508,9 +508,6 @@ public sealed partial class LegCommander
         state.CloseCardsAbout(target, $"{flight.Code}/{leg.Name} pushed and done", PushBlockedKind, "leg-failed");
     }
 
-    // The failed tests the last check rerun left out of the check (#1767), for the done leg's report.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _leftOutTests = new();
-
     /// <summary>The Handled card for a leg the node finished itself after its worker said it failed.</summary>
     public const string SelfFinishedKind = "leg-self-finished";
 
@@ -541,24 +538,30 @@ public sealed partial class LegCommander
             check = widened;
         }
         // A failed test an earlier round put on the wrong project's filter is dropped and placed again (#1767).
+        // The tests left out of the check by the repair and by the fold below are collected together (#1767), then kept on the leg once.
+        var leftOut = new List<string>();
         var (repaired, left) = InvariantChecks.Repaired(check, flight.Worktree);
-        if (left.Count > 0) { _leftOutTests[flight.Code] = "not run by the check, no test project it runs declares them: " + string.Join("; ", left); }
+        leftOut.AddRange(left);
         if (repaired != check) { (leg, check) = (leg with { Check = repaired }, repaired); state.PutLeg(leg); }
         // The tests a failed-checks round's run named ride along too, kept on the leg (#1168): its finish fails while one of them fails.
         if (flight.FailedTests is { Length: > 0 } failedTests)
         {
-            var (named, leftOut) = InvariantChecks.WithTests(check, failedTests, flight.Worktree);
-            if (leftOut.Count > 0)
-            {
-                // No project the check runs defines them (#1767): named in the done leg's report, never put on another project's filter.
-                _leftOutTests[flight.Code] = "not run by the check, no test project it runs declares them: " + string.Join("; ", leftOut.Select(t => InvariantChecks.DefiningProject(flight.Worktree, t) is { } p ? $"{t} (in {p})" : t));
-            }
+            var (named, notTaken) = InvariantChecks.WithTests(check, failedTests, flight.Worktree);
+            leftOut.AddRange(notTaken);
             if (named != check)
             {
                 (leg, check) = (leg with { Check = named }, named);
                 state.PutLeg(leg);
             }
             flight = state.UpdateFlight(flight.Code, f => f with { FailedTests = null }) ?? flight;
+        }
+        // No project the check runs defines them (#1767): named, with the project that does, in the done leg's report, never put on another project's filter.
+        // The sources are read off the lock, once for all of them.
+        var leftOutLine = leftOut.Count == 0 ? null : await OffLockAsync(null, () => Task.Run(() => InvariantChecks.LeftOutLine(flight.Worktree, leftOut), cancellationToken));
+        if (leg.LeftOutTests != leftOutLine)
+        {
+            leg = leg with { LeftOutTests = leftOutLine };
+            state.PutLeg(leg);
         }
         // Recorded on the leg while it runs, so pilot status, the GUI and the TUI show it, and cleared whichever way it ends.
         // A rerun whose answer may not have reached its worker (it outlasted the reply deadline, or a retry was refused meanwhile)

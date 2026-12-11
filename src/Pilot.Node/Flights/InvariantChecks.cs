@@ -57,7 +57,8 @@ public static class InvariantChecks
             taken.UnionWith(named);
             return named.Count > 0 ? string.Join('|', named.Select(t => "FullyQualifiedName~" + t)) : null;
         }, platformTrait: false);
-        return (rewritten, plane is null ? [] : [.. names.Where(n => !taken.Contains(n))]);
+        // A segment that takes a test but that Widen leaves as it was (a quoted or empty filter) does not run it: only a name the rewritten check holds is taken.
+        return (rewritten, plane is null ? [] : [.. names.Where(n => !taken.Contains(n) || !rewritten.Contains("FullyQualifiedName~" + n, StringComparison.Ordinal))]);
     }
 
     // What WithTests writes: a parenthesised group, then trailing |FullyQualifiedName~<test> terms, the whole filter single-quoted.
@@ -121,20 +122,39 @@ public static class InvariantChecks
     /// <summary>
     /// The folder name of the project whose sources declare a test's class (the source file's nearest folder holding a project file), or null when none does.
     /// </summary>
-    public static string? DefiningProject(string plane, string test)
+    public static string? DefiningProject(string plane, string test) => DefiningProjects(plane, [test]).GetValueOrDefault(test);
+
+    /// <summary>
+    /// <see cref="DefiningProject"/> for many tests, reading each source file once (not once per test). A test no project defines has no entry.
+    /// </summary>
+    public static Dictionary<string, string> DefiningProjects(string plane, IReadOnlyCollection<string> tests)
     {
-        var parts = test.Split('.');
-        if (parts.Length < 2 || !Directory.Exists(plane))
+        var found = new Dictionary<string, string>(StringComparer.Ordinal);
+        var wanted = new Dictionary<string, Regex>(StringComparer.Ordinal);
+        foreach (var test in tests)
         {
-            return null;
+            var parts = test.Split('.');
+            if (parts.Length >= 2)
+            {
+                wanted[test] = new Regex($@"\b(?:class|record|struct)\s+{Regex.Escape(parts[^2])}\b");
+            }
         }
-        var declaration = new Regex($@"\b(?:class|record|struct)\s+{Regex.Escape(parts[^2])}\b");
+        if (wanted.Count == 0 || !Directory.Exists(plane))
+        {
+            return found;
+        }
         try
         {
             foreach (var file in Directory.EnumerateFiles(plane, "*.cs", SearchOption.AllDirectories))
             {
                 var relative = Path.GetRelativePath(plane, file).Replace('\\', '/');
-                if (relative.Split('/').Any(d => d is "bin" or "obj" or ".git" or "node_modules") || !declaration.IsMatch(File.ReadAllText(file)))
+                if (relative.Split('/').Any(d => d is "bin" or "obj" or ".git" or "node_modules"))
+                {
+                    continue;
+                }
+                var text = File.ReadAllText(file);
+                var here = wanted.Where(w => !found.ContainsKey(w.Key) && w.Value.IsMatch(text)).Select(w => w.Key).ToList();
+                if (here.Count == 0)
                 {
                     continue;
                 }
@@ -142,15 +162,33 @@ public static class InvariantChecks
                 {
                     if (Directory.EnumerateFiles(dir, "*.csproj").Any())
                     {
-                        return Path.GetFileName(dir);
+                        foreach (var test in here)
+                        {
+                            found[test] = Path.GetFileName(dir);
+                        }
+                        break;
                     }
+                }
+                if (found.Count == wanted.Count)
+                {
+                    break;
                 }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
         }
-        return null;
+        return found;
+    }
+
+    /// <summary>
+    /// The done report's line for failed tests left out of a check (#1767): each name followed by the project that defines it, when one does.
+    /// </summary>
+    public static string LeftOutLine(string plane, IReadOnlyCollection<string> tests)
+    {
+        var projects = DefiningProjects(plane, tests);
+        return "not run by the check, no test project it runs declares them: "
+            + string.Join("; ", tests.Distinct(StringComparer.Ordinal).Select(t => projects.TryGetValue(t, out var p) ? $"{t} (in {p})" : t));
     }
 
     // A solution names every project in it; a project, its folder or its project file names that one.

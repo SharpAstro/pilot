@@ -71,6 +71,8 @@ public sealed class InvariantCheckLegTests : LegCommanderTestsBase
         _checks.Runs.Single().Command.ShouldBe(widened);
         L("parser").Check.ShouldBe(widened);
         _state.Flights().Single(f => f.Code == "TIA1").FailedTests.ShouldBeNull();
+        // The done report names the test left out and the project that defines it.
+        L("parser").Report.ShouldContain("Tianwen.Lib.Tests.ParserTests.ItParses (in Tianwen.Corpus.Tests)");
     }
 
     [Fact]
@@ -99,6 +101,36 @@ public sealed class InvariantCheckLegTests : LegCommanderTestsBase
         const string repaired = "dotnet test Lib/X.Tests.csproj --filter '((FullyQualifiedName~Foo)|Category=Invariant)'";
         _checks.Runs.Single().Command.ShouldBe(repaired);
         L("parser").Check.ShouldBe(repaired);
+        L("parser").Report.ShouldContain("X.Tests.ParserTests.ItParses (in X.Corpus.Tests)");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task TheTestsTheRepairAndTheFailedTestsFoldLeaveOutAreAllNamedInTheDoneReport()
+    {
+        // #1767 review R1.1: the fold's left-out tests must not replace the repair's, and the leg keeps them (R1.3).
+        await Create();
+        var plane = _state.Flights().Single(f => f.Code == "TIA1").Worktree;
+        Directory.CreateDirectory(Path.Combine(plane, "Lib"));
+        File.WriteAllText(Path.Combine(plane, "Lib", "X.Tests.csproj"), "<Project />");
+        File.WriteAllText(Path.Combine(plane, "Lib", "FooTests.cs"), "namespace X.Tests;\npublic class FooTests { [Fact] public void AFoo() { } }\n");
+        Directory.CreateDirectory(Path.Combine(plane, "Corpus"));
+        File.WriteAllText(Path.Combine(plane, "Corpus", "X.Corpus.Tests.csproj"), "<Project />");
+        File.WriteAllText(Path.Combine(plane, "Corpus", "ParserTests.cs"), "namespace X.Tests;\npublic class ParserTests { [Fact] public void ItParses() { } }\npublic class LexerTests { [Fact] public void ItLexes() { } }\n");
+        Git(plane, "add", ".");
+        Commit(plane, "the plane holds the test projects");
+        var planned = await Leg(Verbs.PlanLeg, "flight/TIA1", "name=parser", "goal=Parse", "done-when=It parses", "check=dotnet test Lib/X.Tests.csproj --filter FullyQualifiedName~Foo");
+        planned.Ok.ShouldBeTrue(planned.Error);
+        await Leg(Verbs.StartLeg, "flight/TIA1/parser");
+        _state.PutLeg(L("parser") with { Check = "dotnet test Lib/X.Tests.csproj --filter '((FullyQualifiedName~Foo)|Category=Invariant)|FullyQualifiedName~X.Tests.ParserTests.ItParses'" });
+        _state.UpdateFlight("TIA1", f => f with { FailedTests = ["X.Tests.LexerTests.ItLexes"] });
+
+        var finished = await Leg(Verbs.FinishLeg, "flight/TIA1/parser", "done", "ok");
+        if (!finished.Ok) { throw new Xunit.Sdk.XunitException("finish refused: " + finished.Error); }
+
+        L("parser").Report.ShouldContain("X.Tests.ParserTests.ItParses (in X.Corpus.Tests)");
+        L("parser").Report.ShouldContain("X.Tests.LexerTests.ItLexes (in X.Corpus.Tests)");
+        L("parser").LeftOutTests.ShouldNotBeNull();
     }
 
     [Fact]
