@@ -70,6 +70,45 @@ public sealed class SessionLedgerTests : IDisposable
     }
 
     [Fact]
+    public void AResumeRefusedForMissingSavedStateIsRecordedUnderALaterSessionIdAndClearedByAResume()
+    {
+        Launch(AgentRows.SessionA, "PIL5 node", SessionStartReasons.LegLaunch);
+        _ledger.Find([AgentRows.SessionA[..8]])!.ResumeRefusedAt.ShouldBeNull();
+        _ledger.IsResumeRefused([AgentRows.SessionA[..8]]).ShouldBeFalse();
+        // The session continued under a later id (a resume, a compaction); the record is found by either.
+        _ledger.Observe(new SessionRow
+        {
+            Id = AgentRows.SessionA[..8], SessionId = SessionC, Name = "PIL5 node", Kind = SessionKind.Background, Cwd = "/r", Role = SessionRole.Worker,
+            ContextTokens = 0, ContextWindow = 1, State = SessionState.Working, SpendWeighted = 0, StartedAt = Start,
+        }, null);
+
+        _ledger.ResumeRefused([SessionC], "its saved state is missing");
+
+        _ledger.IsResumeRefused([AgentRows.SessionA[..8]]).ShouldBeTrue();
+        _ledger.Find([SessionC])!.ResumeRefusedAt.ShouldBe(Start);
+        _ledger.Find([SessionC])!.ResumeRefusal.ShouldBe("its saved state is missing");
+        // It survives a restart.
+        new SessionLedger(SessionLedger.FileIn(_folder), _time).IsResumeRefused([SessionC]).ShouldBeTrue();
+
+        _ledger.Resumed([SessionC], "say");
+
+        _ledger.IsResumeRefused([SessionC]).ShouldBeFalse();
+        _ledger.Find([SessionC])!.ResumeRefusal.ShouldBeNull();
+    }
+
+    [Fact]
+    public void AnEntryAnOlderReleaseWroteReadsNoRefusal()
+    {
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(SessionLedger.FileIn(_folder), "[{\"job\":\"a1b2c3d4\",\"sessionIds\":[\"a1b2c3d4\"],\"name\":\"PIL5 node\"}]");
+
+        var ledger = new SessionLedger(SessionLedger.FileIn(_folder), _time);
+
+        ledger.Find(["a1b2c3d4"])!.ResumeRefusedAt.ShouldBeNull();
+        ledger.IsResumeRefused(["a1b2c3d4"]).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task ALegLaunchAReviewAndTheWatchtowerEachCarryTheirStartReason()
     {
         Launch(AgentRows.SessionA, "PIL5 node", SessionStartReasons.LegLaunch);
