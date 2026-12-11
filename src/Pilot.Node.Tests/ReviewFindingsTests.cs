@@ -209,7 +209,8 @@ public class ReviewFindingsTests
         f.BlockingTypes.ShouldContain("TurnOutageTests");
         f.BlockingTypes.ShouldContain("ModelCapTests");
         f.BlockingTypes.ShouldContain("EndedEarly");
-        f.BlockingTypes.ShouldNotContain(t => t.Contains('-') || t is "Foo" or "Bar" or "Baz" or "Qux" or "cs");
+        f.BlockingTypes.Where(t => t.Contains('-')).ShouldBeEmpty();
+        f.BlockingTypes.Intersect(["Foo", "Bar", "Baz", "Qux", "cs"]).ShouldBeEmpty();
         ReviewFindings.Read("## Blocking\n- `TurnOutage.EndedEarly` is wrong\n").BlockingTypes.ShouldBe(["TurnOutage", "EndedEarly"]);
     }
 
