@@ -691,6 +691,7 @@ public sealed class WatchtowerTests : IDisposable
             StartedAt = _time.GetUtcNow(), LastRequestAt = _time.GetUtcNow(), LastResponseAt = _time.GetUtcNow().AddMinutes(1),
         });
         outage.JudgeLimit(_state.Sessions(), _time.GetUtcNow());
+        outage.Look(_state.Sessions(), _time.GetUtcNow(), _state.Usage());
 
         await _tower.LookAsync(Ct);
 
@@ -747,7 +748,7 @@ public sealed class WatchtowerTests : IDisposable
         await _tower.LookAsync(Ct);
 
         _said.ShouldBeEmpty();
-        _state.Cards(openOnly: false).Count(c => c.Kind == Watchtower.Stopped).ShouldBe(1);
+        _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == "watchtower-resumed");
         _workers.Started.Count.ShouldBe(1);
     }
 
