@@ -72,7 +72,7 @@ public sealed class InvariantCheckLegTests : LegCommanderTestsBase
         L("parser").Check.ShouldBe(widened);
         _state.Flights().Single(f => f.Code == "TIA1").FailedTests.ShouldBeNull();
         // The done report names the test left out and the project that defines it.
-        L("parser").Report.ShouldContain("Tianwen.Lib.Tests.ParserTests.ItParses (in Tianwen.Corpus.Tests)");
+        L("parser").Report!.ShouldContain("Tianwen.Lib.Tests.ParserTests.ItParses (in Tianwen.Corpus.Tests)");
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed class InvariantCheckLegTests : LegCommanderTestsBase
         const string repaired = "dotnet test Lib/X.Tests.csproj --filter '((FullyQualifiedName~Foo)|Category=Invariant)'";
         _checks.Runs.Single().Command.ShouldBe(repaired);
         L("parser").Check.ShouldBe(repaired);
-        L("parser").Report.ShouldContain("X.Tests.ParserTests.ItParses (in X.Corpus.Tests)");
+        L("parser").Report!.ShouldContain("X.Tests.ParserTests.ItParses (in X.Corpus.Tests)");
     }
 
     [Fact]
@@ -128,8 +128,8 @@ public sealed class InvariantCheckLegTests : LegCommanderTestsBase
         var finished = await Leg(Verbs.FinishLeg, "flight/TIA1/parser", "done", "ok");
         if (!finished.Ok) { throw new Xunit.Sdk.XunitException("finish refused: " + finished.Error); }
 
-        L("parser").Report.ShouldContain("X.Tests.ParserTests.ItParses (in X.Corpus.Tests)");
-        L("parser").Report.ShouldContain("X.Tests.LexerTests.ItLexes (in X.Corpus.Tests)");
+        L("parser").Report!.ShouldContain("X.Tests.ParserTests.ItParses (in X.Corpus.Tests)");
+        L("parser").Report!.ShouldContain("X.Tests.LexerTests.ItLexes (in X.Corpus.Tests)");
         L("parser").LeftOutTests.ShouldNotBeNull();
     }
 
