@@ -761,12 +761,12 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             if (carry.Ok)
             {
                 state.CloseCardsAbout(Subject(leg), "resumed after the limit ended early", Stopped);
-                state.RaiseCard(CardBin.Handled, "worker-resumed", Subject(leg), $"{Name(leg)}'s worker resumed: its usage limit ended before its reset at {resets.ToLocalTime():HH:mm}",
-                    $"{error}; the limit ended early because {early}");
+                state.RaiseCard(CardBin.Handled, "worker-resumed", Subject(leg), $"{Name(leg)}'s worker resumed: its usage limit ended early",
+                    $"{error}; the limit ended before its reset at {resets.ToLocalTime():HH:mm} because {early}");
             }
             else
             {
-                Ring(leg, Stopped, $"{Name(leg)}'s worker could not be resumed after its limit ended early: {Clip(carry.Error ?? "no reason given")}", $"the node tried to say carry on to it: {carry.Error}", worker,
+                Ring(leg, Stopped, $"{Name(leg)}'s worker could not be resumed after its limit ended early", $"the node tried to say carry on to it: {carry.Error ?? "no reason given"}", worker,
                     lead: $"The worker of {Name(leg)} could not be resumed after its usage limit ended early.");
             }
             return;

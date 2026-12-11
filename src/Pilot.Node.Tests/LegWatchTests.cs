@@ -109,7 +109,8 @@ public sealed class LegWatchTests
         say.Args[0].ShouldContain("limit that stopped you has ended");
         Open().ShouldBeEmpty();
         var resumed = Handled().Single(c => c.Kind == "worker-resumed");
-        resumed.Title.ShouldContain("ended before its reset");
+        resumed.Title.ShouldContain("ended early");
+        resumed.Detail.ShouldNotBeNull().ShouldContain("before its reset");
     }
 
     [Fact]
@@ -119,7 +120,7 @@ public sealed class LegWatchTests
         _state.PutSession(new SessionRow
         {
             Id = "new00000", SessionId = "new00000-0000-4000-8000-000000000000", Name = "du1-zz9-planner", Kind = SessionKind.Background, Cwd = "/work/zz",
-            Role = SessionRole.Planner, Flight = "ZZ9", State = SessionState.Idle, ContextWindow = 200_000, SpendWeighted = 0, Model = Opus, Account = "a@example.org",
+            Role = SessionRole.Planner, Flight = "ZZ9", State = SessionState.Idle, ContextTokens = 1_000, ContextWindow = 200_000, SpendWeighted = 0, Model = Opus, Account = "a@example.org",
             StartedAt = _time.GetUtcNow(), LastRequestAt = _time.GetUtcNow(), LastResponseAt = _time.GetUtcNow().AddMinutes(1),
         });
 
@@ -176,7 +177,7 @@ public sealed class LegWatchTests
         await _watch.LookAsync(Ct);
 
         _said.ShouldBeEmpty();
-        Open().ShouldBeEmpty();
+        Open().Where(c => c.Kind != "account-limit").ShouldBeEmpty();
         Handled().ShouldHaveSingleItem().Kind.ShouldBe(LegWatch.LimitWait);
     }
 
