@@ -187,8 +187,26 @@ public static class InvariantChecks
     public static string LeftOutLine(string plane, IReadOnlyCollection<string> tests)
     {
         var projects = DefiningProjects(plane, tests);
-        return "not run by the check, no test project it runs declares them: "
-            + string.Join("; ", tests.Distinct(StringComparer.Ordinal).Select(t => projects.TryGetValue(t, out var p) ? $"{t} (in {p})" : t));
+        return LeftOutPrefix + string.Join("; ", tests.Distinct(StringComparer.Ordinal).Select(t => projects.TryGetValue(t, out var p) ? $"{t} (in {p})" : t));
+    }
+
+    private const string LeftOutPrefix = "not run by the check, no test project it runs declares them: ";
+
+    /// <summary>
+    /// A rerun's left-out line merged into the one already on the leg, so a retried finish keeps the tests an earlier attempt left out.
+    /// An entry is keyed by its test name; one in both keeps the newer.
+    /// </summary>
+    public static string MergeLeftOut(string? stored, string fresh)
+    {
+        if (string.IsNullOrEmpty(stored) || !stored.StartsWith(LeftOutPrefix, StringComparison.Ordinal))
+        {
+            return fresh;
+        }
+        static IEnumerable<string> Entries(string line) => line[LeftOutPrefix.Length..].Split("; ", StringSplitOptions.RemoveEmptyEntries);
+        static string Name(string entry) => entry.Split(' ')[0];
+        var newer = Entries(fresh).ToList();
+        var names = newer.Select(Name).ToHashSet(StringComparer.Ordinal);
+        return LeftOutPrefix + string.Join("; ", Entries(stored).Where(e => !names.Contains(Name(e))).Concat(newer));
     }
 
     // A solution names every project in it; a project, its folder or its project file names that one.

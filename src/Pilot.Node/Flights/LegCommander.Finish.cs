@@ -554,8 +554,14 @@ public sealed partial class LegCommander
         }
         // No project the check runs defines them (#1767): named, with the project that does, in the done leg's report, never put on another project's filter.
         // The sources are read off the lock, once for all of them.
-        var leftOutLine = leftOut.Count == 0 ? null : await OffLockAsync(null, () => Task.Run(() => InvariantChecks.LeftOutLine(flight.Worktree, leftOut), cancellationToken));
-        if (leg.LeftOutTests != leftOutLine) { state.PutLeg(leg = leg with { LeftOutTests = leftOutLine }); }
+        // A rerun that leaves nothing out keeps what an earlier attempt of this round left out (the names come from inputs a first rerun consumes);
+        // a leg start and a go-around clear the line.
+        if (leftOut.Count > 0)
+        {
+            var fresh = await OffLockAsync(null, () => Task.Run(() => InvariantChecks.LeftOutLine(flight.Worktree, leftOut), cancellationToken));
+            var leftOutLine = InvariantChecks.MergeLeftOut(leg.LeftOutTests, fresh);
+            if (leg.LeftOutTests != leftOutLine) { state.PutLeg(leg = leg with { LeftOutTests = leftOutLine }); }
+        }
         // Recorded on the leg while it runs, so pilot status, the GUI and the TUI show it, and cleared whichever way it ends.
         // A rerun whose answer may not have reached its worker (it outlasted the reply deadline, or a retry was refused meanwhile)
         // keeps its outcome on the leg for the leg watch to tell the worker, which was told to end its turn (pilot #487).

@@ -106,6 +106,35 @@ public sealed class InvariantCheckLegTests : LegCommanderTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
+    public async Task ATestLeftOutByAFinishWhoseCheckFailedIsStillNamedWhenTheRetryFinishes()
+    {
+        // #1767 review round 2: the second rerun has nothing left to leave out, and must not wipe what the first one named.
+        await Create();
+        var plane = _state.Flights().Single(f => f.Code == "TIA1").Worktree;
+        Directory.CreateDirectory(Path.Combine(plane, "Lib"));
+        File.WriteAllText(Path.Combine(plane, "Lib", "X.Tests.csproj"), "<Project />");
+        File.WriteAllText(Path.Combine(plane, "Lib", "FooTests.cs"), "namespace X.Tests;\npublic class FooTests { [Fact] public void AFoo() { } }\n");
+        Directory.CreateDirectory(Path.Combine(plane, "Corpus"));
+        File.WriteAllText(Path.Combine(plane, "Corpus", "X.Corpus.Tests.csproj"), "<Project />");
+        File.WriteAllText(Path.Combine(plane, "Corpus", "ParserTests.cs"), "namespace X.Tests;\npublic class ParserTests { [Fact] public void ItParses() { } }\n");
+        Git(plane, "add", ".");
+        Commit(plane, "the plane holds the test projects");
+        var planned = await Leg(Verbs.PlanLeg, "flight/TIA1", "name=parser", "goal=Parse", "done-when=It parses", "check=dotnet test Lib/X.Tests.csproj --filter FullyQualifiedName~Foo");
+        planned.Ok.ShouldBeTrue(planned.Error);
+        await Leg(Verbs.StartLeg, "flight/TIA1/parser");
+        _state.PutLeg(L("parser") with { Check = "dotnet test Lib/X.Tests.csproj --filter '((FullyQualifiedName~Foo)|Category=Invariant)|FullyQualifiedName~X.Tests.ParserTests.ItParses'" });
+        _checks.Script.Enqueue(new CheckRun(1, "AFoo failed"));
+
+        await Leg(Verbs.FinishLeg, "flight/TIA1/parser", "done", "ok");
+        L("parser").State.ShouldBe(LegState.Flying);
+        var finished = await Leg(Verbs.FinishLeg, "flight/TIA1/parser", "done", "ok");
+        if (!finished.Ok) { throw new Xunit.Sdk.XunitException("finish refused: " + finished.Error); }
+
+        L("parser").Report!.ShouldContain("X.Tests.ParserTests.ItParses (in Corpus)");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
     public async Task TheTestsTheRepairAndTheFailedTestsFoldLeaveOutAreAllNamedInTheDoneReport()
     {
         // #1767 review R1.1: the fold's left-out tests must not replace the repair's, and the leg keeps them (R1.3).
