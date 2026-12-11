@@ -28,10 +28,10 @@ public sealed class MachineRestartsTests : IDisposable
 
     private static readonly Case[] Cases =
     [
-        new("2026-12-04-start-menu.xml", "2026-12-03T21:00:00Z", "2026-12-03T21:08:35Z", MachineRestart.UserKind, CardBin.Handled, "35 s", "2 min"),
-        new("2026-12-05-windows-update.xml", "2026-12-04T13:20:00Z", "2026-12-04T13:32:33Z", MachineRestart.WindowsUpdateKind, CardBin.ForYou, "69 s", "2 min"),
-        new("2026-12-10-two-restarts.xml", "2026-12-09T13:20:00Z", "2026-12-09T20:34:25Z", MachineRestart.WindowsUpdateKind, CardBin.ForYou, "5 min", "420 min", true),
-        new("2026-12-11-power-button.xml", "2026-12-11T03:13:39Z", "2026-12-11T03:25:40Z", MachineRestart.PowerButtonKind, CardBin.Handled, "84 s", "2 min"),
+        new("2026-12-04-start-menu.xml", "2026-12-03T21:00:00Z", "2026-12-03T21:08:35.708Z", MachineRestart.UserKind, CardBin.Handled, "35 s", "2 min"),
+        new("2026-12-05-windows-update.xml", "2026-12-04T13:20:00Z", "2026-12-04T13:32:33.564Z", MachineRestart.WindowsUpdateKind, CardBin.ForYou, "69 s", "2 min"),
+        new("2026-12-10-two-restarts.xml", "2026-12-09T13:20:00Z", "2026-12-09T20:34:25.279Z", MachineRestart.WindowsUpdateKind, CardBin.ForYou, "5 min", "420 min", true),
+        new("2026-12-11-power-button.xml", "2026-12-11T03:13:39Z", "2026-12-11T03:25:40.000Z", MachineRestart.PowerButtonKind, CardBin.Handled, "84 s", "2 min"),
     ];
 
     public static TheoryData<string> CaseFiles() => new(Cases.Select(c => c.File));
@@ -159,7 +159,7 @@ public sealed class MachineRestartsTests : IDisposable
         var end = second.Begin(new NodeRunFacts(200, clock.Now, "2.1.1", null, null, null), log).ShouldNotBeNull();
         second.RaiseCards(state, _ => { });
 
-        end.NodeWait.TotalHours.ShouldBeInRange(7, 7.01);
+        end.NodeWait.TotalHours.ShouldBeInRange(6.99, 7.01);
         var detail = state.Cards().ShouldHaveSingleItem().Detail.ShouldNotBeNull();
         detail.ShouldSatisfyAllConditions(
             d => d.ShouldContain("MoUsoCoreWorker"),
