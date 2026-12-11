@@ -9,7 +9,7 @@ public sealed class SessionEndWatcherTests : IDisposable
 {
     private static readonly DateTimeOffset T0 = new(2026, 12, 11, 9, 0, 0, TimeSpan.Zero);
 
-    private const nint Logoff = unchecked((nint)0x80000000u);
+    private static readonly nint Logoff = unchecked((nint)0x80000000u);
     private const nint Critical = 0x40000000;
     private const nint CloseApp = 1;
 
