@@ -27,8 +27,8 @@ internal static class MachineRestarts
             var id = e.Id;
             if (id == 1074 && e.At > after && e.At <= before)
             {
-                var (by, kind) = Classify(e.Data);
-                shutdowns.Add((e.At, by, kind));
+                var (who, what) = Classify(e.Data);
+                shutdowns.Add((e.At, who, what));
             }
             else if (id == 12 && e.Provider.EndsWith("Kernel-General", StringComparison.Ordinal) && e.Data.TryGetValue("StartTime", out var start)
                 && DateTimeOffset.TryParse(start, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var boot) && boot > after && boot <= before)
