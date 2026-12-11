@@ -73,8 +73,13 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
         _investigator.Begin(InvestigationTrigger.Ring, "TIA1", Verbs.FlightTarget("TIA1"), Evidence).ShouldBe(InvestigationStart.Started);
         _time.Advance(TimeSpan.FromMinutes(1));
         var code = await MakeFlight();
-        var worker = _state.Sessions().Single(s => s.Id == L("parser").WorkerJob);
-        _state.PutSession(worker with { State = SessionState.Waiting, WaitingFor = "which pin do you want?", WaitingSince = _time.GetUtcNow() - TimeSpan.FromMinutes(30) });
+        var workerId = L("parser").WorkerJob.ShouldNotBeNull();
+        _state.PutSession(new SessionRow
+        {
+            Id = workerId, SessionId = workerId + "-0000-4000-8000-000000000000", Name = "du1-tia1-parser", Kind = SessionKind.Background, Cwd = "/work/tia1", Role = SessionRole.Worker,
+            Flight = "TIA1", Leg = "parser", ContextWindow = 200_000, ContextTokens = 0, SpendWeighted = 0, State = SessionState.Waiting, WaitingFor = "which pin do you want?",
+            WaitingSince = _time.GetUtcNow() - TimeSpan.FromMinutes(30), LastResponseAt = Start, StartedAt = Start,
+        });
         var run = _investigator.Runs.ShouldHaveSingleItem();
 
         (await _investigator.OutcomeAsync(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {code}: the fix is in tianwen (j962)", Ct)).ShouldBeNull();
