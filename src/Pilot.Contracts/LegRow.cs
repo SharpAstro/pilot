@@ -130,6 +130,14 @@ public sealed record LegRow
     public LegRecheck? Recheck { get; init; }
 
     /// <summary>
+    /// The line the last check rerun left for this leg's done report when failed tests (a CI round's, or a stored check's misplaced ones) were
+    /// left out of the check because no project it runs defines them (#1767), naming each with its defining project. Kept on the leg, so a
+    /// node restart between the rerun and the finish does not lose it, and per leg, not per flight. Null when none were left out.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LeftOutTests { get; init; }
+
+    /// <summary>
     /// A <c>leg finish done</c> that only GitHub's pause refused, held by the node (pilot #1414): the node runs that same finish itself once
     /// the pause is over, so its worker has nothing to schedule. Null when no finish is held.
     /// </summary>
