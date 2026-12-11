@@ -397,6 +397,40 @@ public sealed class SayTests : IDisposable
         _delivery.Relays.Single().ShouldBe(new RelayRequest("pil5-say-bg", SessionKind.Background, "mid-turn", "tests", SessionId: AgentRows.SessionB));
     }
 
+    private async Task<(SessionLedger Ledger, SessionMessenger Messenger)> LedgerMessengerAsync()
+    {
+        var ledger = new SessionLedger(null, TimeProvider.System);
+        var messenger = new SessionMessenger(_state, _tracker, _delivery, _log, ledger: ledger);
+        await EndedSessionAsync();
+        ledger.Adopt(_state.Sessions().Single());
+        return (ledger, messenger);
+    }
+
+    [Fact]
+    public async Task AResumeRefusedForMissingSavedStateIsRecordedOnTheLedger()
+    {
+        var (ledger, messenger) = await LedgerMessengerAsync();
+        _delivery.ResumeFailure = new SessionDeliveryException("claude --bg --resume failed (1): Can't restart this session \u2014 its saved state is missing");
+
+        var result = await messenger.SayAsync(Say("b2c3d4e5", "carry on"), Ct);
+
+        result.Ok.ShouldBeFalse();
+        ledger.IsResumeRefused([AgentRows.SessionB]).ShouldBeTrue();
+        ledger.Find([AgentRows.SessionB])!.ResumeRefusal.ShouldNotBeNull().ShouldContain("its saved state is missing");
+    }
+
+    [Fact]
+    public async Task AnotherRefusedResumeRecordsNoRefusal()
+    {
+        var (ledger, messenger) = await LedgerMessengerAsync();
+        _delivery.ResumeFailure = new SessionDeliveryException("claude --bg --resume failed (1): the job folder is gone");
+
+        var result = await messenger.SayAsync(Say("b2c3d4e5", "carry on"), Ct);
+
+        result.Ok.ShouldBeFalse();
+        ledger.IsResumeRefused([AgentRows.SessionB]).ShouldBeFalse();
+    }
+
     private async Task EndedSessionAsync()
     {
         _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "pil5-say-bg", "done", cwd: Cwd, startedAt: Recent));

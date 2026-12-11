@@ -24,7 +24,8 @@ public sealed record ClaudeJobSweepResult(int Looked, int Removed, int Stopped, 
 /// <item>it is blocked, has no process in <c>claude agents</c>, has a pilot role's name and was last updated over a day ago.</item>
 /// </list>
 /// Never swept: a job pilot did not start (an interactive session), a job with a live row
-/// under any id it has had, the current watchtower's, and a blocked job under a day old. Only the job goes; the transcript under
+/// under any id it has had, a job whose session owns a pilot job that is queued or running, or ended less than <see cref="BlockedAge"/>
+/// ago and is not told yet (the tell resumes it, #893 and #1766), the current watchtower's, and a blocked job under a day old. Only the job goes; the transcript under
 /// <c>&lt;profile&gt;/projects</c> is never touched.
 /// </remarks>
 public sealed class ClaudeJobSweep(NodeState state, SessionLedger ledger, IClaudeJobs jobs, IClaudeAgents agents, string machine, TimeProvider time) : BackgroundService
@@ -110,7 +111,13 @@ public sealed class ClaudeJobSweep(NodeState state, SessionLedger ledger, IClaud
         // A job folder is named by the session id current when it started, so every id a row ever had counts (a resume only replaces SessionId).
         // A row that ended after its finished turn while it owns a queued or running pilot job is not done: the job's end resumes it (#893),
         // so it counts as live and its Claude Code job is left alone until then.
-        var owners = state.Jobs().Where(j => j.State is JobState.Queued or JobState.Running && j.Owner is not null).Select(j => j.Owner!).ToHashSet(StringComparer.Ordinal);
+        // A job that has ended but is not told yet keeps its owner too, for BlockedAge after it ended (pilot #1766, SE1 2026-12-11: job j9476
+        // ended while the node was down, and the start-up sweep removed its crashed owner 51edfa44 0.8 s before the tell's resume, which Claude
+        // Code then refused as its saved state was missing). The bound keeps a job whose tell rang and stays untold from holding its owner's
+        // Claude Code job for ever (#891).
+        bool Holds(JobRow j) => j.Owner is not null && (j.State is JobState.Queued or JobState.Running
+            || (!j.Told && j.EndedAt is { } ended && now - ended <= BlockedAge));
+        var owners = state.Jobs().Where(Holds).Select(j => j.Owner!).ToHashSet(StringComparer.Ordinal);
         bool Waits(SessionRow s) => owners.Contains(s.Id) || owners.Contains(s.SessionId) || (s.EarlierSessionIds ?? []).Any(owners.Contains);
         var live = sessions.Where(s => s.State is not (SessionState.Ended or SessionState.Failed) || Waits(s)).SelectMany(JobFolderNames).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var ended = sessions.Where(s => s.State is SessionState.Ended or SessionState.Failed && !Waits(s)).SelectMany(JobFolderNames).ToHashSet(StringComparer.OrdinalIgnoreCase);

@@ -63,6 +63,15 @@ public sealed record SessionLedgerEntry
     /// node's own stop, not as ended (PIL1543).
     /// </summary>
     public SessionResumeMark? ResumeMark { get; init; }
+
+    /// <summary>
+    /// When Claude Code last refused to resume the session because its saved state is missing (#1766); null when it never did, and for a
+    /// ledger written by an older release. A later resume that works clears it, so a set value means the session is not resumable now.
+    /// </summary>
+    public DateTimeOffset? ResumeRefusedAt { get; init; }
+
+    /// <summary>The refusal <see cref="ResumeRefusedAt"/> records, in a line.</summary>
+    public string? ResumeRefusal { get; init; }
 }
 
 /// <summary>The say a session was being stopped and resumed for: when it began, its sender and its text as given (before NodeVoice's prefix).</summary>
@@ -209,9 +218,33 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
             var entries = Load();
             if (FindLocked(entries, ids) is { } entry)
             {
-                Replace(entries, entry, entry with { Resumes = [.. entry.Resumes, how], ResumeMark = null });
+                // A resume that works proves the session resumable, whatever an earlier refusal said (#1766).
+                Replace(entries, entry, entry with { Resumes = [.. entry.Resumes, how], ResumeMark = null, ResumeRefusedAt = null, ResumeRefusal = null });
                 Save(entries);
             }
+        }
+    }
+
+    /// <summary>Records that Claude Code refused to resume the session known by one of <paramref name="ids"/> because its saved state is missing (#1766).</summary>
+    public void ResumeRefused(IEnumerable<string> ids, string refusal)
+    {
+        lock (_lock)
+        {
+            var entries = Load();
+            if (FindLocked(entries, ids) is { } entry)
+            {
+                Replace(entries, entry, entry with { ResumeRefusedAt = _time.GetUtcNow(), ResumeRefusal = refusal });
+                Save(entries);
+            }
+        }
+    }
+
+    /// <summary>Whether the session known by one of <paramref name="ids"/> was refused a resume for its missing saved state and has not been resumed since (#1766).</summary>
+    public bool IsResumeRefused(IEnumerable<string> ids)
+    {
+        lock (_lock)
+        {
+            return FindLocked(Load(), ids) is { ResumeRefusedAt: not null };
         }
     }
 
@@ -462,6 +495,11 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
                 json.WriteString("compactedAt", compactedAt);
                 json.WriteString("compactedBecause", e.CompactedBecause);
             }
+            if (e.ResumeRefusedAt is { } refusedAt)
+            {
+                json.WriteString("resumeRefusedAt", refusedAt);
+                json.WriteString("resumeRefusal", e.ResumeRefusal);
+            }
             if (e.ResumeMark is { } mark)
             {
                 json.WriteStartObject("resumeMark");
@@ -516,6 +554,8 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
                 Resumes = List("resumes"),
                 CompactedAt = DateTimeOffset.TryParse(Text("compactedAt"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var compactedAt) ? compactedAt : null,
                 CompactedBecause = Text("compactedBecause"),
+                ResumeRefusedAt = DateTimeOffset.TryParse(Text("resumeRefusedAt"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var refusedAt) ? refusedAt : null,
+                ResumeRefusal = Text("resumeRefusal"),
                 ResumeMark = item.TryGetProperty("resumeMark", out var mark) && mark.ValueKind == JsonValueKind.Object
                     && DateTimeOffset.TryParse(mark.TryGetProperty("at", out var markAt) ? markAt.GetString() : null, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var markTime)
                     ? new SessionResumeMark(markTime, mark.TryGetProperty("who", out var who) ? who.GetString() ?? "" : "", mark.TryGetProperty("text", out var markText) ? markText.GetString() ?? "" : "",

@@ -1143,6 +1143,63 @@ public sealed class LegWatchTests
         _said.ShouldBeEmpty();
     }
 
+    private SessionLedger RefusedLedger(bool refused)
+    {
+        var ledger = new SessionLedger(null, _time);
+        _watch.Ledger = ledger;
+        ledger.Adopt(_state.Sessions().Single());
+        if (refused)
+        {
+            ledger.ResumeRefused(["a1b2c3d4"], "its saved state is missing");
+        }
+        return ledger;
+    }
+
+    [Fact]
+    public async Task AFailedWorkerTheLedgerRecordsAsRefusedItsResumeGetsTheFreshStartOnly()
+    {
+        Worker(SessionState.Failed);
+        RefusedLedger(refused: true);
+
+        await _watch.LookAsync(Ct);
+
+        var card = Open().Single(c => c.Kind == LegWatch.Failed);
+        card.Choices.ShouldHaveSingleItem().Label.ShouldBe(Verbs.RestartWorker);
+        SummaryMatchesChoices(card);
+    }
+
+    [Fact]
+    public async Task AStoppedWorkerTheLedgerRecordsAsRefusedItsResumeGetsTheFreshStartOnlyToo()
+    {
+        // The ledger is read for every worker card kind, not only Failed (#1766).
+        Worker(SessionState.Idle, apiError: "overloaded");
+        RefusedLedger(refused: true);
+
+        await _watch.LookAsync(Ct);
+
+        var card = Open().Single(c => c.Kind == LegWatch.Stopped);
+        card.Choices.ShouldHaveSingleItem().Label.ShouldBe(Verbs.RestartWorker);
+        SummaryMatchesChoices(card);
+    }
+
+    [Fact]
+    public async Task AnOpenFailedCardOfferingCarryOnLosesItOnceTheRefusalIsRecorded()
+    {
+        Worker(SessionState.Failed);
+        var ledger = RefusedLedger(refused: false);
+        await _watch.LookAsync(Ct);
+        var before = Open().Single(c => c.Kind == LegWatch.Failed);
+        before.Choices.ShouldContain(c => c.Verb == Verbs.Say);
+
+        ledger.ResumeRefused(["a1b2c3d4"], "its saved state is missing");
+        await _watch.LookAsync(Ct);
+
+        var after = Open().Single(c => c.Kind == LegWatch.Failed);
+        after.Id.ShouldBe(before.Id);
+        after.Choices.ShouldHaveSingleItem().Label.ShouldBe(Verbs.RestartWorker);
+        SummaryMatchesChoices(after);
+    }
+
     [Fact]
     public async Task AWorkerRowThatEndedItsTurnThenFailedGoesTheIdlePathAndRingsNoFailedCard()
     {
