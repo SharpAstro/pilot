@@ -68,10 +68,10 @@ public sealed class FailedTestPlacementTests : IDisposable
     [Fact]
     public void ATestASegmentTakesButWidenCannotAddIsLeftOutNotLost()
     {
-        // R1.6: a filter already holding a single quote is left as it is, so the test it would take is not run and must be named.
+        // R1.6: a filter whose expression holds a single quote (no quoting both shells agree on) is left as it is, so the test it would take is not run and must be named.
         IssuePlane();
         const string test = "X.Tests.UnitTests.AUnit";
-        const string check = "cd src && dotnet test X.Tests/X.Tests.csproj --filter 'FullyQualifiedName~Other'";
+        const string check = "cd src && dotnet test X.Tests/X.Tests.csproj --filter \"FullyQualifiedName~Other'Z\"";
 
         var (placed, leftOut) = InvariantChecks.WithTests(check, [test], _root);
 
