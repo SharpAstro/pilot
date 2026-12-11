@@ -189,6 +189,7 @@ public sealed partial class LegCommander
                     }
                 }
                 var said = report.Length > 0 ? report : leg.Report;
+                if (leg.LeftOutTests is { Length: > 0 } leftOutLine) { notOurs = notOurs is null ? leftOutLine : $"{notOurs}\n{leftOutLine}"; }
                 _conflictLadder.TryRemove(flight.Code, out _);
                 await RecordDoneAsync(flight, leg, notOurs is null ? said : string.IsNullOrWhiteSpace(said) ? notOurs : $"{said}\n{notOurs}", push: true, cancellationToken);
                 break;
@@ -533,15 +534,32 @@ public sealed partial class LegCommander
             state.PutLeg(leg);
             check = widened;
         }
+        // A failed test an earlier round put on the wrong project's filter is dropped and placed again (#1767).
+        // The tests left out of the check by the repair and by the fold below are collected together (#1767), then kept on the leg once.
+        var leftOut = new List<string>();
+        var (repaired, left) = InvariantChecks.Repaired(check, flight.Worktree);
+        leftOut.AddRange(left);
+        if (repaired != check) { (leg, check) = (leg with { Check = repaired }, repaired); state.PutLeg(leg); }
         // The tests a failed-checks round's run named ride along too, kept on the leg (#1168): its finish fails while one of them fails.
         if (flight.FailedTests is { Length: > 0 } failedTests)
         {
-            if (InvariantChecks.WithTests(check, failedTests) is var named && named != check)
+            var (named, notTaken) = InvariantChecks.WithTests(check, failedTests, flight.Worktree);
+            leftOut.AddRange(notTaken);
+            if (named != check)
             {
                 (leg, check) = (leg with { Check = named }, named);
                 state.PutLeg(leg);
             }
             flight = state.UpdateFlight(flight.Code, f => f with { FailedTests = null }) ?? flight;
+        }
+        // No project the check runs defines them (#1767): named, with the project that does, in the done leg's report, never put on another project's filter.
+        // The sources are read off the lock, once for all of them.
+        // A rerun leaving nothing out keeps what an earlier attempt left out (a first rerun consumes the inputs); a leg start and a go-around clear it.
+        if (leftOut.Count > 0)
+        {
+            var fresh = await OffLockAsync(null, () => Task.Run(() => InvariantChecks.LeftOutLine(flight.Worktree, leftOut), cancellationToken));
+            var leftOutLine = InvariantChecks.MergeLeftOut(leg.LeftOutTests, fresh);
+            if (leg.LeftOutTests != leftOutLine) { state.PutLeg(leg = leg with { LeftOutTests = leftOutLine }); }
         }
         // Recorded on the leg while it runs, so pilot status, the GUI and the TUI show it, and cleared whichever way it ends.
         // A rerun whose answer may not have reached its worker (it outlasted the reply deadline, or a retry was refused meanwhile)
