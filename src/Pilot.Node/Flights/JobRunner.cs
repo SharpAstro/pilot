@@ -3519,6 +3519,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             {
                 outcome = $"folder gone: {LegCommander.OneLine(error ?? "")}";
             }
+            else if (SessionMessenger.IsSavedStateMissing(error))
+            {
+                outcome = $"saved state missing: {LegCommander.OneLine(error ?? "")}";
+            }
             else
             {
                 outcome = $"refused: {LegCommander.OneLine(error ?? "no reason given")}";
@@ -3543,6 +3547,13 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             // removed is the same case. Final like an owner with no row: marked told quietly, any earlier card closed, no ring.
             MarkTold(job, "gone");
             state.CloseCardsAbout(Verbs.JobTarget(job.Id), "owner's folder is gone", UntoldKind);
+        }
+        else if (!threw && SessionMessenger.IsSavedStateMissing(error))
+        {
+            // Claude Code cannot resume a session whose saved state is missing, so the refusal is permanent (#1766), as for a gone
+            // folder: marked told quietly, any earlier card closed, no ring. The leg's own worker-failed card already covers the leg (card c24661).
+            MarkTold(job, "gone");
+            state.CloseCardsAbout(Verbs.JobTarget(job.Id), "owner's saved state is missing", UntoldKind);
         }
         else
         {

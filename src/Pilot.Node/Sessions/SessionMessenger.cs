@@ -893,6 +893,10 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
     /// <summary>True when <paramref name="error"/> is the folder-gone refusal built by <see cref="FolderGone"/>, possibly with a prefix or suffix added on its way out.</summary>
     public static bool IsFolderGone(string? error) => error is not null && error.Contains("'s folder ", StringComparison.Ordinal) && error.Contains(FolderGoneTail, StringComparison.Ordinal);
 
+    /// <summary>True when <paramref name="error"/> carries Claude Code's own refusal "its saved state is missing" (#1766), anywhere in the text,
+    /// e.g. <c>claude --bg --resume failed (1): ... Can't restart this session, its saved state is missing</c>. Only these words: a missing job folder is not it.</summary>
+    public static bool IsSavedStateMissing(string? error) => error is not null && error.Contains("its saved state is missing", StringComparison.Ordinal);
+
     /// <summary>
     /// Resumes <paramref name="row"/>'s session. Null when it is still running: either Claude Code's job record shows it in a turn (#1555,
     /// nothing is stopped), or its old process outlived the stop. A resume then would cut the turn or start a second session beside it (#1206),

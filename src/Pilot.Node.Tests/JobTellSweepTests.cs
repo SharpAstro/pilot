@@ -146,6 +146,53 @@ public sealed class JobTellSweepTests : IDisposable
         _state.Cards(openOnly: true).ShouldBeEmpty();
     }
 
+    private const string SavedStateRefusal =
+        "claude --bg --resume failed (1): Starting background service...\nCan't restart this session — its saved state is missing";
+
+    [Fact]
+    public async Task ASavedStateMissingRefusalIsMarkedToldGoneAndRingsNothing()
+    {
+        // #1766: Claude Code cannot resume a session whose saved state is missing, so the refusal is final.
+        _refuse = true;
+        _refusal = SavedStateRefusal;
+        Live("w0000001");
+        Seed("j1");
+        await _jobs.StartAsync(CancellationToken.None);
+
+        await Until("j1", j => j.Told);
+        await Task.Delay(600, Ct);
+
+        _said.Count.ShouldBe(1);
+        _state.Jobs().Single(j => j.Id == "j1").ToldWay.ShouldBe("gone");
+        _state.Cards(openOnly: true).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ASavedStateMissingRefusalClosesAnEarlierCouldNotBeToldCard()
+    {
+        _refuse = true;
+        Live("w0000001");
+        Seed("j1");
+        _state.RaiseCard(CardBin.Ring, JobRunner.UntoldKind, Verbs.JobTarget("j1"), "Job j1 ended and its owner could not be told");
+        _refusal = SavedStateRefusal;
+        await _jobs.StartAsync(CancellationToken.None);
+
+        await Until("j1", j => j.Told);
+        await Task.Delay(300, Ct);
+
+        _state.Cards(openOnly: true).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void OnlyTheSavedStateMissingWordingIsRecognised()
+    {
+        SessionMessenger.IsSavedStateMissing(SavedStateRefusal).ShouldBeTrue();
+        SessionMessenger.IsSavedStateMissing("Can't restart this session — its saved state is missing").ShouldBeTrue();
+        SessionMessenger.IsSavedStateMissing("claude --bg --resume failed (1): something else").ShouldBeFalse();
+        SessionMessenger.IsSavedStateMissing(SessionMessenger.FolderGone("w1", "/x")).ShouldBeFalse();
+        SessionMessenger.IsSavedStateMissing(null).ShouldBeFalse();
+    }
+
     [Fact]
     public void OnlyTheFolderGoneWordingIsRecognised()
     {
