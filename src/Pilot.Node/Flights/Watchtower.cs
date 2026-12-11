@@ -235,6 +235,8 @@ public sealed partial class Watchtower(
     private DateTimeOffset? _startedAt;
     private DateTimeOffset _nextTry = DateTimeOffset.MinValue;
     private DateTimeOffset? _resumedAfter;
+    // The reset an early resume (PIL1770) was said for; kept apart from _resumedAfter so one that did not take still waits for the reset.
+    private DateTimeOffset? _resumedEarlyFor;
 
     // The last failed start's reason and how many in a row had it; at ParkAfter the node stops trying until something changes.
     private string? _failReason;
@@ -1030,6 +1032,26 @@ public sealed partial class Watchtower(
                 [new CardChoice { Label = "Start a fresh watchtower now", Verb = Verbs.RestartWatchtower, Target = Verbs.WatchtowerTarget, Args = ["stopped by the API"] }]);
             return;
         }
+        if (now < resets + ResetMargin && Gate.Outage?.EndedEarly(row, now) is { } early
+            && !(_resumedEarlyFor is { } earlyFor && earlyFor >= resets))
+        {
+            // The account limit ended before its reset (PIL1770): resume at once, once per stop. If it does not take, the reset wait applies.
+            _resumedEarlyFor = resets;
+            var carry = await run(new CommandRequest
+            {
+                Verb = Verbs.Say,
+                Target = Verbs.SessionTarget(row.Id),
+                Args = ["The limit that stopped you has ended. Carry on; `" + Pilot + " cards` shows what opened meanwhile."],
+                Who = LegWatch.Who,
+            }, cancellationToken);
+            if (carry.Ok)
+            {
+                state.CloseCardsAbout(Verbs.WatchtowerTarget, "resumed after the limit ended early", Stopped);
+                state.RaiseCard(CardBin.Handled, "watchtower-resumed", Verbs.WatchtowerTarget, "The watchtower resumed: its usage limit ended early",
+                    $"{error}; the limit ended before its reset at {resets.ToLocalTime():HH:mm} because {early}");
+                return;
+            }
+        }
         if (now < resets + ResetMargin)
         {
             // The node resumes it by itself at the reset: a Handled line, not a card that needs someone.
@@ -1240,6 +1262,7 @@ public sealed partial class Watchtower(
         Error.WriteLine($"watchtower: the role moved to session {_job}{(replacing is null ? "" : $" from {replacing.Id}")}: {why}");
         _startedAt = time.GetUtcNow();
         _resumedAfter = null;
+        _resumedEarlyFor = null;
         _failCounted = null;
         RememberStart(_job, why);
         KeepChurnCard(Health());
