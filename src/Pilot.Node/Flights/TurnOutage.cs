@@ -436,11 +436,24 @@ public sealed partial class TurnOutage(NodeState state)
             // The family's open cap still covers this stop: it waits for the cap's own end.
             return null;
         }
+        if (LimitUntil is { } open && open > now)
+        {
+            // The node holds an open account limit: a stop under it waits for that limit's end.
+            return null;
+        }
         var usage = state.Usage();
         var account = usage?.Account?.Email;
         var loginChanged = LoginChangedAt;
         var evidence = LimitEvidenceEndedAt;
-        if (family is not null && CapEndedAt(family) is { } capEnded && row.StartedAt < capEnded)
+        // A cut counts only when it came after the stop itself (the stop's last assistant line, else the start): a worker that began before an
+        // earlier limit ended and hit a new limit later is not stale.
+        var stoppedAt = row.LastResponseAt ?? row.StartedAt;
+        var otherAccount = row.Account is { } ra && account is { } cur && !string.Equals(ra, cur, StringComparison.OrdinalIgnoreCase);
+        if (!otherAccount && !(evidence > stoppedAt) && !(loginChanged > stoppedAt) && !(family is not null && CapEndedAt(family) > stoppedAt))
+        {
+            return null;
+        }
+        if (family is not null && CapEndedAt(family) is { } capEnded && stoppedAt < capEnded)
         {
             return $"the {family} cap that stopped it has ended";
         }
@@ -448,7 +461,7 @@ public sealed partial class TurnOutage(NodeState state)
         {
             return null;
         }
-        if (evidence is { } ended && row.StartedAt < ended)
+        if (evidence is { } ended && stoppedAt < ended)
         {
             return "a later turn was answered since the limit was seen";
         }
@@ -458,7 +471,6 @@ public sealed partial class TurnOutage(NodeState state)
         }
         return "the login changed or a person lifted the limit";
     }
-
 
     /// <summary>
     /// Judges the account limit from the session rows (a row's stored usage or spend limit error, see <see cref="AccountLimit.FromRows"/>)

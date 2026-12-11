@@ -762,7 +762,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             {
                 state.CloseCardsAbout(Subject(leg), "resumed after the limit ended early", Stopped);
                 state.RaiseCard(CardBin.Handled, "worker-resumed", Subject(leg), $"{Name(leg)}'s worker resumed: its usage limit ended early",
-                    $"{error}; the limit ended before its reset at {resets.ToLocalTime():HH:mm} because {early}");
+                    $"{error}; the limit ended before its reset at {LocalMoment.Of(resets, now)} because {early}");
             }
             else
             {

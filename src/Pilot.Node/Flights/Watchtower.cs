@@ -1048,7 +1048,7 @@ public sealed partial class Watchtower(
             {
                 state.CloseCardsAbout(Verbs.WatchtowerTarget, "resumed after the limit ended early", Stopped);
                 state.RaiseCard(CardBin.Handled, "watchtower-resumed", Verbs.WatchtowerTarget, "The watchtower resumed: its usage limit ended early",
-                    $"{error}; the limit ended before its reset at {resets.ToLocalTime():HH:mm} because {early}");
+                    $"{error}; the limit ended before its reset at {LocalMoment.Of(resets, now)} because {early}");
                 return;
             }
         }

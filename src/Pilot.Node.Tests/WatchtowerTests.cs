@@ -753,6 +753,23 @@ public sealed class WatchtowerTests : IDisposable
     }
 
     [Fact]
+    public async Task OneThatStartedBeforeAnEarlierCutAndStoppedOnANewLimitAfterItStillWaits()
+    {
+        var outage = new TurnOutage(_state);
+        _tower.Gate.Outage = outage;
+        await _tower.LookAsync(Ct);
+        _time.Advance(TimeSpan.FromHours(1));
+        outage.AccountChanged(_time.GetUtcNow());
+        _time.Advance(TimeSpan.FromHours(1));
+        Row("job00001", SessionState.Idle, apiError: "usage_limit_reached", resetsAt: Start.AddHours(30), account: "a@example.org", model: Opus);
+
+        await _tower.LookAsync(Ct);
+
+        _said.ShouldBeEmpty();
+        _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == "watchtower-resumed");
+    }
+
+    [Fact]
     public async Task AnEarlyResumeOfTheWatchtowerThatDidNotTakeWaitsForTheResetWithNoFreshOne()
     {
         _tower.Gate.Outage = new TurnOutage(_state);
