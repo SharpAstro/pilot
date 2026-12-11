@@ -995,9 +995,15 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             }
             return resumed;
         }
-        catch
+        catch (Exception ex)
         {
             ledger?.ResumeAbandoned(ids);
+            // Claude Code's refusal for a missing saved state is final (#1766): recorded here, the one place every resume passes, so the
+            // job tell, a card's own say and LegWatch's say all leave it for the cards to read.
+            if (ex is SessionDeliveryException && IsSavedStateMissing(ex.Message))
+            {
+                ledger?.ResumeRefused(ids, ex.Message.ReplaceLineEndings(" "));
+            }
             throw;
         }
     }

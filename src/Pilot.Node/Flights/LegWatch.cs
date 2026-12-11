@@ -2464,7 +2464,13 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         }
         var choices = Choices(leg, worker, kind);
         // What the next worker runs on is for the detail, not the button that starts it.
-        state.RaiseCard(CardBin.Ring, kind, Subject(leg), title, detail is null ? null : detail + NextWorker(leg, detail), choices, summary: RingSummary(leg, kind, choices, lead));
+        var card = state.RaiseCard(CardBin.Ring, kind, Subject(leg), title, detail is null ? null : detail + NextWorker(leg, detail), choices, summary: RingSummary(leg, kind, choices, lead));
+        // An open card of this kind and subject comes back unchanged, so one raised before Claude Code refused the resume still carries the
+        // say to a worker that can no longer be resumed (#1766): it loses the button and its summary follows the choices.
+        if (card.State == CardState.Open && card.Choices.Any(c => c.Verb == Verbs.Say) && choices.All(c => c.Verb != Verbs.Say))
+        {
+            state.UpdateCard(card.Id, card.Title, card.Detail, choices, card.Link, summary: RingSummary(leg, kind, choices, lead));
+        }
     }
 
     /// <summary>
@@ -2511,7 +2517,8 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             Target = Subject(leg),
             Args = [$"the last worker stalled ({worker?.ApiError ?? worker?.State.ToString().ToLowerInvariant() ?? "never showed up"})"],
         };
-        if (worker is null || worker.State == SessionState.Waiting)
+        // A worker Claude Code refused to resume for its missing saved state cannot be told anything (#1766): the fresh start only, as for no worker.
+        if (worker is null || worker.State == SessionState.Waiting || Ledger?.IsResumeRefused([worker.SessionId, worker.Id, .. worker.EarlierSessionIds ?? []]) == true)
         {
             return [goAround];
         }
