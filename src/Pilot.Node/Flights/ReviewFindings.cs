@@ -17,12 +17,24 @@ public sealed partial record ReviewFindings(bool Structured, IReadOnlyList<strin
     /// The files the Blocking findings name, repo-relative with forward slashes, once each (ignoring case): every path-like token with a
     /// file extension in the Blocking section (items and their indented detail lines), or in the whole report when it is plain. A type
     /// or method name with no extension is not a file. What is named only under Not blocking or Human verification is not here.
+    /// The types named in backticks (<see cref="BlockingTypes"/>) and the test files of named files and types count as touching too.
     /// </summary>
     public IReadOnlyList<string> BlockingFiles { get; init; } = [];
 
     /// <summary>
+    /// The type names the Blocking section (items and detail lines; the whole report when plain) puts in backticks: a C# identifier or a
+    /// dotted name of identifiers (<c>TurnOutage.EndedEarly</c> gives <c>TurnOutage</c> and <c>EndedEarly</c>), each segment kept only when
+    /// it starts upper-case, once each ignoring case. A file token, a span holding code (spaces, parentheses, operators, generics) or a
+    /// hyphen gives none. A changed file named after one of them, or its test file, touches the findings (see <see cref="Touches"/>).
+    /// It is not stored; it is read from the report.
+    /// </summary>
+    public IReadOnlyList<string> BlockingTypes { get; init; } = [];
+
+    /// <summary>
     /// Whether a changed path (repo-relative) is one a blocking finding names: it equals a named path (ignoring case), or a named bare
-    /// file name (no <c>/</c>) is its last segment. The caller checks <see cref="BlockingFiles"/>.Count first: a round whose findings
+    /// file name (no <c>/</c>) is its last segment. It also touches when its file name (without extension) is a named type or starts with
+    /// "Type." (a partial file), or is "&lt;Stem&gt;Tests" for the stem of a named repo-relative file or for a named type (the test file of
+    /// what the finding names; not the reverse). The caller checks <see cref="BlockingFiles"/>.Count first: a round whose findings
     /// name no file is never gated.
     /// </summary>
     public bool Touches(IEnumerable<string> changed)
@@ -31,6 +43,16 @@ public sealed partial record ReviewFindings(bool Structured, IReadOnlyList<strin
         {
             var path = raw.Trim().Replace('\\', '/');
             var last = path[(path.LastIndexOf('/') + 1)..];
+            var stem = Path.GetFileNameWithoutExtension(last);
+            foreach (var type in BlockingTypes)
+            {
+                if (string.Equals(stem, type, StringComparison.OrdinalIgnoreCase)
+                    || stem.StartsWith(type + ".", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(stem, type + "Tests", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
             foreach (var named in BlockingFiles)
             {
                 if (!IsRepoRelative(named))
@@ -39,6 +61,10 @@ public sealed partial record ReviewFindings(bool Structured, IReadOnlyList<strin
                 }
                 if (string.Equals(named, path, StringComparison.OrdinalIgnoreCase)
                     || (!named.Contains('/') && string.Equals(named, last, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return true;
+                }
+                if (string.Equals(stem, Path.GetFileNameWithoutExtension(named) + "Tests", StringComparison.OrdinalIgnoreCase))
                 {
                     return true;
                 }
@@ -53,6 +79,37 @@ public sealed partial record ReviewFindings(bool Structured, IReadOnlyList<strin
 
     [GeneratedRegex(@"[\w.\-/\\]+\.(?:csproj|slnx|targets|props|yaml|json|ps1|yml|sln|txt|xml|toml|html|css|cs|md|sh|py|js|ts)(?!\w)(?::\d+(?::\d+)?)?")]
     private static partial Regex FileToken();
+
+    [GeneratedRegex(@"`([^`\r\n]+)`")]
+    private static partial Regex BacktickSpan();
+
+    [GeneratedRegex(@"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$")]
+    private static partial Regex DottedName();
+
+    private static IReadOnlyList<string> TypesIn(IEnumerable<string> lines)
+    {
+        var types = new List<string>();
+        foreach (var line in lines)
+        {
+            foreach (Match m in BacktickSpan().Matches(line))
+            {
+                var span = m.Groups[1].Value.Trim();
+                var file = FileToken().Match(span);
+                if ((file.Success && file.Length == span.Length) || !DottedName().IsMatch(span))
+                {
+                    continue;
+                }
+                foreach (var segment in span.Split('.'))
+                {
+                    if (char.IsAsciiLetterUpper(segment[0]) && !types.Contains(segment, StringComparer.OrdinalIgnoreCase))
+                    {
+                        types.Add(segment);
+                    }
+                }
+            }
+        }
+        return types;
+    }
 
     private static IReadOnlyList<string> FilesIn(IEnumerable<string> lines)
     {
@@ -161,7 +218,7 @@ public sealed partial record ReviewFindings(bool Structured, IReadOnlyList<strin
         }
         var ciStatus = notBlocking.Where(IsCiStatusNote).ToList();
         notBlocking.RemoveAll(n => IsCiStatusNote(n));
-        return new ReviewFindings(structured, blocking, notBlocking, human) { CiStatusNotes = ciStatus, BlockingFiles = FilesIn(structured ? blockingLines : report.Split('\n')) };
+        return new ReviewFindings(structured, blocking, notBlocking, human) { CiStatusNotes = ciStatus, BlockingFiles = FilesIn(structured ? blockingLines : report.Split('\n')), BlockingTypes = TypesIn(structured ? blockingLines : report.Split('\n')) };
     }
 
     // "## Blocking", "**Not blocking**" or "Not blocking:" on a line of its own.

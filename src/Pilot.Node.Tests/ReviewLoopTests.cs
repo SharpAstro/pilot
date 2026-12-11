@@ -12,7 +12,9 @@ public sealed class ReviewLoopTests : ReviewTestsBase
 
     private static void Commit(string worktree, string name)
     {
-        File.WriteAllText(Path.Combine(worktree, name), "more\n");
+        var path = Path.Combine(worktree, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "more\n");
         Git(worktree, "add", ".");
         Git(worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", $"fix {name}");
     }
@@ -365,6 +367,27 @@ public sealed class ReviewLoopTests : ReviewTestsBase
         (rounds.Length, rounds[^1].Verdict, rounds[^1].FixUntouched).ShouldBe((2, ReviewState.Changes, true));
         var card = Open().Single(c => c.Kind == LegCommander.ReviewLoopKind);
         card.Title.ShouldContain("changed none of the files named");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AFixRoundThatChangedOnlyTheTestFileTheFindingsNameByTypeIsNotHeld()
+    {
+        var flight = await NewFlight("1", "parser");
+        await Fly(flight, "parser");
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "changes", "## Blocking\n- Foo.cs:20 has no test; add `FooTests`")).Error.ShouldBeNull();
+        await _legs.WhenNotStartingAsync(flight.Code, TimeSpan.FromMinutes(5), Ct);
+        var worker = _state.Legs(flight.Code).Single(l => l.Name == "parser").Worker.ShouldNotBeNull();
+        Commit(F(flight.Code).Worktree, "src/Foo.Tests/FooTests.cs");
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "parser"), worker, "done", "added the tests")).Error.ShouldBeNull();
+        await _legs.WhenNotStartingAsync(flight.Code, TimeSpan.FromMinutes(5), Ct);
+
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "changes", Answered(flight.Code) + "## Blocking\n- FooTests.cs:5 asserts nothing")).Error.ShouldBeNull();
+
+        var rounds = F(flight.Code).ReviewRounds.ShouldNotBeNull();
+        (rounds.Length, rounds[^1].Verdict, rounds[^1].FixUntouched).ShouldBe((2, ReviewState.Changes, false));
+        Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewLoopKind);
     }
 
     [Fact]

@@ -21,7 +21,7 @@ public sealed partial class LegCommander
 
     /// <summary>
     /// For a leg going round on its review's findings: the files those findings name when the leg's own commits since the round's head
-    /// changed none of them. Null (no gate) when it is not a review go-around, the round has no head in the plane, its findings name no
+    /// changed none of them (a type they name in backticks, or the test file of a named file or type, counts as touching). Null (no gate) when it is not a review go-around, the round has no head in the plane, its findings name no
     /// file, or any of them was touched.
     /// </summary>
     private async Task<UntouchedRound?> UntouchedFindingsAsync(FlightRow flight, LegRow leg, CancellationToken cancellationToken)
@@ -54,7 +54,7 @@ public sealed partial class LegCommander
 
     /// <summary>
     /// For a verdict that asks for changes (pilot #1371): whether the fix round since the last round with changes touched none of the files
-    /// that round's blocking findings name, read from the plane's commits between that round's head and the head now reviewed. Null when
+    /// that round's blocking findings name (a named type or the test file of a named file or type counts too), read from the plane's commits between that round's head and the head now reviewed. Null when
     /// it cannot say (a first round, no head, no named file, no plane), so the loop never holds on a guess.
     /// </summary>
     private async Task<bool?> FixUntouchedAsync(FlightRow flight, CancellationToken cancellationToken)

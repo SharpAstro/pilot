@@ -82,6 +82,22 @@ public sealed class UntouchedFindingsTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
+    public async Task AGoAroundThatCommittedOnlyTheTestFileOfANamedFileFinishesAndStartsTheReview()
+    {
+        var (flight, worker) = await GoneRound(NamesAFile);
+        Commit(flight.Worktree, "tests/ParserTests.cs");
+        var started = _workers.Started.Count;
+
+        (await Finish(flight, worker, "added the tests")).Error.ShouldBeNull();
+        await Started(_legs, flight.Code);
+
+        _state.Legs(flight.Code).Single().State.ShouldBe(LegState.Done);
+        _workers.Started.Count.ShouldBe(started + 1);
+        _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.UntouchedFindingsKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
     public async Task TheSecondFinishAtTheSameHeadWithAReportGoesThroughWithAHandledCard()
     {
         var (flight, worker) = await GoneRound(NamesAFile);
