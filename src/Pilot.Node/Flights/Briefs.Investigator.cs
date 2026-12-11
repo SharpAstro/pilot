@@ -40,7 +40,7 @@ public static partial class Briefs
         text.AppendLine("1. **An issue and a flight**: the cause is a fault to fix (pilot's own, or the repo's). File it, start a flight on it, then report both:");
         text.AppendLine($"   `{run} issue create \"<what is wrong>\" --body \"<the cause and the evidence>\" --repo <repo> --why \"<evidence>\"`");
         text.AppendLine($"   `{run} flight create <issue number> --repo <repo> --why \"<evidence>\"`");
-        text.AppendLine($"   When the subject is a flight whose leg cannot go on until a fix in its own repo lands, give `flight create` the flag `{Verbs.UnblocksFlag}=<code>/<leg>` (the stuck leg), so the leg is held for the new flight instead of the two waiting on each other.");
+        text.AppendLine($"   When the subject is a flight whose leg cannot go on until a fix lands in its own repo or in another repo of this node (pilot's own included), give `flight create` (with `--repo` naming the repo of the fix) the flag `{Verbs.UnblocksFlag}=<code>/<leg>` (the stuck leg), so the leg is held for the new flight instead of the two waiting on each other.");
         text.AppendLine($"   `{run} {Verbs.Investigated} {key} {Pilot.Node.Flights.Investigator.IssueOutcome} \"<issue #N and flight CODE: the cause, in a line>\"`");
         text.AppendLine("2. **An action**: one thing the node lets you do settles it (a go-around, a rerun of checks, each with `--why`; a review note that needs no change or is done: `" + run + " flight note-end <code> <id> <not work|addressed> <evidence>`).");
         text.AppendLine("   Do it, then report it with its reason:");

@@ -169,7 +169,7 @@ public sealed partial class FlightCommander
         // One flight per issue: a flight of this repo on this item that has not landed answers for it, so a second is refused naming
         // that one (the caller steers it). --anyway with a why of the caller's own makes one more, and the why is kept on a Handled card.
         // --unblocks is checked before anything is made, so a refusal leaves nothing behind.
-        if (unblocks is not null && LegCommander.UnblockRefusal(state, unblocks, repo) is { } notHeld)
+        if (unblocks is not null && LegCommander.UnblockRefusal(state, unblocks) is { } notHeld)
         {
             throw new FlightException(notHeld);
         }
