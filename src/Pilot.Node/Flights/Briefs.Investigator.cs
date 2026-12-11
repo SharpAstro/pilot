@@ -53,7 +53,7 @@ public static partial class Briefs
         text.AppendLine($"Report once; the node records it as a Handled line and a decision, and ends this session itself. Do not stop it yourself.");
         text.AppendLine("You may raise Handled lines and For-you notes (`" + run + " handled`, `" + run + " flag`); a ring goes only through outcome 3.");
         text.AppendLine("Merging, landing, the node's settings, overrides and answering a session's question are the person's: never yours.");
-        text.AppendLine("A card about a process settled by outcome 1 or 2 is not raised again for that process for a day, so there is nothing to dismiss.");
+        text.AppendLine("A card about a process, or about a worker's wait on a person, settled by outcome 1 or 2 is not raised again for that process or that same wait for a day (a new wait, or the worker working again, raises it), so there is nothing to dismiss.");
         text.AppendLine("If nothing needs doing, that is outcome 2 with the evidence that it settles by itself.");
         return text.ToString();
     }
