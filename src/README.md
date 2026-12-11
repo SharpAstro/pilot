@@ -129,8 +129,8 @@ curl --unix-socket <path> http://localhost/api/v1/node
   rings one "The node was down N min" card (when the watchdog restarted the node, the title carries the watchdog's own measure from the
   death to the restart, and the card says how long before it the last line was logged); a clean end rings none, and so does a
   person's CTRL_C, while a console close (CTRL_CLOSE, SIGHUP) or a logoff reads as ended from outside and still rings.
-  When the machine booted after that last line (the boot is asked once through `NodeExitRecord.Machine`: the clock minus
-  `TickCount64` on Windows, `btime` on Linux), the end is named as the machine's restart on a `machine-restart` card instead (#1765):
+  When the machine booted after that last line (the boot is asked once through `NodeExitRecord.Machine`: the System event log on Windows, with the clock minus
+  `TickCount64` as the fallback, `btime` on Linux), the end is named as the machine's restart on a `machine-restart` card instead (#1765):
   its title gives the boot time and the node's wait, its gap has two parts (the machine down, shutdown to boot or at most from the
   last line; the node's wait, boot to this start), and nothing counts from the last log line. A restart by the signed-in user or the
   power button that the node followed within 15 min is a Handled line, any other restart is for you, and a wait past 15 min says the
@@ -139,11 +139,10 @@ curl --unix-socket <path> http://localhost/api/v1/node
   A Windows shutdown, restart or logoff is the record's exit reason too (#1765): a console process gets no CTRL_SHUTDOWN or CTRL_LOGOFF, so
   `SessionEndWatcher` keeps a hidden top-level window on its own thread (blocking in `GetMessage`, never a poll) that answers
   WM_QUERYENDSESSION and, on WM_ENDSESSION, writes `windows session end: shutdown or restart` or `logoff` with the ENDSESSION flags and one
-  node.log line. The next start treats it as an unclean end, and its time (`EndedAt`) is the machine's shutdown for the machine-restart card.
+  node.log line (an `ENDSESSION_CLOSEAPP` is the Restart Manager closing one app, only logged, no reason). The next start treats it as an unclean end; the event log is asked from the last log line, since Windows logs 1074 before it sends WM_ENDSESSION, and `EndedAt` stays the machine's shutdown time when no 1074 is found.
   On Windows the boot and the shutdown come from the System event log (`MachineRestarts`, one `wevtutil qe System` child process, run
   only for an unclean end, 5 s deadline): User32 1074 gives each shutdown after the last line (process, user, restart or power off,
-  reason code), Kernel-General 12 the boot (preferred over `TickCount64`, which a Fast Startup shutdown does not reset); 13 and Kernel-Power
-  109 are read in the same query. StartMenuExperienceHost or explorer for the signed-in user, and winlogon's power off for
+  reason code), Kernel-General 12 the boot (preferred over `TickCount64`, which a Fast Startup shutdown does not reset); StartMenuExperienceHost or explorer for the signed-in user, and winlogon's power off for
   NT AUTHORITY\SYSTEM with no planned flag (the power button), are the person's (a Handled line when the node followed within 15 min);
   MoUsoCoreWorker, TrustedInstaller, usoclient and wuauclt are Windows Update, anything else unknown, and both are for you. Several
   restarts in the gap are each named; the machine down runs from the first shutdown to the last boot. A shutdown with no boot event

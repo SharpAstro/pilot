@@ -5,7 +5,7 @@ using System.Xml.Linq;
 namespace Pilot.Node;
 
 /// <summary>
-/// The Windows System event log read of #1765: from the events' XML (User32 1074, Kernel-General 12 and 13, Kernel-Power 109) to the
+/// The Windows System event log read of #1765: from the events' XML (User32 1074 and Kernel-General 12) to the
 /// <see cref="MachineRestart"/> the exit record asks for. The parser is pure (a string in, a record out); <see cref="Query"/> is the one real read.
 /// </summary>
 internal static class MachineRestarts
@@ -25,7 +25,7 @@ internal static class MachineRestarts
         foreach (var e in Events(eventsXml))
         {
             var id = e.Id;
-            if (id == 1074 && e.At > after && e.At <= before)
+            if (id == 1074 && e.Provider.EndsWith("User32", StringComparison.Ordinal) && e.At > after && e.At <= before)
             {
                 var (who, what) = Classify(e.Data);
                 shutdowns.Add((e.At, who, what));
@@ -129,7 +129,7 @@ internal static class MachineRestarts
     private static string StripDeclaration(string xml) =>
         xml.StartsWith("<?xml", StringComparison.Ordinal) && xml.IndexOf("?>", StringComparison.Ordinal) is var end and >= 0 ? xml[(end + 2)..] : xml;
 
-    private const string EventFilter = "*[System[(EventID=1074 or EventID=12 or EventID=13 or EventID=109) and TimeCreated[@SystemTime>='{0}']]]";
+    private const string EventFilter = "*[System[(EventID=1074 or EventID=12) and TimeCreated[@SystemTime>='{0}']]]";
 
     /// <summary>
     /// The real read: <c>wevtutil</c> as a child process (told to <see cref="ProcessStarts"/>), newest first, within <see cref="Deadline"/>. Plain XML in, no

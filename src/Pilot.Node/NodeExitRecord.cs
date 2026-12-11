@@ -15,7 +15,7 @@ internal sealed record NodeRunRecord(int? Pid, DateTimeOffset? StartedAt, string
 
 /// <summary>
 /// What the machine knows of a restart (#1765), asked once at a start whose previous node ended unclean. Every member is nullable: the real seam
-/// knows only <see cref="BootedAt"/>; the Windows event log (a later leg) adds when and by whom it shut down.
+/// knows <see cref="BootedAt"/> (the clock minus TickCount64, the fallback); the Windows event log comes first and adds when and by whom it shut down.
 /// </summary>
 internal sealed record MachineRestart(DateTimeOffset? BootedAt, DateTimeOffset? ShutdownAt = null, string? By = null, string? Kind = null,
     IReadOnlyList<MachineRestart>? Restarts = null)
@@ -226,7 +226,11 @@ internal sealed class NodeExitRecord(string dataFolder, TimeProvider time)
                 var watchdogSeconds = NodeWatchdog.Decode(_watchdogSaid)?.SecondsDown;
                 // A watchdog restart is no machine restart (the watchdog outlived the node), so its own gap stays. Otherwise a boot after the last line
                 // (and not after this start, a skewed clock) names the end as the restart.
-                var restart = watchdogSeconds is null && Machine(since) is { BootedAt: { } boot } found && boot > since && boot <= facts.StartedAt ? found : null;
+                // The event log is asked from the last log line, not from EndedAt: Windows logs User32 1074 when the shutdown starts, before it sends
+                // WM_ENDSESSION, so a read from EndedAt would drop the 1074 and lose who restarted the machine.
+                var asked = at ?? previous.StartedAt ?? facts.StartedAt;
+                if (asked > since) { asked = since; }
+                var restart = watchdogSeconds is null && Machine(asked) is { BootedAt: { } boot } found && boot > since && boot <= facts.StartedAt ? found : null;
                 Unclean = new UncleanEnd(previous, line, since, minutes, watchdogSeconds, restart, facts.StartedAt);
             }
             _own = facts.ToRecord();

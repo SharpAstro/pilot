@@ -30,6 +30,7 @@ internal sealed partial class SessionEndWatcher : IDisposable
     private readonly Action<string> _say;
     private readonly NodeExitRecord? _record;
     private readonly ManualResetEventSlim _ready = new(false);
+    private volatile bool _disposed;
     private Thread? _thread;
     private string? _failed;
 
@@ -71,7 +72,7 @@ internal sealed partial class SessionEndWatcher : IDisposable
     internal static string ReasonFor(nint lParam)
     {
         var flags = unchecked((uint)(long)lParam);
-        var kind = (flags & EndSessionLogoff) != 0 ? "logoff" : "shutdown or restart";
+        var kind = (flags & EndSessionCloseApp) != 0 ? "app close by the Restart Manager" : (flags & EndSessionLogoff) != 0 ? "logoff" : "shutdown or restart";
         var names = new List<string>();
         if ((flags & EndSessionCloseApp) != 0) { names.Add("ENDSESSION_CLOSEAPP"); }
         if ((flags & EndSessionCritical) != 0) { names.Add("ENDSESSION_CRITICAL"); }
@@ -101,6 +102,13 @@ internal sealed partial class SessionEndWatcher : IDisposable
                 }
                 // A plain top-level window that is never shown: WS_OVERLAPPED, no parent (a message-only parent would get no WM_ENDSESSION).
                 window = CreateWindowExW(0, name, name, 0, 0, 0, 0, 0, 0, 0, instance, 0);
+            }
+            if (window != 0 && _disposed)
+            {
+                // Start gave up waiting for this thread: end the pump now rather than pumping for the rest of the process.
+                DestroyWindow(window);
+                window = 0;
+                return;
             }
             if (window == 0)
             {
@@ -141,7 +149,7 @@ internal sealed partial class SessionEndWatcher : IDisposable
                 case WmEndSession:
                     if (wParam != 0 && ByWindow.TryGetValue(window, out var watcher))
                     {
-                        watcher.Ended(ReasonFor(lParam));
+                        watcher.Ended(ReasonFor(lParam), closeApp: (unchecked((uint)(long)lParam) & EndSessionCloseApp) != 0);
                     }
                     return 0;
                 case WmClose:
@@ -159,15 +167,17 @@ internal sealed partial class SessionEndWatcher : IDisposable
         return DefWindowProcW(window, message, wParam, lParam);
     }
 
-    private void Ended(string reason)
+    private void Ended(string reason, bool closeApp)
     {
         _say($"pilot-node: {reason}");
-        _record?.Planned(reason);
+        // The Restart Manager closing one app (an installer, servicing) does not end the session, so no lasting exit reason is written for it.
+        if (!closeApp) { _record?.Planned(reason); }
     }
 
     /// <summary>Closes the window so the pump and the thread end.</summary>
     public void Dispose()
     {
+        _disposed = true;
         var window = Window;
         if (window != 0)
         {

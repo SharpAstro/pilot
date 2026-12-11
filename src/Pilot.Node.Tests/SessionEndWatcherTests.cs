@@ -66,6 +66,36 @@ public sealed class SessionEndWatcherTests : IDisposable
         state.Cards(openOnly: true).ShouldHaveSingleItem().Kind.ShouldBe(NodeLifecycleLog.MachineRestartKind);
     }
 
+    [Theory]
+    [InlineData("2026-12-04-start-menu.xml", "2026-12-03T21:00:00Z", "2026-12-03T21:06:06Z", "2026-12-03T21:08:35.800Z", "2026-12-03T21:06:00.5319211Z")]
+    [InlineData("2026-12-11-power-button.xml", "2026-12-11T03:13:39Z", "2026-12-11T03:22:19Z", "2026-12-11T03:25:40Z", "2026-12-11T03:22:16Z")]
+    public void ASessionEndAfterThe1074StillNamesWhoRestartedTheMachineFromTheRealEventLogRead(string file, string lastLine, string endedAt, string nodeStart, string shutdown)
+    {
+        static DateTimeOffset Utc(string v) => DateTimeOffset.Parse(v, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal);
+        var xml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "MachineRestarts", file));
+        var clock = new Clock(Utc(lastLine).AddMinutes(-5));
+        var first = new NodeExitRecord(_data, clock);
+        first.Begin(Facts(100, clock.Now), null);
+        var log = Path.Combine(_data, "node.log");
+        File.WriteAllLines(log, [$"{Utc(lastLine).ToLocalTime():yyyy-MM-dd HH:mm:ss.fff} timing: last line"]);
+        // Windows logs the 1074 when the shutdown starts; WM_ENDSESSION, and so EndedAt, comes after it and before the 109.
+        clock.Now = Utc(endedAt);
+        first.Planned(SessionEndWatcher.ReasonFor(0));
+        clock.Now = Utc(nodeStart);
+        // The real "after" goes through the parser, as MachineBoot.Read does, so a read starting at EndedAt would drop the 1074.
+        var second = new NodeExitRecord(_data, clock) { Machine = after => MachineRestarts.Parse(xml, after, clock.Now) };
+        var state = new NodeState(new InMemoryJournal(), clock);
+
+        var end = second.Begin(Facts(200, clock.Now), log).ShouldNotBeNull();
+        second.RaiseCards(state, _ => { });
+
+        end.IsMachineRestart.ShouldBeTrue();
+        end.Restart!.ShutdownAt.ShouldBe(Utc(shutdown));
+        end.Restart.By.ShouldNotBeNull();
+        end.Handled.ShouldBeTrue();
+        state.Cards().ShouldHaveSingleItem().Bin.ShouldBe(CardBin.Handled);
+    }
+
     [Fact]
     public void ALogoffRecordWithNoBootAfterGivesTheNodeDownCardNamingTheLogoff()
     {
