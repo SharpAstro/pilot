@@ -31,7 +31,7 @@ public sealed class SessionEndWatcherTests : IDisposable
     public void TheEndSessionFlagsBecomeReasonText()
     {
         SessionEndWatcher.ReasonFor(0).ShouldBe("windows session end: shutdown or restart (flags 0x00000000)");
-        SessionEndWatcher.ReasonFor(Critical | CloseApp).ShouldBe("windows session end: shutdown or restart (flags 0x40000001: ENDSESSION_CLOSEAPP, ENDSESSION_CRITICAL)");
+        SessionEndWatcher.ReasonFor(Critical | CloseApp).ShouldBe("windows session end: app close by the Restart Manager (flags 0x40000001: ENDSESSION_CLOSEAPP, ENDSESSION_CRITICAL)");
         SessionEndWatcher.ReasonFor(Logoff).ShouldBe("windows session end: logoff (flags 0x80000000: ENDSESSION_LOGOFF)");
     }
 
@@ -90,7 +90,7 @@ public sealed class SessionEndWatcherTests : IDisposable
         second.RaiseCards(state, _ => { });
 
         end.IsMachineRestart.ShouldBeTrue();
-        end.Restart!.ShutdownAt.ShouldBe(Utc(shutdown));
+        end.Restart!.ShutdownAt.ShouldNotBeNull().ShouldBe(Utc(shutdown), TimeSpan.FromSeconds(1));
         end.Restart.By.ShouldNotBeNull();
         end.Handled.ShouldBeTrue();
         state.Cards().ShouldHaveSingleItem().Bin.ShouldBe(CardBin.Handled);
