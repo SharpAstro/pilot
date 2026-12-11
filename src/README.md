@@ -129,6 +129,13 @@ curl --unix-socket <path> http://localhost/api/v1/node
   rings one "The node was down N min" card (when the watchdog restarted the node, the title carries the watchdog's own measure from the
   death to the restart, and the card says how long before it the last line was logged); a clean end rings none, and so does a
   person's CTRL_C, while a console close (CTRL_CLOSE, SIGHUP) or a logoff reads as ended from outside and still rings.
+  When the machine booted after that last line (the boot is asked once through `NodeExitRecord.Machine`: the clock minus
+  `TickCount64` on Windows, `btime` on Linux), the end is named as the machine's restart on a `machine-restart` card instead (#1765):
+  its title gives the boot time and the node's wait, its gap has two parts (the machine down, shutdown to boot or at most from the
+  last line; the node's wait, boot to this start), and nothing counts from the last log line. A restart by the signed-in user or the
+  power button that the node followed within 15 min is a Handled line, any other restart is for you, and a wait past 15 min says the
+  node starts only at logon and names the options (the sign-in after an update, or a task at boot). The node-down card is for an end
+  with no boot after it, and a watchdog restart is never a machine restart.
   A refused second start (already running) writes no reason to the record, since it never took the lock and the record is the
   live holder's; its reason is the line in `node-start.log` (and `node.log`). A node in a kill-on-close job rings a card naming its
   parent, since that job's owner ending takes it down. The silent exits on SE1 on 2026-11-27 left no line before the gap in
