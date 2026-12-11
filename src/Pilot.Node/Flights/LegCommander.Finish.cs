@@ -189,10 +189,7 @@ public sealed partial class LegCommander
                     }
                 }
                 var said = report.Length > 0 ? report : leg.Report;
-                if (leg.LeftOutTests is { Length: > 0 } leftOutLine)
-                {
-                    notOurs = notOurs is null ? leftOutLine : $"{notOurs}\n{leftOutLine}";
-                }
+                if (leg.LeftOutTests is { Length: > 0 } leftOutLine) { notOurs = notOurs is null ? leftOutLine : $"{notOurs}\n{leftOutLine}"; }
                 _conflictLadder.TryRemove(flight.Code, out _);
                 await RecordDoneAsync(flight, leg, notOurs is null ? said : string.IsNullOrWhiteSpace(said) ? notOurs : $"{said}\n{notOurs}", push: true, cancellationToken);
                 break;
@@ -558,11 +555,7 @@ public sealed partial class LegCommander
         // No project the check runs defines them (#1767): named, with the project that does, in the done leg's report, never put on another project's filter.
         // The sources are read off the lock, once for all of them.
         var leftOutLine = leftOut.Count == 0 ? null : await OffLockAsync(null, () => Task.Run(() => InvariantChecks.LeftOutLine(flight.Worktree, leftOut), cancellationToken));
-        if (leg.LeftOutTests != leftOutLine)
-        {
-            leg = leg with { LeftOutTests = leftOutLine };
-            state.PutLeg(leg);
-        }
+        if (leg.LeftOutTests != leftOutLine) { state.PutLeg(leg = leg with { LeftOutTests = leftOutLine }); }
         // Recorded on the leg while it runs, so pilot status, the GUI and the TUI show it, and cleared whichever way it ends.
         // A rerun whose answer may not have reached its worker (it outlasted the reply deadline, or a retry was refused meanwhile)
         // keeps its outcome on the leg for the leg watch to tell the worker, which was told to end its turn (pilot #487).
