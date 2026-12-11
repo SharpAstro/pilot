@@ -419,6 +419,48 @@ public sealed partial class TurnOutage(NodeState state)
     }
 
     /// <summary>
+    /// Whether a session row's usage or spend limit stop no longer holds (PIL1770), said in words; null when it still holds, when the row did
+    /// not stop on an account limit, or when it stopped on a per-minute rate limit (never ended early). The cuts are JudgeLimit's own.
+    /// </summary>
+    public string? EndedEarly(SessionRow row, DateTimeOffset now)
+    {
+        // Only a usage or spend limit stop can be stale: a per-minute rate_limit error gives no StoppedUntil with no cuts either, so a null
+        // from the cut judge alone would read as ended; the uncut read tells the two apart.
+        if (AccountLimit.StoppedUntil(row) is not { } resets)
+        {
+            return null;
+        }
+        var family = Verbs.ModelFamily(row.Model);
+        if (family is not null && CapOf(family, now) is not null)
+        {
+            // The family's open cap still covers this stop: it waits for the cap's own end.
+            return null;
+        }
+        var usage = state.Usage();
+        var account = usage?.Account?.Email;
+        var loginChanged = LoginChangedAt;
+        var evidence = LimitEvidenceEndedAt;
+        if (family is not null && CapEndedAt(family) is { } capEnded && row.StartedAt < capEnded)
+        {
+            return $"the {family} cap that stopped it has ended";
+        }
+        if (AccountLimit.StoppedUntil(row, loginChanged, account, evidence) is not null)
+        {
+            return null;
+        }
+        if (evidence is { } ended && row.StartedAt < ended)
+        {
+            return "a later turn was answered since the limit was seen";
+        }
+        if (row.Account is { } rowAccount && account is { } current && !string.Equals(rowAccount, current, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"the worker ran under {rowAccount}, not the current account {current}";
+        }
+        return "the login changed or a person lifted the limit";
+    }
+
+
+    /// <summary>
     /// Judges the account limit from the session rows (a row's stored usage or spend limit error, see <see cref="AccountLimit.FromRows"/>)
     /// and opens it. One source for the leg watch and the job runner: the runner calls it at the start of each tick, so the first tick
     /// after a node restart, before the watch's first look, already knows a limit the rows show (#1415).

@@ -62,7 +62,7 @@ public sealed class LegWatchTests
         SummaryMatchesChoices(card);
     }
 
-    private void Worker(SessionState state, DateTimeOffset? lastResponse = null, string? apiError = null, DateTimeOffset? resetsAt = null, string? waitingFor = null, long context = 0, string id = "a1b2c3d4", string? lastTurnEnd = null) =>
+    private void Worker(SessionState state, DateTimeOffset? lastResponse = null, string? apiError = null, DateTimeOffset? resetsAt = null, string? waitingFor = null, long context = 0, string id = "a1b2c3d4", string? lastTurnEnd = null, string? model = null, string? account = null) =>
         _state.PutSession(new SessionRow
         {
             LastTurnEnd = lastTurnEnd,
@@ -81,9 +81,138 @@ public sealed class LegWatchTests
             SpendWeighted = 0,
             ApiError = apiError,
             ApiErrorResetsAt = resetsAt,
+            Model = model,
+            Account = account,
             LastResponseAt = lastResponse ?? Start,
             StartedAt = Start,
         });
+
+    // ---- a stop the account limit's early end made stale is resumed at once (PIL1770) ----
+
+    private const string Opus = "claude-opus-5-5";
+
+    private static readonly TimeSpan Far = TimeSpan.FromHours(30);
+
+    private async Task StopOnALimitAsync(string? account = "a@example.org")
+    {
+        Worker(SessionState.Idle, apiError: "usage_limit_reached", resetsAt: Start.AddHours(30), model: Opus, account: account);
+        await _watch.LookAsync(Ct);
+        _said.ShouldBeEmpty();
+        Handled().ShouldHaveSingleItem().Kind.ShouldBe(LegWatch.LimitWait);
+        _time.Advance(TimeSpan.FromMinutes(10));
+    }
+
+    private void ResumedEarlyOnce()
+    {
+        var say = _said.ShouldHaveSingleItem();
+        (say.Verb, say.Target).ShouldBe((Verbs.Say, "session/a1b2c3d4"));
+        say.Args[0].ShouldContain("limit that stopped you has ended");
+        Open().ShouldBeEmpty();
+        var resumed = Handled().Single(c => c.Kind == "worker-resumed");
+        resumed.Title.ShouldContain("ended before its reset");
+    }
+
+    [Fact]
+    public async Task AWorkerStoppedOnALimitThatALaterSessionOfTheSameAccountAndFamilyAnsweredThroughIsResumedAtOnce()
+    {
+        await StopOnALimitAsync();
+        _state.PutSession(new SessionRow
+        {
+            Id = "new00000", SessionId = "new00000-0000-4000-8000-000000000000", Name = "du1-zz9-planner", Kind = SessionKind.Background, Cwd = "/work/zz",
+            Role = SessionRole.Planner, Flight = "ZZ9", State = SessionState.Idle, ContextWindow = 200_000, SpendWeighted = 0, Model = Opus, Account = "a@example.org",
+            StartedAt = _time.GetUtcNow(), LastRequestAt = _time.GetUtcNow(), LastResponseAt = _time.GetUtcNow().AddMinutes(1),
+        });
+
+        await _watch.LookAsync(Ct);
+
+        ResumedEarlyOnce();
+        Handled().Single(c => c.Kind == "worker-resumed").Detail.ShouldNotBeNull().ShouldContain("later turn was answered");
+
+        // Resumed once: the same stop a look later neither says again nor rings.
+        await _watch.LookAsync(Ct);
+        _said.Count.ShouldBe(1);
+        Open().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AWorkerStoppedOnALimitThatAPersonLiftedIsResumedAtOnce()
+    {
+        await StopOnALimitAsync();
+        _watch.Outage.Lift(_time.GetUtcNow(), "you", null).ShouldBeTrue();
+
+        await _watch.LookAsync(Ct);
+
+        ResumedEarlyOnce();
+    }
+
+    [Fact]
+    public async Task AWorkerStoppedOnALimitOfALoginThatChangedIsResumedAtOnce()
+    {
+        await StopOnALimitAsync();
+        _watch.Outage.AccountChanged(_time.GetUtcNow());
+
+        await _watch.LookAsync(Ct);
+
+        ResumedEarlyOnce();
+    }
+
+    [Fact]
+    public async Task AWorkerThatRanUnderAnotherAccountThanTheCurrentOneIsResumedOnTheFirstLook()
+    {
+        _state.PutUsage(new UsageRow { Account = new AccountRow { Email = "b@example.org" }, ReadAt = Start });
+        Worker(SessionState.Idle, apiError: "usage_limit_reached", resetsAt: Start.AddHours(30), model: Opus, account: "a@example.org");
+
+        await _watch.LookAsync(Ct);
+
+        ResumedEarlyOnce();
+        Handled().Single(c => c.Kind == "worker-resumed").Detail.ShouldNotBeNull().ShouldContain("a@example.org");
+    }
+
+    [Fact]
+    public async Task AStopInsideALiveLimitKeepsItsLimitWaitLineAndSaysNothing()
+    {
+        _state.PutUsage(new UsageRow { Account = new AccountRow { Email = "a@example.org" }, ReadAt = Start });
+        await StopOnALimitAsync();
+        await _watch.LookAsync(Ct);
+
+        _said.ShouldBeEmpty();
+        Open().ShouldBeEmpty();
+        Handled().ShouldHaveSingleItem().Kind.ShouldBe(LegWatch.LimitWait);
+    }
+
+    [Fact]
+    public async Task AnEarlyResumeThatDidNotTakeWaitsForTheResetAndResumesOnceThere()
+    {
+        _state.PutUsage(new UsageRow { Account = new AccountRow { Email = "b@example.org" }, ReadAt = Start });
+        Worker(SessionState.Idle, apiError: "usage_limit_reached", resetsAt: Start.AddHours(30), model: Opus, account: "a@example.org");
+        await _watch.LookAsync(Ct);
+        _said.Count.ShouldBe(1);
+
+        // Still stopped on the same reset: no ring, no second early resume, the LimitWait line said once.
+        await _watch.LookAsync(Ct);
+        await _watch.LookAsync(Ct);
+        _said.Count.ShouldBe(1);
+        Open().ShouldBeEmpty();
+        Handled().Count(c => c.Kind == LegWatch.LimitWait).ShouldBe(1);
+
+        _time.Advance(Far + TimeSpan.FromMinutes(3));
+        await _watch.LookAsync(Ct);
+        _said.Count.ShouldBe(2);
+        _said[1].Args[0].ShouldContain("limit that stopped you has reset");
+        Open().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APerMinuteRateLimitStopIsNeverResumedEarly()
+    {
+        _state.PutUsage(new UsageRow { Account = new AccountRow { Email = "b@example.org" }, ReadAt = Start });
+        Worker(SessionState.Idle, apiError: "rate_limit", resetsAt: Start.AddHours(2), model: Opus, account: "a@example.org");
+
+        await _watch.LookAsync(Ct);
+
+        _said.ShouldBeEmpty();
+        Handled().ShouldHaveSingleItem().Kind.ShouldBe(LegWatch.LimitWait);
+    }
 
     private CardRow[] Open() => _state.Cards(openOnly: true);
 
