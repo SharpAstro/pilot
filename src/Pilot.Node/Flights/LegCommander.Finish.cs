@@ -554,8 +554,7 @@ public sealed partial class LegCommander
         }
         // No project the check runs defines them (#1767): named, with the project that does, in the done leg's report, never put on another project's filter.
         // The sources are read off the lock, once for all of them.
-        // A rerun that leaves nothing out keeps what an earlier attempt of this round left out (the names come from inputs a first rerun consumes);
-        // a leg start and a go-around clear the line.
+        // A rerun leaving nothing out keeps what an earlier attempt left out (a first rerun consumes the inputs); a leg start and a go-around clear it.
         if (leftOut.Count > 0)
         {
             var fresh = await OffLockAsync(null, () => Task.Run(() => InvariantChecks.LeftOutLine(flight.Worktree, leftOut), cancellationToken));
