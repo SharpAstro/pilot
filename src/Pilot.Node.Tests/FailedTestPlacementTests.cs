@@ -78,6 +78,78 @@ public sealed class FailedTestPlacementTests : IDisposable
         leftOut.ShouldBe([Misplaced]);
     }
 
+    private void Unchanged(string check)
+    {
+        var (repaired, leftOut) = InvariantChecks.Repaired(check, _root);
+        repaired.ShouldBe(check);
+        leftOut.ShouldBeEmpty();
+    }
+
+    private const string Both = "cd src && dotnet test X.Tests/X.Tests.csproj --filter '((FullyQualifiedName~UnitTests)|Category=Invariant)|FullyQualifiedName~" + Misplaced + "'";
+
+    [Fact]
+    public void ARepairDropsAMisplacedTermAndMovesItToTheSegmentThatRunsItsProject()
+    {
+        IssuePlane();
+        const string check = Both + " && dotnet test X.Corpus.Tests/X.Corpus.Tests.csproj --filter FullyQualifiedName~Other";
+
+        var (repaired, leftOut) = InvariantChecks.Repaired(check, _root);
+
+        repaired.ShouldBe($"cd src && dotnet test X.Tests/X.Tests.csproj --filter '((FullyQualifiedName~UnitTests)|Category=Invariant)' && dotnet test X.Corpus.Tests/X.Corpus.Tests.csproj --filter '(FullyQualifiedName~Other)|FullyQualifiedName~{Misplaced}'");
+        leftOut.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ARepairDropsAMisplacedTermAndReturnsItAsLeftOutWhenNoSegmentRunsItsProject()
+    {
+        IssuePlane();
+
+        var (repaired, leftOut) = InvariantChecks.Repaired(Both, _root);
+
+        repaired.ShouldBe("cd src && dotnet test X.Tests/X.Tests.csproj --filter '((FullyQualifiedName~UnitTests)|Category=Invariant)'");
+        leftOut.ShouldBe([Misplaced]);
+    }
+
+    [Fact]
+    public void ARepairKeepsATermTheSegmentsProjectDefines()
+    {
+        IssuePlane();
+        var check = $"cd src && dotnet test X.Tests/X.Tests.csproj --filter '(FullyQualifiedName~Other)|FullyQualifiedName~X.Tests.UnitTests.AUnit'";
+
+        Unchanged(check);
+    }
+
+    [Fact]
+    public void ARepairNeverTouchesATermInsideTheGroup()
+    {
+        IssuePlane();
+        var check = $"cd src && dotnet test X.Tests/X.Tests.csproj --filter '(FullyQualifiedName~{Misplaced})|Category=Invariant'";
+
+        Unchanged(check);
+    }
+
+    [Fact]
+    public void ARepairLeavesASegmentWhoseProjectCannotBeRead()
+    {
+        IssuePlane();
+        var check = $"cd src && dotnet test Missing.Tests/Missing.Tests.csproj --filter '(FullyQualifiedName~Other)|FullyQualifiedName~{Misplaced}'";
+
+        Unchanged(check);
+    }
+
+    [Fact]
+    public void ARepairDropsATestTheFixRenamed()
+    {
+        IssuePlane();
+        const string gone = "X.Tests.UnitTests.WasRenamed";
+        var check = $"cd src && dotnet test X.Tests/X.Tests.csproj --filter '(FullyQualifiedName~Other)|FullyQualifiedName~{gone}'";
+
+        var (repaired, leftOut) = InvariantChecks.Repaired(check, _root);
+
+        repaired.ShouldBe("cd src && dotnet test X.Tests/X.Tests.csproj --filter '(FullyQualifiedName~Other)'");
+        leftOut.ShouldBe([gone]);
+    }
+
     [Fact]
     public void APlaneWithNoReadableProjectKeepsTheNamespaceRule()
     {

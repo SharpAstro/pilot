@@ -540,6 +540,10 @@ public sealed partial class LegCommander
             state.PutLeg(leg);
             check = widened;
         }
+        // A failed test an earlier round put on the wrong project's filter is dropped and placed again (#1767).
+        var (repaired, left) = InvariantChecks.Repaired(check, flight.Worktree);
+        if (left.Count > 0) { _leftOutTests[flight.Code] = "not run by the check, no test project it runs declares them: " + string.Join("; ", left); }
+        if (repaired != check) { (leg, check) = (leg with { Check = repaired }, repaired); state.PutLeg(leg); }
         // The tests a failed-checks round's run named ride along too, kept on the leg (#1168): its finish fails while one of them fails.
         if (flight.FailedTests is { Length: > 0 } failedTests)
         {

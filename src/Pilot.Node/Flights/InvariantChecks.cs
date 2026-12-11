@@ -60,6 +60,54 @@ public static class InvariantChecks
         return (rewritten, plane is null ? [] : [.. names.Where(n => !taken.Contains(n))]);
     }
 
+    // What WithTests writes: a parenthesised group, then trailing |FullyQualifiedName~<test> terms, the whole filter single-quoted.
+    private static readonly Regex Trailing = new(@"'(\(.*\))((?:\|FullyQualifiedName~[^|'()&!\s]+)+)'", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Repairs a stored check that already holds a failed test <see cref="WithTests(string, IReadOnlyList{string}, string?)"/> put on the wrong project's
+    /// filter (pilot #1767, PDF333): a trailing <c>|FullyQualifiedName~&lt;test&gt;</c> outside the group of a VSTest segment is dropped when the segment's
+    /// readable projects declare tests and none matches it (the test lives in another project, or the fix renamed or deleted it). The dropped tests are then
+    /// placed by the plane-aware <see cref="WithTests(string, IReadOnlyList{string}, string?)"/>; <c>LeftOut</c> names those no segment took. A term inside the group, a
+    /// Platform segment and a segment whose project cannot be read are never touched.
+    /// </summary>
+    public static (string Check, List<string> LeftOut) Repaired(string check, string plane)
+    {
+        var dropped = new List<string>();
+        var result = check;
+        var cursor = 0;
+        foreach (var target in FilterTerms.Targets(check, plane))
+        {
+            var at = result.IndexOf(target.Segment, cursor, StringComparison.Ordinal);
+            if (at < 0)
+            {
+                continue;
+            }
+            cursor = at + target.Segment.Length;
+            var match = Trailing.Match(target.Segment);
+            if (!match.Success || FilterTerms.Load(target.Projects, plane) is not { FullNames.Count: > 0 } project)
+            {
+                continue;
+            }
+            var terms = match.Groups[2].Value.Split('|', StringSplitOptions.RemoveEmptyEntries).Select(t => t["FullyQualifiedName~".Length..]).ToList();
+            var gone = terms.Where(t => !FilterTerms.Matches(new FilterTerms.Term("FullyQualifiedName~" + t, "FullyQualifiedName", "~", t), project)).ToList();
+            if (gone.Count == 0)
+            {
+                continue;
+            }
+            dropped.AddRange(gone);
+            var kept = terms.Except(gone).Select(t => "|FullyQualifiedName~" + t);
+            var segment = target.Segment[..match.Index] + "'" + match.Groups[1].Value + string.Concat(kept) + "'" + target.Segment[(match.Index + match.Length)..];
+            result = string.Concat(result.AsSpan(0, at), segment, result.AsSpan(at + target.Segment.Length));
+            cursor = at + segment.Length;
+        }
+        if (dropped.Count == 0)
+        {
+            return (check, []);
+        }
+        var (placed, leftOut) = WithTests(result, dropped, plane);
+        return (placed, leftOut);
+    }
+
     // The tests the segment's projects declare; null (the namespace rule) when they cannot be read or declare no test.
     private static List<string>? PlacedBy(FilterTerms.Target? target, List<string> names, string? plane)
     {
