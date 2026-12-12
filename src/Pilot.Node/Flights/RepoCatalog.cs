@@ -63,7 +63,7 @@ public sealed partial class RepoCatalog(NodeState state, NodeOptions options)
                     Path = folder,
                     GitHub = GitHubOf(git),
                     Flights = flights.Count(f => string.Equals(f.RepoPath, folder, StringComparison.OrdinalIgnoreCase))
-                        + archived.Where(a => string.Equals(a.Key, folder, StringComparison.OrdinalIgnoreCase)).Sum(a => a.Value),
+                        + archived.GetValueOrDefault(folder),
                 };
             }
         }

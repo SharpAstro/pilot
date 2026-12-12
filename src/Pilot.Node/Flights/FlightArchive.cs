@@ -223,7 +223,7 @@ public sealed class FlightArchive
         lock (_lock)
         {
             AtomicFile.Replace(beside, file);
-            Index(flight.Row);
+            Index(flight.Row with { RepoPath = flight.Row.RepoPath ?? flight.Flight.RepoPath });
             Note(flight);
         }
     }

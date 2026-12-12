@@ -234,7 +234,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
         }
     }
 
-    private async Task<RepoStatus> ReadAsync(RepoInfo repo, FlightRow[] allFlights, DateTimeOffset now, bool onGitHub, CancellationToken cancellationToken)
+    private async Task<RepoStatus> ReadAsync(RepoInfo repo, FlightRow[] allFlights, DateTimeOffset now, bool catalogTracked, CancellationToken cancellationToken)
     {
         var errors = new List<string>();
         var flights = allFlights.Where(f => SamePath(f.RepoPath, repo.Path)).ToArray();
@@ -271,7 +271,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
         // about 300 repo watch calls a quarter, and the account's GraphQL hour ran out at 23:54). A pass between keeps the last whole
         // read's PRs and ideas and leaves the issue, milestone and idea rows as they are; an explicit refresh reads it.
         // Counted in passes (QuietPasses - 1 quiet ones between two reads), with an age cap for a stretched pace.
-        var keptHalf = repo.GitHub is not null && onGitHub && !_runningStrict && QuietPasses > 1
+        var keptHalf = repo.GitHub is not null && catalogTracked && !_runningStrict && QuietPasses > 1
             && !flights.Any(f => f.State != FlightState.Landed)
             && _gitHubHalf.TryGetValue(repo.Path, out var kept) && kept.Served < QuietPasses - 1 && now - kept.At < Interval * QuietPasses * KeptLongest
             ? kept
@@ -284,7 +284,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             ideas.AddRange(half.Ideas);
         }
         var errorsBefore = errors.Count;
-        if (repo.GitHub is not null && !onGitHub)
+        if (repo.GitHub is not null && !catalogTracked)
         {
             // A clone pilot does not work in (RepoCatalog.Tracked) asks GitHub nothing, and what an earlier read kept of it goes.
             state.PutMilestones(repo.Name, []);
@@ -292,7 +292,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             _gitHubHalf.TryRemove(repo.Path, out _);
             _openIssues.TryRemove(IssuesKey(repo.Path), out _);
         }
-        if (repo.GitHub is not null && onGitHub && !quiet)
+        if (repo.GitHub is not null && catalogTracked && !quiet)
         {
             // A repo GitHub says has issues disabled (the shared IssuesOff record, #1763) is not asked its Ideas milestone, milestones or open issues: its
             // rows are empty and its open-issue read is an empty list, so FollowUpSweep and DesignSync take that and ask nothing either.
@@ -417,7 +417,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             Name = repo.Name,
             Path = repo.Path,
             GitHub = repo.GitHub,
-            Tracked = onGitHub || worktrees.Any(w => w.Flight is not null) || prs.Any(p => p.Flight is not null),
+            Tracked = catalogTracked || worktrees.Any(w => w.Flight is not null) || prs.Any(p => p.Flight is not null),
             Flights = repo.Flights,
             DefaultBranch = defaultRef is null ? null : defaultRef.StartsWith("origin/", StringComparison.Ordinal) ? defaultRef["origin/".Length..] : defaultRef,
             Branch = entries?.FirstOrDefault()?.Branch,

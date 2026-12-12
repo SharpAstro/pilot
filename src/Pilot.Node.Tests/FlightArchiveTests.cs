@@ -87,6 +87,106 @@ public sealed class FlightArchiveTests : IDisposable
         whole.Row.PullRequest.ShouldBe(7);
     }
 
+    private static FlightRow In(string code, string path) => Flight(code) with { RepoPath = path };
+
+    [Fact]
+    public void ArchivedFlightsAreCountedPerRepoPathIgnoringCaseAndATrailingSeparator()
+    {
+        using var journal = Journal();
+        var state = Open(journal);
+        state.PutFlight(In("TIA1", @"C:\r\tianwen"));
+        state.PutFlight(In("TIA2", @"c:\r\tianwen\"));
+        state.PutFlight(In("TIA3", @"C:\r\other"));
+        state.ArchiveFlight("TIA1");
+        state.ArchiveFlight("TIA2");
+        state.ArchiveFlight("TIA3");
+
+        var counts = state.ArchivedFlightsByRepo();
+
+        counts.Count.ShouldBe(2);
+        counts[@"C:\r\tianwen"].ShouldBe(2);
+        counts[@"C:\r\TIANWEN"].ShouldBe(2);
+        counts[@"C:\r\other"].ShouldBe(1);
+    }
+
+    [Fact]
+    public void AFlightArchivedThenRestoredIsCountedByTheArchiveNoMoreAndOnceLive()
+    {
+        using var journal = Journal();
+        var state = Open(journal);
+        state.PutFlight(In("TIA1", @"C:\r\tianwen"));
+        state.ArchiveFlight("TIA1");
+        state.ArchivedFlightsByRepo()[@"C:\r\tianwen"].ShouldBe(1);
+
+        state.RestoreFlight("TIA1");
+
+        state.ArchivedFlightsByRepo().ShouldBeEmpty();
+        state.Archive!.CountsByRepo(_ => true).ShouldBeEmpty();
+        state.Flights().Count(f => f.RepoPath == @"C:\r\tianwen").ShouldBe(1);
+    }
+
+    [Fact]
+    public void AnArchiveFileLeftForAFlightThatIsLiveAgainIsLeftOutOfTheNodeCounts()
+    {
+        using var journal = Journal();
+        var state = Open(journal);
+        state.PutFlight(In("TIA1", @"C:\r\tianwen"));
+        state.PutFlight(In("TIA2", @"C:\r\tianwen"));
+        state.ArchiveFlight("TIA1");
+        state.ArchiveFlight("TIA2");
+        state.PutFlight(In("TIA1", @"C:\r\tianwen"));
+
+        state.ArchivedFlightsByRepo()[@"C:\r\tianwen"].ShouldBe(1);
+        state.Archive!.CountsByRepo(_ => true)[@"C:\r\tianwen"].ShouldBe(2);
+    }
+
+    /// <summary>Rewrites the archive file of <paramref name="code"/> as a node before RepoPath wrote it: no RepoPath on its Row.</summary>
+    private void MakeOlder(string code)
+    {
+        var file = Path.Combine(FlightArchive.FolderIn(_root), code + ".json");
+        var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+        var row = node.First(p => string.Equals(p.Key, "Row", StringComparison.OrdinalIgnoreCase)).Value!.AsObject();
+        row.Remove(row.First(p => string.Equals(p.Key, "RepoPath", StringComparison.OrdinalIgnoreCase)).Key);
+        File.WriteAllText(file, node.ToJsonString());
+    }
+
+    [Fact]
+    public void AnArchiveFileWrittenWithoutRepoPathIsCountedAgainstItsFlightsRepoPathAndStaysCountedWhenSavedAgain()
+    {
+        using var journal = Journal();
+        var first = Open(journal);
+        first.PutFlight(In("TIA1", @"C:\r\tianwen"));
+        first.ArchiveFlight("TIA1");
+        MakeOlder("TIA1");
+
+        var archive = new FlightArchive(_root);
+        archive.CountsByRepo(_ => true)[@"C:\r\tianwen"].ShouldBe(1);
+
+        var whole = archive.Read("TIA1").ShouldNotBeNull();
+        whole.Row.RepoPath.ShouldBeNull();
+        archive.Save(whole with { Row = whole.Row with { BranchDeletedAt = Start.AddDays(1) } });
+
+        archive.CountsByRepo(_ => true)[@"C:\r\tianwen"].ShouldBe(1);
+    }
+
+    [Fact]
+    public void ARowSavedAgainForTheSameCodeIsCountedOnceAndDeleteTakesItsCountOff()
+    {
+        using var journal = Journal();
+        var state = Open(journal);
+        state.PutFlight(In("TIA1", @"C:\r\tianwen"));
+        state.ArchiveFlight("TIA1");
+        var archive = state.Archive!;
+        var whole = archive.Read("TIA1").ShouldNotBeNull();
+
+        archive.Save(whole);
+        archive.Save(whole);
+        archive.CountsByRepo(_ => true)[@"C:\r\tianwen"].ShouldBe(1);
+
+        archive.Delete("TIA1");
+        archive.CountsByRepo(_ => true).ShouldBeEmpty();
+    }
+
     private sealed class Collecting(NodeMirror mirror) : INodeEventSink
     {
         public int Capacity => 1000;
