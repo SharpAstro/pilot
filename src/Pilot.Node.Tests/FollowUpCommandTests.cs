@@ -277,9 +277,8 @@ public sealed class FollowUpCommandTests : ReviewTestsBase
         (await Tie(flight, "SharpAstro/pilot", 408, point: "R1.2")).Error.ShouldBeNull();
         Row(flight).RepoFollowUps.ShouldHaveSingleItem().Title.ShouldBe("Title read from GitHub");
 
-        var other = await Flight("42");
-        (await Tie(other, "SharpAstro/pilot", 408, "Mine wins")).Error.ShouldBeNull();
-        Row(other).RepoFollowUps.ShouldHaveSingleItem().Title.ShouldBe("Mine wins");
+        (await Tie(flight, "SharpAstro/pilot", 409, "Mine wins")).Error.ShouldBeNull();
+        Row(flight).RepoFollowUps.Single(f => f.Issue == 409).Title.ShouldBe("Mine wins");
     }
 
     [Fact]
@@ -306,9 +305,8 @@ public sealed class FollowUpCommandTests : ReviewTestsBase
         var flight = await Flight();
         (await Tie(flight, "SharpAstro/tianwen", 5, "x")).Error.ShouldNotBeNull().ShouldContain("own repo");
         Row(flight).RepoFollowUps.ShouldBeEmpty();
-        var landed = await Flight("43");
-        _state.PutFlight(Row(landed) with { State = FlightState.Landed });
-        (await Tie(landed, "SharpAstro/pilot", 5, "x")).Error.ShouldNotBeNull().ShouldContain("landed");
+        _state.PutFlight(Row(flight) with { State = FlightState.Landed });
+        (await Tie(flight, "SharpAstro/pilot", 5, "x")).Error.ShouldNotBeNull().ShouldContain("landed");
     }
 
     [Fact]

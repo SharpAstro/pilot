@@ -146,6 +146,7 @@ public sealed class DeferredPointTests : ReviewTestsBase
 
         var tied = await Run(Verbs.FlightFollowUp, Verbs.FlightTarget(code), "worker", "SharpAstro/DIR.Lib", "Tooltip lookup skips popovers", "", Verbs.PointFlag, "R1.4", Verbs.IssueFlag, "408");
         tied.Error.ShouldBeNull();
+        F(code).RepoFollowUps.ShouldHaveSingleItem().Point.ShouldBe("R1.4");
         (await Merge(code)).Error.ShouldBeNull();
 
         _github.IssuesCreated.ShouldBeEmpty();
