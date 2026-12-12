@@ -144,7 +144,7 @@ public sealed class DeferredPointTests : ReviewTestsBase
         (await Run(Verbs.Review, Verbs.FlightTarget(code), Reviewer(code), "pass",
             Head + "| R1.3 | addressed | fix.txt:1 |\n| R1.4 | deferred: another repo | SharpAstro/DIR.Lib (fork DrawboardLtd/DeviceIndependentRenderingLibrary): tooltip lookup must skip regions under a painted popover, as hover and press do; follow-up not filed (not cloned beside this repo, fork has issues disabled) |\n")).Error.ShouldBeNull();
 
-        var tied = await Run(Verbs.FlightFollowUp, Verbs.FlightTarget(code), "worker", "SharpAstro/DIR.Lib", "Tooltip lookup skips popovers", "", Verbs.PointFlag, "R1.4", Verbs.IssueFlag, "408");
+        var tied = await _flights.RunAsync(new CommandRequest { Verb = Verbs.FlightFollowUp, Target = Verbs.FlightTarget(code), Who = "worker", Args = ["SharpAstro/DIR.Lib", "Tooltip lookup skips popovers", "", Verbs.PointFlag, "R1.4", Verbs.IssueFlag, "408"] }, Ct);
         tied.Error.ShouldBeNull();
         F(code).RepoFollowUps.ShouldHaveSingleItem().Point.ShouldBe("R1.4");
         (await Merge(code)).Error.ShouldBeNull();
