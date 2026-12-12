@@ -8,12 +8,19 @@ public sealed partial class LegCommander
     /// Why a reviewer's pass is refused for its PR's CI, or null when the checks are not failing (#1351). Three flights' reviews passed heads
     /// that every CI run had failed, and their PRs read <c>pilot: passed</c>: a fixer's push it had not built (tianwen #2508), a Gui test no
     /// leg's check ran (PIL1190), and Slow tests only CI runs (PIL1410). A pass waits for green; changes name the failure. Checks still
-    /// running or not read are no refusal: the merge waits for green CI by itself. A person's pass-anyway of changes is theirs, and is not asked.
+    /// running or not read are no refusal: the merge waits for green CI by itself. A PR whose only failed checks are outside reviews that never
+    /// reached a model is no refusal either (#1797, judged by <see cref="OutsideReviewOnlyAsync"/> for the head the review reads): the red check
+    /// still holds the merge, and the node's rerun after the reset turns it green or fails it for real. A person's pass-anyway of changes is theirs, and is not asked.
     /// </summary>
     private async Task<string?> RedCiAsync(FlightRow flight, CancellationToken cancellationToken)
     {
         if (flight.PullRequest is not { } number
             || await OffLockAsync(flight, () => github.ChecksSummaryAsync(flight.RepoPath, number, cancellationToken)) is not { Status: ChoiceStatus.Failing } red)
+        {
+            return null;
+        }
+        if (flight.Review?.ReviewedHead is { Length: > 0 } head
+            && await OffLockAsync(flight, () => OutsideReviewOnlyAsync(flight, number, head, cancellationToken)))
         {
             return null;
         }
