@@ -76,7 +76,7 @@ public class StallIoReadingsTests
     {
         var io = ProcessStall.Summarise([], Sample(0, disk: Disk(0, 0, 0, 0)), Sample(10, disk: Disk(10, 10, 500, 100)), []).Io!.Value;
 
-        io.DiskBusy.ShouldBe(1.0, 0.0001);
+        io.DiskBusy!.Value.ShouldBe(1.0, 0.0001);
         io.PerTransfer!.Value.TotalMilliseconds.ShouldBe(200, 0.5);
         TestTimeLimitAttribute.IoText(io).ShouldBe("the machine's disks busy 100% of the window, 200 ms a transfer");
     }
@@ -86,7 +86,7 @@ public class StallIoReadingsTests
     {
         var io = ProcessStall.Summarise([], Sample(0, disk: Disk(0, 5, 100, 1)), Sample(10, disk: Disk(10, 5, 100, 1)), []).Io!.Value;
 
-        io.DiskBusy.ShouldBe(0.0);
+        io.DiskBusy!.Value.ShouldBe(0.0);
         io.PerTransfer.ShouldBeNull();
         TestTimeLimitAttribute.IoText(io).ShouldBe("the machine's disks busy 0% of the window");
     }
@@ -96,7 +96,7 @@ public class StallIoReadingsTests
     {
         var io = ProcessStall.Summarise([], Sample(0, disk: Disk(0, 0, 0, 0, devices: 2)), Sample(10, disk: Disk(10, 10, 0, 0, devices: 2)), []).Io!.Value;
 
-        io.DiskBusy.ShouldBe(0.5, 0.0001);
+        io.DiskBusy!.Value.ShouldBe(0.5, 0.0001);
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public class StallIoReadingsTests
         // The disks were read at 0 and at 9 (cached for the end mark at 10): busy 4.5 s of 9 s is half, not 45%.
         var io = ProcessStall.Summarise([], Sample(0, disk: Disk(0, 0, 0, 0)), Sample(10, disk: Disk(9, 4.5, 0, 0)), []).Io!.Value;
 
-        io.DiskBusy.ShouldBe(0.5, 0.0001);
+        io.DiskBusy!.Value.ShouldBe(0.5, 0.0001);
     }
 
     [Fact]
@@ -121,10 +121,10 @@ public class StallIoReadingsTests
         var readings = ProcessStall.Summarise(samples, Sample(0, new ProcessIo(0, 0, 0, 0, 0, 0), Disk(0, 0, 0, 0)),
             Sample(10, new ProcessIo(40, 0, 3000, 0, 40, 1), Disk(10, 3, 30, 3)), []);
 
-        readings.Io!.Value.DiskBusy.ShouldBe(0.3, 0.0001);
+        readings.Io!.Value.DiskBusy!.Value.ShouldBe(0.3, 0.0001);
         readings.StallIo.ShouldNotBeNull();
         readings.StallIo!.Value.ReadOps.ShouldBe(30);
-        readings.StallIo!.Value.DiskBusy.ShouldBe(1.0, 0.0001);
+        readings.StallIo!.Value.DiskBusy!.Value.ShouldBe(1.0, 0.0001);
         readings.StallIo!.Value.PerTransfer!.Value.TotalMilliseconds.ShouldBe(100, 0.5);
 
         var text = Message(readings);
