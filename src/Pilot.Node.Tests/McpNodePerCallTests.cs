@@ -7,7 +7,7 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 [CollectionDefinition(Name, DisableParallelization = true)]
-public sealed class ClientGrantsCollection
+public sealed class ClientGrantsCollection : ICollectionFixture<LanRequestWatchFixture>
 {
     public const string Name = "ClientGrants";
 }
