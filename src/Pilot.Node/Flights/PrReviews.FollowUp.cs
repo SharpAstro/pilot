@@ -25,7 +25,7 @@ public sealed partial class PrReviews
             return null;
         }
         var subject = $"{review.Repo}#{review.Number}";
-        var ctx = new DeferredRoutes.Context(github, review.ClonePath, subject, review.Number);
+        var ctx = new DeferredRoutes.Context(github, review.ClonePath, subject, review.Number, repos);
         var keys = Array.Empty<string>();
         try
         {

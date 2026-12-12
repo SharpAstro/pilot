@@ -92,12 +92,8 @@ public sealed partial class FlightCommander
         FlightRow recorded;
         try
         {
-            var org = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(flight.RepoPath)) ?? "";
-            var path = Path.Combine(org, name);
-            if (!github.IsCloned(path))
-            {
-                throw new FlightException($"{repo} is not cloned beside {flight.Code}'s repo at {path}: clone it there, so the issue is opened from it");
-            }
+            var path = RepoCatalog.Locate(github, Repos, flight.RepoPath, repo)
+                ?? throw new FlightException($"{repo} is not cloned on this machine (looked {RepoCatalog.LookedIn(flight.RepoPath, Repos)}): clone it under a repo root, or name another repo, so the issue is opened from it");
             var ours = origin ?? flight.Repo;
             var pr = flight.PullRequest is { } n ? $", its PR {ours}#{n.ToString(CultureInfo.InvariantCulture)}" : "";
             var about = point is null ? "" : $" Review point {ReviewFollowUp.KeyOf(flight.Code)}:{point}.";

@@ -52,6 +52,22 @@ public sealed class RepoCatalogTests : IDisposable
 
     // A link at <paramref name="link"/> to the folder <paramref name="target"/>: a junction on Windows, as the sebgod root's are
     // (one needs no privilege, where a symbolic link needs developer mode), a symbolic link elsewhere.
+    [Fact]
+    public void ACloneIsFoundByItsOriginOverTwoRootsIgnoringCaseInBothUrlForms()
+    {
+        var second = Path.Combine(_root, "second");
+        Clone("a-lib", "https://github.com/SharpAstro/DIR.Lib.git");
+        var git = Directory.CreateDirectory(Path.Combine(second, "elsewhere", ".git")).FullName;
+        File.WriteAllText(Path.Combine(git, "config"), "[remote \"origin\"]\n\turl = git@github.com:SharpAstro/Console.Lib.git\n");
+        Clone("no-origin");
+        var catalog = new RepoCatalog(new NodeState(new InMemoryJournal(), TimeProvider.System), new NodeOptions(Path.Combine(_root, "n.sock"), Path.Combine(_root, "data"), RepoRootsGiven: [_root, second]));
+
+        catalog.CloneOf("sharpastro/dir.lib").ShouldBe(Path.Combine(_root, "a-lib"));
+        catalog.CloneOf("SharpAstro/Console.Lib").ShouldBe(Path.Combine(second, "elsewhere"));
+        catalog.CloneOf("SharpAstro/no-origin").ShouldBeNull();
+        catalog.CloneOf("SharpAstro/Missing").ShouldBeNull();
+    }
+
     private static void Link(string link, string target)
     {
         if (!OperatingSystem.IsWindows())

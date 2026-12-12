@@ -206,19 +206,45 @@ public sealed class FollowUpCommandTests : ReviewTestsBase
     }
 
     [Fact]
-    public async Task ARepoThatIsNotClonedBesideTheFlightsOwnIsRefusedNamingThePath()
+    public async Task ARepoClonedNowhereIsRefusedNamingTheRepoAndWhereItLooked()
     {
         var flight = await Flight();
         _github.UnclonedRepos.Add("pilot");
 
         var result = await FollowUp(flight, "SharpAstro/pilot");
 
-        result.Error.ShouldNotBeNull().ShouldContain("not cloned");
-        result.Error.ShouldContain(Path.Combine(_root, "pilot"));
+        result.Error.ShouldNotBeNull().ShouldContain("SharpAstro/pilot");
+        result.Error.ShouldContain("not cloned on this machine");
+        result.Error.ShouldContain(_root);
         _github.Issues.ShouldBeEmpty();
         Row(flight).RepoFollowUps.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task ARepoClonedOnlyUnderAnotherRootOpensItsIssueAtThatClone()
+    {
+        var flight = await Flight();
+        _github.UnclonedRepos.Add("DIR.Lib");
+        var clone = CloneUnderOtherRoot("DIR.Lib", "git@github.com:SharpAstro/DIR.Lib.git");
+
+        var result = await FollowUp(flight, "SharpAstro/DIR.Lib");
+
+        result.Error.ShouldBeNull();
+        var (number, _) = _github.Issues.ShouldHaveSingleItem();
+        _github.IssueRepos[number].ShouldBe(clone);
+    }
+
+    [Fact]
+    public async Task AFolderBesideTheFlightsRepoStillWins()
+    {
+        var flight = await Flight();
+        CloneUnderOtherRoot("pilot", "https://github.com/SharpAstro/pilot.git");
+
+        (await FollowUp(flight, "SharpAstro/pilot")).Error.ShouldBeNull();
+
+        var (number, _) = _github.Issues.ShouldHaveSingleItem();
+        _github.IssueRepos[number].ShouldBe(Path.Combine(_root, "pilot"));
+    }
     [Fact]
     public async Task ATitleIsRequired()
     {
@@ -229,4 +255,14 @@ public sealed class FollowUpCommandTests : ReviewTestsBase
 
     [Fact]
     public void TheVerbIsHandledByTheFlightCommander() => FlightCommander.Handles(Verbs.FlightFollowUp).ShouldBeTrue();
+
+    // A clone of owner/name under another repo root than the flight's org folder, as SharpAstro/DIR.Lib sits beside a drawboard flight's repo (pilot #1783, cause 2).
+    private string CloneUnderOtherRoot(string name, string origin)
+    {
+        var root = Path.Combine(_root, "other-root");
+        var git = Directory.CreateDirectory(Path.Combine(root, name, ".git")).FullName;
+        File.WriteAllText(Path.Combine(git, "config"), $"[remote \"origin\"]\n\turl = {origin}\n");
+        _flights.Repos = new RepoCatalog(_state, new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), RepoRootsGiven: [root]));
+        return Path.Combine(root, name);
+    }
 }

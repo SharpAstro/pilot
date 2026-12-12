@@ -286,7 +286,7 @@ public static class Verbs
     public const string BranchRetry = "branch-retry";
 
     /// <summary>
-    /// <c>flight-follow-up flight/&lt;code&gt; &lt;repo&gt; &lt;title&gt; &lt;body&gt; [--package]</c> (PIL1340): opens an issue in another repo (<c>owner/name</c>, cloned beside the flight's own) for a follow-up the
+    /// <c>flight-follow-up flight/&lt;code&gt; &lt;repo&gt; &lt;title&gt; &lt;body&gt; [--package]</c> (PIL1340): opens an issue in another repo (<c>owner/name</c>, cloned beside the flight's own or under a repo root) for a follow-up the
     /// flight cannot do itself, and keeps it on the flight's row so status and the PR body list it. The flight's own repo and a landed flight are refused; the same repo
     /// and title again answers with the issue already recorded and opens nothing.
     /// </summary>

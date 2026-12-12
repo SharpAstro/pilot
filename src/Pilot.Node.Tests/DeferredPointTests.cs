@@ -149,6 +149,34 @@ public sealed class DeferredPointTests : ReviewTestsBase
     }
 
     [Fact]
+    public async Task APointDeferredToARepoClonedUnderAnotherRootIsFiledAtThatCloneAndTheMergeGoesOn()
+    {
+        _github.UnclonedRepos.Add("DIR.Lib");
+        var clone = CloneUnderOtherRoot("DIR.Lib", "https://github.com/SharpAstro/DIR.Lib.git");
+        var code = await PassedWith("| R1.3 | addressed | fix.txt:1 |\n| R1.4 | deferred: another repo | the rename belongs in SharpAstro/DIR.Lib |\n");
+
+        (await Merge(code)).Error.ShouldBeNull();
+
+        _github.IssueRepos.Values.ShouldHaveSingleItem().ShouldBe(clone);
+        _github.Merged.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task APointDeferredToARepoClonedNowhereHoldsTheMergeNamingTheRepoAndWhereItLooked()
+    {
+        _github.UnclonedRepos.Add("DIR.Lib");
+        var code = await PassedWith("| R1.3 | addressed | fix.txt:1 |\n| R1.4 | deferred: another repo | the rename belongs in SharpAstro/DIR.Lib |\n");
+
+        var held = await Merge(code);
+
+        held.Error.ShouldNotBeNull().ShouldContain("SharpAstro/DIR.Lib");
+        held.Error.ShouldContain("not cloned on this machine");
+        held.Error.ShouldContain("beside the flight's repo");
+        _github.IssuesCreated.ShouldBeEmpty();
+        _github.Merged.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task AnOwnerDecisionPointRaisesACardWithTheQuestionAndCreatesNoIssue()
     {
         var code = await PassedWith("| R1.3 | addressed | fix.txt:1 |\n| R1.4 | deferred: owner decision | whether the rename is wanted at all |\n");
@@ -205,5 +233,15 @@ public sealed class DeferredPointTests : ReviewTestsBase
         ReviewFollowUp.TargetRepo(item, _ => false).ShouldBe("SharpAstro/DIR.Lib");
         ReviewFollowUp.TargetRepo(item with { Why = "deferred, another repo: DIR.Lib needs it" }, n => n == "DIR.Lib").ShouldBe("DIR.Lib");
         ReviewFollowUp.TargetRepo(item with { Why = "deferred, another repo: Parser.cs/Lexer.cs both" }, _ => false).ShouldBeNull();
+    }
+
+    // A clone of owner/name under another repo root than the flight's org folder, as SharpAstro/DIR.Lib sits beside a drawboard flight's repo (pilot #1783, cause 2).
+    private string CloneUnderOtherRoot(string name, string origin)
+    {
+        var root = Path.Combine(_root, "other-root");
+        var git = Directory.CreateDirectory(Path.Combine(root, name, ".git")).FullName;
+        File.WriteAllText(Path.Combine(git, "config"), $"[remote \"origin\"]\n\turl = {origin}\n");
+        _flights.Repos = new RepoCatalog(_state, new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), RepoRootsGiven: [root]));
+        return Path.Combine(root, name);
     }
 }

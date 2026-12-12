@@ -13,7 +13,7 @@ public static partial class PilotCommand
         /// </summary>
         internal Command FollowUpCommand()
         {
-            var repo = Arg("repo", "The other repo, as owner/name; cloned beside the flight's own repo");
+            var repo = Arg("repo", "The other repo, as owner/name; cloned beside the flight's own repo or under a repo root");
             var title = new Option<string>("--title") { Description = "The issue's title", Required = true };
             var body = new Option<string>("--body") { Description = "What to do there and why; the node adds the flight and its issue and PR", Required = true };
             var package = new Option<bool>("--package") { Description = "This flight waits for the other repo's release of the change as a package: that repo's flight is made now and this flight is connected to it, so it flies once the package is on nuget.org (else the other repo's flight is made when this one lands)" };
