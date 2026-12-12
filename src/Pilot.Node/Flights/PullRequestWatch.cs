@@ -24,6 +24,8 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
     private readonly object _gate = new();
     private Task<PullRequestsRow?>? _running;
     private bool _runningAsked;
+    private bool _runningLive;
+    private DateTimeOffset? _lastLive;
     private string? _viewer;
     private DateTimeOffset? _limitedUntil;
     private DateTimeOffset? _lastRead;
@@ -61,6 +63,15 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
 
     /// <summary>The default <see cref="Interval"/>.</summary>
     public static readonly TimeSpan DefaultInterval = TimeSpan.FromSeconds(60);
+
+    /// <summary>How old the read of a repo a live interactive session works in may get before it is read again alone (#1809), whatever the idle interval.</summary>
+    public TimeSpan LiveInterval { get; init; } = DefaultLiveInterval;
+
+    /// <summary>The default <see cref="LiveInterval"/>.</summary>
+    public static readonly TimeSpan DefaultLiveInterval = TimeSpan.FromSeconds(60);
+
+    /// <summary>The counter scope of a live read's search, so the gh counter shows its calls apart from the full read's.</summary>
+    public const string LiveScope = "PullRequestWatch.LiveSessions";
 
     /// <summary>How long it waits between reads while no client does (<see cref="NodeSettings.PrWatchIdleKey"/>); asked at each wait, so a saved setting counts. Unset, it is <see cref="Interval"/>: the node sets it.</summary>
     public Func<TimeSpan>? Idle { get; init; }
@@ -115,7 +126,49 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
     }
 
     /// <summary>The read the watch makes on its pace (a minute while the page is viewed, else the idle interval), here for a test to ask at a time it sets: it may take a peer's read and leave a repo to its reader, as a refresh may not.</summary>
-    public Task<PullRequestsRow?> ReadOnPaceAsync(CancellationToken cancellationToken) => RunAsync("on pace").WaitAsync(cancellationToken);
+    public Task<PullRequestsRow?> ReadOnPaceAsync(CancellationToken cancellationToken) => RunFullAsync("on pace").WaitAsync(cancellationToken);
+
+    // A full read on the watch's pace: a live read running is waited out first and never answers for it.
+    private async Task<PullRequestsRow?> RunFullAsync(string why)
+    {
+        while (true)
+        {
+            Task<PullRequestsRow?> running;
+            bool mine;
+            lock (_gate)
+            {
+                mine = !_runningLive;
+                running = mine ? RunAsync(why) : _running!;
+            }
+            if (mine)
+            {
+                return await running;
+            }
+            try
+            {
+                await running;
+            }
+            catch (Exception)
+            {
+                // The live read's failure is its own; the full read follows.
+            }
+        }
+    }
+
+    // A live read, unless a read is running (the caller waits for that one and counts again).
+    private Task<PullRequestsRow?>? TryRunLive()
+    {
+        lock (_gate)
+        {
+            if (_running is not null)
+            {
+                return null;
+            }
+            _runningAsked = false;
+            _runningLive = true;
+            return _running = ProcessGate.Run(ReadLiveAsync);
+        }
+    }
 
     /// <summary>Wakes the wait in progress to count again, as the idle interval was saved changed.</summary>
     public void PaceChanged() => Wake();
@@ -142,7 +195,7 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
             lock (_gate)
             {
                 // A read in progress is the one it joins; only when none runs does opening the page ask for one.
-                _opened = _running is null;
+                _opened = _running is null || _runningLive;
             }
         }
         Wake();
@@ -177,14 +230,14 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                     opened = _opened;
                     _opened = false;
                 }
-                var wait = opened ? TimeSpan.Zero : WaitFor(viewed);
-                if (wait <= TimeSpan.Zero)
+                var fullWait = opened ? TimeSpan.Zero : WaitFor(viewed);
+                if (fullWait <= TimeSpan.Zero)
                 {
                     try
                     {
                         using (GhCallCounter.Scope("PullRequestWatch"))
                         {
-                            await RunAsync(opened ? "page opened" : _lastRead is null ? "node started" : viewed ? "page open" : "idle interval").WaitAsync(stopping);
+                            await RunFullAsync(opened ? "page opened" : _lastRead is null ? "node started" : viewed ? "page open" : "idle interval").WaitAsync(stopping);
                         }
                     }
                     catch (Exception ex) when (!stopping.IsCancellationRequested)
@@ -195,6 +248,36 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                     }
                     continue;
                 }
+                var liveWait = LiveWait(viewed);
+                if (liveWait <= TimeSpan.Zero)
+                {
+                    try
+                    {
+                        if (TryRunLive() is { } live)
+                        {
+                            await live.WaitAsync(stopping);
+                        }
+                        else
+                        {
+                            // A refresh is reading: it is waited out, and what is due is counted again.
+                            Task<PullRequestsRow?>? other;
+                            lock (_gate)
+                            {
+                                other = _running;
+                            }
+                            if (other is not null)
+                            {
+                                await other.WaitAsync(stopping);
+                            }
+                        }
+                    }
+                    catch (Exception ex) when (!stopping.IsCancellationRequested)
+                    {
+                        await Error.WriteLineAsync($"pull request watch: one live read failed, reading again later: {ex.Message}");
+                    }
+                    continue;
+                }
+                var wait = fullWait < liveWait ? fullWait : liveWait;
                 using var sleeping = CancellationTokenSource.CreateLinkedTokenSource(stopping);
                 lock (_gate)
                 {
@@ -241,6 +324,37 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
         return due - now;
     }
 
+    private string[] LiveRepos(DateTimeOffset now) => LiveSessionRepos.Of(state.Sessions(), now);
+
+    // How long until a live repo's read is older than LiveInterval (zero: now); with no live repo, a LiveInterval, to count them again.
+    // A shown Pull requests page reads every Interval, which stamps the live repos, so no live read falls due then.
+    private TimeSpan LiveWait(bool viewed)
+    {
+        if (viewed && Interval <= LiveInterval)
+        {
+            return TimeSpan.MaxValue;
+        }
+        var now = time.GetUtcNow();
+        var live = LiveRepos(now);
+        if (live.Length == 0)
+        {
+            return LiveInterval;
+        }
+        var stamps = (state.PullRequests()?.RepoReads ?? []).GroupBy(s => s.Repo, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Max(s => s.ReadAt), StringComparer.OrdinalIgnoreCase);
+        var due = live.Select(r => stamps.TryGetValue(r, out var at) ? at + LiveInterval : now).Min();
+        // A failed or empty live read is tried again no sooner than an interval later, and nothing is asked before a limit resets.
+        if (_lastLive is { } last && last + LiveInterval > due)
+        {
+            due = last + LiveInterval;
+        }
+        if (_limitedUntil is { } until && until > due)
+        {
+            due = until;
+        }
+        return due - now;
+    }
+
     /// <summary>
     /// The GitHub <c>owner/name</c> of every repo pilot works in, sorted, each once: the repo of every flight, landed ones too
     /// (its legs flew in it), the repo of every archived flight (PIL1774), and every repo a PR review was run on. Nothing org-wide, and not every clone under the repo roots:
@@ -266,6 +380,8 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
             // The repos flown and reviewed in, and the ones the catalog tracks besides (an idea, a PILOT.md): one rule with the repo read.
             var tracked = TrackedRepos(flights, state.PrReviews(), state.ArchivedFlightsByRepo().Keys)
                 .Concat(repos.Tracked().Select(r => r.GitHub).OfType<string>().Where(r => OwnerOf(r) is not null))
+                // The repos live interactive sessions work in (#1809), a clone outside the catalog included: read and kept while a session is active there.
+                .Concat(LiveRepos(time.GetUtcNow()).Where(r => OwnerOf(r) is not null))
                 .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
             var orgs = tracked.Select(r => OwnerOf(r)!).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
             var held = state.PullRequests();
@@ -398,6 +514,114 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                 _lastRead = time.GetUtcNow();
                 _running = null;
                 _runningAsked = false;
+                _runningLive = false;
+            }
+        }
+    }
+
+    // The live read (#1809): only the repos live interactive sessions work in, in one search, merged into the held row so every other
+    // repo's PRs, stamps and errors and the row's ReadAt stay as held. It never moves the full read's pace.
+    private async Task<PullRequestsRow?> ReadLiveAsync()
+    {
+        try
+        {
+            var now = time.GetUtcNow();
+            var live = LiveRepos(now).Where(r => OwnerOf(r) is not null).ToArray();
+            var held = state.PullRequests();
+            if (live.Length == 0 || held is null)
+            {
+                return held;
+            }
+            if ((_limitedUntil is { } until && now < until) || (Budget.HeldUntil() is { } budgetUntil && now < budgetUntil))
+            {
+                return held;
+            }
+            var flights = state.Flights();
+            var catalog = repos.Repos();
+            var prs = new List<PullRequestRow>();
+            var read = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var gone = new HashSet<(string Repo, int Number)>(GoneComparer.Instance);
+            var cost = 0;
+            int? remaining = null;
+            DateTimeOffset? limitedUntil = null;
+            var searches = PullRequestSearch.Batches(live);
+            foreach (var batch in searches)
+            {
+                if (limitedUntil is not null)
+                {
+                    break;
+                }
+                try
+                {
+                    PullRequestSearch.Read answer;
+                    using (GhCallCounter.Scope(LiveScope))
+                    {
+                        answer = await github.OpenPullRequestsInAsync(batch, CancellationToken.None);
+                    }
+                    prs.AddRange(answer.PullRequests);
+                    gone.UnionWith(answer.Gone.Select(g => (g.Repo, g.Number)));
+                    read.UnionWith(batch);
+                    cost += answer.Cost;
+                    remaining = answer.Remaining ?? remaining;
+                    if (answer.Remaining == 0)
+                    {
+                        limitedUntil = answer.ResetAt ?? now + UnknownReset;
+                    }
+                }
+                catch (RateLimitedException ex)
+                {
+                    limitedUntil = ex.ResetAt ?? now + UnknownReset;
+                    remaining = 0;
+                    Budget.Refused(ex.ResetAt);
+                    await Error.WriteLineAsync($"pull request watch: rate-limited, not reading again until {limitedUntil:u}: {ex.Message} (live sessions: {string.Join(", ", live)})");
+                }
+                catch (Exception ex) when (ex is FlightException or HttpRequestException or IOException or System.ComponentModel.Win32Exception)
+                {
+                    await Error.WriteLineAsync($"pull request watch: a live search of {batch.Length} repos failed, the held row stays: {ex.Message}");
+                }
+            }
+            if (limitedUntil is not null)
+            {
+                _limitedUntil = limitedUntil;
+            }
+            if (read.Count == 0)
+            {
+                return held;
+            }
+            var fresh = prs.Where(p => !gone.Contains((p.Repo, p.Number))).Select(p => p with { Flight = FlightOf(p, catalog, flights) }).ToArray();
+            var flying = FlyingRepos(flights);
+            var row = held with
+            {
+                PullRequests = [.. held.PullRequests.Where(p => !read.Contains(p.Repo)).Concat(fresh)],
+                RepoReads = [.. held.RepoReads.Where(s => !read.Contains(s.Repo)).Concat(read.Select(r => new PullRequestRepoRead(r, now, Machine, flying.Contains(r))))
+                    .OrderBy(s => s.Repo, StringComparer.OrdinalIgnoreCase)],
+                Orgs = [.. held.Orgs.Concat(read.Select(r => OwnerOf(r)!)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)],
+                RateRemaining = remaining ?? held.RateRemaining,
+                Note = limitedUntil is { } reset ? $"Rate-limited by GitHub until {reset.UtcDateTime:HH:mm} UTC: showing what was last read, reading again then" : held.Note,
+            };
+            await Error.WriteLineAsync($"pull request watch: {read.Count} read here in {searches.Length} {(searches.Length == 1 ? "search" : "searches")}, "
+                + $"{cost} GraphQL {(cost == 1 ? "point" : "points")}{(remaining is { } left ? $", {left} left" : "")} (live sessions: {string.Join(", ", live)})");
+            state.PutPullRequests(row);
+            await SaveHeadsAsync(row);
+            try
+            {
+                Looked?.Invoke([.. read], fresh);
+            }
+            catch (Exception ex)
+            {
+                await Error.WriteLineAsync($"pull request watch: a listener of the read failed: {ex.Message}");
+            }
+            return row;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                // The full read's pace (_lastRead) is not moved: only the live read's own retry spacing.
+                _lastLive = time.GetUtcNow();
+                _running = null;
+                _runningAsked = false;
+                _runningLive = false;
             }
         }
     }

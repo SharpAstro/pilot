@@ -302,6 +302,9 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>The repos of each search, in order.</summary>
     public ConcurrentQueue<string[]> Searches { get; } = [];
 
+    /// <summary>The counter caller of each search, in order, as GhCallCounter names it under the scope the search runs in (#1809).</summary>
+    public ConcurrentQueue<string> SearchCallers { get; } = [];
+
     /// <summary>The GraphQL points each search costs, as <c>rateLimit { cost }</c> says.</summary>
     public int SearchCost { get; set; } = 3;
 
@@ -319,6 +322,7 @@ internal sealed partial class FakeGitHub : IGitHub
     public async Task<PullRequestSearch.Read> OpenPullRequestsInAsync(string[] repos, CancellationToken cancellationToken)
     {
         Searches.Enqueue(repos);
+        SearchCallers.Enqueue(GhCallCounter.CallerOf("GhCli.OpenPullRequestsInAsync"));
         if (_searchHold is { } hold)
         {
             await hold.Task.WaitAsync(cancellationToken);

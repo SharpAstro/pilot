@@ -1093,6 +1093,24 @@ write is logged (`pull request watch: could not write pr-heads.json: ...`) and n
 - A reader judges freshness by each repo's `readAt` (a peer may have read the repo: `readBy`), never by the file's
   `writtenAt` or its modified time. `version` rises when a reader of the old shape would misread the new one.
 
+#### The live-session read
+
+So the file is fresh for the repos a person is in, the watch also reads **the repos of live interactive sessions** (`LiveSessionRepos`)
+every 60 s (`PullRequestWatch.LiveInterval`), apart from the full read, which stays at `pr-watch-idle` (a minute while the Pull
+requests page is shown, and then it stamps the live repos itself, so no live read falls due).
+
+- **Which sessions count:** interactive, not gone, Working, or Waiting or Idle with a sign of life in the last 15 minutes. Each one's
+  cwd is mapped to its repo's GitHub origin by reading files only (no git process); a linked worktree counts as its main clone, and a
+  repo outside the catalog's repo roots (a sebgod/ clone) counts as well. The full read tracks such a repo while a session is active
+  there, and drops it at the first full read after the sessions went quiet.
+- **One search, however many sessions:** all live repos go in one `OpenPullRequestsInAsync` batch, run under the gh counter scope
+  `PullRequestWatch.LiveSessions`. It costs about 1 point a read (about 60 points an hour for the whole node), against about 40 points an
+  hour per session's repo from the status line's own `gh`, a repo outside the catalog included.
+- **Merged into the held row:** the live repos' PRs and stamps (`readAt`, `readBy`) are replaced; every other repo's PRs, stamps and
+  errors, and the row's own `ReadAt`, stay as held. A failed search keeps the held row and logs; a rate limit asks nothing more until
+  its reset. The log line ends `(live sessions: <repos>)`.
+- **The idle read is not pushed back:** a live read never moves the full read's pace.
+
 ### The summary
 
 `pilot summary` answers "where are we" in two sections: `## Needs you` (what stays stuck unless the person acts, or the
