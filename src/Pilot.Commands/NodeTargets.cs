@@ -12,6 +12,12 @@ public static class NodeTargets
 {
     public const string EnvironmentVariable = "PILOT_NODE";
 
+    /// <summary>How long a name is listened for on the LAN by the live commands.</summary>
+    public static readonly TimeSpan DefaultListen = TimeSpan.FromSeconds(3);
+
+    /// <summary>What hears the nodes on the LAN for <see cref="ResolveAsync"/>: <see cref="DiscoverAsync"/>, or a test's fixed list that opens no socket.</summary>
+    public delegate Task<IReadOnlyList<LanPeer>> PeerDiscovery(TimeSpan listen, CancellationToken cancellationToken, Func<IReadOnlyList<LanPeer>, bool>? enough);
+
     /// <summary>Where this user's tokens for nodes on the LAN live: <c>&lt;data&gt;/client-grants.json</c>, or <c>PILOT_CLIENT_GRANTS</c> (a test's own).</summary>
     public static string TokenFile => Environment.GetEnvironmentVariable("PILOT_CLIENT_GRANTS") is { Length: > 0 } file
         ? file
@@ -44,8 +50,11 @@ public static class NodeTargets
     /// name no node announces is refused with the names heard, never taken for this machine: <c>--node DE1</c> once went to
     /// SE1's node without a word, and a flight meant for DE1 was checked on SE1's disk.
     /// </summary>
-    public static async Task<(string? Node, bool Here, string? Why)> ResolveAsync(string? node, CancellationToken cancellationToken)
+    public static async Task<(string? Node, bool Here, string? Why)> ResolveAsync(string? node, CancellationToken cancellationToken,
+        TimeSpan? listen = null, TimeProvider? time = null, PeerDiscovery? discover = null)
     {
+        var window = listen ?? DefaultListen;
+        discover ??= (w, ct, enough) => DiscoverAsync(w, ct, enough, time);
         var target = node ?? (Environment.GetEnvironmentVariable(EnvironmentVariable) is { Length: > 0 } fromEnv ? fromEnv : null);
         if (target is null || NodeClient.IsEndpoint(target, out _))
         {
@@ -60,9 +69,9 @@ public static class NodeTargets
         // machine property), else at the hint it last answered at.
         if (Held().ByName(target) is { } held)
         {
-            var announced = await DiscoverAsync(TimeSpan.FromSeconds(3), cancellationToken,
+            var announced = await discover(window, cancellationToken,
                 peers => peers.Any(p => string.Equals(p.Properties.GetValueOrDefault("machine"), held.Name, StringComparison.OrdinalIgnoreCase)));
-            var now = Match(announced, held.Name!, Environment.MachineName);
+            var now = Match(announced, held.Name!, Environment.MachineName, window);
             if (now.Why is null)
             {
                 return now;
@@ -73,9 +82,9 @@ public static class NodeTargets
             }
         }
         // Listened to until the node named is heard, not the whole window: a name costs a beacon's round, not 3 s a command.
-        var heard = await DiscoverAsync(TimeSpan.FromSeconds(3), cancellationToken,
-            peers => Match(peers, target, Environment.MachineName).Why is null);
-        return Match(heard, target, Environment.MachineName);
+        var heard = await discover(window, cancellationToken,
+            peers => Match(peers, target, Environment.MachineName, window).Why is null);
+        return Match(heard, target, Environment.MachineName, window);
     }
 
     /// <summary>
@@ -83,14 +92,14 @@ public static class NodeTargets
     /// property, <c>DE1</c>), its announced name, or its host (<see cref="LanPeer.MachineName"/>); <c>Here</c> when that
     /// host is <paramref name="thisHost"/>.
     /// </summary>
-    internal static (string? Node, bool Here, string? Why) Match(IReadOnlyList<LanPeer> peers, string target, string thisHost)
+    internal static (string? Node, bool Here, string? Why) Match(IReadOnlyList<LanPeer> peers, string target, string thisHost, TimeSpan? listened = null)
     {
         static bool Same(string? a, string b) => a is not null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         var match = peers.FirstOrDefault(p => Same(p.Properties.GetValueOrDefault("machine"), target) || Same(p.DisplayName, target) || Same(p.MachineName, target));
         if (match is null)
         {
             var heard = peers.Count > 0 ? $" (heard: {string.Join(", ", peers.Select(p => p.DisplayName))})" : "";
-            return (null, false, $"no node named {target} announced itself on the LAN within 3 s{heard}; it may not be announcing (pilot-node --lan): give it as host:port");
+            return (null, false, $"no node named {target} announced itself on the LAN within {(listened ?? DefaultListen).TotalSeconds:0.##} s{heard}; it may not be announcing (pilot-node --lan): give it as host:port");
         }
         return Same(match.MachineName, thisHost) ? (null, true, null) : (match.EndPoint.ToString(), false, null);
     }
@@ -158,16 +167,17 @@ public static class NodeTargets
     /// The nodes announcing themselves on the LAN within <paramref name="listen"/>: LAN.Lib's beacon, listened to and never
     /// sent. With <paramref name="enough"/>, it returns as soon as the nodes heard satisfy it.
     /// </summary>
-    public static async Task<IReadOnlyList<LanPeer>> DiscoverAsync(TimeSpan listen, CancellationToken cancellationToken, Func<IReadOnlyList<LanPeer>, bool>? enough = null)
+    public static async Task<IReadOnlyList<LanPeer>> DiscoverAsync(TimeSpan listen, CancellationToken cancellationToken, Func<IReadOnlyList<LanPeer>, bool>? enough = null, TimeProvider? time = null)
     {
+        time ??= TimeProvider.System;
         var options = new LanDiscoveryOptions { Announce = false, Listen = true };
         await using var transport = LanTransports.Create(options.DiscoveryPort);
-        using var discovery = new LanDiscovery(transport, TimeProvider.System, options, LanIdentity.Create(null));
+        using var discovery = new LanDiscovery(transport, time, options, LanIdentity.Create(null));
         await discovery.StartAsync(cancellationToken);
-        var until = DateTimeOffset.UtcNow + listen;
-        while (DateTimeOffset.UtcNow < until)
+        var started = time.GetTimestamp();
+        while (time.GetElapsedTime(started) < listen)
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
+            await Task.Delay(TimeSpan.FromMilliseconds(100), time, cancellationToken);
             if (enough is not null && enough(discovery.PeersOf(NodeWire.LanService)))
             {
                 break;

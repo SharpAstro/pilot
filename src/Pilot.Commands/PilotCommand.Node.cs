@@ -154,7 +154,7 @@ public static partial class PilotCommand
                             return new LanAskReading(outcome, read.Response?.Token);
                         },
                         held.Named(name),
-                        TimeProvider.System,
+                        clock,
                         asked: () => output.WriteLine($"asked {target} as {label}: a card rings there for its person to Allow or Deny"),
                         cancellationToken: ct);
                     switch (result.Outcome)

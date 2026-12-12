@@ -21,7 +21,7 @@ public sealed class GhBudgetReadTests
         await using var node = await NodeHarness.StartAsync(Ct);
 
         node.App.Services.GetRequiredService<GhBudgetReader>().ShouldBeSameAs(NodeHarness.NoBudgetRead);
-        var log = node.App.Services.GetServices<IHostedService>().OfType<GhCallLog>().ShouldHaveSingleItem();
+        var log = NodeStopReport.Unwrapped(node.App.Services.GetServices<IHostedService>()).OfType<GhCallLog>().ShouldHaveSingleItem();
         await log.RollOnceAsync(Ct);
     }
 }
