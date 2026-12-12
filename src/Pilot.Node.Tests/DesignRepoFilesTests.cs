@@ -176,9 +176,10 @@ public sealed class DesignRepoFilesTests : IDisposable
     public async Task AnOversizedRenderIsNotCommittedTheSectionSaysSoAndOneCardIsRaisedNotOnePerPush()
     {
         await InitRepoAsync();
-        var id = await DesignAsync((1, ["small.png"], 3), (2, ["big.png"], 600 * 1024));
-        // v1 is published, so the design has its issue; v2 is held by the sync (never published) but a flight built to it still raises the card.
+        // v1 fits and is published, so the design has its issue; v2 is over a limit, so it is not published (pilot#1782) and a flight builds it all the same.
+        var id = await DesignAsync((1, ["home.png"], 3), (2, ["big.png"], 600 * 1024));
         var issue = _store.Find(id)!.IssueNumber!.Value;
+        _store.Find(id)!.SyncError.ShouldNotBeNull().ShouldStartWith("Not synced: render big.png is 600 KB");
         var flight = Flight("PIL9", id, 2);
         var before = await CommitCountAsync();
 
@@ -192,6 +193,7 @@ public sealed class DesignRepoFilesTests : IDisposable
         _state.Cards(openOnly: true).Count(c => c.Kind == DesignRecord.OversizeKind).ShouldBe(1);
         var card = _state.Cards(openOnly: true).Single(c => c.Kind == DesignRecord.OversizeKind);
         card.Title.ShouldBe($"PIL9: design {id} v2 is not committed to the repo");
+        card.Detail.ShouldNotBeNull().ShouldContain("its files stay on this node");
         // The remedy is the same in the detail, the summary and the kind's table line (the review of #1245).
         card.Detail.ShouldNotBeNull().ShouldContain("replan-design");
         card.Summary.ShouldNotBeNull().ShouldContain("replan-design");
@@ -203,7 +205,8 @@ public sealed class DesignRepoFilesTests : IDisposable
     public async Task AVersionOverTheTotalLimitIsNotCommittedEither()
     {
         await InitRepoAsync();
-        var id = await DesignAsync((1, ["a.png"], 3), (2, ["a.png", "b.png", "c.png", "d.png", "e.png", "f.png", "g.png"], 499 * 1024));
+        // v1 fits and is published, so the design has its issue; v2 is over the version limit, so it is not published (pilot#1782).
+        var id = await DesignAsync((1, ["home.png"], 3), (2, ["a.png", "b.png", "c.png", "d.png", "e.png", "f.png", "g.png"], 499 * 1024));
         var issue = _store.Find(id)!.IssueNumber!.Value;
         var flight = Flight("PIL9", id, 2);
 
@@ -214,6 +217,28 @@ public sealed class DesignRepoFilesTests : IDisposable
         var section = _record.Section(flight);
         section.ShouldContain("not committed: version is 349");
         section.ShouldContain(" KB, over 3072 KB");
+    }
+
+    /// <summary>
+    /// A design whose first version is over a limit was never published (pilot#1782), so it has no issue yet: the flight that builds it still raises the card,
+    /// its section says why, and nothing is placed.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Slow")] // it is about git committing files
+    public async Task AFirstVersionOverALimitIsNeverPublishedYetTheFlightThatBuildsItStillRaisesTheCard()
+    {
+        await InitRepoAsync();
+        var id = await DesignAsync((1, ["big.png"], 600 * 1024));
+        _store.Find(id)!.IssueNumber.ShouldBeNull();
+        var flight = Flight("PIL9", id, 1);
+        var before = await CommitCountAsync();
+
+        await _record.PlaceFilesAsync(flight, Ct);
+
+        (await CommittedAsync("docs/designs")).ShouldBeEmpty();
+        (await CommitCountAsync()).ShouldBe(before);
+        _record.Section(flight).ShouldContain("not committed: render big.png is 600 KB, over 500 KB");
+        _state.Cards(openOnly: true).Single(c => c.Kind == DesignRecord.OversizeKind).Title.ShouldBe($"PIL9: design {id} v1 is not committed to the repo");
     }
 
     [Fact]

@@ -103,8 +103,9 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
                 {
                     continue;
                 }
-                var files = design.IssueNumber is not null && design.IssueRepo is { Length: > 0 } && here is not null && string.Equals(design.IssueRepo, here, StringComparison.OrdinalIgnoreCase)
-                    ? store.ReadVersion(d.Id, d.Version) : new Dictionary<string, byte[]>();
+                // Read unless the issue is in another repo: a design with no issue yet is read too, since its version may be over a limit (pilot#1782).
+                var files = design.IssueRepo is { Length: > 0 } && here is not null && !string.Equals(design.IssueRepo, here, StringComparison.OrdinalIgnoreCase)
+                    ? new Dictionary<string, byte[]>() : store.ReadVersion(d.Id, d.Version);
                 var result = await DesignRepoFiles.PlaceAsync(git, flight.Worktree, flight.Code, here, design, d, files, cancellationToken);
                 Put(d.Id, flight.Code, d.Version, r => r with { Folder = result.Folder, Oversize = result.Note });
                 if (result.Kind == DesignPlacement.Oversized)

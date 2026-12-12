@@ -45,14 +45,20 @@ public static class DesignRepoFiles
     /// <summary>Places <paramref name="built"/> of <paramref name="design"/> in <paramref name="plane"/>, when its issue is in <paramref name="flightRepo"/> (the flight's GitHub name).</summary>
     public static async Task<DesignPlacement> PlaceAsync(IGit git, string plane, string flight, string? flightRepo, DesignRow design, FlightDesignRow built, IReadOnlyDictionary<string, byte[]> files, CancellationToken cancellationToken)
     {
-        if (design.IssueNumber is not { } issue || design.IssueRepo is not { Length: > 0 } issueRepo || flightRepo is not { Length: > 0 }
-            || !string.Equals(issueRepo, flightRepo, StringComparison.OrdinalIgnoreCase))
+        // An issue in another repo than the flight's: its files reach that repo through the design's own PR, and nothing is placed here.
+        if (design.IssueRepo is { Length: > 0 } issueRepo && flightRepo is { Length: > 0 } && !string.Equals(issueRepo, flightRepo, StringComparison.OrdinalIgnoreCase))
         {
             return new DesignPlacement(DesignPlacement.Elsewhere);
         }
+        // A version over a limit is said so before anything asks for its issue: since pilot#1782 such a version is never published, so a design whose first
+        // version it is has no issue yet, and the flight that built it is owed its card all the same.
         if (Verdict(files) is { } over)
         {
             return over;
+        }
+        if (design.IssueNumber is not { } issue || flightRepo is not { Length: > 0 })
+        {
+            return new DesignPlacement(DesignPlacement.Elsewhere);
         }
         var folderPath = DesignSyncText.RepoFolder(issue);
         var full = Path.Combine(plane, folderPath.Replace('/', Path.DirectorySeparatorChar));
