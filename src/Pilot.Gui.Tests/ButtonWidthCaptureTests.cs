@@ -120,13 +120,13 @@ public sealed class ButtonWidthCaptureTests
             }
             chrome.Show(PilotPage.Home);
             RectF32 bounds = new(0, 0, width, height);
-            chrome.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, null, null, null, bounds);
+            chrome.Render(data.Sessions, data.Flights, null, data.Jobs, null, null, null, bounds);
             if (state == "running")
             {
                 var regions = new List<ClickableRegion>();
                 chrome.Home.CollectPaintedRegions(regions);
                 regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action.StartsWith("summary:", StringComparison.Ordinal)).OnClick!.Invoke(InputModifier.None);
-                chrome.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, null, null, null, bounds);
+                chrome.Render(data.Sessions, data.Flights, null, data.Jobs, null, null, null, bounds);
             }
             Save(folder, $"summary-{state}", width, night, renderer, height, Cells(chrome.Home.Tree(HomeOf(data)), width));
             pending?.TrySetResult(null);
@@ -158,7 +158,7 @@ public sealed class ButtonWidthCaptureTests
             {
                 _ = chrome.PullRequests.RefreshAsync();
             }
-            chrome.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, data.Fleet, data.Repos, data.PullRequests, bounds);
+            chrome.Render(data.Sessions, data.Flights, null, data.Jobs, data.Fleet, data.Repos, data.PullRequests, bounds);
             var dump = Cells(chrome.PullRequests.Tree(data.PullRequests!, width), width);
             Save(folder, running ? "prs-refreshing" : "prs-refresh", width, night, renderer, height, dump);
             pending.TrySetResult();
@@ -170,7 +170,7 @@ public sealed class ButtonWidthCaptureTests
             using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
             var chrome = NewChrome(renderer, night);
             chrome.Show(PilotPage.Home);
-            chrome.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, null, null, null, new RectF32(0, 0, width, height));
+            chrome.Render(data.Sessions, data.Flights, null, data.Jobs, null, null, null, new RectF32(0, 0, width, height));
             Save(folder, "about-header", width, night, renderer, height, Cells(chrome.Home.Tree(HomeOf(data)), width));
         }
     }
@@ -213,7 +213,7 @@ public sealed class ButtonWidthCaptureTests
             using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
             var chrome = NewChrome(renderer, night);
             chrome.Show(PilotPage.Home);
-            chrome.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, null, null, null, new RectF32(0, 0, width, height), home.Machines);
+            chrome.Render(data.Sessions, data.Flights, null, data.Jobs, null, null, null, new RectF32(0, 0, width, height), home.Machines);
             Save(folder, "owner-chips", width, night, renderer, height, Cells(chrome.Home.Tree(home), width));
         }
     }
@@ -225,7 +225,7 @@ public sealed class ButtonWidthCaptureTests
     [Fact]
     public void TheFrameTimesAreRecorded()
     {
-        if (CaptureFolder() is null)
+        if (CaptureFolder() is not { } folder)
         {
             return;
         }
@@ -248,8 +248,8 @@ public sealed class ButtonWidthCaptureTests
         var chromeB = NewChrome(rendererB, false);
         chromeB.Show(PilotPage.PullRequests);
         var bounds = new RectF32(0, 0, 1600, 900);
-        Action home = () => chromeA.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, null, null, null, bounds, machines);
-        Action pullRequests = () => chromeB.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, data.Fleet, data.Repos, many, bounds);
+        Action home = () => chromeA.Render(data.Sessions, data.Flights, null, data.Jobs, null, null, null, bounds, machines);
+        Action pullRequests = () => chromeB.Render(data.Sessions, data.Flights, null, data.Jobs, data.Fleet, data.Repos, many, bounds);
         for (var i = 0; i < 40; i++)
         {
             home();
@@ -267,9 +267,6 @@ public sealed class ButtonWidthCaptureTests
         }
         var line = $"{Tag}: home with summary and 60 owned processes {bestHome:F1} ms, pull requests with {many.Row!.PullRequests.Count()} PRs {bestPrs:F1} ms";
         TestContext.Current.SendDiagnosticMessage(line);
-        if (Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts)
-        {
-            File.AppendAllText(Path.Combine(Directory.CreateDirectory(artifacts).FullName, "button-frame-times.txt"), line + Environment.NewLine);
-        }
+        File.AppendAllText(Path.Combine(folder, $"button-frame-times-{Tag}.txt"), line + Environment.NewLine);
     }
 }
