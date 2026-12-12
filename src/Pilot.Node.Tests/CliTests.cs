@@ -1229,6 +1229,31 @@ public sealed class CliTests : IAsyncLifetime
     }
 
     [Fact]
+    public void AReviewStillRunningReadsInProgressInTheListAndTheTable()
+    {
+        var now = new DateTimeOffset(2026, 10, 28, 12, 0, 0, TimeSpan.Zero);
+        var row = new PullRequestsRow
+        {
+            Orgs = ["SharpAstro"], ReadAt = now,
+            PullRequests =
+            [
+                new PullRequestRow
+                {
+                    Repo = "SharpAstro/pilot", Number = 5, Title = "Running", Url = "https://github.com/SharpAstro/pilot/pull/5", Kind = PullRequestKind.Ready,
+                    Label = "Ready", Author = "sebgod", UpdatedAt = now, Review = PullRequestReview.Reviewing,
+                    ReviewUrl = "https://github.com/SharpAstro/pilot/pull/5#issuecomment-5",
+                },
+            ],
+        };
+        var plain = PullRequestsMarkdown.Plain(row, needsMe: false, now).ReplaceLineEndings("\n");
+        var markdown = PullRequestsMarkdown.Build(row, needsMe: false, now).ReplaceLineEndings("\n");
+        plain.ShouldContain("review in progress");
+        plain.ShouldNotContain("review reviewing");
+        markdown.ShouldContain("[in progress](https://github.com/SharpAstro/pilot/pull/5#issuecomment-5)");
+        markdown.ShouldNotContain("reviewing");
+    }
+
+    [Fact]
     public void PullRequestsHintHowToFixAReviewThatAsksForChangesInBothOutputsAndNothingElse()
     {
         var now = new DateTimeOffset(2026, 10, 28, 12, 0, 0, TimeSpan.Zero);
