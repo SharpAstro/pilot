@@ -30,8 +30,24 @@ public sealed class EveryOverwritingRenameGoesThroughAtomicFileTests
         @"((?<!\w)File\.Move\s*\([^;]*(overwrite\s*:|,\s*true\s*\))|\.MoveTo\s*\([^;]*(overwrite\s*:|,\s*true\s*\))|(?<!\w)File\.Replace\s*\()",
         RegexOptions.Compiled);
 
-    /// <summary>Whole-line comments (a doc comment's cref names <c>File.Replace(...)</c> without calling it) are not code.</summary>
-    private static readonly Regex CommentLines = new(@"^[ \t]*//.*$", RegexOptions.Compiled | RegexOptions.Multiline);
+    /// <summary>
+    /// A comment, whole-line or trailing (a doc comment's cref names <c>File.Replace(...)</c> without calling it), is not code. A string literal is
+    /// matched first and kept, so a <c>//</c> inside one (a URL) does not cut the code after it.
+    /// </summary>
+    private static readonly Regex StringOrComment = new(@"""(?:[^""\
+]|\.)*""|//[^
+]*", RegexOptions.Compiled);
+
+    private static string StripComments(string source) =>
+        StringOrComment.Replace(source, m => m.Value.StartsWith("//", StringComparison.Ordinal) ? "" : m.Value);
+
+    [Theory]
+    [InlineData("var x = 1; // File.Move(a, b, overwrite: true);", 0)]
+    [InlineData("// File.Replace(a, b, null);", 0)]
+    [InlineData("File.Move(a, b, overwrite: true); // why", 1)]
+    [InlineData("var u = \"http://x\"; File.Move(a, b, overwrite: true);", 1)]
+    public void ATrailingCommentIsNotCode(string source, int renames) =>
+        OverwritingMove.Matches(StripComments(source)).Count.ShouldBe(renames);
 
     [Fact]
     public void NoFileUnderSrcRenamesOverATargetExceptThroughAtomicFile()
@@ -42,7 +58,7 @@ public sealed class EveryOverwritingRenameGoesThroughAtomicFileTests
             .Where(f => !f.Contains($"{sep}obj{sep}") && !f.Contains($"{sep}bin{sep}"))
             .Select(f => (File: Path.GetRelativePath(src, f).Replace('\\', '/'), Source: File.ReadAllText(f)))
             .Where(f => !f.File.Split('/')[0].EndsWith(".Tests", StringComparison.Ordinal))
-            .Select(f => (f.File, Count: OverwritingMove.Matches(CommentLines.Replace(f.Source, "")).Count))
+            .Select(f => (f.File, Count: OverwritingMove.Matches(StripComments(f.Source)).Count))
             .Where(f => f.Count > 0)
             .ToList();
         var names = found.Select(f => f.File).ToList();
