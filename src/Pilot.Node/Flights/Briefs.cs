@@ -228,7 +228,7 @@ public static partial class Briefs
         $"Work that belongs to another repo is recorded with `{run} follow-up <owner/name> --title \"<title>\" --body \"<text>\" [--package]`, never with plain `gh issue create`. " +
         "With --package, for a change this flight needs as a published package before it can land, the node makes that repo's flight at once and holds this flight until its package is out; this flight's next leg bumps the pin. " +
         "Without it the follow-up's flight is made when this flight lands. Use --package only when this flight cannot land without it. " +
-        "For a review point, add `--point <its key>` (R1.6): the point is filed once, and its merge links it there instead of filing it again. A finding in this flight's own repo is fixed in the flight, not filed.";
+        "For a review point, add `--point <its key>` (R1.6): the point is filed once, and its merge links it there instead of filing it again. An issue already open there for the point is tied with `--issue <n> --point <key>`, never filed again. A finding in this flight's own repo is fixed in the flight, not filed.";
 
     /// <summary>PIL1552: the worker's way through a leg that cannot pass until another repo changes and releases.</summary>
     internal static string DependencyBlockRule(string run) =>

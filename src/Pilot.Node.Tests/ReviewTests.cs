@@ -48,6 +48,16 @@ public abstract class ReviewTestsBase : IDisposable
         };
     }
 
+    // A clone of owner/name under another repo root than the flight's org folder, as SharpAstro/DIR.Lib sits beside a drawboard flight's repo (pilot #1783, cause 2).
+    private protected string CloneUnderOtherRoot(string name, string origin)
+    {
+        var root = Path.Combine(_root, "other-root");
+        var git = Directory.CreateDirectory(Path.Combine(root, name, ".git")).FullName;
+        File.WriteAllText(Path.Combine(git, "config"), $"[remote \"origin\"]\n\turl = {origin}\n");
+        _flights.Repos = new RepoCatalog(_state, new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), RepoRootsGiven: [root]));
+        return Path.Combine(root, name);
+    }
+
     private protected string Repo => Path.Combine(_root, "tianwen");
 
     /// <summary>Gives the test's commander a running node's models, so a flight goes on by itself once a leg is done (it plans the

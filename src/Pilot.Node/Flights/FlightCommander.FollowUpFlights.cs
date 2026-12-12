@@ -22,8 +22,10 @@ public sealed partial class FlightCommander
     private static bool Same(CrossRepoFollowUp a, CrossRepoFollowUp b) =>
         string.Equals(a.Repo, b.Repo, StringComparison.OrdinalIgnoreCase) && a.Issue == b.Issue;
 
+    /// <summary>Where the follow-up's repo is cloned (beside the flight's repo, else by its origin under the repo roots); the beside path when cloned nowhere, which IsCloned then refuses.</summary>
     private string FollowUpPath(FlightRow flight, CrossRepoFollowUp followUp) =>
-        Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(flight.RepoPath)) ?? "", followUp.Repo[(followUp.Repo.LastIndexOf('/') + 1)..]);
+        (github is null ? null : RepoCatalog.Locate(github, Repos, flight.RepoPath, followUp.Repo))
+        ?? Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(flight.RepoPath)) ?? "", followUp.Repo[(followUp.Repo.LastIndexOf('/') + 1)..]);
 
     /// <summary>Says what went wrong with a follow-up's flight on stderr and on its row; the landing goes on, and the next try makes it.</summary>
     private async Task FollowUpFailedAsync(FlightRow landing, CrossRepoFollowUp followUp, string why)

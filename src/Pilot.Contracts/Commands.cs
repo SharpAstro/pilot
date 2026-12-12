@@ -286,7 +286,7 @@ public static class Verbs
     public const string BranchRetry = "branch-retry";
 
     /// <summary>
-    /// <c>flight-follow-up flight/&lt;code&gt; &lt;repo&gt; &lt;title&gt; &lt;body&gt; [--package]</c> (PIL1340): opens an issue in another repo (<c>owner/name</c>, cloned beside the flight's own) for a follow-up the
+    /// <c>flight-follow-up flight/&lt;code&gt; &lt;repo&gt; &lt;title&gt; &lt;body&gt; [--package]</c> (PIL1340): opens an issue in another repo (<c>owner/name</c>, cloned beside the flight's own or under a repo root) for a follow-up the
     /// flight cannot do itself, and keeps it on the flight's row so status and the PR body list it. The flight's own repo and a landed flight are refused; the same repo
     /// and title again answers with the issue already recorded and opens nothing.
     /// </summary>
@@ -306,6 +306,12 @@ public static class Verbs
     /// for that point is answered with the first, and the merge links the point to it instead of filing it again (pilot #1507).
     /// </summary>
     public const string PointFlag = "--point";
+
+    /// <summary>
+    /// An argument of <see cref="FlightFollowUp"/> after the body, followed by the number of an issue that already exists in the named repo (PIL1783): the flight
+    /// records it, with its <see cref="PointFlag"/> point, and opens no issue. Title and body may then be empty strings, standing for absent.
+    /// </summary>
+    public const string IssueFlag = "--issue";
 
     /// <summary>
     /// <c>flight-priority flight/&lt;code&gt; &lt;urgent|high|medium|low|none&gt;</c>: writes the Priority field of the flight's issue
