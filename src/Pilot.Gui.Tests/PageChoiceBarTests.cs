@@ -172,7 +172,7 @@ public sealed class PageChoiceBarTests
             (seg.Y - 1f, seg.Height + 2f).ShouldBe((search.Y, search.Height), action);
             (seg.Y + seg.Height / 2f).ShouldBe(search.Y + search.Height / 2f, 0.5f, action);
         }
-        refresh.Width.ShouldBe(100f, "Refresh keeps its fixed width");
+        refresh.Width.ShouldBe(PullRequestsView<RgbaImage>.RefreshWidth, "Refresh keeps its fixed width");
         refresh.Height.ShouldBe(search.Height);
     }
 
