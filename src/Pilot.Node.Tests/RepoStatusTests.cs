@@ -377,4 +377,37 @@ public sealed class RepoStatusTests : IDisposable
         PilotCommand.Repos(rows, all: true).ShouldContain("idle  main  clean  0 flights  untracked");
         PilotCommand.Repos([rows[1]], all: false).ShouldContain("--all");
     }
+
+    [Fact]
+    public async Task ARepoWithOnlyArchivedFlightsReadsTrackedWithTheirCountAndAPilotMdOnlyRepoReadsTrackedToo()
+    {
+        var tianwen = Clone("tianwen");
+        var marked = Clone("marked");
+        File.WriteAllText(Path.Combine(marked, RepoCatalog.MarkerFile), "# PILOT.md\n");
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System) { Archive = new FlightArchive(Path.Combine(_root, "archive")) };
+        for (var i = 1; i <= 3; i++)
+        {
+            state.PutFlight(Flight("TIA" + i, "tianwen", tianwen, FlightState.Landed) with { LandedAt = DateTimeOffset.UnixEpoch });
+            state.ArchiveFlight("TIA" + i);
+        }
+        var watch = Watch(new ScriptedGit(), new FakeGitHub(), state);
+
+        // The seed (put by StartAsync before its loop) and the read agree.
+        watch.Seed();
+        var seeded = state.Repos()!.Repos;
+        seeded.ShouldAllBe(r => r.Tracked);
+        seeded.Single(r => r.Name == "tianwen").Flights.ShouldBe(3);
+        var rows = (await watch.RefreshAsync(Ct)).ToArray();
+
+        foreach (var row in rows)
+        {
+            row.Tracked.ShouldBeTrue(row.Name);
+        }
+        rows.Single(r => r.Name == "tianwen").Flights.ShouldBe(3);
+        var text = PilotCommand.Repos(rows, all: false);
+        text.ShouldContain("3 flights");
+        text.ShouldNotContain("untracked");
+        ReposMarkdown.Build(rows, all: false).ShouldContain("3 flights");
+        ReposMarkdown.Build(rows, all: false).ShouldNotContain("untracked");
+    }
 }

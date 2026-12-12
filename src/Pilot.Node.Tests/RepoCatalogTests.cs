@@ -129,4 +129,52 @@ public sealed class RepoCatalogTests : IDisposable
 
         (role.Role, role.Flight, role.Leg).ShouldBe((SessionRole.Planner, "PIL99", (string?)null));
     }
+
+    private NodeState ArchivedStateOf(string repoPath, int count, out string archiveFolder)
+    {
+        archiveFolder = Path.Combine(_root, "archive");
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System) { Archive = new FlightArchive(archiveFolder) };
+        for (var i = 1; i <= count; i++)
+        {
+            var code = "TIA" + i;
+            state.PutFlight(new FlightRow
+            {
+                Code = code, Repo = "tianwen", RepoPath = repoPath, Issue = i, Branch = "flight/" + code.ToLowerInvariant(), Worktree = "/w", Base = "main",
+                State = FlightState.Landed, CreatedAt = DateTimeOffset.UnixEpoch, LandedAt = DateTimeOffset.UnixEpoch,
+            });
+            state.ArchiveFlight(code);
+        }
+        return state;
+    }
+
+    [Fact]
+    public void ARepoWhoseOnlyFlightsAreArchivedIsListedWithTheirCountTheBusiestFirstFoundWithNoRootAndTracked()
+    {
+        // PIL1774: tianwen, with 42 archived flights, read "0 flights  untracked". Its parent folder is a root, no PILOT.md needed.
+        Directory.CreateDirectory(Path.Combine(_root, "clones"));
+        var tianwen = Path.Combine(_root, "clones", "tianwen");
+        var git = Directory.CreateDirectory(Path.Combine(tianwen, ".git")).FullName;
+        File.WriteAllText(Path.Combine(git, "config"), "[remote \"origin\"]\n\turl = https://github.com/SharpAstro/tianwen.git\n");
+        var other = Path.Combine(_root, "clones", "aaa");
+        Directory.CreateDirectory(Path.Combine(other, ".git"));
+        var state = ArchivedStateOf(tianwen, 3, out _);
+        var catalog = new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data"));
+
+        catalog.Repos().Select(r => (r.Name, r.Flights)).ShouldBe([("tianwen", 3), ("aaa", 0)]);
+        catalog.Tracked().Select(r => r.Name).ShouldBe(["tianwen"]);
+    }
+
+    [Fact]
+    public void AFlightArchivedThenRestoredCountsOnce()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "clones"));
+        var tianwen = Path.Combine(_root, "clones", "tianwen");
+        Directory.CreateDirectory(Path.Combine(tianwen, ".git"));
+        var state = ArchivedStateOf(tianwen, 2, out _);
+        var catalog = new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data"));
+
+        state.RestoreFlight("TIA1");
+
+        catalog.Repos().Single().Flights.ShouldBe(2);
+    }
 }

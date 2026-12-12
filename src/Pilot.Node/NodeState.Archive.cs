@@ -17,6 +17,15 @@ public sealed partial class NodeState
         }
     }
 
+    /// <summary>How many archived flights each repo path has, a code live again left out as <see cref="ArchivedFlightCount"/> does; what the repo readers count (PIL1774).</summary>
+    public Dictionary<string, int> ArchivedFlightsByRepo()
+    {
+        lock (_gate)
+        {
+            return Archive?.CountsByRepo(code => !_flights.ContainsKey(code)) ?? new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
     /// <summary>
     /// The archived flights' light rows, newest landed first. A row whose flight is live again (a crash between the archive's file and its
     /// event left the file behind) is left out: the live flight is the one that counts.

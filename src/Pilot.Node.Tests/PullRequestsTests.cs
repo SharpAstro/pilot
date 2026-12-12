@@ -920,9 +920,9 @@ public sealed class PullRequestsTests : IDisposable
             Code = "PIL1", Repo = "pilot", RepoPath = pilot, Issue = 1, Branch = "flight/pil1", Worktree = Path.Combine(pilot, ".claude", "worktrees", "pil1"),
             Base = "origin/main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UnixEpoch,
         };
-        PullRequestWatch.TrackedRepos([flight], [Review("sharpastro/PILOT", 3), Review("acme/widget", 7)])
+        PullRequestWatch.TrackedRepos([flight], [Review("sharpastro/PILOT", 3), Review("acme/widget", 7)], [])
             .ShouldBe(["acme/widget", "SharpAstro/pilot"]);
-        PullRequestWatch.TrackedRepos([flight], []).ShouldBe(["SharpAstro/pilot"]);
+        PullRequestWatch.TrackedRepos([flight], [], []).ShouldBe(["SharpAstro/pilot"]);
     }
 
     [Fact]
@@ -1148,6 +1148,23 @@ public sealed class PullRequestsTests : IDisposable
         {
             DateTime.UtcNow.ShouldBeLessThan(until, "the watch did not get there");
             await Task.Delay(10, Ct);
+        }
+    }
+
+    [Fact]
+    public void TrackedReposNamesARepoWhoseFlightsAreAllArchived()
+    {
+        var pilot = Path.Combine(Path.GetTempPath(), "p2t-" + Guid.NewGuid().ToString("N")[..8], "pilot");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(pilot, ".git"));
+            File.WriteAllText(Path.Combine(pilot, ".git", "config"), "[remote \"origin\"]\n\turl = https://github.com/SharpAstro/pilot.git\n");
+
+            PullRequestWatch.TrackedRepos([], [], [pilot]).ShouldBe(["SharpAstro/pilot"]);
+        }
+        finally
+        {
+            TestDirs.DeleteTree(Path.GetDirectoryName(pilot)!);
         }
     }
 }
