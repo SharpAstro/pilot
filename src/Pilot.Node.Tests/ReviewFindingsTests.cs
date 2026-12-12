@@ -180,4 +180,76 @@ public class ReviewFindingsTests
         f.NotBlocking.ShouldBe(["- a comment is stale"]);
         f.CiStatusNotes.ShouldBe(["- CI had not finished when I read it"]);
     }
+
+    // PIL1770 round 2 (PR #1771, go-around 1): its fix changed only TurnOutageTests.cs, which names neither file.
+    private const string R21 = """
+        ## Blocking
+
+        - R1.3: the family-cap branches of `TurnOutage.EndedEarly` still have no test
+          The round-2 commit only added the R1.1 watchtower test. Nothing in `LegWatchTests`, `WatchtowerTests`, `TurnOutageTests` or `ModelCapTests` calls `EndedEarly` with a family cap in play, so three branches in `src/Pilot.Node/Flights/TurnOutage.cs` run unproven: `if (family is not null && CapOf(family, now) is not null) return null;`, the `CapEndedAt(family) > stoppedAt` part of the gate, and `return $"the {family} cap that stopped it has ended"`. The finish report says nothing about this point, and a test is not a design of its own, so it cannot be deferred.
+          Add tests (on `ManualTime`, no real process; `ModelCapTests.cs` shows how a family cap is opened and ended on `TurnOutage`) for at least:
+          1. A worker on `Opus` stopped on a usage limit while the Opus cap is still open: no early resume, no say, its `LimitWait` line stays (the open cap holds it to the cap's end).
+          2. The Opus cap that stopped it has ended after its last response: resumed at once, once, with a `worker-resumed` card whose detail says `the Opus cap that stopped it has ended`.
+          3. The cap ended before the worker's last response (it started earlier, then hit a new limit): still waits, as in the R1.1 test.
+          One class is enough for the shared judge (`LegWatchTests` or `TurnOutageTests` calling `EndedEarly` directly); the watchtower leg reuses the same judge. Keep the existing tests unchanged.
+        """;
+
+    [Fact]
+    public void ATestOnlyFixTouchesFindingsThatNameTheCodeUnderTestAndTheTestClassByType()
+    {
+        var f = ReviewFindings.Read(R21);
+        f.Touches(["src/Pilot.Node.Tests/TurnOutageTests.cs"]).ShouldBeTrue();
+        f.Touches(["src/Pilot.Node/Flights/LegWatch.cs"]).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void BlockingTypesAreTheBacktickedIdentifiersNotCodeSpansFilesOrHyphenatedWords()
+    {
+        var f = ReviewFindings.Read(R21 + "\n- the `worker-resumed` card and `x == Foo` and `List<Bar>` and `Baz(1)` and `Qux.cs`\n");
+        f.BlockingTypes.ShouldContain("TurnOutageTests");
+        f.BlockingTypes.ShouldContain("ModelCapTests");
+        f.BlockingTypes.ShouldContain("EndedEarly");
+        f.BlockingTypes.Where(t => t.Contains('-')).ShouldBeEmpty();
+        f.BlockingTypes.Intersect(["Foo", "Bar", "Baz", "Qux", "cs"]).ShouldBeEmpty();
+        ReviewFindings.Read("## Blocking\n- `TurnOutage.EndedEarly` is wrong\n").BlockingTypes.ShouldBe(["TurnOutage", "EndedEarly"]);
+    }
+
+    [Fact]
+    public void ANamespaceOfAFullyQualifiedNameIsNotAType()
+    {
+        var f = ReviewFindings.Read("## Blocking\n- `Pilot.Node.Flights.ReviewFindings.Touches` is wrong\n");
+        f.BlockingTypes.ShouldBe(["ReviewFindings", "Touches"]);
+        f.Touches(["src/Pilot.Node/Flights/Flights.cs"]).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ANamedFileIsTouchedByItsTestFileOnly()
+    {
+        var f = ReviewFindings.Read("## Blocking\n- src/Foo.cs:3 is wrong\n");
+        f.Touches(["src/X.Tests/FooTests.cs"]).ShouldBeTrue();
+        f.Touches(["src/X.Tests/OtherFooTests.cs"]).ShouldBeFalse();
+        f.Touches(["src/X.Tests/FooBarTests.cs"]).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ANamedTestTypeIsTouchedByItsFileAndANamedTypeByItsPartialFile()
+    {
+        ReviewFindings.Read("## Blocking\n- src/A.cs and `FooTests` lack a case\n").Touches(["tests/FooTests.cs"]).ShouldBeTrue();
+        ReviewFindings.Read("## Blocking\n- src/A.cs: `LegCommander` is wrong\n").Touches(["src/LegCommander.Review.cs"]).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ATypeNamedOnlyUnderNotBlockingDoesNotTouch()
+    {
+        var f = ReviewFindings.Read("## Blocking\n- src/A.cs is wrong\n\n## Not blocking\n- `Foo` could be renamed\n");
+        f.Touches(["src/Foo.cs"]).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ASectionNamingOnlyTypesKeepsBlockingFilesEmpty()
+    {
+        var f = ReviewFindings.Read("## Blocking\n- `Foo.Bar` has no test\n");
+        f.BlockingFiles.ShouldBeEmpty();
+        f.BlockingTypes.ShouldBe(["Foo", "Bar"]);
+    }
 }
