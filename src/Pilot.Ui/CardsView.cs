@@ -73,8 +73,11 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
 
     /// <summary>Whether <paramref name="card"/> is a merge that finished at most <see cref="MergedLinger"/> before <paramref name="now"/>.</summary>
     public static bool IsLingering(CardRow card, DateTimeOffset now) =>
-        card is { State: CardState.Closed, ClosedAt: { } at } && card.Bin != CardBin.Handled
-        && card.Choices.Any(c => c.Verb == Verbs.Merge && c.Status == ChoiceStatus.Merged) && now - at <= MergedLinger;
+        ReadsMerged(card) && card.ClosedAt is { } at && now - at <= MergedLinger;
+
+    /// <summary>Whether <paramref name="card"/> closed because its PR merged: closed, not a Handled line, its Merge reading Merged.</summary>
+    internal static bool ReadsMerged(CardRow card) =>
+        card is { State: CardState.Closed } && card.Bin != CardBin.Handled && card.Choices.Any(c => c.Verb == Verbs.Merge && c.Status == ChoiceStatus.Merged);
 
     // Each card's node, by the card itself (two nodes' cards may share an id); none on a panel of one node.
     private IReadOnlyDictionary<CardRow, NodeMark> _nodes = new Dictionary<CardRow, NodeMark>(ReferenceEqualityComparer.Instance);
@@ -149,7 +152,9 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
     /// card <paramref name="held"/> showed keeps its place, as it reads now, or as it last read when it has closed since;
     /// the cards raised since wait, never pushed in above. The summary and the handled lines are this panel's own.
     /// A held card that closed because its PR merged reads Merged in its place, as this panel's <see cref="Merged"/> row, and
-    /// is not drawn again among the merged ones below (#1801: CON134c11 showed twice, closed above and merged below).
+    /// is not drawn again among the merged ones below (#1801: CON134c11 showed twice, closed above and merged below). It reads
+    /// Merged for the rest of the hold, past <see cref="MergedLinger"/>: <paramref name="held"/> as <see cref="CardsView{TSurface}.Steady"/>
+    /// carries it holds the merged row from then on.
     /// </summary>
     internal (CardsScreen Screen, IReadOnlyList<CardRow> Waiting, IReadOnlySet<CardRow> Closed) HeldTo(CardsScreen held)
     {
@@ -171,7 +176,9 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
         {
             var node = held.NodeOf(card);
             var key = (node?.Name, card.Id);
-            var mergedInPlace = !now.ContainsKey(key) && mergedNow.Remove(key, out var merged) ? merged : null;
+            // Merged now (one of the lingering merged cards), or merged earlier in this hold: the held row is then the merged one, which
+            // Steady carries from frame to frame, so the card keeps reading Merged after the linger ends (never back to a dead Merge).
+            var mergedInPlace = now.ContainsKey(key) ? null : mergedNow.Remove(key, out var merged) ? merged : ReadsMerged(card) ? card : null;
             var shown = now.Remove(key, out var current) ? current : mergedInPlace ?? card;
             if (mergedInPlace is not null)
             {
@@ -725,6 +732,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         _held ??= _shown;
         (var held, _waiting, _closed) = screen.HeldTo(_held);
+        // Carried to the next frame: the same order and nodes, each card as it reads now or last read, so a card that read Merged in its
+        // place keeps its merged row once the linger ends (#1801, R1.1) instead of falling back to the open row it had when the pointer came.
+        _held = held;
         // The held panel may still carry the dismissed card's row (it was shown when the pointer came): the clicked row may go, the others keep their place.
         return Visible(held);
     }

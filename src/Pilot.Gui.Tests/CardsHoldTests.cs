@@ -106,6 +106,35 @@ public sealed class CardsHoldTests
     }
 
     [Fact]
+    public void AMergeHeldUnderThePointerKeepsReadingMergedAfterTheLingerEndsUntilThePointerLeaves()
+    {
+        // The owner's #1801 case: Merge pressed and the pointer left resting on the card. Past MergedLinger the card is no longer one of the
+        // panel's merged cards, and it must not fall back to "for you · DE1 · closed" with a dead Merge under the pointer (review R1.1).
+        using var renderer = new RgbaImageRenderer(400, 800);
+        var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
+        var de1 = new NodeMark("10.0.0.9:47731", "10.0.0.9:47731", "DE1", Here: false);
+        CardsScreen At(TimeSpan after) => CardsScreen.Merge([(de1, CardsScreen.From([Older, Landed], now: MergedAt + after))], null);
+        view.Tree(view.Steady(CardsScreen.Merge([(de1, CardsScreen.From([Older, Ready]))], null), over: false));
+        view.Tree(view.Steady(At(TimeSpan.FromSeconds(1)), over: true));
+
+        var past = view.Steady(At(CardsScreen.MergedLinger + TimeSpan.FromSeconds(1)), over: true);
+
+        past.Open.Select(c => c.Id).ShouldBe(["c5", "c1"]);
+        past.Merged.ShouldBeEmpty();
+        past.MergedHere.ShouldHaveSingleItem().Id.ShouldBe("c5");
+        var arranged = Arrange(view, past);
+        Texts(arranged).ShouldContain("merged · DE1");
+        Texts(arranged).ShouldNotContain(t => t.Contains("closed", StringComparison.Ordinal));
+        Hits(arranged).ShouldNotContain("card:c5:1");
+        Hits(arranged).ShouldNotContain("card:c5:dismiss");
+
+        // The pointer leaves: the linger is over, so the card goes and the panel catches up.
+        var after = view.Steady(At(CardsScreen.MergedLinger + TimeSpan.FromSeconds(2)), over: false);
+        after.Open.Select(c => c.Id).ShouldBe(["c1"]);
+        after.Merged.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void AMergedCardAlreadyBelowWhenThePointerCameKeepsItsNodeWhileHeld()
     {
         // HeldTo kept no node for the merged cards, so one held below read "merged" without its "· DE1" (#1801's capture).
