@@ -401,6 +401,64 @@ public sealed class NoModelReviewTests : ReviewTestsBase
         _github.RunReruns.ShouldBeEmpty();
     }
 
+    // #1797: the reviewer's pass asks the same no-model rule the merge paths do, so a flight still in review gets its card and its rerun.
+    private async Task<(FlightRow Flight, int Number)> InReview(string suffix, FailedCheck[] failed, params (long Run, string Log)[] logs)
+    {
+        var flight = await NewFlight(suffix, "parser");
+        await Fly(flight, "parser");
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        var number = F(flight.Code).PullRequest.ShouldNotBeNull();
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Failing, 2, 3, "review", Review().Link);
+        _github.FailedChecks[number] = failed;
+        foreach (var (run, log) in logs)
+        {
+            _github.RunLogs[run] = log;
+        }
+        return (flight, number);
+    }
+
+    [Fact]
+    public async Task AReviewersPassIsTakenWhenTheOnlyFailedCheckIsAReviewThatNeverReachedAModelAndItsRerunIsScheduled()
+    {
+        var (flight, number) = await InReview("1797", [Review()], (ReviewRun, NoModelLog()));
+
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "Checked.")).Error.ShouldBeNull();
+
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
+        var card = Unavailable().ShouldHaveSingleItem();
+        card.Bin.ShouldBe(CardBin.Handled);
+        card.Title.ShouldContain(flight.Code);
+        _github.RunReruns.ShouldBeEmpty("the reset has not come");
+
+        _clock.Advance(TimeSpan.FromHours(25));
+        await new PrChecks(_state, _github, TimeProvider.System, _flights, _legs).LookAsync(Ct);
+
+        _github.RunReruns.ShouldBe([ReviewRun]);
+        Unavailable().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task AReviewersPassIsRefusedWhenAFailedBuildStandsBesideTheNoModelReview()
+    {
+        var (flight, _) = await InReview("1798", [Review(), Build()], (ReviewRun, NoModelLog()), (BuildRun, BrokenBuildLog));
+
+        var refused = await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "Checked.");
+
+        refused.Error.ShouldNotBeNull().ShouldContain("a pass waits for green CI");
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+    }
+
+    [Fact]
+    public async Task AReviewersPassIsRefusedWhenTheFailedReviewJobHasFindings()
+    {
+        var (flight, _) = await InReview("1799", [Review()], (ReviewRun, FindingsLog));
+
+        var refused = await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "Checked.");
+
+        refused.Error.ShouldNotBeNull().ShouldContain("a pass waits for green CI");
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+    }
+
     // Many pushes: every push leaves a review run that failed and a build run that passed, all finished a day before the end of the test.
     private CiRun[] ManyPushes(DateTimeOffset firstDone, int pushes)
     {
