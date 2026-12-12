@@ -34,9 +34,7 @@ public sealed class EveryOverwritingRenameGoesThroughAtomicFileTests
     /// A comment, whole-line or trailing (a doc comment's cref names <c>File.Replace(...)</c> without calling it), is not code. A string literal is
     /// matched first and kept, so a <c>//</c> inside one (a URL) does not cut the code after it.
     /// </summary>
-    private static readonly Regex StringOrComment = new(@"""(?:[^""\
-]|\.)*""|//[^
-]*", RegexOptions.Compiled);
+    private static readonly Regex StringOrComment = new(@"""(?:[^""\\\r\n]|\\.)*""|//[^\r\n]*", RegexOptions.Compiled);
 
     private static string StripComments(string source) =>
         StringOrComment.Replace(source, m => m.Value.StartsWith("//", StringComparison.Ordinal) ? "" : m.Value);
@@ -46,6 +44,7 @@ public sealed class EveryOverwritingRenameGoesThroughAtomicFileTests
     [InlineData("// File.Replace(a, b, null);", 0)]
     [InlineData("File.Move(a, b, overwrite: true); // why", 1)]
     [InlineData("var u = \"http://x\"; File.Move(a, b, overwrite: true);", 1)]
+    [InlineData("var s = \"a\\\"// b\"; File.Move(a, b, overwrite: true);", 1)]
     public void ATrailingCommentIsNotCode(string source, int renames) =>
         OverwritingMove.Matches(StripComments(source)).Count.ShouldBe(renames);
 
