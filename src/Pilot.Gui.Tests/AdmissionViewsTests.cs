@@ -67,9 +67,36 @@ public sealed class AdmissionViewsTests
         var text = PilotCommand.Status(Snapshot(flights, legs, admission));
 
         text.ShouldContain("Opus 3/3, peers not counted: pil437 worker, pil461 worker, pil501 reviewer on LE1; one flight per repo");
-        text.ShouldContain($"queued  PIL902 [priority]  {flights[2].Title}: {LongWhy}");
-        text.ShouldContain($"queued  PIL903  {flights[3].Title}: {LongWhy}");
+        text.ShouldContain($"queued (2): {LongWhy}");
+        text.ShouldContain($"\n  PIL902 [priority]  {flights[2].Title}\n");
+        text.ShouldContain($"\n  PIL903  {flights[3].Title}\n");
+        text.IndexOf(LongWhy + "\n", StringComparison.Ordinal).ShouldBe(text.LastIndexOf(LongWhy, StringComparison.Ordinal), "the reason is said once");
         text.IndexOf("[priority]", StringComparison.Ordinal).ShouldBeLessThan(text.IndexOf("PIL903  ", StringComparison.Ordinal), "the priority flight is first in the queue");
+    }
+
+    [Fact]
+    public void NineFlightsOnTwoReasonsPrintTwoGroupLinesEachReasonOnceWithTheFlightsUnderIt()
+    {
+        const string A = "held, at the latest until 10:50: the 5-hour window is 71 % spent (the limit is 100 %)";
+        const string B = "held, at the latest until 10:50: the 5-hour window is 98 % spent (the limit is 100 %)";
+        var flights = new List<FlightRow>();
+        var legs = new List<LegRow>();
+        for (var i = 0; i < 9; i++)
+        {
+            var f = Flight(i);
+            flights.Add(f);
+            legs.Add(Leg(f.Code, i < 5 ? A : B));
+        }
+        var lines = PilotCommand.AdmissionLines(Snapshot([.. flights], [.. legs], null)).ToArray();
+
+        lines.Count(l => l.StartsWith("queued (")).ShouldBe(2);
+        lines.ShouldContain($"queued (5): {A}");
+        lines.ShouldContain($"queued (4): {B}");
+        lines.Count(l => l.Contains("(the limit is 100 %)")).ShouldBe(2);
+        lines.Select(l => l.Trim().Split(' ')[0]).Where(c => c.StartsWith("PIL9")).ShouldBe(["PIL900", "PIL901", "PIL902", "PIL903", "PIL904", "PIL905", "PIL906", "PIL907", "PIL908"]);
+        var markdown = StatusMarkdown.Build(Snapshot([.. flights], [.. legs], null));
+        markdown.ShouldContain($"**queued (5)** ");
+        markdown.ShouldContain("\n  - PIL900 ");
     }
 
     [Fact]
