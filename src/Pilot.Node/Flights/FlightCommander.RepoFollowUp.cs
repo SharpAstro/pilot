@@ -124,6 +124,12 @@ public sealed partial class FlightCommander
         }
         await RefreshFollowUpsInPrAsync(recorded, cancellationToken);
         var said = $"{flight.Code} recorded {repo}#{issue.Number.ToString(CultureInfo.InvariantCulture)}";
+        return await FinishFollowUpAsync(command, flight, recorded, row, said, package, cancellationToken);
+    }
+
+    // The tail both a new issue and a tied one share: with --package the follow-up's flight is made now and this flight waits for it (PIL1552).
+    private async Task<string> FinishFollowUpAsync(CommandRequest command, FlightRow flight, FlightRow recorded, CrossRepoFollowUp row, string said, bool package, CancellationToken cancellationToken)
+    {
         if (!package)
         {
             return said;
@@ -135,7 +141,7 @@ public sealed partial class FlightCommander
         }
         catch (Exception ex) when (ex is FlightException or IOException or InvalidOperationException or HttpRequestException)
         {
-            await Error.WriteLineAsync($"follow-up: {flight.Code}'s {repo}#{issue.Number.ToString(CultureInfo.InvariantCulture)} has no flight yet: {ex.Message}");
+            await Error.WriteLineAsync($"follow-up: {flight.Code}'s {row.Repo}#{row.Issue.ToString(CultureInfo.InvariantCulture)} has no flight yet: {ex.Message}");
         }
         // A leg-failed card already open for this flight gets the hold for it added (PIL1552).
         LegCommander.OfferHoldOnOpenFailedCards(state, Find(command.Target));
@@ -187,21 +193,7 @@ public sealed partial class FlightCommander
             _filingFollowUps.TryRemove(filing, out _);
         }
         await RefreshFollowUpsInPrAsync(recorded, cancellationToken);
-        var said = $"{flight.Code} recorded {repo}#{numberText} (no issue opened)";
-        if (!package)
-        {
-            return said;
-        }
-        try
-        {
-            await EnsureFollowUpFlightsLockedAsync(recorded, cancellationToken);
-        }
-        catch (Exception ex) when (ex is FlightException or IOException or InvalidOperationException or HttpRequestException)
-        {
-            await Error.WriteLineAsync($"follow-up: {flight.Code}'s {repo}#{numberText} has no flight yet: {ex.Message}");
-        }
-        LegCommander.OfferHoldOnOpenFailedCards(state, Find(command.Target));
-        return said;
+        return await FinishFollowUpAsync(command, flight, recorded, row, $"{flight.Code} recorded {repo}#{numberText} (no issue opened)", package, cancellationToken);
     }
 
     /// <summary>The flight's own repo as <c>owner/name</c> from its origin; null where it has none or it is not on GitHub.</summary>

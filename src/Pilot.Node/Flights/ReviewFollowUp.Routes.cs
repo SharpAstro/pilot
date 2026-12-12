@@ -88,16 +88,37 @@ public static partial class ReviewFollowUp
     public static string? TargetRepo(Item item, Func<string, bool> isSibling)
     {
         var why = item.Why ?? "";
-        foreach (Match m in OwnerSlashName().Matches(why))
+        // First an owner/name that is explicit for real: a known org, or a name that is a sibling clone's folder.
+        var explicitRepo = OwnerNames(why).FirstOrDefault(o => KnownOrgs.Contains(o.Owner) || isSibling(o.Name));
+        if (explicitRepo != default)
+        {
+            return $"{explicitRepo.Owner}/{explicitRepo.Name}";
+        }
+        // Then a bare sibling, then the capitalised-owner guess (Folder/Sub paths inside a sibling would otherwise win).
+        if (BareSibling(why, isSibling) is { } bare)
+        {
+            return bare;
+        }
+        var guess = OwnerNames(why).FirstOrDefault(o => o.Owner.Any(char.IsUpper));
+        if (guess != default)
+        {
+            return $"{guess.Owner}/{guess.Name}";
+        }
+        return BareSibling(item.Found ?? "", isSibling);
+    }
+
+    /// <summary>The owner/name candidates of a text, in order. GitHub owners cannot contain a dot, so <c>DIR.Lib/Inspector</c> is none.</summary>
+    private static IEnumerable<(string Owner, string Name)> OwnerNames(string text)
+    {
+        foreach (Match m in OwnerSlashName().Matches(text))
         {
             var owner = m.Groups[1].Value;
             var name = m.Groups[2].Value.TrimEnd('.');
-            if (!FileLike().IsMatch(name) && (KnownOrgs.Contains(owner) || owner.Any(char.IsUpper)))
+            if (!owner.Contains('.') && !FileLike().IsMatch(name))
             {
-                return $"{owner}/{name}";
+                yield return (owner, name);
             }
         }
-        return BareSibling(why, isSibling) ?? BareSibling(item.Found ?? "", isSibling);
     }
 
     private static string? BareSibling(string text, Func<string, bool> isSibling)

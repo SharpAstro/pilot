@@ -38,6 +38,10 @@ public static partial class PilotCommand
                         await error.WriteLineAsync($"pilot: {old}");
                         return 2;
                     }
+                    if (existing is not null && !string.IsNullOrWhiteSpace(p.GetValue(body)))
+                    {
+                        await error.WriteLineAsync("pilot: --body is not used with --issue (the issue already has its text); it is ignored");
+                    }
                     var (target, sender) = p.GetValue(flight) is { } named
                         ? (Verbs.FlightTarget(named), who)
                         : FlightHere(await SnapshotAsync(client, ct), cwd, who);

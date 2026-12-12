@@ -104,7 +104,7 @@ public sealed partial class PrReviews
 
     /// <summary>The clone of a repo the node tracks (one RepoCatalog lists under the repo roots, never the clone cache), or null.</summary>
     private string? TrackedClone(PrRef pr) =>
-        repos.Repos().FirstOrDefault(r => string.Equals(r.GitHub, pr.Repo, StringComparison.OrdinalIgnoreCase))?.Path;
+        repos.CloneOf(pr.Repo);
 
     /// <summary>Whether a flight's PR is this one: a flight's own review and fix are the flight's.</summary>
     private bool FlightOwns(PrRef pr) => FlightOf(pr) is not null;

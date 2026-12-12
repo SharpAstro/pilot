@@ -401,6 +401,16 @@ public sealed class ReviewFollowUpTests : ReviewTestsBase
     }
 
     [Fact]
+    public void TargetRepoPrefersABareSiblingOverACapitalisedFolderSubPath()
+    {
+        foreach (var why in new[] { "deferred, another repo: DIR.Lib, its Inspector/Overlay draws the tooltip", "deferred, another repo: DIR.Lib/Inspector draws the tooltip" })
+        {
+            var item = new ReviewFollowUp.Item("R1.2", "tooltip", why, "") { Kind = ReviewPoints.DeferReason.OtherRepo };
+            ReviewFollowUp.TargetRepo(item, n => n == "DIR.Lib").ShouldBe("DIR.Lib");
+        }
+    }
+
+    [Fact]
     public void TargetRepoStillTakesABareSiblingNamedAlone()
     {
         var item = new ReviewFollowUp.Item("R1.2", "tooltip lookup ignores popovers", "deferred, another repo: DIR.Lib needs it", "") { Kind = ReviewPoints.DeferReason.OtherRepo };

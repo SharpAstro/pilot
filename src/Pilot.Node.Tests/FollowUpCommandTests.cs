@@ -344,14 +344,4 @@ public sealed class FollowUpCommandTests : ReviewTestsBase
 
     [Fact]
     public void TheVerbIsHandledByTheFlightCommander() => FlightCommander.Handles(Verbs.FlightFollowUp).ShouldBeTrue();
-
-    // A clone of owner/name under another repo root than the flight's org folder, as SharpAstro/DIR.Lib sits beside a drawboard flight's repo (pilot #1783, cause 2).
-    private string CloneUnderOtherRoot(string name, string origin)
-    {
-        var root = Path.Combine(_root, "other-root");
-        var git = Directory.CreateDirectory(Path.Combine(root, name, ".git")).FullName;
-        File.WriteAllText(Path.Combine(git, "config"), $"[remote \"origin\"]\n\turl = {origin}\n");
-        _flights.Repos = new RepoCatalog(_state, new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), RepoRootsGiven: [root]));
-        return Path.Combine(root, name);
-    }
 }
