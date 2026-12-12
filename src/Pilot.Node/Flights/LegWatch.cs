@@ -349,12 +349,12 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                     {
                         Ring(leg, Waiting, $"{Name(leg)}'s worker wants to {wants}",
                             $"it wants to {wants}; it cannot go on until the prompt is answered in its own session ({PlaneState(leg)})", worker,
-                            lead: $"The worker of {Name(leg)} wants to {wants}.");
+                            lead: $"The worker of {Name(leg)} wants to {wants}.", cause: WaitCause(worker, wants));
                         break;
                     }
                     var asks = worker.WaitingFor is { Length: > 0 } what ? what : "a question or a permission";
                     Ring(leg, Waiting, $"{Name(leg)}'s worker waits on you for {Clip(asks)}",
-                        $"{asks}; the worker cannot go on until it is answered in its own session ({PlaneState(leg)})", worker);
+                        $"{asks}; the worker cannot go on until it is answered in its own session ({PlaneState(leg)})", worker, cause: WaitCause(worker, asks));
                     break;
                 case SessionState.Failed:
                     await NotePlaneAsync(leg, cancellationToken, Failed);
@@ -2470,7 +2470,15 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         return PermissionAsks.FromAsking(worker.Asking, plane);
     }
 
-    private void Ring(LegRow leg, string kind, string title, string? detail, SessionRow? worker = null, string? lead = null)
+    /// <summary>
+    /// The cause naming one worker wait (PIL1768): the worker's row id, when its wait began and what it waits on. A new wait, or the worker
+    /// working and waiting again, changes it; the same wait seen on every look does not. A row with no <c>WaitingSince</c> falls back to its last
+    /// response, which moves whenever the worker works, so a re-wait still reads as a new one.
+    /// </summary>
+    internal static string WaitCause(SessionRow worker, string what) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"worker {worker.Id} waiting since {worker.WaitingSince ?? worker.LastResponseAt:O} on {what}");
+
+    private void Ring(LegRow leg, string kind, string title, string? detail, SessionRow? worker = null, string? lead = null, string? cause = null)
     {
         // A leg of a landed flight raises no card, whichever path got here.
         if (state.Flights().Any(f => f.State == FlightState.Landed && f.Code == leg.Flight))
@@ -2484,7 +2492,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         }
         var choices = Choices(leg, worker, kind);
         // What the next worker runs on is for the detail, not the button that starts it.
-        var card = state.RaiseCard(CardBin.Ring, kind, Subject(leg), title, detail is null ? null : detail + NextWorker(leg, detail), choices, summary: RingSummary(leg, kind, choices, lead));
+        var card = state.RaiseCard(CardBin.Ring, kind, Subject(leg), title, detail is null ? null : detail + NextWorker(leg, detail), choices, summary: RingSummary(leg, kind, choices, lead), cause: cause);
         // An open card of this kind and subject comes back unchanged, so one raised before Claude Code refused the resume still carries the
         // say to a worker that can no longer be resumed (#1766): it loses the button and its summary follows the choices.
         if (card.State == CardState.Open && card.Choices.Any(c => c.Verb == Verbs.Say) && choices.All(c => c.Verb != Verbs.Say))

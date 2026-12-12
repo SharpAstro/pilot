@@ -40,7 +40,7 @@ public static partial class Briefs
         text.AppendLine("1. **An issue and a flight**: the cause is a fault to fix (pilot's own, or the repo's). File it, start a flight on it, then report both:");
         text.AppendLine($"   `{run} issue create \"<what is wrong>\" --body \"<the cause and the evidence>\" --repo <repo> --why \"<evidence>\"`");
         text.AppendLine($"   `{run} flight create <issue number> --repo <repo> --why \"<evidence>\"`");
-        text.AppendLine($"   When the subject is a flight whose leg cannot go on until a fix in its own repo lands, give `flight create` the flag `{Verbs.UnblocksFlag}=<code>/<leg>` (the stuck leg), so the leg is held for the new flight instead of the two waiting on each other.");
+        text.AppendLine($"   When the subject is a flight whose leg cannot go on until a fix lands in its own repo or in another repo of this node (pilot's own included), give `flight create` (with `--repo` naming the repo of the fix) the flag `{Verbs.UnblocksFlag}=<code>/<leg>` (the stuck leg), so the leg is held for the new flight instead of the two waiting on each other.");
         text.AppendLine($"   `{run} {Verbs.Investigated} {key} {Pilot.Node.Flights.Investigator.IssueOutcome} \"<issue #N and flight CODE: the cause, in a line>\"`");
         text.AppendLine("2. **An action**: one thing the node lets you do settles it (a go-around, a rerun of checks, each with `--why`; a review note that needs no change or is done: `" + run + " flight note-end <code> <id> <not work|addressed> <evidence>`).");
         text.AppendLine("   Do it, then report it with its reason:");
@@ -53,7 +53,7 @@ public static partial class Briefs
         text.AppendLine($"Report once; the node records it as a Handled line and a decision, and ends this session itself. Do not stop it yourself.");
         text.AppendLine("You may raise Handled lines and For-you notes (`" + run + " handled`, `" + run + " flag`); a ring goes only through outcome 3.");
         text.AppendLine("Merging, landing, the node's settings, overrides and answering a session's question are the person's: never yours.");
-        text.AppendLine("A card about a process settled by outcome 1 or 2 is not raised again for that process for a day, so there is nothing to dismiss.");
+        text.AppendLine("A card about a process, or about a worker's wait on a person, settled by outcome 1 or 2 is not raised again for that process or that same wait for a day (a new wait, or the worker working again, raises it), so there is nothing to dismiss.");
         text.AppendLine("If nothing needs doing, that is outcome 2 with the evidence that it settles by itself.");
         return text.ToString();
     }

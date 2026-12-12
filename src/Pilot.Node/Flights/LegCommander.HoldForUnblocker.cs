@@ -3,8 +3,9 @@ using Pilot.Contracts;
 namespace Pilot.Node.Flights;
 
 /// <summary>
-/// A flight made to unblock a flying flight's leg in the same repo (<c>flight create &lt;issue&gt; --unblocks &lt;code&gt;/&lt;leg&gt;</c>, #1721). With one flight per
-/// repo the unblocker would queue behind the very flight it was made for, the two waiting on each other and the stuck worker carded every few minutes. So the
+/// A flight made to unblock a flying flight's leg, in the same repo or in another repo of this node (<c>flight create &lt;issue&gt; --unblocks &lt;code&gt;/&lt;leg&gt;</c>, #1721, #1768).
+/// With one flight per repo a same-repo unblocker would queue behind the very flight it was made for, the two waiting on each other and the stuck worker carded every few minutes.
+/// The hold is also for a fix in another repo, because the stuck worker is otherwise carded after every investigator and its flight keeps its repo while it waits. So the
 /// holder's leg is held for it as <see cref="HoldForFollowUpAsync"/> holds a failed leg: the holder is connected to the unblocker (so it is Held and holds no
 /// repo), the leg's worker ends and the leg goes back to planned with a held line, and once the unblocker lands the connection is released and the leg starts
 /// again with a fresh worker told to merge origin/main first.
@@ -36,6 +37,9 @@ public sealed partial class LegCommander
     /// <summary>How the report of a leg held for an unblocker starts; the unblocker's code follows.</summary>
     public const string HeldForUnblockerLead = "held for unblocker ";
 
+    /// <summary>Words of the held line when the unblocker is a flight of another repo than the leg's, so the resumed worker's brief does not tell it to merge origin/main (#1768).</summary>
+    public const string OtherRepoMarker = ", not this plane's repo ";
+
     /// <summary>True when <paramref name="report"/> is the held line for exactly <paramref name="unblocker"/>, so PIL1 does not match a line held for PIL10.</summary>
     internal static bool HeldForLine(string? report, string unblocker)
     {
@@ -45,10 +49,10 @@ public sealed partial class LegCommander
     }
 
     /// <summary>
-    /// Why <paramref name="target"/> (<c>PIL9/parser</c>) cannot be held for a flight made in <paramref name="repo"/> to unblock it, or null when it can. Read
-    /// before the unblocker is made, so a refusal changes nothing.
+    /// Why <paramref name="target"/> (<c>PIL9/parser</c>) cannot be held for a flight made to unblock it, or null when it can; the holder may be a flight of any
+    /// repo on this node (#1768). Read before the unblocker is made, so a refusal changes nothing.
     /// </summary>
-    internal static string? UnblockRefusal(NodeState state, string target, string repo, string? unblocker = null)
+    internal static string? UnblockRefusal(NodeState state, string target, string? unblocker = null)
     {
         var parts = target.Split('/');
         if (parts.Length != 2 || parts[0].Length == 0 || parts[1].Length == 0)
@@ -58,10 +62,6 @@ public sealed partial class LegCommander
         if (state.Flights().FirstOrDefault(f => string.Equals(f.Code, parts[0], StringComparison.OrdinalIgnoreCase)) is not { } holder)
         {
             return $"There is no flight {parts[0]} to unblock";
-        }
-        if (!string.Equals(holder.Repo, repo, StringComparison.OrdinalIgnoreCase))
-        {
-            return $"{holder.Code} is a flight of {holder.Repo}, not {repo}: another repo's work is a pilot follow-up, not an unblocker";
         }
         if (holder.State == FlightState.Landed)
         {
@@ -101,7 +101,7 @@ public sealed partial class LegCommander
             {
                 return $"{holder.Code}/{already.Name} is already held for {unblocker}: nothing changed";
             }
-            if (UnblockRefusal(state, target, holder?.Repo ?? "", unblocker) is { } refused)
+            if (UnblockRefusal(state, target, unblocker) is { } refused)
             {
                 throw new FlightException(refused);
             }
@@ -129,7 +129,10 @@ public sealed partial class LegCommander
                 await StopQuietly(job, cancellationToken);
             }
             leg = await StopTickerAsync(leg, "its leg is held for an unblocker", cancellationToken);
-            var line = $"{prefix}: the next worker merges origin/main before its first step, as {unblocker} lands first";
+            var unblockerRepo = state.Flights().FirstOrDefault(f => string.Equals(f.Code, unblocker, StringComparison.OrdinalIgnoreCase))?.Repo;
+            var line = unblockerRepo is null || string.Equals(unblockerRepo, holder.Repo, StringComparison.OrdinalIgnoreCase)
+                ? $"{prefix}: the next worker merges origin/main before its first step, as {unblocker} lands first"
+                : $"{prefix}: a fix in {unblockerRepo}{OtherRepoMarker}({holder.Repo}); it is not in this plane, so a package it released is taken by bumping the pin, and a fix in pilot is the node's own";
             state.PutLeg(leg with
             {
                 State = LegState.Planned, Hold = null, Wait = null, WorkerJob = null, TickerJob = null, FinishedAt = null,
@@ -138,7 +141,7 @@ public sealed partial class LegCommander
             state.CloseCardsAbout(legTarget, $"{holder.Code}/{leg.Name} is held for {unblocker}", LegWatch.Idle, "leg-failed", NoGoKind, ValidatingKind);
             var say = $"{holder.Code}/{leg.Name} is held for {unblocker}";
             state.RaiseCard(CardBin.Handled, UnblockerHoldKind, legTarget, say,
-                $"{unblocker} was made to unblock this leg and would otherwise queue behind {holder.Code}. {holder.Code} waits for it and holds no repo; the leg starts again with a fresh worker, told to merge origin/main first, once {unblocker} has landed.");
+                $"{unblocker} was made to unblock this leg and would otherwise leave its worker carded after every investigator. {holder.Code} waits for it and holds no repo; the leg starts again with a fresh worker once {unblocker} has landed.");
             return say;
         }
         finally

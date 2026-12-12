@@ -103,6 +103,38 @@ public sealed class UnblockerHoldTests : LegHoldTestsBase
     }
 
     [Fact]
+    public async Task AHolderOfAnotherRepoIsHeldForTheUnblockerAndStartsAgainOnceItLands()
+    {
+        _legs.Models = new RoleModels(null);
+        await FlyingParser();
+        _state.PutFlight(Holder with { Repo = "Other.Repo" });
+        var job = L("parser").WorkerJob.ShouldNotBeNull();
+
+        var made = await Unblocker();
+
+        made.Ok.ShouldBeTrue(made.Error);
+        var code = made.Made.ShouldNotBeNull();
+        _state.Flights().Single(f => f.Code == code).Unblocks.ShouldBe("TIA1/parser");
+        _workers.Stopped.ShouldContain(job);
+        var leg = L("parser");
+        (leg.State, leg.WorkerJob).ShouldBe((LegState.Planned, null));
+        var report = leg.Report.ShouldNotBeNull();
+        report.ShouldStartWith($"held for unblocker {code}");
+        report.ShouldContain(LegCommander.OtherRepoMarker);
+        report.ShouldContain("Other.Repo");
+        report.ShouldNotContain("merges origin/main");
+        Holder.State.ShouldBe(FlightState.Held);
+        Holder.Connections.ShouldBe([code]);
+
+        _state.PutFlight(_state.Flights().Single(f => f.Code == code) with { State = FlightState.Landed });
+        (await _flights.ReleaseLandedConnectionsAsync(Ct)).ShouldBe(1);
+        var started = _workers.Started.Count;
+        await _legs.AdvanceAllAsync(Ct);
+        _workers.Started.Count.ShouldBe(started + 1);
+        L("parser").State.ShouldBe(LegState.Flying);
+    }
+
+    [Fact]
     public async Task ASecondUnblocksForTheSameLegAndFlightChangesNothing()
     {
         await FlyingParser();
@@ -125,7 +157,7 @@ public sealed class UnblockerHoldTests : LegHoldTestsBase
     }
 
     [Fact]
-    public async Task ALegOfAnotherRepoOrOfALandedFlightOrNotFlyingIsRefusedAndNoFlightIsMade()
+    public async Task ALegThatIsPlannedMissingOrOfALandedFlightIsRefusedAndNoFlightIsMade()
     {
         await FlyingParser();
 
@@ -136,9 +168,6 @@ public sealed class UnblockerHoldTests : LegHoldTestsBase
         // A leg that does not exist, a flight that does not exist.
         (await Unblocker("2", "TIA1/nope")).Error.ShouldNotBeNull().ShouldContain("no leg nope");
         (await Unblocker("2", "TIA77/parser")).Error.ShouldNotBeNull().ShouldContain("no flight TIA77");
-        // A holder of another repo is a pilot follow-up.
-        _state.PutFlight(Holder with { Repo = "Other.Repo" });
-        (await Unblocker()).Error.ShouldNotBeNull().ShouldContain("pilot follow-up");
         // A landed flight.
         _state.PutFlight(Holder with { Repo = "tianwen", State = FlightState.Landed });
         (await Unblocker()).Error.ShouldNotBeNull().ShouldContain("has landed");

@@ -108,7 +108,14 @@ public static partial class Briefs
             {
                 text.AppendLine("## Resumed after a hold for an unblocker");
                 text.AppendLine($"An earlier worker flew this leg until the node stopped it, because a flight made to unblock it had to land first. That flight has landed: {resumed}");
-                text.AppendLine("Merge origin/main before your first step, so the unblocker's work is in the plane.");
+                if (resumed.Contains(LegCommander.OtherRepoMarker, StringComparison.Ordinal))
+                {
+                    text.AppendLine("The unblocker was a flight of another repo, so its fix is not in this plane and merging origin/main will not bring it. A package it released is taken by bumping the pin to that version; a fix in pilot is the node's own, and waiting for the node to run it is not this flight's.");
+                }
+                else
+                {
+                    text.AppendLine("Merge origin/main before your first step, so the unblocker's work is in the plane.");
+                }
             }
             else if (resumed is not null)
             {

@@ -50,6 +50,36 @@ public sealed class RepoCatalogTests : IDisposable
         ]);
     }
 
+    [Fact]
+    public void ACloneIsFoundByItsOriginOverTwoRootsIgnoringCaseInBothUrlForms()
+    {
+        var second = Path.Combine(_root, "second");
+        Clone("a-lib", "https://github.com/SharpAstro/DIR.Lib.git");
+        var git = Directory.CreateDirectory(Path.Combine(second, "elsewhere", ".git")).FullName;
+        File.WriteAllText(Path.Combine(git, "config"), "[remote \"origin\"]\n\turl = git@github.com:SharpAstro/Console.Lib.git\n");
+        Clone("no-origin");
+        var catalog = new RepoCatalog(new NodeState(new InMemoryJournal(), TimeProvider.System), new NodeOptions(Path.Combine(_root, "n.sock"), Path.Combine(_root, "data"), RepoRootsGiven: [_root, second]));
+
+        catalog.CloneOf("sharpastro/dir.lib").ShouldBe(Path.Combine(_root, "a-lib"));
+        catalog.CloneOf("SharpAstro/Console.Lib").ShouldBe(Path.Combine(second, "elsewhere"));
+        catalog.CloneOf("SharpAstro/no-origin").ShouldBeNull();
+        catalog.CloneOf("SharpAstro/Missing").ShouldBeNull();
+    }
+
+    [Fact]
+    public void ABesideFolderWhoseOriginNamesAnotherRepoIsSkippedForTheCloneWithTheRightOrigin()
+    {
+        var flightRepo = Clone("tianwen", "https://github.com/SharpAstro/tianwen.git");
+        Clone("DIR.Lib", "https://github.com/DrawboardLtd/DIR.Lib.git");
+        var second = Path.Combine(_root, "second");
+        var git = Directory.CreateDirectory(Path.Combine(second, "DIR.Lib", ".git")).FullName;
+        File.WriteAllText(Path.Combine(git, "config"), "[remote \"origin\"]\n\turl = https://github.com/SharpAstro/DIR.Lib.git\n");
+        var catalog = new RepoCatalog(new NodeState(new InMemoryJournal(), TimeProvider.System), new NodeOptions(Path.Combine(_root, "n.sock"), Path.Combine(_root, "data"), RepoRootsGiven: [_root, second]));
+
+        RepoCatalog.Locate(new FakeGitHub(), catalog, flightRepo, "SharpAstro/DIR.Lib").ShouldBe(Path.Combine(second, "DIR.Lib"));
+        RepoCatalog.Locate(new FakeGitHub(), catalog, flightRepo, "DrawboardLtd/DIR.Lib").ShouldBe(Path.Combine(_root, "DIR.Lib"));
+    }
+
     // A link at <paramref name="link"/> to the folder <paramref name="target"/>: a junction on Windows, as the sebgod root's are
     // (one needs no privilege, where a symbolic link needs developer mode), a symbolic link elsewhere.
     private static void Link(string link, string target)
