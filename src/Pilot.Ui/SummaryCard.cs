@@ -285,9 +285,8 @@ internal sealed class SummaryCard
         var enabled = steerable && !running;
         // A button that cannot be pressed now is the library's disabled one: no hit, no hover, no hand, the reason its tooltip.
         return (enabled
-                ? Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => board.Press(ask), UiThemes.For(p), tooltip: tip, hit: new HitResult.ButtonHit($"summary:{ask.Key}"))
-                : Layout.Builder.Button(label, Layout.ButtonKind.Standard, static () => { }, UiThemes.For(p), disabledReason: tip))
-            .WFixed(ButtonWidth)
+                ? Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => board.Press(ask), UiThemes.For(p), tooltip: tip, hit: new HitResult.ButtonHit($"summary:{ask.Key}"), width: ButtonWidth)
+                : Layout.Builder.Button(label, Layout.ButtonKind.Standard, static () => { }, UiThemes.For(p), disabledReason: tip, width: ButtonWidth))
             .HFixed(HeaderHeight);
     }
 

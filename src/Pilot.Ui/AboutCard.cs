@@ -183,8 +183,8 @@ internal sealed class AboutCard
     /// </summary>
     public Layout.Node Button(Palette? night = null)
     {
-        var help = Layout.Builder.Button("?", Layout.ButtonKind.Standard, Toggle, UiThemes.For(night ?? Palette.Current), tooltip: "Which pilot this is, where its things are, and the keys", hit: new HitResult.ButtonHit("about:toggle"))
-            .WFixed(HeaderButton).HFixed(HeaderButton);
+        var help = Layout.Builder.Button("?", Layout.ButtonKind.Standard, Toggle, UiThemes.For(night ?? Palette.Current), tooltip: "Which pilot this is, where its things are, and the keys", hit: new HitResult.ButtonHit("about:toggle"), width: HeaderButton)
+            .HFixed(HeaderButton);
         return Newer?.Invoke() is { } newer ? Layout.Builder.HStack(Light(newer), help).WithGap(8f).WAuto() : help;
     }
 
