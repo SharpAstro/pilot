@@ -38,6 +38,14 @@ namespace Pilot.Node.Tests;
 /// process stall and the message says "process stall: N s lost to pool starvation" (or GC).
 /// </para>
 /// <para>
+/// The readings also say whether the disk or paging was busy (pilot #1794, after #1777's failed merge group, where every test
+/// that used a test node slowed at once for 2.5 minutes with no CPU, GC or pool lag): this process's disk reads and writes
+/// (operations and bytes), its page faults (hard ones where the OS reports them), and the machine's disks' busy share of the
+/// window and average time per transfer, over the window and again over the spans the pool lagged. Windows reads them from
+/// GetProcessIoCounters, K32GetProcessMemoryInfo and the PhysicalDisk(_Total) PDH counters, Linux from /proc/self/io,
+/// /proc/self/stat and /proc/diskstats; a reading the OS cannot give is left out, not shown as 0 (<see cref="StallIo"/>).
+/// </para>
+/// <para>
 /// Whether a stalled test still fails is decided here: it fails only if its time <b>minus the stall</b> is still over the
 /// limit. A stall excuses exactly the seconds it cost and no more, so a test that is slow on its own still fails, with
 /// the stall named in the message; a test that crossed the limit only because the whole process stood still passes. Failing
@@ -217,6 +225,13 @@ public sealed class TestTimeLimitAttribute : BeforeAfterTestAttribute
             .Append(" (").Append(Seconds(r.PoolStall)).Append(" above ").Append(Short(ProcessStall.LagThreshold)).Append(')')
             .Append(", GC pause ").Append(Short(r.GcPause));
 
+        // The disk and paging side (pilot #1794): what this process asked of the disk and what the machine's disks did, to tell a
+        // stall on the disk or on paging from one on loopback networking. A reading the OS does not give is left out.
+        if (r.Io is { } io && IoText(io) is { } ioText)
+        {
+            readings.Append(", ").Append(ioText);
+        }
+
         // What tells a blocked pool from a starved process: while the pool lagged, a pool whose threads are all blocked uses
         // almost no CPU and its sampler thread (which is no pool thread) wakes on time; a process the machine gave no CPU
         // uses almost none either, but its sampler thread wakes late too; a process that is busy itself uses a lot of it.
@@ -225,6 +240,10 @@ public sealed class TestTimeLimitAttribute : BeforeAfterTestAttribute
             var cores = r.StallCpu.TotalSeconds / r.PoolStall.TotalSeconds;
             readings.Append(", while the pool lagged: process CPU ").Append(Short(r.StallCpu)).Append(" (").Append(cores.ToString("F2", System.Globalization.CultureInfo.InvariantCulture))
                 .Append(" cores), ").Append(r.StallCompleted).Append(" pool items finished, ").Append(r.StallContention).Append(" lock waits, ").Append(r.StallStarts).Append(" process starts begun");
+            if (r.StallIo is { } stallIo && IoText(stallIo) is { } stallIoText)
+            {
+                readings.Append(" (").Append(stallIoText).Append(')');
+            }
         }
 
         if (r.MaxTickLate >= ProcessStall.LagThreshold)
@@ -237,6 +256,48 @@ public sealed class TestTimeLimitAttribute : BeforeAfterTestAttribute
             ? $"process stall: {Seconds(verdict.Lost)} lost to {verdict.Cause.Describe()}, also slow at the time: {alsoSlow}. {readings}."
             : $"{readings}; also slow at the time: {alsoSlow}.";
     }
+
+    /// <summary>The disk readings as words, e.g. <c>disk by this process: 1,204 reads (5.6 MB), 389 writes (12.0 MB); page faults 4,321 (12 hard); the machine's disks busy 87% of the window, 340 ms a transfer</c>; null when none is known.</summary>
+    internal static string? IoText(IoDelta io)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var parts = new List<string>();
+
+        var ops = new List<string>();
+        if (io.ReadOps is { } reads)
+        {
+            ops.Add($"{reads.ToString("N0", inv)} reads" + (io.ReadBytes is { } rb ? $" ({Bytes(rb)})" : ""));
+        }
+        if (io.WriteOps is { } writes)
+        {
+            ops.Add($"{writes.ToString("N0", inv)} writes" + (io.WriteBytes is { } wb ? $" ({Bytes(wb)})" : ""));
+        }
+        if (ops.Count > 0)
+        {
+            parts.Add("disk by this process: " + string.Join(", ", ops));
+        }
+
+        if (io.PageFaults is { } faults)
+        {
+            parts.Add($"page faults {faults.ToString("N0", inv)}" + (io.HardFaults is { } hard ? $" ({hard.ToString("N0", inv)} hard)" : ""));
+        }
+
+        if (io.DiskBusy is { } busy)
+        {
+            parts.Add($"the machine's disks busy {(busy * 100).ToString("F0", inv)}% of the window"
+                + (io.PerTransfer is { } per ? $", {per.TotalMilliseconds.ToString("F0", inv)} ms a transfer" : ""));
+        }
+
+        return parts.Count == 0 ? null : string.Join("; ", parts);
+    }
+
+    private static string Bytes(long bytes) => bytes switch
+    {
+        >= 1L << 30 => $"{bytes / (double)(1L << 30):F1} GB",
+        >= 1L << 20 => $"{bytes / (double)(1L << 20):F1} MB",
+        >= 1L << 10 => $"{bytes / (double)(1L << 10):F1} KB",
+        _ => $"{bytes} B",
+    };
 
     private static string AlsoSlowText(IReadOnlyList<AlsoSlow> others)
     {

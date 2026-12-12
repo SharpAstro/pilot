@@ -33,6 +33,9 @@ internal sealed class NodeHarness : IAsyncDisposable
 
     public WebApplication App { get; }
 
+    /// <summary>The timing of the node's stop: a part over its threshold is written to the test's output (or its writer).</summary>
+    internal NodeStopReport StopReport { get; private init; } = new();
+
     /// <summary>The commands the node was sent over its socket, as they arrived (verb, target, args, why), in order: what a CLI test compares.</summary>
     public SentCommands Sent { get; private init; } = new();
 
@@ -126,6 +129,7 @@ internal sealed class NodeHarness : IAsyncDisposable
         var milestoner = new FakeIdeaMilestoner();
         var splitter = new FakeIssueSplitter();
         var phase = Stopwatch.StartNew();
+        var stopReport = new NodeStopReport();
         var sent = new SentCommands();
         try
         {
@@ -144,6 +148,9 @@ internal sealed class NodeHarness : IAsyncDisposable
                 // (the watchtower's wait for a first poll a quick stop had skipped; the repo watch's git in the temp folder's
                 // clones), and the cap stays: StopNodeAsync names what was still running, so a new hang shows as a warning.
                 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = StopCap);
+                // Each hosted service's stop is timed, so a slow stop names what held it (pilot #1794, item 3).
+                stopReport.LanPort = lanPort;
+                stopReport.Wrap(builder.Services);
                 // A test node never runs the claude CLI or reads this machine's sessions: it tracks what the test gives it.
                 builder.Services.AddSingleton<IClaudeAgents>(agents);
                 builder.Services.AddSingleton<ISessionDelivery>(delivery);
@@ -206,7 +213,7 @@ internal sealed class NodeHarness : IAsyncDisposable
             // So is the flight sweep's: it tells the keeper of the Opus count what this node runs, and would free a slot a test had just taken.
             await app.Services.GetRequiredService<Pilot.Node.Flights.FlightAdvance>().FirstSweep.WaitAsync(cancellationToken);
             Took("flight sweep's first sweep", phase);
-            return new NodeHarness(app, held, folder, options, agents, delivery) { Workers = workers, Checks = checks, GitHub = github, NuGet = nuget, Summary = summary, Milestoner = milestoner, Splitter = splitter, PrPacing = prPacing, Sent = sent };
+            return new NodeHarness(app, held, folder, options, agents, delivery) { Workers = workers, Checks = checks, GitHub = github, NuGet = nuget, Summary = summary, Milestoner = milestoner, Splitter = splitter, PrPacing = prPacing, Sent = sent, StopReport = stopReport };
         }
         catch
         {
@@ -382,11 +389,15 @@ internal sealed class NodeHarness : IAsyncDisposable
         await PlannedAsync();
         Took("planners still starting", phase);
         var took = Stopwatch.StartNew();
+        // Read before the stop: a connection a test left open is what Kestrel waits on, and the stop closes it.
+        var connections = NodeStopReport.ConnectionsTo(StopReport.LanPort);
+        StopReport.StopBegins();
         await App.StopAsync();
+        StopReport.StopEnds(connections);
         Took("host stop", phase);
         if (took.Elapsed >= StopCap)
         {
-            var running = App.Services.GetServices<IHostedService>().OfType<BackgroundService>()
+            var running = NodeStopReport.Unwrapped(App.Services.GetServices<IHostedService>()).OfType<BackgroundService>()
                 .Where(s => s.ExecuteTask is { IsCompleted: false }).Select(s => s.GetType().Name).ToList();
             TestContext.Current.AddWarning($"The test node's stop took {took.Elapsed.TotalSeconds:0.0} s, its {StopCap.TotalSeconds:0} s cap; " +
                 (running.Count > 0 ? $"still running: {string.Join(", ", running)}" : "no background service was still running (a request or a hosted service's own StopAsync held it)"));

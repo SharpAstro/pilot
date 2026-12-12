@@ -111,16 +111,7 @@ public sealed class HeldGrantsTests : IDisposable
         Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", _tokens);
         try
         {
-            var connecting = Task.Run(() => PilotCommand.RunAsync(["connect", $"127.0.0.1:{port}", "--as", "held-test"], Path.GetTempPath(), TextWriter.Null, TextWriter.Null, Ct), Ct);
-            CardRow? card = null;
-            for (var i = 0; i < 100 && card is null; i++)
-            {
-                await Task.Delay(50, Ct);
-                card = node.State.Cards(openOnly: true).FirstOrDefault(c => c.Kind == NodeLan.AskedKind);
-            }
-            card.ShouldNotBeNull();
-            await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct);
-            (await connecting).ShouldBe(0);
+            (await LanTests.ConnectAsync(node, port, "held-test")).ShouldBe(0);
         }
         finally
         {
