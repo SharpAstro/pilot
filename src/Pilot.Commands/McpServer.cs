@@ -55,7 +55,7 @@ namespace Pilot.Commands;
 /// <param name="parentIsMcp">Whether this process's parent is a <c>pilot mcp</c> (default: <see cref="McpParent.IsPilotMcp()"/>); a server whose parent is one counts as a hand-over child too.</param>
 /// <param name="notices">Whether this server can push notices to its client (stdio can; the HTTP endpoint has no stream back), so initialize advertises list-changed and subscribe only then.</param>
 /// <param name="sessionId">The Claude session the calls come from, where the host knows it (the node's HTTP endpoint, #1385); null reads <c>CLAUDE_CODE_SESSION_ID</c> from the environment, as a stdio server started by that session has it.</param>
-/// <param name="discover">How the nodes on the LAN are heard when a name is resolved (default <see cref="NodeTargets.DiscoverAsync"/>); a test hands a fixed list, so no UDP port is bound.</param>
+/// <param name="discover">How the nodes on the LAN are heard when a name is resolved (default <see cref="NodeTargets.DiscoverAsync"/>); a test hands a fixed list, so no UDP port is bound. The default listens on this server's own <c>time</c>, the same clock the server's other waits read, which is what lets a test move the 3 s window; live, that clock is <see cref="TimeProvider.System"/>.</param>
 /// <param name="listen">How long a name is listened for (default 3 s).</param>
 /// <param name="drainWait">How long a swap passes on the replies the old child still owes before it disposes it (default 3 s); a test shortens it.</param>
 internal sealed partial class McpServer(string cwd, string? node, string? socket,
@@ -645,6 +645,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
     /// <summary>The node named, resolved on first use and kept; a name not heard is tried again next time.</summary>
     private async Task<(string? Node, bool Here, string? Why)> ResolvedAsync(CancellationToken cancellationToken)
     {
+        // _time also drives the default discovery's listen window when no discover is given (TimeProvider.System live).
         _resolved ??= await NodeTargets.ResolveAsync(node, cancellationToken, listen, _time, discover);
         var resolved = _resolved.Value;
         if (resolved.Why is not null)

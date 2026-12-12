@@ -24,11 +24,11 @@ internal sealed class LanRequestWatch : EventListener
         public DateTime? ConnectStart { get; set; }
         public DateTime? ConnectStop { get; set; }
         public DateTime? HeadersStop { get; set; }
-        public DateTime? ResponseStart { get; set; }
         public string? Failure { get; set; }
     }
 
     private readonly ConcurrentDictionary<Guid, Request> _requests = new();
+    private readonly ConcurrentDictionary<Guid, Request> _nested = new();
     private EventSource? _tpl;
 
     /// <summary>A request this long or more is written; the same threshold as the node's start and stop phases.</summary>
@@ -69,38 +69,72 @@ internal sealed class LanRequestWatch : EventListener
             return;
         }
 
-        var id = e.ActivityId;
-        var at = e.TimeStamp;
-        switch (e.EventName)
+        Hear(e.EventName, e.ActivityId, e.RelatedActivityId, e.TimeStamp, e.Payload);
+    }
+
+    /// <summary>
+    /// One HTTP or Sockets event, as the listener hears it; a test feeds its own with times it chooses. An event source names
+    /// every <c>...Start</c>/<c>...Stop</c> pair an activity of its own, nested in the one running (its start's related id is
+    /// the parent's), so a connect and the sending of the headers each carry their own id: a nested start is tied to its
+    /// request, and its stop is found by its own id.
+    /// </summary>
+    internal void Hear(string? name, Guid id, Guid related, DateTime at, IReadOnlyList<object?>? payload)
+    {
+        // The node's own socket client addresses its requests as localhost:80 (no real port), so that pair is not a LAN request.
+        if (name == "RequestStart")
         {
-            // The node's own socket client addresses its requests as localhost:80 (no real port), so that pair is not a LAN request.
-            case "RequestStart" when e.Payload is { Count: >= 4 } p && p[2] is int port && port > 0 && !(port == 80 && p[1]?.ToString() == "localhost"):
+            if (payload is { Count: >= 4 } p && p[2] is int port && port > 0 && !(port == 80 && p[1]?.ToString() == "localhost"))
+            {
                 _requests[id] = new Request { Start = at, Host = p[1]?.ToString() ?? "", Port = port, Path = p[3]?.ToString() ?? "" };
-                break;
-            case "ConnectStart" when _requests.TryGetValue(id, out var r):
+            }
+            return;
+        }
+
+        if (name == "RequestStop")
+        {
+            if (_requests.TryRemove(id, out var done))
+            {
+                foreach (var nested in _nested.Where(n => n.Value == done))
+                {
+                    _nested.TryRemove(nested.Key, out _);
+                }
+                Report(done, at);
+            }
+            return;
+        }
+
+        if (name?.EndsWith("Start", StringComparison.Ordinal) == true && Owner(related) is { } parent)
+        {
+            _nested[id] = parent;
+        }
+        if (Owner(id) is not { } r)
+        {
+            return;
+        }
+
+        switch (name)
+        {
+            case "ConnectStart":
                 r.ConnectStart ??= at;
                 break;
-            case "ConnectStop" when _requests.TryGetValue(id, out var r):
+            case "ConnectStop":
                 r.ConnectStop = at;
                 break;
-            case "ConnectFailed" when _requests.TryGetValue(id, out var r):
+            case "ConnectFailed":
                 r.ConnectStop = at;
-                r.Failure = string.Join(" ", e.Payload ?? []);
+                r.Failure = string.Join(" ", payload ?? []);
                 break;
-            case "RequestHeadersStop" when _requests.TryGetValue(id, out var r):
+            case "RequestHeadersStop":
                 r.HeadersStop = at;
                 break;
-            case "ResponseHeadersStart" when _requests.TryGetValue(id, out var r):
-                r.ResponseStart ??= at;
-                break;
-            case "RequestFailed" when _requests.TryGetValue(id, out var r):
-                r.Failure = e.Payload is { Count: > 0 } f ? f[0]?.ToString() : "failed";
-                break;
-            case "RequestStop" when _requests.TryRemove(id, out var r):
-                Report(r, at);
+            case "RequestFailed":
+                r.Failure = payload is { Count: > 0 } f ? f[0]?.ToString() : "failed";
                 break;
         }
     }
+
+    private Request? Owner(Guid id) =>
+        id == Guid.Empty ? null : _requests.TryGetValue(id, out var r) ? r : _nested.TryGetValue(id, out var n) ? n : null;
 
     private void Report(Request r, DateTime end)
     {
@@ -110,10 +144,13 @@ internal sealed class LanRequestWatch : EventListener
             return;
         }
 
-        var connect = r.ConnectStart is { } cs && r.ConnectStop is { } ce ? ce - cs : TimeSpan.Zero;
-        var sent = r.HeadersStop is { } hs ? hs - (r.ConnectStop ?? r.Start) : TimeSpan.Zero;
-        var answer = end - (r.ResponseStart ?? r.HeadersStop ?? r.ConnectStop ?? r.Start);
-        var line = $"test node LAN: {r.Host}:{r.Port}{r.Path} took {total.TotalSeconds:0.0} s (connect {connect.TotalSeconds:0.0} s, request {Math.Max(0, sent.TotalSeconds):0.0} s, answer {answer.TotalSeconds:0.0} s)";
+        // A request on a kept connection has no connect of its own, and says so rather than a 0.0 s that reads as measured.
+        var connect = r.ConnectStart is { } cs && r.ConnectStop is { } ce ? $"{(ce - cs).TotalSeconds:0.0} s" : "n/a";
+        var sentFrom = r.ConnectStop ?? r.Start;
+        var request = r.HeadersStop is { } hs ? $"{Math.Max(0, (hs - sentFrom).TotalSeconds):0.0} s" : "n/a";
+        // The answer is everything after the request was sent: the node's work and the reading of its reply.
+        var answer = end - (r.HeadersStop ?? sentFrom);
+        var line = $"test node LAN: {r.Host}:{r.Port}{r.Path} took {total.TotalSeconds:0.0} s (connect {connect}, request {request}, answer {answer.TotalSeconds:0.0} s)";
         if (r.Failure is not null)
         {
             line += $", failed: {r.Failure}";
