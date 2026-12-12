@@ -381,6 +381,51 @@ public sealed class ReviewFollowUpTests : ReviewTestsBase
         ReviewFollowUp.TargetRepo(item, n => n is "DIR.Lib" or "Other").ShouldBe("DIR.Lib");
     }
 
+    private const string Pdf556Why = "deferred, another repo: SharpAstro/DIR.Lib (fork DrawboardLtd/DeviceIndependentRenderingLibrary): tooltip lookup must skip regions under a painted popover, as hover and press do; follow-up not filed (not cloned beside this repo, fork has issues disabled)";
+
+    [Fact]
+    public void TargetRepoTakesTheExplicitOwnerNameNotTheForkFolderInParentheses()
+    {
+        var item = new ReviewFollowUp.Item("R1.2", "tooltip lookup ignores popovers", Pdf556Why, "") { Kind = ReviewPoints.DeferReason.OtherRepo };
+
+        ReviewFollowUp.TargetRepo(item, n => n == "DeviceIndependentRenderingLibrary").ShouldBe("SharpAstro/DIR.Lib");
+    }
+
+    [Fact]
+    public void TargetRepoTakesTheFirstOwnerNameTheTextGives()
+    {
+        var why = "deferred, another repo: DrawboardLtd/DeviceIndependentRenderingLibrary (upstream SharpAstro/DIR.Lib): tooltip lookup";
+        var item = new ReviewFollowUp.Item("R1.2", "tooltip lookup ignores popovers", why, "") { Kind = ReviewPoints.DeferReason.OtherRepo };
+
+        ReviewFollowUp.TargetRepo(item, n => n == "DeviceIndependentRenderingLibrary").ShouldBe("DrawboardLtd/DeviceIndependentRenderingLibrary");
+    }
+
+    [Fact]
+    public void TargetRepoPrefersABareSiblingOverACapitalisedFolderSubPath()
+    {
+        foreach (var why in new[] { "deferred, another repo: DIR.Lib, its Inspector/Overlay draws the tooltip", "deferred, another repo: DIR.Lib/Inspector draws the tooltip" })
+        {
+            var item = new ReviewFollowUp.Item("R1.2", "tooltip", why, "") { Kind = ReviewPoints.DeferReason.OtherRepo };
+            ReviewFollowUp.TargetRepo(item, n => n == "DIR.Lib").ShouldBe("DIR.Lib");
+        }
+    }
+
+    [Fact]
+    public void TargetRepoStillTakesABareSiblingNamedAlone()
+    {
+        var item = new ReviewFollowUp.Item("R1.2", "tooltip lookup ignores popovers", "deferred, another repo: DIR.Lib needs it", "") { Kind = ReviewPoints.DeferReason.OtherRepo };
+
+        ReviewFollowUp.TargetRepo(item, n => n == "DIR.Lib").ShouldBe("DIR.Lib");
+    }
+
+    [Fact]
+    public void TargetRepoNeverTakesAWordThatIsHalfOfAnOwnerNameAsABareSibling()
+    {
+        var item = new ReviewFollowUp.Item("R1.2", "see src/Pilot.Node for it", "deferred, another repo: the fix belongs in src/Pilot.Node", "") { Kind = ReviewPoints.DeferReason.OtherRepo };
+
+        ReviewFollowUp.TargetRepo(item, n => n is "src" or "Pilot.Node").ShouldBeNull();
+    }
+
     [Fact]
     public void AnAnswerStoredBeforeTheReasonExistedStillLoads()
     {

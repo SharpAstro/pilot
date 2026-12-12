@@ -50,4 +50,21 @@ public sealed class DependencyBlockBriefTests
         rule.ShouldContain("A check failing on a bug in a dependency is not this case");
         rule.ShouldContain("it is recorded with `follow-up <owner/name>` and the package switch, then `leg finish failed`, not with `gh issue create`");
     }
+
+    [Fact]
+    public void AResumedWorkerOfALegHeldForAnUnblockerOfAnotherRepoIsToldToBumpThePinNotMergeMain()
+    {
+        var other = $"{LegCommander.HeldForUnblockerLead}PIL1: a fix in tianwen{LegCommander.OtherRepoMarker}(pdf-viewer); it is not in this plane";
+        var same = $"{LegCommander.HeldForUnblockerLead}PIL1: the next worker merges origin/main before its first step, as PIL1 lands first";
+        var held = Leg with { Worker = "du1-pil9-one", Report = other };
+
+        var brief = Briefs.For(Flight, held, [held], resumed: other);
+        var sameBrief = Briefs.For(Flight, held with { Report = same }, [held], resumed: same);
+
+        brief.ShouldContain("## Resumed after a hold for an unblocker");
+        brief.ShouldContain("bumping the pin to that version");
+        brief.ShouldNotContain("Merge origin/main before your first step");
+        sameBrief.ShouldContain("Merge origin/main before your first step");
+        sameBrief.ShouldNotContain("bumping the pin to that version");
+    }
 }

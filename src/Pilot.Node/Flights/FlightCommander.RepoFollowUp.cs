@@ -56,7 +56,15 @@ public sealed partial class FlightCommander
         var package = rest.Contains(Verbs.PackageFlag, StringComparer.Ordinal);
         var at = rest.IndexOf(Verbs.PointFlag);
         var point = PointOf(at >= 0 && at + 1 < rest.Count ? rest[at + 1] : null, title, text);
-        if (named.Length == 0 || title.Length == 0)
+        var issueAt = rest.IndexOf(Verbs.IssueFlag);
+        int? existing = null;
+        if (issueAt >= 0)
+        {
+            existing = issueAt + 1 < rest.Count && int.TryParse(rest[issueAt + 1], NumberStyles.None, CultureInfo.InvariantCulture, out var given) && given > 0
+                ? given
+                : throw new FlightException($"{Verbs.IssueFlag} needs the number of an issue that exists in {(named.Length > 0 ? named : "the repo")}");
+        }
+        if (named.Length == 0 || (title.Length == 0 && existing is null))
         {
             throw new FlightException("a follow-up needs the repo (owner/name) and a title");
         }
@@ -68,6 +76,11 @@ public sealed partial class FlightCommander
         if (string.Equals(repo, origin, StringComparison.OrdinalIgnoreCase) || string.Equals(name, flight.Repo, StringComparison.OrdinalIgnoreCase))
         {
             throw new FlightException($"{repo} is {flight.Code}'s own repo: a same-repo finding is done in the flight itself (a leg, or a fix on its PR), never filed as a follow-up");
+        }
+
+        if (existing is { } tied)
+        {
+            return await TieIssueAsync(command, flight, repo, tied, title, point, package, cancellationToken);
         }
 
         // The same title, or the same review point under another title (pilot #1507: two sessions filed TIA2580's R1.6 in Node.Lib as #6 and #7, two minutes apart).
@@ -92,12 +105,8 @@ public sealed partial class FlightCommander
         FlightRow recorded;
         try
         {
-            var org = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(flight.RepoPath)) ?? "";
-            var path = Path.Combine(org, name);
-            if (!github.IsCloned(path))
-            {
-                throw new FlightException($"{repo} is not cloned beside {flight.Code}'s repo at {path}: clone it there, so the issue is opened from it");
-            }
+            var path = RepoCatalog.Locate(github, Repos, flight.RepoPath, repo)
+                ?? throw new FlightException($"{repo} is not cloned on this machine (looked {RepoCatalog.LookedIn(flight.RepoPath, Repos)}): clone it under a repo root, or name another repo, so the issue is opened from it");
             var ours = origin ?? flight.Repo;
             var pr = flight.PullRequest is { } n ? $", its PR {ours}#{n.ToString(CultureInfo.InvariantCulture)}" : "";
             var about = point is null ? "" : $" Review point {ReviewFollowUp.KeyOf(flight.Code)}:{point}.";
@@ -115,6 +124,12 @@ public sealed partial class FlightCommander
         }
         await RefreshFollowUpsInPrAsync(recorded, cancellationToken);
         var said = $"{flight.Code} recorded {repo}#{issue.Number.ToString(CultureInfo.InvariantCulture)}";
+        return await FinishFollowUpAsync(command, flight, recorded, row, said, package, cancellationToken);
+    }
+
+    // The tail both a new issue and a tied one share: with --package the follow-up's flight is made now and this flight waits for it (PIL1552).
+    private async Task<string> FinishFollowUpAsync(CommandRequest command, FlightRow flight, FlightRow recorded, CrossRepoFollowUp row, string said, bool package, CancellationToken cancellationToken)
+    {
         if (!package)
         {
             return said;
@@ -126,7 +141,7 @@ public sealed partial class FlightCommander
         }
         catch (Exception ex) when (ex is FlightException or IOException or InvalidOperationException or HttpRequestException)
         {
-            await Error.WriteLineAsync($"follow-up: {flight.Code}'s {repo}#{issue.Number.ToString(CultureInfo.InvariantCulture)} has no flight yet: {ex.Message}");
+            await Error.WriteLineAsync($"follow-up: {flight.Code}'s {row.Repo}#{row.Issue.ToString(CultureInfo.InvariantCulture)} has no flight yet: {ex.Message}");
         }
         // A leg-failed card already open for this flight gets the hold for it added (PIL1552).
         LegCommander.OfferHoldOnOpenFailedCards(state, Find(command.Target));
@@ -136,6 +151,49 @@ public sealed partial class FlightCommander
             : now?.Flight is { } made
             ? $"{said}; flight {made} on {now.Node} was made for it and {flight.Code} waits for it"
             : $"{said}; its flight is not made yet ({now?.Problem ?? "not tried"}), the next sweep tries again";
+    }
+
+    /// <summary>
+    /// <c>--issue</c> (PIL1783, pilot #1783 cause 3): an issue that already exists in <paramref name="repo"/> is recorded on the flight for its point and none is
+    /// opened, so the merge links the point there instead of filing it again. The title is <paramref name="title"/>, else read from the issue at the clone the lookup finds.
+    /// </summary>
+    private async Task<string> TieIssueAsync(CommandRequest command, FlightRow flight, string repo, int number, string title, string? point, bool package, CancellationToken cancellationToken)
+    {
+        var numberText = number.ToString(CultureInfo.InvariantCulture);
+        var already = flight.RepoFollowUps.FirstOrDefault(f => string.Equals(f.Repo, repo, StringComparison.OrdinalIgnoreCase)
+            && (f.Issue == number || (point is not null && string.Equals(f.Point, point, StringComparison.OrdinalIgnoreCase))));
+        if (already is not null)
+        {
+            return $"{flight.Code} already recorded {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} for this: nothing recorded";
+        }
+        var filing = $"{flight.Code}|{repo}|{point ?? $"#{numberText}"}";
+        if (!_filingFollowUps.TryAdd(filing, 0))
+        {
+            return $"{flight.Code} is recording this follow-up in {repo} right now: nothing recorded again";
+        }
+        CrossRepoFollowUp row;
+        FlightRow recorded;
+        try
+        {
+            if (title.Length == 0)
+            {
+                var path = RepoCatalog.Locate(github!, Repos, flight.RepoPath, repo)
+                    ?? throw new FlightException($"{repo} is not cloned on this machine (looked {RepoCatalog.LookedIn(flight.RepoPath, Repos)}), so issue #{numberText}'s title cannot be read: give --title");
+                title = (await github!.IssueTitleAsync(path, number, cancellationToken))?.Trim() ?? "";
+                if (title.Length == 0)
+                {
+                    throw new FlightException($"{repo}#{numberText} has no title to read: give --title");
+                }
+            }
+            row = new CrossRepoFollowUp { Repo = repo, Issue = number, Title = title, Package = package, At = time.GetUtcNow(), Point = point };
+            recorded = state.UpdateFlight(flight.Code, f => f with { RepoFollowUps = [.. f.RepoFollowUps, row] }) ?? flight with { RepoFollowUps = [.. flight.RepoFollowUps, row] };
+        }
+        finally
+        {
+            _filingFollowUps.TryRemove(filing, out _);
+        }
+        await RefreshFollowUpsInPrAsync(recorded, cancellationToken);
+        return await FinishFollowUpAsync(command, flight, recorded, row, $"{flight.Code} recorded {repo}#{numberText} (no issue opened)", package, cancellationToken);
     }
 
     /// <summary>The flight's own repo as <c>owner/name</c> from its origin; null where it has none or it is not on GitHub.</summary>

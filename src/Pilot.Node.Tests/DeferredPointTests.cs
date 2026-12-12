@@ -135,6 +135,26 @@ public sealed class DeferredPointTests : ReviewTestsBase
     }
 
     [Fact]
+    public async Task APdf556ShapedPointIsTiedToAnIssueAlreadyOpenThereAndMergesWithNoIssueMadeAndNoCloneNeeded()
+    {
+        // PDF556's R1.2: the fork beside the flight has issues disabled and SharpAstro/DIR.Lib is not cloned beside this repo (pilot #1783).
+        _github.UnclonedRepos.Add("DIR.Lib");
+        _github.UnclonedRepos.Add("DeviceIndependentRenderingLibrary");
+        var code = await SecondRound();
+        (await Run(Verbs.Review, Verbs.FlightTarget(code), Reviewer(code), "pass",
+            Head + "| R1.3 | addressed | fix.txt:1 |\n| R1.4 | deferred: another repo | SharpAstro/DIR.Lib (fork DrawboardLtd/DeviceIndependentRenderingLibrary): tooltip lookup must skip regions under a painted popover, as hover and press do; follow-up not filed (not cloned beside this repo, fork has issues disabled) |\n")).Error.ShouldBeNull();
+
+        var tied = await _flights.RunAsync(new CommandRequest { Verb = Verbs.FlightFollowUp, Target = Verbs.FlightTarget(code), Who = "worker", Args = ["SharpAstro/DIR.Lib", "Tooltip lookup skips popovers", "", Verbs.PointFlag, "R1.4", Verbs.IssueFlag, "408"] }, Ct);
+        tied.Error.ShouldBeNull();
+        F(code).RepoFollowUps.ShouldHaveSingleItem().Point.ShouldBe("R1.4");
+        (await Merge(code)).Error.ShouldBeNull();
+
+        _github.IssuesCreated.ShouldBeEmpty();
+        F(code).DeferredFilings.ShouldNotBeNull().ShouldContain(l => l.EndsWith("|SharpAstro/DIR.Lib|408|R1.4", StringComparison.Ordinal));
+        _github.Merged.ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task AnAnotherRepoPointWhoseRepoIsNotClonedHoldsTheMergeNamingTheRepo()
     {
         _github.UnclonedRepos.Add("widget");
@@ -144,6 +164,34 @@ public sealed class DeferredPointTests : ReviewTestsBase
 
         held.Error.ShouldNotBeNull().ShouldContain("SharpAstro/widget");
         held.Error.ShouldContain("not cloned");
+        _github.IssuesCreated.ShouldBeEmpty();
+        _github.Merged.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APointDeferredToARepoClonedUnderAnotherRootIsFiledAtThatCloneAndTheMergeGoesOn()
+    {
+        _github.UnclonedRepos.Add("DIR.Lib");
+        var clone = CloneUnderOtherRoot("DIR.Lib", "https://github.com/SharpAstro/DIR.Lib.git");
+        var code = await PassedWith("| R1.3 | addressed | fix.txt:1 |\n| R1.4 | deferred: another repo | the rename belongs in SharpAstro/DIR.Lib |\n");
+
+        (await Merge(code)).Error.ShouldBeNull();
+
+        _github.IssueRepos.Values.ShouldHaveSingleItem().ShouldBe(clone);
+        _github.Merged.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task APointDeferredToARepoClonedNowhereHoldsTheMergeNamingTheRepoAndWhereItLooked()
+    {
+        _github.UnclonedRepos.Add("DIR.Lib");
+        var code = await PassedWith("| R1.3 | addressed | fix.txt:1 |\n| R1.4 | deferred: another repo | the rename belongs in SharpAstro/DIR.Lib |\n");
+
+        var held = await Merge(code);
+
+        held.Error.ShouldNotBeNull().ShouldContain("SharpAstro/DIR.Lib");
+        held.Error.ShouldContain("not cloned on this machine");
+        held.Error.ShouldContain("beside the flight's repo");
         _github.IssuesCreated.ShouldBeEmpty();
         _github.Merged.ShouldBeEmpty();
     }

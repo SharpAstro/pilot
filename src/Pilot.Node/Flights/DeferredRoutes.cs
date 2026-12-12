@@ -28,7 +28,7 @@ internal static class DeferredRoutes
     private static string Marker(string key) => $"<!-- pilot-node-own:{key} -->";
 
     /// <summary>What a flight or PR route needs: where gh runs, who the points are of, and the PR they are on.</summary>
-    public sealed record Context(IGitHub Github, string RepoPath, string Subject, int? PullRequest);
+    public sealed record Context(IGitHub Github, string RepoPath, string Subject, int? PullRequest, RepoCatalog? Catalog = null);
 
     /// <summary>One line of a record of where a point went: <c>reason|repo|issue|key</c>.</summary>
     public static string Line(string reason, string? repo, int issue, string key) => string.Join('|', reason, repo ?? "", issue.ToString(CultureInfo.InvariantCulture), key);
@@ -143,11 +143,8 @@ internal static class DeferredRoutes
             {
                 continue;
             }
-            var path = Path.Combine(org, name);
-            if (!c.Github.IsCloned(path))
-            {
-                throw new FlightException($"{string.Join(", ", list.Select(i => i.Key))} is deferred to {repo}, which is not cloned beside this flight's repo ({org}): clone it there, or name another repo in the answer, so the issue is filed there");
-            }
+            var path = RepoCatalog.Locate(c.Github, c.Catalog, c.RepoPath, repo)
+                ?? throw new FlightException($"{string.Join(", ", list.Select(i => i.Key))} is deferred to {repo}, which is not cloned on this machine (looked {RepoCatalog.LookedIn(c.RepoPath, c.Catalog)}): clone it under a repo root, or name another repo in the answer, so the issue is filed there");
             var keys = list.Select(i => i.Key).ToArray();
             var existing = Filed(all.ToArray(), OwnReason, repo);
             int number;
