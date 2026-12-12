@@ -308,10 +308,10 @@ public sealed class FlightsPrRoundTests
 
         public ClickableRegion RowHit(int pr) => Regions().Single(r => r.Result is HitResult.ButtonHit { Action: var a } && a.EndsWith($"#{pr}", StringComparison.Ordinal));
 
-        // What a click at a point lands on: the last painted region holding it, whether or not it takes a click, as the router picks it; run, as the press would.
+        // What a click at a point lands on: the last painted region holding it that is not inert chrome (a tooltip-only region, which the router looks past), as the router picks it; run, as the press would.
         public void Click(float x, float y)
         {
-            var top = Regions().Where(r => x >= r.X && x < r.X + r.Width && y >= r.Y && y < r.Y + r.Height).ToList();
+            var top = Regions().Where(r => !(r.Result is HitResult.ChromeHit && r.OnClick is null) && x >= r.X && x < r.X + r.Width && y >= r.Y && y < r.Y + r.Height).ToList();
             top.Count.ShouldBeGreaterThan(0);
             top[^1].Result.ShouldBeOfType<HitResult.ButtonHit>();
             top[^1].OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
