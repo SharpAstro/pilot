@@ -90,6 +90,8 @@ public static partial class NodeApp
         AddSettings(builder, options);
         AddSessions(builder, options, logWriter);
         builder.Services.AddSingleton<McpHttp>();
+        // The guard's git call: bounded at 2 s and run off the request thread by HookHttp; a test replaces it.
+        builder.Services.AddSingleton<MergeGuard.GitQuery>(MergeGuard.RunGit);
         builder.Services.AddSingleton<HookHttp>();
         configure?.Invoke(builder);
 
@@ -162,7 +164,6 @@ public static partial class NodeApp
     internal static NodeRouteAccess Classify(string path, string method, int localPort, System.Net.IPAddress? remote, int mcpPort, int hooksPort = 0)
     {
         // The hooks loopback port (#1811) carries the hooks routes and nothing else; the route checks the bearer token itself.
-        // Leg 2's guard route joins HookHttp.Routes and is opened the same way.
         if (hooksPort > 0 && localPort == hooksPort)
         {
             return HookHttp.Routes.Contains(path) && HttpMethods.IsPost(method) && remote is not null && System.Net.IPAddress.IsLoopback(remote) ? NodeRouteAccess.Open : NodeRouteAccess.ThisMachineOnly;
@@ -196,6 +197,8 @@ public static partial class NodeApp
 
         // A hook's stdin, forwarded by `pilot-node hook` over the socket, or posted by Claude Code's HTTP hook on the hooks port (#1811).
         app.MapPost(NodeWire.HooksRoute, (HttpContext context, HookHttp hooks) => hooks.AnswerAsync(context, context.RequestAborted));
+
+        app.MapPost(NodeWire.HooksGuardRoute, (HttpContext context, HookHttp hooks) => hooks.GuardAsync(context, context.RequestAborted));
 
         var startedAt = DateTimeOffset.UtcNow;
         var version = typeof(NodeApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";

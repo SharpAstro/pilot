@@ -90,14 +90,15 @@ public static partial class MergeGuard
     /// its folder. The person's own session, and one they steer, merges as they say: a reviewed, passed PR is
     /// theirs to merge from anywhere, and a guard on every session sent the night's passed PRs nowhere (SE1, 2026-10-26).
     /// </summary>
-    public static bool Guarded(string folder)
+    /// <param name="watchtowerFolder">The watchtower's folder when the caller is the node (from its options); null reads <c>PILOT_WATCHTOWER_FOLDER</c>, as the hook process does.</param>
+    public static bool Guarded(string folder, string? watchtowerFolder = null)
     {
         var path = folder.Replace('\\', '/').TrimEnd('/');
         if (path.Contains("/.claude/worktrees/", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
-        var watchtower = Environment.GetEnvironmentVariable("PILOT_WATCHTOWER_FOLDER") is { Length: > 0 } given
+        var watchtower = (watchtowerFolder ?? Environment.GetEnvironmentVariable("PILOT_WATCHTOWER_FOLDER")) is { Length: > 0 } given
             ? given.Replace('\\', '/').TrimEnd('/')
             : null;
         return watchtower is not null
@@ -124,7 +125,7 @@ public static partial class MergeGuard
     /// call, passes.
     /// </summary>
     /// <param name="machine">The machine's prefix, when the caller knows it (a test); else it is resolved only if a <c>claude --bg</c> start needs it.</param>
-    public static string? Decide(string hookJson, GitQuery? git = null, string? machine = null)
+    public static string? Decide(string hookJson, GitQuery? git = null, string? machine = null, string? watchtowerFolder = null)
     {
         try
         {
@@ -136,7 +137,7 @@ public static partial class MergeGuard
                 return null;
             }
             var folder = Text(root["cwd"]) is { Length: > 0 } cwd ? cwd : Environment.CurrentDirectory;
-            if (!Guarded(folder))
+            if (!Guarded(folder, watchtowerFolder))
             {
                 return null;
             }
@@ -999,7 +1000,7 @@ public static partial class MergeGuard
         return null;
     }
 
-    private static string? RunGit(string folder, IReadOnlyList<string> args)
+    internal static string? RunGit(string folder, IReadOnlyList<string> args)
     {
         try
         {

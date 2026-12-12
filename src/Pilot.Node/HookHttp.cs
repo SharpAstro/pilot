@@ -21,13 +21,13 @@ namespace Pilot.Node;
 /// the port that is not from loopback, or carries an <c>Origin</c> (a browser), is refused 403, one without the token 401, and
 /// neither is applied.
 /// </remarks>
-public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopGate, PermissionGate permissions, DesignerGuard designerGuard, SessionTracker tracker, TimeProvider time, ILogger<HookHttp> logger)
+public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopGate, PermissionGate permissions, DesignerGuard designerGuard, SessionTracker tracker, TimeProvider time, ILogger<HookHttp> logger, MergeGuard.GitQuery? gitQuery = null)
 {
     /// <summary>The file in the data folder that holds the hooks token.</summary>
     public const string TokenFile = "hook-token";
 
-    /// <summary>The routes the hooks port opens (leg 2 adds the guard route here).</summary>
-    internal static readonly HashSet<string> Routes = [NodeWire.HooksRoute];
+    /// <summary>The routes the hooks port opens .</summary>
+    internal static readonly HashSet<string> Routes = [NodeWire.HooksRoute, NodeWire.HooksGuardRoute];
 
     private readonly Lazy<byte[]> _token = new(() => Encoding.ASCII.GetBytes(ReadOrCreateToken(options.DataFolder)));
 
@@ -61,14 +61,8 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
         return made;
     }
 
-    private bool OnHooksPort(HttpContext context) => options.HooksPort > 0 && context.Connection.LocalPort == options.HooksPort;
-
-    /// <summary>
-    /// Answers one hook. On the hooks port: 403 off this machine or from a browser, 401 without the token. Then the hook is
-    /// taken in; only PermissionRequest, Stop and PreToolUse can be answered with a decision, and every other event is applied and
-    /// answered 204 at once.
-    /// </summary>
-    public async Task<IResult> AnswerAsync(HttpContext context, CancellationToken cancellationToken)
+    /// <summary>On the hooks port: 403 off this machine or from a browser, 401 without the token; null when the request may go on (always, on the socket).</summary>
+    private IResult? Refusal(HttpContext context)
     {
         if (OnHooksPort(context))
         {
@@ -83,6 +77,55 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
                 logger.LogWarning("hooks: refused a hook without a valid token ({Reason})", authorization.Length == 0 ? "no token" : "a wrong token");
                 return Refused(context, StatusCodes.Status401Unauthorized);
             }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The merge guard and the test guard for one Bash or PowerShell PreToolUse, composed as <see cref="MergeGuard.RunAsync"/> does:
+    /// the deny it would print, or 204. It applies nothing to the <see cref="HookBook"/>, since the <c>*</c> PreToolUse hook already
+    /// reports the call. The node's own options stand for what the hook process read from its environment, and a non-empty
+    /// <c>X-Pilot-Session</c> header (<c>$PILOT_SESSION</c>, sent by the HTTP hook) counts as the node-session witness the variable was.
+    /// The git call runs off the request thread.
+    /// </summary>
+    public async Task<IResult> GuardAsync(HttpContext context, CancellationToken cancellationToken)
+    {
+        if (Refusal(context) is { } refused)
+        {
+            return refused;
+        }
+        try
+        {
+            using var reader = new StreamReader(context.Request.Body, Encoding.UTF8);
+            var json = await reader.ReadToEndAsync(cancellationToken);
+            var header = context.Request.Headers["X-Pilot-Session"].ToString();
+            var git = gitQuery ?? MergeGuard.RunGit;
+            var reason = await Task.Run(() => MergeGuard.Decide(json, git, options.Machine, options.WatchtowerFolder)
+                ?? TestGuard.Decide(json, () => TestGuard.IsNodeSession(json, _ => header, SessionRoster.FileIn(options.DataFolder))), cancellationToken);
+            if (reason is not null)
+            {
+                return Results.Text(MergeGuard.Answer(reason), "application/json");
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Fail-open, as the hook process is.
+        }
+        return Results.NoContent();
+    }
+
+    private bool OnHooksPort(HttpContext context) => options.HooksPort > 0 && context.Connection.LocalPort == options.HooksPort;
+
+    /// <summary>
+    /// Answers one hook. On the hooks port: 403 off this machine or from a browser, 401 without the token. Then the hook is
+    /// taken in; only PermissionRequest, Stop and PreToolUse can be answered with a decision, and every other event is applied and
+    /// answered 204 at once.
+    /// </summary>
+    public async Task<IResult> AnswerAsync(HttpContext context, CancellationToken cancellationToken)
+    {
+        if (Refusal(context) is { } refused)
+        {
+            return refused;
         }
         try
         {
