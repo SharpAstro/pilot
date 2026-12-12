@@ -494,7 +494,7 @@ public sealed class PullRequestActionsTests
         // Taken: the row says it is being reviewed at once, and offers no second Review.
         arranged = Arrange(renderer, page, screen);
         Words(arranged).ShouldNotContain("Starting review…");
-        Words(arranged).ShouldContain("reviewing");
+        Words(arranged).ShouldContain("in progress");
         ButtonOrNull(arranged, Id(pr, "start-review")).ShouldBeNull();
 
         // The next read that shows the review takes over from there.
@@ -519,12 +519,12 @@ public sealed class PullRequestActionsTests
         // The press said "Starting…" and then the taking: two redraws asked.
         changed.ShouldBe(2);
         var arranged = Arrange(renderer, page, screen);
-        Words(arranged).ShouldContain("reviewing");
+        Words(arranged).ShouldContain("in progress");
 
         // No read ever shows the review (it never ran): after its time the row is as before and the Review button is back.
         page.StartedFor = TimeSpan.Zero;
         arranged = Arrange(renderer, page, screen);
-        Words(arranged).ShouldNotContain("reviewing");
+        Words(arranged).ShouldNotContain("in progress");
         ButtonOrNull(arranged, Id(pr, "start-review")).ShouldNotBeNull();
     }
 

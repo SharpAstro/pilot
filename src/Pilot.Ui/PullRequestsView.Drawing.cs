@@ -554,13 +554,13 @@ internal sealed partial class PullRequestsView<TSurface>
         }
         if (pr.Review is null && IsStarted(pr.Url))
         {
-            return Layout.Builder.Text("reviewing", SecondarySize, BodyText).WithTooltip("The node has started its review; the next read of the PRs shows it");
+            return Layout.Builder.Text(PullRequestReview.Word(PullRequestReview.Reviewing), SecondarySize, BodyText).WithTooltip("The node has started its review; the next read of the PRs shows it");
         }
         var (word, color) = pr.Review switch
         {
             PullRequestReview.Passed => ("passed", P.Flying),
             PullRequestReview.Changes => ("changes", P.Held),
-            PullRequestReview.Reviewing => ("reviewing", BodyText),
+            PullRequestReview.Reviewing => (PullRequestReview.Word(PullRequestReview.Reviewing), BodyText),
             _ => ("none", BodyText),
         };
         var text = Layout.Builder.Text(word, SecondarySize, color);

@@ -90,7 +90,7 @@ public sealed class MergeRefusalTests
         await using var node = await NodeHarness.StartOnModelAsync(Ct);
         Flight(node, review: ReviewState.Reviewing);
 
-        Refused(await Merge(node), NodeWait, "review is reviewing, not passed");
+        Refused(await Merge(node), NodeWait, "review is still in progress");
     }
 
     [Fact]

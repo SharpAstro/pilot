@@ -41,7 +41,7 @@ internal static class PullRequestsMarkdown
     private static string Stamp(PullRequestsRow row, string repo, string? thisNode, DateTimeOffset now, string lead) =>
         row.ReadStamp(repo, thisNode, now) is { } words ? lead + words : "";
 
-    private static string Review(PullRequestRow pr) => pr.Review is { } review ? $"review {review}" : "";
+    private static string Review(PullRequestRow pr) => pr.Review is { } review ? $"review {PullRequestReview.Word(review)}" : "";
 
     // The row's note (the read is rate-limited), then a line for each org that could not be read.
     private static string Errors(PullRequestsRow row, Func<string, string> text) =>
@@ -120,7 +120,7 @@ internal static class PullRequestsMarkdown
                 {
                     var label = Markdown.Text($"#{pr.Number} {pr.Title}");
                     var link = $"[{label}]({(pr.Url.Contains(' ') ? $"<{pr.Url}>" : pr.Url)})";
-                    var review = pr.Review is null ? "" : pr.ReviewUrl is { } url ? $"[{pr.Review}]({url})" : pr.Review;
+                    var review = pr.Review is null ? "" : pr.ReviewUrl is { } url ? $"[{PullRequestReview.Word(pr.Review)}]({url})" : PullRequestReview.Word(pr.Review);
                     text.AppendLine($"| {Markdown.Text(pr.Label)} | {link} | {Markdown.Text(pr.Flight ?? "")} | {Markdown.Text(pr.Author ?? "")} | {review} | {Age(pr.UpdatedAt, now)} |");
                 }
                 text.AppendLine();
