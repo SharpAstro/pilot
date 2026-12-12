@@ -962,7 +962,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             _running[job.Id] = process;
             if (job.Kind == JobKind.Check && !OperatingSystem.IsLinux())
             {
-                // Not on Linux: Contain cannot set PR_SET_PDEATHSIG on a running process, and Background would add the idle I/O class to a wrapper DetachedShell already niced. A crash of this node must end it again, as for a check it started: the wrapper is held where it can still be
+                // Not on Linux: Contain cannot set PR_SET_PDEATHSIG on a running process, and Background would add the idle I/O class to a wrapper DetachedShell already niced. On macOS Idle is applied to the running wrapper (Node.Lib's SetNice and taskpolicy steps act on its main thread only, by its own report), which is what LimitsFor asks. A crash of this node must end it again, as for a check it started: the wrapper is held where it can still be
                 // assigned (it sits in its own job, and nesting is allowed from Windows 8); else it is only followed. The hold covers
                 // the wrapper and what it starts from now on. Children it started before the re-hold (a test host already running)
                 // stay only in the first node's job, which the graceful stop let go, so a crash of this node leaves those alive.
