@@ -23,6 +23,9 @@ internal sealed record PrRoundLine
     /// <summary>The name of the session doing it: the reviewer while reviewing, the fixer while fixing.</summary>
     public required string Session { get; init; }
 
+    /// <summary>The session row it found by that name (the fixer while fixing, the reviewer while reviewing); null when there is none, and the name stays plain text.</summary>
+    public SessionRow? SessionRow { get; init; }
+
     /// <summary>What it is doing and how its session is: <c>fixing · working</c>, <c>reviewing · idle</c>.</summary>
     public required string State { get; init; }
 
@@ -79,6 +82,7 @@ internal sealed record PrRoundLine
                 Session = sessionName,
                 State = session is null ? state : $"{state} · {Word(session.State)}",
                 Fixing = fixing,
+                SessionRow = session,
             });
         }
         return Order(lines);

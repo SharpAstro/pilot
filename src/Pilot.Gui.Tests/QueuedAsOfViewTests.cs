@@ -48,8 +48,11 @@ public sealed class QueuedAsOfViewTests
         var line = screen.Lines.Single(l => l.Code == code);
 
         line.Queued.ShouldBe(expected);
-        new HomeScreen(screen, new SessionsScreen([], "t", Now), new JobsScreen([], "t", Now), CardsScreen.Empty)
-            .QueueLines.Single(q => q.Line.Code == code).Why.ShouldBe(expected);
+        // Home says the reason once for the group the flight is in, with the newest as-of among its members (PIL1780).
+        var group = new HomeScreen(screen, new SessionsScreen([], "t", Now), new JobsScreen([], "t", Now), CardsScreen.Empty)
+            .QueueGroups.Single(g => g.Members.Any(m => m.Code == code));
+        group.Why.ShouldBe(Why);
+        group.WhyAsOf(TimeZoneInfo.Local, Now).ShouldBe(FlightPhases.WithAsOf(Why, flights.Max(f => f.QueuedAt), TimeZoneInfo.Local, Now));
         var note = FlightMap.Build([line]).Route(code)!.Note.ShouldNotBeNull();
         note.Text.ShouldBe($"queued: {expected}");
         note.Whole.ShouldBe($"Queued, not flying: {expected}");
