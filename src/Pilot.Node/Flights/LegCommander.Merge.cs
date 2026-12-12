@@ -502,10 +502,11 @@ public sealed partial class LegCommander
 
     /// <summary>
     /// While the flight's merge command is under way, its open pr-ready or merge-failed cards show the Merge choice as
-    /// <see cref="ChoiceStatus.Merging"/> with <paramref name="note"/> saying what it waits for. Title and detail stay; the choice
-    /// the card offered is kept for <see cref="RestoreMerge"/>. Not a button: a press is answered as in progress.
+    /// <see cref="ChoiceStatus.Merging"/> with <paramref name="note"/> saying what it waits for (null while the merge itself runs: the chip's
+    /// label says that). Title and detail stay; the choice the card offered is kept for <see cref="RestoreMerge"/>. Not a button: a press is
+    /// answered as in progress.
     /// </summary>
-    public void ShowMerging(string code, string note)
+    public void ShowMerging(string code, string? note)
     {
         var target = Verbs.FlightTarget(code);
         foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind is PrReady or MergeFailed && c.Subject == target && c.Choices.Any(ch => ch.Verb == Verbs.Merge)))

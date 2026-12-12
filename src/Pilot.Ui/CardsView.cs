@@ -1830,7 +1830,17 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <c>Merging when checks pass · 6 of 7</c>.
     /// </summary>
     /// <param name="fits">The longest note the label carries before an ellipsis: <see cref="NoteFits"/> for a one-line chip (the PR row's), <see cref="WrappedNoteFits"/> for a card's button that wraps.</param>
-    internal static string StatusLabel(CardChoice choice, string? detail = null, int fits = NoteFits) => choice.Status switch
+    internal static string StatusLabel(CardChoice choice, string? detail = null, int fits = NoteFits) =>
+        Labelled(choice.Note is { } said && Restates(said, choice.Status) ? choice with { Note = null } : choice, detail, fits);
+
+    /// <summary>
+    /// Whether <paramref name="note"/> only says its status's own word again: a node before #1802 sent "merging" with Merging, which read
+    /// "Merging… merging". Such a note adds nothing, so the label stands alone.
+    /// </summary>
+    internal static bool Restates(string note, string? status) =>
+        status is not null && string.Equals(note.Trim().TrimEnd('…', '.'), status, StringComparison.OrdinalIgnoreCase);
+
+    private static string Labelled(CardChoice choice, string? detail, int fits) => choice.Status switch
     {
         ChoiceStatus.Pending => choice.Note is { Length: > 0 } running ? $"{choice.Label} · checks running · {running}" : $"{choice.Label} · checks running",
         ChoiceStatus.Failing => $"{choice.Label} · checks failed",

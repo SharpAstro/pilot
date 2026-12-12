@@ -47,11 +47,29 @@ public sealed class MergingChipTests
     [Theory]
     [InlineData("waiting for checks (2 pending)", Chip)]
     [InlineData(null, "Merging…")]
+    // A node before #1802 sent "merging" while the merge itself ran: the chip read "Merging… merging".
+    [InlineData("merging", "Merging…")]
+    [InlineData(" Merging… ", "Merging…")]
     public void TheLabelIsMergingAndWhatItIsDoing(string? note, string label)
     {
         var choice = Card().Choices[0] with { Note = note };
         CardsView<RgbaImage>.StatusLabel(choice).ShouldBe(label);
         CardsView<RgbaImage>.IsChip(ChoiceStatus.Merging).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// The guard against a word said twice (#1802 "Merging… merging", as #1785 "review reviewing"): whatever status a choice has, a note
+    /// that only says the status's own word leaves the label saying it at most once.
+    /// </summary>
+    [Fact]
+    public void NoStatusLabelSaysItsOwnWordTwice()
+    {
+        foreach (var status in ChoiceStatus.Rows.Keys)
+        {
+            var label = CardsView<RgbaImage>.StatusLabel(new CardChoice { Label = "Merge", Verb = Verbs.Merge, Target = "flight/TIA1611", Status = status, Note = status });
+            System.Text.RegularExpressions.Regex.Count(label, $@"\b{System.Text.RegularExpressions.Regex.Escape(status)}\b",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase).ShouldBeLessThanOrEqualTo(1, $"{status}: {label}");
+        }
     }
 
     [Theory]

@@ -134,6 +134,22 @@ public sealed class MergingCardTests : ReviewTestsBase
     }
 
     [Fact]
+    public async Task WhileGitHubsMergeRunsTheCardShowsMergingWithNoNoteSoItNeverReadsMergingTwice()
+    {
+        var (flight, head, card) = Ready("TIA1", 63);
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 3, 3);
+        var legs = Commander();
+        var (open, reached) = Hold(nameof(IGitHub.MergeAsync));
+        var merge = Press(legs, flight.Code, head);
+        await Reaches(reached);
+
+        // The entry is Merging before GitHub's merge is asked: the chip's label says so, and a note of "merging" read "Merging… merging" (#1802).
+        (MergeChoice(card).Status, MergeChoice(card).Note).ShouldBe((ChoiceStatus.Merging, null as string));
+        open.SetResult();
+        (await merge).Ok.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task AMergeThatJoinsTheQueueLeavesTheCardQueued()
     {
         var (flight, head, card) = Ready("TIA1", 63);
