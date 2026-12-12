@@ -847,7 +847,7 @@ public sealed class PullRequestsPageTests
         var arranged = Arrange(renderer, page, screen);
         Dump(arranged).ShouldContain("Refreshing…");
         // The label changes, the button does not: nothing after it moves.
-        Button(arranged, "prs:refresh").Width.ShouldBe(100f, 0.5f);
+        Button(arranged, "prs:refresh").Width.ShouldBe(PullRequestsView<RgbaImage>.RefreshWidth, 0.5f);
         // A second press while it runs does nothing.
         ClickButton(arranged, "prs:refresh");
 

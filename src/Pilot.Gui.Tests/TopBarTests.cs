@@ -192,7 +192,9 @@ public sealed class TopBarTests
             // Nothing painted after the ? (the card is) lies over its middle; the clear spacer above the card paints nothing.
             var at = arranged.ToList().FindIndex(a => a.Node.Hit is HitResult.ButtonHit { Action: "about:toggle" });
             var (x, y) = (question.X + question.Width / 2f, question.Y + question.Height / 2f);
-            arranged.Skip(at + 1).Where(a => a.Node is Layout.Node.Leaf leaf && a.Bounds.Width > 0f
+            // The button's own label is its child, drawn after it, and now sits in the middle (DIR.Lib 11.139 centres it): not an overlay.
+            var depth = arranged[at].Depth;
+            arranged.Skip(at + 1).SkipWhile(a => a.Depth > depth).Where(a => a.Node is Layout.Node.Leaf leaf && a.Bounds.Width > 0f
                     && (leaf.Hit is not null || leaf.Background is not null || leaf.Content is not Layout.Content.Box { Color.Alpha: 0 })
                     && x >= a.Bounds.X && x <= a.Bounds.X + a.Bounds.Width && y >= a.Bounds.Y && y <= a.Bounds.Y + a.Bounds.Height)
                 .ShouldBeEmpty(page);

@@ -51,7 +51,7 @@ internal sealed partial class PullRequestsView<TSurface>
         if (OnRefresh is not null)
         {
             // Both labels in one width, so the buttons after it stay where they are while it runs.
-            buttons.Add(Layout.Builder.Button(Refreshing ? "Refreshing…" : "Refresh", Layout.ButtonKind.Standard, () => _ = RefreshAsync(), UiThemes.Current, hit: new HitResult.ButtonHit("prs:refresh")).WFixed(100f));
+            buttons.Add(Layout.Builder.Button(Refreshing ? "Refreshing…" : "Refresh", Layout.ButtonKind.Standard, () => _ = RefreshAsync(), UiThemes.Current, hit: new HitResult.ButtonHit("prs:refresh"), width: RefreshWidth));
         }
         var lines = new List<Layout.Node>();
         if (RefreshError is { } refused)
@@ -120,6 +120,9 @@ internal sealed partial class PullRequestsView<TSurface>
 
     private readonly ListCursor _filterCursor = new();
     internal const string FilterBarListId = "prs:filter";
+
+    /// <summary>The Refresh button's width, design units: both its labels fit whole, and the library centres them in it.</summary>
+    internal const float RefreshWidth = 120f;
 
     private const float RefusalFloor = 100f;
     private const float SearchFloor = 110f;

@@ -610,8 +610,8 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             return owner is { Length: > 0 } ? cell.WithTooltip(owner) : cell;
         }
         var pill = chip.Kind == HomeChipKind.Session
-            ? Layout.Builder.Button(chip.Label, Layout.ButtonKind.Standard, () => OnSession?.Invoke(chip.Session!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:machine:session:{chip.Session!.Key}")).WStar()
-            : Layout.Builder.Button(chip.Label, Layout.ButtonKind.Standard, () => OnJob?.Invoke(chip.Job!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:machine:job:{chip.Job!.Key}")).WStar();
+            ? Layout.Builder.Button(chip.Label, Layout.ButtonKind.Standard, () => OnSession?.Invoke(chip.Session!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:machine:session:{chip.Session!.Key}"), fill: true)
+            : Layout.Builder.Button(chip.Label, Layout.ButtonKind.Standard, () => OnJob?.Invoke(chip.Job!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:machine:job:{chip.Job!.Key}"), fill: true);
         // Centred in the row, the pill one height with the chips of the sections above.
         return Layout.Builder.VStack(
             Layout.Builder.Spacer().HStar(),

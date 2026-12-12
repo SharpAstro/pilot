@@ -21,6 +21,7 @@ public sealed class GuiInvariantTraitTests
         typeof(SelectableContentTests),
         typeof(LayoutDrivenTests),
         typeof(EveryTextButtonIsABuilderButtonTests),
+        typeof(ButtonWidthIsAnArgumentTests),
         typeof(ButtonFeedbackTests).GetMethod(nameof(ButtonFeedbackTests.EveryNodeBoundButtonOfEveryPageGoesThroughPressesOrIsListedHere))!,
     ];
 

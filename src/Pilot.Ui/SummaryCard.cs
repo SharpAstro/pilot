@@ -132,10 +132,13 @@ internal sealed class SummaryCard
     internal const float StatusHeight = 20f;
 
     /// <summary>
-    /// The button's width, fixed: its label is "Refresh", "Refresh · ~$0.0041" when the watchtower is down and "Refreshing…" during
-    /// a press, and a button that changed width would move under the pointer.
+    /// The button's width, fixed: its label is "Refresh", "Refreshing…" during a press, or, with a price named, "Refresh · ~$0.0041",
+    /// "Refresh · ~8.21k tokens" or "Refresh · one summary call", and a button that changed width would move under the pointer.
+    /// It is 240 (it was 184) because pilot-tui measures the label in cells: at 184 units "Refresh · one summary call" (26 cells)
+    /// and "Refresh · ~8.21k tokens" (23 cells) were cut to an ellipsis once the label was centred (PIL1807), so the width was
+    /// raised until every label shows whole in the pixel GUI and in pilot-tui.
     /// </summary>
-    internal const float ButtonWidth = 184f;
+    internal const float ButtonWidth = 240f;
 
     private const float Gap = 6f;
     private const float PadX = 14f;
@@ -285,9 +288,8 @@ internal sealed class SummaryCard
         var enabled = steerable && !running;
         // A button that cannot be pressed now is the library's disabled one: no hit, no hover, no hand, the reason its tooltip.
         return (enabled
-                ? Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => board.Press(ask), UiThemes.For(p), tooltip: tip, hit: new HitResult.ButtonHit($"summary:{ask.Key}"))
-                : Layout.Builder.Button(label, Layout.ButtonKind.Standard, static () => { }, UiThemes.For(p), disabledReason: tip))
-            .WFixed(ButtonWidth)
+                ? Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => board.Press(ask), UiThemes.For(p), tooltip: tip, hit: new HitResult.ButtonHit($"summary:{ask.Key}"), width: ButtonWidth)
+                : Layout.Builder.Button(label, Layout.ButtonKind.Standard, static () => { }, UiThemes.For(p), disabledReason: tip, width: ButtonWidth))
             .HFixed(HeaderHeight);
     }
 
