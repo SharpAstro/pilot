@@ -179,7 +179,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     }
 
     /// <summary>Puts the repos the catalog knows, marked not read yet, when the node holds no row (a fresh node; a restored one keeps its last).</summary>
-    private void Seed()
+    internal void Seed()
     {
         if (state.Repos() is not null)
         {

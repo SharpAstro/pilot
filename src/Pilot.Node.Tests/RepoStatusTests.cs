@@ -392,8 +392,8 @@ public sealed class RepoStatusTests : IDisposable
         }
         var watch = Watch(new ScriptedGit(), new FakeGitHub(), state);
 
-        // The seed (private, put by StartAsync before its loop) and the read agree.
-        typeof(RepoWatch).GetMethod("Seed", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(watch, null);
+        // The seed (put by StartAsync before its loop) and the read agree.
+        watch.Seed();
         var seeded = state.Repos()!.Repos;
         seeded.ShouldAllBe(r => r.Tracked);
         seeded.Single(r => r.Name == "tianwen").Flights.ShouldBe(3);

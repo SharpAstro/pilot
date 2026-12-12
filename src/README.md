@@ -954,7 +954,7 @@ no run yet it says so and names `pilot node maintenance --dry-run`. The card clo
 
 ## Repo status
 
-`RepoWatch` keeps a `RepoStatus` for every repo `RepoCatalog` lists (the clones under the roots; a repo's flight count is live plus archived flights, and `Tracked` is what `RepoCatalog.Tracked()` says or, once read, a flight's worktree or open PR; the seed holds the catalog's answer alone, and a repo with no GitHub origin is untracked whatever its flights, PIL1774), so the Repos tab and
+`RepoWatch` keeps a `RepoStatus` for every repo `RepoCatalog` lists (the clones under the roots; a repo's flight count is live plus archived flights, and `Tracked` is what `RepoCatalog.Tracked()` says or, once read, a flight's worktree or open PR; the seed reads no worktree or PR and holds the catalog's answer alone, so a repo with no GitHub origin seeds untracked even with flights until its first read adds a flight's worktree or open PR, PIL1774), so the Repos tab and
 `pilot repos` never wait on git or gh. Per repo it holds the remote's default branch (`origin/HEAD`, as last fetched; the
 node fetches nothing here), the main checkout's branch, whether it is dirty (the planes under `.claude/worktrees` do not
 count) and how far HEAD is ahead of and behind `origin/<default>`; its other worktrees (path, branch, the flight whose plane
