@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
+using Node.Lib.Processes;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Shouldly;
@@ -86,6 +87,54 @@ public sealed partial class JobPriorityTests : JobTestsBase
 
         run.Passed.ShouldBeTrue(run.Tail);
         ShouldRunAt(run.Tail, priority);
+    }
+
+    // PIL1799: the Idle switch read back from the containment report and from the processes themselves, not assumed.
+    [Theory]
+    [InlineData(JobPriority.Idle)]
+    [InlineData(JobPriority.BelowNormal)]
+    public async Task ACheckReportsOnlyThePriorityLimitItAskedForAndItsShellReadsBackAtThatPriority(JobPriority priority)
+    {
+        ContainmentReport? report = null;
+        using var log = new StringWriter();
+        var run = await new ShellCheckRunner { Priority = priority, Log = log, Contained = r => report = r }.RunAsync(Probe, _root, Ct);
+
+        run.Passed.ShouldBeTrue(run.Tail);
+        report.ShouldNotBeNull();
+        var asked = priority == JobPriority.Idle ? ContainedLimit.Idle : ContainedLimit.Background;
+        var other = priority == JobPriority.Idle ? ContainedLimit.Background : ContainedLimit.Idle;
+        report.Of(asked).ShouldNotBeNull().Status.ShouldBe(LimitStatus.Applied);
+        report.Of(other).ShouldBeNull();
+        ShouldRunAt(run.Tail, priority);
+        log.ToString().ShouldNotContain(priority == JobPriority.Idle ? "idle priority" : "background priority");
+    }
+
+    // JobRunner holds a check job's wrapper only off Linux (its two Contain sites), so Linux has no hold to read back.
+    [Fact]
+    public async Task ACheckJobAtIdleHasItsWrapperAtIdleOnceTheHoldIsMade()
+    {
+        Assert.SkipWhen(OperatingSystem.IsLinux(), "JobRunner contains a check job only off Linux; on Linux the wrapper is started at idle by DetachedShell alone");
+        RealLauncher();
+        _jobs.Priority = JobPriority.Idle;
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var command = OperatingSystem.IsWindows() ? "Start-Sleep -Seconds 120" : "sleep 120";
+        var check = _jobs.RunCheckAsync("TIA1", "parser", command, _root, TimeSpan.FromMinutes(10), cancel.Token);
+        try
+        {
+            // The hold is made before the Running row with a Pid is put.
+            await When(() => _state.Jobs().Any(j => j is { Kind: JobKind.Check, State: JobState.Running, Pid: not null }), "a Running check row with a pid");
+            var job = _state.Jobs().Single(j => j.Kind == JobKind.Check);
+            using var wrapper = Process.GetProcessById(job.Pid!.Value);
+            if (OperatingSystem.IsWindows())
+            {
+                wrapper.PriorityClass.ShouldBe(ProcessPriorityClass.Idle);
+            }
+        }
+        finally
+        {
+            await cancel.CancelAsync();
+            await Task.WhenAny(check, Task.Delay(WaitCeiling, Ct));
+        }
     }
 
     [Fact]

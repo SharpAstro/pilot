@@ -91,6 +91,9 @@ public sealed class ShellCheckRunner : ICheckRunner
     /// <summary>The node log, where a containment limit that did not hold is said; none by default.</summary>
     public TextWriter? Log { get; init; }
 
+    /// <summary>Told the containment report of each run right after it started, so a test can read what held; none by default.</summary>
+    public Action<ContainmentReport>? Contained { get; init; }
+
     /// <summary>The priority the check's process tree runs at (#629); Normal keeps the node's own.</summary>
     public JobPriority Priority { get; init; } = JobPriority.BelowNormal;
 
@@ -118,6 +121,7 @@ public sealed class ShellCheckRunner : ICheckRunner
         // OutputDataReceived events: its stdout and stderr are streams, read here to the tail of 30 lines.
         using var contained = ContainedProcess.Start(start, ProcessContainment.LimitsFor(Priority));
         ProcessContainment.Log(Log, $"check `{command}`", contained.Report);
+        Contained?.Invoke(contained.Report);
         var process = contained.Process;
         var lines = new Queue<string>();
         void Keep(string? line)

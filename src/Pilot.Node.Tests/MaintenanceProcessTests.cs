@@ -181,6 +181,30 @@ public sealed class MaintenanceProcessTests
         }
     }
 
+    // Slow: a real child process. PIL1799: the Idle limit comes from Node.Lib alone now (the nice wrapper and LimitToIdle are gone), so the child must still read idle.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AChildRunAtIdleReadsItsOwnPriorityAsIdle()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "pilot-idle-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var windows = OperatingSystem.IsWindows();
+            var outcome = await MaintenanceProcess.RunAsync(
+                windows ? "pwsh" : "/bin/sh",
+                windows ? ["-NoProfile", "-Command", "(Get-Process -Id $PID).PriorityClass"] : ["-c", "nice"],
+                folder, JobPriority.Idle, Ct);
+
+            outcome.ExitCode.ShouldBe(0, outcome.Error);
+            outcome.Output.Trim().ShouldBe(windows ? "Idle" : "19");
+        }
+        finally
+        {
+            TestDirs.DeleteTree(folder);
+        }
+    }
+
     // Ends the sleeping grandchild's tree by the pid it wrote, so nothing is left running.
     private static void EndGrandchild(string pidFile)
     {
