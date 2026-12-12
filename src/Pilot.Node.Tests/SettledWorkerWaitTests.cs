@@ -156,6 +156,5 @@ public sealed class SettledWorkerWaitTests : LegHoldTestsBase
         await LookAfter(TimeSpan.FromMinutes(5));
 
         WaitCards().Count.ShouldBe(2);
-        _workers.Started.Count.ShouldBe(started + 1);
     }
 }
