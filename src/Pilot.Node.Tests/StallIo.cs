@@ -110,18 +110,23 @@ public static class StallIo
             }
 
             _diskReadAt = tick;
-            try
-            {
-                _disk = OperatingSystem.IsWindows() ? ReadDiskWindows(now)
-                    : OperatingSystem.IsLinux() ? ParseDiskStats(File.ReadAllText("/proc/diskstats"), IsWholeDisk, now)
-                    : null;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DllNotFoundException or EntryPointNotFoundException)
-            {
-                _disk = null;
-            }
-
+            _disk = ReadDiskNow(now);
             return _disk;
+        }
+    }
+
+    /// <summary>The machine's disks now, whatever was read a moment ago (<see cref="ReadDisk"/> caches); null where the OS gives none.</summary>
+    public static DiskActivity? ReadDiskNow(TimeSpan now)
+    {
+        try
+        {
+            return OperatingSystem.IsWindows() ? ReadDiskWindows()
+                : OperatingSystem.IsLinux() ? ParseDiskStats(File.ReadAllText("/proc/diskstats"), IsWholeDisk, now)
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DllNotFoundException or EntryPointNotFoundException)
+        {
+            return null;
         }
     }
 
@@ -237,7 +242,7 @@ public static class StallIo
         return new ProcessIo(readOps, writeOps, readBytes, writeBytes, faults);
     }
 
-    private static DiskActivity? ReadDiskWindows(TimeSpan now)
+    private static DiskActivity? ReadDiskWindows()
     {
         if (_windowsDiskFailed)
         {
@@ -251,7 +256,7 @@ public static class StallIo
             return null;
         }
 
-        return _windowsDisk.Read(now);
+        return _windowsDisk.Read();
     }
 
     /// <summary>
@@ -293,7 +298,7 @@ public static class StallIo
             return new WindowsDisk(query, idle, transfer, timebase);
         }
 
-        public DiskActivity? Read(TimeSpan now)
+        public DiskActivity? Read()
         {
             if (NativeWindows.PdhCollectQueryData(_query) != 0
                 || NativeWindows.PdhGetRawCounterValue(_idle, out _, out var idle) != 0
@@ -302,9 +307,11 @@ public static class StallIo
                 return null;
             }
 
+            // The idle counter's second value is the counter's own clock (a FILETIME, 100 ns), so the span between two readings is
+            // measured on it, not on the sampler's clock: busy time (clock minus idle) and the clock grow together.
             var busy = TimeSpan.FromTicks(Math.Max(0, idle.SecondValue - idle.FirstValue));
             var time = TimeSpan.FromSeconds(transfer.FirstValue / _timebase);
-            return new DiskActivity(now, busy, transfer.SecondValue, time);
+            return new DiskActivity(TimeSpan.FromTicks(idle.SecondValue), busy, transfer.SecondValue, time);
         }
     }
 
