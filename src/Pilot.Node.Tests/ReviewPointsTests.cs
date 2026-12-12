@@ -118,6 +118,15 @@ public class ReviewPointsTests
         RefusalWith(row).ShouldNotBeNull().ShouldContain("R1.4 is deferred with no allowed reason");
     }
 
+    [Fact]
+    public void ADeferralToAnotherRepoWithAnOwnerNameAndAForkFolderIsNotRefusedAsNamingNoRepo()
+    {
+        const string why = "SharpAstro/DIR.Lib (fork DrawboardLtd/DeviceIndependentRenderingLibrary): tooltip lookup must skip regions under a painted popover; follow-up not filed (fork has issues disabled)";
+        var refusal = ReviewPoints.Refusal(Both, Table.Replace(Row14, $"| R1.4 | deferred: another repo | {why} |"), n => n == "DeviceIndependentRenderingLibrary");
+
+        refusal.ShouldBeNull();
+    }
+
     [Theory]
     [InlineData(": another repo", ReviewPoints.DeferReason.OtherRepo)]
     [InlineData(": another repository", ReviewPoints.DeferReason.OtherRepo)]

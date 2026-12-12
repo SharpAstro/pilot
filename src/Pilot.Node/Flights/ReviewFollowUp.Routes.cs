@@ -77,20 +77,18 @@ public static partial class ReviewFollowUp
 
     /// <summary>
     /// The repo a point deferred to "another repo" names, read from the answer's why only (the finding's text mentions paths and
-    /// phrases like <c>and/or</c>, which are not repos): an exact sibling clone's folder name first (<paramref name="isSibling"/>), else
-    /// <c>owner/name</c> with a known org or a capitalised owner, so <c>src/Pilot.Node</c>, <c>and/or</c> and <c>px/em</c> are not repos.
-    /// A sibling named only in the finding's text is the last resort. Null when it names none, so the point is not filed on a guess.
+    /// phrases like <c>and/or</c>, which are not repos). An explicit <c>owner/name</c> with a known org or a capitalised owner comes
+    /// first, in the order the text gives them, so <c>src/Pilot.Node</c>, <c>and/or</c> and <c>px/em</c> are not repos. Only then a bare
+    /// word that is an exact sibling clone's folder name (<paramref name="isSibling"/>). A bare sibling in the finding's text is the
+    /// last resort. In both bare passes a word that is either half of an owner/name in that text is skipped, filtered or not: a why
+    /// like <c>SharpAstro/DIR.Lib (fork DrawboardLtd/DeviceIndependentRenderingLibrary)</c> names the fork's folder, which is beside
+    /// the flight but has issues disabled, and must not win over the explicit repo (PDF556, pilot #1783). Null when it names none, so
+    /// the point is not filed on a guess.
     /// </summary>
     public static string? TargetRepo(Item item, Func<string, bool> isSibling)
     {
-        foreach (Match m in Word().Matches(item.Why ?? ""))
-        {
-            if (isSibling(m.Value.TrimEnd('.')))
-            {
-                return m.Value.TrimEnd('.');
-            }
-        }
-        foreach (Match m in OwnerSlashName().Matches(item.Why ?? ""))
+        var why = item.Why ?? "";
+        foreach (Match m in OwnerSlashName().Matches(why))
         {
             var owner = m.Groups[1].Value;
             var name = m.Groups[2].Value.TrimEnd('.');
@@ -99,11 +97,23 @@ public static partial class ReviewFollowUp
                 return $"{owner}/{name}";
             }
         }
-        foreach (Match m in Word().Matches(item.Found ?? ""))
+        return BareSibling(why, isSibling) ?? BareSibling(item.Found ?? "", isSibling);
+    }
+
+    private static string? BareSibling(string text, Func<string, bool> isSibling)
+    {
+        var halves = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match m in OwnerSlashName().Matches(text))
         {
-            if (isSibling(m.Value.TrimEnd('.')))
+            halves.Add(m.Groups[1].Value.TrimEnd('.'));
+            halves.Add(m.Groups[2].Value.TrimEnd('.'));
+        }
+        foreach (Match m in Word().Matches(text))
+        {
+            var word = m.Value.TrimEnd('.');
+            if (!halves.Contains(word) && isSibling(word))
             {
-                return m.Value.TrimEnd('.');
+                return word;
             }
         }
         return null;
