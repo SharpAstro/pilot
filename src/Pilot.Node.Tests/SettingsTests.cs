@@ -775,6 +775,51 @@ public sealed class SettingsTests : IDisposable
         Directory.Exists(skills).ShouldBeFalse("--check installs no skills");
     }
 
+    /// <summary>
+    /// <c>pilot-node setup</c> itself (#1811): it builds its options with the default hooks port, so it writes HTTP hooks, not
+    /// the <c>pilot-node hook</c> command on every event, and its own <c>--check</c> then passes for hooks and the merge guard.
+    /// </summary>
+    [Fact]
+    public async Task SetupWritesHttpHooksAndItsCheckPassesAfterwards()
+    {
+        var data = Path.Combine(_root, "http-data");
+        Directory.CreateDirectory(data);
+        var claudeSettings = Path.Combine(_root, ".claude", "http-settings.json");
+        NodeSetup SetupFor(NodeOptions options) => new(options, Path.Combine(_root, "pilot-node.exe"), _root)
+        {
+            SettingsFile = claudeSettings,
+            SkillsFolder = Path.Combine(_root, "http-skills"),
+            MachineFolder = Path.Combine(_root, "home"),
+            FindRunawayAgent = () => null,
+            AutostartEntry = () => null,
+            UnitText = () => null,
+            ShortcutToken = () => null,
+            DefenderFolders = () => [],
+            ProgramExists = _ => false,
+            Run = (_, _, _) => (1, ""),
+            RunElevated = (_, _) => true,
+            OpenWindow = (_, _) => true,
+        };
+
+        var code = await NodeSetupCommand.RunAsync(Path.Combine(_root, "n.sock"), data, null, null, null, true, Path.Combine(_root, "pilot-node.exe"),
+            new StringWriter(), TextWriter.Null, Ct, setupFor: SetupFor);
+
+        code.ShouldBe(0);
+        var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(claudeSettings))!["hooks"]!.AsObject();
+        var commands = root.SelectMany(e => e.Value!.AsArray().SelectMany(m => m!["hooks"]!.AsArray()))
+            .Where(h => h!["type"]!.GetValue<string>() == "command").ToList();
+        commands.Count.ShouldBe(1, "only SessionStart keeps the pilot-node hook command");
+        root["SessionStart"]!.ToJsonString().ShouldContain("\"command\"");
+        root.ToJsonString().ShouldContain(NodeWire.HooksRoute);
+        root.ToJsonString().ShouldContain(NodeWire.HooksGuardRoute);
+
+        var checks = SetupFor(new NodeOptions(Path.Combine(_root, "n.sock"), data, HooksPort: NodeWire.DefaultHooksPort)).Checks();
+        foreach (var key in new[] { NodeSetup.HooksKey, NodeSetup.MergeGuardKey })
+        {
+            checks.Single(c => c.Key == key).Ok.ShouldBeTrue(key);
+        }
+    }
+
     [Fact]
     public void TheWatchtowerFolderIsTrustedByItsOwnRecordNotByAFolderAbove()
     {

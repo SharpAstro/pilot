@@ -58,7 +58,7 @@ public static class NodeSetupCommand
         settings.Write(file);
         await output.WriteLineAsync($"setup: saved {file}: {string.Join(", ", NodeSettings.Keys.Where(k => settings.Get(k) is not null).Select(k => $"{k} {string.Join(' ', settings.Get(k)!)}"))}");
 
-        var options = settings.Over(new NodeOptions(socketPath, dataFolder, UpdatePolicy: UpdatePolicy.Auto), new HashSet<string>());
+        var options = settings.Over(new NodeOptions(socketPath, dataFolder, UpdatePolicy: UpdatePolicy.Auto, HooksPort: NodeWire.DefaultHooksPort), new HashSet<string>());
         var setup = setupFor(options);
 
         await Step(NodeSetup.HooksKey, "hooks installed");
@@ -123,7 +123,7 @@ public static class NodeSetupCommand
     private static async Task<int> CheckAsync(string socketPath, string dataFolder, Func<NodeOptions, NodeSetup> setupFor, TextWriter output)
     {
         var settings = NodeSettings.Read(NodeSettings.PathIn(dataFolder));
-        var options = settings.Over(new NodeOptions(socketPath, dataFolder, UpdatePolicy: UpdatePolicy.Auto), new HashSet<string>());
+        var options = settings.Over(new NodeOptions(socketPath, dataFolder, UpdatePolicy: UpdatePolicy.Auto, HooksPort: NodeWire.DefaultHooksPort), new HashSet<string>());
         var setup = setupFor(options);
         await output.WriteLineAsync($"setup --check: the checklist as it stands, nothing changed ({NodeSettings.PathIn(dataFolder)})");
         await PrintChecklistAsync(setup, output);

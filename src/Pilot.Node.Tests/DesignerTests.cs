@@ -600,6 +600,20 @@ public sealed class DesignerTests : IDisposable
         Decide(ShellHook("job00001-0000-4000-8000-000000000000", tool, _store.FolderOf(id), command)).ShouldBeNull();
     }
 
+    /// <summary>A hooks port the node could not bind (another program holds it) gives the designer the command entry, so the fence still holds and no token goes to a foreign listener.</summary>
+    [Fact]
+    public void AnUnboundHooksPortGivesTheDesignerTheCommandEntry()
+    {
+        var options = new NodeOptions("/tmp/n.sock", "/tmp/d", HooksPort: NodeWire.DefaultHooksPort);
+        var port = NodeApp.HooksBoundPort(serving: false, options);
+        port.ShouldBe(0);
+        var settings = HookCommands.DesignerSettings("/opt/pilot-node", "/tmp/n.sock", port, port > 0 ? "secret" : null);
+        settings.ShouldContain("\"command\"");
+        settings.ShouldNotContain("\"http\"");
+        settings.ShouldNotContain("secret");
+        NodeApp.HooksBoundPort(serving: true, options).ShouldBe(NodeWire.DefaultHooksPort);
+    }
+
     [Fact]
     public async Task TheDesignerIsStartedWithASynchronousGuardHookThatSurvivesAResume()
     {
