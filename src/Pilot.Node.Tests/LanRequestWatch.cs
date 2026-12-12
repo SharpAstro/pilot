@@ -73,7 +73,8 @@ internal sealed class LanRequestWatch : EventListener
         var at = e.TimeStamp;
         switch (e.EventName)
         {
-            case "RequestStart" when e.Payload is { Count: >= 4 } p && p[2] is int port && port > 0:
+            // The node's own socket client addresses its requests as localhost:80 (no real port), so that pair is not a LAN request.
+            case "RequestStart" when e.Payload is { Count: >= 4 } p && p[2] is int port && port > 0 && !(port == 80 && p[1]?.ToString() == "localhost"):
                 _requests[id] = new Request { Start = at, Host = p[1]?.ToString() ?? "", Port = port, Path = p[3]?.ToString() ?? "" };
                 break;
             case "ConnectStart" when _requests.TryGetValue(id, out var r):
