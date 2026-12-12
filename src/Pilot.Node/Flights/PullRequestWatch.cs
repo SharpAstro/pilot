@@ -46,6 +46,9 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
     /// <summary>The peers' latest PR reads kept from their event streams (#834): taken first, so only a peer it holds nothing of is asked at read time. Null: every peer is asked.</summary>
     public PeerPullRequests? Held { get; init; }
 
+    /// <summary>The file of the open PRs' heads the status line reads (#1809), written after every read; null writes nothing.</summary>
+    public PrHeadsFile? Heads { get; init; }
+
     /// <summary>The repos (<c>owner/name</c>) a flight in the flying state is in: the ones this node flies in.</summary>
     public static HashSet<string> FlyingRepos(FlightRow[] flights) =>
         new(flights.Where(f => f.State == FlightState.Flying).Select(f => RepoCatalog.GitHubOf(Path.Combine(f.RepoPath, ".git"))).OfType<string>(), StringComparer.OrdinalIgnoreCase);
@@ -282,6 +285,7 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                 // tracked), as old as it is.
                 var waiting = held with { Orgs = orgs, PullRequests = [.. heldPrs.Select(p => p with { Flight = FlightOf(p, catalog, flights) })], Cost = 0 };
                 state.PutPullRequests(waiting);
+                await SaveHeadsAsync(waiting);
                 return waiting;
             }
             _limitedUntil = null;
@@ -376,6 +380,7 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                 + $"{(dropped > 0 ? $", {dropped} merged or closed dropped" : "")}"
                 + $"{(remaining is { } left ? $", {left} left" : "")} ({why})");
             state.PutPullRequests(row);
+            await SaveHeadsAsync(row);
             try
             {
                 Looked?.Invoke([.. read], fresh);
@@ -394,6 +399,15 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                 _running = null;
                 _runningAsked = false;
             }
+        }
+    }
+
+    // The status line's file (#1809): after every read; a write that fails is said and never fails the read.
+    private async Task SaveHeadsAsync(PullRequestsRow row)
+    {
+        if (Heads?.Save(row, time.GetUtcNow()) is { } why)
+        {
+            await Error.WriteLineAsync($"pull request watch: could not write pr-heads.json: {why}");
         }
     }
 

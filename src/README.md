@@ -1058,6 +1058,41 @@ flying, and the command is sent as that leg's worker, so the black box says whic
 gives it these commands by the CLI's full path (beside the node, else the source tree's build), with `--node-socket`
 when its node is not on the default socket. Exit codes: 0 done, 1 refused by the node (it says why), 2 usage, 3 no node.
 
+### The PR heads file (pr-heads.json)
+
+The node writes the open PRs' head branches to `pr-heads.json` in its data folder (`%LOCALAPPDATA%\pilot2` by default,
+`NodeSocketLocation.DefaultDataFolder`), so the Claude Code status line (sebgod/claude-statusline) finds a session's PR
+by reading a file on render, with no `gh` call and no wait on the node. It is the mirror of `rate-limits.json`, which the
+status line writes for the node. The file is written after every read of the open PRs (the watch's pace, a refresh, and
+the rate-limited read that shows what was held), whole and atomically (a `.tmp` beside it, moved into place). A failed
+write is logged (`pull request watch: could not write pr-heads.json: ...`) and never fails the read.
+
+```json
+{
+  "version": 1,
+  "writtenAt": "2026-12-13T08:17:02+00:00",
+  "node": "DE1",
+  "repos": {
+    "SharpAstro/pilot": {
+      "readAt": "2026-12-13T08:16:58+00:00",
+      "readBy": "DE1",
+      "heads": {
+        "flight/pil1809": { "number": 1810, "url": "https://github.com/SharpAstro/pilot/pull/1810", "checks": "pending", "label": "Checks running 4/7" }
+      }
+    },
+    "SharpAstro/DIR.Lib": { "readAt": "2026-12-13T08:16:58+00:00", "readBy": "DE1", "heads": {} }
+  }
+}
+```
+
+- `checks` is one of `failing` (a check failed), `pending` (checks running, or a required check still to report),
+  `none` (the PR has no checks) and `passing`. `label` is the Pull requests page's chip words.
+- It lists **open PRs only**: a merged PR leaves the file, where `gh pr view` keeps showing it. A repo that was read and has
+  no open PR is present with an empty `heads` object, so a reader tells "no PR" from "not read" (a repo absent).
+- Two open PRs from one head name (forks) keep the most recently updated.
+- A reader judges freshness by each repo's `readAt` (a peer may have read the repo: `readBy`), never by the file's
+  `writtenAt` or its modified time. `version` rises when a reader of the old shape would misread the new one.
+
 ### The summary
 
 `pilot summary` answers "where are we" in two sections: `## Needs you` (what stays stuck unless the person acts, or the
