@@ -81,6 +81,12 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
         return text.ToString();
     }
 
+    /// <summary>The GitHub name of the repo the design is published to: its issue's repo, else its repo resolved the way <c>DesignSync</c> does; null when it has neither.</summary>
+    private string? TargetRepo(DesignRow design) =>
+        design.IssueRepo is { Length: > 0 } issueRepo ? issueRepo
+        : design.Repo is { Length: > 0 } name ? repos.Repos().FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase) || string.Equals(r.GitHub, name, StringComparison.OrdinalIgnoreCase))?.GitHub ?? name
+        : null;
+
     private string? FlightRepo(FlightRow flight) =>
         repos.Repos().FirstOrDefault(r => string.Equals(r.Path, flight.RepoPath, StringComparison.OrdinalIgnoreCase))?.GitHub;
 
@@ -103,9 +109,11 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
                 {
                     continue;
                 }
-                var files = design.IssueNumber is not null && design.IssueRepo is { Length: > 0 } && here is not null && string.Equals(design.IssueRepo, here, StringComparison.OrdinalIgnoreCase)
-                    ? store.ReadVersion(d.Id, d.Version) : new Dictionary<string, byte[]>();
-                var result = await DesignRepoFiles.PlaceAsync(git, flight.Worktree, flight.Code, here, design, d, files, cancellationToken);
+                // Read unless the issue is in another repo: a design with no issue yet is read too, since its version may be over a limit (pilot#1782).
+                var target = TargetRepo(design);
+                var files = target is not null && here is not null && !string.Equals(target, here, StringComparison.OrdinalIgnoreCase)
+                    ? new Dictionary<string, byte[]>() : store.ReadVersion(d.Id, d.Version);
+                var result = await DesignRepoFiles.PlaceAsync(git, flight.Worktree, flight.Code, here, target, design, d, files, cancellationToken);
                 Put(d.Id, flight.Code, d.Version, r => r with { Folder = result.Folder, Oversize = result.Note });
                 if (result.Kind == DesignPlacement.Oversized)
                 {
@@ -114,7 +122,7 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
                     var stays = earlier is null ? "" : $" Until then {earlier.Folder} holds v{earlier.Version.ToString(CultureInfo.InvariantCulture)}, placed before the flight moved.";
                     state.RaiseCard(CardBin.ForYou, OversizeKind, Verbs.FlightTarget(flight.Code), $"{flight.Code}: design {d.Id} v{d.Version.ToString(CultureInfo.InvariantCulture)} is not committed to the repo",
                         // The flight is built to the version it recorded, so a smaller one is placed only once the flight moves to it (the review of #1218).
-                        $"{result.Note}. The files stay on {DesignSyncText.Branch(design.IssueNumber!.Value)}; make the renders smaller, publish a new version, and move the flight to it with mcp__pilot__flight_replan-design {flight.Code} {d.Id} to have it placed.{stays}",
+                        $"{result.Note}, and a version over the limits is not published either, so its files stay on this node; make the renders smaller, publish a new version, and move the flight to it with mcp__pilot__flight_replan-design {flight.Code} {d.Id} to have it placed.{stays}",
                         [new CardChoice { Label = "Place the files again", Verb = Verbs.OpenPr, Target = Verbs.FlightTarget(flight.Code) }],
                         summary: $"The files of design {d.Id} v{d.Version.ToString(CultureInfo.InvariantCulture)} are over a size limit, so {flight.Code}'s PR does not carry them. Make the renders smaller, publish a new version, then move the flight to it with mcp__pilot__flight_replan-design.",
                         cause: $"{flight.Code}/{d.Id}/v{d.Version.ToString(CultureInfo.InvariantCulture)}");
@@ -405,7 +413,7 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
                 throw new FlightException($"the link to {path} at {CommitRefs.Short(row.MergeCommit!)} does not answer yet");
             }
         }
-        // A newer version published meanwhile keeps the branch: its block links the branch again.
+        // A newer version published meanwhile keeps its own block, which links its own commit (pilot#1782; one published before that, the branch), so nothing is deleted.
         if (store.Find(id) is { } latest && (latest.Current ?? row.Version) > row.Version)
         {
             return;

@@ -109,7 +109,7 @@ public sealed class DesignRepoFilesTests : IDisposable
     public void TheFolderIsNamedByTheIssueNumberOnce()
     {
         DesignSyncText.RepoFolder(42).ShouldBe("docs/designs/42");
-        DesignSyncText.Elsewhere(42, "a/b").ShouldBe("files stay on design/42 of a/b");
+        DesignSyncText.Elsewhere(42, "a/b").ShouldBe("files in docs/designs/42 of a/b, through the design's own PR");
     }
 
     [Fact]
@@ -176,9 +176,11 @@ public sealed class DesignRepoFilesTests : IDisposable
     public async Task AnOversizedRenderIsNotCommittedTheSectionSaysSoAndOneCardIsRaisedNotOnePerPush()
     {
         await InitRepoAsync();
-        var id = await DesignAsync((1, ["big.png"], 600 * 1024));
+        // v1 fits and is published, so the design has its issue; v2 is over a limit, so it is not published (pilot#1782) and a flight builds it all the same.
+        var id = await DesignAsync((1, ["home.png"], 3), (2, ["big.png"], 600 * 1024));
         var issue = _store.Find(id)!.IssueNumber!.Value;
-        var flight = Flight("PIL9", id, 1);
+        _store.Find(id)!.SyncError.ShouldNotBeNull().ShouldStartWith("Not synced: render big.png is 600 KB");
+        var flight = Flight("PIL9", id, 2);
         var before = await CommitCountAsync();
 
         await _record.PlaceFilesAsync(flight, Ct);
@@ -190,7 +192,8 @@ public sealed class DesignRepoFilesTests : IDisposable
         _record.Section(flight).ShouldContain("not committed: render big.png is 600 KB, over 500 KB");
         _state.Cards(openOnly: true).Count(c => c.Kind == DesignRecord.OversizeKind).ShouldBe(1);
         var card = _state.Cards(openOnly: true).Single(c => c.Kind == DesignRecord.OversizeKind);
-        card.Title.ShouldBe($"PIL9: design {id} v1 is not committed to the repo");
+        card.Title.ShouldBe($"PIL9: design {id} v2 is not committed to the repo");
+        card.Detail.ShouldNotBeNull().ShouldContain("its files stay on this node");
         // The remedy is the same in the detail, the summary and the kind's table line (the review of #1245).
         card.Detail.ShouldNotBeNull().ShouldContain("replan-design");
         card.Summary.ShouldNotBeNull().ShouldContain("replan-design");
@@ -202,9 +205,10 @@ public sealed class DesignRepoFilesTests : IDisposable
     public async Task AVersionOverTheTotalLimitIsNotCommittedEither()
     {
         await InitRepoAsync();
-        var id = await DesignAsync((1, ["a.png", "b.png", "c.png", "d.png", "e.png", "f.png", "g.png"], 499 * 1024));
+        // v1 fits and is published, so the design has its issue; v2 is over the version limit, so it is not published (pilot#1782).
+        var id = await DesignAsync((1, ["home.png"], 3), (2, ["a.png", "b.png", "c.png", "d.png", "e.png", "f.png", "g.png"], 499 * 1024));
         var issue = _store.Find(id)!.IssueNumber!.Value;
-        var flight = Flight("PIL9", id, 1);
+        var flight = Flight("PIL9", id, 2);
 
         await _record.PlaceFilesAsync(flight, Ct);
 
@@ -215,9 +219,31 @@ public sealed class DesignRepoFilesTests : IDisposable
         section.ShouldContain(" KB, over 3072 KB");
     }
 
+    /// <summary>
+    /// A design whose first version is over a limit was never published (pilot#1782), so it has no issue yet: the flight that builds it still raises the card,
+    /// its section says why, and nothing is placed.
+    /// </summary>
     [Fact]
     [Trait("Category", "Slow")] // it is about git committing files
-    public async Task AFlightInAnotherRepoThanTheDesignsIssuePlacesNothingAndItsLineSaysTheFilesStayOnTheBranch()
+    public async Task AFirstVersionOverALimitIsNeverPublishedYetTheFlightThatBuildsItStillRaisesTheCard()
+    {
+        await InitRepoAsync();
+        var id = await DesignAsync((1, ["big.png"], 600 * 1024));
+        _store.Find(id)!.IssueNumber.ShouldBeNull();
+        var flight = Flight("PIL9", id, 1);
+        var before = await CommitCountAsync();
+
+        await _record.PlaceFilesAsync(flight, Ct);
+
+        (await CommittedAsync("docs/designs")).ShouldBeEmpty();
+        (await CommitCountAsync()).ShouldBe(before);
+        _record.Section(flight).ShouldContain("not committed: render big.png is 600 KB, over 500 KB");
+        _state.Cards(openOnly: true).Single(c => c.Kind == DesignRecord.OversizeKind).Title.ShouldBe($"PIL9: design {id} v1 is not committed to the repo");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // it is about git committing files
+    public async Task AFlightInAnotherRepoThanTheDesignsIssuePlacesNothingAndItsLineSaysTheFilesComeThroughTheDesignsOwnPr()
     {
         await InitRepoAsync();
         var other = Path.Combine(_root, "repos", "other");
@@ -234,6 +260,31 @@ public sealed class DesignRepoFilesTests : IDisposable
         await _record.PlaceFilesAsync(flight, Ct);
 
         Directory.Exists(Path.Combine(other, "docs")).ShouldBeFalse();
-        _record.Section(flight).ShouldContain($"files stay on design/{issue} of SharpAstro/pilot");
+        // Its files reach the issue's repo through the design's own PR (pilot#1782), never through this flight.
+        _record.Section(flight).ShouldContain($"files in docs/designs/{issue} of SharpAstro/pilot, through the design's own PR");
+    }
+
+    /// <summary>A never-published oversized first version has no issue; its repo (pilot) resolves to another repo than this flight's, so this flight places nothing and rings no card.</summary>
+    [Fact]
+    [Trait("Category", "Slow")] // it is about git committing files
+    public async Task AFirstVersionOverALimitOfADesignForAnotherRepoThanTheFlightsRaisesNoCard()
+    {
+        await InitRepoAsync();
+        var other = Path.Combine(_root, "repos", "other");
+        Directory.CreateDirectory(other);
+        File.WriteAllText(Path.Combine(other, "PILOT.md"), "rules");
+        foreach (var args in new[] { new[] { "init", "-q", "-b", "main" }, ["remote", "add", "origin", "https://github.com/SharpAstro/other.git"] })
+        {
+            (await _git.RunAsync(args, other, Ct)).Ok.ShouldBeTrue();
+        }
+        var id = await DesignAsync((1, ["big.png"], 600 * 1024));
+        _store.Find(id)!.IssueNumber.ShouldBeNull();
+        var flight = Flight("OTH1", id, 1, other) with { Worktree = other };
+
+        await _record.PlaceFilesAsync(flight, Ct);
+
+        Directory.Exists(Path.Combine(other, "docs", "designs")).ShouldBeFalse();
+        _state.Cards(openOnly: true).Count(c => c.Kind == DesignRecord.OversizeKind).ShouldBe(0);
+        _record.Section(flight).ShouldNotContain("not committed");
     }
 }

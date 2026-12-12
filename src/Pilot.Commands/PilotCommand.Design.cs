@@ -267,7 +267,7 @@ public static partial class PilotCommand
 
             var issueId = Arg("design", "The design's id, DSN-<n>");
             var issueRef = Arg("issue", "The issue to keep the design in, <repo>#<n>: a repo name the node lists, or owner/name");
-            var designIssue = Action(new Command("issue", "Link the design to an existing GitHub issue (it gets the 'pilot: design' label): each published version is written there, its DESIGN.md, prototype and renders on the branch design/<n> and the document in the issue's body. A design with no link gets an issue of its own in its repo at its first publish") { Arguments = { issueId, issueRef } },
+            var designIssue = Action(new Command("issue", "Link the design to an existing GitHub issue (it gets the 'pilot: design' label): each published version is written there, its DESIGN.md, prototype and renders as one commit of docs/designs/<n>/ on the branch designs/<n>, whose PR into the default branch the first version opens, and the document in the issue's body. A design with no link gets an issue of its own in its repo at its first publish") { Arguments = { issueId, issueRef } },
                 (p, client, ct) => Send(client, Verbs.DesignIssue, Verbs.DesignTarget(p.GetValue(issueId)!), [p.GetValue(issueRef)!], who, ct));
 
             var buildId = Arg("design", "The design's id, DSN-<n>");
