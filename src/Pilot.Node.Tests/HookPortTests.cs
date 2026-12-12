@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Node.Lib.Hosting;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Designs;
