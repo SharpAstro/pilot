@@ -62,7 +62,13 @@ public sealed class PressesTests
     private sealed class Page : IDisposable
     {
         private readonly RgbaImageRenderer _renderer = new(1400, 1500);
+        private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _changes;
         public PilotChrome<RgbaImage> Chrome { get; }
+        public FakeClock Clock { get; } = new();
+
+        /// <summary>Completes when the press has ended: its second redraw (working, then the outcome) came.</summary>
+        public Task Ended => _ended.Task;
 
         public Page(TimeSpan doneFor, Func<Task<string?>> take)
         {
@@ -70,6 +76,16 @@ public sealed class PressesTests
             Chrome.Show(PilotPage.Fleet);
             Chrome.Fleet.Table.PageWidth = 1400;
             Chrome.Fleet.Presses.DoneFor = doneFor;
+            Chrome.Fleet.Presses.Time = Clock;
+            var inner = Chrome.Fleet.Presses.Changed;
+            Chrome.Fleet.Presses.Changed = () =>
+            {
+                inner?.Invoke();
+                if (Interlocked.Increment(ref _changes) == 2)
+                {
+                    _ended.TrySetResult();
+                }
+            };
             Chrome.Fleet.OnTakeRange = (_, _, _, _) => take();
         }
 
@@ -118,7 +134,8 @@ public sealed class PressesTests
         pending.Faults.ShouldBeEmpty();
 
         node.SetResult(null);
-        await WaitFor(() => page.Chrome.Fleet.Presses.PendingOf("range:worker") is null);
+        await page.Ended.WaitAsync(Ct);
+        page.Chrome.Fleet.Presses.PendingOf("range:worker").ShouldBeNull();
         var done = page.Look();
         done.Texts.ShouldContain("done");
         done.Texts.ShouldNotContain("Take LE1's");
@@ -127,7 +144,8 @@ public sealed class PressesTests
         // Not the longer taken mark that pages read.
         page.Chrome.Fleet.Presses.IsTaken("range:worker").ShouldBeTrue();
 
-        await WaitFor(() => page.Chrome.Fleet.Presses.MarkOf("range:worker") is null);
+        page.Clock.Advance(TimeSpan.FromMilliseconds(300));
+        page.Chrome.Fleet.Presses.MarkOf("range:worker").ShouldBeNull();
         var after = page.Look();
         after.Texts.ShouldContain("Take LE1's");
         after.Texts.ShouldNotContain("done");
@@ -140,7 +158,8 @@ public sealed class PressesTests
         using var page = new Page(TimeSpan.FromMinutes(1), () => Task.FromResult<string?>("this node is busy with a flight"));
 
         page.Press();
-        await WaitFor(() => page.Chrome.Fleet.Presses.RefusedOf("range:worker") is not null);
+        await page.Ended.WaitAsync(Ct);
+        page.Chrome.Fleet.Presses.RefusedOf("range:worker").ShouldNotBeNull();
 
         var look = page.Look();
         look.Texts.ShouldContain("refused");
@@ -152,21 +171,40 @@ public sealed class PressesTests
     [Fact]
     public async Task TheDoneWindowAsksForOneMoreRedrawWhenItLapses()
     {
+        var clock = new FakeClock();
         var redraws = 0;
-        var presses = new Presses { DoneFor = TimeSpan.FromMilliseconds(100), Changed = () => Interlocked.Increment(ref redraws) };
+        var presses = new Presses { Time = clock, DoneFor = TimeSpan.FromMilliseconds(100), Changed = () => Interlocked.Increment(ref redraws) };
         await presses.PressAsync("k", "k:go", _ => Task.FromResult<string?>(null), Ct);
         redraws.ShouldBe(2);
         presses.DoneLine("k", 11f).ShouldNotBeNull();
-        await WaitFor(() => Volatile.Read(ref redraws) == 3);
+
+        clock.Advance(presses.DoneFor - TimeSpan.FromMilliseconds(1));
+        redraws.ShouldBe(2);
+        presses.DoneLine("k", 11f).ShouldNotBeNull();
+
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        redraws.ShouldBe(3);
         presses.DoneLine("k", 11f).ShouldBeNull();
     }
 
-    private static async Task WaitFor(Func<bool> done)
+    /// <summary>The timer queue ticks coarsely against the timestamp (#1778): a lapse timer firing early waits out the rest, then redraws.</summary>
+    [Fact]
+    public async Task ALapseTimerThatFiresEarlyRedrawsOnceTheWindowHasTrulyLapsed()
     {
-        for (var i = 0; i < 200 && !done(); i++)
-        {
-            await Task.Delay(25, Ct);
-        }
-        done().ShouldBeTrue();
+        var clock = new FakeClock();
+        var redraws = 0;
+        var presses = new Presses { Time = clock, DoneFor = TimeSpan.FromMilliseconds(100), Changed = () => Interlocked.Increment(ref redraws) };
+        await presses.PressAsync("k", "k:go", _ => Task.FromResult<string?>(null), Ct);
+        redraws.ShouldBe(2);
+
+        clock.Advance(presses.DoneFor - TimeSpan.FromMilliseconds(5));
+        clock.FireNextEarly();
+        redraws.ShouldBe(2);
+        presses.DoneLine("k", 11f).ShouldNotBeNull();
+        clock.Armed.ShouldBe(1);
+
+        clock.Advance(TimeSpan.FromMilliseconds(5));
+        redraws.ShouldBe(3);
+        presses.DoneLine("k", 11f).ShouldBeNull();
     }
 }

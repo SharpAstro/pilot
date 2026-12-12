@@ -27,10 +27,16 @@ internal sealed class Presses
     /// <summary>Asked for a redraw at the press and at the answer (the host's <c>RequestRedraw</c>, or the page's own Changed).</summary>
     public Action? Changed { get; set; }
 
+    /// <summary>The one clock of the marks and of the lapse timers: a mark's time and the timer that redraws at its end read the same one, so the redraw never comes before the mark says the window ended (#1778).</summary>
+    public TimeProvider Time { get; set; } = TimeProvider.System;
+
+    // The lapse timers, by key: held so a timer nobody references is not collected before it fires.
+    private ImmutableDictionary<string, ITimer> _lapses = ImmutableDictionary.Create<string, ITimer>(StringComparer.Ordinal);
+
     // The hit id of the press with the node now, by key.
     private ImmutableDictionary<string, string> _pending = ImmutableDictionary.Create<string, string>(StringComparer.Ordinal);
     private ImmutableDictionary<string, string> _refused = ImmutableDictionary.Create<string, string>(StringComparer.Ordinal);
-    // Stopwatch timestamps of the presses the node took.
+    // Timestamps of Time of the presses the node took.
     private ImmutableDictionary<string, long> _taken = ImmutableDictionary.Create<string, long>(StringComparer.Ordinal);
 
     private ImmutableDictionary<string, PressMark> _marks = ImmutableDictionary.Create<string, PressMark>(StringComparer.Ordinal);
@@ -59,7 +65,7 @@ internal sealed class Presses
         {
             return false;
         }
-        if (System.Diagnostics.Stopwatch.GetElapsedTime(at) < TakenFor)
+        if (Time.GetElapsedTime(at) < TakenFor)
         {
             return true;
         }
@@ -77,7 +83,7 @@ internal sealed class Presses
 
     /// <summary>Marks the press of <paramref name="key"/> as taken now.</summary>
     public void NoteTaken(string key) =>
-        ImmutableInterlocked.AddOrUpdate(ref _taken, key, System.Diagnostics.Stopwatch.GetTimestamp(), (_, _) => System.Diagnostics.Stopwatch.GetTimestamp());
+        ImmutableInterlocked.AddOrUpdate(ref _taken, key, Time.GetTimestamp(), (_, _) => Time.GetTimestamp());
 
     /// <summary>Drops the taken mark of <paramref name="key"/>: a read showed the outcome, which takes over.</summary>
     public void ClearTaken(string key) => ImmutableInterlocked.TryRemove(ref _taken, key, out _);
@@ -121,8 +127,8 @@ internal sealed class Presses
                 refused = say is null ? refused : say(refused);
                 NoteRefused(key, refused);
             }
-            ImmutableInterlocked.AddOrUpdate(ref _marks, key, new PressMark(hit, refused is not null, System.Diagnostics.Stopwatch.GetTimestamp()), (_, _) =>
-                new PressMark(hit, refused is not null, System.Diagnostics.Stopwatch.GetTimestamp()));
+            ImmutableInterlocked.AddOrUpdate(ref _marks, key, new PressMark(hit, refused is not null, Time.GetTimestamp()), (_, _) =>
+                new PressMark(hit, refused is not null, Time.GetTimestamp()));
         }
         finally
         {
@@ -130,12 +136,49 @@ internal sealed class Presses
         }
         var changed = Changed;
         changed?.Invoke();
-        if (changed is not null && DoneFor > TimeSpan.Zero)
+        if (changed is not null && DoneFor > TimeSpan.Zero && Volatile.Read(ref _marks).TryGetValue(key, out var mark))
         {
             // The button returns to rest without a click: one more redraw when the window lapses. Nothing waits on a thread.
-            _ = Task.Delay(DoneFor, CancellationToken.None).ContinueWith(_ => (Changed ?? changed)(), TaskScheduler.Default);
+            ArmLapse(key, mark, 0);
         }
         return refused;
+    }
+
+    // A timer that fires before MarkOf says the window ended (the timer queue ticks coarsely against the timestamp, #1778) waits out the rest
+    // and redraws then; a newer press or a read that dropped the mark ends the chain, and the hops are capped so it ends with its owner.
+    private const int MaxLapseHops = 5;
+
+    private void ArmLapse(string key, PressMark mark, int hop)
+    {
+        var rest = DoneFor - Time.GetElapsedTime(mark.At);
+        if (rest < TimeSpan.Zero)
+        {
+            rest = TimeSpan.Zero;
+        }
+        // Rounded up to whole milliseconds: a sub-millisecond delay is 0 and would fire at once, again and again.
+        rest = TimeSpan.FromMilliseconds(Math.Ceiling(rest.TotalMilliseconds));
+        ITimer? timer = null;
+        timer = Time.CreateTimer(_ =>
+        {
+            ImmutableInterlocked.TryRemove(ref _lapses, key, out var held);
+            held?.Dispose();
+            if (!Volatile.Read(ref _marks).TryGetValue(key, out var now) || now != mark)
+            {
+                return;
+            }
+            if (hop < MaxLapseHops && Time.GetElapsedTime(mark.At) < DoneFor)
+            {
+                ArmLapse(key, mark, hop + 1);
+                return;
+            }
+            Changed?.Invoke();
+        }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        ImmutableInterlocked.AddOrUpdate(ref _lapses, key, timer, (_, old) =>
+        {
+            old.Dispose();
+            return timer;
+        });
+        timer.Change(rest, Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>The brief outcome mark of a press: which button was pressed, whether the node refused it, and when it ended.</summary>
@@ -148,7 +191,7 @@ internal sealed class Presses
         {
             return null;
         }
-        if (System.Diagnostics.Stopwatch.GetElapsedTime(mark.At) < DoneFor)
+        if (Time.GetElapsedTime(mark.At) < DoneFor)
         {
             return mark;
         }
