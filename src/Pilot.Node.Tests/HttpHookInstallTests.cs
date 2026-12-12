@@ -17,7 +17,12 @@ public sealed class HttpHookInstallTests : IDisposable
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "http-hooks-" + Guid.NewGuid().ToString("N"));
 
-    public HttpHookInstallTests() => Directory.CreateDirectory(_root);
+    public HttpHookInstallTests()
+    {
+        Directory.CreateDirectory(_root);
+        // The node's own token, so the setup checks compare against the one the installs here write.
+        File.WriteAllText(Path.Combine(_root, HookHttp.TokenFile), Token);
+    }
 
     public void Dispose()
     {
@@ -104,7 +109,7 @@ public sealed class HttpHookInstallTests : IDisposable
         var settings = Path.Combine(_root, ".claude", "settings.json");
         Directory.CreateDirectory(Path.GetDirectoryName(settings)!);
         File.WriteAllText(settings, text);
-        var setup = new NodeSetup(new NodeOptions("/tmp/n.sock", _root, HooksPort: Port), Node, Path.Combine(_root, ".claude"))
+        var setup = new NodeSetup(new NodeOptions(NodeSocket.Resolve(null), _root, HooksPort: Port), Node, Path.Combine(_root, ".claude"))
         {
             SettingsFile = settings,
             FindRunawayAgent = () => null,
@@ -161,7 +166,7 @@ public sealed class HttpHookInstallTests : IDisposable
         (await setup.FixAsync(NodeSetup.HooksKey, TestContext.Current.CancellationToken)).ShouldBeNull();
 
         Check(setup, "Claude Code hooks").Ok.ShouldBeTrue();
-        File.ReadAllText(settings).ShouldNotContain(Url(NodeWire.HooksRoute));
+        Handlers(File.ReadAllText(settings)).Count(h => h["url"]?.GetValue<string>() == Url(NodeWire.HooksRoute)).ShouldBe(0);
     }
 
     [Fact]
