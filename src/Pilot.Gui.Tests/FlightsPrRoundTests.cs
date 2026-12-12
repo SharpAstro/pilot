@@ -215,4 +215,66 @@ public sealed class FlightsPrRoundTests
 
         text.ShouldContain("and 1 more round, in pilot status");
     }
+
+    private static readonly NodeMark De1 = new("de1", "10.0.0.7:47731", "DE1", false);
+    private static readonly NodeMark Se1 = new("se1", "node.sock", "SE1", true);
+
+    private static PrReviewRow TianwenReview(int number, string node, bool fixing) => Review(fixing ? PrReviewState.Reviewed : PrReviewState.Reviewing, fixer: fixing ? $"{node}-fix-tianwen-{number}" : null, round: fixing ? 3 : null) with
+    {
+        Repo = "SharpAstro/tianwen",
+        Number = number,
+        Title = "Plate solving keeps the last good solution while the mount slews, and says so in the sequence log instead of guessing",
+        Reviewer = $"{node}-review-tianwen-{number}",
+    };
+
+    /// <summary>Four rounds with long text: a fixing and a reviewing one on DE1 (marked) and the same on this node SE1 (Here).</summary>
+    private static FlightsScreen FourRounds()
+    {
+        var reviews = new[] { TianwenReview(2701, "de1", true), TianwenReview(2702, "de1", false), TianwenReview(2703, "se1", true), TianwenReview(2704, "se1", false) };
+        var sessions = reviews.SelectMany(r => new[] { r.Fixer, r.Reviewer }).Where(n => n is not null)
+            .Select((n, i) => Live.Row($"s{i}", n!, i % 2 == 0 ? SessionState.Working : SessionState.Idle)).ToArray();
+        var rounds = PrRoundLine.Build(reviews, sessions).Select(r => r with { Node = r.Review.Number < 2703 ? De1 : Se1 }).ToArray();
+        return new FlightsScreen(FlightLine.Build([], sessions, Live.At), "test", Live.At) { Rounds = rounds };
+    }
+
+    /// <summary>With PILOT_TEST_CAPTURE set to a file, writes the band at 700 and 1600 wide, in both palettes, at rest and with the pointer on a fixing and a reviewing session cell.</summary>
+    [Fact]
+    public void CapturesOfTheRoundBandAtNarrowAndWideWindowsInBothPalettes()
+    {
+        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is not { Length: > 0 } capture)
+        {
+            return;
+        }
+        var dir = Path.GetDirectoryName(capture) ?? ".";
+        var stem = Path.GetFileNameWithoutExtension(capture);
+        var screen = FourRounds();
+        foreach (var night in new[] { false, true })
+        {
+            foreach (var width in new[] { 700, 1600 })
+            {
+                foreach (var (state, target) in new[] { ("rest", null), ("fixing", "de1-fix-tianwen-2701"), ("reviewing", "de1-review-tianwen-2702") })
+                {
+                    using var renderer = new RgbaImageRenderer((uint)width, 500);
+                    var view = new FlightsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Mode = FlightsViewMode.List, Night = new NightSwitch { On = night } };
+                    view.OnSession = (_, _) => { };
+                    view.Render(screen, new RectF32(0, 0, width, 500));
+                    if (target is not null)
+                    {
+                        var cell = SessionCell(view, target);
+                        view.Pointer = (cell.X + cell.Width / 2f, cell.Y + cell.Height / 2f);
+                        view.Render(screen, new RectF32(0, 0, width, 500));
+                    }
+                    File.WriteAllBytes(Path.Combine(dir, $"{stem}-{(night ? "night" : "standard")}-{width}-{state}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, width, 500));
+                }
+            }
+        }
+    }
+
+    /// <summary>The painted region of a round's session cell, found by the session name it carries as its tooltip (the old text cell and the new button both do).</summary>
+    private static ClickableRegion SessionCell(FlightsView<RgbaImage> view, string name)
+    {
+        var regions = new List<ClickableRegion>();
+        view.CollectPaintedRegions(regions);
+        return regions.Last(r => r.Tooltip == name);
+    }
 }
