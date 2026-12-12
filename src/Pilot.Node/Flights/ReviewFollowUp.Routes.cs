@@ -88,8 +88,9 @@ public static partial class ReviewFollowUp
     public static string? TargetRepo(Item item, Func<string, bool> isSibling)
     {
         var why = item.Why ?? "";
-        // First an owner/name that is explicit for real: a known org, or a name that is a sibling clone's folder.
-        var explicitRepo = OwnerNames(why).FirstOrDefault(o => KnownOrgs.Contains(o.Owner) || isSibling(o.Name));
+        // First an owner/name that is explicit for real: a known org, or a capitalised owner whose name is a sibling clone's
+        // folder (DrawboardLtd/DeviceIndependentRenderingLibrary). A lowercase owner with a sibling name (src/Pilot.Node) is a path.
+        var explicitRepo = OwnerNames(why).FirstOrDefault(o => KnownOrgs.Contains(o.Owner) || (o.Owner.Any(char.IsUpper) && isSibling(o.Name)));
         if (explicitRepo != default)
         {
             return $"{explicitRepo.Owner}/{explicitRepo.Name}";
@@ -123,11 +124,12 @@ public static partial class ReviewFollowUp
 
     private static string? BareSibling(string text, Func<string, bool> isSibling)
     {
+        // The halves of the owner/name candidates only, so a dotted first segment (DIR.Lib/Inspector) is no owner half.
         var halves = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (Match m in OwnerSlashName().Matches(text))
+        foreach (var (owner, name) in OwnerNames(text))
         {
-            halves.Add(m.Groups[1].Value.TrimEnd('.'));
-            halves.Add(m.Groups[2].Value.TrimEnd('.'));
+            halves.Add(owner);
+            halves.Add(name);
         }
         foreach (Match m in Word().Matches(text))
         {
