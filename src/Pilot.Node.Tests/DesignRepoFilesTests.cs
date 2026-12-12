@@ -176,9 +176,10 @@ public sealed class DesignRepoFilesTests : IDisposable
     public async Task AnOversizedRenderIsNotCommittedTheSectionSaysSoAndOneCardIsRaisedNotOnePerPush()
     {
         await InitRepoAsync();
-        var id = await DesignAsync((1, ["big.png"], 600 * 1024));
+        var id = await DesignAsync((1, ["small.png"], 3), (2, ["big.png"], 600 * 1024));
+        // v1 is published, so the design has its issue; v2 is held by the sync (never published) but a flight built to it still raises the card.
         var issue = _store.Find(id)!.IssueNumber!.Value;
-        var flight = Flight("PIL9", id, 1);
+        var flight = Flight("PIL9", id, 2);
         var before = await CommitCountAsync();
 
         await _record.PlaceFilesAsync(flight, Ct);
@@ -190,7 +191,7 @@ public sealed class DesignRepoFilesTests : IDisposable
         _record.Section(flight).ShouldContain("not committed: render big.png is 600 KB, over 500 KB");
         _state.Cards(openOnly: true).Count(c => c.Kind == DesignRecord.OversizeKind).ShouldBe(1);
         var card = _state.Cards(openOnly: true).Single(c => c.Kind == DesignRecord.OversizeKind);
-        card.Title.ShouldBe($"PIL9: design {id} v1 is not committed to the repo");
+        card.Title.ShouldBe($"PIL9: design {id} v2 is not committed to the repo");
         // The remedy is the same in the detail, the summary and the kind's table line (the review of #1245).
         card.Detail.ShouldNotBeNull().ShouldContain("replan-design");
         card.Summary.ShouldNotBeNull().ShouldContain("replan-design");
@@ -202,9 +203,9 @@ public sealed class DesignRepoFilesTests : IDisposable
     public async Task AVersionOverTheTotalLimitIsNotCommittedEither()
     {
         await InitRepoAsync();
-        var id = await DesignAsync((1, ["a.png", "b.png", "c.png", "d.png", "e.png", "f.png", "g.png"], 499 * 1024));
+        var id = await DesignAsync((1, ["a.png"], 3), (2, ["a.png", "b.png", "c.png", "d.png", "e.png", "f.png", "g.png"], 499 * 1024));
         var issue = _store.Find(id)!.IssueNumber!.Value;
-        var flight = Flight("PIL9", id, 1);
+        var flight = Flight("PIL9", id, 2);
 
         await _record.PlaceFilesAsync(flight, Ct);
 
@@ -217,7 +218,7 @@ public sealed class DesignRepoFilesTests : IDisposable
 
     [Fact]
     [Trait("Category", "Slow")] // it is about git committing files
-    public async Task AFlightInAnotherRepoThanTheDesignsIssuePlacesNothingAndItsLineSaysTheFilesStayOnTheBranch()
+    public async Task AFlightInAnotherRepoThanTheDesignsIssuePlacesNothingAndItsLineSaysTheFilesComeThroughTheDesignsOwnPr()
     {
         await InitRepoAsync();
         var other = Path.Combine(_root, "repos", "other");

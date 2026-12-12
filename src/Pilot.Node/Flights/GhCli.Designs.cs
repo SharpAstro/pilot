@@ -148,6 +148,8 @@ public sealed partial class GhCli
     {
         // The folder's own tree, found in its parent's listing, so the read lists that folder alone and never the whole repo: since pilot#1782 every version another
         // node mirrors is read here, and a whole repo's listing costs a large repo much and could pass GitHub's cut of 100,000 entries.
+        // Limit: GitHub's contents listing of a directory stops at 1,000 entries and does not say so, so a parent with more than a thousand children (a repo with a thousand
+        // design folders) can answer "no such folder" for one that exists.
         var trimmed = folder.Trim('/');
         var slash = trimmed.LastIndexOf('/');
         var (parent, name) = slash < 0 ? ("", trimmed) : (trimmed[..slash], trimmed[(slash + 1)..]);

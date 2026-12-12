@@ -844,7 +844,7 @@ node still reads a design published then from that branch.
 `docs/designs/<issue>/` in the flight's repo as well, so they land with the flight whether or not the design's PR has merged.
 When both hold the same version they write the same files; when the design's PR holds a newer version than the flight built,
 whichever of the two merges second meets a conflict in that folder. A render over 500 KB, or a version over 3 MB in all, is not committed; the PR says so and one card offers
-placing again, which places a smaller version once the flight is moved to it with `pilot flight replan-design`. Once the flight merges, the design issue and the PR's Designs section link the folder at the merge commit (a
+placing again, which places a smaller version once the flight is moved to it with `pilot flight replan-design`. A design whose first version is oversized is never published and has no issue, so a flight built to it places nothing and rings nothing; the card rises only for a design that has an issue. Once the flight merges, the design issue and the PR's Designs section link the folder at the merge commit (a
 permalink), each link is checked, and an orphan branch `design/<issue>` left from before pilot#1782 is deleted, unless a newer
 version that has not been built is published (its block keeps its own links). `pilot design show` prints `built: <owner/repo> docs/designs/<n> at <short sha>, v<k>`
 and the Designs page shows the same text as its `Built:` line, both from `DesignSyncText.BuiltPlace`; a design with no landed
