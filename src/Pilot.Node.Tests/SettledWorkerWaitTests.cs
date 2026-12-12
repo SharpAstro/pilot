@@ -136,4 +136,26 @@ public sealed class SettledWorkerWaitTests : LegHoldTestsBase
         _state.Cards().Single(c => c.Id == card.Id).Outcome.ShouldNotBe(Investigator.QuietOutcome);
         NodeState.IsInvestigatorsSettling(_state.Cards().Single(c => c.Id == card.Id)).ShouldBeFalse();
     }
+
+    [Fact]
+    public async Task APersonsDismissalHoldsOnlyThatWaitAndAChangedWaitingForRaisesANewCard()
+    {
+        var (card, _) = await Waiting();
+
+        _state.CloseCard(card.Id, "dismissed: not now", "gui").ShouldBeTrue();
+        var started = _workers.Started.Count;
+        for (var i = 0; i < 3; i++)
+        {
+            await LookAfter(TimeSpan.FromMinutes(20));
+        }
+
+        WaitCards().ShouldHaveSingleItem().Id.ShouldBe(card.Id);
+        _workers.Started.Count.ShouldBe(started);
+
+        PutWorker(SessionState.Waiting, "and which feed do you want?", _time.GetUtcNow() - TimeSpan.FromMinutes(30));
+        await LookAfter(TimeSpan.FromMinutes(5));
+
+        WaitCards().Count.ShouldBe(2);
+        _workers.Started.Count.ShouldBe(started + 1);
+    }
 }
