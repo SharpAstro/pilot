@@ -382,7 +382,10 @@ public static class DesignSyncText
     /// <summary>The reason a failed write gives when GitHub did not answer in time; any other failure gives its own message.</summary>
     public const string NoAnswer = "GitHub did not answer";
 
-    /// <summary>The folder in the repo a built design's files are committed to: the issue number, unique in the repo (a DSN id repeats across nodes), as the branch is.</summary>
+    /// <summary>
+    /// The folder in the repo a design's files are committed to: each published version through the design's PR (pilot#1782), and a built one with its flight. Named
+    /// by the issue number, unique in the repo (a DSN id repeats across nodes).
+    /// </summary>
     public static string RepoFolder(int issue) => "docs/designs/" + N(issue);
 
     /// <summary>The largest render a flight commits to the repo: 500 KB.</summary>
@@ -432,8 +435,25 @@ public static class DesignSyncText
 
     private static string Kb(long bytes) => ((bytes + 1023) / 1024).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>The branch a design's files are written to: <c>design/&lt;issue number&gt;</c>.</summary>
+    /// <summary>
+    /// The branch a design's files were written to until pilot#1782, <c>design/&lt;issue number&gt;</c>, an orphan: another node still reads a design published then from it,
+    /// and a land deletes it.
+    /// </summary>
     public static string Branch(int issue) => "design/" + N(issue);
+
+    /// <summary>
+    /// The branch of a design's PR (pilot#1782), <c>designs/&lt;issue number&gt;</c>: made from the default branch, each published version one commit on it that writes
+    /// <see cref="RepoFolder"/> and nothing else. Its PR puts the design on the default branch beside the code.
+    /// </summary>
+    public static string PrBranch(int issue) => "designs/" + N(issue);
+
+    /// <summary>The title of a design's PR.</summary>
+    public static string PrTitle(string title) => $"Design: {title}";
+
+    /// <summary>The body of a design's PR: what it holds, and that each version published while it is open is one more commit on it.</summary>
+    public static string PrBody(int issue) =>
+        $"The files of the design in #{N(issue)}, in `{RepoFolder(issue)}/`. Merging this puts the design on the default branch, beside the code that follows it; it changes nothing outside that folder.\n\n"
+        + "Each version published while this PR is open is one more commit on it, its message the version's why. A version published after it merged or closed opens a new PR.";
 
     /// <summary>While version <paramref name="version"/> is being written.</summary>
     public static string Writing(int version, string repo, int issue) => $"Writing v{N(version)} to {repo}#{N(issue)}...";
@@ -446,6 +466,16 @@ public static class DesignSyncText
 
     /// <summary>The failure line, in the error colour: why, which version is kept and where, and that it is sent again.</summary>
     public static string Failure(string reason, int version, string node) => $"Not synced: {reason}. v{N(version)} is saved on {node} and will be sent again.";
+
+    /// <summary>
+    /// The line of a version over a size limit (pilot#1782): it goes to the default branch through its PR, so it is held to the limits a built version is placed under,
+    /// and sending it again cannot help; a smaller version published after it is sent. Shown in the error colour.
+    /// </summary>
+    public static string Oversized(string render, long renderBytes, long totalBytes, int version, string node) =>
+        (renderBytes > RenderLimitBytes
+            ? $"Not synced: render {render} is {Kb(renderBytes)} KB, over the {Kb(RenderLimitBytes)} KB a render may be."
+            : $"Not synced: v{N(version)} is {Kb(totalBytes)} KB, over the {Kb(VersionLimitBytes)} KB a version may be.")
+        + $" v{N(version)} stays on {node}; make the renders smaller and publish again.";
 
     /// <summary>The state of a design that names no repo (#1183): nothing failed, a version has nowhere to be written, so it is kept on the node only. Shown in the neutral colour.</summary>
     public static string KeptOnly(string node) => $"Kept on {node} only";

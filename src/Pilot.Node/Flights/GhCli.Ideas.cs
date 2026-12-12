@@ -222,6 +222,70 @@ public sealed partial class GhCli
         return true;
     }
 
+    /// <summary>
+    /// Writes <paramref name="files"/> (path in the repo, bytes) to <paramref name="branch"/> as one commit with <paramref name="message"/> through the git data API:
+    /// the commit's tree holds exactly these files. The branch is made on first use as an orphan, and each later commit has the branch's tip as its parent. Returns the
+    /// commit's sha. The idea images' branch is made with it; a design's version went this way until pilot#1782 put it in a folder on the default branch.
+    /// </summary>
+    private async Task<string> CommitFilesAsync(string repoPath, string branch, string message, IReadOnlyDictionary<string, byte[]> files, CancellationToken cancellationToken)
+    {
+        // The tip the new commit continues from; none for a branch that is not there yet, whose first commit is an orphan.
+        string? tip = null;
+        var (tipExit, tipOutput, tipError) = await RunAsync(["api", $"repos/{{owner}}/{{repo}}/git/ref/heads/{branch}", "--jq", ".object.sha"], repoPath, cancellationToken);
+        var found = ParseFound(tipExit, tipError) ?? throw new FlightException($"gh could not ask GitHub for the branch {branch}: {tipError.Trim()}");
+        if (found)
+        {
+            tip = tipOutput.Trim();
+        }
+
+        var entries = new List<(string Path, string Sha)>();
+        foreach (var (path, bytes) in files.OrderBy(f => f.Key, StringComparer.Ordinal))
+        {
+            var sha = await ApiShaAsync("git/blobs", repoPath, w => { w.WriteString("content", Convert.ToBase64String(bytes)); w.WriteString("encoding", "base64"); }, cancellationToken);
+            entries.Add((path, sha));
+        }
+        // No base tree: the commit holds exactly these files.
+        var tree = await ApiShaAsync("git/trees", repoPath, w =>
+        {
+            w.WriteStartArray("tree");
+            foreach (var (path, sha) in entries)
+            {
+                w.WriteStartObject();
+                w.WriteString("path", path);
+                w.WriteString("mode", "100644");
+                w.WriteString("type", "blob");
+                w.WriteString("sha", sha);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }, cancellationToken);
+        var commit = await ApiShaAsync("git/commits", repoPath, w =>
+        {
+            w.WriteString("message", message);
+            w.WriteString("tree", tree);
+            w.WriteStartArray("parents");
+            if (tip is { Length: > 0 })
+            {
+                w.WriteStringValue(tip);
+            }
+            w.WriteEndArray();
+        }, cancellationToken);
+        if (tip is null)
+        {
+            await ApiShaAsync("git/refs", repoPath, w => { w.WriteString("ref", $"refs/heads/{branch}"); w.WriteString("sha", commit); }, cancellationToken);
+        }
+        else
+        {
+            var (exit, output, error) = await RunBytesAsync(["api", "-X", "PATCH", $"repos/{{owner}}/{{repo}}/git/refs/heads/{branch}", "--input", "-"], repoPath,
+                Json(w => { w.WriteString("sha", commit); w.WriteBoolean("force", false); }), cancellationToken);
+            if (exit != 0)
+            {
+                throw new FlightException($"gh could not move {branch} to the new commit: {(error.Trim().Length > 0 ? error : Encoding.UTF8.GetString(output)).Trim()}");
+            }
+        }
+        return commit;
+    }
+
     public async Task<string> UploadIdeaImageAsync(string repoPath, string id, string ext, byte[] bytes, CancellationToken cancellationToken)
     {
         var path = $"ideas/{id}.{ext}";

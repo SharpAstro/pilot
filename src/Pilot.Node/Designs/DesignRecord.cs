@@ -405,7 +405,7 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
                 throw new FlightException($"the link to {path} at {CommitRefs.Short(row.MergeCommit!)} does not answer yet");
             }
         }
-        // A newer version published meanwhile keeps the branch: its block links the branch again.
+        // A newer version published meanwhile keeps its own block, which links its own commit (pilot#1782; one published before that, the branch), so nothing is deleted.
         if (store.Find(id) is { } latest && (latest.Current ?? row.Version) > row.Version)
         {
             return;

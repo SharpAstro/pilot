@@ -148,7 +148,7 @@ public sealed class DesignSyncTests : IDisposable
     }
 
     [Fact]
-    public async Task TheFirstPublishMakesALabelledIssueAndWritesTheBranchTheBodyAndAComment()
+    public async Task TheFirstPublishMakesALabelledIssueWritesTheFolderThroughAPrAndWritesTheBodyAndAComment()
     {
         var de1 = NodeOf("DE1");
         var design = Made(de1);
@@ -164,17 +164,32 @@ public sealed class DesignSyncTests : IDisposable
         _github.IssuesCreated.Count.ShouldBe(1);
         _github.IssueLabels[issue].ContainsKey("pilot: design").ShouldBeTrue();
 
-        // One commit on design/<issue>, its message the why, holding the version's files.
-        var commit = _github.BranchCommits.Single();
-        commit.Branch.ShouldBe($"design/{issue}");
+        // One commit of docs/designs/<issue>/ on designs/<issue>, made from the default branch (pilot#1782), its message the why, holding the version's files.
+        var commit = _github.FolderCommits.Single();
+        commit.Branch.ShouldBe($"designs/{issue}");
+        commit.Continued.ShouldBeFalse();
+        commit.Folder.ShouldBe($"docs/designs/{issue}");
         commit.Message.ShouldBe("first screen");
         commit.Paths.ShouldBe(["DESIGN.md", "prototype.json", "renders/home.png", "screens/home.json"]);
 
-        // The document between the markers, each frame its render's raw link.
+        // A PR from that branch into the default branch, naming the issue.
+        var pr = _github.Created.Single();
+        pr.Branch.ShouldBe($"designs/{issue}");
+        pr.Base.ShouldBe("main");
+        pr.Title.ShouldBe("Design: Disk alert");
+        pr.Body.ShouldContain($"#{issue}");
+        pr.Body.ShouldContain($"docs/designs/{issue}/");
+
+        // The document between the markers, each frame its render's raw link at the version's commit, and the meta line naming that commit and folder.
         var body = (await _github.IssueNowAsync(_repo, issue, Ct))!.Body;
         body.ShouldContain("<!-- pilot:design -->");
         body.ShouldContain("<!-- /pilot:design -->");
-        body.ShouldContain($"![The dialog on a phone](https://github.com/SharpAstro/pilot/blob/design/{issue}/renders/home.png?raw=true)");
+        body.ShouldContain($"![The dialog on a phone](https://github.com/SharpAstro/pilot/blob/commit1/docs/designs/{issue}/renders/home.png?raw=true)");
+        body.ShouldNotContain($"design/{issue}/");
+        var meta = DesignIssueDocument.Meta(body);
+        meta.ShouldNotBeNull();
+        meta.Commit.ShouldBe("commit1");
+        meta.Folder.ShouldBe($"docs/designs/{issue}");
         body.ShouldContain("Shows the setting before a change.");
         _github.IssueComments.ToArray().ShouldBe([(issue, "v1: first screen")]);
         row.History.Single().SyncedAt.ShouldNotBeNull();
@@ -202,7 +217,9 @@ public sealed class DesignSyncTests : IDisposable
         body.ShouldNotContain("Version 1.");
         body.Split("<!-- pilot:design -->").Length.ShouldBe(2);
         _github.IssueComments.Select(c => c.Body).ToArray().ShouldBe(["v1: first", "v2: second"]);
-        _github.BranchCommits.Select(c => c.Message).ToArray().ShouldBe(["first", "second"]);
+        // The second version is one more commit on the open PR's branch, and no second PR.
+        _github.FolderCommits.Select(c => (c.Message, c.Continued)).ToArray().ShouldBe([("first", false), ("second", true)]);
+        _github.Created.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -282,7 +299,7 @@ public sealed class DesignSyncTests : IDisposable
         failed.Current.ShouldBe(1);
         failed.SyncedVersion.ShouldBeNull();
         failed.SyncError.ShouldBe("Not synced: offline. v1 is saved on DE1 and will be sent again.");
-        _github.BranchCommits.ShouldBeEmpty();
+        _github.FolderCommits.ShouldBeEmpty();
 
         _github.DesignCallsFail = null;
         await de1.Sync.SweepAsync(Ct);
@@ -290,7 +307,7 @@ public sealed class DesignSyncTests : IDisposable
         var sent = de1.Store.Find(design.Id)!;
         sent.SyncedVersion.ShouldBe(1);
         sent.SyncError.ShouldBeNull();
-        _github.BranchCommits.Count.ShouldBe(1);
+        _github.FolderCommits.Count.ShouldBe(1);
         _github.IssueComments.Count.ShouldBe(1);
     }
 
@@ -356,8 +373,77 @@ public sealed class DesignSyncTests : IDisposable
         row.SyncError.ShouldBeNull();
         row.IssueNumber.ShouldBeNull();
         _github.IssuesCreated.ShouldBeEmpty();
-        _github.BranchCommits.ShouldBeEmpty();
+        _github.FolderCommits.ShouldBeEmpty();
     }
+
+    /// <summary>
+    /// A version published after the design's PR merged starts the branch again from the default branch and opens a new PR (pilot#1782): going on from the old tip
+    /// would carry the merged PR's commits into the next one.
+    /// </summary>
+    [Fact]
+    public async Task AVersionPublishedAfterItsPrMergedStartsAgainFromTheDefaultBranchWithANewPr()
+    {
+        var de1 = NodeOf("DE1");
+        var design = Made(de1);
+        Published(de1.Store, design.Id, 1, "first");
+        await de1.Sync.SyncAsync(design.Id, Ct);
+        _github.Pr.ShouldNotBeNull();
+        _github.Pr = _github.Pr with { State = "MERGED" };
+
+        Published(de1.Store, design.Id, 2, "second");
+        await de1.Sync.SyncAsync(design.Id, Ct);
+
+        de1.Store.Find(design.Id)!.SyncedVersion.ShouldBe(2);
+        _github.FolderCommits.Select(c => c.Continued).ToArray().ShouldBe([false, false]);
+        _github.Created.Count.ShouldBe(2);
+        var body = (await _github.IssueNowAsync(_repo, de1.Store.Find(design.Id)!.IssueNumber!.Value, Ct))!.Body;
+        DesignIssueDocument.Meta(body)!.Commit.ShouldBe("commit2");
+    }
+
+    /// <summary>
+    /// A version over a size limit is not written (pilot#1782): it would reach the default branch through its PR. Its line says what to do, and a round that finds it
+    /// again leaves that line as it was; a smaller version published after it is sent, and the big one is passed over rather than holding it back.
+    /// </summary>
+    [Fact]
+    public async Task AVersionOverTheSizeLimitIsNotWrittenItsLineSaysWhatToDoAndASmallerOneIsSent()
+    {
+        var de1 = NodeOf("DE1");
+        var design = Made(de1);
+        Published(de1.Store, design.Id, 1, "big render");
+        File.WriteAllBytes(Path.Combine(de1.Store.FolderOf(design.Id), "versions", "v1", "renders", "home.png"), new byte[600 * 1024]);
+
+        await de1.Sync.SyncAsync(design.Id, Ct);
+
+        var held = de1.Store.Find(design.Id)!;
+        held.SyncedVersion.ShouldBeNull();
+        held.SyncError.ShouldBe("Not synced: render home.png is 600 KB, over the 500 KB a render may be. v1 stays on DE1; make the renders smaller and publish again.");
+        _github.FolderCommits.ShouldBeEmpty();
+        _github.Created.ShouldBeEmpty();
+        _github.IssuesCreated.ShouldBeEmpty();
+
+        var at = held.SyncErrorAt;
+        _time.Advance(TimeSpan.FromMinutes(2));
+        await de1.Sync.SweepAsync(Ct);
+        de1.Store.Find(design.Id)!.SyncErrorAt.ShouldBe(at, "the same line is not written again");
+
+        Published(de1.Store, design.Id, 2, "smaller");
+        await de1.Sync.SyncAsync(design.Id, Ct);
+
+        var sent = de1.Store.Find(design.Id)!;
+        sent.SyncedVersion.ShouldBe(2);
+        sent.SyncError.ShouldBeNull();
+        _github.FolderCommits.Single().Message.ShouldBe("smaller");
+        // The big one was passed over, never written; the smaller one is on the issue.
+        sent.History.Single(v => v.Number == 1).SyncedAt.ShouldBeNull();
+        sent.History.Single(v => v.Number == 2).SyncedAt.ShouldNotBeNull();
+        _github.IssueComments.Select(c => c.Body).ToArray().ShouldBe(["v2: smaller"]);
+    }
+
+    /// <summary>A version whose files together pass the version limit, though each render is under its own, says so in its line.</summary>
+    [Fact]
+    public void AVersionOverTheTotalLimitSaysSoInItsLine() =>
+        DesignSyncText.Oversized("home.png", 400 * 1024, 3200 * 1024, 3, "SE1")
+            .ShouldBe("Not synced: v3 is 3200 KB, over the 3072 KB a version may be. v3 stays on SE1; make the renders smaller and publish again.");
 
     [Fact]
     public async Task ASecondNodeReadsTheDesignFromItsIssueAndHoldsItReadOnly()
@@ -398,6 +484,40 @@ public sealed class DesignSyncTests : IDisposable
         await se2.Sync.MirrorAsync(Ct);
         se2.Store.List().Length.ShouldBe(1);
         _github.IssueComments.Count.ShouldBe(before);
+    }
+
+    /// <summary>
+    /// A design published before pilot#1782 names no commit or folder on its meta line, and its files are on its orphan branch <c>design/&lt;issue&gt;</c>: another node
+    /// still reads it from there.
+    /// </summary>
+    [Fact]
+    public async Task ADesignPublishedBeforeOnItsOrphanBranchIsStillReadFromIt()
+    {
+        var de1 = NodeOf("DE1");
+        var design = Made(de1);
+        Published(de1.Store, design.Id, 1, "first screen");
+        await de1.Sync.SyncAsync(design.Id, Ct);
+        var issue = de1.Store.Find(design.Id)!.IssueNumber!.Value;
+
+        // As an older node left it: no commit or folder on the meta line, nothing in a folder, the files on design/<issue>.
+        var now = (await _github.IssueNowAsync(_repo, issue, Ct))!;
+        var older = now.Body.Replace($",\"commit\":\"commit1\",\"folder\":\"docs/designs/{issue}\"", "", StringComparison.Ordinal);
+        older.ShouldNotBe(now.Body);
+        (await _github.EditIssueAsync(_repo, issue, now.Title, older, now.UpdatedAt, Ct)).ShouldBeTrue();
+        _github.FolderCommitFiles.Clear();
+        _github.Branches[(Path.GetFullPath(_repo), $"design/{issue}")] = new(new Dictionary<string, byte[]>
+        {
+            ["DESIGN.md"] = Encoding.UTF8.GetBytes(Document),
+            ["prototype.json"] = Encoding.UTF8.GetBytes("{\"width\":1280,\"height\":720,\"entry\":\"home\",\"screens\":[]}"),
+            ["renders/home.png"] = Png,
+        }, StringComparer.Ordinal);
+
+        var se2 = NodeOf("SE2");
+        await se2.Sync.MirrorAsync(Ct);
+
+        var read = se2.Store.List().Single();
+        read.IssueNumber.ShouldBe(issue);
+        File.ReadAllBytes(Path.Combine(se2.Store.FolderOf(read.Id), "versions", "v1", "renders", "home.png")).ShouldBe(Png);
     }
 
     [Fact]

@@ -62,7 +62,7 @@ public sealed class DesignLandLinksTests : IDisposable
         });
     }
 
-    /// <summary>A design published up to <paramref name="version"/>, its issue made and its branch written; the id and the issue's number.</summary>
+    /// <summary>A design published up to <paramref name="version"/>, its issue made and its folder written through its PR; the id and the issue's number.</summary>
     private async Task<(string Id, int Issue)> DesignAsync(int version = 1)
     {
         var design = _store.New("pilot", "Disk alert", "brief");
@@ -188,7 +188,7 @@ public sealed class DesignLandLinksTests : IDisposable
     }
 
     [Fact]
-    public async Task ADesignWhoseCurrentIsPastTheBuiltVersionKeepsItsBranchAndItsBlockLinksStayOnTheBranch()
+    public async Task ADesignWhoseCurrentIsPastTheBuiltVersionKeepsItsBlockLinksAtItsOwnCommit()
     {
         var (id, issue) = await DesignAsync(3);
         Published(id, 4);
@@ -201,7 +201,7 @@ public sealed class DesignLandLinksTests : IDisposable
         _github.LandCalls.ShouldBeEmpty();
         _github.BranchesDeleted.ShouldBeEmpty();
         (await IssueBodyAsync(issue)).ShouldBe(before);
-        (await IssueBodyAsync(issue)).ShouldContain($"/blob/design/{issue}/");
+        (await IssueBodyAsync(issue)).ShouldContain($"/blob/commit3/docs/designs/{issue}/");
         _github.PrBodyEdits.ShouldBeEmpty();
         _store.Find(id)!.Record.Single().BranchGone.ShouldBeNull();
     }
@@ -218,7 +218,6 @@ public sealed class DesignLandLinksTests : IDisposable
 
         _github.BranchesDeleted.ShouldBeEmpty();
         _store.Find(id)!.Record.Single().BranchGone.ShouldBeNull();
-        _github.Branches.ContainsKey((Path.GetFullPath(_repo), $"design/{issue}")).ShouldBeTrue();
         var edits = _github.Edits.Count;
         var prEdits = _github.PrBodyEdits.Count;
 
@@ -273,7 +272,7 @@ public sealed class DesignLandLinksTests : IDisposable
     }
 
     [Fact]
-    public async Task ALaterPublishCommitsToTheBranchAgainAndItsBlockLinksTheBranch()
+    public async Task ALaterPublishWritesTheFolderAgainThroughAPrAndItsBlockLinksItsCommit()
     {
         var (id, issue) = await DesignAsync();
         var flight = Flight(id, 1);
@@ -284,12 +283,15 @@ public sealed class DesignLandLinksTests : IDisposable
         Published(id, 2);
         await _sync.SyncAsync(id, Ct);
 
-        _github.BranchCommits.Last().Branch.ShouldBe($"design/{issue}");
-        _github.Branches.ContainsKey((Path.GetFullPath(_repo), $"design/{issue}")).ShouldBeTrue();
+        var written = _github.FolderCommits.Last();
+        written.Branch.ShouldBe($"designs/{issue}");
+        written.Folder.ShouldBe($"docs/designs/{issue}");
+        var commit = $"commit{_github.FolderCommits.Count}";
+        _github.Branches.ContainsKey((Path.GetFullPath(_repo), $"design/{issue}")).ShouldBeFalse();
         var body = await IssueBodyAsync(issue);
-        body.ShouldContain($"/blob/design/{issue}/renders/home.png?raw=true");
+        body.ShouldContain($"/blob/{commit}/docs/designs/{issue}/renders/home.png?raw=true");
         body.ShouldNotContain(Sha);
-        DesignIssueDocument.Meta(body)!.Commit.ShouldBeNull();
+        DesignIssueDocument.Meta(body)!.Commit.ShouldBe(commit);
     }
 
     [Fact]

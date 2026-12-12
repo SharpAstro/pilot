@@ -6,8 +6,9 @@ using Pilot.Node.Flights;
 namespace Pilot.Node.Designs;
 
 /// <summary>
-/// A published design version is kept on GitHub (PIL1171): its files go to the branch <c>design/&lt;issue&gt;</c> as one commit whose message is the why, the document goes
-/// between the markers of the issue's body, and the issue gets the comment <c>v&lt;k&gt;: &lt;why&gt;</c>. A design with no issue gets one made in its repo at its first
+/// A published design version is kept on GitHub (PIL1171): its files go to <c>docs/designs/&lt;issue&gt;/</c> as one commit whose message is the why, on the design's PR
+/// branch <c>designs/&lt;issue&gt;</c>, made from the default branch, with a PR opened when none is (pilot#1782); the document goes between the markers of the issue's body,
+/// its links at that commit, and the issue gets the comment <c>v&lt;k&gt;: &lt;why&gt;</c>. A design with no issue gets one made in its repo at its first
 /// publish, labelled <see cref="DesignSyncText.Label"/>; one can be linked to an issue that is there (<see cref="LinkAsync"/>). The versions go oldest first, each try
 /// under a deadline; a failure keeps the version and says so on the record and never blocks a publish, and the node's timer sends it again.
 /// The other way round, <see cref="MirrorAsync"/> lists the labelled issues of the repos the node knows and keeps each one made on another node as a read-only design.
@@ -336,14 +337,32 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
             Failed(design.Id, DesignSyncText.Failure($"{repoName} is no repo on GitHub that {node} lists", version, node));
             return false;
         }
-        // The page shows 'Writing v<k> to <repo>#<n>...' while the try runs: the last failure's line is taken off. A held version keeps its 'Held:' line until the hold is seen gone,
-        // so a round under a hold writes the record at most once and the page never flickers through 'Writing' on the way back to 'Held'.
-        if (design.SyncError is not null)
-        {
-            store.Update(design.Id, r => r with { SyncError = null, SyncErrorAt = null });
-        }
         try
         {
+            var files = store.ReadVersion(design.Id, version);
+            // The size limits a built version is placed under hold for every version, since each one goes to the default branch through its PR (pilot#1782). Nothing is
+            // written, and the line says what to do, since sending the same version again cannot help; a round that finds it again leaves the line as it is.
+            if (DesignRepoFiles.Verdict(files) is { } oversized)
+            {
+                if (design.Current is { } newest && newest > version)
+                {
+                    // A newer version is published: this one is passed over, never written (its history keeps no SyncedAt), so the versions after it are not held behind it.
+                    store.Update(design.Id, r => r with { SyncedVersion = version });
+                    return true;
+                }
+                var line = DesignSyncText.Oversized(oversized.LargestRender?.Name ?? "", oversized.LargestRender?.Bytes ?? 0, oversized.TotalBytes, version, node);
+                if (design.SyncError != line)
+                {
+                    Failed(design.Id, line);
+                }
+                return false;
+            }
+            // The page shows 'Writing v<k> to <repo>#<n>...' while the try runs: the last failure's line is taken off. A held version keeps its 'Held:' line until the hold is seen gone,
+            // so a round under a hold writes the record at most once and the page never flickers through 'Writing' on the way back to 'Held'.
+            if (design.SyncError is not null)
+            {
+                store.Update(design.Id, r => r with { SyncError = null, SyncErrorAt = null });
+            }
             using var deadline = Deadlined(cancellationToken);
             var token = deadline.Token;
             if (design.IssueNumber is { } held && (await github.IssueLabelsOrThrowAsync(info.Path, held, token).ConfigureAwait(false)).Contains(PilotMarks.Hold, StringComparer.OrdinalIgnoreCase))
@@ -359,7 +378,6 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
             {
                 store.Update(design.Id, r => r with { SyncHeld = null });
             }
-            var files = store.ReadVersion(design.Id, version);
             var row = design;
             var why = row.History.FirstOrDefault(v => v.Number == version)?.Why ?? (version == row.Current ? row.Why : null) ?? $"v{version.ToString(CultureInfo.InvariantCulture)}";
             var document = files.TryGetValue(DesignStore.DocumentFile, out var text)
@@ -373,9 +391,20 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
                 row = store.Update(row.Id, r => r with { IssueRepo = info.GitHub, IssueNumber = issue });
             }
             var repoFull = info.GitHub!;
-            // The files, as one commit whose message is the why.
-            await github.CommitFilesAsync(info.Path, DesignSyncText.Branch(issue), why, files, token).ConfigureAwait(false);
-            var block = DesignIssueDocument.Block(row.Id, document, version, why, node, repoFull, issue, [.. files.Keys.Where(k => k.StartsWith("renders/", StringComparison.Ordinal))], IdeaRefs(row));
+            // The files, as one commit whose message is the why, in docs/designs/<n>/ on the design's PR branch. An open PR's branch goes on; else the branch starts again
+            // from the default branch and a PR is opened, so a version reaches the default branch the way any change does.
+            var branch = DesignSyncText.PrBranch(issue);
+            var folder = DesignSyncText.RepoFolder(issue);
+            var open = await github.PullRequestAsync(info.Path, branch, token).ConfigureAwait(false) is { State: "OPEN" };
+            var written = await github.CommitFolderAsync(info.Path, branch, open, folder, why, files, token).ConfigureAwait(false);
+            if (!open)
+            {
+                await github.CreateAsync(info.Path, branch, written.DefaultBranch, DesignSyncText.PrTitle(row.Title ?? row.Id), DesignSyncText.PrBody(issue), token).ConfigureAwait(false);
+            }
+            // The block links the version's commit, which GitHub keeps once the PR has merged or closed (the PR's own ref holds it), so no link has to move; the meta line's
+            // commit and folder are where another node reads the files from.
+            var block = DesignIssueDocument.Block(row.Id, document, version, why, node, repoFull, issue, [.. files.Keys.Where(k => k.StartsWith("renders/", StringComparison.Ordinal))], IdeaRefs(row),
+                DesignLinkBase.OfCommit(written.Sha, folder));
             var now = await github.IssueNowAsync(info.Path, issue, token).ConfigureAwait(false)
                 ?? throw new FlightException($"{repoFull} has no issue #{issue.ToString(CultureInfo.InvariantCulture)}");
             var body = DesignIssueDocument.Splice(now.Body, block);
@@ -490,12 +519,12 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
             }
             return;
         }
-        var files = await github.BranchFilesAsync(info.Path, DesignSyncText.Branch(issue.Number), token).ConfigureAwait(false);
-        if (files is null && meta.Commit is { Length: > 0 } commit && meta.Folder is { Length: > 0 } folder)
-        {
-            // The branch went once the built files were on the default branch (PIL1208): they are read from the merge commit, folder prefix stripped.
-            files = await github.FolderFilesAtAsync(info.Path, commit, folder, token).ConfigureAwait(false);
-        }
+        // The meta line names the commit and folder of the version (pilot#1782), or of the build that landed it (PIL1208): the files are read there, folder prefix stripped.
+        // A version published before pilot#1782 that no flight landed names neither, and is read from its orphan branch.
+        var files = meta.Commit is { Length: > 0 } commit && meta.Folder is { Length: > 0 } folder
+            ? await github.FolderFilesAtAsync(info.Path, commit, folder, token).ConfigureAwait(false)
+            : null;
+        files ??= await github.BranchFilesAsync(info.Path, DesignSyncText.Branch(issue.Number), token).ConfigureAwait(false);
         if (files is null || !files.ContainsKey(DesignStore.PrototypeFile))
         {
             return;
