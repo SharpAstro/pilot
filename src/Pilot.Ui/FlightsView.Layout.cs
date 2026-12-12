@@ -244,7 +244,7 @@ internal sealed partial class FlightsView<TSurface>
         }
         if (flight.Review is { } review)
         {
-            legs.Add(DetailLine($"review {review.State.ToString().ToLowerInvariant()}{(review.Report is { Length: > 0 } r ? $": {r.Split('\n')[0]}" : "")}",
+            legs.Add(DetailLine($"review {PullRequestReview.Word(review.State)}{(review.Report is { Length: > 0 } r ? $": {r.Split('\n')[0]}" : "")}",
                 review.State == ReviewState.Passed ? Flying : review.State == ReviewState.Changes ? Held : Dim));
         }
 

@@ -181,7 +181,7 @@ internal sealed partial class FlightsView<TSurface>
         }
         if (flight.Review is { } review)
         {
-            facts.Add(Layout.Builder.Text($"review {review.State.ToString().ToLowerInvariant()}", 12f,
+            facts.Add(Layout.Builder.Text($"review {PullRequestReview.Word(review.State)}", 12f,
                 review.State == ReviewState.Passed ? Flying : review.State == ReviewState.Changes ? Held : Dim).WAuto().Selectable());
         }
         if (line.PriorityMark is not null)

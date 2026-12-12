@@ -702,14 +702,15 @@ public interface IGitHub
     Task<byte[]?> IdeaImageAsync(string repoPath, string id, string ext, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Writes <paramref name="files"/> (path in the repo, bytes) to <paramref name="branch"/> as one commit with <paramref name="message"/> through the git data API
-    /// (PIL1171): the commit's tree holds exactly these files, so a file the branch had and the set lacks is gone from it. The branch is made on first use as an orphan,
-    /// and each later commit has the branch's tip as its parent. Returns the commit's sha. Writing a set the branch holds already still makes a commit.
+    /// Writes <paramref name="files"/> (path in <paramref name="folder"/>, bytes) as the whole of <paramref name="folder"/>, one commit with <paramref name="message"/>
+    /// on <paramref name="branch"/>, through the git data API (pilot#1782). With <paramref name="continueBranch"/> the commit's parent is the branch's tip; without it,
+    /// or when the branch is not there, the parent is the default branch's tip and the branch is made there or moved there. Everything outside the folder is the
+    /// parent's, and a file the folder had and the set lacks is gone. Returns the commit and the default branch's name.
     /// </summary>
     /// <exception cref="FlightException">GitHub refused it.</exception>
-    Task<string> CommitFilesAsync(string repoPath, string branch, string message, IReadOnlyDictionary<string, byte[]> files, CancellationToken cancellationToken);
+    Task<FolderCommit> CommitFolderAsync(string repoPath, string branch, bool continueBranch, string folder, string message, IReadOnlyDictionary<string, byte[]> files, CancellationToken cancellationToken);
 
-    /// <summary>Every file of <paramref name="branch"/> (path, bytes), read at its tip; null when the repo has no such branch.</summary>
+    /// <summary>Every file of <paramref name="branch"/> (path, bytes), read at its tip; null when the repo has no such branch. A design published before pilot#1782 is on one.</summary>
     /// <exception cref="FlightException">gh could not read it.</exception>
     Task<IReadOnlyDictionary<string, byte[]>?> BranchFilesAsync(string repoPath, string branch, CancellationToken cancellationToken);
 
@@ -733,6 +734,9 @@ public interface IGitHub
     /// <exception cref="FlightException">gh could not create it.</exception>
     Task<MilestoneIssue> CreateLabelledIssueAsync(string repoPath, string title, string body, string label, CancellationToken cancellationToken);
 }
+
+/// <summary>What <see cref="IGitHub.CommitFolderAsync"/> made: the commit's sha, and the name of the repo's default branch, which a PR from the branch merges into.</summary>
+public sealed record FolderCommit(string Sha, string DefaultBranch);
 
 /// <summary>A review GitHub made: its id, its state (<c>APPROVED</c>, <c>CHANGES_REQUESTED</c>, <c>COMMENTED</c>) and its page.</summary>
 public sealed record PostedReview(long Id, string State, string Url);

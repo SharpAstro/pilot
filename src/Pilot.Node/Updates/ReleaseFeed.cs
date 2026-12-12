@@ -3,6 +3,7 @@
 // API anonymously; this one goes through gh, so a private repo's releases are seen with gh's login.
 using System.Diagnostics;
 using System.Text.Json;
+using Pilot.Contracts;
 
 namespace Pilot.Node.Updates;
 

@@ -118,6 +118,8 @@ public sealed class HeldGrantFile(string path)
         {
             file.Write(stream.ToArray());
         }
-        File.Move(temp, Path, overwrite: true);
+        // Under Gate on purpose: the grants are a few bytes and a hold is a moment, so waiting out a refused rename (up to AtomicFile.Deadline) keeps a
+        // second writer from reading the old file and saving over this change. A log is different (RollingLog): it takes a lock for every line.
+        AtomicFile.Replace(temp, Path);
     }
 }

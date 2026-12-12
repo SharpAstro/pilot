@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Pilot.Contracts;
 
 namespace Pilot.Node.Sessions;
 

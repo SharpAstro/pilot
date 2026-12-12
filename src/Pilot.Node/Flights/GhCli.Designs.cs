@@ -4,19 +4,29 @@ using System.Text.Json;
 
 namespace Pilot.Node.Flights;
 
-/// <summary>What a design's sync (PIL1171) asks of GitHub: a branch written as one commit, a branch read, labelled issues listed and made.</summary>
+/// <summary>What a design's sync (PIL1171) asks of GitHub: a version written as one folder's commit (pilot#1782), a folder or an older design's branch read, labelled issues listed and made.</summary>
 public sealed partial class GhCli
 {
-    public async Task<string> CommitFilesAsync(string repoPath, string branch, string message, IReadOnlyDictionary<string, byte[]> files, CancellationToken cancellationToken)
+    public async Task<FolderCommit> CommitFolderAsync(string repoPath, string branch, bool continueBranch, string folder, string message, IReadOnlyDictionary<string, byte[]> files, CancellationToken cancellationToken)
     {
-        // The tip the new commit continues from; none for a branch that is not there yet, whose first commit is an orphan.
-        string? tip = null;
-        var (tipExit, tipOutput, tipError) = await RunAsync(["api", $"repos/{{owner}}/{{repo}}/git/ref/heads/{branch}", "--jq", ".object.sha"], repoPath, cancellationToken);
-        var found = ParseFound(tipExit, tipError) ?? throw new FlightException($"gh could not ask GitHub for the branch {branch}: {tipError.Trim()}");
-        if (found)
+        var (repoExit, repoJson, repoError) = await RunAsync(["api", "repos/{owner}/{repo}"], repoPath, cancellationToken);
+        var defaultBranch = repoExit == 0 ? ParseDefaultBranch(repoJson) : null;
+        if (defaultBranch is not { Length: > 0 })
         {
-            tip = tipOutput.Trim();
+            throw new FlightException($"gh could not ask GitHub for the repo's default branch: {(repoExit == 0 ? "it named none" : repoError.Trim())}");
         }
+        // The branch's tip when it is there. The commit goes on from it only when asked (its PR is open); else it starts again from the default branch's tip, so a
+        // branch whose PR merged or closed never carries that PR's commits into the next one.
+        var tip = await TipAsync(repoPath, branch, cancellationToken);
+        var parent = continueBranch && tip is not null
+            ? tip
+            : await TipAsync(repoPath, defaultBranch, cancellationToken) ?? throw new FlightException($"GitHub has no branch {defaultBranch}, which it names the default");
+        var (treeExit, treeOutput, treeError) = await RunAsync(["api", $"repos/{{owner}}/{{repo}}/git/commits/{parent}", "--jq", ".tree.sha"], repoPath, cancellationToken);
+        if (treeExit != 0 || treeOutput.Trim().Length == 0)
+        {
+            throw new FlightException($"gh could not read the tree of {parent}: {treeError.Trim()}");
+        }
+        var parentTree = treeOutput.Trim();
 
         var entries = new List<(string Path, string Sha)>();
         foreach (var (path, bytes) in files.OrderBy(f => f.Key, StringComparer.Ordinal))
@@ -24,8 +34,8 @@ public sealed partial class GhCli
             var sha = await ApiShaAsync("git/blobs", repoPath, w => { w.WriteString("content", Convert.ToBase64String(bytes)); w.WriteString("encoding", "base64"); }, cancellationToken);
             entries.Add((path, sha));
         }
-        // No base tree: the commit holds exactly these files.
-        var tree = await ApiShaAsync("git/trees", repoPath, w =>
+        // The folder's own tree, with no base: it holds exactly these files, so a file the folder had and the set lacks is gone.
+        var folderTree = await ApiShaAsync("git/trees", repoPath, w =>
         {
             w.WriteStartArray("tree");
             foreach (var (path, sha) in entries)
@@ -39,15 +49,25 @@ public sealed partial class GhCli
             }
             w.WriteEndArray();
         }, cancellationToken);
+        // The whole tree: the parent's, with the folder put in as that tree, so nothing outside the folder changes.
+        var tree = await ApiShaAsync("git/trees", repoPath, w =>
+        {
+            w.WriteString("base_tree", parentTree);
+            w.WriteStartArray("tree");
+            w.WriteStartObject();
+            w.WriteString("path", folder.TrimEnd('/'));
+            w.WriteString("mode", "040000");
+            w.WriteString("type", "tree");
+            w.WriteString("sha", folderTree);
+            w.WriteEndObject();
+            w.WriteEndArray();
+        }, cancellationToken);
         var commit = await ApiShaAsync("git/commits", repoPath, w =>
         {
             w.WriteString("message", message);
             w.WriteString("tree", tree);
             w.WriteStartArray("parents");
-            if (tip is { Length: > 0 })
-            {
-                w.WriteStringValue(tip);
-            }
+            w.WriteStringValue(parent);
             w.WriteEndArray();
         }, cancellationToken);
         if (tip is null)
@@ -56,14 +76,23 @@ public sealed partial class GhCli
         }
         else
         {
+            // Moved back onto the default branch, the branch does not fast-forward: that move alone is forced.
             var (exit, output, error) = await RunBytesAsync(["api", "-X", "PATCH", $"repos/{{owner}}/{{repo}}/git/refs/heads/{branch}", "--input", "-"], repoPath,
-                Json(w => { w.WriteString("sha", commit); w.WriteBoolean("force", false); }), cancellationToken);
+                Json(w => { w.WriteString("sha", commit); w.WriteBoolean("force", parent != tip); }), cancellationToken);
             if (exit != 0)
             {
                 throw new FlightException($"gh could not move {branch} to the new commit: {(error.Trim().Length > 0 ? error : Encoding.UTF8.GetString(output)).Trim()}");
             }
         }
-        return commit;
+        return new FolderCommit(commit, defaultBranch);
+    }
+
+    /// <summary>The sha <paramref name="branch"/> points at; null when the repo has no such branch.</summary>
+    private async Task<string?> TipAsync(string repoPath, string branch, CancellationToken cancellationToken)
+    {
+        var (exit, output, error) = await RunAsync(["api", $"repos/{{owner}}/{{repo}}/git/ref/heads/{branch}", "--jq", ".object.sha"], repoPath, cancellationToken);
+        var found = ParseFound(exit, error) ?? throw new FlightException($"gh could not ask GitHub for the branch {branch}: {error.Trim()}");
+        return found ? output.Trim() : null;
     }
 
     public async Task<IReadOnlyDictionary<string, byte[]>?> BranchFilesAsync(string repoPath, string branch, CancellationToken cancellationToken)
@@ -117,27 +146,45 @@ public sealed partial class GhCli
 
     public async Task<IReadOnlyDictionary<string, byte[]>?> FolderFilesAtAsync(string repoPath, string commit, string folder, CancellationToken cancellationToken)
     {
-        // The listing says first whether GitHub cut it (past 100,000 entries): a cut listing could miss the folder's files, so it is an error, never a partial folder (#1219 R1.9).
-        var (exit, output, error) = await RunAsync(["api", $"repos/{{owner}}/{{repo}}/git/trees/{commit}?recursive=1", "--jq", $"(if .truncated then \"{TreeTruncated}\" else empty end), (.tree[] | select(.type == \"blob\") | .path)"], repoPath, cancellationToken);
-        if (ParseFound(exit, error) is false)
+        // The folder's own tree, found in its parent's listing, so the read lists that folder alone and never the whole repo: since pilot#1782 every version another
+        // node mirrors is read here, and a whole repo's listing costs a large repo much and could pass GitHub's cut of 100,000 entries.
+        // Limit: GitHub's contents listing of a directory stops at 1,000 entries and does not say so, so a parent with more than a thousand children (a repo with a thousand
+        // design folders) can answer "no such folder" for one that exists.
+        var trimmed = folder.Trim('/');
+        var slash = trimmed.LastIndexOf('/');
+        var (parent, name) = slash < 0 ? ("", trimmed) : (trimmed[..slash], trimmed[(slash + 1)..]);
+        var (dirExit, dirOutput, dirError) = await RunAsync(["api", $"repos/{{owner}}/{{repo}}/contents/{parent}?ref={commit}", "--jq", $".[] | select(.name == \"{name}\" and .type == \"dir\") | .sha"], repoPath, cancellationToken);
+        if (ParseFound(dirExit, dirError) is false)
         {
             return null;
         }
+        if (dirExit != 0)
+        {
+            throw new FlightException($"gh could not list {(parent.Length > 0 ? parent : "the repo's top")} at {commit}: {dirError.Trim()}");
+        }
+        var tree = dirOutput.Trim();
+        if (tree.Length == 0)
+        {
+            return null;
+        }
+        // The listing says first whether GitHub cut it: a cut listing could miss the folder's files, so it is an error, never a partial folder (#1219 R1.9).
+        var (exit, output, error) = await RunAsync(["api", $"repos/{{owner}}/{{repo}}/git/trees/{tree}?recursive=1", "--jq", $"(if .truncated then \"{TreeTruncated}\" else empty end), (.tree[] | select(.type == \"blob\") | .path)"], repoPath, cancellationToken);
         if (exit != 0)
         {
-            throw new FlightException($"gh could not list the files at {commit}: {error.Trim()}");
+            throw new FlightException($"gh could not list the files of {trimmed} at {commit}: {error.Trim()}");
         }
-        if (output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() == TreeTruncated)
+        var paths = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (paths.FirstOrDefault() == TreeTruncated)
         {
-            throw new FlightException($"GitHub cut the file listing at {commit} (over its limit of entries), so the files of {folder} cannot be read from it");
+            throw new FlightException($"GitHub cut the file listing of {trimmed} at {commit} (over its limit of entries), so its files cannot be read from it");
         }
-        var prefix = folder.TrimEnd('/') + "/";
+        // The folder's tree lists its paths relative to the folder already.
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        foreach (var path in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(p => p.StartsWith(prefix, StringComparison.Ordinal)))
+        foreach (var path in paths)
         {
             var (readExit, bytes, readError) = await RunBytesAsync(
-                ["api", "-H", "Accept: application/vnd.github.raw", $"repos/{{owner}}/{{repo}}/contents/{path}?ref={commit}"], repoPath, null, cancellationToken);
-            files[path[prefix.Length..]] = readExit == 0 ? bytes : throw new FlightException($"gh could not read {path} at {commit}: {readError.Trim()}");
+                ["api", "-H", "Accept: application/vnd.github.raw", $"repos/{{owner}}/{{repo}}/contents/{trimmed}/{path}?ref={commit}"], repoPath, null, cancellationToken);
+            files[path] = readExit == 0 ? bytes : throw new FlightException($"gh could not read {trimmed}/{path} at {commit}: {readError.Trim()}");
         }
         return files.Count > 0 ? files : null;
     }
