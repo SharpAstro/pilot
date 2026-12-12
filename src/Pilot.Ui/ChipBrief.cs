@@ -52,7 +52,7 @@ internal static class ChipBrief
         }
         if (flight.PullRequest is { } pr)
         {
-            var review = FlightMarks.From(flight).Line ?? (flight.Review is { } r ? $"review {r.State.ToString().ToLowerInvariant()}" : "no review yet");
+            var review = FlightMarks.From(flight).Line ?? (flight.Review is { } r ? $"review {PullRequestReview.Word(r.State)}" : "no review yet");
             lines.Add($"PR #{pr} · {review}");
         }
         return Cap(lines);

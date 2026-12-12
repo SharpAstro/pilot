@@ -112,6 +112,21 @@ public sealed class ChipBriefTests
     }
 
     [Fact]
+    public void A_review_still_running_reads_in_progress_not_review_reviewing()
+    {
+        var flight = Flight() with
+        {
+            PullRequest = 262,
+            Review = new ReviewRow { State = ReviewState.Reviewing, Reviewer = "se1-pil258-review", StartedAt = At },
+        };
+
+        var line = Brief(flight, Leg("chip-briefs", 1, LegState.Done))[3];
+
+        line.ShouldContain("in progress");
+        line.ShouldNotContain("reviewing");
+    }
+
+    [Fact]
     public void A_flight_with_a_pr_and_no_review_yet_says_so()
     {
         Brief(Flight() with { PullRequest = 262 }, Leg("chip-briefs", 1, LegState.Done))[3].ShouldBe("PR #262 · no review yet");
