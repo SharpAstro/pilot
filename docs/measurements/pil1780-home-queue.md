@@ -29,4 +29,25 @@ home queue: 60 queued 5.9 ms, none 2.2 ms
 
 ## After
 
-Left for the next leg.
+Job `j10151` (`pilot run --gui`, `HomeQueueCaptureTests`, CPU render, no display), the same four scenarios, two sizes and two palettes.
+Captures are in `docs/captures/pil1780/`, named `home-<scenario>-<width>-<palette>-after.png`, each beside its `-before.png`.
+
+What the captures show: each reason is said once, wrapped to the page width with no ellipsis, so the as-of time and the tail of a long
+reason are always readable at 760 px. Under it the group's flights are chips in admission order, each opening its flight, with its
+title on hover and its priority mark in front of the code. The chips on a row share one height and one middle. A group of one stays the
+single row it was. The twelve-chip cap counts flights, and "and 8 more on the Flights page" says the rest.
+
+Frame time, same method as before:
+
+```
+home queue: 60 queued 2.7 ms, none 2.1 ms
+```
+
+| | Job | 60 queued | none queued |
+|---|---|---|---|
+| Before | `j10131` | 5.9 ms | 2.2 ms |
+| After | `j10151` | 2.7 ms | 2.1 ms |
+
+What changed in the frame's cost: the 60 queued flights used to draw a one-line row each, a text run with its ellipsis measured per row;
+they now draw as a few reasons and short chips, and at most twelve flights, so the frame with 60 queued costs about half of what it did and
+sits near the frame with none queued. Both are far inside `AdmissionViewsTests.FrameBudgetMs` (250).
