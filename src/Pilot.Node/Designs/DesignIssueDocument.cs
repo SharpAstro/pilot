@@ -10,8 +10,8 @@ namespace Pilot.Node.Designs;
 public sealed record DesignIssueMeta(string Node, string Design, int Version, string? Why, string? Title, string[]? Ideas = null, string? Commit = null, string? Folder = null);
 
 /// <summary>
-/// Where the links of a design's block point (PIL1208): a ref of the repo and the folder the design's files sit under at that ref. The design branch holds them at its root;
-/// a built version's files are under <c>docs/designs/&lt;n&gt;/</c> at the merge commit.
+/// Where the links of a design's block point (PIL1208): a ref of the repo and the folder the design's files sit under at that ref. A published version's files are under
+/// <c>docs/designs/&lt;n&gt;/</c> at its own commit (pilot#1782), a built one's at the merge commit; a design published before pilot#1782 has them at the root of its orphan branch.
 /// </summary>
 public sealed record DesignLinkBase(string Ref, string Folder = "")
 {
