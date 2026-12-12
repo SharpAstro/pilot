@@ -1,0 +1,392 @@
+200 columns
+Stack[V] (0,0 200x40) +bg
+  Stack[V] (0,0 200x3) +bg
+    Node? (1,0 198x1)
+      Stack[H] (1,0 8x1)
+        Leaf Text "pilot v2" (1,0 8x1)
+        Stack[V] (9,0 0x1)
+          Leaf Box(spacer) (9,0 0x1)
+      Stack[H] (11,0 13x1)
+        Leaf Text "pull requests" (11,0 13x1)
+        Stack[V] (24,0 0x1)
+          Leaf Box(spacer) (24,0 0x1)
+      Stack[H] (26,0 15x1)
+        Stack[H] (26,0 15x1) +bg +hit
+          Leaf Box(spacer) (28,0 0x0)
+          Node? (28,0 11x1)
+            Leaf Text "Refreshing…" (28,0 11x1)
+          Leaf Box(spacer) (39,0 0x0)
+        Stack[V] (41,0 0x1)
+          Leaf Box(spacer) (41,0 0x1)
+      Node? (167,0 32x1)
+        Stack[H] (167,0 11x1)
+          Stack[H] (167,0 11x1)
+            Stack[H] (167,0 5x1)
+              Stack[H] (167,0 4x1) +bg +hit
+                Leaf Box(filled) (168,0 2x1)
+                Leaf Box(spacer) (170,0 0x1)
+            Leaf Text "Night" (173,0 5x1)
+          Stack[V] (178,0 0x1)
+            Leaf Box(spacer) (178,0 0x1)
+        Stack[H] (179,0 15x1)
+          Stack[H] (179,0 15x1)
+            Stack[H] (179,0 5x1)
+              Stack[H] (179,0 4x1) +bg +hit
+                Leaf Box(filled) (180,0 2x1)
+                Leaf Box(spacer) (182,0 0x1)
+            Leaf Text "Autopilot" (185,0 9x1)
+          Stack[V] (194,0 0x1)
+            Leaf Box(spacer) (194,0 0x1)
+        Stack[H] (195,0 4x1)
+          Stack[H] (195,0 4x1) +bg +hit
+            Leaf Box(spacer) (197,0 0x0)
+            Node? (197,0 1x1)
+              Leaf Text "?" (197,0 1x1)
+            Leaf Box(spacer) (198,0 0x0)
+          Stack[V] (199,0 0x1)
+            Leaf Box(spacer) (199,0 0x1)
+    Node? (1,1 198x1)
+      Leaf Text "9 " (1,1 2x1)
+      Leaf Text "open " (3,1 5x1)
+      Leaf Text "· " (8,1 2x1)
+      Leaf Text "1 " (10,1 2x1)
+      Leaf Text "ready " (12,1 6x1)
+      Leaf Text "· " (18,1 2x1)
+      Leaf Text "1 " (20,1 2x1)
+      Leaf Text "checks " (22,1 7x1)
+      Leaf Text "running " (29,1 8x1)
+      Leaf Text "· " (37,1 2x1)
+      Leaf Text "1 " (39,1 2x1)
+      Leaf Text "checks " (41,1 7x1)
+      Leaf Text "failed " (48,1 7x1)
+      Leaf Text "· " (55,1 2x1)
+      Leaf Text "1 " (57,1 2x1)
+      Leaf Text "conflicts " (59,1 10x1)
+      Leaf Text "· " (69,1 2x1)
+      Leaf Text "1 " (71,1 2x1)
+      Leaf Text "changes " (73,1 8x1)
+      Leaf Text "requested " (81,1 10x1)
+      Leaf Text "· " (91,1 2x1)
+      Leaf Text "2 " (93,1 2x1)
+      Leaf Text "repos " (95,1 6x1)
+      Leaf Text "read " (101,1 5x1)
+      Leaf Text "by " (106,1 3x1)
+      Leaf Text "DE1 " (109,1 4x1)
+    Node? (1,2 198x1)
+      Leaf Text "live " (1,2 5x1)
+      Leaf Text "from " (6,2 5x1)
+      Leaf Text "the " (11,2 4x1)
+      Leaf Text "node " (15,2 5x1)
+      Leaf Text "on " (20,2 3x1)
+      Leaf Text "node.sock " (23,2 10x1)
+      Leaf Text "· " (33,2 2x1)
+      Leaf Text "read " (35,2 5x1)
+      Leaf Text "from " (40,2 5x1)
+      Leaf Text "GitHub " (45,2 7x1)
+      Leaf Text "just " (52,2 5x1)
+      Leaf Text "now " (57,2 4x1)
+      Leaf Text "(2026-10-28 " (61,2 12x1)
+      Leaf Text "02:59:20 " (73,2 9x1)
+      Leaf Text "UTC) " (82,2 5x1)
+  Stack[V] (0,3 200x37)
+    Stack[H] (1,3 28x2)
+      Stack[H] (1,3 25x1)
+        Leaf Text "Mine" (1,3 6x1) +bg +hit
+        Leaf Text "Flights" (7,3 9x1) +bg +hit
+        Leaf Text "Needs me" (16,3 10x1) +bg +hit
+      Leaf TextInput("") (27,3 14x1)
+      Leaf Box(spacer) (42,3 12x0)
+      Leaf Text "" (55,3 0x1)
+    Stack[H] (1,5 198x1)
+      Leaf Box(spacer) (2,5 0x0)
+      Overlay (4,5 194x1)
+        Stack[H] (4,5 194x1) +bg
+          Leaf Text "State" (4,5 18x1) +hit
+          Leaf Text "Pull request" (24,5 74x1) +hit
+          Leaf Text "Flight" (100,5 12x1) +hit
+          Leaf Text "Author" (114,5 15x1) +hit
+          Leaf Text "Review" (131,5 12x1) +hit
+          Leaf Text "Updated" (145,5 17x1) +hit
+          Leaf Text "" (164,5 34x1) +hit
+        Stack[H] (4,5 194x1)
+          Leaf Box(spacer) (4,5 18x1)
+          Stack[H] (22,5 2x1) +hit
+            Leaf Box(spacer) (22,5 1x1)
+            Leaf Box(spacer) (23,5 0x1) +bg
+            Leaf Box(spacer) (23,5 1x1)
+          Leaf Box(spacer) (24,5 74x1)
+          Stack[H] (98,5 2x1) +hit
+            Leaf Box(spacer) (98,5 1x1)
+            Leaf Box(spacer) (99,5 0x1) +bg
+            Leaf Box(spacer) (99,5 1x1)
+          Leaf Box(spacer) (100,5 12x1)
+          Stack[H] (112,5 2x1) +hit
+            Leaf Box(spacer) (112,5 1x1)
+            Leaf Box(spacer) (113,5 0x1) +bg
+            Leaf Box(spacer) (113,5 1x1)
+          Leaf Box(spacer) (114,5 15x1)
+          Stack[H] (129,5 2x1) +hit
+            Leaf Box(spacer) (129,5 1x1)
+            Leaf Box(spacer) (130,5 0x1) +bg
+            Leaf Box(spacer) (130,5 1x1)
+          Leaf Box(spacer) (131,5 12x1)
+          Stack[H] (143,5 2x1) +hit
+            Leaf Box(spacer) (143,5 1x1)
+            Leaf Box(spacer) (144,5 0x1) +bg
+            Leaf Box(spacer) (144,5 1x1)
+          Leaf Box(spacer) (145,5 17x1)
+          Leaf Box(spacer) (162,5 2x1)
+          Leaf Box(spacer) (164,5 34x1)
+    Stack[V] (1,6 198x34)
+      Stack[H] (1,6 198x1) +hit
+        Stack[H] (1,6 198x1) +bg +hit
+          Stack[H] (2,6 196x1)
+            Leaf Icon(CaretDown) (2,6 2x1)
+            Leaf Text "SharpAstro" (5,6 10x1)
+            Node? (16,6 182x1)
+              Leaf Text "9 " (16,6 2x1)
+              Leaf Text "open " (18,6 5x1)
+              Leaf Text "· " (23,6 2x1)
+              Leaf Text "1 " (25,6 2x1)
+              Leaf Text "ready " (27,6 6x1)
+              Leaf Text "· " (33,6 2x1)
+              Leaf Text "1 " (35,6 2x1)
+              Leaf Text "checks " (37,6 7x1)
+              Leaf Text "running " (44,6 8x1)
+              Leaf Text "· " (52,6 2x1)
+              Leaf Text "1 " (54,6 2x1)
+              Leaf Text "checks " (56,6 7x1)
+              Leaf Text "failed " (63,6 7x1)
+              Leaf Text "· " (70,6 2x1)
+              Leaf Text "1 " (72,6 2x1)
+              Leaf Text "conflicts " (74,6 10x1)
+              Leaf Text "· " (84,6 2x1)
+              Leaf Text "1 " (86,6 2x1)
+              Leaf Text "changes " (88,6 8x1)
+              Leaf Text "requested " (96,6 10x1)
+      Stack[H] (1,7 198x1) +hit
+        Stack[H] (1,7 198x1) +bg +hit
+          Stack[H] (2,7 196x1)
+            Leaf Box(spacer) (2,7 2x0)
+            Leaf Icon(CaretDown) (5,7 2x1)
+            Stack[H] (8,7 19x1) +hit
+              Leaf Text "SharpAstro/repo-0" (8,7 17x1)
+              Leaf Text " ↗" (25,7 2x1)
+            Leaf Box(spacer) (28,7 164x0)
+            Leaf Text "3 PRs" (193,7 5x1)
+      Stack[H] (1,8 198x1) +bg +hit
+        Leaf Box(spacer) (2,8 0x1) +bg
+        Stack[H] (4,8 194x1)
+          Stack[V] (4,8 18x1)
+            Leaf Box(spacer) (4,8 0x0)
+            Leaf Text "Checks failed: build" (4,8 18x1) +bg
+            Leaf Box(spacer) (4,9 0x0)
+          Leaf Text "#102 A change in SharpAstro/repo-0 (2) ↗" (24,8 74x1) +hit
+          Stack[V] (100,8 12x1)
+            Leaf Box(spacer) (100,8 0x0)
+            Leaf Text "✈ PIL380" (100,8 12x1) +bg +hit
+            Leaf Box(spacer) (100,9 0x0)
+          Leaf Text "ada" (114,8 15x1)
+          Leaf Text "in progress" (131,8 12x1)
+          Leaf Text "updated 7m ago" (145,8 17x1)
+          Stack[V] (164,8 34x1)
+            Leaf Box(spacer) (164,8 0x0)
+            Stack[H] (164,8 34x1)
+              Leaf Box(spacer) (164,8 10x0)
+              Leaf Text "Reviewing…" (175,8 15x1) +bg
+              Leaf Text "Open ↗" (191,8 8x1) +bg +hit
+            Leaf Box(spacer) (164,9 0x0)
+      Stack[H] (1,9 198x1) +bg +hit
+        Leaf Box(spacer) (2,9 0x1) +bg
+        Stack[H] (4,9 194x1)
+          Stack[V] (4,9 18x1)
+            Leaf Box(spacer) (4,9 0x0)
+            Leaf Text "Checks running 4/7" (4,9 18x1) +bg
+            Leaf Box(spacer) (4,10 0x0)
+          Leaf Text "#101 A change in SharpAstro/repo-0 (1) ↗" (24,9 74x1) +hit
+          Leaf Box(spacer) (100,9 12x1)
+          Leaf Text "ada" (114,9 15x1)
+          Leaf Text "none" (131,9 12x1)
+          Leaf Text "updated 6m ago" (145,9 17x1)
+          Stack[V] (164,9 34x1)
+            Leaf Box(spacer) (164,9 0x0)
+            Stack[H] (164,9 34x1)
+              Leaf Box(spacer) (164,9 10x0)
+              Leaf Box(spacer) (175,9 15x0)
+              Leaf Text "Open ↗" (191,9 8x1) +bg +hit
+            Leaf Box(spacer) (164,10 0x0)
+      Stack[H] (1,10 198x1) +hit
+        Leaf Box(spacer) (2,10 0x1) +bg
+        Stack[H] (4,10 194x1)
+          Stack[V] (4,10 18x1)
+            Leaf Box(spacer) (4,10 0x0)
+            Leaf Text "Draft" (4,10 18x1) +bg
+            Leaf Box(spacer) (4,11 0x0)
+          Leaf Text "#100 A change in SharpAstro/repo-0 (0) ↗" (24,10 74x1) +hit
+          Stack[V] (100,10 12x1)
+            Leaf Box(spacer) (100,10 0x0)
+            Leaf Text "✈ PIL380" (100,10 12x1) +bg +hit
+            Leaf Box(spacer) (100,11 0x0)
+          Leaf Text "ada" (114,10 15x1)
+          Leaf Text "passed" (131,10 12x1)
+          Leaf Text "updated 5m ago" (145,10 17x1)
+          Stack[V] (164,10 34x1)
+            Leaf Box(spacer) (164,10 0x0)
+            Stack[H] (164,10 34x1)
+              Leaf Box(spacer) (164,10 10x0)
+              Leaf Box(spacer) (175,10 15x0)
+              Leaf Text "Open ↗" (191,10 8x1) +bg +hit
+            Leaf Box(spacer) (164,11 0x0)
+      Stack[H] (1,11 198x1) +hit
+        Stack[H] (1,11 198x1) +bg +hit
+          Stack[H] (2,11 196x1)
+            Leaf Box(spacer) (2,11 2x0)
+            Leaf Icon(CaretDown) (5,11 2x1)
+            Stack[H] (8,11 19x1) +hit
+              Leaf Text "SharpAstro/repo-1" (8,11 17x1)
+              Leaf Text " ↗" (25,11 2x1)
+            Leaf Box(spacer) (28,11 140x0)
+            Leaf Text "3 PRs · read by DE1 2 min ago" (169,11 29x1)
+      Stack[H] (1,12 198x1) +hit
+        Leaf Box(spacer) (2,12 0x1) +bg
+        Stack[H] (4,12 194x1)
+          Stack[V] (4,12 18x1)
+            Leaf Box(spacer) (4,12 0x0)
+            Leaf Text "Ready" (4,12 18x1) +bg
+            Leaf Box(spacer) (4,13 0x0)
+          Leaf Text "#110 A change in SharpAstro/repo-1 (0) ↗" (24,12 74x1) +hit
+          Leaf Box(spacer) (100,12 12x1)
+          Leaf Text "ada" (114,12 15x1)
+          Leaf Text "none" (131,12 12x1)
+          Leaf Text "updated 12m ago" (145,12 17x1)
+          Stack[V] (164,12 34x1)
+            Leaf Box(spacer) (164,12 0x0)
+            Stack[H] (164,12 34x1)
+              Leaf Box(spacer) (164,12 10x0)
+              Leaf Box(spacer) (175,12 15x0)
+              Leaf Text "Open ↗" (191,12 8x1) +bg +hit
+            Leaf Box(spacer) (164,13 0x0)
+      Stack[H] (1,13 198x1) +bg +hit
+        Leaf Box(spacer) (2,13 0x1) +bg
+        Stack[H] (4,13 194x1)
+          Stack[V] (4,13 18x1)
+            Leaf Box(spacer) (4,13 0x0)
+            Leaf Text "Conflicts" (4,13 18x1) +bg
+            Leaf Box(spacer) (4,14 0x0)
+          Leaf Text "#112 A change in SharpAstro/repo-1 (2) ↗" (24,13 74x1) +hit
+          Leaf Box(spacer) (100,13 12x1)
+          Leaf Text "ada" (114,13 15x1)
+          Leaf Text "none" (131,13 12x1)
+          Leaf Text "updated 14m ago" (145,13 17x1)
+          Stack[V] (164,13 34x1)
+            Leaf Box(spacer) (164,13 0x0)
+            Stack[H] (164,13 34x1)
+              Leaf Box(spacer) (164,13 10x0)
+              Leaf Box(spacer) (175,13 15x0)
+              Leaf Text "Open ↗" (191,13 8x1) +bg +hit
+            Leaf Box(spacer) (164,14 0x0)
+      Stack[H] (1,14 198x1) +hit
+        Leaf Box(spacer) (2,14 0x1) +bg
+        Stack[H] (4,14 194x1)
+          Stack[V] (4,14 18x1)
+            Leaf Box(spacer) (4,14 0x0)
+            Leaf Text "InMergeQueue" (4,14 18x1) +bg
+            Leaf Box(spacer) (4,15 0x0)
+          Leaf Text "#111 A change in SharpAstro/repo-1 (1) ↗" (24,14 74x1) +hit
+          Stack[V] (100,14 12x1)
+            Leaf Box(spacer) (100,14 0x0)
+            Leaf Text "✈ PIL381" (100,14 12x1) +bg +hit
+            Leaf Box(spacer) (100,15 0x0)
+          Leaf Text "ada" (114,14 15x1)
+          Leaf Text "changes" (131,14 12x1)
+          Leaf Text "updated 13m ago" (145,14 17x1)
+          Stack[V] (164,14 34x1)
+            Leaf Box(spacer) (164,14 0x0)
+            Stack[H] (164,14 34x1)
+              Leaf Box(spacer) (164,14 10x0)
+              Leaf Box(spacer) (175,14 15x0)
+              Leaf Text "Open ↗" (191,14 8x1) +bg +hit
+            Leaf Box(spacer) (164,15 0x0)
+      Stack[H] (1,15 198x1) +hit
+        Stack[H] (1,15 198x1) +bg +hit
+          Stack[H] (2,15 196x1)
+            Leaf Box(spacer) (2,15 2x0)
+            Leaf Icon(CaretDown) (5,15 2x1)
+            Stack[H] (8,15 19x1) +hit
+              Leaf Text "SharpAstro/repo-2" (8,15 17x1)
+              Leaf Text " ↗" (25,15 2x1)
+            Leaf Box(spacer) (28,15 142x0)
+            Leaf Text "3 PRs · read by DE1 1 h ago" (171,15 27x1)
+      Stack[H] (1,16 198x1) +hit
+        Leaf Box(spacer) (2,16 0x1) +bg
+        Stack[H] (4,16 194x1)
+          Stack[V] (4,16 18x1)
+            Leaf Box(spacer) (4,16 0x0)
+            Leaf Text "ChangesRequested" (4,16 18x1) +bg
+            Leaf Box(spacer) (4,17 0x0)
+          Leaf Text "#121 A change in SharpAstro/repo-2 (1) ↗" (24,16 74x1) +hit
+          Leaf Box(spacer) (100,16 12x1)
+          Leaf Text "ada" (114,16 15x1)
+          Leaf Text "none" (131,16 12x1)
+          Leaf Text "updated 20m ago" (145,16 17x1)
+          Stack[V] (164,16 34x1)
+            Leaf Box(spacer) (164,16 0x0)
+            Stack[H] (164,16 34x1)
+              Leaf Box(spacer) (164,16 10x0)
+              Leaf Box(spacer) (175,16 15x0)
+              Leaf Text "Open ↗" (191,16 8x1) +bg +hit
+            Leaf Box(spacer) (164,17 0x0)
+      Stack[H] (1,17 198x1) +bg +hit
+        Leaf Box(spacer) (2,17 0x1) +bg
+        Stack[H] (4,17 194x1)
+          Stack[V] (4,17 18x1)
+            Leaf Box(spacer) (4,17 0x0)
+            Leaf Text "Behind" (4,17 18x1) +bg
+            Leaf Box(spacer) (4,18 0x0)
+          Leaf Text "#120 A change in SharpAstro/repo-2 (0) ↗" (24,17 74x1) +hit
+          Stack[V] (100,17 12x1)
+            Leaf Box(spacer) (100,17 0x0)
+            Leaf Text "✈ PIL382" (100,17 12x1) +bg +hit
+            Leaf Box(spacer) (100,18 0x0)
+          Leaf Text "ada" (114,17 15x1)
+          Leaf Text "passed" (131,17 12x1)
+          Leaf Text "updated 19m ago" (145,17 17x1)
+          Stack[V] (164,17 34x1)
+            Leaf Box(spacer) (164,17 0x0)
+            Stack[H] (164,17 34x1)
+              Leaf Box(spacer) (164,17 10x0)
+              Leaf Box(spacer) (175,17 15x0)
+              Leaf Text "Open ↗" (191,17 8x1) +bg +hit
+            Leaf Box(spacer) (164,18 0x0)
+      Stack[H] (1,18 198x1) +hit
+        Leaf Box(spacer) (2,18 0x1) +bg
+        Stack[H] (4,18 194x1)
+          Stack[V] (4,18 18x1)
+            Leaf Box(spacer) (4,18 0x0)
+            Leaf Text "ReviewRequired" (4,18 18x1) +bg
+            Leaf Box(spacer) (4,19 0x0)
+          Leaf Text "#122 A change in SharpAstro/repo-2 (2) ↗" (24,18 74x1) +hit
+          Stack[V] (100,18 12x1)
+            Leaf Box(spacer) (100,18 0x0)
+            Leaf Text "✈ PIL382" (100,18 12x1) +bg +hit
+            Leaf Box(spacer) (100,19 0x0)
+          Leaf Text "ada" (114,18 15x1)
+          Leaf Text "in progress" (131,18 12x1)
+          Leaf Text "updated 21m ago" (145,18 17x1)
+          Stack[V] (164,18 34x1)
+            Leaf Box(spacer) (164,18 0x0)
+            Stack[H] (164,18 34x1)
+              Leaf Box(spacer) (164,18 10x0)
+              Leaf Text "Reviewing…" (175,18 15x1) +bg
+              Leaf Text "Open ↗" (191,18 8x1) +bg +hit
+            Leaf Box(spacer) (164,19 0x0)
+      Stack[H] (1,19 198x1) +hit
+        Stack[H] (1,19 198x1) +bg +hit
+          Stack[H] (2,19 196x1)
+            Leaf Icon(CaretDown) (2,19 2x1)
+            Leaf Text "example-org" (5,19 11x1)
+            Leaf Text "0 open" (17,19 181x1)
+      Stack[H] (1,20 198x1)
+        Leaf Box(spacer) (1,20 4x0)
+        Leaf Text "No open pull requests." (5,20 194x1)
+
