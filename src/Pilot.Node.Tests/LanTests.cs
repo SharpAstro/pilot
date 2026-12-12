@@ -134,6 +134,32 @@ public sealed class LanTests
     }
 
     [Fact]
+    public async Task ANameResolveListensForTheWindowItIsGivenOnTheDiscoveryItIsGivenAndSaysSo()
+    {
+        // A name this user holds no grant under; PILOT_CLIENT_GRANTS names an empty file, so nothing real is read.
+        var tokens = Path.Combine(Path.GetTempPath(), "p2t", "rs-" + Guid.NewGuid().ToString("N")[..8], "client-grants.json");
+        Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", tokens);
+        try
+        {
+            TimeSpan? heardFor = null;
+            var (node, here, why) = await NodeTargets.ResolveAsync("NoSuchNodeAnywhere", Ct, listen: TimeSpan.FromSeconds(1.5), discover: (window, _, _) =>
+            {
+                heardFor = window;
+                return Task.FromResult<IReadOnlyList<LAN.Lib.LanPeer>>([]);
+            });
+
+            heardFor.ShouldBe(TimeSpan.FromSeconds(1.5));
+            (node, here).ShouldBe(((string?)null, false));
+            why.ShouldNotBeNull().ShouldContain("NoSuchNodeAnywhere");
+            why.ShouldContain("within 1.5 s");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", null);
+        }
+    }
+
+    [Fact]
     public async Task ADenyGivesNoTokenAndTheAskLapsesWithoutItsAsker()
     {
         var port = FreePort();
@@ -172,17 +198,8 @@ public sealed class LanTests
             var refused = await Pilot("note", "hi");
             (refused.Output + refused.Error).ShouldContain("needs a grant");
 
-            // connect waits for the Allow: answered here, as this machine's person would on the card.
-            var connecting = Task.Run(() => PilotCommand.RunAsync(["connect", $"127.0.0.1:{port}", "--as", "se2-cli"], Path.GetTempPath(), TextWriter.Null, TextWriter.Null, Ct));
-            CardRow? card = null;
-            for (var i = 0; i < 100 && card is null; i++)
-            {
-                await Task.Delay(50, Ct);
-                card = node.State.Cards(openOnly: true).FirstOrDefault(c => c.Kind == NodeLan.AskedKind);
-            }
-            card.ShouldNotBeNull().Title.ShouldStartWith("se2-cli asks");
-            await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct);
-            (await connecting).ShouldBe(0, "pilot connect exited non-zero");
+            // connect waits for the Allow: answered here, as this machine's person would on the card, on a clock this test moves.
+            (await ConnectAsync(node, port, "se2-cli")).ShouldBe(0, "pilot connect exited non-zero");
             NodeTargets.TokenFor($"127.0.0.1:{port}", tokens).ShouldNotBeNullOrEmpty();
 
             var noted = await Pilot("note", "hi");
@@ -209,12 +226,55 @@ public sealed class LanTests
         return token!;
     }
 
+    /// <summary>
+    /// Runs <c>pilot connect</c> to the node on <paramref name="port"/> on a clock the test moves, answers the card it rings (the first choice, Allow),
+    /// and returns the exit code. It waits for the ask on connect's own "asked" line, and moves the clock one poll interval once connect waits on it:
+    /// no real clock and no poll loop. Every wait ends with the test's cancellation.
+    /// </summary>
+    internal static async Task<int> ConnectAsync(NodeHarness node, int port, string label)
+    {
+        var time = new TimerTime(new DateTimeOffset(2026, 12, 12, 9, 0, 0, TimeSpan.Zero));
+        var output = new AskedSignal();
+        var connecting = Task.Run(() => PilotCommand.InvokeAsync(["connect", $"127.0.0.1:{port}", "--as", label], Path.GetTempPath(), output, TextWriter.Null, "cli", bySession: true, console: false, Ct, nodeClock: time), Ct);
+        // The ask is raised before connect says it asked, so the card is there when this returns (or connect ended without one).
+        await Task.WhenAny(output.Asked, connecting);
+        var card = node.State.Cards(openOnly: true).FirstOrDefault(c => c.Kind == NodeLan.AskedKind);
+        card.ShouldNotBeNull($"connect said: {output}").Title.ShouldStartWith($"{label} asks");
+        await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct);
+        // The ask is answered, so the next reading accepts it: connect either read it already or sleeps one interval first.
+        if (await Task.WhenAny(connecting, time.WhenWaiting(1)) != connecting)
+        {
+            time.Advance(LAN.Lib.LanAsk.DefaultInterval);
+        }
+        return await connecting;
+    }
+
+    /// <summary>The output of <c>pilot connect</c>, completing <see cref="Asked"/> on its "asked ..." line.</summary>
+    private sealed class AskedSignal : StringWriter
+    {
+        private readonly TaskCompletionSource _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Asked => _asked.Task;
+
+        public override void WriteLine(string? value)
+        {
+            base.WriteLine(value);
+            if (value is not null && value.StartsWith("asked ", StringComparison.Ordinal))
+            {
+                _asked.TrySetResult();
+            }
+        }
+    }
+
+    /// <summary>Lists <paramref name="name"/> as a session the fake Claude reports, and waits for the node's event that shows its row.</summary>
     private static async Task WatchtowerRowAsync(NodeHarness node, string name, string sessionId = AgentRows.SessionA)
     {
+        await using var events = await node.Client.OpenEventsAsync(since: null, stream: null, Ct);
         node.Agents.Json = AgentRows.List(AgentRows.Interactive(sessionId, 4242, name, status: "busy"));
-        for (var i = 0; i < 100 && !node.State.Sessions().Any(s => s.Name == name); i++)
+        while (!node.State.Sessions().Any(s => s.Name == name))
         {
-            await Task.Delay(50, Ct);
+            // Blocks on the node's stream until its next event; the test's cancellation ends it.
+            (await events.ReadAsync(Ct)).ShouldNotBeNull("the node's event stream ended before the session row showed");
         }
         node.State.Sessions().Single(s => s.Name == name);
     }

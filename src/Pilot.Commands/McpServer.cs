@@ -55,10 +55,13 @@ namespace Pilot.Commands;
 /// <param name="parentIsMcp">Whether this process's parent is a <c>pilot mcp</c> (default: <see cref="McpParent.IsPilotMcp()"/>); a server whose parent is one counts as a hand-over child too.</param>
 /// <param name="notices">Whether this server can push notices to its client (stdio can; the HTTP endpoint has no stream back), so initialize advertises list-changed and subscribe only then.</param>
 /// <param name="sessionId">The Claude session the calls come from, where the host knows it (the node's HTTP endpoint, #1385); null reads <c>CLAUDE_CODE_SESSION_ID</c> from the environment, as a stdio server started by that session has it.</param>
+/// <param name="discover">How the nodes on the LAN are heard when a name is resolved (default <see cref="NodeTargets.DiscoverAsync"/>); a test hands a fixed list, so no UDP port is bound.</param>
+/// <param name="listen">How long a name is listened for (default 3 s).</param>
 /// <param name="drainWait">How long a swap passes on the replies the old child still owes before it disposes it (default 3 s); a test shortens it.</param>
 internal sealed partial class McpServer(string cwd, string? node, string? socket,
     Func<CancellationToken, Task<string?>>? installed = null, TimeSpan? watch = null, TextWriter? log = null,
-    Func<string[], McpChild>? startChild = null, bool handedOver = false, Func<bool>? parentIsMcp = null, string? sessionId = null, bool notices = true, TimeSpan? nodeWait = null, TimeProvider? time = null, TimeSpan? drainWait = null)
+    Func<string[], McpChild>? startChild = null, bool handedOver = false, Func<bool>? parentIsMcp = null, string? sessionId = null, bool notices = true, TimeSpan? nodeWait = null, TimeProvider? time = null, TimeSpan? drainWait = null,
+    NodeTargets.PeerDiscovery? discover = null, TimeSpan? listen = null)
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
@@ -642,7 +645,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
     /// <summary>The node named, resolved on first use and kept; a name not heard is tried again next time.</summary>
     private async Task<(string? Node, bool Here, string? Why)> ResolvedAsync(CancellationToken cancellationToken)
     {
-        _resolved ??= await NodeTargets.ResolveAsync(node, cancellationToken);
+        _resolved ??= await NodeTargets.ResolveAsync(node, cancellationToken, listen, _time, discover);
         var resolved = _resolved.Value;
         if (resolved.Why is not null)
         {
@@ -656,7 +659,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
     {
         if (!_resolvedNamed.TryGetValue(name, out var resolved))
         {
-            resolved = await NodeTargets.ResolveAsync(name, cancellationToken);
+            resolved = await NodeTargets.ResolveAsync(name, cancellationToken, listen, _time, discover);
             if (resolved.Why is null)
             {
                 _resolvedNamed[name] = resolved;

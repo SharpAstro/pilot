@@ -27,7 +27,8 @@ public sealed class McpNodePerCallTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync() => await _node.DisposeAsync();
 
-    private McpServer Server() => new(_node.Folder, node: null, socket: _node.SocketPath);
+    /// <summary>A server that hears no peer on the LAN at once and binds no UDP port: a name nobody announced is refused without waiting out the listen window.</summary>
+    private McpServer Server() => new(_node.Folder, node: null, socket: _node.SocketPath, discover: (_, _, _) => Task.FromResult<IReadOnlyList<LAN.Lib.LanPeer>>([]));
 
     /// <summary>Starts a second node on a free LAN port and returns it with a granted client token file for it.</summary>
     internal static async Task<(NodeHarness Second, int Port, string Tokens)> GrantedSecondNodeAsync()
