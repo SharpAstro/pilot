@@ -76,6 +76,8 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         // A question or a wait on a person, one card per ask.
         CardKinds.SessionWaiting, "worker-waiting", "owner-decision", "pr-review-design", "assistant-ask", "watchtower-ask", "grant-asked",
         "idea-conflict", "idea-repo", "maintenance-first-run", "reboot-ready",
+        // A machine restart by Windows Update comes back by design (#1765).
+        "machine-restart",
         // A budget or cap a person raises, or a condition outside the node: the disk, nuget.org, a machine busy with other work, a bench's tables.
         "over-budget", "ci-cap", "disk-low", "package-late", "job-bench-busy", "bench-result",
         // A failure's own alarm and investigation (the failure ledger pairs its signature itself), and the investigator's own rings.

@@ -133,6 +133,118 @@ public sealed class NodeExitRecordTests : IDisposable
         said[0].ShouldContain("down 6 min");
     }
 
+    private NodeExitRecord RecordBootedAt(MachineRestart? machine) => new(_data, _clock) { Machine = _ => machine };
+
+    /// <summary>A node that ran from T0, logged its last line at T0+10 min, and ended with nothing said; returns the log path.</summary>
+    private string PreviousNodeEndedWithNothingSaid()
+    {
+        Record().Begin(Facts(pid: 100), null);
+        return WriteLog($"{Stamp(T0.AddMinutes(10))} timing: last line");
+    }
+
+    private (UncleanEnd End, NodeState State, List<string> Said) StartAfterBoot(string log, MachineRestart? machine, TimeSpan nodeWait)
+    {
+        var boot = machine?.BootedAt ?? T0.AddMinutes(20);
+        _clock.Now = boot + nodeWait;
+        var second = RecordBootedAt(machine);
+        var state = new NodeState(new InMemoryJournal(), _clock);
+        var said = new List<string>();
+        var end = second.Begin(Facts(pid: 200, at: _clock.Now), log).ShouldNotBeNull();
+        second.RaiseCards(state, said.Add);
+        return (end, state, said);
+    }
+
+    [Fact]
+    public void ABootAfterTheLastLineIsNamedAMachineRestartWithTheGapTakenFromTheBoot()
+    {
+        var log = PreviousNodeEndedWithNothingSaid();
+        var boot = T0.AddMinutes(25);
+
+        var (end, state, said) = StartAfterBoot(log, new MachineRestart(boot, ShutdownAt: T0.AddMinutes(22)), TimeSpan.FromMinutes(2));
+
+        end.MachineDown.ShouldBe(TimeSpan.FromMinutes(3));
+        end.NodeWait.ShouldBe(TimeSpan.FromMinutes(2));
+        var card = state.Cards(openOnly: true).ShouldHaveSingleItem();
+        card.Kind.ShouldBe(NodeLifecycleLog.MachineRestartKind);
+        card.Title.ShouldBe($"The machine restarted at {boot.ToLocalTime():HH:mm}; the node was back 2 min after the boot");
+        card.Detail.ShouldNotBeNull().ShouldSatisfyAllConditions(
+            d => d.ShouldContain("pid 100"),
+            d => d.ShouldContain("down 3 min"),
+            d => d.ShouldContain("waited 2 min"),
+            d => d.ShouldContain("last line"),
+            d => d.ShouldNotContain("ended from outside"),
+            d => d.ShouldNotContain("Nothing in the log or the run record says why"));
+        card.Title.ShouldNotContain("The node was down");
+        said.ShouldHaveSingleItem().ShouldNotContain("ended with nothing said");
+    }
+
+    [Theory]
+    [InlineData(MachineRestart.UserKind, CardBin.Handled)]
+    [InlineData(MachineRestart.PowerButtonKind, CardBin.Handled)]
+    [InlineData(MachineRestart.WindowsUpdateKind, CardBin.ForYou)]
+    [InlineData(MachineRestart.UnknownKind, CardBin.ForYou)]
+    public void AShortWaitAfterARestartIsHandledWhenAPersonMadeItAndForYouOtherwise(string kind, CardBin bin)
+    {
+        var log = PreviousNodeEndedWithNothingSaid();
+
+        var (_, state, _) = StartAfterBoot(log, new MachineRestart(T0.AddMinutes(25), T0.AddMinutes(24), "someone", kind), TimeSpan.FromMinutes(2));
+
+        var card = state.Cards().ShouldHaveSingleItem();
+        card.Kind.ShouldBe(NodeLifecycleLog.MachineRestartKind);
+        card.Bin.ShouldBe(bin);
+        card.Detail.ShouldNotBeNull().ShouldContain("restarted by someone");
+    }
+
+    [Theory]
+    [InlineData(MachineRestart.UserKind)]
+    [InlineData(MachineRestart.WindowsUpdateKind)]
+    public void ANodeWaitPastTheLimitNamesTheLogonOnlyStartAndTheOptionsAndIsForYouWhoeverRestarted(string kind)
+    {
+        var log = PreviousNodeEndedWithNothingSaid();
+
+        var (end, state, _) = StartAfterBoot(log, new MachineRestart(T0.AddMinutes(25), T0.AddMinutes(24), "x", kind), UncleanEnd.LogonWait + TimeSpan.FromMinutes(1));
+
+        end.LogonOnly.ShouldBeTrue();
+        var card = state.Cards(openOnly: true).ShouldHaveSingleItem();
+        card.Bin.ShouldBe(CardBin.ForYou);
+        card.Detail.ShouldNotBeNull().ShouldSatisfyAllConditions(
+            d => d.ShouldContain("only at logon"),
+            d => d.ShouldContain("HKCU Run"),
+            d => d.ShouldContain("Use my sign-in info to automatically finish setting up after an update"),
+            d => d.ShouldContain("task that starts the node at boot"));
+    }
+
+    [Fact]
+    public void ABootBeforeTheLastLineKeepsTheNodeDownCardWordForWord()
+    {
+        var log = PreviousNodeEndedWithNothingSaid();
+
+        var (end, state, _) = StartAfterBoot(log, new MachineRestart(T0.AddMinutes(5)), TimeSpan.FromMinutes(16));
+
+        end.IsMachineRestart.ShouldBeFalse();
+        var card = state.Cards(openOnly: true).ShouldHaveSingleItem();
+        card.Kind.ShouldBe(NodeLifecycleLog.DownKind);
+        card.Title.ShouldBe("The node was down 11 min");
+        card.Detail.ShouldNotBeNull().ShouldContain("Nothing in the log or the run record says why: it was ended from outside (TerminateProcess, a process-tree kill) or its console or job closed.");
+    }
+
+    [Fact]
+    public void ALogoffSignalFollowedByABootIsNamedARestartToo()
+    {
+        var first = Record();
+        first.Begin(Facts(pid: 100), null);
+        _clock.Now = T0.AddMinutes(10);
+        first.Planned("signal CTRL_LOGOFF, the user logging off");
+        var log = WriteLog($"{Stamp(T0.AddMinutes(10))} pilot-node: signal CTRL_LOGOFF");
+
+        var (end, state, _) = StartAfterBoot(log, new MachineRestart(T0.AddMinutes(25)), TimeSpan.FromMinutes(1));
+
+        end.IsMachineRestart.ShouldBeTrue();
+        var card = state.Cards(openOnly: true).ShouldHaveSingleItem();
+        card.Kind.ShouldBe(NodeLifecycleLog.MachineRestartKind);
+        card.Detail.ShouldNotBeNull().ShouldNotContain("ended from outside");
+    }
+
     [Fact]
     public void AStartAfterAConsoleCloseRaisesTheCardAndNamesTheSignalButACtrlCRaisesNone()
     {

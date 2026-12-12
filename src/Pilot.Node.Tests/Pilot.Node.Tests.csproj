@@ -66,6 +66,7 @@
        StoreCompatibilityTests starts a node on each. See PILOT.md for how a fixture is made and refreshed at each release. -->
   <ItemGroup>
     <None Include="Fixtures\Store\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures\MachineRestarts\*.xml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
