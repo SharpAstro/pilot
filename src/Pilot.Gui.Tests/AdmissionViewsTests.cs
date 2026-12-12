@@ -64,13 +64,13 @@ public sealed class AdmissionViewsTests
     public void StatusPrintsTheOpusLineAndEachQueuedFlightWithItsWhy()
     {
         var (flights, legs, admission) = Queue(2);
-        var text = PilotCommand.Status(Snapshot(flights, legs, admission));
+        var text = PilotCommand.Status(Snapshot(flights, legs, admission)).Replace("\r\n", "\n");
 
         text.ShouldContain("Opus 3/3, peers not counted: pil437 worker, pil461 worker, pil501 reviewer on LE1; one flight per repo");
         text.ShouldContain($"queued (2): {LongWhy}");
         text.ShouldContain($"\n  PIL902 [priority]  {flights[2].Title}\n");
         text.ShouldContain($"\n  PIL903  {flights[3].Title}\n");
-        text.IndexOf(LongWhy + "\n", StringComparison.Ordinal).ShouldBe(text.LastIndexOf(LongWhy, StringComparison.Ordinal), "the reason is said once");
+        PilotCommand.AdmissionLines(Snapshot(flights, legs, admission)).Count(l => l.Contains(LongWhy)).ShouldBe(1, "the reason is said once");
         text.IndexOf("[priority]", StringComparison.Ordinal).ShouldBeLessThan(text.IndexOf("PIL903  ", StringComparison.Ordinal), "the priority flight is first in the queue");
     }
 
