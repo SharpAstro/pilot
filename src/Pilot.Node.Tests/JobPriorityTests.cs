@@ -114,26 +114,54 @@ public sealed partial class JobPriorityTests : JobTestsBase
     public async Task ACheckJobAtIdleHasItsWrapperAtIdleOnceTheHoldIsMade()
     {
         Assert.SkipWhen(OperatingSystem.IsLinux(), "JobRunner contains a check job only off Linux; on Linux the wrapper is started at idle by DetachedShell alone");
-        RealLauncher();
-        _jobs.Priority = JobPriority.Idle;
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "the wrapper's class is read back by pid on Windows only; macOS has no class to read");
+        // A runner of its own, so its Log is the test's: a hold whose Idle limit came back not applied would log a containment line for the job.
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        var log = new StringWriter();
+        var runner = new JobRunner(state, new NodeOptions(Path.Combine(_root, "n2.sock"), Path.Combine(_root, "data2")), TimeProvider.System)
+        {
+            Launcher = RealJobLauncher.Instance,
+            FreeMemory = () => null,
+            Priority = JobPriority.Idle,
+            Log = log,
+        };
+        state.PutSession(new SessionRow
+        {
+            Id = "a1b2c3d4", SessionId = "a1b2c3d4-0000-4000-8000-000000000000", Name = "se1-tia1-parser", Kind = SessionKind.Background, Cwd = _root,
+            Role = SessionRole.Worker, Flight = "TIA1", Leg = "parser", ContextTokens = 0, ContextWindow = 200_000, State = SessionState.Idle,
+            SpendWeighted = 0, StartedAt = DateTimeOffset.UtcNow,
+        });
+        await runner.StartAsync(CancellationToken.None);
+        await runner.Recovered.WaitAsync(WaitCeiling, Ct);
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        var command = OperatingSystem.IsWindows() ? "Start-Sleep -Seconds 120" : "sleep 120";
-        var check = _jobs.RunCheckAsync("TIA1", "parser", command, _root, TimeSpan.FromMinutes(10), cancel.Token);
+        Task? check = null;
         try
         {
+            check = runner.RunCheckAsync("TIA1", "parser", "Start-Sleep -Seconds 120", _root, TimeSpan.FromMinutes(10), cancel.Token);
             // The hold is made before the Running row with a Pid is put.
-            await When(() => _state.Jobs().Any(j => j is { Kind: JobKind.Check, State: JobState.Running, Pid: not null }), "a Running check row with a pid");
-            var job = _state.Jobs().Single(j => j.Kind == JobKind.Check);
-            using var wrapper = Process.GetProcessById(job.Pid!.Value);
-            if (OperatingSystem.IsWindows())
+            var deadline = DateTime.UtcNow + WaitCeiling;
+            JobRow? job = null;
+            while (job is null && DateTime.UtcNow < deadline)
             {
-                wrapper.PriorityClass.ShouldBe(ProcessPriorityClass.Idle);
+                job = state.Jobs().FirstOrDefault(j => j is { Kind: JobKind.Check, State: JobState.Running, Pid: not null });
+                if (job is null)
+                {
+                    await Task.Delay(50, Ct);
+                }
             }
+            job.ShouldNotBeNull("a Running check row with a pid");
+            using var wrapper = Process.GetProcessById(job.Pid!.Value);
+            wrapper.PriorityClass.ShouldBe(ProcessPriorityClass.Idle);
+            log.ToString().ShouldNotContain("containment:");
         }
         finally
         {
             await cancel.CancelAsync();
-            await Task.WhenAny(check, Task.Delay(WaitCeiling, Ct));
+            if (check is not null)
+            {
+                await Task.WhenAny(check, Task.Delay(WaitCeiling, Ct));
+            }
+            await runner.StopAsync(CancellationToken.None);
         }
     }
 
