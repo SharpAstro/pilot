@@ -202,7 +202,7 @@ public sealed class DesignLockTests : IDisposable
         se1.Store.Update(linked.Id, r => r with { IssueRepo = "SharpAstro/pilot", IssueNumber = issue, SyncedVersion = 1 });
         var before = LabelsOf(issue);
         var ensured = _github.LabelsEnsured.Count;
-        var commits = _github.BranchCommits.Count;
+        var commits = _github.FolderCommits.Count;
         var comments = _github.IssueComments.Count;
 
         await se1.Lock.SettleAsync(linked.Id, Ct);
@@ -211,7 +211,7 @@ public sealed class DesignLockTests : IDisposable
         Should.Throw<DesignException>(() => se1.Store.Edit(linked.Id, "objective", "", "Mine.")).Message.ShouldContain("Being edited on DE1");
         LabelsOf(issue).ShouldBe(before);
         _github.LabelsEnsured.Count.ShouldBe(ensured);
-        _github.BranchCommits.Count.ShouldBe(commits);
+        _github.FolderCommits.Count.ShouldBe(commits);
         _github.IssueComments.Count.ShouldBe(comments);
         se1.Store.Find(linked.Id)!.LockedBy.ShouldBe("DE1");
     }
@@ -318,14 +318,14 @@ public sealed class DesignLockTests : IDisposable
         var de1 = NodeOf("DE1");
         var (design, issue) = await SyncedAsync(de1);
         _github.IssueLabels[issue].TryAdd("pilot: hold", 0);
-        var commits = _github.BranchCommits.Count;
+        var commits = _github.FolderCommits.Count;
         var comments = _github.IssueComments.Count;
         var body = (await _github.IssueNowAsync(_repo, issue, Ct))!.Body;
 
         Published(de1.Store, design.Id, 2, "owner: wording");
         await de1.Sync.SyncAsync(design.Id, Ct);
 
-        _github.BranchCommits.Count.ShouldBe(commits);
+        _github.FolderCommits.Count.ShouldBe(commits);
         _github.IssueComments.Count.ShouldBe(comments);
         (await _github.IssueNowAsync(_repo, issue, Ct))!.Body.ShouldBe(body);
         var held = de1.Store.Find(design.Id)!;
@@ -363,7 +363,7 @@ public sealed class DesignLockTests : IDisposable
         await de1.Sync.SweepAsync(Ct);
 
         de1.Store.Find(second.Id)!.SyncedVersion.ShouldBe(1);
-        _github.BranchCommits.Count.ShouldBe(1);
+        _github.FolderCommits.Count.ShouldBe(1);
     }
 
     [Fact]
