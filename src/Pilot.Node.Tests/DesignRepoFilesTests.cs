@@ -234,6 +234,7 @@ public sealed class DesignRepoFilesTests : IDisposable
         await _record.PlaceFilesAsync(flight, Ct);
 
         Directory.Exists(Path.Combine(other, "docs")).ShouldBeFalse();
-        _record.Section(flight).ShouldContain($"files stay on design/{issue} of SharpAstro/pilot");
+        // Its files reach the issue's repo through the design's own PR (pilot#1782), never through this flight.
+        _record.Section(flight).ShouldContain($"files in docs/designs/{issue} of SharpAstro/pilot, through the design's own PR");
     }
 }

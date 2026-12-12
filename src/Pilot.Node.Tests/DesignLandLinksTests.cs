@@ -98,7 +98,8 @@ public sealed class DesignLandLinksTests : IDisposable
         var (id, issue) = await DesignAsync();
         var flight = Flight(id, 1);
         Placed(id, issue, flight);
-        (await IssueBodyAsync(issue)).ShouldContain($"/blob/design/{issue}/renders/home.png?raw=true");
+        // Before the land the block links the published version's own commit (pilot#1782).
+        (await IssueBodyAsync(issue)).ShouldContain($"/blob/commit1/docs/designs/{issue}/renders/home.png?raw=true");
 
         await _record.LandedAsync(flight, 77, "0123456", Ct, Sha);
 

@@ -424,8 +424,8 @@ public static class DesignSyncText
         return $"{repo} {landed.Folder} at {shortSha}, v{N(landed.Version)}";
     }
 
-    /// <summary>The Designs line of a design whose files stay on its branch because its issue is in another repo.</summary>
-    public static string Elsewhere(int issue, string repo) => $"files stay on {Branch(issue)} of {repo}";
+    /// <summary>The Designs line of a design whose issue is in another repo: its files reach that repo's default branch through the design's own PR (pilot#1782), not with the flight.</summary>
+    public static string Elsewhere(int issue, string repo) => $"files in {RepoFolder(issue)} of {repo}, through the design's own PR";
 
     /// <summary>Why a render is not committed.</summary>
     public static string RenderOversize(string render, long bytes) => $"not committed: render {render} is {Kb(bytes)} KB, over {Kb(RenderLimitBytes)} KB";
