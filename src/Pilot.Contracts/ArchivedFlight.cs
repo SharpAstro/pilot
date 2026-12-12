@@ -30,6 +30,13 @@ public sealed record ArchivedFlightRow
     /// <summary>The node it moved to, when it landed that way; null otherwise.</summary>
     public string? MovedTo { get; init; }
 
+    /// <summary>
+    /// The flight's repo's main checkout. Null in a file written before the field, which FlightArchive's index fills from the file's
+    /// <c>Flight.RepoPath</c> on load. Optional, so it raises neither NodeWire.Version nor FileJournal.StoreContract (an older reader drops it and loses nothing).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RepoPath { get; init; }
+
     /// <summary>When the node deleted the flight's branch (PIL1101); null until then, and for an archive file written before the field, which the branch sweep reads whole.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? BranchDeletedAt { get; init; }

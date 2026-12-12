@@ -26,6 +26,67 @@ public sealed class FlightArchive
     // cards and the highest node-wide c<n>. A card count never goes back down for what the archive holds (PIL1486).
     private readonly Dictionary<string, (int Flight, int NodeWide)> _marks = new(StringComparer.OrdinalIgnoreCase);
 
+    // Archived flights per repo path (compared ignoring case, a trailing separator trimmed), kept with the index under _lock (PIL1774).
+    private readonly Dictionary<string, int> _byRepo = new(StringComparer.OrdinalIgnoreCase);
+
+    private static string? RepoKey(string? path)
+    {
+        var key = path?.TrimEnd('/', '\\');
+        return string.IsNullOrEmpty(key) ? null : key;
+    }
+
+    private void Index(ArchivedFlightRow row)
+    {
+        Unindex(row.Code);
+        _index[row.Code] = row;
+        if (RepoKey(row.RepoPath) is { } key)
+        {
+            _byRepo[key] = _byRepo.GetValueOrDefault(key) + 1;
+        }
+    }
+
+    private void Unindex(string code)
+    {
+        if (_index.Remove(code, out var old) && RepoKey(old.RepoPath) is { } key && _byRepo.TryGetValue(key, out var n))
+        {
+            if (n <= 1)
+            {
+                _byRepo.Remove(key);
+            }
+            else
+            {
+                _byRepo[key] = n - 1;
+            }
+        }
+    }
+
+    /// <summary>
+    /// How many archived flights each repo path has, leaving out the codes <paramref name="keep"/> refuses (the live ones). Built from the
+    /// per-path counts, then one off for each refused code, so no row is copied or sorted (PIL1774).
+    /// </summary>
+    public Dictionary<string, int> CountsByRepo(Func<string, bool> keep)
+    {
+        lock (_lock)
+        {
+            var counts = new Dictionary<string, int>(_byRepo, StringComparer.OrdinalIgnoreCase);
+            foreach (var (code, row) in _index)
+            {
+                if (!keep(code) && RepoKey(row.RepoPath) is { } key && counts.TryGetValue(key, out var n))
+                {
+                    if (n <= 1)
+                    {
+                        counts.Remove(key);
+                    }
+                    else
+                    {
+                        counts[key] = n - 1;
+                    }
+                }
+            }
+            return counts;
+        }
+    }
+
     private void Note(ArchivedFlight archived)
     {
         int flight = 0, nodeWide = 0;
@@ -88,7 +149,7 @@ public sealed class FlightArchive
                 var archived = JsonSerializer.Deserialize(File.ReadAllText(file), PilotJsonContext.Default.ArchivedFlight);
                 if (archived is not null)
                 {
-                    _index[archived.Row.Code] = archived.Row;
+                    Index(archived.Row with { RepoPath = archived.Row.RepoPath ?? archived.Flight.RepoPath });
                     Note(archived);
                 }
             }
@@ -162,7 +223,7 @@ public sealed class FlightArchive
         lock (_lock)
         {
             AtomicFile.Replace(beside, file);
-            _index[flight.Row.Code] = flight.Row;
+            Index(flight.Row);
             Note(flight);
         }
     }
@@ -191,7 +252,7 @@ public sealed class FlightArchive
         var file = FileOf(code);
         lock (_lock)
         {
-            _index.Remove(code);
+            Unindex(code);
             _marks.Remove(code);
             if (File.Exists(file))
             {
@@ -205,6 +266,7 @@ public sealed class FlightArchive
     {
         Code = flight.Code,
         Repo = flight.Repo,
+        RepoPath = flight.RepoPath,
         Title = flight.Title,
         Issue = flight.Issue,
         PullRequest = flight.PullRequest,
