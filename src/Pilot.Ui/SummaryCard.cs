@@ -135,7 +135,7 @@ internal sealed class SummaryCard
     /// The button's width, fixed: its label is "Refresh", "Refresh · ~$0.0041" when the watchtower is down and "Refreshing…" during
     /// a press, and a button that changed width would move under the pointer.
     /// </summary>
-    internal const float ButtonWidth = 184f;
+    internal const float ButtonWidth = 240f;
 
     private const float Gap = 6f;
     private const float PadX = 14f;

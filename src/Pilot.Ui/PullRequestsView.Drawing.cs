@@ -122,7 +122,7 @@ internal sealed partial class PullRequestsView<TSurface>
     internal const string FilterBarListId = "prs:filter";
 
     /// <summary>The Refresh button's width, design units: both its labels fit whole, and the library centres them in it.</summary>
-    internal const float RefreshWidth = 100f;
+    internal const float RefreshWidth = 120f;
 
     private const float RefusalFloor = 100f;
     private const float SearchFloor = 110f;
