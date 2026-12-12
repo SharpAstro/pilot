@@ -14,6 +14,7 @@ internal sealed partial class FlightsView<TSurface>
     private const float RoundNodeWidth = 64f;
     private const float RoundButtonHeight = 24f;
     // How many characters of a session name the button holds before it ends in an ellipsis.
+    // Cuts by character count; the layout's own ellipsis is the backstop for wide glyphs or a narrow cell, and the whole name is the tooltip.
     private const int RoundSessionFits = 17;
 
     /// <summary>The most rounds the band draws under the flights, so a long list cannot push the flights off the page.</summary>

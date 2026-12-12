@@ -389,7 +389,7 @@ public sealed class FlightsPrRoundTests
         band.View.Render(screen, new RectF32(0, 0, 1600f, 500));
 
         band.Regions().Any(r => r.Result is HitResult.ButtonHit { Action: var a } && a.Contains(":session:", StringComparison.Ordinal)).ShouldBeFalse();
-        Render(FlightsViewMode.List, screen, 1600f).Text.ShouldContain("de1-fix-tianwen-2701");
+        ArrangedTextOf(band.View, screen, 1600f).ShouldContain("de1-fix-tianwen-2701");
     }
 
     [Theory]
