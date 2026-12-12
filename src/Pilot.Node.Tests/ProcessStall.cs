@@ -13,11 +13,13 @@ namespace Pilot.Node.Tests;
 /// <param name="TickLate">How late the sampler's own thread (not a pool thread) woke for this tick; zero for a mark taken by a test.</param>
 /// <param name="Starts">Child processes begun so far, as the tests' process-start hook saw them (<see cref="ProcessStall.NoteStart"/>).</param>
 public readonly record struct StallSample(TimeSpan At, TimeSpan PoolLag, int Threads, long Queue, TimeSpan GcPause,
-    TimeSpan Cpu = default, long Contention = 0, long Completed = 0, TimeSpan TickLate = default, long Starts = 0);
+    TimeSpan Cpu = default, long Contention = 0, long Completed = 0, TimeSpan TickLate = default, long Starts = 0,
+    ProcessIo Io = default, DiskActivity? Disk = null);
 
 /// <summary>What the runtime reports about itself: the pool's thread count and queue length, total GC pause time, the process's CPU time, monitor lock waits, pool items finished and child processes begun, all so far.</summary>
 public readonly record struct StallRuntime(int Threads, long Queue, TimeSpan GcPause,
-    TimeSpan Cpu = default, long Contention = 0, long Completed = 0, long Starts = 0);
+    TimeSpan Cpu = default, long Contention = 0, long Completed = 0, long Starts = 0,
+    ProcessIo Io = default, DiskActivity? Disk = null);
 
 /// <summary>
 /// A test's window on the sampler's clock. <paramref name="End"/> is null while the test still runs. A test running at
@@ -42,12 +44,15 @@ public sealed record AlsoSlow(string Name, TimeSpan Elapsed, bool Running, bool 
 /// <param name="StallCompleted">Pool work items finished while the pool lagged.</param>
 /// <param name="LateTicks">How late the sampler's own thread woke, summed over the ticks of the window that were late by at least <see cref="ProcessStall.LagThreshold"/>.</param>
 /// <param name="MaxTickLate">The latest the sampler's own thread woke over the window.</param>
+/// <param name="Io">What this process and the machine's disks did over the whole window (pilot #1794); null when a window has no readings of it.</param>
+/// <param name="StallIo">The same, summed over the spans while the pool lagged; null when the pool did not lag.</param>
 /// <param name="StallStarts">Child processes begun while the pool lagged. A start is a synchronous call that holds its thread (and, on Windows, the runtime's one create-process lock) until the process exists.</param>
 public sealed record StallReadings(
     TimeSpan Window, TimeSpan MaxPoolLag, TimeSpan PoolStall, int MinThreads, int MaxThreads, long MaxQueue,
     TimeSpan GcPause, IReadOnlyList<AlsoSlow> AlsoSlow,
     TimeSpan StallCpu = default, long StallContention = 0, long StallCompleted = 0,
-    TimeSpan LateTicks = default, TimeSpan MaxTickLate = default, long StallStarts = 0)
+    TimeSpan LateTicks = default, TimeSpan MaxTickLate = default, long StallStarts = 0,
+    IoDelta? Io = null, IoDelta? StallIo = null)
 {
     /// <summary>The time the process lost: the larger of the pool stall and the GC pause (a GC pause also stalls the pool, so they are not added).</summary>
     public TimeSpan Lost => PoolStall > GcPause ? PoolStall : GcPause;
@@ -113,7 +118,8 @@ public static class ProcessStall
 
     /// <summary>The runtime's counters right now.</summary>
     public static StallRuntime ReadRuntime() => new(ThreadPool.ThreadCount, ThreadPool.PendingWorkItemCount, GC.GetTotalPauseDuration(),
-        Environment.CpuUsage.TotalTime, Monitor.LockContentionCount, ThreadPool.CompletedWorkItemCount, Interlocked.Read(ref _starts));
+        Environment.CpuUsage.TotalTime, Monitor.LockContentionCount, ThreadPool.CompletedWorkItemCount, Interlocked.Read(ref _starts),
+        StallIo.ReadProcess(), StallIo.ReadDisk(Now()));
 
     /// <summary>Queues <paramref name="work"/> on the global pool queue, as a test's own tasks would be.</summary>
     public static void QueueToPool(Action work) => ThreadPool.UnsafeQueueUserWorkItem(static a => a(), work, preferLocal: false);
@@ -167,6 +173,7 @@ public static class ProcessStall
         var ordered = counters.OrderBy(s => s.At).ToList();
         TimeSpan stallCpu = default;
         long stallContention = 0, stallCompleted = 0, stallStarts = 0;
+        var stallIo = new List<(IoDelta Delta, TimeSpan Length)>();
         foreach (var (from, to) in merged)
         {
             var a = CountersAt(ordered, from);
@@ -175,6 +182,7 @@ public static class ProcessStall
             stallContention += Math.Max(0, b.Contention - a.Contention);
             stallCompleted += Math.Max(0, b.Completed - a.Completed);
             stallStarts += Math.Max(0, b.Starts - a.Starts);
+            stallIo.Add((IoDelta.Between(a.Io, a.Disk, b.Io, b.Disk), to - from));
         }
 
         // The sampler's own thread is no pool thread: when it woke late too, nothing the pool did explains it.
@@ -192,7 +200,9 @@ public static class ProcessStall
             stallCpu, stallContention, stallCompleted,
             late.Aggregate(TimeSpan.Zero, (sum, s) => sum + s.TickLate),
             inside.Max(s => s.TickLate),
-            stallStarts);
+            stallStarts,
+            IoDelta.Between(start.Io, start.Disk, end.Io, end.Disk),
+            stallIo.Count == 0 ? null : IoDelta.Sum(stallIo));
     }
 
     internal static TimeSpan Positive(TimeSpan time) => time > TimeSpan.Zero ? time : TimeSpan.Zero;
@@ -319,7 +329,7 @@ public sealed class StallSampler
             _lastTick = now;
 
             var runtime = _read();
-            Add(new StallSample(at, lag, runtime.Threads, runtime.Queue, runtime.GcPause, runtime.Cpu, runtime.Contention, runtime.Completed, tickLate, runtime.Starts));
+            Add(new StallSample(at, lag, runtime.Threads, runtime.Queue, runtime.GcPause, runtime.Cpu, runtime.Contention, runtime.Completed, tickLate, runtime.Starts, runtime.Io, runtime.Disk));
 
             if (_probe is null)
             {
@@ -344,7 +354,7 @@ public sealed class StallSampler
         }
 
         var runtime = _read();
-        return new StallSample(now, lag, runtime.Threads, runtime.Queue, runtime.GcPause, runtime.Cpu, runtime.Contention, runtime.Completed, Starts: runtime.Starts);
+        return new StallSample(now, lag, runtime.Threads, runtime.Queue, runtime.GcPause, runtime.Cpu, runtime.Contention, runtime.Completed, Starts: runtime.Starts, Io: runtime.Io, Disk: runtime.Disk);
     }
 
     /// <summary>The samples kept, oldest first.</summary>
