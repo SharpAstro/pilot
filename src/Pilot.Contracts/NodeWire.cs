@@ -138,6 +138,9 @@ public static class NodeWire
     /// <summary>The loopback TCP port the node serves pilot's MCP server on, over HTTP (#1385), beside the LAN port.</summary>
     public const int DefaultMcpPort = 47732;
 
+    /// <summary>The loopback TCP port the node serves Claude Code's HTTP hooks on (#1811), beside the MCP port.</summary>
+    public const int DefaultHooksPort = 47733;
+
     /// <summary>The route of that MCP server: Streamable HTTP, one JSON-RPC message per POST.</summary>
     public const string McpRoute = "/mcp";
 }
