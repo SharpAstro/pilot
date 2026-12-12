@@ -97,10 +97,9 @@ public sealed class ShellCheckRunner : ICheckRunner
     public async Task<CheckRun> RunAsync(string command, string cwd, CancellationToken cancellationToken, string? flight = null, string? leg = null,
         IReadOnlyDictionary<string, string>? environment = null)
     {
-        // On Linux and macOS ShellScript puts nice in front of the shell for BelowNormal, and ContainedProcess's Background (asked for
-        // BelowNormal) adds its own nice and ionice: nice values add up, so BelowNormal is left to Background there (one source for the
-        // nice value) and ShellScript's nice stays for Idle only, as MaintenanceProcess does.
-        using var shell = ShellScript.For(command, cwd, !OperatingSystem.IsWindows() && Priority == JobPriority.BelowNormal ? JobPriority.Normal : Priority);
+        // No priority is given to ShellScript: Node.Lib's limits (ProcessContainment.LimitsFor) are the one source of the nice value on Linux
+        // and macOS (Idle: nice 19 plus ionice -c3; BelowNormal: Background), and of the priority class on Windows.
+        using var shell = ShellScript.For(command, cwd);
         var start = shell.Start;
         start.RedirectStandardOutput = true;
         start.RedirectStandardError = true;
@@ -120,13 +119,6 @@ public sealed class ShellCheckRunner : ICheckRunner
         using var contained = ContainedProcess.Start(start, ProcessContainment.LimitsFor(Priority));
         ProcessContainment.Log(Log, $"check `{command}`", contained.Report);
         var process = contained.Process;
-        // Background is off for Idle (it would raise the shell to below normal), and the old job object set the idle class itself: on
-        // Windows the shell is put to idle by a job of its own here. ContainedProcess.Start has resumed the shell by then, so this is a
-        // race the shell nearly always wins before it starts what the check runs, not a guarantee; its children follow.
-        if (Priority == JobPriority.Idle && !ProcessContainment.LimitToIdle(process) && OperatingSystem.IsWindows())
-        {
-            Log?.WriteLine(ProcessContainment.Line($"check `{command}`", "idle priority: not applied"));
-        }
         var lines = new Queue<string>();
         void Keep(string? line)
         {

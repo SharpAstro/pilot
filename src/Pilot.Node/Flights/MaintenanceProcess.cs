@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Text;
 using Node.Lib.Processes;
 
@@ -38,29 +37,14 @@ public static class MaintenanceProcess
         {
             start.WorkingDirectory = workingFolder;
         }
-        // BelowNormal is ContainedProcess's Background (nice and ionice on Linux, taskpolicy on macOS). Background would raise an Idle child, so
-        // on Linux and macOS the hand-built nice wrapper stays for Idle only; on Windows Idle is a job priority limit (LimitToIdle) below.
-        if (!OperatingSystem.IsWindows() && priority == JobPriority.Idle && priority.Nice() is { } nice && JobPriorities.NicePath() is { } nicePath)
-        {
-            start.FileName = nicePath;
-            start.ArgumentList.Add("-n");
-            start.ArgumentList.Add(nice.ToString(CultureInfo.InvariantCulture));
-            start.ArgumentList.Add(file);
-        }
-        else
-        {
-            start.FileName = file;
-        }
+        // Every priority is ContainedProcess's limits through LimitsFor (BelowNormal: Background; Idle: Node.Lib's Idle), so the file is started as it is.
+        start.FileName = file;
         foreach (var arg in args)
         {
             start.ArgumentList.Add(arg);
         }
         using var contained = ContainedProcess.Start(start, ProcessContainment.LimitsFor(priority));
         var process = contained.Process;
-        if (priority == JobPriority.Idle)
-        {
-            ProcessContainment.LimitToIdle(process);
-        }
         contained.StandardInput?.Dispose();
         var output = new PipeCapture(contained.StandardOutput!);
         var error = new PipeCapture(contained.StandardError!);

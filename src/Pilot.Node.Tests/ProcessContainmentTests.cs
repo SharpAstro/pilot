@@ -11,22 +11,16 @@ public sealed class ProcessContainmentTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    [Fact]
-    public void BelowNormalAsksForBackgroundAndEveryPriorityDiesWithTheParent()
-    {
-        var limits = ProcessContainment.LimitsFor(JobPriority.BelowNormal);
-        limits.DiesWithParent.ShouldBeTrue();
-        limits.Background.ShouldBeTrue();
-    }
-
     [Theory]
-    [InlineData(JobPriority.Idle)]
-    [InlineData(JobPriority.Normal)]
-    public void IdleAndNormalNeverAskForBackgroundSoAnIdleShellIsNotRaised(JobPriority priority)
+    [InlineData(JobPriority.BelowNormal, true, false)]
+    [InlineData(JobPriority.Idle, false, true)]
+    [InlineData(JobPriority.Normal, false, false)]
+    public void EachPriorityAsksForItsOwnLimitAndDiesWithTheParent(JobPriority priority, bool background, bool idle)
     {
         var limits = ProcessContainment.LimitsFor(priority);
         limits.DiesWithParent.ShouldBeTrue();
-        limits.Background.ShouldBeFalse();
+        limits.Background.ShouldBe(background);
+        limits.Idle.ShouldBe(idle);
     }
 
     [Fact]
