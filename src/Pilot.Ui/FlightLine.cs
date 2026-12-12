@@ -26,6 +26,12 @@ internal sealed record FlightLine
     /// <summary>Why it waits for admission (<c>waiting for an Opus slot: 3 of 3 flying</c>); null while it waits for nothing. Also the head of <see cref="StateDetail"/>, as <c>queued: ...</c>.</summary>
     public string? Queued { get; init; }
 
+    /// <summary>PIL1780: the node's own <see cref="QueuedFlight"/> entry for this flight (what <see cref="QueuedGroup"/> groups on); null while it waits for nothing.</summary>
+    public QueuedFlight? QueuedEntry { get; init; }
+
+    /// <summary>PIL1780: the place of <see cref="QueuedEntry"/> in its node's <see cref="QueuedFlight.Of"/> order, the order admission lets the flights go; -1 for none.</summary>
+    public int QueuedIndex { get; init; } = -1;
+
     /// <summary>The mark on a priority flight's row and page (<see cref="FlightMarks.PriorityMark"/>); null for any other flight.</summary>
     public string? PriorityMark { get; init; }
 
@@ -180,17 +186,20 @@ internal sealed record FlightLine
         var queued = queuedFlights.ToDictionary(q => q.Code, q => FlightPhases.WithAsOf(q.Why, q.AskedAt, TimeZoneInfo.Local, now), StringComparer.Ordinal);
         // R1.3: the table's detail cell cuts a long reason, so its time goes before the reason, where the cut never reaches (the whole is the tooltip).
         var detail = queuedFlights.ToDictionary(q => q.Code, q => FlightPhases.AsOfNote(q.AskedAt, TimeZoneInfo.Local, now) is { } note ? $"queued ({note}): {q.Why}" : $"queued: {q.Why}", StringComparer.Ordinal);
+        var entries = queuedFlights.Select((q, i) => (q, i)).ToDictionary(x => x.q.Code, x => x, StringComparer.Ordinal);
         legs = legRows;
         flights = flightRows;
         var byFlight = sessions.Where(s => s.Flight is not null).ToLookup(s => s.Flight!, StringComparer.Ordinal);
         var legsOf = (legs ?? []).ToLookup(l => l.Flight, StringComparer.Ordinal);
-        return Order(flights.Select(f => (From(f, byFlight[f.Code].ToList(), now) with { Legs = LegsText([.. legsOf[f.Code].OrderBy(l => l.Order)]), LegRows = [.. legsOf[f.Code].OrderBy(l => l.Order)] }).Admitted(queued.GetValueOrDefault(f.Code), detail.GetValueOrDefault(f.Code), admission)));
+        return Order(flights.Select(f => (From(f, byFlight[f.Code].ToList(), now) with { Legs = LegsText([.. legsOf[f.Code].OrderBy(l => l.Order)]), LegRows = [.. legsOf[f.Code].OrderBy(l => l.Order)] }).Admitted(queued.GetValueOrDefault(f.Code), detail.GetValueOrDefault(f.Code), admission, entries.GetValueOrDefault(f.Code))));
     }
 
     // What admission says of the flight: why it queues (a flight that is flying and says nothing else), and the priority mark.
-    private FlightLine Admitted(string? queued, string? queuedDetail, AdmissionRow? admission) => this with
+    private FlightLine Admitted(string? queued, string? queuedDetail, AdmissionRow? admission, (QueuedFlight Entry, int Index) entry = default) => this with
     {
         Queued = queued,
+        QueuedEntry = entry.Entry,
+        QueuedIndex = entry.Entry is null ? -1 : entry.Index,
         StateDetail = StateDetail ?? (queued is null || Row.State != FlightState.Flying ? null : queuedDetail),
         PriorityMark = FlightMarks.IsPriority(Row, admission) ? FlightMarks.PriorityMark : null,
         LevelMark = FlightMarks.LevelMark(Row),

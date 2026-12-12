@@ -167,8 +167,8 @@ public sealed class AdmissionViewsTests
         var home = new HomeScreen(screen, new SessionsScreen([], "t", Now), new JobsScreen([], "t", Now), CardsScreen.Empty);
 
         home.OpusLine.ShouldBe("Opus 3/3, peers not counted");
-        home.QueueLines.Select(q => q.Line.Code).ShouldBe(["PIL902", "PIL903", "PIL904"]);
-        home.QueueLines[0].Line.PriorityMark.ShouldNotBeNull();
+        home.QueueGroups.SelectMany(g => g.Members).Select(l => l.Code).ShouldBe(["PIL902", "PIL903", "PIL904"]);
+        home.QueueGroups.SelectMany(g => g.Members).First().PriorityMark.ShouldNotBeNull();
         new HomeScreen(Screens([Flight(0)], [], null), new SessionsScreen([], "t", Now), new JobsScreen([], "t", Now), CardsScreen.Empty).OpusLine.ShouldBeNull();
     }
 
@@ -333,7 +333,7 @@ public sealed class AdmissionViewsTests
         status.IndexOf("PIL902", StringComparison.Ordinal).ShouldBeLessThan(status.IndexOf("PIL901", StringComparison.Ordinal));
 
         var home = new HomeScreen(Screens(flights, [], null), new SessionsScreen([], "t", Now), new JobsScreen([], "t", Now), CardsScreen.Empty);
-        home.QueueLines.Select(q => q.Line.Code).ShouldBe(["PIL905", "PIL904", "PIL903", "PIL902", "PIL901"]);
+        home.QueueGroups.SelectMany(g => g.Members).Select(l => l.Code).ShouldBe(["PIL905", "PIL904", "PIL903", "PIL902", "PIL901"]);
     }
 
     [Fact]

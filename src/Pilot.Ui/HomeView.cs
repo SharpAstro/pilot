@@ -92,11 +92,31 @@ internal sealed record HomeScreen(FlightsScreen Flights, SessionsScreen Sessions
         ? string.Join("\n", new[] { opus, Flights.Admission?.PeersNotCounted }.Concat(Flights.Admission?.PeersAway ?? []).OfType<string>())
         : null;
 
-    /// <summary>The flights waiting for admission and why, priority ones first, then in the order they formed; a stale flight's last known wait is not one.</summary>
-    public IReadOnlyList<(FlightLine Line, string Why)> QueueLines =>
-        [.. Flights.Lines.Where(l => l.Stale is null && l.Queued is not null)
-            .OrderBy(l => FlightMarks.Rank(l.Row, Flights.Admission)).ThenBy(l => l.Row.CreatedAt)
-            .Select(l => (l, l.Queued!))];
+    /// <summary>
+    /// PIL1780: the flights waiting for admission, grouped by node and exact reason (<see cref="QueuedGroup"/>), each node's flights in the order
+    /// admission lets them go (<see cref="QueuedFlight.Of"/>); a stale flight's last known wait is not one. Two nodes' holds are never merged.
+    /// </summary>
+    public IReadOnlyList<QueuedGroup<FlightLine>> QueueGroups
+    {
+        get
+        {
+            var nodes = new List<string?>();
+            foreach (var l in Flights.Lines)
+            {
+                if (!nodes.Contains(l.Node?.Key))
+                {
+                    nodes.Add(l.Node?.Key);
+                }
+            }
+            return QueuedGroup.Of(
+                Flights.Lines.Where(l => l.Stale is null && l.QueuedEntry is not null)
+                    .OrderBy(l => l.QueuedIndex).ThenBy(l => nodes.IndexOf(l.Node?.Key)),
+                l => l.Node?.Key, l => l.QueuedEntry!);
+        }
+    }
+
+    /// <summary>How many flights wait for admission, across the groups.</summary>
+    public int QueuedCount => QueueGroups.Sum(g => g.Members.Length);
 
     /// <summary>Whether anything is flying or waits: false is the quiet page.</summary>
     public bool Quiet => Flying == "Nothing is flying" && Waiting == "Nothing waits on you";
@@ -375,8 +395,9 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     // page is narrower than they are, with the whole text on hover. Nothing is drawn for a node that says no count and has no queue.
     private void Queue(List<Layout.Node> blocks, HomeScreen screen)
     {
-        var queue = screen.QueueLines;
-        if (screen.Flights.Admission is null && queue.Count == 0)
+        var groups = screen.QueueGroups;
+        var total = groups.Sum(g => g.Members.Length);
+        if (screen.Flights.Admission is null && total == 0)
         {
             return;
         }
@@ -386,23 +407,52 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             blocks.Add(Layout.Builder.Text(opus, 13f, screen.Flights.Admission?.PeersNotCounted is null ? Palette.Current.Body : Ring).WithTooltip(screen.OpusTooltip ?? opus).Selectable().RowH(22f));
         }
-        if (queue.Count == 0)
+        if (total == 0)
         {
             blocks.Add(Layout.Builder.Text("no flight waits for a slot", 12f, Dim).Selectable().RowH(22f));
             return;
         }
-        foreach (var (line, why) in queue.Take(HomeScreen.MaxChips))
+        var left = HomeScreen.MaxChips;
+        foreach (var group in groups)
         {
-            var text = $"{(line.ShownPriority is null ? "" : line.ShownPriority + " · ")}{line.Code} · {why}";
-            blocks.Add(WrappedProse.OneLine(text, 13f, Palette.Current.Body, selectable: false)
-                .WithTooltip($"{text}\n{line.Title}")
-                .Follows(new HitResult.ButtonHit($"home:queued:{line.Code}"), _ => OnFlight?.Invoke(line))
-                .RowH(22f));
+            if (left <= 0)
+            {
+                break;
+            }
+            var members = group.Members.Take(left).ToArray();
+            left -= members.Length;
+            if (group.Members.Length == 1)
+            {
+                // A group of one is the single row it always was.
+                var line = members[0];
+                var text = $"{(line.ShownPriority is null ? "" : line.ShownPriority + " · ")}{line.Code} · {line.Queued}";
+                blocks.Add(WrappedProse.OneLine(text, 13f, Palette.Current.Body, selectable: false)
+                    .WithTooltip($"{text}\n{line.Title}")
+                    .Follows(new HitResult.ButtonHit($"home:queued:{line.Code}"), _ => OnFlight?.Invoke(line))
+                    .RowH(22f));
+                continue;
+            }
+            // The reason once, wrapped and never cut, then the flights as chips; the node's name leads when the page merges nodes.
+            var why = group.WhyAsOf(TimeZoneInfo.Local, screen.Flights.AsOf);
+            blocks.Add(WrappedProse.Of(members[0].Node is { } node ? $"{node.Name} · {why}" : why, 13f, Palette.Current.Body));
+            blocks.Add(Layout.Builder.WrapH([.. members.Select(QueuedChip)]).WithGap(QueueChipGap).WithLineGap(QueueChipGap).WStar());
+            blocks.Add(Layout.Builder.Spacer().RowH(QueueChipGap));
         }
-        if (queue.Count > HomeScreen.MaxChips)
+        if (total > HomeScreen.MaxChips)
         {
-            blocks.Add(Layout.Builder.Text($"and {queue.Count - HomeScreen.MaxChips} more on the Flights page", 12f, Dim).RowH(22f));
+            blocks.Add(Layout.Builder.Text($"and {total - HomeScreen.MaxChips} more on the Flights page", 12f, Dim).RowH(22f));
         }
+    }
+
+    // The gap between chips of a queue group, across and down, as the other sections' chips have.
+    private const float QueueChipGap = 8f;
+
+    // One queued flight's chip: 'mark · CODE' (or 'CODE'), its title on hover, and a click opens the flight.
+    private Layout.Node QueuedChip(FlightLine line)
+    {
+        var label = line.ShownPriority is { } mark ? $"{mark} · {line.Code}" : line.Code;
+        var pill = Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnFlight?.Invoke(line), UiThemes.Current, hit: new HitResult.ButtonHit($"home:queued:{line.Code}"));
+        return pill.WithTooltip($"{label}\n{line.Title}");
     }
 
     // The flights whose move failed, each as the red band the Flights page shows (one component): its reason wrapped, and Retry move.
