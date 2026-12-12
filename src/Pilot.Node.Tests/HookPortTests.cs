@@ -140,6 +140,8 @@ public sealed class HookPortTests : IDisposable
         {
             SettingsFile = settings, FindRunawayAgent = () => null, Run = (_, _, _) => (1, ""),
             HooksServing = () => http.Serving, HooksToken = () => http.Token,
+            // The checklist reads the start at logon from fake Run values, never this machine's registry or systemd unit.
+            Runs = new AutostartTests.FakeRuns(), RunKeyApplies = true, StartsNodeNow = false,
         };
         (await setup.FixAsync(NodeSetup.HooksKey, Ct)).ShouldBeNull();
         File.ReadAllText(settings).ShouldContain("Bearer " + token);

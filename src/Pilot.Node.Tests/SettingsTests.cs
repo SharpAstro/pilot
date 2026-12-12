@@ -778,6 +778,9 @@ public sealed class SettingsTests : IDisposable
     /// <summary>
     /// <c>pilot-node setup</c> itself (#1811): it builds its options with the default hooks port, so it writes HTTP hooks, not
     /// the <c>pilot-node hook</c> command on every event, and its own <c>--check</c> then passes for hooks and the merge guard.
+    /// The whole setup runs, its start-at-logon step included, so the setup is on fake Run values with the Run key applying on every
+    /// OS and no node started now: on the real ones this test wrote the person's HKCU Run value on Windows, and on Linux a systemd
+    /// unit, systemctl and a 15 s wait for a node that never answered.
     /// </summary>
     [Fact]
     public async Task SetupWritesHttpHooksAndItsCheckPassesAfterwards()
@@ -785,6 +788,7 @@ public sealed class SettingsTests : IDisposable
         var data = Path.Combine(_root, "http-data");
         Directory.CreateDirectory(data);
         var claudeSettings = Path.Combine(_root, ".claude", "http-settings.json");
+        var runs = new AutostartTests.FakeRuns();
         NodeSetup SetupFor(NodeOptions options) => new(options, Path.Combine(_root, "pilot-node.exe"), _root)
         {
             SettingsFile = claudeSettings,
@@ -792,6 +796,10 @@ public sealed class SettingsTests : IDisposable
             MachineFolder = Path.Combine(_root, "home"),
             FindRunawayAgent = () => null,
             AutostartEntry = () => null,
+            Runs = runs,
+            RunKeyApplies = true,
+            StartsNodeNow = false,
+            BuddyBesideNode = () => null,
             UnitText = () => null,
             ShortcutToken = () => null,
             DefenderFolders = () => [],
@@ -805,6 +813,7 @@ public sealed class SettingsTests : IDisposable
             new StringWriter(), TextWriter.Null, Ct, setupFor: SetupFor);
 
         code.ShouldBe(0);
+        string.Join(", ", runs.Values.Keys).ShouldBe(Autostart.Name, "the start at logon went to the fake Run values, and only the node's");
         var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(claudeSettings))!["hooks"]!.AsObject();
         var commands = root.SelectMany(e => e.Value!.AsArray().SelectMany(m => m!["hooks"]!.AsArray()))
             .Where(h => h!["type"]!.GetValue<string>() == "command").ToList();

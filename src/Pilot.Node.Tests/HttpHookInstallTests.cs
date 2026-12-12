@@ -115,6 +115,10 @@ public sealed class HttpHookInstallTests : IDisposable
             FindRunawayAgent = () => null,
             Run = (_, _, _) => (1, ""),
             HooksServing = serving ?? (() => true),
+            // Its checklist reads the start at logon: from fake Run values, so no registry or systemd unit of this machine is read or written.
+            Runs = new AutostartTests.FakeRuns(),
+            RunKeyApplies = true,
+            StartsNodeNow = false,
         };
         return (setup, settings);
     }
