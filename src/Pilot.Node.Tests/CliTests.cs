@@ -340,11 +340,12 @@ public sealed class CliTests : IAsyncLifetime
 
         exit.ShouldBe(0);
         output.ShouldBe(
-            "MOO4  #64  moons  1  0040aaaab  merging  · merging #64 (rebase)\n" +
+            // A why that opens with the state's word stands for it (#1802): never "merging  · merging #64".
+            "MOO4  #64  moons  1  0040aaaab  merging #64 (rebase)\n" +
             "TIA3  #63  tianwen  1  003faaaab  merging  · in the merge queue\n" +
             "TIA2  #62  tianwen  2  003eaaaab  merging  · in the merge queue\n" +
             "TIA5  #65  tianwen  -  0041aaaab  dropped  · check build failed on 0041aaaa\n" +
-            "TIA1  #61  tianwen  -  003daaaab  merged  · merged: the flight lands\n");
+            "TIA1  #61  tianwen  -  003daaaab  merged: the flight lands\n");
 
         // Thirty rows at most: the open ones first, the oldest ended ones left out.
         for (var i = 0; i < 30; i++)
@@ -353,7 +354,7 @@ public sealed class CliTests : IAsyncLifetime
         }
         var lines = (await Pilot(_root, "merges")).Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         lines.Length.ShouldBe(30);
-        lines.Take(3).ShouldAllBe(l => l.Contains("  merging  ", StringComparison.Ordinal));
+        lines.Take(3).ShouldAllBe(l => l.Contains("  merging ", StringComparison.Ordinal));
         lines[3].ShouldStartWith("TIA5  ");
         lines.ShouldNotContain(l => l.StartsWith("OLD0  ", StringComparison.Ordinal));
     }
