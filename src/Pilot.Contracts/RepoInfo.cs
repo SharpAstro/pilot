@@ -12,7 +12,7 @@ public sealed record RepoInfo
     /// <summary>Its GitHub repo, <c>owner/name</c>, from its origin; null when it has none on GitHub.</summary>
     public string? GitHub { get; init; }
 
-    /// <summary>How many flights have flown in it, landed ones included: the wizard lists the busiest first.</summary>
+    /// <summary>How many flights have flown in it, live plus archived (landed) ones: the wizard lists the busiest first.</summary>
     public int Flights { get; init; }
 }
 

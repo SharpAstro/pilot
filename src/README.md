@@ -941,7 +941,7 @@ no run yet it says so and names `pilot node maintenance --dry-run`. The card clo
 
 ## Repo status
 
-`RepoWatch` keeps a `RepoStatus` for every repo `RepoCatalog` lists (the clones under the roots), so the Repos tab and
+`RepoWatch` keeps a `RepoStatus` for every repo `RepoCatalog` lists (the clones under the roots; a repo's flight count is live plus archived flights, and `Tracked` is what `RepoCatalog.Tracked()` says or a flight's worktree or open PR, in a read and in the seed alike, PIL1774), so the Repos tab and
 `pilot repos` never wait on git or gh. Per repo it holds the remote's default branch (`origin/HEAD`, as last fetched; the
 node fetches nothing here), the main checkout's branch, whether it is dirty (the planes under `.claude/worktrees` do not
 count) and how far HEAD is ahead of and behind `origin/<default>`; its other worktrees (path, branch, the flight whose plane
@@ -1320,7 +1320,7 @@ page needs nothing the node does not already send, and pilot-tui shows the same 
 `FlightDetail` in `Pilot.Ui`). `pilot-gui --capture out.png --page flights --flight <code>` renders one, with its text
 in `out.png.rows.txt`.
 
-The **Repos** page (Ctrl+5) is every tracked repo as a row (a repo is tracked once it has flown, or holds a worktree or an
+The **Repos** page (Ctrl+5) is every tracked repo as a row (a repo is tracked as `RepoCatalog.Tracked()` says: flown in, archived flights included, reviewed in, holding an idea, or carrying PILOT.md; or it holds a worktree or an
 open PR of a flight; **All repos** in the header adds the rest under the node's roots). A repo row shows its main checkout
 (branch, clean or dirty, ahead and behind `origin/<default>`) and its open PRs (number and title, draft or ready, where the
 checks stand; a click opens the PR). Right, or a click on the triangle, lists its worktrees under it as the Sessions page

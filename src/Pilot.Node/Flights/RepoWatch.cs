@@ -190,9 +190,10 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
         {
             return;
         }
+        var trackedPaths = new HashSet<string>(repos.Tracked().Select(r => r.Path), StringComparer.OrdinalIgnoreCase);
         state.PutRepos(new ReposRow
         {
-            Repos = [.. known.Select(r => new RepoStatus { Name = r.Name, Path = r.Path, GitHub = r.GitHub, Flights = r.Flights, Tracked = r.Flights > 0, Unread = true })],
+            Repos = [.. known.Select(r => new RepoStatus { Name = r.Name, Path = r.Path, GitHub = r.GitHub, Flights = r.Flights, Tracked = trackedPaths.Contains(r.Path), Unread = true })],
             ReadAt = null,
             Since = time.GetUtcNow(),
         });
@@ -416,7 +417,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             Name = repo.Name,
             Path = repo.Path,
             GitHub = repo.GitHub,
-            Tracked = repo.Flights > 0 || worktrees.Any(w => w.Flight is not null) || prs.Any(p => p.Flight is not null),
+            Tracked = onGitHub || worktrees.Any(w => w.Flight is not null) || prs.Any(p => p.Flight is not null),
             Flights = repo.Flights,
             DefaultBranch = defaultRef is null ? null : defaultRef.StartsWith("origin/", StringComparison.Ordinal) ? defaultRef["origin/".Length..] : defaultRef,
             Branch = entries?.FirstOrDefault()?.Branch,

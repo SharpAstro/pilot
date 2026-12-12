@@ -593,4 +593,20 @@ public sealed class ReposPageTests
         repos.Lines[repos.Selected].Name.ShouldBe("widgets");
         repos.Selected.ShouldBe(2);
     }
+
+    [Fact]
+    public void ATrackedRepoWith42FlightsShowsWithAllReposOffAndReadsFortyTwoFlights()
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var (_, repos) = Chrome(renderer);
+        var row = new RepoStatus { Name = "tianwen", Path = "/src/tianwen", GitHub = "SharpAstro/tianwen", Tracked = true, Flights = 42, Branch = "main" };
+        var screen = new ReposScreen(RepoLine.Build([row], [], [], [], [], Live.At), "live", Live.At) { ReadAt = Live.At };
+
+        repos.ShowAll = false;
+        var text = CellLayout.Describe(Arrange(repos, screen));
+
+        text.ShouldContain("tianwen");
+        text.ShouldContain("42 flights");
+        text.ShouldNotContain("untracked");
+    }
 }

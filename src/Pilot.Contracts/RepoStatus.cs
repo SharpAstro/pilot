@@ -16,12 +16,12 @@ public sealed record RepoStatus
     public string? GitHub { get; init; }
 
     /// <summary>
-    /// Whether the repo has flown (a flight of it, landed ones included) or holds a worktree or an open PR of a flight.
+    /// Whether pilot works in the repo: <c>RepoCatalog.Tracked()</c> says so (flown in, archived flights included, reviewed in, holding an idea, or carrying PILOT.md), or it holds a worktree or an open PR of a flight (PIL1774).
     /// Every repo under the roots is listed, so a client shows all of them or only these.
     /// </summary>
     public bool Tracked { get; init; }
 
-    /// <summary>How many flights have flown in it, landed ones included.</summary>
+    /// <summary>How many flights have flown in it: live ones plus archived (landed) ones.</summary>
     public int Flights { get; init; }
 
     /// <summary>The remote's default branch (<c>main</c>); null when git cannot say.</summary>

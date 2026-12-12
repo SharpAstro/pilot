@@ -19,13 +19,16 @@ public sealed partial class RepoCatalog(NodeState state, NodeOptions options)
     [GeneratedRegex(@"github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?/?$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex GitHubRepo();
 
-    /// <summary>Every repo under the roots, the busiest first, then by name.</summary>
+    /// <summary>Every repo under the roots, the busiest first, then by name; a repo's flights are the live ones plus the archived (landed) ones (PIL1774).</summary>
     public RepoInfo[] Repos()
     {
         var flights = state.Flights();
+        // Landed flights are archived out of the live list; their repos still count and their folders are roots (PIL1774).
+        var archived = state.ArchivedFlightsByRepo();
         var roots = options.RepoRoots
             .Concat((Environment.GetEnvironmentVariable(RootsVariable) ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             .Concat(flights.Select(f => Path.GetDirectoryName(f.RepoPath)).OfType<string>())
+            .Concat(archived.Keys.Select(p => Path.GetDirectoryName(p)).OfType<string>())
             .Select(r => Path.TrimEndingDirectorySeparator(Path.GetFullPath(r)))
             .Distinct(StringComparer.OrdinalIgnoreCase);
 
@@ -59,7 +62,8 @@ public sealed partial class RepoCatalog(NodeState state, NodeOptions options)
                     Name = name,
                     Path = folder,
                     GitHub = GitHubOf(git),
-                    Flights = flights.Count(f => string.Equals(f.RepoPath, folder, StringComparison.OrdinalIgnoreCase)),
+                    Flights = flights.Count(f => string.Equals(f.RepoPath, folder, StringComparison.OrdinalIgnoreCase))
+                        + archived.Where(a => string.Equals(a.Key, folder, StringComparison.OrdinalIgnoreCase)).Sum(a => a.Value),
                 };
             }
         }
@@ -78,7 +82,7 @@ public sealed partial class RepoCatalog(NodeState state, NodeOptions options)
     /// </summary>
     public RepoInfo[] Tracked()
     {
-        var worked = new HashSet<string>(PullRequestWatch.TrackedRepos(state.Flights(), state.PrReviews()), StringComparer.OrdinalIgnoreCase);
+        var worked = new HashSet<string>(PullRequestWatch.TrackedRepos(state.Flights(), state.PrReviews(), state.ArchivedFlightsByRepo().Keys), StringComparer.OrdinalIgnoreCase);
         var withIdeas = new HashSet<string>(state.Ideas().Select(i => i.Repo), StringComparer.OrdinalIgnoreCase);
         return [.. Repos().Where(r => r.GitHub is { } gitHub
             && (worked.Contains(gitHub) || withIdeas.Contains(r.Name) || File.Exists(Path.Combine(r.Path, MarkerFile))))];
