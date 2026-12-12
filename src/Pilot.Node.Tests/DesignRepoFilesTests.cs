@@ -263,4 +263,28 @@ public sealed class DesignRepoFilesTests : IDisposable
         // Its files reach the issue's repo through the design's own PR (pilot#1782), never through this flight.
         _record.Section(flight).ShouldContain($"files in docs/designs/{issue} of SharpAstro/pilot, through the design's own PR");
     }
+
+    /// <summary>A never-published oversized first version has no issue; its repo (pilot) resolves to another repo than this flight's, so this flight places nothing and rings no card.</summary>
+    [Fact]
+    [Trait("Category", "Slow")] // it is about git committing files
+    public async Task AFirstVersionOverALimitOfADesignForAnotherRepoThanTheFlightsRaisesNoCard()
+    {
+        await InitRepoAsync();
+        var other = Path.Combine(_root, "repos", "other");
+        Directory.CreateDirectory(other);
+        File.WriteAllText(Path.Combine(other, "PILOT.md"), "rules");
+        foreach (var args in new[] { new[] { "init", "-q", "-b", "main" }, ["remote", "add", "origin", "https://github.com/SharpAstro/other.git"] })
+        {
+            (await _git.RunAsync(args, other, Ct)).Ok.ShouldBeTrue();
+        }
+        var id = await DesignAsync((1, ["big.png"], 600 * 1024));
+        _store.Find(id)!.IssueNumber.ShouldBeNull();
+        var flight = Flight("OTH1", id, 1, other) with { Worktree = other };
+
+        await _record.PlaceFilesAsync(flight, Ct);
+
+        Directory.Exists(Path.Combine(other, "docs", "designs")).ShouldBeFalse();
+        _state.Cards(openOnly: true).Count(c => c.Kind == DesignRecord.OversizeKind).ShouldBe(0);
+        _record.Section(flight).ShouldNotContain("not committed");
+    }
 }
