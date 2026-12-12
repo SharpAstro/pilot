@@ -10,7 +10,7 @@ namespace Pilot.Node.Tests;
 /// PIL1709 (pid 94112: 12 runs, c36661 to c36694): a busy-process card an investigator settles as wanted work was raised again on the
 /// next 5-minute sweep, and a fresh investigator started each time. The quiet outcome of an action or issue on a card about a process now
 /// holds that cause for <see cref="NodeState.DismissalHolds"/> as a person's dismissal does; another process still rings, and a quieted
-/// card about a flight is raised again as before. In-memory state, a fake process table and a manual clock: nothing real is read or waited on.
+/// card about a flight is raised again as before (true of every kind but a worker's settled wait, PIL1768, see SettledWorkerWaitTests). In-memory state, a fake process table and a manual clock: nothing real is read or waited on.
 /// </summary>
 public sealed class SettledProcessCardTests
 {

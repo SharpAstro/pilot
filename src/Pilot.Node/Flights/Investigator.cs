@@ -696,7 +696,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         return null;
     }
 
-    // The issue outcome's why names a flight of this node in the subject flight's repo made during the run: when it has no Unblocks yet and the subject has
+    // The issue outcome's why names a flight of this node made during the run, in the subject's repo or another repo of this node (#1768): when it has no Unblocks yet and the subject has
     // a flying leg, the leg is held for it as --unblocks would have (#1721). A refusal is said in the Handled line and never refuses the outcome.
     private async Task<string?> HoldForNamedUnblockerAsync(InvestigationRun run, string why, CancellationToken cancellationToken)
     {
@@ -708,7 +708,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         }
         var named = System.Text.RegularExpressions.Regex.Matches(why, "[A-Za-z0-9]+").Select(m => m.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var unblocker = state.Flights().FirstOrDefault(f => named.Contains(f.Code) && !string.Equals(f.Code, subject.Code, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(f.Repo, subject.Repo, StringComparison.OrdinalIgnoreCase) && f.Unblocks is null && f.CreatedAt >= run.StartedAt && f.State != FlightState.Landed);
+            && f.Unblocks is null && f.CreatedAt >= run.StartedAt && f.State != FlightState.Landed);
         if (unblocker is null)
         {
             return null;

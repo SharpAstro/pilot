@@ -77,33 +77,66 @@ public static partial class ReviewFollowUp
 
     /// <summary>
     /// The repo a point deferred to "another repo" names, read from the answer's why only (the finding's text mentions paths and
-    /// phrases like <c>and/or</c>, which are not repos): an exact sibling clone's folder name first (<paramref name="isSibling"/>), else
-    /// <c>owner/name</c> with a known org or a capitalised owner, so <c>src/Pilot.Node</c>, <c>and/or</c> and <c>px/em</c> are not repos.
-    /// A sibling named only in the finding's text is the last resort. Null when it names none, so the point is not filed on a guess.
+    /// phrases like <c>and/or</c>, which are not repos). An explicit <c>owner/name</c> with a known org or a capitalised owner comes
+    /// first, in the order the text gives them, so <c>src/Pilot.Node</c>, <c>and/or</c> and <c>px/em</c> are not repos. Only then a bare
+    /// word that is an exact sibling clone's folder name (<paramref name="isSibling"/>). A bare sibling in the finding's text is the
+    /// last resort. In both bare passes a word that is either half of an owner/name in that text is skipped, filtered or not: a why
+    /// like <c>SharpAstro/DIR.Lib (fork DrawboardLtd/DeviceIndependentRenderingLibrary)</c> names the fork's folder, which is beside
+    /// the flight but has issues disabled, and must not win over the explicit repo (PDF556, pilot #1783). Null when it names none, so
+    /// the point is not filed on a guess.
     /// </summary>
     public static string? TargetRepo(Item item, Func<string, bool> isSibling)
     {
-        foreach (Match m in Word().Matches(item.Why ?? ""))
+        var why = item.Why ?? "";
+        // First an owner/name that is explicit for real: a known org, or a capitalised owner whose name is a sibling clone's
+        // folder (DrawboardLtd/DeviceIndependentRenderingLibrary). A lowercase owner with a sibling name (src/Pilot.Node) is a path.
+        var explicitRepo = OwnerNames(why).FirstOrDefault(o => KnownOrgs.Contains(o.Owner) || (o.Owner.Any(char.IsUpper) && isSibling(o.Name)));
+        if (explicitRepo != default)
         {
-            if (isSibling(m.Value.TrimEnd('.')))
-            {
-                return m.Value.TrimEnd('.');
-            }
+            return $"{explicitRepo.Owner}/{explicitRepo.Name}";
         }
-        foreach (Match m in OwnerSlashName().Matches(item.Why ?? ""))
+        // Then a bare sibling, then the capitalised-owner guess (Folder/Sub paths inside a sibling would otherwise win).
+        if (BareSibling(why, isSibling) is { } bare)
+        {
+            return bare;
+        }
+        var guess = OwnerNames(why).FirstOrDefault(o => o.Owner.Any(char.IsUpper));
+        if (guess != default)
+        {
+            return $"{guess.Owner}/{guess.Name}";
+        }
+        return BareSibling(item.Found ?? "", isSibling);
+    }
+
+    /// <summary>The owner/name candidates of a text, in order. GitHub owners cannot contain a dot, so <c>DIR.Lib/Inspector</c> is none.</summary>
+    private static IEnumerable<(string Owner, string Name)> OwnerNames(string text)
+    {
+        foreach (Match m in OwnerSlashName().Matches(text))
         {
             var owner = m.Groups[1].Value;
             var name = m.Groups[2].Value.TrimEnd('.');
-            if (!FileLike().IsMatch(name) && (KnownOrgs.Contains(owner) || owner.Any(char.IsUpper)))
+            if (!owner.Contains('.') && !FileLike().IsMatch(name))
             {
-                return $"{owner}/{name}";
+                yield return (owner, name);
             }
         }
-        foreach (Match m in Word().Matches(item.Found ?? ""))
+    }
+
+    private static string? BareSibling(string text, Func<string, bool> isSibling)
+    {
+        // The halves of the owner/name candidates only, so a dotted first segment (DIR.Lib/Inspector) is no owner half.
+        var halves = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (owner, name) in OwnerNames(text))
         {
-            if (isSibling(m.Value.TrimEnd('.')))
+            halves.Add(owner);
+            halves.Add(name);
+        }
+        foreach (Match m in Word().Matches(text))
+        {
+            var word = m.Value.TrimEnd('.');
+            if (!halves.Contains(word) && isSibling(word))
             {
-                return m.Value.TrimEnd('.');
+                return word;
             }
         }
         return null;

@@ -338,7 +338,7 @@ internal sealed class GuiSettingsFile : IDisposable
             // Beside it and moved over it, so a window closed mid-write leaves the old file whole.
             var temp = Path + ".tmp";
             File.WriteAllText(temp, json);
-            File.Move(temp, Path, overwrite: true);
+            AtomicFile.Replace(temp, Path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
