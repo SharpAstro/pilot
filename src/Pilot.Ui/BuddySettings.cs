@@ -234,7 +234,7 @@ public sealed record BuddySettings
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
             var temporary = path + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(this, BuddyJson.Default.BuddySettings));
-            File.Move(temporary, path, overwrite: true);
+            AtomicFile.Replace(temporary, path);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -282,7 +282,7 @@ public sealed record BuddyHotkeyStatus
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
             var temporary = path + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(this, BuddyJson.Default.BuddyHotkeyStatus));
-            File.Move(temporary, path, overwrite: true);
+            AtomicFile.Replace(temporary, path);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

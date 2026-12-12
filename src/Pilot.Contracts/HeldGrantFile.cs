@@ -118,6 +118,6 @@ public sealed class HeldGrantFile(string path)
         {
             file.Write(stream.ToArray());
         }
-        File.Move(temp, Path, overwrite: true);
+        AtomicFile.Replace(temp, Path);
     }
 }
