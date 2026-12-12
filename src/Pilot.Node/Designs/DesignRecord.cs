@@ -114,7 +114,7 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
                     var stays = earlier is null ? "" : $" Until then {earlier.Folder} holds v{earlier.Version.ToString(CultureInfo.InvariantCulture)}, placed before the flight moved.";
                     state.RaiseCard(CardBin.ForYou, OversizeKind, Verbs.FlightTarget(flight.Code), $"{flight.Code}: design {d.Id} v{d.Version.ToString(CultureInfo.InvariantCulture)} is not committed to the repo",
                         // The flight is built to the version it recorded, so a smaller one is placed only once the flight moves to it (the review of #1218).
-                        $"{result.Note}. The files stay on {DesignSyncText.Branch(design.IssueNumber!.Value)}; make the renders smaller, publish a new version, and move the flight to it with mcp__pilot__flight_replan-design {flight.Code} {d.Id} to have it placed.{stays}",
+                        $"{result.Note}, and a version over the limits is not published either, so its files stay on this node; make the renders smaller, publish a new version, and move the flight to it with mcp__pilot__flight_replan-design {flight.Code} {d.Id} to have it placed.{stays}",
                         [new CardChoice { Label = "Place the files again", Verb = Verbs.OpenPr, Target = Verbs.FlightTarget(flight.Code) }],
                         summary: $"The files of design {d.Id} v{d.Version.ToString(CultureInfo.InvariantCulture)} are over a size limit, so {flight.Code}'s PR does not carry them. Make the renders smaller, publish a new version, then move the flight to it with mcp__pilot__flight_replan-design.",
                         cause: $"{flight.Code}/{d.Id}/v{d.Version.ToString(CultureInfo.InvariantCulture)}");

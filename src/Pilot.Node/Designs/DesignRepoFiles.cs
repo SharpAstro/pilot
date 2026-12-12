@@ -20,7 +20,7 @@ public sealed record DesignPlacement(string Kind, string? Folder = null, string?
 }
 
 /// <summary>
-/// A built design's final version lands in the repo with its flight (PIL1208): the files of the built version, exactly as the design branch holds them,
+/// A built design's final version lands in the repo with its flight (PIL1208): the files of the built version, exactly as the node keeps them and publishes them,
 /// under <see cref="DesignSyncText.RepoFolder"/> in the plane, replacing what an earlier build put there, committed only when the tree changed.
 /// Touches nothing outside that folder.
 /// </summary>
@@ -74,7 +74,7 @@ public static class DesignRepoFiles
         var unchanged = await git.RunAsync(["diff", "--cached", "--quiet", "--", folderPath], plane, cancellationToken);
         if (!unchanged.Ok)
         {
-            var message = $"{flight}: design {built.Id} v{built.Version.ToString(CultureInfo.InvariantCulture)} files in {folderPath}\n\nThe built version's files as the design branch holds them, placed by the node when the PR opened or took a push.";
+            var message = $"{flight}: design {built.Id} v{built.Version.ToString(CultureInfo.InvariantCulture)} files in {folderPath}\n\nThe built version's files as the node publishes them, placed by the node when the PR opened or took a push.";
             var made = await git.RunAsync(["commit", "--quiet", "-m", message, "--", folderPath], plane, cancellationToken);
             if (!made.Ok)
             {

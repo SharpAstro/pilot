@@ -146,27 +146,43 @@ public sealed partial class GhCli
 
     public async Task<IReadOnlyDictionary<string, byte[]>?> FolderFilesAtAsync(string repoPath, string commit, string folder, CancellationToken cancellationToken)
     {
-        // The listing says first whether GitHub cut it (past 100,000 entries): a cut listing could miss the folder's files, so it is an error, never a partial folder (#1219 R1.9).
-        var (exit, output, error) = await RunAsync(["api", $"repos/{{owner}}/{{repo}}/git/trees/{commit}?recursive=1", "--jq", $"(if .truncated then \"{TreeTruncated}\" else empty end), (.tree[] | select(.type == \"blob\") | .path)"], repoPath, cancellationToken);
-        if (ParseFound(exit, error) is false)
+        // The folder's own tree, found in its parent's listing, so the read lists that folder alone and never the whole repo: since pilot#1782 every version another
+        // node mirrors is read here, and a whole repo's listing costs a large repo much and could pass GitHub's cut of 100,000 entries.
+        var trimmed = folder.Trim('/');
+        var slash = trimmed.LastIndexOf('/');
+        var (parent, name) = slash < 0 ? ("", trimmed) : (trimmed[..slash], trimmed[(slash + 1)..]);
+        var (dirExit, dirOutput, dirError) = await RunAsync(["api", $"repos/{{owner}}/{{repo}}/contents/{parent}?ref={commit}", "--jq", $".[] | select(.name == \"{name}\" and .type == \"dir\") | .sha"], repoPath, cancellationToken);
+        if (ParseFound(dirExit, dirError) is false)
         {
             return null;
         }
+        if (dirExit != 0)
+        {
+            throw new FlightException($"gh could not list {(parent.Length > 0 ? parent : "the repo's top")} at {commit}: {dirError.Trim()}");
+        }
+        var tree = dirOutput.Trim();
+        if (tree.Length == 0)
+        {
+            return null;
+        }
+        // The listing says first whether GitHub cut it: a cut listing could miss the folder's files, so it is an error, never a partial folder (#1219 R1.9).
+        var (exit, output, error) = await RunAsync(["api", $"repos/{{owner}}/{{repo}}/git/trees/{tree}?recursive=1", "--jq", $"(if .truncated then \"{TreeTruncated}\" else empty end), (.tree[] | select(.type == \"blob\") | .path)"], repoPath, cancellationToken);
         if (exit != 0)
         {
-            throw new FlightException($"gh could not list the files at {commit}: {error.Trim()}");
+            throw new FlightException($"gh could not list the files of {trimmed} at {commit}: {error.Trim()}");
         }
-        if (output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() == TreeTruncated)
+        var paths = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (paths.FirstOrDefault() == TreeTruncated)
         {
-            throw new FlightException($"GitHub cut the file listing at {commit} (over its limit of entries), so the files of {folder} cannot be read from it");
+            throw new FlightException($"GitHub cut the file listing of {trimmed} at {commit} (over its limit of entries), so its files cannot be read from it");
         }
-        var prefix = folder.TrimEnd('/') + "/";
+        // The folder's tree lists its paths relative to the folder already.
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        foreach (var path in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(p => p.StartsWith(prefix, StringComparison.Ordinal)))
+        foreach (var path in paths)
         {
             var (readExit, bytes, readError) = await RunBytesAsync(
-                ["api", "-H", "Accept: application/vnd.github.raw", $"repos/{{owner}}/{{repo}}/contents/{path}?ref={commit}"], repoPath, null, cancellationToken);
-            files[path[prefix.Length..]] = readExit == 0 ? bytes : throw new FlightException($"gh could not read {path} at {commit}: {readError.Trim()}");
+                ["api", "-H", "Accept: application/vnd.github.raw", $"repos/{{owner}}/{{repo}}/contents/{trimmed}/{path}?ref={commit}"], repoPath, null, cancellationToken);
+            files[path] = readExit == 0 ? bytes : throw new FlightException($"gh could not read {trimmed}/{path} at {commit}: {readError.Trim()}");
         }
         return files.Count > 0 ? files : null;
     }

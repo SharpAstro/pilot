@@ -109,7 +109,7 @@ public sealed class DesignRepoFilesTests : IDisposable
     public void TheFolderIsNamedByTheIssueNumberOnce()
     {
         DesignSyncText.RepoFolder(42).ShouldBe("docs/designs/42");
-        DesignSyncText.Elsewhere(42, "a/b").ShouldBe("files stay on design/42 of a/b");
+        DesignSyncText.Elsewhere(42, "a/b").ShouldBe("files in docs/designs/42 of a/b, through the design's own PR");
     }
 
     [Fact]
