@@ -308,12 +308,13 @@ public sealed class FlightsPrRoundTests
 
         public ClickableRegion RowHit(int pr) => Regions().Single(r => r.Result is HitResult.ButtonHit { Action: var a } && a.EndsWith($"#{pr}", StringComparison.Ordinal));
 
-        // What a click at a point lands on: the last painted region holding it that takes a click, as the router picks it; run, as the press would.
+        // What a click at a point lands on: the last painted region holding it, whether or not it takes a click, as the router picks it; run, as the press would.
         public void Click(float x, float y)
         {
-            var top = Regions().Where(r => r.OnClick is not null && x >= r.X && x < r.X + r.Width && y >= r.Y && y < r.Y + r.Height).ToList();
+            var top = Regions().Where(r => x >= r.X && x < r.X + r.Width && y >= r.Y && y < r.Y + r.Height).ToList();
             top.Count.ShouldBeGreaterThan(0);
-            top[^1].OnClick!.Invoke(InputModifier.None);
+            top[^1].Result.ShouldBeOfType<HitResult.ButtonHit>();
+            top[^1].OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         }
 
         public void ClickMiddle(ClickableRegion r) => Click(r.X + r.Width / 2f, r.Y + r.Height / 2f);
@@ -379,6 +380,18 @@ public sealed class FlightsPrRoundTests
         text.ShouldContain("de1-review-pilot-1000");
     }
 
+    [Fact]
+    public void AHostWithNoOnSessionShowsTheNameAsPlainText()
+    {
+        var screen = FourRounds();
+        using var band = new Band(screen, 1600f);
+        band.View.OnSession = null;
+        band.View.Render(screen, new RectF32(0, 0, 1600f, 500));
+
+        band.Regions().Any(r => r.Result is HitResult.ButtonHit { Action: var a } && a.Contains(":session:", StringComparison.Ordinal)).ShouldBeFalse();
+        Render(FlightsViewMode.List, screen, 1600f).Text.ShouldContain("de1-fix-tianwen-2701");
+    }
+
     [Theory]
     [InlineData(700f)]
     [InlineData(1600f)]
@@ -400,7 +413,6 @@ public sealed class FlightsPrRoundTests
         row.Height.ShouldBe(28f, 0.5f);
         var (text, faults) = Render(FlightsViewMode.List, screen, width);
         faults.ShouldBe(0, $"at {width}");
-        band.View.Tree(screen).ShouldNotBeNull();
         ArrangedTextOf(band.View, screen, width).Any(t => t.EndsWith("…", StringComparison.Ordinal) && Long.StartsWith(t.Substring(0, t.Length - 1), StringComparison.Ordinal)).ShouldBeTrue();
     }
 
