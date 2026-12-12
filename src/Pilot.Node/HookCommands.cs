@@ -265,6 +265,39 @@ public static class HookCommands
         return new JsonObject { ["hooks"] = new JsonObject { ["PreToolUse"] = new JsonArray(entry) } }.ToJsonString();
     }
 
+    /// <summary>The file in the data folder that holds a designer's HTTP guard settings, the hooks token in its header.</summary>
+    public const string DesignerSettingsFile = "designer-settings.json";
+
+    /// <summary>
+    /// What a designer is started with as <c>--settings</c>. The HTTP entry carries the hooks token, and a command line is readable
+    /// by any local user (<c>/proc/&lt;pid&gt;/cmdline</c>) and is kept in Claude's respawn flags, so it is written to an owner-only
+    /// <see cref="DesignerSettingsFile"/> in <paramref name="dataFolder"/> and its path is passed instead (<c>--settings</c> takes a
+    /// path or JSON). Without a token, or when that file cannot be written, the inline command entry, which carries no secret.
+    /// </summary>
+    public static string DesignerSettingsArgument(string dataFolder, string nodePath, string? socket, int port, string? token)
+    {
+        var path = Path.Combine(dataFolder, DesignerSettingsFile);
+        var command = DesignerSettings(nodePath, socket);
+        try
+        {
+            Directory.CreateDirectory(dataFolder);
+            if (port > 0 && token is { Length: > 0 })
+            {
+                OwnerOnlyFile.WriteAllText(path, DesignerSettings(nodePath, socket, port, token));
+                return path;
+            }
+            if (File.Exists(path))
+            {
+                // A designer resumed with the path from an earlier start must not post to a port this node no longer holds.
+                OwnerOnlyFile.WriteAllText(path, command);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+        return command;
+    }
+
     /// <summary>Takes the handlers <paramref name="ours"/> picks out of an event's entries, and any entry left with none; true when it took any.</summary>
     internal static bool RemoveOurs(JsonArray entries, Func<JsonNode?, bool> ours)
     {

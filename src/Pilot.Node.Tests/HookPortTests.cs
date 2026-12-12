@@ -113,6 +113,46 @@ public sealed class HookPortTests : IDisposable
         _book.Of(AgentRows.SessionA).ShouldBeNull();
     }
 
+    /// <summary>
+    /// A data folder that cannot keep the token file (the path is a folder here) still gives the port, what setup writes into
+    /// Claude's settings and the designer's guard one token: the node's <see cref="HookHttp.Token"/>, made once. Each call of
+    /// <see cref="HookHttp.ReadOrCreateToken"/> would make its own and every hook would answer 401.
+    /// </summary>
+    [Fact]
+    public async Task AnUnwritableTokenFileStillGivesThePortTheSetupAndTheDesignerOneToken()
+    {
+        var data = Path.Combine(_root, "stuck");
+        Directory.CreateDirectory(Path.Combine(data, HookHttp.TokenFile));
+        var options = _options with { DataFolder = data };
+        var tracker = new SessionTracker(_state, new FakeClaudeAgents(), _profile.Options(), () => false, TimeProvider.System, NullLogger<SessionTracker>.Instance);
+        var http = new HookHttp(options, _book, new StopGate(_state, _repos.Planes(), TimeProvider.System), new PermissionGate(_state),
+            new DesignerGuard(_state, new DesignStore(Path.Combine(data, "designs"))), tracker, TimeProvider.System, NullLogger<HookHttp>.Instance) { Serving = true };
+
+        var token = http.Token;
+        http.Token.ShouldBe(token);
+        HookHttp.ReadOrCreateToken(data).ShouldNotBe(token);
+
+        var claude = Path.Combine(_root, "claude");
+        Directory.CreateDirectory(claude);
+        var settings = Path.Combine(claude, "settings.json");
+        File.WriteAllText(settings, "{}");
+        var setup = new NodeSetup(options, "/opt/pilot-node", claude)
+        {
+            SettingsFile = settings, FindRunawayAgent = () => null, Run = (_, _, _) => (1, ""),
+            HooksServing = () => http.Serving, HooksToken = () => http.Token,
+        };
+        (await setup.FixAsync(NodeSetup.HooksKey, Ct)).ShouldBeNull();
+        File.ReadAllText(settings).ShouldContain("Bearer " + token);
+        setup.Checks().Single(c => c.Key == NodeSetup.HooksKey).Ok.ShouldBeTrue();
+
+        var designer = NodeApp.DesignerGuardSettings(http, options);
+        File.ReadAllText(designer).ShouldContain("Bearer " + token);
+
+        var context = Request(Notification, token);
+        await (await http.AnswerAsync(context, Ct)).ExecuteAsync(context);
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status204NoContent);
+    }
+
     [Fact]
     public async Task ARefusedHookIsCountedAsHooksRefused()
     {

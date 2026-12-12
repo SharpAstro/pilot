@@ -612,24 +612,35 @@ public sealed class DesignerTests : IDisposable
         settings.ShouldNotContain("\"http\"");
         settings.ShouldNotContain("secret");
         NodeApp.HooksBoundPort(serving: true, options).ShouldBe(NodeWire.DefaultHooksPort);
+
+        // The argument for an unbound port is the inline command entry, and a settings file left by an earlier start loses its token.
+        var earlier = HookCommands.DesignerSettingsArgument(_data, "/opt/pilot-node", "/tmp/n.sock", NodeWire.DefaultHooksPort, "secret-token-0123456789abcdef");
+        File.ReadAllText(earlier).ShouldContain("secret-token");
+        var argument = HookCommands.DesignerSettingsArgument(_data, "/opt/pilot-node", "/tmp/n.sock", port, null);
+        argument.ShouldBe(settings);
+        File.ReadAllText(earlier).ShouldNotContain("secret-token");
     }
 
     [Fact]
     public async Task TheDesignerIsStartedWithASynchronousGuardHookThatSurvivesAResume()
     {
-        var settings = HookCommands.DesignerSettings("/opt/pilot-node", "/tmp/n.sock", NodeWire.DefaultHooksPort, new string('a', 40));
+        var token = new string('a', 40);
+        var settings = HookCommands.DesignerSettingsArgument(_data, "/opt/pilot-node", "/tmp/n.sock", NodeWire.DefaultHooksPort, token);
         var designers = new Designers(_state, _store, _workers, new StartGate(_state, _time), new RoleModels(null), "DE1", _time) { Run = "pilot", GuardSettings = settings };
         _store.New(null, null, "words", []);
         designers.Ask("DSN-1", null);
         await designers.Settled;
 
+        // The hooks token is in an owner-only file the args name by path, never on the command line (readable by any local user, and kept in the respawn flags).
+        settings.ShouldBe(Path.Combine(_data, HookCommands.DesignerSettingsFile));
         var start = _workers.Started.Last();
         start.Settings.ShouldBe(settings);
         var args = ClaudeWorkerLauncher.SessionArguments(start);
         args.ShouldContain("--settings");
         args[args.ToList().IndexOf("--settings") + 1].ShouldBe(settings);
+        args.ShouldAllBe(a => !a.Contains(token));
 
-        using var doc = JsonDocument.Parse(settings);
+        using var doc = JsonDocument.Parse(File.ReadAllText(settings));
         var entry = doc.RootElement.GetProperty("hooks").GetProperty("PreToolUse")[0];
         entry.GetProperty("matcher").GetString().ShouldBe(DesignerGuard.Matcher);
         var handler = entry.GetProperty("hooks")[0];

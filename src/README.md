@@ -2277,7 +2277,11 @@ takes out only pilot's, of both kinds below. Every event but SessionStart is an 
 (`http://127.0.0.1:47733/api/v1/hooks`, `--hooks-port`) with `Authorization: Bearer <token>`, timeout 2 s, so a hook
 starts no process: before this each tool call started one to two `pilot-node` processes, and a Bash call waited for
 one. The token is the `hook-token` file in the data folder (made on first use, owner-only on Unix) and is written
-literally in the header, not through settings' `env`, which would export it to every tool process. SessionStart takes
+literally in the header, not through settings' `env`, which would export it to every tool process. A running node makes
+the token once and hands that one value to the port's check, to what setup writes and to a designer's guard, so a data
+folder that cannot keep the file still gives them one token. A designer's guard settings carry the token too, so they go
+to the owner-only `designer-settings.json` in the data folder and the designer gets `--settings <that path>`: the token
+is never on a command line. SessionStart takes
 only a command in Claude Code, so it keeps exec-form async `pilot-node hook`, which forwards the hook's stdin to the node
 and always exits 0, printing nothing but the node's answer (below). An older install made of `pilot-node hook`
 commands is replaced in place, and setup reports it as one to replace (**Replace hooks**). Setup also says so when the

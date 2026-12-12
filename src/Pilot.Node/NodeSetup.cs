@@ -492,7 +492,13 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
     /// <summary>The hooks port the settings are written for: the node's, or 0 (the <c>pilot-node hook</c> command) when the node serves none, so no hook is left pointing at a port nobody answers.</summary>
     private int HttpPort => options.HooksPort > 0 && HooksServing() ? options.HooksPort : 0;
 
-    private string? HttpToken => HttpPort > 0 ? HookHttp.ReadOrCreateToken(options.DataFolder) : null;
+    /// <summary>
+    /// The hooks token the settings carry: the running node's own (<see cref="HookHttp.Token"/>, made once), so setup writes the token
+    /// the port checks even when the data folder cannot keep the token file. Null (the default) reads the file, as the setup CLI does without a node.
+    /// </summary>
+    public Func<string>? HooksToken { get; init; }
+
+    private string? HttpToken => HttpPort > 0 ? HooksToken?.Invoke() ?? HookHttp.ReadOrCreateToken(options.DataFolder) : null;
 
     /// <summary>
     /// The Claude Code hooks check. It fails while any of pilot's handlers is a command on an event that takes HTTP (each starts

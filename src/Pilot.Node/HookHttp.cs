@@ -32,7 +32,14 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
     /// <summary>Whether the node bound its hooks port (false when another program holds it, or on a node that serves none); NodeSetup reads it.</summary>
     public bool Serving { get; set; }
 
-    private readonly Lazy<byte[]> _token = new(() => Encoding.ASCII.GetBytes(ReadOrCreateToken(options.DataFolder)));
+    private readonly Lazy<string> _token = new(() => ReadOrCreateToken(options.DataFolder));
+
+    /// <summary>
+    /// The node's hooks token, made once: the port's check, what setup writes into Claude's settings (<see cref="NodeSetup.HooksToken"/>)
+    /// and the designer's guard all read this one value, so a data folder that cannot keep <see cref="TokenFile"/> still gives them one
+    /// token, not one random token each (which would answer every hook 401). Only the CLI paths that run without a node read the file.
+    /// </summary>
+    public string Token => _token.Value;
 
     /// <summary>
     /// The hooks token of the node whose data folder is <paramref name="dataFolder"/>: read from <see cref="TokenFile"/>, or made
@@ -75,7 +82,7 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
             }
             var authorization = context.Request.Headers.Authorization.ToString();
             if (!authorization.StartsWith("Bearer ", StringComparison.Ordinal)
-                || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(authorization["Bearer ".Length..].Trim()), _token.Value))
+                || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(authorization["Bearer ".Length..].Trim()), Encoding.ASCII.GetBytes(Token)))
             {
                 logger.LogWarning("hooks: refused a hook without a valid token ({Reason})", authorization.Length == 0 ? "no token" : "a wrong token");
                 return Refused(context, StatusCodes.Status401Unauthorized);
