@@ -22,7 +22,11 @@ internal sealed class NodeStopReport
     /// <summary>The LAN port whose connections are read when the stop starts; null for a node with no LAN listener.</summary>
     public int? LanPort { get; set; }
 
-    private long _lastServiceEnded;
+    /// <summary>The clock the parts are timed on; a test gives a fake one and moves it, so no part waits on the wall clock.</summary>
+    public TimeProvider Time { get; set; } = TimeProvider.System;
+
+    // Ticks of the services' stop so far, and when the host's stop began.
+    private long _serviceTicks;
     private long _stopStarted;
 
     internal void Write(string line)
@@ -42,9 +46,9 @@ internal sealed class NodeStopReport
         }
     }
 
-    internal void Service(string name, TimeSpan took, long endedAt)
+    internal void Service(string name, TimeSpan took)
     {
-        Interlocked.Exchange(ref _lastServiceEnded, Math.Max(Interlocked.Read(ref _lastServiceEnded), endedAt));
+        Interlocked.Add(ref _serviceTicks, took.Ticks);
         if (took >= Threshold)
         {
             Write($"test node: stop of {name} took {took.TotalSeconds:0.0} s");
@@ -54,19 +58,24 @@ internal sealed class NodeStopReport
     /// <summary>Called as the host's stop begins: remembers the time and, with a LAN port, the connections still open to it.</summary>
     internal void StopBegins()
     {
-        _stopStarted = Stopwatch.GetTimestamp();
-        Interlocked.Exchange(ref _lastServiceEnded, 0);
+        _stopStarted = Time.GetTimestamp();
+        Interlocked.Exchange(ref _serviceTicks, 0);
     }
 
     /// <summary>
-    /// Called when the host's stop returned. The web server's hosted service is the first registered, so it stops last: what the
-    /// stop took after the last wrapped service ended is the server's (its listeners closing and the connections it still held).
+    /// Called when the host's stop returned. The web server's hosted service (GenericWebHostService) is added last by
+    /// WebApplicationBuilder.Build, after the node's own, so the host stops it FIRST, then every other service in reverse. Kestrel's
+    /// graceful wait on open connections therefore happens before the first wrapped service begins: the server's part is the whole stop
+    /// minus the time of the wrapped services (they stop one after the other), which is its listeners closing and the connections it held.
     /// </summary>
     internal void StopEnds(string connections)
     {
-        var ended = Stopwatch.GetTimestamp();
-        var from = Interlocked.Read(ref _lastServiceEnded);
-        var server = Stopwatch.GetElapsedTime(from == 0 ? _stopStarted : from, ended);
+        var whole = Time.GetElapsedTime(_stopStarted);
+        var server = whole - TimeSpan.FromTicks(Interlocked.Read(ref _serviceTicks));
+        if (server < TimeSpan.Zero)
+        {
+            server = TimeSpan.Zero;
+        }
         if (server >= Threshold)
         {
             Write($"test node: stop of the web server took {server.TotalSeconds:0.0} s; {connections}");
@@ -115,7 +124,7 @@ internal sealed class NodeStopReport
             : (IHostedService)ActivatorUtilities.CreateInstance(sp, d.ImplementationType!);
 
     /// <summary>A hosted service whose StopAsync is timed; <see cref="Inner"/> is the service itself.</summary>
-    internal sealed class TimedHostedService(IHostedService inner, NodeStopReport report) : IHostedService, IAsyncDisposable
+    internal sealed class TimedHostedService(IHostedService inner, NodeStopReport report) : IHostedLifecycleService, IAsyncDisposable
     {
         public IHostedService Inner { get; } = inner;
 
@@ -134,17 +143,25 @@ internal sealed class NodeStopReport
 
         public Task StartAsync(CancellationToken cancellationToken) => Inner.StartAsync(cancellationToken);
 
+        // The host calls the lifecycle hooks only on a service that implements the interface, so the wrapper does, and forwards each.
+        public Task StartingAsync(CancellationToken cancellationToken) => Inner is IHostedLifecycleService l ? l.StartingAsync(cancellationToken) : Task.CompletedTask;
+
+        public Task StartedAsync(CancellationToken cancellationToken) => Inner is IHostedLifecycleService l ? l.StartedAsync(cancellationToken) : Task.CompletedTask;
+
+        public Task StoppingAsync(CancellationToken cancellationToken) => Inner is IHostedLifecycleService l ? l.StoppingAsync(cancellationToken) : Task.CompletedTask;
+
+        public Task StoppedAsync(CancellationToken cancellationToken) => Inner is IHostedLifecycleService l ? l.StoppedAsync(cancellationToken) : Task.CompletedTask;
+
         public async Task StopAsync(CancellationToken cancellationToken)
         {
-            var started = Stopwatch.GetTimestamp();
+            var started = report.Time.GetTimestamp();
             try
             {
                 await Inner.StopAsync(cancellationToken);
             }
             finally
             {
-                var ended = Stopwatch.GetTimestamp();
-                report.Service(Inner.GetType().Name, Stopwatch.GetElapsedTime(started, ended), ended);
+                report.Service(Inner.GetType().Name, report.Time.GetElapsedTime(started));
             }
         }
     }
