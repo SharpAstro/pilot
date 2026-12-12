@@ -132,10 +132,11 @@ internal sealed class SummaryCard
     internal const float StatusHeight = 20f;
 
     /// <summary>
-    /// The button's width, fixed: its label is "Refresh", "Refresh · ~$0.0041" when the watchtower is down and "Refreshing…" during
-    /// a press, and a button that changed width would move under the pointer. It is 240 (it was 184) because pilot-tui measures the
-    /// label in cells: at 184 units the longest label, "Refresh · ~$0.0041", did not fit whole there once the label was centred
-    /// (PIL1807), so the width was raised until both labels show uncut in the pixel GUI and in pilot-tui.
+    /// The button's width, fixed: its label is "Refresh", "Refreshing…" during a press, or, with a price named, "Refresh · ~$0.0041",
+    /// "Refresh · ~8.21k tokens" or "Refresh · one summary call", and a button that changed width would move under the pointer.
+    /// It is 240 (it was 184) because pilot-tui measures the label in cells: at 184 units "Refresh · one summary call" (26 cells)
+    /// and "Refresh · ~8.21k tokens" (23 cells) were cut to an ellipsis once the label was centred (PIL1807), so the width was
+    /// raised until every label shows whole in the pixel GUI and in pilot-tui.
     /// </summary>
     internal const float ButtonWidth = 240f;
 
