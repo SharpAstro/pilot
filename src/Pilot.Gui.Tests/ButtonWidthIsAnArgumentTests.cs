@@ -7,7 +7,8 @@ namespace Pilot.Gui.Tests;
 /// <summary>
 /// PIL1807: a <c>Layout.Builder.Button(...)</c> is given its width as an argument (<c>width:</c>, or <c>fill:</c> to take the room the row
 /// offers). Widening it afterwards with <c>.WFixed(</c> or <c>.WStar(</c> puts the button's box at a width its label was never centred in, so
-/// the label sits at the left. <c>.WStarUpToContent(</c> and <c>.WAuto(</c> do not set a width the label could be off centre in, and pass.
+/// the label sits at the left. A button stored in a variable (<c>var b = Builder.Button(...);</c>) and widened later as <c>b.WFixed(</c> is caught too, and a
+/// bare <c>Builder.Button(</c> counts as well as <c>Layout.Builder.Button(</c>. <c>.WStarUpToContent(</c> and <c>.WAuto(</c> do not set a width the label could be off centre in, and pass.
 /// The scan reads the fluent chain after the call's closing parenthesis; when the call is one arm of a parenthesised ternary of two
 /// Buttons, the chain after that closing parenthesis counts for both.
 /// </summary>
@@ -16,7 +17,8 @@ public class ButtonWidthIsAnArgumentTests
 {
     private const string Why = "pass width: or fill: to Builder.Button";
 
-    private static readonly Regex Call = new(@"Layout\.Builder\.Button\(", RegexOptions.Compiled);
+    private static readonly Regex Call = new(@"\bBuilder\.Button\(", RegexOptions.Compiled);
+    private static readonly Regex Stored = new(@"(?:\bvar|[A-Z]\w*(?:<[^>]*>)?)\s+(\w+)\s*=\s*[^;=]*$", RegexOptions.Compiled);
     private static readonly Regex Widened = new(@"^\s*(\.\s*\w+\([^()]*(\([^()]*\)[^()]*)*\)\s*)*?\.\s*(WFixed|WStar)\(", RegexOptions.Compiled);
 
     /// <summary>The offending (line) numbers in a source text.</summary>
@@ -39,6 +41,16 @@ public class ButtonWidthIsAnArgumentTests
                 if (group >= 0 && IsOnlyGrouping(source, group) && Closing(source, group) is var end and > 0 && source[(group + 1)..end].Contains('?'))
                 {
                     hit = Widened.IsMatch(source[(end + 1)..]);
+                }
+            }
+            if (!hit)
+            {
+                // The stored shape: var b = Builder.Button(...); ... b.WFixed( : a variable widened later in the same text.
+                var lineStart = source.LastIndexOf('\n', call.Index) + 1;
+                var stored = Stored.Match(source[lineStart..call.Index]);
+                if (stored.Success)
+                {
+                    hit = Regex.IsMatch(source[(close + 1)..], $@"\b{Regex.Escape(stored.Groups[1].Value)}\s*\.\s*(WFixed|WStar)\(");
                 }
             }
             if (hit)
@@ -130,6 +142,8 @@ public class ButtonWidthIsAnArgumentTests
     [InlineData("var b = Layout.Builder.Button(\"x\", k, go, t).WFixed(100f);")]
     [InlineData("var b = Layout.Builder.Button(\"x\", k, go, t, hit: new HitResult.ButtonHit(\"a\"))\n    .HFixed(28f)\n    .WFixed(100f);")]
     [InlineData("var b = Layout.Builder.Button(\"x\", k, go, t).WStar();")]
+    [InlineData("var b = Layout.Builder.Button(\"x\", k, go, t);\nb.WFixed(100f);")]
+    [InlineData("var b = Builder.Button(\"x\", k, go, t).WStar();")]
     [InlineData("var b = (on ? Layout.Builder.Button(\"x\", k, go, t) : Layout.Builder.Button(\"y\", k, go, t))\n    .WFixed(100f);")]
     public void PlantedWidenedButtonsAreCaught(string source) => Scan(source).ShouldNotBeEmpty();
 
@@ -137,6 +151,7 @@ public class ButtonWidthIsAnArgumentTests
     [InlineData("var b = Layout.Builder.Button(\"x\", k, go, t, width: 100f);")]
     [InlineData("var b = Layout.Builder.Button(\"x\", k, go, t, fill: true).HFixed(28f);")]
     [InlineData("var b = Layout.Builder.Button(\"x\", k, go, t).WStarUpToContent();")]
+    [InlineData("var b = Layout.Builder.Button(\"x\", k, go, t);\nvar c = Layout.Builder.Text(\"y\");\nc.WFixed(9f);")]
     [InlineData("var b = Layout.Builder.Button(\"x\", k, go, t).WithTooltip(\"a\"); var c = Layout.Builder.Text(\"y\").WFixed(9f);")]
     public void PlantedAcceptableButtonsPass(string source) => Scan(source).ShouldBeEmpty();
 }
