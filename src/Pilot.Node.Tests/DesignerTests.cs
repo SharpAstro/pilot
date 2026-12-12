@@ -603,7 +603,7 @@ public sealed class DesignerTests : IDisposable
     [Fact]
     public async Task TheDesignerIsStartedWithASynchronousGuardHookThatSurvivesAResume()
     {
-        var settings = HookCommands.DesignerSettings("/opt/pilot-node", "/tmp/n.sock");
+        var settings = HookCommands.DesignerSettings("/opt/pilot-node", "/tmp/n.sock", NodeWire.DefaultHooksPort, new string('a', 40));
         var designers = new Designers(_state, _store, _workers, new StartGate(_state, _time), new RoleModels(null), "DE1", _time) { Run = "pilot", GuardSettings = settings };
         _store.New(null, null, "words", []);
         designers.Ask("DSN-1", null);
@@ -620,7 +620,8 @@ public sealed class DesignerTests : IDisposable
         entry.GetProperty("matcher").GetString().ShouldBe(DesignerGuard.Matcher);
         var handler = entry.GetProperty("hooks")[0];
         handler.TryGetProperty("async", out _).ShouldBeFalse();
-        handler.GetProperty("args")[0].GetString().ShouldBe("hook");
+        handler.GetProperty("type").GetString().ShouldBe("http");
+        handler.GetProperty("url").GetString().ShouldBe($"http://127.0.0.1:{NodeWire.DefaultHooksPort}{NodeWire.HooksRoute}");
     }
 
     [Fact]
