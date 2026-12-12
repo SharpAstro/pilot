@@ -743,11 +743,17 @@ internal sealed partial class FakeGitHub : IGitHub
         return Task.FromResult<byte[]?>(ImageUploads.FirstOrDefault(u => u.Id == id && u.Ext == ext).Bytes);
     }
 
-    /// <summary>The files of each branch, by repo folder path and branch: what CommitFilesAsync last wrote there (PIL1171).</summary>
+    /// <summary>The files of each orphan branch, by repo folder path and branch, as a design published before pilot#1782 left them (PIL1171): a test puts them, BranchFilesAsync reads them and DeleteBranchAsync takes them away.</summary>
     public ConcurrentDictionary<(string Repo, string Branch), ConcurrentDictionary<string, byte[]>> Branches { get; } = [];
 
-    /// <summary>Every commit CommitFilesAsync made, as (repo folder path, branch, message, paths), in order.</summary>
-    public ConcurrentQueue<(string Repo, string Branch, string Message, string[] Paths)> BranchCommits { get; } = [];
+    /// <summary>Every commit CommitFolderAsync made, as (repo folder path, branch, whether it went on from the branch's tip, folder, message, paths in the folder), in order (pilot#1782).</summary>
+    public ConcurrentQueue<(string Repo, string Branch, bool Continued, string Folder, string Message, string[] Paths)> FolderCommits { get; } = [];
+
+    /// <summary>The files each CommitFolderAsync commit holds in its folder, by (repo folder path, commit, folder): FolderFilesAtAsync answers from them when FolderAt does not.</summary>
+    public ConcurrentDictionary<(string Repo, string Commit, string Folder), ConcurrentDictionary<string, byte[]>> FolderCommitFiles { get; } = [];
+
+    /// <summary>The default branch CommitFolderAsync names, which a design's PR is opened into.</summary>
+    public string DefaultBranch { get; set; } = "main";
 
     /// <summary>When set, the design sync's calls (commit, branch read, labelled issues, creating one) fail with it, as a GitHub that did not answer.</summary>
     public string? DesignCallsFail { get; set; }
@@ -767,12 +773,13 @@ internal sealed partial class FakeGitHub : IGitHub
         }
     }
 
-    public async Task<string> CommitFilesAsync(string repoPath, string branch, string message, IReadOnlyDictionary<string, byte[]> files, CancellationToken cancellationToken)
+    public async Task<FolderCommit> CommitFolderAsync(string repoPath, string branch, bool continueBranch, string folder, string message, IReadOnlyDictionary<string, byte[]> files, CancellationToken cancellationToken)
     {
         await DesignCall(cancellationToken);
-        Branches[(RepoKey(repoPath), branch)] = new ConcurrentDictionary<string, byte[]>(files, StringComparer.Ordinal);
-        BranchCommits.Enqueue((RepoKey(repoPath), branch, message, [.. files.Keys.Order(StringComparer.Ordinal)]));
-        return $"commit{BranchCommits.Count}";
+        FolderCommits.Enqueue((RepoKey(repoPath), branch, continueBranch, folder, message, [.. files.Keys.Order(StringComparer.Ordinal)]));
+        var sha = $"commit{FolderCommits.Count}";
+        FolderCommitFiles[(RepoKey(repoPath), sha, folder)] = new ConcurrentDictionary<string, byte[]>(files, StringComparer.Ordinal);
+        return new FolderCommit(sha, DefaultBranch);
     }
 
     public async Task<IReadOnlyDictionary<string, byte[]>?> BranchFilesAsync(string repoPath, string branch, CancellationToken cancellationToken)
@@ -811,7 +818,8 @@ internal sealed partial class FakeGitHub : IGitHub
     public async Task<IReadOnlyDictionary<string, byte[]>?> FolderFilesAtAsync(string repoPath, string commit, string folder, CancellationToken cancellationToken)
     {
         await DesignCall(cancellationToken);
-        return FolderAt?.Invoke(RepoKey(repoPath), commit, folder);
+        return FolderAt?.Invoke(RepoKey(repoPath), commit, folder)
+            ?? (FolderCommitFiles.TryGetValue((RepoKey(repoPath), commit, folder), out var written) ? new Dictionary<string, byte[]>(written, StringComparer.Ordinal) : null);
     }
 
     /// <summary>How many labelled issue lists were asked for.</summary>
