@@ -26,7 +26,9 @@ internal sealed record FlightMarks(string? Status, string? Label, string? Warnin
         {
             "success" => "pilot/review passed",
             "failure" => "pilot/review changes",
-            "pending" => "pilot/review reviewing",
+            // GitHub's own state for a review still running is pending and the node's description of it reads reviewing; the page says what
+            // the PR list says, in progress.
+            "pending" => $"pilot/review {PullRequestReview.Word(PullRequestReview.Reviewing)}",
             { Length: > 0 } other => $"pilot/review {other}",
             _ => null,
         };

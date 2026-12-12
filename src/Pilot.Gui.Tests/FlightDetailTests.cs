@@ -858,6 +858,21 @@ public sealed class FlightDetailTests
         opened.ShouldBe(["https://github.com/x/tianwen/pull/7#pullrequestreview-1"]);
     }
 
+    /// <summary>A review still running reads "in progress" on the page and its panel, as in the PR list: "review reviewing" read oddly (#1785).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReviewStillRunningReadsInProgressNotReviewReviewing(bool page)
+    {
+        var review = Reviewed("pending", "pilot: reviewing") with { State = ReviewState.Reviewing, ReviewUrl = null };
+
+        var (texts, _) = PageOf(Flight() with { Review = review }, page);
+
+        texts.ShouldContain(t => t.StartsWith("review in progress", StringComparison.Ordinal));
+        texts.ShouldContain("pilot/review in progress · pilot: reviewing");
+        texts.ShouldNotContain(t => t.Contains("review reviewing", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

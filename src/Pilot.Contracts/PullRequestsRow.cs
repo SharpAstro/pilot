@@ -94,6 +94,18 @@ public static class PullRequestReview
         Reviewing => "in progress",
         _ => review,
     };
+
+    /// <summary>
+    /// The word for a flight's own review, as <see cref="Word(string?)"/> gives it for the stored value: the flight page and its panel say
+    /// "review in progress" where they read "review reviewing".
+    /// </summary>
+    public static string Word(ReviewState state) => Word(state switch
+    {
+        ReviewState.Reviewing => Reviewing,
+        ReviewState.Passed => Passed,
+        ReviewState.Changes => Changes,
+        _ => state.ToString().ToLowerInvariant(),
+    });
 }
 
 /// <summary>An open PR of one of the repos pilot works in, with GitHub's merge state read by the node's one reader, the flight card's.</summary>
