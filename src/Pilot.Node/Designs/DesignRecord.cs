@@ -81,6 +81,12 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
         return text.ToString();
     }
 
+    /// <summary>The GitHub name of the repo the design is published to: its issue's repo, else its repo resolved the way <c>DesignSync</c> does; null when it has neither.</summary>
+    private string? TargetRepo(DesignRow design) =>
+        design.IssueRepo is { Length: > 0 } issueRepo ? issueRepo
+        : design.Repo is { Length: > 0 } name ? repos.Repos().FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase) || string.Equals(r.GitHub, name, StringComparison.OrdinalIgnoreCase))?.GitHub ?? name
+        : null;
+
     private string? FlightRepo(FlightRow flight) =>
         repos.Repos().FirstOrDefault(r => string.Equals(r.Path, flight.RepoPath, StringComparison.OrdinalIgnoreCase))?.GitHub;
 
@@ -104,9 +110,10 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
                     continue;
                 }
                 // Read unless the issue is in another repo: a design with no issue yet is read too, since its version may be over a limit (pilot#1782).
-                var files = design.IssueRepo is { Length: > 0 } && here is not null && !string.Equals(design.IssueRepo, here, StringComparison.OrdinalIgnoreCase)
+                var target = TargetRepo(design);
+                var files = target is not null && here is not null && !string.Equals(target, here, StringComparison.OrdinalIgnoreCase)
                     ? new Dictionary<string, byte[]>() : store.ReadVersion(d.Id, d.Version);
-                var result = await DesignRepoFiles.PlaceAsync(git, flight.Worktree, flight.Code, here, design, d, files, cancellationToken);
+                var result = await DesignRepoFiles.PlaceAsync(git, flight.Worktree, flight.Code, here, target, design, d, files, cancellationToken);
                 Put(d.Id, flight.Code, d.Version, r => r with { Folder = result.Folder, Oversize = result.Note });
                 if (result.Kind == DesignPlacement.Oversized)
                 {

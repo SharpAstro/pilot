@@ -42,11 +42,11 @@ public static class DesignRepoFiles
             : null;
     }
 
-    /// <summary>Places <paramref name="built"/> of <paramref name="design"/> in <paramref name="plane"/>, when its issue is in <paramref name="flightRepo"/> (the flight's GitHub name).</summary>
-    public static async Task<DesignPlacement> PlaceAsync(IGit git, string plane, string flight, string? flightRepo, DesignRow design, FlightDesignRow built, IReadOnlyDictionary<string, byte[]> files, CancellationToken cancellationToken)
+    /// <summary>Places <paramref name="built"/> of <paramref name="design"/> in <paramref name="plane"/>, when the design is published to <paramref name="flightRepo"/> (the flight's GitHub name; <paramref name="targetRepo"/> is the design's own).</summary>
+    public static async Task<DesignPlacement> PlaceAsync(IGit git, string plane, string flight, string? flightRepo, string? targetRepo, DesignRow design, FlightDesignRow built, IReadOnlyDictionary<string, byte[]> files, CancellationToken cancellationToken)
     {
-        // An issue in another repo than the flight's: its files reach that repo through the design's own PR, and nothing is placed here.
-        if (design.IssueRepo is { Length: > 0 } issueRepo && flightRepo is { Length: > 0 } && !string.Equals(issueRepo, flightRepo, StringComparison.OrdinalIgnoreCase))
+        // A design published to another repo than the flight's (its issue's repo, else the repo it will get its issue in): its files reach that repo through the design's own PR, and nothing is placed here.
+        if (targetRepo is { Length: > 0 } && flightRepo is { Length: > 0 } && !string.Equals(targetRepo, flightRepo, StringComparison.OrdinalIgnoreCase))
         {
             return new DesignPlacement(DesignPlacement.Elsewhere);
         }
