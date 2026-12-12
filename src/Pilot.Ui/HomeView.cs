@@ -115,9 +115,6 @@ internal sealed record HomeScreen(FlightsScreen Flights, SessionsScreen Sessions
         }
     }
 
-    /// <summary>How many flights wait for admission, across the groups.</summary>
-    public int QueuedCount => QueueGroups.Sum(g => g.Members.Length);
-
     /// <summary>Whether anything is flying or waits: false is the quiet page.</summary>
     public bool Quiet => Flying == "Nothing is flying" && Waiting == "Nothing waits on you";
 
@@ -406,6 +403,8 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         if (screen.OpusLine is { } opus)
         {
             blocks.Add(Layout.Builder.Text(opus, 13f, screen.Flights.Admission?.PeersNotCounted is null ? Palette.Current.Body : Ring).WithTooltip(screen.OpusTooltip ?? opus).Selectable().RowH(22f));
+            // A gap under the Opus count, so a wrapped first reason does not read as the next line of that sentence.
+            blocks.Add(Layout.Builder.Spacer().RowH(QueueChipGap));
         }
         if (total == 0)
         {

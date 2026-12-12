@@ -48,6 +48,6 @@ home queue: 60 queued 2.7 ms, none 2.1 ms
 | Before | `j10131` | 5.9 ms | 2.2 ms |
 | After | `j10151` | 2.7 ms | 2.1 ms |
 
-What changed in the frame's cost: the 60 queued flights used to draw a one-line row each, a text run with its ellipsis measured per row;
-they now draw as a few reasons and short chips, and at most twelve flights, so the frame with 60 queued costs about half of what it did and
-sits near the frame with none queued. Both are far inside `AdmissionViewsTests.FrameBudgetMs` (250).
+What the frame time shows: one best-of figure per Home, from a single job each, so it says the frame with 60 queued is no slower than before
+and sits near the frame with none queued. It does not say why. The likely cause is that 60 one-line rows with an ellipsis measured per row
+became a few reasons and at most twelve chips, but nothing here isolated it. Both are far inside `AdmissionViewsTests.FrameBudgetMs` (250).

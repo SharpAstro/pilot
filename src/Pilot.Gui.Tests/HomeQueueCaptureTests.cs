@@ -80,7 +80,7 @@ public sealed class HomeQueueCaptureTests
             ? Directory.CreateDirectory(given).FullName
             : Directory.CreateTempSubdirectory("pilot-home-queue-").FullName;
 
-    private static bool IsTemp(string folder) => Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is not { Length: > 0 };
+    private static bool IsTemp() => Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is not { Length: > 0 };
 
     public static TheoryData<string> Scenarios => ["two-groups", "one-group", "mixed-reasons", "many-queued"];
 
@@ -110,7 +110,7 @@ public sealed class HomeQueueCaptureTests
         }
         finally
         {
-            if (IsTemp(folder))
+            if (IsTemp())
             {
                 Directory.Delete(folder, recursive: true);
             }

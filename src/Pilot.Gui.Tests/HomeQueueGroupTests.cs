@@ -106,10 +106,12 @@ public sealed class HomeQueueGroupTests
         var home = Home(HomeQueueCaptureTests.TwoGroups());
         var chips = Chips(Arrange(home));
 
-        chips.Select(Code).Distinct().Count().ShouldBe(9);
+        chips.Length.ShouldBe(9);
         foreach (var chip in chips)
         {
             var line = home.Flights.Lines.Single(l => l.Code == Code(chip));
+            // An empty title would satisfy ShouldContain whatever the tooltip says, so the title must be real first.
+            line.Title.ShouldNotBeNullOrWhiteSpace();
             chip.Node.Tooltip.ShouldNotBeNull().ShouldContain(line.Title);
         }
         // PIL1701 is the one at high: its chip's tooltip leads with the mark and the others' do not.
