@@ -77,4 +77,43 @@ public sealed class HeldMergeCaptureTests
             Palette.Current = was;
         }
     }
+
+    /// <summary>
+    /// #1802's capture: a card whose merge GitHub is running, with the note "merging" a node before #1802 sends; it read "Merging… merging"
+    /// on its chip, and reads "Merging…". Narrow and wide, both palettes, written only in a pilot job.
+    /// </summary>
+    [Fact]
+    public void TheMergingChipIsCapturedAtANarrowAndAWideWindowInBothPalettes()
+    {
+        if (Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is not { Length: > 0 } artifacts)
+        {
+            return;
+        }
+        var folder = Directory.CreateDirectory(artifacts).FullName;
+        var merging = Ready with { Choices = [Ready.Choices[0] with { Status = ChoiceStatus.Merging, Note = "merging" }] };
+        var was = Palette.Current;
+        try
+        {
+            foreach (var (mode, palette) in new[] { ("standard", Palette.Standard), ("night", Palette.Night) })
+            {
+                foreach (var (width, height) in new[] { (900, 700), (1600, 900) })
+                {
+                    Palette.Current = palette;
+                    using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
+                    var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath, Clock = () => Now };
+                    chrome.Night.On = mode == "night";
+                    chrome.Show(PilotPage.Home);
+                    chrome.Render(new SessionsScreen([], "test", Now), null, CardsScreen.From([merging, Other], now: Now), new RectF32(0, 0, width, height));
+
+                    var png = Path.Combine(folder, $"merging-chip-{width}-{mode}.png");
+                    File.WriteAllBytes(png, PngWriter.Encode(renderer.Surface.Pixels, width, height));
+                    File.ReadAllBytes(png).Take(4).ShouldBe(new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G' });
+                }
+            }
+        }
+        finally
+        {
+            Palette.Current = was;
+        }
+    }
 }
