@@ -24,7 +24,8 @@ public sealed partial class LegCommander
     /// <summary>
     /// True when PR <paramref name="number"/> of <paramref name="flight"/> has failed checks and every one is a no-model outside review: the
     /// caller then sends nothing back, runs nothing again and investigates nothing, and treats the checks as not failed. The merge stays
-    /// blocked by the red check as before. A Handled card says it once for the flight and head, and a run that is due is run again.
+    /// blocked by the red check as before. The reviewer's pass asks it too (<see cref="RedCiAsync"/>, #1797), beside the merge paths: that is where a
+    /// flight still in review gets its card and its rerun, since the merge paths run only after the review has passed. A Handled card says it once for the flight and head, and a run that is due is run again.
     /// Nothing of this is held in memory, so a node restart changes none of it: whether the card was raised is read from the node's stored
     /// cards (by its cause, "flight head"), and a run's schedule is read from GitHub's own run state (<see cref="IGitHub.RunStateAsync"/>: its
     /// attempt, whether it is completed and when it was last updated), where the reruns so far are the attempt less one. A run whose new
