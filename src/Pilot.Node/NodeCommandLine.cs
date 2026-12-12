@@ -111,10 +111,14 @@ public static class NodeCommandLine
         mergeGuard.SetAction((_, _) => MergeGuard.RunAsync(stdin, output));
 
         var settings = new Option<string?>("--settings") { Description = "The Claude Code settings file; else ~/.claude/settings.json (or under CLAUDE_CONFIG_DIR)" };
+        var hooksData = new Option<string?>("--data") { Description = "The node's data folder, where its hooks token is kept; else this user's pilot2 folder" };
+        var hooksPort = new Option<int>("--hooks-port") { Description = "The loopback port the node serves Claude Code's HTTP hooks on", DefaultValueFactory = _ => NodeWire.DefaultHooksPort };
         Command HooksAction(string name, string description, bool install)
         {
-            var command = new Command(name, description) { Options = { settings } };
-            command.SetAction(parseResult => HookCommands.Hooks(install, parseResult.GetValue(settings), parseResult.GetValue(socket), nodePath, output, error));
+            var command = new Command(name, description) { Options = { settings, hooksData, hooksPort } };
+            command.SetAction(parseResult => HookCommands.Hooks(install, parseResult.GetValue(settings), parseResult.GetValue(socket), nodePath, output, error,
+                parseResult.GetValue(hooksPort),
+                install ? HookHttp.ReadOrCreateToken(Path.GetFullPath(parseResult.GetValue(hooksData) ?? NodeSocket.DefaultDataFolder)) : null));
             return command;
         }
         var hooks = new Command("hooks", "Put pilot's hooks in a Claude Code settings file, or take them out")

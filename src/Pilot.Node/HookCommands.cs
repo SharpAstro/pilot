@@ -31,6 +31,12 @@ public static class HookCommands
 
     public const string HookArgument = "hook";
 
+    /// <summary>The one event that stays a command: Claude Code's docs (code.claude.com/docs/en/hooks) say SessionStart takes only command and mcp_tool.</summary>
+    public const string CommandOnly = "SessionStart";
+
+    /// <summary>The loopback URL of one of the node's hook routes. The literal 127.0.0.1, so no IPv6 attempt comes first.</summary>
+    internal static string HooksUrl(int port, string route) => $"http://127.0.0.1:{port}{route}";
+
     private static readonly TimeSpan HookBudget = TimeSpan.FromSeconds(2);
 
     /// <summary>
@@ -74,7 +80,7 @@ public static class HookCommands
     /// <c>pilot-node hooks install|remove [--settings &lt;file&gt;] [--node-socket &lt;path&gt;]</c>. The settings file defaults to
     /// the user's (<c>~/.claude/settings.json</c>, or under <c>CLAUDE_CONFIG_DIR</c>).
     /// </summary>
-    public static int Hooks(bool install, string? settings, string? socket, string nodePath, TextWriter output, TextWriter error)
+    public static int Hooks(bool install, string? settings, string? socket, string nodePath, TextWriter output, TextWriter error, int port = 0, string? token = null)
     {
         socket = socket is null ? null : Path.GetFullPath(socket);
         var verb = install ? "install" : "remove";
@@ -83,7 +89,7 @@ public static class HookCommands
         {
             var text = File.Exists(settings) ? File.ReadAllText(settings) : "";
             // Taking pilot's hooks out takes the merge guard with them: it is pilot-node's too, and says to use a node that is gone.
-            var updated = install ? Install(text, nodePath, socket) : MergeGuard.Remove(Remove(text));
+            var updated = install ? Install(text, nodePath, socket, port, token) : MergeGuard.Remove(Remove(text));
             if (updated == text)
             {
                 output.WriteLine($"{settings}: {(install ? "pilot's hooks were already in" : "no pilot hooks to remove")}");
@@ -114,7 +120,7 @@ public static class HookCommands
     /// where an older one is (another path, another socket), and nothing else touched. The same text back when they are
     /// all in already, so a second install changes nothing.
     /// </summary>
-    public static string Install(string settings, string nodePath, string? socket)
+    public static string Install(string settings, string nodePath, string? socket, int port = 0, string? token = null)
     {
         var root = Parse(settings);
         var hooks = root["hooks"] as JsonObject ?? new JsonObject();
@@ -123,7 +129,7 @@ public static class HookCommands
         {
             var entries = hooks[name] as JsonArray ?? new JsonArray();
             hooks[name] = entries;
-            var desired = Entry(name, nodePath, socket);
+            var desired = Entry(name, nodePath, socket, port, token);
             // Already there and alone: left where it is, so another installer's entry on the same event (the merge guard on
             // PreToolUse) does not trade places with it on every install.
             if (entries.OfType<JsonObject>().Where(e => e["hooks"] is JsonArray).SelectMany(e => e["hooks"]!.AsArray()).Count(IsOurs) == 1
@@ -178,8 +184,29 @@ public static class HookCommands
     /// One event's entry: an exec-form command (no shell, so a path with spaces needs no quoting on any platform),
     /// async so the session never waits on it (but for <see cref="Answered"/>), with a short timeout.
     /// </summary>
-    private static JsonObject Entry(string name, string nodePath, string? socket)
+    private static JsonObject Entry(string name, string nodePath, string? socket, int port, string? token)
     {
+        if (port > 0 && token is { Length: > 0 } && name != CommandOnly)
+        {
+            // The token is written literally in the header, not as $PILOT_HOOK_TOKEN through settings' "env": the docs do not say a
+            // variable set in env is interpolated into a header, the literal sits in the same user file anyway, and env would
+            // export the token to every tool process. An HTTP hook has no "async"; the timeout is HookBudget.
+            var http = new JsonObject
+            {
+                ["type"] = "http",
+                ["url"] = HooksUrl(port, NodeWire.HooksRoute),
+                ["headers"] = new JsonObject { ["Authorization"] = "Bearer " + token },
+                ["timeout"] = (int)HookBudget.TotalSeconds,
+            };
+            var httpEntry = new JsonObject();
+            if (Matched.Contains(name))
+            {
+                httpEntry["matcher"] = "*";
+            }
+            httpEntry["hooks"] = new JsonArray(http);
+            return httpEntry;
+        }
+
         var args = new JsonArray(HookArgument);
         if (socket is not null)
         {
@@ -212,8 +239,21 @@ public static class HookCommands
     /// so the node's deny (<see cref="Pilot.Node.Designs.DesignerGuard"/>) is read by Claude Code. Only the designer waits on it; every other session keeps
     /// the async entry <see cref="Install"/> writes.
     /// </summary>
-    public static string DesignerSettings(string nodePath, string? socket)
+    public static string DesignerSettings(string nodePath, string? socket, int port = 0, string? token = null)
     {
+        if (port > 0 && token is { Length: > 0 })
+        {
+            // An HTTP entry (#1811): a designer's tool call starts no pilot-node either.
+            var http = new JsonObject
+            {
+                ["type"] = "http",
+                ["url"] = HooksUrl(port, NodeWire.HooksRoute),
+                ["headers"] = new JsonObject { ["Authorization"] = "Bearer " + token },
+                ["timeout"] = (int)HookBudget.TotalSeconds,
+            };
+            var httpEntry = new JsonObject { ["matcher"] = Pilot.Node.Designs.DesignerGuard.Matcher, ["hooks"] = new JsonArray(http) };
+            return new JsonObject { ["hooks"] = new JsonObject { ["PreToolUse"] = new JsonArray(httpEntry) } }.ToJsonString();
+        }
         var args = new JsonArray(HookArgument);
         if (socket is not null)
         {
@@ -251,14 +291,55 @@ public static class HookCommands
         return changed;
     }
 
-    /// <summary>A handler pilot installed: its command is a <c>pilot-node</c> binary and its first argument is <c>hook</c>.</summary>
-    private static bool IsOurs(JsonNode? handler) =>
+    /// <summary>
+    /// A handler pilot installed: its command is a <c>pilot-node</c> binary whose first argument is <c>hook</c>, or it is an HTTP
+    /// handler to this machine's loopback on the hooks route.
+    /// </summary>
+    internal static bool IsOurs(JsonNode? handler) => IsCommand(handler) || IsLoopbackHttp(handler, NodeWire.HooksRoute);
+
+    /// <summary>A <c>pilot-node hook</c> command handler.</summary>
+    internal static bool IsCommand(JsonNode? handler) =>
         handler is JsonObject h
         && h["command"]?.GetValueKind() == JsonValueKind.String
         && BinaryName(h["command"]!.GetValue<string>()).Equals("pilot-node", StringComparison.OrdinalIgnoreCase)
         && h["args"] is JsonArray { Count: > 0 } args
         && args[0]?.GetValueKind() == JsonValueKind.String
         && args[0]!.GetValue<string>() == HookArgument;
+
+    /// <summary>An HTTP handler whose url is loopback (127.0.0.1 or localhost) with exactly <paramref name="route"/> as its path.</summary>
+    internal static bool IsLoopbackHttp(JsonNode? handler, string route) =>
+        handler is JsonObject h
+        && h["type"]?.GetValueKind() == JsonValueKind.String && h["type"]!.GetValue<string>() == "http"
+        && h["url"]?.GetValueKind() == JsonValueKind.String
+        && Uri.TryCreate(h["url"]!.GetValue<string>(), UriKind.Absolute, out var url)
+        && url.Scheme == Uri.UriSchemeHttp
+        && (url.Host == "127.0.0.1" || url.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+        && url.AbsolutePath == route;
+
+    /// <summary>
+    /// True when <paramref name="settings"/> define <c>allowedHttpHookUrls</c> and none of its patterns (<c>*</c> matches any run) lets
+    /// <paramref name="url"/> through: Claude Code would then skip the hook.
+    /// </summary>
+    internal static bool UrlNotAllowed(string settings, string url)
+    {
+        if (settings.Trim().Length == 0 || Parse(settings)["allowedHttpHookUrls"] is not JsonArray patterns)
+        {
+            return false;
+        }
+        return !patterns.Any(p => p?.GetValueKind() == JsonValueKind.String
+            && System.Text.RegularExpressions.Regex.IsMatch(url, "^" + System.Text.RegularExpressions.Regex.Escape(p.GetValue<string>()).Replace("\\*", ".*") + "$"));
+    }
+
+    /// <summary>Whether pilot's hooks are in <paramref name="settings"/> as a <c>pilot-node hook</c> command on an event that takes HTTP.</summary>
+    internal static bool HasCommandOnHttpEvent(string settings)
+    {
+        if (settings.Trim().Length == 0 || Parse(settings)["hooks"] is not JsonObject hooks)
+        {
+            return false;
+        }
+        return hooks.Any(p => p.Key != CommandOnly && p.Value is JsonArray entries
+            && entries.OfType<JsonObject>().Where(e => e["hooks"] is JsonArray).SelectMany(e => e["hooks"]!.AsArray()).Any(IsCommand));
+    }
 
     /// <summary>
     /// The binary's name without folder or <c>.exe</c>, splitting on both separators: a settings file may hold a Windows

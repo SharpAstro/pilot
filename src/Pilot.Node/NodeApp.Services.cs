@@ -124,7 +124,7 @@ public static partial class NodeApp
         {
             Run = Briefs.Run(Briefs.PilotCli(), null),
             Keep = () => TimeSpan.FromMinutes(services.GetRequiredService<RoleModels>().DesignerKeep),
-            GuardSettings = HookCommands.DesignerSettings(Environment.ProcessPath ?? "pilot-node", options.SocketPath),
+            GuardSettings = HookCommands.DesignerSettings(Environment.ProcessPath ?? "pilot-node", options.SocketPath, options.HooksPort, options.HooksPort > 0 ? HookHttp.ReadOrCreateToken(options.DataFolder) : null),
             Say = (command, ct) => services.GetRequiredService<SessionMessenger>().SayAsync(command, ct),
             Locks = services.GetRequiredService<Pilot.Node.Designs.DesignLock>(),
         });
@@ -769,6 +769,7 @@ public static partial class NodeApp
             services.GetRequiredService<SessionTrackerOptions>().Profile.Root)
         {
             ShortcutToken = () => Flights.ShortcutTracker.TokenFrom(services.GetRequiredService<RoleModels>().ShortcutToken),
+            HooksServing = () => services.GetRequiredService<HookHttp>().Serving,
             ToastHealth = services.GetService<Pilot.Node.Toasts.ToastHealth>(),
             Toaster = services.GetService<Pilot.Node.Toasts.Toaster>(),
         });

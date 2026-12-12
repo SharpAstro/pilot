@@ -1027,25 +1027,49 @@ public static partial class MergeGuard
         }
     }
 
-    /// <summary>The handler pilot installs: the node binary run as <c>merge-guard</c>, exec-form, in step with the session (a deny is never read from an async hook).</summary>
-    private static JsonObject Handler(string nodePath) => new()
-    {
-        ["type"] = "command",
-        ["command"] = nodePath,
-        ["args"] = new JsonArray(Argument),
-        ["timeout"] = 10,
-    };
+    /// <summary>
+    /// The handler pilot installs. With a hooks port and token, an HTTP hook to the node's guard route (#1811), so a Bash call
+    /// starts no process. The timeout is 5 s, above the guard's 2 s per git call, because a deny that arrives after the timeout is
+    /// lost and the call runs. <c>X-Pilot-Session</c> is the env witness the route reads (<c>$PILOT_SESSION</c>, allowed below). Else the
+    /// node binary run as <c>merge-guard</c>, exec-form, in step with the session (a deny is never read from an async hook).
+    /// </summary>
+    private static JsonObject Handler(string nodePath, int port, string? token) =>
+        port > 0 && token is { Length: > 0 }
+            ? new JsonObject
+            {
+                ["type"] = "http",
+                ["url"] = HookCommands.HooksUrl(port, NodeWire.HooksGuardRoute),
+                // Literal token, not through settings' env: see HookCommands.Entry.
+                ["headers"] = new JsonObject { ["Authorization"] = "Bearer " + token, ["X-Pilot-Session"] = "$PILOT_SESSION" },
+                ["allowedEnvVars"] = new JsonArray("PILOT_SESSION"),
+                ["timeout"] = 5,
+            }
+            : new JsonObject
+            {
+                ["type"] = "command",
+                ["command"] = nodePath,
+                ["args"] = new JsonArray(Argument),
+                ["timeout"] = 10,
+            };
 
-    private static JsonObject Entry(string nodePath) => new() { ["matcher"] = Matcher, ["hooks"] = new JsonArray(Handler(nodePath)) };
+    private static JsonObject Entry(string nodePath, int port, string? token) => new() { ["matcher"] = Matcher, ["hooks"] = new JsonArray(Handler(nodePath, port, token)) };
 
-    /// <summary>A handler this installs: a <c>pilot-node</c> binary run with <c>merge-guard</c> first.</summary>
-    internal static bool IsOurs(JsonNode? handler) =>
+    /// <summary>A handler this installs: a <c>pilot-node</c> binary run with <c>merge-guard</c> first, or an HTTP hook to the guard route on loopback.</summary>
+    internal static bool IsOurs(JsonNode? handler) => IsCommand(handler) || HookCommands.IsLoopbackHttp(handler, NodeWire.HooksGuardRoute);
+
+    /// <summary>A <c>pilot-node merge-guard</c> command handler.</summary>
+    internal static bool IsCommand(JsonNode? handler) =>
         handler is JsonObject h
         && h["command"]?.GetValueKind() == JsonValueKind.String
         && HookCommands.BinaryName(h["command"]!.GetValue<string>()).Equals("pilot-node", StringComparison.OrdinalIgnoreCase)
         && h["args"] is JsonArray { Count: > 0 } args
         && args[0]?.GetValueKind() == JsonValueKind.String
         && args[0]!.GetValue<string>() == Argument;
+
+    /// <summary>Whether <paramref name="settings"/> holds the guard as a command, which starts pilot-node on every Bash call.</summary>
+    internal static bool HasCommand(string settings) =>
+        settings.Trim().Length > 0 && HookCommands.Parse(settings)["hooks"] is JsonObject { } hooks && hooks["PreToolUse"] is JsonArray entries
+        && entries.OfType<JsonObject>().Where(e => e["hooks"] is JsonArray).SelectMany(e => e["hooks"]!.AsArray()).Any(IsCommand);
 
     /// <summary>
     /// <paramref name="settings"/> with the guard on <c>PreToolUse</c> for <c>Bash</c> and <c>PowerShell</c>, running
@@ -1054,7 +1078,7 @@ public static partial class MergeGuard
     /// so it does not trade places with pilot's own PreToolUse hook on each install). The same text back when it is in
     /// already, so a second install changes nothing.
     /// </summary>
-    public static string Install(string settings, string nodePath)
+    public static string Install(string settings, string nodePath, int port = 0, string? token = null)
     {
         var root = HookCommands.Parse(settings);
         var hooks = root["hooks"] as JsonObject ?? new JsonObject();
@@ -1062,7 +1086,7 @@ public static partial class MergeGuard
         var entries = hooks["PreToolUse"] as JsonArray ?? new JsonArray();
         hooks["PreToolUse"] = entries;
 
-        var desired = Entry(nodePath);
+        var desired = Entry(nodePath, port, token);
         var ours = entries.OfType<JsonObject>().Where(e => e["hooks"] is JsonArray).SelectMany(e => e["hooks"]!.AsArray()).Count(IsOurs);
         if (ours == 1 && entries.Any(e => JsonNode.DeepEquals(e, desired)))
         {
@@ -1074,8 +1098,8 @@ public static partial class MergeGuard
     }
 
     /// <summary>Whether <paramref name="settings"/> has exactly this guard for <paramref name="nodePath"/>, as <see cref="Install"/> writes it.</summary>
-    public static bool Installed(string settings, string nodePath) =>
-        settings.Trim().Length > 0 && ReferenceEquals(Install(settings, nodePath), settings);
+    public static bool Installed(string settings, string nodePath, int port = 0, string? token = null) =>
+        settings.Trim().Length > 0 && ReferenceEquals(Install(settings, nodePath, port, token), settings);
 
     /// <summary><paramref name="settings"/> without the guard, an event left with none dropped, and nothing else touched.</summary>
     public static string Remove(string settings)

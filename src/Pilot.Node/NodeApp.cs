@@ -98,6 +98,7 @@ public static partial class NodeApp
         var app = builder.Build();
         var mcp = app.Services.GetRequiredService<McpHttp>();
         mcp.Serving = mcpBound;
+        app.Services.GetRequiredService<HookHttp>().Serving = hooksBound;
         if (mcpWanted && !mcpBound)
         {
             app.Services.GetRequiredService<ILogger<McpHttp>>().LogWarning("{Message}", McpHttp.TakenMessage(options.McpPort, mcpTaken));
