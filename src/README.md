@@ -2286,7 +2286,7 @@ node could not bind its hooks port (another program holds it; the hooks then sta
 
 **With the node down, an HTTP hook costs its refused connect.** On Windows a refused loopback connect takes about 2 s
 (DE1, 2026-12-13: 2,024 to 2,065 ms over 5 connects to a closed 127.0.0.1 port), so each hook waits that long or until
-its timeout; Linux refuses at once. A machine that runs without its node uses `pilot-node hooks remove`.
+its timeout; Linux refuses at once. A machine that runs without its node uses `pilot-node hooks remove`. With the node down nothing holds the fixed hooks port, so any local process could bind it, read every hook payload (prompts, tool inputs) and answer a PermissionRequest with allow: the same exposure class as the MCP port 47732, and a consequence of a fixed port.
 
 **The Stop gate: nothing is left behind in a plane.** A session that ends its turn in a flight's plane (its cwd the
 plane's worktree or a folder in it, of a flight not landed) with files not committed there is sent back: the node
