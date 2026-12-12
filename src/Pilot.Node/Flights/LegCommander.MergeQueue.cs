@@ -118,7 +118,8 @@ public sealed partial class LegCommander
     // The Merge choice a card offered before a merge command took it, by card id, so a refusal can put it back.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CardChoice> _beforeMerging = new(StringComparer.Ordinal);
 
-    // What an entry waits for, in the words of a card's Merge note; null for a state that says nothing of the kind.
+    // What an entry waits for, in the words of a card's Merge note; empty while the merge itself runs (the card says Merging…, no note);
+    // null for a state that says nothing of the kind.
     private string? WaitsFor(MergeRow entry)
     {
         switch (entry.State)
@@ -139,7 +140,8 @@ public sealed partial class LegCommander
             case MergeEntryState.Batched:
                 return "in a batch";
             case MergeEntryState.Merging:
-                return "merging";
+                // The chip's own label says it ("Merging…"): an empty note leaves it alone, where "merging" read "Merging… merging" (#1802).
+                return "";
             default:
                 return null;
         }
@@ -154,7 +156,7 @@ public sealed partial class LegCommander
         }
         if (driven && (note ?? WaitsFor(entry)) is { } says)
         {
-            ShowMerging(entry.Flight, says);
+            ShowMerging(entry.Flight, says.Length > 0 ? says : null);
         }
     }
 

@@ -117,6 +117,9 @@ public sealed class BuddyPeekLinkTests
         {
             var layout = Desk.Geometry!.Layout;
             Click((layout.CatX + 100, layout.CatY + 80));
+            // Opening the chat reads it again on the thread pool, which bumps the desk's Version and wakes it when it ends. Waited for
+            // here, so it cannot land after a test reads Version (#1806: a Windows merge group read 3 where the wheel left 2).
+            Woke.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken).ShouldBeTrue("the chat's refresh ended and woke the desk");
             Draw();
             var chat = Desk.Geometry!.Layout.Card.ShouldBeOfType<ChatCard>();
             var sessions = chat.Hits.Single(h => h.Id == ChatCard.SessionsId);

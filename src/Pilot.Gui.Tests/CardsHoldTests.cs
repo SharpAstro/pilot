@@ -63,6 +63,93 @@ public sealed class CardsHoldTests
         view.Steady(CardsScreen.From([Older]), over: false).Open.Select(c => c.Id).ShouldBe(["c1"]);
     }
 
+    private static readonly DateTimeOffset MergedAt = DateTimeOffset.UnixEpoch.AddMinutes(10);
+
+    private static readonly CardRow Ready = Card("c5", CardBin.ForYou, "CON134's PR #135 is ready to merge", 4) with
+    {
+        Kind = "pr-ready", Subject = "flight/CON134",
+        Choices = [new CardChoice { Label = "Merge", Verb = Verbs.Merge, Target = "flight/CON134", Args = ["c39574434"], Status = ChoiceStatus.Passing }],
+    };
+
+    // The same card once its PR merged: closed, its Merge reading Merged, lingering on the panel (CardsScreen.MergedLinger).
+    private static readonly CardRow Landed = Ready with
+    {
+        State = CardState.Closed, ClosedAt = MergedAt, Choices = [Ready.Choices[0] with { Status = ChoiceStatus.Merged }],
+    };
+
+    [Fact]
+    public void AMergeThatLandsUnderThePointerReadsMergedInItsPlaceAndIsNotDrawnTwice()
+    {
+        // #1801: CON134c11 from DE1 showed twice while the pointer was over the panel: "for you · DE1 · closed" in its place, and "merged" below.
+        using var renderer = new RgbaImageRenderer(400, 800);
+        var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
+        var de1 = new NodeMark("10.0.0.9:47731", "10.0.0.9:47731", "DE1", Here: false);
+        view.Tree(view.Steady(CardsScreen.Merge([(de1, CardsScreen.From([Older, Ready]))], null), over: false));
+
+        var held = view.Steady(CardsScreen.Merge([(de1, CardsScreen.From([Older, Landed], now: MergedAt.AddSeconds(1)))], null), over: true);
+
+        held.Open.Select(c => c.Id).ShouldBe(["c5", "c1"]);
+        held.Merged.ShouldBeEmpty();
+        var arranged = Arrange(view, held);
+        Texts(arranged).Count(t => t.StartsWith("merged", StringComparison.Ordinal)).ShouldBe(1);
+        Texts(arranged).ShouldContain("merged · DE1");
+        Texts(arranged).ShouldNotContain(t => t.Contains("closed", StringComparison.Ordinal));
+        Hits(arranged).ShouldNotContain("card:c5:1");
+        Hits(arranged).ShouldNotContain("card:c5:dismiss");
+        Hits(arranged).ShouldContain("card:c1:1");
+
+        // The pointer leaves: the merge lingers below the open cards, once, with its node, as it does on a panel never held.
+        var after = view.Steady(CardsScreen.Merge([(de1, CardsScreen.From([Older, Landed], now: MergedAt.AddSeconds(2)))], null), over: false);
+        after.Open.Select(c => c.Id).ShouldBe(["c1"]);
+        after.Merged.ShouldHaveSingleItem().Id.ShouldBe("c5");
+        Texts(Arrange(view, after)).Count(t => t.StartsWith("merged", StringComparison.Ordinal)).ShouldBe(1);
+    }
+
+    [Fact]
+    public void AMergeHeldUnderThePointerKeepsReadingMergedAfterTheLingerEndsUntilThePointerLeaves()
+    {
+        // The owner's #1801 case: Merge pressed and the pointer left resting on the card. Past MergedLinger the card is no longer one of the
+        // panel's merged cards, and it must not fall back to "for you · DE1 · closed" with a dead Merge under the pointer (review R1.1).
+        using var renderer = new RgbaImageRenderer(400, 800);
+        var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
+        var de1 = new NodeMark("10.0.0.9:47731", "10.0.0.9:47731", "DE1", Here: false);
+        CardsScreen At(TimeSpan after) => CardsScreen.Merge([(de1, CardsScreen.From([Older, Landed], now: MergedAt + after))], null);
+        view.Tree(view.Steady(CardsScreen.Merge([(de1, CardsScreen.From([Older, Ready]))], null), over: false));
+        view.Tree(view.Steady(At(TimeSpan.FromSeconds(1)), over: true));
+
+        var past = view.Steady(At(CardsScreen.MergedLinger + TimeSpan.FromSeconds(1)), over: true);
+
+        past.Open.Select(c => c.Id).ShouldBe(["c5", "c1"]);
+        past.Merged.ShouldBeEmpty();
+        past.MergedHere.ShouldHaveSingleItem().Id.ShouldBe("c5");
+        var arranged = Arrange(view, past);
+        Texts(arranged).ShouldContain("merged · DE1");
+        Texts(arranged).ShouldNotContain(t => t.Contains("closed", StringComparison.Ordinal));
+        Hits(arranged).ShouldNotContain("card:c5:1");
+        Hits(arranged).ShouldNotContain("card:c5:dismiss");
+
+        // The pointer leaves: the linger is over, so the card goes and the panel catches up.
+        var after = view.Steady(At(CardsScreen.MergedLinger + TimeSpan.FromSeconds(2)), over: false);
+        after.Open.Select(c => c.Id).ShouldBe(["c1"]);
+        after.Merged.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AMergedCardAlreadyBelowWhenThePointerCameKeepsItsNodeWhileHeld()
+    {
+        // HeldTo kept no node for the merged cards, so one held below read "merged" without its "· DE1" (#1801's capture).
+        using var renderer = new RgbaImageRenderer(400, 800);
+        var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
+        var de1 = new NodeMark("10.0.0.9:47731", "10.0.0.9:47731", "DE1", Here: false);
+        var screen = CardsScreen.Merge([(de1, CardsScreen.From([Older, Landed], now: MergedAt.AddSeconds(1)))], null);
+        view.Tree(view.Steady(screen, over: false));
+
+        var held = view.Steady(screen, over: true);
+
+        held.Merged.ShouldHaveSingleItem().Id.ShouldBe("c5");
+        Texts(Arrange(view, held)).ShouldContain("merged · DE1");
+    }
+
     [Fact]
     public void TheFocusedFlightsCardsAndOnlyTheyArePaintedLit()
     {

@@ -521,4 +521,17 @@ public sealed class MergesTests
 
         PilotCommand.MergeLine(row).ShouldBe($"TIA1  #63  tianwen  1  {PrHead[..9]}  checks  · merging when checks pass");
     }
+
+    [Theory]
+    // The merge itself: its why opens with the state's word, which is said once (#1802: "merging  · merging #63 (squash)").
+    [InlineData(MergeEntryState.Merging, "merging #63 (squash)", "merging #63 (squash)")]
+    [InlineData(MergeEntryState.Merging, "merged: the flight lands", "merging  · merged: the flight lands")]
+    [InlineData(MergeEntryState.Checks, "merging when checks pass", "checks  · merging when checks pass")]
+    [InlineData(MergeEntryState.Merging, null, "merging")]
+    public void AMergeLineSaysTheStatesWordOnce(MergeEntryState state, string? why, string said)
+    {
+        var row = new MergeRow { Flight = "TIA1", Repo = "tianwen", Pr = 63, Head = PrHead, Method = "squash", State = state, Why = why, Place = 1, AddedAt = DateTimeOffset.UtcNow };
+
+        PilotCommand.MergeLine(row).ShouldBe($"TIA1  #63  tianwen  1  {PrHead[..9]}  {said}");
+    }
 }

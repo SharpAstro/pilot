@@ -59,11 +59,18 @@ public static partial class PilotCommand
     /// then why; and while its PR is in GitHub's queue, how long against the queue's check timeout (<c>· in GitHub's queue 14 of 20 min</c>, #867),
     /// so an entry heading for a timeout drop shows before it happens.
     /// </summary>
+    /// <remarks>A why that begins with the state's own word stands in for it: <c>merging #63 (squash)</c>, never <c>merging  · merging #63</c> (#1802).</remarks>
     internal static string MergeLine(MergeRow merge, DateTimeOffset? now = null) =>
-        $"{merge.Flight}  {(merge.Pr is { } pr ? $"#{pr}" : "no PR")}  {merge.Repo}  {(merge.Place is { } place ? place.ToString(CultureInfo.InvariantCulture) : "-")}  {merge.Head[..Math.Min(9, merge.Head.Length)]}  {merge.State.ToString().ToLowerInvariant()}{(merge.Why is { } why ? $"  · {why}" : "")}"
+        $"{merge.Flight}  {(merge.Pr is { } pr ? $"#{pr}" : "no PR")}  {merge.Repo}  {(merge.Place is { } place ? place.ToString(CultureInfo.InvariantCulture) : "-")}  {merge.Head[..Math.Min(9, merge.Head.Length)]}  {StateAndWhy(merge.State.ToString().ToLowerInvariant(), merge.Why)}"
         + (merge.InQueueSince is { } since
             ? string.Create(CultureInfo.InvariantCulture, $"  · in GitHub's queue {Math.Max(0, (int)((now ?? DateTimeOffset.UtcNow) - since).TotalMinutes)}{(merge.QueueTimeoutMinutes is { } limit ? $" of {limit}" : "")} min")
             : "");
+
+    // An entry's state, then its why; a why that opens with the state's own word is said alone, so the word is not said twice.
+    private static string StateAndWhy(string state, string? why) =>
+        why is null ? state
+        : why.StartsWith(state, StringComparison.OrdinalIgnoreCase) && (why.Length == state.Length || !char.IsLetter(why[state.Length])) ? why
+        : $"{state}  · {why}";
 
     /// <summary>A duration as people write it: <c>90m</c>, <c>2h</c>, <c>45s</c>.</summary>
     internal static bool TryDuration(string text, out TimeSpan span)

@@ -73,8 +73,11 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
 
     /// <summary>Whether <paramref name="card"/> is a merge that finished at most <see cref="MergedLinger"/> before <paramref name="now"/>.</summary>
     public static bool IsLingering(CardRow card, DateTimeOffset now) =>
-        card is { State: CardState.Closed, ClosedAt: { } at } && card.Bin != CardBin.Handled
-        && card.Choices.Any(c => c.Verb == Verbs.Merge && c.Status == ChoiceStatus.Merged) && now - at <= MergedLinger;
+        ReadsMerged(card) && card.ClosedAt is { } at && now - at <= MergedLinger;
+
+    /// <summary>Whether <paramref name="card"/> closed because its PR merged: closed, not a Handled line, its Merge reading Merged.</summary>
+    internal static bool ReadsMerged(CardRow card) =>
+        card is { State: CardState.Closed } && card.Bin != CardBin.Handled && card.Choices.Any(c => c.Verb == Verbs.Merge && c.Status == ChoiceStatus.Merged);
 
     // Each card's node, by the card itself (two nodes' cards may share an id); none on a panel of one node.
     private IReadOnlyDictionary<CardRow, NodeMark> _nodes = new Dictionary<CardRow, NodeMark>(ReferenceEqualityComparer.Instance);
@@ -148,6 +151,10 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
     /// This panel held to <paramref name="held"/>'s order, as while the pointer is over it, so nothing moves under it: each
     /// card <paramref name="held"/> showed keeps its place, as it reads now, or as it last read when it has closed since;
     /// the cards raised since wait, never pushed in above. The summary and the handled lines are this panel's own.
+    /// A held card that closed because its PR merged reads Merged in its place, as this panel's <see cref="Merged"/> row, and
+    /// is not drawn again among the merged ones below (#1801: CON134c11 showed twice, closed above and merged below). It reads
+    /// Merged for the rest of the hold, past <see cref="MergedLinger"/>: <paramref name="held"/> as <see cref="CardsView{TSurface}.Steady"/>
+    /// carries it holds the merged row from then on.
     /// </summary>
     internal (CardsScreen Screen, IReadOnlyList<CardRow> Waiting, IReadOnlySet<CardRow> Closed) HeldTo(CardsScreen held)
     {
@@ -156,14 +163,30 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
         {
             now[(NodeOf(card)?.Name, card.Id)] = card;
         }
+        var mergedNow = new Dictionary<(string?, string), CardRow>();
+        foreach (var card in Merged)
+        {
+            mergedNow[(NodeOf(card)?.Name, card.Id)] = card;
+        }
         var nodes = new Dictionary<CardRow, NodeMark>(ReferenceEqualityComparer.Instance);
         var open = new List<CardRow>();
         var closed = new HashSet<CardRow>(ReferenceEqualityComparer.Instance);
+        var mergedHere = new HashSet<CardRow>(ReferenceEqualityComparer.Instance);
         foreach (var card in held.Open)
         {
             var node = held.NodeOf(card);
-            var shown = now.Remove((node?.Name, card.Id), out var current) ? current : card;
-            if (shown == card && !Open.Contains(card))
+            var key = (node?.Name, card.Id);
+            // Merged now (one of the lingering merged cards), or merged earlier in this hold: the held row is then the merged one, which
+            // Steady carries from frame to frame, so the card keeps reading Merged after the linger ends (never back to a dead Merge).
+            var mergedInPlace = now.ContainsKey(key) ? null : mergedNow.Remove(key, out var merged) ? merged : ReadsMerged(card) ? card : null;
+            var shown = now.Remove(key, out var current) ? current : mergedInPlace ?? card;
+            if (mergedInPlace is not null)
+            {
+                // Closed like any card closed meanwhile (nothing on it can be pressed), and drawn as the merge it is.
+                closed.Add(shown);
+                mergedHere.Add(shown);
+            }
+            else if (shown == card && !Open.Contains(card))
             {
                 closed.Add(card);
             }
@@ -181,8 +204,25 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
                 nodes[card] = node;
             }
         }
-        return (new CardsScreen(open, Handled, Watchtower) { _nodes = nodes, _summary = Summary, Merged = Merged, Held = Held, Hidden = Hidden }, waiting, closed);
+        foreach (var card in Merged)
+        {
+            if (NodeOf(card) is { } node)
+            {
+                nodes[card] = node;
+            }
+        }
+        // A merged card held in its place is drawn there, so the merged ones below are the rest.
+        return (new CardsScreen(open, Handled, Watchtower)
+        {
+            _nodes = nodes, _summary = Summary, Merged = [.. Merged.Where(c => !mergedHere.Contains(c))], MergedHere = mergedHere, Held = Held, Hidden = Hidden,
+        }, waiting, closed);
     }
+
+    /// <summary>
+    /// The merged cards a held panel keeps in their places among <see cref="Open"/> (<see cref="HeldTo"/>): each is drawn as a merge, where it
+    /// stood, and not again among <see cref="Merged"/>. Empty for a panel that is not held.
+    /// </summary>
+    public IReadOnlySet<CardRow> MergedHere { get; init; } = new HashSet<CardRow>(ReferenceEqualityComparer.Instance);
 
     // A held panel's summary: the cards as they are, not as held.
     private string? _summary;
@@ -209,7 +249,7 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
         }
         return new CardsScreen([.. Open.Where(c => !keys.Contains(KeyOf(c)))], Handled, Watchtower)
         {
-            _nodes = _nodes, _summary = _summary, Merged = Merged, Held = Held,
+            _nodes = _nodes, _summary = _summary, Merged = Merged, MergedHere = MergedHere, Held = Held,
             Hidden = new HashSet<(string?, string)>(Hidden.Concat(Open.Where(c => keys.Contains(KeyOf(c))).Select(KeyOf))),
         };
     }
@@ -692,6 +732,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         _held ??= _shown;
         (var held, _waiting, _closed) = screen.HeldTo(_held);
+        // Carried to the next frame: the same order and nodes, each card as it reads now or last read, so a card that read Merged in its
+        // place keeps its merged row once the linger ends (#1801, R1.1) instead of falling back to the open row it had when the pointer came.
+        _held = held;
         // The held panel may still carry the dismissed card's row (it was shown when the pointer came): the clicked row may go, the others keep their place.
         return Visible(held);
     }
@@ -1024,7 +1067,10 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         // units is under one cell row and vanishes in the terminal).
         foreach (var card in screen.Open)
         {
-            blocks.Add(Card(card, screen.NodeOf(card), _closed.Contains(card)));
+            // A card that merged while the panel was held reads Merged where it stood (#1801), not closed there and merged again below.
+            blocks.Add(screen.MergedHere.Contains(card)
+                ? Card(card, screen.NodeOf(card), closed: true, merged: true)
+                : Card(card, screen.NodeOf(card), _closed.Contains(card)));
         }
         // A merge that finished a moment ago reads Merged where it was, then goes: closed, so nothing on it can be pressed.
         foreach (var card in screen.Merged)
@@ -1830,7 +1876,17 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <c>Merging when checks pass · 6 of 7</c>.
     /// </summary>
     /// <param name="fits">The longest note the label carries before an ellipsis: <see cref="NoteFits"/> for a one-line chip (the PR row's), <see cref="WrappedNoteFits"/> for a card's button that wraps.</param>
-    internal static string StatusLabel(CardChoice choice, string? detail = null, int fits = NoteFits) => choice.Status switch
+    internal static string StatusLabel(CardChoice choice, string? detail = null, int fits = NoteFits) =>
+        Labelled(choice.Note is { } said && Restates(said, choice.Status) ? choice with { Note = null } : choice, detail, fits);
+
+    /// <summary>
+    /// Whether <paramref name="note"/> only says its status's own word again: a node before #1802 sent "merging" with Merging, which read
+    /// "Merging… merging". Such a note adds nothing, so the label stands alone.
+    /// </summary>
+    internal static bool Restates(string note, string? status) =>
+        status is not null && string.Equals(note.Trim().TrimEnd('…', '.'), status, StringComparison.OrdinalIgnoreCase);
+
+    private static string Labelled(CardChoice choice, string? detail, int fits) => choice.Status switch
     {
         ChoiceStatus.Pending => choice.Note is { Length: > 0 } running ? $"{choice.Label} · checks running · {running}" : $"{choice.Label} · checks running",
         ChoiceStatus.Failing => $"{choice.Label} · checks failed",
