@@ -135,12 +135,13 @@ internal sealed class Presses
             ImmutableInterlocked.TryRemove(ref _pending, key, out _);
         }
         var changed = Changed;
-        changed?.Invoke();
         if (changed is not null && DoneFor > TimeSpan.Zero && Volatile.Read(ref _marks).TryGetValue(key, out var mark))
         {
             // The button returns to rest without a click: one more redraw when the window lapses. Nothing waits on a thread.
+            // Armed before the outcome redraw, so whoever waits on that redraw (a page test's gate) finds the lapse timer in place.
             ArmLapse(key, mark, 0);
         }
+        changed?.Invoke();
         return refused;
     }
 
@@ -157,11 +158,13 @@ internal sealed class Presses
         }
         // Rounded up to whole milliseconds: a sub-millisecond delay is 0 and would fire at once, again and again.
         rest = TimeSpan.FromMilliseconds(Math.Ceiling(rest.TotalMilliseconds));
-        ITimer? timer = null;
-        timer = Time.CreateTimer(_ =>
+        var self = new System.Runtime.CompilerServices.StrongBox<ITimer>();
+        var timer = Time.CreateTimer(_ =>
         {
-            ImmutableInterlocked.TryRemove(ref _lapses, key, out var held);
-            held?.Dispose();
+            // Only this timer leaves the table: a newer press of the key may have armed its own since.
+            var mine = self.Value;
+            ImmutableInterlocked.Update(ref _lapses, d => d.TryGetValue(key, out var held) && ReferenceEquals(held, mine) ? d.Remove(key) : d);
+            mine?.Dispose();
             if (!Volatile.Read(ref _marks).TryGetValue(key, out var now) || now != mark)
             {
                 return;
@@ -173,6 +176,7 @@ internal sealed class Presses
             }
             Changed?.Invoke();
         }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        self.Value = timer;
         ImmutableInterlocked.AddOrUpdate(ref _lapses, key, timer, (_, old) =>
         {
             old.Dispose();
