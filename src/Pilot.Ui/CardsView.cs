@@ -148,6 +148,8 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
     /// This panel held to <paramref name="held"/>'s order, as while the pointer is over it, so nothing moves under it: each
     /// card <paramref name="held"/> showed keeps its place, as it reads now, or as it last read when it has closed since;
     /// the cards raised since wait, never pushed in above. The summary and the handled lines are this panel's own.
+    /// A held card that closed because its PR merged reads Merged in its place, as this panel's <see cref="Merged"/> row, and
+    /// is not drawn again among the merged ones below (#1801: CON134c11 showed twice, closed above and merged below).
     /// </summary>
     internal (CardsScreen Screen, IReadOnlyList<CardRow> Waiting, IReadOnlySet<CardRow> Closed) HeldTo(CardsScreen held)
     {
@@ -156,14 +158,28 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
         {
             now[(NodeOf(card)?.Name, card.Id)] = card;
         }
+        var mergedNow = new Dictionary<(string?, string), CardRow>();
+        foreach (var card in Merged)
+        {
+            mergedNow[(NodeOf(card)?.Name, card.Id)] = card;
+        }
         var nodes = new Dictionary<CardRow, NodeMark>(ReferenceEqualityComparer.Instance);
         var open = new List<CardRow>();
         var closed = new HashSet<CardRow>(ReferenceEqualityComparer.Instance);
+        var mergedHere = new HashSet<CardRow>(ReferenceEqualityComparer.Instance);
         foreach (var card in held.Open)
         {
             var node = held.NodeOf(card);
-            var shown = now.Remove((node?.Name, card.Id), out var current) ? current : card;
-            if (shown == card && !Open.Contains(card))
+            var key = (node?.Name, card.Id);
+            var mergedInPlace = !now.ContainsKey(key) && mergedNow.Remove(key, out var merged) ? merged : null;
+            var shown = now.Remove(key, out var current) ? current : mergedInPlace ?? card;
+            if (mergedInPlace is not null)
+            {
+                // Closed like any card closed meanwhile (nothing on it can be pressed), and drawn as the merge it is.
+                closed.Add(shown);
+                mergedHere.Add(shown);
+            }
+            else if (shown == card && !Open.Contains(card))
             {
                 closed.Add(card);
             }
@@ -181,8 +197,25 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
                 nodes[card] = node;
             }
         }
-        return (new CardsScreen(open, Handled, Watchtower) { _nodes = nodes, _summary = Summary, Merged = Merged, Held = Held, Hidden = Hidden }, waiting, closed);
+        foreach (var card in Merged)
+        {
+            if (NodeOf(card) is { } node)
+            {
+                nodes[card] = node;
+            }
+        }
+        // A merged card held in its place is drawn there, so the merged ones below are the rest.
+        return (new CardsScreen(open, Handled, Watchtower)
+        {
+            _nodes = nodes, _summary = Summary, Merged = [.. Merged.Where(c => !mergedHere.Contains(c))], MergedHere = mergedHere, Held = Held, Hidden = Hidden,
+        }, waiting, closed);
     }
+
+    /// <summary>
+    /// The merged cards a held panel keeps in their places among <see cref="Open"/> (<see cref="HeldTo"/>): each is drawn as a merge, where it
+    /// stood, and not again among <see cref="Merged"/>. Empty for a panel that is not held.
+    /// </summary>
+    public IReadOnlySet<CardRow> MergedHere { get; init; } = new HashSet<CardRow>(ReferenceEqualityComparer.Instance);
 
     // A held panel's summary: the cards as they are, not as held.
     private string? _summary;
@@ -209,7 +242,7 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
         }
         return new CardsScreen([.. Open.Where(c => !keys.Contains(KeyOf(c)))], Handled, Watchtower)
         {
-            _nodes = _nodes, _summary = _summary, Merged = Merged, Held = Held,
+            _nodes = _nodes, _summary = _summary, Merged = Merged, MergedHere = MergedHere, Held = Held,
             Hidden = new HashSet<(string?, string)>(Hidden.Concat(Open.Where(c => keys.Contains(KeyOf(c))).Select(KeyOf))),
         };
     }
@@ -1024,7 +1057,10 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         // units is under one cell row and vanishes in the terminal).
         foreach (var card in screen.Open)
         {
-            blocks.Add(Card(card, screen.NodeOf(card), _closed.Contains(card)));
+            // A card that merged while the panel was held reads Merged where it stood (#1801), not closed there and merged again below.
+            blocks.Add(screen.MergedHere.Contains(card)
+                ? Card(card, screen.NodeOf(card), closed: true, merged: true)
+                : Card(card, screen.NodeOf(card), _closed.Contains(card)));
         }
         // A merge that finished a moment ago reads Merged where it was, then goes: closed, so nothing on it can be pressed.
         foreach (var card in screen.Merged)
