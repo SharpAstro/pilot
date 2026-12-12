@@ -245,6 +245,97 @@ public sealed class FollowUpCommandTests : ReviewTestsBase
         var (number, _) = _github.Issues.ShouldHaveSingleItem();
         _github.IssueRepos[number].ShouldBe(Path.Combine(_root, "pilot"));
     }
+    private Task<CommandResult> Tie(FlightRow flight, string repo, int issue, string title = "", string? point = null) =>
+        _flights.RunAsync(new CommandRequest
+        {
+            Verb = Verbs.FlightFollowUp, Target = Verbs.FlightTarget(flight.Code), Who = "worker",
+            Args = [repo, title, "", .. point is null ? Array.Empty<string>() : [Verbs.PointFlag, point], Verbs.IssueFlag, issue.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+        }, Ct);
+
+    [Fact]
+    public async Task IssueRecordsTheRowWithItsPointAndCreatesNoIssue()
+    {
+        var flight = await Flight();
+
+        var result = await Tie(flight, "SharpAstro/pilot", 408, "Tooltips skip popovers", "R1.2");
+
+        result.Error.ShouldBeNull();
+        _github.IssuesCreated.ShouldBeEmpty();
+        var row = Row(flight).RepoFollowUps.ShouldHaveSingleItem();
+        row.Repo.ShouldBe("SharpAstro/pilot");
+        row.Issue.ShouldBe(408);
+        row.Point.ShouldBe("R1.2");
+        row.Title.ShouldBe("Tooltips skip popovers");
+    }
+
+    [Fact]
+    public async Task IssueTakesItsTitleFromTheIssueAtTheLocatedCloneUnlessTitleIsGiven()
+    {
+        var flight = await Flight();
+        _github.Issues[408] = "Title read from GitHub";
+
+        (await Tie(flight, "SharpAstro/pilot", 408, point: "R1.2")).Error.ShouldBeNull();
+        Row(flight).RepoFollowUps.ShouldHaveSingleItem().Title.ShouldBe("Title read from GitHub");
+
+        var other = await Flight("42");
+        (await Tie(other, "SharpAstro/pilot", 408, "Mine wins")).Error.ShouldBeNull();
+        Row(other).RepoFollowUps.ShouldHaveSingleItem().Title.ShouldBe("Mine wins");
+    }
+
+    [Fact]
+    public async Task IssueIsRefusedInWordsWhenGhRefusesTheReadOrTheRepoIsClonedNowhereWithNoTitle()
+    {
+        var flight = await Flight();
+        _github.IssueTitleFails = "HTTP 404";
+        var refused = await Tie(flight, "SharpAstro/pilot", 408);
+        refused.Error.ShouldNotBeNull().ShouldContain("HTTP 404");
+        Row(flight).RepoFollowUps.ShouldBeEmpty();
+
+        _github.IssueTitleFails = null;
+        _github.UnclonedRepos.Add("pilot");
+        var nowhere = await Tie(flight, "SharpAstro/pilot", 408);
+        nowhere.Error.ShouldNotBeNull().ShouldContain("not cloned on this machine");
+        nowhere.Error.ShouldContain("--title");
+        Row(flight).RepoFollowUps.ShouldBeEmpty();
+        _github.IssuesCreated.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task IssueNamingTheFlightsOwnRepoOrALandedFlightIsRefused()
+    {
+        var flight = await Flight();
+        (await Tie(flight, "SharpAstro/tianwen", 5, "x")).Error.ShouldNotBeNull().ShouldContain("own repo");
+        Row(flight).RepoFollowUps.ShouldBeEmpty();
+        var landed = await Flight("43");
+        _state.PutFlight(Row(landed) with { State = FlightState.Landed });
+        (await Tie(landed, "SharpAstro/pilot", 5, "x")).Error.ShouldNotBeNull().ShouldContain("landed");
+    }
+
+    [Fact]
+    public async Task ARepeatForTheSamePointByIssueOrByANewFilingAnswersWithTheRecordAndFilesNothing()
+    {
+        var flight = await Flight();
+        (await Tie(flight, "SharpAstro/pilot", 408, "T", "R1.2")).Error.ShouldBeNull();
+
+        var again = await Tie(flight, "SharpAstro/pilot", 409, "T", "R1.2");
+        again.Error.ShouldBeNull();
+        again.Made.ShouldNotBeNull().ShouldContain("already recorded");
+        var filed = await _flights.RunAsync(new CommandRequest { Verb = Verbs.FlightFollowUp, Target = Verbs.FlightTarget(flight.Code), Who = "worker", Args = ["SharpAstro/pilot", "Other title", "b", Verbs.PointFlag, "R1.2"] }, Ct);
+        filed.Made.ShouldNotBeNull().ShouldContain("already recorded");
+
+        _github.IssuesCreated.ShouldBeEmpty();
+        Row(flight).RepoFollowUps.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void TheCliRefusesIssueToAnOlderNodeAndPassesTheNewWire()
+    {
+        static NodeInfo Node(int wire) => new() { WireVersion = wire, Version = "1.0", MachineName = "m", ProcessId = 1, StartedAt = DateTimeOffset.UnixEpoch, DataFolder = "/d", SocketPath = "/s", Stream = "x" };
+        FollowUpIssueWire.WireProblem(Node(FollowUpIssueWire.MinWire - 1)).ShouldNotBeNull().ShouldContain("update the node");
+        FollowUpIssueWire.WireProblem(Node(NodeWire.Version)).ShouldBeNull();
+        NodeWire.Version.ShouldBeGreaterThanOrEqualTo(FollowUpIssueWire.MinWire);
+    }
+
     [Fact]
     public async Task ATitleIsRequired()
     {

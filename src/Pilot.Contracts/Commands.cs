@@ -308,6 +308,12 @@ public static class Verbs
     public const string PointFlag = "--point";
 
     /// <summary>
+    /// An argument of <see cref="FlightFollowUp"/> after the body, followed by the number of an issue that already exists in the named repo (PIL1783): the flight
+    /// records it, with its <see cref="PointFlag"/> point, and opens no issue. Title and body may then be empty strings, standing for absent.
+    /// </summary>
+    public const string IssueFlag = "--issue";
+
+    /// <summary>
     /// <c>flight-priority flight/&lt;code&gt; &lt;urgent|high|medium|low|none&gt;</c>: writes the Priority field of the flight's issue
     /// (<c>none</c> clears it) and puts the level on the flight's row. Refused, naming the <c>pilot: priority</c> label, where the repo has no field.
     /// </summary>
