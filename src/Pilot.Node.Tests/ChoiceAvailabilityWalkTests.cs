@@ -52,7 +52,7 @@ public sealed class ChoiceAvailabilityWalkTests : IClassFixture<ChoiceAvailabili
 
     /// <summary>The node's own preconditions, in the words <see cref="VerbPreconditions"/> and the hold rules use: a refusal matching one is a precondition's.</summary>
     private static readonly Regex PreconditionWords = new(
-        @"has landed|is held|is on hold by|has legs not done|is flying: one leg at a time|comes first and is|a go-around is for a leg|; a go-around starts it again|has not been reviewed|, not passed|has an open design question|^\S+ is (flying|landed|held|planned|failed|done)$",
+        @"has landed|is held|is on hold by|has legs not done|is flying: one leg at a time|comes first and is|a go-around is for a leg|; a go-around starts it again|has not been reviewed|review is still in progress|review asks for changes|has an open design question|^\S+ is (flying|landed|held|planned|failed|done)$",
         RegexOptions.CultureInvariant);
 
     private static readonly string[] States = ["flying", "held", "onhold", "landed"];

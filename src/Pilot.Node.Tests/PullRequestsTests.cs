@@ -93,6 +93,17 @@ public sealed class PullRequestsTests : IDisposable
     [InlineData("conflicts", null)]
     public void PilotsReviewIsReadFromItsStatusOnTheLastCommit(string answer, string? review) => Read(answer).Review.ShouldBe(review);
 
+    /// <summary>
+    /// A review still running is shown as "in progress": the stored value beside the word review read "review reviewing" in pilot prs, the GUI's
+    /// Review cell and the refusal of a merge. One function words it for each of them.
+    /// </summary>
+    [Theory]
+    [InlineData(PullRequestReview.Reviewing, "in progress")]
+    [InlineData(PullRequestReview.Passed, "passed")]
+    [InlineData(PullRequestReview.Changes, "changes")]
+    [InlineData(null, "none")]
+    public void AReviewIsShownInAWordThatReadsBesideTheWordReview(string? review, string word) => PullRequestReview.Word(review).ShouldBe(word);
+
     [Fact]
     public void AFailedCheckIsNamedAndLinkedToItsRunWhileOthersStillRun()
     {

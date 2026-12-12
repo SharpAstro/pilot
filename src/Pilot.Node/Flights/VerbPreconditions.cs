@@ -166,7 +166,8 @@ public static class VerbPreconditions
         {
             return new VerbRefusal(flight.Review is null
                 ? $"{flight.Code} has not been reviewed; open its PR with the node (flight pr), which starts the review"
-                : $"{flight.Code}'s review is {flight.Review.State.ToString().ToLowerInvariant()}, not passed", Class: MergeRefusals.NodeWait);
+                : flight.Review.State == ReviewState.Changes ? $"{flight.Code}'s review asks for changes"
+                : $"{flight.Code}'s review is still in progress", Class: MergeRefusals.NodeWait);
         }
         if (PrRef.Parse(flight.PullRequestUrl) is { } own
             && openCards.FirstOrDefault(c => c.State == CardState.Open && c.Kind == PrReviews.DesignKind && c.Subject == Verbs.PrTarget(own.Repo, own.Number)) is { } design)

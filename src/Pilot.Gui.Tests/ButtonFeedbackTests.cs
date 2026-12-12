@@ -120,7 +120,7 @@ public sealed class ButtonFeedbackTests
         presses.IsTaken("read").ShouldBeFalse();
         presses.IsTaken("lapses").ShouldBeTrue();
 
-        // Left alone it lapses: the row cannot say "reviewing" for a review that never ran.
+        // Left alone it lapses: the row cannot say "in progress" for a review that never ran.
         presses.TakenFor = TimeSpan.Zero;
         presses.IsTaken("lapses").ShouldBeFalse();
     }

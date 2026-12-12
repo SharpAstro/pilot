@@ -272,7 +272,7 @@ internal static class SessionsCapture
                 foreach (var pr in group.PullRequests)
                 {
                     text.Append("    #").Append(pr.Number).Append(' ').Append(pr.Title).Append(" | ").Append(pr.Label).Append(" | ").Append(pr.Flight ?? "no flight")
-                        .Append(" | ").Append(pr.Author).Append(" | review ").Append(pr.Review ?? "none").Append(" | updated ").Append(PullRequestsRow.Age(pr.UpdatedAt, screen.AsOf)).Append('\n');
+                        .Append(" | ").Append(pr.Author).Append(" | review ").Append(PullRequestReview.Word(pr.Review)).Append(" | updated ").Append(PullRequestsRow.Age(pr.UpdatedAt, screen.AsOf)).Append('\n');
                 }
             }
         }

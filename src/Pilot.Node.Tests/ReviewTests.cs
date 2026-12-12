@@ -367,7 +367,7 @@ public sealed class ReviewTests1 : ReviewTestsBase
         start.Brief.ShouldContain("no subagents, or one at most");
         start.Brief.ShouldContain("review pass");
         Open().ShouldBeEmpty();
-        (await Run(Verbs.Merge, "flight/TIA1", "controller", "cafe0000")).Error.ShouldBe("TIA1's review is reviewing, not passed");
+        (await Run(Verbs.Merge, "flight/TIA1", "controller", "cafe0000")).Error.ShouldBe("TIA1's review is still in progress");
 
         // Only the reviewer gives the verdict; the controller may not pass a review still on.
         (await Run(Verbs.Review, "flight/TIA1", "controller", "pass", "looks fine")).Error.ShouldNotBeNull().ShouldStartWith($"only {Reviewer("TIA1")} gives");
