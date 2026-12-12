@@ -68,9 +68,22 @@ public static partial class PilotCommand
                 yield return $"not counted: {waiting.Length} idle, waiting on a person or a job: {string.Join(", ", waiting)}";
             }
         }
-        foreach (var queued in QueuedFlight.Of(snapshot.Flights, snapshot.Legs, snapshot.Admission))
+        var tz = zone ?? TimeZoneInfo.Local;
+        var at = now ?? DateTimeOffset.UtcNow;
+        // PIL1780: a reason shared by two or more flights is said once, with the flights under it.
+        foreach (var group in QueuedGroup.Of(QueuedFlight.Of(snapshot.Flights, snapshot.Legs, snapshot.Admission)))
         {
-            yield return $"queued  {queued.Code}{(queued is { FromField: true, Level: { } level } ? $" [{IssuePriorities.Name(level).ToLowerInvariant()}]" : queued.Priority ? " [priority]" : "")}  {queued.Title}: {FlightPhases.WithAsOf(queued.Why, queued.AskedAt, zone ?? TimeZoneInfo.Local, now ?? DateTimeOffset.UtcNow)}";
+            if (group.Members.Length == 1)
+            {
+                var queued = group.Members[0];
+                yield return $"queued  {queued.Code}{(queued.MarkName() is { } mark ? $" [{mark}]" : "")}  {queued.Title}: {group.WhyAsOf(tz, at)}";
+                continue;
+            }
+            yield return $"queued ({group.Members.Length}): {group.WhyAsOf(tz, at)}";
+            foreach (var queued in group.Members)
+            {
+                yield return $"  {queued.Code}{(queued.MarkName() is { } mark ? $" [{mark}]" : "")}  {queued.Title}";
+            }
         }
     }
 

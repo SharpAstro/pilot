@@ -78,9 +78,18 @@ internal static class StatusMarkdown
                 facts.Add(Text(away));
             }
         }
-        foreach (var queued in QueuedFlight.Of(snapshot.Flights, snapshot.Legs, snapshot.Admission))
+        // PIL1780: a reason shared by two or more flights is said once, with the flights as a nested list.
+        foreach (var group in QueuedGroup.Of(QueuedFlight.Of(snapshot.Flights, snapshot.Legs, snapshot.Admission)))
         {
-            facts.Add($"**queued** {queued.Code}{(queued is { FromField: true, Level: { } level } ? $" ({IssuePriorities.Name(level).ToLowerInvariant()})" : queued.Priority ? " (priority)" : "")} {Text(queued.Title ?? "")}: {Text(FlightPhases.WithAsOf(queued.Why, queued.AskedAt, zone ?? TimeZoneInfo.Local, now ?? DateTimeOffset.UtcNow))}");
+            var why = Text(group.WhyAsOf(zone ?? TimeZoneInfo.Local, now ?? DateTimeOffset.UtcNow));
+            if (group.Members.Length == 1)
+            {
+                var queued = group.Members[0];
+                facts.Add($"**queued** {queued.Code}{(queued.MarkName() is { } mark ? $" ({mark})" : "")} {Text(queued.Title ?? "")}: {why}");
+                continue;
+            }
+            facts.Add($"**queued ({group.Members.Length})** {why}" + string.Concat(group.Members.Select(q =>
+                $"\n  - {q.Code}{(q.MarkName() is { } mark ? $" ({mark})" : "")} {Text(q.Title ?? "")}")));
         }
         if (facts.Count > 0)
         {

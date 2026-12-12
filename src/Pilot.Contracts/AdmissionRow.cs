@@ -41,6 +41,9 @@ public sealed record AdmissionRow
 /// <summary>One flight waiting for admission and why: its own planner or reviewer's wait, else its first queued leg's. <c>AskedAt</c> is when the node last asked for that reason (PIL1749), for <see cref="FlightPhases.WithAsOf"/>.</summary>
 public sealed record QueuedFlight(string Code, string? Title, string Why, bool Priority, DateTimeOffset Since, IssuePriority? Level = null, bool FromField = false, DateTimeOffset? AskedAt = null)
 {
+    /// <summary>The priority mark a client shows after the code (<c>urgent</c>, <c>high</c>, ..., else <c>priority</c>); null for none.</summary>
+    public string? MarkName() => this is { FromField: true, Level: { } level } ? IssuePriorities.Name(level).ToLowerInvariant() : Priority ? "priority" : null;
+
     /// <summary>
     /// The flights waiting for admission, by Priority (Urgent, High, Medium, unset, Low), then the flights whose only step left is their
     /// review (<see cref="ReviewNext"/>, #1521), then in the order they formed; the one read every client shows, in the order admission
@@ -96,6 +99,53 @@ public sealed record QueuedFlight(string Code, string? Title, string Why, bool P
     /// </summary>
     public static IssuePriority? LevelOf(FlightRow flight, AdmissionRow? admission) =>
         flight.HasPriorityField ? flight.IssuePriority : admission?.Priority.Contains(flight.Code) == true ? IssuePriority.High : null;
+}
+
+/// <summary>
+/// PIL1780: the queued flights that wait for the same reason on the same node, so a client says the reason once with its flights under it.
+/// <c>Why</c> is <see cref="QueuedFlight.Why"/> (no as-of), <c>AskedAt</c> the newest <see cref="QueuedFlight.AskedAt"/> among the members,
+/// and <c>Members</c> the items in the order they were given.
+/// </summary>
+public sealed record QueuedGroup<T>(string? Node, string Why, DateTimeOffset? AskedAt, T[] Members)
+{
+    /// <summary>The as-of note of the group (the same wording as a single flight's, <see cref="FlightPhases.AsOfNote"/>), null when no member has a time.</summary>
+    public string? AsOf(TimeZoneInfo zone, DateTimeOffset now) => FlightPhases.AsOfNote(AskedAt, zone, now);
+
+    /// <summary>The reason with its as-of note, as <see cref="FlightPhases.WithAsOf"/> says it.</summary>
+    public string WhyAsOf(TimeZoneInfo zone, DateTimeOffset now) => FlightPhases.WithAsOf(Why, AskedAt, zone, now);
+}
+
+/// <summary>Groups queued flights by node and exact reason (PIL1780).</summary>
+public static class QueuedGroup
+{
+    /// <summary>
+    /// Groups <paramref name="items"/> that share the same node (<paramref name="node"/>, null for one node's own output) and exactly the
+    /// same <see cref="QueuedFlight.Why"/> (ordinal). Groups come in the order of their first member and members keep the input order;
+    /// a group is never merged across nodes.
+    /// </summary>
+    public static QueuedGroup<T>[] Of<T>(IEnumerable<T> items, Func<T, string?> node, Func<T, QueuedFlight> flight)
+    {
+        var groups = new List<(string? Node, string Why, List<T> Members, DateTimeOffset? AskedAt)>();
+        var index = new Dictionary<(string?, string), int>();
+        foreach (var item in items)
+        {
+            var queued = flight(item);
+            var key = (node(item), queued.Why);
+            if (!index.TryGetValue(key, out var i))
+            {
+                i = groups.Count;
+                index[key] = i;
+                groups.Add((key.Item1, queued.Why, [], null));
+            }
+            var group = groups[i];
+            group.Members.Add(item);
+            groups[i] = group with { AskedAt = queued.AskedAt is { } at && (group.AskedAt is not { } old || at > old) ? at : group.AskedAt };
+        }
+        return [.. groups.Select(g => new QueuedGroup<T>(g.Node, g.Why, g.AskedAt, [.. g.Members]))];
+    }
+
+    /// <summary>The groups of one node's queue, as <see cref="QueuedFlight.Of"/> orders it.</summary>
+    public static QueuedGroup<QueuedFlight>[] Of(IEnumerable<QueuedFlight> queued) => Of(queued, _ => null, q => q);
 }
 
 /// <summary>The admission changed: a new count, cap, priority set or note.</summary>
