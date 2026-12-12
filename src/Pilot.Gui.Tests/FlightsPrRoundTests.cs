@@ -270,6 +270,147 @@ public sealed class FlightsPrRoundTests
         }
     }
 
+    private sealed class Band : IDisposable
+    {
+        private readonly RgbaImageRenderer _renderer;
+        public FlightsView<RgbaImage> View { get; }
+        public List<(SessionRow Row, NodeMark? Node)> Sessions { get; } = [];
+        public List<(string Repo, int Number)> Prs { get; } = [];
+        public float Width { get; }
+
+        public Band(FlightsScreen screen, float width, bool withPr = true)
+        {
+            Width = width;
+            _renderer = new RgbaImageRenderer((uint)width, 500);
+            View = new FlightsView<RgbaImage>(_renderer) { FontPath = SessionsCapture.FontPath, Mode = FlightsViewMode.List };
+            View.OnSession = (row, node) => Sessions.Add((row, node));
+            if (withPr)
+            {
+                View.OnPullRequest = (repo, number) => Prs.Add((repo, number));
+                View.PullRequests = new PullRequestsRow
+                {
+                    Orgs = ["SharpAstro"],
+                    ReadAt = Live.At,
+                    PullRequests = [.. screen.Rounds.Select(r => new PullRequestRow { Repo = r.Review.Repo, Number = r.Review.Number, Title = "t", Url = r.Review.Url, Kind = PullRequestKind.Ready, Label = "Ready" })],
+                };
+            }
+            View.Render(screen, new RectF32(0, 0, width, 500));
+        }
+
+        public List<ClickableRegion> Regions()
+        {
+            var regions = new List<ClickableRegion>();
+            View.CollectPaintedRegions(regions);
+            return regions;
+        }
+
+        public ClickableRegion? SessionHit(int pr) => Regions().SingleOrDefault(r => r.Result is HitResult.ButtonHit { Action: var a } && a.Contains($"#{pr}:session:", StringComparison.Ordinal));
+
+        public ClickableRegion RowHit(int pr) => Regions().Single(r => r.Result is HitResult.ButtonHit { Action: var a } && a.EndsWith($"#{pr}", StringComparison.Ordinal));
+
+        // What a click at a point lands on: the last painted region holding it that takes a click, as the router picks it; run, as the press would.
+        public void Click(float x, float y)
+        {
+            var top = Regions().Where(r => r.OnClick is not null && x >= r.X && x < r.X + r.Width && y >= r.Y && y < r.Y + r.Height).ToList();
+            top.Count.ShouldBeGreaterThan(0);
+            top[^1].OnClick!.Invoke(InputModifier.None);
+        }
+
+        public void ClickMiddle(ClickableRegion r) => Click(r.X + r.Width / 2f, r.Y + r.Height / 2f);
+
+        public void Dispose() => _renderer.Dispose();
+    }
+
+    [Theory]
+    [InlineData(2701, "de1-fix-tianwen-2701", "DE1")]
+    [InlineData(2702, "de1-review-tianwen-2702", "DE1")]
+    [InlineData(2703, "se1-fix-tianwen-2703", "SE1")]
+    [InlineData(2704, "se1-review-tianwen-2704", "SE1")]
+    public void TheSessionCellOfARoundOpensItsSessionOnItsNodeAndNeverThePr(int pr, string session, string? node)
+    {
+        using var band = new Band(FourRounds(), 1600f);
+
+        var hit = band.SessionHit(pr).ShouldNotBeNull();
+        band.ClickMiddle(hit);
+
+        var (row, mark) = band.Sessions.ShouldHaveSingleItem();
+        row.Name.ShouldBe(session);
+        (mark?.Name).ShouldBe(node);
+        // The mark the row carries is passed on whole: DE1 not Here, this node SE1 Here.
+        mark.ShouldNotBeNull().Here.ShouldBe(node == "SE1");
+        band.Prs.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AClickOnTheRestOfTheRowStillOpensThePr()
+    {
+        using var band = new Band(FourRounds(), 1600f);
+
+        var row = band.RowHit(2701);
+        band.Click(row.X + row.Width / 2f, row.Y + row.Height / 2f - 8f);
+        band.Click(row.X + 4f, row.Y + row.Height / 2f);
+
+        band.Prs.ShouldBe([("SharpAstro/tianwen", 2701), ("SharpAstro/tianwen", 2701)]);
+        band.Sessions.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void TheLinkWorksOnARowWithNoPrLink()
+    {
+        using var band = new Band(FourRounds(), 1600f, withPr: false);
+
+        band.Regions().Any(r => r.Result is HitResult.ButtonHit { Action: var a } && a.EndsWith("#2701", StringComparison.Ordinal)).ShouldBeFalse();
+        band.ClickMiddle(band.SessionHit(2701).ShouldNotBeNull());
+
+        band.Sessions.ShouldHaveSingleItem().Row.Name.ShouldBe("de1-fix-tianwen-2701");
+    }
+
+    [Fact]
+    public void ARoundWhoseSessionIsNotFoundShowsTheNameAsPlainTextWithNoSessionHit()
+    {
+        var review = Review(PrReviewState.Reviewing, fixer: null, round: null);
+        var screen = new FlightsScreen(FlightLine.Build([], [], Live.At), "test", Live.At) { Rounds = PrRoundLine.Build([review], []) };
+        screen.Rounds.Single().SessionRow.ShouldBeNull();
+
+        using var band = new Band(screen, 1280f);
+
+        band.Regions().Any(r => r.Result is HitResult.ButtonHit { Action: var a } && a.Contains(":session:", StringComparison.Ordinal)).ShouldBeFalse();
+        var (text, _) = Render(FlightsViewMode.List, screen, 1280f);
+        text.ShouldContain("de1-review-pilot-1000");
+    }
+
+    [Theory]
+    [InlineData(700f)]
+    [InlineData(1600f)]
+    public void ALongSessionNameEndsInAnEllipsisWithTheWholeNameAsTooltipAndTheButtonSitsOnTheRowMiddle(float width)
+    {
+        const string Long = "de1-fix-tianwen-2701-with-a-name-far-too-long-for-its-cell";
+        var review = Review(PrReviewState.Reviewed, fixer: Long, round: 2);
+        var sessions = new[] { Live.Row("s1", Long, SessionState.Working) };
+        var screen = new FlightsScreen(FlightLine.Build([], sessions, Live.At), "test", Live.At) { Rounds = PrRoundLine.Build([review], sessions) };
+
+        using var band = new Band(screen, width);
+        var hit = band.Regions().Single(r => r.Result is HitResult.ButtonHit { Action: var a } && a.Contains(":session:", StringComparison.Ordinal));
+        var row = band.Regions().Single(r => r.Result is HitResult.ButtonHit { Action: var a } && a.EndsWith("#1000", StringComparison.Ordinal));
+
+        hit.Tooltip.ShouldBe(Long);
+        (hit.Y).ShouldBeGreaterThanOrEqualTo(row.Y);
+        (hit.Y + hit.Height).ShouldBeLessThanOrEqualTo(row.Y + row.Height);
+        (hit.Y + hit.Height / 2f).ShouldBe(row.Y + row.Height / 2f, 1.5f);
+        row.Height.ShouldBe(28f, 0.5f);
+        var (text, faults) = Render(FlightsViewMode.List, screen, width);
+        faults.ShouldBe(0, $"at {width}");
+        band.View.Tree(screen).ShouldNotBeNull();
+        ArrangedTextOf(band.View, screen, width).Any(t => t.EndsWith("…", StringComparison.Ordinal) && Long.StartsWith(t.Substring(0, t.Length - 1), StringComparison.Ordinal)).ShouldBeTrue();
+    }
+
+    private static string[] ArrangedTextOf(FlightsView<RgbaImage> view, FlightsScreen screen, float width)
+    {
+        using var renderer = new RgbaImageRenderer((uint)width, 800);
+        var arranged = Layout.Engine.Arrange(view.Tree(screen), new Rect<float>(0, 0, width, 800), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+        return ArrangedText.Runs(arranged);
+    }
+
     /// <summary>The painted region of a round's session cell, found by the session name it carries as its tooltip (the old text cell and the new button both do).</summary>
     private static ClickableRegion SessionCell(FlightsView<RgbaImage> view, string name)
     {

@@ -97,6 +97,32 @@ public sealed class UnreachableNodeTests : IAsyncDisposable
         await Until(() => _de1.OpenCount > opens + 1);
     }
 
+    /// <summary>A DE1 round (its PR review with a live fixer session) is in the Flights band, marked DE1 with its session row, while DE1 answers, and gone once it cannot be reached: no live session link is drawn for a node that cannot answer.</summary>
+    [Fact]
+    public async Task ADownNodesPrRoundLeavesTheFlightsBandWithItsSessionLink()
+    {
+        var filter = new NodeFilter();
+        _here.Start();
+        _watch.Know([(De1Where, "DE1 LAPTOP-3")]);
+        await Until(() => _se1.OpenCount > 0 && _de1.OpenCount > 0);
+        _se1.Send(Live.Snapshot(1, "s-se1", Live.Row("aaaa0001", "se1-watchtower", SessionState.Working)));
+        var review = new PrReviewRow
+        {
+            Repo = "SharpAstro/tianwen", Number = 2701, Url = "https://github.com/SharpAstro/tianwen/pull/2701", Base = "main", Head = "abc", ClonePath = "/r/tianwen",
+            Worktree = "/r/tianwen/.claude/worktrees/review-2701", Reviewer = "de1-review-tianwen-2701", State = PrReviewState.Reviewed, Fixer = "de1-fix-tianwen-2701", FixRound = 2, StartedAt = Live.At,
+        };
+        _de1.Send(Live.Snapshot(1, "s-de1", Live.Row("bbbb0001", "de1-watchtower", SessionState.Working), Live.Row("bbbb0002", "de1-fix-tianwen-2701", SessionState.Working)) with { PrReviews = [review] });
+        await Until(() => Pages(filter).Flights.Rounds.Count == 1);
+
+        var round = Pages(filter).Flights.Rounds.Single();
+        round.Node.ShouldNotBeNull().Name.ShouldBe("DE1");
+        round.SessionRow.ShouldNotBeNull().Name.ShouldBe("de1-fix-tianwen-2701");
+
+        await De1GoesDown(filter);
+
+        Pages(filter).Flights.Rounds.ShouldBeEmpty();
+    }
+
     private static string Sum(CardsScreen cards) => cards.Summary;
 
     [Fact]
