@@ -226,7 +226,7 @@ public sealed record BuddySettings
     }
 
     /// <summary>Writes the file, through a temporary one so a crash never leaves half of it. False when it could not be written. <paramref name="move"/> is the rename (a test's seam, passed to <see cref="AtomicFile.Replace"/>).</summary>
-    public bool Save(string? path = null, Action<string, string>? move = null)
+    public bool Save(string? path = null, Action<string, string>? move = null, TimeSpan? deadline = null)
     {
         try
         {
@@ -234,7 +234,7 @@ public sealed record BuddySettings
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
             var temporary = path + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(this, BuddyJson.Default.BuddySettings));
-            AtomicFile.Replace(temporary, path, move);
+            AtomicFile.Replace(temporary, path, move, deadline);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -274,7 +274,7 @@ public sealed record BuddyHotkeyStatus
     }
 
     /// <summary>Writes the file through a temporary one, as <see cref="BuddySettings.Save"/> does. False when it could not be written. <paramref name="move"/> is the rename (a test's seam, passed to <see cref="AtomicFile.Replace"/>).</summary>
-    public bool Save(string? path = null, Action<string, string>? move = null)
+    public bool Save(string? path = null, Action<string, string>? move = null, TimeSpan? deadline = null)
     {
         try
         {
@@ -282,7 +282,7 @@ public sealed record BuddyHotkeyStatus
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
             var temporary = path + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(this, BuddyJson.Default.BuddyHotkeyStatus));
-            AtomicFile.Replace(temporary, path, move);
+            AtomicFile.Replace(temporary, path, move, deadline);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

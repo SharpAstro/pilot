@@ -10,7 +10,9 @@ namespace Pilot.Node.Tests;
 /// refusal: pilot#1250 threw a design update that way, and pilot#1787 lost a click's setting in the cat's settings file while the Settings
 /// pane's own watcher was reading it (<c>DesktopCatSectionTests</c> failed on windows-latest). This reads every project under src, the GUI's
 /// included, so the next writer cannot forget. It matches the named form (<c>overwrite: true</c>), a positional trailing <c>true</c>, <c>MoveTo</c>
-/// with a bool and <c>File.Replace</c>.
+/// with a bool and <c>File.Replace</c>; any <c>overwrite:</c> argument counts, whatever its value. Each allowed file is allowed exactly one such
+/// rename, so a second one added beside it is seen. A positional trailing argument that is a variable rather than a literal <c>true</c> is not
+/// matched, as no regex can tell it from another bool.
 /// </summary>
 [Trait("Category", InvariantTraitTests.Invariant)]
 public sealed class EveryOverwritingRenameGoesThroughAtomicFileTests
@@ -25,8 +27,11 @@ public sealed class EveryOverwritingRenameGoesThroughAtomicFileTests
     };
 
     private static readonly Regex OverwritingMove = new(
-        @"((?<!\w)File\.Move\s*\([^;]*(overwrite\s*:\s*true|,\s*true\s*\))|\.MoveTo\s*\([^;]*(overwrite\s*:\s*true|,\s*true\s*\))|(?<!\w)File\.Replace\s*\()",
+        @"((?<!\w)File\.Move\s*\([^;]*(overwrite\s*:|,\s*true\s*\))|\.MoveTo\s*\([^;]*(overwrite\s*:|,\s*true\s*\))|(?<!\w)File\.Replace\s*\()",
         RegexOptions.Compiled);
+
+    /// <summary>Whole-line comments (a doc comment's cref names <c>File.Replace(...)</c> without calling it) are not code.</summary>
+    private static readonly Regex CommentLines = new(@"^[ \t]*//.*$", RegexOptions.Compiled | RegexOptions.Multiline);
 
     [Fact]
     public void NoFileUnderSrcRenamesOverATargetExceptThroughAtomicFile()
@@ -37,13 +42,16 @@ public sealed class EveryOverwritingRenameGoesThroughAtomicFileTests
             .Where(f => !f.Contains($"{sep}obj{sep}") && !f.Contains($"{sep}bin{sep}"))
             .Select(f => (File: Path.GetRelativePath(src, f).Replace('\\', '/'), Source: File.ReadAllText(f)))
             .Where(f => !f.File.Split('/')[0].EndsWith(".Tests", StringComparison.Ordinal))
-            .Where(f => OverwritingMove.IsMatch(f.Source))
-            .Select(f => f.File)
+            .Select(f => (f.File, Count: OverwritingMove.Matches(CommentLines.Replace(f.Source, "")).Count))
+            .Where(f => f.Count > 0)
             .ToList();
+        var names = found.Select(f => f.File).ToList();
 
-        found.Except(Allowed.Keys).ShouldBeEmpty("an overwriting File.Move, MoveTo or File.Replace outside AtomicFile: put the file in place with AtomicFile.Replace");
+        names.Except(Allowed.Keys).ShouldBeEmpty("an overwriting File.Move, MoveTo or File.Replace outside AtomicFile: put the file in place with AtomicFile.Replace");
         // An allowance nothing needs any more is taken out, so the list stays the truth.
-        Allowed.Keys.Except(found).ShouldBeEmpty("an allowed file no longer renames over a target: remove it from Allowed");
+        Allowed.Keys.Except(names).ShouldBeEmpty("an allowed file no longer renames over a target: remove it from Allowed");
+        // An allowance is for the one rename it names, not for another beside it.
+        found.Where(f => f.Count != 1).ShouldBeEmpty("an allowed file renames over a target more than once: only the one rename is allowed, put the others through AtomicFile.Replace");
     }
 
     /// <summary>The GUI's three writers named in pilot#1787 use it, so a regression there is named by file and not only by count.</summary>

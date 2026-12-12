@@ -60,7 +60,7 @@ public sealed class BuddySettingsHeldFileTests : IDisposable
         var path = Path.Combine(_folder, "buddy-settings.json");
         new BuddySettings { Snooze = 1 }.Save(path).ShouldBeTrue();
 
-        var saved = new BuddySettings { Snooze = 2 }.Save(path, (_, _) => throw new UnauthorizedAccessException("held"));
+        var saved = new BuddySettings { Snooze = 2 }.Save(path, (_, _) => throw new UnauthorizedAccessException("held"), TimeSpan.FromMilliseconds(60));
 
         saved.ShouldBeFalse();
         BuddySettings.Load(path).Snooze.ShouldBe(1);
