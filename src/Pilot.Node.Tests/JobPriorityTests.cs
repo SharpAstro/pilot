@@ -116,11 +116,13 @@ public sealed partial class JobPriorityTests : JobTestsBase
         Assert.SkipWhen(OperatingSystem.IsLinux(), "JobRunner contains a check job only off Linux; on Linux the wrapper is started at idle by DetachedShell alone");
         Assert.SkipUnless(OperatingSystem.IsWindows(), "the wrapper's class is read back by pid on Windows only; macOS has no class to read");
         // A runner of its own, so its Log is the test's: a hold whose Idle limit came back not applied would log a containment line for the job.
+        // The launcher starts the wrapper at Normal while the runner's Priority stays Idle, so only the hold can put it at Idle.
         var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
         var log = new StringWriter();
+        var launcher = new NormalStartLauncher();
         var runner = new JobRunner(state, new NodeOptions(Path.Combine(_root, "n2.sock"), Path.Combine(_root, "data2")), TimeProvider.System)
         {
-            Launcher = RealJobLauncher.Instance,
+            Launcher = launcher,
             FreeMemory = () => null,
             Priority = JobPriority.Idle,
             Log = log,
@@ -150,6 +152,7 @@ public sealed partial class JobPriorityTests : JobTestsBase
                 }
             }
             job.ShouldNotBeNull("a Running check row with a pid");
+            launcher.StartedAt.ShouldNotBeNull().ShouldNotBe(ProcessPriorityClass.Idle, "the wrapper as launched, before the hold");
             using var wrapper = Process.GetProcessById(job.Pid!.Value);
             wrapper.PriorityClass.ShouldBe(ProcessPriorityClass.Idle);
             log.ToString().ShouldNotContain("containment:");
@@ -163,6 +166,29 @@ public sealed partial class JobPriorityTests : JobTestsBase
             }
             await runner.StopAsync(CancellationToken.None);
         }
+    }
+
+    // Starts the job at Normal whatever the runner asked, and reads the wrapper's class as launched, before JobRunner's hold.
+    private sealed class NormalStartLauncher : IJobLauncher
+    {
+        public ProcessPriorityClass? StartedAt { get; private set; }
+
+        public LaunchedJob Start(JobLaunch launch)
+        {
+            var launched = RealJobLauncher.Instance.Start(launch with { Priority = JobPriority.Normal });
+            if (OperatingSystem.IsWindows())
+            {
+                using var wrapper = Process.GetProcessById(launched.Process.Pid);
+                StartedAt = wrapper.PriorityClass;
+            }
+            return launched;
+        }
+
+        public JobProcess Attach(int pid, DateTimeOffset startedAt) => RealJobLauncher.Instance.Attach(pid, startedAt);
+
+        public void TerminateJob(string jobId, string logPath) => RealJobLauncher.Instance.TerminateJob(jobId, logPath);
+
+        public void DeleteScripts(string? script) => RealJobLauncher.Instance.DeleteScripts(script);
     }
 
     [Fact]
