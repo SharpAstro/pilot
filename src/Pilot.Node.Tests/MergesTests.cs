@@ -73,7 +73,7 @@ public sealed class MergesTests
 
         var result = await Merge(node, "TIA1");
 
-        result.Error.ShouldNotBeNull().ShouldContain("not passed");
+        result.Error.ShouldNotBeNull().ShouldContain("review is still in progress");
         node.State.Merges().ShouldBeEmpty();
         node.GitHub.Merged.ShouldBeEmpty();
     }

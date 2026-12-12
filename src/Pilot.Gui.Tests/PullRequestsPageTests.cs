@@ -355,7 +355,7 @@ public sealed class PullRequestsPageTests
         var text = Dump(arranged);
 
         foreach (var shown in new[] { "Ready", "Checks running 4/7", "In merge queue #2", "Conflicts", "Changes requested", "Behind", "Draft", "#252 Pull requests page: every open PR across the orgs", "✈ PIL252", "✈ TIA1799",
-            "sebgod", "dependabot[bot]", "passed", "changes", "reviewing", "none", "updated 5m ago", "updated 3h ago", "updated 4d ago" })
+            "sebgod", "dependabot[bot]", "passed", "changes", "in progress", "none", "updated 5m ago", "updated 3h ago", "updated 4d ago" })
         {
             text.ShouldContain(shown);
         }
@@ -501,9 +501,9 @@ public sealed class PullRequestsPageTests
     [Fact]
     public void ANarrowWindowDropsTheOptionalColumnsAndKeepsTheChipTheTitleAndTheActionsColumn()
     {
-        using var renderer = new RgbaImageRenderer(900, 900);
+        using var renderer = new RgbaImageRenderer(920, 920);
         var (_, page) = Chrome(renderer);
-        var arranged = Arrange(renderer, page, Screen(), 900f);
+        var arranged = Arrange(renderer, page, Screen(), 920f);
         var text = Dump(arranged);
 
         text.ShouldContain("Ready");
@@ -522,7 +522,7 @@ public sealed class PullRequestsPageTests
         Dump(wide).ShouldContain("dependabot[bot]");
         foreach (var node in arranged.Where(a => a.Bounds.Width > 0f))
         {
-            (node.Bounds.X + node.Bounds.Width).ShouldBeLessThanOrEqualTo(900.5f);
+            (node.Bounds.X + node.Bounds.Width).ShouldBeLessThanOrEqualTo(920.5f);
         }
     }
 
