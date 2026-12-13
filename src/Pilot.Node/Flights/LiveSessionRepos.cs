@@ -53,7 +53,7 @@ public static class LiveSessionRepos
                 }
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception)
         {
         }
         return null;

@@ -12,7 +12,7 @@ public sealed class LiveSessionReposTests : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(_root, true); } catch (IOException) { }
+        TestDirs.DeleteTree(_root);
     }
 
     private string Main(string name, string? origin)
@@ -53,7 +53,7 @@ public sealed class LiveSessionReposTests : IDisposable
     {
         var main = Main("pilot", "https://github.com/SharpAstro/pilot.git");
         var linked = Linked(main, "pil1");
-        LiveSessionRepos.Of([Row(main), Row(Path.Combine(linked)), Row(Path.Combine(main, ".git"))], Now).ShouldBe(["SharpAstro/pilot"]);
+        LiveSessionRepos.Of([Row(main), Row(linked), Row(Path.Combine(main, ".git"))], Now).ShouldBe(["SharpAstro/pilot"]);
     }
 
     [Fact]

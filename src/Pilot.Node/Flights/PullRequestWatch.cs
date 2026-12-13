@@ -629,7 +629,8 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
     // The status line's file (#1809): after every read; a write that fails is said and never fails the read.
     private async Task SaveHeadsAsync(PullRequestsRow row)
     {
-        if (Heads?.Save(row, time.GetUtcNow()) is { } why)
+        // The row the state holds after the put: it has the PRs the node saw merge taken out, so the file never disagrees with it.
+        if (Heads?.Save(state.PullRequests() ?? row, time.GetUtcNow()) is { } why)
         {
             await Error.WriteLineAsync($"pull request watch: could not write pr-heads.json: {why}");
         }

@@ -85,7 +85,7 @@ public sealed class PrHeadsFile(string file)
             AtomicFile.Replace(temp, file);
             return null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
             return ex.Message;
         }

@@ -36,9 +36,9 @@ public sealed class PrHeadsFileTests : IDisposable
         return repos;
     }
 
-    private static PullRequestWatch Watch(string repos, FakeGitHub github, TimeProvider time, StringWriter log, string heads)
+    private static PullRequestWatch Watch(string repos, FakeGitHub github, TimeProvider time, StringWriter log, string heads, NodeState? held = null)
     {
-        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        var state = held ?? new NodeState(new InMemoryJournal(), TimeProvider.System);
         var watch = new PullRequestWatch(state, new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [repos])), github, time)
         {
             Machine = "DE1",
@@ -153,6 +153,26 @@ public sealed class PrHeadsFileTests : IDisposable
 
         row.PullRequests.Select(p => p.Head).ShouldBe(["x"]);
         log.ToString().ShouldContain("pull request watch: could not write pr-heads.json: ");
+    }
+
+    [Fact]
+    public async Task AMergedPrTheNodeForgotStaysOutOfTheFileWhenASearchStillListsItAsOpen()
+    {
+        var repos = Clones(("SharpAstro", "pilot"));
+        var github = new FakeGitHub();
+        var pr = Recorded("ready") with { Repo = "SharpAstro/pilot", Number = 41, Head = "merged-soon" };
+        github.PutPullRequest(pr);
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        var time = new TimerTime(Noon);
+        var watch = Watch(repos, github, time, new StringWriter(), HeadsFile, state);
+        await watch.RefreshAsync(Ct);
+        File.ReadAllText(HeadsFile).ShouldContain("merged-soon");
+
+        state.ForgetPullRequest("SharpAstro/pilot", 41);
+        time.Advance(TimeSpan.FromMinutes(1));
+        await watch.RefreshAsync(Ct);
+
+        File.ReadAllText(HeadsFile).ShouldNotContain("merged-soon");
     }
 
     [Fact]

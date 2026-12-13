@@ -160,6 +160,30 @@ public sealed class PullRequestWatchLiveTests : IDisposable
     }
 
     [Fact]
+    public async Task AMergedPrTheNodeForgotStaysOutOfTheHeadsFileWhenALiveReadStillSearchesItAsOpen()
+    {
+        var rig = NewRig();
+        rig.State.PutSession(Session("a", PilotDir));
+        await rig.Watch.StartAsync(Ct);
+        try
+        {
+            await rig.SettledAsync(1);
+            rig.HeadsHas(Pilot, Fixture().Head!).ShouldBeTrue();
+
+            // The node lands the PR; a lagging search still lists it.
+            rig.State.ForgetPullRequest(Pilot, Fixture().Number);
+            await rig.PassAsync(1);
+
+            rig.Live.ShouldBe(1);
+            rig.HeadsHas(Pilot, Fixture().Head!).ShouldBeFalse();
+        }
+        finally
+        {
+            await rig.Watch.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task ThreeSessionsInTwoReposCostOneSearchALiveRead()
     {
         var rig = NewRig(outsideToo: true);
