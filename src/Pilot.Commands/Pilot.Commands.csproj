@@ -15,7 +15,7 @@
 
   <!-- LAN.Lib for pilot nodes (listening for the nodes' beacon): from the sibling clone when it is there, as the node takes it. -->
   <ItemGroup>
-    <SiblingReference Include="LAN.Lib" />
+    <SiblingReference Include="SharpAstro.LAN" Repo="LAN.Lib" Project="LAN.Lib\src\LAN.Lib\LAN.Lib.csproj" />
   </ItemGroup>
 
   <!-- The PNG encoder for `pilot gui overlaps` (a screenshot the inspector sends as raw RGBA becomes the card's image). The Codecs clone's
