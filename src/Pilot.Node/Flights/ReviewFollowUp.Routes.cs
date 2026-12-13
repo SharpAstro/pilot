@@ -19,7 +19,7 @@ public static partial class ReviewFollowUp
         {
             return [];
         }
-        var points = ReviewPoints.Number(rounds).ToDictionary(p => p.Id, StringComparer.OrdinalIgnoreCase);
+        var points = ReviewPoints.WithLeft(rounds).ToDictionary(p => p.Id, StringComparer.OrdinalIgnoreCase);
         var latest = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var answer in rounds.OrderBy(r => r.Round).SelectMany(r => r.Answers ?? []))
         {
@@ -58,7 +58,7 @@ public static partial class ReviewFollowUp
         {
             return [];
         }
-        var points = ReviewPoints.Number(rounds).ToDictionary(p => p.Id, StringComparer.OrdinalIgnoreCase);
+        var points = ReviewPoints.WithLeft(rounds).ToDictionary(p => p.Id, StringComparer.OrdinalIgnoreCase);
         var items = new Dictionary<string, Item>(StringComparer.OrdinalIgnoreCase);
         foreach (var reply in (legReports ?? []).Where(r => !string.IsNullOrWhiteSpace(r)).SelectMany(r => ReviewPoints.ParseAnswers(r!)))
         {

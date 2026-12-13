@@ -183,6 +183,28 @@ public static partial class ReviewPoints
         return points;
     }
 
+    /// <summary>
+    /// The points the rounds left for the follow-up (a new finding in text the fix round did not touch), numbered <c>L&lt;round&gt;.&lt;n&gt;</c>
+    /// among the round's unsettled texts, never blocking. The one numbering the brief, the verdict, the follow-up issue and the ring card share.
+    /// Kept out of <see cref="Number"/>, whose callers (holds, convergence, notes, PR reviews) read R points only.
+    /// </summary>
+    public static IReadOnlyList<Point> LeftPoints(IEnumerable<ReviewRound> rounds)
+    {
+        var points = new List<Point>();
+        foreach (var round in rounds.OrderBy(r => r.Round))
+        {
+            var n = 0;
+            foreach (var text in (round.LeftPoints ?? []).Where(t => !ReviewFollowUp.IsSettledText(t)))
+            {
+                points.Add(new Point($"L{round.Round}.{++n}", round.Round, n, false, text.Trim()));
+            }
+        }
+        return points;
+    }
+
+    /// <summary>Every point a re-review's table can answer: the R points, then the L points the rounds left.</summary>
+    public static IReadOnlyList<Point> WithLeft(IEnumerable<ReviewRound> rounds) => [.. Number(rounds), .. LeftPoints(rounds)];
+
     // "- text" and "3. text" lose their bullet; the point keeps its words.
     private static string Clean(string item)
     {
@@ -195,8 +217,8 @@ public static partial class ReviewPoints
         return dot is > 0 and <= 3 && text[..dot].All(char.IsAsciiDigit) ? text[(dot + 2)..].Trim() : text;
     }
 
-    // An optional flight code before the key (PIL12:R1.2): a follow-up issue names its points so, so only the flight that left them ticks them.
-    [GeneratedRegex(@"(?:\b[A-Za-z]+\d+:)?\bR\d+\.\d+\b", RegexOptions.IgnoreCase)]
+    // R, L (left for the follow-up) and N (note) keys, with an optional flight code before the key (PIL12:R1.2): a follow-up issue names its points so, so only the flight that left them ticks them.
+    [GeneratedRegex(@"(?:\b[A-Za-z]+\d+:)?\b[RLN]\d+\.\d+\b", RegexOptions.IgnoreCase)]
     private static partial Regex IdToken();
 
     /// <summary>The rows of the table under <see cref="AnswerHeading"/>; a later row for a point replaces an earlier one.</summary>

@@ -154,13 +154,24 @@ public static partial class ReviewFollowUp
                 items.Add(PassedOver(point.Id, point.Text, $"pass anyway{by}: blocking in the last review, passed over"));
             }
         }
-        foreach (var round in ordered)
+        foreach (var point in ReviewPoints.LeftPoints(ordered))
         {
-            var n = 0;
-            foreach (var text in (round.LeftPoints ?? []).Where(t => !IsSettledText(t)))
+            const string left = "a new finding in text the fix round did not touch, not marked must-block";
+            if (latest.TryGetValue(point.Id, out var answer))
             {
-                items.Add(new Item($"L{round.Round}.{++n}", text.Trim(), "a new finding in text the fix round did not touch, not marked must-block", SettleFor("a decision on whether the finding stands, then its fix", text.Trim(), "")));
+                if (answer.Answer is "addressed" or "not work" or "node's own")
+                {
+                    continue;
+                }
+                if (answer.Answer is "left" or "deferred")
+                {
+                    var reason = ReviewPoints.ReasonOf(answer.Reason);
+                    var why = reason is { } r ? $"deferred, {ReviewPoints.Words(r)}{(string.IsNullOrWhiteSpace(answer.Detail) ? "" : ": " + answer.Detail)}" : left;
+                    items.Add(new Item(point.Id, point.Text, why, SettleFor("the decision or change the reason names", point.Text, answer.Detail)) { Kind = reason });
+                    continue;
+                }
             }
+            items.Add(new Item(point.Id, point.Text, left, SettleFor("a decision on whether the finding stands, then its fix", point.Text, "")));
         }
         // A point of a later round supersedes the one an earlier round left (the same key is never twice).
         return new Standing([.. items.Where(i => !IsSettledText(i.Found)).GroupBy(i => i.Key, StringComparer.OrdinalIgnoreCase).Select(g => g.Last())], notAddressed);
@@ -308,6 +319,39 @@ public static partial class ReviewFollowUp
         var name = repo.Contains('/') ? repo[(repo.LastIndexOf('/') + 1)..] : repo;
         var letters = string.Concat(name.Where(char.IsAsciiLetter));
         return (letters.Length > 0 ? letters : "PR") + string.Concat(subject[(hash + 1)..].Where(char.IsAsciiDigit));
+    }
+
+    /// <summary>A captured point a later round settled (pilot #1831): the key, the answer's where, and the round that gave it.</summary>
+    public sealed record Settled(string Key, string Where, int Round, string Answer = "addressed");
+
+    /// <summary>
+    /// The keys of <paramref name="captured"/> whose latest answer, across the rounds in order, is addressed with a where, not work or node's own (tianwen
+    /// #2755): a point the follow-up issue holds that a later round found made or found to have no work. Deferred and not addressed settle nothing here.
+    /// </summary>
+    public static IReadOnlyList<Settled> SettledKeys(IReadOnlyList<ReviewRound>? rounds, IEnumerable<string> captured)
+    {
+        var latest = new Dictionary<string, (ReviewPointAnswer Answer, int Round)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var round in (rounds ?? []).OrderBy(r => r.Round))
+        {
+            foreach (var answer in round.Answers ?? [])
+            {
+                latest[answer.Id] = (answer, round.Round);
+            }
+        }
+        var settled = new List<Settled>();
+        foreach (var key in captured.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!latest.TryGetValue(key, out var found))
+            {
+                continue;
+            }
+            var detail = (found.Answer.Detail ?? "").ReplaceLineEndings(" ").Trim();
+            if ((found.Answer.Answer == "addressed" && ReviewPoints.HasWhere(detail)) || found.Answer.Answer is "not work" or "node's own")
+            {
+                settled.Add(new Settled(key, detail, found.Round, found.Answer.Answer));
+            }
+        }
+        return settled;
     }
 
     /// <summary>The key as a checkbox line names it: in backticks.</summary>

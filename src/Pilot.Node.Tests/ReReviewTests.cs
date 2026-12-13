@@ -95,6 +95,19 @@ public sealed class ReReviewTests : ReviewTestsBase
     }
 
     [Fact]
+    public void AReReviewBriefListsTheLeftPointsUnderTheirRoundAndSaysHowTheyEnd()
+    {
+        var r2 = Round2 with { LeftPoints = ["Other.cs:5 loop is slow"] };
+        var again = new Briefs.ReReview(r2, new Briefs.PlaneState("c1 fix", "x.cs | 2")) { Rounds = [Round1, r2] };
+        var brief = Briefs.Review(BriefFlight, [], new Briefs.PlaneState("", ""), "pilot", again: again);
+
+        brief.ShouldContain("- L2.1 (left for the follow-up, not blocking): Other.cs:5 loop is slow");
+        brief.IndexOf("- R2.1", StringComparison.Ordinal).ShouldBeLessThan(brief.IndexOf("- L2.1", StringComparison.Ordinal));
+        brief.ShouldContain("`not addressed` keeps it in the follow-up and blocks nothing");
+        brief.ShouldNotContain("—");
+    }
+
+    [Fact]
     public void TheFirstReviewsBriefSaysItIsTheThoroughOne()
     {
         var brief = Briefs.Review(BriefFlight, [], new Briefs.PlaneState("", ""), "pilot");
