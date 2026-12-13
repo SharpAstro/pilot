@@ -1,3 +1,5 @@
+using Node.Lib.Processes;
+
 namespace Pilot.Node.Flights;
 
 /// <summary>
@@ -31,12 +33,12 @@ public static class JobPriorities
         _ => null,
     };
 
-    /// <summary>The priority Node.Lib's <see cref="Node.Lib.Processes.DetachedProcess"/> holds on the whole tree; the one place the two meet.</summary>
-    public static Node.Lib.Processes.DetachedPriority Detached(this JobPriority priority) => priority switch
+    /// <summary>The priority Node.Lib's <see cref="DetachedProcess"/> holds on the whole tree; the one place the two meet.</summary>
+    public static DetachedPriority Detached(this JobPriority priority) => priority switch
     {
-        JobPriority.Idle => Node.Lib.Processes.DetachedPriority.Idle,
-        JobPriority.BelowNormal => Node.Lib.Processes.DetachedPriority.BelowNormal,
-        _ => Node.Lib.Processes.DetachedPriority.Normal,
+        JobPriority.Idle => DetachedPriority.Idle,
+        JobPriority.BelowNormal => DetachedPriority.BelowNormal,
+        _ => DetachedPriority.Normal,
     };
 
     /// <summary>The nice value: 19 for Idle, 10 for BelowNormal, null for Normal (nice is not run).</summary>
