@@ -35,6 +35,7 @@ public sealed partial class LegCommander
         }
         var ctx = new DeferredRoutes.Context(github, flight.RepoPath, flight.Code, flight.PullRequest, flights.Repos);
         var number = flight.FollowUpIssue;
+        number = await SettleFollowUpAsync(flight, number, cancellationToken);
         try
         {
             await DeferredRoutes.MakeNodesOwnAsync(ctx, ReviewFollowUp.NodesOwn(flight.ReviewRounds, legReports), call => OffLockAsync(null, call), cancellationToken);
@@ -72,7 +73,7 @@ public sealed partial class LegCommander
                     var made = await OffLockAsync(null, () => github.CreateIssueWithLabelsAsync(flight.RepoPath, ReviewFollowUp.Title(flight), newBody, [DeferredRoutes.FollowUpLabel], cancellationToken));
                     number = made.Number;
                     // Recorded as soon as it exists: a failure after it never files a second issue.
-                    Record(flight.Code, f => f with { FollowUpIssue = made.Number, FollowUpPoints = keys });
+                    Record(flight.Code, f => f with { FollowUpIssue = made.Number, FollowUpPoints = [.. (f.FollowUpPoints ?? []), .. keys] });
                     if (flight.PullRequest is { } pr)
                     {
                         // The PR links it. A comment gh refuses is no reason to hold: the issue names the PR and the row carries the number.

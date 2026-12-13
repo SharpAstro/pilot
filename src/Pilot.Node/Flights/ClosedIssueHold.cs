@@ -102,29 +102,44 @@ internal static class ClosedIssueHold
         }
     }
 
-    private static async Task HoldAsync(NodeState state, IGitHub github, TimeProvider time, FlightRow flight, IssueClosure closure, CancellationToken cancellationToken)
+    private static Task HoldAsync(NodeState state, IGitHub github, TimeProvider time, FlightRow flight, IssueClosure closure, CancellationToken cancellationToken)
     {
-        var code = flight.Code;
         var closedBy = closure.ClosedBy.Count == 0
             ? "by hand"
             : "by " + JoinAnd(closure.ClosedBy.Select(c => SameRepo(c, flight) ? $"#{c.Number}" : $"{c.Owner}/{c.Name}#{c.Number}").ToArray());
-        var why = $"its {flight.Item.Noun} was closed {closedBy}";
-        var target = Verbs.FlightTarget(code);
         var how = closure.Reason switch
         {
             "NOT_PLANNED" => " as not planned",
             "DUPLICATE" => " as a duplicate",
             _ => "",
         };
+        return HoldCoreAsync(state, github, time, flight, $"its {flight.Item.Noun} was closed {closedBy}",
+            $"{flight.Item.Noun} was closed on GitHub {closedBy}{how}, not by a PR of {flight.Code}'s.", null, cancellationToken);
+    }
+
+    /// <summary>
+    /// The node closed the issue of <paramref name="flight"/> itself (pilot #1831: every point of a follow-up issue was settled by its filing flight's later
+    /// rounds) and the flight on it has work, so withdrawing it was refused (<paramref name="found"/>, what the refusal found): held with one card, which
+    /// the sweep finds as its own, so it raises no second one for the same closing. Withdrawing is not offered, it was refused.
+    /// </summary>
+    public static Task HoldClosedByNodeAsync(NodeState state, IGitHub github, TimeProvider time, FlightRow flight, string filing, int round, string rows, string found, CancellationToken cancellationToken) =>
+        HoldCoreAsync(state, github, time, flight, $"its {flight.Item.Noun} was closed by the node, every point settled by {filing}'s later rounds",
+            $"The node closed {flight.Item.Noun} on GitHub after {filing}'s round {round} found every point it held made. The rows it closed it with:\n{rows}\n{flight.Code} has work of its own ({found}), so it was not withdrawn.",
+            "Keep it flying if its work is still wanted, or close its PR and end it by hand.", cancellationToken);
+
+    private static async Task HoldCoreAsync(NodeState state, IGitHub github, TimeProvider time, FlightRow flight, string why, string happened, string? nodeNote, CancellationToken cancellationToken)
+    {
+        var code = flight.Code;
+        var target = Verbs.FlightTarget(code);
         // Withdraw is offered only where it is taken: a flight with a PR or a leg begun has work, which withdraw refuses.
         var begun = flight.PullRequest is not null || state.Legs(code).Any(l => l.State != LegState.Planned);
-        List<CardChoice> choices = begun ? [] : [new CardChoice { Label = $"Withdraw {code}", Verb = Verbs.WithdrawFlight, Target = target, Args = [why] }];
+        List<CardChoice> choices = begun || nodeNote is not null ? [] : [new CardChoice { Label = $"Withdraw {code}", Verb = Verbs.WithdrawFlight, Target = target, Args = [why] }];
         choices.Add(new CardChoice { Label = $"Keep {code} flying", Verb = Verbs.Unground, Target = target, Args = [$"kept flying although {why}"] });
         // Raised before the hold goes on: a card about a held flight has the hold's words put on its title, which here would say the title twice.
         state.RaiseCard(CardBin.ForYou, Kind, target, $"{code} is held: {why}",
-            $"{flight.Item.Noun} was closed on GitHub {closedBy}{how}, not by a PR of {code}'s. The node holds {code} at its next step, so a second fix is not written beside the one that closed it: nothing new starts for it. "
+            $"{happened} The node holds {code} at its next step, so a second fix is not written beside the one that closed it: nothing new starts for it. "
             + LabelHold.RunningNote
-            + (begun
+            + (nodeNote is not null ? " " + nodeNote : begun
                 ? $" {code} has work of its own ({(flight.PullRequest is { } pr ? $"PR #{pr}" : "a leg begun")}), so withdrawing it is refused: keep it flying, or close its PR and end it by hand."
                 : $" Withdraw it, or keep it flying if the issue was closed by mistake or {code} still has work the closing did not do."),
             choices);

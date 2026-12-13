@@ -431,6 +431,9 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>Each issue closed, with its comment, in order.</summary>
     public ConcurrentQueue<(int Number, string Comment)> ClosedIssues { get; } = [];
 
+    /// <summary>The numbers CloseIssueAsync closed: IssueNowAsync reads such an issue the node filed as not open.</summary>
+    public ConcurrentDictionary<int, bool> ClosedNumbers { get; } = [];
+
     /// <summary>When set, CloseIssueAsync fails with it.</summary>
     public string? CloseIssueFails { get; set; }
 
@@ -445,6 +448,7 @@ internal sealed partial class FakeGitHub : IGitHub
             return Task.FromException(new FlightException(why));
         }
         ClosedIssues.Enqueue((number, comment));
+        ClosedNumbers[number] = true;
         Closed(number);
         return Task.CompletedTask;
     }
@@ -609,7 +613,7 @@ internal sealed partial class FakeGitHub : IGitHub
         if (IssueRepos.TryGetValue(number, out var madeIn) && RepoKey(madeIn) == RepoKey(repoPath) && Issues.TryGetValue(number, out var title))
         {
             var at = IdeaClock;
-            return Task.FromResult<MilestoneIssue?>(Labelled(new MilestoneIssue(number, title, IssueBodies.GetValueOrDefault(number, ""), true, null, at, at, "sebgod",
+            return Task.FromResult<MilestoneIssue?>(Labelled(new MilestoneIssue(number, title, IssueBodies.GetValueOrDefault(number, ""), !ClosedNumbers.ContainsKey(number), null, at, at, "sebgod",
                 $"https://github.com/SharpAstro/{Path.GetFileName(RepoKey(repoPath))}/issues/{number}")));
         }
         return Task.FromResult<MilestoneIssue?>(null);

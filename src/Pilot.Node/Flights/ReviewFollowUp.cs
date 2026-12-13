@@ -321,6 +321,34 @@ public static partial class ReviewFollowUp
         return (letters.Length > 0 ? letters : "PR") + string.Concat(subject[(hash + 1)..].Where(char.IsAsciiDigit));
     }
 
+    /// <summary>A captured point a later round settled (pilot #1831): the key, the answer's where, and the round that gave it.</summary>
+    public sealed record Settled(string Key, string Where, int Round);
+
+    /// <summary>
+    /// The keys of <paramref name="captured"/> whose latest answer, across the rounds in order, is addressed with a where (tianwen #2755): a point the follow-up
+    /// issue holds that a later round found made. Deferred, not addressed, not work and node's own settle nothing here (only a made point has work to skip).
+    /// </summary>
+    public static IReadOnlyList<Settled> SettledKeys(IReadOnlyList<ReviewRound>? rounds, IEnumerable<string> captured)
+    {
+        var latest = new Dictionary<string, (ReviewPointAnswer Answer, int Round)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var round in (rounds ?? []).OrderBy(r => r.Round))
+        {
+            foreach (var answer in round.Answers ?? [])
+            {
+                latest[answer.Id] = (answer, round.Round);
+            }
+        }
+        var settled = new List<Settled>();
+        foreach (var key in captured.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (latest.TryGetValue(key, out var found) && found.Answer.Answer == "addressed" && ReviewPoints.HasWhere(found.Answer.Detail))
+            {
+                settled.Add(new Settled(key, found.Answer.Detail.ReplaceLineEndings(" ").Trim(), found.Round));
+            }
+        }
+        return settled;
+    }
+
     /// <summary>The key as a checkbox line names it: in backticks.</summary>
     public static string Box(string key) => $"`{key}`";
 
