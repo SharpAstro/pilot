@@ -8,6 +8,8 @@ name: v2 release
 # are left as the run's artifacts and nothing is released. Main's pushes publish only the beta channel's prerelease
 # (dotnet.yml says how); a release clears the Actions artifacts earlier runs left, which only cost storage. A release also
 # carries store-fixture-<version>.zip: the store its own code writes, for the next PR that changes a stored record (PILOT.md).
+# The check job chooses the codec version once (build/codecs_version.py: the newest nuget.org serves complete, pilot #1813); its tests,
+# the publish matrix and the store fixture pass it as -p:SharpAstroCodecsVersion and check-assets proves each restore held it.
 on:
   push:
     tags: ['v*']
@@ -25,6 +27,8 @@ jobs:
     timeout-minutes: 15
     outputs:
       version: ${{ steps.version.outputs.version }}
+      codecs: ${{ steps.codecs.outputs.version }}
+      codec-packages: ${{ steps.codecs.outputs.packages }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -53,11 +57,23 @@ jobs:
             version="$MM.0-ci.$GITHUB_RUN_NUMBER"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Choose the codec version
+        id: codecs
+        run: |
+          rc=0
+          python build/codecs_version.py resolve src/Directory.Packages.props SharpAstroCodecsVersion >> "$GITHUB_OUTPUT" 2> "$RUNNER_TEMP/codecs.err" || rc=$?
+          cat "$RUNNER_TEMP/codecs.err"
+          cat "$RUNNER_TEMP/codecs.err" >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
       - name: Test
         working-directory: src
+        env:
+          CODECS: ${{ steps.codecs.outputs.version }}
+          CODEC_PACKAGES: ${{ steps.codecs.outputs.packages }}
         run: |
-          dotnet test Pilot.Node.Tests -c Release
-          dotnet test Pilot.Gui.Tests -c Release
+          dotnet test Pilot.Node.Tests -c Release -p:SharpAstroCodecsVersion=$CODECS
+          dotnet test Pilot.Gui.Tests -c Release -p:SharpAstroCodecsVersion=$CODECS
+          python ../build/codecs_version.py check-assets Directory.Packages.props SharpAstroCodecsVersion "$CODECS" "$CODEC_PACKAGES" */obj/project.assets.json
 
   publish:
     needs: check
@@ -75,6 +91,8 @@ jobs:
         shell: bash
     env:
       VERSION: ${{ needs.check.outputs.version }}
+      CODECS: ${{ needs.check.outputs.codecs }}
+      CODEC_PACKAGES: ${{ needs.check.outputs.codec-packages }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -89,8 +107,9 @@ jobs:
         # TreatWarningsAsErrors (on under GitHub Actions) makes any of them fail the run.
         run: |
           for project in Pilot.Node Pilot.Cli Pilot.Gui Pilot.Tui Pilot.Buddy; do
-            dotnet publish src/$project -c Release -r ${{ matrix.rid }} -o publish -p:Version=$VERSION -p:ContinuousIntegrationBuild=true
+            dotnet publish src/$project -c Release -r ${{ matrix.rid }} -o publish -p:Version=$VERSION -p:ContinuousIntegrationBuild=true -p:SharpAstroCodecsVersion=$CODECS
           done
+          python build/codecs_version.py check-assets src/Directory.Packages.props SharpAstroCodecsVersion "$CODECS" "$CODEC_PACKAGES" src/*/obj/project.assets.json
       - name: Zip
         run: |
           mkdir dist
@@ -120,9 +139,13 @@ jobs:
       - name: Write the store with this release's code
         working-directory: src
         env:
+          CODECS: ${{ needs.check.outputs.codecs }}
+          CODEC_PACKAGES: ${{ needs.check.outputs.codec-packages }}
           PILOT_WRITE_STORE_FIXTURE: ${{ runner.temp }}/store/${{ needs.check.outputs.version }}
           PILOT_STORE_FIXTURE_VERSION: ${{ needs.check.outputs.version }}
-        run: dotnet test Pilot.Node.Tests -c Release --filter "FullyQualifiedName~StoreFixtureWriterTests"
+        run: |
+          dotnet test Pilot.Node.Tests -c Release -p:SharpAstroCodecsVersion=$CODECS --filter "FullyQualifiedName~StoreFixtureWriterTests"
+          python ../build/codecs_version.py check-assets Directory.Packages.props SharpAstroCodecsVersion "$CODECS" "$CODEC_PACKAGES" */obj/project.assets.json
       - name: Check what it wrote, then zip it
         # A test that was skipped (the folder variable lost on its way) passes, so the files are looked for here: the zip is
         # of a store with a snapshot, a journal and a store.json that names this version, or the job fails.

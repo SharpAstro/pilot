@@ -3,6 +3,10 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <!-- The SharpAstro stack floats within a minor, as tianwen pins it: CI publishes each run as a new patch. -->
     <CentralPackageFloatingVersionsEnabled>true</CentralPackageFloatingVersionsEnabled>
+    <!-- One variable for the Codecs repo's packages (Png, Jpeg, Webp), which are published together. CI passes the exact version
+         build/codecs_version.py chose (-p:SharpAstroCodecsVersion=3.45.2521, say), the newest one nuget.org serves complete, so a half-served
+         push never reaches a restore (pilot #1813); a local build floats on this wildcard. -->
+    <SharpAstroCodecsVersion>3.45.*</SharpAstroCodecsVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
@@ -90,9 +94,9 @@
     <!-- 1.9.471 (from 1.9.431): DesktopAccent, DesktopAppearance (light/dark) and DesktopTextScale, live and read through one DesktopSettings (SharpAstro/AppShell#14, #15),
          which Pilot.Gui's SystemAccent and Pilot.Buddy's BuddyTheme use instead of reading the registry themselves (pilot #1743). -->
     <PackageVersion Include="SharpAstro.AppShell" Version="1.9.471" />
-    <PackageVersion Include="SharpAstro.Png" Version="3.45.*" />
-    <PackageVersion Include="SharpAstro.Jpeg" Version="3.45.*" />
-    <PackageVersion Include="SharpAstro.Webp" Version="3.45.*" />
+    <PackageVersion Include="SharpAstro.Png" Version="$(SharpAstroCodecsVersion)" />
+    <PackageVersion Include="SharpAstro.Jpeg" Version="$(SharpAstroCodecsVersion)" />
+    <PackageVersion Include="SharpAstro.Webp" Version="$(SharpAstroCodecsVersion)" />
     <PackageVersion Include="SDL3-CS" Version="3.5.0-preview.20260213-150035" />
     <PackageVersion Include="SDL3-CS.Native" Version="3.5.0-preview.20260205-174353" />
   </ItemGroup>
