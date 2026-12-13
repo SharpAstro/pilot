@@ -91,6 +91,27 @@ public sealed class TouchesTests : IDisposable
         _legs.RunAsync(new CommandRequest { Verb = Verbs.Touches, Target = "flight/PIL375", Args = files, Who = "tests" }, Ct);
 
     [Fact]
+    public async Task AFreshReadOfThePullRequestWatchListsNoPrWithGhAndEachPrsFilesAreStillCompared()
+    {
+        _state.PutPullRequests(new PullRequestsRow
+        {
+            ReadAt = DateTimeOffset.UtcNow,
+            PullRequests =
+            [
+                new PullRequestRow { Repo = GitHub, Number = 7, Title = "Fix lexer", Url = "https://github.com/SharpAstro/tianwen/pull/7", Head = "fix-lexer", Kind = PullRequestKind.Ready, Label = "Ready" },
+            ],
+            RepoReads = [new PullRequestRepoRead(GitHub, DateTimeOffset.UtcNow, "DE1")],
+        });
+        _github.PrFiles[7] = ["src/Lexer.cs"];
+
+        var result = await Touches(Mine);
+
+        result.Ok.ShouldBeTrue(result.Error);
+        _github.OpenPrCalls.ShouldBe(0);
+        result.Made.ShouldNotBeNull().ShouldContain("PR #7 \"Fix lexer\": connect, both change src/Lexer.cs");
+    }
+
+    [Fact]
     public async Task AnswersALinePerFlightOnThisNodeAndOnAPeerAndPerOpenPrWithTheSharedFilesAndAChoice()
     {
         // This node: one sharing a file (connect), one sharing none (parallel), one landed (not listed).

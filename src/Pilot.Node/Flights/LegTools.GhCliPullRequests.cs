@@ -217,38 +217,19 @@ public sealed partial class GhCli
     }
 
     /// <summary>
-    /// Where a PR's <c>statusCheckRollup</c> stands: a check run carries a status and a conclusion, a commit status a
-    /// state. <see cref="ChoiceStatus.Failing"/> when any failed, <see cref="ChoiceStatus.Pending"/> while any runs,
-    /// <see cref="ChoiceStatus.Passing"/> when all passed (skipped ones aside), null with none.
+    /// Where a PR's <c>statusCheckRollup</c> stands, read as the PR row of the Pull requests page reads it (<see cref="HeldPullRequests"/>):
+    /// only the latest run of each check counts (<see cref="RollupChecksOf"/>), in <see cref="CheckBucket"/>'s buckets, so a failed run
+    /// that was re-run to success passes, and skipped and neutral runs count as passed, as GitHub's merge box and a flight's card have it.
+    /// <see cref="ChoiceStatus.Failing"/> when any failed, <see cref="ChoiceStatus.Pending"/> while any runs, <see cref="ChoiceStatus.Passing"/>
+    /// when there are checks and none failed or runs, null with none.
     /// </summary>
     public static string? RollupStatus(JsonElement rollup)
     {
-        if (rollup.ValueKind != JsonValueKind.Array)
-        {
-            return null;
-        }
-        var failing = false;
-        var pending = false;
-        var passing = false;
-        foreach (var check in rollup.EnumerateArray())
-        {
-            string? Text(string name) => check.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()?.ToUpperInvariant() : null;
-            var conclusion = Text("conclusion") ?? Text("state");
-            var status = Text("status");
-            if (conclusion is "FAILURE" or "ERROR" or "CANCELLED" or "TIMED_OUT" or "ACTION_REQUIRED" or "STARTUP_FAILURE")
-            {
-                failing = true;
-            }
-            else if (conclusion is "PENDING" or "EXPECTED" || conclusion is null || status is not (null or "COMPLETED"))
-            {
-                pending = true;
-            }
-            else if (conclusion is "SUCCESS")
-            {
-                passing = true;
-            }
-        }
-        return failing ? ChoiceStatus.Failing : pending ? ChoiceStatus.Pending : passing ? ChoiceStatus.Passing : null;
+        var buckets = RollupChecksOf(rollup);
+        return buckets.Any(c => c.Bucket == "fail") ? ChoiceStatus.Failing
+            : buckets.Any(c => c.Bucket == "pending") ? ChoiceStatus.Pending
+            : buckets.Count > 0 ? ChoiceStatus.Passing
+            : null;
     }
 
     public async Task<PullRequest> PullRequestOfAsync(string repo, int number, CancellationToken cancellationToken)

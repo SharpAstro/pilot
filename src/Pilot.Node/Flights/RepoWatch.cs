@@ -48,7 +48,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     public int QuietPasses { get; init; } = 3;
 
     /// <summary>The most a kept GitHub read ages, as a multiple of <see cref="QuietPasses"/> intervals.</summary>
-    private const int KeptLongest = 2;
+    internal const int KeptLongest = 2;
 
     // Each repo's last whole GitHub read: when, and the PRs and ideas it gave, kept for the passes between (#1503).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, KeptHalf> _gitHubHalf = new(StringComparer.OrdinalIgnoreCase);
@@ -280,7 +280,11 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
         if (keptHalf is { } half)
         {
             half.Served++;
-            prs.AddRange(half.Prs);
+            // The watch's read of the repo, when it is newer than the kept half's (and still fresh), stands in for the kept PRs.
+            var newer = repo.GitHub is not null && HeldPullRequests.ReadAt(state.PullRequests(), repo.GitHub) is { } heldAt && heldAt > half.At
+                ? HeldPullRequests.Of(state.PullRequests(), repo.GitHub, now, HeldBound(repo, allFlights))
+                : null;
+            prs.AddRange((newer ?? half.Prs).Select(p => p with { Flight = flights.FirstOrDefault(f => f.Branch == p.Head)?.Code }));
             ideas.AddRange(half.Ideas);
         }
         var errorsBefore = errors.Count;
@@ -355,7 +359,9 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
                 _openIssues[IssuesKey(repo.Path)] = (time.GetUtcNow(), []);
             }
 
-            var listed = await Ref("open PRs", async () => await github.OpenPullRequestsAsync(repo.Path, cancellationToken));
+            // The PRs come from PullRequestWatch's latest read of the repo when it is fresh enough (#1810), else from gh pr list.
+            var listed = HeldPullRequests.Of(state.PullRequests(), repo.GitHub, now, HeldBound(repo, allFlights))
+                ?? await Ref("open PRs", async () => await github.OpenPullRequestsAsync(repo.Path, cancellationToken));
             prs.AddRange((listed ?? []).Select(p => p with { Flight = flights.FirstOrDefault(f => f.Branch == p.Head)?.Code }));
 
             // This node's label on an open issue no flight of this node (flying or held) is on is stale, left by a flight that
@@ -514,6 +520,14 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             }
         }
     }
+
+    /// <summary>
+    /// How old PullRequestWatch's read of a repo may be for this watch to take its PRs instead of listing them (#1810): for a repo a flight is
+    /// flying in (the set the watch reads at <see cref="PullRequestWatch.DefaultLiveInterval"/>), one pass plus that; for any other repo what a
+    /// kept read may age, <see cref="Interval"/> times <see cref="QuietPasses"/> times <see cref="KeptLongest"/> (18 minutes by default, above pr-watch-idle's 15).
+    /// </summary>
+    private TimeSpan HeldBound(RepoInfo repo, FlightRow[] flights) =>
+        HeldPullRequests.Bound(repo.GitHub is { } name && PullRequestWatch.FlyingRepos(flights).Contains(name), Interval, QuietPasses);
 
     private static bool SamePath(string a, string b) =>
         string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)),

@@ -111,7 +111,11 @@ public sealed partial class LegCommander
         // A flight's own PR is its branch, already compared: only the other PRs are.
         try
         {
-            var prs = (await github.OpenPullRequestsAsync(flight.RepoPath, cancellationToken)).Where(p => !listed.Contains(p.Head)).ToArray();
+            // The watch's read of the repo when it is fresh (#1810), else gh's list.
+            var held = RepoCatalog.GitHubOf(Path.Combine(flight.RepoPath, ".git")) is { } gitHub
+                ? HeldPullRequests.Of(state.PullRequests(), gitHub, time.GetUtcNow(), HeldPullRequests.Bound(flying: true, RepoWatch.DefaultInterval))
+                : null;
+            var prs = (held ?? await github.OpenPullRequestsAsync(flight.RepoPath, cancellationToken)).Where(p => !listed.Contains(p.Head)).ToArray();
             others.AddRange(await Task.WhenAll(prs.Select(p => ChangedByPrAsync(p, flight.RepoPath, cancellationToken))));
         }
         catch (FlightException ex)
