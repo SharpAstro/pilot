@@ -20,6 +20,7 @@ public static class FlightCodes
     /// fewer than three letters is skipped); else the name lengthened one letter at a time. Each candidate must not be the
     /// prefix of any flight's code, live or archived. TianWen.DAL with TIA taken is DAL, DIR.Lib is DIR, dirsync with
     /// DIR taken is DIRS, tianwen is TIA.
+    /// TianWen.DAL's TIAN1 and TIAN15 were re-coded DAL1 and DAL15 in DE1's archive by hand (pilot #1818, docs/store-patches/pil1818-tianwen-dal.md).
     /// </summary>
     public static string PrefixFor(string repo, IReadOnlyCollection<FlightRow> flights, IReadOnlyCollection<ArchivedFlightRow>? archived = null)
     {
