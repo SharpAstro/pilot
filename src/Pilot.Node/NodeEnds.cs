@@ -193,10 +193,12 @@ internal static class NodeEnds
     internal const string KillOnCloseText = "in a job object that kills its processes when the job closes";
 
     /// <summary>The job object this process sits in and whether it kills on close; null when it is in none or this is not Windows.</summary>
-    internal static (string Text, bool KillOnClose)? JobDescription()
+    internal static (string Text, bool KillOnClose)? JobDescription() => Describe(OwnProcess.JobObject());
+
+    /// <summary>The text for a job read by Node.Lib; null in, null out (in none, or not Windows).</summary>
+    internal static (string Text, bool KillOnClose)? Describe(OwnJobObject? job)
     {
-        // Node.Lib reads the process's own job; null is in none or not Windows.
-        if (OwnProcess.JobObject() is not { } job)
+        if (job is null)
         {
             return null;
         }
