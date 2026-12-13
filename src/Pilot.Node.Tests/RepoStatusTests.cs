@@ -301,6 +301,11 @@ public sealed class RepoStatusTests : IDisposable
         Roll("""[{"state":"SUCCESS"}]""").ShouldBe(ChoiceStatus.Passing);
         Roll("""[{"state":"PENDING"}]""").ShouldBe(ChoiceStatus.Pending);
         Roll("[]").ShouldBeNull();
+        // A flight's card counts skipped and neutral runs as passed, and only a check's latest run (GhCli.RollupChecksOf), so the list agrees with it:
+        // all skipped passes (it said none before), and a failed run that was re-run to success passes (it said failing before).
+        Roll("""[{"status":"COMPLETED","conclusion":"SKIPPED"}]""").ShouldBe(ChoiceStatus.Passing);
+        Roll("""[{"status":"COMPLETED","conclusion":"NEUTRAL"}]""").ShouldBe(ChoiceStatus.Passing);
+        Roll("""[{"name":"test","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-12-13T09:00:00Z"},{"name":"test","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-12-13T10:00:00Z"}]""").ShouldBe(ChoiceStatus.Passing);
     }
 
     private static string Git(string cwd, params string[] args)

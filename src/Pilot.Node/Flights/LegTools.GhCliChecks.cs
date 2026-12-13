@@ -471,11 +471,15 @@ public sealed partial class GhCli
     // A check run carries name, status, conclusion and detailsUrl; a commit status context, state and targetUrl. The rollup keeps
     // superseded runs (a re-run is a new entry of the same name): only the latest of each is what GitHub shows and gh pr checks
     // lists, so only it counts: the one that started last, else the one listed last.
-    private static List<(string Bucket, string? Name, string? Link)> RollupChecks(JsonElement root)
+    private static List<(string Bucket, string? Name, string? Link)> RollupChecks(JsonElement root) =>
+        root.TryGetProperty("statusCheckRollup", out var rollup) ? RollupChecksOf(rollup) : [];
+
+    /// <summary><see cref="RollupChecks"/> of the <c>statusCheckRollup</c> array itself; empty when it is no array.</summary>
+    internal static List<(string Bucket, string? Name, string? Link)> RollupChecksOf(JsonElement rollup)
     {
         var latest = new List<(string Bucket, string? Name, string? Link, DateTimeOffset? Started)>();
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
-        if (!root.TryGetProperty("statusCheckRollup", out var rollup) || rollup.ValueKind != JsonValueKind.Array)
+        if (rollup.ValueKind != JsonValueKind.Array)
         {
             return [];
         }

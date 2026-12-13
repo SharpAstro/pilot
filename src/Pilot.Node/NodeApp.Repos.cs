@@ -30,6 +30,7 @@ public static partial class NodeApp
                 Fleet = services.GetRequiredService<FlightCommander>().Fleet,
                 Held = services.GetRequiredService<PeerPullRequests>(),
                 Idle = () => models.PrWatchIdle,
+                FlyingInterval = services.GetRequiredService<RepoWatch>().Interval,
             };
             watch.Error = logWriter;
             // A saved pr-watch-idle counts at once, also for a wait already running.
