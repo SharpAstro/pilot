@@ -5,7 +5,8 @@ namespace Pilot.Contracts;
 /// tries again while Windows refuses the rename because something holds the target open for a moment (Defender, the indexer, a reader): pilot
 /// #1250, where DesignStore's single move threw <see cref="UnauthorizedAccessException"/> in a merge-queue run and would throw a design update
 /// on a node the same way. A source that is not there is no sharing refusal and throws at once; past <see cref="Deadline"/> the last refusal is
-/// thrown. The waits are on a timer, never a spin, and both the clock and the timer are a <see cref="TimeProvider"/>'s (pilot#1790: a test hands a fake one, so a held target costs it no real wait). In Contracts so the GUI's writers use it too (pilot#1787: the cat's settings file lost a
+/// thrown. The waits are on a timer, never a spin, and both the clock and the timer are a <see cref="TimeProvider"/>'s (pilot#1790: a test hands
+/// a fake one, so a held target costs it no real wait). In Contracts so the GUI's writers use it too (pilot#1787: the cat's settings file lost a
 /// click's setting while the Settings pane's watcher was reading it); <c>EveryOverwritingRenameGoesThroughAtomicFileTests</c> holds every writer to it.
 /// </summary>
 public static class AtomicFile
@@ -39,12 +40,13 @@ public static class AtomicFile
         }
     }
 
-    // The wait is the provider's timer setting an event the caller sleeps on (a kernel wait, not a spin, which ManualResetEventSlim would do first): the
-    // timer is the deadline of the wait, so it needs no bound of its own, and a fake provider ends it by firing the timer when it is moved on.
+    // The wait is the provider's timer setting an event the caller sleeps on (a kernel wait, not a spin, which ManualResetEventSlim would do first), and a
+    // fake provider ends it by firing the timer. The real wait is bounded by the delay as well: the system timer's callback needs a pool thread, and a
+    // node short of them would otherwise hold a retry past its delay, which Thread.Sleep never did.
     private static void Wait(TimeProvider time, TimeSpan delay)
     {
         using var elapsed = new ManualResetEvent(false);
         using var timer = time.CreateTimer(_ => elapsed.Set(), null, delay, Timeout.InfiniteTimeSpan);
-        elapsed.WaitOne();
+        elapsed.WaitOne(delay);
     }
 }
