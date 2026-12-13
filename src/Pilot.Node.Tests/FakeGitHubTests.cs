@@ -36,7 +36,7 @@ public sealed class FakeGitHubTests
     private static readonly Dictionary<string, Case> Cases = new()
     {
         [nameof(FakeGitHub.Searches)] = Of(
-            (g, i) => g.OpenPullRequestsInAsync([$"repo{i}"], CancellationToken.None),
+            (g, i) => g.OpenPullRequestsInAsync([$"repo{i}"], DateTimeOffset.UnixEpoch, CancellationToken.None),
             g => g.Searches.Select(s => s[0])),
         [nameof(FakeGitHub.IssuesCreated)] = Of(
             (g, i) => g.CreateIssueAsync(Repo, $"t{i}", null, CancellationToken.None),

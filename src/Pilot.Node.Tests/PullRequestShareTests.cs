@@ -114,6 +114,31 @@ public sealed class PullRequestShareTests : IDisposable
         State = FlightState.Flying, CreatedAt = Noon,
     });
 
+    private static ClosedPullRequest Closed(string repo, int number, string state, int daysAgo) =>
+        new($"SharpAstro/{repo}", number, $"https://github.com/SharpAstro/{repo}/pull/{number}", $"closed-{number}", state, Noon.AddDays(-daysAgo));
+
+    [Fact]
+    public async Task ARepoTakenFromAPeerShowsThePeersMergedAndClosedPrsOfItInPlaceOfTheOnesHeldHereAndNoneOfItsOtherRepos()
+    {
+        // A reads pilot itself first and holds a merged PR of it that B's later read no longer lists.
+        var a = NewNode("A1", "pilot");
+        var b = NewNode("B1", "pilot", "other");
+        a.GitHub.PutClosed([Closed("pilot", 50, "merged", 3)]);
+        (await a.Watch.RefreshAsync(Ct))!.Closed.Select(c => c.Number).ShouldBe([50]);
+
+        b.GitHub.PutPullRequest(Pr("pilot", 7, "flight/PIL1"));
+        b.GitHub.PutClosed([Closed("pilot", 60, "merged", 1), Closed("pilot", 61, "closed", 2), Closed("other", 62, "merged", 1)]);
+        a.Link(new Peer(b));
+        await b.Watch.RefreshAsync(Ct);
+        var row = (await a.Watch.RefreshAsync(Ct))!;
+
+        // A took pilot from B (its GitHub asked once, for its own first read only).
+        a.Searches.ShouldBe(1);
+        row.RepoReads.ShouldHaveSingleItem().By.ShouldBe("B1");
+        row.Closed.Select(c => (c.Repo, c.Number, c.State)).ShouldBe([("SharpAstro/pilot", 60, "merged"), ("SharpAstro/pilot", 61, "closed")]);
+        a.State.PullRequests()!.Closed.Select(c => c.Number).ShouldBe([60, 61]);
+    }
+
     [Fact]
     public async Task OnlyTheChosenReadersGitHubIsAskedForASharedRepoAndTheOtherShowsItsPrsNamingTheReader()
     {

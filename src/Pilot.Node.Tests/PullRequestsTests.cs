@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
@@ -940,21 +941,235 @@ public sealed class PullRequestsTests : IDisposable
         // Every repo is in exactly one batch, in order, and no batch makes a query past the limit.
         batches.SelectMany(b => b).ShouldBe(repos);
         batches.ShouldAllBe(b => PullRequestSearch.QueryFor(b).Length <= PullRequestSearch.MaxQueryLength);
+        batches.ShouldAllBe(b => PullRequestSearch.ClosedQueryFor(b, Noon).Length <= PullRequestSearch.MaxQueryLength);
         // As full as can be: the next batch's first repo would not have fitted in the batch before it.
         for (var i = 1; i < batches.Length; i++)
         {
-            PullRequestSearch.QueryFor(batches[i - 1].Append(batches[i][0])).Length.ShouldBeGreaterThan(PullRequestSearch.MaxQueryLength);
+            PullRequestSearch.ClosedQueryFor(batches[i - 1].Append(batches[i][0]), Noon).Length.ShouldBeGreaterThan(PullRequestSearch.MaxQueryLength);
         }
 
         // A query of exactly 256 characters fits; one more does not.
-        var head = PullRequestSearch.QueryFor([]).Length;
+        // Both query texts are counted, so the closed one, whose head is longer, sets the room.
+        var head = PullRequestSearch.ClosedQueryFor([], Noon).Length;
         string Of(int length) => "o/" + new string('x', length - 2);
         var room = PullRequestSearch.MaxQueryLength - head - 2 * " repo:".Length;
         PullRequestSearch.Batches([Of(100), Of(room - 100)]).Length.ShouldBe(1);
-        PullRequestSearch.QueryFor([Of(100), Of(room - 100)]).Length.ShouldBe(256);
+        PullRequestSearch.ClosedQueryFor([Of(100), Of(room - 100)], Noon).Length.ShouldBe(256);
         PullRequestSearch.Batches([Of(100), Of(room - 100 + 1)]).Length.ShouldBe(2);
         // A repo too long for a query alone is still searched, alone.
         Show(PullRequestSearch.Batches([Of(300), "a/b"])).ShouldBe($"{Of(300)} {"a/b"}");
+    }
+
+    [Fact]
+    public void TheClosedQueryAsksForPrsClosedSinceTheUtcDateOfTheBound()
+    {
+        // 23:30 at UTC-5 is 04:30 UTC the next day: the date is the UTC one.
+        var since = new DateTimeOffset(2026, 12, 6, 23, 30, 0, TimeSpan.FromHours(-5));
+
+        PullRequestSearch.ClosedQueryFor(["a/b", "c/d"], since).ShouldBe("is:pr closed:>=2026-12-07 repo:a/b repo:c/d");
+        PullRequestSearch.Query.ShouldContain("closed:search(query:$c");
+    }
+
+    // The recorded answer of the two-search query (gh api graphql, 2026-12-13): the closed nodes are real, their states set here where a case needs another.
+    private static JsonNode ClosedAnswer(Action<JsonArray>? change = null)
+    {
+        var root = JsonNode.Parse(Recorded("closed-search"))!;
+        change?.Invoke(root["data"]!["closed"]!["nodes"]!.AsArray());
+        return root;
+    }
+
+    [Fact]
+    public void TheRecordedAnswerParsesIntoOpenRowsAndClosedEntriesWithTheirStates()
+    {
+        var page = PullRequestSearch.Parse(Recorded("closed-search"));
+
+        page.Cost.ShouldBe(1);
+        page.PullRequests.ShouldBeEmpty();
+        page.Closed.Length.ShouldBe(64);
+        page.Closed.ShouldAllBe(c => c.State == "merged" && c.ClosedAt != null && c.Url.StartsWith("https://github.com/SharpAstro/", StringComparison.Ordinal));
+        page.Closed.Select(c => c.Repo).Distinct().Order().ShouldBe(["SharpAstro/DIR.Lib", "SharpAstro/pilot"]);
+        page.Closed[0].Head.ShouldNotBeNullOrEmpty();
+        page.ClosedNext.ShouldBeNull();
+    }
+
+    [Fact]
+    public void AClosedNodeIsClosedWhenItsStateIsClosedAndSkippedWhenItIsOpenAgain()
+    {
+        var answer = ClosedAnswer(nodes =>
+        {
+            nodes[0]!["state"] = "CLOSED";
+            nodes[0]!["mergedAt"] = null;
+            nodes[1]!["state"] = "OPEN";
+        });
+        var recorded = PullRequestSearch.Parse(Recorded("closed-search"));
+
+        var page = PullRequestSearch.Parse(answer.ToJsonString());
+
+        page.Closed.Length.ShouldBe(63);
+        page.Closed[0].Number.ShouldBe(recorded.Closed[0].Number);
+        page.Closed[0].State.ShouldBe("closed");
+        page.Closed.ShouldNotContain(c => c.Number == recorded.Closed[1].Number);
+    }
+
+    [Fact]
+    public void AnAnswerWithNoClosedSearchReadsAsNoClosedPrsAndAClosedOnlyPageReadsWithNoOpenSearch()
+    {
+        var withoutClosed = JsonNode.Parse(Recorded("closed-search"))!;
+        withoutClosed["data"]!.AsObject().Remove("closed");
+        PullRequestSearch.Parse(withoutClosed.ToJsonString()).Closed.ShouldBeEmpty();
+
+        var closedOnly = JsonNode.Parse(Recorded("closed-search"))!;
+        closedOnly["data"]!.AsObject().Remove("search");
+        closedOnly["data"]!["closed"]!["pageInfo"]!["hasNextPage"] = true;
+        var page = PullRequestSearch.Parse(closedOnly.ToJsonString());
+
+        page.PullRequests.ShouldBeEmpty();
+        page.Closed.Length.ShouldBe(64);
+        page.ClosedNext.ShouldBe("Y3Vyc29yOjY0");
+        page.Next.ShouldBeNull();
+    }
+
+    // ---- the real request: GhCli.OpenPullRequestsInAsync on a Runner that answers canned pages
+
+    private static readonly DateTimeOffset ClosedSince = new(2026, 12, 6, 15, 30, 0, TimeSpan.Zero);
+
+    // One canned page: the recorded answer with the open search's and the closed search's paging and the call's cost edited in.
+    private static string Page(string? openNext, string? closedNext, int cost, bool withOpen = true, bool withClosed = true)
+    {
+        var node = JsonNode.Parse(Recorded("closed-search"))!;
+        var data = node["data"]!.AsObject();
+        data["rateLimit"]!["cost"] = cost;
+        data["search"]!["pageInfo"]!["hasNextPage"] = openNext is not null;
+        data["search"]!["pageInfo"]!["endCursor"] = openNext;
+        data["closed"]!["pageInfo"]!["hasNextPage"] = closedNext is not null;
+        data["closed"]!["pageInfo"]!["endCursor"] = closedNext;
+        if (!withOpen)
+        {
+            data.Remove("search");
+        }
+        if (!withClosed)
+        {
+            data.Remove("closed");
+        }
+        return node.ToJsonString();
+    }
+
+    private static async Task<(PullRequestSearch.Read Read, List<IReadOnlyList<string>> Calls)> ReadThroughGhAsync(params string[] answers)
+    {
+        var calls = new List<IReadOnlyList<string>>();
+        var gh = new GhCli
+        {
+            Runner = (args, _, _) =>
+            {
+                calls.Add(args);
+                return Task.FromResult((0, answers[calls.Count - 1], ""));
+            },
+            Delay = (_, _) => Task.CompletedTask,
+        };
+        var read = await gh.OpenPullRequestsInAsync(["SharpAstro/pilot"], ClosedSince, TestContext.Current.CancellationToken);
+        return (read, calls);
+    }
+
+    private static string? Arg(IReadOnlyList<string> call, string name)
+    {
+        var prefix = name + "=";
+        return call.FirstOrDefault(a => a.StartsWith(prefix, StringComparison.Ordinal))?[prefix.Length..];
+    }
+
+    [Fact]
+    public async Task TheFirstCallAsksBothSearchesWithTheClosedSinceDateAndNoCursor()
+    {
+        var (read, calls) = await ReadThroughGhAsync(Page(null, null, 1));
+
+        var call = calls.ShouldHaveSingleItem();
+        Arg(call, "c").ShouldBe("is:pr closed:>=2026-12-06 repo:SharpAstro/pilot");
+        Arg(call, "withOpen").ShouldBe("true");
+        Arg(call, "withClosed").ShouldBe("true");
+        Arg(call, "after").ShouldBeNull();
+        Arg(call, "closedAfter").ShouldBeNull();
+        read.Closed.Length.ShouldBe(64);
+        read.Cost.ShouldBe(1);
+        read.ClosedCost.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task OpenDoneAndClosedWithAnotherPageAsksOnlyTheClosedSearchByItsCursorAndCountsOnlyThatCall()
+    {
+        var (read, calls) = await ReadThroughGhAsync(Page(null, "CUR-C", 1), Page(null, null, 5, withOpen: false));
+
+        calls.Count.ShouldBe(2);
+        Arg(calls[1], "withOpen").ShouldBe("false");
+        Arg(calls[1], "withClosed").ShouldBe("true");
+        Arg(calls[1], "closedAfter").ShouldBe("CUR-C");
+        Arg(calls[1], "after").ShouldBeNull();
+        read.Closed.Length.ShouldBe(128);
+        read.Cost.ShouldBe(6);
+        read.ClosedCost.ShouldBe(5);
+    }
+
+    [Fact]
+    public async Task BothWithPagesAsksBothAgainEachByItsOwnCursor()
+    {
+        var (read, calls) = await ReadThroughGhAsync(Page("CUR-O", "CUR-C", 1), Page(null, null, 2));
+
+        calls.Count.ShouldBe(2);
+        Arg(calls[1], "withOpen").ShouldBe("true");
+        Arg(calls[1], "withClosed").ShouldBe("true");
+        Arg(calls[1], "after").ShouldBe("CUR-O");
+        Arg(calls[1], "closedAfter").ShouldBe("CUR-C");
+        read.Closed.Length.ShouldBe(128);
+        read.ClosedCost.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ClosedDoneAndOpenWithPagesAsksOnlyTheOpenSearchAndAddsNoClosedCost()
+    {
+        var (read, calls) = await ReadThroughGhAsync(Page("CUR-O", null, 1), Page(null, null, 1, withClosed: false));
+
+        calls.Count.ShouldBe(2);
+        Arg(calls[1], "withOpen").ShouldBe("true");
+        Arg(calls[1], "withClosed").ShouldBe("false");
+        Arg(calls[1], "after").ShouldBe("CUR-O");
+        Arg(calls[1], "closedAfter").ShouldBeNull();
+        read.Closed.Length.ShouldBe(64);
+        read.Cost.ShouldBe(2);
+        read.ClosedCost.ShouldBe(0);
+    }
+
+    [Fact]
+    public void TheQueryHasIncludeSwitchesForEachSearch()
+    {
+        PullRequestSearch.Query.ShouldContain("closed:search(query:$c,type:ISSUE,first:100,after:$closedAfter)@include(if:$withClosed)");
+        PullRequestSearch.Query.ShouldContain("search(query:$q,type:ISSUE,first:30,after:$after)@include(if:$withOpen)");
+    }
+
+    private static ClosedPullRequest Closed(string repo, int number, DateTimeOffset at, string state = "merged") =>
+        new(repo, number, $"https://github.com/{repo}/pull/{number}", $"head-{number}", state, at);
+
+    private static PullRequestsRow RowOf(DateTimeOffset readAt, PullRequestRow[]? prs = null, ClosedPullRequest[]? closed = null) =>
+        new() { ReadAt = readAt, PullRequests = prs ?? [], Closed = closed ?? [] };
+
+    [Fact]
+    public void MergeUnionsTheClosedPrsByUrlTheNewestReadWinning()
+    {
+        var older = RowOf(Noon.AddMinutes(-5), closed: [Closed("a/b", 1, Noon.AddDays(-1)), Closed("a/b", 2, Noon.AddDays(-2))]);
+        var newer = RowOf(Noon, closed: [Closed("a/b", 2, Noon.AddDays(-2), "closed"), Closed("c/d", 3, Noon.AddDays(-3))]);
+
+        var merged = PullRequestsRow.Merge([older, newer])!;
+
+        merged.Closed.Select(c => (c.Number, c.State)).Order().ShouldBe([(1, "merged"), (2, "closed"), (3, "merged")]);
+    }
+
+    [Fact]
+    public void TheSummaryAndGroupsAndOrgCountsIgnoreClosedPrs()
+    {
+        var open = PullRequestSearch.Parse(Recorded("ready")).PullRequests.Single();
+        var row = RowOf(Noon, [open], [Closed(open.Repo, 900, Noon.AddDays(-1)), Closed("x/y", 901, Noon.AddDays(-1), "closed")]);
+
+        row.Summary().ShouldBe(RowOf(Noon, [open]).Summary());
+        row.Groups().Select(g => g.Repo).ShouldBe([open.Repo]);
+        row.Groups().Single().PullRequests.ShouldBe([open]);
+        row.OrgGroups().SelectMany(o => o.Repos).Select(r => r.Repo).ShouldBe([open.Repo]);
     }
 
     private static string Show(string[][] batches) => string.Join(" ", batches.Select(b => string.Join(",", b)));
@@ -1135,7 +1350,7 @@ public sealed class PullRequestsTests : IDisposable
         // what it cost (the live number is the controller's to read from rateLimit; this holds the shape that sets it).
         PullRequestSearch.Query.ShouldContain("number state title");
         System.Text.RegularExpressions.Regex.Matches(PullRequestSearch.Query, @"(\w+)\([^)]*?(?:first|last):(\d+)").Select(m => $"{m.Groups[1].Value}:{m.Groups[2].Value}")
-            .ShouldBe(["search:30", "labels:20", "commits:1", "contexts:100"]);
+            .ShouldBe(["search:100", "search:30", "labels:20", "commits:1", "contexts:100"]);
         // An answer with none says nothing of it.
         PullRequestSearch.Parse(Recorded("empty-node")).Cost.ShouldBe(0);
         Should.Throw<RateLimitedException>(() => PullRequestSearch.Parse(Recorded("errors"))).Message.ShouldContain("API rate limit exceeded");

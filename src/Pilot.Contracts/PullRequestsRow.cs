@@ -169,6 +169,14 @@ public sealed record PullRequestRow
     public string[] Labels { get; init => field = value ?? []; } = [];
 }
 
+/// <summary>A PR merged or closed in the last 7 days: what the PR watch keeps beside the open ones. <paramref name="State"/> is <c>merged</c> or <c>closed</c>.</summary>
+public sealed record ClosedPullRequest(string Repo, int Number, string Url, string? Head, string State, DateTimeOffset? ClosedAt)
+{
+    public const string Merged = "merged";
+
+    public const string Closed = "closed";
+}
+
 /// <summary>An org whose PRs could not be read, and why: the rest of the row is the other orgs'.</summary>
 public sealed record PullRequestsError
 {
@@ -199,6 +207,12 @@ public sealed record PullRequestsRow
 
     /// <summary>The PRs, in no particular order: see <see cref="Groups"/>.</summary>
     public PullRequestRow[] PullRequests { get; init => field = value ?? []; } = [];
+
+    /// <summary>
+    /// The PRs of those repos merged or closed in the last 7 days, each with its state, kept beside <see cref="PullRequests"/> and never counted
+    /// or listed by the page (<see cref="Summary"/>, <see cref="Counts"/> and <see cref="Groups"/> read <see cref="PullRequests"/> only).
+    /// </summary>
+    public ClosedPullRequest[] Closed { get; init => field = value ?? []; } = [];
 
     /// <summary>The orgs it could not read, a note each (the orgs of a batch that failed); what was read of them before stands above.</summary>
     public PullRequestsError[] Errors { get; init => field = value ?? []; } = [];
@@ -397,6 +411,8 @@ public sealed record PullRequestsRow
         {
             Orgs = [.. read.SelectMany(r => r.Orgs).Distinct(StringComparer.OrdinalIgnoreCase)],
             PullRequests = [.. prs.Values],
+            // A closed PR two nodes read is one: the newest read wins.
+            Closed = [.. read.SelectMany(r => r.Closed).DistinctBy(c => c.Url, StringComparer.OrdinalIgnoreCase)],
             // An org's error stands as long as a node that read it says so, once however the org is cased.
             Errors = [.. read.SelectMany(r => r.Errors).DistinctBy(e => (e.Org.ToUpperInvariant(), e.Message))],
             Cost = read.Sum(r => r.Cost),

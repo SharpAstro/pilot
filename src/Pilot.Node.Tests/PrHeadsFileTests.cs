@@ -63,7 +63,7 @@ public sealed class PrHeadsFileTests : IDisposable
 
         using var doc = JsonDocument.Parse(File.ReadAllBytes(HeadsFile));
         var root = doc.RootElement;
-        root.GetProperty("version").GetInt32().ShouldBe(1);
+        root.GetProperty("version").GetInt32().ShouldBe(2);
         root.GetProperty("writtenAt").GetDateTimeOffset().ShouldBe(Noon);
         root.GetProperty("node").GetString().ShouldBe("DE1");
         var written = root.GetProperty("repos");
@@ -80,6 +80,7 @@ public sealed class PrHeadsFileTests : IDisposable
         var running = heads.GetProperty("flight/pil1");
         running.GetProperty("number").GetInt32().ShouldBe(21);
         running.GetProperty("url").GetString().ShouldBe("https://github.com/SharpAstro/pilot/pull/21");
+        running.GetProperty("state").GetString().ShouldBe("open");
         running.GetProperty("checks").GetString().ShouldBe("pending");
         running.GetProperty("label").GetString().ShouldBe("Checks running 4/8");
         var ready = heads.GetProperty("feature/x");
@@ -156,7 +157,7 @@ public sealed class PrHeadsFileTests : IDisposable
     }
 
     [Fact]
-    public async Task AMergedPrTheNodeForgotStaysOutOfTheFileWhenASearchStillListsItAsOpen()
+    public async Task AMergedPrTheNodeForgotIsWrittenAsMergedAtOnceAndNeverAsOpenWhenASearchStillListsItAsOpen()
     {
         var repos = Clones(("SharpAstro", "pilot"));
         var github = new FakeGitHub();
@@ -172,7 +173,83 @@ public sealed class PrHeadsFileTests : IDisposable
         time.Advance(TimeSpan.FromMinutes(1));
         await watch.RefreshAsync(Ct);
 
-        File.ReadAllText(HeadsFile).ShouldNotContain("merged-soon");
+        var entry = HeadOf("SharpAstro/pilot", "merged-soon");
+        entry.GetProperty("state").GetString().ShouldBe("merged");
+        entry.GetProperty("number").GetInt32().ShouldBe(41);
+        entry.TryGetProperty("checks", out _).ShouldBeFalse();
+        entry.GetProperty("closedAt").GetDateTimeOffset().ShouldNotBe(default);
+    }
+
+    private JsonElement HeadOf(string repo, string head)
+    {
+        var doc = JsonDocument.Parse(File.ReadAllBytes(HeadsFile));
+        return doc.RootElement.GetProperty("repos").GetProperty(repo).GetProperty("heads").GetProperty(head).Clone();
+    }
+
+    private static ClosedPullRequest ClosedOne(int number, string head, DateTimeOffset at, string state = "merged") =>
+        new("SharpAstro/pilot", number, $"https://github.com/SharpAstro/pilot/pull/{number}", head, state, at);
+
+    private JsonElement Written(PullRequestRow[] open, ClosedPullRequest[] closed)
+    {
+        var row = new PullRequestsRow { ReadAt = Noon, PullRequests = open, Closed = closed, RepoReads = [new PullRequestRepoRead("SharpAstro/pilot", Noon, "DE1")] };
+        new PrHeadsFile(HeadsFile) { Machine = "DE1" }.Save(row, Noon).ShouldBeNull();
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(HeadsFile));
+        return doc.RootElement.GetProperty("repos").GetProperty("SharpAstro/pilot").GetProperty("heads").Clone();
+    }
+
+    [Fact]
+    public void AnOpenPrAPrMergedTwoDaysAgoAndOneClosedTenDaysAgoWriteTheOpenAndTheMergedEntryOnly()
+    {
+        var open = Recorded("ready") with { Repo = "SharpAstro/pilot", Number = 50, Head = "open-one" };
+        var heads = Written([open], [ClosedOne(51, "merged-one", Noon.AddDays(-2)), ClosedOne(52, "old-one", Noon.AddDays(-10), "closed")]);
+
+        heads.EnumerateObject().Select(p => p.Name).ShouldBe(["merged-one", "open-one"]);
+        heads.GetProperty("open-one").GetProperty("state").GetString().ShouldBe("open");
+        var merged = heads.GetProperty("merged-one");
+        (merged.GetProperty("state").GetString(), merged.GetProperty("number").GetInt32()).ShouldBe(("merged", 51));
+        merged.GetProperty("closedAt").GetDateTimeOffset().ShouldBe(Noon.AddDays(-2));
+    }
+
+    [Fact]
+    public void AnOpenAndAClosedPrFromOneHeadKeepTheOpenOne()
+    {
+        var open = Recorded("ready") with { Repo = "SharpAstro/pilot", Number = 60, Head = "same" };
+        var heads = Written([open], [ClosedOne(61, "same", Noon.AddHours(-1), "closed")]);
+
+        heads.GetProperty("same").GetProperty("number").GetInt32().ShouldBe(60);
+        heads.GetProperty("same").GetProperty("state").GetString().ShouldBe("open");
+    }
+
+    [Fact]
+    public void OfTwoClosedPrsFromOneHeadTheMostRecentlyClosedIsWritten()
+    {
+        var heads = Written([], [ClosedOne(70, "same", Noon.AddDays(-3)), ClosedOne(71, "same", Noon.AddDays(-1), "closed"), ClosedOne(72, "same", Noon.AddDays(-5))]);
+
+        var entry = heads.GetProperty("same");
+        (entry.GetProperty("number").GetInt32(), entry.GetProperty("state").GetString()).ShouldBe((71, "closed"));
+    }
+
+    [Fact]
+    public void TheVersionIsTwo() => PrHeadsFile.Version.ShouldBe(2);
+
+    [Fact]
+    public void TheReadmesExampleIsVersionTwoWithAMergedEntry()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "src", "Pilot.slnx")))
+        {
+            dir = dir.Parent;
+        }
+        dir.ShouldNotBeNull();
+        var readme = File.ReadAllText(Path.Combine(dir.FullName, "src", "README.md"));
+        var section = readme[readme.IndexOf("The PR heads file", StringComparison.Ordinal)..];
+        var start = section.IndexOf("```json", StringComparison.Ordinal) + "```json".Length;
+        var json = section[start..section.IndexOf("```", start, StringComparison.Ordinal)];
+        using var doc = JsonDocument.Parse(json);
+        doc.RootElement.GetProperty("version").GetInt32().ShouldBe(2);
+        doc.RootElement.GetProperty("repos").EnumerateObject()
+            .SelectMany(r => r.Value.GetProperty("heads").EnumerateObject())
+            .Any(h => h.Value.GetProperty("state").GetString() == "merged").ShouldBeTrue();
     }
 
     [Fact]

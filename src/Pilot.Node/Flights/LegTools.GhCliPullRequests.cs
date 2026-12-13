@@ -48,24 +48,38 @@ public sealed partial class GhCli
         }
     }
 
-    public async Task<PullRequestSearch.Read> OpenPullRequestsInAsync(string[] repos, CancellationToken cancellationToken)
+    public async Task<PullRequestSearch.Read> OpenPullRequestsInAsync(string[] repos, DateTimeOffset closedSince, CancellationToken cancellationToken)
     {
         var prs = new List<PullRequestRow>();
         var gone = new List<PullRequestSearch.GonePullRequest>();
+        var closed = new List<ClosedPullRequest>();
         var cost = 0;
+        var closedCost = 0;
         int? remaining = null;
         DateTimeOffset? resetAt = null;
-        string? after = null;
+        string? after = null, closedAfter = null;
+        // The first call asks both searches; a later one only the search that still has pages, each by its own cursor.
+        var openMore = true;
+        var closedMore = true;
         for (var page = 0; page < MostPages; page++)
         {
-            List<string> args = ["api", "graphql", "-f", $"query={PullRequestSearch.Query}", "-f", $"q={PullRequestSearch.QueryFor(repos)}"];
-            if (after is not null)
+            var askOpen = openMore;
+            var askClosed = closedMore;
+            List<string> args = ["api", "graphql", "-f", $"query={PullRequestSearch.Query}", "-f", $"q={PullRequestSearch.QueryFor(repos)}",
+                "-f", $"c={PullRequestSearch.ClosedQueryFor(repos, closedSince)}", "-F", $"withOpen={(askOpen ? "true" : "false")}", "-F", $"withClosed={(askClosed ? "true" : "false")}"];
+            if (askOpen && after is not null)
             {
                 args.AddRange(["-f", $"after={after}"]);
             }
+            if (askClosed && closedAfter is not null)
+            {
+                args.AddRange(["-f", $"closedAfter={closedAfter}"]);
+            }
             // gh api needs no repo, so it runs where the node does.
             var counted = NodeTraffic.Shared.GhCalls.Now;
-            var (exit, output, error) = await RunAsync(args, AppContext.BaseDirectory, cancellationToken);
+            var (exit, output, error) = Runner is { } run
+                ? await run(args, AppContext.BaseDirectory, cancellationToken)
+                : await RunAsync(args, AppContext.BaseDirectory, cancellationToken);
             if (exit != 0)
             {
                 var said = (error.Trim().Length > 0 ? error : output).Trim();
@@ -92,7 +106,12 @@ public sealed partial class GhCli
             }
             prs.AddRange(read.PullRequests);
             gone.AddRange(read.Gone);
+            closed.AddRange(read.Closed);
             cost += read.Cost;
+            if (!askOpen)
+            {
+                closedCost += read.Cost;
+            }
             NodeTraffic.Shared.GhCalls.RecordCost("api graphql", "GhCli.OpenPullRequestsInAsync", read.Cost, counted);
             remaining = read.Remaining ?? remaining;
             resetAt = read.ResetAt ?? resetAt;
@@ -101,13 +120,22 @@ public sealed partial class GhCli
                 // GitHub's own word on what is left, for every gh caller (#1403).
                 NodeTraffic.Shared.GhBudget.Observe(left, null, read.ResetAt);
             }
-            if (read.Next is not { } next)
+            if (askOpen)
+            {
+                openMore = read.Next is not null;
+                after = read.Next;
+            }
+            if (askClosed)
+            {
+                closedMore = read.ClosedNext is not null;
+                closedAfter = read.ClosedNext;
+            }
+            if (!openMore && !closedMore)
             {
                 break;
             }
-            after = next;
         }
-        return new PullRequestSearch.Read([.. prs], cost, remaining, resetAt, [.. gone]);
+        return new PullRequestSearch.Read([.. prs], cost, remaining, resetAt, [.. gone]) { Closed = [.. closed], ClosedCost = closedCost };
     }
 
     /// <summary>

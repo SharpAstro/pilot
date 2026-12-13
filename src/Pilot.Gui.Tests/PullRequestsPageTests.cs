@@ -186,6 +186,30 @@ public sealed class PullRequestsPageTests
     }
 
     [Fact]
+    public void ARowWithClosedEntriesDrawsAndCountsOnlyTheOpenPrs()
+    {
+        var plain = Row();
+        var withClosed = plain with
+        {
+            Closed =
+            [
+                new ClosedPullRequest("SharpAstro/pilot", 900, "https://github.com/SharpAstro/pilot/pull/900", "flight/pil900", "merged", Now.AddDays(-1)),
+                new ClosedPullRequest("SharpAstro/brand-new", 901, "https://github.com/SharpAstro/brand-new/pull/901", "x", "closed", Now.AddDays(-2)),
+            ],
+        };
+
+        Screen(withClosed).Counts.ShouldBe(Screen(plain).Counts);
+        withClosed.Summary().ShouldBe(plain.Summary());
+        using var renderer = new RgbaImageRenderer(1280, 900);
+        var (_, page) = Chrome(renderer);
+        var text = Dump(Arrange(renderer, page, Screen(withClosed)));
+        text.ShouldNotContain("900");
+        text.ShouldNotContain("brand-new");
+
+        Dump(Arrange(renderer, page, Screen(plain))).ShouldBe(text);
+    }
+
+    [Fact]
     public void ARepoAPeerReadSaysWhoReadItAndHowLongAgoAndOneReadHereSaysNothing()
     {
         var row = Row() with
