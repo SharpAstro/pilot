@@ -34,10 +34,13 @@ public sealed class BackgroundTasksTests : IDisposable
         $$"""{"type":"attachment","attachment":{"type":"queued_command","prompt":"<task-notification>\n<task-id>{{id}}</task-id>\n<status>{{status}}</status>\n</task-notification>"},"timestamp":"{{Stamp(at)}}"}""";
 
     private static string StopCall(string call, string tool, string key, string id) =>
-        $$"""{"type":"assistant","isSidechain":false,"message":{"id":"m_{{call}}","role":"assistant","content":[{"type":"tool_use","id":"{{call}}","name":"{{tool}}","input":{"{{key}}":"{{id}}"}}]},"timestamp":"{{Stamp(T0)}}"}""";
+        $$$"""{"type":"assistant","isSidechain":false,"message":{"id":"m_{{{call}}}","role":"assistant","content":[{"type":"tool_use","id":"{{{call}}}","name":"{{{tool}}}","input":{"{{{key}}}":"{{{id}}}"}}]},"timestamp":"{{{Stamp(T0)}}}"}""";
 
-    private static string StopResult(string call, bool error) =>
-        $$"""{"type":"user","isSidechain":false,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"{{call}}","content":"ok"{{(error ? ",\"is_error\":true" : "")}}}]},"timestamp":"{{Stamp(T0)}}"}""";
+    private static string StopResult(string call, bool error)
+    {
+        var flag = error ? ",\"is_error\":true" : "";
+        return $$$"""{"type":"user","isSidechain":false,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"{{{call}}}","content":"ok"{{{flag}}} }]},"timestamp":"{{{Stamp(T0)}}}"}""";
+    }
 
     private static IReadOnlyList<BackgroundTask> Read(DateTimeOffset now, params string[] lines)
     {
