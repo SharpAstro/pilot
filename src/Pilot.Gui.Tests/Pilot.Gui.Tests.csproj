@@ -61,6 +61,8 @@
   <ItemGroup>
     <!-- One root for the run's temp files, deleted when the run ends (TestTempRoot). -->
     <Compile Include="..\TestShared\TestTempRoot.cs" Link="TestShared\TestTempRoot.cs" />
+    <!-- A clock whose timers fire as they are set and move it on by their due time: a synchronous wait on a TimeProvider (AtomicFile) costs no real time. -->
+    <Compile Include="..\TestShared\SelfAdvancingClock.cs" Link="TestShared\SelfAdvancingClock.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- At most two tests at once (one per core took the machine: 106 test files start real git/pwsh processes). -->
