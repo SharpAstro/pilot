@@ -400,7 +400,8 @@ public sealed class PullRequestShareTests : IDisposable
         holding.ShouldBe(["NodeApp.Repos.cs", "PeerPullRequests.cs", "PullRequestWatch.cs"]);
 
         var acting = Directory.EnumerateFiles(flights, "*.cs")
-            .Where(f => Path.GetFileName(f) is { } n && (n.StartsWith("LegCommander", StringComparison.Ordinal) || n.StartsWith("FlightCommander", StringComparison.Ordinal) || n.StartsWith("LegTools", StringComparison.Ordinal) || n.StartsWith("LabelHold", StringComparison.Ordinal)))
+            // LegCommander.Touches.cs is the planner's overlap check (#1810): a read that lists the repo's open PRs to compare their files, not an act, so it takes the watch's fresh read as RepoWatch does.
+            .Where(f => Path.GetFileName(f) is { } n && n != "LegCommander.Touches.cs" && (n.StartsWith("LegCommander", StringComparison.Ordinal) || n.StartsWith("FlightCommander", StringComparison.Ordinal) || n.StartsWith("LegTools", StringComparison.Ordinal) || n.StartsWith("LabelHold", StringComparison.Ordinal)))
             .Where(f => File.ReadAllLines(f).Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)).Any(l => l.Contains("state.PullRequests()") || l.Contains("_state.PullRequests()") || l.Contains("PullRequestWatch")))
             .Select(Path.GetFileName).ToArray();
         acting.ShouldBeEmpty();

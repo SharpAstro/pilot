@@ -137,7 +137,10 @@ public sealed class RepoWatchTests : IDisposable
         PutRead(state, clock, TimeSpan.FromMinutes(1), "LAPTOP", HeldRow(11, "feat/other", "pilot: x"));
         for (var i = 0; i < 3; i++)
         {
-            (await watch.RefreshAsync(Ct)).Single().PullRequests.ShouldBe(listed, $"pass {i + 1}");
+            var given = (await watch.RefreshAsync(Ct)).Single().PullRequests;
+            // Field by field: the records hold their labels in an array, which equals by reference.
+            given.Select(p => (p.Number, p.Title, p.Head, p.Url, p.Draft, p.Checks, p.Flight, Labels: string.Join('|', p.Labels)))
+                .ShouldBe(listed.Select(p => (p.Number, p.Title, p.Head, p.Url, p.Draft, p.Checks, p.Flight, Labels: string.Join('|', p.Labels))), $"pass {i + 1}");
             clock.Advance(watch.Interval);
             // The read is renewed as the watch would, so the cap of a kept read is not what is under test.
             PutRead(state, clock, TimeSpan.FromMinutes(1), "LAPTOP", HeldRow(11, "feat/other", "pilot: x"));
