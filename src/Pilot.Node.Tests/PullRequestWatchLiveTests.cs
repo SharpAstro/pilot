@@ -210,11 +210,11 @@ public sealed class PullRequestWatchLiveTests : IDisposable
             rig.GitHub.ClosedSinces.Count.ShouldBe(2);
             rig.GitHub.ClosedSinces.Last().ShouldBe(rig.Time.GetUtcNow().AddDays(-7));
             rig.State.PullRequests()!.Closed.Select(c => c.Number).Order().ShouldBe([8, 500]);
-            rig.Lines.ShouldContain("(live sessions: ");
-            rig.Lines.Split('\n').Last(l => l.Contains("live sessions")).ShouldContain(", 2 merged or closed in 7 days (+0 points)");
+            rig.Lines.ShouldContain("(live: ");
+            rig.Lines.Split('\n').Last(l => l.Contains("(live: ")).ShouldContain(", 2 merged or closed in 7 days (+0 points)");
             // The same points as the full read's one search: the closed PRs fit its page.
             fullCost.ShouldBe(rig.GitHub.SearchCost);
-            rig.Lines.Split('\n').Last(l => l.Contains("live sessions")).ShouldContain($"{rig.GitHub.SearchCost} GraphQL points");
+            rig.Lines.Split('\n').Last(l => l.Contains("(live: ")).ShouldContain($"{rig.GitHub.SearchCost} GraphQL points");
         }
         finally
         {
