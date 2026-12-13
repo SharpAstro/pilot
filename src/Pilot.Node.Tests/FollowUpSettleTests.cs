@@ -196,12 +196,15 @@ public sealed class FollowUpSettleTests : ReviewTestsBase
         var first = F(code).FollowUpIssue.ShouldNotBeNull();
         var firstFlight = F(code).FollowUpFlight.ShouldNotBeNull();
         LaterRound(code, "| R1.4 | addressed | Parser.cs:20 |\n");
+        var before = F(code).State;
         (await Merge(code)).Error.ShouldBeNull();
         var closedBody = _github.IssueBodies[first];
         F(code).FollowUpIssue.ShouldBeNull();
 
+        // The fake lands the flight at the first merge; put it back so the next merge call plays a still-later round.
         _state.UpdateFlight(code, f => f with
         {
+            State = before,
             ReviewRounds = [.. f.ReviewRounds!, new ReviewRound { Round = 4, Verdict = ReviewState.Passed, Findings = "x", LeftPoints = ["Other.cs:5 is slow"] }],
         });
         (await Merge(code)).Error.ShouldBeNull();
