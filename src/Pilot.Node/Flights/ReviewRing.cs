@@ -29,13 +29,17 @@ public static class ReviewRing
         {
             latest[answer.Id] = answer;
         }
-        foreach (var point in ReviewPoints.Number(ordered).OrderBy(p => p.Round).ThenBy(p => p.Index))
+        foreach (var point in ReviewPoints.WithLeft(ordered).OrderBy(p => p.Round).ThenBy(p => p.Index))
         {
             var text = point.Text.ReplaceLineEndings(" ");
             if (!latest.TryGetValue(point.Id, out var answer))
             {
-                // No answer yet: a point of an earlier round, or a blocking one of the last, is still asked for.
-                if (point.Round < last.Round || point.Blocking)
+                // No answer yet: a point of an earlier round, or a blocking one of the last, is still asked for; an L point is left, blocking nothing.
+                if (point.Id[0] == 'L')
+                {
+                    grouped.Left.Add($"{point.Id}: {text} (reason: {LeftReason})");
+                }
+                else if (point.Round < last.Round || point.Blocking)
                 {
                     grouped.NotAddressed.Add($"{point.Id}: {text}");
                 }
@@ -52,6 +56,9 @@ public static class ReviewRing
                 case "left" or "deferred":
                     grouped.Left.Add($"{point.Id}: {text} (reason: {Or(answer.Detail, "not said")})");
                     break;
+                case "not addressed" when point.Id[0] == 'L':
+                    grouped.Left.Add($"{point.Id}: {text} (reason: {LeftReason})");
+                    break;
                 default:
                     grouped.NotAddressed.Add($"{point.Id}: {text}");
                     break;
@@ -67,6 +74,8 @@ public static class ReviewRing
         }
         return grouped;
     }
+
+    private const string LeftReason = "a new finding in text the fix round did not touch, not marked must-block";
 
     private static string Or(string? value, string fallback) => string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
 

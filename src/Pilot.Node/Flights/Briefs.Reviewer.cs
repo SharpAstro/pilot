@@ -177,6 +177,7 @@ public static partial class Briefs
     internal static void AppendEarlierPoints(StringBuilder text, IReadOnlyList<ReviewRound> rounds)
     {
         var points = ReviewPoints.Number(rounds);
+        var left = ReviewPoints.LeftPoints(rounds);
         text.AppendLine($"Earlier points, every one of every round ({rounds.Count}), blocking and not blocking:");
         foreach (var round in rounds.OrderBy(r => r.Round))
         {
@@ -189,6 +190,10 @@ public static partial class Briefs
             foreach (var p in mine)
             {
                 text.AppendLine($"- {p.Id} ({(p.Blocking ? "blocking" : "not blocking")}): {p.Text}");
+            }
+            foreach (var p in left.Where(p => p.Round == round.Round))
+            {
+                text.AppendLine($"- {p.Id} (left for the follow-up, not blocking): {p.Text}");
             }
         }
     }
@@ -217,6 +222,11 @@ public static partial class Briefs
         text.AppendLine("- `not addressed`: no fix and no reason. This blocks the merge.");
         text.AppendLine("\"Still open\", \"unchanged\", \"for later\" and \"to do\" with no reason are refused: a point is settled or it blocks. A point you do not");
         text.AppendLine("mention is refused too, by name.");
+        if (ReviewPoints.LeftPoints(again.Rounds).Count > 0)
+        {
+            text.AppendLine("An `L` point was left for the follow-up by an earlier round and ends as any point does. `not addressed` keeps it in the follow-up and blocks nothing;");
+            text.AppendLine("to make one block, restate it under `## Blocking` with its key.");
+        }
         if (!ownsPr)
         {
             // A flight's re-review judges two things only (pilot #1699): each earlier point, and whether the round's own diff has a bug.

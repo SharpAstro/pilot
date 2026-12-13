@@ -154,13 +154,24 @@ public static partial class ReviewFollowUp
                 items.Add(PassedOver(point.Id, point.Text, $"pass anyway{by}: blocking in the last review, passed over"));
             }
         }
-        foreach (var round in ordered)
+        foreach (var point in ReviewPoints.LeftPoints(ordered))
         {
-            var n = 0;
-            foreach (var text in (round.LeftPoints ?? []).Where(t => !IsSettledText(t)))
+            const string left = "a new finding in text the fix round did not touch, not marked must-block";
+            if (latest.TryGetValue(point.Id, out var answer))
             {
-                items.Add(new Item($"L{round.Round}.{++n}", text.Trim(), "a new finding in text the fix round did not touch, not marked must-block", SettleFor("a decision on whether the finding stands, then its fix", text.Trim(), "")));
+                if (answer.Answer is "addressed" or "not work" or "node's own")
+                {
+                    continue;
+                }
+                if (answer.Answer is "left" or "deferred")
+                {
+                    var reason = ReviewPoints.ReasonOf(answer.Reason);
+                    var why = reason is { } r ? $"deferred, {ReviewPoints.Words(r)}{(string.IsNullOrWhiteSpace(answer.Detail) ? "" : ": " + answer.Detail)}" : left;
+                    items.Add(new Item(point.Id, point.Text, why, SettleFor("the decision or change the reason names", point.Text, answer.Detail)) { Kind = reason });
+                    continue;
+                }
             }
+            items.Add(new Item(point.Id, point.Text, left, SettleFor("a decision on whether the finding stands, then its fix", point.Text, "")));
         }
         // A point of a later round supersedes the one an earlier round left (the same key is never twice).
         return new Standing([.. items.Where(i => !IsSettledText(i.Found)).GroupBy(i => i.Key, StringComparer.OrdinalIgnoreCase).Select(g => g.Last())], notAddressed);
