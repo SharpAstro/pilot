@@ -10,7 +10,7 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <!-- A program names the .Debug twins its graph takes (src/Directory.Build.targets): Console.Lib, and DIR.Lib which Console.Lib needs. -->
-    <SiblingDebugTwinIds>DIR.Lib;Console.Lib</SiblingDebugTwinIds>
+    <SiblingDebugTwinIds>SharpAstro.DIR;SharpAstro.Console</SiblingDebugTwinIds>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,7 +21,7 @@
   <!-- Console.Lib's MarkdownOutput for the output-format option: status rendered as mdcat renders it, on a terminal that
        shows Sixel. Only this host takes it (see Pilot.Commands' RichOutput). From the sibling clone when it is there. -->
   <ItemGroup>
-    <SiblingReference Include="Console.Lib" />
+    <SiblingReference Include="SharpAstro.Console" Repo="Console.Lib" Project="Console.Lib\src\Console.Lib\Console.Lib.csproj" />
   </ItemGroup>
 
 </Project>

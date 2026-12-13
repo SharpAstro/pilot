@@ -28,7 +28,7 @@
     switch as the projects that reference DIR.Lib, so one build never holds the package beside the sibling's source.
   -->
   <ItemGroup>
-    <SiblingReference Include="DIR.Lib.Html" Repo="DIR.Lib" />
+    <SiblingReference Include="SharpAstro.DIR.Html" Repo="DIR.Lib" Project="DIR.Lib\src\DIR.Lib.Html\DIR.Lib.Html.csproj" />
   </ItemGroup>
 
 </Project>

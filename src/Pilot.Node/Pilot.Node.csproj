@@ -24,7 +24,7 @@
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
     <!-- The .Debug twins its graph takes (src/Directory.Build.targets): Console.Lib, and DIR.Lib which it names itself and Console.Lib needs. -->
-    <SiblingDebugTwinIds>DIR.Lib;Console.Lib</SiblingDebugTwinIds>
+    <SiblingDebugTwinIds>SharpAstro.DIR;SharpAstro.Console</SiblingDebugTwinIds>
   </PropertyGroup>
 
   <ItemGroup>
@@ -67,14 +67,14 @@
 
   <!-- Console.Lib's cell layout and wireframe rules (PIL1098), taken as Pilot.Tui takes it. -->
   <ItemGroup>
-    <SiblingReference Include="Console.Lib" />
+    <SiblingReference Include="SharpAstro.Console" Repo="Console.Lib" Project="Console.Lib\src\Console.Lib\Console.Lib.csproj" />
   </ItemGroup>
 
   <!-- DIR.Lib's Prototype (DIR249): the node loads, checks and renders a design's prototype itself, so publish re-runs the check
        rather than trusting a file. Taken as Pilot.Ui takes it: the sibling clone's source when it is there, else the package
        (the twin in Debug, see SiblingDebugTwinIds above), so one DIR.Lib is in the graph. The prototype reader and the renderers are reflection free. -->
   <ItemGroup>
-    <SiblingReference Include="DIR.Lib" />
+    <SiblingReference Include="SharpAstro.DIR" Repo="DIR.Lib" Project="DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
   </ItemGroup>
 
   <!-- The PNG encoder for a design's renders, taken as Pilot.Commands takes it. -->

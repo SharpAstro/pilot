@@ -59,10 +59,10 @@
 
   <!--
     Every Debug build attaches the live debug inspector. Against sibling source it is the siblings' own Debug build; against
-    the packages it is the .Debug twins (DIR.Lib.Debug, Console.Lib.Debug, SdlVulkan.Renderer.Debug), which carry the
+    the packages it is the .Debug twins (SharpAstro.DIR.Debug, SharpAstro.Console.Debug, SharpAstro.SdlVulkan.Debug), which carry the
     inspector's types, so the CS0234 trap of a Debug build against a Release package no longer applies. The twins are named
     here, by SiblingDebugTwinIds, and swapped in for the plain packages by src/Directory.Build.targets when Configuration is
-    Debug; Pilot.Ui, a library, takes the plain ones. Console.Lib comes through Pilot.Ui and needs DIR.Lib.Debug, so it is
+    Debug; Pilot.Ui, a library, takes the plain ones. SharpAstro.Console comes through Pilot.Ui and needs SharpAstro.DIR.Debug, so it is
     listed too: every twin the graph takes is, or a plain DIR.Lib sits beside a twin's. The beta channel's zips are Debug
     builds against the packages, so they carry the inspector. The constant is set here in the project body, where
     $(Configuration) is settled, never in Directory.Build.props, where a plain `dotnet build` still sees it empty.
@@ -71,12 +71,12 @@
     <DefineConstants>$(DefineConstants);PILOT_DEBUG_INSPECTOR</DefineConstants>
   </PropertyGroup>
   <PropertyGroup>
-    <SiblingDebugTwinIds>DIR.Lib;SdlVulkan.Renderer;Console.Lib</SiblingDebugTwinIds>
+    <SiblingDebugTwinIds>SharpAstro.DIR;SharpAstro.SdlVulkan;SharpAstro.Console</SiblingDebugTwinIds>
   </PropertyGroup>
 
   <ItemGroup>
-    <SiblingReference Include="DIR.Lib" />
-    <SiblingReference Include="SdlVulkan.Renderer" />
+    <SiblingReference Include="SharpAstro.DIR" Repo="DIR.Lib" Project="DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
+    <SiblingReference Include="SharpAstro.SdlVulkan" Repo="SdlVulkan.Renderer" Project="SdlVulkan.Renderer\src\SdlVulkan.Renderer\SdlVulkan.Renderer.csproj" />
     <SiblingReference Include="SharpAstro.AppShell" Repo="AppShell" />
   </ItemGroup>
 
