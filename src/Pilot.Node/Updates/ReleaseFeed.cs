@@ -160,10 +160,14 @@ public sealed class GhReleaseFeed(string repo, string gh = "gh", UpdateChannel c
         }
         var (betaExit, betaOutput, _) = await RunAsync(["api", $"repos/{repo}/releases/tags/{BetaTag}"], TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
         var beta = betaExit == 0 ? ParseBeta(betaOutput, ReleasesPage) : null;
-        return latest is null ? beta
-            : beta is null ? latest
-            : ReleaseVersions.Compare(beta.Version, latest.Version) > 0 ? beta : latest;
+        return Newer(latest, beta);
     }
+
+    /// <summary>The beta channel's pick: whichever of the two is missing gives the other, else the one with the higher version, the release on a tie.</summary>
+    public static Release? Newer(Release? latest, Release? beta) =>
+        latest is null ? beta
+        : beta is null ? latest
+        : ReleaseVersions.Compare(beta.Version, latest.Version) > 0 ? beta : latest;
 
     /// <summary>Reads GitHub's answer for the <see cref="BetaTag"/> prerelease, whose version is its title; null when it is
     /// not one, or its page is not under <paramref name="releasesPage"/>.</summary>
