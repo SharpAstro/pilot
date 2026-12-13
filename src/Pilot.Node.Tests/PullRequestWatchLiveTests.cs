@@ -223,7 +223,7 @@ public sealed class PullRequestWatchLiveTests : IDisposable
     }
 
     [Fact]
-    public async Task AnEntryThatAgesPastSevenDaysIsDroppedAtTheNextRead()
+    public async Task AHeldEntryThatAgesPastSevenDaysIsDroppedAtTheNextReadEvenWhenItsRepoIsNotReadAgain()
     {
         var rig = NewRig();
         rig.GitHub.PutClosed([ClosedPr(500, Noon.AddDays(-6).AddHours(-1))]);
@@ -233,10 +233,18 @@ public sealed class PullRequestWatchLiveTests : IDisposable
             await rig.SettledAsync(1);
             rig.State.PullRequests()!.Closed.Select(c => c.Number).ShouldBe([500]);
 
-            // A day on, GitHub's date search no longer lists it and the held entry is older than the bound.
+            // A day on the repo's search fails, so nothing of it is read again: the entry is still listed on GitHub, and only the held
+            // entry's own age (now past the 7 days) can drop it.
+            rig.GitHub.SearchFail.Add(Pilot);
             rig.Time.Advance(TimeSpan.FromDays(1));
-            rig.GitHub.ClosedOnGitHub.Clear();
-            await Until(() => rig.State.PullRequests()!.Closed.Length == 0);
+            await Until(() => rig.GitHub.Searches.Count == 2 && rig.State.PullRequests()!.Errors.Length > 0);
+
+            rig.GitHub.ClosedOnGitHub.Keys.ShouldContain((Pilot, 500));
+            var row = rig.State.PullRequests()!;
+            row.RepoReads.Single(s => s.Repo == Pilot).ReadAt.ShouldBe(Noon);
+            row.Closed.ShouldBeEmpty();
+            // The open PR held from the first read stands, as a repo not read keeps what it had.
+            row.PullRequests.Select(p => p.Number).ShouldBe([Fixture().Number]);
         }
         finally
         {

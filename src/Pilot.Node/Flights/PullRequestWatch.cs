@@ -465,6 +465,8 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
             foreach (var share in taken)
             {
                 prs.AddRange(share.PullRequests);
+                // A peer on the previous version sends a row with no Closed, so a repo taken from it shows no closed PRs until this
+                // node reads it itself: fine during a rolling update.
                 closed.AddRange(share.Closed);
                 read.Add(share.Repo);
             }
