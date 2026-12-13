@@ -309,7 +309,6 @@ public sealed partial class LegCommander
         var findings = ReviewFindings.Read(report);
         // A re-review answers the list first (pilot #1107): refused before anything is recorded or sent to GitHub, so the reviewer is asked again.
         var earlier = fromReviewer ? ReviewPoints.Number(flight.ReviewRounds ?? []) : [];
-        // The points an earlier round left for the follow-up (L keys) are answered in the same table; not addressed on one blocks nothing.
         var leftPoints = fromReviewer ? ReviewPoints.LeftPoints(flight.ReviewRounds ?? []) : [];
         ReviewPointAnswer[]? answers = null;
         string[]? left = null;
