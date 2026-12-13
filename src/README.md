@@ -1108,7 +1108,7 @@ requests page is shown, and then it stamps the live repos itself, so no live rea
   hour per session's repo from the status line's own `gh`, a repo outside the catalog included.
 - **Merged into the held row:** the live repos' PRs and stamps (`readAt`, `readBy`) are replaced; every other repo's PRs, stamps and
   errors, and the row's own `ReadAt`, stay as held. A failed search keeps the held row and logs; a rate limit asks nothing more until
-  its reset. The log line ends `(live sessions: <repos>)`.
+  its reset. The log line ends `(live: <repos>; flying: <repos>)`.
 - **The idle read is not pushed back:** a live read never moves the full read's pace.
 
 #### The flying repos and RepoWatch's share of the read (#1810)

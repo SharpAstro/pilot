@@ -348,7 +348,7 @@ public sealed class PullRequestWatchLiveTests : IDisposable
             var lines = rig.Lines.Split('\n', StringSplitOptions.RemoveEmptyEntries);
             lines.Length.ShouldBe(2);
             lines[0].ShouldEndWith("3 GraphQL points, 4900 left (node started)");
-            lines[1].ShouldEndWith("1 read here in 1 search, 3 GraphQL points, 4900 left (live sessions: SharpAstro/pilot)");
+            lines[1].ShouldEndWith("1 read here in 1 search, 3 GraphQL points, 4900 left (live: SharpAstro/pilot; flying: )");
             rig.Callers.ShouldBe([FullCaller, LiveCaller]);
         }
         finally
