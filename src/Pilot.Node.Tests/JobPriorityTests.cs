@@ -33,8 +33,16 @@ public sealed partial class JobPriorityTests : JobTestsBase
             };
         }
         var baseline = int.Parse(Output("nice"), CultureInfo.InvariantCulture);
-        return (priority.Nice() is { } nice ? Math.Min(19, baseline + nice) : baseline).ToString(CultureInfo.InvariantCulture);
+        return (NiceOf(priority) is { } nice ? Math.Min(19, baseline + nice) : baseline).ToString(CultureInfo.InvariantCulture);
     }
+
+    /// <summary>The nice value Node.Lib sets: 19 for Idle, 10 for BelowNormal, none for Normal. Only the test reads it back, so it lives here.</summary>
+    private static int? NiceOf(JobPriority priority) => priority switch
+    {
+        JobPriority.Idle => 19,
+        JobPriority.BelowNormal => 10,
+        _ => null,
+    };
 
     private static string Output(string shellLine)
     {
@@ -186,7 +194,7 @@ public sealed partial class JobPriorityTests : JobTestsBase
 
         public JobProcess Attach(int pid, DateTimeOffset startedAt) => RealJobLauncher.Instance.Attach(pid, startedAt);
 
-        public void TerminateJob(string jobId, string logPath) => RealJobLauncher.Instance.TerminateJob(jobId, logPath);
+        public void TerminateJob(string jobId, string logPath, int? pid = null) => RealJobLauncher.Instance.TerminateJob(jobId, logPath, pid);
 
         public void DeleteScripts(string? script) => RealJobLauncher.Instance.DeleteScripts(script);
     }

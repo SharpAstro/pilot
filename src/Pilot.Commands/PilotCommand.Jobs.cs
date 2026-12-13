@@ -409,6 +409,10 @@ public static partial class PilotCommand
                 {
                     await output.WriteLineAsync($"  artifacts: {artifactsNote}");
                 }
+                foreach (var held in job.Held ?? [])
+                {
+                    await output.WriteLineAsync($"  held: {held}");
+                }
                 foreach (var artifact in job.Artifacts ?? [])
                 {
                     await output.WriteLineAsync($"  artifact {artifact.Name} ({artifact.Bytes} bytes); pilot job {job.Id} artifact {artifact.Name} --out <path> fetches it");

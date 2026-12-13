@@ -1,5 +1,7 @@
 using System.Diagnostics;
 
+using LimitStatus = global::Node.Lib.Processes.LimitStatus;
+
 namespace Pilot.Node.Flights;
 
 /// <summary>What a job's shell is started with: the job's row, as <see cref="DetachedShell.For"/> takes it.</summary>
@@ -21,7 +23,9 @@ public sealed record JobLaunch(
 /// <param name="Script">The line's own script (Windows), or null.</param>
 /// <param name="Shell">What really runs the line, as the row and the first line of the log say.</param>
 /// <param name="Exited">Completes when the process has ended, or null when the launcher does not say: the watch then looks every <see cref="JobRunner.FollowEvery"/>.</param>
-public sealed record LaunchedJob(JobProcess Process, string? Script, string Shell, Task? Exited = null);
+/// <param name="Held">What Node.Lib reported held at the start, one line per hold (<c>priority: applied (the whole tree)</c>); null when the launcher says nothing.</param>
+/// <param name="NotHeld">The lines of <paramref name="Held"/> whose hold did not apply, which the node logs once each.</param>
+public sealed record LaunchedJob(JobProcess Process, string? Script, string Shell, Task? Exited = null, string[]? Held = null, string[]? NotHeld = null);
 
 /// <summary>
 /// What <see cref="JobRunner"/> does with a job's shell: start it detached, find it again after a restart, end its whole tree and
@@ -40,8 +44,8 @@ public interface IJobLauncher
     /// <summary>The process of a job a previous node started, found by its pid and the time it started; one that is gone or taken by another process is not alive.</summary>
     JobProcess Attach(int pid, DateTimeOffset startedAt);
 
-    /// <summary>Ends a job's whole tree through whatever holds it by name (a Windows job object), which finds a descendant whose parent already exited.</summary>
-    void TerminateJob(string jobId, string logPath);
+    /// <summary>Ends a job's whole tree through the group Node.Lib made for it, found by name (a Windows job object, a Linux systemd scope), which finds a descendant whose parent already exited.</summary>
+    void TerminateJob(string jobId, string logPath, int? pid = null);
 
     /// <summary>Deletes a job's script and its wrapper once it has ended; a path of null, or files already gone, is nothing.</summary>
     void DeleteScripts(string? script);
@@ -57,7 +61,7 @@ public interface IJobProcessProbe
     void Kill();
 }
 
-/// <summary>The real launcher: <see cref="DetachedShell"/>, as the node has always started a job.</summary>
+/// <summary>The real launcher: <see cref="DetachedShell"/>, which starts a job through Node.Lib's <c>DetachedProcess</c>.</summary>
 public sealed class RealJobLauncher : IJobLauncher
 {
     public static readonly RealJobLauncher Instance = new();
@@ -69,7 +73,10 @@ public sealed class RealJobLauncher : IJobLauncher
         {
             shell = DetachedShell.For(launch.JobId, launch.Command, launch.Cwd, launch.LogPath, launch.ExitPath, launch.Priority, launch.Environment, launch.Notice);
             var started = shell.Start();
-            return new LaunchedJob(new JobProcess(started.Id, StartOf(started), started), shell.Script, shell.Shell);
+            var outcomes = shell.Report?.Outcomes.ToArray();
+            return new LaunchedJob(new JobProcess(started.Id, StartOf(started), started), shell.Script, shell.Shell,
+                Held: outcomes?.Select(o => o.ToString()).ToArray(),
+                NotHeld: outcomes?.Where(o => o.Status != LimitStatus.Applied).Select(o => o.ToString()).ToArray());
         }
         catch
         {
@@ -80,7 +87,7 @@ public sealed class RealJobLauncher : IJobLauncher
 
     public JobProcess Attach(int pid, DateTimeOffset startedAt) => new(pid, startedAt);
 
-    public void TerminateJob(string jobId, string logPath) => DetachedShell.TerminateJob(jobId, logPath);
+    public void TerminateJob(string jobId, string logPath, int? pid = null) => _ = DetachedShell.TerminateJob(jobId, logPath, pid);
 
     public void DeleteScripts(string? script) => DetachedShell.DeleteScripts(script);
 

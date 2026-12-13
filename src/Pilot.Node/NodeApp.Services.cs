@@ -20,7 +20,6 @@ public static partial class NodeApp
         var log = NodeLog(options);
         var logWriter = new LogWriter(log);
         builder.Logging.AddProvider(new FileLoggerProvider(log));
-        DetachedShell.Error = logWriter;
         NodeTraffic.Shared.Log = logWriter;
         builder.Services.AddSingleton(log);
         builder.Services.AddSingleton(logWriter);

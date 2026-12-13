@@ -1283,6 +1283,23 @@ public sealed class CliTests : IAsyncLifetime
         markdown.ShouldContain("- #1: review asks for changes: pilot review fix SharpAstro/pilot#1\n- #2: ");
     }
 
+    /// <summary>PIL1816: 'pilot job &lt;id&gt;' prints what Node.Lib reported held at the start, one line each.</summary>
+    [Fact]
+    public async Task PilotJobPrintsTheHeldLines()
+    {
+        _node.State.PutJob(new JobRow
+        {
+            Id = "j78", Command = "dotnet build", Cwd = _root, State = JobState.Succeeded, LogPath = Path.Combine(_root, "j78.log"), Timeout = TimeSpan.FromHours(1),
+            StartedAt = DateTimeOffset.UtcNow.AddMinutes(-9), EndedAt = DateTimeOffset.UtcNow.AddMinutes(-8), ExitCode = 0,
+            Held = ["priority: applied (the whole tree)", "scope: not available (no user bus)"],
+        });
+
+        var shown = (await Pilot(_root, "job", "j78")).Output;
+
+        shown.ShouldContain("  held: priority: applied (the whole tree)");
+        shown.ShouldContain("  held: scope: not available (no user bus)");
+    }
+
     /// <summary>PIL1730: 'pilot job &lt;id&gt; log' prints a job's whole output through the node, with --grep and -C for matches with context.</summary>
     [Fact]
     public async Task PilotJobLogPrintsTheWholeLogAndGrepsItWithContext()

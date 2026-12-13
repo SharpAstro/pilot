@@ -1,3 +1,5 @@
+using Node.Lib.Processes;
+
 namespace Pilot.Node.Flights;
 
 /// <summary>
@@ -31,22 +33,11 @@ public static class JobPriorities
         _ => null,
     };
 
-    /// <summary>The Windows priority class: IDLE_PRIORITY_CLASS 0x40, BELOW_NORMAL_PRIORITY_CLASS 0x4000; 0 for Normal (none is set).</summary>
-    public static uint WindowsClass(this JobPriority priority) => priority switch
+    /// <summary>The priority Node.Lib's <see cref="DetachedProcess"/> holds on the whole tree; the one place the two meet.</summary>
+    public static DetachedPriority Detached(this JobPriority priority) => priority switch
     {
-        JobPriority.Idle => 0x40,
-        JobPriority.BelowNormal => 0x4000,
-        _ => 0,
+        JobPriority.Idle => DetachedPriority.Idle,
+        JobPriority.BelowNormal => DetachedPriority.BelowNormal,
+        _ => DetachedPriority.Normal,
     };
-
-    /// <summary>The nice value: 19 for Idle, 10 for BelowNormal, null for Normal (nice is not run).</summary>
-    public static int? Nice(this JobPriority priority) => priority switch
-    {
-        JobPriority.Idle => 19,
-        JobPriority.BelowNormal => 10,
-        _ => null,
-    };
-
-    /// <summary>The path of <c>nice</c> on this machine, or null where there is none.</summary>
-    public static string? NicePath() => new[] { "/usr/bin/nice", "/bin/nice" }.FirstOrDefault(File.Exists);
 }

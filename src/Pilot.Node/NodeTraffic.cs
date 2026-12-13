@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using Node.Lib.Processes;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 
@@ -16,8 +17,8 @@ namespace Pilot.Node;
 /// as written plus the body length, and the response status line, headers and body. A response that was compressed on the
 /// wire is counted decompressed, so the figure is an upper bound there.</item>
 /// <item>The git and gh children (<see cref="StartAsync"/>), whose traffic no portable per-process counter gives. On Windows
-/// each child is started into an anonymous job object (so its own children, git-remote-https and git-lfs, are in it) and
-/// the job's <c>OtherTransferCount</c> (JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION) is read once the child ended:
+/// each child is watched by Node.Lib's <c>ProcessIoAccounting</c> (an anonymous job object, so its own children, git-remote-https
+/// and git-lfs, are in it), which reads the job's <c>OtherTransferCount</c> (JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION) once the child ended:
 /// socket I/O is counted there as "other" transfer, but so is any other non-read, non-write I/O, so it is an <b>upper
 /// estimate</b>, in and out together. A grandchild that left before the child was put in the job is missed. On Linux
 /// nothing per process is readable, so the bytes are unknown (null) and only the runs are counted.</item>
@@ -269,7 +270,7 @@ public sealed class NodeTraffic
     {
         private readonly NodeTraffic _traffic;
         private readonly string _tool;
-        private nint _job;
+        private readonly ProcessIoAccounting? _io;
 
         internal Child(NodeTraffic traffic, string tool, Process process, bool countBytes)
         {
@@ -277,18 +278,17 @@ public sealed class NodeTraffic
             _tool = tool;
             if (countBytes && CanMeasureChildren)
             {
-                _job = DetachedShell.CreateAccountingJob(process);
+                _io = ProcessIoAccounting.Watch(process);
             }
         }
 
         public void Dispose()
         {
             long? bytes = CanMeasureChildren ? 0 : null;
-            if (_job != 0)
+            if (_io is not null)
             {
-                bytes = DetachedShell.JobOtherTransfer(_job);
-                DetachedShell.CloseJob(_job);
-                _job = 0;
+                bytes = _io.OtherTransferBytes ?? 0;
+                _io.Dispose();
             }
             _traffic.AddChild(_tool, bytes);
         }

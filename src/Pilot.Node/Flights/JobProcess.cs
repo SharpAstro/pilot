@@ -6,7 +6,7 @@ namespace Pilot.Node.Flights;
 /// <summary>
 /// A job's process as the node holds it: not a child it reads pipes of, but a pid and the time that process started, which
 /// a cancel, a timeout or a later node finds it by. <see cref="Child"/> is the process object when this node started it
-/// (<see cref="DetachedShell"/> starts it; on Linux holding it reaps it, so a killed wrapper does not stay a zombie that
+/// (<see cref="DetachedShell"/> starts it through Node.Lib's <c>DetachedProcess</c>, whose <c>Process</c> this is; on Linux holding it reaps it, so a killed wrapper does not stay a zombie that
 /// looks alive); null for one found again.
 /// </summary>
 public sealed record JobProcess(int Pid, DateTimeOffset StartedAt, Process? Child = null)

@@ -42,6 +42,9 @@ public sealed class FakeJobLauncher(TimeProvider time) : IJobLauncher
     /// <summary>A line for which <paramref name="start"/> throws, as a process that does not start does; null starts every one.</summary>
     public Func<JobLaunch, Exception?>? Refuse { get; set; }
 
+    /// <summary>What the fake reports held for each start, as lines, and which of them did not apply; null reports nothing.</summary>
+    public (string[] Held, string[] NotHeld)? Report { get; set; }
+
     /// <summary>Scripts a line the fake would otherwise read as written: what the lines matching <paramref name="matches"/> print and how they end.</summary>
     public void On(Func<string, bool> matches, FakeScript script)
     {
@@ -85,7 +88,7 @@ public sealed class FakeJobLauncher(TimeProvider time) : IJobLauncher
         _table[job.Pid] = job;
         _starts.Enqueue(launch);
         job.Begin();
-        return new LaunchedJob(job.Process, Script: null, Shell, job.ExitedTask);
+        return new LaunchedJob(job.Process, Script: null, Shell, job.ExitedTask, Report?.Held, Report?.NotHeld);
     }
 
     public JobProcess Attach(int pid, DateTimeOffset startedAt) =>
@@ -93,7 +96,7 @@ public sealed class FakeJobLauncher(TimeProvider time) : IJobLauncher
             ? job.Process
             : new JobProcess(pid, startedAt) { Probe = GoneProbe.Instance };
 
-    public void TerminateJob(string jobId, string logPath)
+    public void TerminateJob(string jobId, string logPath, int? pid = null)
     {
         _terminated.Enqueue(jobId);
         foreach (var job in _table.Values.Where(j => j.Launch.JobId == jobId && j.Launch.LogPath == logPath))
