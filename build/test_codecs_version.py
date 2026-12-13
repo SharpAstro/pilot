@@ -178,6 +178,12 @@ class AssetsTests(Base):
         self.assertEqual(code, 0)
         self.assertIn("skipped net10.0 (holds SharpAstro.Png 3.42.2381)", out)
 
+    def test_package_off_the_line_in_a_checked_graph_is_noted_not_failed(self):
+        f = self.assets("a.json", **{"net10.0": [("SharpAstro.Png", "3.45.2541"), ("SharpAstro.Webp", "3.14.891")]})
+        code, out, _ = self.run_assets(f)
+        self.assertEqual(code, 0)
+        self.assertIn("SharpAstro.Webp 3.14.891 is another dependency's floor", out)
+
     def test_no_graph_checked_fails(self):
         contracts = self.assets("b.json", **{"net10.0": [("SharpAstro.Png", "3.42.2381")]})
         empty = self.assets("c.json", **{"net10.0": [("Other", "1.0")]})

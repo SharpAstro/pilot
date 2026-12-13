@@ -20,8 +20,9 @@ dependencies at V), so a workflow appends stdout to $GITHUB_OUTPUT. Exit 1 when 
 
 check-assets: <packages> is resolve's comma list. For each project.assets.json and each graph in its targets, the
 named packages present are compared with <version>. A graph where none is on the variable's wildcard line is
-skipped and named (a package held there by another dependency's floor); every other graph must hold each named
-package present at <version>. Exit 1 on a mismatch, or when no graph was checked at all (a wrong glob is no pass).
+skipped and named (a package held there by another dependency's floor). In every other graph a named package
+off the wildcard line (Jpeg 3.14.891 through Console.Lib's floor) is noted and not checked; one on the line must be at
+<version>. Exit 1 on a mismatch, or when no graph was checked at all (a wrong glob is no pass).
 
 tianwen runs it unchanged: `resolve Directory.Packages.props SharpAstroCodecsVersion` (3.43.*).
 
@@ -210,7 +211,10 @@ def cmd_assets(args):
                 notes.append(f"skipped {graph} (holds " + ", ".join(f"{k} {v}" for k, v in held.items()) + ")")
                 continue
             checked += 1
-            wrong = {k: v for k, v in held.items() if v != version}
+            for k, v in held.items():
+                if not v.startswith(prefix):
+                    notes.append(f"{graph}: {k} {v} is another dependency's floor, not checked")
+            wrong = {k: v for k, v in held.items() if v.startswith(prefix) and v != version}
             if wrong:
                 bad += 1
                 for k, v in wrong.items():
