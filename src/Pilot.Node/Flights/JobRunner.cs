@@ -2581,7 +2581,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         return null;
     }
 
-    private readonly HashSet<string> _heldLogged = [];
+    private readonly HashSet<string> _notHeldLogged = [];
 
     /// <summary>Names each hold that did not apply in the node's log, once per hold and reason in the node's life, so a node with no user bus does not log every job.</summary>
     private void LogNotHeld(string id, string[]? notHeld)
@@ -2589,9 +2589,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         foreach (var outcome in notHeld ?? [])
         {
             bool first;
-            lock (_heldLogged)
+            lock (_notHeldLogged)
             {
-                first = _heldLogged.Add(outcome);
+                first = _notHeldLogged.Add(outcome);
             }
             if (first)
             {
