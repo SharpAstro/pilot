@@ -107,7 +107,7 @@ jobs:
         # TreatWarningsAsErrors (on under GitHub Actions) makes any of them fail the run.
         run: |
           for project in Pilot.Node Pilot.Cli Pilot.Gui Pilot.Tui Pilot.Buddy; do
-            dotnet publish src/$project -c Release -r ${{ matrix.rid }} -o publish -p:Version=$VERSION -p:ContinuousIntegrationBuild=true -p:SharpAstroCodecsVersion=${{ needs.check.outputs.codecs }}
+            dotnet publish src/$project -c Release -r ${{ matrix.rid }} -o publish -p:Version=$VERSION -p:ContinuousIntegrationBuild=true -p:SharpAstroCodecsVersion=$CODECS
           done
           python build/codecs_version.py check-assets src/Directory.Packages.props SharpAstroCodecsVersion "$CODECS" "$CODEC_PACKAGES" src/*/obj/project.assets.json
       - name: Zip
@@ -144,7 +144,7 @@ jobs:
           PILOT_WRITE_STORE_FIXTURE: ${{ runner.temp }}/store/${{ needs.check.outputs.version }}
           PILOT_STORE_FIXTURE_VERSION: ${{ needs.check.outputs.version }}
         run: |
-          dotnet test Pilot.Node.Tests -c Release -p:SharpAstroCodecsVersion=${{ needs.check.outputs.codecs }} --filter "FullyQualifiedName~StoreFixtureWriterTests"
+          dotnet test Pilot.Node.Tests -c Release -p:SharpAstroCodecsVersion=$CODECS --filter "FullyQualifiedName~StoreFixtureWriterTests"
           python ../build/codecs_version.py check-assets Directory.Packages.props SharpAstroCodecsVersion "$CODECS" "$CODEC_PACKAGES" */obj/project.assets.json
       - name: Check what it wrote, then zip it
         # A test that was skipped (the folder variable lost on its way) passes, so the files are looked for here: the zip is

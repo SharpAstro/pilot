@@ -136,10 +136,22 @@ public sealed class CodecsVersionPinTests
         var bad = new List<string>();
         foreach (var (job, lines) in Jobs(file))
         {
-            var first = lines.FirstOrDefault(l => !IsComment(l.Text) && DotnetCommand.IsMatch(l.Text));
-            if (first.Text is not null && !lines.Any(l => !IsComment(l.Text) && l.Text.Contains("codecs_version.py check-assets", StringComparison.Ordinal)))
+            var dotnet = lines.Where(l => !IsComment(l.Text) && DotnetCommand.IsMatch(l.Text)).ToList();
+            if (dotnet.Count == 0)
             {
-                bad.Add($"{file}, job {job}, line {first.Line}: runs dotnet but never codecs_version.py check-assets");
+                continue;
+            }
+            // The commands that restore: restore and publish, else the first build or test (which restores implicitly).
+            var restoring = dotnet.Where(l => Regex.IsMatch(l.Text, @"\bdotnet\s+(restore|publish)\b")).ToList();
+            var lastDotnet = restoring.Count > 0 ? restoring[^1] : dotnet[0];
+            var check = lines.Where(l => !IsComment(l.Text) && l.Text.Contains("codecs_version.py check-assets", StringComparison.Ordinal)).ToList();
+            if (check.Count == 0)
+            {
+                bad.Add($"{file}, job {job}, line {lastDotnet.Line}: runs dotnet but never codecs_version.py check-assets");
+            }
+            else if (check[^1].Line < lastDotnet.Line)
+            {
+                bad.Add($"{file}, job {job}, line {check[^1].Line}: check-assets runs before the job's last restoring dotnet command (line {lastDotnet.Line})");
             }
         }
         bad.ShouldBeEmpty(string.Join('\n', bad));
@@ -151,6 +163,18 @@ public sealed class CodecsVersionPinTests
         var changes = Jobs("dotnet.yml").Single(j => j.Job == "changes").Lines.Where(l => !IsComment(l.Text)).Select(l => l.Text).ToList();
         changes.ShouldContain(t => t.Contains("codecs_version.py resolve", StringComparison.Ordinal), "dotnet.yml, job changes: no codecs_version.py resolve");
         changes.ShouldContain(t => t.Contains("unittest discover -s build", StringComparison.Ordinal), "dotnet.yml, job changes: no unittest discover -s build");
+    }
+
+    [Fact]
+    public void TheChangesJobsFetchDepthCannotBeZeroByExpression()
+    {
+        // `cond && 0 || 1` is 1: 0 is falsy in an Actions expression, so a PR got a shallow clone and its diff failed (pilot #1813).
+        var bad = File.ReadAllLines(Path.Combine(RepoRoot(), ".github", "workflows", "dotnet.yml"))
+            .Select((t, i) => (Line: i + 1, Text: t))
+            .Where(l => l.Text.Contains("fetch-depth:", StringComparison.Ordinal) && Regex.IsMatch(l.Text, @"&&\s*0\s*\|\|"))
+            .Select(l => $"dotnet.yml, line {l.Line}: {l.Text.Trim()}")
+            .ToList();
+        bad.ShouldBeEmpty("fetch-depth must use strings ('0' && ... || '1'):\n" + string.Join('\n', bad));
     }
 
     [Fact]

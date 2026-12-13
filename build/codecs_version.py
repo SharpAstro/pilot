@@ -32,6 +32,7 @@ nuget.org unreachable). stdlib only, Python 3.12+.
 import json
 import os
 import re
+import time
 import sys
 import traceback
 import urllib.request
@@ -46,15 +47,22 @@ class Failure(Exception):
 
 def fetch(source, rel):
     if re.match(r"https?://", source):
-        try:
-            with urllib.request.urlopen(f"{source.rstrip('/')}/{rel}", timeout=30) as r:
-                return r.read()
-        except urllib.error.HTTPError as e:
-            if e.code == 404:
-                return None
-            raise Failure(f"{source}/{rel}: {e}")
-        except Exception as e:
-            raise Failure(f"{source}/{rel}: {e}")
+        last = None
+        for attempt in range(3):
+            if attempt:
+                time.sleep(2 * attempt)  # bounded: two short pauses at most
+            try:
+                with urllib.request.urlopen(f"{source.rstrip('/')}/{rel}", timeout=30) as r:
+                    return r.read()
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    return None
+                last = e
+                if e.code < 500:
+                    break
+            except Exception as e:
+                last = e
+        raise Failure(f"{source}/{rel}: {last}")
     path = os.path.join(source, *rel.split("/"))
     if not os.path.isfile(path):
         return None
