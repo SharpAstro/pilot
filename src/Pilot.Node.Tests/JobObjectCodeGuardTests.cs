@@ -5,8 +5,9 @@ namespace Pilot.Node.Tests;
 
 /// <summary>
 /// Job object and cgroup code belongs in Node.Lib (SharpAstro/.github#19): pilot starts, ends and measures its jobs through
-/// <c>DetachedProcess</c>. A call to the job object API, or to <c>systemd-run</c>, in a source file outside the two test projects
-/// means that code came back.
+/// <c>DetachedProcess</c>, and reads its own job and cgroup through <c>OwnProcess</c>. A call to the job object API (making,
+/// opening, assigning, ending, setting or querying a job, or asking whether a process is in one), to <c>systemd-run</c>, or a
+/// read of <c>/proc/self/cgroup</c>, in a source file outside the two test projects means that code came back.
 /// </summary>
 [Trait("Category", InvariantTraitTests.Invariant)]
 public sealed class JobObjectCodeGuardTests
@@ -18,6 +19,9 @@ public sealed class JobObjectCodeGuardTests
         "AssignProcessToJobObject",
         "TerminateJobObject",
         "SetInformationJobObject",
+        "IsProcessInJob",
+        "QueryInformationJobObject",
+        "/proc/self/cgroup",
         "systemd-run",
     ];
 
@@ -68,6 +72,9 @@ public sealed class JobObjectCodeGuardTests
     public void TheGuardNamesTheLineOfAHit()
     {
         Find(["fine", "var j = CreateJobObjectW(0, name);"]).ShouldBe("2: CreateJobObject");
+        Find(["fine", "if (!IsProcessInJob(h, 0, out var inJob))"]).ShouldBe("2: IsProcessInJob");
+        Find(["QueryInformationJobObject(0, 9, buffer, 256, out _)"]).ShouldBe("1: QueryInformationJobObject");
+        Find(["fine", "File.ReadAllText(\"/proc/self/cgroup\")"]).ShouldBe("2: /proc/self/cgroup");
         Find(["fine"]).ShouldBeNull();
     }
 }

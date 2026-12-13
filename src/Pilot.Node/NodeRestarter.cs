@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Node.Lib.Processes;
 using Pilot.Contracts;
 
 namespace Pilot.Node;
@@ -49,7 +50,7 @@ public sealed class NodeRestarter(IHostApplicationLifetime lifetime, ILogger<Nod
     /// so a node started from a job of a systemd node sees it, and would stop on a restart with nothing to bring it back.
     /// </summary>
     internal static bool IsUnitMainProcess() => UnitMainProcessOverride ?? IsUnitMainProcess(
-        Environment.GetEnvironmentVariable("INVOCATION_ID"), ReadSelfCgroup(),
+        Environment.GetEnvironmentVariable("INVOCATION_ID"), OwnProcess.Cgroup(),
         Environment.GetEnvironmentVariable("SYSTEMD_EXEC_PID"), Environment.ProcessId);
 
     /// <summary>
@@ -70,22 +71,6 @@ public sealed class NodeRestarter(IHostApplicationLifetime lifetime, ILogger<Nod
             return false;
         }
         return string.IsNullOrEmpty(execPid) || execPid == pid.ToString(System.Globalization.CultureInfo.InvariantCulture);
-    }
-
-    private static string? ReadSelfCgroup()
-    {
-        try
-        {
-            return OperatingSystem.IsLinux() ? File.ReadAllText("/proc/self/cgroup") : null;
-        }
-        catch (IOException)
-        {
-            return null;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return null;
-        }
     }
 
     /// <summary>
