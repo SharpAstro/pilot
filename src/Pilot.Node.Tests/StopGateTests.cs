@@ -648,6 +648,31 @@ public sealed class StopGateTests : IDisposable
         Rings().ShouldHaveSingleItem();
     }
 
+    private static string TaskUpdateLine() =>
+        """{"type":"user","isSidechain":false,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t9","content":"Updated task #8 status"}]},"toolUseResult":{"success":true,"taskId":"8","updatedFields":["status"],"statusChange":{"from":"pending","to":"in_progress"}},"timestamp":"2026-01-01T00:00:00.000Z"}""";
+
+    [Fact]
+    public async Task ATaskUpdateResultInTheOwnersTranscriptIsNoBackgroundTask()
+    {
+        FlyAsOwner(false, null);
+        Stray();
+        WriteTranscript(AgentRows.SessionA, TaskUpdateLine().Replace("2026-01-01T00:00:00.000Z", $"{_clock.Now:yyyy-MM-ddTHH:mm:ss.fffZ}"));
+
+        (await Decide(Plane)).ShouldNotBeNull().ShouldContain("stray.txt");
+    }
+
+    [Fact]
+    public async Task AStopAfterTheBackgroundTasksEndIsNudgedAndRungAsBefore()
+    {
+        FlyAsOwner(false, null);
+        Stray();
+        WriteTranscript(AgentRows.SessionA, TaskStart("x"), TaskEnd("x"));
+
+        (await Decide(Plane)).ShouldNotBeNull().ShouldContain("stray.txt");
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        Rings().ShouldHaveSingleItem();
+    }
+
     [Fact]
     public async Task ANonCurrentKnownSessionWithNoLiveWorkStillGetsTheUnpushedNudgeThenRing()
     {
@@ -685,11 +710,10 @@ public sealed class StopGateTests : IDisposable
         PushPlane();
         CommitFile("a.txt");
         // SessionA is not the flying leg's worker or ticker: its own task does not make it an owner.
-        FlyWithWorker(OtherJob, SessionState.Working);
+        FlyWithWorker(OtherJob, SessionState.Ended);
         WriteTranscript(AgentRows.SessionA, TaskStart("bymoazd0i"));
         _state.Sessions().ShouldNotBeEmpty();
-        (await Decide(Plane)).ShouldBeNull();
-        UnpushedRings().ShouldBeEmpty();
+        (await Decide(Plane)).ShouldNotBeNull().ShouldContain("not on origin/flight/tia7");
 
         // The owner, whose transcript holds no task: the task sits in another session's. Its dirty plane is still nudged.
         FlyAsOwner(false, null);

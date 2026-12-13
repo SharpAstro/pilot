@@ -1327,9 +1327,10 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         return worker.ContextWindow > 0 && worker.ContextTokens > FullShare * worker.ContextWindow ? IdleCause.Full : IdleCause.Room;
     }
 
-    /// <summary>Whether the worker (by its row's session id or an earlier one) has a Claude Code background task running within its bound (#1834): its end wakes the worker, as a job's does.</summary>
+    /// <summary>Whether the worker (by its row's session id or an earlier one, and not ended or gone: a task dies with its session's process) has a Claude Code background task running within its bound (#1834): its end wakes the worker, as a job's does.</summary>
     private bool HasBackgroundTask(SessionRow worker) =>
         Background is not null
+        && worker.State != SessionState.Ended && !worker.Gone
         && new[] { worker.SessionId, worker.Id }.Concat(worker.EarlierSessionIds ?? []).Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal)
             .Any(id => Background.Running(id!).Count > 0);
 

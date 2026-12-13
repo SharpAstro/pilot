@@ -59,11 +59,11 @@ internal sealed partial class BackgroundTasks(string path)
         return Open.Where(t => IsWithinBound(t, now)).ToList();
     }
 
-    /// <summary>Whether the task's start is within <see cref="Bound"/> (or its Monitor timeout, when shorter) of <paramref name="now"/>. A start with no timestamp counts as now.</summary>
+    /// <summary>Whether the task's start is within <see cref="Bound"/> (or its Monitor timeout, when shorter) of <paramref name="now"/>. A start with no timestamp never counts (it cannot be aged).</summary>
     internal static bool IsWithinBound(BackgroundTask task, DateTimeOffset now)
     {
         var bound = task.TimeoutMs is > 0 and var ms && TimeSpan.FromMilliseconds(ms) < Bound ? TimeSpan.FromMilliseconds(ms) : Bound;
-        return task.StartedAt is not { } started || now - started <= bound;
+        return task.StartedAt is { } started && now - started <= bound;
     }
 
     /// <summary>Reads what was appended since the last call. Returns whether anything new was read.</summary>
@@ -209,7 +209,8 @@ internal sealed partial class BackgroundTasks(string path)
         {
             _tasks[shell] = new BackgroundTask(shell, "Bash", stamp, null);
         }
-        else if (ClaudeAgentsJson.Text(result, "taskId") is { Length: > 0 } monitor)
+        else if (ClaudeAgentsJson.Text(result, "taskId") is { Length: > 0 } monitor
+            && (result.TryGetProperty("timeoutMs", out _) || result.TryGetProperty("persistent", out _)))
         {
             long? timeout = result.TryGetProperty("timeoutMs", out var ms) && ms.ValueKind == JsonValueKind.Number && ms.TryGetInt64(out var value) ? value : null;
             _tasks[monitor] = new BackgroundTask(monitor, "Monitor", stamp, timeout);
