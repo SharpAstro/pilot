@@ -474,11 +474,12 @@ public interface IGitHub
     /// <summary>
     /// The open PRs of <paramref name="repos"/> (<c>owner/name</c>), from one paged GraphQL search for all of them, each with its
     /// merge state read (<see cref="PullRequestSearch"/>), and what the read cost; the flights are not known to it. The repos must
-    /// make a query within GitHub's limit (<see cref="PullRequestSearch.Batches"/>).
+    /// make a query within GitHub's limit (<see cref="PullRequestSearch.Batches"/>). The same call also reads the PRs merged or closed since
+    /// <paramref name="closedSince"/> (the caller's clock, so a test's fake time rules it), in an aliased second search paged by its own cursor.
     /// </summary>
     /// <exception cref="RateLimitedException">GitHub's rate limit stopped it.</exception>
     /// <exception cref="FlightException">gh could not search.</exception>
-    Task<PullRequestSearch.Read> OpenPullRequestsInAsync(string[] repos, CancellationToken cancellationToken);
+    Task<PullRequestSearch.Read> OpenPullRequestsInAsync(string[] repos, DateTimeOffset closedSince, CancellationToken cancellationToken);
 
     /// <summary>Opens an issue in the repo at <paramref name="repoPath"/>; returns it as listed.</summary>
     /// <exception cref="FlightException">gh could not create it.</exception>

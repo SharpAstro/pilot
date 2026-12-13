@@ -28,13 +28,21 @@ public static class PullRequestSearch
     /// <summary>The search query for <paramref name="repos"/> (<c>owner/name</c>): <c>is:pr is:open repo:a/b repo:c/d</c>.</summary>
     public static string QueryFor(IEnumerable<string> repos) => string.Concat(repos.Select(r => $" repo:{r}").Prepend(QueryHead));
 
+    /// <summary>The closed search's query for <paramref name="repos"/>: <c>is:pr closed:&gt;=2026-12-06 repo:a/b</c>, the UTC date of <paramref name="since"/>.</summary>
+    public static string ClosedQueryFor(IEnumerable<string> repos, DateTimeOffset since) =>
+        string.Concat(repos.Select(r => $" repo:{r}").Prepend(ClosedHead(since)));
+
+    private static string ClosedHead(DateTimeOffset since) => $"is:pr closed:>={since.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
+
     /// <summary>
     /// <paramref name="repos"/> in batches, in order, each of which makes a query (<see cref="QueryFor"/>) of at most
-    /// <see cref="MaxQueryLength"/> characters. A repo is in one batch; one whose own query is longer than the limit is a batch alone
+    /// <see cref="MaxQueryLength"/> characters; the closed query's head is longer, so it is the one counted. A repo is in one batch; one whose own query is longer than the limit is a batch alone
     /// (GitHub will say what it makes of that), never dropped.
     /// </summary>
     public static string[][] Batches(IEnumerable<string> repos)
     {
+        // The closed query's head is "is:pr closed:>=yyyy-MM-dd": the longer of the two, so one bound serves both texts.
+        var head = Math.Max(QueryHead.Length, ClosedHead(DateTimeOffset.UnixEpoch).Length);
         var batches = new List<List<string>>();
         var length = 0;
         foreach (var repo in repos.Distinct(StringComparer.OrdinalIgnoreCase))
@@ -43,7 +51,7 @@ public static class PullRequestSearch
             if (batches.Count == 0 || length + added > MaxQueryLength)
             {
                 batches.Add([]);
-                length = QueryHead.Length;
+                length = head;
             }
             batches[^1].Add(repo);
             length += added;
@@ -54,7 +62,12 @@ public static class PullRequestSearch
     // labels(first:20) is a small connection inside a PR node that already carries commits(last:1) and contexts(first:100): GitHub
     // prices a query by its connections' requests divided by 100, so the 30 PRs of a page add 30 requests to the many thousands the
     // checks make and the cost stays at its rounded point per page (a page's cost is read back from rateLimit, never assumed).
-    public const string Query = "query($q:String!,$after:String){rateLimit{cost remaining resetAt} search(query:$q,type:ISSUE,first:30,after:$after){issueCount pageInfo{hasNextPage endCursor} "
+    //
+    // The closed search (aliased closed, #1820) asks the few fields a recent PR needs and no checks or labels. A call asks the open search
+    // while $withOpen, the closed while $withClosed: the first call both, a later one only the search that still has pages.
+    public const string Query = "query($q:String!,$after:String,$c:String!,$closedAfter:String,$withOpen:Boolean!,$withClosed:Boolean!){rateLimit{cost remaining resetAt} "
+        + "closed:search(query:$c,type:ISSUE,first:100,after:$closedAfter)@include(if:$withClosed){pageInfo{hasNextPage endCursor} nodes{... on PullRequest{number state url headRefName closedAt mergedAt repository{nameWithOwner}}}} "
+        + "search(query:$q,type:ISSUE,first:30,after:$after)@include(if:$withOpen){issueCount pageInfo{hasNextPage endCursor} "
         + "nodes{... on PullRequest{number state title url repository{nameWithOwner} author{login} isDraft createdAt updatedAt headRefName baseRefName labels(first:20){nodes{name}} "
         + "mergeable canBeRebased mergeStateStatus reviewDecision isInMergeQueue mergeQueueEntry{position} autoMergeRequest{enabledAt} "
         + "commits(last:1){nodes{commit{oid statusCheckRollup{state contexts(first:100){nodes{__typename "
@@ -68,6 +81,12 @@ public static class PullRequestSearch
     {
         /// <summary>The PRs the search listed whose own state is not OPEN (the index lags a merge): never rows, named here so the watch drops them too.</summary>
         public GonePullRequest[] Gone { get; init; } = Gone ?? [];
+
+        /// <summary>The PRs the closed search listed on this page, merged or closed.</summary>
+        public ClosedPullRequest[] Closed { get; init => field = value ?? []; } = [];
+
+        /// <summary>The cursor of the closed search's next page; null when it has none (or was not asked).</summary>
+        public string? ClosedNext { get; init; }
     }
 
     /// <summary>A PR the search index still lists as open while GitHub's own state for it is <paramref name="State"/> (MERGED or CLOSED).</summary>
@@ -78,6 +97,12 @@ public static class PullRequestSearch
     {
         /// <summary>The PRs the search listed that are no longer open, over all its pages.</summary>
         public GonePullRequest[] Gone { get; init; } = Gone ?? [];
+
+        /// <summary>The PRs merged or closed since the bound, over all its pages.</summary>
+        public ClosedPullRequest[] Closed { get; init => field = value ?? []; } = [];
+
+        /// <summary>The points of the calls that asked only for closed PRs: what the closed PRs added (the first call costs what it did alone).</summary>
+        public int ClosedCost { get; init; }
     }
 
     /// <summary>Reads one page of the search's answer.</summary>
@@ -89,8 +114,15 @@ public static class PullRequestSearch
         {
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
-            if (!(root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
-                && data.TryGetProperty("search", out var search) && search.ValueKind == JsonValueKind.Object))
+            var hasSearch = false;
+            JsonElement data = default, search = default, closedSearch = default;
+            if (root.TryGetProperty("data", out data) && data.ValueKind == JsonValueKind.Object)
+            {
+                hasSearch = data.TryGetProperty("search", out search) && search.ValueKind == JsonValueKind.Object;
+                // A page that asked only the open search, or whose answer has no closed search, reads no closed PRs.
+                _ = data.TryGetProperty("closed", out closedSearch);
+            }
+            if (!hasSearch && closedSearch.ValueKind != JsonValueKind.Object)
             {
                 var list = root.TryGetProperty("errors", out var found) && found.ValueKind == JsonValueKind.Array ? found.EnumerateArray().ToArray() : null;
                 var errors = list is not null ? string.Join("; ", list.Select(e => Text(e, "message")).OfType<string>()) : "no search in the answer";
@@ -99,7 +131,7 @@ public static class PullRequestSearch
             }
             var prs = new List<PullRequestRow>();
             var gone = new List<GonePullRequest>();
-            if (search.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Array)
+            if (hasSearch && search.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Array)
             {
                 // A node that is no PR (an issue, or one GitHub would not show) is an empty object. A PR node whose own state is not OPEN
                 // (read live, while the search index lags a merge) is no row: it is named in Gone.
@@ -117,8 +149,21 @@ public static class PullRequestSearch
                     }
                 }
             }
-            var more = search.TryGetProperty("pageInfo", out var info) && info.ValueKind == JsonValueKind.Object
+            JsonElement info = default;
+            var more = hasSearch && search.TryGetProperty("pageInfo", out info) && info.ValueKind == JsonValueKind.Object
                 && info.TryGetProperty("hasNextPage", out var has) && has.ValueKind == JsonValueKind.True;
+            var closed = new List<ClosedPullRequest>();
+            string? closedNext = null;
+            if (closedSearch.ValueKind == JsonValueKind.Object)
+            {
+                if (closedSearch.TryGetProperty("nodes", out var closedNodes) && closedNodes.ValueKind == JsonValueKind.Array)
+                {
+                    closed.AddRange(closedNodes.EnumerateArray().Select(ClosedRow).OfType<ClosedPullRequest>());
+                }
+                closedNext = closedSearch.TryGetProperty("pageInfo", out var closedInfo) && closedInfo.ValueKind == JsonValueKind.Object
+                    && closedInfo.TryGetProperty("hasNextPage", out var closedHas) && closedHas.ValueKind == JsonValueKind.True
+                    ? Text(closedInfo, "endCursor") : null;
+            }
             var cost = 0;
             int? remaining = null;
             DateTimeOffset? resetAt = null;
@@ -128,7 +173,7 @@ public static class PullRequestSearch
                 remaining = limit.TryGetProperty("remaining", out var r) && r.TryGetInt32(out var left) ? left : null;
                 resetAt = Time(limit, "resetAt");
             }
-            return new Page([.. prs], more ? Text(info, "endCursor") : null, cost, remaining, resetAt, [.. gone]);
+            return new Page([.. prs], more ? Text(info, "endCursor") : null, cost, remaining, resetAt, [.. gone]) { Closed = [.. closed], ClosedNext = closedNext };
         }
         catch (JsonException ex)
         {
@@ -162,6 +207,18 @@ public static class PullRequestSearch
         {
             return [];
         }
+    }
+
+    // A closed-search node: a reopened PR (state OPEN) and anything that is no PR are skipped.
+    private static ClosedPullRequest? ClosedRow(JsonElement pr)
+    {
+        var state = Text(pr, "state") switch { "MERGED" => ClosedPullRequest.Merged, "CLOSED" => ClosedPullRequest.Closed, _ => null };
+        if (state is null || !pr.TryGetProperty("number", out var number) || !number.TryGetInt32(out var n) || Text(pr, "url") is not { } url
+            || !pr.TryGetProperty("repository", out var r) || Text(r, "nameWithOwner") is not { } repo)
+        {
+            return null;
+        }
+        return new ClosedPullRequest(repo, n, url, Text(pr, "headRefName"), state, (state == ClosedPullRequest.Merged ? Time(pr, "mergedAt") : null) ?? Time(pr, "closedAt"));
     }
 
     private static PullRequestRow? Row(JsonElement pr, Func<string, string?, bool>? baseRebases)

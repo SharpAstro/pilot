@@ -38,6 +38,18 @@ public sealed class PrReadShareTests
     }
 
     [Fact]
+    public void ATakenRepoCarriesThePeersClosedPrsOfThatRepoOnly()
+    {
+        var peer = Peer("B", 20, prs: [Pr(Repo, 1)]);
+        ClosedPullRequest Closed(string repo, int n, string state) => new(repo, n, $"https://github.com/{repo}/pull/{n}", "h", state, Now.AddDays(-1));
+        peer = peer with { Row = peer.Row! with { Closed = [Closed(Repo, 7, "merged"), Closed(Repo, 8, "closed"), Closed("other/x", 9, "merged")] } };
+
+        var taken = One("A", [], peer).ShouldBeOfType<PrReadPlan.Taken>();
+
+        taken.Closed.Select(c => (c.Number, c.State)).ShouldBe([(7, "merged"), (8, "closed")]);
+    }
+
+    [Fact]
     public void AStaleReadIsNotTaken()
     {
         One("A", [], Peer("B", 120)).ShouldBeOfType<PrReadPlan.ReadHere>();

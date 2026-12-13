@@ -299,6 +299,24 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>Repos whose search fails, as a gh that could not reach GitHub: the whole batch that names one fails.</summary>
     public HashSet<string> SearchFail { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The PRs GitHub holds merged or closed, each under its (repo, number), with the closedAt a search answers by.</summary>
+    public ConcurrentDictionary<(string Repo, int Number), ClosedPullRequest> ClosedOnGitHub { get; } = [];
+
+    /// <summary>Puts PRs on GitHub as merged or closed, each under its (repo, number).</summary>
+    public void PutClosed(IEnumerable<ClosedPullRequest> closed)
+    {
+        foreach (var c in closed)
+        {
+            ClosedOnGitHub[(c.Repo, c.Number)] = c;
+        }
+    }
+
+    /// <summary>The closedSince each search named, in order.</summary>
+    public ConcurrentQueue<DateTimeOffset> ClosedSinces { get; } = [];
+
+    /// <summary>How many closed PRs one page of the closed answer holds; null pages nothing. A longer answer costs <see cref="SearchCost"/> for each page after the first, as the later calls ask only the closed search.</summary>
+    public int? ClosedPageSize { get; set; }
+
     /// <summary>The repos of each search, in order.</summary>
     public ConcurrentQueue<string[]> Searches { get; } = [];
 
@@ -319,9 +337,10 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>Makes each search wait for the returned source to be set, so a refresh can be held mid-way.</summary>
     public TaskCompletionSource HoldSearches() => _searchHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public async Task<PullRequestSearch.Read> OpenPullRequestsInAsync(string[] repos, CancellationToken cancellationToken)
+    public async Task<PullRequestSearch.Read> OpenPullRequestsInAsync(string[] repos, DateTimeOffset closedSince, CancellationToken cancellationToken)
     {
         Searches.Enqueue(repos);
+        ClosedSinces.Enqueue(closedSince);
         SearchCallers.Enqueue(GhCallCounter.CallerOf("GhCli.OpenPullRequestsInAsync"));
         if (_searchHold is { } hold)
         {
@@ -339,7 +358,12 @@ internal sealed partial class FakeGitHub : IGitHub
         // A listed PR whose own state is not OPEN is answered as the real Parse answers it: no row, named in Gone.
         PullRequestRow[] found = [.. listed.Where(p => !StaleIndex.ContainsKey((p.Repo, p.Number)))];
         PullRequestSearch.GonePullRequest[] gone = [.. listed.Where(p => StaleIndex.ContainsKey((p.Repo, p.Number))).Select(p => new PullRequestSearch.GonePullRequest(p.Repo, p.Number, StaleIndex[(p.Repo, p.Number)]))];
-        return new PullRequestSearch.Read(found, SearchCost, SearchRemaining, null, gone);
+        // The closed search answers by the date, as GitHub's closed:>=yyyy-MM-dd does: the watch drops what its own bound leaves out.
+        ClosedPullRequest[] closed = [.. ClosedOnGitHub.Values
+            .Where(c => repos.Contains(c.Repo, StringComparer.OrdinalIgnoreCase) && (c.ClosedAt is not { } at || at.UtcDateTime.Date >= closedSince.UtcDateTime.Date))
+            .OrderBy(c => c.Repo, StringComparer.Ordinal).ThenBy(c => c.Number)];
+        var morePages = ClosedPageSize is { } size && size > 0 ? Math.Max(0, (closed.Length - 1) / size) : 0;
+        return new PullRequestSearch.Read(found, SearchCost * (1 + morePages), SearchRemaining, null, gone) { Closed = closed, ClosedCost = SearchCost * morePages };
     }
 
     /// <summary>Repo paths ending in one of these names are not cloned, as IsCloned says; every other repo is, with nothing on the disk.</summary>

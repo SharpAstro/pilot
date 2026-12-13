@@ -368,7 +368,7 @@ public sealed partial class NodeState
         {
             read = WithoutForgotten(read);
             if (_pullRequests is { } held && held.Orgs.SequenceEqual(read.Orgs) && held.Errors.SequenceEqual(read.Errors) && held.Note == read.Note
-                && held.PullRequests.SequenceEqual(read.PullRequests) && read.ReadAt - held.ReadAt < TimeSpan.FromMinutes(2))
+                && held.PullRequests.SequenceEqual(read.PullRequests) && held.Closed.SequenceEqual(read.Closed) && read.ReadAt - held.ReadAt < TimeSpan.FromMinutes(2))
             {
                 if (StampsRenewed(held, read))
                 {
