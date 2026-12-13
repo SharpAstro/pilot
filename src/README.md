@@ -1092,7 +1092,7 @@ write is logged (`pull request watch: could not write pr-heads.json: ...`) and n
   instead, so the status line finds a branch's merged or closed PR without calling `gh`.
 - A head lists its open PR, else its most recently closed one of **the last 7 days** (counted from the write, so an entry ages
   out between reads too). An open PR wins over a closed one, as `gh pr view <branch>` prefers it; between closed PRs from
-  one head the most recently closed wins. A PR the node saw merge is written as `merged` at once, and kept so for 10 minutes
+  one head the most recently closed wins. A PR the node saw merge is written as `merged` by the next write (never as open), and kept so for 10 minutes
   if a lagging search still lists it as open. A repo that was read and has no PR to list is present with an empty `heads`
   object, so a reader tells "no PR" from "not read" (a repo absent).
 - Two open PRs from one head name (forks) keep the most recently updated.

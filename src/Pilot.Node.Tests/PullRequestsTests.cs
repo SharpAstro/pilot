@@ -1029,10 +1029,116 @@ public sealed class PullRequestsTests : IDisposable
         page.Next.ShouldBeNull();
     }
 
-    [Fact]
-    public void ALaterPageAsksOnlyTheSearchThatStillHasPages()
+    // ---- the real request: GhCli.OpenPullRequestsInAsync on a Runner that answers canned pages
+
+    private static readonly DateTimeOffset ClosedSince = new(2026, 12, 6, 15, 30, 0, TimeSpan.Zero);
+
+    // One canned page: the recorded answer with the open search's and the closed search's paging and the call's cost edited in.
+    private static string Page(string? openNext, string? closedNext, int cost, bool withOpen = true, bool withClosed = true)
     {
-        // The variables are @include(if:) switches: the first call asks both searches, a later one the one with pages left.
+        var node = JsonNode.Parse(Recorded("closed-search"))!;
+        var data = node["data"]!.AsObject();
+        data["rateLimit"]!["cost"] = cost;
+        data["search"]!["pageInfo"]!["hasNextPage"] = openNext is not null;
+        data["search"]!["pageInfo"]!["endCursor"] = openNext;
+        data["closed"]!["pageInfo"]!["hasNextPage"] = closedNext is not null;
+        data["closed"]!["pageInfo"]!["endCursor"] = closedNext;
+        if (!withOpen)
+        {
+            data.Remove("search");
+        }
+        if (!withClosed)
+        {
+            data.Remove("closed");
+        }
+        return node.ToJsonString();
+    }
+
+    private static async Task<(PullRequestSearch.Read Read, List<IReadOnlyList<string>> Calls)> ReadThroughGhAsync(params string[] answers)
+    {
+        var calls = new List<IReadOnlyList<string>>();
+        var gh = new GhCli
+        {
+            Runner = (args, _, _) =>
+            {
+                calls.Add(args);
+                return Task.FromResult((0, answers[calls.Count - 1], ""));
+            },
+            Delay = (_, _) => Task.CompletedTask,
+        };
+        var read = await gh.OpenPullRequestsInAsync(["SharpAstro/pilot"], ClosedSince, TestContext.Current.CancellationToken);
+        return (read, calls);
+    }
+
+    private static string? Arg(IReadOnlyList<string> call, string name)
+    {
+        var prefix = name + "=";
+        return call.FirstOrDefault(a => a.StartsWith(prefix, StringComparison.Ordinal))?[prefix.Length..];
+    }
+
+    [Fact]
+    public async Task TheFirstCallAsksBothSearchesWithTheClosedSinceDateAndNoCursor()
+    {
+        var (read, calls) = await ReadThroughGhAsync(Page(null, null, 1));
+
+        var call = calls.ShouldHaveSingleItem();
+        Arg(call, "c").ShouldBe("is:pr closed:>=2026-12-06 repo:SharpAstro/pilot");
+        Arg(call, "withOpen").ShouldBe("true");
+        Arg(call, "withClosed").ShouldBe("true");
+        Arg(call, "after").ShouldBeNull();
+        Arg(call, "closedAfter").ShouldBeNull();
+        read.Closed.Length.ShouldBe(64);
+        read.Cost.ShouldBe(1);
+        read.ClosedCost.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task OpenDoneAndClosedWithAnotherPageAsksOnlyTheClosedSearchByItsCursorAndCountsOnlyThatCall()
+    {
+        var (read, calls) = await ReadThroughGhAsync(Page(null, "CUR-C", 1), Page(null, null, 5, withOpen: false));
+
+        calls.Count.ShouldBe(2);
+        Arg(calls[1], "withOpen").ShouldBe("false");
+        Arg(calls[1], "withClosed").ShouldBe("true");
+        Arg(calls[1], "closedAfter").ShouldBe("CUR-C");
+        Arg(calls[1], "after").ShouldBeNull();
+        read.Closed.Length.ShouldBe(128);
+        read.Cost.ShouldBe(6);
+        read.ClosedCost.ShouldBe(5);
+    }
+
+    [Fact]
+    public async Task BothWithPagesAsksBothAgainEachByItsOwnCursor()
+    {
+        var (read, calls) = await ReadThroughGhAsync(Page("CUR-O", "CUR-C", 1), Page(null, null, 2));
+
+        calls.Count.ShouldBe(2);
+        Arg(calls[1], "withOpen").ShouldBe("true");
+        Arg(calls[1], "withClosed").ShouldBe("true");
+        Arg(calls[1], "after").ShouldBe("CUR-O");
+        Arg(calls[1], "closedAfter").ShouldBe("CUR-C");
+        read.Closed.Length.ShouldBe(128);
+        read.ClosedCost.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ClosedDoneAndOpenWithPagesAsksOnlyTheOpenSearchAndAddsNoClosedCost()
+    {
+        var (read, calls) = await ReadThroughGhAsync(Page("CUR-O", null, 1), Page(null, null, 1, withClosed: false));
+
+        calls.Count.ShouldBe(2);
+        Arg(calls[1], "withOpen").ShouldBe("true");
+        Arg(calls[1], "withClosed").ShouldBe("false");
+        Arg(calls[1], "after").ShouldBe("CUR-O");
+        Arg(calls[1], "closedAfter").ShouldBeNull();
+        read.Closed.Length.ShouldBe(64);
+        read.Cost.ShouldBe(2);
+        read.ClosedCost.ShouldBe(0);
+    }
+
+    [Fact]
+    public void TheQueryHasIncludeSwitchesForEachSearch()
+    {
         PullRequestSearch.Query.ShouldContain("closed:search(query:$c,type:ISSUE,first:100,after:$closedAfter)@include(if:$withClosed)");
         PullRequestSearch.Query.ShouldContain("search(query:$q,type:ISSUE,first:30,after:$after)@include(if:$withOpen)");
     }
