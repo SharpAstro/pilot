@@ -215,6 +215,7 @@ public static partial class NodeApp
             Error = logWriter,
         });
         builder.Services.AddSingleton(services => new Planes(services.GetRequiredService<IGit>(), services.GetRequiredService<RemovalQueue>()) { Error = logWriter });
+        builder.Services.AddSingleton(services => new BackgroundTaskBook(services.GetRequiredService<SessionTrackerOptions>().Profile, services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<StopGate>();
         builder.Services.AddSingleton<PermissionGate>();
         builder.Services.AddSingleton(new Attachments(options.DataFolder));

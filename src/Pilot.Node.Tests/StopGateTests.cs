@@ -21,6 +21,7 @@ public sealed class StopGateTests : IDisposable
     private readonly NodeState _state = new(new InMemoryJournal(), TimeProvider.System);
     private readonly SeededRepos _repos;
     private readonly StopGate _gate;
+    private readonly Pilot.Node.Sessions.ClaudeProfile _profile;
     private readonly Clock _clock = new(new DateTimeOffset(2026, 12, 5, 10, 0, 0, TimeSpan.Zero));
 
     public StopGateTests()
@@ -30,7 +31,8 @@ public sealed class StopGateTests : IDisposable
         _repos.Run(Repo, "worktree", "add", "-q", "-b", "flight/tia7", Plane);
         // Claude Code's own worktree for a background session, beside the plane: no flight of the node's.
         _repos.Run(Repo, "worktree", "add", "-q", "-b", "worktree-other", Theirs);
-        _gate = new StopGate(_state, _repos.Planes(), _clock);
+        _profile = new Pilot.Node.Sessions.ClaudeProfile(Path.Combine(_root, "claude"));
+        _gate = new StopGate(_state, _repos.Planes(), _clock, new Pilot.Node.Sessions.BackgroundTaskBook(_profile, _clock));
         Fly(Flight());
     }
 
@@ -556,6 +558,94 @@ public sealed class StopGateTests : IDisposable
         _state.PutJob(_state.Jobs().Single() with { State = JobState.Succeeded });
         (await Decide(Plane)).ShouldBeNull();
         Rings().ShouldBeEmpty();
+    }
+
+    // The owner's transcript as Claude Code writes it, under the test's own profile (#1834).
+    private void WriteTranscript(string sessionId, params string[] lines)
+    {
+        var folder = Path.Combine(_root, "claude", "projects", "proj");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, sessionId + ".jsonl"), string.Join("\n", lines) + "\n");
+    }
+
+    private string TaskStart(string id) =>
+        $$"""{"type":"user","isSidechain":false,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"Command running in background with ID: {{id}}."}]},"toolUseResult":{"backgroundTaskId":"{{id}}"},"timestamp":"{{_clock.Now:yyyy-MM-ddTHH:mm:ss.fffZ}}"}""";
+
+    private string TaskEnd(string id) =>
+        $$"""{"type":"user","isSidechain":false,"message":{"role":"user","content":"<task-notification>\n<task-id>{{id}}</task-id>\n<status>completed</status>\n</task-notification>"},"timestamp":"{{_clock.Now:yyyy-MM-ddTHH:mm:ss.fffZ}}"}""";
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheOwnersStopWithAnUnpushedCommitAndARunningBackgroundTaskIsLetThroughWithNoCard(bool active)
+    {
+        PushPlane();
+        CommitFile("a.txt");
+        FlyAsOwner(false, null);
+        WriteTranscript(AgentRows.SessionA, TaskStart("bymoazd0i"));
+
+        (await Decide(Plane, active: active)).ShouldBeNull();
+        UnpushedRings().ShouldBeEmpty();
+        Rings().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ADirtyPlaneWithARunningBackgroundTaskIsLetThroughWithNoCard()
+    {
+        FlyAsOwner(false, null);
+        Stray();
+        WriteTranscript(AgentRows.SessionA, TaskStart("bymoazd0i"));
+
+        (await Decide(Plane)).ShouldBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        Rings().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task OnceTheTranscriptHoldsTheTasksEndTheNextStopIsNudgedAndTheOneAfterRung()
+    {
+        PushPlane();
+        CommitFile("a.txt");
+        FlyAsOwner(false, null);
+        WriteTranscript(AgentRows.SessionA, TaskStart("bymoazd0i"));
+        (await Decide(Plane)).ShouldBeNull();
+
+        WriteTranscript(AgentRows.SessionA, TaskStart("bymoazd0i"), TaskEnd("bymoazd0i"));
+        (await Decide(Plane)).ShouldNotBeNull().ShouldContain("not on origin/flight/tia7");
+        UnpushedRings().ShouldBeEmpty();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        UnpushedRings().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task ATaskPastItsBoundGetsNoExemption()
+    {
+        PushPlane();
+        CommitFile("a.txt");
+        FlyAsOwner(false, null);
+        WriteTranscript(AgentRows.SessionA, TaskStart("bymoazd0i"));
+        _clock.Now += TimeSpan.FromMinutes(16);
+
+        (await Decide(Plane)).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task ANonOwnerSessionOrATaskOfAnotherSessionGetsNoExemption()
+    {
+        PushPlane();
+        CommitFile("a.txt");
+        // SessionA is not the flying leg's worker or ticker: its own task does not make it an owner.
+        FlyWithWorker(OtherJob, SessionState.Working);
+        WriteTranscript(AgentRows.SessionA, TaskStart("bymoazd0i"));
+        _state.Sessions().ShouldNotBeEmpty();
+        (await Decide(Plane)).ShouldBeNull();
+        UnpushedRings().ShouldBeEmpty();
+
+        // The owner, whose transcript holds no task: the task sits in another session's.
+        FlyAsOwner(false, null);
+        WriteTranscript(AgentRows.SessionA, "{}");
+        WriteTranscript(AgentRows.SessionB, TaskStart("bymoazd0i"));
+        (await Decide(Plane)).ShouldNotBeNull();
     }
 
     private sealed class Clock(DateTimeOffset start) : TimeProvider

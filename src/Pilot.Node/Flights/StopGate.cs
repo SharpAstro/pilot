@@ -15,6 +15,8 @@ namespace Pilot.Node.Flights;
 /// as it is, even when the plane is clean, until the next stop after the job ends (#1533).
 /// So is one whose job of that leg ended during the session's current turn (since its previous stop) with the end relayed to it or still to be told:
 /// that tell starts its next turn (#1705).
+/// So is one with a Claude Code background task of its own (a run_in_background Bash or PowerShell, a Monitor) that its transcript shows
+/// started and not ended, within the task's bound: it is waiting on its own timer, and the task's end wakes it (#1834).
 /// The ring offers 'Tell it to commit', 'Tell it to revert them' too when every file is a tracked modification, and 'Tell it to delete them'
 /// instead when every file is untracked.
 /// A clean plane whose HEAD holds commits not on origin/&lt;flight branch&gt; gets the same once-then-ring treatment (kind <see cref="UnpushedKind"/>),
@@ -28,7 +30,7 @@ namespace Pilot.Node.Flights;
 /// session in one of those is none of the node's business. Every other session, and a hook it cannot read, gets no
 /// answer, which lets the stop through.
 /// </remarks>
-public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time = null)
+public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time = null, BackgroundTaskBook? background = null)
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
@@ -74,6 +76,8 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
         // closed nor rung again; the next stop after the job ends is checked as before (#1533).
         // So is a job of the leg that ended during this turn and whose end is relayed to the session or still to be told: that tell
         // starts the next turn, as a running job's end would (#1705). The turn began at the session's previous stop.
+        // So is a background task of the session's own (a run_in_background timer) that its transcript shows started and not ended: its end
+        // wakes the session (#1834).
         if (IsOwnerOfLiveWork(flight, sessionId, turnStart))
         {
             return null;
@@ -195,8 +199,15 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
     {
         return Lookup(flight, sessionId) is var (leg, row, current)
             && current.Contains(row.Id, StringComparer.Ordinal)
-            && (HasLiveJob(state, flight.Code, leg.Name) || HasPendingTell(state, flight.Code, leg.Name, row.Id, turnStart));
+            && (HasLiveJob(state, flight.Code, leg.Name) || HasPendingTell(state, flight.Code, leg.Name, row.Id, turnStart)
+                || HasBackgroundTask(row, sessionId));
     }
+
+    /// <summary>Whether the session (by the hook's id, its row's id or an earlier one) has a Claude Code background task running (#1834).</summary>
+    private bool HasBackgroundTask(SessionRow row, string sessionId) =>
+        background is not null
+        && new[] { sessionId, row.SessionId }.Concat(row.EarlierSessionIds ?? []).Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal)
+            .Any(id => background.Running(id!).Count > 0);
 
     /// <summary>
     /// Whether a job of this leg ended after <paramref name="turnStart"/> and its end is relayed to session row <paramref name="rowId"/> or still
@@ -228,6 +239,8 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
         {
             _lastStop.TryRemove(id, out _);
         }
+        background?.Retain(state.Sessions().Where(s => s.State != SessionState.Ended)
+            .SelectMany(s => new[] { s.SessionId }.Concat(s.EarlierSessionIds ?? [])).Where(id => !string.IsNullOrEmpty(id)).Select(id => id!).ToHashSet(StringComparer.Ordinal));
         return turnStart;
     }
 
