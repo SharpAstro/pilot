@@ -13,25 +13,51 @@ public static class FlightCodes
     public const string Suffixes = "abcde";
 
     /// <summary>
-    /// The prefix of <paramref name="repo"/>: the one its earlier flights have, else its first three letters in capitals
-    /// (tianwen TIA, pilot PIL), lengthened while another repo has it (DIR.Lib DIR, then dirsync DIRS).
+    /// The prefix of <paramref name="repo"/>, tried in this order: the prefix of the repo's newest flight (a live one by
+    /// <see cref="FlightRow.CreatedAt"/>, any state; with none live, the archived one landed last), so an older-coded record
+    /// never pulls a repo back once a later flight has another prefix; else its first three letters in capitals; else, for a
+    /// dotted name, the first three letters of each later segment, then the whole segment when it is longer (a segment of
+    /// fewer than three letters is skipped); else the name lengthened one letter at a time. Each candidate must not be the
+    /// prefix of any flight's code, live or archived. TianWen.DAL with TIA taken is DAL, DIR.Lib is DIR, dirsync with
+    /// DIR taken is DIRS, tianwen is TIA.
     /// </summary>
     public static string PrefixFor(string repo, IReadOnlyCollection<FlightRow> flights, IReadOnlyCollection<ArchivedFlightRow>? archived = null)
     {
-        // An archived flight keeps its code for good: its repo's prefix and its code are as taken as a live one's.
-        var all = flights.Select(f => (f.Repo, f.Code)).Concat((archived ?? []).Select(a => (a.Repo, a.Code))).ToList();
-        if (all.FirstOrDefault(f => string.Equals(f.Repo, repo, StringComparison.OrdinalIgnoreCase)) is { Code: { } earlierCode })
+        archived ??= [];
+        var live = flights.Where(f => string.Equals(f.Repo, repo, StringComparison.OrdinalIgnoreCase)).OrderByDescending(f => f.CreatedAt).FirstOrDefault();
+        if (live is not null)
         {
-            return PrefixOf(earlierCode);
+            return PrefixOf(live.Code);
+        }
+        var past = archived.Where(a => string.Equals(a.Repo, repo, StringComparison.OrdinalIgnoreCase)).OrderByDescending(a => a.LandedAt ?? a.ArchivedAt).FirstOrDefault();
+        if (past is not null)
+        {
+            return PrefixOf(past.Code);
         }
 
-        var taken = all.Select(f => PrefixOf(f.Code)).ToHashSet(StringComparer.Ordinal);
-        var letters = new string([.. repo.Where(char.IsAsciiLetter).Select(char.ToUpperInvariant)]);
+        // An archived flight keeps its code for good: its prefix is as taken as a live one's.
+        var taken = flights.Select(f => PrefixOf(f.Code)).Concat(archived.Select(a => PrefixOf(a.Code))).ToHashSet(StringComparer.Ordinal);
+        var letters = Letters(repo);
         if (letters.Length < 2)
         {
             letters = "FL" + letters;
         }
-        for (var length = Math.Min(3, letters.Length); length <= letters.Length; length++)
+        if (letters.Length >= 3 && !taken.Contains(letters[..3]))
+        {
+            return letters[..3];
+        }
+        foreach (var segment in repo.Split('.').Skip(1).Select(Letters).Where(s => s.Length >= 3))
+        {
+            if (!taken.Contains(segment[..3]))
+            {
+                return segment[..3];
+            }
+            if (segment.Length > 3 && !taken.Contains(segment))
+            {
+                return segment;
+            }
+        }
+        for (var length = Math.Min(4, letters.Length); length <= letters.Length; length++)
         {
             if (!taken.Contains(letters[..length]))
             {
@@ -46,6 +72,8 @@ public static class FlightCodes
             }
         }
     }
+
+    private static string Letters(string name) => new([.. name.Where(char.IsAsciiLetter).Select(char.ToUpperInvariant)]);
 
     /// <summary>The code for a new flight on <paramref name="issue"/>, or null when it and its five suffixes are all taken.</summary>
     public static string? Next(string prefix, int issue, IReadOnlyCollection<FlightRow> flights, IReadOnlyCollection<ArchivedFlightRow>? archived = null)

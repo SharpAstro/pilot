@@ -36,6 +36,59 @@ public sealed class FlightCodeTests
         FlightCodes.PrefixFor("x", []).ShouldBe("FLX");
     }
 
+    private static ArchivedFlightRow Archived(string code, string repo, int issue, DateTimeOffset? landedAt, DateTimeOffset archivedAt) => new()
+    {
+        Code = code,
+        Repo = repo,
+        Issue = issue,
+        LandedAt = landedAt,
+        ArchivedAt = archivedAt,
+    };
+
+    [Fact]
+    public void ADottedRepoNameTriesItsLaterSegmentsBeforeLengthening()
+    {
+        var tia = Flight("TIA1", "tianwen");
+        FlightCodes.PrefixFor("TianWen.DAL", [tia]).ShouldBe("DAL");
+        FlightCodes.PrefixFor("DIR.Lib", [Flight("DIR1", "other")]).ShouldBe("LIB");
+        // A later segment under three letters is skipped, so the name is lengthened.
+        FlightCodes.PrefixFor("TianWen.DB", [tia]).ShouldBe("TIAN");
+        // The whole segment when its first three letters are taken and it is longer.
+        FlightCodes.PrefixFor("TianWen.Daly", [tia, Flight("DAL1", "x")]).ShouldBe("DALY");
+        FlightCodes.PrefixFor("QHYCCD.SDK", []).ShouldBe("QHY");
+        FlightCodes.PrefixFor("ZWOptical.SDK", []).ShouldBe("ZWO");
+        FlightCodes.PrefixFor("SVBony.SDK", []).ShouldBe("SVB");
+        FlightCodes.PrefixFor("PlayerOne.SDK", []).ShouldBe("PLA");
+        FlightCodes.PrefixFor("ToupTek.SDK", []).ShouldBe("TOU");
+    }
+
+    [Fact]
+    public void TheNewestFlightsPrefixWinsOverAnOlderCodedOne()
+    {
+        var t0 = DateTimeOffset.UnixEpoch;
+        var landedBefore = new[]
+        {
+            Archived("TIAN1", "TianWen.DAL", 1, t0.AddDays(1), t0.AddDays(9)),
+            Archived("DAL15", "TianWen.DAL", 15, t0.AddDays(2), t0.AddDays(3)),
+        };
+        var prefix = FlightCodes.PrefixFor("TianWen.DAL", [Flight("TIA1", "tianwen")], landedBefore);
+        prefix.ShouldBe("DAL");
+        FlightCodes.Next(prefix, 16, [Flight("TIA1", "tianwen")], landedBefore).ShouldBe("DAL16");
+
+        // Landed time wins over archived time; a missing LandedAt falls back to ArchivedAt.
+        FlightCodes.PrefixFor("TianWen.DAL", [], [Archived("TIAN1", "TianWen.DAL", 1, null, t0.AddDays(5)), Archived("DAL15", "TianWen.DAL", 15, t0.AddDays(2), t0.AddDays(9))]).ShouldBe("TIAN");
+
+        // A live DAL16 is newer than an archived TIAN1.
+        var live = Flight("DAL16", "TianWen.DAL") with { CreatedAt = t0.AddDays(10) };
+        var archivedOld = new[] { Archived("TIAN1", "TianWen.DAL", 1, t0.AddDays(1), t0.AddDays(2)) };
+        FlightCodes.PrefixFor("TianWen.DAL", [live], archivedOld).ShouldBe("DAL");
+        FlightCodes.Next("DAL", 16, [], [.. archivedOld]).ShouldBe("DAL16");
+
+        // Among live flights the newest CreatedAt decides, any state.
+        var older = Flight("TIAN2", "TianWen.DAL") with { CreatedAt = t0.AddDays(1), State = FlightState.Landed };
+        FlightCodes.PrefixFor("TianWen.DAL", [older, live]).ShouldBe("DAL");
+    }
+
     [Fact]
     public void AFurtherFlightOnAnIssueTakesTheNextSuffixUntilTheyRunOut()
     {
