@@ -1111,6 +1111,18 @@ requests page is shown, and then it stamps the live repos itself, so no live rea
   its reset. The log line ends `(live sessions: <repos>)`.
 - **The idle read is not pushed back:** a live read never moves the full read's pace.
 
+#### The flying repos and RepoWatch's share of the read (#1810)
+
+RepoWatch takes each repo's open PRs from the watch's row (any node's read, within its bound) and lists a repo itself with `gh pr list`
+only when the row has no fresh read of it. Before this, RepoWatch's `gh pr list` cost about 88 calls and points an hour on DE1.
+
+- **The live read covers the repos this node flies in** (`PullRequestWatch.FlyingRepos`) as well as the live sessions' repos, each
+  again once its stamp is older than RepoWatch's interval (`PullRequestWatch.FlyingInterval`, set from `RepoWatch.Interval`), in the
+  same one search: a read that falls due searches the whole set, since GitHub prices a search by its page, not by its repos.
+- **A landed flight takes its repo out of the set;** a live session's repo is still read at `LiveInterval`.
+- **The log line names both:** `(live: <repos>; flying: <repos>)`, the flying list being the repos no live session is in. The gh counter
+  scope `PullRequestWatch.LiveSessions` counts both.
+
 ### The summary
 
 `pilot summary` answers "where are we" in two sections: `## Needs you` (what stays stuck unless the person acts, or the
