@@ -34,7 +34,20 @@ publish with `-r` always does. A project takes a sibling by naming it once, `<Si
 package id; `Repo="Codecs"` when the clone is not named as the id; `Project=` overrides the path), which
 `src/Directory.Build.targets` turns into a project reference to the clone or a package reference. The Debug `.Debug` twin
 packages (the inspector's types) are taken only by programs and test projects, which list the ids in
-`SiblingDebugTwinIds`; a library such as `Pilot.Ui` takes the plain packages. Run the GUI:
+`SiblingDebugTwinIds`; a library such as `Pilot.Ui` takes the plain packages.
+
+The Codecs packages (SharpAstro.Png, Jpeg, Webp) ride one variable, `SharpAstroCodecsVersion` (a `3.45.*` wildcard in
+`src/Directory.Packages.props`), which a local build floats. CI restores one version instead: `build/codecs_version.py` picks
+the newest nuget.org serves complete, every `SharpAstro.*` dependency included (pilot #1813), each `dotnet` command passes it as
+`-p:SharpAstroCodecsVersion=<V>`, and `check-assets` checks that the restore held it. A release made by hand does the same, from the repo root:
+
+```bash
+python build/codecs_version.py resolve src/Directory.Packages.props SharpAstroCodecsVersion   # prints version=<V> and packages=<ids>
+dotnet publish src/Pilot.Node -c Release -r win-x64 -p:SharpAstroCodecsVersion=<V>           # on each project that is published
+python build/codecs_version.py check-assets src/Directory.Packages.props SharpAstroCodecsVersion <V> "<packages>" src/*/obj/project.assets.json
+```
+
+Run the GUI:
 
 ```bash
 pilot-gui [--node-socket <path>] [--exit-after 5s]           # the window, live from the node
