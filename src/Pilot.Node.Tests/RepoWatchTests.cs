@@ -106,6 +106,132 @@ public sealed class RepoWatchTests : IDisposable
         return (watch, clock, state);
     }
 
+    // The watch's read of a repo as the node holds it (PullRequestWatch's): one PR row each, stamped read `age` ago by `by`.
+    private static void PutRead(NodeState state, TimeProvider clock, TimeSpan age, string by, params PullRequestRow[] rows) =>
+        state.PutPullRequests(new PullRequestsRow
+        {
+            ReadAt = clock.GetUtcNow() - age,
+            PullRequests = rows,
+            RepoReads = [new PullRequestRepoRead("sharpastro/TIANWEN", clock.GetUtcNow() - age, by)],
+        });
+
+    private static PullRequestRow HeldRow(int number, string head, params string[] labels) => new()
+    {
+        Repo = "SharpAstro/tianwen", Number = number, Title = $"PR {number}", Url = $"https://github.com/SharpAstro/tianwen/pull/{number}", Head = head,
+        Kind = PullRequestKind.Ready, Label = "Ready", Labels = labels,
+    };
+
+    /// <summary>A fresh read of the watch gives the PRs with no gh call, over full and quiet passes, the same PRs gh's list gives (#1810).</summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AFreshReadOfThePullRequestWatchGivesTheSamePrsAsGhsListWithNoGhCall()
+    {
+        var repo = Clone();
+        var viaGh = new FakeGitHub();
+        viaGh.OpenPrs[repo] = [GhAnswers.OpenPullRequest(number: 11, title: "PR 11", head: "feat/other", url: "https://github.com/SharpAstro/tianwen/pull/11", labels: ["pilot: x"])];
+        var (gh, _, _) = Quiet(viaGh);
+        var listed = (await gh.RefreshAsync(Ct)).Single().PullRequests;
+
+        var held = new FakeGitHub();
+        var (watch, clock, state) = Quiet(held);
+        PutRead(state, clock, TimeSpan.FromMinutes(1), "LAPTOP", HeldRow(11, "feat/other", "pilot: x"));
+        for (var i = 0; i < 3; i++)
+        {
+            var given = (await watch.RefreshAsync(Ct)).Single().PullRequests;
+            // Field by field: the records hold their labels in an array, which equals by reference.
+            given.Select(p => (p.Number, p.Title, p.Head, p.Url, p.Draft, p.Checks, p.Flight, Labels: string.Join('|', p.Labels)))
+                .ShouldBe(listed.Select(p => (p.Number, p.Title, p.Head, p.Url, p.Draft, p.Checks, p.Flight, Labels: string.Join('|', p.Labels))), $"pass {i + 1}");
+            clock.Advance(watch.Interval);
+            // The read is renewed as the watch would, so the cap of a kept read is not what is under test.
+            PutRead(state, clock, TimeSpan.FromMinutes(1), "LAPTOP", HeldRow(11, "feat/other", "pilot: x"));
+        }
+        held.OpenPrCalls.ShouldBe(0);
+        // A read a few seconds old (within RefreshFresh) is taken by an explicit refresh; one a minute old is not (#914).
+        PutRead(state, clock, TimeSpan.FromSeconds(2), "LAPTOP", HeldRow(11, "feat/other", "pilot: x"));
+        await watch.RefreshAsync(Ct, strict: true);
+        held.OpenPrCalls.ShouldBe(0, "an explicit refresh takes a read a few seconds old");
+        PutRead(state, clock, TimeSpan.FromMinutes(1), "LAPTOP", HeldRow(11, "feat/other", "pilot: x"));
+        await watch.RefreshAsync(Ct, strict: true);
+        held.OpenPrCalls.ShouldBe(1, "an explicit refresh lists a read older than RefreshFresh live");
+    }
+
+    /// <summary>A read of the repo older than its bound, or none, is listed with gh as before (#1810).</summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AStaleReadOrARepoTheWatchHasNotReadIsListedWithGh()
+    {
+        var repo = Clone();
+        var github = new FakeGitHub();
+        github.OpenPrs[repo] = [GhAnswers.OpenPullRequest(number: 11, title: "from gh", head: "feat/other")];
+        var (watch, clock, state) = Quiet(github);
+        // 3 min x 3 passes x 2 is 18 min: a read 19 min old is too old for a repo no flight flies in.
+        PutRead(state, clock, TimeSpan.FromMinutes(19), "DE1", HeldRow(12, "feat/held"));
+
+        (await watch.RefreshAsync(Ct)).Single().PullRequests.Select(p => p.Number).ShouldBe([11]);
+        github.OpenPrCalls.ShouldBe(1);
+
+        // A read of another repo only is no read of this one.
+        var (other, otherClock, otherState) = Quiet(github);
+        otherState.PutPullRequests(new PullRequestsRow { ReadAt = otherClock.GetUtcNow(), RepoReads = [new PullRequestRepoRead("SharpAstro/elsewhere", otherClock.GetUtcNow(), "DE1")] });
+        await other.RefreshAsync(Ct);
+        github.OpenPrCalls.ShouldBe(2);
+    }
+
+    /// <summary>
+    /// A read of the same age between the two bounds (10 minutes: past the 4 minutes of a repo a flight flies in, within the 18 of any other) is
+    /// listed with gh for the flying repo and taken from the watch's row for the other, so each repo gets its own bound (#1810).
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AReadBetweenTheBoundsIsListedWithGhForAFlyingRepoAndTakenForOneNoFlightFliesIn()
+    {
+        var flying = Clone("tianwen");
+        var other = Clone("other");
+        var github = new FakeGitHub();
+        github.Issues[5] = "flying";
+        github.OpenPrs[flying] = [GhAnswers.OpenPullRequest(number: 21, title: "from gh", head: "feat/gh")];
+        github.OpenPrs[other] = [GhAnswers.OpenPullRequest(number: 22, title: "from gh", head: "feat/gh-other")];
+        var (watch, clock, state) = Quiet(github);
+        state.PutFlight(Flight(flying, 5, FlightState.Flying));
+        var readAt = clock.GetUtcNow() - TimeSpan.FromMinutes(10);
+        state.PutPullRequests(new PullRequestsRow
+        {
+            ReadAt = readAt,
+            PullRequests =
+            [
+                HeldRow(11, "feat/held"),
+                HeldRow(12, "feat/held-other") with { Repo = "SharpAstro/other", Url = "https://github.com/SharpAstro/other/pull/12" },
+            ],
+            RepoReads = [new PullRequestRepoRead("SharpAstro/other", readAt, "DE1"), new PullRequestRepoRead("SharpAstro/tianwen", readAt, "DE1")],
+        });
+
+        var statuses = await watch.RefreshAsync(Ct);
+
+        github.OpenPrCalls.ShouldBe(1, "only the flying repo is listed with gh");
+        statuses.Single(r => r.Name == "tianwen").PullRequests.Select(p => p.Number).ShouldBe([21], "the flying repo's bound is 4 minutes");
+        statuses.Single(r => r.Name == "other").PullRequests.Select(p => p.Number).ShouldBe([12], "any other repo's bound is 18 minutes");
+    }
+
+    /// <summary>A flight's PR whose row already carries this node's label is not labelled again (#1810).</summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AFlightsPrWhoseHeldRowCarriesThisNodesLabelGetsNoLabelCall()
+    {
+        var repo = Clone();
+        var github = new FakeGitHub();
+        github.Issues[1] = "flying";
+        github.SetIssueLabels(1, "pilot node: DE1");
+        var (watch, clock, state) = Quiet(github);
+        state.PutFlight(Flight(repo, 1, FlightState.Flying));
+        PutRead(state, clock, TimeSpan.FromSeconds(30), "DE1", HeldRow(11, "flight/tia1", "pilot node: DE1"));
+
+        var prs = (await watch.RefreshAsync(Ct)).Single().PullRequests;
+
+        prs.Single().Flight.ShouldBe("TIA1");
+        github.OpenPrCalls.ShouldBe(0);
+        github.IssueLabels.ShouldNotContainKey(11);
+    }
+
     /// <summary>The passes between two reads give the PRs the last read made, and a read that failed is made again next pass, not kept.</summary>
     [Fact]
     [Trait("Category", "Slow")]

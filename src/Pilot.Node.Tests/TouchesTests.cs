@@ -91,6 +91,55 @@ public sealed class TouchesTests : IDisposable
         _legs.RunAsync(new CommandRequest { Verb = Verbs.Touches, Target = "flight/PIL375", Args = files, Who = "tests" }, Ct);
 
     [Fact]
+    public async Task AFreshReadOfThePullRequestWatchListsNoPrWithGhAndEachPrsFilesAreStillCompared()
+    {
+        _state.PutPullRequests(new PullRequestsRow
+        {
+            ReadAt = DateTimeOffset.UtcNow,
+            PullRequests =
+            [
+                new PullRequestRow { Repo = GitHub, Number = 7, Title = "Fix lexer", Url = "https://github.com/SharpAstro/tianwen/pull/7", Head = "fix-lexer", Kind = PullRequestKind.Ready, Label = "Ready" },
+            ],
+            RepoReads = [new PullRequestRepoRead(GitHub, DateTimeOffset.UtcNow, "DE1")],
+        });
+        _github.PrFiles[7] = ["src/Lexer.cs"];
+
+        var result = await Touches(Mine);
+
+        result.Ok.ShouldBeTrue(result.Error);
+        _github.OpenPrCalls.ShouldBe(0);
+        result.Made.ShouldNotBeNull().ShouldContain("PR #7 \"Fix lexer\": connect, both change src/Lexer.cs");
+    }
+
+    // The overlap check holds a flight's repo to the flying bound (RepoWatch's interval plus the live interval, 4 minutes): a read 5 minutes old
+    // is too old, so the PRs are gh's, not the row's (#1810).
+    [Fact]
+    public async Task AReadOfThePullRequestWatchOlderThanTheFlyingBoundIsListedWithGh()
+    {
+        var readAt = DateTimeOffset.UtcNow - RepoWatch.DefaultInterval - PullRequestWatch.DefaultLiveInterval - TimeSpan.FromMinutes(1);
+        _state.PutPullRequests(new PullRequestsRow
+        {
+            ReadAt = readAt,
+            PullRequests =
+            [
+                new PullRequestRow { Repo = GitHub, Number = 7, Title = "Fix lexer", Url = "https://github.com/SharpAstro/tianwen/pull/7", Head = "fix-lexer", Kind = PullRequestKind.Ready, Label = "Ready" },
+            ],
+            RepoReads = [new PullRequestRepoRead(GitHub, readAt, "DE1")],
+        });
+        _github.OpenPrs[Repo] = [Pr(8, "Fix parser", "fix-parser")];
+        _github.PrFiles[7] = ["src/Lexer.cs"];
+        _github.PrFiles[8] = ["src/Parser.cs"];
+
+        var result = await Touches(Mine);
+
+        result.Ok.ShouldBeTrue(result.Error);
+        _github.OpenPrCalls.ShouldBe(1);
+        var made = result.Made.ShouldNotBeNull();
+        made.ShouldContain("PR #8 \"Fix parser\": connect, both change src/Parser.cs");
+        made.ShouldNotContain("PR #7");
+    }
+
+    [Fact]
     public async Task AnswersALinePerFlightOnThisNodeAndOnAPeerAndPerOpenPrWithTheSharedFilesAndAChoice()
     {
         // This node: one sharing a file (connect), one sharing none (parallel), one landed (not listed).

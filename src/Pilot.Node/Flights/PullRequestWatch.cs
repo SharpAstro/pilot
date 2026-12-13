@@ -70,7 +70,10 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
     /// <summary>The default <see cref="LiveInterval"/>.</summary>
     public static readonly TimeSpan DefaultLiveInterval = TimeSpan.FromSeconds(60);
 
-    /// <summary>The counter scope of a live read's search, so the gh counter shows its calls apart from the full read's.</summary>
+    /// <summary>How old the read of a repo this node flies in (<see cref="FlyingRepos"/>) may get before the live read takes it again (#1810): RepoWatch's interval, so RepoWatch never lists it itself.</summary>
+    public TimeSpan FlyingInterval { get; init; } = RepoWatch.DefaultInterval;
+
+    /// <summary>The counter scope of a live read's search, so the gh counter shows its calls apart from the full read's. Its count covers both the live sessions' repos and the flying repos, which share one search.</summary>
     public const string LiveScope = "PullRequestWatch.LiveSessions";
 
     /// <summary>How long it waits between reads while no client does (<see cref="NodeSettings.PrWatchIdleKey"/>); asked at each wait, so a saved setting counts. Unset, it is <see cref="Interval"/>: the node sets it.</summary>
@@ -326,6 +329,22 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
 
     private string[] LiveRepos(DateTimeOffset now) => LiveSessionRepos.Of(state.Sessions(), now);
 
+    // The repos the live read covers, each with the interval its stamp may reach: live sessions' repos at LiveInterval, flying repos at
+    // FlyingInterval (the shorter when a repo is both), owner/name only, each once.
+    private Dictionary<string, TimeSpan> LiveSet(DateTimeOffset now, FlightRow[] flights)
+    {
+        var set = new Dictionary<string, TimeSpan>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in LiveRepos(now).Where(r => OwnerOf(r) is not null))
+        {
+            set[r] = LiveInterval;
+        }
+        foreach (var r in FlyingRepos(flights).Where(r => OwnerOf(r) is not null))
+        {
+            set[r] = set.TryGetValue(r, out var live) && live < FlyingInterval ? live : FlyingInterval;
+        }
+        return set;
+    }
+
     // How long until a live repo's read is older than LiveInterval (zero: now); with no live repo, a LiveInterval, to count them again.
     // A shown Pull requests page reads every Interval, which stamps the live repos, so no live read falls due then.
     private TimeSpan LiveWait(bool viewed)
@@ -335,14 +354,14 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
             return TimeSpan.MaxValue;
         }
         var now = time.GetUtcNow();
-        var live = LiveRepos(now);
-        if (live.Length == 0)
+        var live = LiveSet(now, state.Flights());
+        if (live.Count == 0)
         {
             return LiveInterval;
         }
         var stamps = (state.PullRequests()?.RepoReads ?? []).GroupBy(s => s.Repo, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Max(s => s.ReadAt), StringComparer.OrdinalIgnoreCase);
-        var due = live.Select(r => stamps.TryGetValue(r, out var at) ? at + LiveInterval : now).Min();
+        var due = live.Select(r => stamps.TryGetValue(r.Key, out var at) ? at + r.Value : now).Min();
         // A failed or empty live read is tried again no sooner than an interval later, and nothing is asked before a limit resets.
         if (_lastLive is { } last && last + LiveInterval > due)
         {
@@ -541,7 +560,11 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
         try
         {
             var now = time.GetUtcNow();
-            var live = LiveRepos(now).Where(r => OwnerOf(r) is not null).ToArray();
+            var flights = state.Flights();
+            var liveSessions = LiveRepos(now).Where(r => OwnerOf(r) is not null).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            var flyingOnly = FlyingRepos(flights).Where(r => OwnerOf(r) is not null && !liveSessions.Contains(r, StringComparer.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+            var live = LiveSet(now, flights).Keys.Order(StringComparer.OrdinalIgnoreCase).ToArray();
+            var covered = $"(live: {string.Join(", ", liveSessions)}; flying: {string.Join(", ", flyingOnly)})";
             var held = state.PullRequests();
             if (live.Length == 0 || held is null)
             {
@@ -551,7 +574,6 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
             {
                 return held;
             }
-            var flights = state.Flights();
             var catalog = repos.Repos();
             var prs = new List<PullRequestRow>();
             var read = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -593,7 +615,7 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                     limitedUntil = ex.ResetAt ?? now + UnknownReset;
                     remaining = 0;
                     Budget.Refused(ex.ResetAt);
-                    await Error.WriteLineAsync($"pull request watch: rate-limited, not reading again until {limitedUntil:u}: {ex.Message} (live sessions: {string.Join(", ", live)})");
+                    await Error.WriteLineAsync($"pull request watch: rate-limited, not reading again until {limitedUntil:u}: {ex.Message} {covered}");
                 }
                 catch (Exception ex) when (ex is FlightException or HttpRequestException or IOException or System.ComponentModel.Win32Exception)
                 {
@@ -623,7 +645,7 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                 Note = limitedUntil is { } reset ? $"Rate-limited by GitHub until {reset.UtcDateTime:HH:mm} UTC: showing what was last read, reading again then" : held.Note,
             };
             await Error.WriteLineAsync($"pull request watch: {read.Count} read here in {searches.Length} {(searches.Length == 1 ? "search" : "searches")}, "
-                + $"{cost} GraphQL {(cost == 1 ? "point" : "points")}{ClosedWords(closedRows.Count(c => read.Contains(c.Repo)), closedCost)}{(remaining is { } left ? $", {left} left" : "")} (live sessions: {string.Join(", ", live)})");
+                + $"{cost} GraphQL {(cost == 1 ? "point" : "points")}{ClosedWords(closedRows.Count(c => read.Contains(c.Repo)), closedCost)}{(remaining is { } left ? $", {left} left" : "")} {covered}");
             state.PutPullRequests(row);
             await SaveHeadsAsync(row);
             try
