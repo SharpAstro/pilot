@@ -4,14 +4,17 @@ using Pilot.Contracts;
 namespace Pilot.Node.Flights;
 
 /// <summary>
-/// The open PRs' head branches, kept as <c>pr-heads.json</c> in the node's data folder for the Claude Code status line (pilot #1809), which
+/// The PRs' head branches (open, else merged or closed in the last 7 days), kept as <c>pr-heads.json</c> in the node's data folder for the Claude Code status line (pilot #1809), which
 /// reads the file on render instead of calling gh. Written whole and atomically after every read of <see cref="PullRequestWatch"/>; a
-/// render never waits on the node. Open PRs only: a merged PR leaves the file. The shape is in <c>src/README.md</c>.
+/// render never waits on the node. Per head the open PR, else the most recently closed one of the last <see cref="ClosedWindow"/>, each with its <c>state</c>. The shape is in <c>src/README.md</c>.
 /// </summary>
 public sealed class PrHeadsFile(string file)
 {
     /// <summary>The file's version: raised when a reader of the old shape would misread the new one.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
+
+    /// <summary>How long a merged or closed PR stays in the file, counted from the write's time.</summary>
+    public static readonly TimeSpan ClosedWindow = TimeSpan.FromDays(7);
 
     /// <summary>This node's machine name: the file's <c>node</c>, and the <c>readBy</c> of a repo with no stamp.</summary>
     public string Machine { get; init; } = "";
@@ -30,7 +33,7 @@ public sealed class PrHeadsFile(string file)
         : "passing";
 
     /// <summary>
-    /// Writes <paramref name="row"/>'s repos and their open PRs by head branch. Null when written; else why it could not be, for the caller to
+    /// Writes <paramref name="row"/>'s repos and their PRs by head branch. Null when written; else why it could not be, for the caller to
     /// say, since a failed write never fails the read.
     /// </summary>
     public string? Save(PullRequestsRow row, DateTimeOffset now)
@@ -43,7 +46,9 @@ public sealed class PrHeadsFile(string file)
                 stamps[read.Repo] = read;
             }
             var byRepo = row.PullRequests.Where(p => p.Head is { Length: > 0 }).GroupBy(p => p.Repo, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
-            var repos = stamps.Keys.Concat(row.PullRequests.Select(p => p.Repo)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+            var closedBy = row.Closed.Where(c => c.Head is { Length: > 0 } && c.ClosedAt is { } at && now - at <= ClosedWindow)
+                .GroupBy(c => c.Repo, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
+            var repos = stamps.Keys.Concat(row.PullRequests.Select(p => p.Repo)).Concat(closedBy.Keys).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
 
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
             var temp = file + ".tmp";
@@ -62,19 +67,30 @@ public sealed class PrHeadsFile(string file)
                     json.WriteString("readAt", stamp?.ReadAt ?? row.ReadAt);
                     json.WriteString("readBy", stamp?.By ?? Machine);
                     json.WriteStartObject("heads");
-                    if (byRepo.TryGetValue(repo, out var prs))
+                    var open = byRepo.TryGetValue(repo, out var prs) ? prs.GroupBy(p => p.Head!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal) : [];
+                    var closed = closedBy.TryGetValue(repo, out var cs) ? cs.GroupBy(c => c.Head!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal) : [];
+                    foreach (var head in open.Keys.Concat(closed.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
                     {
-                        // Two open PRs from one head name (forks): the most recently updated keeps it.
-                        foreach (var group in prs.GroupBy(p => p.Head!, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal))
+                        json.WriteStartObject(head);
+                        if (open.TryGetValue(head, out var group))
                         {
+                            // An open PR wins over a closed one; two open PRs from one head name (forks): the most recently updated keeps it.
                             var pr = group.OrderByDescending(p => p.UpdatedAt ?? DateTimeOffset.MinValue).ThenByDescending(p => p.Number).First();
-                            json.WriteStartObject(group.Key);
                             json.WriteNumber("number", pr.Number);
                             json.WriteString("url", pr.Url);
+                            json.WriteString("state", "open");
                             json.WriteString("checks", ChecksOf(pr));
                             json.WriteString("label", pr.Label);
-                            json.WriteEndObject();
                         }
+                        else
+                        {
+                            var pr = closed[head].OrderByDescending(c => c.ClosedAt).ThenByDescending(c => c.Number).First();
+                            json.WriteNumber("number", pr.Number);
+                            json.WriteString("url", pr.Url);
+                            json.WriteString("state", pr.State);
+                            json.WriteString("closedAt", pr.ClosedAt!.Value);
+                        }
+                        json.WriteEndObject();
                     }
                     json.WriteEndObject();
                     json.WriteEndObject();

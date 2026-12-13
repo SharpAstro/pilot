@@ -65,6 +65,12 @@ public sealed class PullRequestWatchLiveTests : IDisposable
             using var doc = JsonDocument.Parse(File.ReadAllText(HeadsFile));
             return doc.RootElement.GetProperty("repos").TryGetProperty(repo, out var r) && r.GetProperty("heads").TryGetProperty(head, out _);
         }
+
+        public string? HeadState(string repo, string head)
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(HeadsFile));
+            return doc.RootElement.GetProperty("repos").GetProperty(repo).GetProperty("heads").GetProperty(head).GetProperty("state").GetString();
+        }
     }
 
     private static PullRequestRow Fixture() =>
@@ -267,7 +273,7 @@ public sealed class PullRequestWatchLiveTests : IDisposable
     }
 
     [Fact]
-    public async Task AMergedPrTheNodeForgotStaysOutOfTheHeadsFileWhenALiveReadStillSearchesItAsOpen()
+    public async Task AMergedPrTheNodeForgotIsWrittenAsMergedNeverAsOpenWhenALiveReadStillSearchesItAsOpen()
     {
         var rig = NewRig();
         rig.State.PutSession(Session("a", PilotDir));
@@ -282,7 +288,8 @@ public sealed class PullRequestWatchLiveTests : IDisposable
             await rig.PassAsync(1);
 
             rig.Live.ShouldBe(1);
-            rig.HeadsHas(Pilot, Fixture().Head!).ShouldBeFalse();
+            rig.HeadsHas(Pilot, Fixture().Head!).ShouldBeTrue();
+            rig.HeadState(Pilot, Fixture().Head!).ShouldBe("merged");
         }
         finally
         {

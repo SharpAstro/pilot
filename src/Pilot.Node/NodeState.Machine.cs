@@ -390,7 +390,7 @@ public sealed partial class NodeState
     /// <summary>How long a PR the node saw merge stays out of every PR row put (a lagging search or a peer's older row may still list it).</summary>
     public static readonly TimeSpan MergedForgetWindow = TimeSpan.FromMinutes(10);
 
-    private readonly List<(string Repo, int Number, DateTimeOffset At)> _forgotten = [];
+    private readonly List<(string Repo, int Number, DateTimeOffset At, string? Head, string? Url, string? FullRepo)> _forgotten = [];
 
     private static bool SameRepo(string a, string b)
     {
@@ -414,19 +414,35 @@ public sealed partial class NodeState
             return read;
         }
         var kept = read.PullRequests.Where(p => !_forgotten.Any(f => f.Number == p.Number && SameRepo(f.Repo, p.Repo))).ToArray();
-        return kept.Length == read.PullRequests.Length ? read : read with { PullRequests = kept };
+        // A merge the node saw stays on the row as merged for the window, in a row whose closed search has not caught up with it yet.
+        var closed = read.Closed;
+        foreach (var f in _forgotten)
+        {
+            if (f.Head is null || f.Url is null || f.FullRepo is null)
+            {
+                continue;
+            }
+            var listed = closed.Any(c => c.Number == f.Number && SameRepo(f.Repo, c.Repo));
+            if (!listed)
+            {
+                closed = [.. closed, new ClosedPullRequest(f.FullRepo, f.Number, f.Url, f.Head, ClosedPullRequest.Merged, f.At)];
+            }
+        }
+        return kept.Length == read.PullRequests.Length && ReferenceEquals(closed, read.Closed) ? read : read with { PullRequests = kept, Closed = closed };
     }
 
     /// <summary>
     /// The node saw <paramref name="repo"/>#<paramref name="number"/> merge: it leaves the held PR row at once (published), and for
-    /// <see cref="MergedForgetWindow"/> every PR row put is cleared of it, so a lagging read never brings it back. In memory only.
+    /// <see cref="MergedForgetWindow"/> every PR row put is cleared of it and lists it as merged (when the held row had it), so a lagging read never
+    /// brings it back as open and the heads file never drops its head. In memory only.
     /// </summary>
     public void ForgetPullRequest(string repo, int number)
     {
         lock (_gate)
         {
             _forgotten.RemoveAll(f => f.Number == number && SameRepo(f.Repo, repo));
-            _forgotten.Add((repo, number, _time.GetUtcNow()));
+            var seen = _pullRequests?.PullRequests.FirstOrDefault(p => p.Number == number && SameRepo(repo, p.Repo));
+            _forgotten.Add((repo, number, _time.GetUtcNow(), seen?.Head, seen?.Url, seen?.Repo));
             if (_pullRequests is { } held)
             {
                 var row = WithoutForgotten(held);
