@@ -79,7 +79,7 @@ public sealed class BetaVersionScriptTests : IDisposable
         Git("tag", "v2.2.0");
         var version = Version();
         version.ShouldBe("2.2.0-beta.4100");
-        ReleaseVersions.Compare(version, "2.2.0").ShouldBeLessThan(0);
+        (ReleaseVersions.Compare(version, "2.2.0") < 0).ShouldBeTrue();
     }
 
     [Fact]
