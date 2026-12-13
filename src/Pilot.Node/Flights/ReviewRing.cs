@@ -64,14 +64,6 @@ public static class ReviewRing
                     break;
             }
         }
-        foreach (var round in ordered)
-        {
-            var n = 0;
-            foreach (var text in round.LeftPoints ?? [])
-            {
-                grouped.Left.Add($"L{round.Round}.{++n}: {text.Trim().ReplaceLineEndings(" ")} (reason: a new finding in text the fix round did not touch, not marked must-block)");
-            }
-        }
         return grouped;
     }
 

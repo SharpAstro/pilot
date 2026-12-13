@@ -47,12 +47,23 @@ public sealed partial class LegCommander
                 left = ticked.Left;
                 boxes = ticked.HasBoxes;
             }
-            string Row(ReviewFollowUp.Settled p) => $"| {flight.Code}:{p.Key} | addressed | {p.Where.Replace("|", "\\|")} (round {p.Round.ToString(CultureInfo.InvariantCulture)}) |";
+            string Row(ReviewFollowUp.Settled p)
+            {
+                var round = $"(round {p.Round.ToString(CultureInfo.InvariantCulture)})";
+                var said = p.Where.Replace("|", "\\|");
+                return $"| {flight.Code}:{p.Key} | {p.Answer} | {(said.Length > 0 ? said + " " : "")}{round} |";
+            }
             const string Head = "| Point | Answer | Where or why |\n|---|---|---|";
             rows = Head + "\n" + string.Join('\n', settled.Select(Row));
             if (fresh.Count > 0)
             {
-                var written = body.TrimEnd() + $"\n\n## Settled by {flight.Code}'s later review rounds\n\n{Head}\n{string.Join('\n', fresh.Select(Row))}\n";
+                var heading = $"## Settled by {flight.Code}'s later review rounds";
+                var trimmed = body.TrimEnd();
+                var lastLine = trimmed[(trimmed.LastIndexOf('\n') + 1)..];
+                // A second batch goes under the table the first one wrote, not under a second heading.
+                var written = trimmed.Contains(heading, StringComparison.Ordinal) && lastLine.StartsWith('|')
+                    ? $"{trimmed}\n{string.Join('\n', fresh.Select(Row))}\n"
+                    : $"{trimmed}\n\n{heading}\n\n{Head}\n{string.Join('\n', fresh.Select(Row))}\n";
                 await OffLockAsync(null, () => github.EditIssueBodyAsync(flight.RepoPath, issue, written, cancellationToken));
             }
             closed = boxes && left == 0;

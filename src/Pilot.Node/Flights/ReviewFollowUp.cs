@@ -322,11 +322,11 @@ public static partial class ReviewFollowUp
     }
 
     /// <summary>A captured point a later round settled (pilot #1831): the key, the answer's where, and the round that gave it.</summary>
-    public sealed record Settled(string Key, string Where, int Round);
+    public sealed record Settled(string Key, string Where, int Round, string Answer = "addressed");
 
     /// <summary>
-    /// The keys of <paramref name="captured"/> whose latest answer, across the rounds in order, is addressed with a where (tianwen #2755): a point the follow-up
-    /// issue holds that a later round found made. Deferred, not addressed, not work and node's own settle nothing here (only a made point has work to skip).
+    /// The keys of <paramref name="captured"/> whose latest answer, across the rounds in order, is addressed with a where, not work or node's own (tianwen
+    /// #2755): a point the follow-up issue holds that a later round found made or found to have no work. Deferred and not addressed settle nothing here.
     /// </summary>
     public static IReadOnlyList<Settled> SettledKeys(IReadOnlyList<ReviewRound>? rounds, IEnumerable<string> captured)
     {
@@ -341,9 +341,14 @@ public static partial class ReviewFollowUp
         var settled = new List<Settled>();
         foreach (var key in captured.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            if (latest.TryGetValue(key, out var found) && found.Answer.Answer == "addressed" && ReviewPoints.HasWhere(found.Answer.Detail))
+            if (!latest.TryGetValue(key, out var found))
             {
-                settled.Add(new Settled(key, found.Answer.Detail.ReplaceLineEndings(" ").Trim(), found.Round));
+                continue;
+            }
+            var detail = (found.Answer.Detail ?? "").ReplaceLineEndings(" ").Trim();
+            if ((found.Answer.Answer == "addressed" && ReviewPoints.HasWhere(found.Answer.Detail)) || found.Answer.Answer is "not work" or "node's own")
+            {
+                settled.Add(new Settled(key, detail, found.Round, found.Answer.Answer));
             }
         }
         return settled;

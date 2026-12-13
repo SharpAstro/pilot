@@ -194,6 +194,23 @@ public sealed class ReviewFollowUpTests : ReviewTestsBase
     }
 
     [Fact]
+    public void TheRingListsEachLeftPointOnceInTheGroupItsAnswerPutsItIn()
+    {
+        ReviewRound[] rounds =
+        [
+            new() { Round = 2, Verdict = ReviewState.Passed, Findings = "x", LeftPoints = ["Other.cs:5 is slow", "Lexer.cs:7 leaks"] },
+            new() { Round = 3, Verdict = ReviewState.Passed, Findings = "x", Answers = [new("L2.1", "addressed", "Other.cs:5"), new("L2.2", "not addressed", "")] },
+        ];
+        const string Reason = "a new finding in text the fix round did not touch, not marked must-block";
+
+        ReviewRing.Points(rounds).ShouldBe(
+            "Addressed (1):\n- L2.1: Other.cs:5 is slow (where: Other.cs:5)\n"
+            + $"Left with a reason (1):\n- L2.2: Lexer.cs:7 leaks (reason: {Reason})\n"
+            + "Not addressed (0):\n- none", StringCompareShould.IgnoreLineEndings);
+        ReviewRing.Counts(rounds).ShouldBe("1 addressed, 1 left with a reason, 0 not addressed");
+    }
+
+    [Fact]
     public void APassAnywayReportIsNumberedOnceNotAgainFromItsTail()
     {
         ReviewRound[] rounds =

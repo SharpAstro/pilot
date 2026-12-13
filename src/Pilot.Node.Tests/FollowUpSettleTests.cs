@@ -159,15 +159,58 @@ public sealed class FollowUpSettleTests : ReviewTestsBase
     }
 
     [Fact]
-    public void OnlyAnAddressedAnswerWithAWhereSettlesAKey()
+    public void AnAddressedAnswerWithAWhereNotWorkAndNodesOwnSettleAKey()
     {
         ReviewRound Round(int n, params ReviewPointAnswer[] answers) => new() { Round = n, Verdict = ReviewState.Passed, Findings = "", Answers = answers };
         var rounds = new[]
         {
-            Round(2, new("R1.1", "deferred", "later") { Reason = "larger than the flight" }, new("R1.2", "addressed", "Parser.cs:3"), new("R1.3", "addressed", "fixed it"), new("L2.1", "addressed", "Other.cs:5")),
+            Round(2, new("R1.1", "deferred", "later") { Reason = "larger than the flight" }, new("R1.2", "addressed", "Parser.cs:3"), new("R1.3", "addressed", "fixed it"), new("L2.1", "addressed", "Other.cs:5"), new("R1.5", "node's own", "")),
             Round(3, new("R1.2", "not addressed", ""), new("R1.4", "not work", "a question")),
         };
 
-        ReviewFollowUp.SettledKeys(rounds, ["R1.1", "R1.2", "R1.3", "R1.4", "L2.1", "R9.9"]).Select(s => (s.Key, s.Round)).ShouldBe([("L2.1", 2)]);
+        ReviewFollowUp.SettledKeys(rounds, ["R1.1", "R1.2", "R1.3", "R1.4", "R1.5", "L2.1", "R9.9"]).Select(s => (s.Key, s.Round, s.Answer))
+            .ShouldBe([("R1.4", 3, "not work"), ("R1.5", 2, "node's own"), ("L2.1", 2, "addressed")], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task ARoundThatFindsTheOnlyPointNotWorkTicksItClosesTheIssueWithdrawsTheFlightAndMerges()
+    {
+        var code = await PassedWith(One);
+        var issue = F(code).FollowUpIssue.ShouldNotBeNull();
+        var onIssue = F(code).FollowUpFlight.ShouldNotBeNull();
+        LaterRound(code, "| R1.4 | not work | it was a question |\n");
+
+        (await Merge(code)).Error.ShouldBeNull();
+
+        _github.IssueBodies[issue].ShouldContain($"- [x] `{code}:R1.4`");
+        _github.IssueBodies[issue].ShouldContain($"| {code}:R1.4 | not work | it was a question (round 3) |");
+        _github.ClosedIssues.ShouldHaveSingleItem().Comment.ShouldContain($"| {code}:R1.4 | not work | it was a question (round 3) |");
+        _state.Flights().ShouldNotContain(f => f.Code == onIssue);
+        _github.Merged.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task APointLeftAfterTheNodeClosedTheIssueGoesIntoANewIssueWithItsOwnFlight()
+    {
+        var code = await PassedWith(One);
+        var first = F(code).FollowUpIssue.ShouldNotBeNull();
+        var firstFlight = F(code).FollowUpFlight.ShouldNotBeNull();
+        LaterRound(code, "| R1.4 | addressed | Parser.cs:20 |\n");
+        (await Merge(code)).Error.ShouldBeNull();
+        var closedBody = _github.IssueBodies[first];
+        F(code).FollowUpIssue.ShouldBeNull();
+
+        _state.UpdateFlight(code, f => f with
+        {
+            ReviewRounds = [.. f.ReviewRounds!, new ReviewRound { Round = 4, Verdict = ReviewState.Passed, Findings = "x", LeftPoints = ["Other.cs:5 is slow"] }],
+        });
+        (await Merge(code)).Error.ShouldBeNull();
+
+        var row = F(code);
+        var second = row.FollowUpIssue.ShouldNotBeNull();
+        second.ShouldNotBe(first);
+        row.FollowUpFlight.ShouldNotBeNull().ShouldNotBe(firstFlight);
+        _github.IssueBodies[first].ShouldBe(closedBody);
+        row.FollowUpPoints.ShouldBe(["R1.4", "L4.1"]);
     }
 }
