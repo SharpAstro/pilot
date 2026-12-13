@@ -9,7 +9,7 @@
     <NoWarn>$(NoWarn);xUnit1069</NoWarn>
     <!-- A test project references the programs, so it takes the same .Debug twins they do (src/Directory.Build.targets): the plain
          ids beside a twin's would be two builds of DIR.Lib in one graph. -->
-    <SiblingDebugTwinIds>DIR.Lib;SdlVulkan.Renderer;Console.Lib</SiblingDebugTwinIds>
+    <SiblingDebugTwinIds>SharpAstro.DIR;SharpAstro.SdlVulkan;SharpAstro.Console</SiblingDebugTwinIds>
   </PropertyGroup>
 
   <ItemGroup>
@@ -53,9 +53,9 @@
 
   <!-- Console.Lib, to arrange the shared trees in cells as pilot-tui does: from the sibling clone when it is there. -->
   <ItemGroup>
-    <SiblingReference Include="Console.Lib" />
+    <SiblingReference Include="SharpAstro.Console" Repo="Console.Lib" Project="Console.Lib\src\Console.Lib\Console.Lib.csproj" />
     <!-- The shared hand-made-text-button scan (EveryTextButtonIsABuilderButtonTests); no .Debug twin. -->
-    <SiblingReference Include="DIR.Lib.Testing" Repo="DIR.Lib" />
+    <SiblingReference Include="SharpAstro.DIR.Testing" Repo="DIR.Lib" Project="DIR.Lib\src\DIR.Lib.Testing\DIR.Lib.Testing.csproj" />
   </ItemGroup>
 
   <ItemGroup>

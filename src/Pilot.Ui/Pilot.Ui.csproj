@@ -26,8 +26,8 @@
        configuration; the programs above it swap in the .Debug twins (SiblingDebugTwinIds, src/Directory.Build.targets), so
        this one project does not hand the twins to every program that takes it. -->
   <ItemGroup>
-    <SiblingReference Include="DIR.Lib" />
-    <SiblingReference Include="Console.Lib" />
+    <SiblingReference Include="SharpAstro.DIR" Repo="DIR.Lib" Project="DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
+    <SiblingReference Include="SharpAstro.Console" Repo="Console.Lib" Project="Console.Lib\src\Console.Lib\Console.Lib.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -76,15 +76,19 @@
            resting while nothing is owed (7.110: the redraw check paced to the refresh, IdleCheckInterval and Wake), a generation-0 collection between frames
            (7.115: BetweenFramesCollector) and frame damage (AddFrameDamage), which pilot-gui's frame schedule uses (pilot #1443), with
            7.106's caret blink handover (SharpAstro/.github#13) and 7.107's GPU Y'CbCr conversion. -->
-    <PackageVersion Include="Console.Lib" Version="5.48.3401" />
-    <PackageVersion Include="Console.Lib.Debug" Version="5.48.3401" />
-    <PackageVersion Include="DIR.Lib" Version="11.139.14591" />
-    <PackageVersion Include="DIR.Lib.Debug" Version="11.139.14591" />
+    <!-- The DIR.Lib, Console.Lib and SdlVulkan.Renderer families under the org prefix (SharpAstro/.github#20), moved here in one
+         change so no graph holds an old id beside a new one: SharpAstro.Console 6.0.3641 is Console.Lib 5.54, SharpAstro.DIR
+         12.0.14821 (with .Debug, .Html and .Testing) DIR.Lib 11.140, and SharpAstro.SdlVulkan 8.0.6651 SdlVulkan.Renderer
+         7.129. The notes above name them by their old ids and versions; the assemblies and namespaces keep their names. -->
+    <PackageVersion Include="SharpAstro.Console" Version="6.0.3641" />
+    <PackageVersion Include="SharpAstro.Console.Debug" Version="6.0.3641" />
+    <PackageVersion Include="SharpAstro.DIR" Version="12.0.14821" />
+    <PackageVersion Include="SharpAstro.DIR.Debug" Version="12.0.14821" />
     <!-- Pilot.Contracts takes it (PIL1703): HtmlPrototype, a design written in HTML and CSS. -->
-    <PackageVersion Include="DIR.Lib.Html" Version="11.139.14591" />
+    <PackageVersion Include="SharpAstro.DIR.Html" Version="12.0.14821" />
     <!-- Pilot.Gui.Tests takes it (PIL1735): HandMadeTextButtonScan, the shared scan of EveryTextButtonIsABuilderButtonTests (SharpAstro/DIR.Lib#395).
          It rides the DIR.Lib pin above (same version, 11.139). -->
-    <PackageVersion Include="DIR.Lib.Testing" Version="11.139.14591" />
+    <PackageVersion Include="SharpAstro.DIR.Testing" Version="12.0.14821" />
     <PackageVersion Include="SharpAstro.LAN" Version="3.0.*" />
     <!-- SharpAstro.Node and SharpAstro.Node.Hosting are Node.Lib and Node.Lib.Hosting under the org prefix (SharpAstro/.github#20): 2.0 is
          1.6 under the new ids, nothing else changed (the assemblies and the Node.Lib namespaces are the same). LAN.Lib is
@@ -92,11 +96,13 @@
          Pinned to 2.0.431 (NuGet resolves a range to its lowest version, so this does not float); it carries 1.6.411's DetachedOptions, DetachedProcess.TryEndGroup, DetachedReport and ProcessIoAccounting (SharpAstro/Node.Lib#18). 1.5.341 brought 1.5's ProcessLimits.Idle and ContainedLimit.Idle (SharpAstro/Node.Lib#13, PR SharpAstro/Node.Lib#14): on Windows the idle class through the job's priority-class limit, set while the child is still suspended, plus low memory priority; Linux nice 19 and ionice -c3; macOS taskpolicy -b; a process is never raised and the class is read back, so the report says Applied only when it held. 1.4 and earlier brought: ContainedProcess.Exited and WaitForExitAsync wait on the launch's one exit task (SharpAstro/Node.Lib#11), which pilot's ProcessContainment waits go through. It keeps the ended-after-exit read stream (1.3.231) and the process-creation-lock fix NOD7 of 1.3.261. The per-user node's socket location, lock, Kestrel hosting, event queue and ring buffer (SharpAstro/Node.Lib), shared with tianwen. -->
     <PackageVersion Include="SharpAstro.Node" Version="[2.0.431,2.1)" />
     <PackageVersion Include="SharpAstro.Node.Hosting" Version="[2.0.431,2.1)" />
-    <PackageVersion Include="SdlVulkan.Renderer" Version="7.128.6441" />
-    <PackageVersion Include="SdlVulkan.Renderer.Debug" Version="7.128.6441" />
-    <!-- 1.9.471 (from 1.9.431): DesktopAccent, DesktopAppearance (light/dark) and DesktopTextScale, live and read through one DesktopSettings (SharpAstro/AppShell#14, #15),
-         which Pilot.Gui's SystemAccent and Pilot.Buddy's BuddyTheme use instead of reading the registry themselves (pilot #1743). -->
-    <PackageVersion Include="SharpAstro.AppShell" Version="1.9.471" />
+    <PackageVersion Include="SharpAstro.SdlVulkan" Version="8.0.6651" />
+    <PackageVersion Include="SharpAstro.SdlVulkan.Debug" Version="8.0.6651" />
+    <!-- 1.9.491 (from 1.9.471): SharpAstro.Console 6.0.3641 depends on it, and an exact pin below a dependency's floor fails restore with
+         NU1605. 1.9.471 (from 1.9.431) brought DesktopAccent, DesktopAppearance (light/dark) and DesktopTextScale, live and read through one
+         DesktopSettings (SharpAstro/AppShell#14, #15), which Pilot.Gui's SystemAccent and Pilot.Buddy's BuddyTheme use instead of reading the
+         registry themselves (pilot #1743). -->
+    <PackageVersion Include="SharpAstro.AppShell" Version="1.9.491" />
     <PackageVersion Include="SharpAstro.Png" Version="$(SharpAstroCodecsVersion)" />
     <PackageVersion Include="SharpAstro.Jpeg" Version="$(SharpAstroCodecsVersion)" />
     <PackageVersion Include="SharpAstro.Webp" Version="$(SharpAstroCodecsVersion)" />
