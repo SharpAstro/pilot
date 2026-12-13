@@ -394,12 +394,14 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
             var scope = new HashSet<string>(tracked, StringComparer.OrdinalIgnoreCase);
             var heldPrs = (held?.PullRequests ?? []).Where(p => scope.Contains(p.Repo)).ToArray();
             var now = time.GetUtcNow();
+            var closedSince = now - ClosedWindow;
+            var heldClosed = (held?.Closed ?? []).Where(c => scope.Contains(c.Repo) && !IsOlder(c, closedSince)).ToArray();
 
             if (_limitedUntil is { } until && now < until && held is not null)
             {
                 // Rate-limited and not reset yet: GitHub is asked nothing, and the row shows what it held (less any repo no longer
                 // tracked), as old as it is.
-                var waiting = held with { Orgs = orgs, PullRequests = [.. heldPrs.Select(p => p with { Flight = FlightOf(p, catalog, flights) })], Cost = 0 };
+                var waiting = held with { Orgs = orgs, PullRequests = [.. heldPrs.Select(p => p with { Flight = FlightOf(p, catalog, flights) })], Closed = heldClosed, Cost = 0 };
                 state.PutPullRequests(waiting);
                 await SaveHeadsAsync(waiting);
                 return waiting;
@@ -410,7 +412,9 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
             var read = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var errors = new List<PullRequestsError>();
             var gone = new HashSet<(string Repo, int Number)>(GoneComparer.Instance);
+            var closed = new List<ClosedPullRequest>();
             var cost = 0;
+            var closedCost = 0;
             int? remaining = null;
             DateTimeOffset? limitedUntil = null;
             // The fleet shares the read (#834): a repo a peer read freshly is taken from its row, one left to its chosen reader keeps what
@@ -430,11 +434,13 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                 }
                 try
                 {
-                    var answer = await github.OpenPullRequestsInAsync(batch, CancellationToken.None);
+                    var answer = await github.OpenPullRequestsInAsync(batch, closedSince, CancellationToken.None);
                     prs.AddRange(answer.PullRequests);
+                    closed.AddRange(answer.Closed);
                     gone.UnionWith(answer.Gone.Select(g => (g.Repo, g.Number)));
                     read.UnionWith(batch);
                     cost += answer.Cost;
+                    closedCost += answer.ClosedCost;
                     remaining = answer.Remaining ?? remaining;
                     if (answer.Remaining == 0)
                     {
@@ -459,6 +465,9 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
             foreach (var share in taken)
             {
                 prs.AddRange(share.PullRequests);
+                // A peer on the previous version sends a row with no Closed, so a repo taken from it shows no closed PRs until this
+                // node reads it itself: fine during a rolling update.
+                closed.AddRange(share.Closed);
                 read.Add(share.Repo);
             }
             // A PR the search listed but whose own state is merged or closed is not open: out of this read, out of a peer's taken row
@@ -479,11 +488,16 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                     ? new PullRequestRepoRead(r, share.ReadAt, share.By, flying.Contains(r))
                     : new PullRequestRepoRead(r, now, Machine, flying.Contains(r))))
                 .OrderBy(s => s.Repo, StringComparer.OrdinalIgnoreCase).ToArray();
+            // The closed PRs: this read's for a repo read, what was held for one not read; one closed over 7 days ago is dropped, and one
+            // listed open too (the index lags) stays open only.
+            var openUrls = prs.Select(p => p.Url).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var closedRows = ClosedOf(closed.Concat(heldClosed.Where(c => !read.Contains(c.Repo))), closedSince, openUrls);
             var row = new PullRequestsRow
             {
                 RepoReads = stamps,
                 Orgs = orgs,
                 PullRequests = [.. prs.Select(p => p with { Flight = FlightOf(p, catalog, flights) })],
+                Closed = closedRows,
                 Errors = [.. errors.Distinct()],
                 Cost = cost,
                 RateRemaining = remaining,
@@ -494,6 +508,7 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
             await Error.WriteLineAsync($"pull request watch: {(taken.Length > 0 ? $"{taken.Length} {(taken.Length == 1 ? "repo" : "repos")} from peers, " : "")}{readHere.Length} read here in "
                 + $"{searches.Length} {(searches.Length == 1 ? "search" : "searches")}, {cost} GraphQL {(cost == 1 ? "point" : "points")}"
                 + $"{(dropped > 0 ? $", {dropped} merged or closed dropped" : "")}"
+                + ClosedWords(closedRows.Length, closedCost)
                 + $"{(remaining is { } left ? $", {left} left" : "")} ({why})");
             state.PutPullRequests(row);
             await SaveHeadsAsync(row);
@@ -541,7 +556,10 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
             var prs = new List<PullRequestRow>();
             var read = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var gone = new HashSet<(string Repo, int Number)>(GoneComparer.Instance);
+            var closed = new List<ClosedPullRequest>();
+            var closedSince = now - ClosedWindow;
             var cost = 0;
+            var closedCost = 0;
             int? remaining = null;
             DateTimeOffset? limitedUntil = null;
             var searches = PullRequestSearch.Batches(live);
@@ -556,9 +574,11 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                     PullRequestSearch.Read answer;
                     using (GhCallCounter.Scope(LiveScope))
                     {
-                        answer = await github.OpenPullRequestsInAsync(batch, CancellationToken.None);
+                        answer = await github.OpenPullRequestsInAsync(batch, closedSince, CancellationToken.None);
                     }
                     prs.AddRange(answer.PullRequests);
+                    closed.AddRange(answer.Closed);
+                    closedCost += answer.ClosedCost;
                     gone.UnionWith(answer.Gone.Select(g => (g.Repo, g.Number)));
                     read.UnionWith(batch);
                     cost += answer.Cost;
@@ -590,9 +610,12 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
             }
             var fresh = prs.Where(p => !gone.Contains((p.Repo, p.Number))).Select(p => p with { Flight = FlightOf(p, catalog, flights) }).ToArray();
             var flying = FlyingRepos(flights);
+            var openUrls = held.PullRequests.Where(p => !read.Contains(p.Repo)).Concat(fresh).Select(p => p.Url).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var closedRows = ClosedOf(closed.Concat(held.Closed.Where(c => !read.Contains(c.Repo))), closedSince, openUrls);
             var row = held with
             {
                 PullRequests = [.. held.PullRequests.Where(p => !read.Contains(p.Repo)).Concat(fresh)],
+                Closed = closedRows,
                 RepoReads = [.. held.RepoReads.Where(s => !read.Contains(s.Repo)).Concat(read.Select(r => new PullRequestRepoRead(r, now, Machine, flying.Contains(r))))
                     .OrderBy(s => s.Repo, StringComparer.OrdinalIgnoreCase)],
                 Orgs = [.. held.Orgs.Concat(read.Select(r => OwnerOf(r)!)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)],
@@ -600,7 +623,7 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                 Note = limitedUntil is { } reset ? $"Rate-limited by GitHub until {reset.UtcDateTime:HH:mm} UTC: showing what was last read, reading again then" : held.Note,
             };
             await Error.WriteLineAsync($"pull request watch: {read.Count} read here in {searches.Length} {(searches.Length == 1 ? "search" : "searches")}, "
-                + $"{cost} GraphQL {(cost == 1 ? "point" : "points")}{(remaining is { } left ? $", {left} left" : "")} (live sessions: {string.Join(", ", live)})");
+                + $"{cost} GraphQL {(cost == 1 ? "point" : "points")}{ClosedWords(closedRows.Count(c => read.Contains(c.Repo)), closedCost)}{(remaining is { } left ? $", {left} left" : "")} (live sessions: {string.Join(", ", live)})");
             state.PutPullRequests(row);
             await SaveHeadsAsync(row);
             try
@@ -625,6 +648,21 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
             }
         }
     }
+
+    /// <summary>How long a merged or closed PR stays on the row.</summary>
+    public static readonly TimeSpan ClosedWindow = TimeSpan.FromDays(7);
+
+    private static bool IsOlder(ClosedPullRequest c, DateTimeOffset since) => c.ClosedAt is { } at && at < since;
+
+    // One entry per PR (the first listed wins: a read's own before what was held), none closed before the bound, none that is open too.
+    private static ClosedPullRequest[] ClosedOf(IEnumerable<ClosedPullRequest> closed, DateTimeOffset since, HashSet<string> openUrls) =>
+        [.. closed.Where(c => !IsOlder(c, since) && !openUrls.Contains(c.Url)).DistinctBy(c => c.Url, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(c => c.Repo, StringComparer.OrdinalIgnoreCase).ThenBy(c => c.Number)];
+
+    // ", 46 merged or closed in 7 days (+1 point)": what the closed PRs added is the points of the calls that asked only for them.
+    // A read that found none and paid nothing for them says nothing, so the line stays as it was.
+    private static string ClosedWords(int count, int points) =>
+        count == 0 && points == 0 ? "" : $", {count} merged or closed in 7 days (+{points} {(points == 1 ? "point" : "points")})";
 
     // The status line's file (#1809): after every read; a write that fails is said and never fails the read.
     private async Task SaveHeadsAsync(PullRequestsRow row)

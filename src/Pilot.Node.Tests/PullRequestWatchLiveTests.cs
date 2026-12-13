@@ -65,6 +65,12 @@ public sealed class PullRequestWatchLiveTests : IDisposable
             using var doc = JsonDocument.Parse(File.ReadAllText(HeadsFile));
             return doc.RootElement.GetProperty("repos").TryGetProperty(repo, out var r) && r.GetProperty("heads").TryGetProperty(head, out _);
         }
+
+        public string? HeadState(string repo, string head)
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(HeadsFile));
+            return doc.RootElement.GetProperty("repos").GetProperty(repo).GetProperty("heads").GetProperty(head).GetProperty("state").GetString();
+        }
     }
 
     private static PullRequestRow Fixture() =>
@@ -131,6 +137,121 @@ public sealed class PullRequestWatchLiveTests : IDisposable
         }
     }
 
+    private static ClosedPullRequest ClosedPr(int number, DateTimeOffset at, string state = "merged", string repo = Pilot) =>
+        new(repo, number, $"https://github.com/{repo}/pull/{number}", $"closed-{number}", state, at);
+
+    [Fact]
+    public async Task AFullReadAsksForPrsClosedSinceSevenDaysBeforeItsClockInTheCallOfTheOpenOnesAndKeepsThemBesideThem()
+    {
+        var rig = NewRig();
+        rig.GitHub.PutClosed([ClosedPr(500, Noon.AddDays(-1)), ClosedPr(501, Noon.AddDays(-3), "closed"), ClosedPr(502, Noon.AddDays(-7).AddHours(-2)), ClosedPr(503, Noon.AddDays(-30))]);
+        await rig.Watch.StartAsync(Ct);
+        try
+        {
+            await rig.SettledAsync(1);
+
+            // One call, the bound from the watch's clock.
+            rig.GitHub.Searches.Count.ShouldBe(1);
+            rig.GitHub.ClosedSinces.ShouldBe([Noon.AddDays(-7)]);
+            var row = rig.State.PullRequests().ShouldNotBeNull();
+            // The merged and the closed PR are kept with their states; the one closed over 7 days ago (listed by the date's day) is dropped.
+            row.Closed.Select(c => (c.Number, c.State)).ShouldBe([(500, "merged"), (501, "closed")]);
+            row.PullRequests.Length.ShouldBe(1);
+            // The page's counts and groups never count them.
+            row.Summary().ShouldStartWith("1 open");
+            row.Groups().Single().PullRequests.Length.ShouldBe(1);
+            rig.Lines.ShouldContain(", 2 merged or closed in 7 days (+0 points)");
+        }
+        finally
+        {
+            await rig.Watch.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task AClosedAnswerThatNeedsMorePagesIsNamedWithThePointsItAddedAndAPrListedOpenAndClosedStaysOpenOnly()
+    {
+        var rig = NewRig();
+        var open = Fixture();
+        rig.GitHub.PutClosed([ClosedPr(500, Noon.AddDays(-1)), ClosedPr(501, Noon.AddDays(-2)), ClosedPr(open.Number, Noon.AddDays(-1)) with { Url = open.Url }]);
+        rig.GitHub.ClosedPageSize = 1;
+        await rig.Watch.StartAsync(Ct);
+        try
+        {
+            await rig.SettledAsync(1);
+
+            var row = rig.State.PullRequests().ShouldNotBeNull();
+            row.Closed.Select(c => c.Number).ShouldBe([500, 501]);
+            // Three closed entries over pages of one: two later calls asked only the closed search, 3 points each.
+            rig.Lines.ShouldContain(", 2 merged or closed in 7 days (+6 points)");
+        }
+        finally
+        {
+            await rig.Watch.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task ALiveReadGetsItsReposClosedPrsInItsOneSearchAndNamesThemInItsLine()
+    {
+        var rig = NewRig(outsideToo: true);
+        rig.GitHub.PutClosed([ClosedPr(500, Noon.AddDays(-1)), ClosedPr(8, Noon.AddDays(-2), "closed", Outside)]);
+        rig.State.PutSession(Session("a", PilotDir));
+        rig.State.PutSession(Session("b", OutsideDir));
+        await rig.Watch.StartAsync(Ct);
+        try
+        {
+            await rig.SettledAsync(1);
+            var fullCost = rig.State.PullRequests()!.Cost;
+            await rig.PassAsync(1);
+
+            // The full read took both repos; the live read searched only the session's repo, once, for the same points.
+            rig.Live.ShouldBe(1);
+            rig.GitHub.ClosedSinces.Count.ShouldBe(2);
+            rig.GitHub.ClosedSinces.Last().ShouldBe(rig.Time.GetUtcNow().AddDays(-7));
+            rig.State.PullRequests()!.Closed.Select(c => c.Number).Order().ShouldBe([8, 500]);
+            rig.Lines.ShouldContain("(live sessions: ");
+            rig.Lines.Split('\n').Last(l => l.Contains("live sessions")).ShouldContain(", 2 merged or closed in 7 days (+0 points)");
+            // The same points as the full read's one search: the closed PRs fit its page.
+            fullCost.ShouldBe(rig.GitHub.SearchCost);
+            rig.Lines.Split('\n').Last(l => l.Contains("live sessions")).ShouldContain($"{rig.GitHub.SearchCost} GraphQL points");
+        }
+        finally
+        {
+            await rig.Watch.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task AHeldEntryThatAgesPastSevenDaysIsDroppedAtTheNextReadEvenWhenItsRepoIsNotReadAgain()
+    {
+        var rig = NewRig();
+        rig.GitHub.PutClosed([ClosedPr(500, Noon.AddDays(-6).AddHours(-1))]);
+        await rig.Watch.StartAsync(Ct);
+        try
+        {
+            await rig.SettledAsync(1);
+            rig.State.PullRequests()!.Closed.Select(c => c.Number).ShouldBe([500]);
+
+            // A day on the repo's search fails, so nothing of it is read again: the entry is still listed on GitHub, and only the held
+            // entry's own age (now past the 7 days) can drop it.
+            rig.GitHub.SearchFail.Add(Pilot);
+            rig.Time.Advance(TimeSpan.FromDays(1));
+            await Until(() => rig.GitHub.Searches.Count == 2 && rig.State.PullRequests()!.Errors.Length > 0);
+
+            rig.GitHub.ClosedOnGitHub.Keys.ShouldContain((Pilot, 500));
+            var row = rig.State.PullRequests()!;
+            row.RepoReads.Single(s => s.Repo == Pilot).ReadAt.ShouldBe(Noon);
+            row.Closed.ShouldBeEmpty();
+            // The open PR held from the first read stands, as a repo not read keeps what it had.
+            row.PullRequests.Select(p => p.Number).ShouldBe([Fixture().Number]);
+        }
+        finally
+        {
+            await rig.Watch.StopAsync(CancellationToken.None);
+        }
+    }
+
     [Fact]
     public async Task AnActiveSessionsRepoIsSearchedAloneEveryMinuteAndItsHeadsEntryIsNeverOlderThan90SecondsWhileTheFullReadKeepsItsIdleInterval()
     {
@@ -160,7 +281,7 @@ public sealed class PullRequestWatchLiveTests : IDisposable
     }
 
     [Fact]
-    public async Task AMergedPrTheNodeForgotStaysOutOfTheHeadsFileWhenALiveReadStillSearchesItAsOpen()
+    public async Task AMergedPrTheNodeForgotIsWrittenAsMergedNeverAsOpenWhenALiveReadStillSearchesItAsOpen()
     {
         var rig = NewRig();
         rig.State.PutSession(Session("a", PilotDir));
@@ -175,7 +296,8 @@ public sealed class PullRequestWatchLiveTests : IDisposable
             await rig.PassAsync(1);
 
             rig.Live.ShouldBe(1);
-            rig.HeadsHas(Pilot, Fixture().Head!).ShouldBeFalse();
+            rig.HeadsHas(Pilot, Fixture().Head!).ShouldBeTrue();
+            rig.HeadState(Pilot, Fixture().Head!).ShouldBe("merged");
         }
         finally
         {

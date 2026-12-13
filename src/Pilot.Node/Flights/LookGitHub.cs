@@ -282,7 +282,7 @@ internal sealed class LookGitHub(IGitHub inner, PrPollSchedule? schedule = null)
     public Task<BaseRun?> BaseRunAsync(string repoPath, string baseBranch, string? workflow, CancellationToken cancellationToken) => inner.BaseRunAsync(repoPath, baseBranch, workflow, cancellationToken);
 
     public Task<string[]> PullRequestFilesAsync(string repoPath, int number, CancellationToken cancellationToken) => inner.PullRequestFilesAsync(repoPath, number, cancellationToken);
-    public Task<PullRequestSearch.Read> OpenPullRequestsInAsync(string[] repos, CancellationToken cancellationToken) => inner.OpenPullRequestsInAsync(repos, cancellationToken);
+    public Task<PullRequestSearch.Read> OpenPullRequestsInAsync(string[] repos, DateTimeOffset closedSince, CancellationToken cancellationToken) => inner.OpenPullRequestsInAsync(repos, closedSince, cancellationToken);
     public Task<IssueInfo> CreateIssueAsync(string repoPath, string title, string? body, CancellationToken cancellationToken) => inner.CreateIssueAsync(repoPath, title, body, cancellationToken);
     public Task EditIssueBodyAsync(string repoPath, int number, string body, CancellationToken cancellationToken) => inner.EditIssueBodyAsync(repoPath, number, body, cancellationToken);
     public Task CloseIssueAsync(string repoPath, int number, string comment, CancellationToken cancellationToken) => inner.CloseIssueAsync(repoPath, number, comment, cancellationToken);
