@@ -70,6 +70,52 @@ public sealed class AtomicFileTests
     }
 
     [Fact]
+    public void ATimerCallbackThatFiresAfterReplaceHasReturnedThrowsNothing()
+    {
+        var tries = 0;
+        var time = new LateFiringClock();
+        AtomicFile.Replace("a.tmp", "a", (_, _) =>
+        {
+            if (++tries < 2)
+            {
+                throw new IOException("The process cannot access the file because it is being used by another process.");
+            }
+        }, time: time);
+
+        time.Callbacks.Count.ShouldBe(1);
+        // The wait has been disposed by now, as when the system timer fires at the moment WaitOne times out.
+        Should.NotThrow(() => time.Callbacks[0]());
+    }
+
+    private sealed class LateFiringClock : TimeProvider
+    {
+        public List<Action> Callbacks { get; } = [];
+
+        public override long GetTimestamp() => 0;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Callbacks.Add(() => callback(state));
+            // Fire once now so the wait ends, and keep the callback to fire again after the wait is gone.
+            callback(state);
+            return new Spent();
+        }
+
+        private sealed class Spent : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => false;
+
+            public void Dispose()
+            {
+            }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
+    [Fact]
     public void AMissingSourceIsNoRefusalAndIsThrownAtOnce()
     {
         var tries = 0;

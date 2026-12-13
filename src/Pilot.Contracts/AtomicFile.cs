@@ -41,12 +41,23 @@ public static class AtomicFile
     }
 
     // The wait is the provider's timer setting an event the caller sleeps on (a kernel wait, not a spin, which ManualResetEventSlim would do first), and a
-    // fake provider ends it by firing the timer. The real wait is bounded by the delay as well: the system timer's callback needs a pool thread, and a
-    // node short of them would otherwise hold a retry past its delay, which Thread.Sleep never did.
+    // fake provider ends it by firing the timer. The real wait is bounded by the delay as well, so WaitOne times out at about the moment the timer fires
+    // on the system clock; Timer.Dispose neither waits for nor cancels a callback already running, so that callback can reach the event after it is
+    // disposed. Set on a disposed handle throws on the timer thread and would end the process, hence the catch: the wait is over either way.
     private static void Wait(TimeProvider time, TimeSpan delay)
     {
         using var elapsed = new ManualResetEvent(false);
-        using var timer = time.CreateTimer(_ => elapsed.Set(), null, delay, Timeout.InfiniteTimeSpan);
+        using var timer = time.CreateTimer(_ =>
+        {
+            try
+            {
+                elapsed.Set();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The wait timed out and returned first; nothing is left to wake.
+            }
+        }, null, delay, Timeout.InfiniteTimeSpan);
         elapsed.WaitOne(delay);
     }
 }
