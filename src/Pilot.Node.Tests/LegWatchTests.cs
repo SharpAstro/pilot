@@ -577,6 +577,43 @@ public sealed class LegWatchTests
         Open().ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task AWorkerWithARunningBackgroundTaskIsNotNudgedUntilTheTasksBoundPasses()
+    {
+        // The task's start is in the worker's transcript, under a profile of the test's own (#1834); no process runs.
+        var root = Directory.CreateTempSubdirectory("legwatch-bg-").FullName;
+        try
+        {
+            Worker(SessionState.Idle);
+            var worker = _state.Sessions().Single();
+            var folder = Path.Combine(root, "projects", "proj");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, worker.SessionId + ".jsonl"),
+                $$"""{"type":"user","isSidechain":false,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"Command running in background with ID: bymoazd0i."}]},"toolUseResult":{"backgroundTaskId":"bymoazd0i"},"timestamp":"{{Start:yyyy-MM-ddTHH:mm:ss.fffZ}}"}"""
+                + "\n");
+            _watch.Background = new Pilot.Node.Sessions.BackgroundTaskBook(new Pilot.Node.Sessions.ClaudeProfile(root), _time);
+
+            // Past IdleGrace and inside the bound: waiting on its own task, one Handled line at most, no nudge, no ring.
+            foreach (var _ in Enumerable.Range(0, 3))
+            {
+                _time.Advance(TimeSpan.FromMinutes(4));
+                await _watch.LookAsync(Ct);
+            }
+            _said.ShouldBeEmpty();
+            Open().ShouldBeEmpty();
+            _state.Cards().Count(c => c.Kind == "worker-waiting-job").ShouldBeLessThanOrEqualTo(1);
+
+            // Past the bound the ladder is as ever.
+            _time.Advance(TimeSpan.FromMinutes(10));
+            await _watch.LookAsync(Ct);
+            _said.ShouldNotBeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private void EndedUntoldJob()
     {
         _state.PutJob(new JobRow

@@ -71,6 +71,10 @@ public sealed class SessionRowTests : IDisposable
         SessionRowBuilder.Build(agent, TranscriptFacts.None, null, null, SessionRoleInfo.AdHoc, stop with { StopHeld = true })
             .EndedBecause.ShouldNotBeNull().ShouldContain("stop held: files not committed");
 
+        // A stop held for commits not pushed says so.
+        SessionRowBuilder.Build(agent, TranscriptFacts.None, null, null, SessionRoleInfo.AdHoc, stop with { StopHeld = true, StopHeldReason = "commits not pushed" })
+            .EndedBecause.ShouldNotBeNull().ShouldContain("stop held: commits not pushed");
+
         // A real crash: no Stop since the resume, no hook at all, or an API error.
         SessionRowBuilder.Build(agent, TranscriptFacts.None, null, null, SessionRoleInfo.AdHoc, stop with { At = resumed.AddMinutes(-5) }).State.ShouldBe(SessionState.Failed);
         SessionRowBuilder.Build(agent, TranscriptFacts.None, null, null, SessionRoleInfo.AdHoc).State.ShouldBe(SessionState.Failed);

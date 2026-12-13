@@ -15,11 +15,14 @@ namespace Pilot.Node.Flights;
 /// as it is, even when the plane is clean, until the next stop after the job ends (#1533).
 /// So is one whose job of that leg ended during the session's current turn (since its previous stop) with the end relayed to it or still to be told:
 /// that tell starts its next turn (#1705).
+/// So is one with a Claude Code background task of its own (a run_in_background Bash or PowerShell, a Monitor) that its transcript shows
+/// started and not ended, within the task's bound: it is waiting on its own timer, and the task's end wakes it (#1834).
 /// The ring offers 'Tell it to commit', 'Tell it to revert them' too when every file is a tracked modification, and 'Tell it to delete them'
 /// instead when every file is untracked.
 /// A clean plane whose HEAD holds commits not on origin/&lt;flight branch&gt; gets the same once-then-ring treatment (kind <see cref="UnpushedKind"/>),
 /// but only for a branch pushed before (its tracking ref exists: before the first push, unpushed commits are normal) and never
-/// for a leg on 'leg wait'. The words name the way up PILOT.md allows: a worker never pushes; the node does when the leg finishes,
+/// for a leg on 'leg wait', and never for the flying leg's own current worker or ticker: its finish pushes the commits, and LegWatch's idle
+/// ladder (IdleGrace, its nudges, worker-idle) catches a worker that stopped without finishing (#1834). The words name the way up PILOT.md allows: a worker never pushes; the node does when the leg finishes,
 /// or mcp__pilot__flight_pr &lt;code&gt; for a flight with no flying leg.
 /// Nothing is left behind starts here, before a leg finishes or a flight lands.
 /// </summary>
@@ -28,7 +31,7 @@ namespace Pilot.Node.Flights;
 /// session in one of those is none of the node's business. Every other session, and a hook it cannot read, gets no
 /// answer, which lets the stop through.
 /// </remarks>
-public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time = null)
+public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time = null, BackgroundTaskBook? background = null)
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
@@ -44,11 +47,30 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
     /// <summary>The ring raised when a session stops a second time with commits not on origin's copy of the flight branch.</summary>
     public const string UnpushedKind = "stopped-unpushed";
 
+    /// <summary>The hold's reason when files are not committed (#1834).</summary>
+    public const string FilesNotCommitted = "files not committed";
+
+    /// <summary>The hold's reason when commits are not pushed (#1834).</summary>
+    public const string CommitsNotPushed = "commits not pushed";
+
+    /// <summary>A Stop decision (the JSON for Claude Code, null to let the stop through) and, when held, why.</summary>
+    public readonly record struct StopHold(string? Decision, string? Reason)
+    {
+        public static StopHold None => default;
+    }
+
     /// <summary>
     /// The Stop decision for <paramref name="hook"/>, as Claude Code reads it on stdout
     /// (<c>{"decision":"block","reason":…}</c>), or null to let the stop through.
     /// </summary>
-    public async Task<string?> DecideAsync(JsonElement hook, CancellationToken cancellationToken)
+    public async Task<string?> DecideAsync(JsonElement hook, CancellationToken cancellationToken) =>
+        (await DecideWithHoldAsync(hook, cancellationToken)).Decision;
+
+    /// <summary>
+    /// <see cref="DecideAsync"/>'s answer with the reason of the hold when the stop is held: <see cref="FilesNotCommitted"/> or
+    /// <see cref="CommitsNotPushed"/>, null when the stop is let through (a ring is a let-through) (#1834).
+    /// </summary>
+    public async Task<StopHold> DecideWithHoldAsync(JsonElement hook, CancellationToken cancellationToken)
     {
         if (hook.ValueKind != JsonValueKind.Object
             || ClaudeAgentsJson.Text(hook, "hook_event_name") != "Stop"
@@ -58,7 +80,7 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
             || ClaudeAgentsJson.Text(hook, "agent_id") is { Length: > 0 }
             || PlaneAt(state, cwd) is not { } flight)
         {
-            return null;
+            return StopHold.None;
         }
 
         // The files are charged to the flying leg's worker. A session that is not it (a Done leg's worker, a redone leg's old one)
@@ -66,7 +88,7 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
         var turnStart = NoteStop(flight, sessionId);
         if (IsBystander(flight, sessionId))
         {
-            return null;
+            return StopHold.None;
         }
 
         // The flying leg's own worker or ticker stopping while a job of that leg is queued or running: the dirty plane is that job's
@@ -74,9 +96,11 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
         // closed nor rung again; the next stop after the job ends is checked as before (#1533).
         // So is a job of the leg that ended during this turn and whose end is relayed to the session or still to be told: that tell
         // starts the next turn, as a running job's end would (#1705). The turn began at the session's previous stop.
+        // So is a background task of the session's own (a run_in_background timer) that its transcript shows started and not ended: its end
+        // wakes the session (#1834).
         if (IsOwnerOfLiveWork(flight, sessionId, turnStart))
         {
-            return null;
+            return StopHold.None;
         }
 
         var files = await planes.UncommittedFilesAsync(flight.Worktree, cancellationToken);
@@ -85,7 +109,8 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
         if (uncommitted is null)
         {
             state.CloseCardsAbout(subject, "committed", Kind);
-            return await DecideUnpushedAsync(flight, sessionId, subject, hook, cancellationToken);
+            var unpushed = await DecideUnpushedAsync(flight, sessionId, subject, hook, cancellationToken);
+            return unpushed is null ? StopHold.None : new StopHold(unpushed, CommitsNotPushed);
         }
 
         // Real work is committed. A file the session made only to look (a scratch test or capture) is deleted by the session
@@ -114,14 +139,17 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
             state.RaiseCard(CardBin.Ring, Kind, subject, $"{flight.Code}: a session stopped with {uncommitted}", $"it was told once to commit, revert or delete them and stopped again, so the node will not tell it a third time by itself",
                 choices,
                 summary: Summary(flight.Code, files));
-            return null;
+            return StopHold.None;
         }
-        return Decision(reason);
+        return new StopHold(Decision(reason), FilesNotCommitted);
     }
 
     /// <summary>
     /// The plane is clean: commits on its HEAD that origin's copy of the branch lacks are nudged once and rung on the second stop.
     /// A branch never pushed, a leg on 'leg wait' and a plane with every commit up say nothing (the last closes the open ring).
+    /// The flying leg's own current worker or ticker is told nothing and rung for nothing, and an open card is left as it is (a push still
+    /// closes it): the leg's finish pushes the commits, and LegWatch's idle ladder catches a worker that stopped without finishing (#1834).
+    /// A session the node has no row for, a non-current session and a flight with no flying leg (the flight_pr way) keep the nudge then ring.
     /// </summary>
     private async Task<string?> DecideUnpushedAsync(FlightRow flight, string sessionId, string subject, JsonElement hook, CancellationToken cancellationToken)
     {
@@ -145,6 +173,11 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
         if (unpushed.Count == 0)
         {
             state.CloseCardsAbout(subject, "pushed", UnpushedKind);
+            return null;
+        }
+        // The flying leg's own worker or ticker is neither nudged nor rung for: its finish pushes (#1834). An open card stays until a push closes it.
+        if (Lookup(flight, sessionId) is var (_, ownRow, ownCurrent) && ownCurrent.Contains(ownRow.Id, StringComparer.Ordinal))
+        {
             return null;
         }
         var count = $"{unpushed.Count} commit{(unpushed.Count == 1 ? "" : "s")}";
@@ -195,8 +228,15 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
     {
         return Lookup(flight, sessionId) is var (leg, row, current)
             && current.Contains(row.Id, StringComparer.Ordinal)
-            && (HasLiveJob(state, flight.Code, leg.Name) || HasPendingTell(state, flight.Code, leg.Name, row.Id, turnStart));
+            && (HasLiveJob(state, flight.Code, leg.Name) || HasPendingTell(state, flight.Code, leg.Name, row.Id, turnStart)
+                || HasBackgroundTask(row, sessionId));
     }
+
+    /// <summary>Whether the session (by the hook's id, its row's id or an earlier one) has a Claude Code background task running (#1834).</summary>
+    private bool HasBackgroundTask(SessionRow row, string sessionId) =>
+        background is not null
+        && new[] { sessionId, row.SessionId }.Concat(row.EarlierSessionIds ?? []).Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal)
+            .Any(id => background.Running(id!).Count > 0);
 
     /// <summary>
     /// Whether a job of this leg ended after <paramref name="turnStart"/> and its end is relayed to session row <paramref name="rowId"/> or still
@@ -228,6 +268,8 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
         {
             _lastStop.TryRemove(id, out _);
         }
+        background?.Retain(state.Sessions().Where(s => s.State != SessionState.Ended)
+            .SelectMany(s => new[] { s.SessionId }.Concat(s.EarlierSessionIds ?? [])).Where(id => !string.IsNullOrEmpty(id)).Select(id => id!).ToHashSet(StringComparer.Ordinal));
         return turnStart;
     }
 
