@@ -346,7 +346,7 @@ public static partial class ReviewFollowUp
                 continue;
             }
             var detail = (found.Answer.Detail ?? "").ReplaceLineEndings(" ").Trim();
-            if ((found.Answer.Answer == "addressed" && ReviewPoints.HasWhere(found.Answer.Detail)) || found.Answer.Answer is "not work" or "node's own")
+            if ((found.Answer.Answer == "addressed" && ReviewPoints.HasWhere(detail)) || found.Answer.Answer is "not work" or "node's own")
             {
                 settled.Add(new Settled(key, detail, found.Round, found.Answer.Answer));
             }
