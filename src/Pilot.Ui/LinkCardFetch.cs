@@ -5,19 +5,31 @@ namespace Pilot.Ui;
 /// <summary>
 /// The card a <see cref="PilotLink"/> names, asked of its node with <c>card-show</c> the moment the window takes the link (PIL1716), so the notifications
 /// panel shows it before the first snapshot (8.5 s on a closed GUI) arrives. <see cref="Merge"/> adds the fetched card to the cards a frame draws until the
-/// feed's own view holds that id; then the feed's row takes over the same card in place. The answer is set from the pool and read on the render thread.
+/// feed's own view holds that id; then the feed's row takes over the same card in place, for good. The answer is set from the pool and read on the render thread.
 /// </summary>
 internal sealed class LinkCardFetch(PilotLink link, TimeProvider clock, string how = "start", long? startedAt = null)
 {
     /// <summary>How a card is asked of one node: its <c>card-show</c> through that node's client.</summary>
     public delegate Task<CardLookup> Send(string id, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The longest the fetched card stands in for a feed that has never held its id, from the node's answer. A card the feed has not shown by then is
+    /// closed (a closed Ring or For-you card is in none of the feed's lists) or on a node the window does not show, and the copy, read once, is stale.
+    /// Well past the first snapshot of a closed GUI (8.5 s).
+    /// </summary>
+    public static readonly TimeSpan StandIn = TimeSpan.FromSeconds(30);
+
     // From when the process started, when the caller says so (a window's start link), so the logged time is the click-to-card time and not the time
     // since the window came up; from the moment of the fetch otherwise (a hand-off).
     private readonly long _started = startedAt ?? clock.GetTimestamp();
     private CardLookup? _answer;
+    private long _answeredAt;
     private bool _logged;
     private int _asked;
+
+    // Set once the feed has held the card, or the stand-in ran out: from then on the feed alone says what the card is, and its close takes it off the
+    // panel. Render thread only (Merge).
+    private bool _handedOver;
 
     /// <summary>Whether the refusal has been said in the panel (once).</summary>
     public bool RefusalSaid { get; set; }
@@ -29,7 +41,12 @@ internal sealed class LinkCardFetch(PilotLink link, TimeProvider clock, string h
     public string? CardId => Link.Kind == PilotLinkKind.Card ? Link.CardId : null;
 
     /// <summary>Records the node's answer (a card, or the refusal that says what to do). Safe from any thread.</summary>
-    public void Complete(CardLookup answer) => Volatile.Write(ref _answer, answer);
+    public void Complete(CardLookup answer)
+    {
+        // The time first, so a reader that sees the answer sees when it came.
+        Volatile.Write(ref _answeredAt, clock.GetTimestamp());
+        Volatile.Write(ref _answer, answer);
+    }
 
     /// <summary>The node's answer, or null while it is awaited.</summary>
     public CardLookup? Answer => Volatile.Read(ref _answer);
@@ -76,17 +93,25 @@ internal sealed class LinkCardFetch(PilotLink link, TimeProvider clock, string h
     }
 
     /// <summary>
-    /// <paramref name="cards"/> with the fetched card added when the feed's view does not hold its id yet (open, or closed into the handled list);
-    /// the same instance when there is nothing to add.
+    /// <paramref name="cards"/> with the fetched card added when the feed's view has not held its id yet (open, closed into the handled list, or
+    /// lingering as merged) and the answer is at most <see cref="StandIn"/> old; the same instance when there is nothing to add. Once the feed has
+    /// held the id the copy is never added again: the feed's lists leave out a closed Ring or For-you card, and adding the copy back then drew a closed
+    /// card as open (SE1, 2026-12-14: PDF613c14, answered at 07:53, stood on the panel until 09:42 and every press on it was refused "closed already").
     /// </summary>
     public CardsScreen? Merge(CardsScreen? cards)
     {
-        if (Answer is not { Card: { } card })
+        if (_handedOver || Answer is not { Card: { } card })
         {
             return cards;
         }
-        if (cards is not null && (cards.Open.Any(c => c.Id == card.Id) || cards.Handled.Any(c => c.Id == card.Id)))
+        if (cards is not null && (cards.Open.Any(c => c.Id == card.Id) || cards.Handled.Any(c => c.Id == card.Id) || cards.Merged.Any(c => c.Id == card.Id)))
         {
+            _handedOver = true;
+            return cards;
+        }
+        if (clock.GetElapsedTime(Volatile.Read(ref _answeredAt)) > StandIn)
+        {
+            _handedOver = true;
             return cards;
         }
         var open = cards?.Open ?? [];
