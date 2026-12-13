@@ -932,7 +932,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             // Only a live process of that pid and start time is touched: its group first (the job object, or the systemd scope), then the wrapper's tree.
             if (process.IsAlive())
             {
-                Launcher.TerminateJob(check.Id, check.LogPath);
+                Launcher.TerminateJob(check.Id, check.LogPath, pid);
                 process.Kill();
             }
         }
@@ -2588,10 +2588,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     {
         foreach (var outcome in notHeld ?? [])
         {
+            // Keyed by the hold and its status (the text before the detail in parentheses), so a detail that varies from job to job does not log again.
+            var key = outcome.IndexOf(" (", StringComparison.Ordinal) is var at and > 0 ? outcome[..at] : outcome;
             bool first;
             lock (_notHeldLogged)
             {
-                first = _notHeldLogged.Add(outcome);
+                first = _notHeldLogged.Add(key);
             }
             if (first)
             {
@@ -2614,17 +2616,20 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// </summary>
     private void Kill(string id, JobProcess process)
     {
+        JobRow? row;
         lock (_rowLock)
         {
-            if (state.Jobs().FirstOrDefault(j => j.Id == id) is { } row)
+            row = state.Jobs().FirstOrDefault(j => j.Id == id);
+            if (row?.PausedAt is not null)
             {
-                if (row.PausedAt is not null)
-                {
-                    // Thawed first, by pid through the same table: nothing is left frozen, and a frozen tree is never killed unseen.
-                    SignalTree(id, process, stop: false);
-                }
-                Launcher.TerminateJob(id, row.LogPath);
+                // Thawed first, by pid through the same table: nothing is left frozen, and a frozen tree is never killed unseen.
+                SignalTree(id, process, stop: false);
             }
+        }
+        if (row is not null)
+        {
+            // Outside the lock: ending a group is a system call per member and no row is read or written by it. The pid is for a Linux group with no scope.
+            Launcher.TerminateJob(id, row.LogPath, process.Pid);
         }
         process.Kill();
     }

@@ -29,7 +29,17 @@ public abstract class JobTestsBase : IDisposable
     private protected string? _refuse;
 
     /// <summary>What the runner wrote to the node's log (PIL1816).</summary>
-    private protected readonly StringWriter _logText = new();
+    private readonly StringWriter _logText = new();
+    private readonly TextWriter _log;
+
+    /// <summary>What the runner has logged; read under the lock the synchronized writer takes, since the runner writes from its own threads.</summary>
+    private protected string LogText()
+    {
+        lock (_log)
+        {
+            return _logText.ToString();
+        }
+    }
 
     // Told on every change of the state, so a wait for a job's row is a wait for the change, not a poll on the wall clock.
     private readonly StateChanges _changes;
@@ -59,13 +69,14 @@ public abstract class JobTestsBase : IDisposable
     /// <param name="fakeLauncher">#933: the jobs start on an in-memory <see cref="FakeJobLauncher"/>, not a real shell; a test of a real path calls <see cref="RealLauncher"/> first and carries <c>Category=Slow</c>.</param>
     protected JobTestsBase(bool fakeLauncher = false)
     {
+        _log = TextWriter.Synchronized(_logText);
         Directory.CreateDirectory(_root);
         (_changes, _feed) = StateChanges.Watch(_state);
         _jobs = new JobRunner(_state, new NodeOptions(Path.Combine(_root, "n.sock"), Path.Combine(_root, "data")), TimeProvider.System)
         {
             Launcher = fakeLauncher ? (Fake = new FakeJobLauncher(TimeProvider.System)) : RealJobLauncher.Instance,
             FreeMemory = () => _free,
-            Log = TextWriter.Synchronized(_logText),
+            Log = _log,
             Say = (command, _) =>
             {
                 _said.Enqueue(command);

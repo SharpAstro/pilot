@@ -32,9 +32,9 @@ public sealed class JobHeldTests() : JobTestsBase(fakeLauncher: true)
         var second = Run("echo two").Made!;
         await Until(second, j => j.Pid is not null);
 
-        var lines = _logText.ToString().ReplaceLineEndings("\n").Split('\n').Where(l => l.Contains(NoScope)).ToArray();
+        var lines = LogText().ReplaceLineEndings("\n").Split('\n').Where(l => l.Contains(NoScope)).ToArray();
         lines.ShouldBe([$"jobs: {first}: {NoScope}"]);
-        _logText.ToString().ShouldNotContain(Priority);
+        LogText().ShouldNotContain(Priority);
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public sealed class JobHeldTests() : JobTestsBase(fakeLauncher: true)
         var job = await Until(id, j => j.Pid is not null);
 
         job.Held.ShouldBeNull();
-        _logText.ToString().ShouldNotContain("jobs: " + id);
+        LogText().ShouldNotContain("jobs: " + id);
     }
 
     [Fact]

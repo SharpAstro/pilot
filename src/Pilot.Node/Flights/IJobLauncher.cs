@@ -45,7 +45,7 @@ public interface IJobLauncher
     JobProcess Attach(int pid, DateTimeOffset startedAt);
 
     /// <summary>Ends a job's whole tree through the group Node.Lib made for it, found by name (a Windows job object, a Linux systemd scope), which finds a descendant whose parent already exited.</summary>
-    void TerminateJob(string jobId, string logPath);
+    void TerminateJob(string jobId, string logPath, int? pid = null);
 
     /// <summary>Deletes a job's script and its wrapper once it has ended; a path of null, or files already gone, is nothing.</summary>
     void DeleteScripts(string? script);
@@ -87,7 +87,7 @@ public sealed class RealJobLauncher : IJobLauncher
 
     public JobProcess Attach(int pid, DateTimeOffset startedAt) => new(pid, startedAt);
 
-    public void TerminateJob(string jobId, string logPath) => _ = DetachedShell.TerminateJob(jobId, logPath);
+    public void TerminateJob(string jobId, string logPath, int? pid = null) => _ = DetachedShell.TerminateJob(jobId, logPath, pid);
 
     public void DeleteScripts(string? script) => DetachedShell.DeleteScripts(script);
 

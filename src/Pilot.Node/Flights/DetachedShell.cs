@@ -187,7 +187,7 @@ public sealed class DetachedShell : IDisposable
     /// reaches a job it did not start; walking parent pids misses a descendant whose parent already exited. Windows: the named job
     /// object; Linux: the systemd scope when there is one, and no process group. False when there is no such group.
     /// </summary>
-    internal static bool TerminateJob(string jobId, string logPath) => DetachedProcess.TryEndGroup(JobName(jobId, logPath));
+    internal static bool TerminateJob(string jobId, string logPath, int? pid = null) => DetachedProcess.TryEndGroup(JobName(jobId, logPath), pid);
 
     private static DetachedProcess StartWindows(string outer, string cwd, string jobId, string logPath, JobPriority priority)
     {
@@ -198,6 +198,8 @@ public sealed class DetachedShell : IDisposable
             observed.ArgumentList.Add(arg);
         }
         ProcessStarts.Observe("job", observed);
+        // The log exists when Start returns, as on Linux: when Node.Lib cannot open it the job still starts and the row has a file to read, instead of the start failing on a missing one.
+        File.WriteAllBytes(logPath, []);
         // The wrapper sets the build environment itself, so the change set is empty.
         var started = DetachedProcess.Start("pwsh", args, cwd, new Dictionary<string, string?>(), OptionsOf(jobId, logPath, priority));
         // A job no restarted node could end by name never runs: the group is what ends its tree. A priority or breakaway

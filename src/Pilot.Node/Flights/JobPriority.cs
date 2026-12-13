@@ -40,12 +40,4 @@ public static class JobPriorities
         JobPriority.BelowNormal => DetachedPriority.BelowNormal,
         _ => DetachedPriority.Normal,
     };
-
-    /// <summary>The nice value: 19 for Idle, 10 for BelowNormal, null for Normal (nice is not run).</summary>
-    public static int? Nice(this JobPriority priority) => priority switch
-    {
-        JobPriority.Idle => 19,
-        JobPriority.BelowNormal => 10,
-        _ => null,
-    };
 }

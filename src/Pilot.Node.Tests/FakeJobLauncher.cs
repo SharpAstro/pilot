@@ -96,7 +96,7 @@ public sealed class FakeJobLauncher(TimeProvider time) : IJobLauncher
             ? job.Process
             : new JobProcess(pid, startedAt) { Probe = GoneProbe.Instance };
 
-    public void TerminateJob(string jobId, string logPath)
+    public void TerminateJob(string jobId, string logPath, int? pid = null)
     {
         _terminated.Enqueue(jobId);
         foreach (var job in _table.Values.Where(j => j.Launch.JobId == jobId && j.Launch.LogPath == logPath))
