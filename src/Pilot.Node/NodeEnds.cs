@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using Node.Lib.Processes;
 
 namespace Pilot.Node;
 
@@ -188,44 +189,21 @@ internal static class NodeEnds
     [DllImport("ntdll.dll")]
     private static extern int NtQueryInformationProcess(nint process, int infoClass, nint[] info, int length, out int returned);
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool IsProcessInJob(nint process, nint job, out int result);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool QueryInformationJobObject(nint job, int infoClass, byte[] info, int length, out int returned);
-
-    private const int JobObjectExtendedLimitInformation = 9;
-    private const uint KillOnJobClose = 0x2000;
-
     /// <summary>The wording of a kill-on-close job; <see cref="NodeExitRecord"/> compares the record's job text with it instead of matching prose.</summary>
     internal const string KillOnCloseText = "in a job object that kills its processes when the job closes";
 
     /// <summary>The job object this process sits in and whether it kills on close; null when it is in none or this is not Windows.</summary>
     internal static (string Text, bool KillOnClose)? JobDescription()
     {
-        if (!OperatingSystem.IsWindows())
+        // Node.Lib reads the process's own job; null is in none or not Windows.
+        if (OwnProcess.JobObject() is not { } job)
         {
             return null;
         }
-        try
+        if (!job.LimitsRead)
         {
-            using var self = Process.GetCurrentProcess();
-            if (!IsProcessInJob(self.Handle, 0, out var inJob) || inJob == 0)
-            {
-                return null;
-            }
-            // JOBOBJECT_EXTENDED_LIMIT_INFORMATION is 144 bytes on 64-bit; LimitFlags is the uint at offset 16 of its basic part.
-            var buffer = new byte[256];
-            if (!QueryInformationJobObject(0, JobObjectExtendedLimitInformation, buffer, buffer.Length, out _))
-            {
-                return ("in a job object (its limits could not be read)", false);
-            }
-            var kill = (BitConverter.ToUInt32(buffer, 16) & KillOnJobClose) != 0;
-            return (kill ? KillOnCloseText : "in a job object that does not kill on close", kill);
+            return ("in a job object (its limits could not be read)", false);
         }
-        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            return null;
-        }
+        return (job.KillsOnClose ? KillOnCloseText : "in a job object that does not kill on close", job.KillsOnClose);
     }
 }
