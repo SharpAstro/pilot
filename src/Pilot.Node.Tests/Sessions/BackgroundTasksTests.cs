@@ -90,7 +90,7 @@ public sealed class BackgroundTasksTests : IDisposable
 
     [Fact]
     public void ATaskUpdateResultIsNoRunningTask() =>
-        Read(T0.AddMinutes(1), $$"""{"type":"user","isSidechain":false,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t9","content":"Updated"}]},"toolUseResult":{"success":true,"taskId":"8","updatedFields":["status"],"statusChange":{"from":"pending","to":"in_progress"}},"timestamp":"{{Stamp(T0)}}"}""").ShouldBeEmpty();
+        Read(T0.AddMinutes(1), $$$"""{"type":"user","isSidechain":false,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t9","content":"Updated"}]},"toolUseResult":{"success":true,"taskId":"8","updatedFields":["status"],"statusChange":{"from":"pending","to":"in_progress"}},"timestamp":"{{{Stamp(T0)}}}"}""").ShouldBeEmpty();
 
     [Fact]
     public void AMonitorEndsOnItsStatusNotification() =>
