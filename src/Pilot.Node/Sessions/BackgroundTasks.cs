@@ -311,7 +311,7 @@ internal sealed partial class BackgroundTasks(string path)
 
 /// <summary>
 /// The node-wide book of <see cref="BackgroundTasks"/> readers, one per session id: the transcript is found once by
-/// <see cref="ClaudeProfile.FindTranscript"/> and cached, and a reader is dropped by <see cref="Forget"/> once its session row ends,
+/// <see cref="ClaudeProfile.FindTranscript"/> and cached, and a reader is dropped by <see cref="Retain"/> once its session row ends,
 /// as the stop gate bounds its own per-session map (#1834).
 /// </summary>
 public sealed class BackgroundTaskBook(ClaudeProfile profile, TimeProvider? time = null)
