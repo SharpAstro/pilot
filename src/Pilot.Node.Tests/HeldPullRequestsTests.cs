@@ -160,7 +160,8 @@ public sealed class HeldPullRequestsTests
 
         fromGh.Checks.ShouldBe(expected);
         fromSearch.Checks.ShouldBe(fromGh.Checks);
-        (fromSearch.Number, fromSearch.Title, fromSearch.Head, fromSearch.Url, fromSearch.Draft, fromSearch.Labels)
-            .ShouldBe((fromGh.Number, fromGh.Title, fromGh.Head, fromGh.Url, fromGh.Draft, fromGh.Labels));
+        (fromSearch.Number, fromSearch.Title, fromSearch.Head, fromSearch.Url, fromSearch.Draft)
+            .ShouldBe((fromGh.Number, fromGh.Title, fromGh.Head, fromGh.Url, fromGh.Draft));
+        fromSearch.Labels.ShouldBe(fromGh.Labels);
     }
 }
