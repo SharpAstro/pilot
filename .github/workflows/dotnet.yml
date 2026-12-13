@@ -278,9 +278,10 @@ jobs:
         fi
 
   # The beta channel: main's every push, as pilot-<version>-<rid>.zip on the `beta` prerelease, which a node on
-  # --update-channel beta (the Settings page's Update channel) takes. <version> is the next patch after the latest tag,
-  # a prerelease of it numbered by this run (2.0.4-beta.57), so tagging 2.0.4 is newer than every beta of it and a beta
-  # node moves onto the release, then onto 2.0.5-beta.N with the next push. Debug and framework-dependent: quick to
+  # --update-channel beta (the Settings page's Update channel) takes. <version> is the next patch after the latest release tag
+  # on a commit BEFORE the one built (.github/beta-version.sh), a prerelease of it numbered by this run (2.0.4-beta.57), so
+  # the beta of a release's own commit is <tag>-beta.N, below the release (pilot #1814), and a beta node moves onto the
+  # release, then onto the next patch's beta with the next push. Debug and framework-dependent: quick to
   # build, and it runs on the .NET runtime the machine has (with ASP.NET Core's, for the node). Debug against the
   # packages takes the .Debug twins (DIR.Lib.Debug and the rest), so its pilot-gui carries the debug inspector. A prerelease is never
   # GitHub's latest release, so a node on the stable channel never sees it.
@@ -309,11 +310,8 @@ jobs:
     - name: Version
       run: |
         MM="$(cd src && dotnet msbuild Directory.Build.props -getProperty:VersionMajorMinor -nologo)"
-        # grep finds no tag the first time a major.minor is built, and exits 1, which pipefail would make the step's.
-        latest="$(git tag --list "v$MM.*" --sort=-v:refname | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | head -1)"
-        # The patch after the latest tag of this major.minor, or .0 when it has none yet.
-        if [ -n "$latest" ]; then patch=$(( ${latest##*.} + 1 )); else patch=0; fi
-        echo "VERSION=$MM.$patch-beta.${{ github.run_number }}" >> "$GITHUB_ENV"
+        VERSION="$(bash .github/beta-version.sh "$MM" "${{ github.run_number }}")"
+        echo "VERSION=$VERSION" >> "$GITHUB_ENV"
     - name: Publish the node, the CLI, the GUI and the TUI (Debug, framework-dependent)
       run: |
         for project in Pilot.Node Pilot.Cli Pilot.Gui Pilot.Tui Pilot.Buddy; do
