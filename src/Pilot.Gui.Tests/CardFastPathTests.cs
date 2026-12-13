@@ -108,10 +108,20 @@ public sealed class CardFastPathTests
         Draw(chrome, drawn);
         chrome.Notifications.Feed.NeedsYou.Select(n => n.Title).ShouldBe(["A card"], "c8 alone");
 
-        // Nor later, whatever the feed sends.
-        clock.Advance(LinkCardFetch.StandIn);
+        // Handed over for good, well inside the stand-in bound: no view the feed sends brings the copy back, not even none at all.
         fetch.Merge(null).ShouldBeNull();
         fetch.Merge(CardsScreen.Empty).ShouldBeSameAs(CardsScreen.Empty);
+    }
+
+    [Fact]
+    public void ACopyReadClosedStaysAmongTheHandledLinesPastTheBound()
+    {
+        // A link to a card closed already: the copy says what became of it, which stays true, so the bound does not take it away while it is read.
+        var clock = new StepClock();
+        var fetch = new LinkCardFetch(Link(PilotLink.ForCard("c2")), clock);
+        fetch.Complete(new CardLookup(Card("c2") with { State = CardState.Closed }, null));
+        clock.Advance(LinkCardFetch.StandIn + TimeSpan.FromMinutes(5));
+        fetch.Merge(CardsScreen.From([Card("c1")])).ShouldNotBeNull().Handled.Select(c => c.Id).ShouldBe(["c2"]);
     }
 
     [Fact]

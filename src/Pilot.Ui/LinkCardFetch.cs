@@ -13,9 +13,11 @@ internal sealed class LinkCardFetch(PilotLink link, TimeProvider clock, string h
     public delegate Task<CardLookup> Send(string id, CancellationToken cancellationToken);
 
     /// <summary>
-    /// The longest the fetched card stands in for a feed that has never held its id, from the node's answer. A card the feed has not shown by then is
-    /// closed (a closed Ring or For-you card is in none of the feed's lists) or on a node the window does not show, and the copy, read once, is stale.
-    /// Well past the first snapshot of a closed GUI (8.5 s).
+    /// The longest a fetched card read open stands in for a feed that has never held its id, from the node's answer. A card the feed has not shown by
+    /// then is closed (a closed Ring or For-you card is in none of the feed's lists) or on a node the window does not show, and the copy, read once, is
+    /// stale. Well past the first snapshot of a closed GUI (8.5 s); a peer is asked only once the window knows it, which is once its feed is connected
+    /// (<c>CardSendFor</c> looks it up among the node choices), so its first snapshot follows the answer closely too. A copy read closed has no bound:
+    /// what it says stays true, and it sits among the handled lines, which no pointer holds still, so a bound would take it away while it is read.
     /// </summary>
     public static readonly TimeSpan StandIn = TimeSpan.FromSeconds(30);
 
@@ -94,9 +96,10 @@ internal sealed class LinkCardFetch(PilotLink link, TimeProvider clock, string h
 
     /// <summary>
     /// <paramref name="cards"/> with the fetched card added when the feed's view has not held its id yet (open, closed into the handled list, or
-    /// lingering as merged) and the answer is at most <see cref="StandIn"/> old; the same instance when there is nothing to add. Once the feed has
-    /// held the id the copy is never added again: the feed's lists leave out a closed Ring or For-you card, and adding the copy back then drew a closed
-    /// card as open (SE1, 2026-12-14: PDF613c14, answered at 07:53, stood on the panel until 09:42 and every press on it was refused "closed already").
+    /// lingering as merged) and, for a copy read open, the answer is at most <see cref="StandIn"/> old; the same instance when there is nothing to add.
+    /// Once the feed has held the id the copy is never added again: the feed's lists leave out a closed Ring or For-you card, and adding the copy back
+    /// then drew a closed card as open (SE1, 2026-12-14: PDF613c14, answered at 07:53, stood on the panel until 09:42 and every press on it was refused
+    /// "closed already").
     /// </summary>
     public CardsScreen? Merge(CardsScreen? cards)
     {
@@ -109,7 +112,7 @@ internal sealed class LinkCardFetch(PilotLink link, TimeProvider clock, string h
             _handedOver = true;
             return cards;
         }
-        if (clock.GetElapsedTime(Volatile.Read(ref _answeredAt)) > StandIn)
+        if (card.State == CardState.Open && clock.GetElapsedTime(Volatile.Read(ref _answeredAt)) > StandIn)
         {
             _handedOver = true;
             return cards;
