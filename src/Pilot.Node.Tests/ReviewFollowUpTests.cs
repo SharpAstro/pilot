@@ -172,6 +172,28 @@ public sealed class ReviewFollowUpTests : ReviewTestsBase
     }
 
     [Fact]
+    public void ALeftPointReadsItsLatestAnswerAndADeferredOneKeepsItsKind()
+    {
+        ReviewRound Round(int n, params ReviewPointAnswer[] answers) => new() { Round = n, Verdict = ReviewState.Changes, Findings = "x", Answers = answers };
+        ReviewRound[] rounds =
+        [
+            new() { Round = 1, Verdict = ReviewState.Changes, Findings = "## Blocking\n- A is wrong in Parser.cs:10\n" },
+            new() { Round = 2, Verdict = ReviewState.Passed, Findings = "x", LeftPoints = ["Other.cs:5 is slow", "Lexer.cs:7 leaks"] },
+            Round(3, new("L2.1", "addressed", "Other.cs:5"), new("L2.2", "deferred", "SharpAstro/DIR.Lib owns it") { Reason = "another repo" }),
+        ];
+
+        var items = ReviewFollowUp.Read(rounds).Items;
+
+        items.ShouldNotContain(i => i.Key == "L2.1");
+        items.Single(i => i.Key == "L2.2").Kind.ShouldBe(ReviewPoints.DeferReason.OtherRepo);
+        ReviewFollowUp.Read([.. rounds.Take(2)]).Items.Select(i => i.Key).ShouldBe(["L2.1", "L2.2"]);
+        ReviewFollowUp.NodesOwn([.. rounds.Take(2), Round(3, new("L2.1", "node's own", "set the label"))]).Select(n => n.Key).ShouldBe(["L2.1"]);
+        ReviewFollowUp.LegDeferred(rounds.Take(2).ToArray(), ["## Earlier points\n| L2.1 | deferred: owner decision | the owner picks |\n"])
+            .ShouldHaveSingleItem().Kind.ShouldBe(ReviewPoints.DeferReason.OwnerDecision);
+        ReviewRing.Points(rounds).ShouldContain("L2.1: Other.cs:5 is slow (where: Other.cs:5)");
+    }
+
+    [Fact]
     public void APassAnywayReportIsNumberedOnceNotAgainFromItsTail()
     {
         ReviewRound[] rounds =

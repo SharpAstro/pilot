@@ -471,6 +471,22 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         _github.ClosedIssues.ShouldBeEmpty();
     }
 
+    private const string LeftAndNote = "### PIL12:L2.1: a\n- [ ] `PIL12:L2.1`\n- Found: x\n\n### PIL12:N2.1: b\n- [ ] `PIL12:N2.1`\n- Found: y\n";
+
+    [Fact]
+    public async Task ALeftPointAndANoteKeyTickTheirLinesAndABareLKeyOfAnotherFlightTicksNone()
+    {
+        var bare = FollowUp(TimeSpan.FromHours(2), body: LeftAndNote);
+        await Landed(bare, "did\n\n" + Answers + "| L2.1 | addressed | x.cs:1 |\n");
+        _github.IssueBodies.ContainsKey(bare).ShouldBeFalse();
+
+        var issue = FollowUp(TimeSpan.FromHours(2), body: LeftAndNote);
+        await Landed(issue, "did\n\n" + Answers + "| PIL12:L2.1 | addressed | x.cs:1 |\n| PIL12:N2.1 | not work | nothing to do here |\n");
+        var body = _github.IssueBodies[issue];
+        body.ShouldContain("- [x] `PIL12:L2.1`");
+        body.ShouldContain("- [x] `PIL12:N2.1`");
+    }
+
     [Fact]
     public async Task ABareKeyOfAnotherFlightsLegTicksNoNamespacedLineAndTheNamespacedKeyDoes()
     {

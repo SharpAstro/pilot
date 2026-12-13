@@ -93,6 +93,67 @@ public sealed class ReviewPointsGateTests : ReviewTestsBase
         ReviewFindings.Read(round.Findings).HasBlocking.ShouldBeFalse();
     }
 
+    // Round 2 leaves Other.cs:5 as L2.1; the tests then read what a round 3 table must say.
+    private async Task<string> ThirdRound()
+    {
+        var code = await SecondRound();
+        (await Verdict(code, "changes", Settled + "\n## Blocking\n- E: the Other.cs:5 loop is slow\n")).Error.ShouldBeNull();
+        F(code).ReviewRounds!.Last().LeftPoints.ShouldNotBeNull();
+        return code;
+    }
+
+    [Fact]
+    public async Task ALeftPointIsAnEarlierPointOfTheNextRoundAndAnUnmentionedOneIsRefusedNamingIt()
+    {
+        var code = await ThirdRound();
+        var earlier = ReviewPoints.WithLeft(F(code).ReviewRounds!);
+
+        earlier.Select(p => p.Id).ShouldContain("L2.1");
+        ReviewPoints.Number(F(code).ReviewRounds!).ShouldNotContain(p => p.Id == "L2.1");
+        ReviewPoints.Refusal(earlier, "## Earlier points\n| R1.1 | addressed | fix.txt:1 |\n| R1.2 | not work | a question, nothing to do |\n| R2.1 | addressed | fix.txt:1 |\n")
+            .ShouldNotBeNull().ShouldContain("L2.1 is not mentioned");
+    }
+
+    [Fact]
+    public async Task ALeftPointAnsweredNotAddressedBlocksNothingAndStaysInTheFollowUp()
+    {
+        var code = await ThirdRound();
+        var rounds = F(code).ReviewRounds!;
+        var table = "## Earlier points\n| R1.1 | addressed | fix.txt:1 |\n| R1.2 | not work | a question, nothing to do |\n| R2.1 | addressed | fix.txt:1 |\n| L2.1 | not addressed | |\n";
+
+        ReviewPoints.Refusal(ReviewPoints.WithLeft(rounds), table).ShouldBeNull();
+        ReviewPoints.AnyNotAddressed(ReviewPoints.Number(rounds), table).ShouldBeFalse();
+        var next = rounds.Append(new ReviewRound { Round = 3, Verdict = ReviewState.Passed, Findings = table, Answers = [.. ReviewPoints.ParseAnswers(table).Select(ReviewPoints.ToStored)] }).ToArray();
+        ReviewFollowUp.Read(next).Items.ShouldContain(i => i.Key == "L2.1");
+    }
+
+    [Fact]
+    public async Task ALeftPointAnsweredAddressedWithAWhereIsDropped()
+    {
+        var code = await ThirdRound();
+        var rounds = F(code).ReviewRounds!;
+        var table = "## Earlier points\n| L2.1 | addressed | Other.cs:5 |\n";
+        var next = rounds.Append(new ReviewRound { Round = 3, Verdict = ReviewState.Passed, Findings = table, Answers = [.. ReviewPoints.ParseAnswers(table).Select(ReviewPoints.ToStored)] }).ToArray();
+
+        ReviewFollowUp.Read(next).Items.ShouldNotContain(i => i.Key == "L2.1");
+    }
+
+    [Fact]
+    public void ABlockingItemThatNamesALeftPointIsARestatementNotANewFinding()
+    {
+        var findings = ReviewFindings.Read("## Blocking\n- L2.1 still slow in Other.cs:5\n- PIL12:N1.2 is wrong\n- a new thing in Other.cs:9\n");
+
+        ReviewPoints.NewBlocking(findings).ShouldBe(["a new thing in Other.cs:9"]);
+    }
+
+    [Fact]
+    public void TheTableReadsLAndNKeysWithOrWithoutAFlightCode()
+    {
+        var replies = ReviewPoints.ParseAnswers("## Earlier points\n| L2.1 | addressed | A.cs:1 |\n| PIL12:N2.1 | not work | nothing to do here |\n| tia2755:L3.2 | node's own | |\n");
+
+        replies.Select(r => r.Id).ShouldBe(["L2.1", "PIL12:N2.1", "TIA2755:L3.2"]);
+    }
+
     [Fact]
     public async Task ANewFindingInAChangedLineBlocks()
     {
