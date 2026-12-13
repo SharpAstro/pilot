@@ -270,7 +270,7 @@ An installed node keeps itself on the latest release by `--update-policy`:
 | Channel | Follows |
 | --- | --- |
 | `stable` (default) | The tagged releases, native AOT. |
-| `beta` | Main as it moves. Every push to main that builds and passes its tests also publishes a framework-dependent Debug build of each runtime (a minute, no AOT) as the zips of the one `beta` prerelease, replaced each time; its title is their version, the next patch after the latest tag as a prerelease numbered by the run (`2.0.4-beta.57`). A beta node takes the newer of that and the latest release, so tagging `2.0.4` moves it onto the release, and the next push onto `2.0.5-beta.N`. It needs the .NET 10 runtime with ASP.NET Core's on the machine. Back on stable, a node waits for a release newer than the beta it runs rather than going back. |
+| `beta` | Main as it moves. Every push to main that builds and passes its tests also publishes a framework-dependent Debug build of each runtime (a minute, no AOT) as the zips of the one `beta` prerelease, replaced each time; its title is their version, the next patch after the latest release tag on an earlier commit than the one built, as a prerelease numbered by the run (`2.0.4-beta.57`). A beta node takes the newer of that and the latest release, so tagging `2.0.4` moves it onto the release, and the next push onto `2.0.5-beta.N`. It needs the .NET 10 runtime with ASP.NET Core's on the machine. Back on stable, a node waits for a release newer than the beta it runs rather than going back. |
 
 A prerelease is never GitHub's latest release, so a stable node never sees the beta. A tag's release run also deletes
 the Actions artifacts earlier runs left (the zips that matter are release assets, which Actions storage does not count).

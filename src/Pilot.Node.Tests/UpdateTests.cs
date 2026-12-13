@@ -68,8 +68,21 @@ public sealed class UpdateTests : IDisposable
     [InlineData("2.0.4-beta.10+abc", "2.0.4-beta.9", false)]
     [InlineData("2.0.3", "2.0.4-beta.1", true)]
     [InlineData("2.0.4-beta.57", "2.0.3", false)]
+    // pilot #1814: the beta of a release's own commit is numbered below it, so a beta node takes the release.
+    [InlineData("2.2.0-beta.4100", "2.2.0", true)]
+    [InlineData("2.2.0", "2.2.0-beta.4100", false)]
     public void ANewerReleaseIsOneWithHigherNumbers(string current, string latest, bool newer)
         => ReleaseVersions.IsNewer(current, latest).ShouldBe(newer);
+
+    [Fact]
+    public void TheBetaChannelPicksTheReleaseOverTheBetaOfItsOwnCommit()
+    {
+        // pilot #1814
+        var release = new Release("2.2.0", "v2.2.0", Page + "tag/v2.2.0");
+        GhReleaseFeed.Newer(release, new Release("2.2.0-beta.4100", "beta", Page + "tag/beta")).ShouldBe(release);
+        var later = new Release("2.2.1-beta.4200", "beta", Page + "tag/beta");
+        GhReleaseFeed.Newer(release, later).ShouldBe(later);
+    }
 
     [Fact]
     public void TheBetaPrereleaseIsReadByItsTitle()
