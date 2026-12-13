@@ -3,11 +3,13 @@ name: v2 (.NET)
 # pilot v2 only: the solution under src/. v1 (pilot.py, web/, plugins/, tests/) is Python and is neither built nor
 # tested here, so a push to main changing v1 alone does not run this workflow. A PR and a merge queue's group always run
 # it, since main's ruleset requires its gate job and a check that never reports holds the PR forever; the changes job
-# skips the build for a PR touching nothing of v2, and the gate passes it.
+# skips the build for a PR touching nothing of v2, and the gate passes it. The codec packages (SharpAstro.Png, Jpeg, Webp) are
+# restored at one version per run: the changes job has build/codecs_version.py choose the newest nuget.org serves complete (pilot #1813),
+# every dotnet command passes it as -p:SharpAstroCodecsVersion, and check-assets proves each restore held it.
 on:
   push:
     branches: [ main ]
-    paths: [ 'src/**', '.github/workflows/dotnet.yml' ]
+    paths: [ 'src/**', 'build/**', '.github/workflows/dotnet.yml' ]
   pull_request:
     branches: [ main ]
   merge_group:
@@ -45,21 +47,37 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       v2: ${{ steps.diff.outputs.v2 }}
+      codecs: ${{ steps.codecs.outputs.version }}
+      codec-packages: ${{ steps.codecs.outputs.packages }}
     steps:
     - uses: actions/checkout@v7
-      if: github.event_name == 'pull_request'
       with:
-        fetch-depth: 0
+        # A PR's diff needs its base; every other event needs only the files.
+        fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
     - id: diff
       shell: bash
       run: |
         if [ "${{ github.event_name }}" != "pull_request" ]; then
           echo "v2=true" >> "$GITHUB_OUTPUT"
-        elif git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.sha }}" | grep -qE '^(src/|\.github/workflows/dotnet\.yml$)'; then
+        elif git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.sha }}" | grep -qE '^(src/|build/|\.github/workflows/dotnet\.yml$)'; then
           echo "v2=true" >> "$GITHUB_OUTPUT"
         else
           echo "v2=false" >> "$GITHUB_OUTPUT"
         fi
+    - name: Test the codec resolver
+      if: steps.diff.outputs.v2 == 'true'
+      run: python -m unittest discover -s build -v
+    - name: Choose the codec version
+      id: codecs
+      if: steps.diff.outputs.v2 == 'true'
+      shell: bash
+      run: |
+        # stdout (version=, packages=) is the step's outputs; stderr's one line goes to the log and the summary. A failure still shows it.
+        rc=0
+        python build/codecs_version.py resolve src/Directory.Packages.props SharpAstroCodecsVersion >> "$GITHUB_OUTPUT" 2> "$RUNNER_TEMP/codecs.err" || rc=$?
+        cat "$RUNNER_TEMP/codecs.err"
+        cat "$RUNNER_TEMP/codecs.err" >> "$GITHUB_STEP_SUMMARY"
+        exit $rc
 
   build:
     needs: changes
@@ -82,6 +100,9 @@ jobs:
             rid: linux-x64
           - os: windows-latest
             rid: win-x64
+    env:
+      CODECS: ${{ needs.changes.outputs.codecs }}
+      CODEC_PACKAGES: ${{ needs.changes.outputs.codec-packages }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -115,14 +136,16 @@ jobs:
     - name: Restore dependencies
       # Restored in the build's configuration: Pilot.Gui/Ui/Tui/Cli pick DIR.Lib, Console.Lib and SdlVulkan.Renderer or their .Debug
       # twins by Configuration at restore, so a bare restore (Debug) under a Release --no-restore build compiled against the twins.
-      run: dotnet restore Pilot.slnx -p:Configuration=$BUILD_CONF
+      run: dotnet restore Pilot.slnx -p:Configuration=$BUILD_CONF -p:SharpAstroCodecsVersion=$CODECS
+    - name: Check the restore held the codec version
+      run: python ../build/codecs_version.py check-assets Directory.Packages.props SharpAstroCodecsVersion "$CODECS" "$CODEC_PACKAGES" */obj/project.assets.json
     - name: Build
-      run: dotnet build Pilot.slnx -c $BUILD_CONF --no-restore -p:Version=${VERSION_PREFIX}${VERSION_REV}${VERSION_HASH} -p:FileVersion=${VERSION_PREFIX}.${VERSION_REV} -p:ContinuousIntegrationBuild=true
+      run: dotnet build Pilot.slnx -c $BUILD_CONF --no-restore -p:Version=${VERSION_PREFIX}${VERSION_REV}${VERSION_HASH} -p:FileVersion=${VERSION_PREFIX}.${VERSION_REV} -p:ContinuousIntegrationBuild=true -p:SharpAstroCodecsVersion=$CODECS
     - name: Test
       # --blame-hang-timeout: one test that runs 5 minutes (the slowest takes ~16 s) is a hang; the run is stopped with a
       # mini dump and the hung test is named in the log, instead of the job running to its 20 minute limit with no name
       # (the windows hang of flight/pil461 named no test). A diagnostic, not a raised test timeout.
-      run: dotnet test Pilot.Node.Tests -c $BUILD_CONF --no-build --filter 'Category!=Slow' --logger "console;verbosity=detailed" --blame-hang-timeout 5m --blame-hang-dump-type mini
+      run: dotnet test Pilot.Node.Tests -c $BUILD_CONF --no-build --filter 'Category!=Slow' --logger "console;verbosity=detailed" --blame-hang-timeout 5m --blame-hang-dump-type mini -p:SharpAstroCodecsVersion=$CODECS
       env:
         # The tests that start real processes (#933): written at the run's end, read by the next steps. The tests' own guard (#952) fails
         # a test outside Category=Slow that starts one; the report catches a start whose exception the node swallowed, or one with no test.
@@ -164,7 +187,7 @@ jobs:
         if-no-files-found: ignore
     - name: Test the GUI
       # The sessions view rendered on the CPU from the sample snapshot: no display and no GPU needed.
-      run: dotnet test Pilot.Gui.Tests -c $BUILD_CONF --no-build --logger "console;verbosity=detailed"
+      run: dotnet test Pilot.Gui.Tests -c $BUILD_CONF --no-build --logger "console;verbosity=detailed" -p:SharpAstroCodecsVersion=$CODECS
     - name: Upload the GUI's overlap captures
       # The frame a text-overlap failure names, so a fault seen only on a runner can be looked at (PIL855's chat, 2026-11-08).
       if: failure()
@@ -214,6 +237,8 @@ jobs:
     timeout-minutes: 25
     env:
       PILOT_TEST_REAL_GIT: ${{ matrix.real_git }}
+      CODECS: ${{ needs.changes.outputs.codecs }}
+      CODEC_PACKAGES: ${{ needs.changes.outputs.codec-packages }}
     defaults:
       run:
         working-directory: src
@@ -230,13 +255,15 @@ jobs:
         key: nuget-${{ runner.os }}-${{ hashFiles('src/Directory.Packages.props', 'src/**/*.csproj') }}
         restore-keys: nuget-${{ runner.os }}-
     - name: Build the node tests
-      run: dotnet build Pilot.Node.Tests -c $BUILD_CONF -p:ContinuousIntegrationBuild=true
+      run: dotnet build Pilot.Node.Tests -c $BUILD_CONF -p:ContinuousIntegrationBuild=true -p:SharpAstroCodecsVersion=$CODECS
+    - name: Check the restore held the codec version
+      run: python ../build/codecs_version.py check-assets Directory.Packages.props SharpAstroCodecsVersion "$CODECS" "$CODEC_PACKAGES" */obj/project.assets.json
     - name: Test (slow)
       # Below the job's limit, so a run that hangs outside any one test (past --blame-hang) fails this step and the steps after it
       # run: a job cancelled at its own limit runs none of them and kept no log (pilot #1611).
       timeout-minutes: 20
       run: |
-        dotnet test Pilot.Node.Tests -c $BUILD_CONF --no-build --filter '${{ matrix.filter }}' --logger "console;verbosity=detailed" --blame-hang-timeout 5m --blame-hang-dump-type mini || [ $? -eq 8 ]
+        dotnet test Pilot.Node.Tests -c $BUILD_CONF --no-build --filter '${{ matrix.filter }}' --logger "console;verbosity=detailed" --blame-hang-timeout 5m --blame-hang-dump-type mini -p:SharpAstroCodecsVersion=$CODECS || [ $? -eq 8 ]
     - name: What is still running
       # Names the hang when no single test ran past --blame-hang's 5 minutes: the test hosts and the processes they started (#1611).
       if: failure() || cancelled()
@@ -285,7 +312,7 @@ jobs:
   # packages takes the .Debug twins (DIR.Lib.Debug and the rest), so its pilot-gui carries the debug inspector. A prerelease is never
   # GitHub's latest release, so a node on the stable channel never sees it.
   beta-publish:
-    needs: [build, slow]
+    needs: [changes, build, slow]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
@@ -296,6 +323,9 @@ jobs:
           - { os: ubuntu-latest,  rid: linux-x64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    env:
+      CODECS: ${{ needs.changes.outputs.codecs }}
+      CODEC_PACKAGES: ${{ needs.changes.outputs.codec-packages }}
     defaults:
       run:
         shell: bash
@@ -318,8 +348,9 @@ jobs:
       run: |
         for project in Pilot.Node Pilot.Cli Pilot.Gui Pilot.Tui Pilot.Buddy; do
           dotnet publish src/$project -c Debug -r ${{ matrix.rid }} --self-contained false -p:PublishAot=false \
-            -o publish -p:Version=$VERSION -p:ContinuousIntegrationBuild=true
+            -o publish -p:Version=$VERSION -p:ContinuousIntegrationBuild=true -p:SharpAstroCodecsVersion=$CODECS
         done
+        python build/codecs_version.py check-assets src/Directory.Packages.props SharpAstroCodecsVersion "$CODECS" "$CODEC_PACKAGES" src/*/obj/project.assets.json
     - name: Zip
       run: |
         mkdir dist

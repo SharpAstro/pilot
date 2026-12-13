@@ -55,4 +55,111 @@ public sealed class CodecsVersionPinTests
             version.ShouldBe($"$({Variable})", $"{id} must be pinned to the Codecs variable");
         }
     }
+
+    private static string RepoRoot() => Path.GetDirectoryName(Src())!;
+
+    private static readonly Regex DotnetCommand = new(@"\bdotnet\s+(restore|build|test|publish)\b", RegexOptions.Compiled);
+
+    /// <summary>A workflow's lines with <c>\</c> continuations joined: (1-based line the command starts on, text).</summary>
+    private static List<(int Line, string Text)> Logical(string[] lines)
+    {
+        var result = new List<(int, string)>();
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var start = i + 1;
+            var text = lines[i].TrimEnd();
+            while (text.EndsWith('\\') && i + 1 < lines.Length)
+            {
+                text = text[..^1].TrimEnd() + " " + lines[++i].Trim();
+            }
+            result.Add((start, text));
+        }
+        return result;
+    }
+
+    /// <summary>Each job's name with its logical lines: a job is a two-space-indented key under <c>jobs:</c>.</summary>
+    private static List<(string Job, List<(int Line, string Text)> Lines)> Jobs(string file)
+    {
+        var all = Logical(File.ReadAllLines(Path.Combine(RepoRoot(), ".github", "workflows", file)));
+        var jobs = new List<(string, List<(int, string)>)>();
+        var inJobs = false;
+        foreach (var l in all)
+        {
+            if (Regex.IsMatch(l.Text, @"^\S"))
+            {
+                inJobs = l.Text.StartsWith("jobs:", StringComparison.Ordinal);
+                continue;
+            }
+            if (!inJobs)
+            {
+                continue;
+            }
+            var m = Regex.Match(l.Text, @"^  ([A-Za-z0-9_-]+):\s*$");
+            if (m.Success)
+            {
+                jobs.Add((m.Groups[1].Value, []));
+            }
+            else if (jobs.Count > 0)
+            {
+                jobs[^1].Item2.Add(l);
+            }
+        }
+        return jobs;
+    }
+
+    private static bool IsComment(string text) => text.TrimStart().StartsWith('#');
+
+    [Theory]
+    [InlineData("dotnet.yml")]
+    [InlineData("release.yml")]
+    public void EveryDotnetCommandCarriesTheCodecsVersion(string file)
+    {
+        var bad = new List<string>();
+        foreach (var (job, lines) in Jobs(file))
+        {
+            foreach (var (line, text) in lines.Where(l => !IsComment(l.Text) && DotnetCommand.IsMatch(l.Text)))
+            {
+                if (!text.Contains($"-p:{Variable}=", StringComparison.Ordinal))
+                {
+                    bad.Add($"{file}, job {job}, line {line}: {text.Trim()}");
+                }
+            }
+        }
+        bad.ShouldBeEmpty($"every dotnet restore, build, test and publish takes -p:{Variable}= (pilot #1813):\n" + string.Join('\n', bad));
+    }
+
+    [Theory]
+    [InlineData("dotnet.yml")]
+    [InlineData("release.yml")]
+    public void EveryJobRunningDotnetChecksTheRestore(string file)
+    {
+        var bad = new List<string>();
+        foreach (var (job, lines) in Jobs(file))
+        {
+            var first = lines.FirstOrDefault(l => !IsComment(l.Text) && DotnetCommand.IsMatch(l.Text));
+            if (first.Text is not null && !lines.Any(l => !IsComment(l.Text) && l.Text.Contains("codecs_version.py check-assets", StringComparison.Ordinal)))
+            {
+                bad.Add($"{file}, job {job}, line {first.Line}: runs dotnet but never codecs_version.py check-assets");
+            }
+        }
+        bad.ShouldBeEmpty(string.Join('\n', bad));
+    }
+
+    [Fact]
+    public void TheChangesJobResolvesAndTestsTheResolver()
+    {
+        var changes = Jobs("dotnet.yml").Single(j => j.Job == "changes").Lines.Where(l => !IsComment(l.Text)).Select(l => l.Text).ToList();
+        changes.ShouldContain(t => t.Contains("codecs_version.py resolve", StringComparison.Ordinal), "dotnet.yml, job changes: no codecs_version.py resolve");
+        changes.ShouldContain(t => t.Contains("unittest discover -s build", StringComparison.Ordinal), "dotnet.yml, job changes: no unittest discover -s build");
+    }
+
+    [Fact]
+    public void BuildIsInBothPathFilters()
+    {
+        var lines = File.ReadAllLines(Path.Combine(RepoRoot(), ".github", "workflows", "dotnet.yml"));
+        lines.ShouldContain(l => l.TrimStart().StartsWith("paths:", StringComparison.Ordinal) && l.Contains("'build/**'", StringComparison.Ordinal),
+            "dotnet.yml: the push paths lack 'build/**'");
+        lines.ShouldContain(l => l.Contains("grep -qE", StringComparison.Ordinal) && l.Contains("build/", StringComparison.Ordinal),
+            "dotnet.yml: the changes job's diff regex lacks build/");
+    }
 }
