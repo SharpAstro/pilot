@@ -2572,12 +2572,32 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             }
         }
         // What a later node needs to find it again, on the row before it is put. The scripts stay until the job has ended.
-        job = job with { ExitPath = exitPath, Pid = process.Pid, ProcessStartedAt = process.StartedAt, ScriptPath = launched.Script, Shell = launched.Shell };
+        job = job with { ExitPath = exitPath, Pid = process.Pid, ProcessStartedAt = process.StartedAt, ScriptPath = launched.Script, Shell = launched.Shell, Held = launched.Held };
+        LogNotHeld(job.Id, launched.NotHeld);
         // In _running before the Running row is put: a cancel that sees the row must find the process.
         _running[job.Id] = process;
         state.PutJob(job);
         _watches[job.Id] = Task.Run(() => WatchAsync(job, process, fromEnd: false), CancellationToken.None);
         return null;
+    }
+
+    private readonly HashSet<string> _heldLogged = [];
+
+    /// <summary>Names each hold that did not apply in the node's log, once per hold and reason in the node's life, so a node with no user bus does not log every job.</summary>
+    private void LogNotHeld(string id, string[]? notHeld)
+    {
+        foreach (var outcome in notHeld ?? [])
+        {
+            bool first;
+            lock (_heldLogged)
+            {
+                first = _heldLogged.Add(outcome);
+            }
+            if (first)
+            {
+                Log?.WriteLine($"jobs: {id}: {outcome}");
+            }
+        }
     }
 
     /// <summary>Whether <paramref name="line"/> is the shell header the job's log opens with (<see cref="ShellScript.LogHeader"/>), which is no progress.</summary>

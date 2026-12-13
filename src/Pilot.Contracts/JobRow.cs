@@ -84,6 +84,12 @@ public sealed record JobRow
     public string? ScriptPath { get; init; }
 
     /// <summary>
+    /// What Node.Lib reported held when the job started, one line per hold (breakaway, priority, group, scope, output), such as
+    /// <c>priority: applied (the whole tree)</c>. Null while it waits, and on a row from before the node kept it; optional, so the wire version stays.
+    /// </summary>
+    public string[]? Held { get; init; }
+
+    /// <summary>
     /// What kind of command it is, for what it costs in memory (<c>repo|tool verb|target|flags</c>): set when it is handed over, and
     /// what a later run of the same kind is estimated from. Null on a row from before the node measured memory.
     /// </summary>

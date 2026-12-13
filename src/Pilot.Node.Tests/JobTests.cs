@@ -28,6 +28,9 @@ public abstract class JobTestsBase : IDisposable
     private protected readonly JobRunner _jobs;
     private protected string? _refuse;
 
+    /// <summary>What the runner wrote to the node's log (PIL1816).</summary>
+    private protected readonly StringWriter _logText = new();
+
     // Told on every change of the state, so a wait for a job's row is a wait for the change, not a poll on the wall clock.
     private readonly StateChanges _changes;
     private readonly IDisposable _feed;
@@ -62,6 +65,7 @@ public abstract class JobTestsBase : IDisposable
         {
             Launcher = fakeLauncher ? (Fake = new FakeJobLauncher(TimeProvider.System)) : RealJobLauncher.Instance,
             FreeMemory = () => _free,
+            Log = TextWriter.Synchronized(_logText),
             Say = (command, _) =>
             {
                 _said.Enqueue(command);
