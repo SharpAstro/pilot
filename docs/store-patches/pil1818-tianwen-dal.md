@@ -42,7 +42,13 @@ removed. The script refuses, writing nothing, when `<from>.json` is missing, whe
 ## What is left as history, and why
 
 Every record below still names TIAN1 or TIAN15 after the patch. None of them is read to choose a prefix or to find an
-archived flight, so none can bring TIAN back, and rewriting them would falsify what happened.
+archived flight, so none can bring TIAN back, and rewriting them would falsify what happened. The list is the whole set
+found on DE1 on 2026-12-13 by a read-only survey: every string in `store/snapshot.json` walked for TIAN1 or TIAN15 as a
+whole code (not TIAN150, not TIAN1c3 counted as TIAN15), and every other file under `%LOCALAPPDATA%\pilot2` searched for
+either code in its name or text (the job logs, clones, captures, attachments and designs by name only). What nothing
+reads to choose a prefix or find an archived flight: `FlightCodes.PrefixFor` reads only the live flight rows and the
+archive's rows, `FlightArchive` only its own folder, `LandedBranchSweep` the flight's branch, and `MaintenanceJobs.Plan`
+the archived flight's `worktree`; none of them reads a job's or a session's `flight`.
 
 - **The branch and worktree fields of the two files** (`flight.branch` `flight/tian1`, `flight.worktree`
   `...\.claude\worktrees\tian1`). The branch is a real git branch (`LandedBranchSweep` deletes it by this name once
@@ -52,19 +58,38 @@ archived flight, so none can bring TIAN back, and rewriting them would falsify w
   every kept field still naming the old code.
 - **The PR titles of TianWen.DAL#14 and #16 on GitHub**, and their commit messages on TianWen.DAL's main ("TIAN1: ...").
   Landed history; the PR number links the archive row to them.
-- **The journal and its `.bak` files** (`journal.jsonl`, `snapshot.json`). They hold `flightAdded`, `legAdded`,
-  `cardAdded` and the `flightArchived` event for TIAN1 and TIAN15. Replay never opens the archive: `flightArchived TIAN1`
-  only removes TIAN1's row, legs and Handled cards from the replayed state (`NodeState.RemoveArchived`), and it is fine
-  that the archive has no `TIAN1.json` any more (see the next section). A compaction folds the events away in its own
-  time.
-- **Cards about TIAN1 or TIAN15 that were not Handled when the flight was archived** (open or dismissed ones in the live
-  state). Archiving takes only Handled cards, so any such card stays in the live state with its `flight/TIAN1` subject,
-  as it was before the patch.
+- **The journal and its `.bak` files** (`store/journal.jsonl`, `journal.jsonl.bak-*`). They hold `flightAdded`,
+  `legAdded`, `cardAdded`, the job and session events and, once step 1 has run, the `flightArchived` event for TIAN1
+  and TIAN15. Replay never opens the archive: `flightArchived TIAN1` only removes TIAN1's row, legs and Handled cards
+  from the replayed state (`NodeState.RemoveArchived`), and it is fine that the archive has no `TIAN1.json` any more
+  (see the next section). A compaction folds the events away in its own time.
+- **The snapshot and its `.bak` files** (`store/snapshot.json`, `snapshot.json.bak-*`). The snapshot is the live state
+  a compaction wrote, not events: its `flights`, `legs`, `cards`, `jobs` and `sessions` collections. On 2026-12-13 it
+  held the two flight rows and four leg rows of TIAN1 and TIAN15 (they leave it when step 1 archives them, into the
+  files this patch re-codes) and 20 of their cards (`TIAN1c<n>`, `TIAN15c<n>`, all closed, which archiving moves into
+  the same files). What stays in it after the patch:
+  - **17 job rows** (9 with `flight` TIAN1, 8 with TIAN15; their `cwd` ends in `worktrees\tian1` or `tian15` and 13
+    have an `ownerName` like `de1-tian1-plan`). Archiving takes only the flight row, its legs and its Handled cards
+    (`NodeState.RemoveArchived`), so a job row keeps the code it ran under. It is the record of what ran, read by
+    `pilot jobs` and the job pages, and by nothing that chooses a prefix or finds an archived flight.
+  - **11 session rows** (3 with `flight` TIAN1, 8 with TIAN15; names like `de1-tian1-plan` and `de1-tian15-review`,
+    3 with a `cwd` under the worktree). The same reason: the session ledger's record of who flew the flight, under the
+    name it was started with.
+  - **2 cards about other flights** whose cause, detail or summary mentions TIAN1 or TIAN15 in text, and any card about
+    TIAN1 or TIAN15 that is not Handled when step 1 runs (none on 2026-12-13): archiving takes only Handled cards, so
+    such a card stays live with its `flight/TIAN1` subject, as it was before the patch.
 - **blackbox, the session ledger, spend, decisions and the reboot notes**: they record which session flew TIAN1, what
   it cost and what was decided, under the code it had then. Nothing reads them to find an archived flight.
-- **`reviews/flights/TIAN15-<round>-<verdict>.json`**: written by `PrMarks.PostAsync` as the body of the review it posts
-  to the PR, then never read again.
-- **Other flights' text** that mentions TIAN1 or TIAN15 (a brief, a report, a card about another flight).
+- **`reviews/flights/TIAN1-0-passed.json` and `reviews/flights/TIAN15-0-passed.json`**: written by `PrMarks.PostAsync`
+  as the body of the review it posts to the PR (`<code>-<round>-<verdict>.json`), then never read again.
+- **`pr-heads.json`**: keyed by head branch (`flight/tian1`, `flight/tian15`), which is the real branch name, for the
+  status line (`PrHeadsFile`); it drops a merged PR after 7 days by itself.
+- **`start-options.json`**: the options each session was started with, by session name (`de1-tian1-plan` and the
+  like; `StartOptionsBook`), so a resume starts it the same way. A session's name is never re-coded.
+- **`logs/node.log`**: the node's log, history by nature.
+- **The briefs** under `briefs/` that quote the codes (this flight's own, #1818's): text written for a session.
+- **Other flights' text** that mentions TIAN1 or TIAN15 (a report, a review such as `reviews/flights/PIL1818-*.json`,
+  a card about another flight).
 
 ## What a restart does after the patch
 
@@ -84,6 +109,11 @@ Read from the code, then proven on copies (below):
 ## The controller's steps on DE1
 
 Run these before the PR of #1818 merges. A plane must not write the live store or restart the node.
+
+0. Go on only when `pilot status` shows no live TianWen.DAL flight other than TIAN1 and TIAN15. `PrefixFor` takes a
+   live flight's prefix before any archived one, whatever the dates, so a TianWen.DAL flight made as TIAN<n> before the
+   patch would keep the prefix TIAN after it. Land and archive such a flight first, then re-code it with the script as
+   step 2 does TIAN1 and TIAN15.
 
 1. Archive both flights, unless the sweep already has (it archives a landed flight after 7 days):
 

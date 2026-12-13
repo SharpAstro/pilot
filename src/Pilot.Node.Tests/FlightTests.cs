@@ -82,7 +82,7 @@ public sealed class FlightCodeTests
         var live = Flight("DAL16", "TianWen.DAL") with { CreatedAt = t0.AddDays(10) };
         var archivedOld = new[] { Archived("TIAN1", "TianWen.DAL", 1, t0.AddDays(1), t0.AddDays(2)) };
         FlightCodes.PrefixFor("TianWen.DAL", [live], archivedOld).ShouldBe("DAL");
-        FlightCodes.Next("DAL", 16, [], [.. archivedOld]).ShouldBe("DAL16");
+        FlightCodes.Next("DAL", 16, [live], [.. archivedOld]).ShouldBe("DAL16a");
 
         // Among live flights the newest CreatedAt decides, any state.
         var older = Flight("TIAN2", "TianWen.DAL") with { CreatedAt = t0.AddDays(1), State = FlightState.Landed };
