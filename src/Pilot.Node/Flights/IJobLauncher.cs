@@ -1,5 +1,7 @@
 using System.Diagnostics;
 
+using LimitStatus = global::Node.Lib.Processes.LimitStatus;
+
 namespace Pilot.Node.Flights;
 
 /// <summary>What a job's shell is started with: the job's row, as <see cref="DetachedShell.For"/> takes it.</summary>
@@ -74,7 +76,7 @@ public sealed class RealJobLauncher : IJobLauncher
             var outcomes = shell.Report?.Outcomes.ToArray();
             return new LaunchedJob(new JobProcess(started.Id, StartOf(started), started), shell.Script, shell.Shell,
                 Held: outcomes?.Select(o => o.ToString()).ToArray(),
-                NotHeld: outcomes?.Where(o => o.Status != Node.Lib.Processes.LimitStatus.Applied).Select(o => o.ToString()).ToArray());
+                NotHeld: outcomes?.Where(o => o.Status != LimitStatus.Applied).Select(o => o.ToString()).ToArray());
         }
         catch
         {
