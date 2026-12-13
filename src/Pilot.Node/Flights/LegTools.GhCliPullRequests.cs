@@ -77,7 +77,9 @@ public sealed partial class GhCli
             }
             // gh api needs no repo, so it runs where the node does.
             var counted = NodeTraffic.Shared.GhCalls.Now;
-            var (exit, output, error) = await RunAsync(args, AppContext.BaseDirectory, cancellationToken);
+            var (exit, output, error) = Runner is { } run
+                ? await run(args, AppContext.BaseDirectory, cancellationToken)
+                : await RunAsync(args, AppContext.BaseDirectory, cancellationToken);
             if (exit != 0)
             {
                 var said = (error.Trim().Length > 0 ? error : output).Trim();
