@@ -146,8 +146,13 @@ public sealed class RepoWatchTests : IDisposable
             PutRead(state, clock, TimeSpan.FromMinutes(1), "LAPTOP", HeldRow(11, "feat/other", "pilot: x"));
         }
         held.OpenPrCalls.ShouldBe(0);
+        // A read a few seconds old (within RefreshFresh) is taken by an explicit refresh; one a minute old is not (#914).
+        PutRead(state, clock, TimeSpan.FromSeconds(2), "LAPTOP", HeldRow(11, "feat/other", "pilot: x"));
         await watch.RefreshAsync(Ct, strict: true);
-        held.OpenPrCalls.ShouldBe(0, "an explicit refresh takes the fresh read too");
+        held.OpenPrCalls.ShouldBe(0, "an explicit refresh takes a read a few seconds old");
+        PutRead(state, clock, TimeSpan.FromMinutes(1), "LAPTOP", HeldRow(11, "feat/other", "pilot: x"));
+        await watch.RefreshAsync(Ct, strict: true);
+        held.OpenPrCalls.ShouldBe(1, "an explicit refresh lists a read older than RefreshFresh live");
     }
 
     /// <summary>A read of the repo older than its bound, or none, is listed with gh as before (#1810).</summary>

@@ -977,7 +977,7 @@ no run yet it says so and names `pilot node maintenance --dry-run`. The card clo
 node fetches nothing here), the main checkout's branch, whether it is dirty (the planes under `.claude/worktrees` do not
 count) and how far HEAD is ahead of and behind `origin/<default>`; its other worktrees (path, branch, the flight whose plane
 it is by the plane's path, dirty, and the diff against `origin/<default>` as files, lines added and lines removed, three-dot
-as a PR shows it); and its open PRs from one `gh pr list` call (number, title, head, draft or ready, checks as
+as a PR shows it); and its open PRs from the pull request watch's row when it is fresh enough (4 minutes for a repo a flight flies in, 18 for any other; an explicit refresh takes it only within 5 seconds) and from one `gh pr list` call otherwise (number, title, head, draft or ready, checks as
 `passing`/`pending`/`failing`, and the flight whose branch it is).
 
 A repo is **tracked** when a flight has flown in it (landed ones included) or it holds a worktree or an open PR of a flight;
@@ -1113,7 +1113,7 @@ requests page is shown, and then it stamps the live repos itself, so no live rea
 
 #### The flying repos and RepoWatch's share of the read (#1810)
 
-RepoWatch takes each repo's open PRs from the watch's row (any node's read, within its bound) and lists a repo itself with `gh pr list`
+RepoWatch takes each repo's open PRs from the watch's row (any node's read, within its bound: 4 minutes for a repo this node flies in, `RepoWatch.Interval` plus the live interval, and 18 for any other) and lists a repo itself with `gh pr list`
 only when the row has no fresh read of it. Before this, RepoWatch's `gh pr list` cost about 88 calls and points an hour on DE1.
 
 - **The live read covers the repos this node flies in** (`PullRequestWatch.FlyingRepos`) as well as the live sessions' repos, each

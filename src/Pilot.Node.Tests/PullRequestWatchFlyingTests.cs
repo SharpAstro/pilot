@@ -113,7 +113,7 @@ public sealed class PullRequestWatchFlyingTests : IDisposable
         try
         {
             await rig.SettledAsync(1);
-            await rig.Repos.RefreshAsync(Ct);
+            var first = await rig.Repos.RefreshAsync(Ct);
             var searches = 1;
             for (var minute = 1; minute <= 12; minute++)
             {
@@ -126,9 +126,13 @@ public sealed class PullRequestWatchFlyingTests : IDisposable
                 await rig.MinuteAsync(searches);
                 if (due)
                 {
-                    await rig.Repos.RefreshAsync(Ct);
+                    first = await rig.Repos.RefreshAsync(Ct);
                 }
             }
+
+            // RepoWatch did reach its GitHub half: each repo's PR is the watch's row.
+            first.Single(r => r.GitHub == A).PullRequests.Select(p => p.Number).ShouldBe([1]);
+            first.Single(r => r.GitHub == B).PullRequests.Select(p => p.Number).ShouldBe([2]);
 
             rig.Live.Length.ShouldBe(4);
             rig.Live.ShouldAllBe(s => s.SequenceEqual(new[] { A }));

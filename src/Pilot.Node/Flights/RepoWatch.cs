@@ -22,6 +22,8 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
 
     // Whether the read running is an explicit refresh's, whose git status is no older than RefreshFresh (#914).
     private bool _runningStrict;
+    // The repos a flight of this node is flying in, worked out once per pass (each lookup reads a clone's .git/config).
+    private IReadOnlyCollection<string> _flyingRepos = [];
     private RepoStatus[]? _latest;
     private CancellationToken _stopping;
 
@@ -208,6 +210,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             // Every clone is read from git for the Repos page; only the repos pilot works in are read on GitHub too.
             var tracked = new HashSet<string>(repos.Tracked().Select(r => r.Path), StringComparer.OrdinalIgnoreCase);
             var now = time.GetUtcNow();
+            _flyingRepos = PullRequestWatch.FlyingRepos(flights);
             var statuses = new RepoStatus[catalog.Length];
             await Parallel.ForEachAsync(Enumerable.Range(0, catalog.Length),
                 new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Parallelism), CancellationToken = _stopping },
@@ -527,7 +530,10 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     /// kept read may age, <see cref="Interval"/> times <see cref="QuietPasses"/> times <see cref="KeptLongest"/> (18 minutes by default, above pr-watch-idle's 15).
     /// </summary>
     private TimeSpan HeldBound(RepoInfo repo, FlightRow[] flights) =>
-        HeldPullRequests.Bound(repo.GitHub is { } name && PullRequestWatch.FlyingRepos(flights).Contains(name), Interval, QuietPasses);
+        // An explicit refresh takes the watch's row only when it is as fresh as the git half's, as it listed live before (#914).
+        _runningStrict
+            ? RefreshFresh
+            : HeldPullRequests.Bound(repo.GitHub is { } name && _flyingRepos.Contains(name, StringComparer.OrdinalIgnoreCase), Interval, QuietPasses);
 
     private static bool SamePath(string a, string b) =>
         string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)),
