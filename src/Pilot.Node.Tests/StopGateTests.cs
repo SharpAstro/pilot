@@ -602,31 +602,81 @@ public sealed class StopGateTests : IDisposable
     }
 
     [Fact]
-    public async Task OnceTheTranscriptHoldsTheTasksEndTheNextStopIsNudgedAndTheOneAfterRung()
+    public async Task TheOwnersCleanStopWithAnUnpushedCommitAndNoBackgroundTaskGetsNeitherNudgeNorCard()
     {
+        // The PDF580c15 sequence: a pushed branch, one commit not pushed, a clean plane, the leg's own worker stopping: its finish pushes.
         PushPlane();
         CommitFile("a.txt");
         FlyAsOwner(false, null);
+
+        (await Decide(Plane)).ShouldBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        UnpushedRings().ShouldBeEmpty();
+        Rings().ShouldBeEmpty();
+        _state.Cards(openOnly: true).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task TheOwnersOpenUnpushedCardIsLeftAsItIsAndAPushClosesIt()
+    {
+        PushPlane();
+        CommitFile("a.txt");
+        (await Decide(Plane)).ShouldNotBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        var ring = UnpushedRings().ShouldHaveSingleItem();
+
+        FlyAsOwner(false, null);
+        (await Decide(Plane)).ShouldBeNull();
+        UnpushedRings().ShouldHaveSingleItem().Id.ShouldBe(ring.Id);
+
+        PushPlane();
+        (await Decide(Plane)).ShouldBeNull();
+        UnpushedRings().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ADirtyOwnersStopPastABackgroundTasksBoundIsNudgedAndRung()
+    {
+        FlyAsOwner(false, null);
+        Stray();
         WriteTranscript(AgentRows.SessionA, TaskStart("bymoazd0i"));
         (await Decide(Plane)).ShouldBeNull();
 
-        WriteTranscript(AgentRows.SessionA, TaskStart("bymoazd0i"), TaskEnd("bymoazd0i"));
+        _clock.Now += TimeSpan.FromMinutes(16);
+        (await Decide(Plane)).ShouldNotBeNull().ShouldContain("stray.txt");
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        Rings().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task ANonCurrentKnownSessionWithNoLiveWorkStillGetsTheUnpushedNudgeThenRing()
+    {
+        PushPlane();
+        CommitFile("a.txt");
+        // SessionA is known but not the flying leg's worker, and that worker is ended with no job live: the stop is nobody's but its own.
+        FlyWithWorker(OtherJob, SessionState.Ended);
+
         (await Decide(Plane)).ShouldNotBeNull().ShouldContain("not on origin/flight/tia7");
-        UnpushedRings().ShouldBeEmpty();
         (await Decide(Plane, active: true)).ShouldBeNull();
         UnpushedRings().ShouldHaveSingleItem();
     }
 
     [Fact]
-    public async Task ATaskPastItsBoundGetsNoExemption()
+    public async Task TheHoldNamesItsReason()
     {
         PushPlane();
         CommitFile("a.txt");
-        FlyAsOwner(false, null);
-        WriteTranscript(AgentRows.SessionA, TaskStart("bymoazd0i"));
-        _clock.Now += TimeSpan.FromMinutes(16);
+        var unpushed = await _gate.DecideWithHoldAsync(JsonDocument.Parse(StopJson(Plane)).RootElement, Ct);
+        unpushed.Decision.ShouldNotBeNull();
+        unpushed.Reason.ShouldBe(StopGate.CommitsNotPushed);
 
-        (await Decide(Plane)).ShouldNotBeNull();
+        Stray();
+        var dirty = await _gate.DecideWithHoldAsync(JsonDocument.Parse(StopJson(Plane)).RootElement, Ct);
+        dirty.Reason.ShouldBe(StopGate.FilesNotCommitted);
+
+        var ringed = await _gate.DecideWithHoldAsync(JsonDocument.Parse(StopJson(Plane, active: true)).RootElement, Ct);
+        ringed.Decision.ShouldBeNull();
+        ringed.Reason.ShouldBeNull();
     }
 
     [Fact]
@@ -641,8 +691,9 @@ public sealed class StopGateTests : IDisposable
         (await Decide(Plane)).ShouldBeNull();
         UnpushedRings().ShouldBeEmpty();
 
-        // The owner, whose transcript holds no task: the task sits in another session's.
+        // The owner, whose transcript holds no task: the task sits in another session's. Its dirty plane is still nudged.
         FlyAsOwner(false, null);
+        Stray();
         WriteTranscript(AgentRows.SessionA, "{}");
         WriteTranscript(AgentRows.SessionB, TaskStart("bymoazd0i"));
         (await Decide(Plane)).ShouldNotBeNull();

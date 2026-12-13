@@ -169,13 +169,13 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
                 logger.LogInformation("call refused for designer {Session}: {Tool}", ClaudeAgentsJson.Text(root, "session_id"), ClaudeAgentsJson.Text(root, "tool_name"));
                 return Results.Text(deny, "application/json");
             }
-            if (name == "Stop" && await stopGate.DecideAsync(root, cancellationToken) is { } decision)
+            if (name == "Stop" && await stopGate.DecideWithHoldAsync(root, cancellationToken) is { Decision: { } decision, Reason: var holdReason })
             {
                 if (ClaudeAgentsJson.Text(root, "session_id") is { Length: > 0 } heldSession)
                 {
-                    hooks.MarkStopHeld(heldSession);
+                    hooks.MarkStopHeld(heldSession, holdReason);
                 }
-                logger.LogInformation("stop held for {Session} in {Cwd}: files not committed", ClaudeAgentsJson.Text(root, "session_id"), ClaudeAgentsJson.Text(root, "cwd"));
+                logger.LogInformation("stop held for {Session} in {Cwd}: {Reason}", ClaudeAgentsJson.Text(root, "session_id"), ClaudeAgentsJson.Text(root, "cwd"), holdReason);
                 return Results.Text(decision, "application/json");
             }
             if (allow is not null)

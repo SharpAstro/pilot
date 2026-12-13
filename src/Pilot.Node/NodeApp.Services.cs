@@ -452,6 +452,7 @@ public static partial class NodeApp
             {
                 Pilot = Briefs.Run(legs.Cli, legs.Socket),
                 Models = services.GetRequiredService<RoleModels>(),
+                Background = services.GetRequiredService<BackgroundTaskBook>(),
                 Ledger = services.GetRequiredService<SessionLedger>(),
                 Gate = services.GetRequiredService<StartGate>(),
                 Outage = services.GetRequiredService<TurnOutage>(),

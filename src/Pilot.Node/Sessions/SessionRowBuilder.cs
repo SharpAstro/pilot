@@ -184,7 +184,7 @@ public static class SessionRowBuilder
     {
         if (failedAfterTurn)
         {
-            return $"{TurnFinishedEnd} (failed after its turn ended{(hook?.StopHeld == true ? ", stop held: files not committed" : "")})";
+            return $"{TurnFinishedEnd} (failed after its turn ended{(hook?.StopHeld == true ? $", stop held: {hook.StopHeldReason ?? "files not committed"}" : "")})";
         }
         if (hook is { State: SessionState.Ended } ended && agent.Pid is null)
         {

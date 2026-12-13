@@ -30,6 +30,9 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// <summary>The models the redo choice names for its next worker (the worker ladder, PIL402); the node sets it.</summary>
     public RoleModels Models { get; set; } = RoleModels.Unset;
 
+    /// <summary>The Claude Code background tasks of the sessions, read from their transcripts (#1834); none when unset, so a worker's own background task is then not waited on.</summary>
+    public BackgroundTaskBook? Background { get; set; }
+
     // Each kind below says whether it needs someone (PIL474): a card is raised only when the node cannot do the thing itself within
     // its rules, and its title says what is wrong, its first detail line why it needs someone, each choice what it does in this case.
 
@@ -923,7 +926,14 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         var cause = ClassifyIdle(leg, worker);
         if (cause == IdleCause.OwnJob)
         {
-            if (_ownJobNoted.Add(leg.WorkerJob!))
+            if (!OwnJobsWait(worker, leg).Open && HasBackgroundTask(worker))
+            {
+                if (_ownJobNoted.Add("background:" + leg.WorkerJob!))
+                {
+                    state.RaiseCard(CardBin.Handled, "worker-waiting-job", Subject(leg), $"{leg.Flight}'s worker is waiting for its background task to end", "idle because it waits on a Claude Code background task of its own (a timer, a monitor); the task's end wakes it, and past the task's bound it is nudged as any idle worker");
+                }
+            }
+            else if (_ownJobNoted.Add(leg.WorkerJob!))
             {
                 state.RaiseCard(CardBin.Handled, "worker-waiting-job", Subject(leg), $"{leg.Flight}'s worker is waiting for its job to end", "idle because it waits on a job of its own or of its leg; the job wakes it");
             }
@@ -1310,12 +1320,18 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// </summary>
     internal IdleCause ClassifyIdle(LegRow leg, SessionRow worker)
     {
-        if (OwnJobsWait(worker, leg).Open)
+        if (OwnJobsWait(worker, leg).Open || HasBackgroundTask(worker))
         {
             return IdleCause.OwnJob;
         }
         return worker.ContextWindow > 0 && worker.ContextTokens > FullShare * worker.ContextWindow ? IdleCause.Full : IdleCause.Room;
     }
+
+    /// <summary>Whether the worker (by its row's session id or an earlier one) has a Claude Code background task running within its bound (#1834): its end wakes the worker, as a job's does.</summary>
+    private bool HasBackgroundTask(SessionRow worker) =>
+        Background is not null
+        && new[] { worker.SessionId, worker.Id }.Concat(worker.EarlierSessionIds ?? []).Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal)
+            .Any(id => Background.Running(id!).Count > 0);
 
     private OwnJobWait OwnJobsWait(SessionRow row, LegRow? leg = null) => OwnJobWait.Of(state, row, leg);
 
