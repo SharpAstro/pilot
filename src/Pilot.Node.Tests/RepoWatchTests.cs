@@ -177,6 +177,41 @@ public sealed class RepoWatchTests : IDisposable
         github.OpenPrCalls.ShouldBe(2);
     }
 
+    /// <summary>
+    /// A read of the same age between the two bounds (10 minutes: past the 4 minutes of a repo a flight flies in, within the 18 of any other) is
+    /// listed with gh for the flying repo and taken from the watch's row for the other, so each repo gets its own bound (#1810).
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AReadBetweenTheBoundsIsListedWithGhForAFlyingRepoAndTakenForOneNoFlightFliesIn()
+    {
+        var flying = Clone("tianwen");
+        var other = Clone("other");
+        var github = new FakeGitHub();
+        github.Issues[5] = "flying";
+        github.OpenPrs[flying] = [GhAnswers.OpenPullRequest(number: 21, title: "from gh", head: "feat/gh")];
+        github.OpenPrs[other] = [GhAnswers.OpenPullRequest(number: 22, title: "from gh", head: "feat/gh-other")];
+        var (watch, clock, state) = Quiet(github);
+        state.PutFlight(Flight(flying, 5, FlightState.Flying));
+        var readAt = clock.GetUtcNow() - TimeSpan.FromMinutes(10);
+        state.PutPullRequests(new PullRequestsRow
+        {
+            ReadAt = readAt,
+            PullRequests =
+            [
+                HeldRow(11, "feat/held"),
+                HeldRow(12, "feat/held-other") with { Repo = "SharpAstro/other", Url = "https://github.com/SharpAstro/other/pull/12" },
+            ],
+            RepoReads = [new PullRequestRepoRead("SharpAstro/other", readAt, "DE1"), new PullRequestRepoRead("SharpAstro/tianwen", readAt, "DE1")],
+        });
+
+        var statuses = await watch.RefreshAsync(Ct);
+
+        github.OpenPrCalls.ShouldBe(1, "only the flying repo is listed with gh");
+        statuses.Single(r => r.Name == "tianwen").PullRequests.Select(p => p.Number).ShouldBe([21], "the flying repo's bound is 4 minutes");
+        statuses.Single(r => r.Name == "other").PullRequests.Select(p => p.Number).ShouldBe([12], "any other repo's bound is 18 minutes");
+    }
+
     /// <summary>A flight's PR whose row already carries this node's label is not labelled again (#1810).</summary>
     [Fact]
     [Trait("Category", "Slow")]

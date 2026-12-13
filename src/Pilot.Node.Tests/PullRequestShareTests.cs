@@ -400,6 +400,9 @@ public sealed class PullRequestShareTests : IDisposable
         heard.Prs.Select(p => p.Number).Order().ShouldBe([3, 7]);
     }
 
+    // The marker ending the overlap check's one read of the watch's row (LegCommander.Touches.cs), the only line of an acting file the guard below lets through.
+    private const string OverlapRead = "// pr-read: overlap check";
+
     // What a flight does when it acts (merge, queue, labels, landing, its own PR reads) goes to GitHub through IGitHub, never through the
     // watch's row, so a peer's read cannot stand in for it. Pinned by where the sharing lives: only the watch knows the fleet's reads.
     [Fact]
@@ -425,10 +428,15 @@ public sealed class PullRequestShareTests : IDisposable
         holding.ShouldBe(["NodeApp.Repos.cs", "PeerPullRequests.cs", "PullRequestWatch.cs"]);
 
         var acting = Directory.EnumerateFiles(flights, "*.cs")
-            // LegCommander.Touches.cs is the planner's overlap check (#1810): a read that lists the repo's open PRs to compare their files, not an act, so it takes the watch's fresh read as RepoWatch does.
-            .Where(f => Path.GetFileName(f) is { } n && n != "LegCommander.Touches.cs" && (n.StartsWith("LegCommander", StringComparison.Ordinal) || n.StartsWith("FlightCommander", StringComparison.Ordinal) || n.StartsWith("LegTools", StringComparison.Ordinal) || n.StartsWith("LabelHold", StringComparison.Ordinal)))
-            .Where(f => File.ReadAllLines(f).Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)).Any(l => l.Contains("state.PullRequests()") || l.Contains("_state.PullRequests()") || l.Contains("PullRequestWatch")))
+            .Where(f => Path.GetFileName(f) is { } n && (n.StartsWith("LegCommander", StringComparison.Ordinal) || n.StartsWith("FlightCommander", StringComparison.Ordinal) || n.StartsWith("LegTools", StringComparison.Ordinal) || n.StartsWith("LabelHold", StringComparison.Ordinal)))
+            // The one line exempt is the planner's overlap check in LegCommander.Touches.cs (#1810), marked OverlapRead: a read that lists the repo's open
+            // PRs to compare their files, not an act, so it takes the watch's fresh read as RepoWatch does. Any other line in that file is held as in any acting file.
+            .Where(f => File.ReadAllLines(f).Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal) && !(Path.GetFileName(f) == "LegCommander.Touches.cs" && l.TrimEnd().EndsWith(OverlapRead, StringComparison.Ordinal))).Any(l => l.Contains("state.PullRequests()") || l.Contains("_state.PullRequests()") || l.Contains("PullRequestWatch")))
             .Select(Path.GetFileName).ToArray();
         acting.ShouldBeEmpty();
+        // The exemption is that one line: marked once, and the marked line is the read of the row.
+        var marked = File.ReadAllLines(Path.Combine(flights, "LegCommander.Touches.cs")).Where(l => l.TrimEnd().EndsWith(OverlapRead, StringComparison.Ordinal)).ToArray();
+        marked.Length.ShouldBe(1);
+        marked[0].ShouldContain("HeldPullRequests.Of(state.PullRequests()");
     }
 }

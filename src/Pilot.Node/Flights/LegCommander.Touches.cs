@@ -113,7 +113,7 @@ public sealed partial class LegCommander
         {
             // The watch's read of the repo when it is fresh (#1810), else gh's list.
             var held = RepoCatalog.GitHubOf(Path.Combine(flight.RepoPath, ".git")) is { } gitHub
-                ? HeldPullRequests.Of(state.PullRequests(), gitHub, time.GetUtcNow(), HeldPullRequests.Bound(flying: true, RepoWatch.DefaultInterval))
+                ? HeldPullRequests.Of(state.PullRequests(), gitHub, time.GetUtcNow(), HeldPullRequests.Bound(flying: true, RepoWatch.DefaultInterval)) // pr-read: overlap check
                 : null;
             var prs = (held ?? await github.OpenPullRequestsAsync(flight.RepoPath, cancellationToken)).Where(p => !listed.Contains(p.Head)).ToArray();
             others.AddRange(await Task.WhenAll(prs.Select(p => ChangedByPrAsync(p, flight.RepoPath, cancellationToken))));
