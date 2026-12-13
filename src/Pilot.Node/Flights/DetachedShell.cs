@@ -1,31 +1,25 @@
-using System.ComponentModel;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Text;
-using Microsoft.Win32.SafeHandles;
+using Node.Lib.Processes;
 
 namespace Pilot.Node.Flights;
 
 /// <summary>
-/// A job's command line run so that it outlives the node: in a session of its own (<c>setsid</c>) on Linux, and under systemd in a transient user scope of its own (<c>systemd-run --user --scope</c>, outside the node unit's cgroup, so the unit's <c>KillMode=control-group</c> leaves it running when the node exits), with a console
-/// of its own and outside the node's job object on Windows, and with no pipe the node holds. The shell sends stdout and
-/// stderr straight to the log file and writes its exit code to <c>exitPath</c> when it ends, so a node that was not there
-/// when the job began can still read how it ended. The line itself is run as <see cref="ShellScript"/> runs it.
-/// The systemd scope (a job outliving the node) stays; Node.Lib's <c>ContainedProcess</c> is its held-down counterpart, for children
-/// that must not outlive the node (checks started directly, maintenance steps, stream sessions).
+/// A job's command line run so that it outlives the node. The start, the priority held on the whole tree and the group a
+/// restarted node ends it by are all Node.Lib's <see cref="DetachedProcess"/> (SharpAstro/.github#19): on Windows a suspended child in a
+/// named job object with the class limit set, outside the node's job object and with no window; on Linux <c>setsid</c> under <c>nice</c>
+/// (and <c>ionice</c> for Idle), in a systemd user scope named for the group whenever one works. The output goes straight to the
+/// log file and the wrapper writes the line's exit code to <c>exitPath</c> when it ends, so a node that was not there when the
+/// job began can still read how it ended. The line itself is run as <see cref="ShellScript"/> runs it.
+/// Node.Lib's <c>ContainedProcess</c> is the held-down counterpart, for children that must not outlive the node.
 /// </summary>
 public sealed class DetachedShell : IDisposable
 {
-    /// <summary>
-    /// Where the scope probe (a static, once per process) says what it would have said on stderr: the node's log (pilot #416),
-    /// nothing before a node sets it. The last node built in a process owns it.
-    /// </summary>
-    public static TextWriter Error { get; set; } = TextWriter.Null;
-
     private readonly string[] _files;
-    private readonly Func<Process> _start;
+    private readonly Func<DetachedProcess> _start;
+    private DetachedProcess? _started;
 
-    private DetachedShell(string[] files, string shell, Func<Process> start)
+    private DetachedShell(string[] files, string shell, Func<DetachedProcess> start)
     {
         _files = files;
         Shell = shell;
@@ -43,6 +37,9 @@ public sealed class DetachedShell : IDisposable
 
     /// <summary>The line's own script, which the row keeps (<see cref="Pilot.Contracts.JobRow.ScriptPath"/>) so a later node can delete it with its wrapper; null on Linux.</summary>
     public string? Script => _files.FirstOrDefault();
+
+    /// <summary>What Node.Lib said it held for the start (<see cref="DetachedProcess.Report"/>); null before <see cref="Start"/> has run.</summary>
+    public DetachedReport? Report => _started?.Report;
 
     /// <summary>
     /// The job's shell. The line is <see cref="ShellScript.Unwrap"/>ped, as a check's is: a job written as
@@ -64,7 +61,7 @@ public sealed class DetachedShell : IDisposable
         var noticeLine = notice is null ? "" : $"Write-Output {Quote(notice)}\n";
         File.WriteAllText(inner, Utf8Output + "\n" + $"Write-Output {Quote(ShellScript.LogHeader(shell))}\n" + noticeLine + ShellScript.Body(line), utf8);
         File.WriteAllText(outer, WindowsWrapper(inner, outer, exitPath, extra), utf8);
-        return new DetachedShell([inner, outer], shell, () => StartWindows(JobName(jobId, logPath), outer, cwd, logPath, priority));
+        return new DetachedShell([inner, outer], shell, () => StartWindows(outer, cwd, jobId, logPath, priority));
     }
 
     /// <summary>The wrapper script beside a job's own <paramref name="script"/>.</summary>
@@ -79,8 +76,16 @@ public sealed class DetachedShell : IDisposable
         }
     }
 
-    /// <summary>Starts the job; the process is the shell's, left running if the node ends.</summary>
-    public Process Start() => _start();
+    /// <summary>
+    /// Starts the job; the process is the shell's, left running if the node ends. This object holds the <see cref="DetachedProcess"/>
+    /// and never disposes it: its Dispose disposes the <see cref="Process"/> returned here, which the caller still follows (on Linux
+    /// holding it reaps the wrapper), and nothing else of it needs releasing.
+    /// </summary>
+    public Process Start()
+    {
+        _started = _start();
+        return _started.Process ?? throw new InvalidOperationException("the job's process could not be opened");
+    }
 
     /// <summary>
     /// The outer script: the line's own script is run by a pwsh of its own (an <c>exit</c> in it ends that pwsh, not this
@@ -113,14 +118,21 @@ public sealed class DetachedShell : IDisposable
 
     private static string ShQuote(string text) => "'" + text.Replace("'", @"'\''", StringComparison.Ordinal) + "'";
 
-    private static Process StartUnix(string jobId, string command, string cwd, string logPath, string exitPath, JobPriority priority, IReadOnlyDictionary<string, string>? extra, string? notice)
+    /// <summary>The options a job is started with: its priority, the group a restarted node ends it by, and the log as its output.</summary>
+    internal static DetachedOptions OptionsOf(string jobId, string logPath, JobPriority priority) => new()
     {
+        Priority = priority.Detached(),
+        GroupName = JobName(jobId, logPath),
+        OutputPath = logPath,
+    };
+
+    private static DetachedProcess StartUnix(string jobId, string command, string cwd, string logPath, string exitPath, JobPriority priority, IReadOnlyDictionary<string, string>? extra, string? notice)
+    {
+        // The log exists when Start returns; Node.Lib's shell opens (truncates) it a moment later.
         File.WriteAllBytes(logPath, []);
-        var start = UnixStart(command, cwd, logPath, exitPath, jobId, priority, extra, notice);
-        // systemd-run --scope execs the command in its own process, so the pid Process.Start returns is the job shell's: the
-        // pid the row records stays valid for reattach and for Kill(entireProcessTree) after the scope has been made.
+        var start = UnixStart(command, cwd, logPath, exitPath, extra, notice);
         ProcessStarts.Observe("job", start);
-        return Process.Start(start) ?? throw new InvalidOperationException($"`{command}` did not start");
+        return DetachedProcess.Start(start.FileName, [.. start.ArgumentList], cwd, EnvironmentOf(extra), OptionsOf(jobId, logPath, priority));
     }
 
     private static string? BashPath() => new[] { "/bin/bash", "/usr/bin/bash" }.FirstOrDefault(File.Exists);
@@ -128,28 +140,19 @@ public sealed class DetachedShell : IDisposable
     /// <summary>The shell a Linux job's line runs under: the wrapper's, bash where it exists, else <c>/bin/sh</c>.</summary>
     internal static string UnixShell() => BashPath() ?? "/bin/sh";
 
-    /// <summary>What a Linux job starts: the wrapper under <c>setsid /bin/sh -c</c>, in a scope of its own under systemd, in the build environment.</summary>
-    internal static ProcessStartInfo UnixStart(string command, string cwd, string logPath, string exitPath, string jobId = "job", JobPriority priority = JobPriority.Normal, IReadOnlyDictionary<string, string>? extra = null, string? notice = null)
+    /// <summary>
+    /// What a Linux job runs: the shell with the wrapper, in the build environment. Node.Lib puts <c>setsid</c>, the scope and
+    /// <c>nice</c> in front of it, and its output prelude closes the descriptors and opens the log, so the wrapper does neither.
+    /// </summary>
+    internal static ProcessStartInfo UnixStart(string command, string cwd, string logPath, string exitPath, IReadOnlyDictionary<string, string>? extra = null, string? notice = null)
     {
-        // A job keeps only its log and /dev/null: every other fd the node holds without CLOEXEC is closed first. dash
-        // takes only single-digit fds in a redirection, so any fd number needs bash; without bash fds 3 to 9 still go.
-        var bash = BashPath();
-        var closeFds = bash is null
-            ? "for n in 3 4 5 6 7 8 9; do eval \"exec $n>&-\"; done\n"
-            : "for f in /proc/self/fd/* /dev/fd/*; do n=${f##*/}; case $n in ''|*[!0-9]*) continue;; esac; [ \"$n\" -gt 2 ] && eval \"exec $n>&-\"; done 2>/dev/null\n";
-        // The shell is the first line of the log: written inside the redirect, before the line's own output.
+        // The shell is the first line of the log: written before the line's own output.
         var noticeLine = notice is null ? "" : $"printf '%s\\n' {ShQuote(notice)}\n";
-        var wrapper = $"{closeFds}exec </dev/null >/dev/null 2>&1\n( printf '%s\\n' {ShQuote(ShellScript.LogHeader(UnixShell()))}\n{noticeLine}{command}\n) </dev/null >{ShQuote(logPath)} 2>&1\ncode=$?\n" +
+        var wrapper = $"( printf '%s\\n' {ShQuote(ShellScript.LogHeader(UnixShell()))}\n{noticeLine}{command}\n) </dev/null\ncode=$?\n" +
             $"echo \"$code\" > {ShQuote(exitPath + ".tmp")} && mv -f {ShQuote(exitPath + ".tmp")} {ShQuote(exitPath)}\nexit $code\n";
-        var setsid = new[] { "/usr/bin/setsid", "/bin/setsid" }.FirstOrDefault(File.Exists);
-        var scoped = UnderSystemd(out var systemdRun) && ScopeWorks(systemdRun);
-        var (program, args) = UnixArgv(wrapper, ScopeUnit(jobId, logPath), setsid, scoped ? systemdRun : null, bash ?? "/bin/sh",
-            priority.Nice() is { } nice && JobPriorities.NicePath() is { } nicePath ? (nicePath, nice) : null);
-        var start = new ProcessStartInfo(program);
-        foreach (var arg in args)
-        {
-            start.ArgumentList.Add(arg);
-        }
+        var start = new ProcessStartInfo(UnixShell());
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add(wrapper);
         start.WorkingDirectory = cwd;
         start.UseShellExecute = false;
         BuildEnvironment.Apply(start);
@@ -160,296 +163,57 @@ public sealed class DetachedShell : IDisposable
         return start;
     }
 
-    /// <summary>
-    /// The program and arguments of a Linux job. With <paramref name="systemdRun"/>: <c>systemd-run --user --scope --quiet --collect
-    /// --unit=&lt;unit&gt; setsid /bin/sh -c &lt;wrapper&gt;</c>, a transient scope outside the node unit's cgroup, so the unit's default
-    /// <c>KillMode=control-group</c> does not take the job down when the node exits. Without it, <c>setsid /bin/sh -c</c> alone.
-    /// </summary>
-    internal static (string Program, IReadOnlyList<string> Args) UnixArgv(string wrapper, string unit, string? setsid, string? systemdRun, string shell = "/bin/sh", (string Path, int Value)? nice = null)
+    /// <summary>The build environment plus the job's own variables, as the changes Node.Lib applies to its own environment.</summary>
+    private static Dictionary<string, string> EnvironmentOf(IReadOnlyDictionary<string, string>? extra)
     {
-        // nice goes before the shell, inside setsid and the scope, so the shell and everything it starts inherit the niceness.
-        var shellArgv = nice is { } n ? new[] { n.Path, "-n", n.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), shell, "-c", wrapper } : new[] { shell, "-c", wrapper };
-        var argv = setsid is null ? shellArgv : [setsid, .. shellArgv];
-        if (systemdRun is null)
+        var environment = new Dictionary<string, string>(BuildEnvironment.Variables, StringComparer.Ordinal);
+        foreach (var (name, value) in extra ?? new Dictionary<string, string>())
         {
-            return (argv[0], argv[1..]);
+            environment[name] = value;
         }
-        return (systemdRun, ["--user", "--scope", "--quiet", "--collect", $"--unit={unit}", .. argv]);
+        return environment;
     }
 
-    /// <summary>The scope's unit name: the job's name with every character systemd does not allow in one made <c>_</c>.</summary>
-    internal static string ScopeUnit(string jobId, string logPath) =>
-        string.Concat(JobName(jobId, logPath).Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ':' ? c : '_'));
-
-    /// <summary>The node is a systemd unit's main process (<see cref="NodeRestarter.IsUnitMainProcess()"/>) and <c>systemd-run</c> is installed.</summary>
-    internal static bool UnderSystemd(out string? systemdRun)
-    {
-        systemdRun = null;
-        if (!NodeRestarter.IsUnitMainProcess())
-        {
-            return false;
-        }
-        systemdRun = new[] { "/usr/bin/systemd-run", "/bin/systemd-run" }.FirstOrDefault(File.Exists);
-        return systemdRun is not null;
-    }
-
-    private static readonly Dictionary<string, bool> ScopeProbes = [];
-
-    /// <summary>
-    /// Whether <c>systemd-run --user --scope</c> can make a scope here (it needs the user's bus); asked once by running it on
-    /// <c>true</c>. When it cannot, the job starts plain, and the reason is written to stderr once rather than failing the job.
-    /// </summary>
-    private static bool ScopeWorks(string? systemdRun)
-    {
-        if (systemdRun is null)
-        {
-            return false;
-        }
-        lock (ScopeProbes)
-        {
-            if (ScopeProbes.TryGetValue(systemdRun, out var known))
-            {
-                return known;
-            }
-            var works = false;
-            try
-            {
-                using var probe = Process.Start(new ProcessStartInfo(systemdRun)
-                {
-                    ArgumentList = { "--user", "--scope", "--quiet", "--collect", "/bin/true" },
-                    UseShellExecute = false,
-                    RedirectStandardError = true,
-                });
-                if (probe is not null)
-                {
-                    var error = probe.StandardError.ReadToEndAsync();
-                    works = probe.WaitForExit(10_000) && probe.ExitCode == 0;
-                    if (!works)
-                    {
-                        Error.WriteLine($"jobs start without a systemd scope: systemd-run --user --scope failed: {(error.IsCompleted ? error.Result.Trim() : "no answer")}");
-                    }
-                }
-            }
-            catch (Exception ex) when (ex is Win32Exception or IOException or InvalidOperationException)
-            {
-                Error.WriteLine($"jobs start without a systemd scope: {ex.Message}");
-            }
-            return ScopeProbes[systemdRun] = works;
-        }
-    }
-
-    private const nint HandleListAttribute = 0x20002;
-    private const uint JobObjectAllAccess = 0x1F001F;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct SecurityAttributes
-    {
-        public uint Length;
-        public nint Descriptor;
-        public int InheritHandle;
-    }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, ref SecurityAttributes attributes, uint disposition, uint flags, nint template);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetHandleInformation(SafeFileHandle handle, uint mask, uint flags);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool InitializeProcThreadAttributeList(nint list, int count, int flags, ref nint size);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool UpdateProcThreadAttribute(nint list, uint flags, nint attribute, nint value, nint size, nint previous, nint returnSize);
-
-    [DllImport("kernel32.dll")]
-    private static extern void DeleteProcThreadAttributeList(nint list);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern nint CreateJobObjectW(nint attributes, string name);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern nint OpenJobObjectW(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, string name);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool AssignProcessToJobObject(nint job, nint process);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool TerminateJobObject(nint job, uint exitCode);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool DuplicateHandle(nint sourceProcess, nint source, nint targetProcess, out nint target, uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint options);
-
-    [DllImport("kernel32.dll")]
-    private static extern nint GetCurrentProcess();
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern int ResumeThread(nint thread);
-
-    /// <summary>The job object's name: the job's id and a hash of its log path, so two nodes on one machine that both have a <c>j1</c> never share one.</summary>
-    private static string JobName(string jobId, string logPath) =>
+    /// <summary>The group's name: the job's id and a hash of its log path, so two nodes on one machine that both have a <c>j1</c> never share one.</summary>
+    internal static string JobName(string jobId, string logPath) =>
         $"pilot-job-{jobId}-{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(logPath)))[..12]}";
 
     /// <summary>
-    /// Ends every process of a Windows job's named job object (<c>pilot-job-&lt;id&gt;-&lt;hash of the log path&gt;</c>), found by name so a restarted node
-    /// reaches a job it did not start; walking parent pids misses a descendant whose parent already exited. No-op elsewhere
-    /// or when the object is gone (every process in it has ended).
+    /// Ends every process of a job's group (<c>pilot-job-&lt;id&gt;-&lt;hash of the log path&gt;</c>), found by name so a restarted node
+    /// reaches a job it did not start; walking parent pids misses a descendant whose parent already exited. Windows: the named job
+    /// object; Linux: the systemd scope when there is one, and no process group. False when there is no such group.
     /// </summary>
-    internal static void TerminateJob(string jobId, string logPath)
+    internal static bool TerminateJob(string jobId, string logPath) => DetachedProcess.TryEndGroup(JobName(jobId, logPath));
+
+    private static DetachedProcess StartWindows(string outer, string cwd, string jobId, string logPath, JobPriority priority)
     {
-        if (!OperatingSystem.IsWindows())
+        string[] args = ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", outer];
+        var observed = new ProcessStartInfo("pwsh") { WorkingDirectory = cwd };
+        foreach (var arg in args)
         {
-            return;
+            observed.ArgumentList.Add(arg);
         }
-        var job = OpenJobObjectW(JobObjectAllAccess, false, JobName(jobId, logPath));
-        if (job == 0)
+        ProcessStarts.Observe("job", observed);
+        // The wrapper sets the build environment itself, so the change set is empty.
+        var started = DetachedProcess.Start("pwsh", args, cwd, new Dictionary<string, string>(), OptionsOf(jobId, logPath, priority));
+        // A job no restarted node could end by name never runs: the group is what ends its tree. A priority or breakaway
+        // that did not hold does not fail the start.
+        var group = started.Report.Of(DetachedHold.Group);
+        if (group is not { Status: LimitStatus.Applied })
         {
-            return;
-        }
-        TerminateJobObject(job, 1);
-        Win32ProcessStart.CloseHandle(job);
-    }
-
-    private const uint LimitPriorityClass = 0x20;
-    private const int JobObjectBasicLimitInformation = 2;
-
-    // JOBOBJECT_BASIC_LIMIT_INFORMATION
-    [StructLayout(LayoutKind.Sequential)]
-    private struct BasicLimits
-    {
-        public long PerProcessUserTimeLimit;
-        public long PerJobUserTimeLimit;
-        public uint LimitFlags;
-        public nuint MinimumWorkingSetSize;
-        public nuint MaximumWorkingSetSize;
-        public uint ActiveProcessLimit;
-        public nuint Affinity;
-        public uint PriorityClass;
-        public uint SchedulingClass;
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetInformationJobObject(nint job, int infoClass, ref BasicLimits info, uint length);
-
-    /// <summary>Holds every process of <paramref name="job"/>, those it starts later included, to the priority class; false (and the job runs at normal) when it cannot be set.</summary>
-    private static bool LimitPriority(nint job, JobPriority priority)
-    {
-        var priorityClass = priority.WindowsClass();
-        if (priorityClass == 0)
-        {
-            return true;
-        }
-        var limits = new BasicLimits { LimitFlags = LimitPriorityClass, PriorityClass = priorityClass };
-        return SetInformationJobObject(job, JobObjectBasicLimitInformation, ref limits, (uint)Marshal.SizeOf<BasicLimits>());
-    }
-
-    private static Process StartWindows(string jobName, string outer, string cwd, string logPath, JobPriority priority)
-    {
-        // The log is opened for writing here and handed to the child as its stdout and stderr (one handle, so one file
-        // position: the two never overwrite each other); the node's own copy is closed once the child has it.
-        using var log = File.OpenHandle(logPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
-        var security = new SecurityAttributes { Length = (uint)Marshal.SizeOf<SecurityAttributes>(), InheritHandle = 1 };
-        using var nul = CreateFileW("NUL", 0x80000000, 3, ref security, 3, 0, 0);
-        if (nul.IsInvalid || !SetHandleInformation(log, 1, 1))
-        {
-            throw new Win32Exception(Marshal.GetLastWin32Error());
-        }
-        var startup = new Win32ProcessStart.StartupInfoEx
-        {
-            Startup = new Win32ProcessStart.StartupInfo
-            {
-                Size = (uint)Marshal.SizeOf<Win32ProcessStart.StartupInfoEx>(),
-                Flags = Win32ProcessStart.UseStdHandles | Win32ProcessStart.UseShowWindow,
-                ShowWindow = 0,
-                StdInput = nul.DangerousGetHandle(),
-                StdOutput = log.DangerousGetHandle(),
-                StdError = log.DangerousGetHandle(),
-            },
-        };
-        // Only the log and NUL are inherited: every other inheritable handle in the node (a pipe end of a process started at the
-        // same moment, the std pipes of a test host) stays out of the job.
-        var size = nint.Zero;
-        InitializeProcThreadAttributeList(0, 1, 0, ref size);
-        var list = Marshal.AllocHGlobal(size);
-        var handles = Marshal.AllocHGlobal(2 * nint.Size);
-        var listReady = false;
-        var job = nint.Zero;
-        try
-        {
-            if (!InitializeProcThreadAttributeList(list, 1, 0, ref size))
-            {
-                throw new Win32Exception(Marshal.GetLastWin32Error());
-            }
-            listReady = true;
-            Marshal.WriteIntPtr(handles, 0, nul.DangerousGetHandle());
-            Marshal.WriteIntPtr(handles, nint.Size, log.DangerousGetHandle());
-            if (!UpdateProcThreadAttribute(list, 0, HandleListAttribute, handles, 2 * nint.Size, 0, 0))
-            {
-                throw new Win32Exception(Marshal.GetLastWin32Error());
-            }
-            startup.AttributeList = list;
-            var line = $"pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{outer}\"";
-            // Outside the node's job object when it allows it, so ending the node ends nothing here; a job object that does
-            // not allow breakaway refuses the flag, and the job then starts without it. Suspended until it is in its own
-            // named job object, so nothing it starts can be outside it.
-            var flags = Win32ProcessStart.NoWindow | Win32ProcessStart.NewProcessGroup | Win32ProcessStart.Suspended | Win32ProcessStart.ExtendedStartupInfoPresent | priority.WindowsClass();
-            ProcessStarts.Observe("job", new ProcessStartInfo { FileName = line, WorkingDirectory = cwd });
-            if (!Win32ProcessStart.TryStart(line, true, flags, cwd, ref startup, out var info, out var startError))
-            {
-                throw new Win32Exception(startError);
-            }
+            var why = group?.ToString() ?? "group: not reported";
             try
             {
-                // Kept by name for as long as a process is in it, so a restarted node can open it and end the tree.
-                job = CreateJobObjectW(0, jobName);
-                if (job == 0 || !AssignProcessToJobObject(job, info.Process))
-                {
-                    var error = Marshal.GetLastWin32Error();
-                    using var stray = Process.GetProcessById((int)info.ProcessId);
-                    stray.Kill(entireProcessTree: true);
-                    throw new Win32Exception(error);
-                }
-                // The whole tree (wrapper, pwsh, dotnet, test hosts) is held to the priority; not fatal when it cannot be, the job then runs at normal.
-                LimitPriority(job, priority);
-                // A named object lives only while a handle to it is open: one is put into the wrapper itself (its value is of no
-                // use to it), so the name survives this node and a restarted one opens the job by it until the wrapper ends.
-                if (!DuplicateHandle(GetCurrentProcess(), job, info.Process, out _, 0, false, 2))
-                {
-                    var error = Marshal.GetLastWin32Error();
-                    using var stray = Process.GetProcessById((int)info.ProcessId);
-                    stray.Kill(entireProcessTree: true);
-                    throw new Win32Exception(error);
-                }
-                // Taken while it is still suspended: once resumed, a job that ends at once is gone and GetProcessById throws.
-                var process = Process.GetProcessById((int)info.ProcessId);
-                ResumeThread(info.Thread);
-                return process;
+                started.Process?.Kill(entireProcessTree: true);
             }
-            finally
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
             {
-                Win32ProcessStart.CloseHandle(info.Thread);
-                Win32ProcessStart.CloseHandle(info.Process);
+                // Gone already.
             }
+            started.Dispose();
+            throw new InvalidOperationException(why);
         }
-        finally
-        {
-            if (job != 0)
-            {
-                Win32ProcessStart.CloseHandle(job);
-            }
-            if (listReady)
-            {
-                DeleteProcThreadAttributeList(list);
-            }
-            Marshal.FreeHGlobal(handles);
-            Marshal.FreeHGlobal(list);
-        }
+        return started;
     }
 
     public void Dispose() => Delete(_files);

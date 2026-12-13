@@ -1,22 +1,14 @@
 using System.Diagnostics;
+using Node.Lib.Processes;
 using Pilot.Node.Flights;
 using Shouldly;
 using Xunit;
 
 namespace Pilot.Node.Tests;
 
-/// <summary>A Linux job under systemd starts in a transient user scope of its own, outside the node unit's cgroup (#367).</summary>
+/// <summary>What pilot hands Node.Lib's DetachedProcess for a job (its argv is Node.Lib's own tests), and a Linux job's scope (#367).</summary>
 public sealed class DetachedShellScopeTests
 {
-    [Fact]
-    public void UnderSystemdTheJobIsRunInAScopeOfItsOwn()
-    {
-        var (program, args) = DetachedShell.UnixArgv("echo hi", "pilot-job-j1-ABC", "/usr/bin/setsid", "/usr/bin/systemd-run");
-
-        program.ShouldBe("/usr/bin/systemd-run");
-        args.ShouldBe(["--user", "--scope", "--quiet", "--collect", "--unit=pilot-job-j1-ABC", "/usr/bin/setsid", "/bin/sh", "-c", "echo hi"]);
-    }
-
     [Fact]
     public async Task TheUnitOverrideSetInOneFlowIsNotSeenInAnotherStartedBeside()
     {
@@ -40,68 +32,38 @@ public sealed class DetachedShellScopeTests
     }
 
     [Fact]
-    public void ElsewhereItIsSetsidAlone()
+    public void TheGroupNameIsPilotJobIdAndTwelveHexOfTheLogPath()
     {
-        var (program, args) = DetachedShell.UnixArgv("echo hi", "pilot-job-j1-ABC", "/usr/bin/setsid", null);
+        var name = DetachedShell.JobName("j1", "/home/a b/jobs/it's.log");
 
-        program.ShouldBe("/usr/bin/setsid");
-        args.ShouldBe(["/bin/sh", "-c", "echo hi"]);
+        name.ShouldMatch("^pilot-job-j1-[0-9A-F]{12}$");
+        DetachedShell.JobName("j1", "/home/a b/jobs/it's.log").ShouldBe(name);
+        DetachedShell.JobName("j1", "/other.log").ShouldNotBe(name);
     }
 
     [Fact]
-    public void NiceGoesInFrontOfTheShellInsideSetsidAndTheScope()
+    public void TheOptionsOfAnAwkwardIdAndPathAreValid()
     {
-        var (program, args) = DetachedShell.UnixArgv("echo hi", "u", "/usr/bin/setsid", "/usr/bin/systemd-run", "/bin/sh", ("/usr/bin/nice", 10));
+        var options = DetachedShell.OptionsOf("j 1/é$", "/home/a b/jobs/it's.log", JobPriority.Idle);
 
-        program.ShouldBe("/usr/bin/systemd-run");
-        args.ShouldBe(["--user", "--scope", "--quiet", "--collect", "--unit=u", "/usr/bin/setsid", "/usr/bin/nice", "-n", "10", "/bin/sh", "-c", "echo hi"]);
+        Should.NotThrow(options.Validate);
+        options.GroupName.ShouldBe(DetachedShell.JobName("j 1/é$", "/home/a b/jobs/it's.log"));
+    }
+
+    [Theory]
+    [InlineData(JobPriority.Idle, DetachedPriority.Idle)]
+    [InlineData(JobPriority.BelowNormal, DetachedPriority.BelowNormal)]
+    [InlineData(JobPriority.Normal, DetachedPriority.Normal)]
+    public void EachJobPriorityMapsToItsDetachedPriority(JobPriority priority, DetachedPriority expected)
+    {
+        priority.Detached().ShouldBe(expected);
+        DetachedShell.OptionsOf("j1", "/x.log", priority).Priority.ShouldBe(expected);
     }
 
     [Fact]
-    public void WithNoSetsidAndNoScopeNiceIsTheProgram()
+    public void TheLogIsTheOutput()
     {
-        var (program, args) = DetachedShell.UnixArgv("echo hi", "u", null, null, "/bin/sh", ("/usr/bin/nice", 19));
-
-        program.ShouldBe("/usr/bin/nice");
-        args.ShouldBe(["-n", "19", "/bin/sh", "-c", "echo hi"]);
-    }
-
-    [Fact]
-    public void WithNoSetsidItIsTheShellAlone()
-    {
-        var (program, args) = DetachedShell.UnixArgv("echo hi", "u", null, null);
-
-        program.ShouldBe("/bin/sh");
-        args.ShouldBe(["-c", "echo hi"]);
-    }
-
-    [Fact]
-    public void TheUnitNameOfAnAwkwardLogPathIsAValidOne()
-    {
-        var unit = DetachedShell.ScopeUnit("j 1/é$", "/home/a b/jobs/it's.log");
-
-        unit.ShouldStartWith("pilot-job-j_1__");
-        unit.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ':').ShouldBeTrue();
-        DetachedShell.ScopeUnit("j 1/é$", "/home/a b/jobs/it's.log").ShouldBe(unit);
-        DetachedShell.ScopeUnit("j 1/é$", "/other.log").ShouldNotBe(unit);
-    }
-
-    [Fact]
-    public void WithoutInvocationIdThereIsNoSystemd()
-    {
-        var before = Environment.GetEnvironmentVariable("INVOCATION_ID");
-        try
-        {
-            Environment.SetEnvironmentVariable("INVOCATION_ID", null);
-            DetachedShell.UnderSystemd(out var systemdRun).ShouldBeFalse();
-            systemdRun.ShouldBeNull();
-            var (program, _) = DetachedShell.UnixArgv("x", "u", "/usr/bin/setsid", systemdRun);
-            program.ShouldNotContain("systemd-run");
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("INVOCATION_ID", before);
-        }
+        DetachedShell.OptionsOf("j1", "/jobs/j1.log", JobPriority.BelowNormal).OutputPath.ShouldBe("/jobs/j1.log");
     }
 
     [Fact]
@@ -118,7 +80,6 @@ public sealed class DetachedShellScopeTests
         var exit = log + ".exit";
         try
         {
-            NodeRestarter.UnitMainProcessOverride = true;
             using var shell = DetachedShell.For("j1", "sleep 30", dir, log, exit);
             using var process = shell.Start();
             try
@@ -139,7 +100,6 @@ public sealed class DetachedShellScopeTests
         }
         finally
         {
-            NodeRestarter.UnitMainProcessOverride = null;
             Directory.Delete(dir, true);
         }
     }

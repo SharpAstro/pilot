@@ -40,7 +40,7 @@ public interface IJobLauncher
     /// <summary>The process of a job a previous node started, found by its pid and the time it started; one that is gone or taken by another process is not alive.</summary>
     JobProcess Attach(int pid, DateTimeOffset startedAt);
 
-    /// <summary>Ends a job's whole tree through whatever holds it by name (a Windows job object), which finds a descendant whose parent already exited.</summary>
+    /// <summary>Ends a job's whole tree through the group Node.Lib made for it, found by name (a Windows job object, a Linux systemd scope), which finds a descendant whose parent already exited.</summary>
     void TerminateJob(string jobId, string logPath);
 
     /// <summary>Deletes a job's script and its wrapper once it has ended; a path of null, or files already gone, is nothing.</summary>
@@ -57,7 +57,7 @@ public interface IJobProcessProbe
     void Kill();
 }
 
-/// <summary>The real launcher: <see cref="DetachedShell"/>, as the node has always started a job.</summary>
+/// <summary>The real launcher: <see cref="DetachedShell"/>, which starts a job through Node.Lib's <c>DetachedProcess</c>.</summary>
 public sealed class RealJobLauncher : IJobLauncher
 {
     public static readonly RealJobLauncher Instance = new();
@@ -80,7 +80,7 @@ public sealed class RealJobLauncher : IJobLauncher
 
     public JobProcess Attach(int pid, DateTimeOffset startedAt) => new(pid, startedAt);
 
-    public void TerminateJob(string jobId, string logPath) => DetachedShell.TerminateJob(jobId, logPath);
+    public void TerminateJob(string jobId, string logPath) => _ = DetachedShell.TerminateJob(jobId, logPath);
 
     public void DeleteScripts(string? script) => DetachedShell.DeleteScripts(script);
 

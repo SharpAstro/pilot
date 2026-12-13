@@ -4,9 +4,9 @@ using System.Text;
 namespace Pilot.Node;
 
 /// <summary>
-/// The one wrapper over <c>CreateProcessW</c> that the node's own starts share: a job's detached shell (<see cref="Flights.DetachedShell"/>)
-/// and the node the watchdog starts (<see cref="BreakawayStart"/>). Both ask for <c>CREATE_BREAKAWAY_FROM_JOB</c> so the child leaves the
-/// starter's job object, and both fall back to a start without it when the job does not allow breakaway (access denied).
+/// The wrapper over <c>CreateProcessW</c> for the node the watchdog starts (<see cref="BreakawayStart"/>). It asks for
+/// <c>CREATE_BREAKAWAY_FROM_JOB</c> so the child leaves the starter's job object, and falls back to a start without it when the job
+/// does not allow breakaway (access denied). A job's own start is Node.Lib's <c>DetachedProcess</c> (<see cref="Flights.DetachedShell"/>).
 /// </summary>
 internal static class Win32ProcessStart
 {
@@ -14,10 +14,6 @@ internal static class Win32ProcessStart
     public const uint BreakawayFromJob = 0x01000000;
     public const uint NoWindow = 0x08000000;
     public const uint UnicodeEnvironment = 0x00000400;
-    public const uint Suspended = 0x00000004;
-    public const uint ExtendedStartupInfoPresent = 0x00080000;
-    public const uint UseShowWindow = 0x1;
-    public const uint UseStdHandles = 0x100;
     private const int ErrorAccessDenied = 5;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -34,7 +30,7 @@ internal static class Win32ProcessStart
     }
 
     /// <summary>A <c>STARTUPINFOEX</c>. A caller with no attribute list leaves <see cref="AttributeList"/> zero, sets
-    /// <see cref="StartupInfo.Size"/> to the plain <see cref="StartupInfo"/>'s size and does not pass <see cref="ExtendedStartupInfoPresent"/>.</summary>
+    /// <see cref="StartupInfo.Size"/> to the plain <see cref="StartupInfo"/>'s size.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct StartupInfoEx
     {

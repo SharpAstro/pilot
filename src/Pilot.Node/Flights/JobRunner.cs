@@ -929,7 +929,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         if (check is { State: JobState.Running, Pid: { } pid, ProcessStartedAt: { } startedAt })
         {
             var process = Launcher.Attach(pid, startedAt);
-            // Only a live process of that pid and start time is touched: its named job object first, then the wrapper's tree.
+            // Only a live process of that pid and start time is touched: its group first (the job object, or the systemd scope), then the wrapper's tree.
             if (process.IsAlive())
             {
                 Launcher.TerminateJob(check.Id, check.LogPath);
@@ -962,7 +962,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             _running[job.Id] = process;
             if (job.Kind == JobKind.Check && !OperatingSystem.IsLinux())
             {
-                // Not on Linux: Contain cannot set PR_SET_PDEATHSIG on a running process, and Background would add the idle I/O class to a wrapper DetachedShell already niced. On macOS Idle is applied to the running wrapper (Node.Lib's SetNice and taskpolicy steps act on its main thread only, by its own report), which is what LimitsFor asks. A crash of this node must end it again, as for a check it started: the wrapper is held where it can still be
+                // Not on Linux: Contain cannot set PR_SET_PDEATHSIG on a running process, and Background would add the idle I/O class to a wrapper that Node.Lib's DetachedProcess already niced (for Idle it also sets the idle I/O class, ionice -c3). On macOS Idle is applied to the running wrapper (Node.Lib's SetNice and taskpolicy steps act on its main thread only, by its own report), which is what LimitsFor asks. A crash of this node must end it again, as for a check it started: the wrapper is held where it can still be
                 // assigned (it sits in its own job, and nesting is allowed from Windows 8); else it is only followed. The hold covers
                 // the wrapper and what it starts from now on. Children it started before the re-hold (a test host already running)
                 // stay only in the first node's job, which the graceful stop let go, so a crash of this node leaves those alive.
@@ -2524,7 +2524,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
     /// <summary>
     /// Starts a job detached from the node through <see cref="Launcher"/> (the real one is <see cref="DetachedShell"/>: on Windows in
-    /// a named job object of its own, inheriting only its log and NUL); null when it started, else why not.
+    /// a named job object of its own, on Linux in a systemd scope when one works; started through Node.Lib's DetachedProcess, and a start whose group did not hold fails with its reason); null when it started, else why not.
     /// </summary>
     private string? Start(JobRow job)
     {
@@ -2589,8 +2589,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         lines.LastOrDefault(l => l.Trim().Length > 0 && !IsShellHeader(l, job)) is { } l ? Clip(l) : null;
 
     /// <summary>
-    /// Ends a job's whole tree: on Windows by its named job object first, which holds a descendant whose parent already exited
-    /// and is found by name by a node that did not start the job; then the wrapper's tree by parent pids, which is all Linux has.
+    /// Ends a job's whole tree: by its group first (Windows: the named job object; Linux: the systemd scope, when there is one), which holds a descendant whose parent already exited
+    /// and is found by name by a node that did not start the job; then the wrapper's tree by parent pids, which is all a Linux job without a scope has.
     /// </summary>
     private void Kill(string id, JobProcess process)
     {
