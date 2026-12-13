@@ -29,9 +29,17 @@ public static partial class NodeApp
         // A local-only node binds nothing, so it has no port to name as taken either.
         var mcpWanted = options.McpPort > 0 && !options.LocalOnly;
         var mcpBound = mcpWanted && McpHttp.TryBind(options.McpPort, out mcpTaken);
+        // Claude Code's HTTP hooks (#1811), the same way: a port another program holds is logged and skipped, never a failed host.
+        string? hooksTaken = null;
+        var hooksWanted = options.HooksPort > 0 && !options.LocalOnly;
+        var hooksBound = hooksWanted && McpHttp.TryBind(options.HooksPort, out hooksTaken);
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
             kestrel.ListenOnNodeSocket(held);
+            if (hooksBound)
+            {
+                kestrel.Listen(System.Net.IPAddress.Loopback, options.HooksPort);
+            }
             if (mcpBound)
             {
                 kestrel.Listen(System.Net.IPAddress.Loopback, options.McpPort);
@@ -82,11 +90,15 @@ public static partial class NodeApp
         AddSettings(builder, options);
         AddSessions(builder, options, logWriter);
         builder.Services.AddSingleton<McpHttp>();
+        // The guard's git call: bounded at 2 s and run off the request thread by HookHttp; a test replaces it.
+        builder.Services.AddSingleton<MergeGuard.GitQuery>(MergeGuard.RunGit);
+        builder.Services.AddSingleton<HookHttp>();
         configure?.Invoke(builder);
 
         var app = builder.Build();
         var mcp = app.Services.GetRequiredService<McpHttp>();
         mcp.Serving = mcpBound;
+        app.Services.GetRequiredService<HookHttp>().Serving = hooksBound;
         if (mcpWanted && !mcpBound)
         {
             app.Services.GetRequiredService<ILogger<McpHttp>>().LogWarning("{Message}", McpHttp.TakenMessage(options.McpPort, mcpTaken));
@@ -94,6 +106,14 @@ public static partial class NodeApp
         if (mcpBound)
         {
             app.Services.GetRequiredService<ILogger<McpHttp>>().LogInformation("mcp: serving pilot's MCP server on {Url}", mcp.Url);
+        }
+        if (hooksWanted && !hooksBound)
+        {
+            app.Services.GetRequiredService<ILogger<HookHttp>>().LogWarning("hooks: loopback port {Port} is taken ({Reason}): the node serves no HTTP hooks, and the hooks stay on pilot-node hook", options.HooksPort, hooksTaken);
+        }
+        if (hooksBound)
+        {
+            app.Services.GetRequiredService<ILogger<HookHttp>>().LogInformation("hooks: serving Claude Code's HTTP hooks on 127.0.0.1:{Port}", options.HooksPort);
         }
         app.UseWebSockets();
         app.RestrictNodeSocketToItsOwner(held);
@@ -118,7 +138,7 @@ public static partial class NodeApp
     private static readonly NodeAccessPolicy LanPolicy = new NodeAccessPolicy
     {
         Classify = context => Classify(context.Request.Path.Value ?? "", context.Request.Method, context.Connection.LocalPort, context.Connection.RemoteIpAddress,
-            context.RequestServices.GetRequiredService<NodeOptions>().McpPort),
+            context.RequestServices.GetRequiredService<NodeOptions>().McpPort, context.RequestServices.GetRequiredService<NodeOptions>().HooksPort),
         MayCommand = async context =>
         {
             if (await context.RequestServices.GetRequiredService<NodeLan>().VerifyAsync(context) is not { } grant)
@@ -142,8 +162,13 @@ public static partial class NodeApp
     /// else: there <c>/mcp</c> from loopback is open (the route checks the session's token itself) and every other path is this
     /// machine's only, which a TCP request never is. Off that port <c>/mcp</c> is this machine's only too.
     /// </summary>
-    internal static NodeRouteAccess Classify(string path, string method, int localPort, System.Net.IPAddress? remote, int mcpPort)
+    internal static NodeRouteAccess Classify(string path, string method, int localPort, System.Net.IPAddress? remote, int mcpPort, int hooksPort = 0)
     {
+        // The hooks loopback port (#1811) carries the hooks routes and nothing else; the route checks the bearer token itself.
+        if (hooksPort > 0 && localPort == hooksPort)
+        {
+            return HookHttp.Routes.Contains(path) && HttpMethods.IsPost(method) && remote is not null && System.Net.IPAddress.IsLoopback(remote) ? NodeRouteAccess.Open : NodeRouteAccess.ThisMachineOnly;
+        }
         if (mcpPort > 0 && localPort == mcpPort)
         {
             return path == NodeWire.McpRoute && remote is not null && System.Net.IPAddress.IsLoopback(remote) ? NodeRouteAccess.Open : NodeRouteAccess.ThisMachineOnly;
@@ -171,52 +196,10 @@ public static partial class NodeApp
         app.MapPost(NodeWire.McpRoute, (HttpContext context, McpHttp mcp) => mcp.AnswerAsync(context, context.RequestAborted));
         app.MapGet(NodeWire.McpRoute, (HttpContext context) => McpHttp.NoStream(context));
 
-        // A hook's stdin, forwarded by `pilot-node hook`: the session it names takes the hook's state, and the tracker
-        // looks again now. 204, so a hook never learns anything worth failing over; but a Stop in a plane with files
-        // not committed is answered with the decision that sends the session back to commit them (StopGate), and a permission
-        // prompt for a call that only acts inside the session's own plane with the allow that runs it (PermissionGate).
-        app.MapPost(NodeWire.HooksRoute, async (HttpContext context, HookBook hooks, StopGate gate, PermissionGate permissions, Pilot.Node.Designs.DesignerGuard designerGuard, SessionTracker tracker, TimeProvider time, ILogger<HookBook> logger) =>
-        {
-            try
-            {
-                using var hook = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted);
-                // A permission prompt for a call that only acts inside the session's own plane is allowed here, so no one is asked for it.
-                // Decided before the hook is taken in, so a session the node lets go on is told working, never waiting on a prompt it does not show.
-                var allow = await permissions.DecideAsync(hook.RootElement, context.RequestAborted);
-                var designerDeny = designerGuard.Decide(hook.RootElement);
-                if (hooks.Apply(hook.RootElement, time.GetUtcNow(), allowed: allow is not null) is { } session)
-                {
-                    // Debug only: PreToolUse fires on every tool call. Logging__LogLevel__Pilot.Node=Debug shows them.
-                    logger.LogDebug("hook {Event} for {Session}", ClaudeAgentsJson.Text(hook.RootElement, "hook_event_name"), session[..Math.Min(8, session.Length)]);
-                    tracker.Kick();
-                }
-                // A designer's file write outside its design's draft/, or a shell line that is not a design verb or a read, is denied (PIL1151).
-                // Answered after the hook is taken in, so the refused call is recorded for the session.
-                if (designerDeny is { } deny)
-                {
-                    logger.LogInformation("call refused for designer {Session}: {Tool}", ClaudeAgentsJson.Text(hook.RootElement, "session_id"), ClaudeAgentsJson.Text(hook.RootElement, "tool_name"));
-                    return Results.Text(deny, "application/json");
-                }
-                if (await gate.DecideAsync(hook.RootElement, context.RequestAborted) is { } decision)
-                {
-                    if (ClaudeAgentsJson.Text(hook.RootElement, "session_id") is { Length: > 0 } heldSession)
-                    {
-                        hooks.MarkStopHeld(heldSession);
-                    }
-                    logger.LogInformation("stop held for {Session} in {Cwd}: files not committed", ClaudeAgentsJson.Text(hook.RootElement, "session_id"), ClaudeAgentsJson.Text(hook.RootElement, "cwd"));
-                    return Results.Text(decision, "application/json");
-                }
-                if (allow is not null)
-                {
-                    logger.LogInformation("permission allowed for {Session}: {Tool} in its plane", ClaudeAgentsJson.Text(hook.RootElement, "session_id"), ClaudeAgentsJson.Text(hook.RootElement, "tool_name"));
-                    return Results.Text(allow, "application/json");
-                }
-            }
-            catch (JsonException)
-            {
-            }
-            return Results.NoContent();
-        });
+        // A hook's stdin, forwarded by `pilot-node hook` over the socket, or posted by Claude Code's HTTP hook on the hooks port (#1811).
+        app.MapPost(NodeWire.HooksRoute, (HttpContext context, HookHttp hooks) => hooks.AnswerAsync(context, context.RequestAborted));
+
+        app.MapPost(NodeWire.HooksGuardRoute, (HttpContext context, HookHttp hooks) => hooks.GuardAsync(context, context.RequestAborted));
 
         var startedAt = DateTimeOffset.UtcNow;
         var version = typeof(NodeApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";

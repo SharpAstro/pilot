@@ -152,15 +152,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
 
         checks.Add(BuddyAutostartCheck());
 
-        var hooks = HooksInstalled();
-        checks.Add(new SetupCheck
-        {
-            Key = HooksKey,
-            Title = "Claude Code hooks",
-            Ok = hooks,
-            Line = hooks ? $"in {SettingsFile}" : $"pilot's hooks are not in {SettingsFile} for {nodePath}: sessions are seen late and without their state",
-            Fix = hooks ? null : "Install hooks",
-        });
+        checks.Add(HooksCheck());
         checks.Add(MergeGuardCheck());
         checks.Add(ClaudePermissionsCheck());
         checks.Add(GuardHooksCheck());
@@ -291,7 +283,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             case HooksKey:
             {
                 var output = new StringWriter();
-                return HookCommands.Hooks(install: true, SettingsFile, HookSocket(), nodePath, output, output) == 0 ? null : output.ToString().Trim();
+                return HookCommands.Hooks(install: true, SettingsFile, HookSocket(), nodePath, output, output, HttpPort, HttpToken) == 0 ? null : output.ToString().Trim();
             }
             case MergeGuardKey:
                 return InstallMergeGuard();
@@ -494,13 +486,70 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
 
     private string? HookSocket() => options.SocketPath == NodeSocket.Resolve(null) ? null : options.SocketPath;
 
+    /// <summary>Whether the node bound its hooks port, as <see cref="HookHttp.Serving"/> says; a test's seam, true by default.</summary>
+    public Func<bool> HooksServing { get; init; } = () => true;
+
+    /// <summary>The hooks port the settings are written for: the node's, or 0 (the <c>pilot-node hook</c> command) when the node serves none, so no hook is left pointing at a port nobody answers.</summary>
+    private int HttpPort => options.HooksPort > 0 && HooksServing() ? options.HooksPort : 0;
+
+    /// <summary>
+    /// The hooks token the settings carry: the running node's own (<see cref="HookHttp.Token"/>, made once), so setup writes the token
+    /// the port checks even when the data folder cannot keep the token file. Null (the default) reads the file, as the setup CLI does without a node.
+    /// </summary>
+    public Func<string>? HooksToken { get; init; }
+
+    private string? HttpToken => HttpPort > 0 ? HooksToken?.Invoke() ?? HookHttp.ReadOrCreateToken(options.DataFolder) : null;
+
+    /// <summary>
+    /// The Claude Code hooks check. It fails while any of pilot's handlers is a command on an event that takes HTTP (each starts
+    /// pilot-node on every tool call), when the node could not bind its hooks port but the settings point at it, and when the
+    /// user's <c>allowedHttpHookUrls</c> leaves the hooks URL out, since Claude Code would then skip the hook.
+    /// </summary>
+    private SetupCheck HooksCheck()
+    {
+        const string Title = "Claude Code hooks";
+        const string Missing = "pilot's hooks are not in {0} for {1}: sessions are seen late and without their state";
+        try
+        {
+            var text = File.Exists(SettingsFile) ? File.ReadAllText(SettingsFile) : "";
+            if (options.HooksPort > 0 && !HooksServing())
+            {
+                var stuck = text.Length > 0 && HasHttpHooks(text);
+                return stuck
+                    ? new SetupCheck { Key = HooksKey, Title = Title, Ok = false, Line = $"the node could not bind its hooks port {options.HooksPort} (another program holds it), so the HTTP hooks in {SettingsFile} go unanswered", Fix = "Replace hooks" }
+                    : HooksInstalled()
+                        ? new SetupCheck { Key = HooksKey, Title = Title, Ok = true, Line = $"in {SettingsFile} as pilot-node hook commands: the node could not bind its hooks port {options.HooksPort} (another program holds it)" }
+                        : new SetupCheck { Key = HooksKey, Title = Title, Ok = false, Line = string.Format(Missing, SettingsFile, nodePath), Fix = "Install hooks" };
+            }
+            if (HttpPort > 0 && HookCommands.HasCommandOnHttpEvent(text))
+            {
+                return new SetupCheck { Key = HooksKey, Title = Title, Ok = false, Line = $"{SettingsFile} runs pilot-node hook as a command on hook events that take HTTP: those hooks start pilot-node on every tool call", Fix = "Replace hooks" };
+            }
+            if (HttpPort > 0 && HookCommands.UrlNotAllowed(text, HookCommands.HooksUrl(HttpPort, NodeWire.HooksRoute)))
+            {
+                return new SetupCheck { Key = HooksKey, Title = Title, Ok = false, Line = $"allowedHttpHookUrls in {SettingsFile} does not include {HookCommands.HooksUrl(HttpPort, NodeWire.HooksRoute)}, so Claude Code skips pilot's HTTP hooks: add that URL" };
+            }
+            return HooksInstalled()
+                ? new SetupCheck { Key = HooksKey, Title = Title, Ok = true, Line = $"in {SettingsFile}" }
+                : new SetupCheck { Key = HooksKey, Title = Title, Ok = false, Line = string.Format(Missing, SettingsFile, nodePath), Fix = "Install hooks" };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return new SetupCheck { Key = HooksKey, Title = Title, Ok = false, Line = $"{SettingsFile}: {ex.Message}" };
+        }
+    }
+
+    private static bool HasHttpHooks(string text) =>
+        HookCommands.Parse(text)["hooks"] is JsonObject hooks && hooks.Any(p => p.Value is JsonArray entries
+            && entries.OfType<JsonObject>().Where(e => e["hooks"] is JsonArray).SelectMany(e => e["hooks"]!.AsArray()).Any(h => HookCommands.IsLoopbackHttp(h, NodeWire.HooksRoute)));
+
     /// <summary>Whether Claude Code's settings hold pilot's hook on every event, for this node's binary.</summary>
     public bool HooksInstalled()
     {
         try
         {
             var text = File.Exists(SettingsFile) ? File.ReadAllText(SettingsFile) : "";
-            return text.Length > 0 && ReferenceEquals(HookCommands.Install(text, nodePath, HookSocket()), text);
+            return text.Length > 0 && ReferenceEquals(HookCommands.Install(text, nodePath, HookSocket(), HttpPort, HttpToken), text);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -520,7 +569,15 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         try
         {
             var text = File.Exists(SettingsFile) ? File.ReadAllText(SettingsFile) : "";
-            return MergeGuard.Installed(text, nodePath)
+            if (HttpPort > 0 && MergeGuard.HasCommand(text))
+            {
+                return new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = $"{SettingsFile} runs the merge guard as a pilot-node command: it starts pilot-node on every Bash call", Fix = "Install merge guard" };
+            }
+            if (HttpPort > 0 && HookCommands.UrlNotAllowed(text, HookCommands.HooksUrl(HttpPort, NodeWire.HooksGuardRoute)))
+            {
+                return new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = $"allowedHttpHookUrls in {SettingsFile} does not include {HookCommands.HooksUrl(HttpPort, NodeWire.HooksGuardRoute)}, so Claude Code skips the merge guard: add that URL" };
+            }
+            return MergeGuard.Installed(text, nodePath, HttpPort, HttpToken)
                 ? new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = true, Line = $"in {SettingsFile}: gh pr merge, a merge by gh api and a push to a default branch are refused, pointing at pilot flight merge; a node session's direct dotnet test is refused, pointing at pilot run" }
                 : new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = $"not in {SettingsFile} for {nodePath}: a session can merge a PR, or push to main, around the node", Fix = "Install merge guard" };
         }
@@ -536,7 +593,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         try
         {
             var text = File.Exists(SettingsFile) ? File.ReadAllText(SettingsFile) : "";
-            var updated = MergeGuard.Install(text, nodePath);
+            var updated = MergeGuard.Install(text, nodePath, HttpPort, HttpToken);
             if (updated != text)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(SettingsFile))!);

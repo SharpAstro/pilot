@@ -116,7 +116,8 @@ public sealed class AutostartTests
         }
     }
 
-    private sealed class FakeRuns : Autostart.IRunValues
+    /// <summary>The Run values in memory: a setup given it (with <c>RunKeyApplies = true</c>) touches no registry and no systemd unit. Other test classes use it too.</summary>
+    internal sealed class FakeRuns : Autostart.IRunValues
     {
         public Dictionary<string, string> Values { get; } = [];
 
