@@ -104,9 +104,10 @@ public sealed class FollowUpSettleTests : ReviewTestsBase
         kept.OnHold.ShouldNotBeNull();
         var card = _state.Cards().Where(c => c.Kind == ClosedIssueHold.Kind).ShouldHaveSingleItem();
         card.Subject.ShouldBe(Verbs.FlightTarget(onIssue));
-        card.Detail.ShouldContain(code);
-        card.Detail.ShouldContain($"{code}:R1.4");
-        card.Detail.ShouldContain("PR #999");
+        var detail = card.Detail.ShouldNotBeNull();
+        detail.ShouldContain(code);
+        detail.ShouldContain($"{code}:R1.4");
+        detail.ShouldContain("PR #999");
         _github.Merged.ShouldHaveSingleItem();
 
         // The closed-issue sweep finds that card as its own and raises no second one for the same closing.
@@ -137,23 +138,30 @@ public sealed class FollowUpSettleTests : ReviewTestsBase
     }
 
     [Fact]
-    public async Task ASecondCallTicksAndRowsNothingAgain()
+    public async Task ACloseGitHubRefusesIsRetriedWithoutTickingOrRowingAgain()
     {
-        var code = await PassedWith(Two);
+        var code = await PassedWith(One);
         var issue = F(code).FollowUpIssue.ShouldNotBeNull();
-        LaterRound(code, "| R1.3 | addressed | Lexer.cs:3 |\n");
+        LaterRound(code, "| R1.4 | addressed | Parser.cs:20 |\n");
+        _github.CloseIssueFails = "gh could not reach GitHub";
 
-        (await Merge(code)).Error.ShouldBeNull();
+        (await Merge(code)).Error.ShouldNotBeNull().ShouldContain("gh could not reach GitHub");
         var once = _github.IssueBodies[issue];
+        once.ShouldContain($"- [x] `{code}:R1.4`");
+        _github.Merged.ShouldBeEmpty();
+
+        _github.CloseIssueFails = null;
         (await Merge(code)).Error.ShouldBeNull();
 
         _github.IssueBodies[issue].ShouldBe(once);
+        _github.ClosedIssues.ShouldHaveSingleItem().Comment.ShouldContain($"| {code}:R1.4 | addressed | Parser.cs:20 (round 3) |");
+        _github.Merged.ShouldHaveSingleItem();
     }
 
     [Fact]
     public void OnlyAnAddressedAnswerWithAWhereSettlesAKey()
     {
-        ReviewRound Round(int n, params ReviewPointAnswer[] answers) => new() { Round = n, Verdict = ReviewState.Passed, Answers = answers };
+        ReviewRound Round(int n, params ReviewPointAnswer[] answers) => new() { Round = n, Verdict = ReviewState.Passed, Findings = "", Answers = answers };
         var rounds = new[]
         {
             Round(2, new("R1.1", "deferred", "later") { Reason = "larger than the flight" }, new("R1.2", "addressed", "Parser.cs:3"), new("R1.3", "addressed", "fixed it"), new("L2.1", "addressed", "Other.cs:5")),
