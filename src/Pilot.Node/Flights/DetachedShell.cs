@@ -164,9 +164,13 @@ public sealed class DetachedShell : IDisposable
     }
 
     /// <summary>The build environment plus the job's own variables, as the changes Node.Lib applies to its own environment.</summary>
-    private static Dictionary<string, string> EnvironmentOf(IReadOnlyDictionary<string, string>? extra)
+    private static Dictionary<string, string?> EnvironmentOf(IReadOnlyDictionary<string, string>? extra)
     {
-        var environment = new Dictionary<string, string>(BuildEnvironment.Variables, StringComparer.Ordinal);
+        var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var (name, value) in BuildEnvironment.Variables)
+        {
+            environment[name] = value;
+        }
         foreach (var (name, value) in extra ?? new Dictionary<string, string>())
         {
             environment[name] = value;
@@ -195,7 +199,7 @@ public sealed class DetachedShell : IDisposable
         }
         ProcessStarts.Observe("job", observed);
         // The wrapper sets the build environment itself, so the change set is empty.
-        var started = DetachedProcess.Start("pwsh", args, cwd, new Dictionary<string, string>(), OptionsOf(jobId, logPath, priority));
+        var started = DetachedProcess.Start("pwsh", args, cwd, new Dictionary<string, string?>(), OptionsOf(jobId, logPath, priority));
         // A job no restarted node could end by name never runs: the group is what ends its tree. A priority or breakaway
         // that did not hold does not fail the start.
         var group = started.Report.Of(DetachedHold.Group);
