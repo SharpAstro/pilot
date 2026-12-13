@@ -62,7 +62,7 @@
     src/Directory.Build.props for the switch and why a publish with a runtime identifier takes the package.
   -->
   <ItemGroup>
-    <SiblingReference Include="LAN.Lib" />
+    <SiblingReference Include="SharpAstro.LAN" Repo="LAN.Lib" Project="LAN.Lib\src\LAN.Lib\LAN.Lib.csproj" />
   </ItemGroup>
 
   <!-- Console.Lib's cell layout and wireframe rules (PIL1098), taken as Pilot.Tui takes it. -->
@@ -89,7 +89,7 @@
 
   <!-- The lock and Kestrel on the socket (SharpAstro/Node.Lib.Hosting), by the same switch as Pilot.Contracts' Node.Lib. -->
   <ItemGroup>
-    <SiblingReference Include="Node.Lib.Hosting" Repo="Node.Lib" />
+    <SiblingReference Include="SharpAstro.Node.Hosting" Repo="Node.Lib" Project="Node.Lib\src\Node.Lib.Hosting\Node.Lib.Hosting.csproj" />
   </ItemGroup>
 
   <!-- Written global::, so Node.Lib never resolves as Pilot.Node.Lib inside this namespace. -->

@@ -20,7 +20,7 @@
     the switch and why a publish with a runtime identifier takes the package.
   -->
   <ItemGroup>
-    <SiblingReference Include="Node.Lib" />
+    <SiblingReference Include="SharpAstro.Node" Repo="Node.Lib" Project="Node.Lib\src\Node.Lib\Node.Lib.csproj" />
   </ItemGroup>
 
   <!--
