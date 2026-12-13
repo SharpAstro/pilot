@@ -62,8 +62,8 @@
     pinned in Directory.Packages.props. The Exists() list above stays hand-written because the node's SiblingWatch reads
     it; SiblingReachTests holds it and the SiblingReference items in agreement.
 
-    A Debug build on the packages needs the siblings' .Debug twin packages (DIR.Lib.Debug, Console.Lib.Debug,
-    SdlVulkan.Renderer.Debug: the types of the debug inspector). A program or test project lists the plain ids it wants
+    A Debug build on the packages needs the siblings' .Debug twin packages (SharpAstro.DIR.Debug, SharpAstro.Console.Debug,
+    SharpAstro.SdlVulkan.Debug: the types of the debug inspector). A program or test project lists the plain ids it wants
     twinned in SiblingDebugTwinIds, every twin its graph takes, directly, through Pilot.Ui or through another twin, and
     Directory.Build.targets swaps them in; a library never sets it (two builds of one DIR.Lib would meet in a program
     that takes a library's plain package beside a twin).
