@@ -1,0 +1,164 @@
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Node.Lib.Hosting;
+using Pilot.Contracts;
+using Pilot.Node.Designs;
+using Pilot.Node.Flights;
+using Pilot.Node.Sessions;
+using Pilot.Node.Tests.Sessions;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Node.Tests;
+
+/// <summary>
+/// The merge and test guard served by the node (#1811): POST /api/v1/hooks/guard answers what <c>pilot-node merge-guard</c> prints
+/// for the same stdin, from the node's own options, roster and an injected git query. In memory: no port, no process.
+/// </summary>
+public sealed class GuardRouteTests : IDisposable
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private const int Port = NodeWire.DefaultHooksPort;
+    private const string Plane = "/work/repo/.claude/worktrees/plane";
+    private const string Session = "3f2a9c1e-1111-2222-3333-444455556666";
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "p2gr-" + Guid.NewGuid().ToString("N")[..8]);
+    private readonly NodeState _state = new(new InMemoryJournal(), TimeProvider.System);
+    private readonly TempProfile _profile = new();
+    private readonly HookBook _book = new();
+    private readonly NodeOptions _options;
+    private readonly HookHttp _http;
+
+    public GuardRouteTests()
+    {
+        var data = Path.Combine(_root, "data");
+        Directory.CreateDirectory(data);
+        _options = new NodeOptions(Path.Combine(_root, "node.sock"), data, MachinePrefix: "DE1", HooksPort: Port);
+        var tracker = new SessionTracker(_state, new FakeClaudeAgents(), _profile.Options(), () => false, TimeProvider.System, NullLogger<SessionTracker>.Instance);
+        _http = new HookHttp(_options, _book, new StopGate(_state, new Planes(new FakeRepoGit(_root)), TimeProvider.System), new PermissionGate(_state),
+            new DesignerGuard(_state, new DesignStore(Path.Combine(data, "designs"))), tracker, TimeProvider.System, NullLogger<HookHttp>.Instance, Git("main"));
+    }
+
+    public void Dispose()
+    {
+        _profile.Dispose();
+        TestDirs.DeleteTree(_root);
+    }
+
+    private static MergeGuard.GitQuery Git(string? branch) => (_, args) =>
+        args.Contains("HEAD") && args.Count == 4 ? branch : args.Contains("refs/remotes/origin/HEAD") ? "origin/main" : null;
+
+    private static string Input(string command, string cwd = Plane, string tool = "Bash") =>
+        new JsonObject { ["hook_event_name"] = "PreToolUse", ["session_id"] = Session, ["tool_name"] = tool, ["tool_input"] = new JsonObject { ["command"] = command }, ["cwd"] = cwd }.ToJsonString();
+
+    private static DefaultHttpContext Request(string body, string? token = null, int localPort = 0, string? session = null)
+    {
+        var context = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
+        context.Request.Method = "POST";
+        context.Request.Path = NodeWire.HooksGuardRoute;
+        context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
+        context.Connection.LocalPort = localPort;
+        context.Connection.RemoteIpAddress = IPAddress.Loopback;
+        if (token is not null)
+        {
+            context.Request.Headers.Authorization = "Bearer " + token;
+        }
+        if (session is not null)
+        {
+            context.Request.Headers["X-Pilot-Session"] = session;
+        }
+        context.Response.Body = new MemoryStream();
+        return context;
+    }
+
+    private async Task<(int Status, string Body)> GuardAsync(DefaultHttpContext context)
+    {
+        var answer = await _http.GuardAsync(context, Ct);
+        await answer.ExecuteAsync(context);
+        context.Response.Body.Position = 0;
+        return (context.Response.StatusCode, await new StreamReader(context.Response.Body).ReadToEndAsync(Ct));
+    }
+
+    [Theory]
+    [InlineData("gh pr merge 12 --squash")]
+    [InlineData("gh api -X PUT repos/o/r/pulls/3/merge")]
+    [InlineData("git push origin main")]
+    public async Task AMergeIsRefusedWithTheBodyTheMergeGuardCommandWrites(string command)
+    {
+        var input = Input(command);
+        var written = new StringWriter();
+        await MergeGuard.RunAsync(new MemoryStream(Encoding.UTF8.GetBytes(input)), written, Git("main"), roster: Path.Combine(_root, "none.json"));
+        written.ToString().ShouldContain("pilot flight merge");
+
+        var (status, body) = await GuardAsync(Request(input));
+
+        status.ShouldBe(StatusCodes.Status200OK);
+        body.ShouldBe(written.ToString());
+    }
+
+    [Fact]
+    public async Task ADirectDotnetTestInANodeSessionIsRefusedOnceFoundThroughTheRoster()
+    {
+        var input = Input("dotnet test src/X.Tests");
+        (await GuardAsync(Request(input))).Status.ShouldBe(StatusCodes.Status204NoContent);
+
+        SessionRoster.Mark(SessionRoster.FileIn(_options.DataFolder), Session);
+
+        var (status, body) = await GuardAsync(Request(input));
+        status.ShouldBe(StatusCodes.Status200OK);
+        body.ShouldBe(MergeGuard.Answer(TestGuard.Decide(input, true)!));
+    }
+
+    [Fact]
+    public async Task ADirectDotnetTestIsRefusedOnTheSessionHeaderAlone()
+    {
+        var input = Input("dotnet test src/X.Tests");
+
+        var (status, body) = await GuardAsync(Request(input, session: "worker"));
+
+        status.ShouldBe(StatusCodes.Status200OK);
+        body.ShouldBe(MergeGuard.Answer(TestGuard.Decide(input, true)!));
+        (await GuardAsync(Request(input, session: ""))).Status.ShouldBe(StatusCodes.Status204NoContent);
+    }
+
+    [Fact]
+    public async Task APersonsSessionInItsOwnFolderGets204()
+    {
+        (await GuardAsync(Request(Input("gh pr merge 1", cwd: "/work/repo")))).Status.ShouldBe(StatusCodes.Status204NoContent);
+        (await GuardAsync(Request(Input("git status")))).Status.ShouldBe(StatusCodes.Status204NoContent);
+    }
+
+    [Fact]
+    public async Task TheWatchtowerFolderComesFromTheNodesOptions()
+    {
+        var input = Input("gh pr merge 1", cwd: _options.WatchtowerFolder);
+        (await GuardAsync(Request(input))).Body.ShouldContain("pilot flight merge");
+    }
+
+    [Fact]
+    public async Task OnTheHooksPortANoTokenIs401AndTheTokenLetsTheGuardAnswer()
+    {
+        var input = Input("gh pr merge 1");
+        (await GuardAsync(Request(input, localPort: Port))).Status.ShouldBe(StatusCodes.Status401Unauthorized);
+
+        var token = HookHttp.ReadOrCreateToken(_options.DataFolder);
+        (await GuardAsync(Request(input, token, Port))).Body.ShouldContain("pilot flight merge");
+    }
+
+    [Fact]
+    public async Task AGuardPostChangesNoHookBookState()
+    {
+        await GuardAsync(Request(Input("gh pr merge 1")));
+
+        _book.Of(Session).ShouldBeNull();
+    }
+
+    [Fact]
+    public void TheGuardRouteIsOpenOnTheHooksPortLikeTheHooksRoute() =>
+        NodeApp.Classify(NodeWire.HooksGuardRoute, "POST", Port, IPAddress.Loopback, 0, Port).ShouldBe(NodeRouteAccess.Open);
+}

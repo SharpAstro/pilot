@@ -112,6 +112,20 @@ public static partial class NodeApp
         builder.Services.AddSingleton(services => new ClaudeJobState(Path.Combine(services.GetRequiredService<SessionTrackerOptions>().Profile.Root, "jobs")));
     }
 
+    /// <summary>The hooks port when the node bound it (<see cref="HookHttp.Serving"/>, set before any designer starts), else 0: a designer's guard must not post to a port another program holds.</summary>
+    internal static int HooksBoundPort(bool serving, NodeOptions options) =>
+        options.HooksPort > 0 && serving ? options.HooksPort : 0;
+
+    /// <summary>
+    /// The designer's <c>--settings</c> argument: with the hooks port bound, the path of an owner-only file holding the HTTP entry and
+    /// the node's one token (<see cref="HookHttp.Token"/>), so the token is never on a command line; else the inline command entry.
+    /// </summary>
+    internal static string DesignerGuardSettings(HookHttp hooks, NodeOptions options)
+    {
+        var port = HooksBoundPort(hooks.Serving, options);
+        return HookCommands.DesignerSettingsArgument(options.DataFolder, Environment.ProcessPath ?? "pilot-node", options.SocketPath, port, port > 0 ? hooks.Token : null);
+    }
+
     /// <summary>Git, the planes (worktrees) and what removes them, the stop gate and the attachments.</summary>
     private static void AddPlanes(WebApplicationBuilder builder, NodeOptions options, LogWriter logWriter)
     {
@@ -124,7 +138,7 @@ public static partial class NodeApp
         {
             Run = Briefs.Run(Briefs.PilotCli(), null),
             Keep = () => TimeSpan.FromMinutes(services.GetRequiredService<RoleModels>().DesignerKeep),
-            GuardSettings = HookCommands.DesignerSettings(Environment.ProcessPath ?? "pilot-node", options.SocketPath),
+            GuardSettings = DesignerGuardSettings(services.GetRequiredService<HookHttp>(), options),
             Say = (command, ct) => services.GetRequiredService<SessionMessenger>().SayAsync(command, ct),
             Locks = services.GetRequiredService<Pilot.Node.Designs.DesignLock>(),
         });
@@ -769,6 +783,8 @@ public static partial class NodeApp
             services.GetRequiredService<SessionTrackerOptions>().Profile.Root)
         {
             ShortcutToken = () => Flights.ShortcutTracker.TokenFrom(services.GetRequiredService<RoleModels>().ShortcutToken),
+            HooksServing = () => services.GetRequiredService<HookHttp>().Serving,
+            HooksToken = () => services.GetRequiredService<HookHttp>().Token,
             ToastHealth = services.GetService<Pilot.Node.Toasts.ToastHealth>(),
             Toaster = services.GetService<Pilot.Node.Toasts.Toaster>(),
         });

@@ -1,0 +1,199 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Pilot.Commands;
+using Pilot.Contracts;
+using Pilot.Node.Designs;
+using Pilot.Node.Flights;
+using Pilot.Node.Sessions;
+
+namespace Pilot.Node;
+
+/// <summary>
+/// Claude Code's hooks, taken by the node itself over loopback HTTP (#1811), so a hook starts no <c>pilot-node hook</c> process:
+/// one to two process starts a tool call, and a Bash call waited for one. The same route answers the socket, which keeps working.
+/// </summary>
+/// <remarks>
+/// A request on the hooks port must carry <c>Authorization: Bearer &lt;token&gt;</c>, the token kept in the data folder
+/// (<see cref="TokenFile"/>); one on the socket needs none, as the socket folder's permissions are its access control. A request on
+/// the port that is not from loopback, or carries an <c>Origin</c> (a browser), is refused 403, one without the token 401, and
+/// neither is applied.
+/// </remarks>
+public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopGate, PermissionGate permissions, DesignerGuard designerGuard, SessionTracker tracker, TimeProvider time, ILogger<HookHttp> logger, MergeGuard.GitQuery? gitQuery = null)
+{
+    /// <summary>The file in the data folder that holds the hooks token.</summary>
+    public const string TokenFile = "hook-token";
+
+    /// <summary>The routes the hooks port opens .</summary>
+    internal static readonly HashSet<string> Routes = [NodeWire.HooksRoute, NodeWire.HooksGuardRoute];
+
+    /// <summary>Whether the node bound its hooks port (false when another program holds it, or on a node that serves none); NodeSetup reads it.</summary>
+    public bool Serving { get; set; }
+
+    private readonly Lazy<string> _token = new(() => ReadOrCreateToken(options.DataFolder));
+
+    /// <summary>
+    /// The node's hooks token, made once: the port's check, what setup writes into Claude's settings (<see cref="NodeSetup.HooksToken"/>)
+    /// and the designer's guard all read this one value, so a data folder that cannot keep <see cref="TokenFile"/> still gives them one
+    /// token, not one random token each (which would answer every hook 401). Only the CLI paths that run without a node read the file.
+    /// </summary>
+    public string Token => _token.Value;
+
+    /// <summary>
+    /// The hooks token of the node whose data folder is <paramref name="dataFolder"/>: read from <see cref="TokenFile"/>, or made
+    /// (random, owner-only on Unix) and written on first use, and the same after a restart.
+    /// </summary>
+    public static string ReadOrCreateToken(string dataFolder)
+    {
+        var path = Path.Combine(dataFolder, TokenFile);
+        try
+        {
+            if (File.Exists(path) && File.ReadAllText(path).Trim() is { Length: >= 32 } kept)
+            {
+                return kept;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+        var made = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        try
+        {
+            Directory.CreateDirectory(dataFolder);
+            OwnerOnlyFile.WriteAllText(path, made);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Kept in memory only: it holds until the node restarts.
+        }
+        return made;
+    }
+
+    /// <summary>On the hooks port: 403 off this machine or from a browser, 401 without the token; null when the request may go on (always, on the socket).</summary>
+    private IResult? Refusal(HttpContext context)
+    {
+        if (OnHooksPort(context))
+        {
+            if (context.Connection.RemoteIpAddress is not { } remote || !IPAddress.IsLoopback(remote) || context.Request.Headers.Origin.Count > 0)
+            {
+                return Refused(context, StatusCodes.Status403Forbidden);
+            }
+            var authorization = context.Request.Headers.Authorization.ToString();
+            if (!authorization.StartsWith("Bearer ", StringComparison.Ordinal)
+                || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(authorization["Bearer ".Length..].Trim()), Encoding.ASCII.GetBytes(Token)))
+            {
+                logger.LogWarning("hooks: refused a hook without a valid token ({Reason})", authorization.Length == 0 ? "no token" : "a wrong token");
+                return Refused(context, StatusCodes.Status401Unauthorized);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The merge guard and the test guard for one Bash or PowerShell PreToolUse, composed as <see cref="MergeGuard.RunAsync"/> does:
+    /// the deny it would print, or 204. It applies nothing to the <see cref="HookBook"/>, since the <c>*</c> PreToolUse hook already
+    /// reports the call. The node's own options stand for what the hook process read from its environment, and a non-empty
+    /// <c>X-Pilot-Session</c> header (<c>$PILOT_SESSION</c>, sent by the HTTP hook) counts as the node-session witness the variable was.
+    /// The git call runs off the request thread.
+    /// </summary>
+    public async Task<IResult> GuardAsync(HttpContext context, CancellationToken cancellationToken)
+    {
+        if (Refusal(context) is { } refused)
+        {
+            return refused;
+        }
+        try
+        {
+            using var reader = new StreamReader(context.Request.Body, Encoding.UTF8);
+            var json = await reader.ReadToEndAsync(cancellationToken);
+            var header = context.Request.Headers["X-Pilot-Session"].ToString();
+            var git = gitQuery ?? MergeGuard.RunGit;
+            var reason = await Task.Run(() => MergeGuard.Decide(json, git, options.Machine, options.WatchtowerFolder)
+                ?? TestGuard.Decide(json, () => TestGuard.IsNodeSession(json, _ => header, SessionRoster.FileIn(options.DataFolder))), cancellationToken);
+            if (reason is not null)
+            {
+                return Results.Text(MergeGuard.Answer(reason), "application/json");
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Fail-open, as the hook process is.
+        }
+        return Results.NoContent();
+    }
+
+    private bool OnHooksPort(HttpContext context) => options.HooksPort > 0 && context.Connection.LocalPort == options.HooksPort;
+
+    /// <summary>
+    /// Answers one hook. On the hooks port: 403 off this machine or from a browser, 401 without the token. Then the hook is
+    /// taken in; only PermissionRequest, Stop and PreToolUse can be answered with a decision, and every other event is applied and
+    /// answered 204 at once.
+    /// </summary>
+    public async Task<IResult> AnswerAsync(HttpContext context, CancellationToken cancellationToken)
+    {
+        if (Refusal(context) is { } refused)
+        {
+            return refused;
+        }
+        try
+        {
+            using var hook = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: cancellationToken);
+            var root = hook.RootElement;
+            var name = ClaudeAgentsJson.Text(root, "hook_event_name");
+            string? allow = null;
+            string? designerDeny = null;
+            if (name == "PermissionRequest")
+            {
+                // A permission prompt for a call that only acts inside the session's own plane is allowed here, so no one is asked for it.
+                // Decided before the hook is taken in, so a session the node lets go on is told working, never waiting on a prompt it does not show.
+                allow = await permissions.DecideAsync(root, cancellationToken);
+            }
+            else if (name == "PreToolUse")
+            {
+                designerDeny = designerGuard.Decide(root);
+            }
+            // Applied inside the request, and before any answer: HookBook.Apply is in memory, and HTTP hooks arrive in order, so
+            // answering first and applying later would let the same session's next hook overtake this one.
+            if (hooks.Apply(root, time.GetUtcNow(), allowed: allow is not null) is { } session)
+            {
+                // Debug only: PreToolUse fires on every tool call. Logging__LogLevel__Pilot.Node=Debug shows them.
+                logger.LogDebug("hook {Event} for {Session}", name, session[..Math.Min(8, session.Length)]);
+                tracker.Kick();
+            }
+            // A designer's file write outside its design's draft/, or a shell line that is not a design verb or a read, is denied (PIL1151).
+            // Answered after the hook is taken in, so the refused call is recorded for the session.
+            if (designerDeny is { } deny)
+            {
+                logger.LogInformation("call refused for designer {Session}: {Tool}", ClaudeAgentsJson.Text(root, "session_id"), ClaudeAgentsJson.Text(root, "tool_name"));
+                return Results.Text(deny, "application/json");
+            }
+            if (name == "Stop" && await stopGate.DecideAsync(root, cancellationToken) is { } decision)
+            {
+                if (ClaudeAgentsJson.Text(root, "session_id") is { Length: > 0 } heldSession)
+                {
+                    hooks.MarkStopHeld(heldSession);
+                }
+                logger.LogInformation("stop held for {Session} in {Cwd}: files not committed", ClaudeAgentsJson.Text(root, "session_id"), ClaudeAgentsJson.Text(root, "cwd"));
+                return Results.Text(decision, "application/json");
+            }
+            if (allow is not null)
+            {
+                logger.LogInformation("permission allowed for {Session}: {Tool} in its plane", ClaudeAgentsJson.Text(root, "session_id"), ClaudeAgentsJson.Text(root, "tool_name"));
+                return Results.Text(allow, "application/json");
+            }
+        }
+        catch (JsonException)
+        {
+        }
+        return Results.NoContent();
+    }
+
+    /// <summary>A hook refused before it was applied, counted as one label so a local process looping on a bad token shows in the hourly line.</summary>
+    private static IResult Refused(HttpContext context, int status)
+    {
+        context.RequestServices.GetService<CommandCallers>()?.CountLan("hooks refused");
+        return Results.StatusCode(status);
+    }
+}

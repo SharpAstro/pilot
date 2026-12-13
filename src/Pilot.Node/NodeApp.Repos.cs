@@ -26,6 +26,7 @@ public static partial class NodeApp
             {
                 Budget = NodeTraffic.Shared.GhBudget, Views = services.GetRequiredService<PageViews>(),
                 Machine = options.Machine,
+                Heads = new PrHeadsFile(PrHeadsFile.FileIn(options.DataFolder)) { Machine = options.Machine },
                 Fleet = services.GetRequiredService<FlightCommander>().Fleet,
                 Held = services.GetRequiredService<PeerPullRequests>(),
                 Idle = () => models.PrWatchIdle,

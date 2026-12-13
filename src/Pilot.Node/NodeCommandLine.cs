@@ -20,7 +20,7 @@ public static class NodeCommandLine
     /// The options of a local-only node: no LAN port, and no MCP port either, as it binds nothing but its socket and must not take
     /// the real node's loopback port while that one is down (an update window, say).
     /// </summary>
-    internal static NodeOptions Confined(NodeOptions options) => options with { Lan = false, LocalOnly = true, McpPort = 0 };
+    internal static NodeOptions Confined(NodeOptions options) => options with { Lan = false, LocalOnly = true, McpPort = 0, HooksPort = 0 };
 
     /// <summary>
     /// <c>--after &lt;pid&gt;</c>: wait for that process to exit before taking the socket. How a node that installed a
@@ -111,10 +111,14 @@ public static class NodeCommandLine
         mergeGuard.SetAction((_, _) => MergeGuard.RunAsync(stdin, output));
 
         var settings = new Option<string?>("--settings") { Description = "The Claude Code settings file; else ~/.claude/settings.json (or under CLAUDE_CONFIG_DIR)" };
+        var hooksData = new Option<string?>("--data") { Description = "The node's data folder, where its hooks token is kept; else this user's pilot2 folder" };
+        var hooksPort = new Option<int>("--hooks-port") { Description = "The loopback port the node serves Claude Code's HTTP hooks on", DefaultValueFactory = _ => NodeWire.DefaultHooksPort };
         Command HooksAction(string name, string description, bool install)
         {
-            var command = new Command(name, description) { Options = { settings } };
-            command.SetAction(parseResult => HookCommands.Hooks(install, parseResult.GetValue(settings), parseResult.GetValue(socket), nodePath, output, error));
+            var command = new Command(name, description) { Options = { settings, hooksData, hooksPort } };
+            command.SetAction(parseResult => HookCommands.Hooks(install, parseResult.GetValue(settings), parseResult.GetValue(socket), nodePath, output, error,
+                parseResult.GetValue(hooksPort),
+                install ? HookHttp.ReadOrCreateToken(Path.GetFullPath(parseResult.GetValue(hooksData) ?? NodeSocket.DefaultDataFolder)) : null));
             return command;
         }
         var hooks = new Command("hooks", "Put pilot's hooks in a Claude Code settings file, or take them out")
@@ -248,7 +252,7 @@ public static class NodeCommandLine
             var lanIgnored = wantsLan && !mode.MayBindTheNetwork && parseResult.GetResult(lan) is { Implicit: false };
             var options = new NodeOptions(socketPath, Path.GetFullPath(parseResult.GetValue(data) ?? NodeSocket.DefaultDataFolder), MachinePrefix: parseResult.GetValue(machine),
                 Watchtower: !parseResult.GetValue(noWatchtower), WatchtowerFolderGiven: parseResult.GetValue(watchtowerFolder),
-                Lan: wantsLan, LanPort: parseResult.GetValue(lanPort), McpPort: NodeWire.DefaultMcpPort,
+                Lan: wantsLan, LanPort: parseResult.GetValue(lanPort), McpPort: NodeWire.DefaultMcpPort, HooksPort: NodeWire.DefaultHooksPort,
                 MaxJobs: parseResult.GetValue(maxJobs), JobMemoryGigabytes: parseResult.GetValue(jobMemory),
                 UpdatePolicy: UpdatePolicies.Parse(parseResult.GetValue(updatePolicy)) ?? UpdatePolicy.Auto,
                 UpdateChannel: UpdateChannels.Parse(parseResult.GetValue(updateChannel)) ?? UpdateChannel.Stable,
