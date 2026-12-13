@@ -28,7 +28,7 @@ public sealed class BackgroundTasksTests : IDisposable
         $$"""{"type":"user","isSidechain":false,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_2","content":"Monitor started"}]},"toolUseResult":{"taskId":"{{id}}","timeoutMs":{{timeoutMs}},"persistent":false},"timestamp":"{{Stamp(at)}}"}""";
 
     private static string Notification(string id, string? status, DateTimeOffset at) =>
-        $$"""{"type":"user","isSidechain":false,"origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification>\n<task-id>{{id}}</task-id>\n{{(status is null ? "" : "<status>" + status + "</status>\n")}}<summary>x</summary>\n</task-notification>"},"timestamp":"{{Stamp(at)}}"}""";
+        $$"""{"type":"user","isSidechain":false,"origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification>\n<task-id>{{id}}</task-id>\n{{(status is null ? "" : "<status>" + status + "</status>\\n")}}<summary>x</summary>\n</task-notification>"},"timestamp":"{{Stamp(at)}}"}""";
 
     private static string QueuedNotification(string id, string status, DateTimeOffset at) =>
         $$"""{"type":"attachment","attachment":{"type":"queued_command","prompt":"<task-notification>\n<task-id>{{id}}</task-id>\n<status>{{status}}</status>\n</task-notification>"},"timestamp":"{{Stamp(at)}}"}""";
