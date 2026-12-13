@@ -10,8 +10,6 @@ namespace Pilot.Node.Tests;
 /// release tags on commits before the one built count.</summary>
 public sealed class BetaVersionScriptTests : IDisposable
 {
-    
-
     private readonly string _repo = Path.Combine(Path.GetTempPath(), "p2bv-" + Guid.NewGuid().ToString("N")[..8]);
 
     public void Dispose()
@@ -112,8 +110,10 @@ public sealed class BetaVersionScriptTests : IDisposable
         Init();
         Commit();
         Commit();
+        Commit();
         Git("tag", "v2.2.0");
-        Git("checkout", "-q", "--detach", "HEAD^");
+        // HEAD keeps a parent, and the tag sits on a descendant of HEAD, so only the --merged filter leaves it out.
+        Git("checkout", "-q", "--detach", "HEAD~1");
         Version().ShouldBe("2.2.0-beta.4100");
     }
 
