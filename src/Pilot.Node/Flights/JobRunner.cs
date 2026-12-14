@@ -1060,7 +1060,17 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             args = [.. args.Skip(1)];
         }
+        // --keep follows --gui: a kept job (PIL653) holds all night, takes no slot and outlives its owner.
+        var keep = args.Length > 0 && args[0] == Verbs.KeepArg;
+        if (keep)
+        {
+            args = [.. args.Skip(1)];
+        }
         var alone = args.Length > 0 && args[0] == Verbs.AloneArg;
+        if (keep && (alone || gui))
+        {
+            return state.Complete(command, $"{Verbs.KeepArg} is for a job that holds all night: it can't run with {Verbs.AloneArg} or {Verbs.GuiArg}");
+        }
         if (gui && alone)
         {
             return state.Complete(command, $"{Verbs.GuiArg} is for a job with a window: it can't run with {Verbs.AloneArg}");
@@ -1096,10 +1106,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             return state.Complete(command, $"the timeout is in whole seconds, not {args[1]}");
         }
-        var timeout = seconds == 0 ? DefaultTimeout : TimeSpan.FromSeconds(seconds);
-        if (timeout > MaxTimeout)
+        var timeout = seconds == 0 ? (keep ? KeptJob.DefaultTimeout : DefaultTimeout) : TimeSpan.FromSeconds(seconds);
+        if (timeout > (keep ? KeptJob.MaxTimeout : MaxTimeout))
         {
-            return state.Complete(command, $"a job may run {MaxTimeout.TotalHours:0} hours at most");
+            return state.Complete(command, keep
+                ? $"a kept job may run {KeptJob.MaxTimeout.TotalHours:0} hours at most"
+                : $"a job may run {MaxTimeout.TotalHours:0} hours at most");
         }
         var line = ShellLine.Join([.. args.Skip(2)], OperatingSystem.IsWindows());
         if (line.Length == 0)
@@ -1129,6 +1141,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         else if (command.Target != Verbs.NodeTarget)
         {
             return state.Complete(command, $"run takes a session to wake ({Verbs.SessionTargetPrefix}<id>) or the node, not {command.Target}");
+        }
+
+        // A kept job outlives its flight: a flight's or PR's session is ended and its jobs with it, so it would be handed a job that is never told its end.
+        if (keep && owner is { Role: SessionRole.Worker or SessionRole.Reviewer or SessionRole.Planner or SessionRole.Fixer })
+        {
+            return state.Complete(command, $"{Verbs.KeepArg}: a kept job outlives its flight: start it from your own session or a terminal");
         }
 
         // A dotnet test whose switches belong to the other runner than its folder selects fails MSB1001 at once: refused before a job is made.
@@ -1170,7 +1188,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         // same folder, rather than queueing the same work twice (its end already goes to the replacement, #601). A running one only
         // for a reviewer, which reads the head it was started on: a replacement worker edits the plane, so a run started before
         // its edits would hand it a stale result.
-        if (owner is not null && !alone)
+        if (owner is not null && !alone && !keep)
         {
             var sessions = state.Sessions();
             var inherited = state.Jobs().FirstOrDefault(j => (j.State == JobState.Queued || (j.State == JobState.Running && owner.Role == SessionRole.Reviewer)) && j.Kind == JobKind.Run && j.Owner is { Length: > 0 } && j.Owner != owner.Id
@@ -1218,6 +1236,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             FailFast = failFast || failFastCheck,
             WholeSuite = wholeSuiteWhy,
             Gui = gui ? true : null,
+            Kept = keep ? new KeptJob() : null,
         };
         job = job with { QueuedAt = job.StartedAt };
 
@@ -1743,7 +1762,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
         foreach (var id in _running.Keys)
         {
-            if (state.Jobs().FirstOrDefault(j => j.Id == id) is not { State: JobState.Running, Kind: not JobKind.Bench, PausedAt: null } job
+            if (state.Jobs().FirstOrDefault(j => j.Id == id) is not { State: JobState.Running, Kind: not JobKind.Bench, PausedAt: null, Kept: null } job
                 || now - job.StartedAt < LongJobWindow
                 || OfLandedFlight(job)
                 || !_longJobTold.TryAdd(id, 0))
@@ -1994,6 +2013,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 _cpuMarks.Remove(id);
                 continue;
             }
+            if (state.Jobs().FirstOrDefault(j => j.Id == id) is { Kept: not null })
+            {
+                // A kept job is meant to hold on all night, and may sit on its own GPU lock: it is never idle.
+                _cpuMarks.Remove(id);
+                continue;
+            }
             if (state.Jobs().FirstOrDefault(j => j.Id == id) is { Gui: true })
             {
                 // A window waits on the person; its timeout is its guard.
@@ -2076,6 +2101,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// </summary>
     private string? WhyWait(JobRow job, bool ignoreSibling = false, bool ignoreBuild = false, bool ignoreHolds = false)
     {
+        if (job.Kept is not null)
+        {
+            // A kept job (PIL653) takes none of the load rules' places and starts whatever the free memory: only a benchmark's hold and the
+            // sibling and build holds, which are about files and not load, apply to it as to any job.
+            return BenchHold(job) ?? (!ignoreSibling ? SiblingHold(job) : null) ?? (!ignoreBuild ? BuildHold(job) : null);
+        }
         if (job.Kind == JobKind.Bench)
         {
             var cpuNow = MachineCpu is { } read ? read() : state.Machine()?.CpuPercent;
@@ -2127,12 +2158,14 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             return building;
         }
-        if (_running.Count >= MaxRunning)
+        // A running kept job holds no slot and counts as nothing running: as a process outside pilot does, it must not stall the queue all night.
+        var counted = CountedRunning();
+        if (counted.Count >= MaxRunning)
         {
-            var slots = MaxRunning == 1 ? "another job is running" : $"{_running.Count} jobs are running, {MaxRunning} at a time";
+            var slots = MaxRunning == 1 ? "another job is running" : $"{counted.Count} jobs are running, {MaxRunning} at a time";
             return $"{slots}; {Needs(job)}";
         }
-        if (_running.IsEmpty)
+        if (counted.Count == 0)
         {
             return null;
         }
@@ -2141,6 +2174,16 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         return FreeMemory() is { } free && free < need
             ? $"waiting for {MemoryEstimate.Gigabytes(need)} of free memory ({Basis(estimate, need)}; {MemoryEstimate.Gigabytes(free)} now)"
             : null;
+    }
+
+    /// <summary>Whether job <paramref name="id"/> is a kept job (<see cref="JobRow.Kept"/>, PIL653).</summary>
+    private bool IsKept(string id) => state.Jobs().FirstOrDefault(j => j.Id == id)?.Kept is not null;
+
+    /// <summary>The running jobs the load rules count: every one but a kept job, which takes no slot, share or heavy place and is not judged against them.</summary>
+    private List<string> CountedRunning()
+    {
+        var kept = state.Jobs().Where(j => j.Kept is not null).Select(j => j.Id).ToHashSet(StringComparer.Ordinal);
+        return [.. _running.Keys.Where(id => !kept.Contains(id))];
     }
 
     /// <summary>Whether a job in a plane builds into the plane's own artifacts (<see cref="NodeSettings.JobPlaneOutputKey"/>); off unless set on, live.</summary>
@@ -2366,11 +2409,11 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// </summary>
     private string? RepoHold(JobRow job)
     {
-        if (JobsPerRepo <= 0 || SiblingSet.RepoOf(job.Cwd) is not { } repo)
+        if (JobsPerRepo <= 0 || job.Kept is not null || SiblingSet.RepoOf(job.Cwd) is not { } repo)
         {
             return null;
         }
-        var same = _running.Keys.Order(StringComparer.Ordinal)
+        var same = CountedRunning().Order(StringComparer.Ordinal)
             .Where(id => id != job.Id && state.Jobs().FirstOrDefault(j => j.Id == id) is { } row
                 && string.Equals(SiblingSet.RepoOf(row.Cwd), repo, StringComparison.OrdinalIgnoreCase))
             .ToList();
@@ -2393,13 +2436,13 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// </summary>
     private string? HeavyHold(JobRow job)
     {
-        if (!OneHeavyAtATime || !IsHeavy(job.Command))
+        if (!OneHeavyAtATime || job.Kept is not null || !IsHeavy(job.Command))
         {
             return null;
         }
         // One reading for the whole decision (it reads /proc/meminfo on Linux, and this runs per queued heavy job on every pump).
         var free = HeavyMemoryFloor > 0 ? FreeMemory() : null;
-        foreach (var id in _running.Keys.Order(StringComparer.Ordinal))
+        foreach (var id in CountedRunning().Order(StringComparer.Ordinal))
         {
             // Machine-wide while memory is low (#1396): below the floor one heavy job of any repo runs.
             if (id != job.Id && free is { } lowFree && lowFree < HeavyMemoryFloor
@@ -2752,7 +2795,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     public int CancelFor(string flight, IReadOnlyCollection<string> owners, string who)
     {
         var count = 0;
-        foreach (var job in state.Jobs().Where(j => j.State is JobState.Running or JobState.Queued
+        foreach (var job in state.Jobs().Where(j => j.State is JobState.Running or JobState.Queued && j.Kept is null
             && (string.Equals(j.Flight, flight, StringComparison.OrdinalIgnoreCase) || (j.Owner is not null && owners.Contains(j.Owner, StringComparer.Ordinal)))))
         {
             if (CancelJob(job.Id, who, force: false) is null)
@@ -2770,7 +2813,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     public int CancelRunningFor(string flight, string who)
     {
         var count = 0;
-        foreach (var job in state.Jobs().Where(j => j.State == JobState.Running && j.Kind != JobKind.Check && string.Equals(j.Flight, flight, StringComparison.OrdinalIgnoreCase)))
+        foreach (var job in state.Jobs().Where(j => j.State == JobState.Running && j.Kind != JobKind.Check && j.Kept is null && string.Equals(j.Flight, flight, StringComparison.OrdinalIgnoreCase)))
         {
             if (CancelJob(job.Id, who, force: false) is null)
             {
@@ -2784,7 +2827,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     public int CancelOwnedBy(IReadOnlyCollection<string> owners, string who)
     {
         var count = 0;
-        foreach (var job in state.Jobs().Where(j => j.State is JobState.Running or JobState.Queued && j.Owner is not null && owners.Contains(j.Owner, StringComparer.Ordinal)))
+        foreach (var job in state.Jobs().Where(j => j.State is JobState.Running or JobState.Queued && j.Kept is null && j.Owner is not null && owners.Contains(j.Owner, StringComparer.Ordinal)))
         {
             if (CancelJob(job.Id, who, force: false) is null)
             {
@@ -2802,7 +2845,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     public int DropQueuedOf(IReadOnlyCollection<string> owners, string why)
     {
         var count = 0;
-        foreach (var job in state.Jobs().Where(j => j.State == JobState.Queued && j.Owner is not null && owners.Contains(j.Owner, StringComparer.Ordinal)).ToList())
+        foreach (var job in state.Jobs().Where(j => j.State == JobState.Queued && j.Kept is null && j.Owner is not null && owners.Contains(j.Owner, StringComparer.Ordinal)).ToList())
         {
             _signals.Writer.TryWrite(new Withdrawn(job.Id, "the node", why));
             count++;

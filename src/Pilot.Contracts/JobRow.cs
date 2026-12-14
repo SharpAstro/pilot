@@ -211,6 +211,14 @@ public sealed record JobRow
     public string? ArtifactsNote { get; init; }
 
     /// <summary>
+    /// Set on a kept job (<c>pilot run --keep</c>, PIL653): one that holds all night, such as a training chain. It takes none of the load rules'
+    /// places, outlives the session that queued it and is never rung for as a runaway or a slot hog; only <c>cancel-job</c> and its own timeout
+    /// end it. Null for every other job and on a row from before this; it is not a new <see cref="JobKind"/>, which an older reader could not
+    /// read. An older node drops it (<c>FileJournal.StoreContract</c> says what then happens).
+    /// </summary>
+    public KeptJob? Kept { get; init; }
+
+    /// <summary>
     /// Where a benchmark ran: the Azure VM's size, image, region, price per hour, minutes, cost and evictions, or why it ran on the node's
     /// machine instead. Null for a job that is not a bench, for one still waiting, and on a row from before this. Optional, so
     /// <see cref="NodeWire.Version"/> stays: an older reader skips the field, and an older row reads it as null (#823).
@@ -239,6 +247,16 @@ public sealed record JobRow
         var first = TestsFailed > 0 ? FirstTestFailed : FirstBuildError;
         return $"{string.Join(", ", parts)} so far" + (first is null ? "" : $" ({first})");
     }
+}
+
+/// <summary>A kept job's marker: later legs of PIL653 add what the node keeps for it (its stop file, its group, what it wakes). Empty for now.</summary>
+public sealed record KeptJob
+{
+    /// <summary>The longest a kept job may run: 72 h. Every other job stops at 8 h.</summary>
+    public static readonly TimeSpan MaxTimeout = TimeSpan.FromHours(72);
+
+    /// <summary>What a kept job may run when it names no timeout: 24 h.</summary>
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromHours(24);
 }
 
 /// <summary>The end of a job's output, as the Background tasks page shows it: the whole is in <see cref="JobRow.LogPath"/>.</summary>

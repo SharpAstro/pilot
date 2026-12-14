@@ -521,6 +521,12 @@ public static class Verbs
     public const string GuiArg = "--gui";
 
     /// <summary>
+    /// The leading argument of <c>run</c> (after <see cref="GuiArg"/>, before <see cref="AloneArg"/>) that makes a kept job (<see cref="JobRow.Kept"/>, PIL653): it holds all night, takes no job slot,
+    /// outlives its owner and runs up to 72 h. Refused with <see cref="AloneArg"/> and <see cref="GuiArg"/>, and from a flight's or PR's session.
+    /// </summary>
+    public const string KeepArg = "--keep";
+
+    /// <summary>
     /// <c>cancel-job job/&lt;id&gt;</c>: stops a running job; its owner is told, as of any job's end. With <see cref="ForceArg"/> it
     /// kills the job's wrapper and every process the node has seen under it at once, with no grace.
     /// </summary>

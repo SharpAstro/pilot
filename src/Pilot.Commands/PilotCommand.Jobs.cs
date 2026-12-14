@@ -41,6 +41,10 @@ public static partial class PilotCommand
         {
             state += " bench";
         }
+        if (job.Kept is not null)
+        {
+            state += " kept";
+        }
         if (job.State == JobState.Running && job.PausedAt is { } pausedAt)
         {
             state = $"paused since {pausedAt.ToLocalTime():HH:mm}";
@@ -105,18 +109,19 @@ public static partial class PilotCommand
         internal (Command, Command, Command, Command, Command, Command, Command) JobCommands()
         {
             // run, jobs, job: a long run handed to the node, which wakes the session that handed it over
-            var runTimeout = new Option<string?>("--timeout") { Description = "How long it may run: 90m, 2h, 45s; 2h by default, 8h at most" };
+            var runTimeout = new Option<string?>("--timeout") { Description = "How long it may run: 90m, 2h, 45s; 2h by default, 8h at most (a kept job, --keep: 24h by default, 72h at most)" };
             var runAlone = new Option<bool>("--alone") { Description = "Run with the node to itself (a benchmark): waits for no other job and a quiet CPU, and holds every other job (not new legs) until it ends" };
             var runLocal = new Option<bool>("--local") { Description = "With --alone: keep the benchmark on this node's own machine (it needs its hardware: a camera, a GPU kernel test), never on a cloud VM" };
             var runFailFast = new Option<bool>("--fail-fast") { Description = "End the job at its first failed test, so a run whose first failure is all you need frees the queue (a check does this by itself)" };
             var runWholeSuite = new Option<string?>("--whole-suite") { Description = "Why this run is a dotnet test over a whole project or solution with no filter, neither --filter nor --filter-class and its siblings (refused otherwise: the whole suite is CI's, on the PR)" };
             var runGui = new Option<bool>("--gui") { Description = "The job opens a window: it waits for the machine's one GUI slot (across repos) as well as an ordinary slot; refused on a node with no interactive desktop or with gui-slots 0. Not with --alone" };
+            var runKeep = new Option<bool>("--keep") { Description = "Make a kept job, for an overnight chain: it takes no job slot, outlives this session, is never rung for as a runaway and may run up to 72h (24h by default). Only 'pilot job <id> cancel' or its timeout ends it. Not with --alone or --gui, and not from a flight's or PR's session" };
             var runCwd = new Option<string?>("--cwd") { Description = "The folder the job runs in, relative to this one; inside a flight's plane it must stay in the plane" };
             var runWords = new Argument<string[]>("command") { Description = "The command, after --: pilot run -- dotnet test", Arity = ArgumentArity.OneOrMore };
             var runCommand = Action(new Command("run", "Hand a long run to the node as a job, then end your turn: the node wakes this session with how it ended")
                 {
                     Arguments = { runWords },
-                    Options = { runTimeout, runAlone, runLocal, runFailFast, runWholeSuite, runGui, runCwd },
+                    Options = { runTimeout, runAlone, runLocal, runFailFast, runWholeSuite, runGui, runKeep, runCwd },
                 },
                 async (p, client, ct) =>
                 {
@@ -128,9 +133,17 @@ public static partial class PilotCommand
                     {
                         throw new UsageException("--gui is for a job with a window: it can't run with --alone");
                     }
+                    if (p.GetValue(runKeep) && (p.GetValue(runAlone) || p.GetValue(runGui)))
+                    {
+                        throw new UsageException("--keep is for a job that holds all night: it can't run with --alone or --gui");
+                    }
                     var seconds = p.GetValue(runTimeout) is { } given
                         ? (TryDuration(given, out var span) ? (long)span.TotalSeconds : throw new UsageException($"--timeout takes 90m, 2h or 45s, not {given}"))
                         : 0;
+                    if (p.GetValue(runKeep) && KeptJobWire.WireProblem(await client.GetNodeAsync(ct)) is { } oldNode)
+                    {
+                        throw new UsageException(oldNode);
+                    }
                     // The session to wake: the Claude session running this, by its row on the node; from a terminal, none.
                     // One in-play stream serves the whole command: the owner and the plane are read from its snapshot, and its deltas say when the
                     // job leaves Queued, where this once connected up to 22 times (a snapshot per look, every 100 ms).
@@ -163,7 +176,7 @@ public static partial class PilotCommand
                     {
                         Verb = Verbs.Run,
                         Target = target,
-                        Args = [.. p.GetValue(runFailFast) ? new[] { Verbs.FailFastArg } : [], .. p.GetValue(runWholeSuite) is { Length: > 0 } suiteWhy ? new[] { Verbs.WholeSuiteArg, suiteWhy } : [], .. p.GetValue(runGui) ? new[] { Verbs.GuiArg } : [], .. p.GetValue(runAlone) ? new[] { Verbs.AloneArg } : [], .. p.GetValue(runLocal) ? new[] { Verbs.LocalArg } : [], runIn, seconds.ToString(CultureInfo.InvariantCulture), .. p.GetValue(runWords) ?? []],
+                        Args = [.. p.GetValue(runFailFast) ? new[] { Verbs.FailFastArg } : [], .. p.GetValue(runWholeSuite) is { Length: > 0 } suiteWhy ? new[] { Verbs.WholeSuiteArg, suiteWhy } : [], .. p.GetValue(runGui) ? new[] { Verbs.GuiArg } : [], .. p.GetValue(runKeep) ? new[] { Verbs.KeepArg } : [], .. p.GetValue(runAlone) ? new[] { Verbs.AloneArg } : [], .. p.GetValue(runLocal) ? new[] { Verbs.LocalArg } : [], runIn, seconds.ToString(CultureInfo.InvariantCulture), .. p.GetValue(runWords) ?? []],
                         Who = owner?.Name ?? who,
                         Agent = byAgent,
                         RequestId = requestId,
@@ -404,6 +417,10 @@ public static partial class PilotCommand
                 }
                 await output.WriteLineAsync(JobLine(job));
                 await output.WriteLineAsync($"  in {job.Cwd}, for {job.OwnerName ?? "a terminal"}; log {job.LogPath}");
+                if (job.Kept is not null)
+                {
+                    await output.WriteLineAsync($"  kept: may run {JobQueue.Duration(job.Timeout)}, takes no job slot, outlives its owner");
+                }
                 await output.WriteLineAsync($"  {JobLog.ReadWith(job.Id, "its whole output")}");
                 if (job.ArtifactsNote is { } artifactsNote)
                 {

@@ -124,8 +124,9 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>via</c>, <c>landed</c> and <c>resumed</c> on a flight's follow-up (pilot #1718): all three are nullable, and an older node that drops them when it compacts the snapshot only loses the
     /// record that a failed leg was already sent round for a landing, so the sweep of a newer node may send it round once more after a downgrade and upgrade; nothing breaks, so there is no reason to refuse the store.
     /// Not bumped for <c>closed</c> on the PR row (pilot #1820): an optional list, and an older node that drops it only loses the PRs merged or closed in the last 7 days until the next read.
+    /// Bumped to 16 for <c>kept</c> on a job row (pilot #653): an older node drops it when it compacts the snapshot, and would then count a kept job in the slots and the per-repo and heavy rules, ring for it as a runaway or slot hog, and cancel it with its owner when a session ends or a flight lands, so a night's training would die with its session.
     /// </remarks>
-    public const int StoreContract = 15;
+    public const int StoreContract = 16;
 
     private static readonly byte[] NewLine = "\n"u8.ToArray();
 
