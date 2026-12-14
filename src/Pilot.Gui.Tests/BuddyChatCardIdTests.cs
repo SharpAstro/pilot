@@ -295,7 +295,7 @@ public sealed class BuddyChatCardIdTests
         else if (tip.Any(t => t.Text.Contains(TextWrap.Ellipsis)))
         {
             // A small card cannot hold a tip this long on either side of the id: it takes the roomier side, ends in an ellipsis and keeps off the id.
-            var room = Math.Max(hit.Y - 2 - 4, card.Height - 4 - (hit.Y + hit.Height + 2));
+            var room = Math.Max(hit.Y - 2 - 2, card.Height - 4 - (hit.Y + hit.Height + 2));
             box.Height.ShouldBeLessThanOrEqualTo(room);
         }
         else

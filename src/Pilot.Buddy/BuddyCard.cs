@@ -207,7 +207,7 @@ public abstract class BuddyCard
         // Above the hovered line when it is known (so the tip never covers it), else a line higher than the row.
         var aboveEdge = hitTop is { } top ? top - 2 : below - 2 * h;
         var roomBelow = Height - 4 - (below + 2);
-        var roomAbove = aboveEdge - 4;
+        var roomAbove = aboveEdge - 2;
         var y = below + 2;
         if (boxH > roomBelow)
         {
@@ -220,7 +220,7 @@ public abstract class BuddyCard
             }
             if (boxH > roomBelow || roomAbove > roomBelow)
             {
-                y = MathF.Max(4, aboveEdge - boxH);
+                y = MathF.Max(2, aboveEdge - boxH);
             }
         }
         Items.Add(new CardItem(CardItemKind.TipBox, Padding, y, inner, boxH));
