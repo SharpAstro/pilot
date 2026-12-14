@@ -45,7 +45,7 @@ public sealed class PlaneVerbsTests : IAsyncLifetime
         _node = await NodeHarness.StartAsync(Ct);
         var runner = _node.App.Services.GetRequiredService<JobRunner>();
         runner.Launcher = new FakeJobLauncher(TimeProvider.System);
-        await runner.Recovered.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await runner.Recovered.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         Write(".github/workflows/dotnet.yml", Workflow);
         Write("src/Pilot.Node.Tests/FooTests.cs", "namespace N; public class FooTests { [Xunit.Fact] public void A() { } }\n");
         Write("src/Pilot.Node.Tests/BarTests.cs", "namespace N; public class BarTests { [Xunit.Fact] public void B() { } }\n");
