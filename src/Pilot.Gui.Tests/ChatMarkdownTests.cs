@@ -267,4 +267,71 @@ public sealed class ChatMarkdownTests
         string.Concat(md.Lines.Select(l => l.Text)).ShouldBe(word);
         md.Lines.ShouldAllBe(l => Measure(l.Text) <= 100.5f);
     }
+
+    private static List<string> CardHits(ChatMarkdownLayout md) =>
+        md.Hits.Where(h => h.Id.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal)).Select(h => h.Id).ToList();
+
+    private static CardLine LineOf(ChatMarkdownLayout md, CardHit hit) =>
+        md.Lines.Single(l => l.Y == hit.Y && MathF.Abs(l.X - hit.X) < 0.5f);
+
+    [Fact]
+    public void AnIdInProseGetsOneHitOverTheIdAloneInItsTone()
+    {
+        var md = Lay("Press **Merge** on PIL1845c2's card, or c12.");
+        CardHits(md).ShouldBe(["card:PIL1845c2", "card:c12"]);
+        md.CardIds.ShouldBe(["PIL1845c2", "c12"]);
+        foreach (var hit in md.Hits)
+        {
+            var line = LineOf(md, hit);
+            line.Text.ShouldBe(hit.Id["card:".Length..]);
+            hit.Width.ShouldBe(line.Width, 0.5f);
+        }
+        md.Items.Single(i => i.Text == "c12").Tone.ShouldBe(CardTone.Body);
+    }
+
+    [Fact]
+    public void AnIdInACodeSpanKeepsTheCodeTone()
+    {
+        var md = Lay("run `pilot answer PDF628c20 1` now");
+        CardHits(md).ShouldBe(["card:PDF628c20"]);
+        md.Items.Single(i => i.Text == "PDF628c20").Tone.ShouldBe(CardTone.Code);
+    }
+
+    [Fact]
+    public void AnIdInAMarkdownLinkGetsOnlyTheLinkHit()
+    {
+        var md = Lay("see [card c12](https://example.com/x) here");
+        CardHits(md).ShouldBeEmpty();
+        md.Hits.ShouldContain(h => h.Id.StartsWith(ChatMarkdown.LinkPrefix, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ALowerCaseHashIsNoId() => CardHits(Lay("commit deadbeef1c3 landed")).ShouldBeEmpty();
+
+    [Fact]
+    public void AnIdBrokenAcrossTwoLinesGetsAHitOnEachPiece()
+    {
+        var md = Lay("PIL1845c2", room: Measure("PIL18") + 2);
+        var hits = CardHits(md);
+        hits.Count.ShouldBeGreaterThan(1);
+        hits.ShouldAllBe(h => h == "card:PIL1845c2");
+        md.Hits.Select(h => h.Y).Distinct().Count().ShouldBe(hits.Count);
+    }
+
+    [Fact]
+    public void AnAskedLineIsPlainTextInTheMutedToneAndItsIdsGetHits()
+    {
+        using var renderer = new RgbaImageRenderer(400, 400);
+        var pen = new Pen<RgbaImage>(renderer, SessionsCapture.FontPath, 0, 0, 1f);
+        var lineH = MathF.Ceiling(MathF.Max(pen.Measure("Ag", Size).Height, Size * SpeechBubble.LineSpacing));
+        var md = ChatMarkdown.LayoutPlain(pen, "A card opened: c7 *not bold*", CardTone.Muted, 0, 0, Room, Size, lineH, 2);
+        CardHits(md).ShouldBe(["card:c7"]);
+        md.Items.Where(i => i.Kind == CardItemKind.Text).ShouldAllBe(i => i.Tone == CardTone.Muted);
+        string.Concat(md.Lines.Select(l => l.Text)).ShouldContain("*not bold*");
+
+        var cut = ChatMarkdown.LayoutPlain(pen, string.Join(' ', Enumerable.Repeat("long asked words c7", 30)), CardTone.Muted, 0, 0, Room, Size, lineH, 2);
+        cut.Truncated.ShouldBeTrue();
+        cut.Lines.Select(l => l.Y).Distinct().Count().ShouldBe(2);
+        cut.Lines.Last().Text.ShouldEndWith(TextWrap.Ellipsis);
+    }
 }

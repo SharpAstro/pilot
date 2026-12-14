@@ -20,6 +20,17 @@ public static partial class CardIds
     /// <summary><see cref="Pattern"/> as a whole word: not inside a longer run of letters or digits.</summary>
     public const string WordPattern = @"(?<![A-Za-z0-9])" + Pattern + @"(?![A-Za-z0-9])";
 
+    /// <summary>
+    /// The pattern text of a card id in free text (prose, a code span, a terminal line): <c>c&lt;digits&gt;</c>, or a flight code in
+    /// capitals (as the node writes it) then <c>c&lt;digits&gt;</c>, with no letter, digit or underscore on either side, so a lower-case
+    /// hash such as <c>deadbeef1c3</c> is not an id. <see cref="Pattern"/>, which reads an id the person typed, takes either case.
+    /// </summary>
+    public const string FreeTextPattern = @"(?<![A-Za-z0-9_])(?:[A-Z]+[0-9]+[a-e]?)?c[0-9]+(?![A-Za-z0-9_])";
+
+    /// <summary>The ids in free text: <see cref="FreeTextPattern"/> as a regex.</summary>
+    [GeneratedRegex(FreeTextPattern, RegexOptions.CultureInvariant)]
+    public static partial Regex FreeText();
+
     [GeneratedRegex(@"^(?<flight>[A-Za-z]+[0-9]+[a-eA-E]?)?c(?<number>[0-9]+)\z", RegexOptions.CultureInvariant)]
     private static partial Regex Whole();
 

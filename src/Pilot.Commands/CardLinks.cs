@@ -7,16 +7,13 @@ namespace Pilot.Commands;
 /// Card ids as links in terminal output (#1484): each id becomes <c>pilot://card/&lt;id&gt;</c> (<see cref="ToastLink.ForCard"/>, the one place
 /// the link is made), as a Markdown link for the rich renderer (which writes it as an OSC 8 hyperlink) or as an OSC 8 sequence for a reply line.
 /// </summary>
-public static partial class CardLinks
+public static class CardLinks
 {
     private const string Esc = "\u001b";
     private const string Bel = "\u0007";
 
-    // An id is c<digits>, or a flight code followed by c<digits>, on word boundaries: "abc12" is not one, "PIL1410c3" and "TIA1611cc3" are.
-    // In free text the flight code is taken in capitals only (as the node writes it), so a lower-case hash such as "deadbeef1c3" is not
-    // linked; CardIds.Pattern, which reads an id the person typed, takes either case.
-    [GeneratedRegex(@"(?<![A-Za-z0-9_])(?:[A-Z]+[0-9]+[a-e]?)?c[0-9]+(?![A-Za-z0-9_])")]
-    private static partial Regex CardId();
+    // The free-text id rule is CardIds.FreeText (capitals only for the flight code, so a lower-case hash is not an id).
+    private static Regex CardId() => CardIds.FreeText();
 
     /// <summary>
     /// Whether a terminal can take an OSC 8 link: <paramref name="streamTakesEscapes"/> (standard output is a terminal, not redirected, NO_COLOR
