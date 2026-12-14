@@ -37,7 +37,7 @@ internal sealed class NodeFeed : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private Task? _run;
     private long _version;
-    private System.Collections.Immutable.ImmutableArray<Action> _changed = [];
+    private System.Collections.Immutable.ImmutableList<Action> _changed = System.Collections.Immutable.ImmutableList<Action>.Empty;
 
     /// <summary>
     /// Raised, on whatever thread made the change, each time <see cref="Version"/> moves (an applied event, a status, the node's version

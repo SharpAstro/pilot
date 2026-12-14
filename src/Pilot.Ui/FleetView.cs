@@ -385,7 +385,7 @@ internal sealed class FleetWatch : IAsyncDisposable
         }
     }
 
-    private System.Collections.Immutable.ImmutableArray<Action> _changed = [];
+    private System.Collections.Immutable.ImmutableList<Action> _changed = System.Collections.Immutable.ImmutableList<Action>.Empty;
 
     /// <summary>Raised when any node's feed changes (<see cref="NodeFeed.Changed"/>, forwarded) and when a node is known or forgotten: the page builder wakes on it.</summary>
     public event Action? Changed
