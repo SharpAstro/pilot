@@ -164,6 +164,9 @@ internal sealed class PilotChrome<TSurface>
 
     private readonly Renderer<TSurface> _renderer;
 
+    /// <summary>The feed's clock of the frame being drawn (or last drawn): <see cref="Clock"/>, else the screen's AsOf. Null before the first frame.</summary>
+    private DateTimeOffset? _frameNow;
+
     /// <param name="playFile">Where the In play / Everything choice is kept across a restart (<see cref="PlayFilter.DefaultFile"/>); null keeps it in memory.</param>
     public PilotChrome(Renderer<TSurface> renderer, SessionsView<TSurface> sessions, string? playFile = null)
     {
@@ -180,6 +183,10 @@ internal sealed class PilotChrome<TSurface>
         Spend = new SpendView<TSurface>(renderer);
         Designs = new DesignsView<TSurface>(renderer);
         Cards = new CardsView<TSurface>(renderer) { Gallery = sessions.Gallery };
+        // The cards panel reads the frame's clock, not the wall clock (#1876): its stale mark turns on the hour, so two paints of one
+        // page straddling a turn differed by a glyph. Live, Pilot.Gui sets Clock to the wall clock, so the window reads as before; a
+        // frame in a test reads Clock, else the AsOf of the screen it is drawn from. CardsView.Clock stays an override a test may set.
+        Cards.Clock = () => Clock?.Invoke() ?? _frameNow ?? DateTimeOffset.UtcNow;
         Chat = new ChatView<TSurface>(renderer) { Gallery = sessions.Gallery };
         // A card's in-app link (the watchtower card's Fleet link) opens that page, in either host.
         Cards.OnGoTo = link => { if (link == InAppLinks.Fleet) { Show(PilotPage.Fleet); } };
@@ -1799,6 +1806,7 @@ internal sealed class PilotChrome<TSurface>
         // The feed's clock: the window's own when one is set (the pages are built only when something changed, so their AsOf can stand still
         // while a toast counts down), else the snapshot's.
         var feedNow = Clock?.Invoke() ?? screen.AsOf;
+        _frameNow = feedNow;
         // The feed is brought up to date before the rail is built, so the rail's bell shows this frame's count and ringing state.
         // Every open card is a notification in the bar's feed; its bell counts them and goes amber while one rings.
         Notifications.HeldOpen = BarHeld;
@@ -1963,7 +1971,7 @@ internal sealed class PilotChrome<TSurface>
                     NotificationsPage.Render(rect, screen.Source, screen.AsOf);
                     break;
                 case PageKey when Page == PilotPage.Settings:
-                    Settings.Render(Clock?.Invoke() ?? DateTimeOffset.UtcNow, rect);
+                    Settings.Render(feedNow, rect);
                     break;
                 case PageKey when Page == PilotPage.Fleet:
                     Fleet.Render(fleet ?? new FleetScreen([], screen.AsOf), rect);
