@@ -51,15 +51,6 @@ public sealed class QueueOrderTests : JobTestsBase
         return id;
     }
 
-    private async Task CancelAll(JobRunner jobs, params string[] ids)
-    {
-        foreach (var id in ids)
-        {
-            jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id), Who = "controller" });
-            await Until(id, j => j.EndedAt is not null);
-        }
-    }
-
     private async Task<(JobRunner Jobs, string Holder, string Held, string PlaneA, string PlaneB)> HeldBuild(string session = "a1b2c3d4")
     {
         var jobs = Runner();
@@ -87,6 +78,21 @@ public sealed class QueueOrderTests : JobTestsBase
         await Until(test, j => j.State == JobState.Running);
         Row(test).StartedAt.ShouldBeGreaterThanOrEqualTo(Row(held).StartedAt);
         await CancelAll(jobs, held, test);
+    }
+
+    [Fact]
+    public async Task AWaitOnAQueuedJobThatTimesOutNamesItsStateAndStep()
+    {
+        var (jobs, holder, held, _, _) = await HeldBuild();
+
+        // A zero ceiling is no wall-clock wait: the condition is read once and the wait ends at once (#1833).
+        var timeout = await Should.ThrowAsync<TimeoutException>(() => Until(held, j => j.State == JobState.Running, TimeSpan.Zero));
+
+        timeout.Message.ShouldContain($"job {held} never came to the state awaited");
+        timeout.Message.ShouldContain("Queued");
+        timeout.Message.ShouldContain($"next in line: waiting for job {holder}'s build");
+        // Only the holder is cancelled. The held job stays queued on purpose: cancelling a queued job ends it on a dispatch, which this test does not make; the runner's stop at teardown ends it.
+        await CancelAll(jobs, holder);
     }
 
     [Fact]

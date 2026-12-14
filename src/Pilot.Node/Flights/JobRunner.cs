@@ -1375,8 +1375,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// </summary>
     internal Action<JobRow>? BetweenEndReadAndPut { get; set; }
 
-    /// <summary>Test hook: runs once a job's slot is free and the look for the next in line is asked for.</summary>
-    internal Action<string>? SlotFreed { get; set; }
+    /// <summary>Test hook: raised once a job's slot is free and the look for the next in line is asked for; any number of listeners (a helper's wait and a test's own).</summary>
+    internal event Action<string>? SlotFreed;
 
     private async Task<CheckRun> RunCheckLockedAsync(string flight, string leg, string command, string cwd, CheckLimit limit, CancellationToken cancellationToken,
         IReadOnlyDictionary<string, string>? environment)
@@ -3079,6 +3079,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         // holds its cwd and log after the row says ended (a temp folder could not be deleted on Windows, #721).
         await GoneAsync(process);
         _ending[job.Id] = 0;
+        // #1833: a job whose process has gone builds nothing more, so its clones are released from here, before its ended row is put:
+        // a dispatch that lands between that row and the slot freeing in the finally (the slot stays taken until the row, #985) must not
+        // still see SiblingHold or BuildHold naming it, or a job queued on the hold is not looked at again.
+        _released.TryAdd(job.Id, 0);
         // What the job wrote last, after the process has gone, and the whole of a last line it left without a newline.
         Follow(final: true);
         // Ended: the scripts it ran are of no use now.
