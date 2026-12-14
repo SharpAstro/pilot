@@ -90,7 +90,7 @@ public sealed partial class LegCommander
     /// no code; a flight that has legs already gets more after them.
     /// </summary>
     /// <param name="replacing">The planner on it was stopped by the caller: the one-planner refusal does not look at it.</param>
-    private void StartPlanner(FlightRow flight, bool replacing = false)
+    private void StartPlanner(FlightRow flight, bool replacing = false, string? correct = null)
     {
         // A fold has its call out while it stops the planner and takes the plane down, with this lock let go: a planner started now would
         // run in a plane being removed (PIL1558). The ladder asks before it sends the command; this is the command's own refusal.
@@ -105,6 +105,17 @@ public sealed partial class LegCommander
             throw new FlightException($"{flight.Code} has landed");
         }
         RefuseIfOnHold(flight.Code);
+        // Correct <leg> (#1839): the planner is told to correct this one planned leg, with the leg's brief and the validator's report.
+        LegRow? toCorrect = null;
+        if (correct is { Length: > 0 })
+        {
+            toCorrect = state.Legs(flight.Code).FirstOrDefault(l => string.Equals(l.Name, correct, StringComparison.OrdinalIgnoreCase))
+                ?? throw new FlightException($"{flight.Code} has no leg {correct} to correct");
+            if (toCorrect.State != LegState.Planned)
+            {
+                throw new FlightException($"{flight.Code}/{toCorrect.Name} is {toCorrect.State.ToString().ToLowerInvariant()}, not planned: only a planned leg is corrected");
+            }
+        }
         var planner = PlannerName(flight);
         // One planner a flight: a second would plan the same legs over the first's. Live by its row, started here so
         // lately that the tracker has not listed it yet (PIL118's plan-flight, sent twice two seconds apart, 2026-10-23), or
@@ -187,7 +198,7 @@ public sealed partial class LegCommander
                 await planes.EnsureAsync(flight.RepoPath, flight.Worktree, flight.Branch, CancellationToken.None);
                 // A plan is made on the latest base (#892): a flight held for days had its planner read an old main.
                 await planes.CatchUpAsync(flight.Worktree, flight.Base, CancellationToken.None);
-                var brief = Briefs.Plan(flight, state.Legs(flight.Code), Briefs.Run(Cli, Socket), options.Machine, await PilotMdOfAsync(flight), DesignRefOf(flight));
+                var brief = Briefs.Plan(flight, state.Legs(flight.Code), Briefs.Run(Cli, Socket), options.Machine, await PilotMdOfAsync(flight), DesignRefOf(flight), toCorrect);
                 entering();
                 return await workers.StartAsync(new WorkerStart(planner, flight.RepoPath, PlaneOf(flight), brief, Models.Model(RoleModels.Planner), Models.Effort(RoleModels.Planner), Reason: SessionStartReasons.Planner), CancellationToken.None);
             },

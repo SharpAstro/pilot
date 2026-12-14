@@ -83,7 +83,7 @@ public static partial class CardSummaries
             LegWatch.LegStale => $"{what} has been redone more than twice or has flown six hours. The detail lists its check runs and whether each failure was the flight's. Nothing to do unless the cause is yours to fix.",
             LegWatch.ReviewStalled => $"The reviewer of {what} stalled twice. Start a fresh reviewer, or dismiss this once it moves.",
             LegWatch.ValidationStalled => $"The validator of {what} stalled, so the leg cannot start. Fly it unchecked, or take it off the flight.",
-            LegCommander.NoGoKind => $"The validator of {what} reports the tree is not as its brief assumes. Fly it unchanged, drop it, or replan the flight.",
+            LegCommander.NoGoKind => $"The validator of {what} reports the tree is not as its brief assumes. Fly it unchanged, correct it, drop it, or replan the flight.",
             LegCommander.WaitLateKind => $"{what} waited on a file past its time (an older wait; a wait now wakes its worker at its time). Look at what it waits for, or start a fresh worker on the leg.",
             LegCommander.NextStepKind => $"The node tried {what}'s next step and was refused. Do the step now to ask it again.",
             LegCommander.StartFailedKind => $"A session of {what} did not start and the node does not retry it by itself. Start it again from the card.",

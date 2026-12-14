@@ -427,10 +427,11 @@ public sealed partial class LegCommander
             // Needs someone: whether the plan still holds against the tree is the controller's.
             state.RaiseCard(CardBin.Ring, NoGoKind, target, $"{flight.Code}/{leg.Name} cannot start: its brief no longer fits the tree", report,
                 [
+                    new CardChoice { Label = $"Correct {leg.Name}", Verb = Verbs.PlanFlight, Target = Verbs.FlightTarget(flight.Code), Args = [Verbs.CorrectArg + leg.Name] },
                     new CardChoice { Label = "Remove the leg", Verb = Verbs.RemoveLeg, Target = target, Args = ["failed validation"] },
                     new CardChoice { Label = "Plan the flight again", Verb = Verbs.PlanFlight, Target = Verbs.FlightTarget(flight.Code) },
                 ],
-                summary: $"Take {leg.Name} off the flight or plan {flight.Code} again: the check against the tree found its brief out of date.");
+                summary: $"Correct {leg.Name}, take it off the flight or plan {flight.Code} again: the check against the tree found its brief out of date.");
         }
 
         // The validator has answered: it is stopped after a grace to end its turn, as a worker that finished its own leg.

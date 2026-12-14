@@ -37,6 +37,7 @@ public sealed class CardSummaryRaiserTests : ReviewTestsBase
             [new CardChoice { Label = "Go anyway", Verb = Verbs.StartLeg, Target = "flight/TIA1/render" }]);
 
         card.Summary.ShouldNotBeNull().ShouldContain("Fly it unchanged");
+        card.Summary.ShouldContain("correct it");
         card.Summary.ShouldContain("drop it");
         card.Summary.ShouldContain("replan the flight");
         card.Summary.ShouldNotContain("Redo leg");

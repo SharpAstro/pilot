@@ -443,8 +443,7 @@ changes nothing. A first leg is never validated, and neither is one started with
 `pilot leg validate go|no-go "<report>"` from the plane, which knows the leg by its pending validation (the CLI, and the
 MCP server's `leg_validate`). **GO** starts the leg's worker as before, through the same `StartGate`, so a spent 5-hour
 window holds the start and the sweep starts it once the window resets. **NO-GO** keeps the leg planned and rings with
-the stale facts, each with the command that showed it, offering three choices: **Go anyway** (starts the worker without
-a validation), **Remove leg**, and a **Re-plan** of the flight's legs. The sweep waits on a leg that is pending or
+the stale facts, each with the command that showed it, offering **Correct <leg>** first (`plan-flight` with `correct=<leg>`: the planner is told to correct that one leg, with its brief and the report, by planning it again under its name or with `--replaces`, never remove then plan, #1839), then **Remove the leg** and **Plan the flight again** (and **Go anyway**, which starts the worker without a validation). The sweep waits on a leg that is pending or
 no-go, and planning the leg again validates it afresh. A validator that never shows up, fails, or stops without its answer
 is watched as a reviewer is: it rings (`validation-stalled`) with **Go anyway** and **Remove leg**, so no leg waits on
 an answer that is not coming.

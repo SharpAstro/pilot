@@ -713,6 +713,20 @@ public sealed class CliTests : IAsyncLifetime
         (await Pilot(Repo, "leg", "plan", "--help")).Output.ShouldContain("rewrites it in place");
     }
 
+    /// <summary>Pilot #1839: <c>flight plan --correct &lt;leg&gt;</c> sends <c>correct=&lt;leg&gt;</c>: the node refuses a leg it does not have, naming it.</summary>
+    [Fact]
+    public async Task FlightPlanCorrectSendsCorrectAndTheNodeRefusesAnUnknownLeg()
+    {
+        await Ok(Repo, "flight", "create", "1611", "Planets", "on", "the", "GPU");
+        await _node.PlannedAsync();
+
+        var (exit, output, error) = await Pilot(Repo, "flight", "plan", "TIA1611", "--correct", "gpu");
+
+        exit.ShouldBe(1);
+        (output + error).ShouldContain("TIA1611 has no leg gpu to correct");
+        (await Pilot(Repo, "flight", "plan", "--help")).Output.ShouldContain("--correct");
+    }
+
     /// <summary><c>issue priority</c> reaches the node as <see cref="Verbs.SetPriority"/> on the issue, with its level: the test repo is not on GitHub, so the node refuses, and the refusal names the verb and the issue.</summary>
     [Fact]
     public async Task IssuePriorityIsSentToTheNodeAsSetPriorityOnTheIssue()

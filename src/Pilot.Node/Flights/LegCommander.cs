@@ -359,7 +359,7 @@ public sealed partial class LegCommander(
                     await ReviewAsync(command, cancellationToken);
                     break;
                 case Verbs.PlanFlight:
-                    StartPlanner(FlightOf(command.Target));
+                    StartPlanner(FlightOf(command.Target), correct: command.Args.FirstOrDefault(a => a.StartsWith(Verbs.CorrectArg, StringComparison.OrdinalIgnoreCase)) is { } arg ? arg[Verbs.CorrectArg.Length..].Trim() : null);
                     break;
                 case Verbs.DesignReplan:
                     made = await ReplanOnDesignAsync(command, cancellationToken);
