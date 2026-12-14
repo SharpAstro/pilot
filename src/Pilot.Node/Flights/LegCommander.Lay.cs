@@ -27,6 +27,7 @@ public sealed partial class LegCommander
     {
         var plane = flight.Worktree;
         var baseRef = $"origin/{BaseBranch(flight)}";
+        await PlaneSubmodules.HealStaleAsync(git, plane, cancellationToken);
         if ((await git.RunAsync(["status", "--porcelain"], plane, cancellationToken)).Output.Trim().Length > 0)
         {
             throw new FlightException("its plane holds changes not committed");
@@ -59,6 +60,7 @@ public sealed partial class LegCommander
         {
             throw new FlightException($"the plane's branch could not be moved ({moved.Why})");
         }
+        await PlaneSubmodules.SyncAsync(git, plane, cancellationToken);
         await LeasePushAsync(flight, old, cancellationToken);
         return (laid, old);
     }

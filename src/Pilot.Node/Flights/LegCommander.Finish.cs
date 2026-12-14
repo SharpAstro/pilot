@@ -471,7 +471,7 @@ public sealed partial class LegCommander
                 if (leased is null)
                 {
                     await git.RunAsync(["fetch", "--quiet", "origin", $"+refs/heads/{flight.Branch}:{tracking}"], flight.Worktree, cancellationToken);
-                    var merge = await git.RunAsync(["merge", "--no-edit", tracking], flight.Worktree, cancellationToken);
+                    var merge = await PlaneSubmodules.AfterMoveAsync(git, flight.Worktree, await git.RunAsync(["merge", "--no-edit", tracking], flight.Worktree, cancellationToken), cancellationToken);
                     if (!merge.Ok)
                     {
                         await git.RunAsync(["merge", "--abort"], flight.Worktree, cancellationToken);

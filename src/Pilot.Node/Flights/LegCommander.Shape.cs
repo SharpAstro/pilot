@@ -20,6 +20,7 @@ public sealed partial class LegCommander
         if (!push.Ok)
         {
             await git.RunAsync(["reset", "--hard", "--quiet", old], plane, CancellationToken.None);
+            await PlaneSubmodules.SyncAsync(git, plane, CancellationToken.None);
             throw new FlightException($"git could not push {branch} ({push.Why}); the plane is back at {CommitRefs.Short(old)}");
         }
         state.PrPolls.MarkDue(flight.RepoPath, branch);
@@ -140,6 +141,7 @@ public sealed partial class LegCommander
     {
         var plane = flight.Worktree;
         var baseRef = $"origin/{BaseBranch(flight)}";
+        await PlaneSubmodules.HealStaleAsync(git, plane, cancellationToken);
         if ((await git.RunAsync(["status", "--porcelain"], plane, cancellationToken)).Output.Trim().Length > 0)
         {
             throw new FlightException("its plane holds changes not committed");
@@ -152,9 +154,11 @@ public sealed partial class LegCommander
             var files = unmerged.Ok ? unmerged.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
             await git.RunAsync(["rebase", "--abort"], plane, CancellationToken.None);
             await git.RunAsync(["reset", "--hard", "--quiet", old], plane, CancellationToken.None);
+            await PlaneSubmodules.SyncAsync(git, plane, CancellationToken.None);
             var (laid, _) = await LayOnBaseAsync(flight, cancellationToken);
             return (laid, old, files.Length > 0 ? files : ["(see the rebase)"]);
         }
+        await PlaneSubmodules.SyncAsync(git, plane, cancellationToken);
         var shaped = (await git.RunAsync(["rev-parse", "HEAD"], plane, cancellationToken)).Output.Trim();
         if (string.Equals(shaped, old, StringComparison.OrdinalIgnoreCase))
         {
@@ -164,6 +168,7 @@ public sealed partial class LegCommander
         if (!kept.Ok)
         {
             await git.RunAsync(["reset", "--hard", "--quiet", old], plane, CancellationToken.None);
+            await PlaneSubmodules.SyncAsync(git, plane, CancellationToken.None);
             throw new FlightException($"the old head could not be kept ({kept.Why})");
         }
         await LeasePushAsync(flight, old, cancellationToken);
