@@ -42,6 +42,9 @@ internal sealed class NodeHarness : IAsyncDisposable
     /// <summary>The temp folder holding the socket and the data folder, deleted on dispose.</summary>
     public string Folder { get; }
 
+    /// <summary>What a harness node's run record says it was started by, so a test can tell it from a real start.</summary>
+    public const string RunFactsStartedHow = "NodeHarness (a test node)";
+
     public NodeOptions Options { get; }
 
     public string SocketPath => Options.SocketPath;
@@ -164,6 +167,9 @@ internal sealed class NodeHarness : IAsyncDisposable
                 builder.Services.AddSingleton<Pilot.Node.Flights.ISummaryModel>(summary);
                 // A fixed heap reading, so two reads of GET /node of one idle node are equal (the live one moves between calls).
                 builder.Services.AddSingleton<Func<NodeHeapRow>>(() => FixedHeap);
+                // The run record begins with facts the test gives, never the test host's job: a test host in a kill-on-close job (a node check job)
+                // raised the node-in-job card in every harness node once #1830 made the job read work (pilot #1840).
+                builder.Services.AddSingleton<Func<string, NodeRunFacts>>(version => new NodeRunFacts(Environment.ProcessId, DateTimeOffset.UtcNow, version, "the test host", RunFactsStartedHow, null));
                 if (traffic is not null)
                 {
                     builder.Services.AddSingleton(traffic);

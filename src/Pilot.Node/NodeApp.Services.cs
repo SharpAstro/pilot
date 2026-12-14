@@ -54,6 +54,8 @@ public static partial class NodeApp
         // What GET /node reads the heap with: the live figures, unless a test host registers a fixed reading after this (a live
         // working set moves between any two calls, so two `pilot status` outputs of one node would never be equal).
         builder.Services.AddSingleton<Func<NodeHeapRow>>(_ => () => NodeHeap.Read());
+        // What a start that did not come through NodeProgram begins the run record with: the real process's facts, unless a test host registers its own after this (pilot #1840).
+        builder.Services.AddSingleton<Func<string, NodeRunFacts>>(_ => NodeEnds.Facts);
         builder.Services.AddHostedService(services => new GhCallLog(services.GetRequiredService<NodeTraffic>().GhCalls, line => services.GetRequiredService<RollingLog>().Write(line), services.GetRequiredService<TimeProvider>(),
             services.GetService<GhBudgetReader>()?.Read ?? GhCli.ReadBudgetAsync, NodeTraffic.Shared.GhBudget));
         builder.Services.AddHostedService(services => new TrafficLog(services.GetRequiredService<NodeTraffic>(), services.GetRequiredService<RollingLog>(), services.GetRequiredService<TimeProvider>()));
