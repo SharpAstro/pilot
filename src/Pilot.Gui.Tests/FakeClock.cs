@@ -39,7 +39,9 @@ internal sealed class FakeClock : TimeProvider
         var to = _now + by;
         while (true)
         {
-            if (_timers.Where(t => t.Due <= to).OrderBy(t => t.Due).FirstOrDefault() is not { } next)
+            // Each timer's due time is read once: another thread may disarm it (dispose) between the scan and its use.
+            var next = _timers.Select(t => (Timer: t, Due: t.Due)).Where(t => t.Due <= to).OrderBy(t => t.Due).Cast<(FakeTimer Timer, DateTimeOffset? Due)?>().FirstOrDefault();
+            if (next is null)
             {
                 // A timer another thread armed while the hand was still short of the target is due by it and was missed by the scan above:
                 // the hand is put on the target first, and the timers are scanned once more with it there.
@@ -50,9 +52,9 @@ internal sealed class FakeClock : TimeProvider
                 _now = to;
                 continue;
             }
-            _now = next.Due!.Value;
-            next.Due = null;
-            next.Fire();
+            _now = next.Value.Due!.Value;
+            next.Value.Timer.Due = null;
+            next.Value.Timer.Fire();
         }
     }
 

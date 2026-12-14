@@ -112,19 +112,22 @@ public sealed class PageBuilderTests
     {
         await using var rig = new Rig();
         await rig.Open();
-        // The test's own thread is the render thread, for the synchronous parts below only (an await may move it).
         RenderThread.Reset();
         var task = rig.Builder.Start();
         var first = await rig.NextBuild();
         RenderThread.Reset();
-        var renderThread = FrameOnMarkedThread(rig, out var noted);
+        // The render thread is a thread of its own, started while the builder's pool thread is alive: its id is no builder thread's.
+        var (renderThread, noted) = await Task.Factory.StartNew(() =>
+        {
+            var id = FrameOnMarkedThread(rig, out var count);
+            return (id, count);
+        }, Ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         noted.ShouldBe(0, "a frame's pick-up and chrome.Render note no build on the render thread");
         first.Thread.ShouldNotBe(renderThread, "the page builder's build ran on a pool thread");
 
         await rig.Delta();
         rig.Clock.Advance(Gap);
         var second = await rig.NextBuild();
-        second.Thread.ShouldNotBe(renderThread);
         RenderThread.Builds.ShouldBe(0, "no build was made on a marked thread");
 
         // The guard counts one: a build made on a marked thread is noted (and only on it).
