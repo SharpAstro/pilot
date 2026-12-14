@@ -87,10 +87,56 @@ internal sealed record RepoLine
     /// <summary>The node it is on, when the page merges several; null on a page of one node, this window's.</summary>
     public NodeMark? Node { get; init; }
 
+    /// <summary>
+    /// The per-node lines this one joins (PIL1849), each marked with its node and keeping its own status, main checkout, worktrees and flights;
+    /// empty for a repo with one clone, whose line stays what it was.
+    /// </summary>
+    public IReadOnlyList<RepoLine> Clones { get; init; } = [];
+
+    /// <summary>The nodes holding a clone of it, by name; empty for a line of one node (its <see cref="Node"/>, or none).</summary>
+    public IReadOnlyList<NodeMark> Nodes { get; init; } = [];
+
+    /// <summary>The flights split by node in words (<c>DE1 386 · SE1 213</c>); empty for a line that joins nothing.</summary>
+    public string FlightSplit { get; init; } = "";
+
+    /// <summary>The key of a joined line, which stays put across reads; null for a one-clone line.</summary>
+    public string? JoinKey { get; init; }
+
     public string Name => Status.Name;
 
-    /// <summary>What the selection and the expansion follow: its path, prefixed with its node's key for any node but this window's.</summary>
-    public string Key => Node is null or { Here: true } ? Status.Path : $"{Node.Key}/{Status.Path}";
+    /// <summary>What the selection and the expansion follow: its path, prefixed with its node's key for any node but this window's; <c>gh:owner/name</c> for a joined line.</summary>
+    public string Key => JoinKey ?? (Node is null or { Here: true } ? Status.Path : $"{Node.Key}/{Status.Path}");
+
+    /// <summary>Whether it joins the clones of one GitHub repo on several nodes.</summary>
+    public bool Joined => Clones.Count > 0;
+
+    /// <summary>
+    /// <c>2 clones · 1 is 11 behind</c>: how many clones there are and the worst of them in words (a read error, then dirty, then behind), or
+    /// <c>all clean</c>; empty for a line that joins nothing.
+    /// </summary>
+    public string ClonesText
+    {
+        get
+        {
+            if (!Joined)
+            {
+                return "";
+            }
+            var head = $"{Clones.Count} clones";
+            var errors = Clones.Count(c => c.Status.Errors.Length > 0);
+            if (errors > 0)
+            {
+                return $"{head} · {errors} {(errors == 1 ? "has a read error" : "have read errors")}";
+            }
+            var dirty = Clones.Count(c => c.Status.Dirty);
+            if (dirty > 0)
+            {
+                return $"{head} · {dirty} {(dirty == 1 ? "is" : "are")} dirty";
+            }
+            var behind = Clones.Where(c => c.Status.Behind is > 0).ToList();
+            return behind.Count > 0 ? $"{head} · {behind.Count} {(behind.Count == 1 ? "is" : "are")} {behind.Max(c => c.Status.Behind)} behind" : $"{head} · all clean";
+        }
+    }
 
     /// <summary><c>3 worktrees · 1 working</c>, or <c>no worktrees</c>.</summary>
     public string WorktreesText
@@ -110,6 +156,11 @@ internal sealed record RepoLine
     public string ToDumpLine()
     {
         var line = string.Join(" | ", Name + (Status.Tracked ? "" : " (untracked)"), Main, Pulls.Count == 0 ? "no open PRs" : string.Join("; ", Pulls.Select(p => p.ToDumpLine())), WorktreesText);
+        if (Joined)
+        {
+            line += $" | {ClonesText} | {FlightSplit}";
+            return $"{string.Join("+", Nodes.Select(n => n.Name))} | {line}";
+        }
         return Node is { } node ? $"{node.Name} | {line}" : line;
     }
 
@@ -142,6 +193,55 @@ internal sealed record RepoLine
                 Worktrees = [.. repo.Worktrees.Select(w => Worktree(w, flightList, live, open, flying, pulls, now))],
             };
         }));
+    }
+
+    /// <summary>
+    /// A fleet's lines (PIL1849): each node's lines marked with that node, the clones of one GitHub repo (owner/name, ignoring case) on several
+    /// nodes joined into one line, then in drawing order. A repo with one clone, one with no GitHub, and two clones on one node stay as they are.
+    /// </summary>
+    public static IReadOnlyList<RepoLine> Fleet(IEnumerable<(NodeMark? Mark, IReadOnlyList<RepoLine> Lines)> nodes)
+    {
+        var marked = nodes.Select((n, i) => (Index: i, Lines: n.Lines.Select(l => l.Marked(n.Mark)).ToList())).ToList();
+        var groups = marked.SelectMany(n => n.Lines.Select(l => (n.Index, Line: l)))
+            .Where(x => x.Line.Status.GitHub is { Length: > 0 })
+            .GroupBy(x => x.Line.Status.GitHub!, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Select(x => x.Index).Distinct().Count() > 1)
+            .ToList();
+        var joined = new HashSet<RepoLine>(groups.SelectMany(g => g.Select(x => x.Line)), ReferenceEqualityComparer.Instance);
+        var lines = marked.SelectMany(n => n.Lines).Where(l => !joined.Contains(l)).ToList();
+        lines.AddRange(groups.Select(g => Join([.. g.Select(x => x.Line)])));
+        return Order(lines);
+    }
+
+    private static RepoLine Join(List<RepoLine> clones)
+    {
+        var ordered = clones.OrderBy(c => c.Node?.Name, StringComparer.Ordinal).ToList();
+        var last = ordered.OrderByDescending(c => c.Status.UpdatedAt).First();
+        var home = ordered.FirstOrDefault(c => c.Node is { Here: true }) ?? last;
+        var pulls = new List<PullLine>(last.Pulls);
+        foreach (var other in ordered.OrderByDescending(c => c.Status.UpdatedAt).Where(c => !ReferenceEquals(c, last)))
+        {
+            pulls.AddRange(other.Pulls.Where(p => pulls.All(q => q.Pr.Number != p.Pr.Number)));
+        }
+        pulls.Sort((a, b) => b.Pr.Number.CompareTo(a.Pr.Number));
+        var perNode = ordered.Where(c => c.Status.Flights > 0).Select(c => $"{c.Node?.Name} {c.Status.Flights}");
+        return home with
+        {
+            Status = home.Status with
+            {
+                Tracked = ordered.Any(c => c.Status.Tracked),
+                Unread = ordered.All(c => c.Status.Unread),
+                Flights = ordered.Sum(c => c.Status.Flights),
+                UpdatedAt = last.Status.UpdatedAt,
+                GitHub = ordered[0].Status.GitHub,
+            },
+            Pulls = pulls,
+            Worktrees = [.. ordered.SelectMany(c => c.Worktrees)],
+            Clones = ordered,
+            Nodes = [.. ordered.Select(c => c.Node).OfType<NodeMark>()],
+            FlightSplit = string.Join(" · ", perNode),
+            JoinKey = "gh:" + ordered[0].Status.GitHub,
+        };
     }
 
     /// <summary>Lines in drawing order: tracked repos first, then by name.</summary>

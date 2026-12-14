@@ -380,7 +380,7 @@ public sealed class ReposPageTests
         watch.Know([(lan, "LE1 LAPTOP-3")]);
         await Until(() => se1.OpenCount > 0 && le1.OpenCount > 0);
         se1.Send(Live.Snapshot(1, "s-se1") with { Repos = Row([Sample()[0]], Live.At) });
-        le1.Send(Live.Snapshot(1, "s-le1") with { Repos = Row([Sample()[0] with { Name = "orbit-laptop", Path = "/l/orbit" }], Live.At) });
+        le1.Send(Live.Snapshot(1, "s-le1") with { Repos = Row([Sample()[0] with { Name = "orbit-laptop", Path = "/l/orbit", GitHub = "example-org/orbit-laptop" }], Live.At) });
         using var vessel = new RgbaImageRenderer(1, 1);
         var (chrome, repos) = Chrome(vessel);
         var filter = chrome.Nodes;
@@ -404,6 +404,15 @@ public sealed class ReposPageTests
         filter.Line().ShouldBe("[All nodes] SE1 LE1");
         filter.Toggle(filter.Choices.Single(c => c.Name == "LE1").Key);
         watch.Pages("node.sock", here, filter, now).Repos!.Lines.ShouldHaveSingleItem().Name.ShouldBe("orbit-laptop");
+
+        // The same GitHub repo on both nodes (the laptop's clone under another folder name) is one joined row with both clones under it.
+        var same = RepoLine.Fleet([
+            ((NodeMark?)pages.Repos.Lines[0].Node, RepoLine.Build([Sample()[0]], [], [], [], [], Live.At)),
+            ((NodeMark?)pages.Repos.Lines[1].Node, RepoLine.Build([Sample()[0] with { Name = "orbit-laptop", Path = "/l/orbit" }], [], [], [], [], Live.At)),
+        ]);
+        var joined = same.ShouldHaveSingleItem();
+        joined.Clones.Select(c => c.Node!.Name).ShouldBe(["LE1", "SE1"]);
+        joined.Pulls.Count.ShouldBe(Sample()[0].PullRequests.Length);
     }
 
     private static void ClickCell(ReposView<RgbaImage> repos, ReposScreen screen, Func<HitResult.ButtonHit, bool> which)

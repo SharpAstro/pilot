@@ -16,7 +16,7 @@ public sealed class ReposCloneCaptureTests
     private static ReposScreen Merged()
     {
         var screens = TwoNodeRepos.Screens(many: true);
-        var lines = RepoLine.Order(screens.SelectMany(s => s.Screen.Lines.Select(l => l.Marked(s.Mark))));
+        var lines = RepoLine.Fleet(screens.Select(s => ((NodeMark?)s.Mark, s.Screen.Lines)));
         return new ReposScreen(lines, "sample", Live.At) { ReadAt = Live.At };
     }
 
