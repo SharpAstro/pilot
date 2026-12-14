@@ -578,6 +578,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         if (command.Verb == Verbs.Run)
         {
+            // A session's run for another node (pilot #229): handed to that node, with a mirror row kept here. Awaited, never the synchronous Run.
+            if (command.Args is [Verbs.PeerArg, ..])
+            {
+                return await Get<JobRunner>().HandOverAsync(command, Get<FlightCommander>().Fleet, cancellationToken);
+            }
             return Get<JobRunner>().Run(command);
         }
         if (command.Verb == Verbs.Bench)
