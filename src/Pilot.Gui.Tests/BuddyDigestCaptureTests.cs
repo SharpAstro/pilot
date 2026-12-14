@@ -72,7 +72,11 @@ public sealed class BuddyDigestCaptureTests
         timer.Stop();
         if (kind == "many" && wide)
         {
-            TestContext.Current.TestOutputHelper?.WriteLine($"digest cpu draw ({(dark ? "dark" : "bright")}, many items): {timer.Elapsed.TotalMilliseconds:0.0} ms");
+            var drawLine = $"digest cpu draw ({(dark ? "dark" : "bright")}, many items): {timer.Elapsed.TotalMilliseconds:0.0} ms";
+            TestContext.Current.TestOutputHelper?.WriteLine(drawLine);
+            // The console logger shows no output of a passing test, so the line is also a file in the job's artifacts (outside the plane).
+            Directory.CreateDirectory(OutFolder);
+            File.AppendAllText(Path.Combine(OutFolder, "digest-draw-time.txt"), drawLine + "\n");
         }
         Save($"digest-{kind}-{(dark ? "dark" : "light")}-{width}", renderer, width, height);
 
