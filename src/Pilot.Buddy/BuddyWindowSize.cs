@@ -7,7 +7,7 @@ namespace Pilot.Buddy;
 /// <summary>
 /// How big the window is, in design pixels: the cat and its cushion plus the tallest, widest thing it can ever show above (or below) it, so a card never
 /// needs a bigger window and the window never resizes. Measured on the CPU with the card builders' own worst cases (ten long peek rows, the settings,
-/// a chat with a long ask and its choices, the longest bubble), so the size follows the cards if they change.
+/// a chat with a long ask and its choices, the longest bubble, the fullest away digest), so the size follows the cards if they change.
 /// </summary>
 public static class BuddyWindowSize
 {
@@ -81,6 +81,12 @@ public static class BuddyWindowSize
             var bubble = SpeechBubble.ForNotice(pen, new BuddyNotice("n", kind, "A title that is long enough to take two lines of the bubble " + LongWord, string.Join(' ', Enumerable.Repeat("The body says what happened and what to do.", 12))));
             Take(bubble.Width, bubble.Height);
         }
+
+        // The away digest at its worst (#1846): every kind, so the counts take their longest words, and more items than it draws, each with a long title and place.
+        var digestItems = Enumerable.Range(0, DigestCard.MaxRows + 3)
+            .Select(i => new BuddyNotice($"n{i}", (NoticeKind)(i % 3), "CI failed on the parser leg and the watchtower asks you " + LongWord, "flight DIR330 leg " + LongWord)).ToList();
+        var digest = DigestCard.Build(pen, new BuddyDigest(digestItems), "row:0");
+        Take(digest.Width, digest.Height);
 
         var w = MathF.Max(BuddyScene.Margin + (GrumpCat.Width + 4) * catSize + BuddyScene.Margin, BuddyScene.Margin + 4 + width + BuddyScene.Margin);
         var h = BuddyScene.Margin + (GrumpCat.CushionY + GrumpCat.CushionHeight) * catSize + BuddyScene.BubbleGap + height + BuddyScene.Margin;

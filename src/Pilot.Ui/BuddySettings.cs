@@ -61,6 +61,12 @@ public sealed record BuddySettings
     /// <summary>How many minutes of quiet sleep before the cat goes away and leaves a badge at the edge (0 is never); null is <see cref="DefaultLongSleepMinutes"/>.</summary>
     public int? LongSleepMinutes { get; init; }
 
+    /// <summary>
+    /// How many minutes without mouse or keyboard before the person counts as away (the screen locked always does); 0 is never, only a lock; null is
+    /// <see cref="DefaultAwayAfterMinutes"/>. While away the cat holds its notices and shows one digest on return (#1846).
+    /// </summary>
+    public int? AwayAfterMinutes { get; init; }
+
     /// <summary>Whether the cat shows inside a remote desktop session; null is off (it stays hidden there and the node's toasts carry on).</summary>
     public bool? ShowInRemoteSessions { get; init; }
 
@@ -140,6 +146,31 @@ public sealed record BuddySettings
             return best;
         }
     }
+
+    /// <summary>The index into <see cref="AwayAfterChoices"/> of the chosen minutes; an unlisted value shows the default's choice.</summary>
+    [JsonIgnore] public int AwayAfterIndex
+    {
+        get
+        {
+            var i = AwayAfterChoices.ToList().IndexOf(AwayAfterMinutesOrDefault);
+            return i >= 0 ? i : AwayAfterChoices.ToList().IndexOf(DefaultAwayAfterMinutes);
+        }
+    }
+
+    /// <summary>The default away time, in minutes.</summary>
+    public const int DefaultAwayAfterMinutes = 5;
+
+    /// <summary>The "Away after" choices, in minutes (0 is only a lock).</summary>
+    public static readonly IReadOnlyList<int> AwayAfterChoices = [1, 5, 10, 15, 30, 0];
+
+    /// <summary>The words for <see cref="AwayAfterChoices"/>.</summary>
+    public static readonly IReadOnlyList<string> AwayAfterLabels = ["1 min", "5 min", "10 min", "15 min", "30 min", "Only when locked"];
+
+    /// <summary>See <see cref="AwayAfterMinutes"/>.</summary>
+    [JsonIgnore] public int AwayAfterMinutesOrDefault => Math.Max(0, AwayAfterMinutes ?? DefaultAwayAfterMinutes);
+
+    /// <summary>The away time as a span, or null when only a lock counts.</summary>
+    [JsonIgnore] public TimeSpan? AwayAfter => AwayAfterMinutesOrDefault is > 0 and var m ? TimeSpan.FromMinutes(m) : null;
 
     /// <summary>See <see cref="ShowInRemoteSessions"/>.</summary>
     [JsonIgnore] public bool ShowsInRemoteSessions => ShowInRemoteSessions ?? false;

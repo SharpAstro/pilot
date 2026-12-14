@@ -268,9 +268,13 @@ public sealed class BuddyDesk(
         DeskCard.Peek => pen => PeekCard.Build(pen, feed.Peek(), HoveredHit),
         DeskCard.Settings => pen => SettingsCard.Build(pen, settings()),
         DeskCard.Chat => pen => ChatCard.Build(pen, chat, _scrollTop),
+        _ when DigestShows => pen => DigestCard.Build(pen, model.Digest!, HoveredHit),
         _ when HoverShows => pen => HoverCard.Build(pen, feed.Hover()),
         _ => null,
     };
+
+    /// <summary>True while the digest of what came in while the person was away is the notice showing (#1846) and no card is open: it is drawn as a card, with rows to press.</summary>
+    private bool DigestShows => Card == DeskCard.None && model.Current is { Kind: NoticeKind.Digest } && model.Digest is not null;
 
     /// <summary>True while the hover list shows in the card's place: the pointer is on the cat (or the list), it sleeps with one eye open and no card is open.</summary>
     private bool HoverShows => Card == DeskCard.None && model.Hovering && model.Mood == BuddyMood.OneEyeOpen;
@@ -284,6 +288,7 @@ public sealed class BuddyDesk(
         DeskCard.Peek => feed.Peek() is { } peek ? "peek|" + peek.Header + "|" + string.Join('|', peek.Rows.Select(r => $"{r.State},{r.Node},{r.What},{r.Status}")) + "|" + HoveredHit : "peek",
         DeskCard.Chat => $"chat|{chat.Input}|{chat.Answer}|{chat.Refused}|{chat.DisabledReason}|{chat.Working}|{chat.PendingAsk?.Question}|{chat.Question}|{_scrollTop}",
         DeskCard.Settings => "settings|" + settings(),
+        _ when DigestShows => "digest|" + string.Join('|', model.Digest!.Items.Select(i => $"{i.Id},{i.Kind},{i.Title},{i.Body}")) + "|" + HoveredHit,
         _ => HoverShows ? "hover|" + feed.Hover().Text : string.Empty,
     };
 
@@ -331,7 +336,7 @@ public sealed class BuddyDesk(
 
     private void TrackRow(Target target)
     {
-        var id = Card == DeskCard.Peek && target is { Kind: TargetKind.CardHit, Id: { } hit } && hit.StartsWith("row:", StringComparison.Ordinal) ? hit : null;
+        var id = (Card == DeskCard.Peek || DigestShows) && target is { Kind: TargetKind.CardHit, Id: { } hit } && hit.StartsWith("row:", StringComparison.Ordinal) ? hit : null;
         if (id != HoveredHit)
         {
             HoveredHit = id;
@@ -579,6 +584,25 @@ public sealed class BuddyDesk(
                 {
                     changeSettings(changed);
                     Changed();
+                }
+                break;
+            case DeskCard.None when DigestShows && id == DigestCard.LaterId:
+                model.Dismiss();
+                Changed();
+                break;
+            case DeskCard.None when DigestShows && id.StartsWith("row:", StringComparison.Ordinal) && int.TryParse(id.AsSpan(4), out var digestRow):
+                // A row of the digest hands the GUI that item's card or flight; a say has no link and opens the chat.
+                var items = model.Digest!.Items;
+                if (digestRow >= 0 && digestRow < items.Count)
+                {
+                    if (feed.DigestLink(items[digestRow]) is { } digestLink)
+                    {
+                        HandOff(digestLink, null);
+                    }
+                    else
+                    {
+                        Open(DeskCard.Chat);
+                    }
                 }
                 break;
             case DeskCard.None when HoverShows && id.StartsWith("row:", StringComparison.Ordinal) && int.TryParse(id.AsSpan(4), out var hoverRow):
