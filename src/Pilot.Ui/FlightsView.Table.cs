@@ -6,6 +6,32 @@ namespace Pilot.Ui;
 // The Flights page's table: its header, columns, sort keys and the cells of a flight's row.
 internal sealed partial class FlightsView<TSurface>
 {
+    // Each flight row's node, kept across frames while what its build reads stands (DIR.Lib KeptRows, as SessionsView): a repeat frame builds and measures
+    // only the rows whose key changed.
+    private readonly KeptRows<string, RowKey> _kept = new();
+    private readonly ColumnsShape _shape = new();
+
+    /// <summary>How many flight rows were built since the view was made: the observable for "an unchanged row builds nothing".</summary>
+    internal int RowBuilds => _kept.Builds;
+
+    // A line holds lists (legs, sessions) that compare by reference, and a fresh read of the same flight makes new ones. What a row reads of them is the
+    // brief its tooltip says (the leg and session words are strings of the line itself), so the key holds the line without them and that brief, made
+    // once per line object: the line of an unchanged build is the same object and costs a lookup.
+    private Dictionary<string, (FlightLine Line, FlightLine Stripped, string Brief)> _contentOf = [], _contentNow = [];
+
+    private (FlightLine Stripped, string Brief) Content(FlightLine line)
+    {
+        var id = line.Code + "|" + (line.Node?.Name ?? "");
+        if (!_contentOf.TryGetValue(id, out var known) || !ReferenceEquals(known.Line, line))
+        {
+            known = (line, line with { LegRows = [], Working = [], AllSessions = [] }, ChipBrief.Text(ChipBrief.Flight(line)));
+        }
+        _contentNow[id] = known;
+        return (known.Stripped, known.Brief);
+    }
+
+    private sealed record RowKey(FlightLine Line, string Brief, int Index, bool Selected, bool Marked, string Columns, Same Palette, Same Theme, object? PullRequest, bool CanAsk, string? AskPending);
+
     private Layout.Node Header(FlightsScreen screen)
     {
         var buttons = new List<Layout.Node>();
@@ -71,10 +97,23 @@ internal sealed partial class FlightsView<TSurface>
         var marked = screen.Lines.Any(l => l.Node is not null);
         var columns = Table.Fit(Columns(marked, screen.Lines.Any(l => l.Stale is not null || l.StaleSummary is not null)));
         var rows = new Layout.Node[screen.Lines.Count];
+        var shape = _shape.Of(columns, Table.Saved);
+        var palette = new Same(Palette.Current);
+        var theme = new Same(UiThemes.Current);
+        var canOpenPr = OnPullRequest is not null;
         for (var i = 0; i < rows.Length; i++)
         {
-            rows[i] = Row(screen.Lines[i], i, marked, columns);
+            var line = screen.Lines[i];
+            // Everything Row reads: the line, its place (parity, selection), the columns, the palette and theme, the PR the chip shows, and the Ask button's
+            // state. The handlers read state when they run.
+            var asks = CanAsk(line);
+            var (stripped, brief) = Content(line);
+            var key = new RowKey(stripped, brief, i, i == Selected, marked, shape, palette, theme, canOpenPr ? PullRequestLinks.RowOf(PullRequests, line.Row) : null,
+                asks, asks ? Presses.PendingOf(AskKey(line.Code)) : null);
+            var at = i;
+            rows[i] = _kept.Row(line.Code + "|" + (line.Node?.Name ?? ""), key, _ => Row(line, at, marked, columns));
         }
+        _kept.EndFrame();
 
         return Layout.Builder.VStack(
                 Table.Header(columns, Scale, NightOrNull),

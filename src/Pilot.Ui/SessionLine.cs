@@ -85,7 +85,11 @@ internal sealed partial record SessionLine
     /// <summary>Its spend over its age, per minute: <c>57k/min</c>; <c>unknown</c> when the start is not known. A session younger than a minute counts as one minute.</summary>
     public required string SpendPerMinute { get; init; }
 
-    /// <summary>The number behind <see cref="SpendPerMinute"/>, weighted tokens a minute, for sorting; null when the start is not known.</summary>
+    /// <summary>
+    /// The number behind <see cref="SpendPerMinute"/>, weighted tokens a minute, for sorting; null when the start is not known. Held to the three
+    /// significant digits the text shows, so the age ticking on does not make every row's line a different one on each build (the Sessions page keeps
+    /// a row's nodes while its line is equal, #193).
+    /// </summary>
     public double? SpendRate { get; init; }
 
     /// <summary>The share of its budget it has spent, 0 and up (past 1 when over); null without a budget.</summary>
@@ -177,7 +181,7 @@ internal sealed partial record SessionLine
             Spend = row.Budget is { } budget
                 ? $"{Tokens(row.SpendWeighted)} / {Tokens(budget)} · {Percent(spendFraction ?? 0f)}"
                 : Tokens(row.SpendWeighted),
-            SpendRate = perMinute,
+            SpendRate = perMinute is { } exact ? ShownPrecision(exact) : null,
             SpendPerMinute = perMinute is { } rate ? $"{Tokens((long)Math.Round(rate))}/min" : "unknown",
             SpendFraction = spendFraction,
         };
@@ -187,6 +191,16 @@ internal sealed partial record SessionLine
     /// Weighted tokens spent per minute of its age; null when the start is not known (a StartedAt of UnixEpoch). The age counts as at
     /// least one minute, so a session seconds old does not show an absurd rate.
     /// </summary>
+    private static double ShownPrecision(double rate)
+    {
+        if (!(rate > 0d) || !double.IsFinite(rate))
+        {
+            return rate;
+        }
+        var step = Math.Pow(10, Math.Floor(Math.Log10(rate)) - 2);
+        return Math.Round(rate / step) * step;
+    }
+
     internal static double? RatePerMinute(SessionRow row, DateTimeOffset now) =>
         row.StartedAt > DateTimeOffset.UnixEpoch ? row.SpendWeighted / Math.Max(1d, (now - row.StartedAt).TotalMinutes) : null;
 
