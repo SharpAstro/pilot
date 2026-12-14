@@ -91,7 +91,8 @@ public sealed class QueueOrderTests : JobTestsBase
         timeout.Message.ShouldContain($"job {held} never came to the state awaited");
         timeout.Message.ShouldContain("Queued");
         timeout.Message.ShouldContain($"next in line: waiting for job {holder}'s build");
-        await CancelAll(jobs, holder, held);
+        // Left queued: a cancelled queued job is ended by a dispatch, and the test is the dispatcher; the base stops the runner.
+        await CancelAll(jobs, holder);
     }
 
     [Fact]
