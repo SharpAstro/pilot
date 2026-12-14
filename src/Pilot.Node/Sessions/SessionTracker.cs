@@ -143,6 +143,18 @@ public sealed class SessionTracker : BackgroundService
         return read;
     }
 
+    /// <summary>
+    /// A live session's command line by pid (#1844), read for a background session this tracker has no row for, to see whether it
+    /// continues a known row with <c>--resume</c>. The default is the OS read, uncapped; tests pass a fake. Null reads none.
+    /// </summary>
+    public Func<int, string?> CommandLineOf { get; init; } = ProcessDetails.ReadFullCommandLine;
+
+    // Session ids of copies folded into a row during the poll under way (see Apply).
+    private readonly HashSet<string> _foldedNow = new HashSet<string>(StringComparer.Ordinal);
+
+    // By session id: the session its process's `--resume` names, or null for none (#1844). A process is read once, whatever the answer.
+    private readonly Dictionary<string, string?> _resumeNamed = new Dictionary<string, string?>(StringComparer.Ordinal);
+
     /// <summary>What sessions reported of their own state (<c>pilot session report</c>); preferred over the listing and transcripts while newest.</summary>
     public ReportBook Reports { get; init; } = new();
 
@@ -569,7 +581,10 @@ public sealed class SessionTracker : BackgroundService
             {
                 continue;
             }
-            if (present.Add(id) && !_resuming.ContainsKey(id))
+            // A copy folded into a row this poll's listing already tracked (the old session listed as stopped, before the copy) is tracked
+            // too: it is the row's live session now, and the row must not read ended from the old one's listing (#1844).
+            var folded = _foldedNow.Remove(agent.SessionId);
+            if ((present.Add(id) || folded) && !_resuming.ContainsKey(id))
             {
                 var isNew = !_rows.ContainsKey(id);
                 Track(agent, id, now);
@@ -659,7 +674,99 @@ public sealed class SessionTracker : BackgroundService
         {
             return older;
         }
+        if (agent.Kind == "background" && ForkedFrom(agent, listed) is { } forked)
+        {
+            return forked;
+        }
         return id;
+    }
+
+    // `--resume <value>` in a command line: the value bare, in quotes, or after an equals sign.
+    private static readonly System.Text.RegularExpressions.Regex ResumeFlag = new(
+        "(?<![\\w-])--resume(?:=|\\s+)(?:\"(?<q>[^\"]+)\"|(?<p>\\S+))", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The session id a command line's <c>--resume</c> names: a full session id, a short id (eight or more hex digits), or a path ending in
+    /// <c>&lt;id&gt;.jsonl</c>. Null when the line has no <c>--resume</c> or it names a title or anything else.
+    /// </summary>
+    public static string? ResumedSessionOf(string? commandLine)
+    {
+        if (string.IsNullOrEmpty(commandLine) || ResumeFlag.Match(commandLine) is not { Success: true } match)
+        {
+            return null;
+        }
+        var value = (match.Groups["q"].Success ? match.Groups["q"].Value : match.Groups["p"].Value).Trim('"', '\'');
+        if (value.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
+        {
+            value = value[..^".jsonl".Length];
+            value = value[(value.LastIndexOfAny(['\\', '/']) + 1)..];
+        }
+        return value.Length >= 8 && value.All(c => Uri.IsHexDigit(c) || c == '-') ? value : null;
+    }
+
+    /// <summary>
+    /// The row a background session continues by its process's <c>--resume</c> (#1844): a fork or a resume made outside the node (Claude
+    /// Code's own migration into its daemon, a person forking their session), which gets a new session id and often a new name, so the
+    /// link is only in the command line. Read once per session id, and only for a session with no row (or no row yet but its own). The
+    /// old row is continued when its session has no process now, as <see cref="CompleteResume"/> does for the node's own resumes; while
+    /// it still has one the copy keeps a row of its own and is looked at again on later polls. A row under <see cref="BeginResume"/> is
+    /// left to <see cref="CompleteResume"/>, and one the node ended (its ledger says so) is not brought back by a person's fork.
+    /// </summary>
+    private string? ForkedFrom(ClaudeAgentRow agent, IReadOnlyList<ClaudeAgentRow> listed)
+    {
+        if (agent.Pid is not { } pid)
+        {
+            return null;
+        }
+        var own = agent.ShortId;
+        if (!_resumeNamed.TryGetValue(agent.SessionId, out var named))
+        {
+            if (_rows.ContainsKey(own))
+            {
+                // A row from before this tracker (a restart) or one already settled: its command line is not read now.
+                return null;
+            }
+            named = ResumedSessionOf(CommandLineOf(pid));
+            _resumeNamed[agent.SessionId] = named;
+        }
+        if (named is null || named == agent.SessionId)
+        {
+            return null;
+        }
+        var older = _rows.Values.FirstOrDefault(r => r.Id != own && r.Kind == SessionKind.Background && r.SessionId != agent.SessionId
+            && (r.SessionId == named || r.Id == named || r.EarlierSessionIds?.Contains(named) == true
+                || named.Length < r.SessionId.Length && r.SessionId.StartsWith(named, StringComparison.Ordinal)));
+        if (older is null || _resuming.ContainsKey(older.Id) || HasProcess(listed, older.SessionId))
+        {
+            return null;
+        }
+        if (Launched?.Find([older.SessionId, older.Id, .. older.EarlierSessionIds ?? []]) is { EndReason: not null } entry && entry.EndedBy != SessionLedger.ClaudeEnded)
+        {
+            return null;
+        }
+        if (_rows.TryGetValue(own, out var early) && early.SessionId == agent.SessionId)
+        {
+            // The copy was listed while the old session still had its process, and has a row of its own: that row is no session (#1355).
+            Forget(own, agent.SessionId, keepStale: true);
+        }
+        _superseded.Add(older.SessionId);
+        _transcripts.Remove(older.SessionId);
+        _rowOf[agent.SessionId] = older.Id;
+        _foldedNow.Add(agent.SessionId);
+        _resumedAs.Remove(older.Id);
+        _endedAt.Remove(older.Id);
+        _stopped.Remove(older.Id);
+        var gone = older.EndedBecause is { } because && (because.StartsWith("its process went", StringComparison.Ordinal) || because.StartsWith("resumed as", StringComparison.Ordinal));
+        string[] ids = [.. older.EarlierSessionIds ?? [], older.SessionId];
+        Changed();
+        Put(older with
+        {
+            SessionId = agent.SessionId, EarlierSessionIds = ids,
+            State = older.State is SessionState.Ended or SessionState.Failed ? SessionState.Working : older.State,
+            EndedBecause = gone ? null : older.EndedBecause,
+        });
+        Launched?.Resumed([agent.SessionId, older.Id, .. ids], "forked outside the node (--resume)");
+        return older.Id;
     }
 
     /// <summary>

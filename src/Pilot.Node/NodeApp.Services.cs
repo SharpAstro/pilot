@@ -818,6 +818,8 @@ public static partial class NodeApp
             // One reader of Claude Code's job folder (the node's singleton), for both a job's record and whether its folder is gone.
             JobRecord = services.GetRequiredService<ClaudeJobState>().Read,
             JobGone = services.GetRequiredService<ClaudeJobState>().IsGone,
+            // A fork or resume made outside the node is told by its process's --resume (#1844).
+            CommandLineOf = Pilot.Node.Flights.ProcessDetails.ReadFullCommandLine,
             // A session that ends on its own takes its queued jobs off the queue (#327).
             DropJobs = (owners, why) => services.GetRequiredService<JobRunner>().DropQueuedOf(owners, why),
             IsBeingReplaced = id => services.GetRequiredService<LegCommander>().IsBeingReplaced(id),
