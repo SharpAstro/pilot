@@ -228,9 +228,12 @@ public sealed class BuddyDesk(
     /// <summary>The cursor the hit under the pointer wants: the hand over any card hit but the chat input, the I-beam over the input, else the arrow. Changing it never bumps the version or repaints.</summary>
     public BuddyCursor Cursor { get; private set; }
 
-    private static BuddyCursor CursorFor(Target target) => target switch
+    private BuddyCursor CursorFor(Target target) => target switch
     {
         { Kind: TargetKind.CardHit, Id: "input" } => BuddyCursor.IBeam,
+        // The cut asked line only shows its whole text; an id the mirror lacks does nothing when pressed: both keep the arrow.
+        { Kind: TargetKind.CardHit, Id: ChatCard.AskedId } => BuddyCursor.Arrow,
+        { Kind: TargetKind.CardHit, Id: { } id } when id.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal) => feed.Mirror.Cards.ContainsKey(id[ChatMarkdown.CardPrefix.Length..]) ? BuddyCursor.Hand : BuddyCursor.Arrow,
         { Kind: TargetKind.CardHit or TargetKind.BubbleButton } => BuddyCursor.Hand,
         _ => BuddyCursor.Arrow,
     };
@@ -267,7 +270,7 @@ public sealed class BuddyDesk(
     {
         DeskCard.Peek => pen => PeekCard.Build(pen, feed.Peek(), HoveredHit),
         DeskCard.Settings => pen => SettingsCard.Build(pen, settings()),
-        DeskCard.Chat => pen => ChatCard.Build(pen, chat, _scrollTop),
+        DeskCard.Chat => pen => ChatCard.Build(pen, chat, _scrollTop, HoveredHit, feed.CardTip),
         _ when HoverShows => pen => HoverCard.Build(pen, feed.Hover()),
         _ => null,
     };
@@ -282,10 +285,14 @@ public sealed class BuddyDesk(
     public string ContentKey() => Card switch
     {
         DeskCard.Peek => feed.Peek() is { } peek ? "peek|" + peek.Header + "|" + string.Join('|', peek.Rows.Select(r => $"{r.State},{r.Node},{r.What},{r.Status}")) + "|" + HoveredHit : "peek",
-        DeskCard.Chat => $"chat|{chat.Input}|{chat.Answer}|{chat.Refused}|{chat.DisabledReason}|{chat.Working}|{chat.PendingAsk?.Question}|{chat.Question}|{_scrollTop}",
+        DeskCard.Chat => $"chat|{chat.Input}|{chat.Answer}|{chat.Refused}|{chat.DisabledReason}|{chat.Working}|{chat.PendingAsk?.Question}|{chat.Question}|{_scrollTop}|{HoveredHit}|{ChatTipText()}",
         DeskCard.Settings => "settings|" + settings(),
         _ => HoverShows ? "hover|" + feed.Hover().Text : string.Empty,
     };
+
+    // The tooltip the hovered chat hit shows now, so a card that changes in the mirror while hovered repaints and nothing else does.
+    private string? ChatTipText() => HoveredHit is null ? null
+        : HoveredHit == ChatCard.AskedId ? chat.Question : HoveredHit.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal) ? feed.CardTip(HoveredHit[ChatMarkdown.CardPrefix.Length..]) : null;
 
     private void Changed() => Interlocked.Increment(ref _version);
 
@@ -331,7 +338,9 @@ public sealed class BuddyDesk(
 
     private void TrackRow(Target target)
     {
-        var id = Card == DeskCard.Peek && target is { Kind: TargetKind.CardHit, Id: { } hit } && hit.StartsWith("row:", StringComparison.Ordinal) ? hit : null;
+        var id = target is { Kind: TargetKind.CardHit, Id: { } hit }
+            && ((Card == DeskCard.Peek && hit.StartsWith("row:", StringComparison.Ordinal))
+                || (Card == DeskCard.Chat && (hit == ChatCard.AskedId || hit.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal)))) ? hit : null;
         if (id != HoveredHit)
         {
             HoveredHit = id;

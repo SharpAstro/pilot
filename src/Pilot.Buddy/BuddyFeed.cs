@@ -289,8 +289,27 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
         return new HoverView(headline, working1 + ".", rows);
     }
 
+    /// <summary>
+    /// The tooltip of a card id in the chat, read from the mirror's cards and never guessed: the id, then its bin and kind as the node's card notice words
+    /// them, then open or closed with its outcome, the whole title and the subject (<see cref="WhereOf"/>). An id the mirror does not hold says so.
+    /// </summary>
+    public static string CardTip(IReadOnlyDictionary<string, CardRow> cards, string id)
+    {
+        if (!cards.TryGetValue(id, out var card))
+        {
+            return $"card {id}: not on this node any more";
+        }
+        var bin = card.Bin switch { CardBin.Ring => "ring", CardBin.ForYou => "for you", _ => "handled" };
+        var state = card.State == CardState.Open ? "open" : card.Outcome is { Length: > 0 } outcome ? $"closed: {outcome}" : "closed";
+        var text = $"{card.Id}\n{bin}, {card.Kind}, {state}\n{card.Title.ReplaceLineEndings(" ").Trim()}";
+        return WhereOf(card.Subject) is { Length: > 0 } where ? text + "\n" + where : text;
+    }
+
+    /// <summary>The tooltip of card <paramref name="id"/> on this feed's mirror.</summary>
+    public string CardTip(string id) => CardTip(_mirror.Cards, id);
+
     /// <summary>"flight TIA1611 leg parser" for a card's subject target (<c>flight/TIA1611/parser</c>); a session or other subject says its own kind.</summary>
-    private static string WhereOf(string subject)
+    public static string WhereOf(string subject)
     {
         var parts = subject.Split('/', StringSplitOptions.RemoveEmptyEntries);
         return parts.Length switch

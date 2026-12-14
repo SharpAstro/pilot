@@ -55,6 +55,9 @@ public enum CardItemKind
 
     /// <summary>The raised box that carries a cut row's whole text while the pointer is on it; it covers no hit.</summary>
     TipBox,
+
+    /// <summary>The underline of a hovered card id: a thin accent rule under the run (3:1 or better on the panel), drawn from the palette.</summary>
+    Underline,
 }
 
 /// <summary>Which palette colour a card's text or item takes.</summary>
@@ -178,22 +181,34 @@ public abstract class BuddyCard
     /// drawn last, adds no hit and does not change the card's height, so nothing moves under the pointer; it is not in <see cref="Lines"/> (it is a
     /// transient layer over other text, not a row).
     /// </summary>
-    protected void AddTip<TSurface>(Pen<TSurface> pen, string text, float below)
+    protected void AddTip<TSurface>(Pen<TSurface> pen, string text, float below, int maxLines = 4, float? hitTop = null)
     {
         const float size = 13, pad = 6;
         var inner = Width - 2 * Padding;
         var h = LineHeight(pen, size);
-        var wrapped = TextWrap.Lines(t => pen.Measure(t, size).Width, text, inner - 2 * pad, 4);
-        var boxH = wrapped.Lines.Count * h + 2 * pad;
+        // A line break in the text starts a new line; each paragraph wraps by itself and the limit counts all lines.
+        var lines = new List<string>();
+        foreach (var paragraph in text.Split('\n'))
+        {
+            var room = maxLines - lines.Count;
+            if (room <= 0)
+            {
+                break;
+            }
+            var wrapped = TextWrap.Lines(t => pen.Measure(t, size).Width, paragraph, inner - 2 * pad, room);
+            lines.AddRange(wrapped.Lines.Count == 0 ? [string.Empty] : wrapped.Lines);
+        }
+        var boxH = lines.Count * h + 2 * pad;
         var y = below + 2;
         if (y + boxH > Height - 4)
         {
-            y = MathF.Max(4, below - 2 * h - boxH);
+            // Above the hovered line when it is known (so the tip never covers it), else a line higher than the row.
+            y = MathF.Max(4, hitTop is { } top ? top - 2 - boxH : below - 2 * h - boxH);
         }
         Items.Add(new CardItem(CardItemKind.TipBox, Padding, y, inner, boxH));
-        for (var i = 0; i < wrapped.Lines.Count; i++)
+        for (var i = 0; i < lines.Count; i++)
         {
-            Items.Add(new CardItem(CardItemKind.Text, Padding + pad, y + pad + i * h, inner - 2 * pad, h, wrapped.Lines[i], size, CardTone.Body));
+            Items.Add(new CardItem(CardItemKind.Text, Padding + pad, y + pad + i * h, inner - 2 * pad, h, lines[i], size, CardTone.Body));
         }
     }
 
@@ -281,6 +296,9 @@ public abstract class BuddyCard
                 break;
             case CardItemKind.TipBox:
                 pen.Box(x, y, w, h, palette.ButtonBg, 6, palette.CardBorder, 1f);
+                break;
+            case CardItemKind.Underline:
+                pen.Box(x, y, w, h, palette.Accent);
                 break;
             case CardItemKind.Cursor:
                 pen.Line(x, y, x, y + h, palette.HeaderText, 1.4f);

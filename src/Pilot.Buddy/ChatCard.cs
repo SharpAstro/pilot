@@ -58,7 +58,7 @@ public sealed class ChatCard : BuddyCard
     public int FollowTop { get; private set; }
 
     /// <summary>Lays out the chat card for the chat's state. <paramref name="top"/> is the first answer line to show (a scroll position), null to follow the newest text.</summary>
-    public static ChatCard Build<TSurface>(Pen<TSurface> pen, BuddyChat chat, int? top = null)
+    public static ChatCard Build<TSurface>(Pen<TSurface> pen, BuddyChat chat, int? top = null, string? hovered = null, Func<string, string>? cardTip = null)
     {
         var card = new ChatCard();
         var inner = CardWidth - 2 * Padding;
@@ -117,7 +117,55 @@ public sealed class ChatCard : BuddyCard
         y += 6;
         y = card.Link(pen, "Sessions", SessionsId, y, inner, arrow: false);
         card.Height = y + Padding;
+        card.ShowHover(pen, hovered, cardTip);
         return card;
+    }
+
+    /// <summary>The hit id over the cut asked lines: hover only, it does nothing when pressed.</summary>
+    public const string AskedId = "asked";
+
+    /// <summary>The most lines of a card id's tooltip: the id, the bin and kind, a long title in full, the subject.</summary>
+    public const int MaxTipLines = 10;
+
+    /// <summary>The tooltip text the hovered hit shows, or null: a card id's from <paramref name="cardTip"/>, the whole asked line when it was cut.</summary>
+    public static string? TipFor(ChatCard card, string? hovered, Func<string, string>? cardTip)
+    {
+        if (hovered is null)
+        {
+            return null;
+        }
+        if (hovered == AskedId)
+        {
+            return card.Tooltips.GetValueOrDefault("asked");
+        }
+        return hovered.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal) && cardTip is not null ? cardTip(hovered[ChatMarkdown.CardPrefix.Length..]) : null;
+    }
+
+    // The hovered id run turns accent with an underline and its tooltip is laid over the card, under the line (above it when it would run off). The card's
+    // height and hits stay as they were, so nothing moves under the pointer.
+    private void ShowHover<TSurface>(Pen<TSurface> pen, string? hovered, Func<string, string>? cardTip)
+    {
+        if (hovered is null || Hits.FirstOrDefault(h => h.Id == hovered) is not { } hit)
+        {
+            return;
+        }
+        if (TipFor(this, hovered, cardTip) is not { } tip)
+        {
+            return;
+        }
+        if (hovered != AskedId)
+        {
+            for (var i = 0; i < Items.Count; i++)
+            {
+                var item = Items[i];
+                if (item.Kind == CardItemKind.Text && MathF.Abs(item.X - hit.X) < 0.01f && MathF.Abs(item.Y - hit.Y) < 0.01f)
+                {
+                    Items[i] = item with { Tone = CardTone.Accent };
+                }
+            }
+            Items.Add(new CardItem(CardItemKind.Underline, hit.X, hit.Y + hit.Height - 2, hit.Width, 1));
+        }
+        AddTip(pen, tip, hit.Y + hit.Height, MaxTipLines, hit.Y);
     }
 
     // The asked line as plain text (no Markdown) in the muted tone, at most MaxAskedLines, its card ids with hits; the whole text is its tooltip when cut.
@@ -126,6 +174,11 @@ public sealed class ChatCard : BuddyCard
         const float size = 13;
         var lineH = LineHeight(pen, size);
         var md = ChatMarkdown.LayoutPlain(pen, asked, CardTone.Muted, 0, 0, inner, size, lineH, MaxAskedLines);
+        if (md.Truncated)
+        {
+            // Added before the id hits, so HitAt (the last one wins) finds an id first and the region only where no id is.
+            Hits.Add(new CardHit(AskedId, Padding, y, inner, md.Height));
+        }
         Items.AddRange(md.Items.Select(i => i with { X = i.X + Padding, Y = i.Y + y }));
         Lines.AddRange(md.Lines.Select(l => l with { X = l.X + Padding, Y = l.Y + y }));
         Hits.AddRange(md.Hits.Select(h => h with { X = h.X + Padding, Y = h.Y + y }));
