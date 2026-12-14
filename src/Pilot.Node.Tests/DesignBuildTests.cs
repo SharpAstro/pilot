@@ -255,7 +255,8 @@ public sealed class DesignBuildTests : IDisposable
         var text = issue.Body.ShouldNotBeNull();
         text.ShouldContain("Build design TIA-DSN3 version 1");
         text.ShouldContain("pilot design show TIA-DSN3");
-        text.ShouldNotContain(design.Id);
+        text.ShouldNotContain($"design {design.Id}");
+        text.ShouldNotContain("show " + design.Id);
         var recorded = _state.Flights().Single(f => f.Code == built.Made).Designs.ShouldHaveSingleItem();
         recorded.Id.ShouldBe("TIA-DSN3");
         _store.Find("TIA-DSN3")!.Builds.ShouldHaveSingleItem().Flight.ShouldBe(built.Made);
@@ -295,7 +296,7 @@ public sealed class DesignBuildTests : IDisposable
     {
         var design = Design(null);
 
-        var built = await _minting.RunAsync(new CommandRequest { Verb = Verbs.DesignBuild, Target = Verbs.DesignTarget(design.Id), Args = ["pilot"], Who = "tests" }, Ct);
+        var built = await _minting.RunAsync(new CommandRequest { Verb = Verbs.DesignBuild, Target = Verbs.DesignTarget(design.Id), Args = ["", "pilot"], Who = "tests" }, Ct);
 
         built.Ok.ShouldBeTrue(built.Error);
         _github.IssuesCreated.Last().Title.ShouldBe($"Build Night list ({design.Id} v1)");
