@@ -67,6 +67,12 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
 
         /// <summary>The feed's own account of what is going on, in plain words (a design's "drafting", "held until 22:00 UTC"); null where the feed has none.</summary>
         public string? Status { get; init; }
+
+        /// <summary>The node's page says a stop of the running turn is written and the turn still runs (#1848).</summary>
+        public bool Stopping { get; init; }
+
+        /// <summary>Who stopped the last turn, as the node's page says; null while no stop is shown.</summary>
+        public ChatStopped? Stopped { get; init; }
     }
 
     /// <summary>A picture pasted into the box, sent with the next message (PIL1151): its file name and bytes.</summary>
@@ -360,6 +366,54 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
             return (OnSendAboutCardWithPicture is { } about ? (text, picture) => about(card, cardNode, text, picture) : null, $"card {card.Id}");
         }
         return (CurrentPictureSend(), Node is { } on ? $"{on.Name}'s watchtower" : "the fleet chat");
+    }
+
+    /// <summary>Stops the turn the watchtower is on, as the CLI's Esc does (#1848); null when the node did it, else its refusal. Unset where the chat has no turn to stop (a design's chat).</summary>
+    public Func<Task<string?>>? OnStop { get; set; }
+
+    /// <summary>Stops the turn another node's watchtower is on; as <see cref="OnStop"/>.</summary>
+    public Func<NodeMark, Task<string?>>? OnStopOn { get; set; }
+
+    private const string StopKey = "chat:stop";
+
+    /// <summary>The width kept beside the box for Stop, so the box does not move when the button comes and goes.</summary>
+    internal const float StopSlotWidth = 92f;
+
+    private Func<Task<string?>>? CurrentStop() => Node is { } node
+        ? (OnStopOn is { } on ? () => on(node) : null)
+        : OnStop;
+
+    /// <summary>
+    /// Esc in the box while a turn runs (as the node's page says) stops the turn and leaves the box's text as it is: true when it did.
+    /// False with no turn running, no stop callback, or the box not holding the keyboard, so Esc does what it did before.
+    /// </summary>
+    public bool HandleStop(InputEvent evt)
+    {
+        if (evt is not InputEvent.KeyDown { Key: InputKey.Escape } || Ui.Focus.Current != _composer.Input || _composer.Input.IsComposing)
+        {
+            return false;
+        }
+        return Stop();
+    }
+
+    // Presses Stop: one stop per turn, through the press tracking so the render never waits on the node.
+    private bool Stop()
+    {
+        var held = Volatile.Read(ref _held);
+        if (CurrentStop() is not { } stop || !held.Working || held.Stopping || Presses.PendingOf(StopKey) is not null)
+        {
+            return false;
+        }
+        var run = StopAsync(stop);
+        Track?.Invoke(() => run, "chat stop");
+        return true;
+    }
+
+    private async Task StopAsync(Func<Task<string?>> stop)
+    {
+        await Presses.PressAsync(StopKey, StopKey, _ => stop());
+        Refresh();
+        Changed?.Invoke();
     }
 
     private Func<string, Task<string?>>? CurrentAnswerNow() => Node is { } node
@@ -704,7 +758,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         }
         // A reread may have moved every index: a new epoch tells the render to forget its index-keyed caches.
         return new Held(entries.ToImmutable(), ids.ToImmutable(), page.Total, null, page.Working, page.PendingQuestion, page.Choices ?? [], page.Queued ?? [], page.QueuedIds ?? [],
-            page.Partial, page.Doing, page.QueuedBehind ?? [], page.Timings ?? [], page.Asks ?? [], whole ? new object() : held.Epoch) { Read = true, Status = page.Status };
+            page.Partial, page.Doing, page.QueuedBehind ?? [], page.Timings ?? [], page.Asks ?? [], whole ? new object() : held.Epoch) { Read = true, Status = page.Status, Stopping = page.Stopping == true, Stopped = page.Stopped };
     }
 
     private async Task FollowAsync(Func<int, CancellationToken, Task<ChatPage>> load, CancellationToken cancellationToken)
@@ -1268,8 +1322,17 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         {
             // What it is doing, in the node's words ("running pilot status"), else the plain "working…".
             var doing = held.Doing is { Length: > 0 } now ? now.ReplaceLineEndings(" ") : "working…";
+            if (held.Stopping)
+            {
+                doing = "stopping… " + doing;
+            }
             // Wrapped, never cut: a long tool command is in what it is doing.
             rows.Add((sending ? Layout.Builder.Text("● sending…", 13f, Running).Selectable() : WrappedProse.Of($"● {doing}", 13f, Running)).Pad(0f, 4f).WStar());
+        }
+        if (!held.Working && !sending && held.Stopped is { } stopped)
+        {
+            var by = stopped.By == StoppedBySelf ? "you" : stopped.By;
+            rows.Add(WrappedProse.Of($"■ stopped by {by}", 13f, StoppedInk).Pad(0f, 4f).WStar());
         }
         var list = rows.Count == 0
             ? Layout.Builder.Text(held.Problem ?? (CurrentLoad() is null ? "The chat is read from a live node." : !held.Read ? "Loading the conversation…" : EmptyText ?? "Nothing said yet. Tell the watchtower what you want: “let's launch a flight for issue 12”."), 13f, Dim).Selectable().Stretch()
@@ -1297,6 +1360,9 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
     public Func<TranscriptEntry, Action?>? OpenDivider { get; set; }
 
     private const float StatusRowHeight = 22f;
+
+    /// <summary>The <c>Who</c> this client sends its commands as; a stop by it is said as "you". Set by the host (the GUI's and the TUI's own).</summary>
+    public string StoppedBySelf { get; set; } = "";
 
     // The embedded chat's line above the feed: what the feed says is going on in its words, cut with an ellipsis where it is narrow and whole on hover,
     // and Jump to end beside it while the feed is scrolled up. One height and one middle for what is on the row.
@@ -1703,6 +1769,33 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         }
     }
 
+    /// <summary>
+    /// The ink of the stopped-by line: Bright by day; at night the palette's brightest red, Failed (f00000, 4.6:1 on the foot's RowAltBg),
+    /// since night's Bright (c80000) is 3.4:1 there and the line is body text, which needs 4.5:1.
+    /// </summary>
+    internal static RGBAColor32 StoppedInk => ReferenceEquals(Palette.Current, Palette.Night) ? Palette.Night.Failed : Palette.Current.Bright;
+
+    // Stop beside the box: its place is kept at all times, the button drawn only while the page says a turn runs. It reads as pressed only
+    // while the press is with the node (dimmed, not clickable, still labelled Stop); Stopping is said only once the page says Stopping.
+    private Layout.Node StopSlot()
+    {
+        var held = Volatile.Read(ref _held);
+        Layout.Node content;
+        if (held.Working)
+        {
+            content = Presses.Button(StopKey, StopKey,
+                () => held.Stopping
+                    ? CardsView<TSurface>.Dead("Stopping…")
+                    : Layout.Builder.Button("Stop", Layout.ButtonKind.Standard, () => Stop(), UiThemes.Current, hit: new HitResult.ButtonHit(StopKey)),
+                _ => CardsView<TSurface>.Dead("Stop"));
+        }
+        else
+        {
+            content = Layout.Builder.Text(" ", 12f, Dim, TextAlign.Center);
+        }
+        return content.WFixed(StopSlotWidth).HFixed(AboutCard.HeaderButton);
+    }
+
     // The box: DIR.Lib's multi-line editor, and a line saying how it sends.
     private Layout.Node Foot()
     {
@@ -1716,7 +1809,19 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         {
             rows.Add(ScreenChip(aboutTitle));
         }
-        rows.Add(Cells ? CellComposer() : Layout.Builder.TextEditor(_composer.Input, 14f, colors: Palette.Input, focusOnOpen: true).WStar());
+        var box = Cells ? CellComposer() : Layout.Builder.TextEditor(_composer.Input, 14f, colors: Palette.Input, focusOnOpen: true).WStar();
+        if (CurrentStop() is not null)
+        {
+            rows.Add(Layout.Builder.HStack(box.WStar(), StopSlot()).WithGap(8f).WStar().HAuto());
+            if (Presses.RefusalLine(StopKey, 12f, Failed, 3) is { } stopRefusal)
+            {
+                rows.Add(stopRefusal);
+            }
+        }
+        else
+        {
+            rows.Add(box);
+        }
         if (ChatStatus.Line(Volatile.Read(ref _held).Timings) is { } status)
         {
             // How fast it answers, on one line under the box: cut with an ellipsis where the window is narrow, the whole of it on hover.
