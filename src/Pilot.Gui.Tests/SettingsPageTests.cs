@@ -677,6 +677,9 @@ public sealed class SettingsPageTests
 
         reply.SetResult(new SettingsReply("refused: the node's command line gives lan, and wins", ReplyKind.Refused));
         await WaitAsync(() => chrome.Settings.Said!.StartsWith("refused", StringComparison.Ordinal));
+        // Said is set inside the press, before Presses clears it as pending: a look between the two still read "setting…" (PR #1847's
+        // Windows run, 2026-12-14). The press's own end is the signal the look waits for, as the tests below wait for theirs.
+        await WaitAsync(() => chrome.Settings.Presses.PendingOf("settings:lan:off") is null);
         (texts, buttons) = Look(chrome, renderer, now);
         texts.ShouldNotContain("setting…");
         texts.ShouldContain("On");
