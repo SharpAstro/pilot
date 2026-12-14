@@ -70,6 +70,7 @@ public class EveryTextButtonIsABuilderButtonTests
         ("PullRequestsView.Drawing.cs", "$\"pr:{pr.Url}:{ActionId(action.Kind)}\"", TINT),
         ("PullRequestsView.Drawing.cs", "$\"pr:{pr.Url}\"", LINK),
         ("ReposView.cs", "$\"repo:{line.Key}:new-flight\"", LINK),
+        ("ReposView.cs", "$\"repo:{clone.Key}:new-flight\"", LINK),
         ("ReposView.cs", "$\"repo:{line.Key}:prs\"", LINK),
         ("ReposView.cs", "$\"repo:{repo.Key}:flight:{code}\"", LINK),
         ("ReposView.cs", "$\"repo:{repo.Key}:session:{line.Key}\"", LINK),

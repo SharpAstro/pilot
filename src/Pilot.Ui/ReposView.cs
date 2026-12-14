@@ -255,12 +255,30 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             return true;
         }
         // Right lists the selected repo's worktrees under it, Left puts them away.
-        if (evt is InputEvent.KeyDown { Key: InputKey.Right or InputKey.Left } arrow && Selected >= 0 && Selected < _lines.Count && _lines[Selected].Worktrees.Count > 0)
+        if (evt is InputEvent.KeyDown { Key: InputKey.Right or InputKey.Left } arrow && Selected >= 0 && Selected < _lines.Count && Opens(_lines[Selected]))
         {
             var key = _lines[Selected].Key;
             return arrow.Key == InputKey.Right ? _open.Add(key) : _open.Remove(key);
         }
         return evt is InputEvent.KeyDown key2 && HandleListKey(key2.Key, key2.Modifiers);
+    }
+
+    // A sub-row's step in from the repo row: one for a worktree of a one-clone repo, two for one of a clone.
+    private static float Indent(int depth) => depth * IndentWidth;
+
+    // A line has something to list under it: its worktrees, or the clones it joins (PIL1849).
+    private static bool Opens(RepoLine line) => line.Joined || line.Worktrees.Count > 0;
+
+    // The clone a New flight starts on: this window's own node's (the wizard flies this node), so a repo that has no clone here offers none.
+    private static RepoLine? NewFlightTarget(RepoLine line) =>
+        line.Joined ? line.Clones.FirstOrDefault(c => c.Node is { Here: true }) : line.Node is { Here: false } ? null : line;
+
+    // The worst clone as a sort key: a read error, then dirty, then how far behind, then the words.
+    private static string WorstKey(RepoLine line)
+    {
+        var all = line.Joined ? line.Clones : [line];
+        var rank = all.Any(c => c.Status.Errors.Length > 0) ? 3 : all.Any(c => c.Status.Dirty) ? 2 : 1;
+        return $"{rank}{all.Max(c => c.Status.Behind ?? 0):D6} {line.Main}";
     }
 
     private void Toggle(RepoLine line)
@@ -331,9 +349,22 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         for (var i = 0; i < lines.Count; i++)
         {
             rows.Add(Row(lines[i], i, columns));
-            if (IsOpen(lines[i]))
+            if (!IsOpen(lines[i]))
             {
-                rows.AddRange(lines[i].Worktrees.Select(w => WorktreeRow(lines[i], w, columns)));
+                continue;
+            }
+            if (lines[i].Joined)
+            {
+                // This node's clone first, the others in their order.
+                foreach (var clone in lines[i].Clones.OrderByDescending(c => c.Node is { Here: true }))
+                {
+                    rows.Add(CloneRow(clone, columns));
+                    rows.AddRange(clone.Worktrees.Select(w => WorktreeRow(clone, w, columns, 2)));
+                }
+            }
+            else
+            {
+                rows.AddRange(lines[i].Worktrees.Select(w => WorktreeRow(lines[i], w, columns, 1)));
             }
         }
         return Layout.Builder.VStack(
@@ -377,8 +408,8 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     private static readonly IReadOnlyDictionary<string, Func<RepoLine, object?>> SortKeys = new Dictionary<string, Func<RepoLine, object?>>(StringComparer.Ordinal)
     {
         ["Repo · worktree"] = l => l.Name.ToUpperInvariant(),
-        ["Node"] = l => l.Node?.Name ?? "",
-        ["Checkout · diff"] = l => l.Main,
+        ["Node"] = l => l.Joined ? string.Join(", ", l.Nodes.Select(n => n.Name)) : l.Node?.Name ?? "",
+        ["Checkout · diff"] = WorstKey,
         ["Open PRs · session"] = l => l.Pulls.Count,
         ["Worktrees · action"] = l => l.Worktrees.Count,
         ["Flight · PR"] = l => l.Status.Flights,
@@ -396,10 +427,10 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     {
         var tracked = line.Status.Tracked;
         var shownName = line.Status.Unread ? $"{line.Name} (not read)" : line.Name;
-        var toggle = line.Worktrees.Count == 0
+        var toggle = !Opens(line)
             ? Layout.Builder.Text(shownName, 15f, tracked ? Bright : Dim).Whole(line.Name)
             : Layout.Builder.HStack(
-                    Layout.Builder.Button("", Layout.ButtonKind.Subtle, () => Toggle(line), UiThemes.Current, icon: IsOpen(line) ? Layout.IconKind.CaretDown : Layout.IconKind.CaretRight, tooltip: IsOpen(line) ? "Hide worktrees" : "Show worktrees", hit: new HitResult.ButtonHit($"repo:{line.Key}:worktrees")),
+                    Layout.Builder.Button("", Layout.ButtonKind.Subtle, () => Toggle(line), UiThemes.Current, icon: IsOpen(line) ? Layout.IconKind.CaretDown : Layout.IconKind.CaretRight, tooltip: IsOpen(line) ? (line.Joined ? "Hide the clones" : "Hide worktrees") : (line.Joined ? "Show the clones" : "Show worktrees"), hit: new HitResult.ButtonHit($"repo:{line.Key}:worktrees")),
                     Layout.Builder.Text(shownName, 15f, tracked ? Bright : Dim).WStar().Whole(line.Name))
                 .WithGap(6f);
         var pulls = line.Pulls.Take(2).Select(p => PullText(line, p)).ToList();
@@ -423,25 +454,24 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var cells = new List<Layout.Node>
         {
             Layout.Builder.VStack(
-                toggle.RowH(line.Worktrees.Count == 0 ? 22f : AboutCard.HeaderButton),
+                toggle.RowH(!Opens(line) ? 22f : AboutCard.HeaderButton),
                 Layout.Builder.HStack(
                         Layout.Builder.Text(line.Status.GitHub ?? line.Status.Path, 11f, Dim).WStar().Whole(line.Status.GitHub ?? line.Status.Path),
                         // The wizard flies this window's own node, so a row of another node offers no New flight.
-                        OnNewFlight is null || line.Node is { Here: false } ? Layout.Builder.Spacer().WFixed(0f)
+                        OnNewFlight is null || NewFlightTarget(line) is not { } target ? Layout.Builder.Spacer().WFixed(0f)
                             : Layout.Builder.Text("New flight", 11f, Link, TextAlign.Center).Pad(6f, 0f).WAuto().BgHover(RowHoverBg)
-                                .Follows(new HitResult.ButtonHit($"repo:{line.Key}:new-flight"), _ => OnNewFlight?.Invoke(line))
+                                .Follows(new HitResult.ButtonHit($"repo:{line.Key}:new-flight"), _ => OnNewFlight?.Invoke(target))
                                 .WithTooltip("Start a flight on one of this repo's issues"))
                     .WithGap(6f).RowH(18f)),
-            Layout.Builder.VStack(
-                Layout.Builder.Text(line.Main, 13f, line.Status.Dirty ? Waiting : Body).Whole(line.Main).RowH(22f),
-                Layout.Builder.Text(line.Status.Errors.FirstOrDefault() ?? "", 11f, Failing).Whole(line.Status.Errors.FirstOrDefault()).RowH(18f)),
+            CheckoutCell(line),
             Layout.Builder.VStack([.. pulls]),
             ListTable.Top(Layout.Builder.Text(line.WorktreesText, 13f, Body)),
-            ListTable.Top(Layout.Builder.Text(line.Status.Flights == 0 ? "" : $"{line.Status.Flights} {(line.Status.Flights == 1 ? "flight" : "flights")}", 12f, Dim)),
+            ListTable.Top(FlightsText(line)),
         };
         if (_marked)
         {
-            cells.Insert(1, ListTable.Top(Layout.Builder.Text(line.Node?.Name ?? "", 13f, Body).Whole(line.Node?.Name)));
+            var nodes = line.Joined ? string.Join(", ", line.Nodes.Select(n => n.Name)) : line.Node?.Name ?? "";
+            cells.Insert(1, ListTable.Top(Layout.Builder.Text(nodes, 13f, Body).Whole(nodes)));
         }
         var row = Table.Row(columns, Layout.Builder.Spacer().Bg(line.Status.Dirty ? Waiting : tracked ? Link : Faint), cells)
             .RowH(RowHeight)
@@ -453,13 +483,67 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 ListCursor.MoveTo(index);
                 // The row's own click does what its triangle does, when it has one: the row has no other action of its own,
                 // and the triangle is a small target (SE1, 2026-10-25). Its New flight and triangle keep their clicks.
-                if (line.Worktrees.Count > 0)
+                if (Opens(line))
                 {
                     Toggle(line);
                 }
             });
         // The selection stated as a background too: a terminal paints no focus of its own, and on pixels it is the focus colour.
         return index == Selected ? row.Bg(RowFocusBg) : (index & 1) == 1 ? row.Bg(RowAltBg) : row;
+    }
+
+    // The checkout cell: the main checkout in words, or for a joined repo its worst clone; a read error under it, in the colour of today's.
+    private static Layout.Node CheckoutCell(RepoLine line)
+    {
+        var errors = line.Joined ? line.Clones.SelectMany(c => c.Status.Errors) : line.Status.Errors;
+        var error = errors.FirstOrDefault();
+        var text = line.Joined ? line.ClonesText : line.Main;
+        var color = line.Joined
+            ? line.Clones.Any(c => c.Status.Errors.Length > 0) ? Failing : line.Clones.Any(c => c.Status.Dirty) ? Waiting : Body
+            : line.Status.Dirty ? Waiting : Body;
+        return Layout.Builder.VStack(
+            Layout.Builder.Text(text, 13f, color).Whole(text).RowH(22f),
+            Layout.Builder.Text(error ?? "", 11f, Failing).Whole(error).RowH(18f));
+    }
+
+    // The flights in a count; a joined repo's is the sum, with the split by node as its tooltip.
+    private static Layout.Node FlightsText(RepoLine line)
+    {
+        var text = Layout.Builder.Text(line.Status.Flights == 0 ? "" : $"{line.Status.Flights} {(line.Status.Flights == 1 ? "flight" : "flights")}", 12f, Dim);
+        return line.Joined && line.FlightSplit.Length > 0 ? text.WithTooltip(line.FlightSplit) : text;
+    }
+
+    // One clone of a joined repo under its row: its node, folder, checkout words, worktree count, its own flights and a New flight where this
+    // node is. Over the same columns as the repo row, one step in; its worktrees follow it one step further.
+    private Layout.Node CloneRow(RepoLine clone, IReadOnlyList<ListColumn> columns)
+    {
+        var node = clone.Node?.Name ?? "";
+        var path = clone.Status.Path;
+        var target = OnNewFlight is not null && clone.Node is { Here: true };
+        var cells = new List<Layout.Node>
+        {
+            Layout.Builder.HStack(
+                Layout.Builder.Spacer().WFixed(IndentWidth),
+                Layout.Builder.VStack(
+                        Layout.Builder.Text($"↳ {node}", 13f, Bright).Whole(node).RowH(22f),
+                        Layout.Builder.HStack(
+                                Layout.Builder.Text(path, 11f, Dim).WStar().Whole(path),
+                                target ? Layout.Builder.Text("New flight", 11f, Link, TextAlign.Center).Pad(6f, 0f).WAuto().BgHover(RowHoverBg)
+                                        .Follows(new HitResult.ButtonHit($"repo:{clone.Key}:new-flight"), _ => OnNewFlight?.Invoke(clone))
+                                        .WithTooltip($"Start a flight on one of this repo's issues, in {node}'s clone")
+                                    : Layout.Builder.Spacer().WFixed(0f))
+                            .WithGap(6f).RowH(18f))
+                    .WStar()),
+            CheckoutCell(clone),
+            Layout.Builder.Spacer(),
+            ListTable.Top(Layout.Builder.Text(clone.WorktreesText, 13f, Body)),
+            ListTable.Top(FlightsText(clone)),
+        };
+        cells.Insert(1, ListTable.Top(Layout.Builder.Text(node, 13f, Body).Whole(node)));
+        return Table.Row(columns, Layout.Builder.Spacer(), cells, padY: 4f)
+            .RowH(WorktreeRowHeight)
+            .Bg(WorktreeBg)
+            .BgHover(RowHoverBg);
     }
 
     // An open PR: its number and title (a click opens its flight's page, else its row on the Pull requests page, else GitHub), then draft or ready and where its checks stand.
@@ -495,7 +579,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     // One worktree of a repo, under it: its branch with its flight, the diff against the default branch, its session and what
     // it last said, what waits on the controller, and its PR. Not a row the arrows step through, but every link is a click.
-    private Layout.Node WorktreeRow(RepoLine repo, WorktreeLine worktree, IReadOnlyList<ListColumn> columns)
+    private Layout.Node WorktreeRow(RepoLine repo, WorktreeLine worktree, IReadOnlyList<ListColumn> columns, int depth)
     {
         var activityColor = worktree.Activity switch { "working" => Working, "waiting" => Waiting, "idle" => Body, _ => Dim };
         var session = worktree.Session is { } line
@@ -517,7 +601,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var cells = new List<Layout.Node>
         {
             Layout.Builder.HStack(
-                Layout.Builder.Spacer().WFixed(IndentWidth),
+                Layout.Builder.Spacer().WFixed(Indent(depth)),
                 Layout.Builder.VStack(
                         Layout.Builder.Text($"↳ {worktree.Branch}", 13f, Body).Selectable().RowH(22f),
                         Layout.Builder.Text(worktree.Name, 11f, Dim).Selectable().RowH(18f))
