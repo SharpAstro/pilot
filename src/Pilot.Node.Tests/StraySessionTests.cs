@@ -132,6 +132,42 @@ public sealed class StraySessionTests
     }
 
     [Fact]
+    public async Task APersonSessionGoneFromTheListingIsForgottenSoTheSameIdBackIsToldOfAgain()
+    {
+        _state.PutSession(Row("zzz99999", "someone-elses", SessionRole.AdHoc) with { PersonPromptAt = Start });
+        var watch = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, null)), _time) { Ledger = _ledger };
+        _time.Advance(TimeSpan.FromMinutes(20));
+        await watch.LookAsync(Ct);
+        _state.PutSession(Row("zzz99999", "someone-elses", SessionRole.AdHoc) with { PersonPromptAt = Start, State = SessionState.Ended });
+        await watch.LookAsync(Ct);
+        _state.RemoveSession("zzz99999");
+        await watch.LookAsync(Ct);
+
+        _state.PutSession(Row("zzz99999", "someone-elses", SessionRole.AdHoc) with { PersonPromptAt = Start });
+        await watch.LookAsync(Ct);
+        await watch.LookAsync(Ct);
+
+        _state.Cards().Where(c => c.Kind == LegWatch.PersonSession).Count().ShouldBe(2);
+        _state.Cards(openOnly: true).Where(c => c.Kind == LegWatch.PersonSession).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task APersonSessionStillListedIsNotToldOfAgainOnceItsCardIsRead()
+    {
+        _state.PutSession(Row("zzz99999", "someone-elses", SessionRole.AdHoc) with { PersonPromptAt = Start });
+        var watch = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, null)), _time) { Ledger = _ledger };
+        _time.Advance(TimeSpan.FromMinutes(20));
+        await watch.LookAsync(Ct);
+        var card = _state.Cards(openOnly: true).Where(c => c.Kind == LegWatch.PersonSession).ShouldHaveSingleItem();
+        _state.CloseCardsAbout(card.Subject, "read", LegWatch.PersonSession);
+
+        await watch.LookAsync(Ct);
+        await watch.LookAsync(Ct);
+
+        _state.Cards().Where(c => c.Kind == LegWatch.PersonSession).ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task AStrangerInsideTheGraceRaisesNoCardAndOnePastItRingsOnceNamingNameCwdAndAge()
     {
         _state.PutSession(Row("zzz99999", "someone-elses", SessionRole.AdHoc));

@@ -30,6 +30,8 @@ public sealed class ForkResumeFoldTests : IDisposable
 
     public ForkResumeFoldTests()
     {
+        // A live process has a command line; the old session's names no --resume. A pid with no line here reads as a failed read.
+        _lines[PidA] = $@"C:\Users\x\.local\bin\claude.exe --session-id {AgentRows.SessionA} --model opus";
         _state = new NodeState(new InMemoryJournal(), _time);
         _ledger = new SessionLedger(null, _time);
         _tracker = new SessionTracker(_state, _agents, _profile.Options(), () => false, _time, NullLogger<SessionTracker>.Instance)
@@ -230,6 +232,57 @@ public sealed class ForkResumeFoldTests : IDisposable
         await PollAsync();
 
         _state.Sessions().Select(s => s.Id).Order().ShouldBe([row.Id, CopyId]);
+    }
+
+    [Fact]
+    public async Task AFirstReadThatGivesNothingIsTriedAgainAndTheForkStillFolds()
+    {
+        var row = await FirstRowAsync();
+
+        // The copy's process is still starting: its command line reads as nothing, and the copy gets a row of its own for now.
+        _agents.Json = Listing(oldLive: false);
+        await PollAsync();
+        _state.Sessions().ShouldContain(s => s.Id == CopyId);
+
+        ForkOf(AgentRows.SessionA);
+        await PollAsync();
+        await PollAsync();
+
+        await AssertFoldedAsync(row);
+        _reads.Where(p => p == PidB).Count().ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task ACommandLineThatNeverReadsIsTriedOnlyABoundedNumberOfTimes()
+    {
+        await FirstRowAsync();
+
+        _agents.Json = Listing(oldLive: false);
+        for (var i = 0; i < SessionTracker.ResumeReadTries * 3; i++)
+        {
+            await PollAsync();
+        }
+
+        _reads.Where(p => p == PidB).Count().ShouldBe(SessionTracker.ResumeReadTries);
+        _state.Sessions().ShouldContain(s => s.Id == CopyId);
+    }
+
+    [Fact]
+    public async Task AFoldedRowForgottenAfterRetentionKeepsNoCommandLineAnswer()
+    {
+        var row = await FirstRowAsync();
+        ForkOf(AgentRows.SessionA);
+        _agents.Json = Listing(oldLive: false);
+        await PollAsync();
+        _tracker.ResumeAnswersKept.ShouldContain(AgentRows.SessionB);
+
+        _agents.Json = AgentRows.List();
+        await PollAsync();
+        _time.Advance(_profile.Options().EndedRetention + TimeSpan.FromMinutes(1));
+        await PollAsync();
+
+        _state.Sessions().ShouldNotContain(s => s.Id == row.Id);
+        _tracker.ResumeAnswersKept.ShouldBeEmpty();
     }
 
     [Fact]

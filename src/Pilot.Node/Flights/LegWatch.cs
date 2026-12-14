@@ -2148,11 +2148,10 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                     : $": stopped by {entry.EndedBy}" + (string.IsNullOrEmpty(entry.EndReason) ? "" : $" ({entry.EndReason})");
             }
             state.CloseCardsAbout(card.Subject, outcome, card.Kind);
-            if (gone is null || gone.Gone)
-            {
-                if (gone is not null) { _personSessions.Remove(gone.Id); }
-            }
         }
+        // A person's session no longer listed is forgotten, so the set does not grow for the node's life; one still listed (its card
+        // dismissed, or ended and not yet dropped) keeps its id, so its card is not raised again.
+        _personSessions.RemoveWhere(id => !sessions.Any(s => s.Id == id));
         foreach (var row in sessions.Where(s => s is { Kind: SessionKind.Background, Gone: false, Archived: false } && s.State is not (SessionState.Ended or SessionState.Failed)))
         {
             string? why = WindDown.Why(state, Ledger, row);

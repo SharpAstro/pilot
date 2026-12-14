@@ -152,8 +152,19 @@ public sealed class SessionTracker : BackgroundService
     // Session ids of copies folded into a row during the poll under way (see Apply).
     private readonly HashSet<string> _foldedNow = new HashSet<string>(StringComparer.Ordinal);
 
-    // By session id: the session its process's `--resume` names, or null for none (#1844). A process is read once, whatever the answer.
+    // By session id: the session its process's `--resume` names, or null for none (#1844). A line read is settled for good; an entry
+    // goes when its row is forgotten.
     private readonly Dictionary<string, string?> _resumeNamed = new Dictionary<string, string?>(StringComparer.Ordinal);
+
+    // By session id: polls whose command-line read gave nothing (no pid yet, or the read failed). Such a session is read again on later
+    // polls, though it has a row of its own by then, until a read gives a line or ResumeReadTries is spent (#1844).
+    private readonly Dictionary<string, int> _resumeUnread = new Dictionary<string, int>(StringComparer.Ordinal);
+
+    /// <summary>How many polls a background session's command line is tried before a read that keeps failing is settled as no resume.</summary>
+    internal const int ResumeReadTries = 5;
+
+    /// <summary>The session ids whose command-line answer (or failed reads) the tracker keeps; for tests that it is pruned.</summary>
+    internal IReadOnlyCollection<string> ResumeAnswersKept => [.. _resumeNamed.Keys, .. _resumeUnread.Keys];
 
     /// <summary>What sessions reported of their own state (<c>pilot session report</c>); preferred over the listing and transcripts while newest.</summary>
     public ReportBook Reports { get; init; } = new();
@@ -714,25 +725,33 @@ public sealed class SessionTracker : BackgroundService
     /// </summary>
     private string? ForkedFrom(ClaudeAgentRow agent, IReadOnlyList<ClaudeAgentRow> listed)
     {
-        if (agent.Pid is not { } pid)
-        {
-            return null;
-        }
         var own = agent.ShortId;
         if (!_resumeNamed.TryGetValue(agent.SessionId, out var named))
         {
-            if (_rows.ContainsKey(own))
+            if (_rows.ContainsKey(own) && !_resumeUnread.ContainsKey(agent.SessionId))
             {
-                // A row from before this tracker (a restart) or one already settled: its command line is not read now.
+                // A row from before this tracker (a restart): its command line is not read now.
                 return null;
             }
-            var commandLine = CommandLineOf(pid);
-            named = ResumedSessionOf(commandLine);
+            var commandLine = agent.Pid is { } pid ? CommandLineOf(pid) : null;
             if (commandLine is null)
             {
-                // A read that failed (the process is still starting, or refused for a moment) is tried again on the next poll, not kept.
+                // No pid yet, or a read that failed (the process still starting, or refused for a moment): the copy gets a row of its own
+                // this poll, and is read again on the next ones, a bounded number of times, so a fork it hides still folds.
+                var tried = _resumeUnread.GetValueOrDefault(agent.SessionId) + 1;
+                if (tried >= ResumeReadTries)
+                {
+                    _resumeUnread.Remove(agent.SessionId);
+                    _resumeNamed[agent.SessionId] = null;
+                }
+                else
+                {
+                    _resumeUnread[agent.SessionId] = tried;
+                }
                 return null;
             }
+            _resumeUnread.Remove(agent.SessionId);
+            named = ResumedSessionOf(commandLine);
             _resumeNamed[agent.SessionId] = named;
         }
         if (named is null || named == agent.SessionId)
@@ -1175,6 +1194,17 @@ public sealed class SessionTracker : BackgroundService
 
     private void Forget(string id, string sessionId, bool keepStale = false)
     {
+        if (!keepStale)
+        {
+            // The row's command-line answers go with it (#1844): its own session id, its earlier ones and the copies folded into it.
+            // keepStale is a copy's own row given up for the row it folds into, whose answer is still the fold's.
+            var earlier = _rows.TryGetValue(id, out var forgotten) ? forgotten.EarlierSessionIds ?? [] : [];
+            foreach (var session in new[] { sessionId }.Concat(earlier).Concat(_rowOf.Where(c => c.Value == id).Select(c => c.Key)))
+            {
+                _resumeNamed.Remove(session);
+                _resumeUnread.Remove(session);
+            }
+        }
         _justEnded.Remove(id);
         _confirmedEnded.TryRemove(id, out _);
         _rows.Remove(id);
