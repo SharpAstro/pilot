@@ -98,14 +98,20 @@ internal static class ProcessContainment
     }
 
     /// <summary>Ends a process and what it started; false when it was already gone.</summary>
-    public static bool KillTree(Process process)
+    public static bool KillTree(Process process) => KillTree(() => process.Kill(entireProcessTree: true));
+
+    /// <summary>
+    /// The kill over a seam. A tree kill reports a member that exited under it as an AggregateException, so the filter is the one
+    /// JobProcess uses (<see cref="JobProcess.IsGoneAlready(Exception)"/>), not a copy of it.
+    /// </summary>
+    internal static bool KillTree(Action kill)
     {
         try
         {
-            process.Kill(entireProcessTree: true);
+            kill();
             return true;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+        catch (Exception ex) when (JobProcess.IsGoneAlready(ex))
         {
             return false; // already gone
         }

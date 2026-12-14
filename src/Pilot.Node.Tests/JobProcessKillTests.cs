@@ -44,4 +44,27 @@ public sealed class JobProcessKillTests
     {
         JobProcess.IsGoneAlready(ex).ShouldBeFalse(why);
     }
+
+    /// <summary>ProcessContainment.KillTree (the bounded wait's kill) takes a gone tree member as gone, not as a thrown cancel.</summary>
+    [Theory]
+    [MemberData(nameof(GoneAlready))]
+    public void KillTreeTakesAGoneMemberAsGone(string why, Exception ex)
+    {
+        ProcessContainment.KillTree(() => throw ex).ShouldBeFalse(why);
+    }
+
+    /// <summary>A real fault of the tree kill still surfaces from KillTree.</summary>
+    [Theory]
+    [MemberData(nameof(RealFailures))]
+    public void KillTreeDoesNotHideAnyOtherFault(string why, Exception ex)
+    {
+        Should.Throw<Exception>(() => ProcessContainment.KillTree(() => throw ex), why);
+    }
+
+    /// <summary>A kill that succeeds reports true.</summary>
+    [Fact]
+    public void KillTreeReportsASuccessfulKill()
+    {
+        ProcessContainment.KillTree(() => { }).ShouldBeTrue();
+    }
 }
