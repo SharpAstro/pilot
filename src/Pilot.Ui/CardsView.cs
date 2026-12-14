@@ -656,6 +656,11 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         NoteHover(Changed);
         NoteHoveredCard(arranged);
+        if (NoteCut(arranged))
+        {
+            // Asked of the next frame, not painted twice in this one (a second paint draws every fill again).
+            Changed?.Invoke();
+        }
     }
 
     // The card the pointer is over as the last paint found it (its frame's rectangle holds the pointer, whatever is under it), which the
@@ -746,6 +751,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         screen = Visible(screen);
         _shown = screen;
         _frames.Clear();
+        _cutWraps.Clear();
         if (_known.Count > KnownCards)
         {
             _known.Clear();
@@ -927,9 +933,59 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <summary>The cue under a cut text that it unfolds (the TUI has no hover, so nothing else says a click reads the rest): the fold's own ▸ and Dim ink.</summary>
     internal const string MoreCue = "▸ more";
 
-    /// <summary>A cut text in its folded form: the text, then <see cref="MoreCue"/>, the two one click target. The unfolded form has no cue.</summary>
-    private Layout.Node Folded(Layout.Node node, string cardId, string part) =>
-        Unfoldable(Layout.Builder.VStack([node, Layout.Builder.Text(MoreCue, 11f, Dim).RowH(16f)]).WStar().HAuto(), cardId, part);
+    // The folded texts the last arrange really cut ("<part>:<card id>"): a length can only guess, as a title that may pass three lines at the
+    // narrowest width fits at a wider one, so the cue follows the engine's own answer (a capped wrap's Truncated). Swapped whole.
+    private System.Collections.Immutable.ImmutableHashSet<string> _cutTexts = System.Collections.Immutable.ImmutableHashSet<string>.Empty;
+
+    // The capped wraps of the folded texts in the tree last built, by reference, to their key; cleared with the tree, as the frames are.
+    private readonly Dictionary<Layout.Node, string> _cutWraps = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// A cut text in its folded form: the text, then <see cref="MoreCue"/> when the last arrange cut it (or <paramref name="dropped"/> says a
+    /// part is left out whatever the width), the two one click target. The unfolded form has no cue.
+    /// </summary>
+    private Layout.Node Folded(Layout.Node node, string cardId, string part, bool dropped = false)
+    {
+        var key = $"{part}:{cardId}";
+        WatchCut(node, key);
+        // Always a child of the stack: the hover and the hit copy the node they are set on, and the cut is read off the watched reference.
+        return Unfoldable(Layout.Builder.VStack(dropped || Volatile.Read(ref _cutTexts).Contains(key)
+            ? [node, Layout.Builder.Text(MoreCue, 11f, Dim).RowH(16f)]
+            : [node]).WStar().HAuto(), cardId, part);
+    }
+
+    private void WatchCut(Layout.Node node, string key)
+    {
+        switch (node)
+        {
+            case Layout.Node.Wrap wrap:
+                _cutWraps[wrap] = key;
+                break;
+            case Layout.Node.Stack stack:
+                foreach (var child in stack.Children)
+                {
+                    WatchCut(child, key);
+                }
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Reads which folded texts the arrange cut, after a paint: true when that changed, so the caller asks for the next frame, which carries
+    /// the cue where it belongs (the cue sits under the text, so the wrap and its cut are the same on that build and it settles there).
+    /// The window asks it through <c>Changed</c>; the terminal, which arranges the tree itself, redraws.
+    /// </summary>
+    internal bool NoteCut<T>(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<T>> arranged) where T : struct, System.Numerics.INumber<T>
+    {
+        var cut = System.Collections.Immutable.ImmutableHashSet.CreateRange(arranged.Where(a => a.Truncated && _cutWraps.ContainsKey(a.Node)).Select(a => _cutWraps[a.Node]));
+        // Only the texts of this tree are judged: a text unfolded or gone keeps no entry, and one folded again is judged on its next paint.
+        if (cut.SetEquals(Volatile.Read(ref _cutTexts)))
+        {
+            return false;
+        }
+        Volatile.Write(ref _cutTexts, cut);
+        return true;
+    }
 
     internal void ToggleDetail(string cardId) =>
         System.Collections.Immutable.ImmutableInterlocked.Update(ref _detailOpen, open => open.Contains(cardId) ? open.Remove(cardId) : open.Add(cardId));
@@ -1409,7 +1465,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                     }
                     else
                     {
-                        lines.Add(Folded(Whole(WrappedProse.Paragraphs(detail, 11f, Body, cap, LineChars), detail, true), card.Id, "detail"));
+                        lines.Add(Folded(Whole(WrappedProse.Paragraphs(detail, 11f, Body, cap, LineChars), detail, true), card.Id, "detail",
+                            dropped: detail.Split('\n').Count(l => !string.IsNullOrWhiteSpace(l)) > cap));
                     }
                 }
             }

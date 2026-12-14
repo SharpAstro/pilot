@@ -164,9 +164,13 @@ public sealed class CardDetailFoldTests
         again.ShouldNotContain(detailTail);
     }
 
-    private static Layout.ArrangedNode<float>[] Cues(CardsView<RgbaImage> view, RgbaImageRenderer renderer, CardsScreen screen, float width) =>
-        [.. Layout.Engine.Arrange(view.Tree(screen), new Rect<float>(0, 0, width, 6000), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f))
+    // The cue follows what the last paint cut, so the view paints at the width first, as the window does.
+    private static Layout.ArrangedNode<float>[] Cues(CardsView<RgbaImage> view, RgbaImageRenderer renderer, CardsScreen screen, float width)
+    {
+        view.Render(screen, new RectF32(0, 0, width, 6000));
+        return [.. Layout.Engine.Arrange(view.Tree(screen), new Rect<float>(0, 0, width, 6000), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f))
             .Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.Trim() == CardsView<RgbaImage>.MoreCue)];
+    }
 
     /// <summary>A cut title or capped detail says it unfolds (the TUI has no hover): a cue under each cut part, inside the panel, gone once unfolded; a short card has none.</summary>
     [Theory]
@@ -201,6 +205,23 @@ public sealed class CardDetailFoldTests
 
         var shortCard = CardsScreen.From([Card("s1", null, "A short detail.") with { Title = "PIL1/leg failed" }]);
         Cues(NewView(renderer), renderer, shortCard, width).ShouldBeEmpty();
+    }
+
+    /// <summary>The cue says what the panel did, not what a length guesses: a title past the guess that fits in three lines at a wide panel has none, and gets one where it is cut.</summary>
+    [Fact]
+    public void ATitleThatFitsAtAWidePanelHasNoCueAndGetsOneWhereANarrowPanelCutsIt()
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var card = Card("t1", null, null) with { Title = "COD54's PR #59 merged on GitHub but the node refused to land it, and it says so here" };
+        var screen = CardsScreen.From([card]);
+
+        Cues(NewView(renderer), renderer, screen, 520).ShouldBeEmpty();
+
+        var narrow = NewView(renderer);
+        var cues = Cues(narrow, renderer, screen, CardsView<RgbaImage>.MinWidth);
+        cues.ShouldHaveSingleItem();
+        // And a wider paint after it takes the cue away again.
+        Cues(narrow, renderer, screen, 900).ShouldBeEmpty();
     }
 
     [Fact]
