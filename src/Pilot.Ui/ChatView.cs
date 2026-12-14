@@ -1332,7 +1332,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         if (!held.Working && !sending && held.Stopped is { } stopped)
         {
             var by = stopped.By == StoppedBySelf ? "you" : stopped.By;
-            rows.Add(WrappedProse.Of($"■ stopped by {by}", 13f, Palette.Current.Bright).Pad(0f, 4f).WStar());
+            rows.Add(WrappedProse.Of($"■ stopped by {by}", 13f, StoppedInk).Pad(0f, 4f).WStar());
         }
         var list = rows.Count == 0
             ? Layout.Builder.Text(held.Problem ?? (CurrentLoad() is null ? "The chat is read from a live node." : !held.Read ? "Loading the conversation…" : EmptyText ?? "Nothing said yet. Tell the watchtower what you want: “let's launch a flight for issue 12”."), 13f, Dim).Selectable().Stretch()
@@ -1768,6 +1768,12 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
             return;
         }
     }
+
+    /// <summary>
+    /// The ink of the stopped-by line: Bright by day; at night the palette's brightest red, Failed (f00000, 4.6:1 on the foot's RowAltBg),
+    /// since night's Bright (c80000) is 3.4:1 there and the line is body text, which needs 4.5:1.
+    /// </summary>
+    internal static RGBAColor32 StoppedInk => ReferenceEquals(Palette.Current, Palette.Night) ? Palette.Night.Failed : Palette.Current.Bright;
 
     // Stop beside the box: its place is kept at all times, the button drawn only while the page says a turn runs. It reads as pressed only
     // while the press is with the node (dimmed, not clickable, still labelled Stop); Stopping is said only once the page says Stopping.

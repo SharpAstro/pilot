@@ -45,16 +45,41 @@ public sealed class SessionInterruptTests : IDisposable
         }
     }
 
-    private static async Task UntilAsync(Func<bool> condition, string what)
+    /// <summary>The watchtower's stream session, from <see cref="WorkingAsync"/> on.</summary>
+    private StreamSession? _stream;
+
+    private StreamSession Stream => _stream ?? throw new InvalidOperationException("no stream yet: call WorkingAsync first");
+
+    /// <summary>
+    /// Waits for <paramref name="condition"/> on the stream session's own <see cref="StreamSession.Changed"/> event: it is checked once
+    /// subscribed (so no change is missed) and again after each change, never on a timer. The only deadline is a bounded cancellation, for a
+    /// change that never comes.
+    /// </summary>
+    private async Task UntilAsync(Func<bool> condition, string what)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (!condition())
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        while (true)
         {
-            if (DateTime.UtcNow > deadline)
+            var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnChange(StreamSessionChange _) => changed.TrySetResult();
+            Stream.Changed += OnChange;
+            try
+            {
+                if (condition())
+                {
+                    return;
+                }
+                await changed.Task.WaitAsync(deadline.Token);
+            }
+            catch (OperationCanceledException) when (!Ct.IsCancellationRequested)
             {
                 throw new TimeoutException("timed out waiting for " + what);
             }
-            await Task.Delay(5);
+            finally
+            {
+                Stream.Changed -= OnChange;
+            }
         }
     }
 
@@ -76,8 +101,9 @@ public sealed class SessionInterruptTests : IDisposable
     {
         (await _tower.RestartAsync("start", Ct)).ShouldBeNull();
         var process = _launcher.Process(0);
+        _stream = _tower.CurrentStream().ShouldNotBeNull("the restart starts a stream session");
         process.Emit($$"""{"type":"system","subtype":"init","session_id":"{{_launcher.SessionOf(0)}}","model":"sonnet"}""");
-        await UntilAsync(() => _tower.CurrentStream() is { Working: true }, "its first turn");
+        await UntilAsync(() => Stream.Working, "its first turn");
         return process;
     }
 
@@ -85,7 +111,7 @@ public sealed class SessionInterruptTests : IDisposable
     {
         var process = await WorkingAsync();
         process.Emit(ResultLine);
-        await UntilAsync(() => _tower.CurrentStream() is { Working: false }, "the brief's answer to leave it idle");
+        await UntilAsync(() => !Stream.Working, "the brief's answer to leave it idle");
         return process;
     }
 
@@ -143,7 +169,7 @@ public sealed class SessionInterruptTests : IDisposable
         (await _chat.StopTurnAsync("you", Ct)).ShouldBeNull();
 
         process.Emit(ResultLine);
-        await UntilAsync(() => _tower.CurrentStream() is { Working: true, Timings.Count: 1 }, "the queued message to be the next turn");
+        await UntilAsync(() => Stream is { Working: true, Timings.Count: 1 }, "the queued message to be the next turn");
         var page = _chat.Page(-1);
         page.Queued.ShouldBeNull();
         page.Stopping.ShouldBeNull("the stop was of the turn before");
@@ -152,7 +178,7 @@ public sealed class SessionInterruptTests : IDisposable
 
         // The next turn is its own: a stop of it is allowed once, and the turn after an unstopped one clears the mark.
         process.Emit(ResultLine);
-        await UntilAsync(() => _tower.CurrentStream() is { Working: false, Timings.Count: 2 }, "the next turn to end");
+        await UntilAsync(() => Stream is { Working: false, Timings.Count: 2 }, "the next turn to end");
         _chat.Page(-1).Stopped.ShouldBeNull();
     }
 
@@ -168,7 +194,7 @@ public sealed class SessionInterruptTests : IDisposable
         _chat.Page(-1).Stopping.ShouldBeNull();
 
         process.Emit(ResultLine);
-        await UntilAsync(() => _tower.CurrentStream() is { Timings.Count: 1 }, "the cancelled turn's result");
+        await UntilAsync(() => Stream.Timings.Count == 1, "the cancelled turn's result");
         _chat.Page(-1).Stopped.ShouldBeNull();
         _tower.CurrentStream().ShouldNotBeNull().Timings.Single().StoppedBy.ShouldBeNull();
     }
@@ -178,7 +204,8 @@ public sealed class SessionInterruptTests : IDisposable
     {
         var process = await WorkingAsync();
         process.Exit(0);
-        await UntilAsync(() => _tower.CurrentStream() is null, "the stream to end");
+        await UntilAsync(() => Stream.ExitCode is not null, "the stream to end");
+        _tower.CurrentStream().ShouldBeNull();
 
         (await _chat.StopTurnAsync("you", Ct)).ShouldNotBeNull().ShouldStartWith("nothing is running");
     }

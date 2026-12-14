@@ -186,9 +186,32 @@ public sealed class ChatStopTests
         var ground = palette.RowAltBg;
         Contrast.Ratio(style.Ink, style.RestFill ?? ground).ShouldBeGreaterThanOrEqualTo(4.5, "label");
         Contrast.Ratio(style.Ink, ground).ShouldBeGreaterThanOrEqualTo(4.5, "label on the foot");
-        // The stopped-by line is drawn in Bright on the foot's ground. Night is pure red on black (no green or blue, to keep the eye
-        // dark-adapted), and pure red tops out near 3.2:1 below full intensity, so night holds 3:1 here and the wording carries the rest.
-        Contrast.Ratio(palette.Bright, ground).ShouldBeGreaterThanOrEqualTo(night ? 3.0 : 4.5, "stopped by line");
+        // The stopped-by line is body text on the foot's ground: 4.5:1 in both palettes (night draws it in its brightest red, Failed).
+        var was = Palette.Current;
+        Palette.Current = palette;
+        try
+        {
+            Contrast.Ratio(ChatView<RgbaImage>.StoppedInk, ground).ShouldBeGreaterThanOrEqualTo(4.5, "stopped by line");
+        }
+        finally
+        {
+            Palette.Current = was;
+        }
+        // The dimmed Stop and Stopping… (the press is with the node) are a disabled control, drawn in the theme's DisabledInk. By day it
+        // reads at 4.5:1 too. At night it cannot: only a red of f0 or more reaches 4.5:1 on this ground, and the enabled label is already ff,
+        // so a disabled ink that met it would look the same as the enabled one. WCAG 1.4.3 exempts an inactive control, and the state is
+        // not carried by the button alone: the status line says "stopping…" in words. Night's disabled ink is held to being visibly dimmer
+        // than the enabled label instead.
+        var disabled = style.DisabledInk ?? style.Ink;
+        if (night)
+        {
+            Contrast.Ratio(disabled, ground).ShouldBeLessThan(Contrast.Ratio(style.Ink, ground), "disabled reads dimmer than enabled");
+            Contrast.Ratio(disabled, ground).ShouldBeGreaterThan(1.5, "disabled still visible");
+        }
+        else
+        {
+            Contrast.Ratio(disabled, ground).ShouldBeGreaterThanOrEqualTo(4.5, "disabled label");
+        }
         if (style.Edge is { } edge)
         {
             Contrast.Ratio(edge, ground).ShouldBeGreaterThanOrEqualTo(3.0, "edge");
