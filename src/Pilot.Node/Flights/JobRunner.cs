@@ -1375,8 +1375,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// </summary>
     internal Action<JobRow>? BetweenEndReadAndPut { get; set; }
 
-    /// <summary>Test hook: runs once a job's slot is free and the look for the next in line is asked for.</summary>
-    internal Action<string>? SlotFreed { get; set; }
+    /// <summary>Test hook: raised once a job's slot is free and the look for the next in line is asked for; any number of listeners (a helper's wait and a test's own).</summary>
+    internal event Action<string>? SlotFreed;
 
     private async Task<CheckRun> RunCheckLockedAsync(string flight, string leg, string command, string cwd, CheckLimit limit, CancellationToken cancellationToken,
         IReadOnlyDictionary<string, string>? environment)

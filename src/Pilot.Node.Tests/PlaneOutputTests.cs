@@ -48,15 +48,6 @@ public sealed class PlaneOutputTests : JobTestsBase
         return jobs;
     }
 
-    private async Task CancelAll(JobRunner jobs, params string[] ids)
-    {
-        foreach (var id in ids)
-        {
-            jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id), Who = "controller" });
-            await Until(id, j => j.EndedAt is not null);
-        }
-    }
-
     [Fact]
     public void TheSettingIsOffByDefaultAndListed()
     {

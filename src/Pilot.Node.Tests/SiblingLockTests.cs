@@ -199,15 +199,6 @@ public sealed class SiblingLockTests : JobTestsBase
         }
     }
 
-    private async Task CancelAll(JobRunner jobs, params string[] ids)
-    {
-        foreach (var id in ids)
-        {
-            jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id), Who = "controller" });
-            await Until(id, j => j.EndedAt is not null);
-        }
-    }
-
     // "one" builds pilot; "two" builds pilot and DIR.Lib; "six" builds DIR.Lib only; "seven" builds tianwen; "three" and "five" build nothing.
     private static string[] Sets(string command) =>
         command.Contains("one") ? [Clone("pilot")]
