@@ -131,7 +131,7 @@ public static partial class PilotCommand
             var planCorrect = new Option<string?>("--correct") { Description = "Start the planner to correct this one planned leg (with its brief and the validator's no-go report), planning it again under its name or with --replaces, never remove then plan" };
             var planFlight = Action(new Command("plan", "Start a planner in the plane: it reads the issue and the code and plans the legs") { Arguments = { code }, Options = { planCorrect } },
                 (p, client, ct) => Send(client, Verbs.PlanFlight, Verbs.FlightTarget(p.GetValue(code)!), p.GetValue(planCorrect) is { Length: > 0 } leg ? [Verbs.CorrectArg + leg] : [], who, ct));
-            var replanDesign = new Argument<string>("design") { Description = "The design's id, DSN-<n>" };
+            var replanDesign = new Argument<string>("design") { Description = DesignIdHelp };
             var designReplan = Action(new Command("replan-design", "Move a flight to a design's newer published version and have it re-planned: its recorded version and prototype hash change, the issue is told, a fresh planner starts") { Arguments = { code, replanDesign } },
                 (p, client, ct) => Send(client, Verbs.DesignReplan, Verbs.FlightTarget(p.GetValue(code)!), [p.GetValue(replanDesign)!], who, ct));
             var plannedSummary = Words("summary", "The plan in a line or two", required: false);

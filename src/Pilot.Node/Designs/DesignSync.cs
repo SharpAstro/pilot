@@ -14,7 +14,7 @@ namespace Pilot.Node.Designs;
 /// The other way round, <see cref="MirrorAsync"/> lists the labelled issues of the repos the node knows and keeps each one made on another node as a read-only design.
 /// Nothing here holds the store's lock across a GitHub call.
 /// </summary>
-public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub github, TimeProvider time, string node)
+public sealed partial class DesignSync(DesignStore store, RepoCatalog repos, IGitHub github, TimeProvider time, string node)
 {
     /// <summary>The longest one try (a version's whole write, or a repo's listing) may take.</summary>
     public TimeSpan Deadline { get; set; } = TimeSpan.FromSeconds(120);
@@ -91,6 +91,8 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
     public async Task SweepAsync(CancellationToken cancellationToken)
     {
         using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("DesignSync");
+        // The migration first (#1502): a design's id is on its issue before its versions are written there.
+        await MintPendingAsync(cancellationToken).ConfigureAwait(false);
         foreach (var design in store.List().Where(d => d.MadeOn is null && Unsent(d)))
         {
             // One design's failure (a store file that cannot be written, say) must not skip the designs after it.
@@ -169,11 +171,16 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
             throw new DesignException($"{info.GitHub}#{number.ToString(CultureInfo.InvariantCulture)} could not be linked: {(ex is FlightException ? ex.Message : DesignSyncText.NoAnswer)}");
         }
         var linked = store.Update(design.Id, r => r with { Repo = r.Repo ?? info.Name, IssueRepo = info.GitHub, IssueNumber = number, SyncError = null, SyncErrorAt = null });
+        // A design with no repo id takes one on the linked issue's repo, written into that issue (#1502); GitHub not answering leaves it for the sweep.
+        if (linked.RepoId is null)
+        {
+            linked = await TryMintAsync(linked.Id, cancellationToken).ConfigureAwait(false);
+        }
         if (Unsent(linked))
         {
             Kick(linked.Id);
         }
-        return $"{linked.Id} is kept in {info.GitHub}#{number.ToString(CultureInfo.InvariantCulture)}";
+        return $"{linked.ShownId} is kept in {info.GitHub}#{number.ToString(CultureInfo.InvariantCulture)}";
     }
 
     /// <summary>The ideas of <paramref name="design"/> as GitHub shows them, <c>owner/repo#n</c> each; an idea of a repo this node does not list is left out.</summary>
@@ -383,6 +390,11 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
             var document = files.TryGetValue(DesignStore.DocumentFile, out var text)
                 ? DesignDocument.Parse(Encoding.UTF8.GetString(text))
                 : new DesignDocument(row.Title ?? row.Id, "", []);
+            if (row.IssueNumber is null && row.RepoId is null)
+            {
+                // The issue that claims the design's repo id is its issue (#1502): made with the id when GitHub gives one, else as it always was and the sweep mints into it.
+                row = (await MintOneAsync(row, cancellationToken).ConfigureAwait(false)).Row;
+            }
             if (row.IssueNumber is not { } issue)
             {
                 // Made once: the number is on the record before anything else is written, so a retry never makes a second issue.
@@ -404,7 +416,7 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
             // The block links the version's commit, which GitHub keeps once the PR has merged or closed (the PR's own ref holds it), so no link has to move; the meta line's
             // commit and folder are where another node reads the files from.
             var block = DesignIssueDocument.Block(row.Id, document, version, why, node, repoFull, issue, [.. files.Keys.Where(k => k.StartsWith("renders/", StringComparison.Ordinal))], IdeaRefs(row),
-                DesignLinkBase.OfCommit(written.Sha, folder));
+                DesignLinkBase.OfCommit(written.Sha, folder), row.RepoId);
             var now = await github.IssueNowAsync(info.Path, issue, token).ConfigureAwait(false)
                 ?? throw new FlightException($"{repoFull} has no issue #{issue.ToString(CultureInfo.InvariantCulture)}");
             var body = DesignIssueDocument.Splice(now.Body, block);
@@ -502,6 +514,11 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
         {
             return;
         }
+        // A claim (version 0) holds an id and nothing to read yet.
+        if (meta.Version == 0)
+        {
+            return;
+        }
         var gitHub = info.GitHub!;
         if (store.List().Any(d => d.MadeOn is null && string.Equals(d.IssueRepo, gitHub, StringComparison.OrdinalIgnoreCase) && d.IssueNumber == issue.Number))
         {
@@ -509,13 +526,15 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
         }
         var id = DesignStore.MirrorId(gitHub, issue.Number);
         var have = store.Find(id);
+        // The id the issue names, so another node's design is found by it (#1502).
+        var repoId = Of(meta.RepoId);
         var ideas = meta.Ideas is { } listed ? listed.Select(KeyOfRef).OfType<string>().ToArray() : [];
         if (have?.SyncedVersion is { } kept && kept >= meta.Version)
         {
             // The ideas of a design change without a new version: the links are read again.
-            if (!have.ForIdeas.SequenceEqual(ideas, StringComparer.OrdinalIgnoreCase))
+            if (!have.ForIdeas.SequenceEqual(ideas, StringComparer.OrdinalIgnoreCase) || have.RepoId != repoId)
             {
-                store.Update(id, r => r with { ForIdeas = ideas });
+                store.Update(id, r => r with { ForIdeas = ideas, RepoId = repoId });
             }
             return;
         }
@@ -538,6 +557,7 @@ public sealed class DesignSync(DesignStore store, RepoCatalog repos, IGitHub git
             IssueNumber = issue.Number,
             MadeOn = meta.Node,
             ForIdeas = ideas,
+            RepoId = repoId,
         }, meta.Version, meta.Why, files);
         Mirrored?.Invoke();
     }

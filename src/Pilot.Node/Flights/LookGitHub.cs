@@ -327,5 +327,6 @@ internal sealed class LookGitHub(IGitHub inner, PrPollSchedule? schedule = null)
     public Task DeleteBranchAsync(string repoPath, string branch, CancellationToken cancellationToken) => inner.DeleteBranchAsync(repoPath, branch, cancellationToken);
     public Task<IReadOnlyDictionary<string, byte[]>?> FolderFilesAtAsync(string repoPath, string commit, string folder, CancellationToken cancellationToken) => inner.FolderFilesAtAsync(repoPath, commit, folder, cancellationToken);
     public Task<MilestoneIssue[]> LabelledIssuesAsync(string repoPath, string label, CancellationToken cancellationToken) => inner.LabelledIssuesAsync(repoPath, label, cancellationToken);
+    public Task<MilestoneIssue[]> AllLabelledIssuesAsync(string repoPath, string label, CancellationToken cancellationToken) => inner.AllLabelledIssuesAsync(repoPath, label, cancellationToken);
     public Task<MilestoneIssue> CreateLabelledIssueAsync(string repoPath, string title, string body, string label, CancellationToken cancellationToken) => inner.CreateLabelledIssueAsync(repoPath, title, body, label, cancellationToken);
 }

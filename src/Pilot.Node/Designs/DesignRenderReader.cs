@@ -50,7 +50,7 @@ public static class DesignRenderReader
         {
             return new DesignRenders
             {
-                Design = detail.Row.Id,
+                Design = detail.Row.ShownId,
                 Version = number,
                 Stale = stale,
                 Note = draft ? $"{detail.Row.Id} draft has no renders; pilot design render {detail.Row.Id} draws them" : $"{detail.Row.Id} v{number} has no renders",
@@ -115,7 +115,7 @@ public static class DesignRenderReader
         {
             note.Add(stamp is null ? "these renders carry no stamp, so they may be older than the prototype" : "the draft's prototype changed after these renders were drawn; pilot design render draws them again");
         }
-        return new DesignRenders { Design = detail.Row.Id, Version = number, Pictures = [.. pictures], NotSent = [.. notSent], Stale = stale, Note = note.Count == 0 ? null : string.Join("; ", note) };
+        return new DesignRenders { Design = detail.Row.ShownId, Version = number, Pictures = [.. pictures], NotSent = [.. notSent], Stale = stale, Note = note.Count == 0 ? null : string.Join("; ", note) };
     }
 
     // <screen>.png is the design size, <screen>.<size>.png another; a screen id may hold dots, so the document's ids are tried longest first.

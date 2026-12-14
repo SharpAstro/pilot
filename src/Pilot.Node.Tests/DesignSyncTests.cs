@@ -617,6 +617,18 @@ public sealed class DesignSyncTests : IDisposable
     }
 
     [Fact]
+    public void TheMetasRepoIdRoundTripsAndAnOldMetaWithoutOneStillReads()
+    {
+        var document = DesignDocument.Parse(Document);
+
+        var with = DesignIssueDocument.Meta(DesignIssueDocument.Block("DSN-3", document, 1, "why", "DE1", "SharpAstro/pilot", 7, [], repoId: "PIL-DSN3"));
+        var without = DesignIssueDocument.Meta(DesignIssueDocument.Block("DSN-3", document, 1, "why", "DE1", "SharpAstro/pilot", 7, []));
+
+        with!.RepoId.ShouldBe("PIL-DSN3");
+        without!.RepoId.ShouldBeNull();
+    }
+
+    [Fact]
     public void TheDocumentBlockCarriesWhatItHoldsAndWhereFrom()
     {
         var document = DesignDocument.Parse(Document);

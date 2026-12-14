@@ -82,7 +82,7 @@ internal sealed partial class DesignsView<TSurface>
         {
             var q = idea.Qualified;
             var text = LinkedThing.Text(IdeaName(q), idea.Title, LinkedThing.StateText(idea.State));
-            rows.Add(WrappedProse.OneLine(text, 12f, Bright, vAlign: TextAlign.Center, selectable: false, cut: true).Pad(10f, 0f).RowH(26f).Whole($"{text}\nLink it to {row.Id}")
+            rows.Add(WrappedProse.OneLine(text, 12f, Bright, vAlign: TextAlign.Center, selectable: false, cut: true).Pad(10f, 0f).RowH(26f).Whole($"{text}\nLink it to {row.ShownId}")
                 .Bg(Chipped).BgHover(ChippedHover)
                 .Follows(new HitResult.ButtonHit($"designs:pick-idea:{idea.Repo}:{idea.Id}"), _ =>
                 {
@@ -92,7 +92,7 @@ internal sealed partial class DesignsView<TSurface>
         }
         if (free.Count > PickerRows)
         {
-            rows.Add(WrappedProse.OneLine($"{free.Count - PickerRows} more ideas are not listed: link one with 'pilot design link {row.Id} <idea>'.", 12f, Dim).RowH(22f));
+            rows.Add(WrappedProse.OneLine($"{free.Count - PickerRows} more ideas are not listed: link one with 'pilot design link {row.ShownId} <idea>'.", 12f, Dim).RowH(22f));
         }
         yield return Layout.Builder.VStack([.. rows]).WithGap(4f).Pad(Gutter, 4f).WStar().HAuto();
     }

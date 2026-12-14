@@ -103,4 +103,29 @@ public class DesignBuildBriefTests
             brief.ShouldNotContain("Design DSN");
         }
     }
+
+    // The store resolves a flight's recorded id (TIA-DSN3 or an older DSN-7) to the design's folder key and the id to show.
+    private static readonly Briefs.DesignRef Resolving = new(Path.Combine("data", "designs"), ["80x24"], null,
+        id => id is "TIA-DSN3" or "DSN-7" ? "DSN-7" : null, id => id is "TIA-DSN3" or "DSN-7" ? "TIA-DSN3" : null);
+
+    [Theory]
+    [InlineData("TIA-DSN3")]
+    [InlineData("DSN-7")]
+    public void ARecordNamingEitherIdGetsBriefsThatNameTia3AndPointAtTheLocalKeysFolder(string recorded)
+    {
+        var flight = Flight(true) with { Designs = [new FlightDesignRow { Id = recorded, Version = 3, Sha256 = Sha }] };
+        var briefs = new[]
+        {
+            Briefs.Plan(flight, [], "pilot", design: Resolving),
+            Briefs.For(flight, Leg, [Leg], plane: Plane, design: Resolving),
+            Briefs.Review(flight, [Leg], Plane, "pilot", design: Resolving),
+        };
+
+        foreach (var brief in briefs)
+        {
+            brief.ShouldContain("## Design TIA-DSN3 version 3");
+            brief.ShouldContain(Folder);
+            brief.ShouldNotContain("Design DSN-7");
+        }
+    }
 }

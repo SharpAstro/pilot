@@ -112,6 +112,9 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
     /// <summary>The designs (PIL1152): an idea's design is started from it and planning waits for it; none for one built without.</summary>
     public DesignStore? Designs { get; set; }
 
+    /// <summary>Gives a design just started from an idea its repo-relative id from GitHub (#1502); none for one built without (the design stays <c>DSN-&lt;n&gt;</c>).</summary>
+    public DesignSync? RepoIds { get; set; }
+
     /// <summary>Wakes the designer of a design just started from an idea; none for one built without.</summary>
     public Designers? Designer { get; set; }
 
@@ -901,7 +904,7 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
         }
         Designer?.Ask(row.Id, null);
         state.RefreshIdeaDesigns();
-        return state.Complete(command, null, made: row.Id);
+        return state.Complete(command, null, made: RepoIds is { } ids ? await ids.MadeAnswerAsync(row, cancellationToken) : row.Id);
     }
 
     /// <summary>
