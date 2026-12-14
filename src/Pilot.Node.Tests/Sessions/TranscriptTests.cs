@@ -176,6 +176,13 @@ public sealed class TranscriptTests : IDisposable
     }
 
     [Fact]
+    public void ARealPeerRelayLineIsNotThePersons()
+    {
+        PersonPromptOf(Prompt("\"isMeta\":true,\"origin\":{\"kind\":\"peer\"},\"promptSource\":\"system\",",
+            "\"Another Claude session sent a message: <cross-session-message from=\\\"a\\\" from-name=\\\"node\\\">hello</cross-session-message>\"")).ShouldBeNull();
+    }
+
+    [Fact]
     public void AMessageStillStreamingHasNoStopReasonYetAndAnApiErrorLineIsNoReply()
     {
         _profile.Append(_profile.TranscriptPath(AgentRows.SessionA), Turn("m1", "end_turn"), Turn("m2", null));

@@ -2129,7 +2129,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     private async Task LookAtStraysAsync(SessionRow[] sessions, DateTimeOffset now, CancellationToken cancellationToken)
     {
         // A stray card for a session that is no longer live closes: Stop it would have nothing to stop.
-        foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == StraySession).ToList())
+        foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind is StraySession or PersonSession).ToList())
         {
             var gone = sessions.FirstOrDefault(s => Verbs.SessionTarget(s.Id) == card.Subject);
             if (gone is { Gone: false, Archived: false } && gone.State is not (SessionState.Ended or SessionState.Failed))
@@ -2147,7 +2147,11 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                     ? ": it finished by itself"
                     : $": stopped by {entry.EndedBy}" + (string.IsNullOrEmpty(entry.EndReason) ? "" : $" ({entry.EndReason})");
             }
-            state.CloseCardsAbout(card.Subject, outcome, StraySession);
+            state.CloseCardsAbout(card.Subject, outcome, card.Kind);
+            if (gone is null || gone.Gone)
+            {
+                if (gone is not null) { _personSessions.Remove(gone.Id); }
+            }
         }
         foreach (var row in sessions.Where(s => s is { Kind: SessionKind.Background, Gone: false, Archived: false } && s.State is not (SessionState.Ended or SessionState.Failed)))
         {

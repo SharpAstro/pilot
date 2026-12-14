@@ -726,7 +726,13 @@ public sealed class SessionTracker : BackgroundService
                 // A row from before this tracker (a restart) or one already settled: its command line is not read now.
                 return null;
             }
-            named = ResumedSessionOf(CommandLineOf(pid));
+            var commandLine = CommandLineOf(pid);
+            named = ResumedSessionOf(commandLine);
+            if (commandLine is null)
+            {
+                // A read that failed (the process is still starting, or refused for a moment) is tried again on the next poll, not kept.
+                return null;
+            }
             _resumeNamed[agent.SessionId] = named;
         }
         if (named is null || named == agent.SessionId)

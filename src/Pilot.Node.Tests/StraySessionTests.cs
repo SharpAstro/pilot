@@ -117,6 +117,21 @@ public sealed class StraySessionTests
     }
 
     [Fact]
+    public async Task AQuietPersonSessionCardClosesWhenItsSessionEnds()
+    {
+        _state.PutSession(Row("zzz99999", "someone-elses", SessionRole.AdHoc) with { PersonPromptAt = Start });
+        var watch = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, null)), _time) { Ledger = _ledger };
+        _time.Advance(TimeSpan.FromMinutes(20));
+        await watch.LookAsync(Ct);
+        _state.Cards(openOnly: true).Where(c => c.Kind == LegWatch.PersonSession).ShouldHaveSingleItem();
+
+        _state.PutSession(Row("zzz99999", "someone-elses", SessionRole.AdHoc) with { PersonPromptAt = Start, State = SessionState.Ended });
+        await watch.LookAsync(Ct);
+
+        _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == LegWatch.PersonSession);
+    }
+
+    [Fact]
     public async Task AStrangerInsideTheGraceRaisesNoCardAndOnePastItRingsOnceNamingNameCwdAndAge()
     {
         _state.PutSession(Row("zzz99999", "someone-elses", SessionRole.AdHoc));
