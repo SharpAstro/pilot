@@ -407,7 +407,7 @@ public sealed partial class LegCommander
         }
         state.RaiseCard(CardBin.ForYou, ReadyToLayKind, Verbs.FlightTarget(flight.Code),
             $"{flight.Code} is ready to lay: {removed} was removed by {who}",
-            $"{who} removed {removed}, the last planned leg, and every leg left is done. The node does not open the PR by itself while you may be about to plan a leg: planning one lets the flight fly on, Open the PR lays it as it stands.",
+            $"{who} removed {removed}, the last planned leg, and every leg left is done. The node does not lay the flight by itself while a leg may be planned next. Plan one and the flight flies on, or lay it as it stands.",
             [new CardChoice { Label = "Open the PR", Verb = Verbs.OpenPr, Target = Verbs.FlightTarget(flight.Code) }]);
     }
 
