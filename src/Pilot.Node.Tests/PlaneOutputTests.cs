@@ -24,6 +24,10 @@ public sealed class PlaneOutputTests : JobTestsBase
 
     private JobRow Row(string id) => _state.Jobs().Single(j => j.Id == id);
 
+    // The hosted loop is the dispatcher of the started runner, so a test hands a job over by its Run alone: a Dispatch from the test thread would race the loop.
+    private string Queue(JobRunner jobs, string command, string cwd) =>
+        jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [cwd, "0", command], Who = "se1-tia1-parser" }).Made!;
+
     private string Hand(JobRunner jobs, string command, string cwd)
     {
         var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [cwd, "0", command], Who = "se1-tia1-parser" }).Made!;
@@ -42,15 +46,6 @@ public sealed class PlaneOutputTests : JobTestsBase
         }
         jobs.SiblingsOf = _ => [Path.Combine(Path.GetTempPath(), "org-fake", "DIR.Lib")];
         return jobs;
-    }
-
-    private async Task CancelAll(JobRunner jobs, params string[] ids)
-    {
-        foreach (var id in ids)
-        {
-            jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id), Who = "controller" });
-            await Until(id, j => j.EndedAt is not null);
-        }
     }
 
     [Fact]
@@ -150,6 +145,50 @@ public sealed class PlaneOutputTests : JobTestsBase
         jobs.Dispatch(JobRunner.LookAgain.Instance);
         await Until(second, j => j.State == JobState.Running);
         await CancelAll(jobs, second);
+    }
+
+    [Fact]
+    public async Task AJobHeldOnASiblingStartsOnADispatchThatLandsAfterTheHoldersEndedRowAndBeforeItsSlotFrees()
+    {
+        // #1833: the test is the dispatcher (Idle), and CancelAll returns once the holder's ended row is put, while the holder is still in
+        // _running until its finally. A dispatch in that window must already see the hold gone, or nothing looks at the held job again.
+        var jobs = Runner(planeOutput: false);
+        var first = Hand(jobs, "echo 'one'; sleep 20", PlaneIn("pil1"));
+        await Until(first, j => j.State == JobState.Running);
+        var second = Hand(jobs, "echo 'two'; sleep 20", PlaneIn("pil2"));
+        Row(second).State.ShouldBe(JobState.Queued);
+        Row(second).Step.ShouldNotBeNull().ShouldContain($"waiting for job {first}'s build");
+
+        jobs.AfterEndedRow = row =>
+        {
+            if (row.Id == first)
+            {
+                jobs.Dispatch(JobRunner.LookAgain.Instance);
+            }
+        };
+        await CancelAll(jobs, first);
+
+        await Until(second, j => j.State == JobState.Running);
+        await CancelAll(jobs, second);
+    }
+
+    [Fact]
+    public async Task OnTheStartedRunnerAJobHeldOnASiblingStartsWhenTheHolderIsCancelledWithNoDispatchFromTheTest()
+    {
+        // #1833: the hosted loop reads the runner's own pump after the slot frees, so a queued job starts when its hold ends.
+        _jobs.MaxRunning = 2;
+        _jobs.PlaneOutput = false;
+        _jobs.SiblingsOf = _ => [Path.Combine(Path.GetTempPath(), "org-fake", "DIR.Lib")];
+        var first = Queue(_jobs, "echo 'one'; sleep 20", PlaneIn("pil1"));
+        await Until(first, j => j.State == JobState.Running);
+        var second = Queue(_jobs, "echo 'two'; sleep 20", PlaneIn("pil2"));
+        // The loop has looked at it: the sibling hold names the holder.
+        await Until(second, j => j.Step != null && j.Step.Contains($"waiting for job {first}'s build"));
+
+        await CancelAll(_jobs, first);
+
+        await Until(second, j => j.State == JobState.Running);
+        await CancelAll(_jobs, second);
     }
 
     [Fact]

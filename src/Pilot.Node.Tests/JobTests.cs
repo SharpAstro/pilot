@@ -153,11 +153,54 @@ public abstract class JobTestsBase : IDisposable
     /// The job once <paramref name="condition"/> holds: the dispatcher acts on its own loop, a moment after the call. Waits for the
     /// state's next change, never on a timer: the change is looked at again, and only a ceiling bounds the wait.
     /// </summary>
-    private protected async Task<JobRow> Until(string id, Func<JobRow, bool> condition)
+    private protected async Task<JobRow> Until(string id, Func<JobRow, bool> condition, TimeSpan? ceiling = null)
     {
         JobRow? job = null;
-        await _changes.UntilAsync(() => condition(job = _state.Jobs().Single(j => j.Id == id)), WaitCeiling, Ct, $"job {id} never came to the state awaited");
+        // #1833: a red names what the job waited for, as the row last read says it: its state, step and error.
+        await _changes.UntilAsync(() => condition(job = _state.Jobs().Single(j => j.Id == id)), ceiling ?? WaitCeiling, Ct, $"job {id} never came to the state awaited",
+            () => job is null ? "no row read" : $"{job.State}{(job.Step is { Length: > 0 } step ? ", " + step : "")}{(job.Error is { Length: > 0 } error ? ", error: " + error : "")}");
         return job!;
+    }
+
+    /// <summary>
+    /// Cancels each job in turn and returns once its ended row is put and, for a job that had started, its slot is free (#1833): a test that
+    /// dispatches next must not race the window between the ended row and the slot's release. Subscribed before the cancel, so a slot that
+    /// frees first is not missed; a job cancelled from the queue never held a slot, and one whose slot freed before the call (already ended) is not waited for. Bounded by <see cref="WaitCeiling"/>, failing naming the job.
+    /// </summary>
+    private protected async Task CancelAll(JobRunner jobs, params string[] ids)
+    {
+        foreach (var id in ids)
+        {
+            var freed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnFreed(string freedId)
+            {
+                if (freedId == id)
+                {
+                    freed.TrySetResult();
+                }
+            }
+            jobs.SlotFreed += OnFreed;
+            try
+            {
+                jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id), Who = "controller" });
+                var ended = await Until(id, j => j.EndedAt is not null);
+                if (ended.Pid is not null && jobs.IsRunning(id))
+                {
+                    try
+                    {
+                        await freed.Task.WaitAsync(WaitCeiling, Ct);
+                    }
+                    catch (TimeoutException)
+                    {
+                        throw new TimeoutException($"job {id} ended but its slot was not freed within {WaitCeiling}");
+                    }
+                }
+            }
+            finally
+            {
+                jobs.SlotFreed -= OnFreed;
+            }
+        }
     }
 
     /// <summary>Returns once <paramref name="condition"/> holds on the state, waiting for its next change in between, never on a timer.</summary>
@@ -314,11 +357,7 @@ public abstract class JobTestsBase : IDisposable
             MachineOutsideCpu = outsideCpu,
         };
         clock.Advanced = jobs.NudgeWatches;
-        return (jobs, clock, cpu, async id =>
-        {
-            jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id), Who = "controller" });
-            await Until(id, j => j.EndedAt is not null);
-        });
+        return (jobs, clock, cpu, id => CancelAll(jobs, id));
     }
 
     private protected string Hand(JobRunner jobs, string command) => HandTimed(jobs, command, 0);
