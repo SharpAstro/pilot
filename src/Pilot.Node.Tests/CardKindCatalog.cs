@@ -105,6 +105,8 @@ internal static class CardKindCatalog
         new("leg-validating", "Handled", [LegStart], "ValidatorTests.ALaterLegStartsAValidatorOnTheWorkerModelAtLowEffortAndNoWorker"),
         new("leg-cap", "ForYou|Handled", [LegPlan], "PlannedLegCapTests.TheSecondExtraLegRaisesAForYouCardNamingTheFlightAndTheCounts"),
         new("leg-ticker-started", "Handled", [LegStart], "LegTickingPassTests.An_ended_worker_with_commits_and_nothing_ticked_gets_a_ticker_that_finishes_the_leg_with_no_ring"),
+        new("leg-replaced", "Handled", [LegPlan], "LegReplaceTests.AReplacedLegTakesTheOldOnesOrderWithOneHandledCard"),
+        new("ready-to-lay", "ForYou", [LegPlan], "ReadyToLayTests.ARemoveByAPersonOrSessionOfTheLastPlannedLegRaisesOneCardAndOpensNoPr"),
         new("leg-removed", "Handled", [LegPlan], "LegTests.APlannedLegIsRemovedTheLegsAfterItKeepTheirOrderAndAHandledCardSaysWhy"),
         new("leg-follow-up-landed", "Handled", ["Flights/LegWatch.FollowUpResume.cs"], "FollowUpResumeTests.AFailedLegIsSentRoundOnceWhenItsFollowUpHasLandedAndItsCardCloses"),
         new("leg-holding", "Handled", ["Flights/LegCommander.Hold.cs", "Flights/LegCommander.HoldForFollowUp.cs"], "LegHoldTests.AWorkerFailingOnAPackageASiblingIsPublishingHoldsItsLegWithNoRingAndItsWorkerStopped"),
