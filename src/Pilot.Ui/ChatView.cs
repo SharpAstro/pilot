@@ -377,7 +377,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
     private const string StopKey = "chat:stop";
 
     /// <summary>The width kept beside the box for Stop, so the box does not move when the button comes and goes.</summary>
-    internal const float StopSlotWidth = 64f;
+    internal const float StopSlotWidth = 92f;
 
     private Func<Task<string?>>? CurrentStop() => Node is { } node
         ? (OnStopOn is { } on ? () => on(node) : null)
