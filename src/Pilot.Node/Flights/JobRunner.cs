@@ -3617,6 +3617,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var restarts = kept.Restarts is > 0 and var k ? $"{k} {(k == 1 ? "restart" : "restarts")}" : "no restarts";
         state.RaiseCard(CardBin.ForYou, KeptEndedKind, Verbs.JobTarget(job.Id), $"Kept job {job.Id} ended with nobody following it",
             $"It {HowOf(row)} ({restarts}). `pilot job {job.Id} follow` takes it over and says how it ended; `pilot job {job.Id} log` prints its output.",
+            [new CardChoice { Label = "Mark it read", Verb = Verbs.Dismiss, Target = "" }],
             summary: $"Kept job {job.Id} {HowOf(row)} ({restarts}) and nobody follows it: `pilot job {job.Id} follow` takes it over, `pilot job {job.Id} log` reads it.");
     }
 
