@@ -37,11 +37,11 @@ public sealed class BuddyWindowStyleTests
     public void FlagsAreTheFiveFrameChangedFlagsTogether() => WindowStyle.FrameChangedFlags.ShouldBe(Flags);
 
     [Fact]
-    public void ClickThroughOnWritesTheStyleThenFrameChanged()
+    public void ClickThroughOnWritesTheStyleThenTheOpaqueLayerThenFrameChanged()
     {
         var api = new FakeApi(0x100);
         new WindowStyle(api).SetClickThrough(Hwnd, true);
-        api.Calls.ShouldBe(["Get", "Set(80120)", "Frame(37)", "Layer"]);
+        api.Calls.ShouldBe(["Get", "Set(80120)", "Layer", "Frame(37)"]);
     }
 
     [Fact]

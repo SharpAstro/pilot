@@ -63,8 +63,6 @@ public sealed class BuddyReturnOrderTests
             Screen = frame is null ? "Present(blank)" : drawsSomething(frame) ? "Present(drawn)" : "Present(empty)";
             Calls.Add(Screen);
         }
-
-        public void Show() => Calls.Add("Show");
     }
 
     private sealed class Rig
@@ -154,7 +152,6 @@ public sealed class BuddyReturnOrderTests
         {
             restyle.ShouldBeGreaterThan(present, "the style changes once the new frame is ready: " + string.Join(", ", calls));
         }
-        calls.ShouldNotContain("Show");
     }
 
     [Fact]
@@ -188,6 +185,7 @@ public sealed class BuddyReturnOrderTests
         var rig = FreeRig(AwayPhase.Gone);
         rig.Model.Return();
         rig.Stage.Turn();
+        var moves = 0;
         for (var i = 0; i < 20 && rig.Model.Phase == AwayPhase.Returning; i++)
         {
             rig.Clock.Advance(BuddyModel.AnimStep);
@@ -196,10 +194,25 @@ public sealed class BuddyReturnOrderTests
             var calls = rig.Surface.Calls;
             if (Index(calls, c => c.StartsWith("SetPosition", StringComparison.Ordinal)) is var move and >= 0)
             {
+                moves++;
                 calls[move].ShouldNotEndWith("Present(drawn)", string.Join(", ", calls));
             }
             calls.ShouldNotContain("SetShape(empty)");
         }
+        rig.Model.Phase.ShouldBe(AwayPhase.Present, "the walk back ended");
+        moves.ShouldBeGreaterThan(0, "the window moved at least once while returning, so the assertion above was exercised");
+    }
+
+    [Fact]
+    public void ASilhouetteIsEmptyOnlyWhenNoPixelHasAlpha()
+    {
+        BuddySilhouette.IsEmpty(new RgbaImage(4, 4)).ShouldBeTrue();
+        var rgbOnly = new RgbaImage(4, 4);
+        rgbOnly.Pixels[0] = rgbOnly.Pixels[1] = rgbOnly.Pixels[2] = 255;
+        BuddySilhouette.IsEmpty(rgbOnly).ShouldBeTrue("colour without alpha draws nothing");
+        var last = new RgbaImage(4, 4);
+        last.Pixels[^1] = 1;
+        BuddySilhouette.IsEmpty(last).ShouldBeFalse("one faint pixel in the last place is a shape");
     }
 
     [Fact]
@@ -216,6 +229,5 @@ public sealed class BuddyReturnOrderTests
         calls.ShouldNotContain(c => c.StartsWith("SetPosition", StringComparison.Ordinal), string.Join(", ", calls));
         calls.ShouldNotContain("SetShape(empty)");
         calls.ShouldNotContain("Present(empty)", "the badge shows while walking in Corner placement, so no frame is empty");
-        calls.ShouldNotContain("Show");
     }
 }

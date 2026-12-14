@@ -21,9 +21,6 @@ internal interface IBuddySurface
     /// <summary>Draws <paramref name="frame"/> on the GPU and presents it; null presents an empty (fully transparent) frame.</summary>
     void Present(BuddyFrame? frame);
 
-    /// <summary>Shows the window.</summary>
-    void Show();
-
     /// <summary>Whether the renderer's atlas still had glyphs to upload after the last frame (they were skipped in it).</summary>
     bool AtlasDirty { get; }
 }

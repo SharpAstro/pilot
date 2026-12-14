@@ -160,7 +160,7 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         }
         if (shown)
         {
-            ((IBuddySurface)this).Show();
+            ShowWindow();
             _policy.Redraw();
         }
         else
@@ -273,8 +273,6 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         }
         return exit;
     }
-
-    // The corner the scene draws the cat in now: the chosen one in Corner placement, and in Free the one with room for the bubble and the cards where the cat was dropped.
 
     /// <summary>The cat's own box in window units, at the size chosen now: what Free placement keeps on the work area.</summary>
     private BuddyPlacement.CatBox CatBox()
@@ -525,8 +523,8 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         WindowsShell.SetClickThrough(_window!.GetNativeWindowHandle(), through);
     }
 
-    /// <inheritdoc />
-    void IBuddySurface.Show()
+    /// <summary>Shows the window and keeps it on top (the host's own step, not one of the stage's turns).</summary>
+    private void ShowWindow()
     {
         _window!.Show();
         _window.SetAlwaysOnTop(true);

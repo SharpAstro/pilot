@@ -36,15 +36,9 @@ public sealed class WindowStyle(IWindowStyleApi api)
         }
         var style = api.GetExStyle(hwnd);
         var wanted = through ? (nint)(style | WsExLayered | WsExTransparent) : (nint)(style & ~WsExTransparent);
-        if (!Write(hwnd, style, wanted))
-        {
-            return;
-        }
-        if (through)
-        {
-            // Fully opaque: the layer only exists so the style takes; the pixels' own alpha still decides what blends.
-            api.SetOpaqueLayer(hwnd);
-        }
+        // Fully opaque: the layer only exists so the style takes; the pixels' own alpha still decides what blends. Set before the frame
+        // change, so the re-read frame already has its layer attributes and the layered window never shows unset.
+        Write(hwnd, style, wanted, through ? api.SetOpaqueLayer : null);
     }
 
     /// <summary>Makes the window a tool window: no taskbar button and no Alt+Tab entry. hwnd 0 does nothing.</summary>
@@ -58,14 +52,14 @@ public sealed class WindowStyle(IWindowStyleApi api)
         Write(hwnd, style, (nint)((style | WsExToolWindow) & ~WsExAppWindow));
     }
 
-    private bool Write(nint hwnd, nint current, nint wanted)
+    private void Write(nint hwnd, nint current, nint wanted, Action<nint>? beforeFrame = null)
     {
         if (wanted == current)
         {
-            return false;
+            return;
         }
         api.SetExStyle(hwnd, wanted);
+        beforeFrame?.Invoke(hwnd);
         api.FrameChanged(hwnd, FrameChangedFlags);
-        return true;
     }
 }
