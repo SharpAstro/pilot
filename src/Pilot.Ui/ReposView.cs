@@ -526,13 +526,15 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 Layout.Builder.Spacer().WFixed(IndentWidth),
                 Layout.Builder.VStack(
                         Layout.Builder.Text($"↳ {node}", 13f, Bright).Whole(node).RowH(22f),
-                        Layout.Builder.HStack(
-                                Layout.Builder.Text(path, 11f, Dim).WStar().Whole(path),
-                                target ? Layout.Builder.Text("New flight", 11f, Link, TextAlign.Center).Pad(6f, 0f).WAuto().BgHover(RowHoverBg)
+                        // No empty spacer and gap after the path when there is no button: its one cell of gap showed as a cut with room left.
+                        target
+                            ? Layout.Builder.HStack(
+                                    Layout.Builder.Text(path, 11f, Dim).WStar().Whole(path),
+                                    Layout.Builder.Text("New flight", 11f, Link, TextAlign.Center).Pad(6f, 0f).WAuto().BgHover(RowHoverBg)
                                         .Follows(new HitResult.ButtonHit($"repo:{clone.Key}:new-flight"), _ => OnNewFlight?.Invoke(clone))
-                                        .WithTooltip($"Start a flight on one of this repo's issues, in {node}'s clone")
-                                    : Layout.Builder.Spacer().WFixed(0f))
-                            .WithGap(6f).RowH(18f))
+                                        .WithTooltip($"Start a flight on one of this repo's issues, in {node}'s clone"))
+                                .WithGap(6f).RowH(18f)
+                            : Layout.Builder.Text(path, 11f, Dim).Whole(path).RowH(18f))
                     .WStar()),
             CheckoutCell(clone),
             Layout.Builder.Spacer(),
