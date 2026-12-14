@@ -139,7 +139,8 @@ public sealed class RenderThreadFrameTimeTests
         var builderChrome = new PilotChrome<RgbaImage>(builderRenderer, new SessionsView<RgbaImage>(builderRenderer)) { FontPath = SessionsCapture.FontPath, Clock = () => Live.At };
         using var stop = new CancellationTokenSource();
         System.Threading.Channels.Channel<bool>? built = null;
-        var builder = new PageBuilder<RgbaImage>(here, fleet, builderChrome, new FrameWatch(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance), clock, "node.sock",
+        var builderFrames = new FrameWatch(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        var builder = new PageBuilder<RgbaImage>(here, fleet, builderChrome, builderFrames, clock, "node.sock",
             canCommand: (_, _) => true, held: () => [], lookAtFleet: () => { }, lightShown: () => null, askFrame: _ => { }, say: line => built!.Writer.TryComplete(new InvalidOperationException(line)),
             initialPage: PilotPage.Home, stop: stop.Token);
         built = System.Threading.Channels.Channel.CreateUnbounded<bool>();
@@ -154,8 +155,15 @@ public sealed class RenderThreadFrameTimeTests
             }
             builder.Ask(PilotPage.Home);
             clock.Advance(PageBuilder<RgbaImage>.Gap);
-            while (!await built!.Reader.ReadAsync(Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(30), Ct))
+            try
             {
+                while (!await built!.Reader.ReadAsync(Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(30), Ct))
+                {
+                }
+            }
+            catch (TimeoutException)
+            {
+                throw new TimeoutException($"the builder settled nothing after an ask: fake clock {clock.GetUtcNow():O}, {clock.Armed} timers armed, builds counted {builderFrames.Builds.Count}");
             }
             var latest = builder.Latest!;
             return (latest.Item1, latest.Item2);
