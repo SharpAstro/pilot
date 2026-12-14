@@ -478,7 +478,7 @@ public sealed class CliTests : IAsyncLifetime
         showOutput.ShouldContain("wakes when the last line of");
         showOutput.ShouldContain("follower: none");
         (await Pilot(_root, "run", "--wake-when", "^done:", "--", "echo x")).Error.ShouldContain("--keep");
-        (await Pilot(_root, "run", "--keep", "--wake-when", "(", "--", "echo x")).Error.ShouldContain("regular expression");
+        (await Pilot(_root, "run", "--keep", "--wake-when", "(", "--", "echo x")).Output.ShouldContain("regular expression");
     }
 
     /// <summary>PIL653: a node below wire 38 would take --keep for the folder, so the CLI refuses it in words before sending.</summary>
