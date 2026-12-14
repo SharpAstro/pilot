@@ -17,6 +17,9 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     // Three lines of 18 (two PRs and their count) and the table's 6 above and below.
     private const float RowHeight = 66f;
     private const float WorktreeRowHeight = 46f;
+    // A clone sub-row with nothing for a second line (no New flight, no read error): one line of 22 and the row's 4 above and below, so no
+    // empty line is left inside its fill (the terminal's docked sweep found one, PIL1849).
+    private const float CloneLineRowHeight = 30f;
     private const float Gutter = 16f;
     private const float IndentWidth = 16f;
     // The Repo column keeps 190 units while the page has the room; on a page too narrow for the table (ListTable.Fit) it keeps what
@@ -495,7 +498,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     }
 
     // The checkout cell: the main checkout in words, or for a joined repo its worst clone; a read error under it, in the colour of today's.
-    private static Layout.Node CheckoutCell(RepoLine line)
+    private static Layout.Node CheckoutCell(RepoLine line, bool oneLine = false)
     {
         var errors = line.Joined ? line.Clones.SelectMany(c => c.Status.Errors) : line.Status.Errors;
         var error = errors.FirstOrDefault();
@@ -503,9 +506,10 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var color = line.Joined
             ? line.Clones.Any(c => c.Status.Errors.Length > 0) ? Failing : line.Clones.Any(c => c.Status.Dirty) ? Waiting : Body
             : line.Status.Dirty ? Waiting : Body;
-        return Layout.Builder.VStack(
-            Layout.Builder.Text(text, 13f, color).Whole(text).RowH(22f),
-            Layout.Builder.Text(error ?? "", 11f, Failing).Whole(error).RowH(18f));
+        var words = Layout.Builder.Text(text, 13f, color).Whole(text).RowH(22f);
+        return oneLine && error is null
+            ? Layout.Builder.VStack(words)
+            : Layout.Builder.VStack(words, Layout.Builder.Text(error ?? "", 11f, Failing).Whole(error).RowH(18f));
     }
 
     // The flights in a count; a joined repo's is the sum, with the split by node as its tooltip.
@@ -522,30 +526,34 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var node = clone.Node?.Name ?? "";
         var path = clone.Status.Path;
         var target = OnNewFlight is not null && clone.Node is { Here: true };
+        // With no New flight and no read error the row is one line: an empty second line would only be a gap inside its fill.
+        var oneLine = !target && clone.Status.Errors.Length == 0;
         var cells = new List<Layout.Node>
         {
             Layout.Builder.HStack(
                 Layout.Builder.Spacer().WFixed(IndentWidth),
-                Layout.Builder.VStack(
-                        // The Node column carries the name; this cell is the arrow and the folder.
-                        Layout.Builder.Text($"↳ {path}", 13f, Bright).Whole(path).RowH(22f),
-                        target
-                            ? Layout.Builder.HStack(
-                                    Layout.Builder.Spacer().WStar(),
-                                    Layout.Builder.Text("New flight", 11f, Link, TextAlign.Center).Pad(6f, 0f).WAuto().BgHover(RowHoverBg)
-                                        .Follows(new HitResult.ButtonHit($"repo:{clone.Key}:new-flight"), _ => OnNewFlight?.Invoke(clone))
-                                        .WithTooltip($"Start a flight on one of this repo's issues, in {node}'s clone"))
-                                .WithGap(6f).RowH(18f)
-                            : Layout.Builder.Spacer().RowH(18f))
-                    .WStar()),
-            CheckoutCell(clone),
+                // The Node column carries the name; this cell is the arrow and the folder.
+                oneLine
+                    ? Layout.Builder.VStack(Layout.Builder.Text($"↳ {path}", 13f, Bright).Whole(path).RowH(22f)).WStar()
+                    : Layout.Builder.VStack(
+                            Layout.Builder.Text($"↳ {path}", 13f, Bright).Whole(path).RowH(22f),
+                            target
+                                ? Layout.Builder.HStack(
+                                        Layout.Builder.Spacer().WStar(),
+                                        Layout.Builder.Text("New flight", 11f, Link, TextAlign.Center).Pad(6f, 0f).WAuto().BgHover(RowHoverBg)
+                                            .Follows(new HitResult.ButtonHit($"repo:{clone.Key}:new-flight"), _ => OnNewFlight?.Invoke(clone))
+                                            .WithTooltip($"Start a flight on one of this repo's issues, in {node}'s clone"))
+                                    .WithGap(6f).RowH(18f)
+                                : Layout.Builder.Spacer().RowH(18f))
+                        .WStar()),
+            CheckoutCell(clone, oneLine),
             Layout.Builder.Spacer(),
             ListTable.Top(Layout.Builder.Text(clone.WorktreesText, 13f, Body)),
             ListTable.Top(FlightsText(clone)),
         };
         cells.Insert(1, ListTable.Top(Layout.Builder.Text(node, 13f, Body).Whole(node)));
         return Table.Row(columns, Layout.Builder.Spacer(), cells, padY: 4f)
-            .RowH(WorktreeRowHeight)
+            .RowH(oneLine ? CloneLineRowHeight : WorktreeRowHeight)
             .Bg(WorktreeBg)
             .BgHover(RowHoverBg);
     }
