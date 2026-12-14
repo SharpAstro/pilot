@@ -1423,4 +1423,14 @@ public sealed class CliTests : IAsyncLifetime
         contextAlone.Output.ShouldContain("refused: -C <n> needs --grep <pattern>");
         contextAlone.Exit.ShouldNotBe(0);
     }
+
+    [Fact]
+    public async Task SessionInterruptReachesTheNodeAsSessionInterruptAndItsRefusalSaysWhy()
+    {
+        var stop = await Pilot(_root, "session", "interrupt");
+        (stop.Exit, stop.Output.Trim()).ShouldBe((1, "refused: session-interrupt watchtower: nothing is running: the watchtower is down or ended, or not a stream session, so there is no turn to stop"));
+
+        var named = await Pilot(_root, "session", "interrupt", "nope");
+        (named.Exit, named.Output.Trim()).ShouldBe((1, "refused: session-interrupt session/nope: session/nope is not a session the node knows: session-interrupt takes the watchtower or session/<id>"));
+    }
 }

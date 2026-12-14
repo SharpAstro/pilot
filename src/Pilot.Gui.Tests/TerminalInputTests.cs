@@ -432,4 +432,32 @@ public sealed class TerminalInputTests
         rig.Key(InputKey.X, 'x');
         rig.Chrome.Chat.Input.Text.ShouldBe("");
     }
+
+    // #1848: Esc in the chat's box stops a running turn (the host offers keys to the chat first); with no turn running it is not taken.
+    [Fact]
+    public async Task EscInTheChatBoxStopsARunningTurnAndLeavesTheTextButIsNotTakenWhenIdle()
+    {
+        using var rig = new Rig();
+        var stops = 0;
+        var working = true;
+        rig.Chrome.Chat.Load = (after, _) => Task.FromResult(new ChatPage
+        {
+            Entries = [new TranscriptEntry { Index = 0, Kind = TranscriptKind.User, At = Live.At, Text = "go" }], Total = 1, Working = working,
+        });
+        rig.Chrome.Chat.OnStop = () => { stops++; return Task.FromResult<string?>(null); };
+        rig.Chrome.Chat.Track = (work, _) => work();
+        rig.Chrome.Show(PilotPage.Chat);
+        rig.Chrome.Chat.Open();
+        for (var i = 0; i < 500 && rig.Chrome.Chat.Entries.Count == 0; i++)
+        {
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+        rig.Chrome.Chat.Close();
+        rig.Frame();
+        rig.Focus.Focus(rig.Chrome.Chat.Input);
+        rig.Chrome.Chat.Input.InsertText("keep me");
+        rig.Chord(InputKey.Escape, InputModifier.None);
+        stops.ShouldBe(1);
+        rig.Chrome.Chat.Input.Text.ShouldBe("keep me");
+    }
 }
