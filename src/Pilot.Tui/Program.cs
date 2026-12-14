@@ -310,6 +310,21 @@ chrome.Designs.OnStart = (brief, node) => _ = Task.Run(async () =>
     Redraw();
 });
 chrome.Flights.OnSpend = code => spendReads.AskFlight(code, force: true);
+chat.StoppedBySelf = Who;
+chat.OnStop = async () =>
+{
+    var refused = await ChatCommands.StopAsync(client, Who, stop.Token);
+    Redraw();
+    return refused;
+};
+chat.OnStopOn = async node =>
+{
+    var refused = clients.For(node) is { } to
+        ? await ChatCommands.StopAsync(to, Who, stop.Token)
+        : FleetClients.WatchOnly(node);
+    Redraw();
+    return refused;
+};
 chat.OnAnswerNow = async sendId =>
 {
     var refused = await ChatCommands.AnswerNowAsync(client, sendId, Who, stop.Token);

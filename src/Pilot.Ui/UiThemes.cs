@@ -83,7 +83,7 @@ internal static class UiThemes
                 ControlFill = RGBAColor32.Mix(panel, p.Bright, 0.06f),
                 ControlFillHover = RGBAColor32.Mix(panel, p.Bright, 0.12f),
                 ControlFillPressed = RGBAColor32.Mix(panel, p.Bright, 0.18f),
-                ControlEdge = RGBAColor32.Mix(panel, p.Bright, 0.6f),
+                ControlEdge = p.Bright, // 0.6 of the way from the panel left a 1.9:1 edge on black; Bright is 3.4:1, the 3:1 an edge needs
             } };
         }
         // The library derives the off switch's knob and ring in a neutral grey; night paints nothing but red on black, so they take the palette's reds.
