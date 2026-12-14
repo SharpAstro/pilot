@@ -1,3 +1,5 @@
+using Pilot.Contracts;
+
 namespace Pilot.Buddy;
 
 /// <summary>
@@ -29,6 +31,21 @@ public sealed class ChatCard : BuddyCard
     /// <summary>The hit id of the link that opens the peek card.</summary>
     public const string SessionsId = "sessions";
 
+    /// <summary>The hit ids of the revealed card's cut lines (hover only): its summary and its note (the closed outcome, the words line).</summary>
+    public const string RevealSummaryId = "revealsummary", RevealNoteId = "revealnote";
+
+    /// <summary>The hit id prefixes of a revealed card's choice button (<c>cardchoice:&lt;id&gt;:&lt;n&gt;</c>, n its 1-based number) and its link in the GUI (<c>cardgui:&lt;id&gt;</c>).</summary>
+    public const string ChoicePrefix = "cardchoice:", GuiPrefix = "cardgui:";
+
+    /// <summary>The most lines of a revealed card's summary, and the indent of the reveal under the line holding the id.</summary>
+    public const int MaxSummaryLines = 3;
+
+    /// <summary>The reveal's indent.</summary>
+    public const float RevealIndent = 8;
+
+    // The reveal's own parts, from its top in whole-line units: a unit is shown whole or not at all, so the answer's scroll by lines never cuts a button.
+    private readonly List<(float Start, float End)> _units = [];
+
     private bool _ask;
 
     private ChatCard()
@@ -54,11 +71,20 @@ public sealed class ChatCard : BuddyCard
     /// <summary>The index of the first answer line shown (0 is the top).</summary>
     public int TopRow { get; private set; }
 
+    /// <summary>The id of the card revealed in the answer, null with none drawn.</summary>
+    public string? RevealedId { get; private set; }
+
+    /// <summary>The answer line (index into the lines counted by <see cref="AnswerRows"/>) the reveal starts at, -1 with none.</summary>
+    public int RevealFirstRow { get; private set; } = -1;
+
+    /// <summary>How many answer lines the reveal takes.</summary>
+    public int RevealRows { get; private set; }
+
     /// <summary>The first line shown when the answer is followed to its newest text; 0 when all of it fits (nothing scrolls).</summary>
     public int FollowTop { get; private set; }
 
     /// <summary>Lays out the chat card for the chat's state. <paramref name="top"/> is the first answer line to show (a scroll position), null to follow the newest text.</summary>
-    public static ChatCard Build<TSurface>(Pen<TSurface> pen, BuddyChat chat, int? top = null, string? hovered = null, Func<string, string>? cardTip = null)
+    public static ChatCard Build<TSurface>(Pen<TSurface> pen, BuddyChat chat, int? top = null, string? hovered = null, Func<string, string>? cardTip = null, CardRow? revealed = null, bool revealInView = false)
     {
         var card = new ChatCard();
         var inner = CardWidth - 2 * Padding;
@@ -93,7 +119,7 @@ public sealed class ChatCard : BuddyCard
             {
                 y = card.AddAsked(pen, asked, y, inner) + 4;
             }
-            y = card.AddAnswer(pen, answer, y, inner, top) + Gap;
+            y = card.AddAnswer(pen, answer, y, inner, top, revealed, revealInView) + Gap;
             y = card.Link(pen, BuddyChat.MoreInTheGui, "more", y, inner) + Gap;
         }
         else if (chat.Working)
@@ -138,6 +164,10 @@ public sealed class ChatCard : BuddyCard
         {
             return card.Tooltips.GetValueOrDefault("asked");
         }
+        if (hovered.StartsWith("reveal", StringComparison.Ordinal) || hovered.StartsWith(ChoicePrefix, StringComparison.Ordinal))
+        {
+            return card.Tooltips.GetValueOrDefault(hovered);
+        }
         return hovered.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal) && cardTip is not null ? cardTip(hovered[ChatMarkdown.CardPrefix.Length..]) : null;
     }
 
@@ -153,7 +183,7 @@ public sealed class ChatCard : BuddyCard
         {
             return;
         }
-        if (hovered != AskedId)
+        if (hovered.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal))
         {
             for (var i = 0; i < Items.Count; i++)
             {
@@ -189,25 +219,53 @@ public sealed class ChatCard : BuddyCard
         return y + md.Height;
     }
 
-    // The whole answer is laid out first; the card gets only the whole lines inside the window (Pen has no clipping), so no line is drawn half-way.
-    private float AddAnswer<TSurface>(Pen<TSurface> pen, string answer, float y, float inner, int? top)
+    // The whole answer is laid out first; the card gets only the whole lines inside the window (Pen has no clipping), so no line is drawn half-way. A revealed
+    // card sits in that content under the row holding its id (at the top for an id of the asked line), counted in whole lines like the answer's own text.
+    private float AddAnswer<TSurface>(Pen<TSurface> pen, string answer, float y, float inner, int? top, CardRow? revealed, bool revealInView)
     {
         var size = 13f;
         var lineH = LineHeight(pen, size);
         var md = ChatMarkdown.Layout(pen, answer, 0, 0, inner, size, lineH, int.MaxValue);
-        var scrolls = md.Height > AnswerMaxHeight;
+        var rev = revealed is null ? null : BuildReveal(pen, revealed, inner, lineH);
+        var scrolls = md.Height + (rev?.Height ?? 0) > AnswerMaxHeight;
         if (scrolls)
         {
             // Room for the indicator beside the text.
             inner -= ScrollBarWidth + ScrollBarGap;
             md = ChatMarkdown.Layout(pen, answer, 0, 0, inner, size, lineH, int.MaxValue);
+            rev = revealed is null ? null : BuildReveal(pen, revealed, inner, lineH);
         }
         LinkUrls = md.Links;
-        var rows = md.Lines.Select(l => l.Y).Distinct().Order().ToList();
+
+        var insertY = 0f;
+        var revH = rev?.Height ?? 0;
+        if (rev is not null && md.Hits.FirstOrDefault(h => h.Id == ChatMarkdown.CardPrefix + revealed!.Id) is { } anchor)
+        {
+            insertY = anchor.Y + lineH;
+        }
+        // Everything from the reveal's place down moves by its height.
+        float Sh(float itemY) => rev is not null && itemY >= insertY - 0.5f ? itemY + revH : itemY;
+        var mdItems = md.Items.Select(i => i with { Y = Sh(i.Y) }).ToList();
+        var mdLines = md.Lines.Select(l => l with { Y = Sh(l.Y) }).ToList();
+        var mdHits = md.Hits.Select(h => h with { Y = Sh(h.Y) }).ToList();
+
+        var rowYs = mdLines.Select(l => l.Y).ToList();
+        var revRows = rev is null ? 0 : (int)MathF.Round(revH / lineH);
+        for (var k = 0; k < revRows; k++)
+        {
+            rowYs.Add(insertY + k * lineH);
+        }
+        var rows = rowYs.Distinct().Order().ToList();
         AnswerRows = rows.Count;
         if (rows.Count == 0)
         {
             return y;
+        }
+        if (rev is not null)
+        {
+            RevealedId = revealed!.Id;
+            RevealRows = revRows;
+            RevealFirstRow = rows.FindIndex(r => r >= insertY - 0.5f);
         }
         // The newest lines: the first row from which the rest fits in the window.
         var follow = 0;
@@ -217,6 +275,17 @@ public sealed class ChatCard : BuddyCard
         }
         FollowTop = follow;
         var first = Math.Clamp(top ?? follow, 0, follow);
+        if (revealInView && rev is not null && RevealFirstRow >= 0)
+        {
+            // The reveal in view, with the line holding its id above it when both fit.
+            var end = Math.Min(RevealFirstRow + revRows, rows.Count) - 1;
+            var want = Math.Max(0, RevealFirstRow - 1);
+            if (rows[end] + lineH - rows[want] > AnswerMaxHeight)
+            {
+                want = RevealFirstRow;
+            }
+            first = Math.Clamp(want, 0, follow);
+        }
         TopRow = first;
         var last = first;
         while (last + 1 < rows.Count && rows[last + 1] + lineH - rows[first] <= AnswerMaxHeight)
@@ -227,9 +296,32 @@ public sealed class ChatCard : BuddyCard
         var to = rows[last] + lineH;
         var shift = y - from;
         bool Shown(float itemY) => itemY >= from && itemY < to;
-        Items.AddRange(md.Items.Where(i => Shown(i.Y)).Select(i => i with { X = i.X + Padding, Y = i.Y + shift }));
-        Lines.AddRange(md.Lines.Where(l => Shown(l.Y)).Select(l => l with { X = l.X + Padding, Y = l.Y + shift }));
-        Hits.AddRange(md.Hits.Where(h => Shown(h.Y)).Select(h => h with { X = h.X + Padding, Y = h.Y + shift }));
+        Items.AddRange(mdItems.Where(i => Shown(i.Y)).Select(i => i with { X = i.X + Padding, Y = i.Y + shift }));
+        Lines.AddRange(mdLines.Where(l => Shown(l.Y)).Select(l => l with { X = l.X + Padding, Y = l.Y + shift }));
+        Hits.AddRange(mdHits.Where(h => Shown(h.Y)).Select(h => h with { X = h.X + Padding, Y = h.Y + shift }));
+        if (rev is not null)
+        {
+            // A part of the reveal shows whole or not at all (a button is never cut by the window's edge).
+            bool UnitShown(float localY)
+            {
+                foreach (var (s0, e0) in rev._units)
+                {
+                    if (localY >= s0 - 0.01f && localY < e0 - 0.01f)
+                    {
+                        return insertY + s0 >= from - 0.01f && insertY + e0 <= to + 0.01f;
+                    }
+                }
+                return false;
+            }
+            float At(float localY) => localY + insertY + shift;
+            Items.AddRange(rev.Items.Where(i => UnitShown(i.Y)).Select(i => i with { Y = At(i.Y) }));
+            Lines.AddRange(rev.Lines.Where(l => UnitShown(l.Y)).Select(l => l with { Y = At(l.Y) }));
+            Hits.AddRange(rev.Hits.Where(h => UnitShown(h.Y)).Select(h => h with { Y = At(h.Y) }));
+            foreach (var (id, text) in rev.Tooltips)
+            {
+                Tooltips[id] = text;
+            }
+        }
         var height = scrolls ? AnswerMaxHeight : to - from;
         AnswerArea = (Padding, y, CardWidth - 2 * Padding, height);
         if (scrolls)
@@ -245,13 +337,71 @@ public sealed class ChatCard : BuddyCard
         return y + height;
     }
 
-    private void Button<TSurface>(Pen<TSurface> pen, string id, string label, float y, float width)
+    // The revealed card as the bubble shows one, laid out from y 0 in whole lines: its summary (wrapped, cut with the whole text on hover), a button per choice
+    // (or a muted line for a choice that needs words, or closed: <outcome>), and the link that opens it in the GUI.
+    private static ChatCard BuildReveal<TSurface>(Pen<TSurface> pen, CardRow card, float inner, float lineH)
     {
-        Items.Add(new CardItem(CardItemKind.Box, Padding, y, width, ButtonHeight));
+        var r = new ChatCard();
+        var x = Padding + RevealIndent;
+        var w = inner - RevealIndent;
+        var y = 0f;
+        void Unit(float used)
+        {
+            var h = MathF.Ceiling(used / lineH - 0.001f) * lineH;
+            r._units.Add((y, y + h));
+            y += h;
+        }
+        void Wrapped(string text, CardTone tone, int lines, string id)
+        {
+            var after = r.AddWrapped(pen, text, x, y, w, 13, tone, lines, id);
+            if (r.Tooltips.ContainsKey(id))
+            {
+                r.Hits.Add(new CardHit(id, x, y, w, after - y));
+            }
+            Unit(after - y);
+        }
+
+        Wrapped(SummaryOf(card), CardTone.Body, MaxSummaryLines, RevealSummaryId);
+        if (card.State == CardState.Open)
+        {
+            var asks = false;
+            for (var i = 0; i < card.Choices.Length; i++)
+            {
+                if (card.Choices[i].AsksFor is not null)
+                {
+                    asks = true;
+                    continue;
+                }
+                r.Button(pen, $"{ChoicePrefix}{card.Id}:{i + 1}", card.Choices[i].Label, y, w, x);
+                // The button and a gap below it, in whole lines.
+                Unit(ButtonHeight + 4);
+            }
+            if (asks)
+            {
+                Wrapped("A choice that needs your words is answered in the GUI.", CardTone.Muted, 2, RevealNoteId);
+            }
+        }
+        else
+        {
+            Wrapped(card.Outcome is { Length: > 0 } outcome ? $"closed: {outcome}" : "closed", CardTone.Muted, 2, RevealNoteId);
+        }
+        r.Link(pen, "Open in the GUI", GuiPrefix + card.Id, y, w, x: x);
+        Unit(lineH);
+        r.Height = y;
+        return r;
+    }
+
+    /// <summary>What a revealed card says it is: its summary, else the start of its detail, else its title; one line of text for the wrap.</summary>
+    public static string SummaryOf(CardRow card) =>
+        (card.Summary is { Length: > 0 } s ? s : card.Detail is { Length: > 0 } d ? d : card.Title).ReplaceLineEndings(" ").Trim();
+
+    private void Button<TSurface>(Pen<TSurface> pen, string id, string label, float y, float width, float x = Padding)
+    {
+        Items.Add(new CardItem(CardItemKind.Box, x, y, width, ButtonHeight));
         var (fit, cut) = Fit(pen, label, 13, width - 16);
         var textW = pen.Measure(fit, 13).Width;
         var lineH = LineHeight(pen, 13);
-        var left = Padding + (width - textW) / 2;
+        var left = x + (width - textW) / 2;
         var top = y + (ButtonHeight - lineH) / 2;
         Items.Add(new CardItem(CardItemKind.Text, left, top, textW + 1, lineH, fit, 13, CardTone.Button));
         Lines.Add(new CardLine(fit, left, top, textW + 1, lineH, 13));
@@ -259,19 +409,19 @@ public sealed class ChatCard : BuddyCard
         {
             Tooltips[id] = label;
         }
-        Hits.Add(new CardHit(id, Padding, y, width, ButtonHeight));
+        Hits.Add(new CardHit(id, x, y, width, ButtonHeight));
     }
 
-    private float Link<TSurface>(Pen<TSurface> pen, string text, string id, float y, float width, bool arrow = true)
+    private float Link<TSurface>(Pen<TSurface> pen, string text, string id, float y, float width, bool arrow = true, float x = Padding)
     {
         var textW = pen.Measure(text, 13).Width;
-        AddLine(pen, text, Padding, y, MathF.Min(width, textW + 1), 13, CardTone.Accent);
+        AddLine(pen, text, x, y, MathF.Min(width, textW + 1), 13, CardTone.Accent);
         var lineH = LineHeight(pen, 13);
         if (arrow)
         {
-            Items.Add(new CardItem(CardItemKind.Arrow, Padding + textW + 4, y + lineH / 2 - 4, 8, 8));
+            Items.Add(new CardItem(CardItemKind.Arrow, x + textW + 4, y + lineH / 2 - 4, 8, 8));
         }
-        Hits.Add(new CardHit(id, Padding, y, textW + (arrow ? 14 : 0), lineH));
+        Hits.Add(new CardHit(id, x, y, textW + (arrow ? 14 : 0), lineH));
         return y + lineH;
     }
 

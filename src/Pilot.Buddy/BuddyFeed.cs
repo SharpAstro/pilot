@@ -284,7 +284,7 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
         {
             return new HoverView(NothingOpen, working1 + ". " + GoAway, []);
         }
-        var rows = open.Select(c => new HoverRow(c.Title, WhereOf(c.Subject), "since " + Duration(now - c.RungAt), WithNode(CardLink(c.Id)))).ToList();
+        var rows = open.Select(c => new HoverRow(c.Title, WhereOf(c.Subject), "since " + Duration(now - c.RungAt), CardLinkFor(c.Id))).ToList();
         var headline = $"{open.Count} {(open.Count == 1 ? "needs" : "need")} you";
         return new HoverView(headline, working1 + ".", rows);
     }
@@ -378,6 +378,9 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
     private string WithNode(string link) =>
         OtherNode && NodeName is { Length: > 0 } node ? link + "?node=" + Uri.EscapeDataString(node) : link;
 
+    /// <summary>The link of card <paramref name="id"/> with <c>?node=</c> when the buddy follows another node: the hover list's, a peek row's and a revealed card's share it.</summary>
+    public string CardLinkFor(string id) => WithNode(CardLink(id));
+
     private string? LinkOf(SessionRow session)
     {
         // The open Ring card about this session is what a toast would have opened.
@@ -385,7 +388,7 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
         var node = OtherNode ? NodeName : null;
         if (card is not null)
         {
-            return WithNode(CardLink(card.Id));
+            return CardLinkFor(card.Id);
         }
         // Else its flight (and leg), else the session itself.
         return session.Flight is { Length: > 0 } flight

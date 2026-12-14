@@ -201,6 +201,10 @@ public sealed class BuddyDesk(
     private bool _dragging;
     private bool _inputFocus;
 
+    // The one card revealed in the chat's answer (a press on its id), null with none; and whether the next frame scrolls it into view.
+    private string? _revealed;
+    private bool _scrollToReveal;
+
     // The first answer line the person scrolled to (from the top, so text arriving below leaves the lines on screen where they are); null follows the newest.
     private int? _scrollTop;
 
@@ -232,7 +236,7 @@ public sealed class BuddyDesk(
     {
         { Kind: TargetKind.CardHit, Id: "input" } => BuddyCursor.IBeam,
         // The cut asked line only shows its whole text; an id the mirror lacks does nothing when pressed: both keep the arrow.
-        { Kind: TargetKind.CardHit, Id: ChatCard.AskedId } => BuddyCursor.Arrow,
+        { Kind: TargetKind.CardHit, Id: ChatCard.AskedId or ChatCard.RevealSummaryId or ChatCard.RevealNoteId } => BuddyCursor.Arrow,
         { Kind: TargetKind.CardHit, Id: { } id } when id.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal) => feed.Mirror.Cards.ContainsKey(id[ChatMarkdown.CardPrefix.Length..]) ? BuddyCursor.Hand : BuddyCursor.Arrow,
         { Kind: TargetKind.CardHit or TargetKind.BubbleButton } => BuddyCursor.Hand,
         _ => BuddyCursor.Arrow,
@@ -251,6 +255,12 @@ public sealed class BuddyDesk(
         set
         {
             _geometry = value;
+            // The frame that scrolled a fresh reveal into view fixes that position as the person's own, so a later wheel starts from it.
+            if (_scrollToReveal && value?.Layout.Card is ChatCard drawn && drawn.RevealedId is { } shown && shown == _revealed && drawn.RevealFirstRow >= 0)
+            {
+                _scrollTop = drawn.TopRow >= drawn.FollowTop ? null : drawn.TopRow;
+                _scrollToReveal = false;
+            }
             // A new layout can put another hit under a still pointer (a click opened another card, a streamed answer moved a link): work the cursor out again.
             if (_pointerAt is { } at && _press is null)
             {
@@ -270,7 +280,7 @@ public sealed class BuddyDesk(
     {
         DeskCard.Peek => pen => PeekCard.Build(pen, feed.Peek(), HoveredHit),
         DeskCard.Settings => pen => SettingsCard.Build(pen, settings()),
-        DeskCard.Chat => pen => ChatCard.Build(pen, chat, _scrollTop, HoveredHit, feed.CardTip),
+        DeskCard.Chat => pen => ChatCard.Build(pen, chat, _scrollTop, HoveredHit, feed.CardTip, RevealedCard, _scrollToReveal),
         _ when HoverShows => pen => HoverCard.Build(pen, feed.Hover()),
         _ => null,
     };
@@ -285,14 +295,22 @@ public sealed class BuddyDesk(
     public string ContentKey() => Card switch
     {
         DeskCard.Peek => feed.Peek() is { } peek ? "peek|" + peek.Header + "|" + string.Join('|', peek.Rows.Select(r => $"{r.State},{r.Node},{r.What},{r.Status}")) + "|" + HoveredHit : "peek",
-        DeskCard.Chat => $"chat|{chat.Input}|{chat.Answer}|{chat.Refused}|{chat.DisabledReason}|{chat.Working}|{chat.PendingAsk?.Question}|{chat.Question}|{_scrollTop}|{HoveredHit}|{ChatTipText()}",
+        DeskCard.Chat => $"chat|{chat.Input}|{chat.Answer}|{chat.Refused}|{chat.DisabledReason}|{chat.Working}|{chat.PendingAsk?.Question}|{chat.Question}|{_scrollTop}|{HoveredHit}|{ChatTipText()}|{RevealKey()}",
         DeskCard.Settings => "settings|" + settings(),
         _ => HoverShows ? "hover|" + feed.Hover().Text : string.Empty,
     };
 
+    // The revealed card as the mirror holds it now, or null with none revealed or the card gone.
+    private CardRow? RevealedCard => _revealed is not null && feed.Mirror.Cards.TryGetValue(_revealed, out var card) ? card : null;
+
+    // What the reveal draws, as one string: the card's state, outcome, summary and choices, so a card that closes while revealed repaints.
+    private string RevealKey() => _revealed is null ? string.Empty
+        : RevealedCard is { } c ? $"{c.Id},{c.State},{c.Outcome},{ChatCard.SummaryOf(c)},{string.Join(';', c.Choices.Select(x => x.Label + x.AsksFor))}" : _revealed + "?";
+
     // The tooltip the hovered chat hit shows now, so a card that changes in the mirror while hovered repaints and nothing else does.
     private string? ChatTipText() => HoveredHit is null ? null
-        : HoveredHit == ChatCard.AskedId ? chat.Question : HoveredHit.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal) ? feed.CardTip(HoveredHit[ChatMarkdown.CardPrefix.Length..]) : null;
+        : HoveredHit == ChatCard.AskedId ? chat.Question
+        : HoveredHit == ChatCard.RevealSummaryId ? RevealedCard is { } shown ? ChatCard.SummaryOf(shown) : null : HoveredHit.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal) ? feed.CardTip(HoveredHit[ChatMarkdown.CardPrefix.Length..]) : null;
 
     private void Changed() => Interlocked.Increment(ref _version);
 
@@ -340,7 +358,8 @@ public sealed class BuddyDesk(
     {
         var id = target is { Kind: TargetKind.CardHit, Id: { } hit }
             && ((Card == DeskCard.Peek && hit.StartsWith("row:", StringComparison.Ordinal))
-                || (Card == DeskCard.Chat && (hit == ChatCard.AskedId || hit.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal)))) ? hit : null;
+                || (Card == DeskCard.Chat && (hit == ChatCard.AskedId || hit == ChatCard.RevealSummaryId || hit == ChatCard.RevealNoteId || hit.StartsWith(ChatCard.ChoicePrefix, StringComparison.Ordinal)
+                    || hit.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal)))) ? hit : null;
         if (id != HoveredHit)
         {
             HoveredHit = id;
@@ -403,6 +422,9 @@ public sealed class BuddyDesk(
     // Pins the answer to its newest text again (a card opened, a question sent), with no wheel fraction left from before.
     private void Follow()
     {
+        // A new question, a card opened or closed: the revealed card folds.
+        _revealed = null;
+        _scrollToReveal = false;
         _scrollTop = null;
         _wheelRemainder = 0;
     }
@@ -647,6 +669,29 @@ public sealed class BuddyDesk(
                 _openLink(url);
                 return Task.CompletedTask;
             });
+        }
+        else if (id.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal))
+        {
+            // A card id the mirror holds toggles its reveal; a press on another id moves it; an id the mirror lacks does nothing.
+            var cardId = id[ChatMarkdown.CardPrefix.Length..];
+            if (feed.Mirror.Cards.ContainsKey(cardId))
+            {
+                _revealed = _revealed == cardId ? null : cardId;
+                _scrollToReveal = _revealed is not null;
+                Changed();
+            }
+        }
+        else if (id.StartsWith(ChatCard.ChoicePrefix, StringComparison.Ordinal) && id.LastIndexOf(':') is var colon && colon > ChatCard.ChoicePrefix.Length
+            && int.TryParse(id.AsSpan(colon + 1), out var number) && feed.Mirror.Cards.TryGetValue(id[ChatCard.ChoicePrefix.Length..colon], out var answered)
+            && answered.State == CardState.Open && number >= 1 && number <= answered.Choices.Length && answered.Choices[number - 1].AsksFor is null)
+        {
+            var answeredId = answered.Id;
+            var choice = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            _ = RunAsync(ct => chat.AnswerCardAsync(answeredId, choice, ct));
+        }
+        else if (id.StartsWith(ChatCard.GuiPrefix, StringComparison.Ordinal) && feed.Mirror.Cards.ContainsKey(id[ChatCard.GuiPrefix.Length..]))
+        {
+            HandOff(feed.CardLinkFor(id[ChatCard.GuiPrefix.Length..]), null);
         }
         else if (id == "input")
         {
