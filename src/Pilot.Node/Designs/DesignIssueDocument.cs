@@ -7,7 +7,7 @@ using Pilot.Contracts;
 namespace Pilot.Node.Designs;
 
 /// <summary>What a design's issue body holds between the <see cref="DesignSyncText.Begin"/> and <see cref="DesignSyncText.End"/> markers (PIL1171), and how it is read back.</summary>
-public sealed record DesignIssueMeta(string Node, string Design, int Version, string? Why, string? Title, string[]? Ideas = null, string? Commit = null, string? Folder = null);
+public sealed record DesignIssueMeta(string Node, string Design, int Version, string? Why, string? Title, string[]? Ideas = null, string? Commit = null, string? Folder = null, string? RepoId = null);
 
 /// <summary>
 /// Where the links of a design's block point (PIL1208): a ref of the repo and the folder the design's files sit under at that ref. A published version's files are under
@@ -48,7 +48,7 @@ public static partial class DesignIssueDocument
     /// <summary>The block for version <paramref name="version"/>: markers included.</summary>
     /// <param name="renders">The paths of the version's renders (<c>renders/&lt;file&gt;.png</c>), from which each frame's picture is chosen.</param>
     /// <param name="at">Where the links point; the design's branch when null. A commit's folder is also written to the meta line, so another node knows where the built files are.</param>
-    public static string Block(string designId, DesignDocument document, int version, string why, string node, string repo, int issue, IReadOnlyCollection<string> renders, IReadOnlyCollection<string>? ideas = null, DesignLinkBase? at = null)
+    public static string Block(string designId, DesignDocument document, int version, string why, string node, string repo, int issue, IReadOnlyCollection<string> renders, IReadOnlyCollection<string>? ideas = null, DesignLinkBase? at = null, string? repoId = null)
     {
         at ??= DesignLinkBase.OfBranch(issue);
         var meta = new JsonObject
@@ -62,6 +62,10 @@ public static partial class DesignIssueDocument
         if (ideas is { Count: > 0 })
         {
             meta["ideas"] = new JsonArray([.. ideas.Select(i => (JsonNode?)JsonValue.Create(i))]);
+        }
+        if (repoId is { Length: > 0 })
+        {
+            meta["id"] = repoId;
         }
         if (at.IsCommit)
         {
@@ -191,7 +195,8 @@ public static partial class DesignIssueDocument
             {
                 return new DesignIssueMeta(node, o["design"]?.GetValue<string>() ?? "", version, o["why"]?.GetValue<string>(), o["title"]?.GetValue<string>(),
                     o["ideas"] is JsonArray list ? [.. list.Select(n => n?.GetValue<string>()).OfType<string>()] : null,
-                    o["commit"]?.GetValue<string>() is { Length: > 0 } commit ? commit : null, o["folder"]?.GetValue<string>() is { Length: > 0 } folder ? folder : null);
+                    o["commit"]?.GetValue<string>() is { Length: > 0 } commit ? commit : null, o["folder"]?.GetValue<string>() is { Length: > 0 } folder ? folder : null,
+                    o["id"]?.GetValue<string>() is { Length: > 0 } repoId ? repoId : null);
             }
         }
         catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or FormatException)

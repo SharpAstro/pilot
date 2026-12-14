@@ -66,24 +66,46 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
 
     public string Root { get; } = FolderIn(dataFolder);
 
-    /// <summary>The folder of design <paramref name="id"/>.</summary>
-    public string FolderOf(string id) => Path.Combine(Root, Normalise(id));
-
-    /// <summary><c>DSN-&lt;n&gt;</c> for an id in any case; throws when it is not one.</summary>
-    public static string Normalise(string id)
+    /// <summary>The folder of design <paramref name="id"/>: <c>designs/DSN-&lt;n&gt;</c>, the local key, whichever id (local, repo-relative or mirror) names the design.</summary>
+    public string FolderOf(string id)
     {
-        var text = id.Trim();
-        if (text.Length > 4 && text.StartsWith("DSN-", StringComparison.OrdinalIgnoreCase)
-            && int.TryParse(text.AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0)
+        var normal = Normalise(id);
+        if (DesignIdText.TryParse(normal, out var shape, out _, out _) && shape == DesignIdShape.RepoRelative)
         {
-            return "DSN-" + n.ToString(CultureInfo.InvariantCulture);
+            return Path.Combine(Root, (FindByRepoId(normal) ?? throw new DesignException($"There is no design {id}")).Id);
         }
-        // A design read from its GitHub issue (PIL1171) is GH-<owner>-<repo>-<n>, so it can never be a DSN id a design made here gets.
-        if (text.Length > 3 && text.StartsWith("GH-", StringComparison.OrdinalIgnoreCase) && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_'))
+        return Path.Combine(Root, normal);
+    }
+
+    /// <summary>The id in its written form (<c>DSN-3</c>, <c>TIA-DSN3</c>, <c>GH-...</c>) for an id in any case; throws when it is not one.</summary>
+    public static string Normalise(string id) =>
+        DesignIdText.Normalise(id) ?? throw new DesignException($"{id} is not a design id (DSN-<n>, <PREFIX>-DSN<n>)");
+
+    /// <summary>The design holding <paramref name="repoId"/> as its <see cref="DesignRow.RepoId"/>: one made here first, then a mirrored one.</summary>
+    private DesignRow? FindByRepoId(string repoId)
+    {
+        if (!Directory.Exists(Root))
         {
-            return "GH-" + text[3..];
+            return null;
         }
-        throw new DesignException($"{id} is not a design id (DSN-<n>)");
+        var held = Directory.EnumerateDirectories(Root, "DSN-*").Concat(Directory.EnumerateDirectories(Root, "GH-*"))
+            .Select(d => ReadRecord(Path.Combine(d, RecordFile)))
+            .OfType<DesignRow>()
+            .Where(r => string.Equals(r.RepoId, repoId, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        return held.FirstOrDefault(r => r.MadeOn is null) ?? held.FirstOrDefault();
+    }
+
+    private static DesignRow? ReadRecord(string file)
+    {
+        try
+        {
+            return File.Exists(file) ? JsonSerializer.Deserialize(File.ReadAllText(file), PilotJsonContext.Default.DesignRow) : null;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The id a design read from issue <paramref name="number"/> of <paramref name="repo"/> (<c>owner/name</c>) has here: <c>GH-&lt;owner&gt;-&lt;name&gt;-&lt;n&gt;</c>.</summary>
@@ -463,15 +485,11 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
         {
             return null;
         }
-        var file = Path.Combine(Root, normal, RecordFile);
-        try
+        if (DesignIdText.TryParse(normal, out var shape, out _, out _) && shape == DesignIdShape.RepoRelative)
         {
-            return File.Exists(file) ? JsonSerializer.Deserialize(File.ReadAllText(file), PilotJsonContext.Default.DesignRow) : null;
+            return FindByRepoId(normal);
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-        {
-            return null;
-        }
+        return ReadRecord(Path.Combine(Root, normal, RecordFile));
     }
 
     /// <summary>Every design, newest first (by id, which only grows).</summary>
