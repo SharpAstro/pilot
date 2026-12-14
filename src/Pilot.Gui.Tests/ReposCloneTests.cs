@@ -218,8 +218,9 @@ public sealed class ReposCloneTests
         repos.ExpandAll(screen);
         var text = CellLayout.Describe(Arrange(repos, screen));
 
-        var se1 = text.IndexOf("↳ SE1", StringComparison.Ordinal);
-        var de1 = text.IndexOf("↳ DE1", StringComparison.Ordinal);
+        var pilotLine = Of(Merge(), "SharpAstro/pilot");
+        var se1 = text.IndexOf("↳ " + pilotLine.Clones.Single(c => c.Node!.Name == "SE1").Status.Path, StringComparison.Ordinal);
+        var de1 = text.IndexOf("↳ " + pilotLine.Clones.Single(c => c.Node!.Name == "DE1").Status.Path, StringComparison.Ordinal);
         se1.ShouldBeGreaterThan(text.IndexOf("SharpAstro/pilot", StringComparison.Ordinal));
         de1.ShouldBeGreaterThan(se1);
         text.ShouldContain("main · clean · 1 behind");
@@ -312,9 +313,9 @@ public sealed class ReposCloneTests
 
         repos.HandleInput(new InputEvent.KeyDown(InputKey.Right, InputModifier.None)).ShouldBeTrue();
         repos.IsOpen(repos.Lines[repos.Selected]).ShouldBeTrue();
-        CellLayout.Describe(Arrange(repos, screen)).ShouldContain("↳ DE1");
+        CellLayout.Describe(Arrange(repos, screen)).ShouldContain("↳ " + repos.Lines[repos.Selected].Clones.Single(c => c.Node!.Name == "DE1").Status.Path);
         repos.HandleInput(new InputEvent.KeyDown(InputKey.Left, InputModifier.None)).ShouldBeTrue();
-        CellLayout.Describe(Arrange(repos, screen)).ShouldNotContain("↳ DE1");
+        CellLayout.Describe(Arrange(repos, screen)).ShouldNotContain("↳ " + repos.Lines[repos.Selected].Clones.Single(c => c.Node!.Name == "DE1").Status.Path);
     }
 
     private static void ClickTitle(ReposView<RgbaImage> repos, ReposScreen screen, string title)
@@ -357,8 +358,10 @@ public sealed class ReposCloneTests
             // Every joined repo still has both of its clones under it: the clone rows are as many as the joined lines' clones.
             var joined = repos.Lines.Where(l => l.Joined).ToList();
             joined.Count.ShouldBeGreaterThan(1);
-            Count(text, "↳ DE1").ShouldBe(joined.Count);
-            Count(text, "↳ SE1").ShouldBe(joined.Count);
+            foreach (var node in new[] { "DE1", "SE1" })
+            {
+                joined.ShouldAllBe(l => text.Contains("↳ " + l.Clones.Single(c => c.Node!.Name == node).Status.Path, StringComparison.Ordinal));
+            }
         }
     }
 
