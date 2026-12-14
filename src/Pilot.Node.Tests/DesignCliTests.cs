@@ -44,12 +44,15 @@ public sealed class DesignCliTests : IAsyncLifetime
     [Fact]
     public async Task NewInARepoOnGitHubPrintsTheRepoRelativeIdMintedFromItsDesignIssues()
     {
-        // A second node on a repo root holding a tianwen clone whose origin is on GitHub (the catalog reads .git/config; no git runs), and one TIA-DSN2 another node claimed.
+        // A second node on a repo root holding a tianwen clone whose origin is on GitHub, and one TIA-DSN2 another node claimed.
+        // The catalog reads .git/config without git, but the node's repo watch runs git in every clone it finds (status,
+        // worktree list, origin's HEAD), so the node is given an in-memory git that answers as for no repo (#933, #952):
+        // this test is about the mint, not git.
         var roots = Path.Combine(_node.Folder, "roots");
         var clone = Path.Combine(roots, "tianwen", ".git");
         Directory.CreateDirectory(clone);
         File.WriteAllText(Path.Combine(clone, "config"), "[remote \"origin\"]\n\turl = https://github.com/SharpAstro/tianwen.git\n");
-        await using var node = await NodeHarness.StartAsync(Ct, repoRoots: [roots]);
+        await using var node = await NodeHarness.StartAsync(Ct, repoRoots: [roots], git: new NoGit());
         var claimed = node.GitHub.AddIssue(Path.Combine(roots, "tianwen"), "Design TIA-DSN2: x", null, false, DesignIssueDocument.ClaimBlock("DSN-4", "TIA-DSN2", "ZZ9", "x"));
         node.GitHub.SetIssueLabels(claimed.Number, DesignSyncText.Label);
 
@@ -61,6 +64,13 @@ public sealed class DesignCliTests : IAsyncLifetime
         var listed = new StringWriter();
         (await PilotCommand.RunAsync(["--node-socket", node.SocketPath, "designs"], node.Folder, listed, listed, Ct)).ShouldBe(0);
         listed.ToString().ShouldStartWith("TIA-DSN3  ");
+    }
+
+    /// <summary>A git that starts no process and answers every command as git does outside a repo: the repo watch reads that as "cannot say".</summary>
+    private sealed class NoGit : Pilot.Node.Flights.IGit
+    {
+        public Task<Pilot.Node.Flights.GitRun> RunAsync(IReadOnlyList<string> args, string cwd, CancellationToken cancellationToken) =>
+            Task.FromResult(new Pilot.Node.Flights.GitRun(128, "", "fatal: not a git repository"));
     }
 
     private void Minted(string id, string repoId) => new DesignStore(_node.Options.DataFolder).Update(id, r => r with { RepoId = repoId });
