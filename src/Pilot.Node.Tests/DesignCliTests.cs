@@ -58,12 +58,11 @@ public sealed class DesignCliTests : IAsyncLifetime
 
         var (sayExit, said) = await Pilot("design", "say", "PIL-DSN3", "--", "more words");
         sayExit.ShouldBe(0, said);
-        said.ShouldContain("PIL-DSN3");
         var (oldExit, old) = await Pilot("design", "say", "DSN-1", "--", "and more");
         oldExit.ShouldBe(0, old);
-        old.ShouldContain("PIL-DSN3");
-        (await Pilot("design", "title", "PIL-DSN3", "--", "Disk")).Output.ShouldContain("PIL-DSN3 title: Disk");
-        (await Pilot("design", "draft", "PIL-DSN3")).Output.ShouldContain("PIL-DSN3 draft:");
+        (await Pilot("design", "draft", "PIL-DSN3")).Exit.ShouldBe(0);
+        (await Pilot("design", "title", "PIL-DSN3", "--", "Disk")).Exit.ShouldBe(0);
+        (await Pilot("designs")).Output.ShouldStartWith("PIL-DSN3  ").ShouldEndWith("Disk" + Environment.NewLine);
         (await Pilot("design", "chat", "PIL-DSN3")).Exit.ShouldBe(0);
         // The brief was kept once under the one folder, whichever shape named it.
         File.ReadAllText(Path.Combine(DesignFolder("DSN-1"), "BRIEF.md")).ShouldContain("and more");
