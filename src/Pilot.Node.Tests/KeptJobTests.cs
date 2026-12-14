@@ -38,7 +38,7 @@ public sealed class KeptJobTests : JobTestsBase
 
     private (JobRunner Jobs, Clock Clock, Dictionary<string, TimeSpan> Cpu) Quiet()
     {
-        var (jobs, clock, cpu, _) = Idle();
+        var (jobs, clock, cpu, _) = Idle(freeMemory: () => _free);
         jobs.SiblingsOf = _ => [];
         jobs.MaxRunning = 1;
         jobs.JobsPerRepo = 1;
@@ -122,7 +122,7 @@ public sealed class KeptJobTests : JobTestsBase
         var (jobs, _, _) = Quiet();
         jobs.MaxRunning = 2;
         jobs.MinFreeMemory = 8L << 30;
-        jobs.FreeMemory = () => 1L << 30;
+        _free = 1L << 30;
 
         var kept = HandKept(jobs, Sleep(60));
         await Until(kept, j => j.State == JobState.Running);

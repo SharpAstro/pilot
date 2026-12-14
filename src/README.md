@@ -1254,6 +1254,20 @@ A worker that finishes its own leg is stopped after 90 s, once it has said its r
 its `-w` session entered when that job ends by itself, keeping the branch; the node checks a plane out again from its
 branch before any worker goes in, and lands one that is already gone.
 
+#### Kept jobs
+
+`pilot run --keep -- <command>` starts a kept job: a registered job of the node (its row carries `Kept`, a `KeptJob`
+record, not a new job kind) for work that has to hold all night, a long training or a soak. It may run up to 72 h (24 h
+by default, `--timeout` sets it; every other job stays capped at 8 h), takes none of the load rules' places (no max-jobs
+slot, no jobs-per-repo share, no heavy place) and starts whatever the free memory, and a running kept job counts as
+nothing running for the memory rule. A bench still runs alone and says it waits for the kept job; a sibling or build
+hold still applies. It outlives the session that queued it: a session's end, a landed flight and `DropQueuedOf` leave it
+alone, and only `pilot job <id> cancel` (or its timeout) ends it. It is never rung for as idle, a long job, a runaway or
+a slot hog, and a busy process under its wrapper raises no card. `--keep` is refused with `--alone` or `--gui`, from a
+Worker, Reviewer, Planner or Fixer session (a kept job outlives its flight), and by a node below wire 38. `pilot jobs`
+shows `running kept` and `pilot job <id>` adds `kept: may run <timeout>, takes no job slot, outlives its owner`. A
+restarted node recovers it still kept, with its own timeout and every exemption.
+
 ### Benchmarks
 
 A benchmark is only worth its numbers when nothing else runs beside it. `pilot run --alone -- <command>` queues one
