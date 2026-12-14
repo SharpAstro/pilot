@@ -169,7 +169,7 @@ public sealed class KeptWakeTests : JobTestsBase
         await _jobs.StopAsync(CancellationToken.None);
         var second = new JobRunner(_state, new NodeOptions(Path.Combine(_root, "n.sock"), Path.Combine(_root, "data")), TimeProvider.System)
         {
-            Launcher = Fake, FreeMemory = () => null, WakeEvery = TimeSpan.FromMilliseconds(10),
+            Launcher = Fake!, FreeMemory = () => null, WakeEvery = TimeSpan.FromMilliseconds(10),
             Say = (command, _) => { _said.Enqueue(command); return Task.FromResult(_state.Complete(command, null)); },
         };
         await second.StartAsync(CancellationToken.None);
