@@ -1306,6 +1306,25 @@ kept or not running, naming `pilot job <id> cancel`. When the job has ended the 
 file only while it still holds the text the node wrote. `pilot job <id> cancel` is the hard stop: the existing group
 then tree kill, with no restart after it.
 
+A kept job wakes whoever follows it, past the session that queued it. The owner is the follower. `pilot job <id> follow`
+(verb `follow-job`, MCP tool `job_follow`, wire 38) run from a session makes that session the owner, so the end, the
+restarts and the wakes go to it and no longer to the old one, and says how the job stands; on a kept job that ended and
+was not told to a live session it says how it ended and marks it told, and closes the card below. It is refused from a
+terminal (no session to wake), for a job that is not kept, and for a flight's or PR's session. Each restart the node
+reads from the log is told to the owner once (`Your kept job j12 restarted (1 of 3) after exit 1`); `Kept.RestartTold`
+is on the row, so a recovered runner does not tell it again. `--wake-when <regex>` with `--wake-file <path>` (relative to
+the job's folder; the job's own log when left out) makes the node read that file's last non-empty line every 15 s while
+the job runs and tell the owner once for each new line that matches (`Your kept job j12: status.txt's last line is now
+"done: r21h_s0" (it matches done:|FAILED)`); `Kept.WokeLine` and `WokeAt` keep it across a node restart. An invalid pattern is
+refused when the run is asked, and a match times out after a second. A restart or a wake with no live owner is only kept
+on the row, which `pilot job <id>` shows with the follower, the wake file and pattern and the last wake. A kept job that
+ends while its owner has ended, or with none, raises one For-you card, `job-kept-ended`, naming how it ended, its restarts
+and the commands `pilot job <id> follow` and `pilot job <id> log`. The overnight training chain:
+
+```
+pilot run --keep --timeout 36h --restart-if ... --stop-file ... --wake-file status.txt --wake-when "^(done:|FAILED)" -- pwsh -File chain.ps1
+```
+
 ### Benchmarks
 
 A benchmark is only worth its numbers when nothing else runs beside it. `pilot run --alone -- <command>` queues one

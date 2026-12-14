@@ -42,6 +42,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 {
     public const string UntoldKind = "job-untold";
 
+    /// <summary>The card of a kept job that ended with nobody following it (PIL653): <c>pilot job &lt;id&gt; follow</c> closes it.</summary>
+    public const string KeptEndedKind = "job-kept-ended";
+
     /// <summary>The Ring card for a job whose owner was told twice and still did not act (#756).</summary>
     public const string UnansweredKind = "job-told-unanswered";
 
@@ -108,6 +111,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
     /// <summary>The sleep a kept job's wrapper makes before it runs the line again (PIL653): 30 s, so a crash loop is slow and a restart holds while the node is down; a test sets it short.</summary>
     public TimeSpan KeptPause { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>How often a running kept job's wake file is read (PIL653); a test shortens it.</summary>
+    public TimeSpan WakeEvery { get; set; } = KeptJob.WakeEvery;
 
     /// <summary>
     /// How long a fail-fast job runs on after its first failed test, at most, for that test's report (its error message, up to
@@ -1077,10 +1083,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             args = [.. args.Skip(1)];
         }
         // --restart-if <command>, --restarts <n> and --stop-file <path> follow --keep (PIL653); each is for a kept job only.
-        string? restartIf = null, stopFileGiven = null;
+        string? restartIf = null, stopFileGiven = null, wakeWhen = null, wakeFileGiven = null;
         int? restartsGiven = null;
         string? restartsText = null;
-        while (args.Length > 1 && args[0] is Verbs.RestartIfArg or Verbs.RestartsArg or Verbs.StopFileArg)
+        while (args.Length > 1 && args[0] is Verbs.RestartIfArg or Verbs.RestartsArg or Verbs.StopFileArg or Verbs.WakeWhenArg or Verbs.WakeFileArg)
         {
             if (args[0] == Verbs.RestartIfArg)
             {
@@ -1090,11 +1096,39 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             {
                 restartsText = args[1];
             }
+            else if (args[0] == Verbs.WakeWhenArg)
+            {
+                wakeWhen = args[1];
+            }
+            else if (args[0] == Verbs.WakeFileArg)
+            {
+                wakeFileGiven = args[1];
+            }
             else
             {
                 stopFileGiven = args[1];
             }
             args = [.. args.Skip(2)];
+        }
+        if (wakeWhen is not null || wakeFileGiven is not null)
+        {
+            var wakeNamed = wakeWhen is not null ? Verbs.WakeWhenArg : Verbs.WakeFileArg;
+            if (!keep)
+            {
+                return state.Complete(command, $"{wakeNamed} is for a kept job: use it with {Verbs.KeepArg}");
+            }
+            if (wakeWhen is null)
+            {
+                return state.Complete(command, $"{Verbs.WakeFileArg} names the file {Verbs.WakeWhenArg} reads: it is refused without it");
+            }
+            if (WakeProblem(wakeWhen) is { } badPattern)
+            {
+                return state.Complete(command, badPattern);
+            }
+            if (wakeFileGiven is not null && wakeFileGiven.Trim().Length == 0)
+            {
+                return state.Complete(command, $"{Verbs.WakeFileArg} needs a path, relative to the job's folder");
+            }
         }
         if (restartIf is not null || restartsText is not null || stopFileGiven is not null)
         {
@@ -1180,6 +1214,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 return state.Complete(command, $"the stop file {stopFile} exists already: the job would stop at its first safe point. Delete it, or name another with {Verbs.StopFileArg}");
             }
         }
+        var wakeFile = wakeFileGiven is not null ? Path.GetFullPath(wakeFileGiven, cwd) : null;
         var line = ShellLine.Join([.. args.Skip(2)], OperatingSystem.IsWindows());
         if (line.Length == 0)
         {
@@ -1303,7 +1338,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             FailFast = failFast || failFastCheck,
             WholeSuite = wholeSuiteWhy,
             Gui = gui ? true : null,
-            Kept = keep ? new KeptJob { RestartIf = restartIf, MaxRestarts = restartIf is null ? null : restartsGiven ?? KeptJob.DefaultRestarts, StopFile = stopFile } : null,
+            Kept = keep ? new KeptJob { RestartIf = restartIf, MaxRestarts = restartIf is null ? null : restartsGiven ?? KeptJob.DefaultRestarts, StopFile = stopFile, WakeWhen = wakeWhen, WakeFile = wakeFile } : null,
         };
         job = job with { QueuedAt = job.StartedAt };
 
@@ -3056,9 +3091,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             foreach (var line in follower.Read(final))
             {
-                if (job.Kept is not null && KeptJob.TryReadRestart(line, out var restart, out var restartOf))
+                if (job.Kept is not null && KeptJob.TryReadRestart(line, out var restart, out var restartOf, out var restartExit))
                 {
-                    NoteRestart(job.Id, restart, restartOf);
+                    NoteRestart(job.Id, restart, restartOf, restartExit);
                 }
                 var failure = failures.Read(line);
                 empty.Read(line);
@@ -3103,10 +3138,16 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             // at every turn of the loop, as the row says how long it was paused, which moves the deadline.
             var nudge = _nudges[job.Id] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var nextTree = time.GetUtcNow();
+            var nextWake = time.GetUtcNow();
             try
             {
                 while (true)
                 {
+                    if (job.Kept is { WakeWhen: not null } && time.GetUtcNow() >= nextWake)
+                    {
+                        nextWake = time.GetUtcNow() + WakeEvery;
+                        CheckWake(job.Id);
+                    }
                     // The processes under it are looked at now and then, so one that outlives the wrapper is still known.
                     if (time.GetUtcNow() >= nextTree)
                     {
@@ -3169,6 +3210,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                     // Between two looks, or sooner when a cancel says so, or the timeout or a fail-fast grace is due.
                     using var pause = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
                     var wait = left < FollowEvery ? left : FollowEvery;
+                    if (job.Kept is { WakeWhen: not null } && nextWake - time.GetUtcNow() is var toWake && toWake > TimeSpan.Zero && toWake < wait)
+                    {
+                        wait = toWake;
+                    }
                     var tick = Task.Delay(grace < wait ? grace : wait, time, pause.Token);
                     if (await Task.WhenAny(tick, nudge.Task) == tick)
                     {
@@ -3335,15 +3380,148 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     private static string RestartTag(JobRow row) =>
         row.Kept is { Restarts: > 0 and var k, MaxRestarts: { } n } ? $"restart {k} of {n} · " : "";
 
-    /// <summary>A restart line the wrapper wrote (PIL653) read from the log: the count goes on the row and the step says it now.</summary>
-    private void NoteRestart(string id, int restart, int of)
+    /// <summary>
+    /// A restart line the wrapper wrote (PIL653) read from the log: the count goes on the row and the step says it now, and the owner is told it once
+    /// (<see cref="KeptJob.RestartTold"/> is on the row, so a runner that recovers it does not tell it again).
+    /// </summary>
+    private void NoteRestart(string id, int restart, int of, int afterExit)
     {
+        JobRow? toTell = null;
         lock (_rowLock)
         {
-            if (state.Jobs().FirstOrDefault(j => j.Id == id) is { State: JobState.Running, Kept: { } kept } current && (kept.Restarts ?? 0) < restart)
+            if (state.Jobs().FirstOrDefault(j => j.Id == id) is { State: JobState.Running, Kept: { } kept } current && ((kept.Restarts ?? 0) < restart || (kept.RestartTold ?? 0) < restart))
             {
-                state.PutJob(current with { Kept = kept with { Restarts = restart }, Step = $"restart {restart} of {of}" });
+                var updated = current with { Kept = kept with { Restarts = Math.Max(kept.Restarts ?? 0, restart), RestartTold = Math.Max(kept.RestartTold ?? 0, restart) }, Step = $"restart {restart} of {of}" };
+                state.PutJob(updated);
+                if ((kept.RestartTold ?? 0) < restart)
+                {
+                    toTell = updated;
+                }
             }
+        }
+        if (toTell is not null)
+        {
+            _ = TellKeptAsync(toTell, $"Your kept job {id} restarted ({restart} of {of}) after exit {afterExit}. {JobLog.ReadWith(id, "its whole output")}.");
+        }
+    }
+
+    /// <summary>
+    /// Says <paramref name="text"/> to the owner of a kept job, as a restart or a wake (PIL653): to the session now standing in for it, never to one that ended
+    /// (it stays on the row, which <c>pilot job &lt;id&gt;</c> shows), and a say that fails is lost quietly, since the end of the job is told on its own.
+    /// </summary>
+    private async Task TellKeptAsync(JobRow job, string text)
+    {
+        if (job.Owner is null || Say is null || Outage is { Since: not null })
+        {
+            return;
+        }
+        try
+        {
+            var sessions = state.Sessions();
+            var ownerRow = OwnerRow(job.Owner, sessions);
+            var target = WakeTarget(job.Owner, job.OwnerName);
+            if (ownerRow is not null)
+            {
+                var candidates = ownerRow.Role == SessionRole.Worker ? sessions.Where(s => s.Flight == ownerRow.Flight && s.Leg == ownerRow.Leg).ToArray() : sessions;
+                if (Sessions.SessionMessenger.ReplacedBy(ownerRow, candidates, state.CurrentWatchtower) is { } replacement)
+                {
+                    target = replacement.Id;
+                }
+                else if (OwnerEnded(ownerRow, job))
+                {
+                    return;
+                }
+            }
+            else if (Ledger?.Find([job.Owner]) is { EndedAt: not null })
+            {
+                return;
+            }
+            await Say(Retried(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(target), Args = [text], Who = LegWatch.Who }), _stopping);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // A refused or failed say of a restart or a wake: the end of the job is still told.
+        }
+    }
+
+    /// <summary>Why <paramref name="pattern"/> cannot be a wake pattern, or null when it can.</summary>
+    internal static string? WakeProblem(string pattern)
+    {
+        if (pattern.Trim().Length == 0)
+        {
+            return $"{Verbs.WakeWhenArg} needs a pattern, say \"^(done:|FAILED)\"";
+        }
+        try
+        {
+            _ = new System.Text.RegularExpressions.Regex(pattern, System.Text.RegularExpressions.RegexOptions.CultureInvariant, KeptJob.WakeMatchTimeout);
+            return null;
+        }
+        catch (ArgumentException ex)
+        {
+            return $"{Verbs.WakeWhenArg} takes a regular expression, and {pattern} is not one: {ex.Message}";
+        }
+    }
+
+    /// <summary>The last non-empty line of a file, read while another process writes it; null when the file is missing, unreadable or has none.</summary>
+    internal static string? LastLineOf(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var from = Math.Max(0, stream.Length - 8192);
+            stream.Seek(from, SeekOrigin.Begin);
+            using var reader = new StreamReader(stream);
+            string? last = null;
+            while (reader.ReadLine() is { } line)
+            {
+                if (line.Trim().Length > 0)
+                {
+                    last = line.Trim();
+                }
+            }
+            return last;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The wake of a running kept job (PIL653): its file's last non-empty line, read now; when it matches the pattern and is not the line last woken for,
+    /// the owner is told once and the line goes on the row, so a node restart does not wake for it again and a later different line wakes again.
+    /// </summary>
+    private void CheckWake(string id)
+    {
+        if (state.Jobs().FirstOrDefault(j => j.Id == id) is not { State: JobState.Running, Kept: { WakeWhen: { } pattern } kept } row
+            || LastLineOf(kept.WakeFile ?? row.LogPath) is not { } last || last == kept.WokeLine)
+        {
+            return;
+        }
+        try
+        {
+            if (!System.Text.RegularExpressions.Regex.IsMatch(last, pattern, System.Text.RegularExpressions.RegexOptions.CultureInvariant, KeptJob.WakeMatchTimeout))
+            {
+                return;
+            }
+        }
+        catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+        {
+            return;
+        }
+        JobRow? woken = null;
+        lock (_rowLock)
+        {
+            if (state.Jobs().FirstOrDefault(j => j.Id == id) is { State: JobState.Running, Kept: { } current } now && current.WokeLine != last)
+            {
+                woken = now with { Kept = current with { WokeLine = last, WokeAt = time.GetUtcNow() } };
+                state.PutJob(woken);
+            }
+        }
+        if (woken is not null)
+        {
+            var name = woken.Kept?.WakeFile is { } file ? Path.GetFileName(file) : "its log";
+            _ = TellKeptAsync(woken, $"Your kept job {id}: {name}'s last line is now \"{last}\" (it matches {pattern})");
         }
     }
 
@@ -3422,6 +3600,98 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             return state.Complete(command, null, way: kept.StopFile is { } file
                 ? $"asked job {id} to stop: the line ends at its next safe point (it reads {file}) and is not restarted"
                 : $"asked job {id} to stop: its current run goes on to its end and no restart follows (it has no stop file, so only `pilot job {id} cancel` ends a run early)");
+        }
+    }
+
+    /// <summary>
+    /// A kept job ended and nobody follows it (its owner ended, or it had none): one For-you card names it, how it ended, its restarts and the two commands to
+    /// read it and take it over (PIL653). Once per job: a card closed by a follow is not raised again.
+    /// </summary>
+    private void RaiseKeptEnded(JobRow job)
+    {
+        if (job.Kept is not { } kept || state.CardsOf(KeptEndedKind, Verbs.JobTarget(job.Id)).Length > 0)
+        {
+            return;
+        }
+        var row = state.Jobs().FirstOrDefault(j => j.Id == job.Id) ?? job;
+        var restarts = kept.Restarts is > 0 and var k ? $"{k} {(k == 1 ? "restart" : "restarts")}" : "no restarts";
+        state.RaiseCard(CardBin.ForYou, KeptEndedKind, Verbs.JobTarget(job.Id), $"Kept job {job.Id} ended with nobody following it",
+            $"It {HowOf(row)} ({restarts}). `pilot job {job.Id} follow` takes it over and says how it ended; `pilot job {job.Id} log` prints its output.",
+            summary: $"Kept job {job.Id} {HowOf(row)} ({restarts}) and nobody follows it: `pilot job {job.Id} follow` takes it over, `pilot job {job.Id} log` reads it.");
+    }
+
+    /// <summary>How a kept job stands, for <c>follow</c> and <c>pilot job</c>: its state, restarts and last wake.</summary>
+    private static string KeptStand(JobRow row)
+    {
+        var parts = new List<string> { row.EndedAt is null ? row.State.ToString().ToLowerInvariant() : HowOf(row) };
+        if (row.Kept is { } kept)
+        {
+            if (kept.Restarts is > 0 and var k)
+            {
+                parts.Add(kept.MaxRestarts is { } of ? $"restart {k} of {of}" : $"{k} restarts");
+            }
+            if (kept.WokeLine is { } line)
+            {
+                parts.Add($"last wake on \"{line}\"");
+            }
+        }
+        return $"job {row.Id}: {string.Join(", ", parts)}";
+    }
+
+    /// <summary>
+    /// <c>follow-job job/&lt;id&gt; &lt;session id&gt;</c> (PIL653): makes that session the kept job's owner, so the end, the restarts and the wakes go to it and no longer to
+    /// the old owner. A kept job that ended and was not told to a live session says how it ended and is marked told to this session, which closes its card.
+    /// Refused without a session (a terminal has none to wake), for a job that is not kept, and for a flight's or PR's session, which ends with its flight.
+    /// </summary>
+    public CommandResult FollowJob(CommandRequest command)
+    {
+        var id = command.Target.StartsWith(Verbs.JobTargetPrefix, StringComparison.Ordinal) ? command.Target[Verbs.JobTargetPrefix.Length..] : command.Target;
+        if (command.Args is not [{ Length: > 0 } sessionId, ..])
+        {
+            return state.Complete(command, $"a terminal has no session to wake: run `pilot job {id} follow` from the Claude session that takes the work over");
+        }
+        var session = state.Sessions().FirstOrDefault(s => s.Id == sessionId);
+        if (session is null)
+        {
+            return state.Complete(command, $"There is no session {sessionId} to wake with the job's end");
+        }
+        if (session.Role is SessionRole.Worker or SessionRole.Reviewer or SessionRole.Planner or SessionRole.Fixer)
+        {
+            return state.Complete(command, $"a kept job outlives a flight's session, which ends with its flight: follow job {id} from your own session or a terminal's Claude session");
+        }
+        lock (_rowLock)
+        {
+            var row = state.Jobs().FirstOrDefault(j => j.Id == id);
+            if (row is null)
+            {
+                return state.Complete(command, $"There is no job {id}");
+            }
+            if (row.Kept is null)
+            {
+                return state.Complete(command, $"job {id} is not a kept job: only a kept job outlives its session and is followed (`pilot job {id}` shows it)");
+            }
+            if (row.EndedAt is null)
+            {
+                var before = row.OwnerName ?? "nobody";
+                if (row.Owner == session.Id)
+                {
+                    return state.Complete(command, null, way: $"you already follow it: {KeptStand(row)}");
+                }
+                var adopted = new Adopted(id, session.Id, session.Name, session.Flight, session.Leg);
+                if (row.State == JobState.Running)
+                {
+                    state.PutJob(adopted.Apply(row));
+                }
+                _signals.Writer.TryWrite(adopted);
+                return state.Complete(command, null, way: $"you now follow it, so its end, its restarts and its wakes go to you and no longer to {before}: {KeptStand(row)}");
+            }
+            if (row.Told && row.ToldWay is not ("owner-ended" or "gone") && row.Owner is not null)
+            {
+                return state.Complete(command, null, way: $"it ended and was told to {row.OwnerName ?? row.Owner} ({row.ToldWay}): {KeptStand(row)}. `pilot job {id} log` prints its output");
+            }
+            state.PutJob(row with { Owner = session.Id, OwnerName = session.Name, Flight = session.Flight, Leg = session.Leg, Told = true, ToldAt = time.GetUtcNow(), ToldWay = $"followed by {session.Name}" });
+            state.CloseCardsAbout(Verbs.JobTarget(id), $"followed by {session.Name}", KeptEndedKind);
+            return state.Complete(command, null, way: $"it ended with nobody following it, and you are told now: {KeptStand(row)} after {Took((row.EndedAt ?? time.GetUtcNow()) - row.StartedAt)}. {JobLog.ReadWith(id, "its whole output")}");
         }
     }
 
@@ -3670,6 +3940,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>Says how the job ended to its owner, a real turn for an idle worker; a wake that fails rings, so the result is never lost in silence.</summary>
     internal async Task TellAsync(JobRow job, CancellationToken cancellationToken, string[]? last = null)
     {
+        // A kept job that ended with no owner has nobody to tell: a card says so, once (PIL653).
+        if (job.Kept is not null && job.Owner is null && !job.Told && job.EndedAt is not null)
+        {
+            RaiseKeptEnded(job);
+            return;
+        }
         // Once only: a row already told (by this node, or one before it) is never told again.
         if (job.Owner is null || Say is null || job.Told || state.Jobs().FirstOrDefault(j => j.Id == job.Id) is { Told: true })
         {
@@ -3737,6 +4013,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 // A finished turn that came while this job was open is not one: the say below resumes the session (#893).
                 LogTell(job, target, ownerRow, "owner ended");
                 MarkTold(job, "owner-ended");
+                RaiseKeptEnded(job);
                 return;
             }
         }
@@ -3745,6 +4022,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             // No row for the owner, and the ledger says its session ended: nobody is waiting on this job.
             LogTell(job, target, null, "owner ended");
             MarkTold(job, "owner-ended");
+            RaiseKeptEnded(job);
             return;
         }
         var targetRow = sessions.FirstOrDefault(s => s.Id == target) ?? ownerRow;

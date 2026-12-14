@@ -285,6 +285,27 @@ public sealed record KeptJob
     /// <summary>When the stop was asked.</summary>
     public DateTimeOffset? StopAskedAt { get; init; }
 
+    /// <summary>The pattern (a regular expression) the node matches against the last non-empty line of <see cref="WakeFile"/> to wake the job's owner; null when the job wakes on nothing but its end and restarts.</summary>
+    public string? WakeWhen { get; init; }
+
+    /// <summary>The file read for <see cref="WakeWhen"/>, as a full path (it was given relative to the job's folder); null reads the job's own log.</summary>
+    public string? WakeFile { get; init; }
+
+    /// <summary>The last line the owner was woken for, so a node restart does not wake again for the same line; null until the first wake.</summary>
+    public string? WokeLine { get; init; }
+
+    /// <summary>When the owner was last woken by <see cref="WokeLine"/>.</summary>
+    public DateTimeOffset? WokeAt { get; init; }
+
+    /// <summary>The highest restart already told to the owner, so a runner that recovers the row does not tell it again; null until the first.</summary>
+    public int? RestartTold { get; init; }
+
+    /// <summary>How often the node reads <see cref="WakeFile"/> while the job runs.</summary>
+    public static readonly TimeSpan WakeEvery = TimeSpan.FromSeconds(15);
+
+    /// <summary>How long one match of <see cref="WakeWhen"/> may take before it counts as no match.</summary>
+    public static readonly TimeSpan WakeMatchTimeout = TimeSpan.FromSeconds(1);
+
     /// <summary>What a stop writes into the marker and the stop file: <c>stop asked by &lt;who&gt; at &lt;time&gt;</c>. The node deletes the stop file only while it still holds exactly this.</summary>
     public static string StopText(string by, DateTimeOffset at) => $"stop asked by {by} at {at.ToUniversalTime():yyyy-MM-dd'T'HH:mm:ss'Z'}";
 
@@ -295,15 +316,19 @@ public sealed record KeptJob
     public static string RestartLine(int restart, int of, int afterExit) => $"pilot: kept job restart {restart} of {of} after exit {afterExit}";
 
     /// <summary>Reads a <see cref="RestartLine"/>: which restart it is and of how many.</summary>
-    public static bool TryReadRestart(string line, out int restart, out int of)
+    public static bool TryReadRestart(string line, out int restart, out int of) => TryReadRestart(line, out restart, out of, out _);
+
+    /// <summary>Reads a <see cref="RestartLine"/>: which restart it is, of how many, and the exit code it followed.</summary>
+    public static bool TryReadRestart(string line, out int restart, out int of, out int afterExit)
     {
-        restart = of = 0;
+        restart = of = afterExit = 0;
         if (!line.StartsWith("pilot: kept job restart ", StringComparison.Ordinal))
         {
             return false;
         }
         var parts = line["pilot: kept job restart ".Length..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return parts is [var k, "of", var n, "after", "exit", _]
+        return parts is [var k, "of", var n, "after", "exit", var code]
+            && int.TryParse(code, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out afterExit)
             && int.TryParse(k, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out restart)
             && int.TryParse(n, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out of);
     }

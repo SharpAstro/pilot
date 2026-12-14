@@ -454,6 +454,33 @@ public sealed class CliTests : IAsyncLifetime
         guiError.ShouldContain("--keep");
     }
 
+    /// <summary>PIL653: <c>pilot job &lt;id&gt; stop</c> asks a running kept job to stop, and <c>follow</c> from a terminal is refused (no session to wake) and from nowhere for a missing job.</summary>
+    [Fact]
+    public async Task PilotJobStopAsksAKeptJobToStopAndFollowIsRefusedFromATerminal()
+    {
+        var runner = _node.App.Services.GetRequiredService<Pilot.Node.Flights.JobRunner>();
+        FakeJobs(runner);
+        runner.MinFreeMemory = 0;
+        await runner.Recovered.WaitAsync(TimeSpan.FromSeconds(120), Ct); // budget: a saturated machine starts git, pwsh and the launch late; only a failing test waits it out (#743)
+        await Ok(_root, "run", "--keep", "--wake-when", "^done:", "--", "sleep 30; echo slept");
+        var id = (await TheJobUntil(j => j.State == JobState.Running, "the job did not start")).Id;
+
+        var (followExit, followOutput, _) = await Pilot(_root, "job", id, "follow");
+        var (stopExit, stopOutput, stopError) = await Pilot(_root, "job", id, "stop");
+        var (showExit, showOutput, _) = await Pilot(_root, "job", id);
+
+        followExit.ShouldBe(1);
+        followOutput.ShouldContain("a terminal has no session to wake");
+        stopExit.ShouldBe(0, $"{stopOutput}{stopError}");
+        stopOutput.ShouldContain($"asked job {id} to stop");
+        showExit.ShouldBe(0);
+        showOutput.ShouldContain("stop asked by");
+        showOutput.ShouldContain("wakes when the last line of");
+        showOutput.ShouldContain("follower: none");
+        (await Pilot(_root, "run", "--wake-when", "^done:", "--", "echo x")).Error.ShouldContain("--keep");
+        (await Pilot(_root, "run", "--keep", "--wake-when", "(", "--", "echo x")).Error.ShouldContain("regular expression");
+    }
+
     /// <summary>PIL653: a node below wire 38 would take --keep for the folder, so the CLI refuses it in words before sending.</summary>
     [Fact]
     public void KeepIsRefusedAgainstANodeBelowWire38()

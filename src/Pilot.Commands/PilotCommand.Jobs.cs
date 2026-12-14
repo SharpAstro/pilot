@@ -127,12 +127,14 @@ public static partial class PilotCommand
             var runRestartIf = new Option<string?>("--restart-if") { Description = "With --keep: after each run of the line, run this command in the job's folder and run the line again while it exits 0 (the night is not done), up to --restarts times; the wrapper pauses 30 s between runs and stops at once when a stop was asked" };
             var runRestarts = new Option<string?>("--restarts") { Description = "With --restart-if: the most restarts, 1 to 20 (3 by default), so a crash loop ends" };
             var runStopFile = new Option<string?>("--stop-file") { Description = "With --keep: a file, relative to the job's folder, that 'pilot job <id> stop' writes for the line to read at its safe points; refused when it exists already" };
+            var runWakeWhen = new Option<string?>("--wake-when") { Description = "With --keep: a regular expression; while the job runs the node reads the last non-empty line of the wake file every 15 s and wakes this session once for each new line that matches, say \"^(done:|FAILED)\" (an invalid pattern is refused)" };
+            var runWakeFile = new Option<string?>("--wake-file") { Description = "With --wake-when: the file whose last line is matched, relative to the job's folder (the job's own log when left out)" };
             var runCwd = new Option<string?>("--cwd") { Description = "The folder the job runs in, relative to this one; inside a flight's plane it must stay in the plane" };
             var runWords = new Argument<string[]>("command") { Description = "The command, after --: pilot run -- dotnet test", Arity = ArgumentArity.OneOrMore };
             var runCommand = Action(new Command("run", "Hand a long run to the node as a job, then end your turn: the node wakes this session with how it ended")
                 {
                     Arguments = { runWords },
-                    Options = { runTimeout, runAlone, runLocal, runFailFast, runWholeSuite, runGui, runKeep, runRestartIf, runRestarts, runStopFile, runCwd },
+                    Options = { runTimeout, runAlone, runLocal, runFailFast, runWholeSuite, runGui, runKeep, runRestartIf, runRestarts, runStopFile, runWakeWhen, runWakeFile, runCwd },
                 },
                 async (p, client, ct) =>
                 {
@@ -151,6 +153,14 @@ public static partial class PilotCommand
                     if (!p.GetValue(runKeep) && (p.GetValue(runRestartIf) is not null || p.GetValue(runRestarts) is not null || p.GetValue(runStopFile) is not null))
                     {
                         throw new UsageException("--restart-if, --restarts and --stop-file are for a kept job: use them with --keep");
+                    }
+                    if (!p.GetValue(runKeep) && (p.GetValue(runWakeWhen) is not null || p.GetValue(runWakeFile) is not null))
+                    {
+                        throw new UsageException("--wake-when and --wake-file are for a kept job: use them with --keep");
+                    }
+                    if (p.GetValue(runWakeFile) is not null && p.GetValue(runWakeWhen) is null)
+                    {
+                        throw new UsageException("--wake-file names the file --wake-when reads: it is refused without it");
                     }
                     if (p.GetValue(runRestarts) is not null && p.GetValue(runRestartIf) is null)
                     {
@@ -195,7 +205,7 @@ public static partial class PilotCommand
                     {
                         Verb = Verbs.Run,
                         Target = target,
-                        Args = [.. p.GetValue(runFailFast) ? new[] { Verbs.FailFastArg } : [], .. p.GetValue(runWholeSuite) is { Length: > 0 } suiteWhy ? new[] { Verbs.WholeSuiteArg, suiteWhy } : [], .. p.GetValue(runGui) ? new[] { Verbs.GuiArg } : [], .. p.GetValue(runKeep) ? new[] { Verbs.KeepArg } : [], .. p.GetValue(runRestartIf) is { } restartIf ? new[] { Verbs.RestartIfArg, restartIf } : [], .. p.GetValue(runRestarts) is { } restarts ? new[] { Verbs.RestartsArg, restarts } : [], .. p.GetValue(runStopFile) is { } stopFile ? new[] { Verbs.StopFileArg, stopFile } : [], .. p.GetValue(runAlone) ? new[] { Verbs.AloneArg } : [], .. p.GetValue(runLocal) ? new[] { Verbs.LocalArg } : [], runIn, seconds.ToString(CultureInfo.InvariantCulture), .. p.GetValue(runWords) ?? []],
+                        Args = [.. p.GetValue(runFailFast) ? new[] { Verbs.FailFastArg } : [], .. p.GetValue(runWholeSuite) is { Length: > 0 } suiteWhy ? new[] { Verbs.WholeSuiteArg, suiteWhy } : [], .. p.GetValue(runGui) ? new[] { Verbs.GuiArg } : [], .. p.GetValue(runKeep) ? new[] { Verbs.KeepArg } : [], .. p.GetValue(runRestartIf) is { } restartIf ? new[] { Verbs.RestartIfArg, restartIf } : [], .. p.GetValue(runRestarts) is { } restarts ? new[] { Verbs.RestartsArg, restarts } : [], .. p.GetValue(runStopFile) is { } stopFile ? new[] { Verbs.StopFileArg, stopFile } : [], .. p.GetValue(runWakeWhen) is { } wakeWhen ? new[] { Verbs.WakeWhenArg, wakeWhen } : [], .. p.GetValue(runWakeFile) is { } wakeFile ? new[] { Verbs.WakeFileArg, wakeFile } : [], .. p.GetValue(runAlone) ? new[] { Verbs.AloneArg } : [], .. p.GetValue(runLocal) ? new[] { Verbs.LocalArg } : [], runIn, seconds.ToString(CultureInfo.InvariantCulture), .. p.GetValue(runWords) ?? []],
                         Who = owner?.Name ?? who,
                         Agent = byAgent,
                         RequestId = requestId,
@@ -443,6 +453,14 @@ public static partial class PilotCommand
                     {
                         await output.WriteLineAsync($"  restarts while `{restartIf}` exits 0: {restarting.Restarts ?? 0} of {most} made");
                     }
+                    await output.WriteLineAsync(job.EndedAt is null
+                        ? $"  follower: {job.OwnerName ?? "none"}{(job.Owner is null ? ": nobody is woken, so it raises a card when it ends; `pilot job " + job.Id + " follow` from a session takes it over" : "")}"
+                        : $"  followed by {job.OwnerName ?? "nobody"}{(job.Told ? $" (told: {job.ToldWay})" : "")}");
+                    if (job.Kept is { WakeWhen: { } wakeWhen })
+                    {
+                        await output.WriteLineAsync($"  wakes when the last line of {job.Kept.WakeFile ?? job.LogPath} matches {wakeWhen}"
+                            + (job.Kept.WokeLine is { } wokeLine ? $"; last woken at {job.Kept.WokeAt?.ToLocalTime():HH:mm} for \"{wokeLine}\"" : "; not woken yet"));
+                    }
                     if (job.Kept is { StopFile: { } stopFile })
                     {
                         await output.WriteLineAsync($"  stop file {stopFile}");
@@ -495,6 +513,20 @@ public static partial class PilotCommand
             var stopJob = Action(new Command("stop", "Ask a running kept job to stop at its next safe point (its stop file and the node's marker are written, and it is not restarted); 'cancel' is the hard stop") { Arguments = { jobId } },
                 (p, client, ct) => Send(client, Verbs.StopJob, Verbs.JobTarget(p.GetValue(jobId)!), [], who, ct));
             jobShow.Subcommands.Add(stopJob);
+            var followJob = Action(new Command("follow", "Make this session the kept job's follower: its end, restarts and wakes come to you, and a job that ended untold says how it ended. Not from a terminal") { Arguments = { jobId } },
+                async (p, client, ct) =>
+                {
+                    var owner = sessionId is { Length: > 0 } mine
+                        ? (await SnapshotAsync(client, ct)).Sessions.FirstOrDefault(s => string.Equals(s.SessionId, mine, StringComparison.OrdinalIgnoreCase))
+                        : null;
+                    if (owner is null)
+                    {
+                        await output.WriteLineAsync($"refused: a terminal has no session to wake: run `pilot job {p.GetValue(jobId)} follow` from the Claude session that takes the work over");
+                        return 1;
+                    }
+                    return await Send(client, Verbs.FollowJob, Verbs.JobTarget(p.GetValue(jobId)!), [owner.Id], owner.Name, ct);
+                });
+            jobShow.Subcommands.Add(followJob);
             var pauseJob = Action(new Command("pause", "Freeze a running job's processes; it keeps its slot and its timeout stops") { Arguments = { jobId } },
                 (p, client, ct) => Send(client, Verbs.PauseJob, Verbs.JobTarget(p.GetValue(jobId)!), [], who, ct));
             jobShow.Subcommands.Add(pauseJob);

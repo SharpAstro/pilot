@@ -535,6 +535,18 @@ public static class Verbs
     /// <summary>The argument of <c>run</c> (after <see cref="RestartsArg"/>), followed by a path relative to the job's folder: the file <c>stop-job</c> writes for the line to read at its safe points. Only with <see cref="KeepArg"/>.</summary>
     public const string StopFileArg = "--stop-file";
 
+    /// <summary>The argument of <c>run</c>, followed by a regular expression: the node wakes the owner when the last non-empty line of the wake file matches it (PIL653). Only with <see cref="KeepArg"/>.</summary>
+    public const string WakeWhenArg = "--wake-when";
+
+    /// <summary>The argument of <c>run</c>, followed by a path relative to the job's folder: the file <see cref="WakeWhenArg"/> reads; the job's own log when left out. Only with <see cref="WakeWhenArg"/>.</summary>
+    public const string WakeFileArg = "--wake-file";
+
+    /// <summary>
+    /// <c>follow-job job/&lt;id&gt; &lt;session id&gt;</c>: makes that session a kept job's owner, so its end, restarts and wakes go to it (PIL653). On a kept job that
+    /// ended untold to a live session it says how it ended and marks it told.
+    /// </summary>
+    public const string FollowJob = "follow-job";
+
     /// <summary>
     /// <c>stop-job job/&lt;id&gt;</c>: asks a running kept job to stop at its next safe point (PIL653). The node writes its stop marker and the job's stop file and the
     /// job is not restarted; <see cref="CancelJob"/> is the hard stop.
