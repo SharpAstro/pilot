@@ -302,6 +302,7 @@ internal static class CardKindCatalog
         new("usage-week", "ForYou", ["Flights/StartGate.cs"], "StartGateTests.TheWeekRingsOncePerWindowAndHoldsNothing"),
         new("removal-held", "Handled", ["Flights/RemovalQueue.cs"], "RemovalQueueTests.AFolderHeldPastThreeStartsIsOneHandledLineNamingTheHolderAndNoMoreOnceItIsReleased"),
         new("job-idle", "ForYou", ["Flights/JobRunner.cs"], "JobTests.ANearIdleJobWithAnotherQueuedBehindItRaisesOneCardNamingJobOwnerAndWaiter"),
+        new("job-kept-ended", "ForYou", ["Flights/JobRunner.cs"], "KeptWakeTests.AKeptJobThatEndsWithItsOwnerEndedRaisesOneCardAndAFollowClosesIt"),
         new("bench-result", "ForYou", ["Flights/BenchRun.cs"], "BenchRunTests.ASingleRefRunsOnceInADetachedShortNamedWorktreeAndTheCardHoldsItsTableUnderItsRefAndSha"),
         new("bench-worktrees-left", "Handled", ["Flights/BenchRun.cs"], "BenchRunTestsOfRemoval.AHeldWorktreeIsTriedFiveTimesThenQueuedAndNamedOnACard"),
         new("job-told-unanswered", "Ring", ["Flights/JobRunner.cs"], "JobRetellTests.IdleAndSilentIsRetoldOnceThenRings", "the job's owner was told once of its end and its session row shows no turn since", [nameof(Verbs.Say)]),
