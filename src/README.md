@@ -1008,6 +1008,7 @@ pilot status [--all]                           # flights in the air, their legs 
 pilot status --output-format markdown          # the same as Markdown (see Output formats)
 pilot sessions [--all]                         # the live sessions and those ended in the last 24 hours, then a count of the rest; --all lists every one
 pilot session wait <session> [--until blocked|idle|ended] [--timeout <span>]   # holds on the node's event stream until the session is blocked (waiting, or idle after an API error) or idle, then prints its state and last words; replaces polling `pilot sessions`
+pilot session interrupt [<session>]                # stops the running turn of a stream session (default the watchtower) as the CLI's Esc does; refused when nothing runs or a stop is already with the claude process
 # Ended always ends the wait, and a resumed copy is followed. The default timeout is 10m (30s, 10m, 2h); at it the command exits 4 and names the state it last saw.
 pilot repos [--all] [--refresh] [--output-format markdown]   # each tracked repo: branch, worktrees (flight, diff stat) and open PRs; --all adds untracked ones
 pilot repos sync [repo]                        # fetch -p --all, then fast-forward each tracked repo's default branch; prints each repo's outcome. With [repo] (its name or path) only that tracked repo is synced and every other main checkout is left as it is; an unknown repo is refused listing the tracked ones

@@ -447,6 +447,7 @@ public sealed class StreamSession : IAsyncDisposable
         try
         {
             string id;
+            TurnStopped stop;
             lock (_lock)
             {
                 if (_exitCode is not null)
@@ -462,11 +463,25 @@ public sealed class StreamSession : IAsyncDisposable
                     return $"the running turn is already being stopped (by {already.By}): a second stop writes nothing more";
                 }
                 id = $"pilot-interrupt-{++_requests}";
+                // Marked under the same lock as the checks, before the write: a result arriving meanwhile ends this turn with
+                // the mark, and cannot leave it behind on the next one.
+                stop = new TurnStopped(who, _time.GetUtcNow());
+                _turnStop = stop;
             }
-            await _process.WriteLineAsync(InterruptLine(id), cancellationToken);
-            lock (_lock)
+            try
             {
-                _turnStop = new TurnStopped(who, _time.GetUtcNow());
+                await _process.WriteLineAsync(InterruptLine(id), cancellationToken);
+            }
+            catch
+            {
+                lock (_lock)
+                {
+                    if (ReferenceEquals(_turnStop, stop))
+                    {
+                        _turnStop = null;
+                    }
+                }
+                throw;
             }
             Raise([new StreamSessionChange(StreamChangeKind.Stopping)]);
             return null;

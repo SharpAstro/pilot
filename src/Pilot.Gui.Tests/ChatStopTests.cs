@@ -104,6 +104,13 @@ public sealed class ChatStopTests
         Actions(chat).ShouldNotContain(Stop);
         chat.HandleStop(new InputEvent.KeyDown(InputKey.Escape, InputModifier.None)).ShouldBeFalse();
         calls.ShouldBe(1);
+        // The page still says Working, not Stopping: the click alone says nothing of stopping, in the row or on the button.
+        Described(chat).ShouldNotContain("stopping", Case.Insensitive);
+        Described(chat).ShouldContain("Stop");
+        // Once the node's page says Stopping, both say it.
+        var stopping = await OpenAsync(renderer, Page(working: true, stopping: true), () => Task.FromResult<string?>(null));
+        Described(stopping).ShouldContain("stopping…");
+        Described(stopping).ShouldContain("Stopping…");
         hold.SetResult(null);
     }
 
@@ -179,6 +186,9 @@ public sealed class ChatStopTests
         var ground = palette.RowAltBg;
         Contrast.Ratio(style.Ink, style.RestFill ?? ground).ShouldBeGreaterThanOrEqualTo(4.5, "label");
         Contrast.Ratio(style.Ink, ground).ShouldBeGreaterThanOrEqualTo(4.5, "label on the foot");
+        // The stopped-by line is drawn in Bright on the foot's ground. Night is pure red on black (no green or blue, to keep the eye
+        // dark-adapted), and pure red tops out near 3.2:1 below full intensity, so night holds 3:1 here and the wording carries the rest.
+        Contrast.Ratio(palette.Bright, ground).ShouldBeGreaterThanOrEqualTo(night ? 3.0 : 4.5, "stopped by line");
         if (style.Edge is { } edge)
         {
             Contrast.Ratio(edge, ground).ShouldBeGreaterThanOrEqualTo(3.0, "edge");

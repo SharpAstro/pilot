@@ -1322,7 +1322,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         {
             // What it is doing, in the node's words ("running pilot status"), else the plain "working…".
             var doing = held.Doing is { Length: > 0 } now ? now.ReplaceLineEndings(" ") : "working…";
-            if (held.Stopping || Presses.PendingOf(StopKey) is not null)
+            if (held.Stopping)
             {
                 doing = "stopping… " + doing;
             }
@@ -1332,7 +1332,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         if (!held.Working && !sending && held.Stopped is { } stopped)
         {
             var by = stopped.By == StoppedBySelf ? "you" : stopped.By;
-            rows.Add(WrappedProse.Of($"■ stopped by {by}", 13f, Dim).Pad(0f, 4f).WStar());
+            rows.Add(WrappedProse.Of($"■ stopped by {by}", 13f, Palette.Current.Bright).Pad(0f, 4f).WStar());
         }
         var list = rows.Count == 0
             ? Layout.Builder.Text(held.Problem ?? (CurrentLoad() is null ? "The chat is read from a live node." : !held.Read ? "Loading the conversation…" : EmptyText ?? "Nothing said yet. Tell the watchtower what you want: “let's launch a flight for issue 12”."), 13f, Dim).Selectable().Stretch()
@@ -1770,7 +1770,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
     }
 
     // Stop beside the box: its place is kept at all times, the button drawn only while the page says a turn runs. It reads as pressed only
-    // while the press is with the node, or the page says Stopping.
+    // while the press is with the node (dimmed, not clickable, still labelled Stop); Stopping is said only once the page says Stopping.
     private Layout.Node StopSlot()
     {
         var held = Volatile.Read(ref _held);
@@ -1781,7 +1781,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
                 () => held.Stopping
                     ? CardsView<TSurface>.Dead("Stopping…")
                     : Layout.Builder.Button("Stop", Layout.ButtonKind.Standard, () => Stop(), UiThemes.Current, hit: new HitResult.ButtonHit(StopKey)),
-                _ => CardsView<TSurface>.Dead("Stopping…"));
+                _ => CardsView<TSurface>.Dead("Stop"));
         }
         else
         {

@@ -134,6 +134,42 @@ public sealed class TerminalFrameTests
         }
     }
 
+    // PIL1848: Stop sits beside the box in the terminal too, its slot kept, and says Stopping uncut only once the page says so.
+    [Theory]
+    [InlineData(false, 100, 24)]
+    [InlineData(true, 100, 24)]
+    [InlineData(false, 60, 24)]
+    [InlineData(true, 60, 24)]
+    public async Task StopIsDrawnBesideTheBoxInCellsAndStoppingIsSaidOnlyFromThePage(bool stopping, int columns, int rows)
+    {
+        using var vessel = new RgbaImageRenderer(1, 1);
+        var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel));
+        var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        chrome.Chat.Load = (after, _) => Task.FromResult(ChatStopTests.Page(working: true, stopping: stopping) with { Entries = after < 0 ? ChatStopTests.Page(true).Entries : [] });
+        chrome.Chat.OnSend = _ => Task.FromResult<string?>(null);
+        chrome.Chat.OnStop = () => Task.FromResult<string?>(null);
+        chrome.Chat.Cells = true;
+        chrome.Chat.CellColumns = columns;
+        chrome.Chat.Changed = () => opened.TrySetResult();
+        try
+        {
+            chrome.Chat.Open();
+            await opened.Task.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+            var arranged = TerminalFrame.Clip(Layout.Engine.Arrange(chrome.Chat.Tree(), new Rect<int>(0, 0, columns, rows), CellMeasureContext.PixelAuthored));
+            var buffer = new CellBuffer { ColorMode = ColorMode.TrueColor };
+            buffer.Resize(columns, rows);
+            CellLayout.Paint(new BufferedViewport(buffer, columns, rows), arranged);
+            buffer.Flush(new NullSink());
+            var text = string.Join('\n', Enumerable.Range(0, rows).Select(buffer.FrontRowText));
+            text.ShouldContain(stopping ? "Stopping…" : "Stop");
+            (text.Contains("stopping…", StringComparison.Ordinal)).ShouldBe(stopping);
+        }
+        finally
+        {
+            chrome.Chat.Close();
+        }
+    }
+
     [Theory]
     [InlineData(false, 160, 44)]
     [InlineData(true, 160, 44)]

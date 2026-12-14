@@ -38,6 +38,9 @@ public sealed class StreamSessionTests
             }
         }
 
+        /// <summary>When set, an interrupt line is written and then its write waits for this: a slow write to claude's stdin.</summary>
+        public TaskCompletionSource? InterruptGate { get; set; }
+
         public Task WriteLineAsync(string line, CancellationToken cancellationToken)
         {
             lock (_written)
@@ -45,7 +48,7 @@ public sealed class StreamSessionTests
                 _written.Add(line);
             }
             OnWrite?.Invoke(line);
-            return Task.CompletedTask;
+            return InterruptGate is { } gate && line.Contains("\"interrupt\"", StringComparison.Ordinal) ? gate.Task : Task.CompletedTask;
         }
 
         public async Task<string?> ReadLineAsync(CancellationToken cancellationToken) =>
@@ -679,5 +682,30 @@ public sealed class StreamSessionTests
         await Until(() => rig.Session.Timings.Count == 2, "the cancelled turn's result");
         rig.Session.Timings[1].StoppedBy.ShouldBeNull();
         rig.Session.LastStop.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task AStopWhoseWriteIsSlowDoesNotMarkTheNextTurnWhenTheResultArrivesFirst()
+    {
+        await using var rig = new Rig();
+        var ct = TestContext.Current.CancellationToken;
+        await rig.Session.SendAsync("work", ct);
+        await rig.Session.SendAsync("queued", ct);
+        rig.Process.InterruptGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var stopping = rig.Session.StopTurnAsync("you", ct);
+        await Until(() => Interrupts(rig) == 1, "the interrupt to be written");
+        // The turn's result arrives while the write is still out; the queued message starts the next turn.
+        rig.Process.Emit(Result(100));
+        await Until(() => rig.Session.Timings.Count == 1, "the first turn's end");
+        rig.Process.InterruptGate.SetResult();
+        (await stopping).ShouldBeNull();
+
+        rig.Session.Timings[0].StoppedBy.ShouldBe("you");
+        rig.Session.Working.ShouldBeTrue();
+        rig.Session.TurnStop.ShouldBeNull();
+        rig.Process.Emit(Result(100));
+        await Until(() => rig.Session.Timings.Count == 2, "the next turn's end");
+        rig.Session.Timings[1].StoppedBy.ShouldBeNull();
     }
 }
