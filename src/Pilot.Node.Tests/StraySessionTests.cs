@@ -94,7 +94,7 @@ public sealed class StraySessionTests
         var card = _state.Cards(openOnly: true).Where(c => c.Kind == LegWatch.PersonSession).ShouldHaveSingleItem();
         card.Bin.ShouldBe(CardBin.ForYou);
         card.Subject.ShouldBe("session/zzz99999");
-        card.Choices.ShouldBeEmpty();
+        card.Choices.Select(c => c.Verb).ShouldBe([Verbs.Dismiss]);
         card.Detail.ShouldNotBeNull().ShouldContain("cwd /work");
         card.Detail.ShouldContain("leaves it alone");
         _ledger.All().ShouldBeEmpty();

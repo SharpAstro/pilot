@@ -2206,7 +2206,8 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                     if (_personSessions.Add(row.Id) && !state.Cards(openOnly: true).Any(c => c.Kind == PersonSession && c.Subject == personSubject))
                     {
                         state.RaiseCard(CardBin.ForYou, PersonSession, personSubject, $"{row.Name} is your own session",
-                            $"The node did not start it and leaves it alone, because it holds your own prompts and ending it would end your live work; cwd {cwd}.", [],
+                            $"The node did not start it and leaves it alone, because it holds your own prompts and ending it would end your live work; cwd {cwd}.",
+                            [new CardChoice { Label = "Mark it read", Verb = Verbs.Dismiss, Target = "" }],
                             summary: $"{row.Name} holds your own prompts, so the node leaves it running.");
                     }
                     continue;

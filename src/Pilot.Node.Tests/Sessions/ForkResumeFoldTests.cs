@@ -128,7 +128,7 @@ public sealed class ForkResumeFoldTests : IDisposable
         await watch.LookAsync(Ct);
 
         _state.Cards().Where(c => c.Kind == LegWatch.StraySession).ShouldBeEmpty();
-        _state.Cards(openOnly: true).Where(c => c.Kind == LegWatch.PersonSession).ShouldHaveSingleItem().Choices.ShouldBeEmpty();
+        _state.Cards(openOnly: true).Where(c => c.Kind == LegWatch.PersonSession).ShouldHaveSingleItem().Choices.Select(c => c.Verb).ShouldBe([Verbs.Dismiss]);
     }
 
     [Fact]
