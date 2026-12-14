@@ -72,7 +72,7 @@ public sealed class BuddyDigestCaptureTests
         timer.Stop();
         if (kind == "many" && wide)
         {
-            global::System.Console.WriteLine($"digest cpu draw ({(dark ? "dark" : "bright")}, many items): {timer.Elapsed.TotalMilliseconds:0.0} ms");
+            TestContext.Current.SendDiagnosticMessage($"digest cpu draw ({(dark ? "dark" : "bright")}, many items): {timer.Elapsed.TotalMilliseconds:0.0} ms");
         }
         Save($"digest-{kind}-{(dark ? "dark" : "light")}-{width}", renderer, width, height);
 
@@ -168,7 +168,7 @@ public sealed class BuddyDigestCaptureTests
         Directory.CreateDirectory(OutFolder);
         var path = Path.Combine(OutFolder, name + ".png");
         File.WriteAllBytes(path, PngWriter.Encode(renderer.Surface.Pixels, width, height));
-        global::System.Console.WriteLine($"buddy capture: {path}");
+        TestContext.Current.SendDiagnosticMessage($"buddy capture: {path}");
     }
 
     // ---- the desk: a press and the cursor, on fakes ----
@@ -228,6 +228,8 @@ public sealed class BuddyDigestCaptureTests
             Model.Current.ShouldNotBeNull().Kind.ShouldBe(NoticeKind.Digest);
             Draw();
         }
+
+        public SceneLayout Layout() => Desk.Geometry!.Layout;
 
         public SceneLayout Draw()
         {
@@ -333,5 +335,29 @@ public sealed class BuddyDigestCaptureTests
 
         rig.Model.Clear("card:a");
         rig.Desk.ContentKey().ShouldNotBe(key, "an item leaving repaints the digest");
+    }
+
+    [Fact]
+    public void HoveringACutDigestRowDrawsItsWholeTextAsATipAndTheContentKeyFollowsTheHover()
+    {
+        var rig = new Rig();
+        rig.Show(new BuddyNotice("card:f1", NoticeKind.Trouble, "CI failed: " + LongWord + " and then some more words of the very long title", "SE1"));
+        rig.Layout().Card.ShouldBeOfType<DigestCard>().Tooltips.ShouldContainKey("row:0");
+        var before = rig.Desk.ContentKey();
+        var plain = rig.Layout().Card.ShouldBeOfType<DigestCard>().Items.Count(i => i.Kind == CardItemKind.TipBox);
+        plain.ShouldBe(0);
+
+        var (x, y) = rig.Inside("row:0");
+        rig.Desk.PointerMoved(x, y);
+        rig.Desk.HoveredHit.ShouldBe("row:0");
+        rig.Desk.ContentKey().ShouldNotBe(before, "a hover repaints the digest");
+        var card = rig.Draw().Card.ShouldBeOfType<DigestCard>();
+
+        card.Items.Count(i => i.Kind == CardItemKind.TipBox).ShouldBe(1);
+        card.Items.ShouldContain(i => i.Kind == CardItemKind.RowHover);
+        card.Items.Where(i => i.Kind == CardItemKind.Text).Select(i => i.Text).Any(t => t is not null && t.Contains("CI failed")).ShouldBeTrue();
+
+        rig.Desk.PointerLeft();
+        rig.Desk.HoveredHit.ShouldBeNull();
     }
 }

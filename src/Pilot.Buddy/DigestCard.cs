@@ -57,8 +57,8 @@ public sealed class DigestCard : BuddyCard
         _ => CardItemKind.OkIcon,
     };
 
-    /// <summary>Lays <paramref name="digest"/> out.</summary>
-    public static DigestCard Build<TSurface>(Pen<TSurface> pen, BuddyDigest digest)
+    /// <summary>Lays <paramref name="digest"/> out. <paramref name="hovered"/> is the hit id under the pointer (<c>row:N</c>), which gets the highlight and, when cut, its whole text.</summary>
+    public static DigestCard Build<TSurface>(Pen<TSurface> pen, BuddyDigest digest, string? hovered = null)
     {
         var card = new DigestCard();
         var inner = CardWidth - 2 * Padding;
@@ -79,11 +79,20 @@ public sealed class DigestCard : BuddyCard
         y += 1 + Gap;
 
         var shown = Math.Min(MaxRows, digest.Items.Count);
+        var hoverY = -1f;
+        var hoverId = hovered;
         for (var i = 0; i < shown; i++)
         {
             var item = digest.Items[i];
             var id = $"row:{i}";
             var top = y;
+            if (id == hovered)
+            {
+                // Under the row's own parts, over its hit rectangle.
+                var rowH = lineH + (item.Body.Length > 0 ? smallH : 0);
+                card.Items.Add(new CardItem(CardItemKind.RowHover, 4, top - 4, CardWidth - 8, rowH + 8));
+                hoverY = top + rowH + 4;
+            }
             card.Items.Add(new CardItem(IconOf(item.Kind), Padding, y + (lineH - PeekCard.IconSize) / 2, PeekCard.IconSize, PeekCard.IconSize));
             var rowX = Padding + PeekCard.IconSize + PeekCard.IconGap;
             var room = CardWidth - Padding - rowX;
@@ -110,6 +119,14 @@ public sealed class DigestCard : BuddyCard
         card.Lines.Add(new CardLine(SpeechBubble.LaterLabel, labelX, labelY, labelW + 1, lineH, 13));
         card.Hits.Add(new CardHit(LaterId, Padding, y, inner, ButtonHeight));
         card.Height = y + ButtonHeight + Padding;
+        if (hoverId is not null && hoverY >= 0)
+        {
+            // The title or the second line, whichever the row cut; the title's whole text first.
+            if (card.Tooltips.TryGetValue(hoverId, out var whole) || card.Tooltips.TryGetValue(hoverId + ":where", out whole))
+            {
+                card.AddTip(pen, whole, hoverY);
+            }
+        }
         return card;
     }
 }

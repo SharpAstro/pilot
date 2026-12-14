@@ -326,4 +326,22 @@ public sealed class BuddyAwayDigestTests
         _model.PersonAway.ShouldBeTrue();
         _watch.NextCheck.ShouldBeNull();
     }
+
+    [Fact]
+    public void AMergeWhileAwayReadsTrueInTheDigestWithNoSentenceAboutSleeping()
+    {
+        Leave();
+        _feed.Apply(new MergeChangedEvent
+        {
+            Seq = _seq++, At = _clock.GetUtcNow(),
+            Merge = new MergeRow { Flight = "PIL7", Repo = "pilot", Pr = 12, Head = "abc", Method = "squash", State = MergeEntryState.Merged },
+        });
+
+        Back();
+
+        var item = _model.Digest.ShouldNotBeNull().Items.ShouldHaveSingleItem();
+        item.Title.ShouldBe("PR #12 merged in pilot");
+        item.Body.ShouldBe("Flight PIL7 landed.");
+        item.Body.ShouldNotContain("sleep");
+    }
 }

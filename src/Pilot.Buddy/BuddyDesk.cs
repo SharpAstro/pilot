@@ -268,7 +268,7 @@ public sealed class BuddyDesk(
         DeskCard.Peek => pen => PeekCard.Build(pen, feed.Peek(), HoveredHit),
         DeskCard.Settings => pen => SettingsCard.Build(pen, settings()),
         DeskCard.Chat => pen => ChatCard.Build(pen, chat, _scrollTop),
-        _ when DigestShows => pen => DigestCard.Build(pen, model.Digest!),
+        _ when DigestShows => pen => DigestCard.Build(pen, model.Digest!, HoveredHit),
         _ when HoverShows => pen => HoverCard.Build(pen, feed.Hover()),
         _ => null,
     };
@@ -288,7 +288,7 @@ public sealed class BuddyDesk(
         DeskCard.Peek => feed.Peek() is { } peek ? "peek|" + peek.Header + "|" + string.Join('|', peek.Rows.Select(r => $"{r.State},{r.Node},{r.What},{r.Status}")) + "|" + HoveredHit : "peek",
         DeskCard.Chat => $"chat|{chat.Input}|{chat.Answer}|{chat.Refused}|{chat.DisabledReason}|{chat.Working}|{chat.PendingAsk?.Question}|{chat.Question}|{_scrollTop}",
         DeskCard.Settings => "settings|" + settings(),
-        _ when DigestShows => "digest|" + string.Join('|', model.Digest!.Items.Select(i => $"{i.Id},{i.Kind},{i.Title},{i.Body}")),
+        _ when DigestShows => "digest|" + string.Join('|', model.Digest!.Items.Select(i => $"{i.Id},{i.Kind},{i.Title},{i.Body}")) + "|" + HoveredHit,
         _ => HoverShows ? "hover|" + feed.Hover().Text : string.Empty,
     };
 
@@ -336,7 +336,7 @@ public sealed class BuddyDesk(
 
     private void TrackRow(Target target)
     {
-        var id = Card == DeskCard.Peek && target is { Kind: TargetKind.CardHit, Id: { } hit } && hit.StartsWith("row:", StringComparison.Ordinal) ? hit : null;
+        var id = (Card == DeskCard.Peek || DigestShows) && target is { Kind: TargetKind.CardHit, Id: { } hit } && hit.StartsWith("row:", StringComparison.Ordinal) ? hit : null;
         if (id != HoveredHit)
         {
             HoveredHit = id;

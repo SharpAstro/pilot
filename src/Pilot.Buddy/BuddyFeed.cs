@@ -256,7 +256,7 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
             if (merge.State == MergeEntryState.Merged && _merged.Add(merge.Flight) && _primed && s.WakesForMerged && !snoozed)
             {
                 var what = merge.Pr is { } pr ? $"PR #{pr} merged in {merge.Repo}" : $"Flight {merge.Flight} merged in {merge.Repo}";
-                model.Tell(new BuddyNotice("merged:" + merge.Flight, NoticeKind.GoodNews, what, $"Flight {merge.Flight} landed. Back to sleep in {(int)BuddyModel.GoodNewsFor.TotalSeconds} s."));
+                model.Tell(new BuddyNotice("merged:" + merge.Flight, NoticeKind.GoodNews, what, $"Flight {merge.Flight} landed."));
             }
         }
     }
