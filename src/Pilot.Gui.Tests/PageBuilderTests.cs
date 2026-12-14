@@ -74,7 +74,12 @@ public sealed class PageBuilderTests
                     Builds.Writer.TryWrite(made);
                     return true;
                 },
-                held: () => [], lookAtFleet: () => { }, lightShown: () => null, askFrame: _ => { }, say: line => throw new InvalidOperationException(line), initialPage: page, stop: Stop.Token);
+                held: () => [], lookAtFleet: () => { }, lightShown: () => null, askFrame: _ => { }, say: line =>
+                {
+                    // A build that failed is said: the test reading builds or looks gets the message instead of waiting.
+                    Builds.Writer.TryComplete(new InvalidOperationException(line));
+                    Looks.Writer.TryComplete(new InvalidOperationException(line));
+                }, initialPage: page, stop: Stop.Token);
             Builder.Looked += built => Looks.Writer.TryWrite(built);
         }
 
