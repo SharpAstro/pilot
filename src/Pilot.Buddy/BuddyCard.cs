@@ -36,6 +36,9 @@ public enum CardItemKind
     /// <summary>The ring of a working session.</summary>
     InfoIcon,
 
+    /// <summary>The red cross in a ring of a failure.</summary>
+    ErrorIcon,
+
     /// <summary>The check of an idle, fine session.</summary>
     OkIcon,
 
@@ -113,6 +116,9 @@ public abstract class BuddyCard
 
     /// <summary>The border colour: the amber of an ask, else the panel's own edge. Null for the palette's CardBorder.</summary>
     protected virtual bool AmberBorder => false;
+
+    /// <summary>The tone of a heavier border (the amber of an ask, the red of a failure), or null for the panel's own edge.</summary>
+    protected virtual CardTone? Edge => AmberBorder ? CardTone.Warn : null;
 
     /// <summary>The parts to draw, in order.</summary>
     public List<CardItem> Items { get; } = [];
@@ -234,7 +240,8 @@ public abstract class BuddyCard
     /// <summary>Draws the card with its top left at the pen's origin.</summary>
     public void Draw<TSurface>(Pen<TSurface> pen, BuddyPalette palette)
     {
-        pen.Box(0, 0, Width, Height, palette.PanelBg, Radius, AmberBorder ? palette.Amber : palette.CardBorder, AmberBorder ? 1.5f : BorderWidth);
+        var edge = Edge;
+        pen.Box(0, 0, Width, Height, palette.PanelBg, Radius, edge is null ? palette.CardBorder : ToneColor(palette, edge.Value), edge is null ? BorderWidth : 1.5f);
         foreach (var item in Items)
         {
             DrawItem(pen, palette, item);
@@ -287,6 +294,12 @@ public abstract class BuddyCard
                 pen.Polyline(palette.Amber, 1.6f, (x + w / 2, y + 1), (x + w - 1, y + h - 2), (x + 1, y + h - 2), (x + w / 2, y + 1));
                 pen.Line(x + w / 2, y + h * 0.38f, x + w / 2, y + h * 0.62f, palette.Amber, 1.6f);
                 pen.Line(x + w / 2, y + h * 0.74f, x + w / 2, y + h * 0.78f, palette.Amber, 1.8f);
+                break;
+            case CardItemKind.ErrorIcon:
+                pen.Oval(x, y, w, h, palette.Red);
+                pen.Oval(x + 1.6f, y + 1.6f, w - 3.2f, h - 3.2f, palette.PanelBg);
+                pen.Line(x + w * 0.34f, y + h * 0.34f, x + w * 0.66f, y + h * 0.66f, palette.Red, 1.6f);
+                pen.Line(x + w * 0.66f, y + h * 0.34f, x + w * 0.34f, y + h * 0.66f, palette.Red, 1.6f);
                 break;
             case CardItemKind.InfoIcon:
                 pen.Oval(x, y, w, h, palette.Accent);

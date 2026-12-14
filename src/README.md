@@ -1436,7 +1436,7 @@ in `out.png.rows.txt`.
 The **Repos** page (Ctrl+5) is every tracked repo as a row (a repo is tracked as `RepoCatalog.Tracked()` says: flown in, archived flights included, reviewed in, holding an idea, or carrying PILOT.md; or it holds a worktree or an
 open PR of a flight; **All repos** in the header adds the rest under the node's roots). A repo row shows its main checkout
 (branch, clean or dirty, ahead and behind `origin/<default>`) and its open PRs (number and title, draft or ready, where the
-checks stand; a click opens the PR). Right, or a click on the triangle, lists its worktrees under it as the Sessions page
+checks stand; a click opens the PR). A repo cloned on several nodes is still one row, by its GitHub owner/name: the row lists its nodes, its open PRs once, its flights summed (the split by node on hover) and its worst clone in words, and each node's clone is a sub-row under it with that clone's branch state, worktrees and flights, **New flight** starting on this node's clone; a repo with one clone looks as it always did. Right, or a click on the triangle, lists its worktrees (or its clones) under it as the Sessions page
 lists subagents (Left puts them away). A worktree row shows its branch, its diff against the default branch (files, `+`
 added, `-` removed), its flight (a click opens it on the Flights page), its PR, and three things derived from the feed the
 window already has, not from calls of their own: **the session** working in it (its folder, or any live session of its

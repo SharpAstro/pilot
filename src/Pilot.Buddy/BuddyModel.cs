@@ -11,6 +11,50 @@ public enum NoticeKind
 
     /// <summary>A PR merged or a flight landed: a bubble with no buttons for <see cref="BuddyModel.GoodNewsFor"/>, then the cat sleeps by itself.</summary>
     GoodNews,
+
+    /// <summary>What came in while the person was away (#1846): one bubble with the counts, shown once on return and kept until "Later". Made by the model, never told to it.</summary>
+    Digest,
+}
+
+/// <summary>
+/// What the cat shows once on the person's return (#1846): the notices held while they were away and still open, failures first, then asks, then merged or
+/// landed, each kind in the order it came. <see cref="Items"/> shrinks as the things close and the digest goes with its last item.
+/// </summary>
+public sealed record BuddyDigest(IReadOnlyList<BuddyNotice> Items)
+{
+    /// <summary>How many items are failures.</summary>
+    public int Failures => Items.Count(i => i.Kind == NoticeKind.Trouble);
+
+    /// <summary>How many items are asks.</summary>
+    public int Asks => Items.Count(i => i.Kind == NoticeKind.Ask);
+
+    /// <summary>How many items are merged or landed.</summary>
+    public int Landed => Items.Count(i => i.Kind == NoticeKind.GoodNews);
+
+    /// <summary>
+    /// The counts in words, e.g. "1 failed · 2 asks for you · 1 merged or landed"; only the non-zero ones. The one wording of the counts: the digest's
+    /// bubble and its card both read it.
+    /// </summary>
+    public string Summary
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (Failures > 0)
+            {
+                parts.Add($"{Failures} failed");
+            }
+            if (Asks > 0)
+            {
+                parts.Add($"{Asks} {(Asks == 1 ? "ask" : "asks")} for you");
+            }
+            if (Landed > 0)
+            {
+                parts.Add($"{Landed} merged or landed");
+            }
+            return string.Join(" · ", parts);
+        }
+    }
 }
 
 /// <summary>One thing the cat tells. <paramref name="Id"/> is the key the host clears it by (a trouble clears when its failure does).</summary>
@@ -72,6 +116,9 @@ public sealed class BuddyModel(TimeProvider time)
     private readonly HashSet<string> _openFailures = new(StringComparer.Ordinal);
     private readonly DateTimeOffset _born = time.GetUtcNow();
     private readonly HashSet<string> _badged = new(StringComparer.Ordinal);
+    private readonly List<BuddyNotice> _held = [];
+    private bool _away;
+    private BuddyDigest? _digest;
     private BuddyNotice? _current;
     private DateTimeOffset _shownAt;
     private bool _hover;
@@ -229,6 +276,8 @@ public sealed class BuddyModel(TimeProvider time)
         NoticeKind.Ask => BuddyMood.Attention,
         NoticeKind.Trouble => BuddyMood.Trouble,
         NoticeKind.GoodNews => BuddyMood.GoodNews,
+        // The digest looks as grave as its most serious item.
+        NoticeKind.Digest => _digest is { Failures: > 0 } ? BuddyMood.Trouble : _digest is { Asks: > 0 } ? BuddyMood.Attention : BuddyMood.GoodNews,
         // A badged card (another client shows the cards, #1357) wakes the cat to one eye open too, with no bubble.
         _ => _hover || _badged.Count > 0 ? BuddyMood.OneEyeOpen : BuddyMood.Asleep,
     };
@@ -246,7 +295,10 @@ public sealed class BuddyModel(TimeProvider time)
     public void Badge(string id)
     {
         _badged.Add(id);
-        Wake();
+        if (!_away)
+        {
+            Wake();
+        }
     }
 
     /// <summary>The ids held as a badge, a copy: the feed rebuilds the set from the mirror at each fold.</summary>
@@ -288,20 +340,24 @@ public sealed class BuddyModel(TimeProvider time)
     public void Tell(BuddyNotice notice)
     {
         Advance();
-        Wake();
+        // While the person is away every new notice is held for the digest, a bubble that stayed up or not (#1846): nothing pops, and what came in while
+        // away is all in the one digest on return.
+        var holds = _away;
+        if (!holds)
+        {
+            Wake();
+        }
         if (notice.Kind == NoticeKind.Trouble)
         {
             _openFailures.Add(notice.Id);
         }
-        if (_current?.Id == notice.Id)
+        if (Replace(notice))
         {
-            _current = notice;
             return;
         }
-        var i = _waiting.FindIndex(w => w.Id == notice.Id);
-        if (i >= 0)
+        if (holds)
         {
-            _waiting[i] = notice;
+            _held.Add(notice);
             return;
         }
         if (_current is null)
@@ -318,13 +374,58 @@ public sealed class BuddyModel(TimeProvider time)
         _waiting.Insert(at, notice);
     }
 
+    /// <summary>
+    /// Puts <paramref name="notice"/> in place of the one with its id wherever that one is (held, showing, waiting or in the digest), and tells nothing new;
+    /// false when no notice has that id. The feed uses it for a second word about the same thing (a flight's merge after its landing), so one thing is one item.
+    /// </summary>
+    public bool Replace(BuddyNotice notice)
+    {
+        Advance();
+        var h = _held.FindIndex(w => w.Id == notice.Id);
+        if (h >= 0)
+        {
+            _held[h] = notice;
+            return true;
+        }
+        if (_current?.Id == notice.Id)
+        {
+            _current = notice;
+            return true;
+        }
+        var i = _waiting.FindIndex(w => w.Id == notice.Id);
+        if (i >= 0)
+        {
+            _waiting[i] = notice;
+            return true;
+        }
+        if (_digest is { } digest && digest.Items.Any(d => d.Id == notice.Id))
+        {
+            _digest = new BuddyDigest([.. digest.Items.Select(d => d.Id == notice.Id ? notice : d)]);
+            SyncDigestNotice();
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>"Later" (or the button that opened it): this notice goes, the next one shows or the cat sleeps. A trouble's failure stays open.</summary>
     public BuddyNotice? Dismiss()
     {
         Advance();
         var gone = _current;
         _current = null;
-        if (gone is { } said && said.Id.StartsWith("say:", StringComparison.Ordinal))
+        if (gone is { Kind: NoticeKind.Digest })
+        {
+            // The digest is a look back, not a bubble per notice: dropping it does not replay them. A say's failure has no card to close it, so it ends here.
+            foreach (var item in _digest?.Items ?? [])
+            {
+                if (item.Id.StartsWith("say:", StringComparison.Ordinal))
+                {
+                    _openFailures.Remove(item.Id);
+                }
+            }
+            _digest = null;
+        }
+        else if (gone is { } said && said.Id.StartsWith("say:", StringComparison.Ordinal))
         {
             // A failure the watchtower opened by saying it has no card to close it: it ends with its notice.
             _openFailures.Remove(said.Id);
@@ -341,12 +442,108 @@ public sealed class BuddyModel(TimeProvider time)
         _openFailures.Remove(id);
         _badged.Remove(id);
         _waiting.RemoveAll(w => w.Id == id);
+        _held.RemoveAll(w => w.Id == id);
+        if (_digest is { } digest && digest.Items.Any(i => i.Id == id))
+        {
+            // The digest goes with its last item, showing or waiting behind a bubble: no bare "While you were away" is left to pop later.
+            var left = digest.Items.Where(i => i.Id != id).ToList();
+            _digest = left.Count == 0 ? null : new BuddyDigest(left);
+            SyncDigestNotice();
+        }
         if (_current?.Id == id)
         {
             _current = null;
             ShowNext();
         }
         Settle();
+    }
+
+    /// <summary>True while the person is away (locked, or no input for the away time): notices are held, not shown. Set by <see cref="SetAway"/>.</summary>
+    public bool PersonAway => _away;
+
+    /// <summary>The notices held while the person is away, in the order they came.</summary>
+    public IReadOnlyList<BuddyNotice> Held => _held;
+
+    /// <summary>
+    /// The digest showing now, waiting its turn behind a bubble, or set aside while the person is away again (it shows on their return, with what came
+    /// in meanwhile folded in); null when there is none. There is never more than one.
+    /// </summary>
+    public BuddyDigest? Digest => _digest;
+
+    /// <summary>The id of the digest's notice.</summary>
+    public const string DigestId = "digest";
+
+    private static BuddyNotice DigestNotice(BuddyDigest digest) => new(DigestId, NoticeKind.Digest, "While you were away", digest.Summary);
+
+    /// <summary>
+    /// The person left (true) or is back (false). Leaving changes nothing showing. Coming back with nothing held does nothing; with something held the cat
+    /// wakes once (a gone one returns) and one digest shows, failures first, then asks, then merged or landed. A digest from an earlier return that is
+    /// still up, waiting behind a bubble or set aside takes what was held in: there is one digest, never a second.
+    /// </summary>
+    public void SetAway(bool away)
+    {
+        Advance();
+        if (_away == away)
+        {
+            return;
+        }
+        _away = away;
+        if (away)
+        {
+            Settle();
+            return;
+        }
+        var placed = _current is { Kind: NoticeKind.Digest } || _waiting.Exists(w => w.Kind == NoticeKind.Digest);
+        if (_held.Count == 0 && (_digest is null || placed))
+        {
+            Settle();
+            return;
+        }
+        // The earlier digest's items came first, so a stable sort by kind keeps the arrival order within each kind.
+        _digest = new BuddyDigest([.. (_digest?.Items ?? []).Concat(_held).OrderBy(h => Rank(h.Kind))]);
+        _held.Clear();
+        Wake();
+        if (placed)
+        {
+            SyncDigestNotice();
+        }
+        else if (_current is null)
+        {
+            Show(DigestNotice(_digest));
+        }
+        else
+        {
+            _waiting.Insert(0, DigestNotice(_digest));
+        }
+        Settle();
+    }
+
+    // Keeps the digest's one notice true to _digest wherever it is: its counts refreshed when it shows or waits, and gone (the next notice showing) with the
+    // digest. It never places a digest that is set aside; SetAway does that on the return.
+    private void SyncDigestNotice()
+    {
+        var at = _waiting.FindIndex(w => w.Kind == NoticeKind.Digest);
+        if (_digest is null)
+        {
+            if (at >= 0)
+            {
+                _waiting.RemoveAt(at);
+            }
+            if (_current is { Kind: NoticeKind.Digest })
+            {
+                _current = null;
+                ShowNext();
+            }
+            return;
+        }
+        if (_current is { Kind: NoticeKind.Digest })
+        {
+            _current = DigestNotice(_digest);
+        }
+        else if (at >= 0)
+        {
+            _waiting[at] = DigestNotice(_digest);
+        }
     }
 
     /// <summary>When the model next changes by itself (good news ends, the breath turns), for the host to sleep until instead of polling.</summary>
@@ -402,6 +599,14 @@ public sealed class BuddyModel(TimeProvider time)
 
     private void ShowNext()
     {
+        if (_away)
+        {
+            // The bubble that stayed is over and the person is still away: what waited behind it is held for the digest, not popped. A digest that waited
+            // too loses only its notice: _digest stays, and SetAway shows it on the return with what was held folded in.
+            _held.AddRange(_waiting.Where(w => w.Kind != NoticeKind.Digest));
+            _waiting.Clear();
+            return;
+        }
         if (_waiting.Count == 0)
         {
             return;

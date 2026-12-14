@@ -755,6 +755,9 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         add(Part.Row, CatRow("Go away after", "a quiet sleep this long and the cat leaves a paw at the edge; a wake brings it back",
                 CatSegments("buddy-long-sleep", BuddySettings.LongSleepLabels, cat.LongSleepIndex, i => source.Update(s => s with { LongSleepMinutes = BuddySettings.LongSleepChoices[i] }))),
             ["Go away after", "a quiet sleep this long and the cat leaves a paw at the edge; a wake brings it back", "buddy-long-sleep"]);
+        add(Part.Row, CatRow("Away after", "a lock always counts; nothing pops while you are away, and one digest shows when you are back",
+                CatSegments("buddy-away-after", BuddySettings.AwayAfterLabels, cat.AwayAfterIndex, i => source.Update(s => s with { AwayAfterMinutes = BuddySettings.AwayAfterChoices[i] }))),
+            ["Away after", "a lock always counts; nothing pops while you are away, and one digest shows when you are back", "buddy-away-after"]);
         add(Part.Row, CatRow("In remote sessions", "show the cat inside a remote desktop session; off, it stays hidden there and the node's toasts carry on",
                 [CatSwitch("buddy-remote", cat.ShowsInRemoteSessions, (s, v) => s with { ShowInRemoteSessions = v })]),
             ["In remote sessions", "show the cat inside a remote desktop session; off, it stays hidden there and the node's toasts carry on", "buddy-remote"]);
