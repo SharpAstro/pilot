@@ -541,7 +541,8 @@ internal sealed class NodeLifecycleLog(NodeOptions options, RollingLog log, ISer
         if (!exit.Begun)
         {
             // A host a test builds, or any start that did not come through NodeProgram: the record starts here.
-            exit.Begin(NodeEnds.Facts(FileJournal.RunningVersion), log.Path);
+            var facts = services.GetService<Func<string, NodeRunFacts>>() ?? NodeEnds.Facts;
+            exit.Begin(facts(FileJournal.RunningVersion), log.Path);
         }
         if (ClaudeWorkerLauncher.SweepBriefs(ClaudeWorkerLauncher.BriefFolderIn(options.DataFolder), ClaudeWorkerLauncher.BriefFileLife, DateTime.UtcNow) is > 0 and var swept)
         {
