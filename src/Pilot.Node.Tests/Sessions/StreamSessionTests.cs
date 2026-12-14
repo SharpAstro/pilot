@@ -620,4 +620,64 @@ public sealed class StreamSessionTests
         rig.Log[0].ShouldContain("mystery");
         rig.Log[1].ShouldContain("non-json");
     }
+
+    private static int Interrupts(Rig rig) => rig.Process.Written.Count(l => l.Contains("\"interrupt\"", StringComparison.Ordinal));
+
+    [Fact]
+    public async Task AStopWritesOneInterruptWhileATurnRunsAndASecondStopWritesNothingMore()
+    {
+        await using var rig = new Rig();
+        await rig.Session.SendAsync("work", TestContext.Current.CancellationToken);
+
+        (await rig.Session.StopTurnAsync("you", TestContext.Current.CancellationToken)).ShouldBeNull();
+        (await rig.Session.StopTurnAsync("you", TestContext.Current.CancellationToken)).ShouldNotBeNull().ShouldContain("already being stopped");
+
+        Interrupts(rig).ShouldBe(1);
+        rig.Kinds.Count(k => k == StreamChangeKind.Stopping).ShouldBe(1);
+        rig.Session.TurnStop.ShouldNotBeNull().By.ShouldBe("you");
+    }
+
+    [Fact]
+    public async Task AStopIsRefusedWhenIdleOrEnded()
+    {
+        await using var rig = new Rig();
+        (await rig.Session.StopTurnAsync("you", TestContext.Current.CancellationToken)).ShouldNotBeNull().ShouldStartWith("nothing is running");
+
+        await rig.Session.SendAsync("work", TestContext.Current.CancellationToken);
+        rig.Process.Emit(Result(100));
+        await Until(() => !rig.Session.Working, "the end of the turn");
+        (await rig.Session.StopTurnAsync("you", TestContext.Current.CancellationToken)).ShouldNotBeNull().ShouldStartWith("nothing is running");
+
+        await rig.Session.SendAsync("more", TestContext.Current.CancellationToken);
+        rig.Process.Exit(0);
+        await Until(() => rig.Session.ExitCode is not null, "the exit");
+        (await rig.Session.StopTurnAsync("you", TestContext.Current.CancellationToken)).ShouldNotBeNull().ShouldStartWith("the session has ended");
+        Interrupts(rig).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task OnlyTheResultMarksTheTurnStoppedAndAnswerNowsInterruptMarksNothing()
+    {
+        await using var rig = new Rig();
+        await rig.Session.SendAsync("work", TestContext.Current.CancellationToken);
+        (await rig.Session.StopTurnAsync("you", TestContext.Current.CancellationToken)).ShouldBeNull();
+        rig.Session.Timings.ShouldBeEmpty();
+        rig.Session.LastStop.ShouldBeNull();
+
+        rig.Process.Emit(Result(100));
+        await Until(() => !rig.Session.Working, "the end of the turn");
+        rig.Session.Timings.ShouldHaveSingleItem().StoppedBy.ShouldBe("you");
+        rig.Session.LastStop.ShouldNotBeNull().By.ShouldBe("you");
+        rig.Session.TurnStop.ShouldBeNull();
+
+        // A turn nobody stopped ends: its timing is unmarked and the last stop is let go. An answer-now's interrupt is not a stop.
+        await rig.Session.SendAsync("first", TestContext.Current.CancellationToken);
+        await rig.Session.SendAsync("second", TestContext.Current.CancellationToken);
+        (await rig.Session.InterruptBeforeAsync("second", TestContext.Current.CancellationToken)).ShouldBeTrue();
+        rig.Session.TurnStop.ShouldBeNull();
+        rig.Process.Emit(Result(100));
+        await Until(() => rig.Session.Timings.Count == 2, "the cancelled turn's result");
+        rig.Session.Timings[1].StoppedBy.ShouldBeNull();
+        rig.Session.LastStop.ShouldBeNull();
+    }
 }

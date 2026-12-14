@@ -77,6 +77,28 @@ public sealed record ChatPage
     /// <c>rendering</c>, <c>published v2</c>, <c>held until 22:00</c> or <c>idle</c>. Null for the watchtower's chat and from an older node.
     /// </summary>
     public string? Status { get; init; }
+
+    /// <summary>
+    /// True while a stop of the running turn is written and the turn still runs (#1848, <see cref="Verbs.SessionInterrupt"/>): a client says
+    /// "stopping". Null otherwise, and from an older node.
+    /// </summary>
+    public bool? Stopping { get; init; }
+
+    /// <summary>
+    /// Who stopped the last turn that a stop ended and when, set once that turn's result arrived (never before) and kept until the turn after it
+    /// ends, so a queued message taken at once does not hide it (#1848). Null otherwise, and from an older node.
+    /// </summary>
+    public ChatStopped? Stopped { get; init; }
+}
+
+/// <summary>A turn the watchtower's chat shows as stopped.</summary>
+public sealed record ChatStopped
+{
+    /// <summary>Who asked for the stop (the command's <c>Who</c>).</summary>
+    public required string By { get; init; }
+
+    /// <summary>When the stop was written.</summary>
+    public DateTimeOffset At { get; init; }
 }
 
 /// <summary>A permission prompt or a question the watchtower waits on the person for.</summary>
