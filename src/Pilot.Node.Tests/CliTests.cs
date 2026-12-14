@@ -462,7 +462,7 @@ public sealed class CliTests : IAsyncLifetime
         FakeJobs(runner);
         runner.MinFreeMemory = 0;
         await runner.Recovered.WaitAsync(TimeSpan.FromSeconds(120), Ct); // budget: a saturated machine starts git, pwsh and the launch late; only a failing test waits it out (#743)
-        await Ok(_root, "run", "--keep", "--wake-when", "^done:", "--", "sleep 30; echo slept");
+        await Ok(_root, "run", "--keep", "--restart-if", "true", "--wake-when", "^done:", "--", "sleep 30; echo slept");
         var id = (await TheJobUntil(j => j.State == JobState.Running, "the job did not start")).Id;
 
         var (followExit, followOutput, _) = await Pilot(_root, "job", id, "follow");
