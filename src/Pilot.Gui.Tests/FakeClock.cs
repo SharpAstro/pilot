@@ -37,13 +37,23 @@ internal sealed class FakeClock : TimeProvider
     public void Advance(TimeSpan by)
     {
         var to = _now + by;
-        while (_timers.Where(t => t.Due <= to).OrderBy(t => t.Due).FirstOrDefault() is { } next)
+        while (true)
         {
+            if (_timers.Where(t => t.Due <= to).OrderBy(t => t.Due).FirstOrDefault() is not { } next)
+            {
+                // A timer another thread armed while the hand was still short of the target is due by it and was missed by the scan above:
+                // the hand is put on the target first, and the timers are scanned once more with it there.
+                if (_now == to)
+                {
+                    return;
+                }
+                _now = to;
+                continue;
+            }
             _now = next.Due!.Value;
             next.Due = null;
             next.Fire();
         }
-        _now = to;
     }
 
     /// <summary>Fires the earliest armed timer now, without moving the clock: a real timer that fires a little before its due time.</summary>
