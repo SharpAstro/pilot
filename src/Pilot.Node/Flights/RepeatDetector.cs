@@ -37,9 +37,11 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
     /// </summary>
     public static IReadOnlySet<string> FaultKinds { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        // A worker, validator, reviewer or planner that failed, stalled or stopped, or a session that would not end.
+        // A worker, validator, reviewer or planner that failed, stalled or stopped, or a session that would not end. A start-cause card
+        // (#191) stands in for the start-failed cards of every start one cause blocks, so it is a fault too: the same folder or node
+        // blocking starts again after its card closed is a cause that came back.
         "worker-stopped", "worker-idle", "worker-ended", "worker-failed", "worker-missing", "worker-never-turned", "leg-failed",
-        "review-stalled", "validation-stalled", "plan-stalled", "start-failed", "stopped-uncommitted", "stopped-unpushed",
+        "review-stalled", "validation-stalled", "plan-stalled", "start-failed", CardKinds.StartCause, "stopped-uncommitted", "stopped-unpushed",
         "stray-session", "stop-unconfirmed",
         // A leg or flight that cannot go on as planned. A leg past its plan twice is a plan that missed twice (a superseded pair is one decision, #1493).
         "leg-no-go", "leg-cap", "next-step", "go-around-cap", "conflict-decision", "push-blocked", "push-diverged", "unpushed-head",
@@ -70,7 +72,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         Digest.Kind, StartGate.WeekKind, TurnOutage.ModelCapCardKind, "account-limit", "turns-outage", "watchtower-stopped", "update",
         // A flight's or a PR's lifecycle: each comes again as the flight or the PR moves on. The whole pr-ready kind is one, "Its merge did not
         // go through" included; a repeated merge failure pairs through merge-dropped and queue-dropped.
-        LegCommander.PrReady, "planned", "review-notes", "review-changes", "human-verification", "merged-under-leg", "flight-issue-closed",
+        LegCommander.PrReady, "planned", "review-notes", "review-changes", "human-verification", "merged-under-leg", "flight-issue-closed", JobRunner.KeptEndedKind,
         "branch-kept", "adopt-at-risk", "overlap", "pr-review-ready", "pr-review-merge", "pr-review-waiting", "pr-fix-offer",
         "pr-fix-head-moved", "pr-closed-issue", "pr-recheck-conflicts", "pr-review-no-fixer", "follow-up-no-flight", "landed-follow-up-no-flight",
         // A question or a wait on a person, one card per ask.

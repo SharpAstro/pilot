@@ -42,6 +42,125 @@ public sealed class DesignCliTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task NewInARepoOnGitHubPrintsTheRepoRelativeIdMintedFromItsDesignIssues()
+    {
+        // A second node on a repo root holding a tianwen clone whose origin is on GitHub, and one TIA-DSN2 another node claimed.
+        // The catalog reads .git/config without git, but the node's repo watch runs git in every clone it finds (status,
+        // worktree list, origin's HEAD), so the node is given an in-memory git that answers as for no repo (#933, #952):
+        // this test is about the mint, not git.
+        var roots = Path.Combine(_node.Folder, "roots");
+        var clone = Path.Combine(roots, "tianwen", ".git");
+        Directory.CreateDirectory(clone);
+        File.WriteAllText(Path.Combine(clone, "config"), "[remote \"origin\"]\n\turl = https://github.com/SharpAstro/tianwen.git\n");
+        await using var node = await NodeHarness.StartAsync(Ct, repoRoots: [roots], git: new NoGit());
+        var claimed = node.GitHub.AddIssue(Path.Combine(roots, "tianwen"), "Design TIA-DSN2: x", null, false, DesignIssueDocument.ClaimBlock("DSN-4", "TIA-DSN2", "ZZ9", "x"));
+        node.GitHub.SetIssueLabels(claimed.Number, DesignSyncText.Label);
+
+        var output = new StringWriter();
+        var exit = await PilotCommand.RunAsync(["--node-socket", node.SocketPath, "design", "new", "--repo", "tianwen", "--title", "Disk alert", "--", "brief"], node.Folder, output, output, Ct);
+
+        exit.ShouldBe(0, output.ToString());
+        output.ToString().ShouldContain("TIA-DSN3 (DSN-1)");
+        var listed = new StringWriter();
+        (await PilotCommand.RunAsync(["--node-socket", node.SocketPath, "designs"], node.Folder, listed, listed, Ct)).ShouldBe(0);
+        listed.ToString().ShouldStartWith("TIA-DSN3  ");
+    }
+
+    /// <summary>A git that starts no process and answers every command as git does outside a repo: the repo watch reads that as "cannot say".</summary>
+    private sealed class NoGit : Pilot.Node.Flights.IGit
+    {
+        public Task<Pilot.Node.Flights.GitRun> RunAsync(IReadOnlyList<string> args, string cwd, CancellationToken cancellationToken) =>
+            Task.FromResult(new Pilot.Node.Flights.GitRun(128, "", "fatal: not a git repository"));
+    }
+
+    private void Minted(string id, string repoId) => new DesignStore(_node.Options.DataFolder).Update(id, r => r with { RepoId = repoId });
+
+    [Fact]
+    public async Task DesignsListAndShowNameTheRepoRelativeIdAndEveryVerbTakesEitherShape()
+    {
+        await Pilot("design", "new", "--repo", "pilot", "--title", "Disk alert", "--", "brief");
+        Minted("DSN-1", "PIL-DSN3");
+
+        (await Pilot("designs")).Output.ShouldStartWith("PIL-DSN3  ");
+        var (_, shown) = await Pilot("design", "show", "PIL-DSN3");
+        shown.ShouldStartWith("PIL-DSN3 (DSN-1");
+        shown.ShouldContain("  Disk alert");
+        (await Pilot("design", "show", "DSN-1")).Output.ShouldStartWith("PIL-DSN3 (DSN-1");
+        (await Pilot("design", "show", "pil-dsn3")).Exit.ShouldBe(0);
+
+        var (sayExit, said) = await Pilot("design", "say", "PIL-DSN3", "--", "more words");
+        sayExit.ShouldBe(0, said);
+        var (oldExit, old) = await Pilot("design", "say", "DSN-1", "--", "and more");
+        oldExit.ShouldBe(0, old);
+        (await Pilot("design", "draft", "PIL-DSN3")).Exit.ShouldBe(0);
+        (await Pilot("design", "title", "PIL-DSN3", "--", "Disk")).Exit.ShouldBe(0);
+        var listed = (await Pilot("designs")).Output;
+        listed.ShouldStartWith("PIL-DSN3  ");
+        listed.ShouldEndWith("Disk" + Environment.NewLine);
+        (await Pilot("design", "chat", "PIL-DSN3")).Exit.ShouldBe(0);
+        // The brief was kept once under the one folder, whichever shape named it.
+        File.ReadAllText(Path.Combine(DesignFolder("DSN-1"), "BRIEF.md")).ShouldContain("and more");
+    }
+
+    [Fact]
+    public async Task EveryDesignArgumentNamesBothShapes()
+    {
+        var (_, help) = await Pilot("design", "show", "--help");
+        help.ShouldContain("TIA-DSN<n>");
+        help.ShouldContain("DSN-<n> for a design with no repo");
+    }
+
+    [Fact]
+    public async Task ShowOfARepoIdThisNodeDoesNotHoldIsAnsweredFromAnotherNodeWhichIsNamed()
+    {
+        await using var other = await NodeHarness.StartAsync(Ct);
+        var held = new DesignStore(other.Options.DataFolder);
+        held.New("tianwen", "Elsewhere", "brief");
+        held.Update("DSN-1", r => r with { RepoId = "TIA-DSN3" });
+        var output = new StringWriter();
+        DesignPeerSource peers = _ => Task.FromResult<IReadOnlyList<DesignPeer>>([new DesignPeer("DE1", () => new NodeClient(other.SocketPath))]);
+
+        var exit = await PilotCommand.RunAsync(["--node-socket", _node.SocketPath, "design", "show", "TIA-DSN3"], _node.Folder, output, output, Ct, designPeers: peers);
+
+        exit.ShouldBe(0, output.ToString());
+        output.ToString().ShouldContain("TIA-DSN3 (DSN-1 on DE1)  Elsewhere");
+        output.ToString().ShouldContain("node: DE1");
+    }
+
+    [Fact]
+    public async Task ShowOfARepoIdNoNodeHoldsSaysSoAndNamesTheNodeThatDidNotAnswer()
+    {
+        await using var other = await NodeHarness.StartAsync(Ct);
+        var output = new StringWriter();
+        DesignPeerSource peers = _ => Task.FromResult<IReadOnlyList<DesignPeer>>(
+        [
+            new DesignPeer("DE1", () => new NodeClient(other.SocketPath)),
+            new DesignPeer("OFF1", () => new NodeClient(Path.Combine(_node.Folder, "nobody.sock"))),
+        ]);
+
+        var exit = await PilotCommand.RunAsync(["--node-socket", _node.SocketPath, "design", "show", "TIA-DSN3"], _node.Folder, output, output, Ct, designPeers: peers);
+
+        exit.ShouldBe(1);
+        var text = output.ToString();
+        text.ShouldContain("There is no design TIA-DSN3");
+        text.ShouldContain("OFF1 did not answer");
+        text.ShouldNotContain("DE1 did not answer");
+    }
+
+    [Fact]
+    public async Task ALocalKeyIsNeverAskedOfOtherNodes()
+    {
+        var asked = 0;
+        DesignPeerSource peers = _ => { asked++; return Task.FromResult<IReadOnlyList<DesignPeer>>([]); };
+        var output = new StringWriter();
+
+        var exit = await PilotCommand.RunAsync(["--node-socket", _node.SocketPath, "design", "show", "DSN-7"], _node.Folder, output, output, Ct, designPeers: peers);
+
+        exit.ShouldBe(1);
+        asked.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task ADesignIsNeverTitledFromItsBriefAndNewRefusesATitleOverForty()
     {
         await Pilot("design", "new", "--", new string('w', 120));

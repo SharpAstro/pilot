@@ -236,7 +236,7 @@ public sealed class ReviewerJobAdoptionTests : ReviewTestsBase
             waited = !adoption.Wait(TimeSpan.FromMilliseconds(300), Ct);
         };
         var freed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        jobs.SlotFreed = id => { if (id == running) freed.TrySetResult(); };
+        jobs.SlotFreed += id => { if (id == running) freed.TrySetResult(); };
 
         jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(running), Who = "test" });
         await freed.Task.WaitAsync(Ceiling, Ct);
@@ -258,7 +258,7 @@ public sealed class ReviewerJobAdoptionTests : ReviewTestsBase
         jobs.AfterEndedRow = _ => jobs.Dispatch(new JobRunner.Adopted(running, after.Id, after.Name, null, null));
         // SlotFreed fires after AfterEndedRow and Finish, so waiting on it orders the asserts after the late adoption.
         var freed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        jobs.SlotFreed = id => { if (id == running) freed.TrySetResult(); };
+        jobs.SlotFreed += id => { if (id == running) freed.TrySetResult(); };
 
         jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(running), Who = "test" });
         await freed.Task.WaitAsync(Ceiling, Ct);

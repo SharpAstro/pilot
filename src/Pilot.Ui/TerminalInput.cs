@@ -140,6 +140,12 @@ internal sealed class TerminalInput<TSurface>(
             return;
         }
 
+        // Esc in the chat's box while a turn runs stops the turn; with none running it is not taken.
+        if (evt is not null && (chrome.Chat.HandleStop(evt) || chrome.Designs.Chat.HandleStop(evt)))
+        {
+            return;
+        }
+
         // A page change earlier in the same batch of input (a chord, Back, a rail click) leaves the old page's box holding the keyboard
         // until the next paint; settle that now so a typed character does not go into a box that is no longer shown.
         if (chrome.Page != PilotPage.Chat)

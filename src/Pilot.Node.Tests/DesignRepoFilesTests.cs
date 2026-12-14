@@ -192,7 +192,7 @@ public sealed class DesignRepoFilesTests : IDisposable
         _record.Section(flight).ShouldContain("not committed: render big.png is 600 KB, over 500 KB");
         _state.Cards(openOnly: true).Count(c => c.Kind == DesignRecord.OversizeKind).ShouldBe(1);
         var card = _state.Cards(openOnly: true).Single(c => c.Kind == DesignRecord.OversizeKind);
-        card.Title.ShouldBe($"PIL9: design {id} v2 is not committed to the repo");
+        card.Title.ShouldBe($"PIL9: design {_store.Find(id)!.ShownId} v2 is not committed to the repo");
         card.Detail.ShouldNotBeNull().ShouldContain("its files stay on this node");
         // The remedy is the same in the detail, the summary and the kind's table line (the review of #1245).
         card.Detail.ShouldNotBeNull().ShouldContain("replan-design");

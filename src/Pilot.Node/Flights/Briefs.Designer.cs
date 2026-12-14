@@ -23,7 +23,7 @@ public static partial class Briefs
     {
         var id = detail.Row.Id;
         var text = new StringBuilder();
-        text.AppendLine($"You are the designer of {id}{(DesignTitle.Shown(detail.Row.Title) is { } title ?$" ({title})" : "")}: a prototype of DIR.Lib screens that the owner briefs and then iterates on with you in a chat.");
+        text.AppendLine($"You are the designer of {detail.Row.ShownId}{(detail.Row.RepoId is not null ? $" (local key {id})" : "")}{(DesignTitle.Shown(detail.Row.Title) is { } title ?$" ({title})" : "")}: a prototype of DIR.Lib screens that the owner briefs and then iterates on with you in a chat.");
         text.AppendLine();
         text.AppendLine($"Work in this folder, the design's own ({detail.Folder}). You write only inside its `draft/` folder ({detail.DraftFolder}): the node refuses an Edit, Write, MultiEdit or NotebookEdit anywhere else.");
         text.AppendLine("The shell is held too: the node refuses a Bash or PowerShell call unless it is `design draft|check|render|publish|show|chat` or one read-only command (ls, dir, cat, type, head, tail, grep, Get-Content, Get-ChildItem), alone, with no pipe, redirect, chain or substitution, and the program named bare (`cat`, never `draft/cat`) or, for pilot, by the path this brief writes. A version is made only by `design publish`, never by hand.");

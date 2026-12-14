@@ -118,6 +118,8 @@ public sealed class WatchtowerChat(Watchtower tower, TranscriptBook transcripts,
             // The person's turns only: a turn that answered the node's brain request (a verdict, a wording, a summary) is not how fast it answers them.
             Timings = stream?.Timings.Where(t => !t.ForNode).TakeLast(ChatTimings.Kept).Select(TimingOf).ToArray() is { Length: > 0 } timings ? timings : null,
             Asks = stream is { Pending.Count: > 0 } ? [.. stream.Pending.Select(AskOf)] : null,
+            Stopping = stream is { Working: true, TurnStop: not null } ? true : null,
+            Stopped = stream?.LastStop is { } stopped ? new ChatStopped { By = stopped.By, At = stopped.At } : null,
         };
     }
 
@@ -183,6 +185,20 @@ public sealed class WatchtowerChat(Watchtower tower, TranscriptBook transcripts,
             return $"send {sendId} was taken as the interrupt was written: nothing was cancelled";
         }
         return null;
+    }
+
+    /// <summary>
+    /// Stops the turn the watchtower is on (#1848, <see cref="Verbs.SessionInterrupt"/>): one interrupt, whoever asks. Null when it was
+    /// written; otherwise why it was refused: there is no stream watchtower (down, ended, or a <c>claude --bg</c> one), nothing is
+    /// running, or a stop was written for this turn already.
+    /// </summary>
+    public async Task<string?> StopTurnAsync(string who, CancellationToken cancellationToken)
+    {
+        if (tower.CurrentStream() is not { } stream)
+        {
+            return "nothing is running: the watchtower is down or ended, or not a stream session, so there is no turn to stop";
+        }
+        return await stream.StopTurnAsync(who, cancellationToken);
     }
 
     // How far before a send began an entry may be stamped by it: the transcript's clock and the node's are one machine's, but a

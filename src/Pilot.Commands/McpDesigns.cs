@@ -21,7 +21,7 @@ internal static class McpDesigns
     /// <summary>The URI templates (RFC 6570) of every design resource.</summary>
     internal static readonly McpResourceTemplate[] Templates =
     [
-        new("pilot://designs/{id}", "design", "A design's record: id, title, versions, folders, brief", Json),
+        new("pilot://designs/{id}", "design", "A design's record: id, title, versions, folders, brief. {id} is TIA-DSN<n>, or DSN-<n> for a design with no repo; an old DSN-<n> still answers on its node", Json),
         new("pilot://designs/{id}/document", "design-document", "A design's current DESIGN.md, each frame linked to its render", Markdown),
         new("pilot://designs/{id}/versions/{version}/document", "design-version-document", "A published version's DESIGN.md, each frame linked to its render", Markdown),
         new("pilot://designs/{id}/draft/document", "design-draft-document", "A design's draft DESIGN.md, each frame linked to its render", Markdown),
@@ -37,15 +37,18 @@ internal static class McpDesigns
     /// <summary>The design a design resource URI names (its first path segment); null for the list itself.</summary>
     internal static string? DesignOf(string uri) => Split(uri).Path is [var id, ..] ? id : null;
 
-    /// <summary>The resources the list shows for the designs: the list, then each design's record, current document and chat.</summary>
+    /// <summary>
+    /// The resources the list shows for the designs: the list, then each design's record, current document and chat, each under the design's shown id (<c>TIA-DSN3</c> where it has a repo-relative id, else <c>DSN-1</c>).
+    /// A read takes either shape (an old <c>DSN-1</c> too) on the node that holds the design (#1502).
+    /// </summary>
     internal static McpResource[] Listed(DesignRow[] rows) =>
     [
         new(Root, "designs", "Every design the node has, newest first", Json),
         .. rows.SelectMany(row => new[]
         {
-            new McpResource($"{Root}/{row.Id}", row.Id, $"Design {row.Id}: {row.Title}", Json),
-        }.Concat(row.Current is null ? [] : [new McpResource($"{Root}/{row.Id}/document", $"{row.Id} document", $"DESIGN.md of {row.Id} v{row.Current}", Markdown)])
-         .Append(new McpResource($"{Root}/{row.Id}/chat", $"{row.Id} chat", $"The chat of {row.Id} with its designer", Json))),
+            new McpResource($"{Root}/{row.ShownId}", row.ShownId, $"Design {row.ShownId}: {row.Title}", Json),
+        }.Concat(row.Current is null ? [] : [new McpResource($"{Root}/{row.ShownId}/document", $"{row.ShownId} document", $"DESIGN.md of {row.ShownId} v{row.Current}", Markdown)])
+         .Append(new McpResource($"{Root}/{row.ShownId}/chat", $"{row.ShownId} chat", $"The chat of {row.ShownId} with its designer", Json))),
     ];
 
     /// <summary>The designs the node lists, newest first; null when it did not answer with a list.</summary>
@@ -80,14 +83,16 @@ internal static class McpDesigns
             _ => throw NotFound($"there is no resource {uri}; resources/templates/list lists the design resources"),
         };
         var detail = await ShowAsync(client, who, id, cancellationToken);
-        var designId = detail.Row.Id;
+        // The local key names the design to the node's verbs; the shown id is what the resource's links and reasons say.
+        var key = detail.Row.Id;
+        var designId = detail.Row.ShownId;
         if (kind == Kind.Record)
         {
             return One(uri, Json, JsonSerializer.Serialize(detail, PilotJsonContext.Default.DesignDetail));
         }
         if (kind == Kind.Chat)
         {
-            var answer = await client.SendAsync(new CommandRequest { Verb = Verbs.DesignChat, Target = Verbs.DesignTarget(designId), Who = who }, cancellationToken);
+            var answer = await client.SendAsync(new CommandRequest { Verb = Verbs.DesignChat, Target = Verbs.DesignTarget(key), Who = who }, cancellationToken);
             return answer is { Success: true, Response: { Ok: true, DesignChat: { } page } }
                 ? One(uri, Json, JsonSerializer.Serialize(page, PilotJsonContext.Default.ChatPage))
                 : throw new McpServer.McpException(McpServer.InternalError, answer.Response?.Error ?? answer.Error ?? "the node did not send the design's chat");
@@ -143,9 +148,9 @@ internal static class McpDesigns
             return design;
         }
         var rows = await ListAsync(client, who, cancellationToken);
-        if (rows is not null && !rows.Any(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase)))
+        if (rows is not null && !rows.Any(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase) || string.Equals(r.RepoId, id, StringComparison.OrdinalIgnoreCase)))
         {
-            throw NotFound($"there is no design {id}; the node has {(rows.Length == 0 ? "none" : string.Join(", ", rows.Select(r => r.Id)))}");
+            throw NotFound($"there is no design {id}; the node has {(rows.Length == 0 ? "none" : string.Join(", ", rows.Select(r => r.ShownId)))}");
         }
         throw NotFound($"design {id} cannot be read: {answer.Response?.Error ?? answer.Error ?? "the node did not answer"}");
     }
@@ -153,7 +158,7 @@ internal static class McpDesigns
     /// <summary>The folder the resource reads from, how to call it in a reason, and the URI part that names it (<c>versions/&lt;k&gt;</c> or <c>draft</c>).</summary>
     private static (string Folder, string Label, string Owner) Folder(DesignDetail detail, Kind kind, string[] rest)
     {
-        var id = detail.Row.Id;
+        var id = detail.Row.ShownId;
         if (kind is Kind.Draft or Kind.DraftScreen)
         {
             return DesignPaths.DraftFolder(detail) is { } draft && Directory.Exists(draft)

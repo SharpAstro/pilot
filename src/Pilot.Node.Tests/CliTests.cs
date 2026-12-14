@@ -431,6 +431,68 @@ public sealed class CliTests : IAsyncLifetime
         job.Command.ShouldBe("echo windowed");
     }
 
+    /// <summary>PIL653: --keep reaches the node (<see cref="Verbs.KeepArg"/>), marks the row kept with a 24 h timeout, and the listing says so; --alone and --gui are refused with it.</summary>
+    [Fact]
+    public async Task PilotRunKeepMakesAKeptJobWithTheKeptTimeoutAndRefusesAloneAndGui()
+    {
+        var runner = _node.App.Services.GetRequiredService<Pilot.Node.Flights.JobRunner>();
+        FakeJobs(runner);
+        await runner.Recovered.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        await Ok(_root, "run", "--keep", "--", "echo overnight");
+
+        var job = await TheJobUntil(j => j.EndedAt is not null, "the kept job did not end");
+        job.Kept.ShouldNotBeNull();
+        job.Timeout.ShouldBe(TimeSpan.FromHours(24));
+        PilotCommand.JobLine(job).ShouldContain("kept");
+
+        var (aloneExit, _, aloneError) = await Pilot(_root, "run", "--keep", "--alone", "--", "echo x");
+        aloneExit.ShouldNotBe(0);
+        aloneError.ShouldContain("--keep");
+        var (guiExit, _, guiError) = await Pilot(_root, "run", "--keep", "--gui", "--", "echo x");
+        guiExit.ShouldNotBe(0);
+        guiError.ShouldContain("--keep");
+    }
+
+    /// <summary>PIL653: <c>pilot job &lt;id&gt; stop</c> asks a running kept job to stop, and <c>follow</c> from a terminal is refused (no session to wake) and from nowhere for a missing job.</summary>
+    [Fact]
+    public async Task PilotJobStopAsksAKeptJobToStopAndFollowIsRefusedFromATerminal()
+    {
+        var runner = _node.App.Services.GetRequiredService<Pilot.Node.Flights.JobRunner>();
+        FakeJobs(runner);
+        runner.MinFreeMemory = 0;
+        await runner.Recovered.WaitAsync(TimeSpan.FromSeconds(120), Ct); // budget: a saturated machine starts git, pwsh and the launch late; only a failing test waits it out (#743)
+        await Ok(_root, "run", "--keep", "--restart-if", "true", "--wake-when", "^done:", "--", "sleep 30; echo slept");
+        var id = (await TheJobUntil(j => j.State == JobState.Running, "the job did not start")).Id;
+
+        var (followExit, followOutput, _) = await Pilot(_root, "job", id, "follow");
+        var (stopExit, stopOutput, stopError) = await Pilot(_root, "job", id, "stop");
+        var (showExit, showOutput, _) = await Pilot(_root, "job", id);
+
+        followExit.ShouldBe(1);
+        followOutput.ShouldContain("a terminal has no session to wake");
+        stopExit.ShouldBe(0, $"{stopOutput}{stopError}");
+        stopOutput.ShouldContain($"asked job {id} to stop");
+        showExit.ShouldBe(0);
+        showOutput.ShouldContain("stop asked by");
+        showOutput.ShouldContain("wakes when the last line of");
+        showOutput.ShouldContain("follower: none");
+        (await Pilot(_root, "run", "--wake-when", "^done:", "--", "echo x")).Error.ShouldContain("--keep");
+        (await Pilot(_root, "run", "--keep", "--wake-when", "(", "--", "echo x")).Output.ShouldContain("regular expression");
+    }
+
+    /// <summary>PIL653: a node below wire 38 would take --keep for the folder, so the CLI refuses it in words before sending.</summary>
+    [Fact]
+    public void KeepIsRefusedAgainstANodeBelowWire38()
+    {
+        var node = new NodeInfo
+        {
+            WireVersion = 37, Version = "2.1.1", MachineName = "M", MachinePrefix = "M", ProcessId = 1, StartedAt = DateTimeOffset.UnixEpoch, DataFolder = "d", SocketPath = "s", Stream = "x",
+        };
+        KeptJobWire.WireProblem(node).ShouldNotBeNull().ShouldContain("38");
+        KeptJobWire.WireProblem(node with { WireVersion = 38 }).ShouldBeNull();
+    }
+
     /// <summary>PIL1088 (#1088): --cwd is relative to the caller's folder, and the job's row and 'pilot job' show where it runs.</summary>
     [Fact]
     public async Task PilotRunCwdRunsTheJobInTheNamedSubfolderOfTheCallersFolder()
@@ -797,15 +859,40 @@ public sealed class CliTests : IAsyncLifetime
     {
         var plane = await FlightWithAValidatorFlying("1470");
         var folder = _node.Folder;
+        var socket = _node.SocketPath;
         await _node.StopKeepingFolderAsync();
 
-        var sending = Pilot(plane, "leg", "validate", "go", "--leg", "TIA1470/render", "files", "and", "types", "all", "there");
-        _node = await NodeHarness.StartAsync(Ct, git: _repos.Git, folder: folder);
+        // The command is gated on the successor, not raced against it (#1825): SocketsHttpHandler's HTTP/1.1 pool opens a new connection off the
+        // caller (HttpConnectionPool's connection injection yields to the thread pool first), so InvokeAsync hands back its task before any connect,
+        // and a successor started right after could bind first and the command would never wait. The sink fires on the refusal and holds until the successor is up.
+        var refused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var successorUp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lines = new List<string>();
+        async Task Waiting(string line)
+        {
+            lock (lines)
+            {
+                lines.Add(line);
+            }
+            refused.TrySetResult();
+            await successorUp.Task.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        }
 
-        var (exit, output, error) = await sending.WaitAsync(TimeSpan.FromSeconds(20), Ct);
-        exit.ShouldBe(0, output + error);
-        // The command runs synchronously up to its first connect, which is refused before NodeHarness.StartAsync binds the socket, so it always waits once.
-        error.ShouldContain("waiting for it");
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var sending = PilotCommand.InvokeAsync(["--node-socket", socket, "leg", "validate", "go", "--leg", "TIA1470/render", "files", "and", "types", "all", "there"],
+            plane, output, error, "cli", bySession: true, console: false, Ct, nodeClock: new NodeWaitTests.JumpingClock(), waiting: Waiting);
+
+        await refused.Task.WaitAsync(TimeSpan.FromSeconds(20), Ct).ShouldNotThrowAsync("the command never said it was waiting for the node");
+        _node = await NodeHarness.StartAsync(Ct, git: _repos.Git, folder: folder);
+        successorUp.SetResult();
+
+        var exit = await sending.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        exit.ShouldBe(0, output.ToString() + error);
+        lock (lines)
+        {
+            lines.ShouldContain(l => l.Contains("waiting for it"));
+        }
         _node.State.Legs("TIA1470").Single(l => l.Name == "render").Validation.ShouldBe(LegValidation.Go);
     }
 
@@ -1397,5 +1484,15 @@ public sealed class CliTests : IAsyncLifetime
         noMatch.Output.ShouldContain("no line of job j80's output matches Failed");
         contextAlone.Output.ShouldContain("refused: -C <n> needs --grep <pattern>");
         contextAlone.Exit.ShouldNotBe(0);
+    }
+
+    [Fact]
+    public async Task SessionInterruptReachesTheNodeAsSessionInterruptAndItsRefusalSaysWhy()
+    {
+        var stop = await Pilot(_root, "session", "interrupt");
+        (stop.Exit, stop.Output.Trim()).ShouldBe((1, "refused: session-interrupt watchtower: nothing is running: the watchtower is down or ended, or not a stream session, so there is no turn to stop"));
+
+        var named = await Pilot(_root, "session", "interrupt", "nope");
+        (named.Exit, named.Output.Trim()).ShouldBe((1, "refused: session-interrupt session/nope: session/nope is not a session the node knows: session-interrupt takes the watchtower or session/<id>"));
     }
 }

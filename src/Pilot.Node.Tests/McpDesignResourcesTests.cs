@@ -156,6 +156,40 @@ public sealed class McpDesignResourcesTests : IAsyncLifetime
         draft.ShouldContain("[render of home](pilot://designs/DSN-1/draft/screens/home)");
     }
 
+    /// <summary>Gives DSN-1 the repo-relative id the mint would (#1502): TIA-DSN3, its local key unchanged.</summary>
+    private void Minted() => new Pilot.Node.Designs.DesignStore(_node.Options.DataFolder).Update("DSN-1", r => r with { RepoId = "TIA-DSN3" });
+
+    [Fact]
+    public async Task TheListNamesADesignByItsShownIdAndAReadTakesTheShownIdAndTheOldKeyAlike()
+    {
+        await Published();
+        Minted();
+        var replies = await McpTests.Serve(Server(), McpTests.Initialize, """{"jsonrpc":"2.0","id":2,"method":"resources/list"}""");
+        var uris = replies[1].GetProperty("result").GetProperty("resources").EnumerateArray().Select(r => r.GetProperty("uri").GetString()).ToArray();
+        uris.Skip(4).ShouldBe(["pilot://designs", "pilot://designs/TIA-DSN3", "pilot://designs/TIA-DSN3/document", "pilot://designs/TIA-DSN3/chat"]);
+
+        var byShown = Contents(await ReadOne("pilot://designs/TIA-DSN3/document")).GetProperty("text").GetString()!;
+        var byKey = Contents(await ReadOne("pilot://designs/DSN-1/document")).GetProperty("text").GetString()!;
+        byKey.ShouldBe(byShown);
+        byShown.ShouldContain("[render of home](pilot://designs/TIA-DSN3/versions/1/screens/home)");
+
+        var record = JsonDocument.Parse(Contents(await ReadOne("pilot://designs/TIA-DSN3")).GetProperty("text").GetString()!).RootElement;
+        record.GetProperty("row").GetProperty("id").GetString().ShouldBe("DSN-1");
+        record.GetProperty("row").GetProperty("repoId").GetString().ShouldBe("TIA-DSN3");
+        Contents(await ReadOne("pilot://designs/TIA-DSN3/chat")).GetProperty("mimeType").GetString().ShouldBe("application/json");
+        Contents(await ReadOne("pilot://designs/DSN-1/chat")).GetProperty("mimeType").GetString().ShouldBe("application/json");
+        Convert.FromBase64String(Contents(await ReadOne("pilot://designs/TIA-DSN3/versions/1/screens/home")).GetProperty("blob").GetString()!)
+            .ShouldBe(Convert.FromBase64String(Contents(await ReadOne("pilot://designs/DSN-1/versions/1/screens/home")).GetProperty("blob").GetString()!));
+    }
+
+    [Fact]
+    public async Task ADesignNotHeldIsRefusedNamingTheShownIdsTheNodeHas()
+    {
+        await Published();
+        Minted();
+        (await Refused("pilot://designs/TIA-DSN9")).ShouldContain("TIA-DSN3");
+    }
+
     [Fact]
     public void AFrameNamingATerminalSizeLinksTheRenderAtThatSizeOnlyWhenItExists()
     {

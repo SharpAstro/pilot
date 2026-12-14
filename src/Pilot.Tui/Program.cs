@@ -310,6 +310,21 @@ chrome.Designs.OnStart = (brief, node) => _ = Task.Run(async () =>
     Redraw();
 });
 chrome.Flights.OnSpend = code => spendReads.AskFlight(code, force: true);
+chat.StoppedBySelf = Who;
+chat.OnStop = async () =>
+{
+    var refused = await ChatCommands.StopAsync(client, Who, stop.Token);
+    Redraw();
+    return refused;
+};
+chat.OnStopOn = async node =>
+{
+    var refused = clients.For(node) is { } to
+        ? await ChatCommands.StopAsync(to, Who, stop.Token)
+        : FleetClients.WatchOnly(node);
+    Redraw();
+    return refused;
+};
 chat.OnAnswerNow = async sendId =>
 {
     var refused = await ChatCommands.AnswerNowAsync(client, sendId, Who, stop.Token);
@@ -607,6 +622,11 @@ while (!stop.IsCancellationRequested)
         arranged = TerminalFrame.Build(railTree, pageTree, cardsOver ? cards.Tree(cardsScreen) : null, columns, rows, CellMeasureContext.PixelAuthored, input.Router.Tooltip, (bar, page), chrome.Gallery.Viewer());
         TerminalFrame.Paint(terminal.HideCaret, () => CellLayout.Paint(terminal, arranged, surface));
         input.Painted();
+        if (cardsOver && cards.NoteCut(arranged))
+        {
+            // A card text the arrange cut gets its "more" cue (or one that fits loses it): the next frame draws it.
+            Redraw();
+        }
         if ((chat.ParkedCaret(page, focus, arranged) ?? (page == PilotPage.Designs ? chrome.Designs.Chat.ParkedCaretEmbedded(focus, arranged) : null)) is var (caretColumn, caretRow))
         {
             // The composer is drawn from the editor's lines (CellLayout paints no text editor), so its caret is placed here.

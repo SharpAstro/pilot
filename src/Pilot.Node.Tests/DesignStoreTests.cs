@@ -32,6 +32,34 @@ public sealed class DesignStoreTests : IDisposable
     }
 
     [Fact]
+    public void ADesignIsFoundByItsRepoIdAndByItsLocalKeyAndItsFolderStaysTheLocalKey()
+    {
+        var store = Store();
+        var made = store.New(null, null, "first");
+        store.Update(made.Id, r => r with { RepoId = "TIA-DSN3" });
+
+        foreach (var id in new[] { "TIA-DSN3", "tia-dsn3", "DSN-1" })
+        {
+            store.Find(id)!.Id.ShouldBe("DSN-1");
+            store.FolderOf(id).ShouldBe(Path.Combine(store.Root, "DSN-1"));
+        }
+        store.Find("TIA-DSN4").ShouldBeNull();
+        store.Find("DSN-1")!.ShownId.ShouldBe("TIA-DSN3");
+        Should.Throw<DesignException>(() => store.Detail("TIA-DSN4")).Message.ShouldContain("There is no design TIA-DSN4");
+    }
+
+    [Fact]
+    public void AMirroredRowWithARepoIdIsFoundByIt()
+    {
+        var store = Store();
+        var folder = Path.Combine(store.Root, "GH-SharpAstro-pilot-9");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "design.json"), JsonSerializer.Serialize(new DesignRow { Id = "GH-SharpAstro-pilot-9", RepoId = "PIL-DSN9", MadeOn = "DE1" }, PilotJsonContext.Default.DesignRow));
+
+        store.Find("pil-dsn9")!.Id.ShouldBe("GH-SharpAstro-pilot-9");
+    }
+
+    [Fact]
     public void IdsCountUpAndADeletedDesignsIdIsNotHandedOutAgain()
     {
         var store = Store();

@@ -29,7 +29,7 @@ internal sealed record DesignPage(DesignDetail Detail, int? Version, PrototypeDo
     public DesignDocument? Draft { get; init; }
 
     private DesignDocument? Baseline => Doc ?? (Document is { } prototype
-        ? new DesignDocument(Detail.Row.Title ?? Detail.Row.Id, null,
+        ? new DesignDocument(Detail.Row.Title ?? Detail.Row.ShownId, null,
             [.. prototype.Screens.Select((s, i) => new DesignCell(string.IsNullOrEmpty(s.Title) ? s.Id : s.Title, null, [new DesignFrame(s.Id)], i == 0 ? (Notes ?? "").Trim() : ""))])
         : null);
 
@@ -59,7 +59,7 @@ internal sealed record DesignPage(DesignDetail Detail, int? Version, PrototypeDo
 
     /// <summary>The page as a dump writes it, a line a part.</summary>
     public string ToDump() => string.Join('\n',
-        [$"{Detail.Row.Id} {Detail.Row.Title}", $"version {(Version is { } v ? "v" + v.ToString(CultureInfo.InvariantCulture) : "none")}",
+        [$"{Detail.Row.ShownId} {Detail.Row.Title}", $"version {(Version is { } v ? "v" + v.ToString(CultureInfo.InvariantCulture) : "none")}",
          .. Renders.Select(r => $"  screen {r.Screen} | {r.Title}"), Problem is null ? "" : $"problem: {Problem}"]);
 }
 

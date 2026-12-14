@@ -512,6 +512,29 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             }
             return state.Complete(command, await Get<WatchtowerChat>().AnswerNowAsync(sendId, cancellationToken));
         }
+        if (command.Verb == Verbs.SessionInterrupt)
+        {
+            var tower = Get<Watchtower>();
+            if (command.Target != Verbs.WatchtowerTarget)
+            {
+                // Only the watchtower's stream takes an interrupt from the node: any other session (a claude --bg one) is refused.
+                var id = command.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal) ? command.Target[Verbs.SessionTargetPrefix.Length..] : "";
+                var row = id.Length == 0 ? null : SessionMessenger.Find(state.Sessions(), id);
+                if (row is null)
+                {
+                    return state.Complete(command, $"{command.Target} is not a session the node knows: {Verbs.SessionInterrupt} takes the watchtower or session/<id>");
+                }
+                if (row.State is SessionState.Ended or SessionState.Failed)
+                {
+                    return state.Complete(command, $"session {row.Id} has ended: there is no turn to stop");
+                }
+                if (!tower.Handles(row))
+                {
+                    return state.Complete(command, $"session {row.Id} is not a stream session: the node can interrupt only the watchtower's stream, not a claude --bg session");
+                }
+            }
+            return state.Complete(command, await Get<WatchtowerChat>().StopTurnAsync(command.Who, cancellationToken));
+        }
         if (command.Verb == Verbs.AnswerAsk)
         {
             if (command.Target != Verbs.WatchtowerTarget)
@@ -564,6 +587,14 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         if (command.Verb == Verbs.CancelJob)
         {
             return Get<JobRunner>().Cancel(command);
+        }
+        if (command.Verb == Verbs.StopJob)
+        {
+            return Get<JobRunner>().Stop(command);
+        }
+        if (command.Verb == Verbs.FollowJob)
+        {
+            return Get<JobRunner>().FollowJob(command);
         }
         if (command.Verb == Verbs.PauseJob)
         {
@@ -707,6 +738,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         if (command.Verb is Verbs.DesignLink or Verbs.DesignUnlink)
         {
             return await Get<Pilot.Node.Designs.DesignCommands>().LinkAsync(command, cancellationToken);
+        }
+        if (Pilot.Node.Designs.DesignCommands.NewNeedsGitHub(command))
+        {
+            return await Get<Pilot.Node.Designs.DesignCommands>().NewAsync(command, cancellationToken);
         }
         if (command.Verb == Verbs.DesignIssue)
         {
@@ -929,7 +964,9 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         // go-around closes the flight's cards itself once it has started the worker.
         // A move again from the move-failed card stays open as it runs too, so a failure rewrites that card rather than doubling it.
         var inProgress = choice.Verb is Verbs.Merge or Verbs.RerunChecks or Verbs.GoAround && card.Kind is LegCommander.PrReady or LegCommander.MergeFailed
-            || choice.Verb == Verbs.MoveFlight;
+            || choice.Verb == Verbs.MoveFlight
+            // A start pressed on a start-cause card leaves the others listed: its line goes when it comes up (PIL191).
+            || card.Kind == CardKinds.StartCause;
         // An in-progress choice is taken before it runs, so the card says on every client that it is underway, by whom and since when,
         // instead of offering its buttons again: a second press of the same choice joins it with an ok answer (the controller's CLI press
         // that sat queued, and the owner's press of the same button two minutes later, was told "refused", #792), and another choice
@@ -1078,6 +1115,22 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             // A Fix it off the design card (a fix offer, a fixer to start again) answers no question of design: it is the card's own choice.
             var kind = choice.Verb == Verbs.FixPr ? DecisionKinds.Card : DecisionSources.KindOf(choice.Verb, choice.Args) ?? DecisionKinds.Card;
             RecordCardDecision(command, card, kind, choice.Label, given ?? "");
+        }
+        // Trust pressed on an untrusted card (PIL191): the folder was trusted (or its window opened), so what it blocked follows.
+        if (choice.Verb == Verbs.Setup && choice.Args is ["trust", { Length: > 0 } trustFolder, ..])
+        {
+            if (card.Kind == CardKinds.StartCause)
+            {
+                await Get<TrustFollowUp>().AfterTrustAsync(trustFolder, cancellationToken);
+            }
+            else if (card.Kind == Watchtower.Down)
+            {
+                await Get<TrustFollowUp>().AfterWatchtowerTrustAsync(trustFolder, cancellationToken);
+            }
+        }
+        if (inProgress && card.Kind == CardKinds.StartCause)
+        {
+            return state.Complete(command, null);
         }
         if (inProgress)
         {

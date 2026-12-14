@@ -467,6 +467,37 @@ public sealed class SettingsTests : IDisposable
         return (commands, () => Volatile.Read(ref runs), time);
     }
 
+    /// <summary><c>setup node trust [folder]</c> (PIL191): the folder is recorded as given, none keeps the watchtower folder, and a folder the node starts no session in is refused.</summary>
+    [Fact]
+    public async Task SetupNodeTrustTakesAFolderAndRefusesOneTheNodeStartsNoSessionIn()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        var checkout = Directory.CreateDirectory(Path.Combine(_root, "checkout")).FullName;
+        var claudeJson = Path.Combine(_root, "trust-test.claude.json");
+        File.WriteAllText(claudeJson, """{ "projects": { } }""");
+        var setup = new NodeSetup(node.Options, Path.Combine(_root, "pilot-node.exe"), _root)
+        {
+            Run = (_, _, _) => (1, ""),
+            Trust = new Pilot.Node.Sessions.ClaudeTrust(claudeJson),
+            OpenWindow = (_, _) => false,
+            IsRepoCheckout = folder => string.Equals(Path.TrimEndingDirectorySeparator(folder), checkout, StringComparison.OrdinalIgnoreCase),
+        };
+        var services = node.App.Services;
+        var commands = new NodeSettingsCommands(node.Options, node.State, services.GetRequiredService<NodeRestarter>(), setup, TimeProvider.System,
+            services.GetRequiredService<Pilot.Node.Flights.JobRunner>(), services.GetRequiredService<RoleModels>());
+        Task<CommandResult> Trust(params string[] args) => commands.SetupAsync(new CommandRequest { Verb = Verbs.Setup, Target = Verbs.NodeTarget, Args = ["trust", .. args], Who = "tests" }, Ct);
+
+        (await Trust(checkout)).Error.ShouldBeNull();
+        setup.Trusted(checkout).ShouldNotBeNull();
+
+        var stranger = Path.Combine(_root, "stranger");
+        (await Trust(stranger)).Error.ShouldNotBeNull().ShouldContain("not a folder the node starts a session in");
+        setup.Trusted(stranger).ShouldBeNull();
+
+        (await Trust()).Error.ShouldBeNull();
+        setup.Trusted(node.Options.WatchtowerFolder).ShouldNotBeNull();
+    }
+
     /// <summary>
     /// user-skills is applied live, so the setup check follows the file, never the node's start-time snapshot (options.Saved):
     /// the review of #849 found the checklist offering "Install skills" right after set node user-skills off had taken them out.

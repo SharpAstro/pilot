@@ -16,7 +16,7 @@ public static class JobQueue
         {
             return null;
         }
-        return all.Where(j => j.State == JobState.Running).OrderBy(j => j.StartedAt).FirstOrDefault() is { } job
+        return all.Where(j => j.State == JobState.Running && j.Kept is null).OrderBy(j => j.StartedAt).FirstOrDefault() is { } job
             ? (job, now - job.StartedAt)
             : null;
     }
@@ -26,6 +26,8 @@ public static class JobQueue
         Holder(jobs, now) is var (job, held)
             ? $"{job.Id} holds the queue ({job.OwnerName ?? (job.Owner is null ? "a terminal" : job.Owner)}), held for {Duration(held)}"
             : null;
+
+    // A kept job (PIL653) holds no queue and no slot, so neither line counts it.
 
     /// <summary>
     /// How full the node's job slots are, from its queued rows: <c>1 running of 2 slots, 1 waiting on a sibling hold</c>; null while no
@@ -42,7 +44,7 @@ public static class JobQueue
         {
             return null;
         }
-        var running = all.Count(j => j.State == JobState.Running);
+        var running = all.Count(j => j.State == JobState.Running && j.Kept is null);
         var line = $"{running} running of {slots} {(slots == 1 ? "slot" : "slots")}";
         var siblings = queued.Count(j => j.WaitsOnSibling == true);
         var idle = slots - running;

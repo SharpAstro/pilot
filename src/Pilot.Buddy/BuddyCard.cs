@@ -6,7 +6,8 @@ namespace Pilot.Buddy;
 public sealed record CardLine(string Text, float X, float Y, float Width, float Height, float Size);
 
 /// <summary>A pressable place of a card, in the card's own design pixels. <paramref name="Id"/> says what it is (<c>row:2</c>, <c>wakeAsk</c>, <c>choice:0</c>, <c>input</c>).</summary>
-public sealed record CardHit(string Id, float X, float Y, float Width, float Height);
+/// <summary>A pressable region. <paramref name="Nth"/> numbers the copies of one id (a card id named twice) in the order the card lays them out, so hover and press act on the copy under the pointer.</summary>
+public sealed record CardHit(string Id, float X, float Y, float Width, float Height, int Nth = 0);
 
 /// <summary>What a drawn part of a card is.</summary>
 public enum CardItemKind
@@ -35,6 +36,9 @@ public enum CardItemKind
     /// <summary>The ring of a working session.</summary>
     InfoIcon,
 
+    /// <summary>The red cross in a ring of a failure.</summary>
+    ErrorIcon,
+
     /// <summary>The check of an idle, fine session.</summary>
     OkIcon,
 
@@ -55,6 +59,9 @@ public enum CardItemKind
 
     /// <summary>The raised box that carries a cut row's whole text while the pointer is on it; it covers no hit.</summary>
     TipBox,
+
+    /// <summary>The underline of a hovered card id: a thin accent rule under the run (3:1 or better on the panel), drawn from the palette.</summary>
+    Underline,
 }
 
 /// <summary>Which palette colour a card's text or item takes.</summary>
@@ -109,6 +116,9 @@ public abstract class BuddyCard
 
     /// <summary>The border colour: the amber of an ask, else the panel's own edge. Null for the palette's CardBorder.</summary>
     protected virtual bool AmberBorder => false;
+
+    /// <summary>The tone of a heavier border (the amber of an ask, the red of a failure), or null for the panel's own edge.</summary>
+    protected virtual CardTone? Edge => AmberBorder ? CardTone.Warn : null;
 
     /// <summary>The parts to draw, in order.</summary>
     public List<CardItem> Items { get; } = [];
@@ -178,29 +188,60 @@ public abstract class BuddyCard
     /// drawn last, adds no hit and does not change the card's height, so nothing moves under the pointer; it is not in <see cref="Lines"/> (it is a
     /// transient layer over other text, not a row).
     /// </summary>
-    protected void AddTip<TSurface>(Pen<TSurface> pen, string text, float below)
+    protected void AddTip<TSurface>(Pen<TSurface> pen, string text, float below, int maxLines = 4, float? hitTop = null)
     {
         const float size = 13, pad = 6;
         var inner = Width - 2 * Padding;
         var h = LineHeight(pen, size);
-        var wrapped = TextWrap.Lines(t => pen.Measure(t, size).Width, text, inner - 2 * pad, 4);
-        var boxH = wrapped.Lines.Count * h + 2 * pad;
-        var y = below + 2;
-        if (y + boxH > Height - 4)
+        // A line break in the text starts a new line; each paragraph wraps by itself and the limit counts all lines.
+        List<string> Wrap(int limit)
         {
-            y = MathF.Max(4, below - 2 * h - boxH);
+            var lines = new List<string>();
+            foreach (var paragraph in text.Split('\n'))
+            {
+                var room = limit - lines.Count;
+                if (room <= 0)
+                {
+                    break;
+                }
+                var wrapped = TextWrap.Lines(t => pen.Measure(t, size).Width, paragraph, inner - 2 * pad, room);
+                lines.AddRange(wrapped.Lines.Count == 0 ? [string.Empty] : wrapped.Lines);
+            }
+            return lines;
+        }
+        var lines = Wrap(maxLines);
+        var boxH = lines.Count * h + 2 * pad;
+        // Above the hovered line when it is known (so the tip never covers it), else a line higher than the row.
+        var aboveEdge = hitTop is { } top ? top - 2 : below - 2 * h;
+        var roomBelow = Height - 4 - (below + 2);
+        var roomAbove = aboveEdge - 2;
+        var y = below + 2;
+        if (boxH > roomBelow)
+        {
+            if (boxH > roomAbove && MathF.Max(roomAbove, roomBelow) < boxH)
+            {
+                // Neither side holds the whole tip: it takes the roomier side and ends in an ellipsis rather than cover the hovered line.
+                var fit = Math.Max(1, (int)MathF.Floor((MathF.Max(roomAbove, roomBelow) - 2 * pad) / h));
+                lines = Wrap(fit);
+                boxH = lines.Count * h + 2 * pad;
+            }
+            if (boxH > roomBelow || roomAbove > roomBelow)
+            {
+                y = MathF.Max(2, aboveEdge - boxH);
+            }
         }
         Items.Add(new CardItem(CardItemKind.TipBox, Padding, y, inner, boxH));
-        for (var i = 0; i < wrapped.Lines.Count; i++)
+        for (var i = 0; i < lines.Count; i++)
         {
-            Items.Add(new CardItem(CardItemKind.Text, Padding + pad, y + pad + i * h, inner - 2 * pad, h, wrapped.Lines[i], size, CardTone.Body));
+            Items.Add(new CardItem(CardItemKind.Text, Padding + pad, y + pad + i * h, inner - 2 * pad, h, lines[i], size, CardTone.Body));
         }
     }
 
     /// <summary>Draws the card with its top left at the pen's origin.</summary>
     public void Draw<TSurface>(Pen<TSurface> pen, BuddyPalette palette)
     {
-        pen.Box(0, 0, Width, Height, palette.PanelBg, Radius, AmberBorder ? palette.Amber : palette.CardBorder, AmberBorder ? 1.5f : BorderWidth);
+        var edge = Edge;
+        pen.Box(0, 0, Width, Height, palette.PanelBg, Radius, edge is null ? palette.CardBorder : ToneColor(palette, edge.Value), edge is null ? BorderWidth : 1.5f);
         foreach (var item in Items)
         {
             DrawItem(pen, palette, item);
@@ -254,6 +295,12 @@ public abstract class BuddyCard
                 pen.Line(x + w / 2, y + h * 0.38f, x + w / 2, y + h * 0.62f, palette.Amber, 1.6f);
                 pen.Line(x + w / 2, y + h * 0.74f, x + w / 2, y + h * 0.78f, palette.Amber, 1.8f);
                 break;
+            case CardItemKind.ErrorIcon:
+                pen.Oval(x, y, w, h, palette.Red);
+                pen.Oval(x + 1.6f, y + 1.6f, w - 3.2f, h - 3.2f, palette.PanelBg);
+                pen.Line(x + w * 0.34f, y + h * 0.34f, x + w * 0.66f, y + h * 0.66f, palette.Red, 1.6f);
+                pen.Line(x + w * 0.66f, y + h * 0.34f, x + w * 0.34f, y + h * 0.66f, palette.Red, 1.6f);
+                break;
             case CardItemKind.InfoIcon:
                 pen.Oval(x, y, w, h, palette.Accent);
                 pen.Oval(x + 1.6f, y + 1.6f, w - 3.2f, h - 3.2f, palette.PanelBg);
@@ -281,6 +328,9 @@ public abstract class BuddyCard
                 break;
             case CardItemKind.TipBox:
                 pen.Box(x, y, w, h, palette.ButtonBg, 6, palette.CardBorder, 1f);
+                break;
+            case CardItemKind.Underline:
+                pen.Box(x, y, w, h, palette.Accent);
                 break;
             case CardItemKind.Cursor:
                 pen.Line(x, y, x, y + h, palette.HeaderText, 1.4f);

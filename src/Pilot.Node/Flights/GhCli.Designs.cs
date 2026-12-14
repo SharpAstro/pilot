@@ -189,15 +189,37 @@ public sealed partial class GhCli
         return files.Count > 0 ? files : null;
     }
 
-    public async Task<MilestoneIssue[]> LabelledIssuesAsync(string repoPath, string label, CancellationToken cancellationToken)
+    public Task<MilestoneIssue[]> LabelledIssuesAsync(string repoPath, string label, CancellationToken cancellationToken) =>
+        ListLabelledAsync(repoPath, label, "open", cancellationToken);
+
+    public Task<MilestoneIssue[]> AllLabelledIssuesAsync(string repoPath, string label, CancellationToken cancellationToken) =>
+        ListLabelledAsync(repoPath, label, "all", cancellationToken);
+
+    /// <summary>
+    /// The most issues one labelled list reads. gh pages the list itself (100 a page) up to this limit. The open list answers the sync, which can live with a cut; every state's
+    /// list answers the id mint (<c>Highest</c>, <c>HasRival</c>), which cannot: a list that fills the limit is refused rather than read short, since a cut list could mint an id a
+    /// later issue holds (R1.4 of #1502's review).
+    /// </summary>
+    internal const int LabelledLimit = 200;
+
+    /// <summary>The bound of every state's list, read by the mint: far past any repo's design issues, and refused when filled.</summary>
+    internal const int AllLabelledLimit = 5000;
+
+    private async Task<MilestoneIssue[]> ListLabelledAsync(string repoPath, string label, string state, CancellationToken cancellationToken)
     {
-        var (exit, output, error) = await RunAsync(["issue", "list", "--label", label, "--state", "open", "--limit", "200", "--json", IssueFields], repoPath, cancellationToken);
+        var limit = state == "all" ? AllLabelledLimit : LabelledLimit;
+        var (exit, output, error) = await RunAsync(["issue", "list", "--label", label, "--state", state, "--limit", limit.ToString(CultureInfo.InvariantCulture), "--json", IssueFields], repoPath, cancellationToken);
         if (exit != 0)
         {
-            throw new FlightException($"gh could not list the open issues labelled {label}: {(error.Trim().Length > 0 ? error : output).Trim()}");
+            throw new FlightException($"gh could not list the {(state == "all" ? "" : state + " ")}issues labelled {label}: {(error.Trim().Length > 0 ? error : output).Trim()}");
         }
         using var doc = JsonDocument.Parse(output);
-        return [.. doc.RootElement.EnumerateArray().Select(ParseIssue).OrderByDescending(i => i.Number)];
+        MilestoneIssue[] issues = [.. doc.RootElement.EnumerateArray().Select(ParseIssue).OrderByDescending(i => i.Number)];
+        if (state == "all" && issues.Length >= limit)
+        {
+            throw new FlightException($"the issues labelled {label} fill the list's bound of {limit.ToString(CultureInfo.InvariantCulture)}, so the list may be cut and is not read");
+        }
+        return issues;
     }
 
     public async Task<MilestoneIssue> CreateLabelledIssueAsync(string repoPath, string title, string body, string label, CancellationToken cancellationToken)

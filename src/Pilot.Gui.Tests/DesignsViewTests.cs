@@ -781,4 +781,34 @@ public sealed class DesignsViewTests
 
         DesignSizes.All.OrderBy(s => s).ToArray().ShouldBe(sweep);
     }
+
+    /// <summary>#1502: a flight's record names its design by the local key (older) or the repo-relative id (a build after it); both find the design the page calls TIA-DSN3.</summary>
+    [Theory]
+    [InlineData("DSN-1")]
+    [InlineData("TIA-DSN3")]
+    [InlineData("tia-dsn3")]
+    public void AFlightFindsItsDesignByEitherShapeAndTheNoticeSaysTheShownId(string recorded)
+    {
+        var row = Sample().Rows[0] with { RepoId = "TIA-DSN3", Current = 4 };
+        var flight = PageData.BehindFlight() with { Designs = [new FlightDesignRow { Id = recorded, Version = 2 }] };
+
+        var newer = DesignVersionNotice.For(flight, [row]);
+
+        newer.ShouldHaveSingleItem().Design.ShouldBe("TIA-DSN3");
+        DesignVersionNotice.Text(newer[0]).ShouldStartWith("TIA-DSN3 is now v4");
+        DesignVersionNotice.BuiltText(row, [flight]).ShouldContain("built in v2");
+        DesignReads.BuiltOf([flight with { Designs = [new FlightDesignRow { Id = recorded, Version = 4 }] }], row, 4).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void ADesignRowIsFoundByItsLocalKeyOrItsRepoRelativeIdAndShowsTheLatterWhereItHasOne()
+    {
+        var row = Sample().Rows[0] with { RepoId = "TIA-DSN3" };
+        row.ShownId.ShouldBe("TIA-DSN3");
+        row.Is("DSN-1").ShouldBeTrue();
+        row.Is("tia-dsn3").ShouldBeTrue();
+        row.Is("TIA-DSN4").ShouldBeFalse();
+        (row with { RepoId = null }).ShownId.ShouldBe("DSN-1");
+        (row with { RepoId = null }).Is("TIA-DSN3").ShouldBeFalse();
+    }
 }

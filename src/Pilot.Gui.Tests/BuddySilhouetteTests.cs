@@ -152,6 +152,25 @@ public sealed class BuddySilhouetteTests
     }
 
     [Fact]
+    public void TheWindowHoldsTheFullestAwayDigestWithLongTitles()
+    {
+        var (width, height) = BuddyWindowSize.Measure(Font);
+        const string longWord = "Pilot.Gui.Tests.BuddyCatCaptureTests.SomeVeryLongTestNameThatHasNoSpacesAtAllAndWouldRunOutOfTheCard";
+        var items = Enumerable.Range(0, DigestCard.MaxRows + 3)
+            .Select(i => new BuddyNotice($"n{i}", (NoticeKind)(i % 3), "CI failed on the parser leg and the watchtower asks you " + longWord, "flight DIR330 leg " + longWord)).ToList();
+        var digest = new BuddyDigest(items);
+        using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
+        var model = new BuddyModel(TimeProvider.System);
+        var view = BuddyScene.ViewOf(model, "Three flights flying, one waits on you.");
+        DigestCard? drawn = null;
+        var layout = BuddyScene.Draw(renderer, Font, BuddyPalette.For(false), view, 1f, false, 0, pen => drawn = DigestCard.Build(pen, digest, "row:0"));
+        var card = drawn.ShouldNotBeNull();
+        card.Width.ShouldBeLessThanOrEqualTo(width - 2 * BuddyScene.Margin);
+        layout.CardY.ShouldBeGreaterThanOrEqualTo(0, "the digest at its fullest fits the window above the cat");
+        (layout.CardY + card.Height).ShouldBeLessThanOrEqualTo(height);
+    }
+
+    [Fact]
     public void TheWindowSitsAgainstTheChosenCornerOfTheChosenMonitor()
     {
         var left = new DisplayArea("Left", 0, 0, 1920, 1040);

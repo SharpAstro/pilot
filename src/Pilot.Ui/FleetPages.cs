@@ -350,7 +350,7 @@ internal sealed record FleetPages(SessionsScreen Sessions, FlightsScreen Flights
             feeds[0].Feed.Cards().Watchtower,
             reach.Where(f => Unreachable(f.Reach)).Select(f => HeldNode.Of(f.Mark, f.Reach.DownSince!.Value, f.Feed.Cards(), now)));
         var repoScreens = shown.Select(f => (f.Mark, Screen: f.Feed.Repos(now))).ToList();
-        var repos = RepoLine.Order(repoScreens.SelectMany(f => f.Screen.Lines.Select(l => l.Marked(Mark(f.Mark)))));
+        var repos = RepoLine.Fleet(repoScreens.Select(f => (Mark(f.Mark), f.Screen.Lines)));
         // Unread while every shown node still waits for its first read; the page is as old as the oldest read.
         var reposUnread = repoScreens.Count == 0 || repoScreens.All(f => f.Screen.Unread);
         var reposRead = repoScreens.Select(f => f.Screen.ReadAt).ToList();

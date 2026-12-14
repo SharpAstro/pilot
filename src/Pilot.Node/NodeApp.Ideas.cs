@@ -22,6 +22,7 @@ public static partial class NodeApp
             ideas.Attachments = services.GetRequiredService<Attachments>();
             ideas.Designs = services.GetRequiredService<Pilot.Node.Designs.DesignStore>();
             ideas.Designer = services.GetRequiredService<Pilot.Node.Designs.Designers>();
+            ideas.RepoIds = services.GetRequiredService<Pilot.Node.Designs.DesignSync>();
             return ideas;
         });
     }

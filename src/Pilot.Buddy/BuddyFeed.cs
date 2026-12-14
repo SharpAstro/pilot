@@ -56,6 +56,7 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
     private readonly Dictionary<string, string> _words = new(StringComparer.Ordinal);
     private readonly HashSet<string> _landed = new(StringComparer.Ordinal);
     private readonly HashSet<string> _merged = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _goodNews = new(StringComparer.Ordinal);
     private bool _primed;
     private string? _down;
     private bool _othersShowCards;
@@ -248,7 +249,7 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
         {
             if (flight.State == FlightState.Landed && _landed.Add(flight.Code) && _primed && s.WakesForMerged && !snoozed)
             {
-                model.Tell(new BuddyNotice("landed:" + flight.Code, NoticeKind.GoodNews, $"Flight {flight.Code} landed", flight.Title ?? flight.Repo));
+                TellGoodNews(flight.Code, new BuddyNotice(FlightNoticeId(flight.Code), NoticeKind.GoodNews, $"Flight {flight.Code} landed", flight.Title ?? flight.Repo));
             }
         }
         foreach (var merge in _mirror.Merges.Values)
@@ -256,9 +257,42 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
             if (merge.State == MergeEntryState.Merged && _merged.Add(merge.Flight) && _primed && s.WakesForMerged && !snoozed)
             {
                 var what = merge.Pr is { } pr ? $"PR #{pr} merged in {merge.Repo}" : $"Flight {merge.Flight} merged in {merge.Repo}";
-                model.Tell(new BuddyNotice("merged:" + merge.Flight, NoticeKind.GoodNews, what, $"Flight {merge.Flight} landed. Back to sleep in {(int)BuddyModel.GoodNewsFor.TotalSeconds} s."));
+                TellGoodNews(merge.Flight, new BuddyNotice(FlightNoticeId(merge.Flight), NoticeKind.GoodNews, what, $"Flight {merge.Flight} landed."));
             }
         }
+    }
+
+    // A flight's landing and its PR's merge are one thing (#1846): one notice, keyed by the flight, told once. The second word only updates the notice
+    // while the cat still holds it (held, showing, waiting or in the digest); once it is over, it is not told again.
+    private void TellGoodNews(string flight, BuddyNotice notice)
+    {
+        if (_goodNews.Add(flight))
+        {
+            model.Tell(notice);
+        }
+        else
+        {
+            model.Replace(notice);
+        }
+    }
+
+    /// <summary>The id of the good-news notice of <paramref name="flight"/>: its landing and its merge share it.</summary>
+    public static string FlightNoticeId(string flight) => "flight:" + flight;
+
+    /// <summary>
+    /// The link a digest item opens (#1846): a card's own link (with the node when it is another one), the flight of a landed or merged notice, or null for
+    /// a watchtower say (the chat opens for it).
+    /// </summary>
+    public string? DigestLink(BuddyNotice item)
+    {
+        const string card = "card:", flight = "flight:";
+        var node = OtherNode ? NodeName : null;
+        return item.Id switch
+        {
+            var id when id.StartsWith(card, StringComparison.Ordinal) => WithNode(CardLink(id[card.Length..])),
+            var id when id.StartsWith(flight, StringComparison.Ordinal) => PilotLink.ForFlight(id[flight.Length..], null, node),
+            _ => null,
+        };
     }
 
     /// <summary>What the hover says when nothing is open, and Grump's line after it.</summary>
@@ -284,13 +318,32 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
         {
             return new HoverView(NothingOpen, working1 + ". " + GoAway, []);
         }
-        var rows = open.Select(c => new HoverRow(c.Title, WhereOf(c.Subject), "since " + Duration(now - c.RungAt), WithNode(CardLink(c.Id)))).ToList();
+        var rows = open.Select(c => new HoverRow(c.Title, WhereOf(c.Subject), "since " + Duration(now - c.RungAt), CardLinkFor(c.Id))).ToList();
         var headline = $"{open.Count} {(open.Count == 1 ? "needs" : "need")} you";
         return new HoverView(headline, working1 + ".", rows);
     }
 
+    /// <summary>
+    /// The tooltip of a card id in the chat, read from the mirror's cards and never guessed: the id, then its bin and kind as the node's card notice words
+    /// them, then open or closed with its outcome, the whole title and the subject (<see cref="WhereOf"/>). An id the mirror does not hold says so.
+    /// </summary>
+    public static string CardTip(IReadOnlyDictionary<string, CardRow> cards, string id)
+    {
+        if (!cards.TryGetValue(id, out var card))
+        {
+            return $"card {id}: not on this node any more";
+        }
+        var bin = card.Bin switch { CardBin.Ring => "ring", CardBin.ForYou => "for you", _ => "handled" };
+        var state = card.State == CardState.Open ? "open" : card.Outcome is { Length: > 0 } outcome ? $"closed: {outcome}" : "closed";
+        var text = $"{card.Id}\n{bin}, {card.Kind}, {state}\n{card.Title.ReplaceLineEndings(" ").Trim()}";
+        return WhereOf(card.Subject) is { Length: > 0 } where ? text + "\n" + where : text;
+    }
+
+    /// <summary>The tooltip of card <paramref name="id"/> on this feed's mirror.</summary>
+    public string CardTip(string id) => CardTip(_mirror.Cards, id);
+
     /// <summary>"flight TIA1611 leg parser" for a card's subject target (<c>flight/TIA1611/parser</c>); a session or other subject says its own kind.</summary>
-    private static string WhereOf(string subject)
+    public static string WhereOf(string subject)
     {
         var parts = subject.Split('/', StringSplitOptions.RemoveEmptyEntries);
         return parts.Length switch
@@ -359,6 +412,9 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
     private string WithNode(string link) =>
         OtherNode && NodeName is { Length: > 0 } node ? link + "?node=" + Uri.EscapeDataString(node) : link;
 
+    /// <summary>The link of card <paramref name="id"/> with <c>?node=</c> when the buddy follows another node: the hover list's, a peek row's and a revealed card's share it.</summary>
+    public string CardLinkFor(string id) => WithNode(CardLink(id));
+
     private string? LinkOf(SessionRow session)
     {
         // The open Ring card about this session is what a toast would have opened.
@@ -366,7 +422,7 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
         var node = OtherNode ? NodeName : null;
         if (card is not null)
         {
-            return WithNode(CardLink(card.Id));
+            return CardLinkFor(card.Id);
         }
         // Else its flight (and leg), else the session itself.
         return session.Flight is { Length: > 0 } flight

@@ -113,6 +113,8 @@ public sealed class McpTests : IAsyncLifetime
         tools.Keys.ShouldContain("leg_validate");
         tools.Keys.ShouldContain("job_cancel");
         tools.Keys.ShouldContain("job_pause");
+        tools.Keys.ShouldContain("job_stop");
+        tools.Keys.ShouldContain("job_follow");
         tools.Keys.ShouldContain("job_resume");
         tools.Keys.ShouldContain("job_log");
         tools.Keys.ShouldNotContain("mcp");
@@ -1026,4 +1028,17 @@ public sealed class McpTests : IAsyncLifetime
 
     private static Dictionary<string, JsonElement> Arguments(string json) =>
         JsonDocument.Parse(json).RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.Clone());
+
+    [Fact]
+    public async Task SessionInterruptIsAToolWithAnOptionalSessionAndReachesTheNode()
+    {
+        var tools = McpServer.Tools(PilotCommand.Build(_node.Folder, TextWriter.Null, TextWriter.Null));
+        tools.ShouldContainKey("session_interrupt");
+
+        var replies = await Serve(Server(), Initialize, Call(2, "session_interrupt", "{}"));
+
+        var (isError, text) = Result(replies[1]);
+        isError.ShouldBeTrue();
+        text.ShouldStartWith("refused: session-interrupt watchtower: nothing is running");
+    }
 }

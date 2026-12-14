@@ -515,7 +515,27 @@ internal sealed partial class PageData
             Errors = lengthen && i % 2 == 0 ? [LongReport] : [],
             UpdatedAt = now,
         }).ToList();
-        var reposScreen = new ReposScreen(RepoLine.Build(repoStatuses, flightRows, sessionRows, [], legRows, asOf), "test", asOf);
+        var hereRepos = RepoLine.Build(repoStatuses, flightRows, sessionRows, [], legRows, asOf);
+        var reposScreen = new ReposScreen(hereRepos, "test", asOf);
+        if (repos >= 4)
+        {
+            // A second node (PIL1849) reads clones of half the repos (long branches and a long PR title in the long state), one repo only it has, and one
+            // short name under another owner, so the page joins rows, shows clone sub-rows and worktrees, and keeps a shared short name apart.
+            var second = repoStatuses.Where((_, i) => i % 2 == 0).Select((r, i) => r with
+            {
+                Path = path + "\\de1\\" + r.Name,
+                Branch = lengthen ? "feature/de1-" + LongWord : i % 3 == 0 ? "main" : "feature/other",
+                Behind = (r.Behind ?? 0) + i % 4,
+                Dirty = i % 3 == 1,
+                Worktrees = [.. r.Worktrees.Select(w => w with { Path = path + "\\de1\\wt" + i, Flight = null })],
+                PullRequests = [.. r.PullRequests.Select(p => p with { Title = lengthen ? LongTitle + " " + LongTitle : p.Title, Checks = i % 2 == 0 ? "failing" : p.Checks })],
+            }).ToList();
+            second.Add(repoStatuses[0] with { Name = "only-on-the-second-node", Path = path + "\\de1\\only", GitHub = "SharpAstro/only-on-the-second-node", PullRequests = [], Worktrees = [] });
+            second.Add(repoStatuses[1] with { Path = path + "\\de1\\" + repoStatuses[1].Name + "-other", GitHub = "other-org/" + repoStatuses[1].Name, PullRequests = [], Worktrees = [] });
+            var secondRepos = RepoLine.Build(second, [], [], [], [], asOf);
+            var merged = RepoLine.Fleet([((NodeMark?)Here, hereRepos), (new NodeMark("10.0.0.9:47731", "10.0.0.9:47731", "DE1", false), secondRepos)]);
+            reposScreen = new ReposScreen(merged, "test", asOf);
+        }
 
         var cardRows = Enumerable.Range(0, cards).Select(i => new CardRow
         {

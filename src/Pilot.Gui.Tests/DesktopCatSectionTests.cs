@@ -159,6 +159,24 @@ public sealed class DesktopCatSectionTests : IDisposable
     }
 
     [Fact]
+    public async Task AwayAfterIsARowThatWritesTheFileAndShowsTheFilesAnswer()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 1400);
+        var source = Source();
+        var chrome = await LoadedAsync(renderer, source, 1280, 1400);
+        var texts = Texts(chrome, renderer);
+        texts.ShouldContain("Away after");
+        texts.ShouldContain("Only when locked");
+
+        Click(chrome, "settings:buddy-away-after:2");
+        BuddySettings.Load(FilePath).AwayAfterMinutes.ShouldBe(10);
+        Click(chrome, "settings:buddy-away-after:5");
+        BuddySettings.Load(FilePath).AwayAfterMinutes.ShouldBe(0, "only a lock counts");
+        BuddySettings.Load(FilePath).AwayAfter.ShouldBeNull();
+        BuddySettings.Load(FilePath).AwayAfterIndex.ShouldBe(5);
+    }
+
+    [Fact]
     public async Task PlacementAndSizeAreSegmentsThatWriteTheFileAndFreeHidesTheCornerRow()
     {
         using var renderer = new RgbaImageRenderer(1280, 1400);
@@ -228,6 +246,8 @@ public sealed class DesktopCatSectionTests : IDisposable
             ("CI failed", "Wake for failures"),
             ("buddy-snooze", "Snooze for"),
             ("a flight landed", "Wake for merges"),
+            ("buddy-away-after", "Away after"),
+            ("one digest shows", "Away after"),
         })
         {
             chrome.Settings.Search.Text = query;

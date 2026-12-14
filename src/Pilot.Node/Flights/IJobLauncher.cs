@@ -1,5 +1,6 @@
 using System.Diagnostics;
 
+using Pilot.Contracts;
 using LimitStatus = global::Node.Lib.Processes.LimitStatus;
 
 namespace Pilot.Node.Flights;
@@ -13,7 +14,20 @@ public sealed record JobLaunch(
     string ExitPath,
     JobPriority Priority,
     IReadOnlyDictionary<string, string>? Environment,
-    string? Notice);
+    string? Notice,
+    KeptLoop? Loop = null);
+
+/// <summary>
+/// What a kept job's wrapper does after each run of the line (PIL653): ends when a stop was asked (the <paramref name="Marker"/> or the
+/// <paramref name="StopFile"/> exists) or when <paramref name="Max"/> restarts were made or when the <paramref name="Condition"/> exits non-zero,
+/// else writes the restart line, sleeps <paramref name="Pause"/> and runs the line again.
+/// </summary>
+/// <param name="Condition">The command that says the night is not done by exiting 0, run in the job's folder as the line is.</param>
+/// <param name="Max">The most restarts.</param>
+/// <param name="Marker">The node's stop marker, <see cref="KeptJob.MarkerOf"/>.</param>
+/// <param name="StopFile">The job's own stop file, a full path, or null.</param>
+/// <param name="Pause">The sleep before each rerun (30 s; a test sets it short).</param>
+public sealed record KeptLoop(string Condition, int Max, string Marker, string? StopFile, TimeSpan Pause);
 
 /// <summary>
 /// A started job shell: its process (<see cref="JobProcess"/>), the script its row keeps for a later node to delete, the shell the
@@ -71,7 +85,7 @@ public sealed class RealJobLauncher : IJobLauncher
         DetachedShell? shell = null;
         try
         {
-            shell = DetachedShell.For(launch.JobId, launch.Command, launch.Cwd, launch.LogPath, launch.ExitPath, launch.Priority, launch.Environment, launch.Notice);
+            shell = DetachedShell.For(launch.JobId, launch.Command, launch.Cwd, launch.LogPath, launch.ExitPath, launch.Priority, launch.Environment, launch.Notice, launch.Loop);
             var started = shell.Start();
             var outcomes = shell.Report?.Outcomes.ToArray();
             return new LaunchedJob(new JobProcess(started.Id, StartOf(started), started), shell.Script, shell.Shell,

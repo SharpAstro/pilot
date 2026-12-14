@@ -286,6 +286,7 @@ public sealed class BuddyPeekSettingsCaptureTests
         BuddyContrast.Ratio(p.Green, p.PanelBg).ShouldBeGreaterThanOrEqualTo(BuddyContrast.Edge, "an icon");
         BuddyContrast.Ratio(p.CardBorder, p.PanelBg).ShouldBeGreaterThanOrEqualTo(BuddyContrast.Edge, "a control's edge");
         BuddyContrast.Ratio(p.Accent, p.ButtonBg).ShouldBeGreaterThanOrEqualTo(BuddyContrast.Edge, "the chosen segment's edge");
+        BuddyContrast.Ratio(p.Accent, p.PanelBg).ShouldBeGreaterThanOrEqualTo(BuddyContrast.Edge, "the underline of a hovered card id");
     }
 
     private static List<string> Overlaps(IReadOnlyList<CardLine> lines)

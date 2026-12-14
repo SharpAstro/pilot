@@ -252,7 +252,7 @@ internal sealed partial class McpServer
     }
 
     private async Task<HashSet<string>?> ListIdsAsync(NodeClient client, CancellationToken cancellationToken) =>
-        await McpDesigns.ListAsync(client, Who, cancellationToken) is { } rows ? [.. rows.Select(r => r.Id)] : null;
+        await McpDesigns.ListAsync(client, Who, cancellationToken) is { } rows ? [.. rows.Select(r => r.ShownId)] : null;
 
     /// <summary>What a design is at now; refuses (as a read does) a design the node does not have.</summary>
     private async Task<Seen> ObserveAsync(NodeClient client, string id, CancellationToken cancellationToken)

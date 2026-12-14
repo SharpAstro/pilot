@@ -868,6 +868,19 @@ internal sealed partial class FakeGitHub : IGitHub
             : [];
     }
 
+    /// <summary>How many lists of a label's issues in every state were asked for.</summary>
+    public int AllLabelledCalls;
+
+    public async Task<MilestoneIssue[]> AllLabelledIssuesAsync(string repoPath, string label, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref AllLabelledCalls);
+        FailIfIssuesDisabled(repoPath);
+        await DesignCall(cancellationToken);
+        return MilestoneIssuesOf.TryGetValue(RepoKey(repoPath), out var list)
+            ? [.. list.Values.Select(Labelled).Where(i => i.Labels?.Contains(label, StringComparer.OrdinalIgnoreCase) == true).OrderByDescending(i => i.Number)]
+            : [];
+    }
+
     public async Task<MilestoneIssue> CreateLabelledIssueAsync(string repoPath, string title, string body, string label, CancellationToken cancellationToken)
     {
         await DesignCall(cancellationToken);

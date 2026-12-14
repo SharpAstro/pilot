@@ -854,6 +854,25 @@ A design (`DSN-<n>`) is a prototype of DIR.Lib screens the owner briefs, kept in
 `pilot design new`, `brief`, `draft`, `check`, `render`, `publish`, `show`, `terminals`, and `pilot designs`. The node is the one
 writer; `check` and `render` load the draft's `prototype.json` with DIR.Lib's `Prototype`.
 
+**Two id shapes (#1502).** A design with a repo is named `<PREFIX>-DSN<n>` (`TIA-DSN3`, `PIL-DSN1`): the repo's prefix, `DSN` and a number
+that counts per repo. The node mints it from GitHub, so two nodes never take the same one: the next number after the highest any node
+has written on the repo's `pilot: design` issues (open and closed), claimed by the design's own issue; the sync sweep mints it for a
+design that was made before, or while GitHub could not answer. The number counts across every prefix written on the repo's design
+issues, because the prefix is worked out per node (`DesignSync.PrefixOf`, from that node's own flights of the repo) and two nodes can
+give one repo different prefixes; the ids they mint still never repeat. A repo whose prefix is `GH` reads as `GH-DSN3`, repo-relative:
+`DesignIdText.TryParse` reads that shape before the mirror's `GH-<owner>-<repo>-<n>`, which always has an owner and a repo. The mint
+reads every state's list of the repo's design issues, up to 5000 (gh pages it); a list that fills that bound is refused, not read
+short, and the design waits under its local key. A build of a design that cannot be minted (its issue held, issues off, or GitHub
+failing) files under the local key and logs which case it was. A lookup by a repo-relative id (`DesignStore.FindByRepoId`) reads
+every design's record each time, with no index: a node holds tens of designs, and the record stays the one source. A design with no repo stays `DSN-<n>`, which is also every design's
+local key: the folder `<data>/designs/DSN-<n>/` and the id older records, links and flights name. The CLI, the MCP tools and
+`pilot://designs/{id}` URIs, and the Designs page take either shape on the node that holds the design and show the repo-relative id
+where it has one (`pilot design show` prints `TIA-DSN3 (DSN-1 on SE1)`). A `TIA-DSN3` that this node does not hold is asked of the
+other nodes this machine holds grants for, and the answer names the node that has it, and any that did not answer; a bare `DSN-<n>`
+is never asked elsewhere, since it means another design on another node. A design with no repo listed beside another node's mirrored
+design says its node. A card's id (`TIA2123c1`) is a different shape on purpose: the flight code ends in digits that part it from the
+`c`, while a design id has only the repo's letters, so the dash (`TIA-DSN3`, never `TIADSN3`) parts them.
+
 **Designs and ideas (PIL1185).** A design and an idea are linked many to many with `pilot design link DSN-<n> <idea>` and
 `pilot design unlink`; each shows the other on its page. A flight planned from a linked idea is built to its designs, and the
 PR body carries a Designs section naming each version. `pilot flight replan-design` moves a flight to a design's newer
@@ -1008,6 +1027,7 @@ pilot status [--all]                           # flights in the air, their legs 
 pilot status --output-format markdown          # the same as Markdown (see Output formats)
 pilot sessions [--all]                         # the live sessions and those ended in the last 24 hours, then a count of the rest; --all lists every one
 pilot session wait <session> [--until blocked|idle|ended] [--timeout <span>]   # holds on the node's event stream until the session is blocked (waiting, or idle after an API error) or idle, then prints its state and last words; replaces polling `pilot sessions`
+pilot session interrupt [<session>]                # stops the running turn of a stream session (default the watchtower) as the CLI's Esc does; refused when nothing runs or a stop is already with the claude process
 # Ended always ends the wait, and a resumed copy is followed. The default timeout is 10m (30s, 10m, 2h); at it the command exits 4 and names the state it last saw.
 pilot repos [--all] [--refresh] [--output-format markdown]   # each tracked repo: branch, worktrees (flight, diff stat) and open PRs; --all adds untracked ones
 pilot repos sync [repo]                        # fetch -p --all, then fast-forward each tracked repo's default branch; prints each repo's outcome. With [repo] (its name or path) only that tracked repo is synced and every other main checkout is left as it is; an unknown repo is refused listing the tracked ones
@@ -1253,6 +1273,58 @@ A worker that finishes its own leg is stopped after 90 s, once it has said its r
 its `-w` session entered when that job ends by itself, keeping the branch; the node checks a plane out again from its
 branch before any worker goes in, and lands one that is already gone.
 
+#### Kept jobs
+
+`pilot run --keep -- <command>` starts a kept job: a registered job of the node (its row carries `Kept`, a `KeptJob`
+record, not a new job kind) for work that has to hold all night, a long training or a soak. It may run up to 72 h (24 h
+by default, `--timeout` sets it; every other job stays capped at 8 h), takes none of the load rules' places (no max-jobs
+slot, no jobs-per-repo share, no heavy place) and starts whatever the free memory, and a running kept job counts as
+nothing running for the memory rule. A bench still runs alone and says it waits for the kept job; a sibling or build
+hold still applies. It outlives the session that queued it: a session's end, a landed flight and `DropQueuedOf` leave it
+alone, and only `pilot job <id> cancel` (or its timeout) ends it. It is never rung for as idle, a long job, a runaway or
+a slot hog, and a busy process under its wrapper raises no card. `--keep` is refused with `--alone` or `--gui`, from a
+Worker, Reviewer, Planner or Fixer session (a kept job outlives its flight), and by a node below wire 38. `pilot jobs`
+shows `running kept` and `pilot job <id>` adds `kept: may run <timeout>, takes no job slot, outlives its owner`. A
+restarted node recovers it still kept, with its own timeout and every exemption.
+
+A kept job may be restarted and stopped. `--restart-if "<command>"` makes its wrapper run the line again after each exit
+while that command (run in the job's folder, built as the line is, so a `bash` or `sh` head runs Git Bash) exits 0, at
+most `--restarts <n>` times (3 by default, 20 at most; refused without `--restart-if`); `--stop-file <path>`, relative
+to the job's folder, names a file the line reads at its safe points (refused when it exists when the run is asked, as the
+job would stop at once). Each is refused without `--keep`. The loop is in the wrapper, the group's direct child for the
+whole job, so one Windows job object or systemd scope covers every run and the restarts go on while the node is down.
+After each run it ends when a stop was asked (the node's marker `<log>.stop` or the stop file exists), when the cap is
+reached or when the condition exits non-zero; otherwise it writes `pilot: kept job restart <k> of <n> after exit <code>`
+to the log, sleeps 30 s (`JobRunner.KeptPause`) and runs the line again. The exit file holds the last run's code, written
+once at the end. The node reads the restart lines like test results: `Kept.Restarts` and the step say `restart 1 of 3`,
+`pilot jobs` and `pilot job <id>` show it, and a node that recovers the row reads the count from the log again.
+Two stops: `pilot job <id> stop` (verb `stop-job`, MCP tool `job_stop`, wire 38) is the soft one. It writes the marker
+and, when the job has one, the stop file (`stop asked by <who> at <time>`), records `StopAskedBy` and `StopAskedAt`, and
+the job ends at its next safe point and is not restarted; without a stop file the current run goes on to its end and no
+restart follows. The end tell says the job stopped at its safe point and who asked. It is refused for a job that is not
+kept or not running, naming `pilot job <id> cancel`. When the job has ended the node deletes the marker, and the stop
+file only while it still holds the text the node wrote. `pilot job <id> cancel` is the hard stop: the existing group
+then tree kill, with no restart after it.
+
+A kept job wakes whoever follows it, past the session that queued it. The owner is the follower. `pilot job <id> follow`
+(verb `follow-job`, MCP tool `job_follow`, wire 38) run from a session makes that session the owner, so the end, the
+restarts and the wakes go to it and no longer to the old one, and says how the job stands; on a kept job that ended and
+was not told to a live session it says how it ended and marks it told, and closes the card below. It is refused from a
+terminal (no session to wake), for a job that is not kept, and for a flight's or PR's session. Each restart the node
+reads from the log is told to the owner once (`Your kept job j12 restarted (1 of 3) after exit 1`); `Kept.RestartTold`
+is on the row, so a recovered runner does not tell it again. `--wake-when <regex>` with `--wake-file <path>` (relative to
+the job's folder; the job's own log when left out) makes the node read that file's last non-empty line every 15 s while
+the job runs and tell the owner once for each new line that matches (`Your kept job j12: status.txt's last line is now
+"done: r21h_s0" (it matches done:|FAILED)`); `Kept.WokeLine` and `WokeAt` keep it across a node restart. An invalid pattern is
+refused when the run is asked, and a match times out after a second. A restart or a wake with no live owner is only kept
+on the row, which `pilot job <id>` shows with the follower, the wake file and pattern and the last wake. A kept job that
+ends while its owner has ended, or with none, raises one For-you card, `job-kept-ended`, naming how it ended, its restarts
+and the commands `pilot job <id> follow` and `pilot job <id> log`. The overnight training chain:
+
+```
+pilot run --keep --timeout 36h --restart-if ... --stop-file ... --wake-file status.txt --wake-when "^(done:|FAILED)" -- pwsh -File chain.ps1
+```
+
 ### Benchmarks
 
 A benchmark is only worth its numbers when nothing else runs beside it. `pilot run --alone -- <command>` queues one
@@ -1435,7 +1507,7 @@ in `out.png.rows.txt`.
 The **Repos** page (Ctrl+5) is every tracked repo as a row (a repo is tracked as `RepoCatalog.Tracked()` says: flown in, archived flights included, reviewed in, holding an idea, or carrying PILOT.md; or it holds a worktree or an
 open PR of a flight; **All repos** in the header adds the rest under the node's roots). A repo row shows its main checkout
 (branch, clean or dirty, ahead and behind `origin/<default>`) and its open PRs (number and title, draft or ready, where the
-checks stand; a click opens the PR). Right, or a click on the triangle, lists its worktrees under it as the Sessions page
+checks stand; a click opens the PR). A repo cloned on several nodes is still one row, by its GitHub owner/name: the row lists its nodes, its open PRs once, its flights summed (the split by node on hover) and its worst clone in words, and each node's clone is a sub-row under it with that clone's branch state, worktrees and flights, **New flight** starting on this node's clone; a repo with one clone looks as it always did. Right, or a click on the triangle, lists its worktrees (or its clones) under it as the Sessions page
 lists subagents (Left puts them away). A worktree row shows its branch, its diff against the default branch (files, `+`
 added, `-` removed), its flight (a click opens it on the Flights page), its PR, and three things derived from the feed the
 window already has, not from calls of their own: **the session** working in it (its folder, or any live session of its
@@ -1508,7 +1580,10 @@ asks for a read at once); leaving the page stops the reads and coming back resum
   page's are; the node's own notes dim;
 - each tool call as one folded line (check, tool, what it does, when), a click unfolding the command and its output: the
   Sessions page's own rows, through one `TranscriptEntryView` that both pages build their rows from;
-- **● working…** while the watchtower is on a turn, **● sending…** while a message is on its way;
+- **● working…** while the watchtower is on a turn, **● sending…** while a message is on its way; while a turn runs a **Stop** button
+  beside the box (its place kept, so the box never moves) and **Esc** in the box stop it as the CLI's Esc does (`session-interrupt`,
+  #1848), leaving the box's text; **stopping…** and **stopped by you** are said from the node's page, never from the click, and a
+  refusal is said under the box in the node's words;
 - a rule where a fresh watchtower began (`A fresh watchtower started: its brief changed`);
 - what was said and not yet taken, dim under the messages (`queued · not read yet`);
 - a question it asked, with its choices as buttons: a click says the choice to the watchtower, as typing it would;

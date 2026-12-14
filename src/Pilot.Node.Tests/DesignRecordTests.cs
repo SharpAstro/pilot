@@ -89,8 +89,8 @@ public sealed class DesignRecordTests : IDisposable
         var body = LegCommander.PrBody(flight, [], _record.Section(flight));
 
         body.ShouldContain("## Designs");
-        body.ShouldContain($"**{a}** Disk alert, built as v1, prototype sha256 `ab1cd`, design issue SharpAstro/pilot#{issueA}");
-        body.ShouldContain($"**{b}** Rings, built as v2, prototype sha256 `ab2cd`, design issue SharpAstro/pilot#{issueB}");
+        body.ShouldContain($"**{_store.Find(a)!.ShownId}** Disk alert, built as v1, prototype sha256 `ab1cd`, design issue SharpAstro/pilot#{issueA}");
+        body.ShouldContain($"**{_store.Find(b)!.ShownId}** Rings, built as v2, prototype sha256 `ab2cd`, design issue SharpAstro/pilot#{issueB}");
         body.ShouldContain("Closes");
     }
 
