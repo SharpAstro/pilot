@@ -3,8 +3,15 @@ namespace Pilot.Gui.Tests;
 /// <summary>A clock a test moves by hand, with timers that fire when it is moved past them: nothing here waits on the wall clock.</summary>
 internal sealed class FakeClock : TimeProvider
 {
-    private DateTimeOffset _now = new(2026, 11, 13, 9, 0, 0, TimeSpan.Zero);
-    private readonly List<FakeTimer> _timers = [];
+    // Held as ticks, so a thread reading the time while the test moves it never sees a torn value.
+    private long _ticks = new DateTimeOffset(2026, 11, 13, 9, 0, 0, TimeSpan.Zero).UtcTicks;
+    private DateTimeOffset _now
+    {
+        get => new(Volatile.Read(ref _ticks), TimeSpan.Zero);
+        set => Volatile.Write(ref _ticks, value.UtcTicks);
+    }
+    // Swapped whole, so a builder thread arming a timer while the test thread moves the clock never meets a list changing under it.
+    private System.Collections.Immutable.ImmutableList<FakeTimer> _timers = System.Collections.Immutable.ImmutableList<FakeTimer>.Empty;
 
     public override DateTimeOffset GetUtcNow() => _now;
 
@@ -19,7 +26,7 @@ internal sealed class FakeClock : TimeProvider
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         var timer = new FakeTimer(this, callback, state) { Due = DueAt(dueTime) };
-        _timers.Add(timer);
+        System.Collections.Immutable.ImmutableInterlocked.Update(ref _timers, list => list.Add(timer));
         return timer;
     }
 
@@ -62,7 +69,11 @@ internal sealed class FakeClock : TimeProvider
             return true;
         }
 
-        public void Dispose() => Due = null;
+        public void Dispose()
+        {
+            Due = null;
+            System.Collections.Immutable.ImmutableInterlocked.Update(ref clock._timers, list => list.Remove(this));
+        }
 
         public ValueTask DisposeAsync()
         {
