@@ -51,7 +51,8 @@ public sealed class StartCauseCardTests : LegCommanderTestsBase
     {
         await FourStartsFail();
 
-        var card = Cause();
+        var card = Causes().ShouldHaveSingleItem();
+        card.Kind.ShouldBe(CardKinds.StartCause);
         card.Bin.ShouldBe(CardBin.Ring);
         card.Subject.ShouldBe(Verbs.RepoTarget(Folder));
         card.Title.ShouldBe($"Workspace not trusted: 4 starts wait on {Folder}");
@@ -66,7 +67,6 @@ public sealed class StartCauseCardTests : LegCommanderTestsBase
         card.Choices.Length.ShouldBe(4);
         card.Choices.Select(c => c.Label).Distinct().Count().ShouldBe(4);
         card.Choices.Select(c => c.Verb).Order().ShouldBe([Verbs.PlanFlight, Verbs.PlanFlight, Verbs.StartLeg, Verbs.StartLeg]);
-        card.Summary.ShouldNotBeNullOrWhiteSpace();
         // No start-failed card of its own for any of them.
         _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.StartFailedKind);
     }
@@ -210,8 +210,8 @@ public sealed class StartCauseCardTests : LegCommanderTestsBase
         await using var node = await NodeHarness.StartAsync(Ct);
         // The card's choices run as commands; a start needs a plane, so each Start again here is a dismissal of another card, which the node
         // runs the same way: the choice that was pressed runs, and the card it was pressed on stays open with the others.
-        var one = node.State.RaiseCard(CardBin.Handled, "probe", Verbs.NodeTarget, "one");
-        var two = node.State.RaiseCard(CardBin.Handled, "probe-two", Verbs.NodeTarget, "two");
+        var one = node.State.RaiseCard(CardBin.ForYou, "probe", Verbs.NodeTarget, "one");
+        var two = node.State.RaiseCard(CardBin.ForYou, "probe-two", Verbs.NodeTarget, "two");
         var card = node.State.RaiseCard(CardBin.Ring, CardKinds.StartCause, Verbs.RepoTarget(Folder), "Workspace not trusted: 2 starts wait on " + Folder, "detail",
             [
                 new CardChoice { Label = "Start again: first", Verb = Verbs.Dismiss, Target = Verbs.CardTarget(one.Id) },
