@@ -1077,6 +1077,8 @@ pilot update [--check] [--adopt]               # the latest release, installed w
 pilot node restart [why…]                      # the node restarts in place: its successor starts, jobs carry on and are counted in the answer
 pilot archive <session> | --ended [--undo]      # put ended sessions away, out of the lists (or back)
 pilot run [--timeout 90m] [--cwd <folder>] -- <command…>  # a long run handed to the node as a job (see Jobs)
+pilot test [<name>...] [--fail-fast] [--whole-suite <why>]  # CI's test commands for this plane, one job per test project (see Jobs)
+pilot build [<project>]                                      # CI's build in CI's folder and configuration, as a job (see Jobs)
 pilot jobs                                     # the node's jobs, running first
 pilot job <id>                                 # one job: its output's path, and while it runs its pid and process tree
 pilot job <id> cancel [--force]                # stops it, running or waiting; its owner is told. --force kills the whole tree at once (see Jobs)
@@ -1230,6 +1232,18 @@ target with other flags, the same verb in the repo, then 1 GB. A run whose media
 once; a short spike never does. `--job-memory <GB>` (0 by default) is a floor: a second job waits for its kind's measured need, or this when that is less. `heavy-memory` (a live setting, `pilot node set heavy-memory <GB>`, 4 by default, 0 turns it off) is the other memory rule: while the machine's free memory is below it, one heavy job (a test run or a solution build) runs on the whole machine, whatever its repo; above it, or when memory cannot be read, only one per repo runs (#1396). The rest wait in
 the order they came, each saying what it needs (median and peak) and the memory free now. A run its owner queues again (same command, same folder) while the first still waits replaces it: the older ends cancelled, naming the newer, and wakes nobody, so a burst of fixes runs once (never a running job, a check or a bench). A job's log is kept in the node's data folder
 (`jobs/<id>.log`), and its end is served for the GUI (`GET /api/v1/jobs/<id>/log`, a grant's on the LAN).
+
+`pilot test` and `pilot build` are the verbs a worker types in a plane so it composes no dotnet line, no filter quoting
+and no `cd`: the node reads the repo's own workflow (`.github/workflows`, through `CiShape`) for the `dotnet test` and
+`dotnet build` targets, the folder each runs in and the configuration, and queues them as run jobs of the same owner.
+They always run as jobs, never inline (a short run is not taken inline: a `dotnet test` is refused in the session's own
+shell, and the queue is where builds run); each prints its job ids and the worker ends its turn, as with `pilot run`.
+`pilot test <name>...` turns a bare name into `FullyQualifiedName~<name>`; a word holding `=`, `~`, `!=`, `|` or `&` is an
+expression taken as written; terms are joined with `|`. One job runs per CI test project that holds a match, each with only
+its own terms. A name matching no test is refused, naming the projects looked in. No name is refused unless
+`--whole-suite "<why>"` is given; `--fail-fast` passes through. `pilot build` builds CI's build target; `pilot build
+<project>` builds that one project and is refused when it resolves outside the plane. A folder in no plane, and a repo whose
+CI names no dotnet test or build, are refused with the way: `pilot run -- <command>`.
 
 Sessions are admitted the same way. Reviews and PR fixers wait in a queue: at most `review-limit` of them run on a node at once
 (2 by default, 0 for no limit, whatever their model), since each builds and tests in its own worktree, and a start past it waits

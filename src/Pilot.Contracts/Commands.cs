@@ -495,6 +495,24 @@ public static class Verbs
     public const string Run = "run";
 
     /// <summary>
+    /// <c>test session/&lt;id&gt;|node &lt;cwd&gt; [--fail-fast] [--whole-suite &lt;why&gt;] [&lt;name|expression&gt;…]</c>: from a folder in a flight's
+    /// plane, runs the repo's own CI test command (CI's test projects, folder and configuration, read from its workflow) as a
+    /// <see cref="Run"/> job of the same owner, one per CI test project that holds a match for the names. The result's
+    /// <see cref="CommandResult.Made"/> is the first job's id and its <see cref="CommandResult.Way"/> lists every id after
+    /// <see cref="PlaneJobsWay"/>.
+    /// </summary>
+    public const string PlaneTest = "plane-test";
+
+    /// <summary>
+    /// <c>build session/&lt;id&gt;|node &lt;cwd&gt; [&lt;project&gt;]</c>: from a folder in a flight's plane, builds CI's build target at CI's
+    /// configuration in CI's folder, or the one project named, as a <see cref="Run"/> job of the same owner.
+    /// </summary>
+    public const string PlaneBuild = "plane-build";
+
+    /// <summary>What the <see cref="CommandResult.Way"/> of <see cref="PlaneTest"/> and <see cref="PlaneBuild"/> starts with, followed by the job ids separated by spaces.</summary>
+    public const string PlaneJobsWay = "jobs: ";
+
+    /// <summary>
     /// <c>bench session/&lt;id&gt;|node &lt;repo&gt; --ref &lt;ref&gt; | --baseline &lt;ref&gt; --candidate &lt;ref&gt; [--fetch &lt;cmd&gt;] [--pr &lt;n&gt;]
     /// [--timeout &lt;seconds&gt;] -- &lt;command…&gt;</c>: one exclusive (<see cref="JobKind.Bench"/>) job that runs the command on a ref, or on a
     /// baseline and then a candidate, each in its own detached worktree, and posts BenchmarkDotNet's tables on a card and, with

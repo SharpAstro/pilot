@@ -580,6 +580,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return Get<JobRunner>().Run(command);
         }
+        if (command.Verb is Verbs.PlaneTest or Verbs.PlaneBuild)
+        {
+            return Get<PlaneVerbs>().Run(command);
+        }
         if (command.Verb == Verbs.Bench)
         {
             return await Get<BenchRun>().RunAsync(command, cancellationToken);
