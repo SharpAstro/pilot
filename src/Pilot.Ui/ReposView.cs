@@ -455,14 +455,16 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             Layout.Builder.VStack(
                 toggle.RowH(!Opens(line) ? 22f : AboutCard.HeaderButton),
-                Layout.Builder.HStack(
-                        Layout.Builder.Text(line.Status.GitHub ?? line.Status.Path, 11f, Dim).WStar().Whole(line.Status.GitHub ?? line.Status.Path),
-                        // The wizard flies this window's own node, so a row of another node offers no New flight.
-                        OnNewFlight is null || NewFlightTarget(line) is not { } target ? Layout.Builder.Spacer().WFixed(0f)
-                            : Layout.Builder.Text("New flight", 11f, Link, TextAlign.Center).Pad(6f, 0f).WAuto().BgHover(RowHoverBg)
+                // The wizard flies this window's own node, so a row of another node offers no New flight; with none, no spacer and gap follow the
+                // text, whose one cell would show as a cut with room left.
+                OnNewFlight is null || NewFlightTarget(line) is not { } target
+                    ? Layout.Builder.Text(line.Status.GitHub ?? line.Status.Path, 11f, Dim).Whole(line.Status.GitHub ?? line.Status.Path).RowH(18f)
+                    : Layout.Builder.HStack(
+                            Layout.Builder.Text(line.Status.GitHub ?? line.Status.Path, 11f, Dim).WStar().Whole(line.Status.GitHub ?? line.Status.Path),
+                            Layout.Builder.Text("New flight", 11f, Link, TextAlign.Center).Pad(6f, 0f).WAuto().BgHover(RowHoverBg)
                                 .Follows(new HitResult.ButtonHit($"repo:{line.Key}:new-flight"), _ => OnNewFlight?.Invoke(target))
                                 .WithTooltip("Start a flight on one of this repo's issues"))
-                    .WithGap(6f).RowH(18f)),
+                        .WithGap(6f).RowH(18f)),
             CheckoutCell(line),
             Layout.Builder.VStack([.. pulls]),
             ListTable.Top(Layout.Builder.Text(line.WorktreesText, 13f, Body)),
