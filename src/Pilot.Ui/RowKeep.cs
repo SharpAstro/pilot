@@ -18,7 +18,7 @@ internal sealed class ColumnsShape
 {
     private string _shape = "";
 
-    public string Of<TWidth>(IReadOnlyList<DIR.Lib.ListColumn> columns, IEnumerable<KeyValuePair<string, TWidth>> saved)
+    public string Of<TSaved>(IReadOnlyList<ListColumn> columns, IEnumerable<KeyValuePair<string, TSaved>> saved)
     {
         var text = string.Join('|', columns.Select(c => $"{c.Header}:{c.Width.Value}:{c.Width.Min}:{c.Slot}"))
             + "#" + string.Join('|', saved.OrderBy(w => w.Key, StringComparer.Ordinal).Select(w => $"{w.Key}={w.Value}"));

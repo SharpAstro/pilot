@@ -14,7 +14,7 @@ namespace Pilot.Gui.Tests;
 /// </summary>
 public sealed class PageRowKeepTests
 {
-    private sealed record Sample(string Name, PilotPage Page, Func<Sample, Screens> Original, Func<Sample, Screens> Changed, string OldText, string NewText, Func<PilotChrome<RgbaImage>, int> Builds)
+    private sealed record Sample(string Name, PilotPage Page, Func<Sample, Screens> Original, Func<Sample, Screens> Changed, string OldText, string NewText, Func<PilotChrome<RgbaImage>, int> Builds, int ReadsAfresh = 0)
     {
         public override string ToString() => Name;
     }
@@ -49,10 +49,13 @@ public sealed class PageRowKeepTests
     private static Screens Fleet(string? changedMachine) => new(null, null,
         new FleetScreen([.. Enumerable.Range(0, 6).Select(i => FleetLine.From($"10.0.0.{i}:47731", here: i == 0, canCommand: true, null, Summary(i == 3 && changedMachine is not null ? changedMachine : $"MACHINE-{i}")))], At), null, null);
 
+    // Read once: a status's arrays compare by reference, so a fresh read of the same file is a changed line (as a new snapshot's are).
+    private static readonly Lazy<RepoStatus[]> ReposRead = new(() => SessionsCapture.LoadRepos(SessionsCapture.ReposSamplePath));
+
     private static Screens Repos(string? changedBranch)
     {
-        var statuses = SessionsCapture.LoadRepos(SessionsCapture.ReposSamplePath);
-        var changed = [.. statuses.Select((s, i) => i == 0 && changedBranch is not null ? s with { Branch = changedBranch } : s)];
+        var statuses = ReposRead.Value;
+        RepoStatus[] changed = [.. statuses.Select((s, i) => i == 0 && changedBranch is not null ? s with { Branch = changedBranch } : s)];
         return new(null, null, null, new ReposScreen(RepoLine.Build(changed, [], [], [], [], At), "live", At), null);
     }
 
@@ -68,10 +71,12 @@ public sealed class PageRowKeepTests
         new("flights table", PilotPage.Flights, _ => Flights(null), _ => Flights("A retitled flight that reads differently"), "Sample flight number 5", "A retitled flight that reads differently", c => c.Flights.RowBuilds),
         new("jobs", PilotPage.Jobs, _ => Jobs(null), _ => Jobs("dotnet build Pilot.slnx -c Release"), "Class5", "dotnet build Pilot.slnx -c Release", c => c.Jobs.RowBuilds),
         new("fleet", PilotPage.Fleet, _ => Fleet(null), _ => Fleet("RENAMED-NODE"), "MACHINE-3", "RENAMED-NODE", c => c.Fleet.RowBuilds),
-        new("repos", PilotPage.Repos, _ => Repos(null), _ => Repos("a-branch-that-reads-differently"), "", "a-branch-that-reads-differently", c => c.Repos.RowBuilds),
+        new("repos", PilotPage.Repos, _ => Repos(null), _ => Repos("a-branch-that-reads-differently"), "", "a-branch-that-reads-differently", c => c.Repos.RowBuilds, ReadsAfresh: 2),
         new("home", PilotPage.Home, _ => Home(null), _ => Home("a-renamed-process"), "claude2", "a-renamed-process", c => c.Home.RowBuilds),
     ];
 
+    // ReadsAfresh: a line that holds a list or array member (a flight's legs, a repo's PRs and worktrees) compares it by reference, so a line made afresh from
+    // the same data is rebuilt, as SessionsView's known cost says (a new snapshot decodes fresh arrays). The rows that hold none compare equal and are kept.
     public static TheoryData<int> Which => new(Enumerable.Range(0, Samples.Length));
 
     private sealed class Window : IDisposable
@@ -84,6 +89,7 @@ public sealed class PageRowKeepTests
             _sample = sample;
             Chrome = new PilotChrome<RgbaImage>(_renderer, new SessionsView<RgbaImage>(_renderer)) { FontPath = SessionsCapture.FontPath, DpiScale = 1f };
             Chrome.Play.ShowEverything();
+            Chrome.Flights.Mode = FlightsViewMode.List;
             Chrome.Show(sample.Page);
         }
 
@@ -125,7 +131,10 @@ public sealed class PageRowKeepTests
         var sample = Samples[which];
         using var window = new Window(sample);
         window.Frame(sample.Original(sample)).ShouldBeGreaterThan(0, "the first frame builds the rows");
-        window.Frame(sample.Original(sample)).ShouldBe(0, "the same rows read afresh are the same rows: a repeat frame builds none");
+        window.Frame(sample.Original(sample)).ShouldBeLessThanOrEqualTo(sample.ReadsAfresh, "the same rows read afresh are the same rows, but for the lines holding a list");
+        var same = sample.Original(sample);
+        window.Frame(same);
+        window.Frame(same).ShouldBe(0, "the very same pages again: a repeat frame builds none");
     }
 
     [Theory]
@@ -136,12 +145,11 @@ public sealed class PageRowKeepTests
         using var window = new Window(sample);
         var original = sample.Original(sample);
         window.Frame(original);
-        var all = window.Frame(sample.Original(sample));
-        all.ShouldBe(0);
+        window.Frame(original).ShouldBe(0, "a repeat frame builds none");
         var changed = sample.Changed(sample);
         var built = window.Frame(changed);
         built.ShouldBeGreaterThan(0, "the changed line's row is built");
-        built.ShouldBeLessThanOrEqualTo(2, "and it alone (a repo's own line and its neighbour's parity are not rebuilt)");
+        built.ShouldBeLessThanOrEqualTo(1 + sample.ReadsAfresh, "and it alone (bar the lines that hold a list, read afresh)");
         var texts = window.Texts(changed);
         texts.ShouldContain(t => t.Contains(sample.NewText, StringComparison.Ordinal), "the row shows its new text");
         if (sample.OldText.Length > 0)
@@ -159,7 +167,11 @@ public sealed class PageRowKeepTests
         var screens = sample.Original(sample);
         var first = window.Frame(screens);
         window.Frame(screens).ShouldBe(0);
-        window.Frame(screens, 640f).ShouldBeGreaterThan(0, "a narrower window fits other columns, so the rows are built for them");
+        if (sample.Page is not (PilotPage.Home or PilotPage.Repos))
+        {
+            // Home's process columns and Repos' are the same at both widths, so only the palette moves them.
+            window.Frame(screens, 640f).ShouldBeGreaterThan(0, "a narrower window fits other columns, so the rows are built for them");
+        }
         window.Frame(screens, 640f).ShouldBe(0);
         window.Chrome.Night.On = true;
         window.Frame(screens, 640f).ShouldBe(first, "another palette builds every row again");
