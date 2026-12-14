@@ -98,6 +98,33 @@ public sealed class LayoutDrivenTests
             + "and run what takes time on the pool (tracker.Run, Task.Run) instead of waiting for it");
     }
 
+    // The render thread's own members in pilot-gui (OnRender, RenderFrame, CheckNeedsRedraw and the pick-up of the builder's pages inside them) wait on
+    // nothing and read no file, folder or registry (#193): what needs one goes to the pool (tracker.Run, Task.Run) and its answer is swapped in whole.
+    private static readonly Regex ReadsOutside = new(
+        @"\bFile\.|\bDirectory\.|\bRegistry\b|\bFileStream\b|\bStreamReader\b|\.Result\b|\.Wait\s*\(|GetAwaiter\s*\(\s*\)\s*\.GetResult|Thread\.Sleep|\.WaitAll\s*\(|\bNodeTargets\.|\bProcess\.Start\b",
+        RegexOptions.Compiled);
+
+    [Fact]
+    public void TheRenderThreadsCodeInThePilotGuiWaitsOnNothingAndReadsNoFile()
+    {
+        if (ViewSources() is not { } sources)
+        {
+            return;
+        }
+
+        var program = sources.Single(s => s.Name == "Pilot.Gui/Program.cs").Text.Replace("\r\n", "\n");
+        var from = program.IndexOf("loop.OnRender = () =>", StringComparison.Ordinal);
+        var to = program.IndexOf("#if PILOT_DEBUG_INSPECTOR", from, StringComparison.Ordinal);
+        from.ShouldBeGreaterThan(0, "the render loop's OnRender is still in Program.cs");
+        to.ShouldBeGreaterThan(from, "CheckNeedsRedraw, the last of the render thread's members, ends before the inspector's block");
+        var members = program[from..to];
+        members.ShouldContain("RenderFrame()");
+        members.ShouldContain("loop.CheckNeedsRedraw");
+
+        var found = ReadsOutside.Matches(Literal.Replace(members, m => new string(' ', m.Length))).Select(m => LineOf(members, m.Index)).ToList();
+        found.ShouldBeEmpty("the render thread never waits or reads a file: run it on the pool (tracker.Run, Task.Run) and swap the answer in");
+    }
+
     [Fact]
     public void TheAllowanceListHasNoEntriesThatAreNoLongerEarned()
     {

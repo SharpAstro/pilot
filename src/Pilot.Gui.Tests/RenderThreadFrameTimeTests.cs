@@ -133,19 +133,31 @@ public sealed class RenderThreadFrameTimeTests
         await se1.SendApplied(Snapshot("se1", "s-se1", 120, 20, 30, 10));
         await de1.SendApplied(Snapshot("de1", "s-de1", 80, 14, 20, 6));
 
-        var filter = new NodeFilter();
-        var now = Live.At.AddHours(2);
+        // The builder's work, by the page builder itself (PageBuilder.cs) on its own thread, as Program runs it: asked for, then awaited on a fake clock.
+        var clock = new FakeClock();
+        var builderRenderer = new PaintNothingRenderer(1400, 900);
+        var builderChrome = new PilotChrome<RgbaImage>(builderRenderer, new SessionsView<RgbaImage>(builderRenderer)) { FontPath = SessionsCapture.FontPath, Clock = () => Live.At };
+        using var stop = new CancellationTokenSource();
+        var builder = new PageBuilder<RgbaImage>(here, fleet, builderChrome, new FrameWatch(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance), clock, "node.sock",
+            canCommand: (_, _) => true, held: () => [], lookAtFleet: () => { }, lightShown: () => null, askFrame: _ => { }, say: line => throw new InvalidOperationException(line),
+            initialPage: PilotPage.Home, stop: stop.Token);
+        var built = System.Threading.Channels.Channel.CreateUnbounded<bool>();
+        builder.Looked += made => built.Writer.TryWrite(made);
         var seq = 1L;
 
-        // The builder's work, as Program does it, on another thread than the one that draws.
         async Task<(FleetPages Pages, FleetScreen Screen)> Build()
         {
-            var node = here.Summary(now);
-            return await Task.Run(() =>
+            // Settled looks before this ask are forgotten; the ask is made at once and the fake clock moves past the builder's gap.
+            while (built.Reader.TryRead(out _))
             {
-                var pages = fleet.Pages("node.sock", here, filter, now);
-                return (pages, fleet.Screen("node.sock", node, _ => true, now));
-            }, Ct);
+            }
+            builder.Ask(PilotPage.Home);
+            clock.Advance(PageBuilder<RgbaImage>.Gap);
+            while (!await built.Reader.ReadAsync(Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(30), Ct))
+            {
+            }
+            var latest = builder.Latest!;
+            return (latest.Item1, latest.Item2);
         }
         // One delta applied, so the next build is of a changed fleet.
         async Task<(FleetPages Pages, FleetScreen Screen)> Fresh()
@@ -155,6 +167,7 @@ public sealed class RenderThreadFrameTimeTests
             return await Build();
         }
 
+        var startTask = builder.Start();
         var first = await Build();
         first.Pages.Sessions.Lines.Count.ShouldBe(200, "both nodes' sessions are in the pages");
         first.Pages.Flights.Lines.Count.ShouldBeGreaterThan(30);
@@ -256,6 +269,8 @@ public sealed class RenderThreadFrameTimeTests
             }
         }
 
+        await stop.CancelAsync();
+        await startTask.WaitAsync(TimeSpan.FromSeconds(30), Ct);
         if (file is not null)
         {
             File.AppendAllLines(file, lines);

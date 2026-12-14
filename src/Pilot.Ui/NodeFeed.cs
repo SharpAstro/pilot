@@ -37,6 +37,27 @@ internal sealed class NodeFeed : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private Task? _run;
     private long _version;
+    private System.Collections.Immutable.ImmutableArray<Action> _changed = [];
+
+    /// <summary>
+    /// Raised, on whatever thread made the change, each time <see cref="Version"/> moves (an applied event, a status, the node's version
+    /// answer, a history want, a refresh). The page builder wakes on it instead of polling; a handler only signals and never builds.
+    /// Added and removed lock-free (a compare-and-swap on the delegate).
+    /// </summary>
+    public event Action? Changed
+    {
+        add => System.Collections.Immutable.ImmutableInterlocked.Update(ref _changed, list => list.Add(value!));
+        remove => System.Collections.Immutable.ImmutableInterlocked.Update(ref _changed, list => list.Remove(value!));
+    }
+
+    private void Bump()
+    {
+        Interlocked.Increment(ref _version);
+        foreach (var handler in Volatile.Read(ref _changed))
+        {
+            handler();
+        }
+    }
     private DecisionRow? _lastDecision;
 
     /// <summary>The newest decision the stream carried, for a page showing decisions to read again; null before the first.</summary>
@@ -77,6 +98,7 @@ internal sealed class NodeFeed : IAsyncDisposable
     /// </summary>
     public IReadOnlyList<SessionLine> MarkedSessions(NodeMark? mark, DateTimeOffset now)
     {
+        RenderThread.NoteBuild("NodeFeed.MarkedSessions");
         var screen = Screen(now);
         return _keptMarkedSessions.Get(null, [screen, mark], () => [.. screen.Lines.Select(l => l with { Node = mark })]);
     }
@@ -84,6 +106,7 @@ internal sealed class NodeFeed : IAsyncDisposable
     /// <summary>The jobs page's lines marked with <paramref name="mark"/>, kept as <see cref="MarkedSessions"/> are. In <see cref="JobLine.Order"/>.</summary>
     public IReadOnlyList<JobLine> MarkedJobs(NodeMark? mark, DateTimeOffset now)
     {
+        RenderThread.NoteBuild("NodeFeed.MarkedJobs");
         var page = JobsPage(now);
         return _keptMarkedJobs.Get(null, [page, mark], () => [.. page.Lines.Select(l => l with { Node = mark })]);
     }
@@ -145,7 +168,7 @@ internal sealed class NodeFeed : IAsyncDisposable
         var was = Interlocked.Exchange(ref _wanted, wanted ? 1 : 0);
         if (wanted && was == 0)
         {
-            Interlocked.Increment(ref _version);
+            Bump();
         }
         if (wanted)
         {
@@ -158,7 +181,7 @@ internal sealed class NodeFeed : IAsyncDisposable
     {
         if (Interlocked.Exchange(ref _needed, 1) == 0)
         {
-            Interlocked.Increment(ref _version);
+            Bump();
         }
         TryAskHistory();
     }
@@ -325,6 +348,7 @@ internal sealed class NodeFeed : IAsyncDisposable
     /// <summary>The Background tasks page: the node's jobs as of <paramref name="now"/>.</summary>
     public JobsScreen JobsPage(DateTimeOffset now)
     {
+        RenderThread.NoteBuild("NodeFeed.JobsPage");
         var view = Volatile.Read(ref _view);
         var status = view.Status + UpdateNoteOf(view);
         var coming = HistoryComing;
@@ -343,6 +367,7 @@ internal sealed class NodeFeed : IAsyncDisposable
     /// <summary>The cards panel: the open cards and the latest handled lines.</summary>
     public CardsScreen Cards()
     {
+        RenderThread.NoteBuild("NodeFeed.Cards");
         var view = Volatile.Read(ref _view);
         var coming = HistoryComing;
         return _keptCards.Get(null, [view.Cards, view.Sessions, coming], () => CardsScreen.From(view.Cards, view.Sessions) with { HistoryComing = coming });
@@ -351,6 +376,7 @@ internal sealed class NodeFeed : IAsyncDisposable
     /// <summary>The flights as of <paramref name="now"/>, with how many sessions each has.</summary>
     public FlightsScreen Flights(DateTimeOffset now)
     {
+        RenderThread.NoteBuild("NodeFeed.Flights");
         var view = Volatile.Read(ref _view);
         var status = view.Status + UpdateNoteOf(view);
         var archivedCount = view.Said?.ArchivedFlights ?? 0;
@@ -365,6 +391,7 @@ internal sealed class NodeFeed : IAsyncDisposable
     /// </summary>
     public ReposScreen Repos(DateTimeOffset now)
     {
+        RenderThread.NoteBuild("NodeFeed.Repos");
         var view = Volatile.Read(ref _view);
         var row = view.Repos;
         var status = view.Status + UpdateNoteOf(view);
@@ -382,6 +409,7 @@ internal sealed class NodeFeed : IAsyncDisposable
     /// </summary>
     public IdeasScreen Ideas(DateTimeOffset now)
     {
+        RenderThread.NoteBuild("NodeFeed.Ideas");
         var repos = Repos(now);
         var view = Volatile.Read(ref _view);
         var status = view.Status + UpdateNoteOf(view);
@@ -405,6 +433,7 @@ internal sealed class NodeFeed : IAsyncDisposable
     /// <summary>The rows as of <paramref name="now"/>, and where they come from, for the header.</summary>
     public SessionsScreen Screen(DateTimeOffset now)
     {
+        RenderThread.NoteBuild("NodeFeed.Screen");
         var view = Volatile.Read(ref _view);
         var usage = view.Usage;
         var code = view.Node?.MachinePrefix is { Length: > 0 } prefix ? prefix : null;
@@ -458,7 +487,7 @@ internal sealed class NodeFeed : IAsyncDisposable
                     // Only an answer bumps Version: a bump with nothing new would wake a reader waiting for the snapshot before it is applied.
                     if (await AskVersionAsync(cancellationToken).ConfigureAwait(false))
                     {
-                        Interlocked.Increment(ref _version);
+                        Bump();
                     }
                     TryAskHistory();
                     if (Volatile.Read(ref _page) is not null || Volatile.Read(ref _showsCards))
@@ -576,7 +605,7 @@ internal sealed class NodeFeed : IAsyncDisposable
         {
             var info = await _nodeInfo(cancellationToken).ConfigureAwait(false);
             ImmutableInterlocked.Update(ref _view, view => view with { NodeVersion = info.Version ?? view.NodeVersion, Node = info });
-            Interlocked.Increment(ref _version);
+            Bump();
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or System.Net.Sockets.SocketException or System.Text.Json.JsonException)
         {
@@ -639,6 +668,7 @@ internal sealed class NodeFeed : IAsyncDisposable
 
     private void Apply(NodeEvent next, bool firstOfNewConnection = false)
     {
+        RenderThread.NoteBuild("NodeFeed.Apply");
         if (next is SnapshotEvent && !firstOfNewConnection)
         {
             // A fresh snapshot is only what the node held in play: the history of the last connection is gone with it.
@@ -715,7 +745,7 @@ internal sealed class NodeFeed : IAsyncDisposable
             Volatile.Write(ref _needed, 0);
             Log?.Invoke("pilot-gui: the history arrived");
         }
-        Interlocked.Increment(ref _version);
+        Bump();
     }
 
     private void SetStatus(string status, bool connected)
@@ -728,7 +758,7 @@ internal sealed class NodeFeed : IAsyncDisposable
             Log?.Invoke($"pilot-gui: no node: {status}");
         }
         ImmutableInterlocked.Update(ref _view, view => view with { Status = status, Connected = connected, DownSince = connected ? null : view.DownSince ?? at });
-        Interlocked.Increment(ref _version);
+        Bump();
     }
 
     private int _disposed;
