@@ -56,4 +56,71 @@ public static class PlaneSubmodules
             System.Console.Error.WriteLine($"submodule update of {plane} failed: {ex.Message}");
         }
     }
+
+    /// <summary>
+    /// Heals a plane whose only dirt is a stale submodule checkout (#1837): a gitlink changed in the worktree only
+    /// (<c>1 .M SC.. 160000 160000 160000</c>), whose submodule is clean inside and whose checked-out commit is an ancestor of the
+    /// recorded pin, is updated to the pin. A checkout ahead of or diverged from its pin, dirty inside, a staged gitlink, a file change
+    /// and a pin the submodule cannot find are left, for the clean check after it to refuse (they may be a worker's uncommitted bump).
+    /// A repo without a .gitmodules, or a clean plane, makes no further git run. Never throws for git's answer.
+    /// </summary>
+    public static async Task HealStaleAsync(IGit git, string plane, CancellationToken cancellationToken)
+    {
+        if (!UsesSubmodules(plane))
+        {
+            return;
+        }
+        try
+        {
+            if ((await git.RunAsync(["status", "--porcelain"], plane, cancellationToken)).Output.Trim().Length == 0)
+            {
+                return;
+            }
+            var v2 = await git.RunAsync(["status", "--porcelain=v2"], plane, cancellationToken);
+            if (!v2.Ok)
+            {
+                return;
+            }
+            foreach (var line in v2.Output.Split('\n'))
+            {
+                var parts = line.TrimEnd('\r').Split(' ', 9);
+                if (parts.Length != 9 || parts[0] != "1" || parts[1] != ".M" || parts[2] != "SC.." || parts[3] != "160000" || parts[4] != "160000" || parts[5] != "160000")
+                {
+                    continue;
+                }
+                var pin = parts[7];
+                var path = parts[8];
+                var sub = Path.Combine(plane, path);
+                var checkedOut = await git.RunAsync(["rev-parse", "HEAD"], sub, cancellationToken);
+                if (!checkedOut.Ok || checkedOut.Output.Trim() is not { Length: > 0 } from)
+                {
+                    continue;
+                }
+                if (!(await git.RunAsync(["cat-file", "-e", pin + "^{commit}"], sub, cancellationToken)).Ok)
+                {
+                    await git.RunAsync(["fetch", "--quiet", "origin"], sub, cancellationToken);
+                    if (!(await git.RunAsync(["cat-file", "-e", pin + "^{commit}"], sub, cancellationToken)).Ok)
+                    {
+                        continue;
+                    }
+                }
+                if (!(await git.RunAsync(["merge-base", "--is-ancestor", from, pin], sub, cancellationToken)).Ok)
+                {
+                    continue;
+                }
+                var update = await git.RunAsync(["submodule", "update", "--init", "--recursive", "--", path], plane, cancellationToken);
+                System.Console.Error.WriteLine(update.Ok
+                    ? $"healed stale submodule {path} in {plane}: {from} to {pin}"
+                    : $"healing submodule {path} in {plane} failed: {update.Why}");
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            System.Console.Error.WriteLine($"healing submodules of {plane} failed: {ex.Message}");
+        }
+    }
 }

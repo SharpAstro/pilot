@@ -652,6 +652,7 @@ public sealed partial class LegCommander(
             {
                 return (onHold, null);
             }
+            await OffLockAsync(null, () => PlaneSubmodules.HealStaleAsync(git, flight.Worktree, cancellationToken));
             if ((await OffLockAsync(null, () => git.RunAsync(["status", "--porcelain"], flight.Worktree, cancellationToken))).Output.Trim().Length > 0)
             {
                 return ($"{code}'s plane holds changes not committed, so the base is not merged in by itself", null);
