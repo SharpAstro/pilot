@@ -83,6 +83,77 @@ public sealed class CardFastPathTests
     }
 
     [Fact]
+    public void ACardTheFeedHeldThenClosedLeavesThePanelAndNeedYou()
+    {
+        // SE1, 2026-12-14: PDF613c14, opened by its link, answered at 07:53 and closed, stood open on the panel until 09:42: a closed Ring card is in
+        // none of the feed's lists, so the fetched copy, read open at 07:33, was added back every frame, and every press on it was refused.
+        var clock = new StepClock();
+        var fetch = new LinkCardFetch(Link(PilotLink.ForCard("c7")), clock);
+        using var renderer = new RgbaImageRenderer(900, 700);
+        var chrome = Chrome(renderer);
+        fetch.Complete(new CardLookup(Card("c7"), null));
+        Draw(chrome, fetch.Merge(null));
+        chrome.Notifications.Feed.NeedsYou.Count.ShouldBe(1);
+
+        var open = CardsScreen.From([Card("c7"), Card("c8")]);
+        fetch.Merge(open).ShouldBeSameAs(open);
+
+        // Answered a second later: the node closed it, and the feed's view holds it nowhere.
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var closed = CardsScreen.From([Card("c7") with { State = CardState.Closed }, Card("c8")]);
+        closed.Open.Select(c => c.Id).ShouldBe(["c8"]);
+        closed.Handled.ShouldBeEmpty("a closed Ring card is no Handled line");
+        var drawn = fetch.Merge(closed).ShouldNotBeNull();
+        drawn.ShouldBeSameAs(closed, "the feed held the card: its close is the card's, the copy is not added back");
+        Draw(chrome, drawn);
+        chrome.Notifications.Feed.NeedsYou.Select(n => n.Title).ShouldBe(["A card"], "c8 alone");
+
+        // Handed over for good, well inside the stand-in bound: no view the feed sends brings the copy back, not even none at all.
+        fetch.Merge(null).ShouldBeNull();
+        fetch.Merge(CardsScreen.Empty).ShouldBeSameAs(CardsScreen.Empty);
+    }
+
+    [Fact]
+    public void ACopyReadClosedStaysAmongTheHandledLinesPastTheBound()
+    {
+        // A link to a card closed already: the copy says what became of it, which stays true, so the bound does not take it away while it is read.
+        var clock = new StepClock();
+        var fetch = new LinkCardFetch(Link(PilotLink.ForCard("c2")), clock);
+        fetch.Complete(new CardLookup(Card("c2") with { State = CardState.Closed }, null));
+        clock.Advance(LinkCardFetch.StandIn + TimeSpan.FromMinutes(5));
+        fetch.Merge(CardsScreen.From([Card("c1")])).ShouldNotBeNull().Handled.Select(c => c.Id).ShouldBe(["c2"]);
+    }
+
+    [Fact]
+    public void AFetchedCardTheFeedNeverHoldsStandsInNoLongerThanItsBound()
+    {
+        // The card closed before the first snapshot (or is on a node the window does not show): the copy stands in while the feed may still be
+        // filling, then goes, for good.
+        var clock = new StepClock();
+        var fetch = new LinkCardFetch(Link(PilotLink.ForCard("c7")), clock);
+        fetch.Complete(new CardLookup(Card("c7"), null));
+        var without = CardsScreen.From([Card("c8")]);
+
+        fetch.Merge(without).ShouldNotBeNull().Open.Select(c => c.Id).ShouldBe(["c7", "c8"]);
+        clock.Advance(LinkCardFetch.StandIn);
+        fetch.Merge(without).ShouldNotBeNull().Open.Select(c => c.Id).ShouldBe(["c7", "c8"], "at the bound it still stands in");
+        clock.Advance(TimeSpan.FromSeconds(1));
+        fetch.Merge(without).ShouldBeSameAs(without);
+        fetch.Merge(null).ShouldBeNull("the copy is not shown again, not even with no view at all");
+    }
+
+    [Fact]
+    public void AMergedCardInTheFeedIsHeldByIt()
+    {
+        // A card whose PR merged lingers in the feed's Merged list for a few seconds: that is the feed holding it, and the copy steps aside.
+        var fetch = new LinkCardFetch(Link(PilotLink.ForCard("c7")), new StepClock());
+        fetch.Complete(new CardLookup(Card("c7"), null));
+        var lingering = new CardsScreen([Card("c8")], []) { Merged = [Card("c7") with { State = CardState.Closed }] };
+        fetch.Merge(lingering).ShouldBeSameAs(lingering);
+        fetch.Merge(CardsScreen.Empty).ShouldBeSameAs(CardsScreen.Empty, "handed over");
+    }
+
+    [Fact]
     public void AClosedFetchedCardJoinsTheHandledCards()
     {
         var link = Link(PilotLink.ForCard("c2"));
