@@ -854,6 +854,18 @@ A design (`DSN-<n>`) is a prototype of DIR.Lib screens the owner briefs, kept in
 `pilot design new`, `brief`, `draft`, `check`, `render`, `publish`, `show`, `terminals`, and `pilot designs`. The node is the one
 writer; `check` and `render` load the draft's `prototype.json` with DIR.Lib's `Prototype`.
 
+**Two id shapes (#1502).** A design with a repo is named `<PREFIX>-DSN<n>` (`TIA-DSN3`, `PIL-DSN1`): the repo's prefix, `DSN` and a number
+that counts per repo. The node mints it from GitHub, so two nodes never take the same one: the next number after the highest any node
+has written on the repo's `pilot: design` issues (open and closed), claimed by the design's own issue; the sync sweep mints it for a
+design that was made before, or while GitHub could not answer. A design with no repo stays `DSN-<n>`, which is also every design's
+local key: the folder `<data>/designs/DSN-<n>/` and the id older records, links and flights name. The CLI, the MCP tools and
+`pilot://designs/{id}` URIs, and the Designs page take either shape on the node that holds the design and show the repo-relative id
+where it has one (`pilot design show` prints `TIA-DSN3 (DSN-1 on SE1)`). A `TIA-DSN3` that this node does not hold is asked of the
+other nodes this machine holds grants for, and the answer names the node that has it, and any that did not answer; a bare `DSN-<n>`
+is never asked elsewhere, since it means another design on another node. A design with no repo listed beside another node's mirrored
+design says its node. A card's id (`TIA2123c1`) is a different shape on purpose: the flight code ends in digits that part it from the
+`c`, while a design id has only the repo's letters, so the dash (`TIA-DSN3`, never `TIADSN3`) parts them.
+
 **Designs and ideas (PIL1185).** A design and an idea are linked many to many with `pilot design link DSN-<n> <idea>` and
 `pilot design unlink`; each shows the other on its page. A flight planned from a linked idea is built to its designs, and the
 PR body carries a Designs section naming each version. `pilot flight replan-design` moves a flight to a design's newer
