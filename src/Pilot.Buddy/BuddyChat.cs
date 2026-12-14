@@ -20,6 +20,13 @@ public interface IBuddyNode
 
     /// <summary>The chat as the node keeps it, from the entry after <paramref name="after"/> (-1 for the last ones); null when the node did not answer.</summary>
     Task<ChatPage?> GetChatAsync(int after, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Presses choice <paramref name="choice"/> (its number on the card, 1-based, as the GUI sends it) of card <paramref name="cardId"/>: the node's <c>answer</c> on the card.
+    /// Null when the node took it, else why not. A default member that refuses, so a node link that cannot answer a card needs no code of its own.
+    /// </summary>
+    Task<string?> AnswerCardAsync(string cardId, string choice, CancellationToken cancellationToken) =>
+        Task.FromResult<string?>("this node link cannot answer a card");
 }
 
 /// <summary>Hands a link to the running pilot-gui through its InstanceGate (a second launch raises the window and passes the link). Behind an interface so tests use a fake.</summary>
@@ -258,6 +265,21 @@ public sealed class BuddyChat(IBuddyNode node, IGuiHandOff gui, Func<string?> di
     public async Task<bool> PressAsync(ChoiceButton button, CancellationToken cancellationToken)
     {
         var refused = await node.AnswerAskAsync(button.RequestId, button.Decision, button.Words, cancellationToken);
+        lock (_gate)
+        {
+            Refused = refused;
+        }
+        if (refused is null)
+        {
+            await RefreshAsync(cancellationToken);
+        }
+        return refused is null;
+    }
+
+    /// <summary>A choice button of a revealed card was pressed: answers the card through <c>answer</c>. A refusal shows as the chat's refusal, as <see cref="PressAsync"/>'s does. Returns true when the node took it.</summary>
+    public async Task<bool> AnswerCardAsync(string cardId, string choice, CancellationToken cancellationToken)
+    {
+        var refused = await node.AnswerCardAsync(cardId, choice, cancellationToken);
         lock (_gate)
         {
             Refused = refused;

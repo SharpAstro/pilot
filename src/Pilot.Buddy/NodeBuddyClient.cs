@@ -31,6 +31,10 @@ public sealed class NodeBuddyClient(NodeClient client) : IBuddyNode
         }, cancellationToken);
 
     /// <inheritdoc />
+    public Task<string?> AnswerCardAsync(string cardId, string choice, CancellationToken cancellationToken) =>
+        SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(cardId), Args = [choice], Who = Who }, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<ChatPage?> GetChatAsync(int after, CancellationToken cancellationToken)
     {
         var envelope = await client.GetChatAsync(after, cancellationToken);

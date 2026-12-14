@@ -81,4 +81,20 @@ public sealed class CardIdsTests
         CardIds.CompareWithinShape("PIL1410c3", "c34273").ShouldBe(0);
         CardIds.CompareWithinShape("PIL1410c3", "PIL1411c9").ShouldBe(0);
     }
+
+    [Theory]
+    [InlineData("see c12.", "c12")]
+    [InlineData("PIL1410c3's", "PIL1410c3")]
+    [InlineData("(TIA1611cc3)", "TIA1611cc3")]
+    public void FreeTextFindsAnIdWithoutItsPunctuation(string text, string id) =>
+        CardIds.FreeText().Match(text).Value.ShouldBe(id);
+
+    [Theory]
+    [InlineData("deadbeef1c3")]
+    [InlineData("abc12")]
+    [InlineData("pil1410c3")]
+    [InlineData("_c12")]
+    [InlineData("c12x")]
+    public void FreeTextTakesNoLowerCaseHashOrEmbeddedId(string text) =>
+        CardIds.FreeText().IsMatch(text).ShouldBeFalse();
 }

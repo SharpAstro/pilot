@@ -65,7 +65,7 @@ public enum BuddyCursor
 }
 
 /// <summary>A thing under the pointer and, for a button or a card's hit, which.</summary>
-public readonly record struct Target(TargetKind Kind, string? Id = null);
+public readonly record struct Target(TargetKind Kind, string? Id = null, int Nth = 0);
 
 /// <summary>
 /// Where the last drawn scene put its parts (device pixels), so the window can say what a point is on. Built from the <see cref="SceneLayout"/> the scene
@@ -117,7 +117,7 @@ public sealed class BuddyGeometry(SceneLayout layout)
         }
         if (Layout.Card is { } card && Card is { } cardBox && In(cardBox, x, y))
         {
-            return card.HitAt((x - cardBox.X) / S, (y - cardBox.Y) / S) is { } hit ? new Target(TargetKind.CardHit, hit.Id) : new Target(TargetKind.Card);
+            return card.HitAt((x - cardBox.X) / S, (y - cardBox.Y) / S) is { } hit ? new Target(TargetKind.CardHit, hit.Id, hit.Nth) : new Target(TargetKind.Card);
         }
         if (Layout.Bubble is { } bubble && Bubble is { } bubbleBox && In(bubbleBox, x, y))
         {
@@ -201,6 +201,11 @@ public sealed class BuddyDesk(
     private bool _dragging;
     private bool _inputFocus;
 
+    // The one card revealed in the chat's answer (a press on its id), null with none; and whether the next frame scrolls it into view.
+    private string? _revealed;
+    private int _revealedNth;
+    private bool _scrollToReveal;
+
     // The first answer line the person scrolled to (from the top, so text arriving below leaves the lines on screen where they are); null follows the newest.
     private int? _scrollTop;
 
@@ -222,15 +227,21 @@ public sealed class BuddyDesk(
     /// <summary>The peek row's hit id (<c>row:N</c>) under the pointer, or null: it gets the highlight, the hand cursor and, when cut, its whole text.</summary>
     public string? HoveredHit { get; private set; }
 
+    /// <summary>Which copy of <see cref="HoveredHit"/> is under the pointer (a card id named twice), 0 for the first.</summary>
+    public int HoveredNth { get; private set; }
+
     /// <summary>True while the pointer is on a pressable peek row.</summary>
     public bool OverRow => HoveredHit is not null;
 
     /// <summary>The cursor the hit under the pointer wants: the hand over any card hit but the chat input, the I-beam over the input, else the arrow. Changing it never bumps the version or repaints.</summary>
     public BuddyCursor Cursor { get; private set; }
 
-    private static BuddyCursor CursorFor(Target target) => target switch
+    private BuddyCursor CursorFor(Target target) => target switch
     {
         { Kind: TargetKind.CardHit, Id: "input" } => BuddyCursor.IBeam,
+        // The cut asked line only shows its whole text; an id the mirror lacks does nothing when pressed: both keep the arrow.
+        { Kind: TargetKind.CardHit, Id: ChatCard.AskedId or ChatCard.RevealSummaryId or ChatCard.RevealNoteId } => BuddyCursor.Arrow,
+        { Kind: TargetKind.CardHit, Id: { } id } when id.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal) => feed.Mirror.Cards.ContainsKey(id[ChatMarkdown.CardPrefix.Length..]) ? BuddyCursor.Hand : BuddyCursor.Arrow,
         { Kind: TargetKind.CardHit or TargetKind.BubbleButton } => BuddyCursor.Hand,
         _ => BuddyCursor.Arrow,
     };
@@ -248,6 +259,17 @@ public sealed class BuddyDesk(
         set
         {
             _geometry = value;
+            // The frame that scrolled a fresh reveal into view fixes that position as the person's own, so a later wheel starts from it.
+            if (_scrollToReveal && value?.Layout.Card is ChatCard drawn && drawn.RevealedId is { } shown && shown == _revealed && drawn.RevealFirstRow >= 0)
+            {
+                _scrollTop = drawn.TopRow >= drawn.FollowTop ? null : drawn.TopRow;
+                _scrollToReveal = false;
+            }
+            else if (_scrollToReveal && RevealedCard is null)
+            {
+                // The card left the mirror before a frame drew it: nothing to scroll to.
+                _scrollToReveal = false;
+            }
             // A new layout can put another hit under a still pointer (a click opened another card, a streamed answer moved a link): work the cursor out again.
             if (_pointerAt is { } at && _press is null)
             {
@@ -267,7 +289,7 @@ public sealed class BuddyDesk(
     {
         DeskCard.Peek => pen => PeekCard.Build(pen, feed.Peek(), HoveredHit),
         DeskCard.Settings => pen => SettingsCard.Build(pen, settings()),
-        DeskCard.Chat => pen => ChatCard.Build(pen, chat, _scrollTop),
+        DeskCard.Chat => pen => ChatCard.Build(pen, chat, _scrollTop, HoveredHit, feed.CardTip, RevealedCard, _scrollToReveal, HoveredNth, _revealedNth),
         _ when DigestShows => pen => DigestCard.Build(pen, model.Digest!, HoveredHit),
         _ when HoverShows => pen => HoverCard.Build(pen, feed.Hover()),
         _ => null,
@@ -286,11 +308,23 @@ public sealed class BuddyDesk(
     public string ContentKey() => Card switch
     {
         DeskCard.Peek => feed.Peek() is { } peek ? "peek|" + peek.Header + "|" + string.Join('|', peek.Rows.Select(r => $"{r.State},{r.Node},{r.What},{r.Status}")) + "|" + HoveredHit : "peek",
-        DeskCard.Chat => $"chat|{chat.Input}|{chat.Answer}|{chat.Refused}|{chat.DisabledReason}|{chat.Working}|{chat.PendingAsk?.Question}|{chat.Question}|{_scrollTop}",
+        DeskCard.Chat => $"chat|{chat.Input}|{chat.Answer}|{chat.Refused}|{chat.DisabledReason}|{chat.Working}|{chat.PendingAsk?.Question}|{chat.Question}|{_scrollTop}|{HoveredHit}|{HoveredNth}|{ChatTipText()}|{RevealKey()}|{_revealedNth}",
         DeskCard.Settings => "settings|" + settings(),
         _ when DigestShows => "digest|" + string.Join('|', model.Digest!.Items.Select(i => $"{i.Id},{i.Kind},{i.Title},{i.Body}")) + "|" + HoveredHit,
         _ => HoverShows ? "hover|" + feed.Hover().Text : string.Empty,
     };
+
+    // The revealed card as the mirror holds it now, or null with none revealed or the card gone.
+    private CardRow? RevealedCard => _revealed is not null && feed.Mirror.Cards.TryGetValue(_revealed, out var card) ? card : null;
+
+    // What the reveal draws, as one string: the card's state, outcome, summary and choices, so a card that closes while revealed repaints.
+    private string RevealKey() => _revealed is null ? string.Empty
+        : RevealedCard is { } c ? $"{c.Id},{c.State},{c.Outcome},{ChatCard.SummaryOf(c)},{string.Join(';', c.Choices.Select(x => x.Label + x.AsksFor))}" : _revealed + "?";
+
+    // The tooltip the hovered chat hit shows now, so a card that changes in the mirror while hovered repaints and nothing else does.
+    private string? ChatTipText() => HoveredHit is null ? null
+        : HoveredHit == ChatCard.AskedId ? chat.Question
+        : HoveredHit == ChatCard.RevealSummaryId ? RevealedCard is { } shown ? ChatCard.SummaryOf(shown) : null : HoveredHit.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal) ? feed.CardTip(HoveredHit[ChatMarkdown.CardPrefix.Length..]) : null;
 
     private void Changed() => Interlocked.Increment(ref _version);
 
@@ -336,10 +370,15 @@ public sealed class BuddyDesk(
 
     private void TrackRow(Target target)
     {
-        var id = (Card == DeskCard.Peek || DigestShows) && target is { Kind: TargetKind.CardHit, Id: { } hit } && hit.StartsWith("row:", StringComparison.Ordinal) ? hit : null;
-        if (id != HoveredHit)
+        var id = target is { Kind: TargetKind.CardHit, Id: { } hit }
+            && (((Card == DeskCard.Peek || DigestShows) && hit.StartsWith("row:", StringComparison.Ordinal))
+                || (Card == DeskCard.Chat && (hit == ChatCard.AskedId || hit == ChatCard.RevealSummaryId || hit == ChatCard.RevealNoteId || hit.StartsWith(ChatCard.ChoicePrefix, StringComparison.Ordinal)
+                    || hit.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal)))) ? hit : null;
+        var nth = id is null ? 0 : target.Nth;
+        if (id != HoveredHit || nth != HoveredNth)
         {
             HoveredHit = id;
+            HoveredNth = nth;
             Changed();
         }
     }
@@ -399,6 +438,10 @@ public sealed class BuddyDesk(
     // Pins the answer to its newest text again (a card opened, a question sent), with no wheel fraction left from before.
     private void Follow()
     {
+        // A new question, a card opened or closed: the revealed card folds.
+        _revealed = null;
+        _revealedNth = 0;
+        _scrollToReveal = false;
         _scrollTop = null;
         _wheelRemainder = 0;
     }
@@ -478,7 +521,7 @@ public sealed class BuddyDesk(
                 PressBubbleButton(up.Id!);
                 break;
             case TargetKind.CardHit:
-                PressCardHit(up.Id!);
+                PressCardHit(up.Id!, up.Nth);
                 break;
             case TargetKind.None:
                 // A click that reaches the window off the drawing (the window had no shape): closes the card.
@@ -530,6 +573,7 @@ public sealed class BuddyDesk(
         Card = card;
         Follow();
         HoveredHit = null;
+        HoveredNth = 0;
         Cursor = BuddyCursor.Arrow;
         _inputFocus = card == DeskCard.Chat;
         if (chatChanged)
@@ -571,7 +615,7 @@ public sealed class BuddyDesk(
         }
     }
 
-    private void PressCardHit(string id)
+    private void PressCardHit(string id, int nth)
     {
         switch (Card)
         {
@@ -627,12 +671,12 @@ public sealed class BuddyDesk(
                 }
                 break;
             case DeskCard.Chat:
-                PressChat(id);
+                PressChat(id, nth);
                 break;
         }
     }
 
-    private void PressChat(string id)
+    private void PressChat(string id, int nth)
     {
         if (id == "more")
         {
@@ -662,6 +706,32 @@ public sealed class BuddyDesk(
                 _openLink(url);
                 return Task.CompletedTask;
             });
+        }
+        else if (id.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal))
+        {
+            // A card id the mirror holds toggles its reveal; a press on another id moves it; an id the mirror lacks does nothing.
+            var cardId = id[ChatMarkdown.CardPrefix.Length..];
+            if (feed.Mirror.Cards.ContainsKey(cardId))
+            {
+                // The same copy folds it; another copy of the same id (or another id) moves it there.
+                var same = _revealed == cardId && _revealedNth == nth;
+                _revealed = same ? null : cardId;
+                _revealedNth = same ? 0 : nth;
+                _scrollToReveal = _revealed is not null;
+                Changed();
+            }
+        }
+        else if (id.StartsWith(ChatCard.ChoicePrefix, StringComparison.Ordinal) && id.LastIndexOf(':') is var colon && colon > ChatCard.ChoicePrefix.Length
+            && int.TryParse(id.AsSpan(colon + 1), out var number) && feed.Mirror.Cards.TryGetValue(id[ChatCard.ChoicePrefix.Length..colon], out var answered)
+            && answered.State == CardState.Open && number >= 1 && number <= answered.Choices.Length && answered.Choices[number - 1].AsksFor is null)
+        {
+            var answeredId = answered.Id;
+            var choice = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            _ = RunAsync(ct => chat.AnswerCardAsync(answeredId, choice, ct));
+        }
+        else if (id.StartsWith(ChatCard.GuiPrefix, StringComparison.Ordinal) && feed.Mirror.Cards.ContainsKey(id[ChatCard.GuiPrefix.Length..]))
+        {
+            HandOff(feed.CardLinkFor(id[ChatCard.GuiPrefix.Length..]), null);
         }
         else if (id == "input")
         {
