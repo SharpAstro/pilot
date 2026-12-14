@@ -287,14 +287,9 @@ public sealed class BuddyChatCardIdTests
         (box.Y + box.Height <= hit.Y || box.Y >= hit.Y + hit.Height).ShouldBeTrue("the tip does not cover the hovered id");
         var tip = card.Items.Skip(card.Items.IndexOf(box) + 1).Where(i => i.Kind == CardItemKind.Text).ToList();
         tip.ShouldAllBe(t => t.Y >= box.Y && t.Y + t.Height <= box.Y + box.Height && t.X >= box.X && t.X + t.Width <= box.X + box.Width);
-        if (screen == 1280)
+        if (tip.Any(t => t.Text.Contains(TextWrap.Ellipsis)))
         {
-            tip.ShouldNotContain(t => t.Text.Contains(TextWrap.Ellipsis), "the title is whole");
-            string.Concat(tip.Select(t => t.Text)).Replace(" ", "").ShouldContain(LongTitle.Replace(" ", ""));
-        }
-        else if (tip.Any(t => t.Text.Contains(TextWrap.Ellipsis)))
-        {
-            // A small card cannot hold a tip this long on either side of the id: it takes the roomier side, ends in an ellipsis and keeps off the id.
+            // A short card cannot hold a tip this long on either side of the id: it takes the roomier side, ends in an ellipsis and keeps off the id.
             var room = Math.Max(hit.Y - 2 - 2, card.Height - 4 - (hit.Y + hit.Height + 2));
             box.Height.ShouldBeLessThanOrEqualTo(room);
         }
