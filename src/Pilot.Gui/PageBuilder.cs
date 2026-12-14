@@ -151,8 +151,8 @@ internal sealed class PageBuilder<TSurface>
                     var asked = ask != seenAsk;
                     var moved = version != seenVersion;
                     // What is next due: an ask at the least gap, a delta at the gap, nothing at the once-a-second look.
-                    var due = (asked ? MinGap : moved ? Gap : Look) - (now - builtAt);
-                    if (due > TimeSpan.Zero)
+                    var due = builtAt + (asked ? MinGap : moved ? Gap : Look);
+                    if (due > now)
                     {
                         await WaitAsync(due);
                         continue;
@@ -231,11 +231,16 @@ internal sealed class PageBuilder<TSurface>
 
     private long Header() => FrameWatch.Header(_chrome.Home.Maintenance, _chrome.Autopilot.On, _feed.NewerInstalled, _chrome.Nodes, FrameWatch.Light(_chrome.About, _lightShown()));
 
-    // Sleeps until a signal, or the time is up on the builder's clock, or the builder ends; the one token a signal leaves is taken.
-    private async Task WaitAsync(TimeSpan delay)
+    // Sleeps until a signal, or the deadline passes on the builder's clock, or the builder ends; the one token a signal leaves is taken.
+    private async Task WaitAsync(DateTimeOffset deadline)
     {
-        using var due = new CancellationTokenSource(delay, _time);
+        using var due = new CancellationTokenSource(deadline - _time.GetUtcNow(), _time);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(due.Token, _stop);
+        // The clock may have moved past the deadline between reading it and arming the timer, which a timer armed by a delay would then miss.
+        if (_time.GetUtcNow() >= deadline)
+        {
+            return;
+        }
         try
         {
             await _wake.Reader.WaitToReadAsync(either.Token);
