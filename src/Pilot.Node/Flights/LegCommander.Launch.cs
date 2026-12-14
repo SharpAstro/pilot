@@ -245,7 +245,7 @@ public sealed partial class LegCommander
                     _one.Release();
                 }
             }
-            if (quietFailure is not null)
+            if (quietFailure is not null && cause is null)
             {
                 await _one.WaitAsync(CancellationToken.None);
                 try

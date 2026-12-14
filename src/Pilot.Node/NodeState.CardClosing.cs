@@ -25,15 +25,40 @@ public sealed partial class NodeState
                 CloseCardsAboutCore("node", subject, outcome, kinds);
             }
         }
-        CardsAboutClosed?.Invoke(subject);
+        TellClosed(subject, kinds.Length > 0);
     }
 
     /// <summary>As above, closed by <paramref name="closedBy"/> (an override names its session, not the node).</summary>
     public void CloseCardsAboutBy(string closedBy, string subject, string outcome, params string[] kinds)
     {
         CloseCardsAboutCore(closedBy, subject, outcome, kinds);
-        // Outside the lock (PIL191): the listener rewrites cards, and takes its own lock first.
-        CardsAboutClosed?.Invoke(subject);
+        TellClosed(subject, true);
+    }
+
+    // The listener rewrites cards and takes its own lock first, so it never runs under _gate (PIL191): a caller that holds the gate (PutLeg)
+    // would invert the lock order against the listener's holders, which take their lock and then wait for the gate. Called under the gate, it runs once the gate is free.
+    private void TellClosed(string subject, bool closedAny)
+    {
+        if (!closedAny || CardsAboutClosed is not { } listener)
+        {
+            return;
+        }
+        if (!_gate.IsHeldByCurrentThread)
+        {
+            listener(subject);
+            return;
+        }
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                listener(subject);
+            }
+            catch (Exception)
+            {
+                // A listener that fails leaves its lines for the next look to drop; it must not take the node's thread pool down.
+            }
+        });
     }
 
     private void CloseCardsAboutCore(string closedBy, string subject, string outcome, string[] kinds)
@@ -55,5 +80,5 @@ public sealed partial class NodeState
     }
 
     /// <summary>Told, with the subject, each time <see cref="CloseCardsAbout"/> ran (a flight's thing is done: the start-cause card drops its lines).</summary>
-    public Action<string>? CardsAboutClosed { get; set; }
+    public event Action<string>? CardsAboutClosed;
 }

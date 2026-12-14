@@ -141,7 +141,7 @@ public sealed class StartCauseCardTests : LegCommanderTestsBase
         // A start pressed from the card, as the node runs a choice: only its own line goes.
         var plan1 = card.Choices.Single(c => c.Verb == Verbs.PlanFlight && c.Target == "flight/TIA1");
         (await Leg(plan1.Verb, plan1.Target, plan1.Args)).Ok.ShouldBeTrue();
-        await _legs.WhenNotStartingAsync("TIA1", TimeSpan.FromSeconds(30), Ct);
+        await _legs.WhenNotStartingAsync("TIA1", TimeSpan.FromSeconds(20), Ct);
         var after = Cause();
         after.Id.ShouldBe(card.Id);
         after.Title.ShouldBe($"Workspace not trusted: 3 starts wait on {Folder}");
@@ -150,14 +150,14 @@ public sealed class StartCauseCardTests : LegCommanderTestsBase
 
         // One that comes up from a later command, not from the card, drops its line the same way.
         (await Leg(Verbs.PlanFlight, "flight/TIA2")).Ok.ShouldBeTrue();
-        await _legs.WhenNotStartingAsync("TIA2", TimeSpan.FromSeconds(30), Ct);
+        await _legs.WhenNotStartingAsync("TIA2", TimeSpan.FromSeconds(20), Ct);
         Starts(Cause()).Length.ShouldBe(2);
 
         foreach (var choice in Starts(Cause()))
         {
             (await Leg(choice.Verb, choice.Target, choice.Args)).Ok.ShouldBeTrue();
             var code = choice.Target.Split('/')[1];
-            await _legs.WhenNotStartingAsync(code, TimeSpan.FromSeconds(30), Ct);
+            await _legs.WhenNotStartingAsync(code, TimeSpan.FromSeconds(20), Ct);
         }
 
         Causes().ShouldBeEmpty();
@@ -228,5 +228,36 @@ public sealed class StartCauseCardTests : LegCommanderTestsBase
         pressed.Ok.ShouldBeTrue(pressed.Error);
         node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Open);
         node.State.Cards().Single(c => c.Id == card.Id).Answering.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ALegTurningFlyingWhileACauseCardIsOpenAndALandingAtOnceNeverDeadlockTheNode()
+    {
+        await FourStartsFail();
+        var leg = _state.Legs("TIA1").Single(l => l.Name == "parser");
+
+        // PutLeg closes the flight's planned cards under the state's lock; the cause card's drop takes its own lock first elsewhere (a landing,
+        // a start failing). Both at once must finish, the drop running once the state's lock is free.
+        var putting = Task.Run(() => _state.PutLeg(leg with { State = LegState.Flying }), Ct);
+        var landing = Task.Run(() => _state.CloseCardsAbout(Verbs.FlightTarget("TIA2"), "landed"), Ct);
+        var failing = Task.Run(async () => await Leg(Verbs.PlanFlight, "flight/TIA2"), Ct);
+
+        await Task.WhenAll(putting, landing, failing).WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        Causes().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task ACardClosedUnderTheStatesLockTellsItsListenerOnceTheLockIsFreeNotInsideIt()
+    {
+        var told = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _state.CardsAboutClosed += _ => told.TrySetResult(true);
+        await MakeFlights(1);
+        _state.RaiseCard(CardBin.Ring, LegCommander.PlannedKind, Verbs.FlightTarget("TIA1"), "planned");
+        var leg = new LegRow { Flight = "TIA1", Name = "parser", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Planned };
+        _state.PutLeg(leg);
+
+        _state.PutLeg(leg with { State = LegState.Flying });
+
+        (await told.Task.WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldBeTrue();
     }
 }

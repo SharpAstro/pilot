@@ -43,11 +43,7 @@ public sealed partial class LegCommander
         var card = CauseSubject(cause);
         lock (_causeGate)
         {
-            if (!_causesHooked)
-            {
-                _causesHooked = true;
-                state.CardsAboutClosed += _ => DropGoneStarts();
-            }
+            Adopt();
             var open = state.CardsOf(CardKinds.StartCause, card).FirstOrDefault(c => c.State == CardState.Open);
             // No open card (none yet, or a person dismissed it): its lines begin again with this start.
             if (open is null || !_causes.TryGetValue(card, out var lines))
@@ -73,6 +69,7 @@ public sealed partial class LegCommander
     {
         lock (_causeGate)
         {
+            Adopt();
             foreach (var (card, lines) in _causes.ToList())
             {
                 if (lines.Starts.RemoveAll(b => b.Key == key) > 0)
@@ -89,6 +86,7 @@ public sealed partial class LegCommander
     {
         lock (_causeGate)
         {
+            Adopt();
             foreach (var (card, lines) in _causes.ToList())
             {
                 if (DropGone(lines) > 0)
@@ -97,6 +95,54 @@ public sealed partial class LegCommander
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Hooks the drop of a closed subject's lines, and takes up every open cause card the lines are not held for: after a node restart the cards are
+    /// stored but <see cref="_causes"/> is empty, so each card's lines are read back from its choices (verb, target and args give the start's
+    /// reservation key). Called under <see cref="_causeGate"/>, before the lines are read.
+    /// </summary>
+    internal void Adopt()
+    {
+        if (!_causesHooked)
+        {
+            _causesHooked = true;
+            state.CardsAboutClosed += _ => DropGoneStarts();
+        }
+        foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == CardKinds.StartCause && !_causes.ContainsKey(c.Subject)))
+        {
+            var trust = card.Choices.FirstOrDefault(c => c.Verb == Verbs.Setup && c.Args is ["trust", { Length: > 0 }, ..]);
+            var lines = new CauseLines(trust is null ? StartCauseKind.ClaudeNotRunnable : StartCauseKind.UntrustedFolder, trust?.Args![1])
+            {
+                WindowOpen = card.Detail?.Contains(WindowOpenText, StringComparison.Ordinal) == true,
+            };
+            foreach (var again in card.Choices.Where(c => c.Label.StartsWith(AgainPrefix, StringComparison.Ordinal)))
+            {
+                if (KeyOf(again) is { } key)
+                {
+                    lines.Starts.Add(new Blocked(key, again.Label[AgainPrefix.Length..], again.Target, again with { Label = AgainPrefix }, card.At));
+                }
+            }
+            _causes[card.Subject] = lines;
+        }
+    }
+
+    private const string AgainPrefix = "Start again: ";
+    private const string WindowOpenText = "The trust window is open";
+
+    // The reservation key a start's Start again choice stands for: the verb says which start, its target the flight.
+    private static string? KeyOf(CardChoice again)
+    {
+        var target = again.Target;
+        if (target is null || !target.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal))
+        {
+            return null;
+        }
+        var code = target[Verbs.FlightTargetPrefix.Length..].Split('/')[0];
+        return again.Verb == Verbs.PlanFlight ? PlanKey(code)
+            : again.Verb == Verbs.StartReview ? ReviewKey(code)
+            : again.Verb == Verbs.StartLeg ? LegsKey(code)
+            : null;
     }
 
     private int DropGone(CauseLines lines)
@@ -136,7 +182,7 @@ public sealed partial class LegCommander
         var what = lines.Kind == StartCauseKind.UntrustedFolder
             ? $"Claude Code does not trust {lines.Folder}, so claude --bg refuses every session started there. Press {TrustLabel(lines.Folder)} to trust it: the node records the trust and starts each start below again (or opens a claude window to accept the prompt in, when it cannot record it). By hand, run claude in that folder once and accept its trust prompt, then press Start again for each start below."
             : "claude could not be run on this machine (it was not found, or the system refused it). Put claude on the node's PATH, then press Start again for each start below.";
-        var window = lines.WindowOpen ? $"\n\nThe trust window is open: accept its prompt, and the starts follow once {lines.Folder} reads trusted." : "";
+        var window = lines.WindowOpen ? $"\n\n{WindowOpenText}: accept its prompt, and the starts follow once {lines.Folder} reads trusted." : "";
         var waiting = lines.Starts.Select(b => $"{b.What} (failed {b.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)})");
         return $"{what}{window}\n\n{string.Join('\n', waiting)}";
     }

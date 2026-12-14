@@ -190,4 +190,33 @@ public sealed class TrustFixTests : LegCommanderTestsBase
         var restart = seen.ShouldHaveSingleItem();
         (restart.Verb, restart.Target).ShouldBe((Verbs.RestartWatchtower, Verbs.WatchtowerTarget));
     }
+
+    [Fact]
+    public async Task AfterANodeRestartTheOpenCauseCardKeepsItsLinesAddsTheNextStartAndTrustStartsEveryOne()
+    {
+        await TwoStartsBlocked();
+        // A node restart: the card is stored, the commander's lines are not.
+        var fresh = new LegCommander(_state, _workers, _checks, _github, _git, new Planes(_git), _flights,
+            new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1"), _clock);
+
+        // (b) The next blocked start is added to the card's lines, not replacing them.
+        (await _flights.RunAsync(new CommandRequest { Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(Repo), Args = ["3", "Flight 3"], Who = "tests" }, Ct)).Ok.ShouldBeTrue();
+        _workers.Fail = Untrusted(Repo);
+        (await fresh.RunAsync(new CommandRequest { Verb = Verbs.PlanFlight, Target = "flight/TIA3", Who = "tests" }, Ct)).Ok.ShouldBeFalse();
+        _workers.Fail = null;
+        var card = Cause();
+        card.Title.ShouldContain("3 starts wait");
+        card.Choices.Count(c => c.Label.StartsWith("Start again: ", StringComparison.Ordinal)).ShouldBe(3);
+
+        // (a) Trust starts all three, and (c) each that comes up drops its line until the card closes naming them.
+        WriteClaudeJson(trusted: true);
+        await new TrustFollowUp(fresh, (command, ct) => fresh.RunAsync(command, ct), folder => _setup.Trusted(folder)).AfterTrustAsync(Repo, Ct);
+        foreach (var code in new[] { "TIA1", "TIA2", "TIA3" })
+        {
+            await fresh.WhenNotStartingAsync(code, TimeSpan.FromSeconds(30), Ct);
+        }
+        _workers.Started.Count.ShouldBe(3);
+        _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == CardKinds.StartCause);
+        _state.Cards().Single(c => c.Kind == CardKinds.StartCause).Outcome.ShouldNotBeNull().ShouldContain("du1-tia3-plan");
+    }
 }

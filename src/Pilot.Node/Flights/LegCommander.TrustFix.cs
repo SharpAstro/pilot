@@ -17,6 +17,7 @@ public sealed partial class LegCommander
     {
         lock (_causeGate)
         {
+            Adopt();
             return [.. _causes.Values.Where(l => l is { Kind: StartCauseKind.UntrustedFolder, WindowOpen: true, Folder: not null }).Select(l => l.Folder!)];
         }
     }
@@ -26,6 +27,7 @@ public sealed partial class LegCommander
     {
         lock (_causeGate)
         {
+            Adopt();
             if (UntrustedLinesOf(folder) is not { } lines || lines.WindowOpen == open)
             {
                 return;
@@ -47,6 +49,7 @@ public sealed partial class LegCommander
     {
         lock (_causeGate)
         {
+            Adopt();
             if (UntrustedLinesOf(folder) is not { } lines)
             {
                 return [];
