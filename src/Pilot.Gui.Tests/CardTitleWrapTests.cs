@@ -63,7 +63,7 @@ public sealed class CardTitleWrapTests
     {
         Id = "c5", Bin = CardBin.Ring, Kind = "session-stopped", Subject = "flight/DIR150",
         Title = "DIR150 could not start scrollbar-drag's worker: the session ended before it did anything, and the node could not tell why it stopped at all",
-        Detail = "claude in " + RingPath + " exited with code 1 before its first turn. " + string.Join(' ', Enumerable.Repeat("The node tried to start the session again and the session ended the same way each time.", 4))
+        Detail = "claude in " + RingPath + " exited with code 1 before its first turn. " + string.Join(' ', Enumerable.Repeat("The node tried to start the session again and the session ended the same way each time.", 1))
             + " Run claude in " + RingPath + " once by hand, then answer: Workspace not trusted",
         At = Live.At, State = CardState.Open,
     };
@@ -291,5 +291,16 @@ public sealed class CardTitleWrapTests
             view.Render(CardsScreen.From([.. IssueCards(), IssueRing()]), new RectF32(0, 0, width, height));
             File.WriteAllBytes(Path.Combine(folder, $"cards-wrap-{tag}-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
         }
+    }
+
+    [Fact]
+    public void ALinkTitleIsNotUnfoldedAndKeepsItsLink()
+    {
+        var card = IssueRing() with { Link = "https://example.com/page" };
+        var arranged = Arrange([card], 300f, out var renderer);
+        using var _ = renderer;
+
+        Words(arranged, "card:c5:titletext").ShouldBeEmpty();
+        Words(arranged, "card:c5:title").ShouldNotBeEmpty();
     }
 }

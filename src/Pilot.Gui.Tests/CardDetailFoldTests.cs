@@ -112,4 +112,85 @@ public sealed class CardDetailFoldTests
         HasToggle(view, screen, "c1").ShouldBeFalse();
         Words(view, renderer, screen).ShouldContain("failing tests in WidgetTests");
     }
+
+    // The issue's ring (PIL191): a 150-character plain title and a 600-character detail ending in Workspace not trusted, a long path in it.
+    private static CardRow Ring(string id) => CardTitleWrapTests.IssueRing() with { Id = id };
+
+    private static string WordsAt(CardsView<RgbaImage> view, RgbaImageRenderer renderer, CardsScreen screen, float width) =>
+        string.Join(" ", Layout.Engine.Arrange(view.Tree(screen), new Rect<float>(0, 0, width, 6000), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f))
+            .Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value.Trim()));
+
+    private static void Click(CardsView<RgbaImage> view, CardsScreen screen, float width, string action)
+    {
+        view.Render(screen, new RectF32(0, 0, width, 6000));
+        var regions = new List<ClickableRegion>();
+        view.CollectPaintedRegions(regions);
+        regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(340)]
+    public void ACutTitleAndDetailUnfoldWholeByAClickAndFoldAgainPerCard(int wide)
+    {
+        var width = wide == 0 ? CardsView<RgbaImage>.MinWidth : wide;
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var view = NewView(renderer);
+        var screen = CardsScreen.From([Ring("r1"), Ring("r2")]);
+        CardTitleWrapTests.IssueRing().Detail!.Length.ShouldBeInRange(400, 600);
+        const string titleTail = "stopped at all";
+        const string detailTail = "Workspace not trusted";
+
+        var folded = WordsAt(view, renderer, screen, width);
+        folded.ShouldNotContain(titleTail);
+        folded.ShouldNotContain(detailTail);
+
+        Click(view, screen, width, "card:r1:titletext");
+        Click(view, screen, width, "card:r1:detailtext");
+        var open = WordsAt(view, renderer, screen, width);
+        open.ShouldContain("stopped at");
+        open.ShouldContain("not trusted");
+        // Per card: the second card stays cut, so the tail appears once.
+        open.Split("trusted").Length.ShouldBe(2);
+
+        Click(view, screen, width, "card:r1:titletext");
+        Click(view, screen, width, "card:r1:detailtext");
+        var again = WordsAt(view, renderer, screen, width);
+        again.ShouldNotContain(titleTail);
+        again.ShouldNotContain(detailTail);
+    }
+
+    [Fact]
+    public void OpeningTheDetailFoldShowsTheWholeDetailEvenOnAMergeCard()
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var view = NewView(renderer);
+        var detail = string.Join('\n', Enumerable.Range(0, 20).Select(i => $"line{i} of the detail"));
+        var merge = Card("m1", Said, detail) with { Kind = "merge-failed" };
+        var screen = CardsScreen.From([merge]);
+
+        Click(view, screen, 340, "card:m1:detail");
+
+        WordsAt(view, renderer, screen, 340).ShouldContain("line19 of the detail");
+    }
+
+    [Fact]
+    public void FortyUnfoldedCardsDrawInABoundedFrame()
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var view = NewView(renderer);
+        var cards = Enumerable.Range(0, 40).Select(i => Ring($"u{i}")).ToArray();
+        var screen = CardsScreen.From(cards);
+        foreach (var c in cards)
+        {
+            // Straight to the toggle: only the cards in the viewport are painted, so a click by region reaches the first few.
+            view.ToggleText(c.Id, "title");
+            view.ToggleText(c.Id, "detail");
+        }
+
+        var arranged = Layout.Engine.Arrange(view.Tree(screen), new Rect<float>(0, 0, 340, 60000), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+
+        // Each card is bounded in characters (SummaryChars per text), so the leaves stay a bounded few per card.
+        arranged.Length.ShouldBeLessThan(40 * 400);
+    }
 }
