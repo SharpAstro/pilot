@@ -2,6 +2,7 @@ using DIR.Lib;
 using Pilot.Buddy;
 using Pilot.Contracts;
 using Pilot.Ui;
+using SharpAstro.Png;
 using Shouldly;
 using Xunit;
 
@@ -244,11 +245,11 @@ public sealed class BuddyChatCardIdTests
 
     [Theory]
     [MemberData(nameof(Screens))]
-    public void TheTipOfAKnownIdWithALongTitleIsWholeAndInsideTheCardAndTheWindow(bool dark, int screen, int cat10)
+    public async Task TheTipOfAKnownIdWithALongTitleIsWholeAndInsideTheCardAndTheWindow(bool dark, int screen, int cat10)
     {
         var feed = FeedOf("s", Cards(LongTitle));
         var chat = new BuddyChat(new PageNode(PageOf("What is going on?", Answer)), new FakeGui(), () => null);
-        chat.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
+        await chat.RefreshAsync(CancellationToken.None);
         var palette = BuddyPalette.For(dark);
         var hovered = "card:" + OpenId;
         ChatCard Build(Pen<RgbaImage> pen) => ChatCard.Build(pen, chat, null, hovered, feed.CardTip);
