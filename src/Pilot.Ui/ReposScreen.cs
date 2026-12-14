@@ -111,8 +111,8 @@ internal sealed record RepoLine
     public bool Joined => Clones.Count > 0;
 
     /// <summary>
-    /// <c>2 clones · 1 is 11 behind</c>: how many clones there are and the worst of them in words (a read error, then dirty, then behind), or
-    /// <c>all clean</c>; empty for a line that joins nothing.
+    /// <c>2 clones · DE1 is 11 behind</c>: how many clones there are and the clone that is worst, by name (a read error, then dirty, then
+    /// behind; clones sharing the worst state are all named), or <c>all clean</c>; empty for a line that joins nothing.
     /// </summary>
     public string ClonesText
     {
@@ -123,20 +123,27 @@ internal sealed record RepoLine
                 return "";
             }
             var head = $"{Clones.Count} clones";
-            var errors = Clones.Count(c => c.Status.Errors.Length > 0);
-            if (errors > 0)
+            var errors = Clones.Where(c => c.Status.Errors.Length > 0).ToList();
+            if (errors.Count > 0)
             {
-                return $"{head} · {errors} {(errors == 1 ? "has a read error" : "have read errors")}";
+                return $"{head} · {Names(errors)} {(errors.Count == 1 ? "has a read error" : "have read errors")}";
             }
-            var dirty = Clones.Count(c => c.Status.Dirty);
-            if (dirty > 0)
+            var dirty = Clones.Where(c => c.Status.Dirty).ToList();
+            if (dirty.Count > 0)
             {
-                return $"{head} · {dirty} {(dirty == 1 ? "is" : "are")} dirty";
+                return $"{head} · {Names(dirty)} {(dirty.Count == 1 ? "is" : "are")} dirty";
             }
-            var behind = Clones.Where(c => c.Status.Behind is > 0).ToList();
-            return behind.Count > 0 ? $"{head} · {behind.Count} {(behind.Count == 1 ? "is" : "are")} {behind.Max(c => c.Status.Behind)} behind" : $"{head} · all clean";
+            var most = Clones.Max(c => c.Status.Behind ?? 0);
+            if (most > 0)
+            {
+                var worst = Clones.Where(c => c.Status.Behind == most).ToList();
+                return $"{head} · {Names(worst)} {(worst.Count == 1 ? "is" : "are")} {most} behind";
+            }
+            return $"{head} · all clean";
         }
     }
+
+    private static string Names(List<RepoLine> clones) => string.Join(", ", clones.Select(c => c.Node?.Name ?? "this node").Distinct());
 
     /// <summary><c>3 worktrees · 1 working</c>, or <c>no worktrees</c>.</summary>
     public string WorktreesText
@@ -224,7 +231,7 @@ internal sealed record RepoLine
             pulls.AddRange(other.Pulls.Where(p => pulls.All(q => q.Pr.Number != p.Pr.Number)));
         }
         pulls.Sort((a, b) => b.Pr.Number.CompareTo(a.Pr.Number));
-        var perNode = ordered.Where(c => c.Status.Flights > 0).Select(c => $"{c.Node?.Name} {c.Status.Flights}");
+        var perNode = ordered.Where(c => c.Status.Flights > 0).GroupBy(c => c.Node?.Name).Select(g => $"{g.Key} {g.Sum(c => c.Status.Flights)}");
         return home with
         {
             Status = home.Status with
@@ -232,13 +239,15 @@ internal sealed record RepoLine
                 Tracked = ordered.Any(c => c.Status.Tracked),
                 Unread = ordered.All(c => c.Status.Unread),
                 Flights = ordered.Sum(c => c.Status.Flights),
+                Dirty = ordered.Any(c => c.Status.Dirty),
+                Errors = ordered.SelectMany(c => c.Status.Errors).ToArray(),
                 UpdatedAt = last.Status.UpdatedAt,
                 GitHub = ordered[0].Status.GitHub,
             },
             Pulls = pulls,
             Worktrees = [.. ordered.SelectMany(c => c.Worktrees)],
             Clones = ordered,
-            Nodes = [.. ordered.Select(c => c.Node).OfType<NodeMark>()],
+            Nodes = [.. ordered.Select(c => c.Node).OfType<NodeMark>().DistinctBy(n => n.Name)],
             FlightSplit = string.Join(" · ", perNode),
             JoinKey = "gh:" + ordered[0].Status.GitHub,
         };

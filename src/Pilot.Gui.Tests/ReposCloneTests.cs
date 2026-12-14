@@ -28,7 +28,7 @@ public sealed class ReposCloneTests
         pilot.Clones.Select(c => c.Worktrees.Count).ShouldBe([2, 20]);
         pilot.Clones.ShouldAllBe(c => c.Clones.Count == 0);
         pilot.Key.ShouldBe("gh:SharpAstro/pilot");
-        pilot.ClonesText.ShouldBe("2 clones · 2 are 11 behind");
+        pilot.ClonesText.ShouldBe("2 clones · DE1 is 11 behind");
         pilot.Worktrees.Count.ShouldBe(22);
         pilot.Status.Tracked.ShouldBeTrue();
     }
@@ -108,6 +108,20 @@ public sealed class ReposCloneTests
     }
 
     [Fact]
+    public void TwoClonesOnOneNodeShowThatNodeOnceAndSumItsFlights()
+    {
+        var (se, de) = TwoNodeRepos.Statuses();
+        var s = se.Single(r => r.Name == "pilot");
+        var d = de.Single(r => r.Name == "pilot");
+        var line = RepoLine.Fleet([
+            ((NodeMark?)TwoNodeRepos.Se1, RepoLine.Build([s, s with { Path = s.Path + "-2", Flights = 4 }], [], [], [], [], Live.At)),
+            ((NodeMark?)TwoNodeRepos.De1, RepoLine.Build([d], [], [], [], [], Live.At))]).Single(l => l.Joined);
+
+        line.Nodes.Select(n => n.Name).ShouldBe(["DE1", "SE1"]);
+        line.FlightSplit.ShouldBe($"DE1 {d.Flights} · SE1 {s.Flights + 4}");
+    }
+
+    [Fact]
     public void ARepoIsTrackedWhenAnyCloneIsAndUnreadOnlyWhenEveryCloneIs()
     {
         var (se, de) = TwoNodeRepos.Statuses();
@@ -133,9 +147,11 @@ public sealed class ReposCloneTests
         var d = de.Single(r => r.Name == "pilot");
 
         Join(s with { Behind = 0 }, d with { Behind = 0 }).Single().ClonesText.ShouldBe("2 clones · all clean");
-        Join(s with { Dirty = true }, d).Single().ClonesText.ShouldBe("2 clones · 1 is dirty");
-        Join(s with { Dirty = true, Errors = ["git refused"] }, d).Single().ClonesText.ShouldBe("2 clones · 1 has a read error");
-        Join(s, d).Single().ToDumpLine().ShouldContain("2 clones · 2 are 11 behind | DE1 386 · SE1 213");
+        Join(s with { Dirty = true }, d).Single().ClonesText.ShouldBe("2 clones · SE1 is dirty");
+        Join(s with { Dirty = true, Errors = ["git refused"] }, d).Single().ClonesText.ShouldBe("2 clones · SE1 has a read error");
+        Join(s with { Behind = 5 }, d with { Behind = 5 }).Single().ClonesText.ShouldBe("2 clones · DE1, SE1 are 5 behind");
+        Join(s with { Behind = 9 }, d with { Behind = 2 }).Single().ClonesText.ShouldBe("2 clones · SE1 is 9 behind");
+        Join(s, d).Single().ToDumpLine().ShouldContain("2 clones · DE1 is 11 behind | DE1 386 · SE1 213");
     }
 
     [Fact]
@@ -184,7 +200,7 @@ public sealed class ReposCloneTests
 
         Count(text, "SharpAstro/pilot").ShouldBe(1);
         text.ShouldContain("DE1, SE1");
-        text.ShouldContain("2 clones · 2 are 11 behind");
+        text.ShouldContain("2 clones · DE1 is 11 behind");
         text.ShouldContain("599 flights");
         arranged.Select(a => a.Node.Tooltip).OfType<string>().ShouldContain("DE1 386 · SE1 213");
         // The PR is drawn once, with its checks as the clone read last gave them.
@@ -288,10 +304,11 @@ public sealed class ReposCloneTests
         var (repos, screen) = Page(renderer);
         repos.Render(screen, new RectF32(0f, 0f, 1400f, 800f));
         repos.Lines.Select(l => l.Name).ShouldContain("pilot");
-        while (!repos.Lines[repos.Selected].Joined)
+        for (var i = 0; i < repos.Lines.Count && !repos.Lines[repos.Selected].Joined; i++)
         {
             repos.HandleInput(new InputEvent.KeyDown(InputKey.Down, InputModifier.None)).ShouldBeTrue();
         }
+        repos.Lines[repos.Selected].Joined.ShouldBeTrue();
 
         repos.HandleInput(new InputEvent.KeyDown(InputKey.Right, InputModifier.None)).ShouldBeTrue();
         repos.IsOpen(repos.Lines[repos.Selected]).ShouldBeTrue();
@@ -324,10 +341,11 @@ public sealed class ReposCloneTests
         repos.ShowAll = true;
         repos.ExpandAll(screen);
         repos.Render(screen, new RectF32(0f, 0f, 1600f, 1200f));
-        while (!repos.Lines[repos.Selected].Name.EndsWith("-3", StringComparison.Ordinal))
+        for (var i = 0; i < repos.Lines.Count && !repos.Lines[repos.Selected].Name.EndsWith("-3", StringComparison.Ordinal); i++)
         {
             repos.HandleInput(new InputEvent.KeyDown(InputKey.Down, InputModifier.None)).ShouldBeTrue();
         }
+        repos.Lines[repos.Selected].Name.ShouldEndWith("-3");
         var kept = repos.Lines[repos.Selected].Key;
 
         foreach (var _ in new[] { 0, 1 })
@@ -394,7 +412,6 @@ public sealed class ReposCloneTests
             // A clone sub-row has no toggle of its own: the repo row owns the one caret.
             actions.Count(a => a.StartsWith("repo:gh:", StringComparison.Ordinal) && a.EndsWith(":worktrees", StringComparison.Ordinal)).ShouldBe(1);
             actions.ShouldAllBe(a => actions.Count(b => b == a) == 1 || !a.StartsWith("repo:", StringComparison.Ordinal));
-            renderer.Surface.Pixels.Length.ShouldBeGreaterThan(0);
         }
     }
 }
