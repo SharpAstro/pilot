@@ -445,7 +445,7 @@ public sealed class TerminalInputTests
             Entries = [new TranscriptEntry { Index = 0, Kind = TranscriptKind.User, At = Live.At, Text = "go" }], Total = 1, Working = working,
         });
         rig.Chrome.Chat.OnStop = () => { stops++; return Task.FromResult<string?>(null); };
-        rig.Chrome.Chat.Track = work => work();
+        rig.Chrome.Chat.Track = (work, _) => work();
         rig.Chrome.Show(PilotPage.Chat);
         rig.Chrome.Chat.Open();
         for (var i = 0; i < 500 && rig.Chrome.Chat.Entries.Count == 0; i++)

@@ -1,3 +1,4 @@
+using Console.Lib;
 using DIR.Lib;
 using Layout = DIR.Lib.Layout;
 using Pilot.Contracts;
@@ -96,7 +97,7 @@ public sealed class ChatStopTests
         var hold = Held();
         var calls = 0;
         var chat = await OpenAsync(renderer, Page(working: true), () => { calls++; return hold.Task; });
-        chat.Track = work => work();
+        chat.Track = (work, _) => work();
         Click(chat, Stop);
         calls.ShouldBe(1);
         // The press is with the node: the button reads as pressed, and no second press goes.
@@ -112,7 +113,7 @@ public sealed class ChatStopTests
         using var renderer = new RgbaImageRenderer(1280, 800);
         var calls = 0;
         var chat = await OpenAsync(renderer, Page(working: true), () => { calls++; return Held().Task; });
-        chat.Track = work => work();
+        chat.Track = (work, _) => work();
         chat.Tree();
         chat.Input.InsertText("half a thought");
         chat.Ui.Focus.Focus(chat.Input);
@@ -157,7 +158,7 @@ public sealed class ChatStopTests
     {
         using var renderer = new RgbaImageRenderer(1280, 800);
         var chat = await OpenAsync(renderer, Page(working: true), () => Task.FromResult<string?>("refused: nothing is running"));
-        chat.Track = work => work();
+        chat.Track = (work, _) => work();
         Click(chat, Stop);
         for (var i = 0; i < 200 && !Described(chat).Contains("refused: nothing is running", StringComparison.Ordinal); i++)
         {
