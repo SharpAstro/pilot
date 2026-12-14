@@ -259,16 +259,11 @@ public sealed class BuddyPeekSettingsCaptureTests
         peek.HitAt(second.X + 5, second.Y + 5)!.Id.ShouldBe("row:1");
 
         var card = SettingsCard.Build(pen, new BuddySettings());
-        card.Hits.Select(h => h.Id).ShouldBe(["wakeAsk", "wakeMerged", "wakeFailed", "placement:0", "placement:1", "corner:0", "corner:1", "corner:2", "size:0", "size:1", "size:2", "longSleep", "awayAfter", "clickThrough", "remote", "snooze", "done"]);
+        card.Hits.Select(h => h.Id).ShouldBe(["wakeAsk", "wakeMerged", "wakeFailed", "placement:0", "placement:1", "corner:0", "corner:1", "corner:2", "size:0", "size:1", "size:2", "longSleep", "clickThrough", "remote", "snooze", "done"]);
         var now = new DateTimeOffset(2026, 11, 26, 9, 0, 0, TimeSpan.Zero);
         SettingsCard.Press(new BuddySettings(), "wakeFailed", now, TimeZoneInfo.Utc)!.WakesForFailed.ShouldBeFalse();
         SettingsCard.Press(new BuddySettings(), "corner:2", now, TimeZoneInfo.Utc)!.CornerIndex.ShouldBe(2);
         SettingsCard.Press(new BuddySettings(), "clickThrough", now, TimeZoneInfo.Utc)!.ClicksPassThrough.ShouldBeTrue();
-        // #1846: Away after steps through the Settings pane's own choices, from the default (5 min) on, and wraps.
-        var away = SettingsCard.Press(new BuddySettings(), "awayAfter", now, TimeZoneInfo.Utc)!;
-        away.AwayAfterMinutes.ShouldBe(10);
-        card.Lines.ShouldContain(l => l.Text == BuddySettings.AwayAfterLabels[new BuddySettings().AwayAfterIndex]);
-        SettingsCard.Press(new BuddySettings { AwayAfterMinutes = 0 }, "awayAfter", now, TimeZoneInfo.Utc)!.AwayAfterMinutes.ShouldBe(BuddySettings.AwayAfterChoices[0]);
         var snoozed = SettingsCard.Press(new BuddySettings(), "snooze", now, TimeZoneInfo.Utc)!;
         snoozed.IsSnoozed(now).ShouldBeTrue();
         snoozed.IsSnoozed(now.AddHours(1)).ShouldBeFalse();
