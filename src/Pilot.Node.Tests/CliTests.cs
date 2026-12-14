@@ -797,15 +797,40 @@ public sealed class CliTests : IAsyncLifetime
     {
         var plane = await FlightWithAValidatorFlying("1470");
         var folder = _node.Folder;
+        var socket = _node.SocketPath;
         await _node.StopKeepingFolderAsync();
 
-        var sending = Pilot(plane, "leg", "validate", "go", "--leg", "TIA1470/render", "files", "and", "types", "all", "there");
-        _node = await NodeHarness.StartAsync(Ct, git: _repos.Git, folder: folder);
+        // The command is gated on the successor, not raced against it (#1825): SocketsHttpHandler's HTTP/1.1 pool opens a new connection off the
+        // caller (HttpConnectionPool's connection injection yields to the thread pool first), so InvokeAsync hands back its task before any connect,
+        // and a successor started right after could bind first and the command would never wait. The sink fires on the refusal and holds until the successor is up.
+        var refused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var successorUp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lines = new List<string>();
+        async Task Waiting(string line)
+        {
+            lock (lines)
+            {
+                lines.Add(line);
+            }
+            refused.TrySetResult();
+            await successorUp.Task.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        }
 
-        var (exit, output, error) = await sending.WaitAsync(TimeSpan.FromSeconds(20), Ct);
-        exit.ShouldBe(0, output + error);
-        // The command runs synchronously up to its first connect, which is refused before NodeHarness.StartAsync binds the socket, so it always waits once.
-        error.ShouldContain("waiting for it");
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var sending = PilotCommand.InvokeAsync(["--node-socket", socket, "leg", "validate", "go", "--leg", "TIA1470/render", "files", "and", "types", "all", "there"],
+            plane, output, error, "cli", bySession: true, console: false, Ct, nodeClock: new NodeWaitTests.JumpingClock(), waiting: Waiting);
+
+        await refused.Task.WaitAsync(TimeSpan.FromSeconds(20), Ct).ShouldNotThrowAsync("the command never said it was waiting for the node");
+        _node = await NodeHarness.StartAsync(Ct, git: _repos.Git, folder: folder);
+        successorUp.SetResult();
+
+        var exit = await sending.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        exit.ShouldBe(0, output.ToString() + error);
+        lock (lines)
+        {
+            lines.ShouldContain(l => l.Contains("waiting for it"));
+        }
         _node.State.Legs("TIA1470").Single(l => l.Name == "render").Validation.ShouldBe(LegValidation.Go);
     }
 
