@@ -1,5 +1,6 @@
 using DIR.Lib;
 using DIR.Lib.Markdown;
+using Pilot.Contracts;
 
 namespace Pilot.Buddy;
 
@@ -15,10 +16,13 @@ public static class ChatMarkdown
     /// <summary>The hit id prefix of a link: <c>link:&lt;n&gt;</c> is <see cref="ChatMarkdownLayout.Links"/>[n].</summary>
     public const string LinkPrefix = "link:";
 
+    /// <summary>The hit id prefix of a card id in the text: <c>card:&lt;id&gt;</c> is over exactly the id (#1845).</summary>
+    public const string CardPrefix = "card:";
+
     private const float ArrowWidth = 12, ParagraphGap = 5, ListItemGap = 2, ListIndentGap = 6;
 
     // A word, with what it is drawn in. Glued: no space before it (the "see" after "**page:**" has one, the ":" after "**page**" has none).
-    private sealed class Token(string text, CardTone tone, int link, bool glued, bool arrowAfter)
+    private sealed class Token(string text, CardTone tone, int link, bool glued, bool arrowAfter, string? cardId = null)
     {
         public string Text { get; set; } = text;
 
@@ -27,6 +31,9 @@ public static class ChatMarkdown
         public int Link { get; } = link;
 
         public bool Glued { get; } = glued;
+
+        /// <summary>The card id this token is exactly, or null.</summary>
+        public string? CardId { get; } = cardId;
 
         public bool ArrowAfter { get; set; } = arrowAfter;
 
@@ -52,6 +59,18 @@ public static class ChatMarkdown
             flows.Add(new Flow(Words(markdown, CardTone.Body, -1), 0, null, 0, 0));
         }
 
+        return LayOut(pen, flows, links, x, y, width, size, lineHeight, maxLines);
+    }
+
+    /// <summary>
+    /// Lays <paramref name="text"/> out as plain text (no Markdown parse) in one <paramref name="tone"/>, wrapped and cut as <see cref="Layout{TSurface}"/> does
+    /// (the last line ends in an ellipsis when something was left out), its card ids with hits.
+    /// </summary>
+    public static ChatMarkdownLayout LayoutPlain<TSurface>(Pen<TSurface> pen, string text, CardTone tone, float x, float y, float width, float size, float lineHeight, int maxLines)
+        => LayOut(pen, [new Flow(Words(text, tone, -1), 0, null, 0, 0)], [], x, y, width, size, lineHeight, maxLines);
+
+    private static ChatMarkdownLayout LayOut<TSurface>(Pen<TSurface> pen, List<Flow> flows, List<string> links, float x, float y, float width, float size, float lineHeight, int maxLines)
+    {
         var space = pen.Measure("a a", size).Width - pen.Measure("aa", size).Width;
         var result = new ChatMarkdownLayout { Links = links };
         var lines = 0;
@@ -338,7 +357,7 @@ public static class ChatMarkdown
             }
             foreach (var part in parts)
             {
-                tokens.Add(new Token(part, t, l, !space && tokens.Count > 0, false));
+                AddWord(tokens, part, t, l, !space && tokens.Count > 0);
                 // Another word of the same piece is always separated by the white space that split them.
                 space = true;
             }
@@ -355,9 +374,36 @@ public static class ChatMarkdown
         var tokens = new List<Token>();
         foreach (var part in text.Split([' ', '\t', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries))
         {
-            tokens.Add(new Token(part, tone, link, false, false));
+            AddWord(tokens, part, tone, link, false);
         }
         return tokens;
+    }
+
+    // A word is one token, or, when it holds card ids (outside a link, which stays that link only), the text before, each id and the text after,
+    // glued so no space appears and the id alone marked.
+    private static void AddWord(List<Token> tokens, string word, CardTone tone, int link, bool glued)
+    {
+        if (link >= 0 || !CardIds.FreeText().IsMatch(word))
+        {
+            tokens.Add(new Token(word, tone, link, glued, false));
+            return;
+        }
+        var at = 0;
+        foreach (var m in CardIds.FreeText().Matches(word).Cast<System.Text.RegularExpressions.Match>())
+        {
+            if (m.Index > at)
+            {
+                tokens.Add(new Token(word[at..m.Index], tone, link, glued, false));
+                glued = true;
+            }
+            tokens.Add(new Token(m.Value, tone, link, glued, false, m.Value));
+            glued = true;
+            at = m.Index + m.Length;
+        }
+        if (at < word.Length)
+        {
+            tokens.Add(new Token(word[at..], tone, link, true, false));
+        }
     }
 
     private static float Gap(Token token, float space) => token.Glued ? 0 : space;
@@ -432,7 +478,7 @@ public static class ChatMarkdown
                 take--;
             }
             var rest = text[take..];
-            yield return new Token(text[..take], token.Tone, token.Link, glued, rest.Length == 0 && token.ArrowAfter);
+            yield return new Token(text[..take], token.Tone, token.Link, glued, rest.Length == 0 && token.ArrowAfter, token.CardId);
             text = rest;
             glued = true;
         }
@@ -458,7 +504,7 @@ public static class ChatMarkdown
         }
     }
 
-    // Merges neighbours of one tone and link into runs, places each at the running x and adds the arrow and a hit per link run.
+    // Merges neighbours of one tone, link and card id into runs, places each at the running x and adds the arrow and a hit per link run.
     private static void Emit<TSurface>(Pen<TSurface> pen, ChatMarkdownLayout result, List<Token> line, float x, float y, float size, float lineHeight, float space)
     {
         var cx = x;
@@ -468,7 +514,8 @@ public static class ChatMarkdown
             var first = line[i];
             var text = first.Text;
             var j = i + 1;
-            while (j < line.Count && !line[j - 1].ArrowAfter && line[j].Tone == first.Tone && line[j].Link == first.Link)
+            while (j < line.Count && !line[j - 1].ArrowAfter && line[j].Tone == first.Tone && line[j].Link == first.Link
+                && line[j].CardId == first.CardId && (first.CardId is null || line[j].Glued))
             {
                 text += (line[j].Glued ? string.Empty : " ") + line[j].Text;
                 j++;
@@ -489,6 +536,11 @@ public static class ChatMarkdown
             {
                 result.Hits.Add(new CardHit(LinkPrefix + first.Link, start, y, hitW, lineHeight));
             }
+            if (first.CardId is not null)
+            {
+                result.Hits.Add(new CardHit(CardPrefix + first.CardId, start, y, w, lineHeight));
+                result.CardIds.Add(first.CardId);
+            }
             cx = end;
             i = j;
         }
@@ -506,6 +558,9 @@ public sealed class ChatMarkdownLayout
 
     /// <summary>The pressable places: <c>link:&lt;n&gt;</c> over each run of a link's words.</summary>
     public List<CardHit> Hits { get; } = [];
+
+    /// <summary>The card ids found in the text, in order, one per <c>card:&lt;id&gt;</c> hit.</summary>
+    public List<string> CardIds { get; } = [];
 
     /// <summary>The links' URLs, by the <c>n</c> of their hits.</summary>
     public List<string> Links { get; init; } = [];

@@ -91,7 +91,7 @@ public sealed class ChatCard : BuddyCard
         {
             if (chat.Question is { Length: > 0 } asked)
             {
-                y = card.AddWrapped(pen, asked, Padding, y, inner, 13, CardTone.Muted, MaxAskedLines, "asked") + 4;
+                y = card.AddAsked(pen, asked, y, inner) + 4;
             }
             y = card.AddAnswer(pen, answer, y, inner, top) + Gap;
             y = card.Link(pen, BuddyChat.MoreInTheGui, "more", y, inner) + Gap;
@@ -118,6 +118,22 @@ public sealed class ChatCard : BuddyCard
         y = card.Link(pen, "Sessions", SessionsId, y, inner, arrow: false);
         card.Height = y + Padding;
         return card;
+    }
+
+    // The asked line as plain text (no Markdown) in the muted tone, at most MaxAskedLines, its card ids with hits; the whole text is its tooltip when cut.
+    private float AddAsked<TSurface>(Pen<TSurface> pen, string asked, float y, float inner)
+    {
+        const float size = 13;
+        var lineH = LineHeight(pen, size);
+        var md = ChatMarkdown.LayoutPlain(pen, asked, CardTone.Muted, 0, 0, inner, size, lineH, MaxAskedLines);
+        Items.AddRange(md.Items.Select(i => i with { X = i.X + Padding, Y = i.Y + y }));
+        Lines.AddRange(md.Lines.Select(l => l with { X = l.X + Padding, Y = l.Y + y }));
+        Hits.AddRange(md.Hits.Select(h => h with { X = h.X + Padding, Y = h.Y + y }));
+        if (md.Truncated)
+        {
+            Tooltips["asked"] = asked;
+        }
+        return y + md.Height;
     }
 
     // The whole answer is laid out first; the card gets only the whole lines inside the window (Pen has no clipping), so no line is drawn half-way.
