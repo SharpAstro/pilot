@@ -74,7 +74,11 @@ public static partial class PilotCommand
                 (p, client, ct) => TryDuration(p.GetValue(waitTimeout)!, out var span)
                     ? SessionWait.RunAsync(client, p.GetValue(waitSession)!, p.GetValue(waitUntil), span, output, error, ct, clock)
                     : throw new UsageException($"--timeout takes a span as 30s, 10m or 2h; not '{p.GetValue(waitTimeout)}'"));
-            var sessionCommand = new Command("session", "Act on one session") { Subcommands = { endCommand, reportCommand, waitCommand } };
+            // session interrupt: stops the running turn of a stream session (the watchtower by default), as the CLI's Esc does (#1848).
+            var interruptSession = new Argument<string?>("session") { Description = "The session's row id; default the watchtower", Arity = ArgumentArity.ZeroOrOne };
+            var interruptCommand = Action(new Command("interrupt", "Stop the running turn of the watchtower (or a stream session); queued messages stay queued and are read next") { Arguments = { interruptSession } },
+                (p, client, ct) => Send(client, Verbs.SessionInterrupt, p.GetValue(interruptSession) is { Length: > 0 } named ? Verbs.SessionTarget(named) : Verbs.WatchtowerTarget, [], who, ct));
+            var sessionCommand = new Command("session", "Act on one session") { Subcommands = { endCommand, reportCommand, waitCommand, interruptCommand } };
 
             // say-all: the same say to each session the filters pick, one Send each; the picking is SayAllFilter's, shared with the Sessions page.
             var sayAllText = Words("text", "What to say to each");

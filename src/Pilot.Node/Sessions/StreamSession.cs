@@ -68,6 +68,8 @@ public enum StreamChangeKind
     /// result is its only record, so nobody else hears of it.
     /// </summary>
     Refused,
+    /// <summary>A stop of the running turn was written (<see cref="StreamSession.StopTurnAsync"/>): <see cref="StreamSession.TurnStop"/> says by whom, and the turn runs until its result.</summary>
+    Stopping,
 }
 
 /// <param name="Kind">What changed.</param>
@@ -148,7 +150,11 @@ public sealed record AskAnswer(bool Allow, string? Message = null, IReadOnlyDict
 /// <param name="IsError">The result's <c>is_error</c>.</param>
 /// <param name="ForNode">The turn only answered one of the node's requests of its brain (its words are a <see cref="BrainClient.AnswerMarker"/> line
 /// and nothing for the person): not a reply to them, so the chat's figures of how fast it answers them leave it out.</param>
-public sealed record TurnTiming(DateTimeOffset StartedAt, TimeSpan? FirstWord, TimeSpan Length, TimeSpan Waited, TimeSpan? ClaudeDuration, bool IsError, bool ForNode = false);
+/// <param name="StoppedBy">Who stopped the turn (<see cref="StreamSession.StopTurnAsync"/>) before its result came; null for a turn nobody stopped. Set only by the result.</param>
+public sealed record TurnTiming(DateTimeOffset StartedAt, TimeSpan? FirstWord, TimeSpan Length, TimeSpan Waited, TimeSpan? ClaudeDuration, bool IsError, bool ForNode = false, string? StoppedBy = null);
+
+/// <summary>A stop of a turn: who asked for it and when it was written.</summary>
+public sealed record TurnStopped(string By, DateTimeOffset At);
 
 /// <summary>
 /// A node-owned, long-lived Claude Code process that takes messages on stdin and streams its words on stdout
@@ -209,6 +215,9 @@ public sealed class StreamSession : IAsyncDisposable
     private string _sessionId;
     private string? _model;
     private bool _working;
+    // The stop written for the running turn (one per turn), and the last turn that ended stopped, kept until the turn after it ends.
+    private TurnStopped? _turnStop;
+    private TurnStopped? _lastStop;
     // The current turn's words as they stream: appended to, and made a string only when read (PartialTextNow), which is kept until
     // more come. `+=` copied the whole reply at every delta, so a long reply's last hundreds of deltas each made a string of tens of
     // KB, on the large object heap past 42,500 characters (pilot #1443).
@@ -280,6 +289,12 @@ public sealed class StreamSession : IAsyncDisposable
 
     /// <summary>True while a turn runs (from the message taken to its result).</summary>
     public bool Working => Read(() => _working);
+
+    /// <summary>The stop written for the turn that runs now, null when none was: the turn still runs until its result arrives.</summary>
+    public TurnStopped? TurnStop => Read(() => _turnStop);
+
+    /// <summary>The last turn that a stop ended, with who stopped it; kept until the turn after it ends, so a queued message taken at once does not hide it.</summary>
+    public TurnStopped? LastStop => Read(() => _lastStop);
 
     /// <summary>The words of the current turn so far, or of the last one once it has ended; empty before the first.</summary>
     public string PartialText => Read(() => PartialTextNow);
@@ -419,6 +434,63 @@ public sealed class StreamSession : IAsyncDisposable
     /// claude takes next), so an answer-now never cancels the very turn it asked for when that turn began meanwhile. Returns whether it was written.
     /// </summary>
     public Task<bool> InterruptBeforeAsync(string queued, CancellationToken cancellationToken = default) => InterruptCoreAsync(queued, cancellationToken);
+
+    /// <summary>
+    /// Stops the running turn on <paramref name="who"/>'s word: writes one interrupt, only while a turn runs. Null when it was written;
+    /// otherwise why not: the process has ended, no turn runs, or a stop was written for this turn already (a second press writes nothing).
+    /// The turn is marked stopped (<see cref="TurnTiming.StoppedBy"/>) only when its result arrives. Messages written meanwhile stay
+    /// queued and are read next. Unlike <see cref="InterruptBeforeAsync"/> (answer-now), this is a stop and is recorded.
+    /// </summary>
+    public async Task<string?> StopTurnAsync(string who, CancellationToken cancellationToken = default)
+    {
+        await _writes.WaitAsync(cancellationToken);
+        try
+        {
+            string id;
+            TurnStopped stop;
+            lock (_lock)
+            {
+                if (_exitCode is not null)
+                {
+                    return $"the session has ended (exit {_exitCode})";
+                }
+                if (!_working)
+                {
+                    return "nothing is running: the session is idle, so there is no turn to stop";
+                }
+                if (_turnStop is { } already)
+                {
+                    return $"the running turn is already being stopped (by {already.By}): a second stop writes nothing more";
+                }
+                id = $"pilot-interrupt-{++_requests}";
+                // Marked under the same lock as the checks, before the write: a result arriving meanwhile ends this turn with
+                // the mark, and cannot leave it behind on the next one.
+                stop = new TurnStopped(who, _time.GetUtcNow());
+                _turnStop = stop;
+            }
+            try
+            {
+                await _process.WriteLineAsync(InterruptLine(id), cancellationToken);
+            }
+            catch
+            {
+                lock (_lock)
+                {
+                    if (ReferenceEquals(_turnStop, stop))
+                    {
+                        _turnStop = null;
+                    }
+                }
+                throw;
+            }
+            Raise([new StreamSessionChange(StreamChangeKind.Stopping)]);
+            return null;
+        }
+        finally
+        {
+            _writes.Release();
+        }
+    }
 
     private async Task<bool> InterruptCoreAsync(string? onlyBefore, CancellationToken cancellationToken)
     {
@@ -830,7 +902,10 @@ public sealed class StreamSession : IAsyncDisposable
             ? TimeSpan.FromMilliseconds(d)
             : null;
         var isError = result.TryGetProperty("is_error", out var err) && err.ValueKind == JsonValueKind.True;
-        var timing = new TurnTiming(_turnStarted, _firstWord, now - _turnStarted, _turnWaited, reported, isError, BrainClient.IsAnswer(PartialTextNow) && BrainClient.ForPerson(PartialTextNow).Length == 0);
+        var timing = new TurnTiming(_turnStarted, _firstWord, now - _turnStarted, _turnWaited, reported, isError, BrainClient.IsAnswer(PartialTextNow) && BrainClient.ForPerson(PartialTextNow).Length == 0, _turnStop?.By);
+        // A stopped turn's mark is kept past the next turn's start; an unstopped turn ending clears it.
+        _lastStop = _turnStop;
+        _turnStop = null;
         _timings.Enqueue(timing);
         while (_timings.Count > TimingsKept)
         {

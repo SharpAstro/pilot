@@ -746,6 +746,23 @@ if (feed is not null && client is not null && clients is not null)
         Note($"pilot-gui: tell card {card.Id} (picture): {refused ?? "told"}");
         return refused;
     };
+    chrome.Chat.StoppedBySelf = GuiSay.Who;
+    chrome.Chat.OnStop = async () =>
+    {
+        var refused = await ChatCommands.StopAsync(client, GuiSay.Who, cts.Token);
+        Note($"pilot-gui: stop the turn: {refused ?? "stopping"}");
+        return refused;
+    };
+    chrome.Chat.OnStopOn = async node =>
+    {
+        if (clients.For(node) is not { } to)
+        {
+            return FleetClients.WatchOnly(node);
+        }
+        var refused = await ChatCommands.StopAsync(to, GuiSay.Who, cts.Token);
+        Note($"pilot-gui: stop the turn on {node.Name}: {refused ?? "stopping"}");
+        return refused;
+    };
     chrome.Chat.OnAnswerNow = async sendId =>
     {
         var refused = await ChatCommands.AnswerNowAsync(client, sendId, GuiSay.Who, cts.Token);

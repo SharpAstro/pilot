@@ -467,11 +467,13 @@ public sealed class PageTextOverlapTests
         // now, and the last twenty turns' timings under the box, so the sweep and the frame time cover what PIL855 added.
         var live = feed.Length > 0;
         var lengthen = data.State is "long" or "many";
-        var tail = live ? StreamingChatTests.Tail(lengthen) : null;
+        var tail = live ? StreamingChatTests.Tail(lengthen) with { Stopping = lengthen ? true : null } : null;
         ChatPage Page(TranscriptEntry[] entries) => (tail ?? new ChatPage { Entries = [], Total = 0 }) with { Entries = entries, Total = feed.Length };
         chat.Load = (after, _) => Task.FromResult(Page(after < 0 ? feed : []));
         chat.OnSend = _ => Task.FromResult<string?>(null);
         chat.OnAnswerNow = _ => Task.FromResult<string?>(null);
+        // Stop beside the box while the page says a turn runs (#1848), and "stopping" in the long states, so the sweep covers both.
+        chat.OnStop = () => Task.FromResult<string?>(null);
         chat.Open();
         for (var i = 0; i < 500 && chat.Entries.Count < feed.Length; i++)
         {
