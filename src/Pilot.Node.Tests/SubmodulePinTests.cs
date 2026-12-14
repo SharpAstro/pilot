@@ -52,4 +52,192 @@ public sealed class SubmodulePinTests : ReviewTestsBase
         updated.ShouldBeGreaterThan(merged);
         ran[updated].Cwd.ShouldBe(plane);
     }
+
+    private const string OldPin = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    private const string NewPin = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    private const string OtherPin = "cccccccccccccccccccccccccccccccccccccccc";
+
+    /// <summary>One submodule (lib/sub) in the plane: its checked-out commit, the pin the plane's head records, and which commits descend from which.</summary>
+    private sealed class SubmoduleModel(string plane)
+    {
+        public string CheckedOut { get; set; } = OldPin;
+
+        public string Pin { get; set; } = OldPin;
+
+        public string Sub { get; } = Path.Combine(plane, "lib", "sub");
+
+        public bool Dirty => CheckedOut != Pin;
+
+        // OldPin is an ancestor of NewPin; OtherPin descends from neither (diverged); a checkout at NewPin over a pin of OldPin is ahead.
+        public bool IsAncestor(string a, string b) => a == b || (a == OldPin && b == NewPin);
+
+        public GitRun? Answer(IReadOnlyList<string> args, string cwd)
+        {
+            if (Path.GetFullPath(cwd) == Path.GetFullPath(Sub))
+            {
+                return args switch
+                {
+                    ["rev-parse", "HEAD"] => new GitRun(0, CheckedOut + "\n", ""),
+                    ["cat-file", "-e", ..] => new GitRun(0, "", ""),
+                    ["merge-base", "--is-ancestor", var a, var b] => new GitRun(IsAncestor(a, b) ? 0 : 1, "", ""),
+                    _ => null,
+                };
+            }
+            if (Path.GetFullPath(cwd) != Path.GetFullPath(plane))
+            {
+                return null;
+            }
+            switch (args)
+            {
+                case ["status", "--porcelain"] when Dirty:
+                    return new GitRun(0, " M lib/sub\n", "");
+                case ["status", "--porcelain=v2"] when Dirty:
+                    return new GitRun(0, $"1 .M SC.. 160000 160000 160000 {CheckedOut} {Pin} lib/sub\n", "");
+                case ["submodule", "update", ..]:
+                    CheckedOut = Pin;
+                    return new GitRun(0, "", "");
+                case ["merge", "--no-edit", ..]:
+                    Pin = NewPin;
+                    return null;
+                default:
+                    return null;
+            }
+        }
+    }
+
+    private async Task<(FlightRow Flight, SubmoduleModel Model, List<string> Ran)> PlaneWithASubmodule()
+    {
+        var (flight, _) = await Passed("1");
+        var plane = flight.Worktree;
+        File.WriteAllText(Path.Combine(plane, ".gitmodules"), "[submodule \"lib/sub\"]\n\tpath = lib/sub\n\turl = https://example.com/lib.git\n");
+        Git(plane, "add", ".gitmodules");
+        Git(plane, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "the plane holds a .gitmodules");
+        var model = new SubmoduleModel(plane);
+        var ran = new List<string>();
+        _testGit.Intercept = (args, cwd) =>
+        {
+            ran.Add(string.Join(' ', args));
+            return model.Answer(args, cwd);
+        };
+        return (F(flight.Code), model, ran);
+    }
+
+    private async Task OriginMovesTheBase()
+    {
+        File.WriteAllText(Path.Combine(Repo, "newer.cs"), "class Z {}\n");
+        Git(Repo, "add", "newer.cs");
+        Git(Repo, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "main moves the pin");
+        Git(Repo, "push", "-q", "origin", "main");
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task ABaseThatMovesThePinThenTheNodesMergeLeavesThePlaneClean()
+    {
+        var (flight, model, _) = await PlaneWithASubmodule();
+        await OriginMovesTheBase();
+
+        (await _legs.BringUpToDateAsync(flight.Code, Ct)).ShouldBeNull();
+
+        model.Pin.ShouldBe(NewPin);
+        model.CheckedOut.ShouldBe(NewPin);
+        model.Dirty.ShouldBeFalse();
+        (await _git.RunAsync(["status", "--porcelain"], flight.Worktree, Ct)).Output.Trim().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APlaneLeftStaleIsHealedByTheNextBaseMerge()
+    {
+        var (flight, model, _) = await PlaneWithASubmodule();
+        await OriginMovesTheBase();
+        model.Pin = NewPin;
+        model.Dirty.ShouldBeTrue();
+
+        (await _legs.BringUpToDateAsync(flight.Code, Ct)).ShouldBeNull();
+
+        model.Dirty.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task APlaneLeftStaleIsHealedBeforeTheLay()
+    {
+        var (flight, model, _) = await PlaneWithASubmodule();
+        model.Pin = NewPin;
+
+        await PlaneSubmodules.HealStaleAsync(_git, flight.Worktree, Ct);
+
+        model.Dirty.ShouldBeFalse();
+        (await _git.RunAsync(["status", "--porcelain"], flight.Worktree, Ct)).Output.Trim().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(NewPin, OldPin)]
+    [InlineData(OtherPin, NewPin)]
+    public async Task ACheckoutAheadOfOrDivergedFromItsPinStillRefuses(string checkedOut, string pin)
+    {
+        var (flight, model, ran) = await PlaneWithASubmodule();
+        await OriginMovesTheBase();
+        model.CheckedOut = checkedOut;
+        model.Pin = pin;
+
+        var refused = await _legs.BringUpToDateAsync(flight.Code, Ct);
+
+        refused.ShouldNotBeNull().ShouldContain("holds changes not committed");
+        model.CheckedOut.ShouldBe(checkedOut);
+        ran.ShouldNotContain(r => r.StartsWith("submodule update", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task RealGitReadsAStaleAndAnAheadCheckoutAsTheScriptedLinesDo()
+    {
+        // Holds the scripted status and ancestry lines above to git's own answers.
+        RealGit();
+        var root = Path.Combine(Path.GetDirectoryName(Repo)!, "heal-real");
+        var sub = Path.Combine(root, "sub");
+        Directory.CreateDirectory(sub);
+        Git(sub, "init", "-q", "-b", "main");
+        File.WriteAllText(Path.Combine(sub, "lib.txt"), "one");
+        Git(sub, "add", ".");
+        Git(sub, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "one");
+        var one = Git(sub, "rev-parse", "HEAD");
+        var plane = Path.Combine(root, "plane");
+        Directory.CreateDirectory(plane);
+        Git(plane, "init", "-q", "-b", "main");
+        Git(plane, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "lib/sub");
+        Git(plane, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "pin one");
+        File.WriteAllText(Path.Combine(sub, "lib.txt"), "two");
+        Git(sub, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-a", "-m", "two");
+        var two = Git(sub, "rev-parse", "HEAD");
+        var inPlane = Path.Combine(plane, "lib", "sub");
+        var git = new GitCli();
+
+        // Stale: the checkout stays at one while the plane's commit records two.
+        Git(inPlane, "-c", "protocol.file.allow=always", "fetch", "-q", "origin");
+        Git(inPlane, "checkout", "-q", two);
+        Git(plane, "add", "lib/sub");
+        Git(plane, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "pin two");
+        Git(inPlane, "checkout", "-q", one);
+        var stale = Git(plane, "status", "--porcelain=v2");
+        stale.ShouldContain("1 .M SC.. 160000 160000 160000 ");
+        stale.ShouldContain($" {two} {two} lib/sub");
+        (await git.RunAsync(["merge-base", "--is-ancestor", one, two], inPlane, Ct)).Ok.ShouldBeTrue();
+
+        await PlaneSubmodules.HealStaleAsync(git, plane, Ct);
+
+        Git(plane, "status", "--porcelain").ShouldBeEmpty();
+        Git(inPlane, "rev-parse", "HEAD").ShouldBe(two);
+
+        // Ahead: the checkout holds a commit the plane does not record.
+        File.WriteAllText(Path.Combine(inPlane, "lib.txt"), "three");
+        Git(inPlane, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-a", "-m", "three");
+        var three = Git(inPlane, "rev-parse", "HEAD");
+        Git(plane, "status", "--porcelain=v2").ShouldContain($" {two} {two} lib/sub");
+        (await git.RunAsync(["merge-base", "--is-ancestor", three, two], inPlane, Ct)).Ok.ShouldBeFalse();
+
+        await PlaneSubmodules.HealStaleAsync(git, plane, Ct);
+
+        Git(inPlane, "rev-parse", "HEAD").ShouldBe(three);
+        Git(plane, "status", "--porcelain").ShouldNotBeEmpty();
+    }
 }
