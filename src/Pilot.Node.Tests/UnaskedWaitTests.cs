@@ -144,6 +144,42 @@ public sealed class UnaskedWaitTests : ReviewTestsBase
     }
 
     [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AReviewerStartTheStartGateHoldsWithNothingQueuedCarriesTheGatesWordsSoAdmissionStillRanksIt()
+    {
+        // SE1, 2026-12-15: the 5-hour window held PIL193's re-review at 08:04 (card PIL193c17) with nothing queued on it. The review was let go
+        // (Review null) and no wait written, so admission read the flight as wanting nothing; when the hold lifted at 08:27 PIL229's queued leg
+        // took the repo, and PIL193's review, the step #1521 lets go first, asked 26 s later and waited behind it.
+        _free = Gb * 4;
+        var flight = await NewFlight("1", "parser");
+        await Fly(flight, "parser");
+        await Started(_legs, flight.Code);
+        F(flight.Code).Queued.ShouldBeNull();
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Window(99);
+        (await Run(Verbs.StartReview, Verbs.FlightTarget(flight.Code), "tests")).Error.ShouldBeNull();
+
+        var held = F(flight.Code);
+        held.Review.ShouldBeNull();
+        held.Queued.ShouldNotBeNull().ShouldStartWith("held until ");
+        held.QueuedSince.ShouldNotBeNull();
+        // Ready, and its only step left its review: ranked against the repo's queued starts, ahead of a leg (#1521), not left out of them.
+        var legs = _state.Legs(flight.Code);
+        AdmissionPhases.Of(held, [], legs, [], asking: false).ShouldBe(AdmissionPhase.Ready);
+        AdmissionPhases.ReviewNext(held, legs).ShouldBeTrue();
+
+        // The hold lifts: the sweep starts the reviewer, and the wait clears.
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Window(10);
+        await _legs.AdvanceAllAsync(Ct);
+        await Started(_legs, flight.Code);
+        var reviewing = F(flight.Code);
+        reviewing.Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+        reviewing.Queued.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task AWeekSpentAtItsLimitHoldsAPlannerQueuedForMemoryWithTheWeeksWordsAndLiftingAsksAdmissionAgain()
     {
         (await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "tests", "1", "Work")).Ok.ShouldBeTrue();
