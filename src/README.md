@@ -1508,7 +1508,10 @@ asks for a read at once); leaving the page stops the reads and coming back resum
   page's are; the node's own notes dim;
 - each tool call as one folded line (check, tool, what it does, when), a click unfolding the command and its output: the
   Sessions page's own rows, through one `TranscriptEntryView` that both pages build their rows from;
-- **● working…** while the watchtower is on a turn, **● sending…** while a message is on its way;
+- **● working…** while the watchtower is on a turn, **● sending…** while a message is on its way; while a turn runs a **Stop** button
+  beside the box (its place kept, so the box never moves) and **Esc** in the box stop it as the CLI's Esc does (`session-interrupt`,
+  #1848), leaving the box's text; **stopping…** and **stopped by you** are said from the node's page, never from the click, and a
+  refusal is said under the box in the node's words;
 - a rule where a fresh watchtower began (`A fresh watchtower started: its brief changed`);
 - what was said and not yet taken, dim under the messages (`queued · not read yet`);
 - a question it asked, with its choices as buttons: a click says the choice to the watchtower, as typing it would;
