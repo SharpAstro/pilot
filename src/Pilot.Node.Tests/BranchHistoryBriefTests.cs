@@ -65,6 +65,8 @@ public class BranchHistoryBriefTests
         worker.ShouldContain("every time you start (a go-around and a resume included), bring the base in");
         worker.ShouldContain("`git merge --no-edit origin/main`");
         worker.ShouldNotContain("origin/origin/");
+        // #1837: the submodule update sits after the merge line, so the checkout follows the merged pins before anything is staged.
+        worker.IndexOf("git submodule update --init --recursive", StringComparison.Ordinal).ShouldBeGreaterThan(worker.IndexOf("`git merge --no-edit origin/main`", StringComparison.Ordinal));
         Briefs.For(Flight with { Base = "main" }, Leg, [Leg]).ShouldContain("`git merge --no-edit origin/main`");
 
         var tower = Briefs.WatchtowerRules("watchtower", "pilot");

@@ -159,7 +159,7 @@ public sealed class SubmodulePinTests : ReviewTestsBase
     }
 
     [Fact]
-    public async Task APlaneLeftStaleIsHealedBeforeTheLay()
+    public async Task APlaneLeftStaleIsHealedByTheHeal()
     {
         var (flight, model, _) = await PlaneWithASubmodule();
         model.Pin = NewPin;
@@ -239,5 +239,111 @@ public sealed class SubmodulePinTests : ReviewTestsBase
 
         Git(inPlane, "rev-parse", "HEAD").ShouldBe(three);
         Git(plane, "status", "--porcelain").ShouldNotBeEmpty();
+    }
+
+    private static void Commit(string cwd, string message) =>
+        Git(cwd, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-a", "-m", message);
+
+    /// <summary>
+    /// Real git: the plane records a submodule pinned at two (committed on the flight's branch), its checkout left at one (stale, as
+    /// PDF628's was after the node's base merge) or at a commit three the pin does not record (ahead). Returns the plane's flight and the checkout.
+    /// </summary>
+    private async Task<(FlightRow Flight, string InPlane, string Two, string Three)> RealPlaneWithAPinnedSubmodule(bool keepOurs)
+    {
+        RealGit();
+        var (flight, _) = await Passed("1");
+        var root = Path.Combine(Path.GetDirectoryName(Repo)!, "heal-lay");
+        var sub = Path.Combine(root, "sub");
+        Directory.CreateDirectory(sub);
+        Git(sub, "init", "-q", "-b", "main");
+        File.WriteAllText(Path.Combine(sub, "lib.txt"), "one");
+        Git(sub, "add", ".");
+        Commit(sub, "one");
+        var plane = flight.Worktree;
+        Git(plane, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "lib/sub");
+        Commit(plane, "pin one");
+        File.WriteAllText(Path.Combine(sub, "lib.txt"), "two");
+        Commit(sub, "two");
+        var two = Git(sub, "rev-parse", "HEAD");
+        File.WriteAllText(Path.Combine(sub, "lib.txt"), "three");
+        Commit(sub, "three");
+        var three = Git(sub, "rev-parse", "HEAD");
+        var inPlane = Path.Combine(plane, "lib", "sub");
+        Git(inPlane, "-c", "protocol.file.allow=always", "fetch", "-q", "origin");
+        Git(inPlane, "checkout", "-q", two);
+        Git(plane, "add", "lib/sub");
+        Commit(plane, "pin two");
+        // The branch holds a merge of main (rebase shape) or a keep-ours merge of a main whose f.txt it rewrites (lay shape).
+        File.WriteAllText(Path.Combine(Repo, "f.txt"), "x\n");
+        Git(Repo, "add", "f.txt");
+        Commit(Repo, "f");
+        if (keepOurs)
+        {
+            File.WriteAllText(Path.Combine(Repo, "f.txt"), "side\n");
+            Commit(Repo, "side");
+        }
+        Git(Repo, "push", "-q", "origin", "main");
+        Git(plane, "fetch", "-q", "origin");
+        if (keepOurs)
+        {
+            File.WriteAllText(Path.Combine(plane, "f.txt"), "mine1\n");
+            Git(plane, "add", ".");
+            Commit(plane, "mine 1");
+            Git(plane, "-c", "user.email=t@example.com", "-c", "user.name=t", "merge", "-q", "-s", "ours", "-m", "keep ours", "origin/main");
+            File.WriteAllText(Path.Combine(plane, "f.txt"), "mine2\n");
+            Commit(plane, "mine 2");
+        }
+        else
+        {
+            Git(plane, "-c", "user.email=t@example.com", "-c", "user.name=t", "merge", "-q", "--no-ff", "-m", "merge main", "origin/main");
+        }
+        Git(plane, "push", "-q", "origin", flight.Branch);
+        var head = Git(plane, "rev-parse", "HEAD");
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review is { } r ? r with { ReviewedHead = head } : null });
+        return (F(flight.Code), inPlane, two, three);
+    }
+
+    [Theory]
+    [Trait("Category", "Slow")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AMergeShapesOrLaysAPlaneLeftWithAStaleSubmoduleCheckout(bool keepOurs)
+    {
+        _github.MergeQueueMethod = "REBASE";
+        _github.Queues = true;
+        var (flight, inPlane, two, _) = await RealPlaneWithAPinnedSubmodule(keepOurs);
+        var plane = flight.Worktree;
+        var old = Git(plane, "rev-parse", "HEAD");
+        Git(inPlane, "checkout", "-q", Git(inPlane, "rev-parse", "HEAD~1"));
+        Git(plane, "status", "--porcelain").ShouldContain("lib/sub");
+
+        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+
+        merge.Error.ShouldBeNull();
+        Git(plane, "rev-parse", "HEAD").ShouldNotBe(old);
+        Git(inPlane, "rev-parse", "HEAD").ShouldBe(two);
+        Git(plane, "status", "--porcelain").ShouldBeEmpty();
+        _github.Merged.ShouldHaveSingleItem();
+    }
+
+    [Theory]
+    [Trait("Category", "Slow")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AMergeRefusesAPlaneWhoseSubmoduleCheckoutIsAheadOfItsPin(bool keepOurs)
+    {
+        _github.MergeQueueMethod = "REBASE";
+        _github.Queues = true;
+        var (flight, inPlane, _, three) = await RealPlaneWithAPinnedSubmodule(keepOurs);
+        var plane = flight.Worktree;
+        var old = Git(plane, "rev-parse", "HEAD");
+        Git(inPlane, "checkout", "-q", three);
+
+        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+
+        merge.Ok.ShouldBeFalse();
+        Git(plane, "rev-parse", "HEAD").ShouldBe(old);
+        Git(inPlane, "rev-parse", "HEAD").ShouldBe(three);
+        _github.Merged.ShouldBeEmpty();
     }
 }
