@@ -138,22 +138,23 @@ public sealed class RenderThreadFrameTimeTests
         var builderRenderer = new PaintNothingRenderer(1400, 900);
         var builderChrome = new PilotChrome<RgbaImage>(builderRenderer, new SessionsView<RgbaImage>(builderRenderer)) { FontPath = SessionsCapture.FontPath, Clock = () => Live.At };
         using var stop = new CancellationTokenSource();
+        System.Threading.Channels.Channel<bool>? built = null;
         var builder = new PageBuilder<RgbaImage>(here, fleet, builderChrome, new FrameWatch(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance), clock, "node.sock",
-            canCommand: (_, _) => true, held: () => [], lookAtFleet: () => { }, lightShown: () => null, askFrame: _ => { }, say: line => throw new InvalidOperationException(line),
+            canCommand: (_, _) => true, held: () => [], lookAtFleet: () => { }, lightShown: () => null, askFrame: _ => { }, say: line => built!.Writer.TryComplete(new InvalidOperationException(line)),
             initialPage: PilotPage.Home, stop: stop.Token);
-        var built = System.Threading.Channels.Channel.CreateUnbounded<bool>();
+        built = System.Threading.Channels.Channel.CreateUnbounded<bool>();
         builder.Looked += made => built.Writer.TryWrite(made);
         var seq = 1L;
 
         async Task<(FleetPages Pages, FleetScreen Screen)> Build()
         {
             // Settled looks before this ask are forgotten; the ask is made at once and the fake clock moves past the builder's gap.
-            while (built.Reader.TryRead(out _))
+            while (built!.Reader.TryRead(out _))
             {
             }
             builder.Ask(PilotPage.Home);
             clock.Advance(PageBuilder<RgbaImage>.Gap);
-            while (!await built.Reader.ReadAsync(Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(30), Ct))
+            while (!await built!.Reader.ReadAsync(Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(30), Ct))
             {
             }
             var latest = builder.Latest!;
