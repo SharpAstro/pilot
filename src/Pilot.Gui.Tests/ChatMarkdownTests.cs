@@ -311,10 +311,10 @@ public sealed class ChatMarkdownTests
     [Fact]
     public void AnIdBrokenAcrossTwoLinesGetsAHitOnEachPiece()
     {
-        var md = Lay("PIL1845c2c2c2", room: Measure("PIL1845c") + 2);
+        var md = Lay("PIL1845c2", room: Measure("PIL18") + 2);
         var hits = CardHits(md);
         hits.Count.ShouldBeGreaterThan(1);
-        hits.ShouldAllBe(h => h == "card:PIL1845c2c2c2" || h.StartsWith("card:", StringComparison.Ordinal));
+        hits.ShouldAllBe(h => h == "card:PIL1845c2");
         md.Hits.Select(h => h.Y).Distinct().Count().ShouldBe(hits.Count);
     }
 
