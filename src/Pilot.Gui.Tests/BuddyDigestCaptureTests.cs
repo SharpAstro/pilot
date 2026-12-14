@@ -273,7 +273,7 @@ public sealed class BuddyDigestCaptureTests
 
         rig.Click(rig.Inside("row:0"));
 
-        var link = await rig.Gui.Link.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var link = await rig.Gui.Link.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         link.ShouldBe(BuddyFeed.CardLink("abc"));
     }
 
@@ -285,7 +285,7 @@ public sealed class BuddyDigestCaptureTests
 
         rig.Click(rig.Inside("row:0"));
 
-        var link = await rig.Gui.Link.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var link = await rig.Gui.Link.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         link.ShouldBe(rig.Feed.DigestLink(rig.Model.Digest!.Items[0]));
         link.ShouldNotBeNullOrEmpty();
     }
