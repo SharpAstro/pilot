@@ -84,6 +84,10 @@ public static partial class PilotCommand
         : why.StartsWith(state, StringComparison.OrdinalIgnoreCase) && (why.Length == state.Length || !char.IsLetter(why[state.Length])) ? why
         : $"{state}  · {why}";
 
+    /// <summary>Whether <paramref name="path"/> is a full path on some machine (a drive, a UNC share or a rooted Unix path), whichever machine this is: a folder of another node is not resolved against this one.</summary>
+    internal static bool IsFullPath(string path) =>
+        path.Length > 0 && (path[0] == '/' || path.StartsWith(@"\\", StringComparison.Ordinal) || (path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '\\' or '/'));
+
     /// <summary>A duration as people write it: <c>90m</c>, <c>2h</c>, <c>45s</c>.</summary>
     internal static bool TryDuration(string text, out TimeSpan span)
     {
@@ -173,17 +177,33 @@ public static partial class PilotCommand
                     {
                         throw new UsageException(oldNode);
                     }
+                    // A session of this machine's node that runs for another node (--node X): its own node hands the run to X, which runs it as a node-owned job
+                    // (it holds no such session to wake), and keeps a mirror row for it (pilot #229). A terminal's --node run goes to X directly, as ever.
+                    var peerNamed = client.IsRemote ? OtherNode(p) : null;
+                    using var hereClient = peerNamed is not null && sessionId is { Length: > 0 } caller && await NamedHereAsync(hereSocket, caller, ct) is not null
+                        ? new NodeClient(NodeSocket.Resolve(hereSocket))
+                        : null;
+                    var runClient = hereClient ?? client;
+                    if (hereClient is not null && p.GetValue(runCwd) is { Length: > 0 } remoteCwd && !IsFullPath(remoteCwd))
+                    {
+                        throw new UsageException($"--cwd is a folder on {peerNamed}, taken as given, so it must be a full path there, not {remoteCwd}: a path relative to this folder means nothing on another machine");
+                    }
                     // The session to wake: the Claude session running this, by its row on the node; from a terminal, none.
                     // One in-play stream serves the whole command: the owner and the plane are read from its snapshot, and its deltas say when the
                     // job leaves Queued, where this once connected up to 22 times (a snapshot per look, every 100 ms).
-                    await using var events = await client.OpenEventsAsync(since: null, stream: null, ct, scope: SnapshotScopes.InPlay, client: ClientKinds.Cli);
+                    await using var events = await runClient.OpenEventsAsync(since: null, stream: null, ct, scope: SnapshotScopes.InPlay, client: ClientKinds.Cli);
                     var snapshot = await events.ReadAsync(ct) as SnapshotEvent ?? throw new IOException("the node's stream did not start with a snapshot");
                     var owner = sessionId is { Length: > 0 } mine
                         ? snapshot.Sessions.FirstOrDefault(s => string.Equals(s.SessionId, mine, StringComparison.OrdinalIgnoreCase))
                         : null;
                     var target = owner is null ? Verbs.NodeTarget : Verbs.SessionTarget(owner.Id);
                     var runIn = cwd;
-                    if (p.GetValue(runCwd) is { Length: > 0 } givenCwd)
+                    if (hereClient is not null && p.GetValue(runCwd) is { Length: > 0 } onPeer)
+                    {
+                        // A folder of the other machine: not resolved against this one, and not held to a plane here (#1088's rule is for this machine's folders).
+                        runIn = onPeer;
+                    }
+                    else if (p.GetValue(runCwd) is { Length: > 0 } givenCwd)
                     {
                         runIn = Path.GetFullPath(givenCwd, cwd);
                         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -201,11 +221,11 @@ public static partial class PilotCommand
                             throw new UsageException($"the job runs in the plane of {plane.Flight.Code} ({plane.Flight.Worktree}): {runIn} is outside it");
                         }
                     }
-                    var sent = await SendCommandAsync(client, new CommandRequest
+                    var sent = await SendCommandAsync(runClient, new CommandRequest
                     {
                         Verb = Verbs.Run,
                         Target = target,
-                        Args = [.. p.GetValue(runFailFast) ? new[] { Verbs.FailFastArg } : [], .. p.GetValue(runWholeSuite) is { Length: > 0 } suiteWhy ? new[] { Verbs.WholeSuiteArg, suiteWhy } : [], .. p.GetValue(runGui) ? new[] { Verbs.GuiArg } : [], .. p.GetValue(runKeep) ? new[] { Verbs.KeepArg } : [], .. p.GetValue(runRestartIf) is { } restartIf ? new[] { Verbs.RestartIfArg, restartIf } : [], .. p.GetValue(runRestarts) is { } restarts ? new[] { Verbs.RestartsArg, restarts } : [], .. p.GetValue(runStopFile) is { } stopFile ? new[] { Verbs.StopFileArg, stopFile } : [], .. p.GetValue(runWakeWhen) is { } wakeWhen ? new[] { Verbs.WakeWhenArg, wakeWhen } : [], .. p.GetValue(runWakeFile) is { } wakeFile ? new[] { Verbs.WakeFileArg, wakeFile } : [], .. p.GetValue(runAlone) ? new[] { Verbs.AloneArg } : [], .. p.GetValue(runLocal) ? new[] { Verbs.LocalArg } : [], runIn, seconds.ToString(CultureInfo.InvariantCulture), .. p.GetValue(runWords) ?? []],
+                        Args = [.. hereClient is not null ? new[] { Verbs.PeerArg, peerNamed! } : [], .. p.GetValue(runFailFast) ? new[] { Verbs.FailFastArg } : [], .. p.GetValue(runWholeSuite) is { Length: > 0 } suiteWhy ? new[] { Verbs.WholeSuiteArg, suiteWhy } : [], .. p.GetValue(runGui) ? new[] { Verbs.GuiArg } : [], .. p.GetValue(runKeep) ? new[] { Verbs.KeepArg } : [], .. p.GetValue(runRestartIf) is { } restartIf ? new[] { Verbs.RestartIfArg, restartIf } : [], .. p.GetValue(runRestarts) is { } restarts ? new[] { Verbs.RestartsArg, restarts } : [], .. p.GetValue(runStopFile) is { } stopFile ? new[] { Verbs.StopFileArg, stopFile } : [], .. p.GetValue(runWakeWhen) is { } wakeWhen ? new[] { Verbs.WakeWhenArg, wakeWhen } : [], .. p.GetValue(runWakeFile) is { } wakeFile ? new[] { Verbs.WakeFileArg, wakeFile } : [], .. p.GetValue(runAlone) ? new[] { Verbs.AloneArg } : [], .. p.GetValue(runLocal) ? new[] { Verbs.LocalArg } : [], runIn, seconds.ToString(CultureInfo.InvariantCulture), .. p.GetValue(runWords) ?? []],
                         Who = owner?.Name ?? who,
                         Agent = byAgent,
                         RequestId = requestId,
