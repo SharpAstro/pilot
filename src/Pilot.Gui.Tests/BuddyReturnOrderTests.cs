@@ -17,10 +17,10 @@ namespace Pilot.Gui.Tests;
 /// place. The window never resizes (<see cref="BuddyWindowSize"/>), so the swapchain is not a cause.
 /// </para>
 /// <para>
-/// Gone to Returning, before the fix: SetPosition, Shape(empty), Present(empty), Show never called by the turn, so the move came first and the shape was empty.
-/// After: Present(empty), SetClickThrough, SetPosition (the empty first Returning frame is drawn, the shape kept, then the move).
-/// Leaving to Gone, before: SetPosition, Shape(badge), Present(badge) (the last Leaving frame, the cat, showing at the edge during the move).
-/// After: Present(blank), SetPosition, Shape(badge), Present(badge).
+/// Gone to Returning, before the fix: SetPosition@Present(drawn), SetShape(empty), Present(empty) (the move first, with the badge on screen, then an empty shape).
+/// After: Present(empty), SetPosition@Present(empty) (the empty first Returning frame is drawn, the shape kept, then the move).
+/// Leaving to Gone, before: SetPosition@Present(drawn), SetShape(drawn), Present(drawn) (the last Leaving frame showing at the edge during the move).
+/// After: Present(blank), SetPosition@Present(blank), SetShape(drawn), Present(drawn).
 /// </para>
 /// </summary>
 public sealed class BuddyReturnOrderTests
@@ -45,7 +45,10 @@ public sealed class BuddyReturnOrderTests
 
         public bool AtlasDirty => false;
 
-        public void SetPosition(int x, int y) => Calls.Add($"SetPosition({x},{y})");
+        /// <summary>What the window shows now: the last frame presented, which stays on screen until the next one (a move shows it at the new place).</summary>
+        public string Screen { get; private set; } = "none";
+
+        public void SetPosition(int x, int y) => Calls.Add($"SetPosition({x},{y})@{Screen}");
 
         public bool SetShape(RgbaImage mask)
         {
@@ -55,7 +58,11 @@ public sealed class BuddyReturnOrderTests
 
         public void SetClickThrough(bool through) => Calls.Add($"SetClickThrough({through})");
 
-        public void Present(BuddyFrame? frame) => Calls.Add(frame is null ? "Present(blank)" : drawsSomething(frame) ? "Present(drawn)" : "Present(empty)");
+        public void Present(BuddyFrame? frame)
+        {
+            Screen = frame is null ? "Present(blank)" : drawsSomething(frame) ? "Present(drawn)" : "Present(empty)";
+            Calls.Add(Screen);
+        }
 
         public void Show() => Calls.Add("Show");
     }
@@ -170,8 +177,7 @@ public sealed class BuddyReturnOrderTests
 
         var move = Index(calls, c => c.StartsWith("SetPosition", StringComparison.Ordinal));
         move.ShouldBeGreaterThanOrEqualTo(0, string.Join(", ", calls));
-        var onScreen = calls.Take(move).LastOrDefault(c => c.StartsWith("Present", StringComparison.Ordinal));
-        onScreen.ShouldNotBe("Present(drawn)", "the frame on screen during the move is empty: " + string.Join(", ", calls));
+        calls[move].ShouldNotEndWith("Present(drawn)", "the frame on screen during the move is empty: " + string.Join(", ", calls));
         calls.ShouldNotContain("SetShape(empty)");
         calls.Last(c => c.StartsWith("Present", StringComparison.Ordinal)).ShouldBe("Present(drawn)", "the paw badge is drawn after the move: " + string.Join(", ", calls));
     }
@@ -190,7 +196,7 @@ public sealed class BuddyReturnOrderTests
             var calls = rig.Surface.Calls;
             if (Index(calls, c => c.StartsWith("SetPosition", StringComparison.Ordinal)) is var move and >= 0)
             {
-                calls.Take(move).LastOrDefault(c => c.StartsWith("Present", StringComparison.Ordinal)).ShouldNotBe("Present(drawn)", string.Join(", ", calls));
+                calls[move].ShouldNotEndWith("Present(drawn)", string.Join(", ", calls));
             }
             calls.ShouldNotContain("SetShape(empty)");
         }
