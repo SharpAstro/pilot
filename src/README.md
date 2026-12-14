@@ -451,7 +451,7 @@ an answer that is not coming.
 
 | Command | What it does |
 | --- | --- |
-| `plan-leg flight/<code> name=… goal=… done-when=… [check=…] [ci-differs=…] [whole-suite=…] [budget=…] [model=…] [effort=…] [item=…]…` | A leg at the end of the order, or a planned one replaced. A `check` running `dotnet build`/`dotnet test` without the `-c` the repo's `.github/workflows` build with (Release, in SharpAstro repos) is refused, naming the workflow, unless `ci-differs` says why it cannot match CI; the reason is kept in the Done-when. A `check` running `dotnet test` with no `--filter` (the whole suite, which is CI's on the PR) is refused, with a filter suggested from `git diff <base>...HEAD`, unless `whole-suite` says why; that reason is kept in the Done-when too. |
+| `plan-leg flight/<code> name=… goal=… done-when=… [check=…] [ci-differs=…] [whole-suite=…] [replaces=<old>] [budget=…] [model=…] [effort=…] [item=…]…` | A leg at the end of the order, or a planned one rewritten in place (the same `name` planned again). `replaces=<old>` puts the new leg at the planned leg `<old>`'s order and takes `<old>` out in the same command (refused for no such leg, a leg not planned, or a new name that is another leg), closing the old leg's cards, closing its sub-task, and raising a Handled `leg-replaced` card; the leg count does not grow, so no leg-cap card. Correcting a planned leg is this or a replan, never `remove-leg` then `plan-leg`: in that gap the node lays the flight (#1839). A `check` running `dotnet build`/`dotnet test` without the `-c` the repo's `.github/workflows` build with (Release, in SharpAstro repos) is refused, naming the workflow, unless `ci-differs` says why it cannot match CI; the reason is kept in the Done-when. A `check` running `dotnet test` with no `--filter` (the whole suite, which is CI's on the PR) is refused, with a filter suggested from `git diff <base>...HEAD`, unless `whole-suite` says why; that reason is kept in the Done-when too. |
 | `remove-leg flight/<code>/<leg> [why…]` | Takes a planned leg out of the flight; refused, with the leg's state, for one flying, done or failed. |
 | `start-leg flight/<code>/<leg>` | Its worker: `claude --bg -w <plane> -n <name> --permission-mode auto` from the repo's main checkout (a plane git made is not a trusted folder of its own; `-w` enters it under the repo's trust). |
 | `validate-leg flight/<code>/<leg> go\|no-go [report…]` | A validator's answer: go starts the leg's worker; no-go keeps the leg planned and rings. |
@@ -465,7 +465,7 @@ an answer that is not coming.
 for the next planned leg, which asks its why in a one-line field under its button): a leg planned by mistake, or made redundant by
 an earlier one, no longer waits in the order for the node to fly it. Only a planned leg goes; a flying, done or failed
 one is refused, naming its state. The legs after it close up the order (so their numbering and the next `plan-leg`
-stay contiguous), a Handled card says the leg went, who took it out and why, and any card offering its start closes.
+stay contiguous; to correct a planned leg use `plan-leg … replaces=<old>` instead, which leaves the flight no moment without a leg, #1839), a Handled card says the leg went, who took it out and why, and any card offering its start closes.
 The flight then goes on past it as it does after a leg is done: its next planned leg starts, or, with every leg done,
 its PR opens. The removal is journaled as a `legRemoved` event (the renumbered legs as `legChanged` ones), so a
 restarted node and a client resuming the stream both replay it.
@@ -1034,7 +1034,7 @@ pilot flight disconnect <code> <other> [--anyway]   # undoes a connect (this nod
 pilot flight pr <code> [title…]                # pushes the plane, opens its PR (body: the legs, Closes #<issue>)
 pilot flight merge <code> <head> [--method squash|rebase|merge]   # or --squash, --rebase, --merge
 pilot flight land <code>
-pilot leg plan <code> <name> --goal … --done-when … [--check …] [--ci-differs …] [--whole-suite …] [--new-tests …] [--budget …] [--model …] [--effort …] [--item …]…
+pilot leg plan <code> <name> --goal … --done-when … [--check …] [--ci-differs …] [--whole-suite …] [--new-tests …] [--replaces <old>] [--budget …] [--model …] [--effort …] [--item …]…
 pilot leg remove <code> <leg> [why…]           # takes a planned leg out of the flight
 pilot leg start <code> <leg>
 pilot leg validate go|no-go [report…]          # a leg's validator, from its plane (--leg <code>/<leg> elsewhere)

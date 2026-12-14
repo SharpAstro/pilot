@@ -58,6 +58,8 @@ public static partial class Briefs
             {
                 text.AppendLine($"- {leg.Name} ({leg.State.ToString().ToLowerInvariant()}): {leg.Goal}");
             }
+            text.AppendLine("A planned leg that needs correcting is planned again under its own name (it is rewritten in place) or replaced with `--replaces <old>`;");
+            text.AppendLine("never removed and then planned: in that gap the node lays the flight, merges main and opens its PR (#1839).");
         }
         if (flight.FoldedIn.Length > 0)
         {

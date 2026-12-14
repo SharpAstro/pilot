@@ -698,6 +698,21 @@ public sealed class CliTests : IAsyncLifetime
         again.Exit.ShouldBe(1);
     }
 
+    /// <summary>Pilot #1839: <c>leg plan ... --replaces &lt;old&gt;</c> sends <c>replaces=&lt;old&gt;</c>, so the node swaps the planned leg in one command.</summary>
+    [Fact]
+    public async Task LegPlanReplacesSendsReplacesAndSwapsThePlannedLeg()
+    {
+        await Ok(Repo, "flight", "create", "1611", "Planets", "on", "the", "GPU");
+        await _node.PlannedAsync();
+        await Ok(_root, "leg", "plan", "TIA1611", "gpu", "--goal", "Draw the planets", "--done-when", "The capture shows them");
+
+        await Ok(_root, "leg", "plan", "TIA1611", "gpu2", "--replaces", "gpu", "--goal", "Draw them on the GPU", "--done-when", "The capture shows them");
+
+        _node.State.Legs("TIA1611").Select(l => (l.Name, l.Order)).ShouldBe([("gpu2", 1)]);
+        (await Pilot(Repo, "leg", "plan", "--help")).Output.ShouldContain("--replaces");
+        (await Pilot(Repo, "leg", "plan", "--help")).Output.ShouldContain("rewrites it in place");
+    }
+
     /// <summary><c>issue priority</c> reaches the node as <see cref="Verbs.SetPriority"/> on the issue, with its level: the test repo is not on GitHub, so the node refuses, and the refusal names the verb and the issue.</summary>
     [Fact]
     public async Task IssuePriorityIsSentToTheNodeAsSetPriorityOnTheIssue()

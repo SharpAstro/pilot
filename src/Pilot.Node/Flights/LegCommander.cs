@@ -274,7 +274,7 @@ public sealed partial class LegCommander(
                     made = await SeparateAsync(command, cancellationToken);
                     break;
                 case Verbs.PlanLeg:
-                    await PlanAsync(command, cancellationToken);
+                    removedSubTask = await PlanAsync(command, cancellationToken);
                     break;
                 case Verbs.RemoveLeg:
                     removedSubTask = Remove(command);

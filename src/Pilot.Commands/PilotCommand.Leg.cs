@@ -55,15 +55,16 @@ public static partial class PilotCommand
             var model = new Option<string?>("--model") { Description = "The model its workers run" };
             var effort = new Option<string?>("--effort") { Description = "The effort its workers run at" };
             var item = new Option<string[]>("--item") { Description = "A checklist step; give it once per step", AllowMultipleArgumentsPerToken = false };
-            var plan = Action(new Command("plan", "Plan a leg at the end of the flight's order")
+            var replaces = new Option<string?>("--replaces") { Description = "A planned leg this one replaces: the new leg takes its order and the old one goes, in one command (a leg is never removed and then planned: in that gap the node lays the flight)" };
+            var plan = Action(new Command("plan", "Plan a leg at the end of the flight's order; planning a planned leg's name again rewrites it in place, and --replaces swaps another planned leg out")
                 {
                     Arguments = { code, name },
-                    Options = { goal, doneWhen, check, ciDiffers, wholeSuite, newTests, budget, model, effort, item },
+                    Options = { goal, doneWhen, replaces, check, ciDiffers, wholeSuite, newTests, budget, model, effort, item },
                 },
                 (p, client, ct) =>
                 {
                     var args = new List<string> { $"name={p.GetValue(name)}", $"goal={p.GetValue(goal)}", $"done-when={p.GetValue(doneWhen)}" };
-                    foreach (var (option, key) in (ReadOnlySpan<(Option<string?>, string)>)[(check, "check"), (ciDiffers, "ci-differs"), (wholeSuite, "whole-suite"), (newTests, "new-tests"), (budget, "budget"), (model, "model"), (effort, "effort")])
+                    foreach (var (option, key) in (ReadOnlySpan<(Option<string?>, string)>)[(replaces, "replaces"), (check, "check"), (ciDiffers, "ci-differs"), (wholeSuite, "whole-suite"), (newTests, "new-tests"), (budget, "budget"), (model, "model"), (effort, "effort")])
                     {
                         if (p.GetValue(option) is { } value)
                         {
