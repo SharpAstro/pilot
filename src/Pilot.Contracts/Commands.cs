@@ -526,6 +526,21 @@ public static class Verbs
     /// </summary>
     public const string KeepArg = "--keep";
 
+    /// <summary>The argument of <c>run</c> (after <see cref="KeepArg"/>), followed by a command: a kept job's wrapper runs the line again after an exit while this command exits 0 (PIL653). Only with <see cref="KeepArg"/>.</summary>
+    public const string RestartIfArg = "--restart-if";
+
+    /// <summary>The argument of <c>run</c> (after <see cref="RestartIfArg"/>), followed by a number: the most restarts (3 by default, 20 at most). Only with <see cref="RestartIfArg"/>.</summary>
+    public const string RestartsArg = "--restarts";
+
+    /// <summary>The argument of <c>run</c> (after <see cref="RestartsArg"/>), followed by a path relative to the job's folder: the file <c>stop-job</c> writes for the line to read at its safe points. Only with <see cref="KeepArg"/>.</summary>
+    public const string StopFileArg = "--stop-file";
+
+    /// <summary>
+    /// <c>stop-job job/&lt;id&gt;</c>: asks a running kept job to stop at its next safe point (PIL653). The node writes its stop marker and the job's stop file and the
+    /// job is not restarted; <see cref="CancelJob"/> is the hard stop.
+    /// </summary>
+    public const string StopJob = "stop-job";
+
     /// <summary>
     /// <c>cancel-job job/&lt;id&gt;</c>: stops a running job; its owner is told, as of any job's end. With <see cref="ForceArg"/> it
     /// kills the job's wrapper and every process the node has seen under it at once, with no grace.

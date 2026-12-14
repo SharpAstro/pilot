@@ -588,6 +588,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return Get<JobRunner>().Cancel(command);
         }
+        if (command.Verb == Verbs.StopJob)
+        {
+            return Get<JobRunner>().Stop(command);
+        }
         if (command.Verb == Verbs.PauseJob)
         {
             return Get<JobRunner>().Pause(command);

@@ -44,6 +44,14 @@ public static partial class PilotCommand
         if (job.Kept is not null)
         {
             state += " kept";
+            if (job.Kept is { Restarts: > 0 and var restarted, MaxRestarts: { } of })
+            {
+                state += $" (restart {restarted} of {of})";
+            }
+            if (job.Kept.StopAskedBy is { } stopBy && job.State == JobState.Running)
+            {
+                state += $" (stop asked by {stopBy})";
+            }
         }
         if (job.State == JobState.Running && job.PausedAt is { } pausedAt)
         {
@@ -116,12 +124,15 @@ public static partial class PilotCommand
             var runWholeSuite = new Option<string?>("--whole-suite") { Description = "Why this run is a dotnet test over a whole project or solution with no filter, neither --filter nor --filter-class and its siblings (refused otherwise: the whole suite is CI's, on the PR)" };
             var runGui = new Option<bool>("--gui") { Description = "The job opens a window: it waits for the machine's one GUI slot (across repos) as well as an ordinary slot; refused on a node with no interactive desktop or with gui-slots 0. Not with --alone" };
             var runKeep = new Option<bool>("--keep") { Description = "Make a kept job, for an overnight chain: it takes no job slot, outlives this session, is never rung for as a runaway and may run up to 72h (24h by default). Only 'pilot job <id> cancel' or its timeout ends it. Not with --alone or --gui, and not from a flight's or PR's session" };
+            var runRestartIf = new Option<string?>("--restart-if") { Description = "With --keep: after each run of the line, run this command in the job's folder and run the line again while it exits 0 (the night is not done), up to --restarts times; the wrapper pauses 30 s between runs and stops at once when a stop was asked" };
+            var runRestarts = new Option<string?>("--restarts") { Description = "With --restart-if: the most restarts, 1 to 20 (3 by default), so a crash loop ends" };
+            var runStopFile = new Option<string?>("--stop-file") { Description = "With --keep: a file, relative to the job's folder, that 'pilot job <id> stop' writes for the line to read at its safe points; refused when it exists already" };
             var runCwd = new Option<string?>("--cwd") { Description = "The folder the job runs in, relative to this one; inside a flight's plane it must stay in the plane" };
             var runWords = new Argument<string[]>("command") { Description = "The command, after --: pilot run -- dotnet test", Arity = ArgumentArity.OneOrMore };
             var runCommand = Action(new Command("run", "Hand a long run to the node as a job, then end your turn: the node wakes this session with how it ended")
                 {
                     Arguments = { runWords },
-                    Options = { runTimeout, runAlone, runLocal, runFailFast, runWholeSuite, runGui, runKeep, runCwd },
+                    Options = { runTimeout, runAlone, runLocal, runFailFast, runWholeSuite, runGui, runKeep, runRestartIf, runRestarts, runStopFile, runCwd },
                 },
                 async (p, client, ct) =>
                 {
@@ -136,6 +147,14 @@ public static partial class PilotCommand
                     if (p.GetValue(runKeep) && (p.GetValue(runAlone) || p.GetValue(runGui)))
                     {
                         throw new UsageException("--keep is for a job that holds all night: it can't run with --alone or --gui");
+                    }
+                    if (!p.GetValue(runKeep) && (p.GetValue(runRestartIf) is not null || p.GetValue(runRestarts) is not null || p.GetValue(runStopFile) is not null))
+                    {
+                        throw new UsageException("--restart-if, --restarts and --stop-file are for a kept job: use them with --keep");
+                    }
+                    if (p.GetValue(runRestarts) is not null && p.GetValue(runRestartIf) is null)
+                    {
+                        throw new UsageException("--restarts says how often --restart-if may run the line again: it is refused without it");
                     }
                     var seconds = p.GetValue(runTimeout) is { } given
                         ? (TryDuration(given, out var span) ? (long)span.TotalSeconds : throw new UsageException($"--timeout takes 90m, 2h or 45s, not {given}"))
@@ -176,7 +195,7 @@ public static partial class PilotCommand
                     {
                         Verb = Verbs.Run,
                         Target = target,
-                        Args = [.. p.GetValue(runFailFast) ? new[] { Verbs.FailFastArg } : [], .. p.GetValue(runWholeSuite) is { Length: > 0 } suiteWhy ? new[] { Verbs.WholeSuiteArg, suiteWhy } : [], .. p.GetValue(runGui) ? new[] { Verbs.GuiArg } : [], .. p.GetValue(runKeep) ? new[] { Verbs.KeepArg } : [], .. p.GetValue(runAlone) ? new[] { Verbs.AloneArg } : [], .. p.GetValue(runLocal) ? new[] { Verbs.LocalArg } : [], runIn, seconds.ToString(CultureInfo.InvariantCulture), .. p.GetValue(runWords) ?? []],
+                        Args = [.. p.GetValue(runFailFast) ? new[] { Verbs.FailFastArg } : [], .. p.GetValue(runWholeSuite) is { Length: > 0 } suiteWhy ? new[] { Verbs.WholeSuiteArg, suiteWhy } : [], .. p.GetValue(runGui) ? new[] { Verbs.GuiArg } : [], .. p.GetValue(runKeep) ? new[] { Verbs.KeepArg } : [], .. p.GetValue(runRestartIf) is { } restartIf ? new[] { Verbs.RestartIfArg, restartIf } : [], .. p.GetValue(runRestarts) is { } restarts ? new[] { Verbs.RestartsArg, restarts } : [], .. p.GetValue(runStopFile) is { } stopFile ? new[] { Verbs.StopFileArg, stopFile } : [], .. p.GetValue(runAlone) ? new[] { Verbs.AloneArg } : [], .. p.GetValue(runLocal) ? new[] { Verbs.LocalArg } : [], runIn, seconds.ToString(CultureInfo.InvariantCulture), .. p.GetValue(runWords) ?? []],
                         Who = owner?.Name ?? who,
                         Agent = byAgent,
                         RequestId = requestId,
@@ -420,6 +439,18 @@ public static partial class PilotCommand
                 if (job.Kept is not null)
                 {
                     await output.WriteLineAsync($"  kept: may run {JobQueue.Duration(job.Timeout)}, takes no job slot, outlives its owner");
+                    if (job.Kept is { RestartIf: { } restartIf, MaxRestarts: { } most } restarting)
+                    {
+                        await output.WriteLineAsync($"  restarts while `{restartIf}` exits 0: {restarting.Restarts ?? 0} of {most} made");
+                    }
+                    if (job.Kept is { StopFile: { } stopFile })
+                    {
+                        await output.WriteLineAsync($"  stop file {stopFile}");
+                    }
+                    if (job.Kept is { StopAskedBy: { } stopBy })
+                    {
+                        await output.WriteLineAsync($"  stop asked by {stopBy}{(job.Kept.StopAskedAt is { } stopAt ? $" at {stopAt.ToLocalTime():HH:mm}" : "")}: it ends at its safe point and is not restarted");
+                    }
                 }
                 await output.WriteLineAsync($"  {JobLog.ReadWith(job.Id, "its whole output")}");
                 if (job.ArtifactsNote is { } artifactsNote)
@@ -461,6 +492,9 @@ public static partial class PilotCommand
             var cancelJob = Action(new Command("cancel", "Stop a running job; its owner is told") { Arguments = { jobId }, Options = { cancelForce } },
                 (p, client, ct) => Send(client, Verbs.CancelJob, Verbs.JobTarget(p.GetValue(jobId)!), p.GetValue(cancelForce) ? [Verbs.ForceArg] : [], who, ct));
             jobShow.Subcommands.Add(cancelJob);
+            var stopJob = Action(new Command("stop", "Ask a running kept job to stop at its next safe point (its stop file and the node's marker are written, and it is not restarted); 'cancel' is the hard stop") { Arguments = { jobId } },
+                (p, client, ct) => Send(client, Verbs.StopJob, Verbs.JobTarget(p.GetValue(jobId)!), [], who, ct));
+            jobShow.Subcommands.Add(stopJob);
             var pauseJob = Action(new Command("pause", "Freeze a running job's processes; it keeps its slot and its timeout stops") { Arguments = { jobId } },
                 (p, client, ct) => Send(client, Verbs.PauseJob, Verbs.JobTarget(p.GetValue(jobId)!), [], who, ct));
             jobShow.Subcommands.Add(pauseJob);

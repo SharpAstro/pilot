@@ -249,7 +249,10 @@ public sealed record JobRow
     }
 }
 
-/// <summary>A kept job's marker: later legs of PIL653 add what the node keeps for it (its stop file, its group, what it wakes). Empty for now.</summary>
+/// <summary>
+/// A kept job's own state (PIL653): the restart rule it was started with, what the node read of its restarts, and the stop that was asked of it.
+/// Every member is nullable, so a row from before it reads as a kept job with none of them.
+/// </summary>
 public sealed record KeptJob
 {
     /// <summary>The longest a kept job may run: 72 h. Every other job stops at 8 h.</summary>
@@ -257,6 +260,53 @@ public sealed record KeptJob
 
     /// <summary>What a kept job may run when it names no timeout: 24 h.</summary>
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromHours(24);
+
+    /// <summary>How many restarts a job with <c>--restart-if</c> may make when it names no <c>--restarts</c>.</summary>
+    public const int DefaultRestarts = 3;
+
+    /// <summary>The most restarts <c>--restarts</c> may ask for, so a crash loop ends.</summary>
+    public const int RestartsCap = 20;
+
+    /// <summary>The command that says, after each run, whether the night is not done (exit 0 runs the line again); null when the job is not restarted.</summary>
+    public string? RestartIf { get; init; }
+
+    /// <summary>How many restarts the wrapper makes at most; null when the job is not restarted.</summary>
+    public int? MaxRestarts { get; init; }
+
+    /// <summary>The job's own stop file, as a full path (it was given relative to the job's folder): written by <c>stop-job</c>, read by the line at its safe points; null when it has none.</summary>
+    public string? StopFile { get; init; }
+
+    /// <summary>How many restarts the wrapper has made, read from the restart lines in its log; null until the first.</summary>
+    public int? Restarts { get; init; }
+
+    /// <summary>Who asked the job to stop (<c>pilot job &lt;id&gt; stop</c>); null until someone did.</summary>
+    public string? StopAskedBy { get; init; }
+
+    /// <summary>When the stop was asked.</summary>
+    public DateTimeOffset? StopAskedAt { get; init; }
+
+    /// <summary>What a stop writes into the marker and the stop file: <c>stop asked by &lt;who&gt; at &lt;time&gt;</c>. The node deletes the stop file only while it still holds exactly this.</summary>
+    public static string StopText(string by, DateTimeOffset at) => $"stop asked by {by} at {at.ToUniversalTime():yyyy-MM-dd'T'HH:mm:ss'Z'}";
+
+    /// <summary>The marker the node writes beside a job's log to say a stop was asked; the wrapper reads it.</summary>
+    public static string MarkerOf(string logPath) => logPath + ".stop";
+
+    /// <summary>The line the wrapper writes to the log before it runs the line again.</summary>
+    public static string RestartLine(int restart, int of, int afterExit) => $"pilot: kept job restart {restart} of {of} after exit {afterExit}";
+
+    /// <summary>Reads a <see cref="RestartLine"/>: which restart it is and of how many.</summary>
+    public static bool TryReadRestart(string line, out int restart, out int of)
+    {
+        restart = of = 0;
+        if (!line.StartsWith("pilot: kept job restart ", StringComparison.Ordinal))
+        {
+            return false;
+        }
+        var parts = line["pilot: kept job restart ".Length..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts is [var k, "of", var n, "after", "exit", _]
+            && int.TryParse(k, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out restart)
+            && int.TryParse(n, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out of);
+    }
 }
 
 /// <summary>The end of a job's output, as the Background tasks page shows it: the whole is in <see cref="JobRow.LogPath"/>.</summary>
