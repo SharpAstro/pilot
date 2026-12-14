@@ -261,6 +261,23 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
         }
     }
 
+    /// <summary>
+    /// The link a digest item opens (#1846): a card's own link (with the node when it is another one), the flight of a landed or merged notice, or null for
+    /// a watchtower say (the chat opens for it).
+    /// </summary>
+    public string? DigestLink(BuddyNotice item)
+    {
+        const string card = "card:", landed = "landed:", merged = "merged:";
+        var node = OtherNode ? NodeName : null;
+        return item.Id switch
+        {
+            var id when id.StartsWith(card, StringComparison.Ordinal) => WithNode(CardLink(id[card.Length..])),
+            var id when id.StartsWith(landed, StringComparison.Ordinal) => PilotLink.ForFlight(id[landed.Length..], null, node),
+            var id when id.StartsWith(merged, StringComparison.Ordinal) => PilotLink.ForFlight(id[merged.Length..], null, node),
+            _ => null,
+        };
+    }
+
     /// <summary>What the hover says when nothing is open, and Grump's line after it.</summary>
     public const string NothingOpen = "Nothing needs you right now", GoAway = "Go away.";
 

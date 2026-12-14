@@ -1,0 +1,290 @@
+using Pilot.Buddy;
+using Pilot.Contracts;
+using Pilot.Ui;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Gui.Tests;
+
+/// <summary>
+/// #1846 on a fake desk presence and a fake clock (in memory, no process, no wait): while the person is away (locked, or idle for the away time) and no bubble
+/// shows, notices are held with no bubble and no wake; on return one digest shows, failures first, then asks, then landed.
+/// </summary>
+public sealed class BuddyAwayDigestTests
+{
+    private sealed class Clock : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan by) => _now += by;
+    }
+
+    private sealed class Presence : IDeskPresence
+    {
+        public bool Locked { get; set; }
+
+        public TimeSpan IdleFor { get; set; }
+
+        public event Action? Changed;
+
+        public void Raise() => Changed?.Invoke();
+    }
+
+    private readonly Clock _clock = new();
+    private readonly Presence _presence = new();
+    private readonly BuddyModel _model;
+    private readonly BuddyFeed _feed;
+    private readonly BuddyRelay _relay;
+    private readonly AwayWatch _watch;
+    private BuddySettings _settings = new();
+    private long _seq;
+
+    public BuddyAwayDigestTests()
+    {
+        _model = new BuddyModel(_clock) { LongSleep = TimeSpan.FromMinutes(30) };
+        _feed = new BuddyFeed(_model, _clock, () => _settings);
+        _relay = new BuddyRelay(_model, _feed, _clock);
+        _watch = new AwayWatch(_presence, _model, () => _settings, _clock);
+        _feed.Apply(Snapshot());
+    }
+
+    private static CardRow Card(string id, string kind, CardState state = CardState.Open) => new()
+    {
+        Id = id, Bin = CardBin.Ring, Kind = kind, Subject = "session/" + id, Title = $"Title of {id}", Summary = "Summary of " + id,
+        At = new DateTimeOffset(2026, 12, 14, 8, 0, 0, TimeSpan.Zero), State = state,
+    };
+
+    private static FlightRow Flight(string code, FlightState state) => new()
+    {
+        Code = code, Repo = "SharpAstro/pilot", RepoPath = "C:\\r", Issue = 1, Branch = "flight/" + code, Worktree = "C:\\w", Base = "main", State = state,
+        CreatedAt = new DateTimeOffset(2026, 12, 14, 6, 0, 0, TimeSpan.Zero), Title = "Title of " + code,
+    };
+
+    private SnapshotEvent Snapshot(CardRow[]? cards = null, FlightRow[]? flights = null) => new()
+    {
+        Seq = _seq++, At = _clock.GetUtcNow(), Stream = "s", Sessions = [], Notes = [], Cards = cards ?? [], Flights = flights ?? [],
+    };
+
+    private void AddCard(CardRow card) => _feed.Apply(new CardAddedEvent { Seq = _seq++, At = _clock.GetUtcNow(), Card = card });
+
+
+    private void Leave()
+    {
+        _presence.Locked = true;
+        _watch.Update();
+        _model.PersonAway.ShouldBeTrue();
+    }
+
+    private void Back()
+    {
+        _presence.Locked = false;
+        _presence.IdleFor = TimeSpan.Zero;
+        _watch.Update();
+    }
+
+    [Fact]
+    public void WhileLockedCardsGoodNewsAndASayRaiseNoBubbleAndNoWake()
+    {
+        Leave();
+        AddCard(Card("ask", "session-waiting"));
+        AddCard(Card("bad", "busy-process"));
+        _feed.Apply(new FlightChangedEvent { Seq = _seq++, At = _clock.GetUtcNow(), Flight = Flight("PIL1", FlightState.Landed) });
+        _relay.Handle(new BuddyCall(BuddyCall.Say, "Look at this"));
+
+        _model.Current.ShouldBeNull();
+        _model.Mood.ShouldBe(BuddyMood.Asleep);
+        _model.Held.Count.ShouldBe(4);
+        _model.GrumpyFace.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void AGoneCatStaysGoneWhileAwayAndReturnsOnceOnTheDigest()
+    {
+        _clock.Advance(TimeSpan.FromMinutes(31));
+        _model.Phase.ShouldBe(AwayPhase.Gone);
+        Leave();
+        AddCard(Card("ask", "session-waiting"));
+        _model.Phase.ShouldBe(AwayPhase.Gone);
+        _model.Current.ShouldBeNull();
+
+        Back();
+
+        _model.Phase.ShouldBe(AwayPhase.Returning);
+        _model.Current.ShouldNotBeNull().Kind.ShouldBe(NoticeKind.Digest);
+    }
+
+    [Fact]
+    public void OnReturnOneDigestShowsWithCountsAndItemsFailuresThenAsksThenLanded()
+    {
+        Leave();
+        _feed.Apply(new FlightChangedEvent { Seq = _seq++, At = _clock.GetUtcNow(), Flight = Flight("PIL1", FlightState.Landed) });
+        AddCard(Card("ask", "session-waiting"));
+        AddCard(Card("bad", "busy-process"));
+        _relay.Handle(new BuddyCall(BuddyCall.Say, "Hello"));
+
+        Back();
+
+        _model.Current.ShouldNotBeNull().Kind.ShouldBe(NoticeKind.Digest);
+        var digest = _model.Digest.ShouldNotBeNull();
+        digest.Failures.ShouldBe(1);
+        digest.Asks.ShouldBe(2);
+        digest.Landed.ShouldBe(1);
+        digest.Items.Select(i => i.Id).ShouldBe(["card:bad", "card:ask", "say:1", "landed:PIL1"]);
+        _model.Mood.ShouldBe(BuddyMood.Trouble);
+        _model.Held.ShouldBeEmpty();
+        _model.Waiting.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ACardClosedWhileAwayIsNotInTheDigest()
+    {
+        Leave();
+        AddCard(Card("one", "session-waiting"));
+        AddCard(Card("two", "session-waiting"));
+        _feed.Apply(new CardChangedEvent { Seq = _seq++, At = _clock.GetUtcNow(), Card = Card("one", "session-waiting", CardState.Closed) });
+
+        Back();
+
+        _model.Digest.ShouldNotBeNull().Items.Select(i => i.Id).ShouldBe(["card:two"]);
+    }
+
+    [Fact]
+    public void NothingHeldMeansNoDigestAndNoWake()
+    {
+        _clock.Advance(TimeSpan.FromMinutes(31));
+        Leave();
+        Back();
+
+        _model.Current.ShouldBeNull();
+        _model.Digest.ShouldBeNull();
+        _model.Phase.ShouldBe(AwayPhase.Gone);
+    }
+
+    [Fact]
+    public void EverythingClosedWhileAwayLeavesNothingToShow()
+    {
+        Leave();
+        AddCard(Card("one", "session-waiting"));
+        _feed.Apply(new CardChangedEvent { Seq = _seq++, At = _clock.GetUtcNow(), Card = Card("one", "session-waiting", CardState.Closed) });
+
+        Back();
+
+        _model.Current.ShouldBeNull();
+    }
+
+    [Fact]
+    public void ABubbleShowingWhenThePersonLeftStaysAndWhatWaitsBehindItIsHeld()
+    {
+        AddCard(Card("first", "session-waiting"));
+        _model.Current.ShouldNotBeNull().Id.ShouldBe("card:first");
+        Leave();
+        _model.Current.ShouldNotBeNull().Id.ShouldBe("card:first");
+
+        AddCard(Card("second", "session-waiting"));
+        _model.Current!.Id.ShouldBe("card:first");
+        _model.Waiting.Count.ShouldBe(1);
+
+        _model.Dismiss();
+        _model.Current.ShouldBeNull();
+        _model.Held.Select(h => h.Id).ShouldBe(["card:second"]);
+
+        Back();
+        _model.Digest.ShouldNotBeNull().Items.Select(i => i.Id).ShouldBe(["card:second"]);
+    }
+
+    [Fact]
+    public void TheDigestStaysUntilDismissedAndDismissingItDoesNotReplayTheNotices()
+    {
+        Leave();
+        AddCard(Card("bad", "busy-process"));
+        AddCard(Card("ask", "session-waiting"));
+        Back();
+
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        _model.Current.ShouldNotBeNull().Kind.ShouldBe(NoticeKind.Digest);
+
+        _model.Dismiss();
+        _model.Current.ShouldBeNull();
+        _model.Digest.ShouldBeNull();
+        _model.Waiting.ShouldBeEmpty();
+        _model.GrumpyFace.ShouldBeTrue("the failure is still open");
+        _feed.Hover().Rows.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void AnItemClearedWhileTheDigestShowsLeavesItAndTheDigestGoesWithTheLastOne()
+    {
+        Leave();
+        AddCard(Card("one", "session-waiting"));
+        AddCard(Card("two", "session-waiting"));
+        Back();
+
+        _feed.Apply(new CardChangedEvent { Seq = _seq++, At = _clock.GetUtcNow(), Card = Card("one", "session-waiting", CardState.Closed) });
+        _model.Digest.ShouldNotBeNull().Items.Count.ShouldBe(1);
+        _model.Current.ShouldNotBeNull().Kind.ShouldBe(NoticeKind.Digest);
+
+        _feed.Apply(new CardChangedEvent { Seq = _seq++, At = _clock.GetUtcNow(), Card = Card("two", "session-waiting", CardState.Closed) });
+        _model.Digest.ShouldBeNull();
+        _model.Current.ShouldBeNull();
+    }
+
+    [Fact]
+    public void NewNoticesAfterTheReturnFollowTheNormalRules()
+    {
+        Leave();
+        AddCard(Card("one", "session-waiting"));
+        Back();
+        AddCard(Card("later", "session-waiting"));
+
+        _model.Current.ShouldNotBeNull().Kind.ShouldBe(NoticeKind.Digest);
+        _model.Waiting.Select(w => w.Id).ShouldBe(["card:later"]);
+    }
+
+    [Fact]
+    public void ShowsCardsStaysTrueWhileAway()
+    {
+        _feed.ShowsCards.ShouldBeTrue();
+        Leave();
+        _feed.ShowsCards.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void IdleForTheAwayTimeCountsAsAwayAndAZeroAwayTimeMeansOnlyALock()
+    {
+        _presence.IdleFor = TimeSpan.FromMinutes(4);
+        _watch.Update();
+        _model.PersonAway.ShouldBeFalse();
+        _watch.NextCheck.ShouldBe(_clock.GetUtcNow() + TimeSpan.FromMinutes(1));
+
+        _presence.IdleFor = TimeSpan.FromMinutes(5);
+        _watch.Update();
+        _model.PersonAway.ShouldBeTrue();
+        _watch.NextCheck.ShouldBeNull();
+
+        _settings = new BuddySettings { AwayAfterMinutes = 0 };
+        _presence.IdleFor = TimeSpan.FromHours(3);
+        _watch.Update();
+        _model.PersonAway.ShouldBeFalse();
+        _watch.NextCheck.ShouldBeNull();
+        _presence.Locked = true;
+        _watch.Update();
+        _model.PersonAway.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ADigestItemsLinkIsItsCardItsFlightOrNullForASay()
+    {
+        Leave();
+        AddCard(Card("bad", "busy-process"));
+        _feed.Apply(new FlightChangedEvent { Seq = _seq++, At = _clock.GetUtcNow(), Flight = Flight("PIL1", FlightState.Landed) });
+        _relay.Handle(new BuddyCall(BuddyCall.Say, "Hello"));
+        Back();
+
+        var items = _model.Digest.ShouldNotBeNull().Items;
+        _feed.DigestLink(items[0]).ShouldBe(BuddyFeed.CardLink("bad"));
+        _feed.DigestLink(items.Single(i => i.Id == "landed:PIL1")).ShouldBe(PilotLink.ForFlight("PIL1"));
+        _feed.DigestLink(items.Single(i => i.Id.StartsWith("say:", StringComparison.Ordinal))).ShouldBeNull();
+    }
+}
