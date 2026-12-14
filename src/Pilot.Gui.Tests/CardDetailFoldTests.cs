@@ -207,6 +207,27 @@ public sealed class CardDetailFoldTests
         Cues(NewView(renderer), renderer, shortCard, width).ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// The first render paints the cue: the view reads the engine's cut before it paints, so no frame shows a cut text without its cue (the
+    /// card would grow a frame late, under the pointer), nothing asks for a frame to fix it, and a single render, as a capture's, holds it.
+    /// </summary>
+    [Fact]
+    public void TheFirstRenderPaintsTheCueAndAsksNoFurtherFrame()
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var view = NewView(renderer);
+        var painted = System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>>.Empty;
+        var asked = 0;
+        view.Arranged = arranged => painted = arranged;
+        view.Changed = () => asked++;
+
+        view.Render(CardsScreen.From([Ring("r1")]), new RectF32(0, 0, CardsView<RgbaImage>.MinWidth, 6000));
+
+        painted.Count(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.Trim() == CardsView<RgbaImage>.MoreCue)
+            .ShouldBe(2, "one cue under the cut title, one under the capped detail, on the first paint");
+        asked.ShouldBe(0);
+    }
+
     /// <summary>The cue says what the panel did, not what a length guesses: a title past the guess that fits in three lines at a wide panel has none, and gets one where it is cut.</summary>
     [Fact]
     public void ATitleThatFitsAtAWidePanelHasNoCueAndGetsOneWhereANarrowPanelCutsIt()

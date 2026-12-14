@@ -288,8 +288,7 @@ public sealed class CardTitleWrapTests
             const int height = 1800;
             using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
             var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
-            view.Render(CardsScreen.From([.. IssueCards(), IssueRing()]), new RectF32(0, 0, width, height));
-            // The first paint learns which texts are cut; the frame it asks for draws their "more" cue, as the window paints it.
+            // One render, as the window's first frame: it learns which texts are cut before it paints, so their "more" cue is drawn.
             view.Render(CardsScreen.From([.. IssueCards(), IssueRing()]), new RectF32(0, 0, width, height));
             File.WriteAllBytes(Path.Combine(folder, $"cards-wrap-{tag}-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
             // The same cards after one click on each cut title and detail: read whole in place.

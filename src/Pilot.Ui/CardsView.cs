@@ -648,7 +648,10 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     {
         BeginFrame();
         var over = Pointer is { } p && p.X >= bounds.X && p.X < bounds.X + bounds.Width && p.Y >= bounds.Y && p.Y < bounds.Y + bounds.Height;
-        var arranged = RenderLayout(Tree(Steady(screen, over)), bounds, drawFill: Gallery.DrawFill);
+        var steady = Steady(screen, over);
+        // A cut that changed on this arrangement rebuilds the tree with its cue before anything is painted: the cue shows in the frame
+        // the text does (a card never grows under the pointer a frame late), and a single render, as a capture's, holds it.
+        var arranged = RenderSettled(Tree(steady), bounds, first => NoteCut(first) ? Tree(steady) : null, Gallery.DrawFill);
         if (RevealHighlight(arranged))
         {
             Render(screen, bounds);
@@ -658,7 +661,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         NoteHoveredCard(arranged);
         if (NoteCut(arranged))
         {
-            // Asked of the next frame, not painted twice in this one (a second paint draws every fill again).
+            // The rebuilt tree cut another text (the cue's row brought the scroll bar in, say): asked of the next frame, not arranged
+            // over and over in this one, and never painted twice.
             Changed?.Invoke();
         }
     }
@@ -971,9 +975,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     }
 
     /// <summary>
-    /// Reads which folded texts the arrange cut, after a paint: true when that changed, so the caller asks for the next frame, which carries
-    /// the cue where it belongs (the cue sits under the text, so the wrap and its cut are the same on that build and it settles there).
-    /// The window asks it through <c>Changed</c>; the terminal, which arranges the tree itself, redraws.
+    /// Reads which folded texts the arrange cut: true when that changed, so the caller builds the tree again, which carries the cue where it
+    /// belongs (the cue sits under the text, so the wrap and its cut are the same on that build and it settles there). The window rebuilds
+    /// and arranges again before it paints (<see cref="Render"/>); the terminal, which arranges and paints the tree itself, redraws.
     /// </summary>
     internal bool NoteCut<T>(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<T>> arranged) where T : struct, System.Numerics.INumber<T>
     {
