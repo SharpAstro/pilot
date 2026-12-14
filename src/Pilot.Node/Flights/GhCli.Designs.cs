@@ -189,12 +189,18 @@ public sealed partial class GhCli
         return files.Count > 0 ? files : null;
     }
 
-    public async Task<MilestoneIssue[]> LabelledIssuesAsync(string repoPath, string label, CancellationToken cancellationToken)
+    public Task<MilestoneIssue[]> LabelledIssuesAsync(string repoPath, string label, CancellationToken cancellationToken) =>
+        ListLabelledAsync(repoPath, label, "open", cancellationToken);
+
+    public Task<MilestoneIssue[]> AllLabelledIssuesAsync(string repoPath, string label, CancellationToken cancellationToken) =>
+        ListLabelledAsync(repoPath, label, "all", cancellationToken);
+
+    private async Task<MilestoneIssue[]> ListLabelledAsync(string repoPath, string label, string state, CancellationToken cancellationToken)
     {
-        var (exit, output, error) = await RunAsync(["issue", "list", "--label", label, "--state", "open", "--limit", "200", "--json", IssueFields], repoPath, cancellationToken);
+        var (exit, output, error) = await RunAsync(["issue", "list", "--label", label, "--state", state, "--limit", "200", "--json", IssueFields], repoPath, cancellationToken);
         if (exit != 0)
         {
-            throw new FlightException($"gh could not list the open issues labelled {label}: {(error.Trim().Length > 0 ? error : output).Trim()}");
+            throw new FlightException($"gh could not list the {(state == "all" ? "" : state + " ")}issues labelled {label}: {(error.Trim().Length > 0 ? error : output).Trim()}");
         }
         using var doc = JsonDocument.Parse(output);
         return [.. doc.RootElement.EnumerateArray().Select(ParseIssue).OrderByDescending(i => i.Number)];
