@@ -19,17 +19,24 @@ public sealed class DesignBuildTests : IDisposable
     private readonly DesignStore _store;
     private readonly IdeaCommander _ideas;
     private readonly DesignBuilds _builds;
+    private readonly DesignBuilds _minting;
 
     public DesignBuildTests()
     {
         _repos = new SeededRepos(_root);
         _repos.Seed("pilot");
+        _repos.Seed("tianwen", remoteUrl: "https://github.com/SharpAstro/tianwen.git", withOrigin: true);
         var planes = _repos.Planes();
         var flights = new FlightCommander(_state, planes, TimeProvider.System, github: _github);
         var catalog = new RepoCatalog(_state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root]));
         _store = new DesignStore(Path.Combine(_root, "data"));
         _ideas = new IdeaCommander(_state, planes, catalog, _github, new FakeIdeaMerger(), new FakeIdeaTidier(), new FakeIdeaRepoChooser(), flights, TimeProvider.System) { Designs = _store };
         _builds = new DesignBuilds(_state, _store, catalog, planes, _github, flights, _ideas, TimeProvider.System);
+        // The node's wiring: the build mints the design's repo-relative id from GitHub before it files the issue (#1502).
+        _minting = new DesignBuilds(_state, _store, catalog, planes, _github, flights, _ideas, TimeProvider.System)
+        {
+            Mint = new DesignSync(_store, catalog, _github, TimeProvider.System, "SE1") { IssuesOff = new(TimeProvider.System) },
+        };
     }
 
     private string Repo => Path.Combine(_root, "pilot");
@@ -222,5 +229,92 @@ public sealed class DesignBuildTests : IDisposable
 
         _state.PutFlight(_state.Flights().Single() with { State = FlightState.Landed });
         (await Build(design.Id)).Ok.ShouldBeTrue();
+    }
+
+    private string Tianwen => Path.Combine(_root, "tianwen");
+
+    private void Claimed(string repoId, int n)
+    {
+        var made = _github.AddIssue(Tianwen, $"Design {repoId}: x", null, true, DesignIssueDocument.ClaimBlock($"DSN-{n}", repoId, "ZZ9", "x"));
+        _github.SetIssueLabels(made.Number, DesignSyncText.Label);
+    }
+
+    [Fact]
+    public async Task ATianwenDesignMintedTia3BuildsToAnIssueAndARecordThatNameTia3AndNeverItsLocalKey()
+    {
+        Claimed("TIA-DSN1", 1);
+        Claimed("TIA-DSN2", 2);
+        var design = Design("tianwen");
+
+        var built = await _minting.RunAsync(new CommandRequest { Verb = Verbs.DesignBuild, Target = Verbs.DesignTarget(design.Id), Args = [], Who = "tests" }, Ct);
+
+        built.Ok.ShouldBeTrue(built.Error);
+        _store.Find(design.Id)!.RepoId.ShouldBe("TIA-DSN3");
+        var issue = _github.IssuesCreated.Last(i => i.Title.StartsWith("Build ", StringComparison.Ordinal));
+        issue.Title.ShouldBe("Build Night list (TIA-DSN3 v1)");
+        var text = issue.Body.ShouldNotBeNull();
+        text.ShouldContain("Build design TIA-DSN3 version 1");
+        text.ShouldContain("pilot design show TIA-DSN3");
+        text.ShouldNotContain(design.Id);
+        var recorded = _state.Flights().Single(f => f.Code == built.Made).Designs.ShouldHaveSingleItem();
+        recorded.Id.ShouldBe("TIA-DSN3");
+        _store.Find("TIA-DSN3")!.Builds.ShouldHaveSingleItem().Flight.ShouldBe(built.Made);
+    }
+
+    [Fact]
+    public async Task ADesignBuiltTwiceByItsRepoIdAndByItsLocalKeyIsTheSameDesignSoTheSecondIsRefused()
+    {
+        var design = Design("tianwen");
+        var first = await _minting.RunAsync(new CommandRequest { Verb = Verbs.DesignBuild, Target = Verbs.DesignTarget(design.Id), Args = [], Who = "tests" }, Ct);
+        first.Ok.ShouldBeTrue(first.Error);
+        var repoId = _store.Find(design.Id)!.RepoId!;
+
+        var again = await _minting.RunAsync(new CommandRequest { Verb = Verbs.DesignBuild, Target = Verbs.DesignTarget(repoId), Args = [], Who = "tests" }, Ct);
+
+        again.Ok.ShouldBeFalse();
+        again.Error.ShouldNotBeNull().ShouldContain("is being built already");
+    }
+
+    [Fact]
+    public async Task AFlightRecordNamingTheOldLocalKeyStillCountsAsBuildingTheDesign()
+    {
+        var design = Design("tianwen");
+        var first = await _minting.RunAsync(new CommandRequest { Verb = Verbs.DesignBuild, Target = Verbs.DesignTarget(design.Id), Args = [], Who = "tests" }, Ct);
+        first.Ok.ShouldBeTrue(first.Error);
+        var flight = _state.Flights().Single(f => f.Code == first.Made);
+        _state.PutFlight(flight with { Designs = [flight.Designs[0] with { Id = design.Id }] });
+        _store.Update(design.Id, r => r with { Builds = [] });
+
+        var again = await _minting.RunAsync(new CommandRequest { Verb = Verbs.DesignBuild, Target = Verbs.DesignTarget(design.Id), Args = [], Who = "tests" }, Ct);
+
+        again.Error.ShouldNotBeNull().ShouldContain("is being built already");
+    }
+
+    [Fact]
+    public async Task ADesignWithNoRepoStillBuildsAsItsLocalKey()
+    {
+        var design = Design(null);
+
+        var built = await _minting.RunAsync(new CommandRequest { Verb = Verbs.DesignBuild, Target = Verbs.DesignTarget(design.Id), Args = ["pilot"], Who = "tests" }, Ct);
+
+        built.Ok.ShouldBeTrue(built.Error);
+        _github.IssuesCreated.Last().Title.ShouldBe($"Build Night list ({design.Id} v1)");
+        _state.Flights().Single().Designs.ShouldHaveSingleItem().Id.ShouldBe(design.Id);
+        _store.Find(design.Id)!.RepoId.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task WhenGitHubCannotMintTheBuildIsRefusedWithWhyAndFilesNothing()
+    {
+        var design = Design("tianwen");
+        _github.OnDesignCall = _ => throw new FlightException("GitHub is down");
+        var before = _github.IssuesCreated.Count;
+
+        var built = await _minting.RunAsync(new CommandRequest { Verb = Verbs.DesignBuild, Target = Verbs.DesignTarget(design.Id), Args = [], Who = "tests" }, Ct);
+
+        built.Ok.ShouldBeFalse();
+        built.Error.ShouldNotBeNull().ShouldContain("repo id");
+        _github.IssuesCreated.Count.ShouldBe(before);
+        _state.Flights().ShouldBeEmpty();
     }
 }

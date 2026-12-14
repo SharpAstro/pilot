@@ -49,7 +49,7 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
         foreach (var d in flight.Designs)
         {
             var design = store.Find(d.Id);
-            var line = new StringBuilder($"- **{d.Id}** {design?.Title ?? d.Id}, built as v{d.Version.ToString(CultureInfo.InvariantCulture)}");
+            var line = new StringBuilder($"- **{design?.ShownId ?? d.Id}** {design?.Title ?? design?.ShownId ?? d.Id}, built as v{d.Version.ToString(CultureInfo.InvariantCulture)}");
             line.Append(d.Sha256 is { Length: > 0 } sha ? $", prototype sha256 `{sha}`" : ", prototype hash not recorded");
             if (design?.IssueRepo is { Length: > 0 } repo && design.IssueNumber is { } issue)
             {
@@ -120,11 +120,11 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
                     // An earlier version this flight placed stays in the folder (it is a real build of the same design); the card says so (#1219 R1.7).
                     var earlier = design.Record.FirstOrDefault(r => string.Equals(r.Flight, flight.Code, StringComparison.OrdinalIgnoreCase) && r.Version != d.Version && r.Folder is { Length: > 0 });
                     var stays = earlier is null ? "" : $" Until then {earlier.Folder} holds v{earlier.Version.ToString(CultureInfo.InvariantCulture)}, placed before the flight moved.";
-                    state.RaiseCard(CardBin.ForYou, OversizeKind, Verbs.FlightTarget(flight.Code), $"{flight.Code}: design {d.Id} v{d.Version.ToString(CultureInfo.InvariantCulture)} is not committed to the repo",
+                    state.RaiseCard(CardBin.ForYou, OversizeKind, Verbs.FlightTarget(flight.Code), $"{flight.Code}: design {store.Find(d.Id)?.ShownId ?? d.Id} v{d.Version.ToString(CultureInfo.InvariantCulture)} is not committed to the repo",
                         // The flight is built to the version it recorded, so a smaller one is placed only once the flight moves to it (the review of #1218).
                         $"{result.Note}, and a version over the limits is not published either, so its files stay on this node; make the renders smaller, publish a new version, and move the flight to it with mcp__pilot__flight_replan-design {flight.Code} {d.Id} to have it placed.{stays}",
                         [new CardChoice { Label = "Place the files again", Verb = Verbs.OpenPr, Target = Verbs.FlightTarget(flight.Code) }],
-                        summary: $"The files of design {d.Id} v{d.Version.ToString(CultureInfo.InvariantCulture)} are over a size limit, so {flight.Code}'s PR does not carry them. Make the renders smaller, publish a new version, then move the flight to it with mcp__pilot__flight_replan-design.",
+                        summary: $"The files of design {store.Find(d.Id)?.ShownId ?? d.Id} v{d.Version.ToString(CultureInfo.InvariantCulture)} are over a size limit, so {flight.Code}'s PR does not carry them. Make the renders smaller, publish a new version, then move the flight to it with mcp__pilot__flight_replan-design.",
                         cause: $"{flight.Code}/{d.Id}/v{d.Version.ToString(CultureInfo.InvariantCulture)}");
                 }
             }
@@ -210,6 +210,11 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
             _one.Release();
         }
     }
+
+    /// <summary>Whether a flight's recorded design id (TIA-DSN3 or an older DSN-3) names <paramref name="design"/>, resolved through the store.</summary>
+    private bool Names(string recorded, DesignRow design) =>
+        string.Equals(recorded, design.Id, StringComparison.OrdinalIgnoreCase) || string.Equals(recorded, design.RepoId, StringComparison.OrdinalIgnoreCase)
+        || store.Find(recorded) is { } found && string.Equals(found.Id, design.Id, StringComparison.OrdinalIgnoreCase);
 
     private static bool Is(DesignRecordRow row, string flight, int version) =>
         string.Equals(row.Flight, flight, StringComparison.OrdinalIgnoreCase) && row.Version == version;
@@ -324,7 +329,7 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
         // Only a flight that could close the issue itself holds it open: one building this version or a newer. One building an older version only comments when
         // it lands, so waiting for it left the issue open for good (#1197 R1.6).
         var other = state.Flights().FirstOrDefault(f => f.State != FlightState.Landed && !string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase)
-            && f.Designs.Any(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase) && x.Version >= version));
+            && f.Designs.Any(x => Names(x.Id, design) && x.Version >= version));
         if (version < current)
         {
             await github.CommentIssueAsync(info.Path, issue, $"{built}; built v{version.ToString(CultureInfo.InvariantCulture)}; the design is at v{current.ToString(CultureInfo.InvariantCulture)}", cancellationToken);
