@@ -18,15 +18,38 @@ public sealed class PlaneSubmodulesTests : IDisposable
 
     public void Dispose() => Directory.Delete(_plane, recursive: true);
 
-    private sealed class ScriptedGit(GitRun answer) : IGit
+    /// <summary>A git that answers each run from a script on its joined arguments; the one-answer form answers every run the same.</summary>
+    private sealed class ScriptedGit(Func<string, GitRun> answer) : IGit
     {
+        public ScriptedGit(GitRun answer) : this(_ => answer)
+        {
+        }
+
         public List<(string Args, string Cwd)> Ran { get; } = [];
 
         public Task<GitRun> RunAsync(IReadOnlyList<string> args, string cwd, CancellationToken cancellationToken)
         {
-            Ran.Add((string.Join(' ', args), cwd));
-            return Task.FromResult(answer);
+            var line = string.Join(' ', args);
+            Ran.Add((line, cwd));
+            return Task.FromResult(answer(line));
         }
+    }
+
+    /// <summary>What <paramref name="act"/> wrote on stderr; it throws through if <paramref name="act"/> throws.</summary>
+    private static async Task<string> SaidAsync(Func<Task> act)
+    {
+        var was = System.Console.Error;
+        var said = new StringWriter();
+        System.Console.SetError(TextWriter.Synchronized(said));
+        try
+        {
+            await act();
+        }
+        finally
+        {
+            System.Console.SetError(was);
+        }
+        return said.ToString();
     }
 
     [Fact]
@@ -72,20 +95,29 @@ public sealed class PlaneSubmodulesTests : IDisposable
     public async Task AFailedUpdateIsSaidAndNotThrown()
     {
         File.WriteAllText(Path.Combine(_plane, ".gitmodules"), "[submodule \"lib\"]\n\tpath = lib\n");
-        var git = new ScriptedGit(new GitRun(1, "", "fatal: could not fetch lib"));
-        var was = System.Console.Error;
-        var said = new StringWriter();
-        System.Console.SetError(said);
-        try
+        var git = new ScriptedGit(line => line switch
         {
-            await PlaneSubmodules.SyncAsync(git, _plane, Ct);
-        }
-        finally
-        {
-            System.Console.SetError(was);
-        }
+            "submodule status" => new GitRun(0, $"-{Old} lib\n", ""),
+            _ when line.StartsWith("submodule update", StringComparison.Ordinal) => new GitRun(1, "", "fatal: could not fetch lib"),
+            _ => new GitRun(0, "", ""),
+        });
 
-        said.ToString().ShouldContain("fatal: could not fetch lib");
+        var said = await SaidAsync(() => PlaneSubmodules.SyncAsync(git, _plane, Ct));
+
+        git.Ran.ShouldContain(("submodule update --init --recursive -- lib", _plane));
+        said.ShouldContain($"git submodule update of lib in {_plane} failed: fatal: could not fetch lib");
+    }
+
+    [Fact]
+    public async Task AFailedSubmoduleStatusIsSaidAndNotThrownAndRunsNoUpdate()
+    {
+        File.WriteAllText(Path.Combine(_plane, ".gitmodules"), "[submodule \"lib\"]\n\tpath = lib\n");
+        var git = new ScriptedGit(new GitRun(1, "", "fatal: not a git repository"));
+
+        var said = await SaidAsync(() => PlaneSubmodules.SyncAsync(git, _plane, Ct));
+
+        said.ShouldContain($"git submodule status in {_plane} failed: fatal: not a git repository");
+        git.Ran.ShouldNotContain(r => r.Args.StartsWith("submodule update", StringComparison.Ordinal));
     }
 
     private const string Pin = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -93,8 +125,8 @@ public sealed class PlaneSubmodulesTests : IDisposable
 
     private static string Gitlink(string flags, string status, string path = "lib/sub") => $"1 {flags} {status} 160000 160000 160000 {Old} {Pin} {path}";
 
-    /// <summary>A git that answers from a script: status reads, the submodule's commit and its ancestry (the exit of merge-base).</summary>
-    private sealed class HealGit(string v2, int ancestor, bool pinKnown = true, bool pinFetchedLater = false, string submoduleStatus = "") : IGit
+    /// <summary>A git that answers from a script: status reads, the submodule's commit, its ancestry (the exit of merge-base) and the exit of the update.</summary>
+    private sealed class HealGit(string v2, int ancestor, bool pinKnown = true, bool pinFetchedLater = false, string submoduleStatus = "", int updateExit = 0) : IGit
     {
         public List<(string Args, string Cwd)> Ran { get; } = [];
 
@@ -113,6 +145,7 @@ public sealed class PlaneSubmodulesTests : IDisposable
                 _ when line.StartsWith("cat-file -e", StringComparison.Ordinal) => pinKnown || (pinFetchedLater && _fetched) ? new GitRun(0, "", "") : new GitRun(1, "", "fatal: not a commit"),
                 "fetch --quiet origin" => Fetched(),
                 _ when line.StartsWith("merge-base --is-ancestor", StringComparison.Ordinal) => new GitRun(ancestor, "", ""),
+                _ when line.StartsWith("submodule update", StringComparison.Ordinal) && updateExit != 0 => new GitRun(updateExit, "", "fatal: could not fetch lib/sub"),
                 _ => new GitRun(0, "", ""),
             };
             return Task.FromResult(answer);
@@ -135,9 +168,23 @@ public sealed class PlaneSubmodulesTests : IDisposable
         Modules();
         var git = new HealGit(Gitlink(".M", "SC..") + "\n", ancestor: 0);
 
-        await PlaneSubmodules.HealStaleAsync(git, _plane, Ct);
+        var said = await SaidAsync(() => PlaneSubmodules.HealStaleAsync(git, _plane, Ct));
 
         git.Ran.ShouldContain(("submodule update --init --recursive -- lib/sub", _plane));
+        said.ShouldContain($"healed stale submodule lib/sub in {_plane}: {Old} to {Pin}");
+    }
+
+    [Fact]
+    public async Task AFailedHealIsSaidAndNotThrown()
+    {
+        Modules();
+        var git = new HealGit(Gitlink(".M", "SC..") + "\n", ancestor: 0, updateExit: 1);
+
+        var said = await SaidAsync(() => PlaneSubmodules.HealStaleAsync(git, _plane, Ct));
+
+        git.Updated.ShouldBeTrue();
+        said.ShouldContain($"healing submodule lib/sub in {_plane} failed: fatal: could not fetch lib/sub");
+        said.ShouldNotContain("healed stale submodule");
     }
 
     [Theory]
