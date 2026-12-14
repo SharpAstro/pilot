@@ -147,6 +147,16 @@ public sealed record BuddySettings
         }
     }
 
+    /// <summary>The index into <see cref="AwayAfterChoices"/> of the chosen minutes; an unlisted value shows the default's choice.</summary>
+    [JsonIgnore] public int AwayAfterIndex
+    {
+        get
+        {
+            var i = AwayAfterChoices.ToList().IndexOf(AwayAfterMinutesOrDefault);
+            return i >= 0 ? i : AwayAfterChoices.ToList().IndexOf(DefaultAwayAfterMinutes);
+        }
+    }
+
     /// <summary>The default away time, in minutes.</summary>
     public const int DefaultAwayAfterMinutes = 5;
 

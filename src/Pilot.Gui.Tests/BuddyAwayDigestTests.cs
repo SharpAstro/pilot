@@ -287,4 +287,43 @@ public sealed class BuddyAwayDigestTests
         _feed.DigestLink(items.Single(i => i.Id == "landed:PIL1")).ShouldBe(PilotLink.ForFlight("PIL1"));
         _feed.DigestLink(items.Single(i => i.Id.StartsWith("say:", StringComparison.Ordinal))).ShouldBeNull();
     }
+
+    [Fact]
+    public void TheWindowsPresenceFollowsTheLockAndUnlockCodesAndLeavesOtherCodesAlone()
+    {
+        const int wmWtsSessionChange = 0x02B1;
+        using var presence = new WindowsDeskPresence();
+        var raised = 0;
+        presence.Changed += () => raised++;
+
+        presence.OnMessage(wmWtsSessionChange, 7);
+        presence.Locked.ShouldBeTrue();
+        raised.ShouldBe(1);
+        presence.OnMessage(wmWtsSessionChange, 1);
+        presence.OnMessage(wmWtsSessionChange, 4);
+        presence.OnMessage(0x0312, 8);
+        presence.Locked.ShouldBeTrue("other codes and other messages leave it alone");
+        raised.ShouldBe(1);
+        presence.OnMessage(wmWtsSessionChange, 8);
+        presence.Locked.ShouldBeFalse();
+        raised.ShouldBe(2);
+    }
+
+    [Fact]
+    public void TheMomentIdleReachesTheAwayTimeIsADeadlineTheFramePolicyWakesFor()
+    {
+        _settings = new BuddySettings { AwayAfterMinutes = 5 };
+        _presence.IdleFor = TimeSpan.FromMinutes(2);
+        var policy = new BuddyFramePolicy(_model, () => 0, () => string.Empty, () => _watch.NextCheck, _clock);
+        var due = _clock.GetUtcNow() + TimeSpan.FromMinutes(3);
+
+        _watch.NextCheck.ShouldBe(due);
+        policy.NextWake.ShouldBe(due, "the loop sleeps until away starts, with no poll");
+
+        _clock.Advance(TimeSpan.FromMinutes(3));
+        _presence.IdleFor = TimeSpan.FromMinutes(5);
+        _watch.Update();
+        _model.PersonAway.ShouldBeTrue();
+        _watch.NextCheck.ShouldBeNull();
+    }
 }

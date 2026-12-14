@@ -40,6 +40,8 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
     private readonly WindowsSessionKind _session = new();
     private readonly BuddyPresence _presence;
     private int _sessionChanged;
+    private readonly WindowsDeskPresence _deskPresence = new();
+    private readonly AwayWatch _away;
     private readonly WindowsMessageHub _hub = new();
     private readonly WindowsHotkeyShell _hotkeyShell = new();
     private readonly BuddyHotkey _hotkey;
@@ -107,7 +109,9 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
         _relay = new BuddyRelay(_model, _feed, _time, _gate);
         _desk = new BuddyDesk(_model, _feed, _chat, handOff, this, () => _settings, Apply, _time, TimeZoneInfo.Local, _gate, Wake, log);
         _presence = new BuddyPresence(_session, _feed, () => _settings, ShowWindow);
-        _policy = new BuddyFramePolicy(_model, () => _desk.Version, _desk.ContentKey, () => _settings.SnoozedUntil, _time, () => _presence.Hidden);
+        _away = new AwayWatch(_deskPresence, _model, () => _settings, _time);
+        // The one other wake: the end of a snooze or the moment idle reaches the away time, whichever is first (a deadline, not a poll).
+        _policy = new BuddyFramePolicy(_model, () => _desk.Version, _desk.ContentKey, () => EarlierOf(_settings.SnoozedUntil, _away.NextCheck), _time, () => _presence.Hidden);
         _model.LongSleep = _settings.LongSleep;
         _hotkey = new BuddyHotkey(_hotkeyShell, status => status.Save(BuddyHotkeyStatus.DefaultPath), () =>
         {
@@ -137,7 +141,15 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
             Interlocked.Exchange(ref _sessionChanged, 1);
             Wake();
         };
+        // A lock or unlock arrives on the same pump: the loop is woken at once and updates the watch on its next turn. A return from idle has no event: it is seen at the loop's next
+        // wake (at most LongestSleep), and the idle is read only there, under the gate, never by a timer of its own.
+        _deskPresence.Changed += () =>
+        {
+            Wake();
+        };
     }
+
+    private static DateTimeOffset? EarlierOf(DateTimeOffset? a, DateTimeOffset? b) => a is null ? b : b is null ? a : a < b ? a : b;
 
     // Shows or hides the window for the presence rule; a window shown again draws its scene at once.
     private void ShowWindow(bool shown)
@@ -225,6 +237,7 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
         // A capture looks at the screen under the window first without it: whatever the desktop shows there is the known backdrop.
         _backdrop = _options.Capture is null ? null : Grab();
         _session.Watch(_window.GetNativeWindowHandle(), _hub);
+        _deskPresence.Watch(_hub);
         _hub.Install();
         _hotkeyShell.Attach(_window.GetNativeWindowHandle());
         lock (_gate)
@@ -371,6 +384,8 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
                 {
                     _presence.Update();
                 }
+                // Every turn: a lock or unlock (flagged and woken), a return from idle (the next wake) or the away time reached (a deadline in NextWake).
+                _away.Update();
                 TakeFromDisk();
                 ApplyTextInput();
                 SnoozeEnded();
@@ -713,6 +728,7 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
         _watcher?.Dispose();
         _hotkey.Release();
         _session.Dispose();
+        _deskPresence.Dispose();
         _hub.Dispose();
         _renderer?.Dispose();
         _context?.Dispose();
