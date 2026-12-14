@@ -59,11 +59,24 @@ public sealed record JobProcess(int Pid, DateTimeOffset StartedAt, Process? Chil
                 }
             }
         }
-        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
+        catch (Exception ex) when (IsGoneAlready(ex))
         {
             // Gone already.
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="ex"/>, thrown by a kill, says only that the process (or one under it) was gone already. A tree kill
+    /// (<c>Kill(entireProcessTree: true)</c>) reports a member that exited between its enumeration and its kill as an
+    /// <see cref="AggregateException"/> around that member's <see cref="Win32Exception"/> ("The handle is invalid"), which a filter on the
+    /// bare kinds let escape: a cancel then threw, and dropped PRs #1841 and #1847 from the merge queue in LongJobRingTests (#1842).
+    /// </summary>
+    internal static bool IsGoneAlready(Exception ex) => ex switch
+    {
+        InvalidOperationException or Win32Exception or NotSupportedException => true,
+        AggregateException aggregate => aggregate.InnerExceptions.Count > 0 && aggregate.InnerExceptions.All(IsGoneAlready),
+        _ => false,
+    };
 
     /// <summary>The live process of this pid, when it started when the row says; null when there is none or it is another's.</summary>
     private Process? Find()
