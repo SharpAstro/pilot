@@ -172,6 +172,7 @@ public sealed partial class LegCommander
         {
             string? job = null;
             string? failure = null;
+            StartCauseException? cause = null;
             var current = true;
             var recorded = false;
             try
@@ -187,6 +188,7 @@ public sealed partial class LegCommander
                         if (failure is null)
                         {
                             state.CloseCardsAbout(subject, $"{what} started", StartFailedKind);
+                            StartCameUp(key, what);
                             recorded = true;
                         }
                     }
@@ -213,6 +215,7 @@ public sealed partial class LegCommander
                 EndStart(key, token);
                 Slots.End(key, token);
                 failure = ex.Message;
+                cause = ex as StartCauseException;
                 if (job is not null)
                 {
                     await StopQuietly(job, CancellationToken.None);
@@ -229,6 +232,19 @@ public sealed partial class LegCommander
                 var made = job is null ? null : state.Sessions().FirstOrDefault(s => s.Id == job)?.SessionId;
                 Ledger.Mark(new WasteMark(WasteKinds.FailedStart, subject.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal) ? subject[Verbs.FlightTargetPrefix.Length..].Split('/')[0] : null, null, what[..comma], made ?? "", 0, failure, time.GetUtcNow()));
             }
+            if (cause is not null)
+            {
+                // A cause the launcher knows (PIL191): a line on the one card about it, whoever is told, instead of a start-failed card of its own.
+                await _one.WaitAsync(CancellationToken.None);
+                try
+                {
+                    RaiseStartCause(cause, key, what, subject, again);
+                }
+                finally
+                {
+                    _one.Release();
+                }
+            }
             if (quietFailure is not null)
             {
                 await _one.WaitAsync(CancellationToken.None);
@@ -243,7 +259,7 @@ public sealed partial class LegCommander
                 return failure;
             }
             // Told to the command when it still waits; else on a card, for the person to retry from.
-            if (Interlocked.CompareExchange(ref launch.Decided, 2, 0) == 0)
+            if (Interlocked.CompareExchange(ref launch.Decided, 2, 0) == 0 || cause is not null)
             {
                 return failure;
             }

@@ -964,7 +964,9 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         // go-around closes the flight's cards itself once it has started the worker.
         // A move again from the move-failed card stays open as it runs too, so a failure rewrites that card rather than doubling it.
         var inProgress = choice.Verb is Verbs.Merge or Verbs.RerunChecks or Verbs.GoAround && card.Kind is LegCommander.PrReady or LegCommander.MergeFailed
-            || choice.Verb == Verbs.MoveFlight;
+            || choice.Verb == Verbs.MoveFlight
+            // A start pressed on a start-cause card leaves the others listed: its line goes when it comes up (PIL191).
+            || card.Kind == CardKinds.StartCause;
         // An in-progress choice is taken before it runs, so the card says on every client that it is underway, by whom and since when,
         // instead of offering its buttons again: a second press of the same choice joins it with an ok answer (the controller's CLI press
         // that sat queued, and the owner's press of the same button two minutes later, was told "refused", #792), and another choice
@@ -1113,6 +1115,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             // A Fix it off the design card (a fix offer, a fixer to start again) answers no question of design: it is the card's own choice.
             var kind = choice.Verb == Verbs.FixPr ? DecisionKinds.Card : DecisionSources.KindOf(choice.Verb, choice.Args) ?? DecisionKinds.Card;
             RecordCardDecision(command, card, kind, choice.Label, given ?? "");
+        }
+        if (inProgress && card.Kind == CardKinds.StartCause)
+        {
+            return state.Complete(command, null);
         }
         if (inProgress)
         {

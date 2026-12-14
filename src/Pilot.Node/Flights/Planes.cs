@@ -1052,6 +1052,27 @@ public class FlightException(string message) : Exception(message)
     public virtual MergeRefusal? Refusal => null;
 }
 
+/// <summary>What blocks a start, when the launcher knows it (PIL191): every start with the same cause is a line on one card.</summary>
+public enum StartCauseKind
+{
+    /// <summary>claude's answer says the folder the start ran in is not trusted by Claude Code.</summary>
+    UntrustedFolder,
+
+    /// <summary>claude could not be run at all (not found, or the system refused it).</summary>
+    ClaudeNotRunnable,
+}
+
+/// <summary>
+/// A start that failed for a cause the launcher knows. <see cref="Folder"/> is the exact folder the start ran in, never a parent: Claude Code
+/// takes no parent folder's trust (ClaudeTrust.Covering, TIA1821). Null for claude that cannot be run (the node's, not a folder's).
+/// </summary>
+public sealed class StartCauseException(StartCauseKind cause, string? folder, string message) : FlightException(message)
+{
+    public StartCauseKind Cause { get; } = cause;
+
+    public string? Folder { get; } = folder;
+}
+
 /// <summary>A landing refused because the same flight is being landed already (pilot #1055): the landing under way lands it or leaves it flying for the next look, so no ring is raised for the refusal.</summary>
 public sealed class AlreadyLandingException(string message) : FlightException(message);
 

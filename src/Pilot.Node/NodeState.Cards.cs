@@ -795,20 +795,29 @@ public sealed partial class NodeState
     /// <summary>Closes every open card about <paramref name="subject"/> (and its legs) except those of the kinds in <paramref name="keep"/>, which stay open.</summary>
     public void CloseCardsAboutExcept(string subject, string outcome, params string[] keep)
     {
+        string[] kinds;
         lock (_gate)
         {
             var under = subject + "/";
-            var kinds = OpenCards().Where(c => IsAbout(c, subject, under) && !keep.Contains(c.Kind))
+            kinds = OpenCards().Where(c => IsAbout(c, subject, under) && !keep.Contains(c.Kind))
                 .Select(c => c.Kind).Distinct(StringComparer.Ordinal).ToArray();
             if (kinds.Length > 0)
             {
-                CloseCardsAboutBy("node", subject, outcome, kinds);
+                CloseCardsAboutCore("node", subject, outcome, kinds);
             }
         }
+        CardsAboutClosed?.Invoke(subject);
     }
 
     /// <summary>As above, closed by <paramref name="closedBy"/> (an override names its session, not the node).</summary>
     public void CloseCardsAboutBy(string closedBy, string subject, string outcome, params string[] kinds)
+    {
+        CloseCardsAboutCore(closedBy, subject, outcome, kinds);
+        // Outside the lock (PIL191): the listener rewrites cards, and takes its own lock first.
+        CardsAboutClosed?.Invoke(subject);
+    }
+
+    private void CloseCardsAboutCore(string closedBy, string subject, string outcome, string[] kinds)
     {
         lock (_gate)
         {
@@ -825,6 +834,9 @@ public sealed partial class NodeState
             }
         }
     }
+
+    /// <summary>Told, with the subject, each time <see cref="CloseCardsAbout"/> ran (a flight's thing is done: the start-cause card drops its lines).</summary>
+    public Action<string>? CardsAboutClosed { get; set; }
 
     /// <summary>The commits a card's text names (title, detail, summary, choice notes), each with its commit page: in the repo of the card's link, of its PR, or of its flight's PR (<see cref="CommitRefs"/>).</summary>
     // An investigator's ring links to the PR its ask names, maybe in another repo, so the commits its text names are the flight's.
