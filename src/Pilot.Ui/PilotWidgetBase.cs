@@ -98,6 +98,32 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
     }
 
     /// <summary>
+    /// <see cref="RenderLayout(Layout.Node, RectF32, string?, DesignScale?, Action{Layout.Content.Fill, RectF32}?)"/> for a page whose tree
+    /// follows its own arrangement (the cards panel's ▸ more goes under the texts the engine cut): <paramref name="settle"/> reads the
+    /// arrangement and answers a tree built from what it read, or null when nothing changed. A rebuilt tree is arranged in its place, once,
+    /// and only then is the page painted, once: no frame shows the unsettled tree, and nothing is painted twice.
+    /// </summary>
+    protected ImmutableArray<Layout.ArrangedNode<float>> RenderSettled(Layout.Node root, RectF32 bounds,
+        Func<ImmutableArray<Layout.ArrangedNode<float>>, Layout.Node?> settle, Action<Layout.Content.Fill, RectF32>? drawFill = null)
+    {
+        PaintScrollBars(PageScrolls);
+        // One context for every half, as the base's RenderLayout threads one through both: measure and paint cannot drift.
+        var context = MeasureContext();
+        var arranged = ArrangeLayout(root, bounds, context);
+        if (settle(arranged) is { } settled)
+        {
+            arranged = ArrangeLayout(settled, bounds, context);
+        }
+        PaintLayout(arranged, context, (fill, rect) =>
+        {
+            drawFill?.Invoke(fill, rect);
+            DrawSelection(fill);
+        });
+        Arranged?.Invoke(arranged);
+        return arranged;
+    }
+
+    /// <summary>
     /// The page's own list cursor (declared on its rows with <c>Node.ListOf</c>) moved onto row <paramref name="index"/>, by a key or a
     /// click: a page that remembers its selection by more than the index takes it here. Nothing by default.
     /// </summary>

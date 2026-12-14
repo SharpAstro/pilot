@@ -56,6 +56,18 @@ public sealed class CardTitleWrapTests
         },
     ];
 
+    internal const string RingPath = @"C:\Users\SebastianGodelet\source\repos\sharpastro\pilot\.claude\worktrees\scrollbar-drag\src\Pilot.Gui.Tests\Fixtures\Deeply\Nested\Folder\Workspace.slnx";
+
+    /// <summary>The issue's ring: a 150-character plain title and a detail of some 600 characters ending in Workspace not trusted, a long Windows path in it.</summary>
+    internal static CardRow IssueRing() => new()
+    {
+        Id = "c5", Bin = CardBin.Ring, Kind = "session-stopped", Subject = "flight/DIR150",
+        Title = "DIR150 could not start scrollbar-drag's worker: the session ended before it did anything, and the node could not tell why it stopped at all",
+        Detail = "claude in " + RingPath + " exited with code 1 before its first turn. " + string.Join(' ', Enumerable.Repeat("The node tried to start the session again and the session ended the same way each time.", 1))
+            + " Run claude in " + RingPath + " once by hand, then answer: Workspace not trusted",
+        At = Live.At, State = CardState.Open,
+    };
+
     private static ImmutableArray<Layout.ArrangedNode<float>> Arrange(CardRow[] cards, float width, out RgbaImageRenderer renderer)
     {
         renderer = new RgbaImageRenderer(1, 1);
@@ -261,7 +273,11 @@ public sealed class CardTitleWrapTests
     public void CapturesOfTheIssuesFourCardsAtTheNarrowestAndWidePanel()
     {
         // Where the captures go (docs/captures, for the PR) when a person asks for them; PILOT_CARD_CAPTURE_TAG says "before" or "after".
-        if (Environment.GetEnvironmentVariable("PILOT_CARD_CAPTURES") is not { Length: > 0 } folder)
+        // PILOT_CARD_CAPTURES overrides; else a job's artifacts folder (card-captures), never the plane.
+        var folder = Environment.GetEnvironmentVariable("PILOT_CARD_CAPTURES") is { Length: > 0 } over ? over
+            : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts ? Path.Combine(artifacts, "card-captures")
+            : null;
+        if (folder is null)
         {
             return;
         }
@@ -269,11 +285,29 @@ public sealed class CardTitleWrapTests
         Directory.CreateDirectory(folder);
         foreach (var width in new[] { (int)CardsView<RgbaImage>.MinWidth, 300 })
         {
-            const int height = 1300;
+            const int height = 1800;
             using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
             var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
-            view.Render(CardsScreen.From(IssueCards()), new RectF32(0, 0, width, height));
+            // One render, as the window's first frame: it learns which texts are cut before it paints, so their "more" cue is drawn.
+            view.Render(CardsScreen.From([.. IssueCards(), IssueRing()]), new RectF32(0, 0, width, height));
             File.WriteAllBytes(Path.Combine(folder, $"cards-wrap-{tag}-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
+            // The same cards after one click on each cut title and detail: read whole in place.
+            var open = CardsScreen.From([.. IssueCards(), IssueRing()]);
+            view.ToggleText("c5", "title");
+            view.ToggleText("c5", "detail");
+            view.Render(open, new RectF32(0, 0, width, height));
+            File.WriteAllBytes(Path.Combine(folder, $"cards-wrap-{tag}-unfolded-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
         }
+    }
+
+    [Fact]
+    public void ALinkTitleIsNotUnfoldedAndKeepsItsLink()
+    {
+        var card = IssueRing() with { Link = "https://example.com/page" };
+        var arranged = Arrange([card], 300f, out var renderer);
+        using var _ = renderer;
+
+        Words(arranged, "card:c5:titletext").ShouldBeEmpty();
+        Words(arranged, "card:c5:title").ShouldNotBeEmpty();
     }
 }

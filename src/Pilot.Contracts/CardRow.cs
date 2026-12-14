@@ -249,6 +249,12 @@ public static class CardKinds
     /// <summary>A card the watchtower answered or dismissed at the person's word in its chat, as a Handled line: what it did and the words it acted on.</summary>
     public const string PersonsWord = "persons-word";
 
+    /// <summary>
+    /// Starts that one cause blocks (a folder Claude Code does not trust, or claude that cannot be run), as one Ring card (PIL191): its subject
+    /// is the folder (<c>repo/&lt;folder&gt;</c>) or the node, its detail a line per blocked start and its choices one Start again per start.
+    /// </summary>
+    public const string StartCause = "start-cause";
+
     /// <summary>A card kind or a failure cause that came a second time on the same subject, as a Handled task: find the cause, do not press again.</summary>
     public const string RepeatTask = "autopilot-repeat";
 }

@@ -87,6 +87,7 @@ public static partial class CardSummaries
             LegCommander.WaitLateKind => $"{what} waited on a file past its time (an older wait; a wait now wakes its worker at its time). Look at what it waits for, or start a fresh worker on the leg.",
             LegCommander.NextStepKind => $"The node tried {what}'s next step and was refused. Do the step now to ask it again.",
             LegCommander.StartFailedKind => $"A session of {what} did not start and the node does not retry it by itself. Start it again from the card.",
+            CardKinds.StartCause => "Every start this one cause blocks waits here, a line each. Fix the cause, then start each again; a start that comes up leaves the card.",
             LegCommander.OverlapKind => $"{what} overlaps another flight's files. Fold it in, connect it, or fly both side by side.",
             LegCommander.OverlapParallelKind => $"{what} shares files with an open PR no flight owns, with a flight that held a card on it too, or with another flight in a small one-way overlap, so the node planned in parallel by itself. Nothing to do; the second to land resolves the conflicts.",
             LegCommander.OverlapConnectedKind => $"{what} shares files with a flight in the air that its plan did not foresee, and that flight is moving, so the node connected it to the other itself: its next leg waits until the other lands. Nothing to do; to fly both side by side instead, disconnect it from the command line.",
