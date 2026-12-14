@@ -189,6 +189,18 @@ public sealed class KeptRestartTests : JobTestsBase
     }
 
     [Fact]
+    public async Task AStopIsRefusedForAKeptJobWithNoRestartLoopAndNoStopFile()
+    {
+        var id = await StartKept();
+
+        var stopped = Stop(id);
+
+        stopped.Ok.ShouldBeFalse();
+        stopped.Error.ShouldNotBeNull().ShouldContain("no safe point");
+        Row(id).Kept!.StopAskedBy.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task AJobEndedAtItsSafePointIsToldSoAndTheNodeRemovesItsMarkerAndItsOwnStopFile()
     {
         PutOwner();

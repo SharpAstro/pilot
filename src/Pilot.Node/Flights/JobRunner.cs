@@ -1960,7 +1960,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// waits only on a sibling-clone hold, the walk goes on down the queue and starts the first later jobs that can start now
     /// and share no clone with a held job passed over, so a job that builds nothing is not stuck behind a held head, and no
     /// job jumps a held one it shares clones with. The walk stops at the first job that waits for anything but a sibling hold
-    /// (memory, a slot, a benchmark): a head waiting for memory must not be starved by smaller jobs slipping past it forever.
+    /// (memory, a slot, a benchmark): a head waiting for memory must not be starved by smaller jobs slipping past it forever; past such a blocked
+    /// head only a kept job (which takes no slot and no memory share) may start.
     /// A start fills a slot and changes memory, so the walk begins again after each one. A job started out of turn can still be
     /// running when the holder releases, so the head may then wait for a slot; once it no longer waits on a sibling hold it blocks the walk.
     /// </summary>
@@ -2284,9 +2285,6 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             ? $"waiting for {MemoryEstimate.Gigabytes(need)} of free memory ({Basis(estimate, need)}; {MemoryEstimate.Gigabytes(free)} now)"
             : null;
     }
-
-    /// <summary>Whether job <paramref name="id"/> is a kept job (<see cref="JobRow.Kept"/>, PIL653).</summary>
-    private bool IsKept(string id) => state.Jobs().FirstOrDefault(j => j.Id == id)?.Kept is not null;
 
     /// <summary>The running jobs the load rules count: every one but a kept job, which takes no slot, share or heavy place and is not judged against them.</summary>
     internal List<string> CountedRunning()
@@ -3570,6 +3568,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             if (row.State != JobState.Running || !_running.ContainsKey(id) || _cancelled.ContainsKey(id) || _ending.ContainsKey(id))
             {
                 return state.Complete(command, row.State == JobState.Queued ? $"job {id} is queued, not running: `pilot job {id} cancel` takes it out" : $"job {id} is not running: there is nothing to stop (`pilot job {id} cancel` ends a job that is)");
+            }
+            if (kept.RestartIf is null && kept.StopFile is null)
+            {
+                return state.Complete(command, $"job {id} has no --restart-if and no --stop-file, so it has no safe point to stop at: `pilot job {id} cancel` ends it");
             }
             if (kept.StopAskedBy is { } earlier)
             {

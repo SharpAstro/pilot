@@ -192,11 +192,10 @@ public sealed class KeptJobTests : JobTestsBase
         var kept = HandKept(jobs, Sleep(60), target: Verbs.SessionTarget("ad000001"));
         await Until(kept, j => j.State == JobState.Running);
         _state.PutJob(Row(kept) with { Flight = "TIA1" });
-        // A queued kept job behind a benchmark, also owned by the session.
-        var queuedKept = HandKept(jobs, Sleep(61), target: Verbs.SessionTarget("ad000001"));
         var plain = HandPlain(jobs, Sleep(62));
         await Until(plain, j => j.State == JobState.Running);
         var bench = Hand(jobs, [Verbs.AloneArg], Sleep(63));
+        // A kept job queued for real behind the benchmark, also owned by the session.
         var queuedAfterBench = HandKept(jobs, Sleep(64), target: Verbs.SessionTarget("ad000001"));
         Row(queuedAfterBench).State.ShouldBe(JobState.Queued);
 
@@ -212,7 +211,6 @@ public sealed class KeptJobTests : JobTestsBase
         var ended = await Until(kept, j => j.EndedAt is not null);
         ended.State.ShouldBe(JobState.Cancelled);
         ended.Error.ShouldNotBeNull().ShouldContain("cancelled by owner");
-        queuedKept.ShouldNotBeNull();
         bench.ShouldNotBeNull();
     }
 
