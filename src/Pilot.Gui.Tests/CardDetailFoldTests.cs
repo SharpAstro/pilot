@@ -148,8 +148,12 @@ public sealed class CardDetailFoldTests
         Click(view, screen, width, "card:r1:titletext");
         Click(view, screen, width, "card:r1:detailtext");
         var open = WordsAt(view, renderer, screen, width);
-        open.ShouldContain("stopped at");
-        open.ShouldContain("not trusted");
+        // Every word of the title and the detail is drawn; a path may wrap at its separators, so the drawn text is read with its spaces out.
+        var drawn = string.Concat(open.Where(c => !char.IsWhiteSpace(c)));
+        foreach (var word in $"{CardTitleWrapTests.IssueRing().Title} {CardTitleWrapTests.IssueRing().Detail}".Split((char[])[' ', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            drawn.ShouldContain(word, Case.Sensitive, $"the unfolded card at {width} draws every word");
+        }
         // Per card: the second card stays cut, so the tail appears once.
         open.Split("trusted").Length.ShouldBe(2);
 
@@ -158,6 +162,45 @@ public sealed class CardDetailFoldTests
         var again = WordsAt(view, renderer, screen, width);
         again.ShouldNotContain(titleTail);
         again.ShouldNotContain(detailTail);
+    }
+
+    private static Layout.ArrangedNode<float>[] Cues(CardsView<RgbaImage> view, RgbaImageRenderer renderer, CardsScreen screen, float width) =>
+        [.. Layout.Engine.Arrange(view.Tree(screen), new Rect<float>(0, 0, width, 6000), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f))
+            .Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.Trim() == CardsView<RgbaImage>.MoreCue)];
+
+    /// <summary>A cut title or capped detail says it unfolds (the TUI has no hover): a cue under each cut part, inside the panel, gone once unfolded; a short card has none.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(340)]
+    public void ACutTextShowsAMoreCueThatGoesOnceUnfoldedAndAShortCardShowsNone(int wide)
+    {
+        var width = wide == 0 ? CardsView<RgbaImage>.MinWidth : wide;
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var view = NewView(renderer);
+        var screen = CardsScreen.From([Ring("r1")]);
+
+        var folded = Cues(view, renderer, screen, width);
+        folded.Length.ShouldBe(2, "one cue under the cut title, one under the capped detail");
+        foreach (var cue in folded)
+        {
+            (cue.Bounds.X + cue.Bounds.Width).ShouldBeLessThanOrEqualTo(width, "the cue is not clipped at the panel's edge");
+        }
+        // The cue is part of the click target: it sits inside the region that unfolds the text.
+        view.Render(screen, new RectF32(0, 0, width, 6000));
+        var regions = new List<ClickableRegion>();
+        view.CollectPaintedRegions(regions);
+        foreach (var part in new[] { "titletext", "detailtext" })
+        {
+            regions.Any(r => r.Result is HitResult.ButtonHit b && b.Action == $"card:r1:{part}").ShouldBeTrue(part);
+        }
+
+        Click(view, screen, width, "card:r1:titletext");
+        Cues(view, renderer, screen, width).Length.ShouldBe(1);
+        Click(view, screen, width, "card:r1:detailtext");
+        Cues(view, renderer, screen, width).ShouldBeEmpty();
+
+        var shortCard = CardsScreen.From([Card("s1", null, "A short detail.") with { Title = "PIL1/leg failed" }]);
+        Cues(NewView(renderer), renderer, shortCard, width).ShouldBeEmpty();
     }
 
     [Fact]

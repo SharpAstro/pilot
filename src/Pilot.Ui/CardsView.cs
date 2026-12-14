@@ -924,6 +924,13 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     private Layout.Node Unfoldable(Layout.Node node, string cardId, string part) =>
         node.BgHover(CardHover).Follows(new HitResult.ButtonHit($"card:{cardId}:{part}text"), _ => ToggleText(cardId, part));
 
+    /// <summary>The cue under a cut text that it unfolds (the TUI has no hover, so nothing else says a click reads the rest): the fold's own ▸ and Dim ink.</summary>
+    internal const string MoreCue = "▸ more";
+
+    /// <summary>A cut text in its folded form: the text, then <see cref="MoreCue"/>, the two one click target. The unfolded form has no cue.</summary>
+    private Layout.Node Folded(Layout.Node node, string cardId, string part) =>
+        Unfoldable(Layout.Builder.VStack([node, Layout.Builder.Text(MoreCue, 11f, Dim).RowH(16f)]).WStar().HAuto(), cardId, part);
+
     internal void ToggleDetail(string cardId) =>
         System.Collections.Immutable.ImmutableInterlocked.Update(ref _detailOpen, open => open.Contains(cardId) ? open.Remove(cardId) : open.Add(cardId));
 
@@ -1402,7 +1409,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                     }
                     else
                     {
-                        lines.Add(Unfoldable(Whole(WrappedProse.Paragraphs(detail, 11f, Body, cap, LineChars), detail, true), card.Id, "detail"));
+                        lines.Add(Folded(Whole(WrappedProse.Paragraphs(detail, 11f, Body, cap, LineChars), detail, true), card.Id, "detail"));
                     }
                 }
             }
@@ -1776,7 +1783,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         // A cut plain title is read whole in place by a click (the TUI has no hover), and folds again by a second; bounded in characters.
         return TextOpenOn(card.Id, "title")
             ? Unfoldable(WrappedProse.Of(WrappedProse.Bound(Titled(card), SummaryChars), size, ink, 0, linker(size)), card.Id, "title")
-            : Unfoldable(Whole(WrappedProse.Of(Titled(card), size, ink, TitleLines, linker(size), lineChars: LineChars), card.Title, cut), card.Id, "title");
+            : Folded(Whole(WrappedProse.Of(Titled(card), size, ink, TitleLines, linker(size), lineChars: LineChars), card.Title, cut), card.Id, "title");
     }
 
     /// <summary>

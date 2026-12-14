@@ -219,4 +219,43 @@ public sealed class TrustFixTests : LegCommanderTestsBase
         _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == CardKinds.StartCause);
         _state.Cards().Single(c => c.Kind == CardKinds.StartCause).Outcome.ShouldNotBeNull().ShouldContain("du1-tia3-plan");
     }
+
+    [Fact]
+    public async Task AfterANodeRestartAGoAroundAndAWorkerStartKeepTheirLinesAndTrustStartsEachOne()
+    {
+        // A planner, a worker's start and a go-around worker, each refused for the repo's folder: one card with three starts.
+        foreach (var n in new[] { 1, 2, 3 })
+        {
+            (await _flights.RunAsync(new CommandRequest { Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(Repo), Args = [n.ToString(System.Globalization.CultureInfo.InvariantCulture), $"Flight {n}"], Who = "tests" }, Ct)).Ok.ShouldBeTrue();
+        }
+        (await Leg(Verbs.PlanLeg, "flight/TIA2", "name=parser", "goal=Do it", "done-when=It is done")).Ok.ShouldBeTrue();
+        (await Leg(Verbs.PlanLeg, "flight/TIA3", "name=moons", "goal=Do it", "done-when=It is done")).Ok.ShouldBeTrue();
+        _state.PutLeg(_state.Legs("TIA3").Single() with { State = LegState.Failed, FinishedAt = _clock.GetUtcNow() });
+        _workers.Fail = Untrusted(Repo);
+        (await Leg(Verbs.PlanFlight, "flight/TIA1")).Ok.ShouldBeFalse();
+        (await Leg(Verbs.StartLeg, "flight/TIA2/parser")).Ok.ShouldBeFalse();
+        await Leg(Verbs.GoAround, "flight/TIA3/moons", "the", "check", "failed");
+        _workers.Fail = null;
+        var before = Cause();
+        before.Choices.Where(c => c.Verb != Verbs.Setup).Select(c => c.Verb).Order().ShouldBe([Verbs.GoAround, Verbs.PlanFlight, Verbs.StartLeg]);
+
+        // A node restart: the card is stored, the commander's lines are not; a refreshed card keeps every line, the go-around's included.
+        var fresh = new LegCommander(_state, _workers, _checks, _github, _git, new Planes(_git), _flights, _options, _clock);
+        (await _flights.RunAsync(new CommandRequest { Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(Repo), Args = ["4", "Flight 4"], Who = "tests" }, Ct)).Ok.ShouldBeTrue();
+        _workers.Fail = Untrusted(Repo);
+        (await fresh.RunAsync(new CommandRequest { Verb = Verbs.PlanFlight, Target = "flight/TIA4", Who = "tests" }, Ct)).Ok.ShouldBeFalse();
+        _workers.Fail = null;
+        var card = Cause();
+        card.Title.ShouldContain("4 starts wait");
+        card.Choices.Where(c => c.Verb != Verbs.Setup).Select(c => c.Verb).Order().ShouldBe([Verbs.GoAround, Verbs.PlanFlight, Verbs.PlanFlight, Verbs.StartLeg]);
+
+        WriteClaudeJson(trusted: true);
+        await new TrustFollowUp(fresh, (command, ct) => fresh.RunAsync(command, ct), folder => _setup.Trusted(folder)).AfterTrustAsync(Repo, Ct);
+        foreach (var code in new[] { "TIA1", "TIA2", "TIA3", "TIA4" })
+        {
+            await fresh.WhenNotStartingAsync(code, TimeSpan.FromSeconds(30), Ct);
+        }
+        _workers.Started.Select(w => w.Name).Order().ShouldBe(["du1-tia1-plan", "du1-tia2-parser", "du1-tia3-moons", "du1-tia4-plan"]);
+        _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == CardKinds.StartCause);
+    }
 }

@@ -130,7 +130,8 @@ public sealed partial class LegCommander
     private const string AgainPrefix = "Start again: ";
     private const string WindowOpenText = "The trust window is open";
 
-    // The reservation key a start's Start again choice stands for: the verb says which start, its target the flight.
+    // The reservation key a start's Start again choice stands for: the verb says which start, its target the flight. A go-around (the go-around
+    // worker's and the ticker's choice) reserves the legs key as a worker's start does; its target is the leg, whose first part is the flight.
     private static string? KeyOf(CardChoice again)
     {
         var target = again.Target;
@@ -141,7 +142,7 @@ public sealed partial class LegCommander
         var code = target[Verbs.FlightTargetPrefix.Length..].Split('/')[0];
         return again.Verb == Verbs.PlanFlight ? PlanKey(code)
             : again.Verb == Verbs.StartReview ? ReviewKey(code)
-            : again.Verb == Verbs.StartLeg ? LegsKey(code)
+            : again.Verb == Verbs.StartLeg || again.Verb == Verbs.GoAround ? LegsKey(code)
             : null;
     }
 
