@@ -211,6 +211,134 @@ public sealed class BuddyAwayDigestTests
     }
 
     [Fact]
+    public void LeavingAgainWhileTheDigestShowsFoldsWhatCameInIntoTheOneDigest()
+    {
+        Leave();
+        AddCard(Card("one", "session-waiting"));
+        Back();
+        _model.Current.ShouldNotBeNull().Kind.ShouldBe(NoticeKind.Digest);
+
+        Leave();
+        AddCard(Card("bad", "busy-process"));
+        _model.Digest.ShouldNotBeNull().Items.Select(i => i.Id).ShouldBe(["card:one"], "nothing changes under the digest while the person is away");
+        Back();
+
+        var digest = _model.Digest.ShouldNotBeNull();
+        digest.Items.Select(i => i.Id).ShouldBe(["card:bad", "card:one"], "failures first, the earlier item kept");
+        var current = _model.Current.ShouldNotBeNull();
+        current.Kind.ShouldBe(NoticeKind.Digest);
+        current.Body.ShouldBe(digest.Summary, "the showing digest's counts follow its items");
+        _model.Waiting.ShouldBeEmpty("no second digest waits behind the first");
+        _model.Held.ShouldBeEmpty();
+
+        _model.Dismiss();
+        _model.Current.ShouldBeNull();
+        _model.Digest.ShouldBeNull();
+        _model.Waiting.ShouldBeEmpty();
+        _model.Held.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void LeavingAgainWhileTheDigestWaitsBehindABubbleFoldsWhatCameInIntoThatDigest()
+    {
+        AddCard(Card("first", "session-waiting"));
+        Leave();
+        AddCard(Card("second", "session-waiting"));
+        Back();
+        _model.Waiting.Select(w => w.Id).ShouldBe([BuddyModel.DigestId]);
+
+        Leave();
+        AddCard(Card("bad", "busy-process"));
+        Back();
+
+        _model.Current.ShouldNotBeNull().Id.ShouldBe("card:first");
+        var digest = _model.Digest.ShouldNotBeNull();
+        digest.Items.Select(i => i.Id).ShouldBe(["card:bad", "card:second"]);
+        var waiting = _model.Waiting.ShouldHaveSingleItem("one digest waits, never two");
+        waiting.Kind.ShouldBe(NoticeKind.Digest);
+        waiting.Body.ShouldBe(digest.Summary);
+
+        _model.Dismiss();
+        _model.Current.ShouldNotBeNull().Kind.ShouldBe(NoticeKind.Digest);
+        _model.Dismiss();
+        _model.Current.ShouldBeNull();
+        _model.Digest.ShouldBeNull();
+        _model.Waiting.ShouldBeEmpty();
+        _model.Held.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ADigestWhoseBubbleEndsWhileThePersonIsAwayAgainShowsOnTheirReturnWithWhatCameIn()
+    {
+        _feed.Apply(new FlightChangedEvent { Seq = _seq++, At = _clock.GetUtcNow(), Flight = Flight("PIL1", FlightState.Landed) });
+        Leave();
+        AddCard(Card("second", "session-waiting"));
+        Back();
+        _model.Current.ShouldNotBeNull().Id.ShouldBe("flight:PIL1");
+        _model.Waiting.Select(w => w.Id).ShouldBe([BuddyModel.DigestId]);
+
+        Leave();
+        AddCard(Card("bad", "busy-process"));
+        _clock.Advance(BuddyModel.GoodNewsFor);
+        _model.Current.ShouldBeNull("the good news ends by itself, and nothing pops while the person is away");
+        _model.Waiting.ShouldBeEmpty();
+        Back();
+
+        var digest = _model.Digest.ShouldNotBeNull();
+        digest.Items.Select(i => i.Id).ShouldBe(["card:bad", "card:second"]);
+        _model.Current.ShouldNotBeNull().Body.ShouldBe(digest.Summary);
+        _model.Current!.Kind.ShouldBe(NoticeKind.Digest);
+        _model.Waiting.ShouldBeEmpty();
+
+        _model.Dismiss();
+        _model.Current.ShouldBeNull();
+        _model.Digest.ShouldBeNull();
+        _model.Waiting.ShouldBeEmpty();
+        _model.Held.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ADigestSetAsideWhileThePersonIsAwayAgainShowsOnTheirReturnWithNothingNew()
+    {
+        _feed.Apply(new FlightChangedEvent { Seq = _seq++, At = _clock.GetUtcNow(), Flight = Flight("PIL1", FlightState.Landed) });
+        Leave();
+        AddCard(Card("second", "session-waiting"));
+        Back();
+
+        Leave();
+        _clock.Advance(BuddyModel.GoodNewsFor);
+        _model.Current.ShouldBeNull();
+        Back();
+
+        _model.Current.ShouldNotBeNull().Kind.ShouldBe(NoticeKind.Digest);
+        _model.Digest.ShouldNotBeNull().Items.Select(i => i.Id).ShouldBe(["card:second"]);
+        _model.Waiting.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ADigestWaitingBehindABubbleKeepsItsCountsTrueAndLeavesTheQueueWithItsLastItem()
+    {
+        AddCard(Card("first", "session-waiting"));
+        Leave();
+        AddCard(Card("one", "session-waiting"));
+        AddCard(Card("bad", "busy-process"));
+        Back();
+        _model.Waiting.ShouldHaveSingleItem().Body.ShouldBe(_model.Digest.ShouldNotBeNull().Summary);
+
+        _feed.Apply(new CardChangedEvent { Seq = _seq++, At = _clock.GetUtcNow(), Card = Card("bad", "busy-process", CardState.Closed) });
+        var digest = _model.Digest.ShouldNotBeNull();
+        digest.Failures.ShouldBe(0);
+        _model.Waiting.ShouldHaveSingleItem().Body.ShouldBe(digest.Summary, "the waiting digest's counts follow its items");
+
+        _feed.Apply(new CardChangedEvent { Seq = _seq++, At = _clock.GetUtcNow(), Card = Card("one", "session-waiting", CardState.Closed) });
+        _model.Digest.ShouldBeNull();
+        _model.Waiting.ShouldBeEmpty("no bare digest is left to pop after the bubble");
+
+        _model.Dismiss();
+        _model.Current.ShouldBeNull();
+    }
+
+    [Fact]
     public void AFlightThatLandedAndMergedWhileAwayIsOneItemInTheDigest()
     {
         Leave();
