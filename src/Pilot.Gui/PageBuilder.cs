@@ -234,7 +234,12 @@ internal sealed class PageBuilder<TSurface>
     // Sleeps until a signal, or the deadline passes on the builder's clock, or the builder ends; the one token a signal leaves is taken.
     private async Task WaitAsync(DateTimeOffset deadline)
     {
-        using var due = new CancellationTokenSource(deadline - _time.GetUtcNow(), _time);
+        var left = deadline - _time.GetUtcNow();
+        if (left <= TimeSpan.Zero)
+        {
+            return;
+        }
+        using var due = new CancellationTokenSource(left, _time);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(due.Token, _stop);
         // The clock may have moved past the deadline between reading it and arming the timer, which a timer armed by a delay would then miss.
         if (_time.GetUtcNow() >= deadline)
