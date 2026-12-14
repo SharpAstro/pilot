@@ -46,6 +46,8 @@ public static partial class Briefs
         text.AppendLine($"First, every time you start (a go-around and a resume included), bring the base in: `git fetch origin` then");
         var baseRef = flight.Base.StartsWith("origin/", StringComparison.Ordinal) ? flight.Base : $"origin/{flight.Base}";
         text.AppendLine($"`git merge --no-edit {baseRef}`, resolve any conflict so both sides' work stays, and commit the merge before your own work.");
+        // A merge that moves a submodule's pin leaves the checkout at the old commit; staging it would revert the base's bump (#1837).
+        text.AppendLine("Where the repo has a .gitmodules, run `git submodule update --init --recursive` after the merge, so the checkout follows the merged pins (a stale one, staged, would revert them).");
 
         var before = legs.Where(l => l.Order < leg.Order).ToList();
         if (before.Count > 0)

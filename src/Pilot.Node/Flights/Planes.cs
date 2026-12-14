@@ -376,6 +376,7 @@ public sealed partial class Planes(IGit git, RemovalQueue? queue = null)
         }
         PlaneSettings.DisableRepoMcpServers(worktree);
         await LfsFill.FillAsync(git, worktree, cancellationToken);
+        await PlaneSubmodules.SyncAsync(git, worktree, cancellationToken);
         return new Plane(repoPath, branch, worktree, baseRef);
     }
 
@@ -405,6 +406,7 @@ public sealed partial class Planes(IGit git, RemovalQueue? queue = null)
         }
         PlaneSettings.DisableRepoMcpServers(worktree);
         await LfsFill.FillAsync(git, worktree, cancellationToken);
+        await PlaneSubmodules.SyncAsync(git, worktree, cancellationToken);
         return new Plane(repoPath, branch, worktree, baseRef);
     }
 
@@ -590,6 +592,7 @@ public sealed partial class Planes(IGit git, RemovalQueue? queue = null)
         }
         PlaneSettings.DisableRepoMcpServers(worktree);
         await LfsFill.FillAsync(git, worktree, cancellationToken);
+        await PlaneSubmodules.SyncAsync(git, worktree, cancellationToken);
     }
 
     /// <summary>

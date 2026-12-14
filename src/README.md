@@ -610,7 +610,7 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   (`APushStillBehindItsBaseAfterTheUpdateIsRefused`): the update claims success, the push is still refused.
 - **The remote's commits are taken in, never refused or dropped.** `TakeRemoteAsync` merges what `origin/<branch>` holds that the
   plane lacks (a commit pushed from elsewhere, or history a worker rewrote) before the update, so a plain push is a fast-forward after a
-  merge. A merge that conflicts is aborted and a `push-diverged` card names both heads. A
+  merge. After every move of a plane's HEAD the node makes (the worktree add, the fast-forward, each merge, rebase and reset), a plane whose repo has a `.gitmodules` gets `git submodule update --init --recursive` (`PlaneSubmodules.SyncAsync`), so its submodules follow the recorded pins and read clean (#1837). A merge that conflicts is aborted and a `push-diverged` card names both heads. A
   go-around's finish brings the branch up to date before its check, and the push after `Done` reuses that result instead of updating again.
 - A PR GitHub has queued is never updated by a Merge (a push would drop it from the queue).
 - A flight whose legs are all done and whose PR merged on GitHub lands on the next look even with no merge card open

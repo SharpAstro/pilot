@@ -57,6 +57,7 @@ public sealed partial class LegCommander
                         await git.RunAsync(["merge", "--abort"], repaired.Worktree, cancellationToken);
                         throw new FlightException($"merging {repaired.Base} into {repaired.Code}'s plane conflicts ({onto.Why}): merge it by hand (git merge {repaired.Base}, the earlier PR merged at {CommitRefs.Short(mergedHead)}), then open the PR");
                     }
+                    await PlaneSubmodules.SyncAsync(git, repaired.Worktree, cancellationToken);
                 }
                 repaired = repaired with { MergedHead = null };
                 mergedBase = true;
@@ -224,6 +225,7 @@ public sealed partial class LegCommander
         var merge = await git.RunAsync(["merge", "--no-edit", tracking], flight.Worktree, cancellationToken);
         if (merge.Ok)
         {
+            await PlaneSubmodules.SyncAsync(git, flight.Worktree, cancellationToken);
             return;
         }
         await git.RunAsync(["merge", "--abort"], flight.Worktree, cancellationToken);
@@ -255,6 +257,7 @@ public sealed partial class LegCommander
             await git.RunAsync(["merge", "--abort"], flight.Worktree, cancellationToken);
             throw new FlightException($"{flight.Branch} is not pushed: merging {flight.Base} into it conflicts ({merge.Why}); {UpdateInstruction}");
         }
+        await PlaneSubmodules.SyncAsync(git, flight.Worktree, cancellationToken);
     }
 
     /// <summary>
@@ -366,6 +369,7 @@ public sealed partial class LegCommander
                 await git.RunAsync(["merge", "--abort"], flight.Worktree, cancellationToken);
                 throw new FlightException($"{flight.Code}'s base {flight.Base} is not a branch on the remote, and merging {remoteBase} into its plane conflicts ({merge.Why}). Merge it by hand, then open the PR");
             }
+            await PlaneSubmodules.SyncAsync(git, flight.Worktree, cancellationToken);
         }
         // The caller records the new base, under the lock: this runs with it let go.
         return flight with { Base = remoteBase };

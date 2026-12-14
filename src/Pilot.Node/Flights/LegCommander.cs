@@ -698,7 +698,7 @@ public sealed partial class LegCommander(
                 // A branch that holds its base already (merged in, as a squashing merge queue allows) has nothing to update.
                 if (!(await git.RunAsync(["merge-base", "--is-ancestor", repaired.Base, "HEAD"], flight.Worktree, cancellationToken)).Ok)
                 {
-                    var merge = await git.RunAsync(["merge", "--no-edit", repaired.Base], flight.Worktree, cancellationToken);
+                    var merge = await PlaneSubmodules.AfterMoveAsync(git, flight.Worktree, await git.RunAsync(["merge", "--no-edit", repaired.Base], flight.Worktree, cancellationToken), cancellationToken);
                     if (!merge.Ok)
                     {
                         await git.RunAsync(["merge", "--abort"], flight.Worktree, cancellationToken);

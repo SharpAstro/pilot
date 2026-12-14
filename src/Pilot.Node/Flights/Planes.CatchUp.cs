@@ -40,6 +40,7 @@ public sealed partial class Planes
             await Error.WriteLineAsync($"planes: {plane} could not be fast-forwarded to {tracking} ({forward.Why}); the session starts on the base the plane has");
             return null;
         }
+        await PlaneSubmodules.SyncAsync(git, plane, cancellationToken);
         var line = $"planes: {plane} fast-forwarded {behind.Output.Trim()} commit(s) to {tracking} before its session starts";
         await Error.WriteLineAsync(line);
         return line;

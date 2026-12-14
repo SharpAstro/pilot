@@ -59,6 +59,7 @@ public sealed partial class LegCommander
         {
             throw new FlightException($"the plane's branch could not be moved ({moved.Why})");
         }
+        await PlaneSubmodules.SyncAsync(git, plane, cancellationToken);
         await LeasePushAsync(flight, old, cancellationToken);
         return (laid, old);
     }
