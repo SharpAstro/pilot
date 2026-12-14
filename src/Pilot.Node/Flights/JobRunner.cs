@@ -4015,8 +4015,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 // The owner ended (finished, crashed or stopped) and nothing took its place: nobody is waiting on this job.
                 // A finished turn that came while this job was open is not one: the say below resumes the session (#893).
                 LogTell(job, target, ownerRow, "owner ended");
-                MarkTold(job, "owner-ended");
+                // The card first: a reader that sees the row told finds the card too.
                 RaiseKeptEnded(job);
+                MarkTold(job, "owner-ended");
                 return;
             }
         }
@@ -4024,8 +4025,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             // No row for the owner, and the ledger says its session ended: nobody is waiting on this job.
             LogTell(job, target, null, "owner ended");
-            MarkTold(job, "owner-ended");
+            // The card first: a reader that sees the row told finds the card too.
             RaiseKeptEnded(job);
+            MarkTold(job, "owner-ended");
             return;
         }
         var targetRow = sessions.FirstOrDefault(s => s.Id == target) ?? ownerRow;
