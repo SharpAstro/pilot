@@ -109,7 +109,7 @@ public sealed partial class LegCommander
         LegRow? toCorrect = null;
         if (correct is { Length: > 0 })
         {
-            toCorrect = state.Legs(flight.Code).FirstOrDefault(l => string.Equals(l.Name, correct, StringComparison.OrdinalIgnoreCase))
+            toCorrect = state.Legs(flight.Code).FirstOrDefault(l => l.Name == correct)
                 ?? throw new FlightException($"{flight.Code} has no leg {correct} to correct");
             if (toCorrect.State != LegState.Planned)
             {

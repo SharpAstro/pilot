@@ -5,7 +5,6 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>Pilot #1839: a no-go card offers Correct &lt;leg&gt;, which starts the planner told to correct that one leg, never remove then plan.</summary>
-[Trait("Category", "Slow")]
 public sealed class NoGoCorrectTests : LegCommanderTestsBase
 {
     private Task<CommandResult> Correct(string leg) => Leg(Verbs.PlanFlight, "flight/TIA1", Verbs.CorrectArg + leg);
