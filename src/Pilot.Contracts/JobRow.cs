@@ -13,6 +13,20 @@ public sealed record JobRow
     /// <summary><c>j&lt;n&gt;</c>, unique on the node for good.</summary>
     public required string Id { get; init; }
 
+    /// <summary>
+    /// The name of the peer node the job runs on (<c>DE1</c>), set on the mirror row a session's <c>pilot run --node X</c> leaves on its own node (pilot #229);
+    /// null for a job of this node. A mirror row holds no process, slot or log here: no local path runs, recovers, counts or kills it, and it only says what the
+    /// owner waits on. Optional, so <see cref="NodeWire.Version"/> stays; an older node drops it (<c>FileJournal.StoreContract</c> says what then happens).
+    /// </summary>
+    public string? Node { get; init; }
+
+    /// <summary>The job's id on <see cref="Node"/> (<c>j59</c>); null for a job of this node. Optional, so <see cref="NodeWire.Version"/> stays.</summary>
+    public string? RemoteId { get; init; }
+
+    /// <summary>Whether this row mirrors a job that runs on another node (<see cref="Node"/> is set), and so is none of this node's to run, recover, count or kill.</summary>
+    [JsonIgnore]
+    public bool IsMirror => Node is { Length: > 0 };
+
     /// <summary>What it runs, as a shell would: <c>dotnet test src/TianWen.Lib.Tests</c>.</summary>
     public required string Command { get; init; }
 

@@ -125,8 +125,9 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// record that a failed leg was already sent round for a landing, so the sweep of a newer node may send it round once more after a downgrade and upgrade; nothing breaks, so there is no reason to refuse the store.
     /// Not bumped for <c>closed</c> on the PR row (pilot #1820): an optional list, and an older node that drops it only loses the PRs merged or closed in the last 7 days until the next read.
     /// Bumped to 16 for <c>kept</c> on a job row (pilot #653): an older node drops it when it compacts the snapshot, and would then count a kept job in the slots and the per-repo and heavy rules, ring for it as a runaway or slot hog, and cancel it with its owner when a session ends or a flight lands, so a night's training would die with its session. The wake members of <c>kept</c> (<c>WakeWhen</c>, <c>WakeFile</c>, <c>WokeLine</c>, <c>WokeAt</c>, <c>RestartTold</c>) ride that same bump: they are optional, and an older node that drops them only wakes again for a line it already woke for.
+    /// Bumped to 17 for <c>node</c> and <c>remoteId</c> on a job row (pilot #229): an older node drops them when it compacts the snapshot, and would then read a mirror row of a job that runs on another node as its own: it would start a queued mirror in the caller's folder, count it in its slots, or end a running one as lost at its next recovery.
     /// </remarks>
-    public const int StoreContract = 16;
+    public const int StoreContract = 17;
 
     private static readonly byte[] NewLine = "\n"u8.ToArray();
 

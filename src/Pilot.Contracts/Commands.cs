@@ -511,6 +511,12 @@ public static class Verbs
     /// </summary>
     public const string LocalArg = "--local";
 
+    /// <summary>
+    /// The leading argument of <c>run</c> (before <see cref="FailFastArg"/>), followed by a peer node's name or endpoint: the node does not run the line but hands it to
+    /// that peer as a node-owned job and keeps a mirror row (<see cref="JobRow.Node"/>) for its session owner (pilot #229). The folder is then a full path on the peer.
+    /// </summary>
+    public const string PeerArg = "--on-node";
+
     /// <summary>The leading argument of <c>run</c> (before <see cref="AloneArg"/>) that ends the job at its first failed test.</summary>
     public const string FailFastArg = "--fail-fast";
 
