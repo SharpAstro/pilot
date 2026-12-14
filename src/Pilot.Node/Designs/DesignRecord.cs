@@ -382,7 +382,7 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
                 var files = store.ReadVersion(id, row.Version);
                 var document = files.TryGetValue(DesignStore.DocumentFile, out var text) ? DesignDocument.Parse(Encoding.UTF8.GetString(text)) : new DesignDocument(meta.Title ?? id, "", []);
                 var block = DesignIssueDocument.Block(id, document, row.Version, meta.Why ?? $"v{row.Version.ToString(CultureInfo.InvariantCulture)}", meta.Node, repo, issue,
-                    [.. files.Keys.Where(k => k.StartsWith("renders/", StringComparison.Ordinal))], meta.Ideas, at);
+                    [.. files.Keys.Where(k => k.StartsWith("renders/", StringComparison.Ordinal))], meta.Ideas, at, meta.RepoId);
                 var body = DesignIssueDocument.Splice(now.Body, block);
                 if (body != now.Body && !await github.EditIssueAsync(info.Path, issue, now.Title, body, now.UpdatedAt, cancellationToken))
                 {

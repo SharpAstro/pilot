@@ -323,7 +323,7 @@ public sealed class DesignLock(DesignStore store, RepoCatalog repos, IGitHub git
         var repoFull = info.GitHub!;
         // After a land the block's frames link the merge commit's files, not the branch: expect the base the issue is at.
         var linkBase = DesignIssueDocument.Meta(now.Body) is { Commit.Length: > 0, Folder.Length: > 0 } meta ? DesignLinkBase.OfCommit(meta.Commit, meta.Folder) : null;
-        var expected = DesignIssueDocument.Block(design.Id, published, current, why, node, repoFull, issue, [.. files.Keys.Where(k => k.StartsWith("renders/", StringComparison.Ordinal))], at: linkBase);
+        var expected = DesignIssueDocument.Block(design.Id, published, current, why, node, repoFull, issue, [.. files.Keys.Where(k => k.StartsWith("renders/", StringComparison.Ordinal))], at: linkBase, repoId: design.RepoId);
         if (sha == DesignIssueReader.Sha256Of(expected) || DesignIssueReader.Read(expected, published) is not { } was || DesignIssueReader.Read(block, published) is not { } found)
         {
             store.Update(design.Id, r => r with { GitHubBlockSha256 = sha, GitHubIgnored = [] });

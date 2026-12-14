@@ -23,13 +23,7 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
                 case Verbs.DesignNew:
                     // args: repo, title (either may be empty), brief.
                     // args: repo, title (either may be empty), brief, then any terminal sizes.
-                    var row = store.New(args.Length > 0 ? args[0] : null, args.Length > 1 ? args[1] : null, args.Length > 2 ? args[2] : "", args.Length > 3 ? args[3..] : []);
-                    // The design's first brief wakes its designer (PIL1151); the asks run in the background, after each other.
-                    if (args.Length > 2 && args[2].Trim().Length > 0)
-                    {
-                        designers?.Ask(row.Id, null);
-                    }
-                    state.RefreshIdeaDesigns();
+                    var row = MakeNew(args);
                     return state.Complete(command, null, made: row.Id);
                 case Verbs.DesignTerminals:
                     var sized = store.SetTerminals(IdOf(command), args);
@@ -126,6 +120,44 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
                 default:
                     return state.Complete(command, null) with { Designs = new DesignList { Rows = store.List() } };
             }
+        }
+        catch (Exception ex) when (ex is DesignException or FormatException)
+        {
+            return state.Complete(command, ex.Message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return state.Complete(command, $"{command.Verb} failed: {ex.Message}");
+        }
+    }
+
+    // The design of design-new's args as the node's counter numbers it: DSN-<n>; its brief wakes its designer (PIL1151, in the background, after each other).
+    private DesignRow MakeNew(string[] args)
+    {
+        var row = store.New(args.Length > 0 ? args[0] : null, args.Length > 1 ? args[1] : null, args.Length > 2 ? args[2] : "", args.Length > 3 ? args[3..] : []);
+        if (args.Length > 2 && args[2].Trim().Length > 0)
+        {
+            designers?.Ask(row.Id, null);
+        }
+        state.RefreshIdeaDesigns();
+        return row;
+    }
+
+    /// <summary>Whether <paramref name="command"/> is a <c>design-new</c> in a repo: the one that asks GitHub for the design's repo-relative id, so it is async (#1502).</summary>
+    public static bool NewNeedsGitHub(CommandRequest command) =>
+        command.Verb == Verbs.DesignNew && command.Args is { Length: > 0 } args && args[0].Trim().Length > 0;
+
+    /// <summary>
+    /// <c>design-new</c> with a repo (#1502): the design is made as <c>DSN-&lt;n&gt;</c> and, when its repo is on GitHub, given its repo-relative id (<c>TIA-DSN3</c>) from the repo's design issues, the
+    /// answer saying it. GitHub not answering within the sync's deadline leaves the design as <c>DSN-&lt;n&gt;</c>, the answer saying its repo id follows and the sweep minting it.
+    /// A repo not on GitHub, or no repo, makes no GitHub call.
+    /// </summary>
+    public async Task<CommandResult> NewAsync(CommandRequest command, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var row = MakeNew(command.Args ?? []);
+            return state.Complete(command, null, made: sync is null ? row.Id : await sync.MadeAnswerAsync(row, cancellationToken));
         }
         catch (Exception ex) when (ex is DesignException or FormatException)
         {

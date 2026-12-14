@@ -708,6 +708,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return await Get<Pilot.Node.Designs.DesignCommands>().LinkAsync(command, cancellationToken);
         }
+        if (Pilot.Node.Designs.DesignCommands.NewNeedsGitHub(command))
+        {
+            return await Get<Pilot.Node.Designs.DesignCommands>().NewAsync(command, cancellationToken);
+        }
         if (command.Verb == Verbs.DesignIssue)
         {
             return await Get<Pilot.Node.Designs.DesignCommands>().IssueAsync(command, cancellationToken);

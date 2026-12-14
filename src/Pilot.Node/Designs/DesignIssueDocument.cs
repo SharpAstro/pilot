@@ -143,6 +143,56 @@ public static partial class DesignIssueDocument
     }
 
     /// <summary>
+    /// The block of a design's claim on its repo-relative id (#1502): the meta line alone, version 0 (nothing is published yet), naming the id, this node and the design's local key,
+    /// and one line for people. The first published version replaces it between the same markers.
+    /// </summary>
+    public static string ClaimBlock(string designId, string repoId, string node, string? title)
+    {
+        var meta = new JsonObject { ["node"] = node, ["design"] = designId, ["version"] = 0, ["id"] = repoId };
+        if (title is { Length: > 0 })
+        {
+            meta["title"] = title;
+        }
+        return DesignSyncText.Begin + "\n<!-- pilot:design-meta " + meta.ToJsonString() + " -->\n"
+            + string.Create(CultureInfo.InvariantCulture, $"Design {repoId}, made on {node} ({designId}): nothing is published yet; the first version is written here.\n")
+            + DesignSyncText.End;
+    }
+
+    /// <summary>
+    /// <paramref name="body"/> holding <paramref name="repoId"/> in the meta line of its block: the id of a block that has one is replaced and the rest of the body is exactly as it was; a body with no
+    /// readable block gets <see cref="ClaimBlock"/> (a linked issue whose design is not published yet, or a person's own text).
+    /// </summary>
+    public static string WithRepoId(string? body, string repoId, string designId, string node, string? title)
+    {
+        body ??= "";
+        var from = body.IndexOf(DesignSyncText.Begin, StringComparison.Ordinal);
+        var to = from < 0 ? -1 : body.IndexOf(DesignSyncText.End, from, StringComparison.Ordinal);
+        if (from >= 0 && to >= 0 && MetaLine().Match(body, from, to - from) is { Success: true } match && JsonNode.Parse(match.Groups[1].Value) is JsonObject meta)
+        {
+            meta["id"] = repoId;
+            return body[..match.Index] + "<!-- pilot:design-meta " + meta.ToJsonString() + " -->" + body[(match.Index + match.Length)..];
+        }
+        return Splice(body, ClaimBlock(designId, repoId, node, title));
+    }
+
+    /// <summary>
+    /// The title of an issue of a design once it holds <paramref name="repoId"/>: <c>Design: x</c> and <c>Design TIA-DSN3: x</c> become <c>Design &lt;id&gt;: x</c>; a title a person wrote is kept.
+    /// <paramref name="designTitle"/> is the design's own, used when the issue is made.
+    /// </summary>
+    public static string TitleWith(string? current, string repoId, string? designTitle)
+    {
+        if (current is null)
+        {
+            return designTitle is { Length: > 0 } ? $"Design {repoId}: {designTitle}" : $"Design {repoId}";
+        }
+        var written = TitleId().Match(current);
+        return written.Success ? $"Design {repoId}{written.Groups["rest"].Value}" : current;
+    }
+
+    [GeneratedRegex(@"^Design(?: " + DesignIdText.Pattern + @")?(?<rest>:.*)?\z", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
+    private static partial Regex TitleId();
+
+    /// <summary>
     /// <paramref name="body"/> with the ideas of its block replaced by <paramref name="ideas"/> (<c>owner/repo#n</c> each): the meta line and the <c>Ideas:</c> footer line change, the rest of
     /// the body is exactly as it was. A body with no readable block is returned as it was.
     /// </summary>
@@ -191,7 +241,7 @@ public static partial class DesignIssueDocument
         {
             if (JsonNode.Parse(match.Groups[1].Value) is JsonObject o
                 && o["node"]?.GetValue<string>() is { Length: > 0 } node
-                && o["version"]?.GetValue<int>() is > 0 and var version)
+                && o["version"]?.GetValue<int>() is >= 0 and var version)
             {
                 return new DesignIssueMeta(node, o["design"]?.GetValue<string>() ?? "", version, o["why"]?.GetValue<string>(), o["title"]?.GetValue<string>(),
                     o["ideas"] is JsonArray list ? [.. list.Select(n => n?.GetValue<string>()).OfType<string>()] : null,
