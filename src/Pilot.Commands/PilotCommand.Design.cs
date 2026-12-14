@@ -220,7 +220,7 @@ public static partial class PilotCommand
                     {
                         return (Peer: peer, Found: found, Answered: true);
                     }
-                    return (Peer: peer, Found: (DesignDetail?)null, Answered: reply is { Success: true } && DesignPeers.IsNotHeld(reply.Response?.Error));
+                    return (Peer: peer, Found: (DesignDetail?)null, Answered: reply.Response is { Ok: false } && DesignPeers.IsNotHeld(reply.Response.Error));
                 }
                 catch (Exception ex) when (ex is HttpRequestException or System.Net.Sockets.SocketException or IOException or System.Net.WebSockets.WebSocketException or OperationCanceledException && !ct.IsCancellationRequested)
                 {
@@ -347,7 +347,8 @@ public static partial class PilotCommand
                     }
                     var refusal = answer.Response?.Error ?? answer.Error;
                     // Only a repo-relative id travels: a DSN-<n> is this node's own key and means another design on another node.
-                    if (answer is { Success: true } && DesignPeers.IsNotHeld(refusal) && DesignIdText.TryParse(given, out var shape, out _, out _) && shape == DesignIdShape.RepoRelative)
+                    // A refused command comes as a failed envelope that still carries its result, so the refusal is read from the result, not from Success.
+                    if (answer.Response is { Ok: false } && DesignPeers.IsNotHeld(refusal) && DesignIdText.TryParse(given, out var shape, out _, out _) && shape == DesignIdShape.RepoRelative)
                     {
                         var (found, node, silent) = await AskPeersAsync(given, ct);
                         if (found is not null)
