@@ -431,6 +431,68 @@ public sealed class CliTests : IAsyncLifetime
         job.Command.ShouldBe("echo windowed");
     }
 
+    /// <summary>PIL653: --keep reaches the node (<see cref="Verbs.KeepArg"/>), marks the row kept with a 24 h timeout, and the listing says so; --alone and --gui are refused with it.</summary>
+    [Fact]
+    public async Task PilotRunKeepMakesAKeptJobWithTheKeptTimeoutAndRefusesAloneAndGui()
+    {
+        var runner = _node.App.Services.GetRequiredService<Pilot.Node.Flights.JobRunner>();
+        FakeJobs(runner);
+        await runner.Recovered.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        await Ok(_root, "run", "--keep", "--", "echo overnight");
+
+        var job = await TheJobUntil(j => j.EndedAt is not null, "the kept job did not end");
+        job.Kept.ShouldNotBeNull();
+        job.Timeout.ShouldBe(TimeSpan.FromHours(24));
+        PilotCommand.JobLine(job).ShouldContain("kept");
+
+        var (aloneExit, _, aloneError) = await Pilot(_root, "run", "--keep", "--alone", "--", "echo x");
+        aloneExit.ShouldNotBe(0);
+        aloneError.ShouldContain("--keep");
+        var (guiExit, _, guiError) = await Pilot(_root, "run", "--keep", "--gui", "--", "echo x");
+        guiExit.ShouldNotBe(0);
+        guiError.ShouldContain("--keep");
+    }
+
+    /// <summary>PIL653: <c>pilot job &lt;id&gt; stop</c> asks a running kept job to stop, and <c>follow</c> from a terminal is refused (no session to wake) and from nowhere for a missing job.</summary>
+    [Fact]
+    public async Task PilotJobStopAsksAKeptJobToStopAndFollowIsRefusedFromATerminal()
+    {
+        var runner = _node.App.Services.GetRequiredService<Pilot.Node.Flights.JobRunner>();
+        FakeJobs(runner);
+        runner.MinFreeMemory = 0;
+        await runner.Recovered.WaitAsync(TimeSpan.FromSeconds(120), Ct); // budget: a saturated machine starts git, pwsh and the launch late; only a failing test waits it out (#743)
+        await Ok(_root, "run", "--keep", "--restart-if", "true", "--wake-when", "^done:", "--", "sleep 30; echo slept");
+        var id = (await TheJobUntil(j => j.State == JobState.Running, "the job did not start")).Id;
+
+        var (followExit, followOutput, _) = await Pilot(_root, "job", id, "follow");
+        var (stopExit, stopOutput, stopError) = await Pilot(_root, "job", id, "stop");
+        var (showExit, showOutput, _) = await Pilot(_root, "job", id);
+
+        followExit.ShouldBe(1);
+        followOutput.ShouldContain("a terminal has no session to wake");
+        stopExit.ShouldBe(0, $"{stopOutput}{stopError}");
+        stopOutput.ShouldContain($"asked job {id} to stop");
+        showExit.ShouldBe(0);
+        showOutput.ShouldContain("stop asked by");
+        showOutput.ShouldContain("wakes when the last line of");
+        showOutput.ShouldContain("follower: none");
+        (await Pilot(_root, "run", "--wake-when", "^done:", "--", "echo x")).Error.ShouldContain("--keep");
+        (await Pilot(_root, "run", "--keep", "--wake-when", "(", "--", "echo x")).Output.ShouldContain("regular expression");
+    }
+
+    /// <summary>PIL653: a node below wire 38 would take --keep for the folder, so the CLI refuses it in words before sending.</summary>
+    [Fact]
+    public void KeepIsRefusedAgainstANodeBelowWire38()
+    {
+        var node = new NodeInfo
+        {
+            WireVersion = 37, Version = "2.1.1", MachineName = "M", MachinePrefix = "M", ProcessId = 1, StartedAt = DateTimeOffset.UnixEpoch, DataFolder = "d", SocketPath = "s", Stream = "x",
+        };
+        KeptJobWire.WireProblem(node).ShouldNotBeNull().ShouldContain("38");
+        KeptJobWire.WireProblem(node with { WireVersion = 38 }).ShouldBeNull();
+    }
+
     /// <summary>PIL1088 (#1088): --cwd is relative to the caller's folder, and the job's row and 'pilot job' show where it runs.</summary>
     [Fact]
     public async Task PilotRunCwdRunsTheJobInTheNamedSubfolderOfTheCallersFolder()

@@ -70,7 +70,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         Digest.Kind, StartGate.WeekKind, TurnOutage.ModelCapCardKind, "account-limit", "turns-outage", "watchtower-stopped", "update",
         // A flight's or a PR's lifecycle: each comes again as the flight or the PR moves on. The whole pr-ready kind is one, "Its merge did not
         // go through" included; a repeated merge failure pairs through merge-dropped and queue-dropped.
-        LegCommander.PrReady, "planned", "review-notes", "review-changes", "human-verification", "merged-under-leg", "flight-issue-closed",
+        LegCommander.PrReady, "planned", "review-notes", "review-changes", "human-verification", "merged-under-leg", "flight-issue-closed", JobRunner.KeptEndedKind,
         "branch-kept", "adopt-at-risk", "overlap", "pr-review-ready", "pr-review-merge", "pr-review-waiting", "pr-fix-offer",
         "pr-fix-head-moved", "pr-closed-issue", "pr-recheck-conflicts", "pr-review-no-fixer", "follow-up-no-flight", "landed-follow-up-no-flight",
         // A question or a wait on a person, one card per ask.

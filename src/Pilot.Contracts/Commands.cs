@@ -521,6 +521,39 @@ public static class Verbs
     public const string GuiArg = "--gui";
 
     /// <summary>
+    /// The leading argument of <c>run</c> (after <see cref="GuiArg"/>, before <see cref="AloneArg"/>) that makes a kept job (<see cref="JobRow.Kept"/>, PIL653): it holds all night, takes no job slot,
+    /// outlives its owner and runs up to 72 h. Refused with <see cref="AloneArg"/> and <see cref="GuiArg"/>, and from a flight's or PR's session.
+    /// </summary>
+    public const string KeepArg = "--keep";
+
+    /// <summary>The argument of <c>run</c> (after <see cref="KeepArg"/>), followed by a command: a kept job's wrapper runs the line again after an exit while this command exits 0 (PIL653). Only with <see cref="KeepArg"/>.</summary>
+    public const string RestartIfArg = "--restart-if";
+
+    /// <summary>The argument of <c>run</c> (after <see cref="RestartIfArg"/>), followed by a number: the most restarts (3 by default, 20 at most). Only with <see cref="RestartIfArg"/>.</summary>
+    public const string RestartsArg = "--restarts";
+
+    /// <summary>The argument of <c>run</c> (after <see cref="RestartsArg"/>), followed by a path relative to the job's folder: the file <c>stop-job</c> writes for the line to read at its safe points. Only with <see cref="KeepArg"/>.</summary>
+    public const string StopFileArg = "--stop-file";
+
+    /// <summary>The argument of <c>run</c>, followed by a regular expression: the node wakes the owner when the last non-empty line of the wake file matches it (PIL653). Only with <see cref="KeepArg"/>.</summary>
+    public const string WakeWhenArg = "--wake-when";
+
+    /// <summary>The argument of <c>run</c>, followed by a path relative to the job's folder: the file <see cref="WakeWhenArg"/> reads; the job's own log when left out. Only with <see cref="WakeWhenArg"/>.</summary>
+    public const string WakeFileArg = "--wake-file";
+
+    /// <summary>
+    /// <c>follow-job job/&lt;id&gt; &lt;session id&gt;</c>: makes that session a kept job's owner, so its end, restarts and wakes go to it (PIL653). On a kept job that
+    /// ended untold to a live session it says how it ended and marks it told.
+    /// </summary>
+    public const string FollowJob = "follow-job";
+
+    /// <summary>
+    /// <c>stop-job job/&lt;id&gt;</c>: asks a running kept job to stop at its next safe point (PIL653). The node writes its stop marker and the job's stop file and the
+    /// job is not restarted; <see cref="CancelJob"/> is the hard stop.
+    /// </summary>
+    public const string StopJob = "stop-job";
+
+    /// <summary>
     /// <c>cancel-job job/&lt;id&gt;</c>: stops a running job; its owner is told, as of any job's end. With <see cref="ForceArg"/> it
     /// kills the job's wrapper and every process the node has seen under it at once, with no grace.
     /// </summary>

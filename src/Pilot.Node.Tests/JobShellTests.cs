@@ -97,4 +97,79 @@ public sealed class JobShellTests : JobTestsBase
             brief.ShouldContain("a check is given without a wrapper, and a job line headed `bash` or `sh` runs Git Bash (never WSL); calling dotnet directly is best.");
         }
     }
+
+    private CommandResult RunKept(string line, string condition, int restarts, string? stopFile = null)
+    {
+        _jobs.KeptPause = TimeSpan.FromMilliseconds(200);
+        string[] stop = stopFile is null ? [] : [Verbs.StopFileArg, stopFile];
+        return _jobs.Run(new CommandRequest
+        {
+            Verb = Verbs.Run, Target = Verbs.NodeTarget, Who = "owner",
+            Args = [Verbs.KeepArg, Verbs.RestartIfArg, condition, Verbs.RestartsArg, restarts.ToString(System.Globalization.CultureInfo.InvariantCulture), .. stop, _root, "120", line],
+        });
+    }
+
+    private static int Count(string text, string part) => text.Split(part).Length - 1;
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AKeptLineThatFailsRunsAgainWhileTheConditionSaysGoOnUpToTheCap()
+    {
+        var made = RunKept(Echo("ran", exit: 3), "exit 0", restarts: 1);
+
+        made.Ok.ShouldBeTrue(made.Error);
+        var job = await Ended(made.Made.ShouldNotBeNull());
+        var log = ReadLog(job.LogPath);
+        Count(log, "ran").ShouldBe(2, log);
+        Count(log, "pilot: kept job restart").ShouldBe(1, log);
+        log.ShouldContain("pilot: kept job restart 1 of 1 after exit 3");
+        // The exit file holds the last run's code.
+        (job.State, job.ExitCode).ShouldBe((JobState.Failed, 3), log);
+        job.Kept!.Restarts.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AStopAskedWhileTheLineRunsEndsTheLoopAfterThatRunAndTheNodeRemovesItsMarker()
+    {
+        var made = RunKept("sleep 1; echo 'ran'; exit 1", "exit 0", restarts: 3);
+        var id = made.Made.ShouldNotBeNull();
+        await Until(id, j => j.State == JobState.Running);
+
+        _jobs.Stop(new CommandRequest { Verb = Verbs.StopJob, Target = Verbs.JobTarget(id), Who = "owner" }).Ok.ShouldBeTrue();
+        var job = await Ended(id);
+
+        var log = ReadLog(job.LogPath);
+        Count(log, "ran").ShouldBe(1, log);
+        log.ShouldNotContain("pilot: kept job restart");
+        File.Exists(KeptJob.MarkerOf(job.LogPath)).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AStopFileTheLineWroteEndsTheLoopAtOnce()
+    {
+        var stopFile = Path.Combine(_root, "stop.txt");
+        var made = RunKept($"echo 'ran'; echo 'saved' > '{stopFile}'; exit 1", "exit 0", restarts: 3, stopFile: "stop.txt");
+
+        var job = await Ended(made.Made.ShouldNotBeNull());
+
+        var log = ReadLog(job.LogPath);
+        Count(log, "ran").ShouldBe(1, log);
+        log.ShouldNotContain("pilot: kept job restart");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AConditionThatExitsNonZeroEndsTheLoopAfterTheFirstRun()
+    {
+        var made = RunKept(Echo("ran", exit: 1), "exit 1", restarts: 3);
+
+        var job = await Ended(made.Made.ShouldNotBeNull());
+
+        var log = ReadLog(job.LogPath);
+        Count(log, "ran").ShouldBe(1, log);
+        log.ShouldNotContain("pilot: kept job restart");
+        (job.State, job.ExitCode).ShouldBe((JobState.Failed, 1), log);
+    }
 }

@@ -46,11 +46,11 @@ public sealed class DetachedShell : IDisposable
     /// <c>pwsh -Command "...; exit $LASTEXITCODE"</c> is otherwise read twice, and the outer pwsh expands the inner's
     /// <c>$LASTEXITCODE</c> to nothing, so the job ends 0 whatever the line did (TIA1827, 2026-10-25).
     /// </summary>
-    public static DetachedShell For(string jobId, string command, string cwd, string logPath, string exitPath, JobPriority priority = JobPriority.BelowNormal, IReadOnlyDictionary<string, string>? extra = null, string? notice = null)
+    public static DetachedShell For(string jobId, string command, string cwd, string logPath, string exitPath, JobPriority priority = JobPriority.BelowNormal, IReadOnlyDictionary<string, string>? extra = null, string? notice = null, KeptLoop? loop = null)
     {
         if (!OperatingSystem.IsWindows())
         {
-            return new DetachedShell([], UnixShell(), () => StartUnix(jobId, command, cwd, logPath, exitPath, priority, extra, notice));
+            return new DetachedShell([], UnixShell(), () => StartUnix(jobId, command, cwd, logPath, exitPath, priority, extra, notice, loop));
         }
         var inner = Path.ChangeExtension(logPath, ".ps1");
         var outer = WrapperOf(inner);
@@ -60,19 +60,31 @@ public sealed class DetachedShell : IDisposable
         // A notice (the job's one line to its reader, see PlaneOutput.NoBuildNotice) follows it.
         var noticeLine = notice is null ? "" : $"Write-Output {Quote(notice)}\n";
         File.WriteAllText(inner, Utf8Output + "\n" + $"Write-Output {Quote(ShellScript.LogHeader(shell))}\n" + noticeLine + ShellScript.Body(line), utf8);
-        File.WriteAllText(outer, WindowsWrapper(inner, outer, exitPath, extra), utf8);
-        return new DetachedShell([inner, outer], shell, () => StartWindows(outer, cwd, jobId, logPath, priority));
+        var files = new List<string> { inner, outer };
+        string? condition = null;
+        if (loop is not null)
+        {
+            // The condition is a script of its own, built as the line's is: a bash or sh head runs Git Bash, never WSL.
+            condition = ConditionOf(inner);
+            File.WriteAllText(condition, Utf8Output + "\n" + ShellScript.Body(ShellScript.Prepared(loop.Condition)), utf8);
+            files.Add(condition);
+        }
+        File.WriteAllText(outer, WindowsWrapper(inner, outer, exitPath, extra, loop, condition), utf8);
+        return new DetachedShell([.. files], shell, () => StartWindows(outer, cwd, jobId, logPath, priority));
     }
 
     /// <summary>The wrapper script beside a job's own <paramref name="script"/>.</summary>
     private static string WrapperOf(string script) => Path.ChangeExtension(script, ".run.ps1");
+
+    /// <summary>The script of a kept job's restart condition, beside the job's own <paramref name="script"/>.</summary>
+    private static string ConditionOf(string script) => Path.ChangeExtension(script, ".cond.ps1");
 
     /// <summary>Deletes a job's script and its wrapper, once the job has ended; a path of null, or files already gone, is nothing.</summary>
     public static void DeleteScripts(string? script)
     {
         if (script is not null)
         {
-            Delete([script, WrapperOf(script)]);
+            Delete([script, WrapperOf(script), ConditionOf(script)]);
         }
     }
 
@@ -91,17 +103,47 @@ public sealed class DetachedShell : IDisposable
     /// The outer script: the line's own script is run by a pwsh of its own (an <c>exit</c> in it ends that pwsh, not this
     /// one), then its exit code is written, to a temporary name and moved, so a reader never sees half a number.
     /// </summary>
-    internal static string WindowsWrapper(string inner, string outer, string exitPath, IReadOnlyDictionary<string, string>? extra = null) =>
-        $$"""
-        {{Utf8Output}}
-        {{EnvironmentLines(extra)}}& pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {{Quote(inner)}}
-        $code = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } else { 1 }
-        [System.IO.File]::WriteAllText({{Quote(exitPath + ".tmp")}}, "$code")
-        Move-Item -LiteralPath {{Quote(exitPath + ".tmp")}} -Destination {{Quote(exitPath)}} -Force
-        Remove-Item -LiteralPath {{Quote(inner)}}, {{Quote(outer)}} -Force -ErrorAction SilentlyContinue
-        exit $code
+    internal static string WindowsWrapper(string inner, string outer, string exitPath, IReadOnlyDictionary<string, string>? extra = null, KeptLoop? loop = null, string? condition = null)
+    {
+        var run = $"& pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {Quote(inner)}\n" +
+            "$code = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } else { 1 }\n";
+        var cleanup = condition is null ? $"{Quote(inner)}, {Quote(outer)}" : $"{Quote(inner)}, {Quote(outer)}, {Quote(condition)}";
+        var tail =
+            $"[System.IO.File]::WriteAllText({Quote(exitPath + ".tmp")}, \"$code\")\n" +
+            $"Move-Item -LiteralPath {Quote(exitPath + ".tmp")} -Destination {Quote(exitPath)} -Force\n" +
+            $"Remove-Item -LiteralPath {cleanup} -Force -ErrorAction SilentlyContinue\n" +
+            "exit $code\n";
+        string body;
+        if (loop is null || condition is null)
+        {
+            body = run + tail;
+        }
+        else
+        {
+            // The loop stays in this one wrapper, the group's direct child for the whole job. The exit file is written once, after the last run,
+            // so the node never reads a run's code as the job's end while the wrapper still restarts it.
+            var stopFile = loop.StopFile is null ? "" : $" -or (Test-Path -LiteralPath {Quote(loop.StopFile)})";
+            var asked = $"((Test-Path -LiteralPath {Quote(loop.Marker)}){stopFile})";
+            var pause = Math.Max(0, (long)loop.Pause.TotalMilliseconds);
+            body =
+                "$restarts = 0\n" +
+                "while ($true) {\n" +
+                Indent(run) +
+                $"    if {asked} {{ break }}\n" +
+                $"    if ($restarts -ge {loop.Max}) {{ break }}\n" +
+                $"    & pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {Quote(condition)}\n" +
+                "    if ($LASTEXITCODE -ne 0) { break }\n" +
+                "    $restarts++\n" +
+                $"    Write-Output \"pilot: kept job restart $restarts of {loop.Max} after exit $code\"\n" +
+                $"    Start-Sleep -Milliseconds {pause}\n" +
+                $"    if {asked} {{ break }}\n" +
+                "}\n" +
+                tail;
+        }
+        return $"{Utf8Output}\n{EnvironmentLines(extra)}{body}";
+    }
 
-        """;
+    private static string Indent(string lines) => string.Concat(lines.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => "    " + l + "\n"));
 
     /// <summary>
     /// The first line of both scripts: their output is UTF-8, which the log is read as. Without it, on a machine whose console
@@ -126,11 +168,11 @@ public sealed class DetachedShell : IDisposable
         OutputPath = logPath,
     };
 
-    private static DetachedProcess StartUnix(string jobId, string command, string cwd, string logPath, string exitPath, JobPriority priority, IReadOnlyDictionary<string, string>? extra, string? notice)
+    private static DetachedProcess StartUnix(string jobId, string command, string cwd, string logPath, string exitPath, JobPriority priority, IReadOnlyDictionary<string, string>? extra, string? notice, KeptLoop? loop)
     {
         // The log exists when Start returns; Node.Lib's shell opens (truncates) it a moment later.
         File.WriteAllBytes(logPath, []);
-        var start = UnixStart(command, cwd, logPath, exitPath, extra, notice);
+        var start = UnixStart(command, cwd, logPath, exitPath, extra, notice, loop);
         ProcessStarts.Observe("job", start);
         return DetachedProcess.Start(start.FileName, [.. start.ArgumentList], cwd, EnvironmentOf(extra), OptionsOf(jobId, logPath, priority));
     }
@@ -144,12 +186,33 @@ public sealed class DetachedShell : IDisposable
     /// What a Linux job runs: the shell with the wrapper, in the build environment. Node.Lib puts <c>setsid</c>, the scope and
     /// <c>nice</c> in front of it, and its output prelude closes the descriptors and opens the log, so the wrapper does neither.
     /// </summary>
-    internal static ProcessStartInfo UnixStart(string command, string cwd, string logPath, string exitPath, IReadOnlyDictionary<string, string>? extra = null, string? notice = null)
+    internal static ProcessStartInfo UnixStart(string command, string cwd, string logPath, string exitPath, IReadOnlyDictionary<string, string>? extra = null, string? notice = null, KeptLoop? loop = null)
     {
         // The shell is the first line of the log: written before the line's own output.
         var noticeLine = notice is null ? "" : $"printf '%s\\n' {ShQuote(notice)}\n";
-        var wrapper = $"( printf '%s\\n' {ShQuote(ShellScript.LogHeader(UnixShell()))}\n{noticeLine}{command}\n) </dev/null\ncode=$?\n" +
-            $"echo \"$code\" > {ShQuote(exitPath + ".tmp")} && mv -f {ShQuote(exitPath + ".tmp")} {ShQuote(exitPath)}\nexit $code\n";
+        var exit = $"echo \"$code\" > {ShQuote(exitPath + ".tmp")} && mv -f {ShQuote(exitPath + ".tmp")} {ShQuote(exitPath)}\nexit $code\n";
+        string wrapper;
+        if (loop is null)
+        {
+            wrapper = $"( printf '%s\\n' {ShQuote(ShellScript.LogHeader(UnixShell()))}\n{noticeLine}{command}\n) </dev/null\ncode=$?\n" + exit;
+        }
+        else
+        {
+            // One sh for the whole job: the loop never leaves the group's direct child. The exit file is written once, after the last run.
+            var stopFile = loop.StopFile is null ? "" : $" || [ -e {ShQuote(loop.StopFile)} ]";
+            var asked = $"[ -e {ShQuote(loop.Marker)} ]{stopFile}";
+            var seconds = loop.Pause.TotalSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            wrapper =
+                $"restarts=0\nwhile :; do\n( printf '%s\\n' {ShQuote(ShellScript.LogHeader(UnixShell()))}\n{noticeLine}{command}\n) </dev/null\ncode=$?\n" +
+                $"if {asked}; then break; fi\n" +
+                $"if [ \"$restarts\" -ge {loop.Max} ]; then break; fi\n" +
+                $"( {loop.Condition}\n) </dev/null || break\n" +
+                "restarts=$((restarts+1))\n" +
+                $"printf '%s\\n' \"pilot: kept job restart $restarts of {loop.Max} after exit $code\"\n" +
+                $"sleep {seconds}\n" +
+                $"if {asked}; then break; fi\n" +
+                "done\n" + exit;
+        }
         var start = new ProcessStartInfo(UnixShell());
         start.ArgumentList.Add("-c");
         start.ArgumentList.Add(wrapper);

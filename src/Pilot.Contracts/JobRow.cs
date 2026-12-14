@@ -211,6 +211,14 @@ public sealed record JobRow
     public string? ArtifactsNote { get; init; }
 
     /// <summary>
+    /// Set on a kept job (<c>pilot run --keep</c>, PIL653): one that holds all night, such as a training chain. It takes none of the load rules'
+    /// places, outlives the session that queued it and is never rung for as a runaway or a slot hog; only <c>cancel-job</c> and its own timeout
+    /// end it. Null for every other job and on a row from before this; it is not a new <see cref="JobKind"/>, which an older reader could not
+    /// read. An older node drops it (<c>FileJournal.StoreContract</c> says what then happens).
+    /// </summary>
+    public KeptJob? Kept { get; init; }
+
+    /// <summary>
     /// Where a benchmark ran: the Azure VM's size, image, region, price per hour, minutes, cost and evictions, or why it ran on the node's
     /// machine instead. Null for a job that is not a bench, for one still waiting, and on a row from before this. Optional, so
     /// <see cref="NodeWire.Version"/> stays: an older reader skips the field, and an older row reads it as null (#823).
@@ -238,6 +246,91 @@ public sealed record JobRow
         }
         var first = TestsFailed > 0 ? FirstTestFailed : FirstBuildError;
         return $"{string.Join(", ", parts)} so far" + (first is null ? "" : $" ({first})");
+    }
+}
+
+/// <summary>
+/// A kept job's own state (PIL653): the restart rule it was started with, what the node read of its restarts, and the stop that was asked of it.
+/// Every member is nullable, so a row from before it reads as a kept job with none of them.
+/// </summary>
+public sealed record KeptJob
+{
+    /// <summary>The longest a kept job may run: 72 h. Every other job stops at 8 h.</summary>
+    public static readonly TimeSpan MaxTimeout = TimeSpan.FromHours(72);
+
+    /// <summary>What a kept job may run when it names no timeout: 24 h.</summary>
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromHours(24);
+
+    /// <summary>How many restarts a job with <c>--restart-if</c> may make when it names no <c>--restarts</c>.</summary>
+    public const int DefaultRestarts = 3;
+
+    /// <summary>The most restarts <c>--restarts</c> may ask for, so a crash loop ends.</summary>
+    public const int RestartsCap = 20;
+
+    /// <summary>The command that says, after each run, whether the night is not done (exit 0 runs the line again); null when the job is not restarted.</summary>
+    public string? RestartIf { get; init; }
+
+    /// <summary>How many restarts the wrapper makes at most; null when the job is not restarted.</summary>
+    public int? MaxRestarts { get; init; }
+
+    /// <summary>The job's own stop file, as a full path (it was given relative to the job's folder): written by <c>stop-job</c>, read by the line at its safe points; null when it has none.</summary>
+    public string? StopFile { get; init; }
+
+    /// <summary>How many restarts the wrapper has made, read from the restart lines in its log; null until the first.</summary>
+    public int? Restarts { get; init; }
+
+    /// <summary>Who asked the job to stop (<c>pilot job &lt;id&gt; stop</c>); null until someone did.</summary>
+    public string? StopAskedBy { get; init; }
+
+    /// <summary>When the stop was asked.</summary>
+    public DateTimeOffset? StopAskedAt { get; init; }
+
+    /// <summary>The pattern (a regular expression) the node matches against the last non-empty line of <see cref="WakeFile"/> to wake the job's owner; null when the job wakes on nothing but its end and restarts.</summary>
+    public string? WakeWhen { get; init; }
+
+    /// <summary>The file read for <see cref="WakeWhen"/>, as a full path (it was given relative to the job's folder); null reads the job's own log.</summary>
+    public string? WakeFile { get; init; }
+
+    /// <summary>The last line the owner was woken for, so a node restart does not wake again for the same line; null until the first wake.</summary>
+    public string? WokeLine { get; init; }
+
+    /// <summary>When the owner was last woken by <see cref="WokeLine"/>.</summary>
+    public DateTimeOffset? WokeAt { get; init; }
+
+    /// <summary>The highest restart already told to the owner, so a runner that recovers the row does not tell it again; null until the first.</summary>
+    public int? RestartTold { get; init; }
+
+    /// <summary>How often the node reads <see cref="WakeFile"/> while the job runs.</summary>
+    public static readonly TimeSpan WakeEvery = TimeSpan.FromSeconds(15);
+
+    /// <summary>How long one match of <see cref="WakeWhen"/> may take before it counts as no match.</summary>
+    public static readonly TimeSpan WakeMatchTimeout = TimeSpan.FromSeconds(1);
+
+    /// <summary>What a stop writes into the marker and the stop file: <c>stop asked by &lt;who&gt; at &lt;time&gt;</c>. The node deletes the stop file only while it still holds exactly this.</summary>
+    public static string StopText(string by, DateTimeOffset at) => $"stop asked by {by} at {at.ToUniversalTime():yyyy-MM-dd'T'HH:mm:ss'Z'}";
+
+    /// <summary>The marker the node writes beside a job's log to say a stop was asked; the wrapper reads it.</summary>
+    public static string MarkerOf(string logPath) => logPath + ".stop";
+
+    /// <summary>The line the wrapper writes to the log before it runs the line again.</summary>
+    public static string RestartLine(int restart, int of, int afterExit) => $"pilot: kept job restart {restart} of {of} after exit {afterExit}";
+
+    /// <summary>Reads a <see cref="RestartLine"/>: which restart it is and of how many.</summary>
+    public static bool TryReadRestart(string line, out int restart, out int of) => TryReadRestart(line, out restart, out of, out _);
+
+    /// <summary>Reads a <see cref="RestartLine"/>: which restart it is, of how many, and the exit code it followed.</summary>
+    public static bool TryReadRestart(string line, out int restart, out int of, out int afterExit)
+    {
+        restart = of = afterExit = 0;
+        if (!line.StartsWith("pilot: kept job restart ", StringComparison.Ordinal))
+        {
+            return false;
+        }
+        var parts = line["pilot: kept job restart ".Length..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts is [var k, "of", var n, "after", "exit", var code]
+            && int.TryParse(code, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out afterExit)
+            && int.TryParse(k, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out restart)
+            && int.TryParse(n, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out of);
     }
 }
 
