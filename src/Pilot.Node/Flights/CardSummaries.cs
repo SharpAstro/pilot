@@ -121,7 +121,7 @@ public static partial class CardSummaries
             LegCommander.LegWaitKind => $"The PR of {what} is reviewed, and a leg that makes the review's fixes has yet to land. The node merges the PR once it does. Nothing to do.",
             LegCommander.NodeArmedKind => $"The node armed the merge of {what} and waits for its checks, then queues it. Nothing to do unless they fail; then a card comes back.",
             LegCommander.LegReplacedKind => $"A planned leg of {what} was replaced by a corrected one at its order. Nothing to do.",
-            LegCommander.ReadyToLayKind => $"{what} has every leg done and no PR, because its last planned leg was removed by hand. Lay it as it stands, or plan a leg and it flies on.",
+            LegCommander.ReadyToLayKind => $"{what} has every leg done and no PR, because its last planned leg was removed by hand. Lay it now, or plan a leg and it flies on.",
             LegCommander.LegRemovedKind => $"A leg of {what} was removed before it flew. Nothing to do; the legs after it keep their order.",
             LegCommander.FlownElsewhereKind => $"{what} is already flown on another node, so this node did not start it. Stop it there first, or leave it where it is.",
             LegCommander.ValidatingKind => $"A validator was started to check {what} against the tree before its worker starts. Nothing to do; the node starts the leg on its answer.",
