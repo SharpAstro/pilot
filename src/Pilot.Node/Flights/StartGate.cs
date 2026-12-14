@@ -119,7 +119,26 @@ public sealed class StartGate(NodeState state, TimeProvider time)
     /// <summary>How many points under the limit the blind hold starts: the restarts of 2026-11-28 that released held starts were at 78 % and 94 to 96 %, inside 65 % for a 90 % limit and 73 % for 98 %.</summary>
     public const double BlindMargin = 25;
 
-    /// <summary>Why the 5-hour window holds a start at <paramref name="limit"/> percent, now or at its recent pace before its reset, and until when; null when it does not.</summary>
+    /// <summary>The 5-hour window's length: it began this long before its reset.</summary>
+    public static readonly TimeSpan FiveHourLength = TimeSpan.FromHours(5);
+
+    /// <summary>
+    /// How far into the 5-hour window its own average has a say (the owner, 2026-12-15). From here the average since the window began is a steady
+    /// guide, and a burst over the last quarter of an hour holds a start only if the average heads past the limit too: SE1 at 09:22 was 48 %
+    /// spent with 3 h 12 min of the window gone (the status line green, under an even pace), and an investigator's two-minute burst read as
+    /// 0.5 % a minute held the node's starts as heading for 100 %. The average holds nothing alone: a window spent ahead of pace with nothing
+    /// running lately (94 % with 2 h left) goes on as it did.
+    /// </summary>
+    public static readonly TimeSpan AverageFrom = TimeSpan.FromMinutes(150);
+
+    /// <summary>The window's end game: in its last hour the recent rate (<see cref="RateLooksBack"/>) holds alone again, as there is no room left to take a burst.</summary>
+    public static readonly TimeSpan EndGameWithin = TimeSpan.FromMinutes(60);
+
+    /// <summary>
+    /// Why the 5-hour window holds a start at <paramref name="limit"/> percent, now or at its pace before its reset, and until when; null when it does
+    /// not. The pace is the recent rate; between the window's first <see cref="AverageFrom"/> and its last <see cref="EndGameWithin"/> its own
+    /// average since it began must head past the limit as well.
+    /// </summary>
     public StartHeld? Check(double limit)
     {
         var now = time.GetUtcNow();
@@ -162,12 +181,28 @@ public sealed class StartGate(NodeState state, TimeProvider time)
         }
         var rate = Math.Max(0, (newestReading.UsedPercent - begin.UsedPercent) / span.TotalMinutes);
         var projected = window.UsedPercent + rate * Math.Max(0, (resets - now).TotalMinutes);
-        return projected >= limit
-            ? new StartHeld(
-                string.Create(CultureInfo.InvariantCulture, $"the 5-hour window is {window.UsedPercent:0} % spent and heading for {Math.Min(projected, 100):0} % before {resets.ToLocalTime():HH:mm} at {rate:0.0} % a minute (the limit is {limit:0} %); it goes on when the pace drops, or after {resets.ToLocalTime():HH:mm}"),
-                resets,
-                Projected: true)
-            : null;
+        if (projected < limit)
+        {
+            return null;
+        }
+        // Past AverageFrom and before the end game, the window's own average must head past the limit too, or the burst holds nothing.
+        var began = resets - FiveHourLength;
+        var gone = now - began;
+        var left = resets - now;
+        var onAverage = "";
+        if (gone >= AverageFrom && left > EndGameWithin)
+        {
+            var average = window.UsedPercent / gone.TotalMinutes;
+            if (window.UsedPercent + average * left.TotalMinutes < limit)
+            {
+                return null;
+            }
+            onAverage = string.Create(CultureInfo.InvariantCulture, $", and {average:0.0} % a minute on average since {began.ToLocalTime():HH:mm}");
+        }
+        return new StartHeld(
+            string.Create(CultureInfo.InvariantCulture, $"the 5-hour window is {window.UsedPercent:0} % spent and heading for {Math.Min(projected, 100):0} % before {resets.ToLocalTime():HH:mm} at {rate:0.0} % a minute{onAverage} (the limit is {limit:0} %); it goes on when the pace drops, or after {resets.ToLocalTime():HH:mm}"),
+            resets,
+            Projected: true);
     }
 
     /// <summary>
