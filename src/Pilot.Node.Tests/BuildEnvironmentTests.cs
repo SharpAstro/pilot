@@ -67,4 +67,51 @@ public sealed class BuildEnvironmentTests
         var log = Path.Combine(Path.GetTempPath(), $"pilot-env-{Guid.NewGuid():N}.log");
         ShouldCarryBuildEnvironment(DetachedShell.UnixStart("dotnet test", Path.GetTempPath(), log, log + ".exit"));
     }
+
+    private static readonly KeptLoop Loop = new("test -f go", 4, "j1.log.stop", "night/stop.txt", TimeSpan.FromSeconds(30));
+
+    [Fact]
+    public void AWrapperWithNoLoopRunsTheLineOnceAndWritesItsExitCodeAtOnce()
+    {
+        var wrapper = DetachedShell.WindowsWrapper("inner.ps1", "outer.ps1", "j1.log.exit");
+        wrapper.ShouldNotContain("while");
+        wrapper.ShouldNotContain("restart");
+        var unix = DetachedShell.UnixStart("dotnet test", Path.GetTempPath(), "j1.log", "j1.log.exit").ArgumentList[1];
+        unix.ShouldNotContain("while");
+        unix.ShouldNotContain("restart");
+    }
+
+    [Fact]
+    public void TheWindowsWrapperLoopsInItselfAndWritesTheExitFileOnlyAfterTheLastRun()
+    {
+        var wrapper = DetachedShell.WindowsWrapper("inner.ps1", "outer.ps1", "j1.log.exit", loop: Loop, condition: "cond.ps1");
+
+        wrapper.ShouldContain("while ($true)");
+        wrapper.ShouldContain("-File 'cond.ps1'");
+        wrapper.ShouldContain("Test-Path -LiteralPath 'j1.log.stop'");
+        wrapper.ShouldContain("Test-Path -LiteralPath 'night/stop.txt'");
+        wrapper.ShouldContain("$restarts -ge 4");
+        wrapper.ShouldContain("pilot: kept job restart $restarts of 4 after exit $code");
+        wrapper.ShouldContain("Start-Sleep -Milliseconds 30000");
+        // The run is a pwsh child of this one wrapper, and the exit file follows the loop, never inside it.
+        wrapper.IndexOf("Move-Item", StringComparison.Ordinal).ShouldBeGreaterThan(wrapper.LastIndexOf("Start-Sleep", StringComparison.Ordinal));
+        wrapper.IndexOf("WriteAllText", StringComparison.Ordinal).ShouldBeGreaterThan(wrapper.LastIndexOf("Start-Sleep", StringComparison.Ordinal));
+        wrapper.ShouldContain("'cond.ps1' -Force");
+    }
+
+    [Fact]
+    public void TheUnixWrapperLoopsInItselfSleepsBetweenRunsAndWritesTheExitFileLast()
+    {
+        var log = Path.Combine(Path.GetTempPath(), "j1.log");
+        var script = DetachedShell.UnixStart("train.sh", Path.GetTempPath(), log, log + ".exit", loop: Loop with { Pause = TimeSpan.FromMilliseconds(250) }).ArgumentList[1];
+
+        script.ShouldContain("while :; do");
+        script.ShouldContain("train.sh");
+        script.ShouldContain("( test -f go");
+        script.ShouldContain("[ -e 'j1.log.stop' ] || [ -e 'night/stop.txt' ]");
+        script.ShouldContain("[ \"$restarts\" -ge 4 ]");
+        script.ShouldContain("pilot: kept job restart $restarts of 4 after exit $code");
+        script.ShouldContain("sleep 0.25");
+        script.IndexOf("mv -f", StringComparison.Ordinal).ShouldBeGreaterThan(script.LastIndexOf("done", StringComparison.Ordinal));
+    }
 }

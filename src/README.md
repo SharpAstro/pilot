@@ -1273,6 +1273,58 @@ A worker that finishes its own leg is stopped after 90 s, once it has said its r
 its `-w` session entered when that job ends by itself, keeping the branch; the node checks a plane out again from its
 branch before any worker goes in, and lands one that is already gone.
 
+#### Kept jobs
+
+`pilot run --keep -- <command>` starts a kept job: a registered job of the node (its row carries `Kept`, a `KeptJob`
+record, not a new job kind) for work that has to hold all night, a long training or a soak. It may run up to 72 h (24 h
+by default, `--timeout` sets it; every other job stays capped at 8 h), takes none of the load rules' places (no max-jobs
+slot, no jobs-per-repo share, no heavy place) and starts whatever the free memory, and a running kept job counts as
+nothing running for the memory rule. A bench still runs alone and says it waits for the kept job; a sibling or build
+hold still applies. It outlives the session that queued it: a session's end, a landed flight and `DropQueuedOf` leave it
+alone, and only `pilot job <id> cancel` (or its timeout) ends it. It is never rung for as idle, a long job, a runaway or
+a slot hog, and a busy process under its wrapper raises no card. `--keep` is refused with `--alone` or `--gui`, from a
+Worker, Reviewer, Planner or Fixer session (a kept job outlives its flight), and by a node below wire 38. `pilot jobs`
+shows `running kept` and `pilot job <id>` adds `kept: may run <timeout>, takes no job slot, outlives its owner`. A
+restarted node recovers it still kept, with its own timeout and every exemption.
+
+A kept job may be restarted and stopped. `--restart-if "<command>"` makes its wrapper run the line again after each exit
+while that command (run in the job's folder, built as the line is, so a `bash` or `sh` head runs Git Bash) exits 0, at
+most `--restarts <n>` times (3 by default, 20 at most; refused without `--restart-if`); `--stop-file <path>`, relative
+to the job's folder, names a file the line reads at its safe points (refused when it exists when the run is asked, as the
+job would stop at once). Each is refused without `--keep`. The loop is in the wrapper, the group's direct child for the
+whole job, so one Windows job object or systemd scope covers every run and the restarts go on while the node is down.
+After each run it ends when a stop was asked (the node's marker `<log>.stop` or the stop file exists), when the cap is
+reached or when the condition exits non-zero; otherwise it writes `pilot: kept job restart <k> of <n> after exit <code>`
+to the log, sleeps 30 s (`JobRunner.KeptPause`) and runs the line again. The exit file holds the last run's code, written
+once at the end. The node reads the restart lines like test results: `Kept.Restarts` and the step say `restart 1 of 3`,
+`pilot jobs` and `pilot job <id>` show it, and a node that recovers the row reads the count from the log again.
+Two stops: `pilot job <id> stop` (verb `stop-job`, MCP tool `job_stop`, wire 38) is the soft one. It writes the marker
+and, when the job has one, the stop file (`stop asked by <who> at <time>`), records `StopAskedBy` and `StopAskedAt`, and
+the job ends at its next safe point and is not restarted; without a stop file the current run goes on to its end and no
+restart follows. The end tell says the job stopped at its safe point and who asked. It is refused for a job that is not
+kept or not running, naming `pilot job <id> cancel`. When the job has ended the node deletes the marker, and the stop
+file only while it still holds the text the node wrote. `pilot job <id> cancel` is the hard stop: the existing group
+then tree kill, with no restart after it.
+
+A kept job wakes whoever follows it, past the session that queued it. The owner is the follower. `pilot job <id> follow`
+(verb `follow-job`, MCP tool `job_follow`, wire 38) run from a session makes that session the owner, so the end, the
+restarts and the wakes go to it and no longer to the old one, and says how the job stands; on a kept job that ended and
+was not told to a live session it says how it ended and marks it told, and closes the card below. It is refused from a
+terminal (no session to wake), for a job that is not kept, and for a flight's or PR's session. Each restart the node
+reads from the log is told to the owner once (`Your kept job j12 restarted (1 of 3) after exit 1`); `Kept.RestartTold`
+is on the row, so a recovered runner does not tell it again. `--wake-when <regex>` with `--wake-file <path>` (relative to
+the job's folder; the job's own log when left out) makes the node read that file's last non-empty line every 15 s while
+the job runs and tell the owner once for each new line that matches (`Your kept job j12: status.txt's last line is now
+"done: r21h_s0" (it matches done:|FAILED)`); `Kept.WokeLine` and `WokeAt` keep it across a node restart. An invalid pattern is
+refused when the run is asked, and a match times out after a second. A restart or a wake with no live owner is only kept
+on the row, which `pilot job <id>` shows with the follower, the wake file and pattern and the last wake. A kept job that
+ends while its owner has ended, or with none, raises one For-you card, `job-kept-ended`, naming how it ended, its restarts
+and the commands `pilot job <id> follow` and `pilot job <id> log`. The overnight training chain:
+
+```
+pilot run --keep --timeout 36h --restart-if ... --stop-file ... --wake-file status.txt --wake-when "^(done:|FAILED)" -- pwsh -File chain.ps1
+```
+
 ### Benchmarks
 
 A benchmark is only worth its numbers when nothing else runs beside it. `pilot run --alone -- <command>` queues one

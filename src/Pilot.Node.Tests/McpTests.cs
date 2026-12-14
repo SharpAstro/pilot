@@ -113,6 +113,8 @@ public sealed class McpTests : IAsyncLifetime
         tools.Keys.ShouldContain("leg_validate");
         tools.Keys.ShouldContain("job_cancel");
         tools.Keys.ShouldContain("job_pause");
+        tools.Keys.ShouldContain("job_stop");
+        tools.Keys.ShouldContain("job_follow");
         tools.Keys.ShouldContain("job_resume");
         tools.Keys.ShouldContain("job_log");
         tools.Keys.ShouldNotContain("mcp");

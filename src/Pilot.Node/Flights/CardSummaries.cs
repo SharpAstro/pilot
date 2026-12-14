@@ -293,6 +293,7 @@ public static partial class CardSummaries
             BenchRun.CardKind => "A benchmark ended and its tables are on the card, per ref. Read them, then dismiss it; nothing is waiting on you.",
             BenchRun.LeftBehindKind => "A benchmark ended but git could not remove some of its worktrees, each named on the card with why. Held ones are in the node's removal queue, which tries again at its next start. Nothing to do.",
             JobRunner.BenchBusyKind => "A queued benchmark has waited over half an hour for a quiet CPU. The card names what holds it; cancel the job or let it keep waiting.",
+            JobRunner.KeptEndedKind => "A kept job ended and nobody follows it. pilot job <id> follow takes it over and says how it ended; the card closes when someone does.",
             JobRunner.UntoldKind => "A job ended but its owner's session refused to be told. Tell the owner yourself.",
             JobRunner.UnansweredKind => "A job's owner was told twice how it ended and sat idle both times. Look at its session; it may have lost the message.",
             LockWait.QueuedKind => "A command that waited for a lock has run or was refused. Nothing to do; the title says which.",
