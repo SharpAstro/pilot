@@ -252,7 +252,8 @@ public sealed class TranscriptBookTests : IDisposable
         { "line one\nline two", "line one\r\nline two", "line endings differ" },
         // A slash command comes back in Claude Code's tags: the compactor's /compact stayed "queued" for ever (SE1, 2026-12-14).
         { $"/compact {Compactor.WatchtowerFocus}", SlashCommandLine("/compact", Compactor.WatchtowerFocus), "a slash command, taken in Claude Code's tags" },
-        { "/compact", SlashCommandLine("/compact", ""), "a slash command with no arguments" },
+        // Short arguments, so the sent words are no substring of the tag text (a bare "/compact" is, and would pass without the fix).
+        { "/compact keep the plan", SlashCommandLine("/compact", "keep the plan"), "a slash command with short arguments" },
     };
 
     // A slash command's user line as Claude Code writes it, indentation and all.
