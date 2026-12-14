@@ -859,13 +859,6 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     /// <summary>How many session rows were built since the view was made: the observable for "an unchanged row builds nothing".</summary>
     internal int RowBuilds => _kept.Builds;
 
-    // A reference compared by identity: the palette and theme are records, and a deep compare per row would cost what the keep saves.
-    private readonly record struct Same(object Value)
-    {
-        public bool Equals(Same other) => ReferenceEquals(Value, other.Value);
-        public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(Value);
-    }
-
     // Known cost, left as is: SessionLine compares its SessionRow's array members (Subagents, EarlierSessionIds, Artifacts) by reference, so a row
     // holding any of them is rebuilt on every new snapshot (a snapshot decodes fresh arrays); rows with none compare equal and are kept.
     private sealed record RowKey(SessionLine Line, int Index, bool Selected, string Columns, Same Palette, Same Theme, bool SubagentsOpen,

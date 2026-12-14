@@ -341,6 +341,16 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             ? $"Not read yet: the node has been reading its repos since {(screen.Since ?? screen.AsOf).ToLocalTime():HH:mm}"
             : ShowAll ? "No repos under the node's roots" : "No tracked repos yet: a repo with a flight, a worktree or a flight's PR shows here; All repos lists the rest";
 
+    // Each row's node, kept across frames while what its build reads stands (DIR.Lib KeptRows, as SessionsView): a repeat frame builds and measures only the
+    // rows whose key changed. A row that is not one the arrows step through (a clone, a worktree) has index -1.
+    private readonly KeptRows<string, RowKey> _kept = new();
+    private readonly ColumnsShape _shape = new();
+
+    /// <summary>How many rows (repo, clone and worktree rows) were built since the view was made: the observable for "an unchanged row builds nothing".</summary>
+    internal int RowBuilds => _kept.Builds;
+
+    private sealed record RowKey(object Line, object? Sub, int Index, bool Selected, int Depth, bool Open, bool Marked, bool CanShowPrs, bool CanNewFlight, string Columns, Same Palette, Same Theme);
+
     private Layout.Node Main(IReadOnlyList<RepoLine> lines, ReposScreen screen)
     {
         if (lines.Count == 0)
@@ -349,27 +359,39 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         var columns = Table.Fit(Columns());
         var rows = new List<Layout.Node>(lines.Count);
+        var shape = _shape.Of(columns, Table.Saved);
+        var palette = new Same(Palette.Current);
+        var theme = new Same(UiThemes.Current);
+        var canShowPrs = OnPullRequests is not null;
+        var canNewFlight = OnNewFlight is not null;
+        // Each row is kept by what it reads (see _kept); a worktree or clone row is kept under its repo's key and its own.
+        RowKey KeyOf(object line, object? sub, int index, int depth, bool open) =>
+            new(line, sub, index, index == Selected, depth, open, _marked, canShowPrs, canNewFlight, shape, palette, theme);
         for (var i = 0; i < lines.Count; i++)
         {
-            rows.Add(Row(lines[i], i, columns));
-            if (!IsOpen(lines[i]))
+            var line = lines[i];
+            var at = i;
+            var open = IsOpen(line);
+            rows.Add(_kept.Row(line.Key + "|row", KeyOf(line, null, i, 0, open), _ => Row(line, at, columns)));
+            if (!open)
             {
                 continue;
             }
-            if (lines[i].Joined)
+            if (line.Joined)
             {
                 // This node's clone first, the others in their order.
-                foreach (var clone in lines[i].Clones.OrderByDescending(c => c.Node is { Here: true }))
+                foreach (var clone in line.Clones.OrderByDescending(c => c.Node is { Here: true }))
                 {
-                    rows.Add(CloneRow(clone, columns));
-                    rows.AddRange(clone.Worktrees.Select(w => WorktreeRow(clone, w, columns, 2)));
+                    rows.Add(_kept.Row(line.Key + "|clone|" + clone.Key, KeyOf(clone, null, -1, 1, true), _ => CloneRow(clone, columns)));
+                    rows.AddRange(clone.Worktrees.Select(w => _kept.Row(line.Key + "|" + clone.Key + "|" + w.Name, KeyOf(clone, w, -1, 2, true), _ => WorktreeRow(clone, w, columns, 2))));
                 }
             }
             else
             {
-                rows.AddRange(lines[i].Worktrees.Select(w => WorktreeRow(lines[i], w, columns, 1)));
+                rows.AddRange(line.Worktrees.Select(w => _kept.Row(line.Key + "|" + w.Name, KeyOf(line, w, -1, 1, true), _ => WorktreeRow(line, w, columns, 1))));
             }
         }
+        _kept.EndFrame();
         return Layout.Builder.VStack(
                 Table.Header(columns, Scale),
                 Layout.Builder.VStack([.. rows]).WithScroll(_scroll).Stretch().ListOf(ListCursor, ListId))

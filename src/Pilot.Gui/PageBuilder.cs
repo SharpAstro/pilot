@@ -50,6 +50,8 @@ internal sealed class PageBuilder<TSurface>
         FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true,
     });
 
+    private IReadOnlyDictionary<string, long>? _tokensSeen;
+
     private Tuple<FleetPages, FleetScreen>? _built;
     private Tuple<FleetPages, FleetScreen>? _latest;
     private int _wanted;
@@ -113,6 +115,12 @@ internal sealed class PageBuilder<TSurface>
         Interlocked.Increment(ref _asked);
         Wake();
     }
+
+    /// <summary>
+    /// The newest per-flight token counts the spend reads hold (null before the first read). The builder applies them to the flights it builds, so the
+    /// render thread no longer remakes every flight line each frame (#193); a new set of counts is a build of its own and a frame.
+    /// </summary>
+    public Func<IReadOnlyDictionary<string, long>?>? Tokens { get; set; }
 
     /// <summary>Wakes the builder to look again at what moved. Called by the feeds' change signals and by anything that wants a look.</summary>
     public void Wake() => _wake.Writer.TryWrite(true);
@@ -191,12 +199,19 @@ internal sealed class PageBuilder<TSurface>
                     // The once-a-second look finds nothing new on an idle page, and a node event often changes nothing on the shown
                     // one: what was built reads as what is drawn, so no frame is asked. A row's own "ago" turning over shows as
                     // different text.
+                    var tokens = Tokens?.Invoke();
+                    var tokensMoved = !ReferenceEquals(tokens, _tokensSeen);
+                    _tokensSeen = tokens;
+                    if (tokens is not null)
+                    {
+                        pages = pages with { Flights = pages.Flights.WithTokens(tokens) };
+                    }
                     var made = Tuple.Create(pages, fleetScreen);
                     Volatile.Write(ref _latest, made);
                     var worth = _frameWatch.WorthAFrame(ask, FrameWatch.Fingerprint(pages, fleetScreen, now, (PilotPage)Volatile.Read(ref _wanted), version, Header(),
                         FrameWatch.LanLine(_chrome.Flights.Lan, now), _chrome.Ideas.ToldAt()));
                     _frameWatch.Built(_time.GetElapsedTime(buildStarted));
-                    if (worth)
+                    if (worth || tokensMoved)
                     {
                         Volatile.Write(ref _built, made);
                         _askFrame(FrameCause.Build);

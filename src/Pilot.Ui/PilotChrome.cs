@@ -648,10 +648,23 @@ internal sealed class PilotChrome<TSurface>
     }
 
     private readonly PilotEventWatch _events = new();
+    private JobsScreen? _observedJobs;
+    private FlightsScreen? _observedFlights;
+    private DesignsScreen? _observedDesigns;
+
+    // The Home page's screen, kept by the screens it is made of: the same builds give the same reference, so Home can keep what it made from it.
+    private HomeScreen? _homeScreen;
+    private (FlightsScreen? Flights, SessionsScreen Sessions, JobsScreen? Jobs, CardsScreen? Cards, IReadOnlyList<MachineLine>? Machines) _homeFrom;
 
     /// <summary>Posts the events the pages' changes since the last call make (a null page is skipped); the terminal's frame calls it as the window's does.</summary>
     public void ObserveEvents(JobsScreen? jobs, FlightsScreen? flights, DesignsScreen? designs, DateTimeOffset now)
     {
+        // Kept by the screens it reads: an unchanged build is three reference compares, not a walk over every line (#193).
+        if (ReferenceEquals(jobs, _observedJobs) && ReferenceEquals(flights, _observedFlights) && ReferenceEquals(designs, _observedDesigns))
+        {
+            return;
+        }
+        (_observedJobs, _observedFlights, _observedDesigns) = (jobs, flights, designs);
         foreach (var e in _events.Observe(jobs, flights, designs))
         {
             Notifications.PostEvent(e, OpenerOf(e), now);
@@ -1949,8 +1962,15 @@ internal sealed class PilotChrome<TSurface>
                     Sessions.Render(screen, rect);
                     break;
                 case PageKey:
-                    Home.Render(new HomeScreen(flights ?? new FlightsScreen([], screen.Source, screen.AsOf), screen,
-                        jobs ?? new JobsScreen([], screen.Source, screen.AsOf), cards ?? CardsScreen.Empty, machines), rect);
+                    var homeFrom = (flights, screen, jobs, cards, machines);
+                    if (_homeScreen is null || !ReferenceEquals(_homeFrom.Flights, flights) || !ReferenceEquals(_homeFrom.Sessions, screen) || !ReferenceEquals(_homeFrom.Jobs, jobs)
+                        || !ReferenceEquals(_homeFrom.Cards, cards) || !ReferenceEquals(_homeFrom.Machines, machines))
+                    {
+                        _homeFrom = homeFrom;
+                        _homeScreen = new HomeScreen(flights ?? new FlightsScreen([], screen.Source, screen.AsOf), screen,
+                            jobs ?? new JobsScreen([], screen.Source, screen.AsOf), cards ?? CardsScreen.Empty, machines);
+                    }
+                    Home.Render(_homeScreen, rect);
                     break;
             }
             if (stages is not null)

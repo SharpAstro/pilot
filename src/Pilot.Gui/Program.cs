@@ -973,7 +973,7 @@ if (feed is not null && client is not null && clients is not null)
         }
     };
     // The Spend page and a flight's spend: read from the node's spend routes, again once 30 s old (see SpendReads).
-    spendReads = new SpendReads(client, Redraw);
+    spendReads = new SpendReads(client, () => { Redraw(); builder?.Wake(); });
     chrome.Spend.OnWindow = window => spendReads.Ask(window, screen.Source, force: true);
     chrome.Flights.OnSpend = code => spendReads.AskFlight(code, force: true);
     // The Designs page: the list and an open design read through the node's designs and design-show commands, a version's files from the paths it gives.
@@ -1251,6 +1251,7 @@ if (feed is not null)
             fleetWatch.Know(HeldView.Known(held.Entries, chrome.Flights.Lan?.Nodes ?? []));
         },
         () => Volatile.Read(ref lightShown), Ask, Say, chrome.Page, cts.Token);
+    builder.Tokens = () => spendReads?.Tokens;
     _ = builder.Start();
 }
 loop.OnResize = (w, h) =>
@@ -1362,10 +1363,6 @@ void RenderFrame()
         if (chrome.Page is PilotPage.Flights or PilotPage.Home)
         {
             spendReads.AskTokens();
-        }
-        if (spendReads.Tokens is { } tokensNow && flights is not null)
-        {
-            flights = flights.WithTokens(tokensNow);
         }
         if (chrome.Page == PilotPage.Home)
         {
