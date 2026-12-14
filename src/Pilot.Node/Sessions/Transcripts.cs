@@ -28,7 +28,8 @@ public sealed record TranscriptFacts(
     PendingTool? PendingTool = null,
     IReadOnlyList<SpendMessage>? Spend = null,
     string? StopReason = null,
-    DateTimeOffset? LastRequestAt = null)
+    DateTimeOffset? LastRequestAt = null,
+    DateTimeOffset? PersonPromptAt = null)
 {
     public static readonly TranscriptFacts None = new(null, null, null, 0, null, 0, null);
 }
@@ -92,6 +93,9 @@ internal sealed class TranscriptTail(string path)
 
     /// <summary>A subagent's transcript that has called <c>SubagentHandback</c>: its report is in, and it is done.</summary>
     public bool HandedBack { get; private set; }
+
+    /// <summary>When the main transcript last held a person's own prompt (typed, human origin, no relay), else null (#1844).</summary>
+    public DateTimeOffset? PersonPromptAt { get; private set; }
 
     /// <summary>Reads what was appended since the last call. Returns whether anything new was read.</summary>
     public bool Refresh()
@@ -184,6 +188,7 @@ internal sealed class TranscriptTail(string path)
         HandedBack = false;
         _pendingToolId = _pendingQuestion = _lastMessageId = null;
         _lastUserAt = null;
+        PersonPromptAt = null;
         _pendingTools.Clear();
     }
 
@@ -296,17 +301,59 @@ internal sealed class TranscriptTail(string path)
             string? type = null;
             string? stamp = null;
             var sidechain = false;
+            string? originKind = null;
+            string? promptSource = null;
+            var meta = false;
+            var compact = false;
+            var toolResult = false;
+            var text = new StringBuilder();
             while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
             {
                 var name = reader.ValueSpan;
                 var isType = name.SequenceEqual("type"u8);
                 var isStamp = name.SequenceEqual("timestamp"u8);
                 var isSide = name.SequenceEqual("isSidechain"u8);
+                var isOrigin = name.SequenceEqual("origin"u8);
+                var isSource = name.SequenceEqual("promptSource"u8);
+                var isMeta = name.SequenceEqual("isMeta"u8);
+                var isCompact = name.SequenceEqual("isCompactSummary"u8);
+                var isMessage = name.SequenceEqual("message"u8);
                 if (!reader.Read())
                 {
                     return;
                 }
-                if (isType && reader.TokenType == JsonTokenType.String)
+                if (isOrigin && reader.TokenType == JsonTokenType.StartObject)
+                {
+                    var depth = reader.CurrentDepth;
+                    while (reader.Read() && reader.CurrentDepth > depth)
+                    {
+                        if (reader.TokenType == JsonTokenType.PropertyName && reader.ValueSpan.SequenceEqual("kind"u8) && reader.Read() && reader.TokenType == JsonTokenType.String)
+                        {
+                            originKind = reader.GetString();
+                        }
+                        else if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+                        {
+                            reader.Skip();
+                        }
+                    }
+                }
+                else if (isSource && reader.TokenType == JsonTokenType.String)
+                {
+                    promptSource = reader.GetString();
+                }
+                else if (isMeta && reader.TokenType is JsonTokenType.True or JsonTokenType.False)
+                {
+                    meta = reader.TokenType == JsonTokenType.True;
+                }
+                else if (isCompact && reader.TokenType is JsonTokenType.True or JsonTokenType.False)
+                {
+                    compact = reader.TokenType == JsonTokenType.True;
+                }
+                else if (isMessage && reader.TokenType == JsonTokenType.StartObject)
+                {
+                    ReadMessage(ref reader, text, ref toolResult);
+                }
+                else if (isType && reader.TokenType == JsonTokenType.String)
                 {
                     type = reader.GetString();
                 }
@@ -328,11 +375,96 @@ internal sealed class TranscriptTail(string path)
                 && DateTimeOffset.TryParse(stamp, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at))
             {
                 _lastUserAt = at;
+                var typed = originKind == "human" || promptSource == "typed";
+                if (typed && !meta && !compact && !toolResult && originKind is null or "human" && !IsRelay(text.ToString()))
+                {
+                    PersonPromptAt = at;
+                }
             }
         }
         catch (JsonException)
         {
         }
+    }
+
+    // The text of a user line's message and whether it carries a tool_result; every nested value that is no text is skipped whole.
+    private static void ReadMessage(ref Utf8JsonReader reader, StringBuilder text, ref bool toolResult)
+    {
+        var depth = reader.CurrentDepth;
+        while (reader.Read() && reader.CurrentDepth > depth)
+        {
+            if (reader.TokenType != JsonTokenType.PropertyName)
+            {
+                continue;
+            }
+            var isContent = reader.ValueSpan.SequenceEqual("content"u8);
+            if (!reader.Read())
+            {
+                return;
+            }
+            if (!isContent)
+            {
+                if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+                {
+                    reader.Skip();
+                }
+                continue;
+            }
+            if (reader.TokenType == JsonTokenType.String)
+            {
+                text.Append(reader.GetString());
+            }
+            else if (reader.TokenType == JsonTokenType.StartArray)
+            {
+                while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+                {
+                    if (reader.TokenType != JsonTokenType.StartObject)
+                    {
+                        reader.Skip();
+                        continue;
+                    }
+                    var blockDepth = reader.CurrentDepth;
+                    while (reader.Read() && reader.CurrentDepth > blockDepth)
+                    {
+                        if (reader.TokenType != JsonTokenType.PropertyName)
+                        {
+                            continue;
+                        }
+                        var key = reader.ValueSpan;
+                        var isType = key.SequenceEqual("type"u8);
+                        var isText = key.SequenceEqual("text"u8);
+                        if (!reader.Read())
+                        {
+                            return;
+                        }
+                        if (isType && reader.TokenType == JsonTokenType.String && reader.ValueTextEquals("tool_result"u8))
+                        {
+                            toolResult = true;
+                        }
+                        else if (isText && reader.TokenType == JsonTokenType.String)
+                        {
+                            text.Append(reader.GetString());
+                        }
+                        else if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+                        {
+                            reader.Skip();
+                        }
+                    }
+                }
+            }
+            else if (reader.TokenType is JsonTokenType.StartObject)
+            {
+                reader.Skip();
+            }
+        }
+    }
+
+    // A node's relay: text ending in the relay mark, or a cross-session-message envelope. Neither is the person's.
+    private static bool IsRelay(string text)
+    {
+        var trimmed = text.TrimStart();
+        return trimmed.StartsWith("<" + Intercom.EnvelopeTag, StringComparison.Ordinal)
+            || text.TrimEnd().EndsWith(')') && text.LastIndexOf(ClaudeCliDelivery.RelayMark, StringComparison.Ordinal) >= 0;
     }
 
     /// <summary>
@@ -560,7 +692,7 @@ internal sealed class SessionTranscripts(ClaudeProfile profile, string sessionId
 
         var turn = _main.LastTurn;
         return new TranscriptFacts(turn?.Model, turn?.RequestedModel, turn?.Effort, turn?.ContextTokens ?? 0, turn?.At, _spend, _main.PendingQuestion, _main.Stop,
-            _subagents.Count == 0 ? null : Subagents(), _main.PendingTool, spend, _main.StopReason, turn?.RequestAt);
+            _subagents.Count == 0 ? null : Subagents(), _main.PendingTool, spend, _main.StopReason, turn?.RequestAt, _main.PersonPromptAt);
     }
 
     // The subagents in the order they started, each as its record (agent-<id>.meta.json) says: what it is, what it was
