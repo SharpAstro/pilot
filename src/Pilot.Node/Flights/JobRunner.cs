@@ -864,7 +864,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>Recovery with the lost cloud benches' Azure deletes started, not awaited: the returned task ends them and tells their owners.</summary>
     private async Task<Task> RecoverCoreAsync(CancellationToken cancellationToken)
     {
-        var left = state.Jobs().Where(j => j.State is JobState.Running or JobState.Queued && !_mine.ContainsKey(j.Id)).ToList();
+        var left = state.LocalJobs().Where(j => j.State is JobState.Running or JobState.Queued && !_mine.ContainsKey(j.Id)).ToList();
         // The jobs that ended while no node ran, told once every other job is back in its place: a tell waits for the tracker's
         // first poll (see TellAsync), and no live job's follow or queued job's turn waits behind it.
         var toTell = new List<(JobRow Ended, string[] Last)>();
@@ -1192,7 +1192,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var cwd = args[0];
         if (!Directory.Exists(cwd))
         {
-            return state.Complete(command, $"there is no folder {cwd} on this node's machine");
+            return state.Complete(command, $"there is no folder {cwd} on {options.Machine}'s machine: pass --cwd with the full path of a folder that exists there");
         }
         if (!long.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out var seconds))
         {
@@ -1293,7 +1293,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         if (owner is not null && !alone && !keep)
         {
             var sessions = state.Sessions();
-            var inherited = state.Jobs().FirstOrDefault(j => (j.State == JobState.Queued || (j.State == JobState.Running && owner.Role == SessionRole.Reviewer)) && j.Kind == JobKind.Run && j.Owner is { Length: > 0 } && j.Owner != owner.Id
+            var inherited = state.LocalJobs().FirstOrDefault(j => (j.State == JobState.Queued || (j.State == JobState.Running && owner.Role == SessionRole.Reviewer)) && j.Kind == JobKind.Run && j.Owner is { Length: > 0 } && j.Owner != owner.Id
                 && j.Command == line && string.Equals(j.Cwd, cwd, StringComparison.OrdinalIgnoreCase)
                 && sessions.FirstOrDefault(s => s.Id == j.Owner) is { } previous && Sessions.SessionMessenger.ReplacedBy(previous, sessions, state.CurrentWatchtower)?.Id == owner.Id);
             if (inherited is not null)
@@ -1447,7 +1447,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         RunCheckAsync(flight, leg, command, cwd, new CheckLimit(budget, "the budget it was given", 0, null), cancellationToken);
 
     /// <summary>The limit a check of <paramref name="command"/> in <paramref name="cwd"/> gets, from this node's job rows.</summary>
-    public CheckLimit CheckLimitFor(string command, string cwd) => CheckLimit.For(state.Jobs(), command, cwd);
+    public CheckLimit CheckLimitFor(string command, string cwd) => CheckLimit.For(state.LocalJobs(), command, cwd);
 
     /// <summary>As above, with the limit and where it came from, so a stop can say both.</summary>
     public Task<CheckRun> RunCheckAsync(string flight, string leg, string command, string cwd, CheckLimit limit, CancellationToken cancellationToken,
@@ -2025,7 +2025,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 : $"started ahead of {passed.Count} held job{(passed.Count == 1 ? "" : "s")} ({string.Join(", ", passed.Select(j => j.Id))}) because it shares no sibling clone, build or session order with them";
             NoteRecheckQueued(next, null);
             // The total it is expected to reach is what the last run of the same command counted (#263): read once, at its start.
-            if (Start(next with { State = JobState.Running, Step = step, StartedAt = time.GetUtcNow(), HoldIdleSince = null, TestsDone = 0, TestsTotal = TestProgress.Expected(state.Jobs(), next.Command) }) is { } failed)
+            if (Start(next with { State = JobState.Running, Step = step, StartedAt = time.GetUtcNow(), HoldIdleSince = null, TestsDone = 0, TestsTotal = TestProgress.Expected(state.LocalJobs(), next.Command) }) is { } failed)
             {
                 var ended = next with { State = JobState.Failed, Error = $"it did not start: {failed}", EndedAt = time.GetUtcNow() };
                 _tried[next.Id] = 0;
@@ -2657,7 +2657,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// </summary>
     private bool BenchYields(JobRow job) => job.Kind == JobKind.Bench && OutsideCpu() is { } outside && outside > BenchQuietCpu;
 
-    private MemoryEstimate EstimateOf(JobRow job) => JobMemory.Estimate(state.Jobs(), JobKey.Parse(job.MemoryKey) ?? JobKey.Of(job.Command, job.Cwd));
+    private MemoryEstimate EstimateOf(JobRow job) => JobMemory.Estimate(state.LocalJobs(), JobKey.Parse(job.MemoryKey) ?? JobKey.Of(job.Command, job.Cwd));
 
     /// <summary>What the estimate rests on; when job-memory raises it, that too.</summary>
     private static string Basis(MemoryEstimate estimate, long need) =>
@@ -2844,6 +2844,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             {
                 return state.Complete(command, $"There is no job {id}");
             }
+            if (row.IsMirror)
+            {
+                return state.Complete(command, $"job {id} runs on {row.Node} (as {row.RemoteId} there): this node holds no process of it to {(pause ? "pause" : "resume")}. Do it on {row.Node}: pilot job {row.RemoteId} {(pause ? "pause" : "resume")} --node {row.Node}");
+            }
             if (_cloud.ContainsKey(id))
             {
                 return state.Complete(command, $"job {id} runs on a VM in the cloud, and a VM cannot be {(pause ? "paused" : "resumed")}: cancel it to stop it");
@@ -2904,7 +2908,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     public int CancelFor(string flight, IReadOnlyCollection<string> owners, string who)
     {
         var count = 0;
-        foreach (var job in state.Jobs().Where(j => j.State is JobState.Running or JobState.Queued && j.Kept is null
+        foreach (var job in state.LocalJobs().Where(j => j.State is JobState.Running or JobState.Queued && j.Kept is null
             && (string.Equals(j.Flight, flight, StringComparison.OrdinalIgnoreCase) || (j.Owner is not null && owners.Contains(j.Owner, StringComparer.Ordinal)))))
         {
             if (CancelJob(job.Id, who, force: false) is null)
@@ -2922,7 +2926,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     public int CancelRunningFor(string flight, string who)
     {
         var count = 0;
-        foreach (var job in state.Jobs().Where(j => j.State == JobState.Running && j.Kind != JobKind.Check && j.Kept is null && string.Equals(j.Flight, flight, StringComparison.OrdinalIgnoreCase)))
+        foreach (var job in state.LocalJobs().Where(j => j.State == JobState.Running && j.Kind != JobKind.Check && j.Kept is null && string.Equals(j.Flight, flight, StringComparison.OrdinalIgnoreCase)))
         {
             if (CancelJob(job.Id, who, force: false) is null)
             {
@@ -2936,7 +2940,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     public int CancelOwnedBy(IReadOnlyCollection<string> owners, string who)
     {
         var count = 0;
-        foreach (var job in state.Jobs().Where(j => j.State is JobState.Running or JobState.Queued && j.Kept is null && j.Owner is not null && owners.Contains(j.Owner, StringComparer.Ordinal)))
+        foreach (var job in state.LocalJobs().Where(j => j.State is JobState.Running or JobState.Queued && j.Kept is null && j.Owner is not null && owners.Contains(j.Owner, StringComparer.Ordinal)))
         {
             if (CancelJob(job.Id, who, force: false) is null)
             {
@@ -2954,7 +2958,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     public int DropQueuedOf(IReadOnlyCollection<string> owners, string why)
     {
         var count = 0;
-        foreach (var job in state.Jobs().Where(j => j.State == JobState.Queued && j.Kept is null && j.Owner is not null && owners.Contains(j.Owner, StringComparer.Ordinal)).ToList())
+        foreach (var job in state.LocalJobs().Where(j => j.State == JobState.Queued && j.Kept is null && j.Owner is not null && owners.Contains(j.Owner, StringComparer.Ordinal)).ToList())
         {
             _signals.Writer.TryWrite(new Withdrawn(job.Id, "the node", why));
             count++;
@@ -2965,6 +2969,11 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>Stops a running job or takes a queued one out; null when it did, else why not.</summary>
     private string? CancelJob(string id, string who, bool force)
     {
+        // A mirror row (pilot #229) holds no process here: nothing of this node's is ended for it, and it is not taken for a queued job to withdraw.
+        if (state.Jobs().FirstOrDefault(j => j.Id == id) is { IsMirror: true } mirror)
+        {
+            return $"job {id} runs on {mirror.Node} (as {mirror.RemoteId} there): this node ends no process of another node's, so nothing was cancelled. Cancel it on {mirror.Node}: pilot job {mirror.RemoteId} cancel --node {mirror.Node}";
+        }
         // A bench on a VM: the runner deletes the VM, then the row ends cancelled.
         if (_cloud.ContainsKey(id))
         {
