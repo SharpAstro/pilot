@@ -41,7 +41,7 @@ public sealed class RenderThreadFrameTimeTests
         public override void Dispose() { }
 
         public override void DrawText(ReadOnlySpan<char> text, string fontFamily, float fontSize, RGBAColor32 fontColor, in RectInt layout,
-            TextAlign horizontalAlign = TextAlign.Near, TextAlign verticalAlign = TextAlign.Near, bool wrap = false, bool clip = true)
+            TextAlign horizontalAlign = TextAlign.Near, TextAlign verticalAlign = TextAlign.Near)
         {
         }
 
