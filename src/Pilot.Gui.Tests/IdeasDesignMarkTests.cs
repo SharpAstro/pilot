@@ -343,4 +343,31 @@ public sealed class IdeasDesignMarkTests
             }
         }
     }
+
+    /// <summary>#1502: the node sends a design by its shown id, so the idea's link reads TIA-DSN3, opens the design by it, and an older link (DSN-1) still reads and opens as it was.</summary>
+    [Fact]
+    public void ALinkReadsTheRepoRelativeIdAndAnOldLocalKeyStillOpensItsDesign()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 900);
+        var (chrome, _, _) = Chrome(renderer);
+        chrome.Ideas.ViewMode = IdeasViewMode.List;
+        var plain = PageData.DesignIdeas();
+        IdeaRow Relink(IdeaRow idea) => idea.Designs.Length == 0 ? idea : idea with
+        {
+            Designs = [.. idea.Designs.Select(d => d.Id == "DSN-1" ? d with { Id = "TIA-DSN3" } : d)],
+            Design = idea.Design == "DSN-1" ? "TIA-DSN3" : idea.Design,
+        };
+        var screen = plain with { Ideas = [.. plain.Ideas.Select(Relink)] };
+        var opened = new List<string>();
+        chrome.Ideas.OnDesign = opened.Add;
+
+        var said = Spoken(renderer, chrome, screen);
+        said.ShouldContain("TIA-DSN3 Design 0 · v2");
+        said.ShouldContain("DSN-2 · no version yet");
+        var regions = Regions(chrome, screen);
+        Actions(regions).ShouldContain("ideas:design:pilot I381:TIA-DSN3");
+        Click(regions, "ideas:design:pilot I381:TIA-DSN3");
+        Click(regions, "ideas:design:pilot I384:DSN-2");
+        opened.ShouldBe(["TIA-DSN3", "DSN-2"]);
+    }
 }

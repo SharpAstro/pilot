@@ -15,13 +15,13 @@ public sealed class DesignsCaptureTests
 {
     private static readonly DateTimeOffset Now = PageData.Now;
 
-    private static string Capture(string name, int width, int height, string? open, ChatPage? chat, out string dump)
+    private static string Capture(string name, int width, int height, string? open, ChatPage? chat, out string dump, DesignsScreen? screen = null)
     {
         // Captures read the same on DE1 and CI: times in UTC.
         PageTime.Zone = TimeZoneInfo.Utc;
         var folder = Path.Combine(Path.GetTempPath(), $"pilot-designs-capture-{Guid.NewGuid():N}");
         var png = Path.Combine(folder, name + ".png");
-        var rows = SessionsCapture.Write(new SessionsScreen([], "test", Now), png, width, height, page: PilotPage.Designs, designs: PageData.DesignsFor("sample", Now), openDesign: open, designChat: chat);
+        var rows = SessionsCapture.Write(new SessionsScreen([], "test", Now), png, width, height, page: PilotPage.Designs, designs: screen ?? PageData.DesignsFor("sample", Now), openDesign: open, designChat: chat);
         dump = File.ReadAllText(rows);
         File.Exists(png).ShouldBeTrue();
         // The CPU capture is left for the PR when a pilot run job gives a place for it.
@@ -557,5 +557,85 @@ public sealed class DesignsCaptureTests
         chat.ShouldAllBe(a => a.Bounds.Right <= bar.X + 0.5f, "the chat ends where the open bar starts");
         TextOverlap.Faults([.. arranged]).Select(f => f.Line).ShouldBeEmpty();
         Keep("after-design-page-bar-open-pilot-gui-1920.png", SharpAstro.Png.PngWriter.Encode([.. renderer.Surface.Pixels], width, height));
+    }
+
+    // ---- Repo-relative design ids (#1502) ----
+
+    /// <summary>
+    /// A repo design with its repo-relative id (TIA-DSN3, local key DSN-1) and the longest title, another node's mirrored design (PIL-DSN2) and a design with no repo (DSN-3),
+    /// listed on SE1: the three shapes a person reads beside each other. The first is open.
+    /// </summary>
+    internal static DesignsScreen ShownIds()
+    {
+        var full = PageData.DesignsFor("sample", Now);
+        var minted = full.Rows[0] with { RepoId = "TIA-DSN3", Title = PageData.MaxTitle };
+        var mirrored = full.Rows[1] with { Id = "GH-SharpAstro-pilot-7", RepoId = "PIL-DSN2", MadeOn = "DE1", Title = "Mirrored from another node" };
+        var plain = full.Rows[2] with { Repo = null, RepoId = null, Title = "No repo yet" };
+        var open = full.Open! with { Detail = full.Open.Detail with { Row = minted } };
+        return full with { Rows = [minted, mirrored, plain], Open = open, Source = "SE1" };
+    }
+
+    [Fact]
+    public void TheListShowsTheShownIdAndARepolessDesignBesideAMirroredOneSaysItsNode()
+    {
+        var folder = Capture("designs-shown-ids", 1600, 900, null, null, out _, ShownIds());
+        try
+        {
+            using var renderer = new RgbaImageRenderer(1600, 900);
+            using var accent = Pilot.Ui.Palette.StandardForCapture(null);
+            var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+            chrome.Show(PilotPage.Designs);
+            var arranged = Layout.Engine.Arrange(chrome.Designs.Tree(ShownIds()), new Rect<float>(0, 0, 1600, 900), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+            var said = SentenceRuns.Texts(arranged.Select(a => a.Node));
+            said.ShouldContain(t => t.StartsWith("TIA-DSN3  ", StringComparison.Ordinal));
+            said.ShouldContain(t => t.StartsWith("PIL-DSN2  ", StringComparison.Ordinal));
+            said.ShouldContain("DSN-3  No repo yet");
+            said.ShouldContain(t => t.Contains("made on DE1", StringComparison.Ordinal));
+            said.ShouldContain(t => t.Contains("on SE1", StringComparison.Ordinal) && !t.Contains("made on", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>The list and an open design with a TIA-DSN id, a mirrored design and a repo-less one, at a narrow and a wide size, bright and night: PNGs for the PR and no text over text.</summary>
+    [Theory]
+    [InlineData(480, 900, false)]
+    [InlineData(480, 900, true)]
+    [InlineData(1600, 900, false)]
+    [InlineData(1600, 900, true)]
+    public void TheShownIdsAreDrawnAtANarrowAndAWideSizeBrightAndNightWithNoTextOverlap(int width, int height, bool night)
+    {
+        PageTime.Zone = TimeZoneInfo.Utc;
+        var screen = ShownIds();
+        using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
+        using var accent = Pilot.Ui.Palette.StandardForCapture(null);
+        var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+        chrome.Show(PilotPage.Designs);
+        foreach (var open in new string?[] { null, "DSN-1" })
+        {
+            if (open is not null)
+            {
+                // The old local key opens the design the page now calls TIA-DSN3.
+                chrome.Designs.Open(open);
+            }
+            var arranged = Layout.Engine.Arrange(chrome.Designs.Tree(screen), new Rect<float>(0, 0, width, height), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+            TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+            if (open is not null)
+            {
+                SentenceRuns.Texts(arranged.Select(a => a.Node)).ShouldContain(t => t.Contains("TIA-DSN3", StringComparison.Ordinal));
+            }
+            var png = Path.Combine(Path.GetTempPath(), $"pilot-shown-{Guid.NewGuid():N}.png");
+            try
+            {
+                SessionsCapture.Write(new SessionsScreen([], "SE1", Now), png, width, height, page: PilotPage.Designs, designs: screen, openDesign: open, night: night);
+                Keep($"after-design-shown-ids-{(open is null ? "list" : "open")}-{width}-{(night ? "night" : "bright")}.png", File.ReadAllBytes(png));
+            }
+            finally
+            {
+                File.Delete(png);
+            }
+        }
     }
 }
