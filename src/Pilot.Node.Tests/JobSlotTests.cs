@@ -61,7 +61,7 @@ public sealed class JobSlotTests : JobTestsBase
         using var watch = _state.Subscribe(null, null, rows);
 
         var freed = new ConcurrentDictionary<string, TaskCompletionSource>(StringComparer.Ordinal);
-        jobs.SlotFreed = id => freed.GetOrAdd(id, _ => new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+        jobs.SlotFreed += id => freed.GetOrAdd(id, _ => new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
 
         // Distinct commands: the same one queued again by its owner would replace the waiting one (PIL1396).
         var ids = Enumerable.Range(0, 4).Select(n => Hand(jobs, Sleep(30 + n))).ToList();
