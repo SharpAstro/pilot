@@ -31,6 +31,9 @@ public sealed class StartCauseCardTests : LegCommanderTestsBase
 
     private CardRow[] Causes() => [.. _state.Cards(openOnly: true).Where(c => c.Kind == CardKinds.StartCause)];
 
+    // The Start again choices of a card: an untrusted folder's card carries Trust first (TrustFixTests), which is no start.
+    private static CardChoice[] Starts(CardRow card) => [.. card.Choices.Where(c => c.Verb != Verbs.Setup)];
+
     private CardRow Cause() => Causes().ShouldHaveSingleItem();
 
     // The four starts of the issue: a planner and a worker of each of two flights, all in one repo, all refused for the same folder.
@@ -64,9 +67,10 @@ public sealed class StartCauseCardTests : LegCommanderTestsBase
         }
         card.Detail.ShouldContain("on TIA1/parser");
         card.Detail.ShouldContain("on TIA2/moons");
-        card.Choices.Length.ShouldBe(4);
-        card.Choices.Select(c => c.Label).Distinct().Count().ShouldBe(4);
-        card.Choices.Select(c => c.Verb).Order().ShouldBe([Verbs.PlanFlight, Verbs.PlanFlight, Verbs.StartLeg, Verbs.StartLeg]);
+        Starts(card).Length.ShouldBe(4);
+        card.Choices.Select(c => c.Label).Distinct().Count().ShouldBe(5);
+        card.Choices[0].Verb.ShouldBe(Verbs.Setup);
+        Starts(card).Select(c => c.Verb).Order().ShouldBe([Verbs.PlanFlight, Verbs.PlanFlight, Verbs.StartLeg, Verbs.StartLeg]);
         // No start-failed card of its own for any of them.
         _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.StartFailedKind);
     }
@@ -83,7 +87,7 @@ public sealed class StartCauseCardTests : LegCommanderTestsBase
         var card = Cause();
         card.Id.ShouldBe(first.Id);
         card.Title.ShouldBe($"Workspace not trusted: 5 starts wait on {Folder}");
-        card.Choices.Length.ShouldBe(5);
+        Starts(card).Length.ShouldBe(5);
 
         // The same start refused again is its own line, not a second one.
         (await Leg(Verbs.PlanFlight, "flight/TIA3")).Ok.ShouldBeFalse();
@@ -97,7 +101,7 @@ public sealed class StartCauseCardTests : LegCommanderTestsBase
         var cards = Causes();
         cards.Length.ShouldBe(2);
         cards.Single(c => c.Subject == Verbs.RepoTarget(@"C:\work\other")).Title.ShouldBe(@"Workspace not trusted: 1 start waits on C:\work\other");
-        cards.Single(c => c.Subject == Verbs.RepoTarget(Folder)).Choices.Length.ShouldBe(5);
+        cards.Single(c => c.Subject == Verbs.RepoTarget(Folder)).Choices.Count(c => c.Verb != Verbs.Setup).ShouldBe(5);
     }
 
     [Fact]
@@ -147,9 +151,9 @@ public sealed class StartCauseCardTests : LegCommanderTestsBase
         // One that comes up from a later command, not from the card, drops its line the same way.
         (await Leg(Verbs.PlanFlight, "flight/TIA2")).Ok.ShouldBeTrue();
         await _legs.WhenNotStartingAsync("TIA2", TimeSpan.FromSeconds(30), Ct);
-        Cause().Choices.Length.ShouldBe(2);
+        Starts(Cause()).Length.ShouldBe(2);
 
-        foreach (var choice in Cause().Choices)
+        foreach (var choice in Starts(Cause()))
         {
             (await Leg(choice.Verb, choice.Target, choice.Args)).Ok.ShouldBeTrue();
             var code = choice.Target.Split('/')[1];
@@ -169,7 +173,7 @@ public sealed class StartCauseCardTests : LegCommanderTestsBase
         await FourStartsFail();
         await MakeFlights(3);
         (await Leg(Verbs.PlanFlight, "flight/TIA3")).Ok.ShouldBeFalse();
-        Cause().Choices.Length.ShouldBe(5);
+        Starts(Cause()).Length.ShouldBe(5);
 
         // The node marks a flight landed, then closes its cards: its two lines leave with it.
         _state.PutFlight(_state.Flights().Single(f => f.Code == "TIA1") with { State = FlightState.Landed });
