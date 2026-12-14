@@ -277,7 +277,8 @@ public sealed class KeptJobTests : JobTestsBase
             second.CountedRunning().ShouldBeEmpty();
 
             // Exempt as before: it holds no slot, repo share or heavy place, and a session stop leaves it.
-            var plain = Hand(second, [], Heavy.Replace("Name", "Other"));
+            // A started runner takes the job from Run itself; a hand-made Dispatch beside its own dispatcher would race it.
+            var plain = RunWith(second, [], Heavy.Replace("Name", "Other"), 0, Verbs.NodeTarget).Made!;
             await Until(plain, j => j.State == JobState.Running);
             second.CancelOwnedBy(["ad000001"], "session stop").ShouldBe(0);
 
