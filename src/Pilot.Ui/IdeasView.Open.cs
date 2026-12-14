@@ -116,11 +116,11 @@ internal sealed partial class IdeasView<TSurface>
                 break;
             case Mode.LinkDesign:
                 var linked = IdeaDesignMark<TSurface>.DesignsOf(idea).Select(d => d.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                var free = Designs.Where(d => !linked.Contains(d.Id)).ToList();
+                var free = Designs.Where(d => !linked.Contains(d.Id) && !linked.Contains(d.ShownId)).ToList();
                 yield return free.Count == 0
                     ? Layout.Builder.Text("The node has no other design to link.", 12f, P.Dim).Selectable().RowH(18f)
-                    : Layout.Builder.WrapH([.. free.Select(d => NodeButton(idea, LinkedThing.Text(d.Id, DesignTitle.Shown(d.Title), LinkedThing.VersionText(d.Current)), $"design-link:{d.Id}", "linking",
-                            () => Run(() => LinkDesignAsync(idea, d.Id), $"link {d.Id} to {idea.Id}"), Layout.ButtonKind.Standard, idOf: false))])
+                    : Layout.Builder.WrapH([.. free.Select(d => NodeButton(idea, LinkedThing.Text(d.ShownId, DesignTitle.Shown(d.Title), LinkedThing.VersionText(d.Current)), $"design-link:{d.Id}", "linking",
+                            () => Run(() => LinkDesignAsync(idea, d.Id), $"link {d.ShownId} to {idea.Id}"), Layout.ButtonKind.Standard, idOf: false))])
                         .WithGap(8f).WithLineGap(4f).WStar();
                 yield return Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard, Close, UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:cancel:{KeyOf(idea)}"));
                 break;

@@ -901,7 +901,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         Palette.Use(Night);
         NoteBuildTarget(screen);
         NoteTyping();
-        var open = OpenId is { } id && screen.Open is { } shown && shown.Detail.Row.Id == id ? shown : null;
+        var open = OpenId is { } id && screen.Open is { } shown && shown.Detail.Row.Is(id) ? shown : null;
         if (OpenId is null)
         {
             ClearPlays();
@@ -939,7 +939,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     private Layout.Node DesignBackRow(DesignPage? page)
     {
         var parts = new List<Layout.Node>();
-        var id = page?.Detail.Row.Id ?? OpenId ?? "";
+        var id = page?.Detail.Row.ShownId ?? OpenId ?? "";
         if (page is not null)
         {
             var title = TitleOf(page);
@@ -1034,7 +1034,9 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         {
             items.Add(Layout.Builder.Text("No designs yet. Start one from an idea above, or type what it is for and press Start a design.", 13f, Dim).Selectable().RowH(24f));
         }
-        items.AddRange(screen.Rows.Select((row, i) => ListRow(row, i, screen.Flights)));
+        // A design with no repo is DSN-<n> on its own node only, so beside another node's mirrored design it says whose it is (#1164 item 2, #1502).
+        var ownNode = screen.Rows.Any(r => r.MadeOn is { Length: > 0 }) ? screen.Source : null;
+        items.AddRange(screen.Rows.Select((row, i) => ListRow(row, i, screen.Flights, ownNode)));
         return Layout.Builder.VStack(StartBox(), Layout.Builder.VStack([.. items]).WithGap(2f).WithScroll(_listScroll).Stretch()).WithGap(8f).Pad(Gutter, 8f).Stretch();
     }
 
@@ -1074,18 +1076,19 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             WrappedProse.OneLine(caption, 12f, _startNote is null ? Dim : Bright).RowH(22f).Whole(caption)).WithGap(2f).RowH(50f);
     }
 
-    private Layout.Node ListRow(DesignRow row, int index, IReadOnlyList<FlightRow>? flights = null)
+    /// <summary>One design's row: its shown id (<c>TIA-DSN3</c>, else <c>DSN-1</c>) and title, and under them what is known of it. <paramref name="ownNode"/> names this node for a design with no repo when the list holds another node's designs too.</summary>
+    private Layout.Node ListRow(DesignRow row, int index, IReadOnlyList<FlightRow>? flights = null, string? ownNode = null)
     {
-        var title = DesignTitle.Shown(row.Title) ?? row.Id;
+        var title = DesignTitle.Shown(row.Title) ?? row.ShownId;
         var version = row.Current is { } v ? "v" + v.ToString(CultureInfo.InvariantCulture) : "no version";
         var when = row.At is { } at ? PageTime.Text(at) : "";
         var repo = row.Repo ?? "";
         // Which version is built (PIL1185): said where the host has the flights to know, so a page with none does not call every design unbuilt.
         var built = flights is null ? "" : DesignVersionNotice.BuiltText(row, flights);
         // Two lines of one string each: columns of a row squeezed each other's ellipses at a narrow window.
-        var detail = string.Join(" · ", new[] { built.StartsWith(version + " ", StringComparison.Ordinal) ? "" : version, built, row.Ideas() is { Length: > 0 } ideas ? "for " + string.Join(", ", ideas.Select(IdeaName)) : "", repo, row.MadeOn is { Length: > 0 } node ? $"made on {node}" : "", when }.Where(t => t.Length > 0));
+        var detail = string.Join(" · ", new[] { built.StartsWith(version + " ", StringComparison.Ordinal) ? "" : version, built, row.Ideas() is { Length: > 0 } ideas ? "for " + string.Join(", ", ideas.Select(IdeaName)) : "", repo, row.MadeOn is { Length: > 0 } node ? $"made on {node}" : row.RepoId is null && ownNode is { Length: > 0 } own ? $"on {own}" : "", when }.Where(t => t.Length > 0));
         var line = Layout.Builder.VStack(
-            WrappedProse.OneLine($"{row.Id}  {title}", 13f, Bright, selectable: false).RowH(22f).Whole($"{row.Id}  {title}"),
+            WrappedProse.OneLine($"{row.ShownId}  {title}", 13f, Bright, selectable: false).RowH(22f).Whole($"{row.ShownId}  {title}"),
             WrappedProse.OneLine(detail, 12f, Dim, selectable: false).RowH(20f).Whole(row.At is { } stamp ? $"{detail} · {PageTime.Utc(stamp)}" : detail)).WithGap(0f).Pad(4f, 2f).RowH(RowH);
         var id = row.Id;
         return (index % 2 == 1 ? line.Bg(RowAltBg) : line)
@@ -1267,7 +1270,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
                 LinkButton("Link", "designs:link-go", "Link the design to this issue", () => SubmitLink(row.Id)),
                 LinkButton("Cancel", "designs:link-cancel", "Close without linking", () => _linking = false)).WithGap(6f).WAuto().RowH(26f);
         }
-        return Layout.Builder.HStack(state, LinkButton("Link an issue", "designs:link", DesignSyncText.LinkCommand(row.Id), () => { _linking = true; LinkInput.Text = ""; })).WithGap(8f).WStar().RowH(26f);
+        return Layout.Builder.HStack(state, LinkButton("Link an issue", "designs:link", DesignSyncText.LinkCommand(row.ShownId), () => { _linking = true; LinkInput.Text = ""; })).WithGap(8f).WStar().RowH(26f);
     }
 
     private static Layout.Node LinkButton(string text, string id, string tip, Action press) =>

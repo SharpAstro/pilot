@@ -52,10 +52,10 @@ internal sealed partial class DesignsView<TSurface>
     internal static bool NeedsMilestone(DesignRow row) => row.Ideas().Length > 0 && row.Builds.Length == 0;
 
     /// <summary>The flights built from the version <paramref name="version"/> of the design <paramref name="id"/> on the screen, oldest first.</summary>
-    internal static FlightRow[] BuiltFrom(DesignsScreen? screen, string id, int version) => DesignReads.BuiltOf(screen?.Flights, id, version);
+    internal static FlightRow[] BuiltFrom(DesignsScreen? screen, DesignRow design, int version) => DesignReads.BuiltOf(screen?.Flights, design, version);
 
     /// <summary>The flight of that version that is still in the air (not landed), or null: while there is one the node refuses a second build.</summary>
-    internal static FlightRow? InTheAir(DesignsScreen? screen, string id, int version) => BuiltFrom(screen, id, version).LastOrDefault(f => f.State != FlightState.Landed);
+    internal static FlightRow? InTheAir(DesignsScreen? screen, DesignRow design, int version) => BuiltFrom(screen, design, version).LastOrDefault(f => f.State != FlightState.Landed);
 
     /// <summary>The open milestones the idea of <paramref name="row"/> can be planned into: those of its repo, newest first.</summary>
     internal static MilestoneRow[] MilestonesFor(DesignsScreen? screen, DesignRow row)
@@ -72,7 +72,7 @@ internal sealed partial class DesignsView<TSurface>
     /// </summary>
     public bool Build()
     {
-        if (_buildScreen?.Open is not { Version: { } version } page || OnBuild is null || Building || InTheAir(_buildScreen, page.Detail.Row.Id, version) is not null)
+        if (_buildScreen?.Open is not { Version: { } version } page || OnBuild is null || Building || InTheAir(_buildScreen, page.Detail.Row, version) is not null)
         {
             return false;
         }
@@ -157,12 +157,12 @@ internal sealed partial class DesignsView<TSurface>
             // A page too narrow for the button beside the title and the chip has it as the document's first line instead (PIL1191).
             yield return Layout.Builder.HStack(button).WithGap(6f).RowH(26f);
         }
-        var built = BuiltFrom(_buildScreen, row.Id, version);
+        var built = BuiltFrom(_buildScreen, row, version);
         foreach (var flight in built.OrderByDescending(f => f.CreatedAt).Take(3))
         {
             yield return BuiltLine(flight);
         }
-        if (InTheAir(_buildScreen, row.Id, version) is not null)
+        if (InTheAir(_buildScreen, row, version) is not null)
         {
             yield break;
         }
@@ -206,7 +206,7 @@ internal sealed partial class DesignsView<TSurface>
     /// <summary>The Build this version button for the back row (PIL1191), after the version chip: one height, the same Presses feedback. Null with no version, or while a flight of it flies.</summary>
     private Layout.Node? BuildButton(DesignPage page)
     {
-        if (page.Version is not { } version || InTheAir(_buildScreen, page.Detail.Row.Id, version) is not null)
+        if (page.Version is not { } version || InTheAir(_buildScreen, page.Detail.Row, version) is not null)
         {
             return null;
         }
@@ -214,8 +214,8 @@ internal sealed partial class DesignsView<TSurface>
         var target = NeedsRepo(row) ? "in the repo you pick" : NeedsMilestone(row) ? $"its idea {row.Ideas()[0]}, in the milestone you pick" : $"in {row.Repo}";
         return StartPresses.Button(BuildKey, BuildKey,
             () => Layout.Builder.Button(BuildLabel, Layout.ButtonKind.Standard, () => Build(), UiThemes.Current,
-                tooltip: $"Files an issue with v{version} of {row.Id} and flies it {target}; the review holds the build to this version", hit: new HitResult.ButtonHit(BuildKey)),
-            _ => CardsView<TSurface>.Dead("Building…", $"Building v{version} of {row.Id}")).WAuto().HFixed(BackRowH);
+                tooltip: $"Files an issue with v{version} of {row.ShownId} and flies it {target}; the review holds the build to this version", hit: new HitResult.ButtonHit(BuildKey)),
+            _ => CardsView<TSurface>.Dead("Building…", $"Building v{version} of {row.ShownId}")).WAuto().HFixed(BackRowH);
     }
 
     /// <summary>The line under the repo question for a repo the node does not list: the command that builds into any repo.</summary>
@@ -241,7 +241,7 @@ internal sealed partial class DesignsView<TSurface>
                 }
             }
             // The chips are the repos the node tracks; one nothing has flown in yet is named on the command line (the review of #1179, #1180 R1.7).
-            var other = OtherRepoLine(row.Id);
+            var other = OtherRepoLine(row.ShownId);
             yield return WrappedProse.OneLine(other, 11f, Dim).RowH(20f).Whole(other);
         }
         else

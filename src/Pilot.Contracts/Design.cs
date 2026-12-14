@@ -16,6 +16,13 @@ public sealed record DesignRow
     [System.Text.Json.Serialization.JsonIgnore]
     public string ShownId => RepoId ?? Id;
 
+    /// <summary>
+    /// Whether <paramref name="id"/> names this design in any shape it is written in (#1502): its local key (<c>DSN-1</c>), its repo-relative id (<c>TIA-DSN3</c>), any case. A flight's record, an idea's link or a
+    /// card written before the design was minted names it by the local key, a newer one by the repo-relative id, and both find the design.
+    /// </summary>
+    public bool Is(string? id) =>
+        id is { Length: > 0 } && (string.Equals(id, Id, StringComparison.OrdinalIgnoreCase) || (RepoId is not null && string.Equals(id, RepoId, StringComparison.OrdinalIgnoreCase)));
+
     /// <summary>Its title (<see cref="DesignTitle"/>): at most 40 characters, given by the designer in DESIGN.md's heading or by <c>design title</c>; null until one is given.</summary>
     public string? Title { get; init; }
 
