@@ -187,23 +187,41 @@ public abstract class BuddyCard
         var inner = Width - 2 * Padding;
         var h = LineHeight(pen, size);
         // A line break in the text starts a new line; each paragraph wraps by itself and the limit counts all lines.
-        var lines = new List<string>();
-        foreach (var paragraph in text.Split('\n'))
+        List<string> Wrap(int limit)
         {
-            var room = maxLines - lines.Count;
-            if (room <= 0)
+            var lines = new List<string>();
+            foreach (var paragraph in text.Split('\n'))
             {
-                break;
+                var room = limit - lines.Count;
+                if (room <= 0)
+                {
+                    break;
+                }
+                var wrapped = TextWrap.Lines(t => pen.Measure(t, size).Width, paragraph, inner - 2 * pad, room);
+                lines.AddRange(wrapped.Lines.Count == 0 ? [string.Empty] : wrapped.Lines);
             }
-            var wrapped = TextWrap.Lines(t => pen.Measure(t, size).Width, paragraph, inner - 2 * pad, room);
-            lines.AddRange(wrapped.Lines.Count == 0 ? [string.Empty] : wrapped.Lines);
+            return lines;
         }
+        var lines = Wrap(maxLines);
         var boxH = lines.Count * h + 2 * pad;
+        // Above the hovered line when it is known (so the tip never covers it), else a line higher than the row.
+        var aboveEdge = hitTop is { } top ? top - 2 : below - 2 * h;
+        var roomBelow = Height - 4 - (below + 2);
+        var roomAbove = aboveEdge - 4;
         var y = below + 2;
-        if (y + boxH > Height - 4)
+        if (boxH > roomBelow)
         {
-            // Above the hovered line when it is known (so the tip never covers it), else a line higher than the row.
-            y = MathF.Max(4, hitTop is { } top ? top - 2 - boxH : below - 2 * h - boxH);
+            if (boxH > roomAbove && MathF.Max(roomAbove, roomBelow) < boxH)
+            {
+                // Neither side holds the whole tip: it takes the roomier side and ends in an ellipsis rather than cover the hovered line.
+                var fit = Math.Max(1, (int)MathF.Floor((MathF.Max(roomAbove, roomBelow) - 2 * pad) / h));
+                lines = Wrap(fit);
+                boxH = lines.Count * h + 2 * pad;
+            }
+            if (boxH > roomBelow || roomAbove > roomBelow)
+            {
+                y = MathF.Max(4, aboveEdge - boxH);
+            }
         }
         Items.Add(new CardItem(CardItemKind.TipBox, Padding, y, inner, boxH));
         for (var i = 0; i < lines.Count; i++)
