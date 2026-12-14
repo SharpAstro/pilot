@@ -23,6 +23,9 @@ public sealed partial class LegCommander
         public List<Blocked> Starts { get; } = [];
 
         public List<string> Started { get; } = [];
+
+        /// <summary>The trust prompt was opened in a window (the record could not be written): the starts follow once the folder reads trusted.</summary>
+        public bool WindowOpen { get; set; }
     }
 
     // By the card's subject. One lock of its own, taken before the node state's (never inside it): the node state tells a closed subject outside its lock.
@@ -58,10 +61,10 @@ public sealed partial class LegCommander
             var title = CauseTitle(lines);
             if (open is not null)
             {
-                state.UpdateCard(open.Id, title, CauseDetail(lines), CauseChoices(lines), null);
+                state.UpdateCard(open.Id, title, CauseDetail(lines), CauseChoices(lines), null, summary: CauseSummary(lines));
                 return;
             }
-            state.RaiseCard(CardBin.Ring, CardKinds.StartCause, card, title, CauseDetail(lines), CauseChoices(lines), cause: lines.Folder ?? Verbs.NodeTarget);
+            state.RaiseCard(CardBin.Ring, CardKinds.StartCause, card, title, CauseDetail(lines), CauseChoices(lines), summary: CauseSummary(lines), cause: lines.Folder ?? Verbs.NodeTarget);
         }
     }
 
@@ -116,7 +119,7 @@ public sealed partial class LegCommander
             state.CloseCardsAbout(card, lines.Started.Count > 0 ? $"started {string.Join(", ", lines.Started)}" : "no start waits on it any more", CardKinds.StartCause);
             return;
         }
-        state.UpdateCard(open.Id, CauseTitle(lines), CauseDetail(lines), CauseChoices(lines), null);
+        state.UpdateCard(open.Id, CauseTitle(lines), CauseDetail(lines), CauseChoices(lines), null, summary: CauseSummary(lines));
     }
 
     private static string CauseTitle(CauseLines lines)
@@ -131,13 +134,27 @@ public sealed partial class LegCommander
     private static string CauseDetail(CauseLines lines)
     {
         var what = lines.Kind == StartCauseKind.UntrustedFolder
-            ? $"Claude Code does not trust {lines.Folder}, so claude --bg refuses every session started there. Run claude in that folder once by hand and accept its trust prompt (the node cannot accept it for you), then press Start again for each start below."
+            ? $"Claude Code does not trust {lines.Folder}, so claude --bg refuses every session started there. Press {TrustLabel(lines.Folder)} to trust it: the node records the trust and starts each start below again (or opens a claude window to accept the prompt in, when it cannot record it). By hand, run claude in that folder once and accept its trust prompt, then press Start again for each start below."
             : "claude could not be run on this machine (it was not found, or the system refused it). Put claude on the node's PATH, then press Start again for each start below.";
+        var window = lines.WindowOpen ? $"\n\nThe trust window is open: accept its prompt, and the starts follow once {lines.Folder} reads trusted." : "";
         var waiting = lines.Starts.Select(b => $"{b.What} (failed {b.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)})");
-        return $"{what}\n\n{string.Join('\n', waiting)}";
+        return $"{what}{window}\n\n{string.Join('\n', waiting)}";
     }
 
-    // One Start again per start, labelled by what it starts: two starts of one cause never share a label, which an answer finds a choice by.
+    /// <summary>The label of the choice that trusts an untrusted cause's folder, by the folder's name; the whole path is in the card's summary and detail.</summary>
+    internal static string TrustLabel(string? folder) =>
+        $"Trust {(folder is { Length: > 0 } ? Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)) is { Length: > 0 } name ? name : folder : "the folder")}";
+
+    /// <summary>The summary an untrusted cause card carries (the whole path); null for the other cause.</summary>
+    private static string? CauseSummary(CauseLines lines) =>
+        lines.Kind == StartCauseKind.UntrustedFolder ? $"Claude Code does not trust {lines.Folder}: Trust runs setup's trust fix for exactly that folder, then starts each start again." : null;
+
+    // Trust first, for an untrusted folder; then one Start again per start, labelled by what it starts: two starts of one cause never share a label, which an answer finds a choice by.
     private static CardChoice[] CauseChoices(CauseLines lines) =>
-        [.. lines.Starts.Where(b => b.Again is not null).Select(b => b.Again! with { Label = $"Start again: {b.What}" })];
+    [
+        .. lines.Kind == StartCauseKind.UntrustedFolder && lines.Folder is { Length: > 0 } folder
+            ? [new CardChoice { Label = TrustLabel(folder), Verb = Verbs.Setup, Target = Verbs.NodeTarget, Args = ["trust", folder] }]
+            : (CardChoice[])[],
+        .. lines.Starts.Where(b => b.Again is not null).Select(b => b.Again! with { Label = $"Start again: {b.What}" }),
+    ];
 }

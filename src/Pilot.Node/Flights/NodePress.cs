@@ -31,6 +31,9 @@ public sealed class NodePress(NodeState state, Func<CommandRequest, Cancellation
     /// <summary>Closes the refused-press cards whose target is gone, at each look (<see cref="StaleRefused"/>); null closes none.</summary>
     public StaleRefused? Stale { get; init; }
 
+    /// <summary>What follows a Trust press (PIL191): at each look it starts the blocked starts of a folder whose trust window was opened once the folder reads trusted. Null does none.</summary>
+    public TrustFollowUp? Trust { get; init; }
+
     /// <summary>Where the press says what it did: node.log.</summary>
     public TextWriter Error { get; init; } = TextWriter.Null;
 
@@ -114,6 +117,17 @@ public sealed class NodePress(NodeState state, Func<CommandRequest, Cancellation
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 await Error.WriteLineAsync($"node press: closing stale refused cards failed, trying again next time: {ex.Message}");
+            }
+        }
+        if (Trust is { } trust)
+        {
+            try
+            {
+                await trust.LookAsync(cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                await Error.WriteLineAsync($"node press: starting the starts that waited on a trust failed, trying again next time: {ex.Message}");
             }
         }
         var pressed = 0;

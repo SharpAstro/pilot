@@ -1116,6 +1116,18 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             var kind = choice.Verb == Verbs.FixPr ? DecisionKinds.Card : DecisionSources.KindOf(choice.Verb, choice.Args) ?? DecisionKinds.Card;
             RecordCardDecision(command, card, kind, choice.Label, given ?? "");
         }
+        // Trust pressed on an untrusted card (PIL191): the folder was trusted (or its window opened), so what it blocked follows.
+        if (choice.Verb == Verbs.Setup && choice.Args is ["trust", { Length: > 0 } trustFolder, ..])
+        {
+            if (card.Kind == CardKinds.StartCause)
+            {
+                await Get<TrustFollowUp>().AfterTrustAsync(trustFolder, cancellationToken);
+            }
+            else if (card.Kind == Watchtower.Down)
+            {
+                await Get<TrustFollowUp>().AfterWatchtowerTrustAsync(trustFolder, cancellationToken);
+            }
+        }
         if (inProgress && card.Kind == CardKinds.StartCause)
         {
             return state.Complete(command, null);
