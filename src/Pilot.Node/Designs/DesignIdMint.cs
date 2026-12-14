@@ -103,8 +103,10 @@ public sealed partial class DesignSync
                 return null;
             }
             // A record an older release rewrote, or a crash after the claim: the issue already names this node's design, so it takes that id back and mints no other.
+            // It does so only when no issue with a lower number holds that id: an interrupted claim can name an id a rival won, and then the mint loop gives it the next number.
             if (DesignIssueDocument.Meta(own.Body) is { RepoId: { } written } named && Of(written) is { } back
-                && string.Equals(named.Node, node, StringComparison.OrdinalIgnoreCase) && string.Equals(named.Design, design.Id, StringComparison.Ordinal))
+                && string.Equals(named.Node, node, StringComparison.OrdinalIgnoreCase) && string.Equals(named.Design, design.Id, StringComparison.Ordinal)
+                && !HasRival(await github.AllLabelledIssuesAsync(info.Path, DesignSyncText.Label, token).ConfigureAwait(false), held, back, design.Id))
             {
                 return store.Update(design.Id, r => r with { RepoId = back });
             }
@@ -135,9 +137,7 @@ public sealed partial class DesignSync
             }
             // The claim stands when no issue with a lower number holds the same id (and is not this design's own: one issue keeps one design).
             var after = await github.AllLabelledIssuesAsync(info.Path, DesignSyncText.Label, token).ConfigureAwait(false);
-            var rival = after.Any(i => i.Number < mine && DesignIssueDocument.Meta(i.Body) is { RepoId: { } other } m
-                && string.Equals(other, repoId, StringComparison.OrdinalIgnoreCase)
-                && !(string.Equals(m.Node, node, StringComparison.OrdinalIgnoreCase) && string.Equals(m.Design, design.Id, StringComparison.Ordinal)));
+            var rival = HasRival(after, mine, repoId, design.Id);
             if (!rival)
             {
                 return store.Update(design.Id, r => r with { RepoId = repoId });
@@ -145,6 +145,12 @@ public sealed partial class DesignSync
         }
         throw new FlightException($"{info.GitHub}: a repo id for {design.Id} was claimed {MintTries.ToString(CultureInfo.InvariantCulture)} times and each was taken first");
     }
+
+    // Whether an issue numbered below mine names repoId for another design (this node's own design on that issue does not count: one issue keeps one design).
+    private bool HasRival(IEnumerable<MilestoneIssue> issues, int mine, string repoId, string designId) =>
+        issues.Any(i => i.Number < mine && DesignIssueDocument.Meta(i.Body) is { RepoId: { } other } m
+            && string.Equals(other, repoId, StringComparison.OrdinalIgnoreCase)
+            && !(string.Equals(m.Node, node, StringComparison.OrdinalIgnoreCase) && string.Equals(m.Design, designId, StringComparison.Ordinal)));
 
     /// <summary>The highest number any node has written as a repo-relative id (<c>TIA-DSN3</c>, whatever its prefix) in the meta line of <paramref name="issues"/>; 0 when none has.</summary>
     internal static int Highest(IEnumerable<MilestoneIssue> issues) =>

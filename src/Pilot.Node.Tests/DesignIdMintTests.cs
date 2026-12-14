@@ -215,6 +215,26 @@ public sealed class DesignIdMintTests : IDisposable
     }
 
     [Fact]
+    public async Task AnInterruptedClaimOnAnIdALowerIssueHoldsIsNotTakenBackAndTheSweepGivesTheNextId()
+    {
+        var le1 = NodeOf("LE1");
+        var se1 = NodeOf("SE1");
+        var winner = await MadeAsync(se1);
+        winner.RepoId.ShouldBe("TIA-DSN1");
+        var row = await MadeAsync(le1);
+        // LE1's claim was cut short after its issue was made with TIA-DSN1, an id SE1's lower issue holds; the record never got it.
+        var now = (await _github.IssueNowAsync(_tianwen, row.IssueNumber!.Value, Ct))!;
+        (await _github.EditIssueAsync(_tianwen, now.Number, "Design TIA-DSN1: Disk alert", DesignIssueDocument.ClaimBlock(row.Id, "TIA-DSN1", "LE1", row.Title), now.UpdatedAt, Ct)).ShouldBeTrue();
+        le1.Store.Update(row.Id, r => r with { RepoId = null });
+
+        await le1.Sync.SweepAsync(Ct);
+
+        RepoIdOf(le1.Store, row.Id).ShouldBe("TIA-DSN2", "the rival's lower issue keeps TIA-DSN1");
+        IdOnIssue(row.IssueNumber!.Value).ShouldBe("TIA-DSN2", "the issue was rewritten to the next number");
+        IdOnIssue(winner.IssueNumber!.Value).ShouldBe("TIA-DSN1");
+    }
+
+    [Fact]
     public async Task ADesignWithNoRepoOrARepoNotOnGitHubStaysLocalWithNoGitHubCall()
     {
         var le1 = NodeOf("LE1");
