@@ -119,7 +119,7 @@ public static class DesignChecker
         var lines = new List<string>();
         var title = DesignTitle.Clean(document.Title);
         // The starter's heading is the id when there is no title yet, so an id alone is no title.
-        if (title.Length == 0 || title.StartsWith("DSN-", StringComparison.OrdinalIgnoreCase) && title.Length > 4 && title[4..].All(char.IsAsciiDigit))
+        if (title.Length == 0 || DesignIdText.TryParse(title, out var idShape, out _, out _) && idShape != DesignIdShape.Mirror)
         {
             lines.Add($"{DesignDocument.FileName} | - | title: The design has no title. Start the document with '# <title>', a short name of at most {DesignTitle.MaxLength} characters (not the id, not a sentence).");
         }

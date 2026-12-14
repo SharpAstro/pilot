@@ -97,7 +97,7 @@ internal sealed class PilotEventWatch
             _designs[row.Id] = versions;
             if (_designsKnown && known && versions > before)
             {
-                events.Add(new PilotEvent(PilotEventKind.DesignPublished, row.Id, $"{row.Id} v{versions} published", row.Title ?? row.Why ?? "", NotificationSeverity.Info, null));
+                events.Add(new PilotEvent(PilotEventKind.DesignPublished, row.Id, $"{row.ShownId} v{versions} published", row.Title ?? row.Why ?? "", NotificationSeverity.Info, null));
             }
         }
         _designsKnown = true;

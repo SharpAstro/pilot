@@ -219,6 +219,28 @@ public sealed class McpDesignNoticesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task EitherShapeSubscribesAndTheNoticeCarriesTheUriThatWasSubscribed()
+    {
+        await Drafted();
+        new Pilot.Node.Designs.DesignStore(_node.Options.DataFolder).Update("DSN-1", r => r with { RepoId = "TIA-DSN3" });
+        await Subscribe("pilot://designs/TIA-DSN3/document");
+        await Subscribe("pilot://designs/DSN-1/chat");
+        var (exit, said) = await Pilot("design", "publish", "TIA-DSN3", "--why", "brief");
+        exit.ShouldBe(0, said);
+        said.ShouldContain("TIA-DSN3 v1");
+
+        await Tick();
+        var told = new List<string?>();
+        for (var i = 0; i < 2; i++)
+        {
+            var line = await _output.NextAsync();
+            line.GetProperty("method").GetString().ShouldBe("notifications/resources/updated");
+            told.Add(line.GetProperty("params").GetProperty("uri").GetString());
+        }
+        told.Order(StringComparer.Ordinal).ShouldBe(["pilot://designs/DSN-1/chat", "pilot://designs/TIA-DSN3/document"]);
+    }
+
+    [Fact]
     public async Task SubscribingToAnUnknownDesignIsRefusedWithAReason()
     {
         await Drafted();

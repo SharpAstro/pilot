@@ -32,7 +32,7 @@ internal sealed class DesignReads(NodeClient? client, string who, Action redraw)
 
     /// <summary>The screen as last read; null before the node's first answer.</summary>
     public DesignsScreen? Screen(string source, DateTimeOffset at, string? open) =>
-        Volatile.Read(ref _rows) is { } rows ? new DesignsScreen(rows, source, at, open is not null && Page is { } p && p.Detail.Row.Id == open ? p : null) : null;
+        Volatile.Read(ref _rows) is { } rows ? new DesignsScreen(rows, source, at, open is not null && Page is { } p && p.Detail.Row.Is(open) ? p : null) : null;
 
     /// <summary>The designs the node lists, read once; null when it did not answer with a list. A capture reads this as the window's pool read does.</summary>
     public async Task<DesignRow[]?> ListAsync(CancellationToken cancellationToken)
@@ -147,6 +147,10 @@ internal sealed class DesignReads(NodeClient? client, string who, Action redraw)
     /// <summary>The flights built from version <paramref name="version"/> of design <paramref name="id"/> among <paramref name="flights"/>, oldest first: the snapshot's <c>FromDesign</c> and <c>FromDesignVersion</c>.</summary>
     public static FlightRow[] BuiltOf(IEnumerable<FlightRow>? flights, string id, int version) =>
         [.. (flights ?? []).Where(f => f.Designs.Any(d => string.Equals(d.Id, id, StringComparison.OrdinalIgnoreCase) && d.Version == version)).OrderBy(f => f.CreatedAt)];
+
+    /// <summary>The flights built from version <paramref name="version"/> of <paramref name="design"/>: a flight's record names the design by its local key or, from a build after #1502, its repo-relative id, and both find it.</summary>
+    public static FlightRow[] BuiltOf(IEnumerable<FlightRow>? flights, DesignRow design, int version) =>
+        [.. (flights ?? []).Where(f => f.Designs.Any(d => design.Is(d.Id) && d.Version == version)).OrderBy(f => f.CreatedAt)];
 
     /// <summary>
     /// Reads design <paramref name="id"/>'s chat after entry <paramref name="after"/> (all of it for a negative one): the node's <c>design-chat</c>, which the chat

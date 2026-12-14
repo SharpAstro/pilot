@@ -63,7 +63,7 @@ public sealed partial class LegCommander
         }
         var store = new Designs.DesignStore(options.DataFolder);
         var terminals = flight.Designs.ToDictionary(d => d.Id, d => store.Find(d.Id)?.Terminals ?? [], StringComparer.OrdinalIgnoreCase);
-        return new Briefs.DesignRef(store.Root, terminals.Values.FirstOrDefault() ?? [], terminals);
+        return new Briefs.DesignRef(store.Root, terminals.Values.FirstOrDefault() ?? [], terminals, id => store.Find(id)?.Id, id => store.Find(id)?.ShownId);
     }
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _pilotMdRung = new(StringComparer.OrdinalIgnoreCase);

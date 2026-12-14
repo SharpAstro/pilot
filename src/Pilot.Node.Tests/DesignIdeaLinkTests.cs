@@ -266,8 +266,10 @@ public sealed class DesignIdeaLinkTests : IDisposable
         read.MadeOn.ShouldBe("DE1");
         read.ForIdeas.ShouldBe([$"pilot I{first}", $"pilot I{second}"]);
         se2.State.RefreshIdeaDesigns();
-        Row(se2, first).Designs.Select(d => d.Id).ShouldBe([read.Id]);
-        Row(se2, second).Designs.Select(d => d.Id).ShouldBe([read.Id]);
+        // The mirror carries the id the design's issue names (its repo-relative id), and the idea shows that shown id.
+        read.ShownId.ShouldBe("PIL-DSN1");
+        Row(se2, first).Designs.Select(d => d.Id).ShouldBe([read.ShownId]);
+        Row(se2, second).Designs.Select(d => d.Id).ShouldBe([read.ShownId]);
         // A design read from GitHub is changed where it was made.
         (await RunAsync(se2, Verbs.DesignUnlink, read.Id, IdeaIds.Id(first))).Error.ShouldNotBeNull().ShouldContain("made on DE1");
 

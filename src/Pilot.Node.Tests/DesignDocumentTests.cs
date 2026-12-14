@@ -136,6 +136,7 @@ public sealed class DesignDocumentTests : IDisposable
     [Theory]
     [InlineData("# Disk alert", "")]
     [InlineData("# Disk alert", "# DSN-7")]
+    [InlineData("# Disk alert", "# TIA-DSN3")]
     public void ADocumentWithNoTitleOrOnlyTheIdIsRefused(string was, string now)
     {
         CleanDraft();

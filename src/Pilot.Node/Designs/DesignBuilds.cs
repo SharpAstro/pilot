@@ -19,6 +19,9 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
     /// <summary>Where a refusal after the issue is filed, or a comment that could not be made, is told: the node's log; nothing for one built without.</summary>
     public TextWriter Error { get; set; } = TextWriter.Null;
 
+    /// <summary>Mints a design's repo-relative id from GitHub before its issue is filed (#1502); null (a build made without) leaves a design on its local key.</summary>
+    public DesignSync? Mint { get; set; }
+
     public async Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         await _one.WaitAsync(cancellationToken);
@@ -42,6 +45,17 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
         string Arg(int at) => at < args.Length ? args[at].Trim() : "";
         var id = DesignStore.Normalise(Verbs.DesignIdOf(command.Target) is { Length: > 0 } given ? given : throw new DesignException($"design-build takes a design target, {Verbs.DesignTargetPrefix}DSN-<n>, not {command.Target}"));
         var design = store.Find(id) ?? throw new DesignException($"There is no design {id}");
+        if (Mint is { } mint && mint.CanMint(design))
+        {
+            // A design that cannot be minted now builds under its local key (DSN-3), and the log says which case it was: its issue held, issues off, or GitHub's failure.
+            (design, var whyNot) = await mint.MintWithReasonAsync(design.Id, cancellationToken);
+            if (whyNot is not null)
+            {
+                await Error.WriteLineAsync($"design: {design.Id} is built under its local key, with no repo id yet: {whyNot}");
+            }
+        }
+        // The id a person and the flight's record read: TIA-DSN3, or DSN-3 for a design with no repo. The local key (design.Id) names its folder.
+        id = design.ShownId;
         if (design.Current is not { } current)
         {
             throw new DesignException($"{id} has no published version to build: publish one first (pilot design publish {id} --why ...)");
@@ -54,7 +68,7 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
                 throw new DesignException($"{Arg(0)} is no version of {id}: a version is a number, 1 to {design.Versions ?? current}");
             }
         }
-        var folder = Path.Combine(store.FolderOf(id), DesignStore.VersionsFolderName, "v" + version.ToString(CultureInfo.InvariantCulture));
+        var folder = Path.Combine(store.FolderOf(design.Id), DesignStore.VersionsFolderName, "v" + version.ToString(CultureInfo.InvariantCulture));
         var prototype = Path.Combine(folder, DesignStore.PrototypeFile);
         if (!File.Exists(prototype))
         {
@@ -65,7 +79,7 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
         var flying = design.Builds.Where(b => b.Version == version && b.Flight is { Length: > 0 })
             .Select(b => state.Flights().FirstOrDefault(f => string.Equals(f.Code, b.Flight, StringComparison.OrdinalIgnoreCase)))
             .FirstOrDefault(f => f is { State: not FlightState.Landed })
-            ?? state.Flights().FirstOrDefault(f => f.Designs.Any(d => string.Equals(d.Id, id, StringComparison.OrdinalIgnoreCase) && d.Version == version) && f.State != FlightState.Landed);
+            ?? state.Flights().FirstOrDefault(f => f.Designs.Any(d => store.Names(d.Id, design) && d.Version == version) && f.State != FlightState.Landed);
         if (flying is not null)
         {
             throw new DesignException($"{id} v{version} is being built already: flight {flying.Code} is {flying.State.ToString().ToLowerInvariant()}; build it again once that flight has landed or been withdrawn");
@@ -80,7 +94,7 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
         string repoName;
         int issue;
         string? way;
-        if (idea is { } from && design.Builds.Length == 0 && !state.Flights().Any(f => f.Designs.Any(d => string.Equals(d.Id, id, StringComparison.OrdinalIgnoreCase))))
+        if (idea is { } from && design.Builds.Length == 0 && !state.Flights().Any(f => f.Designs.Any(d => store.Names(d.Id, design))))
         {
             // The first build of an idea-born design: the idea's own issue is the build's: plan-idea makes its flight (and refuses with the open milestones when none is named); no second issue is filed.
             var repoOfIdea = from.Repo ?? (Arg(1).Length > 0 ? Arg(1) : design.Repo) ?? IdeaIds.DefaultRepo;
@@ -140,9 +154,9 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
         // A flight made on another node (maintenance) is not in these rows: that node holds the flight, and the build is recorded here all the same.
         if (state.Flights().FirstOrDefault(f => f.Code == code) is { } flight)
         {
-            state.PutFlight(flight with { Designs = [.. flight.Designs.Where(d => !string.Equals(d.Id, id, StringComparison.OrdinalIgnoreCase)), new FlightDesignRow { Id = id, Version = version, Sha256 = sha }] });
+            state.PutFlight(flight with { Designs = [.. flight.Designs.Where(d => !store.Names(d.Id, design)), new FlightDesignRow { Id = id, Version = version, Sha256 = sha }] });
         }
-        store.Update(id, row => row with
+        store.Update(design.Id, row => row with
         {
             Builds = [.. row.Builds, new DesignBuildRow { Version = version, Flight = code, Repo = repoName, Issue = issue, At = time.GetUtcNow() }],
         });
@@ -163,8 +177,8 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
     /// <summary>The issue's text: the brief, the version's notes, its renders by screen with their paths on the node, and the prototype's path and hash.</summary>
     private string IssueText(DesignRow design, int version, string folder, string prototype)
     {
-        var id = design.Id;
-        var brief = Path.Combine(store.FolderOf(id), DesignStore.BriefFile);
+        var id = design.ShownId;
+        var brief = Path.Combine(store.FolderOf(design.Id), DesignStore.BriefFile);
         // The document (DESIGN.md) where the version has one; an older version's NOTES.md otherwise.
         var notes = File.Exists(Path.Combine(folder, DesignStore.DocumentFile)) ? Path.Combine(folder, DesignStore.DocumentFile) : Path.Combine(folder, DesignStore.NotesFile);
         var renders = Path.Combine(folder, DesignChecker.RendersFolderName);

@@ -276,7 +276,7 @@ internal sealed partial class DesignsView<TSurface>
         var usable = WhyUsable && OnPublishTyped is not null && (page.HasDraftChange || EditUnsaved);
         var publish = StartPresses.Button(PublishKey, PublishKey,
             () => usable
-                ? Layout.Builder.Button(PublishLabel(version), Layout.ButtonKind.Accent, () => PublishTyped(), UiThemes.Current, tooltip: $"Make v{version + 1} of {page.Detail.Row.Id} from the draft, with the why 'owner: …'", hit: new HitResult.ButtonHit(PublishKey))
+                ? Layout.Builder.Button(PublishLabel(version), Layout.ButtonKind.Accent, () => PublishTyped(), UiThemes.Current, tooltip: $"Make v{version + 1} of {page.Detail.Row.ShownId} from the draft, with the why 'owner: …'", hit: new HitResult.ButtonHit(PublishKey))
                 : CardsView<TSurface>.Dead(PublishLabel(version), WaitsFor(page)),
             _ => CardsView<TSurface>.Dead("Publishing…", $"Making v{version + 1}"));
         var discard = StartPresses.Button(DiscardKey, DiscardKey,

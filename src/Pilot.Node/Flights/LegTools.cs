@@ -731,6 +731,10 @@ public interface IGitHub
     /// <exception cref="FlightException">gh could not list them.</exception>
     Task<MilestoneIssue[]> LabelledIssuesAsync(string repoPath, string label, CancellationToken cancellationToken);
 
+    /// <summary>The repo's issues that carry <paramref name="label"/> in every state, open and closed, newest first, with their bodies (#1502): a built design's issue is closed and still holds its id.</summary>
+    /// <exception cref="FlightException">gh could not list them.</exception>
+    Task<MilestoneIssue[]> AllLabelledIssuesAsync(string repoPath, string label, CancellationToken cancellationToken);
+
     /// <summary>Opens an issue carrying <paramref name="label"/> (made in the repo when it has none like it); returns it as GitHub has it.</summary>
     /// <exception cref="FlightException">gh could not create it.</exception>
     Task<MilestoneIssue> CreateLabelledIssueAsync(string repoPath, string title, string body, string label, CancellationToken cancellationToken);

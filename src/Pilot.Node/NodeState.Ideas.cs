@@ -229,7 +229,7 @@ public sealed partial class NodeState
         return [.. rows.Select(r =>
         {
             var linked = byIdea.TryGetValue(IdeaKey(r.Repo, r.Id), out var list) ? list : [];
-            var links = linked.Select(d => new IdeaDesignLink(d.Id, d.Title, d.Current)).ToArray();
+            var links = linked.Select(d => new IdeaDesignLink(d.ShownId, d.Title, d.Current)).ToArray();
             return r with { Designs = links, Design = links.Length > 0 ? links[0].Id : null, DesignVersion = links.Length > 0 ? links[0].Version : null };
         })];
     }

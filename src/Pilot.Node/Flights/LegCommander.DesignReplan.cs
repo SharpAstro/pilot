@@ -24,10 +24,13 @@ public sealed partial class LegCommander
         {
             throw new FlightException($"{Verbs.DesignReplan} takes the design to re-plan on: {flight.Code} builds {(flight.Designs.Length == 0 ? "none" : string.Join(", ", flight.Designs.Select(d => d.Id)))}");
         }
-        var id = DesignStore.Normalise(given);
-        var recorded = flight.Designs.FirstOrDefault(d => string.Equals(d.Id, id, StringComparison.OrdinalIgnoreCase))
-            ?? throw new FlightException($"{flight.Code} does not build {id}: it builds {(flight.Designs.Length == 0 ? "no design" : string.Join(", ", flight.Designs.Select(d => d.Id)))}");
-        var design = DesignFiles?.Find(id) ?? throw new FlightException($"There is no design {id} on this node");
+        // The design in any shape (#1502): TIA-DSN3 or DSN-3 both find it, and the flight's record names it in either, so both sides are read as the design's local key.
+        var written = DesignStore.Normalise(given);
+        string KeyOf(string design) => DesignFiles?.Find(design)?.Id ?? DesignStore.Normalise(design);
+        var id = KeyOf(written);
+        var recorded = flight.Designs.FirstOrDefault(d => string.Equals(KeyOf(d.Id), id, StringComparison.OrdinalIgnoreCase))
+            ?? throw new FlightException($"{flight.Code} does not build {written}: it builds {(flight.Designs.Length == 0 ? "no design" : string.Join(", ", flight.Designs.Select(d => d.Id)))}");
+        var design = DesignFiles?.Find(id) ?? throw new FlightException($"There is no design {written} on this node");
         if (design.Current is not { } now || now <= recorded.Version)
         {
             throw new FlightException($"{id} has no version newer than v{recorded.Version.ToString(CultureInfo.InvariantCulture)}, the one {flight.Code} builds");
@@ -38,11 +41,11 @@ public sealed partial class LegCommander
         var sha = File.Exists(prototype) ? DesignStore.Sha256Of(prototype) : null;
         flight = flight with
         {
-            Designs = [.. flight.Designs.Select(d => string.Equals(d.Id, id, StringComparison.OrdinalIgnoreCase) ? d with { Version = now, Sha256 = sha } : d)],
+            Designs = [.. flight.Designs.Select(d => string.Equals(KeyOf(d.Id), id, StringComparison.OrdinalIgnoreCase) ? d with { Version = now, Sha256 = sha } : d)],
         };
         state.PutFlight(flight);
 
-        var said = $"{id} is now v{now.ToString(CultureInfo.InvariantCulture)}: {flight.Code} was planned on v{recorded.Version.ToString(CultureInfo.InvariantCulture)} and is re-planned on v{now.ToString(CultureInfo.InvariantCulture)} (prototype sha256 {sha ?? "not found"}), asked for by {command.Who ?? "the controller"}.";
+        var said = $"{design.ShownId} is now v{now.ToString(CultureInfo.InvariantCulture)}: {flight.Code} was planned on v{recorded.Version.ToString(CultureInfo.InvariantCulture)} and is re-planned on v{now.ToString(CultureInfo.InvariantCulture)} (prototype sha256 {sha ?? "not found"}), asked for by {command.Who ?? "the controller"}.";
         try
         {
             await OffLockAsync(null, () => github.CommentIssueAsync(flight.RepoPath, flight.Issue, said, cancellationToken));

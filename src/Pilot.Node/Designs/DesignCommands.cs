@@ -23,39 +23,33 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
                 case Verbs.DesignNew:
                     // args: repo, title (either may be empty), brief.
                     // args: repo, title (either may be empty), brief, then any terminal sizes.
-                    var row = store.New(args.Length > 0 ? args[0] : null, args.Length > 1 ? args[1] : null, args.Length > 2 ? args[2] : "", args.Length > 3 ? args[3..] : []);
-                    // The design's first brief wakes its designer (PIL1151); the asks run in the background, after each other.
-                    if (args.Length > 2 && args[2].Trim().Length > 0)
-                    {
-                        designers?.Ask(row.Id, null);
-                    }
-                    state.RefreshIdeaDesigns();
-                    return state.Complete(command, null, made: row.Id);
+                    var row = MakeNew(args);
+                    return state.Complete(command, null, made: row.ShownId);
                 case Verbs.DesignTerminals:
                     var sized = store.SetTerminals(IdOf(command), args);
-                    return state.Complete(command, null, made: sized.Terminals.Length == 0 ? $"{sized.Id} terminals: none" : $"{sized.Id} terminals: {string.Join(' ', sized.Terminals)}");
+                    return state.Complete(command, null, made: sized.Terminals.Length == 0 ? $"{sized.ShownId} terminals: none" : $"{sized.ShownId} terminals: {string.Join(' ', sized.Terminals)}");
                 case Verbs.DesignBrief:
                     var words = string.Join(' ', args);
                     var briefed = store.Brief(IdOf(command), words);
                     // A new piece of the brief resumes the designer with it (or starts it, when there is none).
                     designers?.Ask(briefed.Id, words);
-                    return state.Complete(command, null, made: briefed.Id);
+                    return state.Complete(command, null, made: briefed.ShownId);
                 case Verbs.DesignSay:
                     // args: the words, then (optionally) a picture's name and its bytes in base64.
                     var said = args.Length > 0 ? args[0] : "";
                     var pictureBytes = args.Length > 2 && args[2].Length > 0 ? Convert.FromBase64String(args[2]) : null;
-                    var sayId = DesignStore.Normalise(IdOf(command));
+                    var sayId = KeyOf(command);
                     var picturePath = store.Say(sayId, said, args.Length > 1 ? args[1] : null, pictureBytes);
                     // The designer is sent the words, with the picture's path when there is one, and resumes with them (or holds them while the limit lasts).
                     designers?.Ask(sayId, picturePath is null ? said : $"{said}\n\nA picture came with this message: {picturePath}");
-                    return state.Complete(command, null, made: sayId);
+                    return state.Complete(command, null, made: Shown(sayId));
                 case Verbs.DesignChat:
                     var feed = chat ?? throw new DesignException("this node keeps no design chat");
                     return state.Complete(command, null) with { DesignChat = feed.Page(IdOf(command), args.Length > 0 && int.TryParse(args[0], out var after) ? after : -1) };
                 case Verbs.DesignDraft:
-                    var id = DesignStore.Normalise(IdOf(command));
+                    var id = KeyOf(command);
                     var folder = store.Draft(id, args.Contains("replace", StringComparer.Ordinal));
-                    return state.Complete(command, null, made: $"{id} draft: {folder}");
+                    return state.Complete(command, null, made: $"{Shown(id)} draft: {folder}");
                 case Verbs.DesignCheck:
                     var problems = store.Check(IdOf(command));
                     return problems.Length == 0
@@ -72,10 +66,10 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
                     locks?.Release(published.Id, kick: sync is null);
                     // The version is on the node whatever GitHub does: it is written to the design's issue in the background, and a failure is on the record.
                     sync?.Kick(published.Id);
-                    return state.Complete(command, null, made: $"{published.Id} v{published.Current}");
+                    return state.Complete(command, null, made: $"{published.ShownId} v{published.Current}");
                 case Verbs.DesignEdit:
                     // args: part, cell (empty for the design), text, and optionally the heading the cell had when the typing began (#1182 N4.1).
-                    var editId = DesignStore.Normalise(IdOf(command));
+                    var editId = KeyOf(command);
                     var editPart = args.Length > 0 ? args[0] : "";
                     var editCell = args.Length > 1 ? args[1] : "";
                     var typed = store.Edit(editId, editPart, editCell, args.Length > 2 ? args[2] : "", args.Length > 3 ? args[3] : null);
@@ -83,21 +77,21 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
                     designers?.Queue(editId, editPart.Trim().ToLowerInvariant(), editCell, typed);
                     // The owner typing has the design open for editing: the issue is labelled, in the background, and a failure never blocks the edit.
                     locks?.Want(editId);
-                    return state.Complete(command, null, made: $"{editId} draft: {editPart.Trim().ToLowerInvariant()} typed");
+                    return state.Complete(command, null, made: $"{Shown(editId)} draft: {editPart.Trim().ToLowerInvariant()} typed");
                 case Verbs.DesignSetTitle:
                     // args: the title (words joined by the CLI).
                     var titled = store.SetTitle(IdOf(command), args.Length > 0 ? args[0] : "");
                     // An idea row names its designs by title: it is refreshed at once, not at the next idea read (#1197 R1.9).
                     state.RefreshIdeaDesigns();
-                    return state.Complete(command, null, made: $"{titled.Id} title: {titled.Title}");
+                    return state.Complete(command, null, made: $"{titled.ShownId} title: {titled.Title}");
                 case Verbs.DesignDiscard:
-                    var discarded = DesignStore.Normalise(IdOf(command));
+                    var discarded = KeyOf(command);
                     store.Discard(discarded);
                     locks?.Release(discarded);
-                    return state.Complete(command, null, made: $"{discarded} draft discarded");
+                    return state.Complete(command, null, made: $"{Shown(discarded)} draft discarded");
                 case Verbs.DesignGitHub:
                     var github = locks ?? throw new DesignException("this node does not read designs back from GitHub");
-                    var ghId = DesignStore.Normalise(IdOf(command));
+                    var ghId = KeyOf(command);
                     var ghAction = args.Length > 0 ? args[0] : "";
                     var ghKey = args.Length > 1 ? args[1] : "";
                     var ghWhere = ghAction switch
@@ -106,7 +100,7 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
                         "dismiss" => github.Dismiss(ghId, ghKey),
                         _ => throw new DesignException($"design-github takes apply or dismiss, not '{ghAction}'"),
                     };
-                    return state.Complete(command, null, made: $"{ghId} GitHub edit of the {ghWhere}: {ghAction}");
+                    return state.Complete(command, null, made: $"{Shown(ghId)} GitHub edit of the {ghWhere}: {ghAction}");
                 case Verbs.DesignRenders:
                     // args: version (empty for the current one), "draft" or empty, screen, size.
                     int? asked = null;
@@ -137,6 +131,44 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
         }
     }
 
+    // The design of design-new's args as the node's counter numbers it: DSN-<n>; its brief wakes its designer (PIL1151, in the background, after each other).
+    private DesignRow MakeNew(string[] args)
+    {
+        var row = store.New(args.Length > 0 ? args[0] : null, args.Length > 1 ? args[1] : null, args.Length > 2 ? args[2] : "", args.Length > 3 ? args[3..] : []);
+        if (args.Length > 2 && args[2].Trim().Length > 0)
+        {
+            designers?.Ask(row.Id, null);
+        }
+        state.RefreshIdeaDesigns();
+        return row;
+    }
+
+    /// <summary>Whether <paramref name="command"/> is a <c>design-new</c> in a repo: the one that asks GitHub for the design's repo-relative id, so it is async (#1502).</summary>
+    public static bool NewNeedsGitHub(CommandRequest command) =>
+        command.Verb == Verbs.DesignNew && command.Args is { Length: > 0 } args && args[0].Trim().Length > 0;
+
+    /// <summary>
+    /// <c>design-new</c> with a repo (#1502): the design is made as <c>DSN-&lt;n&gt;</c> and, when its repo is on GitHub, given its repo-relative id (<c>TIA-DSN3</c>) from the repo's design issues, the
+    /// answer saying it. GitHub not answering within the sync's deadline leaves the design as <c>DSN-&lt;n&gt;</c>, the answer saying its repo id follows and the sweep minting it.
+    /// A repo not on GitHub, or no repo, makes no GitHub call.
+    /// </summary>
+    public async Task<CommandResult> NewAsync(CommandRequest command, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var row = MakeNew(command.Args ?? []);
+            return state.Complete(command, null, made: sync is null ? row.ShownId : await sync.MadeAnswerAsync(row, cancellationToken));
+        }
+        catch (Exception ex) when (ex is DesignException or FormatException)
+        {
+            return state.Complete(command, ex.Message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return state.Complete(command, $"{command.Verb} failed: {ex.Message}");
+        }
+    }
+
     /// <summary><c>design-issue</c> (PIL1171): links the design to an issue; the one verb here that asks GitHub, so it is async.</summary>
     public async Task<CommandResult> IssueAsync(CommandRequest command, CancellationToken cancellationToken)
     {
@@ -150,7 +182,7 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
             {
                 throw new DesignException($"design-issue takes <repo>#<n>, for example SharpAstro/pilot#1171, not '{reference}'");
             }
-            var told = await linker.LinkAsync(DesignStore.Normalise(IdOf(command)), reference[..hash], number, cancellationToken);
+            var told = await linker.LinkAsync(KeyOf(command), reference[..hash], number, cancellationToken);
             return state.Complete(command, null, made: told);
         }
         catch (DesignException ex)
@@ -167,7 +199,7 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
     {
         try
         {
-            var id = DesignStore.Normalise(IdOf(command));
+            var id = KeyOf(command);
             var link = command.Verb == Verbs.DesignLink;
             var text = (command.Args ?? []).FirstOrDefault() ?? "";
             var parsed = IdeaIds.Parse(text);
@@ -195,7 +227,7 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
                 await sync.IdeaLinkChangedAsync(row.Id, key, link, cancellationToken);
             }
             var word = link ? (changed ? "linked to" : "is linked to already:") : (changed ? "unlinked from" : "was not linked to");
-            return state.Complete(command, null, made: $"{row.Id} {word} {key}");
+            return state.Complete(command, null, made: $"{row.ShownId} {word} {key}");
         }
         catch (DesignException ex)
         {
@@ -203,6 +235,16 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
         }
     }
 
+    /// <summary>The design's local key (<c>DSN-3</c>, its folder) for the id a verb was given in any shape (<c>TIA-DSN3</c> too, #1502); a design this node does not hold keeps the id as written, so the store refuses it by name.</summary>
+    private string KeyOf(CommandRequest command)
+    {
+        var id = IdOf(command);
+        return store.Find(id)?.Id ?? DesignStore.Normalise(id);
+    }
+
+    /// <summary>The id a person reads for design <paramref name="key"/>: its repo-relative id where it has one, else the key.</summary>
+    private string Shown(string key) => store.Find(key)?.ShownId ?? key;
+
     private static string IdOf(CommandRequest command) =>
-        Verbs.DesignIdOf(command.Target) is { Length: > 0 } id ? id : throw new DesignException($"{command.Verb} takes a design target, {Verbs.DesignTargetPrefix}DSN-<n>, not {command.Target}");
+        Verbs.DesignIdOf(command.Target) is { Length: > 0 } id ? id : throw new DesignException($"{command.Verb} takes a design target, {Verbs.DesignTargetPrefix}<design id>, not {command.Target}");
 }
