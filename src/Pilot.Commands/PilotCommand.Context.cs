@@ -15,6 +15,8 @@ public static partial class PilotCommand
     private sealed partial class BuildContext
     {
         private readonly string cwd;
+        // Where a design this node does not hold is looked for (#1502): the other nodes this CLI holds grants for; a test hands a fixed list.
+        private readonly DesignPeerSource designPeers;
         private readonly TextWriter output;
         private readonly TextWriter replyOutput;
         // The other node a command targets (for ?node= in the reply lines' card links); set by the action that runs, null for this node.
@@ -44,8 +46,9 @@ public static partial class PilotCommand
         // The flight's code: the flight commands and the leg commands add this one argument to each of theirs.
         private readonly Argument<string> code = new("code") { Description = "The flight's code, as TIA1611" };
 
-        public BuildContext(string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool? agent, string? sessionId, RichOutput? rich, string? requestId, TimeSpan? commandTimeout, PictureSink? pictures = null, TimeSpan? nodeWait = null, TimeProvider? nodeClock = null, NodeWaitSink? waiting = null, bool terminalLinks = false)
+        public BuildContext(string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool? agent, string? sessionId, RichOutput? rich, string? requestId, TimeSpan? commandTimeout, PictureSink? pictures = null, TimeSpan? nodeWait = null, TimeProvider? nodeClock = null, NodeWaitSink? waiting = null, bool terminalLinks = false, DesignPeerSource? designPeers = null)
         {
+            this.designPeers = designPeers ?? DesignPeers.Held;
             this.pictures = pictures;
             this.nodeWait = new NodeWait(nodeWait ?? NodeWait.DefaultBudget, time: nodeClock);
             clock = nodeClock ?? TimeProvider.System;

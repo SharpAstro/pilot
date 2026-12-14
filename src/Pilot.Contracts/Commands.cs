@@ -1070,106 +1070,106 @@ public static class Verbs
     public const string ArchivedFlight = "archived-flight";
 
     /// <summary>
-    /// <c>design-new node [repo] [title] brief</c> (PIL1096): makes a design from the owner's brief and says its id, <c>DSN-&lt;n&gt;</c>. The args are
+    /// <c>design-new node [repo] [title] brief</c> (PIL1096): makes a design from the owner's brief and says its id: <c>TIA-DSN3</c> once the repo's design issues have given it one (with its local key, <c>TIA-DSN3 (DSN-3)</c>), else <c>DSN-&lt;n&gt;</c>. The args are
     /// the repo and the title (either may be empty) and the brief.
     /// </summary>
     public const string DesignNew = "design-new";
 
-    /// <summary><c>design-brief design/DSN-&lt;n&gt; text</c>: appends the owner's words to the design's brief, verbatim, under their time.</summary>
+    /// <summary><c>design-brief design/&lt;id&gt; text</c>: appends the owner's words to the design's brief, verbatim, under their time.</summary>
     public const string DesignBrief = "design-brief";
 
     /// <summary>
-    /// <c>design-say design/DSN-&lt;n&gt; text [picture name] [picture base64]</c> (PIL1151): the owner's words in the design's chat. Appended to the brief verbatim
+    /// <c>design-say design/&lt;id&gt; text [picture name] [picture base64]</c> (PIL1151): the owner's words in the design's chat. Appended to the brief verbatim
     /// under their time, kept in the chat, and sent to the designer (resumed, or held while the usage limit lasts); a picture is kept in the design's folder
     /// and named to the designer.
     /// </summary>
     public const string DesignSay = "design-say";
 
     /// <summary>
-    /// <c>design-renders design/DSN-&lt;n&gt; [version] [draft] [screen] [size]</c> (PIL1186): the render PNGs of a version (the current one when none is named), or of the draft when
+    /// <c>design-renders design/&lt;id&gt; [version] [draft] [screen] [size]</c> (PIL1186): the render PNGs of a version (the current one when none is named), or of the draft when
     /// the second argument is <c>draft</c>, as <see cref="CommandResult.DesignRenders"/>, bytes and not paths, so a session on another machine sees them. Changes nothing.
     /// </summary>
     public const string DesignRenders = "design-renders";
 
-    /// <summary><c>design-chat design/DSN-&lt;n&gt; [after]</c>: reads the design's chat as <see cref="CommandResult.DesignChat"/>, the entries after the index asked for (all by default). Changes nothing.</summary>
+    /// <summary><c>design-chat design/&lt;id&gt; [after]</c>: reads the design's chat as <see cref="CommandResult.DesignChat"/>, the entries after the index asked for (all by default). Changes nothing.</summary>
     public const string DesignChat = "design-chat";
 
     /// <summary>
-    /// <c>design-draft design/DSN-&lt;n&gt; [replace]</c>: makes the design's <c>draft/</c> from its current version, or a starter prototype when there is
+    /// <c>design-draft design/&lt;id&gt; [replace]</c>: makes the design's <c>draft/</c> from its current version, or a starter prototype when there is
     /// none; refused over an existing draft unless <c>replace</c>. Nothing writes under <c>versions/</c>.
     /// </summary>
     public const string DesignDraft = "design-draft";
 
     /// <summary>
-    /// <c>design-check design/DSN-&lt;n&gt;</c> (PIL1096): loads the draft's <c>prototype.json</c> with DIR.Lib's Prototype and checks it at <see cref="DesignSizes"/>.
+    /// <c>design-check design/&lt;id&gt;</c> (PIL1096): loads the draft's <c>prototype.json</c> with DIR.Lib's Prototype and checks it at <see cref="DesignSizes"/>.
     /// Says <c>clean</c>, or refuses with each problem on a line of its own.
     /// </summary>
     public const string DesignCheck = "design-check";
 
-    /// <summary><c>design-render design/DSN-&lt;n&gt;</c>: writes <c>draft/renders/&lt;screen&gt;.png</c> for every screen at the design size and stamps them with the hash of the prototype drawn.</summary>
+    /// <summary><c>design-render design/&lt;id&gt;</c>: writes <c>draft/renders/&lt;screen&gt;.png</c> for every screen at the design size and stamps them with the hash of the prototype drawn.</summary>
     public const string DesignRender = "design-render";
 
     /// <summary>
-    /// <c>design-publish design/DSN-&lt;n&gt; why</c>: makes the next read-only version from the draft, when the check is clean and the renders are of the draft as it
+    /// <c>design-publish design/&lt;id&gt; why</c>: makes the next read-only version from the draft, when the check is clean and the renders are of the draft as it
     /// stands (a draft whose prototype and screens are the current version's takes its renders). The first arg is the why: a short one-line reason (<see cref="DesignWhys"/>);
     /// a second arg <c>owner</c> (PIL1171) makes it the owner's typed version, whose why is stored as <c>owner: &lt;why&gt;</c>.
     /// </summary>
     public const string DesignPublish = "design-publish";
 
     /// <summary>
-    /// <c>design-edit design/DSN-&lt;n&gt; part cell text</c> (PIL1171): the owner typed a prose part of DESIGN.md: <c>part</c> is <c>objective</c>, <c>heading</c> or <c>notes</c>,
+    /// <c>design-edit design/&lt;id&gt; part cell text</c> (PIL1171): the owner typed a prose part of DESIGN.md: <c>part</c> is <c>objective</c>, <c>heading</c> or <c>notes</c>,
     /// <c>cell</c> names the cell (heading, a screen id it shows, or its number; empty for the design itself). Written into the draft, made from the current version when there
     /// is none; the designer is told at its next turn without being woken.
     /// </summary>
     public const string DesignEdit = "design-edit";
 
     /// <summary>
-    /// <c>design-github design/DSN-&lt;n&gt; apply|dismiss part:cell</c> (PIL1171): an edit made to the design's issue text on GitHub while the design was locked here is kept beside it;
+    /// <c>design-github design/&lt;id&gt; apply|dismiss part:cell</c> (PIL1171): an edit made to the design's issue text on GitHub while the design was locked here is kept beside it;
     /// <c>apply</c> types it into the draft, <c>dismiss</c> drops it.
     /// </summary>
     public const string DesignGitHub = "design-github";
 
-    /// <summary><c>design-title design/DSN-&lt;n&gt; title</c> (#1183): sets the design's title (at most <see cref="Pilot.Contracts.DesignTitle.MaxLength"/> characters) on its row and in the draft's DESIGN.md heading.</summary>
+    /// <summary><c>design-title design/&lt;id&gt; title</c> (#1183): sets the design's title (at most <see cref="Pilot.Contracts.DesignTitle.MaxLength"/> characters) on its row and in the draft's DESIGN.md heading.</summary>
     public const string DesignSetTitle = "design-title";
 
     /// <summary>
-    /// <c>design-link design/DSN-&lt;n&gt; &lt;idea&gt;</c> (#1185): the design is for the idea (<c>I381</c> in the design's repo, or <c>tianwen I1829</c>); designs and ideas are linked many to many. A link there already is no change.
+    /// <c>design-link design/&lt;id&gt; &lt;idea&gt;</c> (#1185): the design is for the idea (<c>I381</c> in the design's repo, or <c>tianwen I1829</c>); designs and ideas are linked many to many. A link there already is no change.
     /// The design's issue lists the idea and the idea's issue is told once.
     /// </summary>
     public const string DesignLink = "design-link";
 
-    /// <summary><c>design-unlink design/DSN-&lt;n&gt; &lt;idea&gt;</c> (#1185): takes the link of the design to the idea away, on the design and on its issue.</summary>
+    /// <summary><c>design-unlink design/&lt;id&gt; &lt;idea&gt;</c> (#1185): takes the link of the design to the idea away, on the design and on its issue.</summary>
     public const string DesignUnlink = "design-unlink";
 
-    /// <summary><c>design-discard design/DSN-&lt;n&gt;</c> (PIL1171): removes the draft.</summary>
+    /// <summary><c>design-discard design/&lt;id&gt;</c> (PIL1171): removes the draft.</summary>
     public const string DesignDiscard = "design-discard";
 
     /// <summary>
-    /// <c>design-issue design/DSN-&lt;n&gt; &lt;repo&gt; &lt;issue&gt;</c> (PIL1171): links the design to an existing issue of <c>repo</c> (a repo name the node lists, or <c>owner/name</c>), which gets the
+    /// <c>design-issue design/&lt;id&gt; &lt;repo&gt; &lt;issue&gt;</c> (PIL1171): links the design to an existing issue of <c>repo</c> (a repo name the node lists, or <c>owner/name</c>), which gets the
     /// <c>pilot: design</c> label; its published versions are then written there. A design with no link gets an issue of its own in its repo at its first publish.
     /// </summary>
     public const string DesignIssue = "design-issue";
 
     /// <summary>
-    /// <c>design-build design/DSN-&lt;n&gt; [version] [repo] [milestone]</c> (PIL1153): files one issue holding the design version's brief, notes, renders and prototype hash
+    /// <c>design-build design/&lt;id&gt; [version] [repo] [milestone]</c> (PIL1153): files one issue holding the design version's brief, notes, renders and prototype hash
     /// and makes one flight on it that remembers the design; a design that came from an idea plans that idea instead (milestone needed). Args are each empty for
     /// "not given"; the version is the current one then. Refused while a flight built from that version is in the air.
     /// </summary>
     public const string DesignBuild = "design-build";
 
     /// <summary>
-    /// <c>design-terminals design/DSN-&lt;n&gt; &lt;cols&gt;x&lt;rows&gt;...</c> (PIL1098): sets the terminal sizes the design is checked and rendered at in cells; no args clears them.
+    /// <c>design-terminals design/&lt;id&gt; &lt;cols&gt;x&lt;rows&gt;...</c> (PIL1098): sets the terminal sizes the design is checked and rendered at in cells; no args clears them.
     /// <c>design-new</c> takes them as its fourth and later args.
     /// </summary>
     public const string DesignTerminals = "design-terminals";
 
-    /// <summary><c>design-show design/DSN-&lt;n&gt;</c>: reads one design whole, as <see cref="CommandResult.Design"/>. Changes nothing.</summary>
+    /// <summary><c>design-show design/&lt;id&gt;</c>: reads one design whole, as <see cref="CommandResult.Design"/>. Changes nothing.</summary>
     public const string DesignShow = "design-show";
 
     /// <summary><c>designs node</c>: reads every design, newest first, as <see cref="CommandResult.Designs"/>. Changes nothing.</summary>
     public const string Designs = "designs";
 
-    /// <summary>The prefix of a design target: <c>design/DSN-1</c>.</summary>
+    /// <summary>The prefix of a design target: <c>design/TIA-DSN3</c> or <c>design/DSN-1</c>: the id in any shape (a repo-relative <c>TIA-DSN3</c>, the node-wide <c>DSN-1</c> that keeps answering on its node); a verb finds the design by either (#1502).</summary>
     public const string DesignTargetPrefix = "design/";
 
     /// <summary>The target of design <paramref name="id"/>.</summary>
