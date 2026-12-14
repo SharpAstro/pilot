@@ -612,6 +612,7 @@ public sealed class DesignsCaptureTests
         using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
         using var accent = Pilot.Ui.Palette.StandardForCapture(null);
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+        chrome.Autopilot.OnToggle = _ => Task.FromResult<string?>(null);
         chrome.Show(PilotPage.Designs);
         foreach (var open in new string?[] { null, "DSN-1" })
         {
@@ -620,6 +621,9 @@ public sealed class DesignsCaptureTests
                 // The old local key opens the design the page now calls TIA-DSN3.
                 chrome.Designs.Open(open);
             }
+            // Drawn once first, so the page knows its width as the window gives it (a tree arranged cold lays out at none).
+            var data = PageData.For("sample");
+            chrome.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, data.Fleet, data.Repos, data.PullRequests, new RectF32(0, 0, width, height), data.Machines, null, data.Spend, screen);
             var arranged = Layout.Engine.Arrange(chrome.Designs.Tree(screen), new Rect<float>(0, 0, width, height), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
             TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
             if (open is not null)
