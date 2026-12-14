@@ -236,7 +236,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
     /// Makes the fix of the check <paramref name="key"/>; null when it is done, else why not. <paramref name="processes"/> is
     /// the defender fix's <c>--processes</c>: the build processes are excluded as well as the folders.
     /// </summary>
-    public async Task<string?> FixAsync(string key, CancellationToken cancellationToken, bool processes = false)
+    public async Task<string?> FixAsync(string key, CancellationToken cancellationToken, bool processes = false, string? folder = null)
     {
         switch (key)
         {
@@ -336,15 +336,27 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
                 // The walk over the repo roots is slow on a cold disk: off the command thread.
                 return await Task.Run(() => FixDefender(processes), cancellationToken);
             case TrustKey:
+            {
                 // Recorded in Claude Code's file, carefully (ClaudeTrust); the prompt in a window only when that cannot be.
-                Directory.CreateDirectory(options.WatchtowerFolder);
-                if (Trust.Ensure(options.WatchtowerFolder) is null)
+                // A folder is given by a card or a person: only one the node starts a session in is trusted, so a typo cannot trust an arbitrary folder.
+                var asked = folder is { Length: > 0 };
+                var target = asked ? Path.GetFullPath(folder!) : options.WatchtowerFolder;
+                if (asked && WhyNoTrust(target) is { } refusal)
+                {
+                    return refusal;
+                }
+                if (!asked)
+                {
+                    Directory.CreateDirectory(target);
+                }
+                if (Trust.Ensure(target) is null)
                 {
                     return null;
                 }
-                return OpenWindow(options.WatchtowerFolder, "pilot: trust the watchtower folder")
+                return OpenWindow(target, asked && !SameFolder(target, options.WatchtowerFolder) ? $"pilot: trust {Path.GetFileName(Path.TrimEndingDirectorySeparator(target))}" : "pilot: trust the watchtower folder")
                     ? null
-                    : $"no window opened: run claude in {options.WatchtowerFolder} and accept its trust prompt";
+                    : $"no window opened: run claude in {target} and accept its trust prompt";
+            }
             case ToastsKey:
                 return await SendTestToastAsync(cancellationToken);
             default:
@@ -1130,6 +1142,29 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
 
     /// <summary>The folder whose trust covers <paramref name="folder"/> (itself or one above it), or null when none does.</summary>
     public string? Trusted(string folder) => Trust.Trusted(folder);
+
+    /// <summary>Whether a tracked repo's checkout is this folder (the node wires the repo catalog in; a test gives its own).</summary>
+    public Func<string, bool>? IsRepoCheckout { get; init; }
+
+    private static bool SameFolder(string a, string b) =>
+        string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    /// <summary>
+    /// Why <paramref name="folder"/> may not be trusted by setup, or null when it may: the node starts sessions only in a tracked repo's
+    /// checkout, the watchtower folder and the PR-review clone cache (or a clone under it), so neither a card nor a typo can trust another folder.
+    /// </summary>
+    public string? WhyNoTrust(string folder)
+    {
+        var full = Path.GetFullPath(folder);
+        var cache = Path.Combine(options.DataFolder, "clones");
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var inCache = SameFolder(full, cache)
+            || full.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(cache)) + Path.DirectorySeparatorChar, comparison);
+        return SameFolder(full, options.WatchtowerFolder) || inCache || IsRepoCheckout?.Invoke(full) == true
+            ? null
+            : $"{full} is not a folder the node starts a session in (a tracked repo's checkout, the watchtower folder {options.WatchtowerFolder} or the review clone cache {cache}), so it is not trusted from here";
+    }
 
     private (bool, string) GhSignedIn()
     {

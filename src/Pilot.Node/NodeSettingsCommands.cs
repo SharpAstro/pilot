@@ -214,7 +214,9 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         {
             return Set(command with { Args = [NodeSettings.LanKey, "on"] });
         }
-        var error = await setup.FixAsync(key, cancellationToken, processes: (command.Args ?? []).Skip(1).Any(a => a.Trim().Equals("--processes", StringComparison.OrdinalIgnoreCase)));
+        var rest = (command.Args ?? []).Skip(1).Select(a => a.Trim()).ToList();
+        var folder = rest.FirstOrDefault(a => a.Length > 0 && !a.StartsWith("--", StringComparison.Ordinal));
+        var error = await setup.FixAsync(key, cancellationToken, processes: rest.Any(a => a.Equals("--processes", StringComparison.OrdinalIgnoreCase)), folder: folder);
         await ChecksAsync(fresh: true, cancellationToken);
         return state.Complete(command, error, way: error is null ? $"{key}: done" : null);
     }
