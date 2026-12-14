@@ -41,6 +41,28 @@ public sealed class DesignCliTests : IAsyncLifetime
         (await Pilot("design", "show", "DSN-2")).Output.ShouldContain("DSN-2  Settings");
     }
 
+    [Fact]
+    public async Task NewInARepoOnGitHubPrintsTheRepoRelativeIdMintedFromItsDesignIssues()
+    {
+        // A second node on a repo root holding a tianwen clone whose origin is on GitHub (the catalog reads .git/config; no git runs), and one TIA-DSN2 another node claimed.
+        var roots = Path.Combine(_node.Folder, "roots");
+        var clone = Path.Combine(roots, "tianwen", ".git");
+        Directory.CreateDirectory(clone);
+        File.WriteAllText(Path.Combine(clone, "config"), "[remote \"origin\"]\n\turl = https://github.com/SharpAstro/tianwen.git\n");
+        await using var node = await NodeHarness.StartAsync(Ct, repoRoots: [roots]);
+        var claimed = node.GitHub.AddIssue(Path.Combine(roots, "tianwen"), "Design TIA-DSN2: x", null, false, DesignIssueDocument.ClaimBlock("DSN-4", "TIA-DSN2", "ZZ9", "x"));
+        node.GitHub.SetIssueLabels(claimed.Number, DesignSyncText.Label);
+
+        var output = new StringWriter();
+        var exit = await PilotCommand.RunAsync(["--node-socket", node.SocketPath, "design", "new", "--repo", "tianwen", "--title", "Disk alert", "--", "brief"], node.Folder, output, output, Ct);
+
+        exit.ShouldBe(0, output.ToString());
+        output.ToString().ShouldContain("TIA-DSN3 (DSN-1)");
+        var listed = new StringWriter();
+        (await PilotCommand.RunAsync(["--node-socket", node.SocketPath, "designs"], node.Folder, listed, listed, Ct)).ShouldBe(0);
+        listed.ToString().ShouldStartWith("TIA-DSN3  ");
+    }
+
     private void Minted(string id, string repoId) => new DesignStore(_node.Options.DataFolder).Update(id, r => r with { RepoId = repoId });
 
     [Fact]

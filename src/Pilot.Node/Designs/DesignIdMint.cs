@@ -41,6 +41,17 @@ public sealed partial class DesignSync
     }
 
     /// <summary>
+    /// As <see cref="TryMintAsync"/>, and says why a design that would be minted was not (R1.5 of #1502's review): its issue is held, its repo has issues off, or GitHub
+    /// failed (with what it said). Null when the design has its repo id, or would not be minted at all. A build reads it to build under the local key and say which case it was.
+    /// </summary>
+    public async Task<(DesignRow Row, string? WhyNot)> MintWithReasonAsync(string id, CancellationToken cancellationToken)
+    {
+        var design = store.Find(id) ?? throw new DesignException($"There is no design {id}");
+        var (row, _, whyNot) = await MintOneAsync(design, cancellationToken).ConfigureAwait(false);
+        return (row, row.RepoId is null ? whyNot : null);
+    }
+
+    /// <summary>
     /// What to tell the person who just made design <paramref name="row"/> (#1502): it is given its repo id where that can be had, and the answer says it with the local key (<c>TIA-DSN3 (DSN-3)</c>);
     /// GitHub not answering leaves <c>DSN-3</c> and says its repo id follows when GitHub answers. A design that would not be minted (no repo, or not on GitHub) is its local key, with no GitHub call.
     /// </summary>
@@ -54,11 +65,16 @@ public sealed partial class DesignSync
         return minted.RepoId is { } repoId ? $"{repoId} ({minted.Id})" : $"{minted.Id} (its repo id follows when GitHub answers)";
     }
 
-    private async Task<(DesignRow Row, bool Failed)> MintOneAsync(DesignRow design, CancellationToken cancellationToken)
+    // The design as it stands, whether GitHub failed (the sweep skips the repo for the round), and why it was not minted when it was not (held, issues off, GitHub's failure).
+    private async Task<(DesignRow Row, bool Failed, string? WhyNot)> MintOneAsync(DesignRow design, CancellationToken cancellationToken)
     {
-        if (MintRepo(design) is not { } info || IssuesOff.IsOff(info.GitHub!))
+        if (MintRepo(design) is not { } info)
         {
-            return (design, false);
+            return (design, false, null);
+        }
+        if (IssuesOff.IsOff(info.GitHub!))
+        {
+            return (design, false, $"{info.GitHub} has issues disabled, so no repo id is minted on it for now");
         }
         await _minting.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -67,22 +83,27 @@ public sealed partial class DesignSync
             design = store.Find(design.Id) ?? design;
             if (design.RepoId is not null)
             {
-                return (design, false);
+                return (design, false, null);
             }
             using var deadline = Deadlined(cancellationToken);
-            return (await MintAsync(design, info, deadline.Token).ConfigureAwait(false) ?? design, false);
+            return await MintAsync(design, info, deadline.Token).ConfigureAwait(false) is { } minted
+                ? (minted, false, null)
+                : (design, false, $"its issue {info.GitHub}#{design.IssueNumber?.ToString(CultureInfo.InvariantCulture)} is held ({PilotMarks.Hold}), so no node mints on it");
         }
         catch (Exception ex) when (ex is FlightException or DesignException or IOException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
+            string whyNot;
             if (ex is FlightException && IssuesOff.Noted(info.GitHub!, ex.Message))
             {
+                whyNot = $"{info.GitHub} has issues disabled, so no repo id is minted on it for {IssuesOff.For.TotalHours:0} h";
                 await Error.WriteLineAsync($"design: {info.GitHub} has issues disabled, so its designs are not given a repo id for {IssuesOff.For.TotalHours:0} h").ConfigureAwait(false);
             }
             else
             {
+                whyNot = $"GitHub failed on {info.GitHub}: {(ex is OperationCanceledException ? "it did not answer within " + Deadline : ex.Message)}";
                 await Error.WriteLineAsync($"design: {design.Id} was not given a repo id on {info.GitHub}: {(ex is OperationCanceledException ? "it took longer than " + Deadline : ex.Message)}").ConfigureAwait(false);
             }
-            return (store.Find(design.Id) ?? design, true);
+            return (store.Find(design.Id) ?? design, true, whyNot);
         }
         finally
         {
@@ -114,6 +135,7 @@ public sealed partial class DesignSync
         for (var attempt = 0; attempt < MintTries; attempt++)
         {
             var listed = await github.AllLabelledIssuesAsync(info.Path, DesignSyncText.Label, token).ConfigureAwait(false);
+            // The number counts across every prefix written on the repo, so two nodes that work the repo's prefix out differently (PrefixOf reads each node's own flights) still never mint one id twice.
             var repoId = DesignIdText.RepoRelative(prefix, Highest(listed) + 1);
             if (design.IssueNumber is not { } mine)
             {

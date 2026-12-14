@@ -492,6 +492,13 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
         return ReadRecord(Path.Combine(Root, normal, RecordFile));
     }
 
+    /// <summary>
+    /// Whether a recorded design id (a flight's, an idea's or a card's: <c>TIA-DSN3</c>, or an older <c>DSN-3</c> written before the design was minted) names <paramref name="design"/>.
+    /// The one node-side answer (#1502): the row's own <see cref="DesignRow.Is"/> first (its local key or repo id, any case), else the id resolved through <see cref="Find"/>.
+    /// </summary>
+    public bool Names(string? recorded, DesignRow design) =>
+        design.Is(recorded) || recorded is { Length: > 0 } && Find(recorded) is { } found && string.Equals(found.Id, design.Id, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Every design, newest first (by id, which only grows).</summary>
     public DesignRow[] List()
     {

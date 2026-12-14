@@ -28,9 +28,6 @@ public static partial class DesignIdText
     /// <summary>The pattern text of a design id of any shape, for another regex to embed (no anchors, no capturing groups).</summary>
     public const string Pattern = @"(?:[A-Za-z]+-)?[Dd][Ss][Nn]-?[0-9]+|GH-[A-Za-z0-9._-]+";
 
-    /// <summary><see cref="Pattern"/> as a whole word.</summary>
-    public const string WordPattern = @"(?<![A-Za-z0-9-])(?:" + Pattern + @")(?![A-Za-z0-9])";
-
     [GeneratedRegex(@"^(?:(?<prefix>[A-Za-z]+)-)?DSN(?<dash>-)?(?<number>[0-9]+)\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex Whole();
 
@@ -51,7 +48,8 @@ public static partial class DesignIdText
         {
             return false;
         }
-        if (text.Length > 3 && text.StartsWith("GH-", StringComparison.OrdinalIgnoreCase) && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_'))
+        // A repo-relative id is read first, so a repo whose prefix is GH has GH-DSN3, never a mirror id: a mirror's GH-owner-repo-3 has an owner and a repo, which GH-DSN3 does not.
+        if (text.Length > 3 && text.StartsWith("GH-", StringComparison.OrdinalIgnoreCase) && !Whole().IsMatch(text) && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_'))
         {
             shape = DesignIdShape.Mirror;
             prefix = text[3..];

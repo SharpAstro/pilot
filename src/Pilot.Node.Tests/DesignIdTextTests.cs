@@ -14,6 +14,7 @@ public sealed class DesignIdTextTests
     [InlineData("tia-dsn3", "TIA-DSN3", DesignIdShape.RepoRelative)]
     [InlineData("PIL-DSN12", "PIL-DSN12", DesignIdShape.RepoRelative)]
     [InlineData("GH-SharpAstro-pilot-9", "GH-SharpAstro-pilot-9", DesignIdShape.Mirror)]
+    [InlineData("GH-DSN3", "GH-DSN3", DesignIdShape.RepoRelative)]
     public void AnIdIsAcceptedAndNormalisedToItsWrittenForm(string id, string written, DesignIdShape shape)
     {
         DesignIdText.TryParse(id, out var got, out _, out _).ShouldBeTrue();

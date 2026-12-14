@@ -47,10 +47,11 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
         var design = store.Find(id) ?? throw new DesignException($"There is no design {id}");
         if (Mint is { } mint && mint.CanMint(design))
         {
-            design = await mint.TryMintAsync(design.Id, cancellationToken);
-            if (design.RepoId is null)
+            // A design that cannot be minted now builds under its local key (DSN-3), and the log says which case it was: its issue held, issues off, or GitHub's failure.
+            (design, var whyNot) = await mint.MintWithReasonAsync(design.Id, cancellationToken);
+            if (whyNot is not null)
             {
-                throw new DesignException($"{design.Id} is not given its repo id yet: GitHub did not answer, so the build is not filed; build it again once GitHub answers");
+                await Error.WriteLineAsync($"design: {design.Id} is built under its local key, with no repo id yet: {whyNot}");
             }
         }
         // The id a person and the flight's record read: TIA-DSN3, or DSN-3 for a design with no repo. The local key (design.Id) names its folder.
@@ -78,7 +79,7 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
         var flying = design.Builds.Where(b => b.Version == version && b.Flight is { Length: > 0 })
             .Select(b => state.Flights().FirstOrDefault(f => string.Equals(f.Code, b.Flight, StringComparison.OrdinalIgnoreCase)))
             .FirstOrDefault(f => f is { State: not FlightState.Landed })
-            ?? state.Flights().FirstOrDefault(f => f.Designs.Any(d => IsDesign(d.Id, design) && d.Version == version) && f.State != FlightState.Landed);
+            ?? state.Flights().FirstOrDefault(f => f.Designs.Any(d => store.Names(d.Id, design) && d.Version == version) && f.State != FlightState.Landed);
         if (flying is not null)
         {
             throw new DesignException($"{id} v{version} is being built already: flight {flying.Code} is {flying.State.ToString().ToLowerInvariant()}; build it again once that flight has landed or been withdrawn");
@@ -93,7 +94,7 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
         string repoName;
         int issue;
         string? way;
-        if (idea is { } from && design.Builds.Length == 0 && !state.Flights().Any(f => f.Designs.Any(d => IsDesign(d.Id, design))))
+        if (idea is { } from && design.Builds.Length == 0 && !state.Flights().Any(f => f.Designs.Any(d => store.Names(d.Id, design))))
         {
             // The first build of an idea-born design: the idea's own issue is the build's: plan-idea makes its flight (and refuses with the open milestones when none is named); no second issue is filed.
             var repoOfIdea = from.Repo ?? (Arg(1).Length > 0 ? Arg(1) : design.Repo) ?? IdeaIds.DefaultRepo;
@@ -153,7 +154,7 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
         // A flight made on another node (maintenance) is not in these rows: that node holds the flight, and the build is recorded here all the same.
         if (state.Flights().FirstOrDefault(f => f.Code == code) is { } flight)
         {
-            state.PutFlight(flight with { Designs = [.. flight.Designs.Where(d => !IsDesign(d.Id, design)), new FlightDesignRow { Id = id, Version = version, Sha256 = sha }] });
+            state.PutFlight(flight with { Designs = [.. flight.Designs.Where(d => !store.Names(d.Id, design)), new FlightDesignRow { Id = id, Version = version, Sha256 = sha }] });
         }
         store.Update(design.Id, row => row with
         {
@@ -161,11 +162,6 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
         });
         return state.Complete(command, null, way: way, made: code);
     }
-
-    /// <summary>Whether a flight's recorded design id (TIA-DSN3 or an older DSN-3) names <paramref name="design"/>: both are resolved through the store, never compared as text.</summary>
-    private bool IsDesign(string recorded, DesignRow design) =>
-        string.Equals(recorded, design.Id, StringComparison.OrdinalIgnoreCase) || string.Equals(recorded, design.RepoId, StringComparison.OrdinalIgnoreCase)
-        || store.Find(recorded) is { } found && string.Equals(found.Id, design.Id, StringComparison.OrdinalIgnoreCase);
 
     private async Task<(string Name, string Path)> RepoOfAsync(string given, CancellationToken cancellationToken)
     {

@@ -20,6 +20,7 @@ public sealed class DesignBuildTests : IDisposable
     private readonly IdeaCommander _ideas;
     private readonly DesignBuilds _builds;
     private readonly DesignBuilds _minting;
+    private readonly StringWriter _log = new();
 
     public DesignBuildTests()
     {
@@ -36,6 +37,7 @@ public sealed class DesignBuildTests : IDisposable
         _minting = new DesignBuilds(_state, _store, catalog, planes, _github, flights, _ideas, TimeProvider.System)
         {
             Mint = new DesignSync(_store, catalog, _github, TimeProvider.System, "SE1") { IssuesOff = new(TimeProvider.System) },
+            Error = _log,
         };
     }
 
@@ -305,17 +307,36 @@ public sealed class DesignBuildTests : IDisposable
     }
 
     [Fact]
-    public async Task WhenGitHubCannotMintTheBuildIsRefusedWithWhyAndFilesNothing()
+    public async Task WhenGitHubCannotMintTheBuildFilesUnderTheLocalKeyAndTheLogSaysGitHubFailed()
     {
         var design = Design("tianwen");
         _github.OnDesignCall = _ => throw new FlightException("GitHub is down");
-        var before = _github.IssuesCreated.Count;
 
         var built = await _minting.RunAsync(new CommandRequest { Verb = Verbs.DesignBuild, Target = Verbs.DesignTarget(design.Id), Args = [], Who = "tests" }, Ct);
 
-        built.Ok.ShouldBeFalse();
-        built.Error.ShouldNotBeNull().ShouldContain("repo id");
-        _github.IssuesCreated.Count.ShouldBe(before);
-        _state.Flights().ShouldBeEmpty();
+        built.Ok.ShouldBeTrue(built.Error);
+        _store.Find(design.Id)!.RepoId.ShouldBeNull();
+        _github.IssuesCreated.Last().Title.ShouldBe($"Build Night list ({design.Id} v1)");
+        _state.Flights().Single(f => f.Code == built.Made).Designs.ShouldHaveSingleItem().Id.ShouldBe(design.Id);
+        var log = _log.ToString();
+        log.ShouldContain($"{design.Id} is built under its local key");
+        log.ShouldContain("GitHub failed");
+        log.ShouldContain("GitHub is down");
+    }
+
+    [Fact]
+    public async Task ADesignWhoseIssueIsHeldBuildsUnderTheLocalKeyAndTheLogSaysTheIssueIsHeld()
+    {
+        var design = Design("tianwen");
+        var own = _github.AddIssue(Tianwen, "Design: Night list", null, true, "the brief");
+        _github.SetIssueLabels(own.Number, DesignSyncText.Label, PilotMarks.Hold);
+        _store.Update(design.Id, r => r with { IssueRepo = "SharpAstro/tianwen", IssueNumber = own.Number });
+
+        var built = await _minting.RunAsync(new CommandRequest { Verb = Verbs.DesignBuild, Target = Verbs.DesignTarget(design.Id), Args = [], Who = "tests" }, Ct);
+
+        built.Ok.ShouldBeTrue(built.Error);
+        _store.Find(design.Id)!.RepoId.ShouldBeNull();
+        _state.Flights().Single(f => f.Code == built.Made).Designs.ShouldHaveSingleItem().Id.ShouldBe(design.Id);
+        _log.ToString().ShouldContain("is held");
     }
 }
