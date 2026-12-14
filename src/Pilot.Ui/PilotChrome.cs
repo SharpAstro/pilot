@@ -1971,6 +1971,8 @@ internal sealed class PilotChrome<TSurface>
                     NotificationsPage.Render(rect, screen.Source, screen.AsOf);
                     break;
                 case PageKey when Page == PilotPage.Settings:
+                    // feedNow is Clock, else the screen's AsOf (#1876): live, Pilot.Gui sets Clock to the wall clock, so the page reads as before;
+                    // a frame with no Clock reads the snapshot's own time (the buddy's snooze is judged against it) rather than the wall clock.
                     Settings.Render(feedNow, rect);
                     break;
                 case PageKey when Page == PilotPage.Fleet:

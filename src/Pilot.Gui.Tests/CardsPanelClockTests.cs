@@ -19,6 +19,9 @@ public sealed class CardsPanelClockTests
     // The sample's open cards are rung at PageData.Now and one minute before it (03:00 and 02:59 UTC), so the stale mark turns at :59 and :00 of every hour.
     private static readonly DateTimeOffset HourTurn = new(2026, 12, 14, 23, 0, 0, TimeSpan.Zero);
 
+    private const int SmallW = 700, SmallH = 450;
+    private static readonly PageData Sample = PageData.For("sample");
+
     private static byte[] Paint(Func<DateTimeOffset> clock, bool viaCardsView = false)
     {
         using var renderer = new RgbaImageRenderer(W, H);
@@ -41,11 +44,14 @@ public sealed class CardsPanelClockTests
         return [.. renderer.Surface.Pixels];
     }
 
-    private static (int Count, (int X, int Y)? First, int MinX) Diff(byte[] a, byte[] b)
+    private static (int Count, (int X, int Y)? First, int MinX, int Width, int Height) Diff(byte[] a, byte[] b)
     {
         var count = 0;
         (int X, int Y)? first = null;
         var minX = int.MaxValue;
+        var maxX = int.MinValue;
+        var minY = int.MaxValue;
+        var maxY = int.MinValue;
         for (var y = 0; y < H; y++)
         {
             for (var x = 0; x < W; x++)
@@ -56,20 +62,23 @@ public sealed class CardsPanelClockTests
                     count++;
                     first ??= (x, y);
                     minX = Math.Min(minX, x);
+                    maxX = Math.Max(maxX, x);
+                    minY = Math.Min(minY, y);
+                    maxY = Math.Max(maxY, y);
                 }
             }
         }
-        return (count, first, minX);
+        return count == 0 ? (0, null, minX, 0, 0) : (count, first, minX, maxX - minX + 1, maxY - minY + 1);
     }
 
     private static string PanelWords(Func<DateTimeOffset>? chromeClock, CardRow card, DateTimeOffset asOf)
     {
-        var data = PageData.For("sample");
-        using var big = new RgbaImageRenderer(W, H);
-        var chrome2 = new PilotChrome<RgbaImage>(big, new SessionsView<RgbaImage>(big)) { FontPath = SessionsCapture.FontPath, Clock = chromeClock };
-        var sessions = data.Sessions with { AsOf = asOf };
-        chrome2.Render(sessions, data.Flights, data.Cards, data.Jobs, data.Fleet, data.Repos, data.PullRequests, new RectF32(0, 0, W, H), data.Machines, null, data.Spend, null);
-        return PageButtonFeedbackTests.Words(chrome2.Cards.Tree(CardsScreen.From([card], [])));
+        // One frame is all the chrome needs to hand the panel its clock; a small surface and the shared sample keep it cheap.
+        using var small = new RgbaImageRenderer(SmallW, SmallH);
+        var chrome = new PilotChrome<RgbaImage>(small, new SessionsView<RgbaImage>(small)) { FontPath = SessionsCapture.FontPath, Clock = chromeClock };
+        var sessions = Sample.Sessions with { AsOf = asOf };
+        chrome.Render(sessions, Sample.Flights, Sample.Cards, Sample.Jobs, Sample.Fleet, Sample.Repos, Sample.PullRequests, new RectF32(0, 0, SmallW, SmallH), Sample.Machines, null, Sample.Spend, null);
+        return PageButtonFeedbackTests.Words(chrome.Cards.Tree(CardsScreen.From([card], [])));
     }
 
     private static CardRow Card() => new() { Id = "c1", Bin = CardBin.ForYou, Kind = "landed", Subject = "flight/X", Title = "title of c1", At = PageData.Now, State = CardState.Open };
@@ -101,17 +110,20 @@ public sealed class CardsPanelClockTests
     {
         var before = Paint(() => HourTurn.AddMilliseconds(-1));
         var at = Paint(() => HourTurn);
-        var (count, first, minX) = Diff(before, at);
+        var (count, first, minX, width, height) = Diff(before, at);
         count.ShouldBeGreaterThan(0, "the stale mark turns from 19 h to 20 h at the turn, so the panel differs");
         // The cards panel is CardsView.Width (300) at the window's right edge.
         minX.ShouldBeGreaterThanOrEqualTo(W - 300, $"{count} pixels differ, the first at {first}");
+        // The element, not the region: the pixels that turn are one mark's glyphs, one text line tall and narrower than the panel's rows.
+        height.ShouldBeLessThanOrEqualTo(24, $"{count} pixels differ in a {width}x{height} box, the first at {first}");
+        width.ShouldBeLessThan(200, $"{count} pixels differ in a {width}x{height} box, the first at {first}");
     }
 
     [Fact]
-    public void TheOldPathReadingAnOverriddenCardsClockStillDiffersAtTheTurn()
+    public void ASetCardsViewClockOverridesTheChromesSoItStillDiffersAtTheTurn()
     {
-        // The reproduction of #1876: the panel's own clock 1 ms either side of the turn.
-        var (count, first, minX) = Diff(Paint(() => HourTurn.AddMilliseconds(-1), viaCardsView: true), Paint(() => HourTurn, viaCardsView: true));
+        // The reproduction of #1876: a clock set on the panel itself, 1 ms either side of the turn, beats the chrome's clock.
+        var (count, first, minX, _, _) = Diff(Paint(() => HourTurn.AddMilliseconds(-1), viaCardsView: true), Paint(() => HourTurn, viaCardsView: true));
         count.ShouldBeGreaterThan(0);
         minX.ShouldBeGreaterThanOrEqualTo(W - 300, $"{count} pixels differ, the first at {first}");
     }
