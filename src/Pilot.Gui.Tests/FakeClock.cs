@@ -11,7 +11,7 @@ internal sealed class FakeClock : TimeProvider
         set => Volatile.Write(ref _ticks, value.UtcTicks);
     }
     // Swapped whole, so a builder thread arming a timer while the test thread moves the clock never meets a list changing under it.
-    private System.Collections.Immutable.ImmutableList<FakeTimer> _timers = System.Collections.Immutable.ImmutableList<FakeTimer>.Empty;
+    private global::System.Collections.Immutable.ImmutableList<FakeTimer> _timers = global::System.Collections.Immutable.ImmutableList<FakeTimer>.Empty;
 
     public override DateTimeOffset GetUtcNow() => _now;
 
@@ -26,7 +26,7 @@ internal sealed class FakeClock : TimeProvider
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         var timer = new FakeTimer(this, callback, state) { Due = DueAt(dueTime) };
-        System.Collections.Immutable.ImmutableInterlocked.Update(ref _timers, list => list.Add(timer));
+        global::System.Collections.Immutable.ImmutableInterlocked.Update(ref _timers, list => list.Add(timer));
         return timer;
     }
 
@@ -72,7 +72,7 @@ internal sealed class FakeClock : TimeProvider
         public void Dispose()
         {
             Due = null;
-            System.Collections.Immutable.ImmutableInterlocked.Update(ref clock._timers, list => list.Remove(this));
+            global::System.Collections.Immutable.ImmutableInterlocked.Update(ref clock._timers, list => list.Remove(this));
         }
 
         public ValueTask DisposeAsync()
