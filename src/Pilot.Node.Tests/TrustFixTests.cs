@@ -96,7 +96,8 @@ public sealed class TrustFixTests : LegCommanderTestsBase
 
         var card = Cause();
         var trust = card.Choices[0];
-        (trust.Label, trust.Verb, trust.Target, trust.Args).ShouldBe(("Trust tianwen", Verbs.Setup, Verbs.NodeTarget, ["trust", Repo]));
+        (trust.Label, trust.Verb, trust.Target).ShouldBe(("Trust tianwen", Verbs.Setup, Verbs.NodeTarget));
+        trust.Args.ShouldBe(["trust", Repo]);
         card.Choices.Skip(1).ShouldAllBe(c => c.Label.StartsWith("Start again: ", StringComparison.Ordinal));
         card.Summary.ShouldNotBeNull().ShouldContain(Repo);
         card.Detail.ShouldNotBeNull().ShouldContain("Press Trust tianwen");

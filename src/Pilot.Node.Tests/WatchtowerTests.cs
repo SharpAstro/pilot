@@ -549,7 +549,8 @@ public sealed class WatchtowerTests : IDisposable
         card.Detail.ShouldContain($"to trust {_options.WatchtowerFolder}");
         // Trust the watchtower folder comes first, before Start it now.
         var trust = card.Choices[0];
-        (trust.Label, trust.Verb, trust.Target, trust.Args).ShouldBe(($"Trust {Path.GetFileName(_options.WatchtowerFolder)}", Verbs.Setup, Verbs.NodeTarget, ["trust", _options.WatchtowerFolder]));
+        (trust.Label, trust.Verb, trust.Target).ShouldBe(($"Trust {Path.GetFileName(_options.WatchtowerFolder)}", Verbs.Setup, Verbs.NodeTarget));
+        trust.Args.ShouldBe(["trust", _options.WatchtowerFolder]);
         card.Choices.Length.ShouldBe(2);
         card.Choices[1].Verb.ShouldBe(Verbs.RestartWatchtower);
 
