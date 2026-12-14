@@ -123,7 +123,7 @@ public sealed class McpTests : IAsyncLifetime
         wait.TryGetProperty("timeout", out _).ShouldBeTrue();
 
         var plan = tools["leg_plan"];
-        plan.GetProperty("description").GetString().ShouldBe("Plan a leg at the end of the flight's order (pilot leg plan)");
+        plan.GetProperty("description").GetString().ShouldBe("Plan a leg at the end of the flight's order; planning a planned leg's name again rewrites it in place, and --replaces swaps another planned leg out (pilot leg plan)");
         var schema = plan.GetProperty("inputSchema");
         schema.GetProperty("type").GetString().ShouldBe("object");
         schema.GetProperty("required").EnumerateArray().Select(r => r.GetString()).ShouldBe(["code", "name", "goal", "done-when"]);

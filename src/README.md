@@ -443,15 +443,14 @@ changes nothing. A first leg is never validated, and neither is one started with
 `pilot leg validate go|no-go "<report>"` from the plane, which knows the leg by its pending validation (the CLI, and the
 MCP server's `leg_validate`). **GO** starts the leg's worker as before, through the same `StartGate`, so a spent 5-hour
 window holds the start and the sweep starts it once the window resets. **NO-GO** keeps the leg planned and rings with
-the stale facts, each with the command that showed it, offering three choices: **Go anyway** (starts the worker without
-a validation), **Remove leg**, and a **Re-plan** of the flight's legs. The sweep waits on a leg that is pending or
+the stale facts, each with the command that showed it, offering **Correct <leg>** first (`plan-flight` with `correct=<leg>`: the planner is told to correct that one leg, with its brief and the report, by planning it again under its name or with `--replaces`, never remove then plan, #1839), then **Remove the leg** and **Plan the flight again**. The sweep waits on a leg that is pending or
 no-go, and planning the leg again validates it afresh. A validator that never shows up, fails, or stops without its answer
 is watched as a reviewer is: it rings (`validation-stalled`) with **Go anyway** and **Remove leg**, so no leg waits on
 an answer that is not coming.
 
 | Command | What it does |
 | --- | --- |
-| `plan-leg flight/<code> name=… goal=… done-when=… [check=…] [ci-differs=…] [whole-suite=…] [budget=…] [model=…] [effort=…] [item=…]…` | A leg at the end of the order, or a planned one replaced. A `check` running `dotnet build`/`dotnet test` without the `-c` the repo's `.github/workflows` build with (Release, in SharpAstro repos) is refused, naming the workflow, unless `ci-differs` says why it cannot match CI; the reason is kept in the Done-when. A `check` running `dotnet test` with no `--filter` (the whole suite, which is CI's on the PR) is refused, with a filter suggested from `git diff <base>...HEAD`, unless `whole-suite` says why; that reason is kept in the Done-when too. |
+| `plan-leg flight/<code> name=… goal=… done-when=… [check=…] [ci-differs=…] [whole-suite=…] [replaces=<old>] [budget=…] [model=…] [effort=…] [item=…]…` | A leg at the end of the order, or a planned one rewritten in place (the same `name` planned again). `replaces=<old>` puts the new leg at the planned leg `<old>`'s order and takes `<old>` out in the same command (refused for no such leg, a leg not planned, or a new name that is another leg), closing the old leg's cards, closing its sub-task, and raising a Handled `leg-replaced` card; the leg count does not grow, so no leg-cap card. Correcting a planned leg is this or a replan, never `remove-leg` then `plan-leg`: in that gap the node lays the flight (#1839). A `check` running `dotnet build`/`dotnet test` without the `-c` the repo's `.github/workflows` build with (Release, in SharpAstro repos) is refused, naming the workflow, unless `ci-differs` says why it cannot match CI; the reason is kept in the Done-when. A `check` running `dotnet test` with no `--filter` (the whole suite, which is CI's on the PR) is refused, with a filter suggested from `git diff <base>...HEAD`, unless `whole-suite` says why; that reason is kept in the Done-when too. |
 | `remove-leg flight/<code>/<leg> [why…]` | Takes a planned leg out of the flight; refused, with the leg's state, for one flying, done or failed. |
 | `start-leg flight/<code>/<leg>` | Its worker: `claude --bg -w <plane> -n <name> --permission-mode auto` from the repo's main checkout (a plane git made is not a trusted folder of its own; `-w` enters it under the repo's trust). |
 | `validate-leg flight/<code>/<leg> go\|no-go [report…]` | A validator's answer: go starts the leg's worker; no-go keeps the leg planned and rings. |
@@ -465,7 +464,7 @@ an answer that is not coming.
 for the next planned leg, which asks its why in a one-line field under its button): a leg planned by mistake, or made redundant by
 an earlier one, no longer waits in the order for the node to fly it. Only a planned leg goes; a flying, done or failed
 one is refused, naming its state. The legs after it close up the order (so their numbering and the next `plan-leg`
-stay contiguous), a Handled card says the leg went, who took it out and why, and any card offering its start closes.
+stay contiguous; to correct a planned leg use `plan-leg … replaces=<old>` instead, which leaves the flight no moment without a leg, #1839), a Handled card says the leg went, who took it out and why, and any card offering its start closes.
 The flight then goes on past it as it does after a leg is done: its next planned leg starts, or, with every leg done,
 its PR opens. The removal is journaled as a `legRemoved` event (the renumbered legs as `legChanged` ones), so a
 restarted node and a client resuming the stream both replay it.
@@ -1034,7 +1033,7 @@ pilot flight disconnect <code> <other> [--anyway]   # undoes a connect (this nod
 pilot flight pr <code> [title…]                # pushes the plane, opens its PR (body: the legs, Closes #<issue>)
 pilot flight merge <code> <head> [--method squash|rebase|merge]   # or --squash, --rebase, --merge
 pilot flight land <code>
-pilot leg plan <code> <name> --goal … --done-when … [--check …] [--ci-differs …] [--whole-suite …] [--new-tests …] [--budget …] [--model …] [--effort …] [--item …]…
+pilot leg plan <code> <name> --goal … --done-when … [--check …] [--ci-differs …] [--whole-suite …] [--new-tests …] [--replaces <old>] [--budget …] [--model …] [--effort …] [--item …]…
 pilot leg remove <code> <leg> [why…]           # takes a planned leg out of the flight
 pilot leg start <code> <leg>
 pilot leg validate go|no-go [report…]          # a leg's validator, from its plane (--leg <code>/<leg> elsewhere)
@@ -2063,7 +2062,7 @@ The plane is not in it: the sender pushes the flight's branch first (`FlightMove
 - answers first, then takes the flight's next step by the node's ordinary advance (`LegCommander.AdvanceFlightAsync`, the sweep's own
   step for one flight), off the reply path (`FlightCommander.AdvanceOffReply`; one that throws is a Ring `next-step` card, not a
   failed receive, and the sweep takes the step again): the next planned leg starts (a leg after a done one with its validator first, as anywhere), or the PR and its
-  review once every leg is done. The result's `Made` is the code and its `Way` the same words as the card.
+  review once every leg is done. A leg taken out by anyone but the node that leaves every leg done and no PR does not lay the flight (pilot #1839): the sweep opens no PR and starts no reviewer, and a For-you `ready-to-lay` card offers Open the PR; planning a leg or opening the PR closes it. The result's `Made` is the code and its `Way` the same words as the card.
 
 An artifact a leg recorded keeps the sender's path or URL: the images it names are not copied to the receiver.
 

@@ -13,7 +13,7 @@ public static partial class Briefs
     /// The planner's brief: read the issue and the code, and plan the flight's legs as the node flies them (one worker each,
     /// in order, on one branch), then say <c>planned</c>. It writes no code.
     /// </summary>
-    public static string Plan(FlightRow flight, IReadOnlyList<LegRow> legs, string run, string? machine = null, string? pilotMd = null, DesignRef? design = null)
+    public static string Plan(FlightRow flight, IReadOnlyList<LegRow> legs, string run, string? machine = null, string? pilotMd = null, DesignRef? design = null, LegRow? correct = null)
     {
         var text = new StringBuilder();
         var title = flight.Title is { Length: > 0 } t ? $": {t}" : "";
@@ -58,6 +58,30 @@ public static partial class Briefs
             {
                 text.AppendLine($"- {leg.Name} ({leg.State.ToString().ToLowerInvariant()}): {leg.Goal}");
             }
+            text.AppendLine("A planned leg that needs correcting is planned again under its own name (it is rewritten in place) or replaced with `--replaces <old>`;");
+            text.AppendLine("never removed and then planned: in that gap the node lays the flight, merges main and opens its PR (#1839).");
+        }
+        if (correct is not null)
+        {
+            text.AppendLine();
+            text.AppendLine($"## Correct {correct.Name}");
+            text.AppendLine($"Your one task is to correct the planned leg `{correct.Name}`: the validator found its brief out of date against the tree. Plan no other leg.");
+            text.AppendLine($"Its goal: {correct.Goal}");
+            text.AppendLine($"Its done-when: {correct.DoneWhen}");
+            text.AppendLine($"Its check: {correct.Check ?? "(none)"}");
+            if (correct.Checklist.Length > 0)
+            {
+                text.AppendLine("Its items:");
+                foreach (var item in correct.Checklist)
+                {
+                    text.AppendLine($"- {item.Text}");
+                }
+            }
+            text.AppendLine("The validator's no-go report:");
+            text.AppendLine(correct.ValidationReport is { Length: > 0 } report ? report : "(none given)");
+            text.AppendLine($"Check each fact in the report against the tree, then plan the leg again under the same name (`{run} leg plan {flight.Code} {correct.Name} --goal ...`):");
+            text.AppendLine("it is rewritten in place, keeps its order and is validated afresh. If it needs a new name, use `--replaces " + correct.Name + "` on the new leg: it takes the old one's order and the old one goes in the same command.");
+            text.AppendLine($"Never remove the leg and then plan: in that gap the node lays the flight, merges main and opens its PR (#1839). When the leg is planned, say `{run} flight planned {flight.Code} <summary>`.");
         }
         if (flight.FoldedIn.Length > 0)
         {

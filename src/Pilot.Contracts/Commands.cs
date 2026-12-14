@@ -919,6 +919,9 @@ public static class Verbs
     /// </summary>
     public const string PlanFlight = "plan-flight";
 
+    /// <summary>The argument of plan-flight that names the one planned leg the planner is to correct (#1839): <c>correct=&lt;leg&gt;</c>.</summary>
+    public const string CorrectArg = "correct=";
+
     /// <summary>
     /// <c>design-replan flight/&lt;code&gt; &lt;design&gt;</c> (PIL1185): the controller's answer to "DSN-3 is now v4; this flight builds v3". Moves the flight's entry for the design to the
     /// design's current published version and prototype hash, says so on the flight's issue, and has a fresh planner re-plan the flight. Refused for a landed flight, a design the
