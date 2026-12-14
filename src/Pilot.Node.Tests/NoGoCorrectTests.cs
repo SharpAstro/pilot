@@ -8,8 +8,6 @@ namespace Pilot.Node.Tests;
 [Trait("Category", "Slow")]
 public sealed class NoGoCorrectTests : LegCommanderTestsBase
 {
-    private LegRow L(string name) => _state.Legs("TIA1").Single(l => l.Name == name);
-
     private Task<CommandResult> Correct(string leg) => Leg(Verbs.PlanFlight, "flight/TIA1", Verbs.CorrectArg + leg);
 
     [Fact]
