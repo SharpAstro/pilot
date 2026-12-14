@@ -311,6 +311,77 @@ public sealed class BuddyChatCardIdTests
         (card.Height).ShouldBeLessThanOrEqualTo(rig.Desk.Geometry!.Layout.CatY - rig.Desk.Geometry.Layout.CardY + 0.5f);
     }
 
+    // The hits of one id in layout order (the asked line first), so a test names a copy.
+    private static List<CardHit> Copies(ChatCard card, string id) => card.Hits.Where(h => h.Id == "card:" + id).OrderBy(h => h.Nth).ToList();
+
+    // The hovered copy is the one underlined, drawn in the accent, and the tip box stays clear of its row.
+    private static void ShouldHoverCopy(ChatCard card, CardHit copy)
+    {
+        var underline = card.Items.Single(i => i.Kind == CardItemKind.Underline);
+        underline.Y.ShouldBeGreaterThan(copy.Y);
+        underline.Y.ShouldBeLessThanOrEqualTo(copy.Y + copy.Height);
+        underline.X.ShouldBe(copy.X);
+        var tip = card.Items.Single(i => i.Kind == CardItemKind.TipBox);
+        (tip.Y >= copy.Y + copy.Height - 0.5f || tip.Y + tip.Height <= copy.Y + 0.5f).ShouldBeTrue("the tip does not cover the hovered row");
+    }
+
+    [Fact]
+    public void AnIdInTheAskedLineAndTheAnswerHoversTheCopyUnderThePointer()
+    {
+        var rig = new Rig($"what is {OpenId}?", answer: $"{OpenId} waits on you.");
+        rig.OpenChat();
+        var copies = Copies(rig.Card, OpenId);
+        copies.Count.ShouldBe(2);
+        copies.Select(h => h.Nth).ShouldBe([0, 1]);
+        copies[1].Y.ShouldBeGreaterThan(copies[0].Y);
+
+        rig.Over(copies[1]);
+        ShouldHoverCopy(rig.Card, Copies(rig.Card, OpenId)[1]);
+        rig.Over(copies[0]);
+        ShouldHoverCopy(rig.Card, Copies(rig.Card, OpenId)[0]);
+    }
+
+    [Fact]
+    public void AnIdTwiceInTheAnswerHoversTheSecondCopyWhereItIs()
+    {
+        var rig = new Rig(answer: $"{OpenId} waits.\n\nSecond paragraph.\n\nYes, {OpenId} again.");
+        rig.OpenChat();
+        var copies = Copies(rig.Card, OpenId);
+        copies.Count.ShouldBe(2);
+        rig.Over(copies[1]);
+        ShouldHoverCopy(rig.Card, Copies(rig.Card, OpenId)[1]);
+    }
+
+    [Fact]
+    public void AClickOnTheSecondCopyOfAnIdRevealsUnderThatRowAndAClickOnTheFirstMovesIt()
+    {
+        var rig = new Rig(cards: WithChoices(), answer: $"{OpenId} waits.\n\nSecond paragraph.\n\nYes, {OpenId} again.\n\nLast.");
+        rig.OpenChat();
+        var copies = Copies(rig.Card, OpenId);
+        copies.Count.ShouldBe(2);
+        rig.Click(copies[1]);
+        var card = rig.Card;
+        // The window scrolls to the reveal, so the first copy may be out of view: the copy is found by its number.
+        var second = card.Hits.Single(h => h.Id == "card:" + OpenId && h.Nth == 1);
+        var buttons = card.Hits.Where(h => h.Id.StartsWith("cardchoice:", StringComparison.Ordinal)).ToList();
+        buttons.ShouldNotBeEmpty();
+        buttons.ShouldAllBe(h => h.Y >= second.Y + second.Height, "the reveal sits under the clicked copy");
+        card.Hits.Single(h => h.Id == "cardgui:" + OpenId).Y.ShouldBeGreaterThan(second.Y);
+        card.Hits.Where(h => h.Id == "card:" + OpenId && h.Nth == 0).ShouldAllBe(h => h.Y < second.Y);
+
+        // A click on the first copy (scrolled back to it) moves the reveal under it.
+        rig.Desk.Wheel(20, rig.Desk.Geometry!.Layout.CardX + 20, rig.Desk.Geometry.Layout.CardY + card.AnswerArea!.Value.Y + 5);
+        rig.Draw();
+        var first = rig.Card.Hits.SingleOrDefault(h => h.Id == "card:" + OpenId && h.Nth == 0);
+        first.ShouldNotBeNull();
+        rig.Click(first);
+        var moved = rig.Card;
+        moved.RevealedId.ShouldBe(OpenId);
+        var firstNow = moved.Hits.Single(h => h.Id == "card:" + OpenId && h.Nth == 0);
+        moved.Hits.First(h => h.Id.StartsWith("cardchoice:", StringComparison.Ordinal)).Y.ShouldBeGreaterThan(firstNow.Y);
+        moved.Hits.Where(h => h.Id == "card:" + OpenId && h.Nth == 1).ShouldAllBe(h => h.Y > firstNow.Y);
+    }
+
     [Fact]
     public void ASecondClickFoldsItAndAClickOnAnotherIdMovesIt()
     {

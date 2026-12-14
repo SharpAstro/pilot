@@ -37,7 +37,7 @@ public sealed class ChatCard : BuddyCard
     /// <summary>The hit id prefixes of a revealed card's choice button (<c>cardchoice:&lt;id&gt;:&lt;n&gt;</c>, n its 1-based number) and its link in the GUI (<c>cardgui:&lt;id&gt;</c>).</summary>
     public const string ChoicePrefix = "cardchoice:", GuiPrefix = "cardgui:";
 
-    /// <summary>The most lines of a revealed card's summary, and the indent of the reveal under the line holding the id.</summary>
+    /// <summary>The most lines of a revealed card's summary.</summary>
     public const int MaxSummaryLines = 3;
 
     /// <summary>The reveal's indent.</summary>
@@ -84,7 +84,7 @@ public sealed class ChatCard : BuddyCard
     public int FollowTop { get; private set; }
 
     /// <summary>Lays out the chat card for the chat's state. <paramref name="top"/> is the first answer line to show (a scroll position), null to follow the newest text.</summary>
-    public static ChatCard Build<TSurface>(Pen<TSurface> pen, BuddyChat chat, int? top = null, string? hovered = null, Func<string, string>? cardTip = null, CardRow? revealed = null, bool revealInView = false)
+    public static ChatCard Build<TSurface>(Pen<TSurface> pen, BuddyChat chat, int? top = null, string? hovered = null, Func<string, string>? cardTip = null, CardRow? revealed = null, bool revealInView = false, int hoveredNth = 0, int revealedNth = 0)
     {
         var card = new ChatCard();
         var inner = CardWidth - 2 * Padding;
@@ -119,7 +119,7 @@ public sealed class ChatCard : BuddyCard
             {
                 y = card.AddAsked(pen, asked, y, inner) + 4;
             }
-            y = card.AddAnswer(pen, answer, y, inner, top, revealed, revealInView) + Gap;
+            y = card.AddAnswer(pen, answer, y, inner, top, revealed, revealInView, revealedNth) + Gap;
             y = card.Link(pen, BuddyChat.MoreInTheGui, "more", y, inner) + Gap;
         }
         else if (chat.Working)
@@ -143,7 +143,7 @@ public sealed class ChatCard : BuddyCard
         y += 6;
         y = card.Link(pen, "Sessions", SessionsId, y, inner, arrow: false);
         card.Height = y + Padding;
-        card.ShowHover(pen, hovered, cardTip);
+        card.ShowHover(pen, hovered, hoveredNth, cardTip);
         return card;
     }
 
@@ -173,9 +173,9 @@ public sealed class ChatCard : BuddyCard
 
     // The hovered id run turns accent with an underline and its tooltip is laid over the card, under the line (above it when it would run off). The card's
     // height and hits stay as they were, so nothing moves under the pointer.
-    private void ShowHover<TSurface>(Pen<TSurface> pen, string? hovered, Func<string, string>? cardTip)
+    private void ShowHover<TSurface>(Pen<TSurface> pen, string? hovered, int hoveredNth, Func<string, string>? cardTip)
     {
-        if (hovered is null || Hits.FirstOrDefault(h => h.Id == hovered) is not { } hit)
+        if (hovered is null || Hits.FirstOrDefault(h => h.Id == hovered && h.Nth == hoveredNth) is not { } hit)
         {
             return;
         }
@@ -198,6 +198,20 @@ public sealed class ChatCard : BuddyCard
         AddTip(pen, tip, hit.Y + hit.Height, MaxTipLines, hit.Y);
     }
 
+    private readonly Dictionary<string, int> _nth = [];
+
+    // The number of the next copy of a card id hit, in layout order (the asked line first); other hits are all 0.
+    private int NextNth(string id)
+    {
+        if (!id.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal))
+        {
+            return 0;
+        }
+        var n = _nth.GetValueOrDefault(id);
+        _nth[id] = n + 1;
+        return n;
+    }
+
     // The asked line as plain text (no Markdown) in the muted tone, at most MaxAskedLines, its card ids with hits; the whole text is its tooltip when cut.
     private float AddAsked<TSurface>(Pen<TSurface> pen, string asked, float y, float inner)
     {
@@ -211,7 +225,7 @@ public sealed class ChatCard : BuddyCard
         }
         Items.AddRange(md.Items.Select(i => i with { X = i.X + Padding, Y = i.Y + y }));
         Lines.AddRange(md.Lines.Select(l => l with { X = l.X + Padding, Y = l.Y + y }));
-        Hits.AddRange(md.Hits.Select(h => h with { X = h.X + Padding, Y = h.Y + y }));
+        Hits.AddRange(md.Hits.Select(h => h with { X = h.X + Padding, Y = h.Y + y, Nth = NextNth(h.Id) }));
         if (md.Truncated)
         {
             Tooltips["asked"] = asked;
@@ -221,7 +235,7 @@ public sealed class ChatCard : BuddyCard
 
     // The whole answer is laid out first; the card gets only the whole lines inside the window (Pen has no clipping), so no line is drawn half-way. A revealed
     // card sits in that content under the row holding its id (at the top for an id of the asked line), counted in whole lines like the answer's own text.
-    private float AddAnswer<TSurface>(Pen<TSurface> pen, string answer, float y, float inner, int? top, CardRow? revealed, bool revealInView)
+    private float AddAnswer<TSurface>(Pen<TSurface> pen, string answer, float y, float inner, int? top, CardRow? revealed, bool revealInView, int revealedNth)
     {
         var size = 13f;
         var lineH = LineHeight(pen, size);
@@ -236,10 +250,15 @@ public sealed class ChatCard : BuddyCard
             rev = revealed is null ? null : BuildReveal(pen, revealed, inner, lineH);
         }
         LinkUrls = md.Links;
+        // Number the copies of each card id after the asked line's (an id of the asked line opens its reveal at the top of the answer: no answer hit has that Nth).
+        foreach (var hit in md.Hits.Where(h => h.Id.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal)).ToList())
+        {
+            md.Hits[md.Hits.IndexOf(hit)] = hit with { Nth = NextNth(hit.Id) };
+        }
 
         var insertY = 0f;
         var revH = rev?.Height ?? 0;
-        if (rev is not null && md.Hits.FirstOrDefault(h => h.Id == ChatMarkdown.CardPrefix + revealed!.Id) is { } anchor)
+        if (rev is not null && md.Hits.FirstOrDefault(h => h.Id == ChatMarkdown.CardPrefix + revealed!.Id && h.Nth == revealedNth) is { } anchor)
         {
             insertY = anchor.Y + lineH;
         }

@@ -6,7 +6,8 @@ namespace Pilot.Buddy;
 public sealed record CardLine(string Text, float X, float Y, float Width, float Height, float Size);
 
 /// <summary>A pressable place of a card, in the card's own design pixels. <paramref name="Id"/> says what it is (<c>row:2</c>, <c>wakeAsk</c>, <c>choice:0</c>, <c>input</c>).</summary>
-public sealed record CardHit(string Id, float X, float Y, float Width, float Height);
+/// <summary>A pressable region. <paramref name="Nth"/> numbers the copies of one id (a card id named twice) in the order the card lays them out, so hover and press act on the copy under the pointer.</summary>
+public sealed record CardHit(string Id, float X, float Y, float Width, float Height, int Nth = 0);
 
 /// <summary>What a drawn part of a card is.</summary>
 public enum CardItemKind
