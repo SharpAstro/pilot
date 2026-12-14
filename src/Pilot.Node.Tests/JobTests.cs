@@ -165,7 +165,7 @@ public abstract class JobTestsBase : IDisposable
     /// <summary>
     /// Cancels each job in turn and returns once its ended row is put and, for a job that had started, its slot is free (#1833): a test that
     /// dispatches next must not race the window between the ended row and the slot's release. Subscribed before the cancel, so a slot that
-    /// frees first is not missed; a job cancelled from the queue never held a slot. Bounded by <see cref="WaitCeiling"/>, failing naming the job.
+    /// frees first is not missed; a job cancelled from the queue never held a slot, and one whose slot freed before the call (already ended) is not waited for. Bounded by <see cref="WaitCeiling"/>, failing naming the job.
     /// </summary>
     private protected async Task CancelAll(JobRunner jobs, params string[] ids)
     {
@@ -184,7 +184,7 @@ public abstract class JobTestsBase : IDisposable
             {
                 jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id), Who = "controller" });
                 var ended = await Until(id, j => j.EndedAt is not null);
-                if (ended.Pid is not null)
+                if (ended.Pid is not null && jobs.IsRunning(id))
                 {
                     try
                     {
