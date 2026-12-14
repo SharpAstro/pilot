@@ -152,6 +152,7 @@ public static class SessionRowBuilder
             ContextWindow = ContextWindows.For(transcripts.Model, transcripts.RequestedModel, transcripts.ContextTokens),
             LastResponseAt = transcripts.LastResponseAt,
             LastRequestAt = transcripts.LastRequestAt,
+            PersonPromptAt = transcripts.PersonPromptAt,
             State = state,
             WaitingFor = waiting
                 ? hookWaiting ?? agent.WaitingFor ?? record?.WaitingFor ?? transcripts.PendingQuestion ?? (agent.State == "blocked" ? SessionStates.BlockedWaitingFor : null)
