@@ -274,6 +274,7 @@ public sealed class KeptJobTests : JobTestsBase
             await second.Recovered.WaitAsync(WaitCeiling, Ct);
             second.IsRunning(kept).ShouldBeTrue();
             Row(kept).Kept.ShouldNotBeNull();
+            second.CountedRunning().ShouldBeEmpty();
 
             // Exempt as before: it holds no slot, repo share or heavy place, and a session stop leaves it.
             var plain = Hand(second, [], Heavy.Replace("Name", "Other"));

@@ -1870,9 +1870,15 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             var passedClones = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var passedOrders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var at = -1;
+            var blocked = false;
             for (var i = 0; i < _queue.Count; i++)
             {
                 var job = _queue[i];
+                // Behind a job that holds the whole queue, only a kept job still looks: it waits for no place an ordinary job waits for.
+                if (blocked && job.Kept is null)
+                {
+                    continue;
+                }
                 var why = WhyWait(job);
                 var shares = passed.Count > 0 && SiblingsFor(job).Any(passedClones.Contains);
                 var orderHeld = OrderKey(job) is { } key && passedOrders.Contains(key);
@@ -1895,7 +1901,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 var siblingOnly = why is null || WaitsOnlyOnAHold(job);
                 if (!siblingOnly)
                 {
-                    break;
+                    blocked = true;
+                    continue;
                 }
                 passed.Add(job);
                 passedClones.UnionWith(SiblingsFor(job));
@@ -2180,7 +2187,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     private bool IsKept(string id) => state.Jobs().FirstOrDefault(j => j.Id == id)?.Kept is not null;
 
     /// <summary>The running jobs the load rules count: every one but a kept job, which takes no slot, share or heavy place and is not judged against them.</summary>
-    private List<string> CountedRunning()
+    internal List<string> CountedRunning()
     {
         var kept = state.Jobs().Where(j => j.Kept is not null).Select(j => j.Id).ToHashSet(StringComparer.Ordinal);
         return [.. _running.Keys.Where(id => !kept.Contains(id))];
