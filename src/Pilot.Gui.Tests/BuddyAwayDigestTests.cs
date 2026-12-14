@@ -334,7 +334,7 @@ public sealed class BuddyAwayDigestTests
         _feed.Apply(new MergeChangedEvent
         {
             Seq = _seq++, At = _clock.GetUtcNow(),
-            Merge = new MergeRow { Flight = "PIL7", Repo = "pilot", Pr = 12, Head = "abc", Method = "squash", State = MergeEntryState.Merged },
+            Merge = new MergeRow { Flight = "PIL7", Repo = "pilot", Pr = 12, Head = "abc", Method = "squash", State = MergeEntryState.Merged, AddedAt = _clock.GetUtcNow() },
         });
 
         Back();
