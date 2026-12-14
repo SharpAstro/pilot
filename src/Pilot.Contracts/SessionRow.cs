@@ -107,6 +107,13 @@ public sealed record SessionRow
     public DateTimeOffset? LastRequestAt { get; init; }
 
     /// <summary>
+    /// When the main transcript last held a person's own prompt (a typed, human-origin user line that is no node relay): the fact that
+    /// ending the session ends the person's live work (#1844). Null when it holds none, and on a row an older node stored.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? PersonPromptAt { get; init; }
+
+    /// <summary>
     /// Where it is now: from the agents row's <c>status</c> (busy, waiting, idle) while it runs, else its
     /// <c>state</c> (done or blocked is ended, failed is failed).
     /// </summary>

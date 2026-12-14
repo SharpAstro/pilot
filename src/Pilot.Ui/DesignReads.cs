@@ -30,9 +30,26 @@ internal sealed class DesignReads(NodeClient? client, string who, Action redraw)
     /// <summary>The page as last read for the design and version asked for; null before the first answer or when none is open.</summary>
     public DesignPage? Page => Volatile.Read(ref _page);
 
-    /// <summary>The screen as last read; null before the node's first answer.</summary>
-    public DesignsScreen? Screen(string source, DateTimeOffset at, string? open) =>
-        Volatile.Read(ref _rows) is { } rows ? new DesignsScreen(rows, source, at, open is not null && Page is { } p && p.Detail.Row.Is(open) ? p : null) : null;
+    // The screen last made, kept while what it is made from (the rows read, the source, the time, the open page) stands: the same reference
+    // back on an unchanged frame, so PilotChrome's event watch compares by reference and walks nothing (#193).
+    private DesignsScreen? _screen;
+    private DesignPage? _screenPage;
+
+    /// <summary>The screen as last read; null before the node's first answer. The same instance while the rows, source, time and open page are the same.</summary>
+    public DesignsScreen? Screen(string source, DateTimeOffset at, string? open)
+    {
+        if (Volatile.Read(ref _rows) is not { } rows)
+        {
+            return null;
+        }
+        var page = open is not null && Page is { } p && p.Detail.Row.Is(open) ? p : null;
+        if (_screen is { } kept && ReferenceEquals(kept.Rows, rows) && ReferenceEquals(_screenPage, page) && kept.Source == source && kept.AsOf == at)
+        {
+            return kept;
+        }
+        _screenPage = page;
+        return _screen = new DesignsScreen(rows, source, at, page);
+    }
 
     /// <summary>The designs the node lists, read once; null when it did not answer with a list. A capture reads this as the window's pool read does.</summary>
     public async Task<DesignRow[]?> ListAsync(CancellationToken cancellationToken)

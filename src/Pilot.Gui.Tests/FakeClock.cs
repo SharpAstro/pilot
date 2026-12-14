@@ -3,8 +3,15 @@ namespace Pilot.Gui.Tests;
 /// <summary>A clock a test moves by hand, with timers that fire when it is moved past them: nothing here waits on the wall clock.</summary>
 internal sealed class FakeClock : TimeProvider
 {
-    private DateTimeOffset _now = new(2026, 11, 13, 9, 0, 0, TimeSpan.Zero);
-    private readonly List<FakeTimer> _timers = [];
+    // Held as ticks, so a thread reading the time while the test moves it never sees a torn value.
+    private long _ticks = new DateTimeOffset(2026, 11, 13, 9, 0, 0, TimeSpan.Zero).UtcTicks;
+    private DateTimeOffset _now
+    {
+        get => new(Volatile.Read(ref _ticks), TimeSpan.Zero);
+        set => Volatile.Write(ref _ticks, value.UtcTicks);
+    }
+    // Swapped whole, so a builder thread arming a timer while the test thread moves the clock never meets a list changing under it.
+    private global::System.Collections.Immutable.ImmutableList<FakeTimer> _timers = global::System.Collections.Immutable.ImmutableList<FakeTimer>.Empty;
 
     public override DateTimeOffset GetUtcNow() => _now;
 
@@ -19,7 +26,7 @@ internal sealed class FakeClock : TimeProvider
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         var timer = new FakeTimer(this, callback, state) { Due = DueAt(dueTime) };
-        _timers.Add(timer);
+        global::System.Collections.Immutable.ImmutableInterlocked.Update(ref _timers, list => list.Add(timer));
         return timer;
     }
 
@@ -30,13 +37,25 @@ internal sealed class FakeClock : TimeProvider
     public void Advance(TimeSpan by)
     {
         var to = _now + by;
-        while (_timers.Where(t => t.Due <= to).OrderBy(t => t.Due).FirstOrDefault() is { } next)
+        while (true)
         {
-            _now = next.Due!.Value;
-            next.Due = null;
-            next.Fire();
+            // Each timer's due time is read once: another thread may disarm it (dispose) between the scan and its use.
+            var next = _timers.Select(t => (Timer: t, Due: t.Due)).Where(t => t.Due <= to).OrderBy(t => t.Due).Cast<(FakeTimer Timer, DateTimeOffset? Due)?>().FirstOrDefault();
+            if (next is null)
+            {
+                // A timer another thread armed while the hand was still short of the target is due by it and was missed by the scan above:
+                // the hand is put on the target first, and the timers are scanned once more with it there.
+                if (_now == to)
+                {
+                    return;
+                }
+                _now = to;
+                continue;
+            }
+            _now = next.Value.Due!.Value;
+            next.Value.Timer.Due = null;
+            next.Value.Timer.Fire();
         }
-        _now = to;
     }
 
     /// <summary>Fires the earliest armed timer now, without moving the clock: a real timer that fires a little before its due time.</summary>
@@ -62,7 +81,11 @@ internal sealed class FakeClock : TimeProvider
             return true;
         }
 
-        public void Dispose() => Due = null;
+        public void Dispose()
+        {
+            Due = null;
+            global::System.Collections.Immutable.ImmutableInterlocked.Update(ref clock._timers, list => list.Remove(this));
+        }
 
         public ValueTask DisposeAsync()
         {

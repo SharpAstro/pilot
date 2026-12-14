@@ -610,6 +610,16 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         return _menu.IsOpen ? Layout.Builder.Overlay(page, Layout.Builder.Dropdown(_menuAt, _menu, 13f, Bright, MenuBg, RowFocusBg)) : page;
     }
 
+    // Each job row's node, kept across frames while what its build reads stands (DIR.Lib KeptRows, as SessionsView): a repeat frame builds and measures only the
+    // rows whose key changed.
+    private readonly KeptRows<string, RowKey> _kept = new();
+    private readonly ColumnsShape _shape = new();
+
+    /// <summary>How many job rows were built since the view was made: the observable for "an unchanged row builds nothing".</summary>
+    internal int RowBuilds => _kept.Builds;
+
+    private sealed record RowKey(JobLine Line, int Index, bool Selected, bool Marked, string Columns, Same Palette, Same Theme, string? Doing, string? Stuck);
+
     private Layout.Node Header(JobsScreen screen) =>
         TopBar.Build(new PageHeader("background tasks")
         {
@@ -629,10 +639,20 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         var marked = screen.Lines.Any(l => l.Node is not null);
         var columns = Table.Fit(Columns(marked));
         var rows = new Layout.Node[screen.Lines.Count];
+        var shape = _shape.Of(columns, Table.Saved);
+        var palette = new Same(Palette.Current);
+        var theme = new Same(UiThemes.Current);
         for (var i = 0; i < rows.Length; i++)
         {
-            rows[i] = Row(screen.Lines[i], i, marked, columns);
+            var line = screen.Lines[i];
+            var selected = i == Selected;
+            // Everything Row reads: the line, its place (parity, selection), the columns, the palette, and the words the view adds to it (what it is
+            // doing, the stuck word of the followed log). The handlers read state when they run.
+            var key = new RowKey(line, i, selected, marked, shape, palette, theme, DoingOf(line), line.Row.State == JobState.Running ? StuckOf(line) : null);
+            var at = i;
+            rows[i] = _kept.Row(line.Key, key, _ => Row(line, at, marked, columns));
         }
+        _kept.EndFrame();
 
         var table = new List<Layout.Node>();
         if (screen.Holder is { } holder)

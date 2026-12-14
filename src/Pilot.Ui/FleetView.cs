@@ -335,6 +335,7 @@ internal sealed class FleetWatch : IAsyncDisposable
     /// </summary>
     public IReadOnlyList<(NodeMark Mark, NodeFeed Feed)> Feeds(string hereWhere, NodeFeed here, DateTimeOffset now)
     {
+        RenderThread.NoteBuild("FleetWatch.Feeds");
         var feeds = new List<(NodeMark, NodeFeed)> { (NodeMark.For(hereWhere, here: true, here.Summary(now)), here) };
         var streams = new HashSet<string>(StringComparer.Ordinal);
         if (here.Summary(now).Stream is { } own)
@@ -354,8 +355,11 @@ internal sealed class FleetWatch : IAsyncDisposable
     }
 
     /// <summary>Every page's screen for the fleet: each node's rows merged and marked, filtered by <paramref name="filter"/>.</summary>
-    public FleetPages Pages(string hereWhere, NodeFeed here, NodeFilter filter, DateTimeOffset now) =>
-        FleetPages.Merge(Feeds(hereWhere, here, now), filter, now);
+    public FleetPages Pages(string hereWhere, NodeFeed here, NodeFilter filter, DateTimeOffset now)
+    {
+        RenderThread.NoteBuild("FleetWatch.Pages");
+        return FleetPages.Merge(Feeds(hereWhere, here, now), filter, now);
+    }
 
     private string? _page;
 
@@ -381,6 +385,23 @@ internal sealed class FleetWatch : IAsyncDisposable
         }
     }
 
+    private System.Collections.Immutable.ImmutableList<Action> _changed = System.Collections.Immutable.ImmutableList<Action>.Empty;
+
+    /// <summary>Raised when any node's feed changes (<see cref="NodeFeed.Changed"/>, forwarded) and when a node is known or forgotten: the page builder wakes on it.</summary>
+    public event Action? Changed
+    {
+        add => System.Collections.Immutable.ImmutableInterlocked.Update(ref _changed, list => list.Add(value!));
+        remove => System.Collections.Immutable.ImmutableInterlocked.Update(ref _changed, list => list.Remove(value!));
+    }
+
+    private void Raise()
+    {
+        foreach (var handler in Volatile.Read(ref _changed))
+        {
+            handler();
+        }
+    }
+
     /// <summary>Moves whenever any node's feed does, so the loop knows to draw again.</summary>
     public long Version => _feeds.Values.Sum(f => f.Feed.Version);
 
@@ -393,7 +414,9 @@ internal sealed class FleetWatch : IAsyncDisposable
         if (_feeds.TryRemove(endpoint, out var removed))
         {
             // Disposing a feed stops its stream; nothing here waits on it.
+            removed.Feed.Changed -= Raise;
             _ = removed.Feed.DisposeAsync().AsTask();
+            Raise();
         }
     }
 
@@ -432,6 +455,7 @@ internal sealed class FleetWatch : IAsyncDisposable
     /// <summary>Knows these nodes from now on, each with the name it announced and its machine name (its beacon's <c>machine</c>), which is how a held token is found.</summary>
     public void Know(IEnumerable<(string Endpoint, string? Name, string? Machine)> nodes)
     {
+        var added = false;
         foreach (var (endpoint, name, machine) in nodes)
         {
             var known = _feeds.GetOrAdd(endpoint, e =>
@@ -445,13 +469,20 @@ internal sealed class FleetWatch : IAsyncDisposable
                 {
                     feed.NeedHistory();
                 }
+                feed.Changed += Raise;
                 feed.Start();
+                added = true;
                 return (feed, name, machine);
             });
             if ((name is not null && known.Name != name) || (machine is not null && known.Machine != machine))
             {
                 _feeds[endpoint] = known with { Name = name ?? known.Name, Machine = machine ?? known.Machine };
+                added = true;
             }
+        }
+        if (added)
+        {
+            Raise();
         }
     }
 
@@ -468,6 +499,7 @@ internal sealed class FleetWatch : IAsyncDisposable
     /// </summary>
     public FleetScreen Screen(string hereWhere, NodeSummary here, Func<string, string?, bool> canCommand, IReadOnlyList<Pilot.Contracts.HeldGrant> held, DateTimeOffset now)
     {
+        RenderThread.NoteBuild("FleetWatch.Screen");
         var lines = new List<FleetLine> { FleetLine.From(hereWhere, here: true, canCommand: true, null, here, now) };
         var streams = new HashSet<string>(StringComparer.Ordinal);
         if (here.Stream is { } own)
@@ -733,15 +765,37 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             Source = Said ?? "every node heard on the LAN or granted to you, each on its own account · watching needs no grant, commanding one does",
         }, new TopBarParts(Nodes, null, Autopilot, About, Night));
 
+    // Each node's row, kept across frames while what its build reads stands (DIR.Lib KeptRows, as SessionsView): a repeat frame builds and measures only the rows
+    // whose key changed.
+    private readonly KeptRows<string, RowKey> _kept = new();
+    private readonly ColumnsShape _shape = new();
+
+    /// <summary>How many fleet rows were built since the view was made: the observable for "an unchanged row builds nothing".</summary>
+    internal int RowBuilds => _kept.Builds;
+
+    private sealed record RowKey(FleetLine Line, int Index, bool Selected, string Columns, Same Palette, Same Theme, int Handlers, string? Pending, (string Hit, bool Refused)? Mark, string? Refusal);
+
     private Layout.Node Main(FleetScreen screen)
     {
         var rows = new Layout.Node[screen.Lines.Count];
+        var columns = FitColumns;
+        var shape = _shape.Of(columns, Table.Saved);
+        var palette = new Same(Palette.Current);
+        var theme = new Same(UiThemes.Current);
+        var handlers = (OnOpen is not null ? 1 : 0) | (OnChat is not null ? 2 : 0) | (OnConnect is not null ? 4 : 0) | (OnForget is not null ? 8 : 0)
+            | (OnMaintenance is not null ? 16 : 0) | (OnWaiting is not null ? 32 : 0);
         for (var i = 0; i < rows.Length; i++)
         {
-            rows[i] = Row(screen.Lines[i], i);
+            var line = screen.Lines[i];
+            // Everything Row reads: the line, its place, the columns, the palette and theme, which buttons the host gave, and the press state of the node's buttons.
+            var mark = Presses.MarkOf(line.Where);
+            var key = new RowKey(line, i, i == Selected, shape, palette, theme, handlers, Presses.PendingOf(line.Where), mark is { } m ? (m.Hit, m.Refused) : null, Presses.RefusedOf(line.Where));
+            var at = i;
+            rows[i] = _kept.Row(line.Where, key, _ => Row(line, at));
         }
+        _kept.EndFrame();
         return Layout.Builder.VStack(
-                Table.Header(FitColumns, Scale),
+                Table.Header(columns, Scale),
                 Layout.Builder.VStack([.. rows, .. RangeSection(screen)]).WithScroll(_scroll).Stretch().ListOf(ListCursor, ListId))
             .Pad(Gutter, 8f)
             .Stretch();

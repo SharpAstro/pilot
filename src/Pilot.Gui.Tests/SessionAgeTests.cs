@@ -64,6 +64,17 @@ public sealed class SessionAgeTests
         SessionLine.From(RowStarted(Now.AddSeconds(-seconds)), Now).SpendPerMinute.ShouldBe(expected);
 
     [Fact]
+    public void ALineBuiltASecondLaterIsTheSameLineWhileNoShownWordMoved()
+    {
+        // The sort number is held to the digits the text shows: a build a moment later must not make a different line of every row, or the Sessions
+        // page rebuilds its kept rows on each build (#193).
+        var row = RowStarted(Now.AddHours(-9) - TimeSpan.FromMinutes(5));
+
+        SessionLine.From(row, Now.AddMilliseconds(300)).ShouldBe(SessionLine.From(row, Now));
+        SessionLine.From(row, Now).SpendRate.ShouldNotBeNull().ShouldBe(2_200d, 50d);
+    }
+
+    [Fact]
     public void ARowStartedInTheFutureCountsAsOneMinuteToo() =>
         SessionLine.From(RowStarted(Now.AddMinutes(5)), Now).SpendPerMinute.ShouldBe("1.2M/min");
 

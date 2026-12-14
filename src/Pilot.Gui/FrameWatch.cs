@@ -379,6 +379,9 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
     // from gui.log and not guessed. Render thread only, but for the builds, which the builder counts (Interlocked).
     private readonly TimeSpan _lineEvery = lineEvery ?? TimeSpan.FromSeconds(5);
     private readonly List<double> _paints = new(512);
+
+    // Each stage's milliseconds a frame (FrameStages), one list per stage, written by the render thread alone, so no lock.
+    private readonly List<double>[] _stageMs = [.. Enumerable.Range(0, FrameStages.Count).Select(_ => new List<double>(512))];
     private long _lineFrom = System.Diagnostics.Stopwatch.GetTimestamp();
     private long _lineAllocated = GC.GetAllocatedBytesForCurrentThread();
     private int _lineGen0 = GC.CollectionCount(0);
@@ -399,10 +402,19 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
     /// drew; <paramref name="summary"/> is asked for only then), and once five seconds (<c>lineEvery</c>) has passed since the last line,
     /// writes the frame line for the frames since. True when it logged the frame as slow.
     /// </summary>
-    public bool Frame(TimeSpan took, object page, Func<string> summary)
+    /// <param name="stages">What each stage of the frame took (the pick-up, the rail, the page's tree build, arrange and paint, the layer, the cards panel); cleared here, for the next frame. Null adds none to the line.</param>
+    public bool Frame(TimeSpan took, object page, Func<string> summary, FrameStages? stages = null)
     {
         Interlocked.Increment(ref _frames);
         _paints.Add(took.TotalMilliseconds);
+        if (stages is not null)
+        {
+            for (var i = 0; i < _stageMs.Length; i++)
+            {
+                _stageMs[i].Add(stages.Took((FrameStage)i).TotalMilliseconds);
+            }
+            stages.Clear();
+        }
         var slow = took > SlowFrame;
         if (slow)
         {
@@ -415,6 +427,15 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
         return slow;
     }
 
+    /// <summary>Writes the frame line now for the frames since the last one, as a test asks (no wall clock to wait out); a window with no frame writes none.</summary>
+    internal void WriteLineNow(object page)
+    {
+        if (_paints.Count > 0)
+        {
+            WriteLine(page);
+        }
+    }
+
     // The window's line, then a fresh window. Written at a frame, so a window nothing was drawn in writes no line: an idle window logs nothing.
     private void WriteLine(object page)
     {
@@ -425,11 +446,11 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
         var cpu = Environment.CpuUsage.TotalTime;
         var (builds, buildTicks) = (Interlocked.Read(ref _builds), Interlocked.Read(ref _buildTicks));
         logger.LogInformation(
-            "Frames in {Seconds:0.#} s on {Page}: {Frames}, paint median {Median:0.#} ms, 90th {P90:0.#} ms, most {Most:0.#} ms, {KbAFrame:0} KB a frame on the render thread; {Builds} page builds, {BuildMs:0} ms; gen0 {Gen0}, gen2 {Gen2}, paused {PausedMs:0} ms; the process {Cores:0.###} cores; asked by {Asks}",
-            seconds, page, _paints.Count, At(0.5), At(0.9), _paints[^1], (allocated - _lineAllocated) / 1024.0 / _paints.Count,
+            "Frames in {Seconds:0.#} s on {Page}: {Frames}, paint median {Median:0.#} ms, 90th {P90:0.#} ms, 95th {P95:0.#} ms, most {Most:0.#} ms, {KbAFrame:0} KB a frame on the render thread; {Builds} page builds, {BuildMs:0} ms; gen0 {Gen0}, gen2 {Gen2}, paused {PausedMs:0} ms; the process {Cores:0.###} cores; asked by {Asks}{Stages}",
+            seconds, page, _paints.Count, At(0.5), At(0.9), At(0.95), _paints[^1], (allocated - _lineAllocated) / 1024.0 / _paints.Count,
             builds - _lineBuilds, TimeSpan.FromTicks(buildTicks - _lineBuildTicks).TotalMilliseconds,
             GC.CollectionCount(0) - _lineGen0, GC.CollectionCount(2) - _lineGen2, (GC.GetTotalPauseDuration() - _linePaused).TotalMilliseconds,
-            (cpu - _lineCpu).TotalSeconds / seconds, AsksSinceLine());
+            (cpu - _lineCpu).TotalSeconds / seconds, AsksSinceLine(), StagesSinceLine());
         _paints.Clear();
         _lineFrom = System.Diagnostics.Stopwatch.GetTimestamp();
         _lineAllocated = allocated;
@@ -438,6 +459,23 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
         _linePaused = GC.GetTotalPauseDuration();
         _lineCpu = cpu;
         (_lineBuilds, _lineBuildTicks) = (builds, buildTicks);
+    }
+
+    // The stages since the last line, as "; stages (median/95th ms): pickup 0.1/0.4, rail 0.3/0.5, ...", empty when no frame brought any; and a fresh window.
+    private string StagesSinceLine()
+    {
+        var said = new List<string>();
+        for (var i = 0; i < _stageMs.Length; i++)
+        {
+            var ms = _stageMs[i];
+            if (ms.Count > 0)
+            {
+                ms.Sort();
+                said.Add($"{(FrameStage)i} {ms[Math.Min(ms.Count - 1, ms.Count / 2)]:0.##}/{ms[Math.Min(ms.Count - 1, (int)(0.95 * ms.Count))]:0.##}".ToLowerInvariant());
+                ms.Clear();
+            }
+        }
+        return said.Count == 0 ? "" : "; stages (median/95th ms): " + string.Join(", ", said);
     }
 
     // The asks since the last line, as "build 5, change 3, glyphs 12", the causes that asked; and a fresh count.

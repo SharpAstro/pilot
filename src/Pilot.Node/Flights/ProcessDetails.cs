@@ -34,6 +34,32 @@ public static class ProcessDetails
         return (null, null);
     }
 
+    /// <summary>
+    /// A process's whole command line, not cut to <see cref="CommandLineCap"/>, for a reader that looks for one flag in it (the
+    /// session tracker's <c>--resume</c>, which can sit past the cap on a line with a long program path or many options). Null where
+    /// it cannot be read, as <see cref="Read"/>.
+    /// </summary>
+    public static string? ReadFullCommandLine(int pid)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                return Environment.Is64BitProcess ? ReadFullWindows(pid) : null;
+            }
+            if (OperatingSystem.IsLinux())
+            {
+                var line = JoinArguments(File.ReadAllBytes($"/proc/{pid}/cmdline")).Trim();
+                return line.Length == 0 ? null : line;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DllNotFoundException or EntryPointNotFoundException)
+        {
+            // Ended since the listing, or not ours to read.
+        }
+        return null;
+    }
+
     /// <summary>A line cut to <see cref="CommandLineCap"/> characters with an ellipsis; null for an empty one (a kernel thread has none).</summary>
     public static string? Cap(string? line)
     {
@@ -159,6 +185,24 @@ public static class ProcessDetails
             }
             var image = new string(path, 0, (int)size);
             return ((int)basic.InheritedFromUniqueProcessId, image[(image.LastIndexOf('\\') + 1)..]);
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    private static string? ReadFullWindows(int pid)
+    {
+        var handle = OpenProcess(QueryLimitedInformation, false, pid);
+        if (handle == 0)
+        {
+            return null;
+        }
+        try
+        {
+            var line = CommandLineOf(handle)?.Trim();
+            return string.IsNullOrEmpty(line) ? null : line;
         }
         finally
         {

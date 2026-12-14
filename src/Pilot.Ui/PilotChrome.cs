@@ -648,10 +648,47 @@ internal sealed class PilotChrome<TSurface>
     }
 
     private readonly PilotEventWatch _events = new();
+    private JobsScreen? _observedJobs;
+    private FlightsScreen? _observedFlights;
+    private DesignsScreen? _observedDesigns;
+
+    // The Home page's screen, kept by the screens it is made of: the same builds give the same reference, so Home can keep what it made from it.
+    private HomeScreen? _homeScreen;
+    private (FlightsScreen? Flights, SessionsScreen Sessions, JobsScreen? Jobs, CardsScreen? Cards, IReadOnlyList<MachineLine>? Machines) _homeFrom;
+
+    // The panel's cards as the Flights page shows them (without the ones dismissed here), kept by the screen they were made from and which of its open
+    // cards are marked dismissed: an unchanged frame is a reference compare and a few set lookups, not a new set and a new screen per frame (#193).
+    // CardsView stays as it is (PIL191 flies there), so the marks are read through DismissedPending.
+    private CardsScreen? _visibleFrom;
+    private CardsScreen? _visibleMade;
+    private List<bool> _visibleMarks = [];
+    private List<bool> _visibleScratch = [];
+
+    private CardsScreen VisibleCards(CardsScreen cards)
+    {
+        _visibleScratch.Clear();
+        foreach (var card in cards.Open)
+        {
+            _visibleScratch.Add(Cards.DismissedPending(card.Id, cards.NodeOf(card)?.Name));
+        }
+        if (ReferenceEquals(cards, _visibleFrom) && _visibleMade is { } kept && _visibleScratch.SequenceEqual(_visibleMarks))
+        {
+            return kept;
+        }
+        (_visibleMarks, _visibleScratch) = (_visibleScratch, _visibleMarks);
+        _visibleFrom = cards;
+        return _visibleMade = Cards.Visible(cards);
+    }
 
     /// <summary>Posts the events the pages' changes since the last call make (a null page is skipped); the terminal's frame calls it as the window's does.</summary>
     public void ObserveEvents(JobsScreen? jobs, FlightsScreen? flights, DesignsScreen? designs, DateTimeOffset now)
     {
+        // Kept by the screens it reads: an unchanged build is three reference compares, not a walk over every line (#193).
+        if (ReferenceEquals(jobs, _observedJobs) && ReferenceEquals(flights, _observedFlights) && ReferenceEquals(designs, _observedDesigns))
+        {
+            return;
+        }
+        (_observedJobs, _observedFlights, _observedDesigns) = (jobs, flights, designs);
         foreach (var e in _events.Observe(jobs, flights, designs))
         {
             Notifications.PostEvent(e, OpenerOf(e), now);
@@ -1850,7 +1887,7 @@ internal sealed class PilotChrome<TSurface>
         // The open bar covers the strip's column as well as the page's right side, so the page has the bar's width less the strip's to clear.
         Designs.ClearRight = ShowsCards && !Notifications.DockedNow ? CardsView<TSurface>.Width - (Notifications.StripReserved ? NotificationsHost.StripWidth : 0f) : 0f;
         // The page's flight lights its cards in the panel, and the flight's own page offers the merge its card does.
-        Flights.Cards = cards is null ? null : Cards.Visible(cards);
+        Flights.Cards = cards is null ? null : VisibleCards(cards);
         // A flight with a PR says where it stands in the chip the Pull requests page has, and a click on it opens that row.
         Flights.PullRequests = pullRequests?.Row;
         Cards.PullRequests = pullRequests?.Row;
@@ -1877,6 +1914,7 @@ internal sealed class PilotChrome<TSurface>
         var measure = new PixelMeasureContext<TSurface>(_renderer, FontPath, LayoutScale);
         var window = new Rect<float>(bounds.X, bounds.Y, bounds.Width, bounds.Height);
         var arranged = Layout.Engine.Arrange(tree.Stretch(), window, measure);
+        var stages = FrameStages.Current;
         PageBounds = CardsBounds = null;
         RectF32? cardsRect = null;
         foreach (var leaf in arranged)
@@ -1894,6 +1932,8 @@ internal sealed class PilotChrome<TSurface>
             {
                 CardsBounds = rect;
             }
+            var leafStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+            stages?.StartPage();
             switch (key)
             {
                 case RailKey:
@@ -1946,22 +1986,44 @@ internal sealed class PilotChrome<TSurface>
                     Sessions.Render(screen, rect);
                     break;
                 case PageKey:
-                    Home.Render(new HomeScreen(flights ?? new FlightsScreen([], screen.Source, screen.AsOf), screen,
-                        jobs ?? new JobsScreen([], screen.Source, screen.AsOf), cards ?? CardsScreen.Empty, machines), rect);
+                    var homeFrom = (flights, screen, jobs, cards, machines);
+                    if (_homeScreen is null || !ReferenceEquals(_homeFrom.Flights, flights) || !ReferenceEquals(_homeFrom.Sessions, screen) || !ReferenceEquals(_homeFrom.Jobs, jobs)
+                        || !ReferenceEquals(_homeFrom.Cards, cards) || !ReferenceEquals(_homeFrom.Machines, machines))
+                    {
+                        _homeFrom = homeFrom;
+                        _homeScreen = new HomeScreen(flights ?? new FlightsScreen([], screen.Source, screen.AsOf), screen,
+                            jobs ?? new JobsScreen([], screen.Source, screen.AsOf), cards ?? CardsScreen.Empty, machines);
+                    }
+                    Home.Render(_homeScreen, rect);
                     break;
+            }
+            if (stages is not null)
+            {
+                if (key == RailKey)
+                {
+                    stages.Record(FrameStage.Rail, FrameStages.Since(leafStarted));
+                }
+                else if (key == PageKey)
+                {
+                    stages.EndPage(FrameStages.Since(leafStarted));
+                }
             }
         }
         // The toasts and the edge strip over the page; the open bar's panel over them, so it covers a toast.
         var side = PageBounds is { } pageRect ? new RectF32(pageRect.X, bounds.Y, bounds.X + bounds.Width - pageRect.X, bounds.Height) : default;
         if (side.Width > 0f)
         {
+            var layerStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             NotificationsLayer.Render(Frame(), side);
+            stages?.Record(FrameStage.Layer, FrameStages.Since(layerStarted));
             // The pointer on a fading toast stops its countdown (the library's rule; the layer has just registered the toasts).
             Notifications.Hover(Pointer is { } at && Gallery.Viewing is null ? NotificationsLayer.HitTest(at.X, at.Y) : null);
         }
         if (ShowsCards && cardsRect is { } panelRect && cards is not null)
         {
+            var cardsStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             Cards.Render(cards, panelRect);
+            stages?.Record(FrameStage.Cards, FrameStages.Since(cardsStarted));
         }
         CardsBounds = ShowsCards ? cardsRect : null;
         // Over everything the window painted: the menu of the pages the rail had no room for.
