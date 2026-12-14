@@ -101,7 +101,7 @@ public sealed class KeptRestartTests : JobTestsBase
         var refused = RunKept(Kept(Verbs.StopFileArg, "stop.txt"));
 
         refused.Error.ShouldNotBeNull().ShouldContain("first safe point");
-        _state.Jobs().Count.ShouldBe(1);
+        _state.Jobs().Count().ShouldBe(1);
     }
 
     [Fact]
@@ -209,7 +209,7 @@ public sealed class KeptRestartTests : JobTestsBase
         _said.Single().Args[0].ShouldContain("stopped at its safe point, asked by owner");
         File.Exists(marker).ShouldBeFalse();
         File.Exists(stopFile).ShouldBeFalse();
-        Fake.Starts.Count.ShouldBe(1);
+        Fake.Starts.Count().ShouldBe(1);
     }
 
     [Fact]
@@ -257,7 +257,7 @@ public sealed class KeptRestartTests : JobTestsBase
         ended.State.ShouldBe(JobState.Cancelled);
         ended.Error.ShouldNotBeNull().ShouldContain("cancelled by owner");
         Fake!.Terminated.ShouldContain(id);
-        Fake.Starts.Count.ShouldBe(1);
+        Fake.Starts.Count().ShouldBe(1);
         _jobs.CountedRunning().ShouldBeEmpty();
     }
 
