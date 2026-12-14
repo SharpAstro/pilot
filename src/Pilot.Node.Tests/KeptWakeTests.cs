@@ -123,9 +123,12 @@ public sealed class KeptWakeTests : JobTestsBase
             await second.Recovered.WaitAsync(WaitCeiling, Ct);
             Row(id).Kept!.Restarts.ShouldBe(2);
             Fake.Job(id).Print(KeptJob.RestartLine(3, 3, 1));
-            await SaidCount(2);
-            Said().Length.ShouldBe(2);
-            Said()[1].ShouldStartWith($"Your kept job {id} restarted (3 of 3)");
+            // Restart 2 happened while the node was down and was never told: the recovered runner tells it once, then 3, and nothing is told twice.
+            await SaidCount(3);
+            Said().Length.ShouldBe(3);
+            Said()[1].ShouldStartWith($"Your kept job {id} restarted (2 of 3)");
+            Said()[2].ShouldStartWith($"Your kept job {id} restarted (3 of 3)");
+            Row(id).Kept!.RestartTold.ShouldBe(3);
         }
         finally
         {
