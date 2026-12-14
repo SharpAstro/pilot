@@ -290,6 +290,12 @@ public sealed class CardTitleWrapTests
             var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
             view.Render(CardsScreen.From([.. IssueCards(), IssueRing()]), new RectF32(0, 0, width, height));
             File.WriteAllBytes(Path.Combine(folder, $"cards-wrap-{tag}-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
+            // The same cards after one click on each cut title and detail: read whole in place.
+            var open = CardsScreen.From([.. IssueCards(), IssueRing()]);
+            view.ToggleText("c5", "title");
+            view.ToggleText("c5", "detail");
+            view.Render(open, new RectF32(0, 0, width, height));
+            File.WriteAllBytes(Path.Combine(folder, $"cards-wrap-{tag}-unfolded-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
         }
     }
 
