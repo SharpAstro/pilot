@@ -6,7 +6,6 @@ namespace Pilot.Buddy;
 internal static class WindowsShell
 {
     private const int GwlExStyle = -20;
-    private const long WsExToolWindow = 0x80, WsExAppWindow = 0x40000;
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     private static extern nint GetWindowLongPtr(nint hwnd, int index);
@@ -66,7 +65,23 @@ internal static class WindowsShell
     [DllImport("user32.dll")]
     private static extern int SetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags);
 
-    private const long WsExLayered = 0x80000, WsExTransparent = 0x20;
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
+
+    /// <summary>The Win32 implementation of <see cref="IWindowStyleApi"/>: one P/Invoke per member, no logic.</summary>
+    private sealed class Win32StyleApi : IWindowStyleApi
+    {
+        public nint GetExStyle(nint hwnd) => GetWindowLongPtr(hwnd, GwlExStyle);
+
+        public void SetExStyle(nint hwnd, nint style) => SetWindowLongPtr(hwnd, GwlExStyle, style);
+
+        public void SetOpaqueLayer(nint hwnd) => SetLayeredWindowAttributes(hwnd, 0, 255, 2);
+
+        public void FrameChanged(nint hwnd, uint flags) => SetWindowPos(hwnd, 0, 0, 0, 0, 0, flags);
+    }
+
+    private static readonly WindowStyle Style = new(new Win32StyleApi());
 
     /// <summary>
     /// Lets every click of the window pass to the window below while it is drawn as ever (a layered, transparent window style), or takes that off.
@@ -75,20 +90,9 @@ internal static class WindowsShell
     /// </summary>
     public static void SetClickThrough(nint hwnd, bool through)
     {
-        if (!OperatingSystem.IsWindows() || hwnd == 0)
+        if (OperatingSystem.IsWindows())
         {
-            return;
-        }
-        var style = GetWindowLongPtr(hwnd, GwlExStyle);
-        if (through)
-        {
-            SetWindowLongPtr(hwnd, GwlExStyle, (nint)(style | WsExLayered | WsExTransparent));
-            // Fully opaque: the layer only exists so the style takes; the pixels' own alpha still decides what blends.
-            SetLayeredWindowAttributes(hwnd, 0, 255, 2);
-        }
-        else
-        {
-            SetWindowLongPtr(hwnd, GwlExStyle, (nint)(style & ~WsExTransparent));
+            Style.SetClickThrough(hwnd, through);
         }
     }
 
@@ -170,11 +174,9 @@ internal static class WindowsShell
     /// </summary>
     public static void HideFromTaskbar(nint hwnd)
     {
-        if (!OperatingSystem.IsWindows() || hwnd == 0)
+        if (OperatingSystem.IsWindows())
         {
-            return;
+            Style.HideFromTaskbar(hwnd);
         }
-        var style = GetWindowLongPtr(hwnd, GwlExStyle);
-        SetWindowLongPtr(hwnd, GwlExStyle, (nint)((style | WsExToolWindow) & ~WsExAppWindow));
     }
 }
