@@ -120,7 +120,7 @@ public sealed class PlaneVerbs(NodeState state, JobRunner jobs)
             List<string> words = ["dotnet", "test", .. step.Target is { } target ? new[] { target } : [], "-c", ci.Configuration];
             if (filter is not null)
             {
-                words.AddRange(["--filter", filter]);
+                words.AddRange([TestFilters.VsTest, filter]);
             }
             var result = Queue(command, plane, step.Folder, failFast, wholeSuite, words);
             if (result is not { Ok: true, Made: { } id })
