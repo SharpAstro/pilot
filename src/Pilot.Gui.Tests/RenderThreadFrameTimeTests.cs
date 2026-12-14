@@ -154,16 +154,33 @@ public sealed class RenderThreadFrameTimeTests
             {
             }
             builder.Ask(PilotPage.Home);
-            clock.Advance(PageBuilder<RgbaImage>.Gap);
-            try
+            // The fake clock moves past the builder's gap until a build settles: a timer the builder arms while the clock is moving is armed from the
+            // moment the hand is at, so it may be due a gap later still. Each wait has a deadline.
+            for (var attempt = 0; ; attempt++)
             {
-                while (!await built!.Reader.ReadAsync(Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(30), Ct))
+                clock.Advance(PageBuilder<RgbaImage>.Gap);
+                var settled = false;
+                try
+                {
+                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+                    deadline.CancelAfter(TimeSpan.FromSeconds(3));
+                    // A wait that is cancelled takes nothing off the channel, unlike a read abandoned half way.
+                    while (!settled && await built!.Reader.WaitToReadAsync(deadline.Token))
+                    {
+                        settled = built.Reader.TryRead(out var made) && made;
+                    }
+                }
+                catch (OperationCanceledException) when (!Ct.IsCancellationRequested)
                 {
                 }
-            }
-            catch (TimeoutException)
-            {
-                throw new TimeoutException($"the builder settled nothing after an ask: fake clock {clock.GetUtcNow():O}, {clock.Armed} timers armed, builds counted {builderFrames.Builds.Count}");
+                if (settled)
+                {
+                    break;
+                }
+                if (attempt == 9)
+                {
+                    throw new TimeoutException($"the builder settled nothing after an ask: fake clock {clock.GetUtcNow():O}, {clock.Armed} timers armed, builds counted {builderFrames.Builds.Count}");
+                }
             }
             var latest = builder.Latest!;
             return (latest.Item1, latest.Item2);
