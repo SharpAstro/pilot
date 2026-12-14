@@ -145,9 +145,9 @@ public sealed partial class LegCommander
     internal static string TrustLabel(string? folder) =>
         $"Trust {(folder is { Length: > 0 } ? Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)) is { Length: > 0 } name ? name : folder : "the folder")}";
 
-    /// <summary>The summary an untrusted cause card carries (the whole path); null for the other cause.</summary>
+    /// <summary>The summary an untrusted cause card carries; null for the other cause. A summary never holds a path (it would read as a log), so the whole path stays in the title and the detail, which is the hover.</summary>
     private static string? CauseSummary(CauseLines lines) =>
-        lines.Kind == StartCauseKind.UntrustedFolder ? $"Claude Code does not trust {lines.Folder}: Trust runs setup's trust fix for exactly that folder, then starts each start again." : null;
+        lines.Kind == StartCauseKind.UntrustedFolder ? $"Claude Code does not trust the folder these starts need ({TrustLabel(lines.Folder)} names it; the whole path is in the title and the text). Trust runs setup's trust fix for exactly that folder, then starts each start again." : null;
 
     // Trust first, for an untrusted folder; then one Start again per start, labelled by what it starts: two starts of one cause never share a label, which an answer finds a choice by.
     private static CardChoice[] CauseChoices(CauseLines lines) =>

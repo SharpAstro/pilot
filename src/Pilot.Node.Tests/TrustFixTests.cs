@@ -99,7 +99,9 @@ public sealed class TrustFixTests : LegCommanderTestsBase
         (trust.Label, trust.Verb, trust.Target).ShouldBe(("Trust tianwen", Verbs.Setup, Verbs.NodeTarget));
         trust.Args.ShouldBe(["trust", Repo]);
         card.Choices.Skip(1).ShouldAllBe(c => c.Label.StartsWith("Start again: ", StringComparison.Ordinal));
-        card.Summary.ShouldNotBeNull().ShouldContain(Repo);
+        card.Summary.ShouldNotBeNull().ShouldContain("Trust tianwen");
+        card.Title.ShouldContain(Repo);
+        card.Detail.ShouldNotBeNull().ShouldContain(Repo);
         card.Detail.ShouldNotBeNull().ShouldContain("Press Trust tianwen");
         card.Detail.ShouldContain("run claude in that folder once");
     }
