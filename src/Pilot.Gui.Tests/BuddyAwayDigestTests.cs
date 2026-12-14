@@ -313,14 +313,14 @@ public sealed class BuddyAwayDigestTests
     public void TheMomentIdleReachesTheAwayTimeIsADeadlineTheFramePolicyWakesFor()
     {
         _settings = new BuddySettings { AwayAfterMinutes = 5 };
-        _presence.IdleFor = TimeSpan.FromMinutes(2);
+        _presence.IdleFor = TimeSpan.FromMinutes(5) - TimeSpan.FromMilliseconds(500);
         var policy = new BuddyFramePolicy(_model, () => 0, () => string.Empty, () => _watch.NextCheck, _clock);
-        var due = _clock.GetUtcNow() + TimeSpan.FromMinutes(3);
+        var due = _clock.GetUtcNow() + TimeSpan.FromMilliseconds(500);
 
         _watch.NextCheck.ShouldBe(due);
         policy.NextWake.ShouldBe(due, "the loop sleeps until away starts, with no poll");
 
-        _clock.Advance(TimeSpan.FromMinutes(3));
+        _clock.Advance(TimeSpan.FromMilliseconds(500));
         _presence.IdleFor = TimeSpan.FromMinutes(5);
         _watch.Update();
         _model.PersonAway.ShouldBeTrue();
