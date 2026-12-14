@@ -6,7 +6,7 @@ namespace Pilot.Node.Tests;
 
 /// <summary>
 /// #1837: the node's own moves of a plane's HEAD leave a submodule at its old pin, so the plane reads dirty. <see cref="PlaneSubmodules.SyncAsync"/>
-/// runs <c>git submodule update --init --recursive</c> where the plane holds a .gitmodules, and only there.
+/// inits the uninitialized submodules and heals the stale ones where the plane holds a .gitmodules, and only there; a checkout ahead of its pin is left.
 /// </summary>
 public sealed class PlaneSubmodulesTests : IDisposable
 {
@@ -41,14 +41,31 @@ public sealed class PlaneSubmodulesTests : IDisposable
     }
 
     [Fact]
-    public async Task ARepoWithGitmodulesUpdatesItsSubmodulesInThePlane()
+    public async Task ARepoWithGitmodulesInitsOnlyItsUninitializedSubmodulesInThePlane()
     {
         File.WriteAllText(Path.Combine(_plane, ".gitmodules"), "[submodule \"lib\"]\n\tpath = lib\n\turl = https://example.com/lib.git\n");
-        var git = new ScriptedGit(new GitRun(0, "", ""));
+        var git = new ScriptedGit(new GitRun(0, $"-{Old} lib\n {Pin} done (heads/main)\n+{Pin} ahead (heads/main)\n", ""));
 
         await PlaneSubmodules.SyncAsync(git, _plane, Ct);
 
-        git.Ran.ShouldBe([("submodule update --init --recursive", _plane)]);
+        git.Ran.Where(r => r.Args.StartsWith("submodule", StringComparison.Ordinal)).ShouldBe([
+            ("submodule status", _plane),
+            ("submodule update --init --recursive -- lib", _plane),
+        ]);
+    }
+
+    [Fact]
+    public async Task TheSyncHealsAStaleCheckoutAndLeavesOneAheadOfItsPin()
+    {
+        Modules();
+        var stale = new HealGit(Gitlink(".M", "SC..") + "\n", ancestor: 0, submoduleStatus: $"+{Old} lib/sub (heads/main)\n");
+        var ahead = new HealGit(Gitlink(".M", "SC..") + "\n", ancestor: 1, submoduleStatus: $"+{Old} lib/sub (heads/main)\n");
+
+        await PlaneSubmodules.SyncAsync(stale, _plane, Ct);
+        await PlaneSubmodules.SyncAsync(ahead, _plane, Ct);
+
+        stale.Ran.ShouldContain(("submodule update --init --recursive -- lib/sub", _plane));
+        ahead.Ran.ShouldNotContain(r => r.Args.StartsWith("submodule update", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -77,7 +94,7 @@ public sealed class PlaneSubmodulesTests : IDisposable
     private static string Gitlink(string flags, string status, string path = "lib/sub") => $"1 {flags} {status} 160000 160000 160000 {Old} {Pin} {path}";
 
     /// <summary>A git that answers from a script: status reads, the submodule's commit and its ancestry (the exit of merge-base).</summary>
-    private sealed class HealGit(string v2, int ancestor, bool pinKnown = true, bool pinFetchedLater = false) : IGit
+    private sealed class HealGit(string v2, int ancestor, bool pinKnown = true, bool pinFetchedLater = false, string submoduleStatus = "") : IGit
     {
         public List<(string Args, string Cwd)> Ran { get; } = [];
 
@@ -91,6 +108,7 @@ public sealed class PlaneSubmodulesTests : IDisposable
             {
                 "status --porcelain" => new GitRun(0, " M lib/sub\n", ""),
                 "status --porcelain=v2" => new GitRun(0, v2, ""),
+                "submodule status" => new GitRun(0, submoduleStatus, ""),
                 "rev-parse HEAD" => new GitRun(0, Old + "\n", ""),
                 _ when line.StartsWith("cat-file -e", StringComparison.Ordinal) => pinKnown || (pinFetchedLater && _fetched) ? new GitRun(0, "", "") : new GitRun(1, "", "fatal: not a commit"),
                 "fetch --quiet origin" => Fetched(),

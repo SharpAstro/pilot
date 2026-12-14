@@ -32,6 +32,11 @@ public sealed class SubmodulePinTests : ReviewTestsBase
         // FakeRepoGit does not model submodules: the commands are answered here and recorded in order.
         _testGit.Intercept = (args, cwd) =>
         {
+            if (args is ["submodule", "status"])
+            {
+                // lib is not initialized in the plane yet, so the sync inits it.
+                return new GitRun(0, "-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa lib\n", "");
+            }
             if (args is ["submodule", ..])
             {
                 ran.Add((string.Join(' ', args), cwd));
@@ -47,7 +52,7 @@ public sealed class SubmodulePinTests : ReviewTestsBase
         (await _legs.BringUpToDateAsync("TIA1", Ct)).ShouldBeNull();
 
         var merged = ran.FindIndex(r => r.Args == "merge");
-        var updated = ran.FindIndex(r => r.Args == "submodule update --init --recursive");
+        var updated = ran.FindIndex(r => r.Args == "submodule update --init --recursive -- lib");
         merged.ShouldBeGreaterThanOrEqualTo(0);
         updated.ShouldBeGreaterThan(merged);
         ran[updated].Cwd.ShouldBe(plane);
@@ -56,6 +61,7 @@ public sealed class SubmodulePinTests : ReviewTestsBase
     private const string OldPin = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private const string NewPin = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     private const string OtherPin = "cccccccccccccccccccccccccccccccccccccccc";
+    private const string AheadPin = "dddddddddddddddddddddddddddddddddddddddd";
 
     /// <summary>One submodule (lib/sub) in the plane: its checked-out commit, the pin the plane's head records, and which commits descend from which.</summary>
     private sealed class SubmoduleModel(string plane)
@@ -66,10 +72,14 @@ public sealed class SubmodulePinTests : ReviewTestsBase
 
         public string Sub { get; } = Path.Combine(plane, "lib", "sub");
 
-        public bool Dirty => CheckedOut != Pin;
+        /// <summary>Not checked out in the plane at all (git submodule status shows a leading -), as in a plane just made.</summary>
+        public bool Uninitialized { get; set; }
 
-        // OldPin is an ancestor of NewPin; OtherPin descends from neither (diverged); a checkout at NewPin over a pin of OldPin is ahead.
-        public bool IsAncestor(string a, string b) => a == b || (a == OldPin && b == NewPin);
+        public bool Dirty => !Uninitialized && CheckedOut != Pin;
+
+        // OldPin is an ancestor of NewPin, both of AheadPin; OtherPin descends from neither (diverged); a checkout at NewPin over a pin
+        // of OldPin is ahead, and so is one at AheadPin over either.
+        public bool IsAncestor(string a, string b) => a == b || (a == OldPin && b == NewPin) || (a is OldPin or NewPin && b == AheadPin);
 
         public GitRun? Answer(IReadOnlyList<string> args, string cwd)
         {
@@ -93,8 +103,11 @@ public sealed class SubmodulePinTests : ReviewTestsBase
                     return new GitRun(0, " M lib/sub\n", "");
                 case ["status", "--porcelain=v2"] when Dirty:
                     return new GitRun(0, $"1 .M SC.. 160000 160000 160000 {CheckedOut} {Pin} lib/sub\n", "");
+                case ["submodule", "status"]:
+                    return new GitRun(0, Uninitialized ? $"-{Pin} lib/sub\n" : $"{(Dirty ? '+' : ' ')}{CheckedOut} lib/sub (heads/main)\n", "");
                 case ["submodule", "update", ..]:
                     CheckedOut = Pin;
+                    Uninitialized = false;
                     return new GitRun(0, "", "");
                 case ["merge", "--no-edit", ..]:
                     Pin = NewPin;
@@ -185,6 +198,36 @@ public sealed class SubmodulePinTests : ReviewTestsBase
         refused.ShouldNotBeNull().ShouldContain("holds changes not committed");
         model.CheckedOut.ShouldBe(checkedOut);
         ran.ShouldNotContain(r => r.StartsWith("submodule update", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("stale")]
+    [InlineData("uninitialized")]
+    [InlineData("ahead")]
+    public async Task ThePushsBaseMergeSyncsAStaleOrUninitializedSubmoduleAndLeavesOneAheadOfItsPin(string kind)
+    {
+        // R1.2: FetchAndMergeBaseAsync (under PushAsync) merges with no clean check of its own; the sync after it must not undo a
+        // worker's uncommitted bump (a checkout ahead of its pin), while a stale or uninitialized one is still brought to the pin.
+        var (flight, model, ran) = await PlaneWithASubmodule();
+        await OriginMovesTheBase();
+        model.Uninitialized = kind == "uninitialized";
+        model.CheckedOut = kind == "ahead" ? AheadPin : OldPin;
+
+        await _legs.PushAsync(flight, Ct);
+
+        ran.ShouldContain(r => r.StartsWith("merge --no-edit", StringComparison.Ordinal));
+        model.Pin.ShouldBe(NewPin);
+        if (kind == "ahead")
+        {
+            model.CheckedOut.ShouldBe(AheadPin);
+            ran.ShouldNotContain(r => r.StartsWith("submodule update", StringComparison.Ordinal));
+        }
+        else
+        {
+            model.CheckedOut.ShouldBe(NewPin);
+            model.Uninitialized.ShouldBeFalse();
+            ran.ShouldContain("submodule update --init --recursive -- lib/sub");
+        }
     }
 
     [Fact]

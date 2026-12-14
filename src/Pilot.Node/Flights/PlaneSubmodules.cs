@@ -30,8 +30,11 @@ public static class PlaneSubmodules
     }
 
     /// <summary>
-    /// Runs <c>git submodule update --init --recursive</c> in <paramref name="plane"/> where it holds a .gitmodules; a repo
-    /// without one makes no git run. A failure is said on stderr and not thrown: the clean checks after it still refuse what stays dirty.
+    /// Brings <paramref name="plane"/>'s submodules to the recorded pins where it holds a .gitmodules, without undoing a worker's
+    /// uncommitted bump: a submodule <c>git submodule status</c> shows as uninitialized (a leading <c>-</c>) gets
+    /// <c>git submodule update --init --recursive -- &lt;path&gt;</c>, and the rest go through <see cref="HealStaleAsync"/>, which
+    /// updates only a stale checkout (clean inside, an ancestor of its pin) and leaves one ahead of, diverged from its pin or dirty inside.
+    /// A repo without a .gitmodules makes no git run. A failure is said on stderr and not thrown: the clean checks after it still refuse what stays dirty.
     /// </summary>
     public static async Task SyncAsync(IGit git, string plane, CancellationToken cancellationToken)
     {
@@ -41,10 +44,18 @@ public static class PlaneSubmodules
         }
         try
         {
-            var update = await git.RunAsync(["submodule", "update", "--init", "--recursive"], plane, cancellationToken);
-            if (!update.Ok)
+            var status = await git.RunAsync(["submodule", "status"], plane, cancellationToken);
+            if (!status.Ok)
             {
-                System.Console.Error.WriteLine($"git submodule update in {plane} failed: {update.Why}");
+                System.Console.Error.WriteLine($"git submodule status in {plane} failed: {status.Why}");
+            }
+            foreach (var path in Uninitialized(status.Ok ? status.Output : ""))
+            {
+                var update = await git.RunAsync(["submodule", "update", "--init", "--recursive", "--", path], plane, cancellationToken);
+                if (!update.Ok)
+                {
+                    System.Console.Error.WriteLine($"git submodule update of {path} in {plane} failed: {update.Why}");
+                }
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -54,6 +65,20 @@ public static class PlaneSubmodules
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             System.Console.Error.WriteLine($"submodule update of {plane} failed: {ex.Message}");
+        }
+        await HealStaleAsync(git, plane, cancellationToken);
+    }
+
+    /// <summary>The paths <c>git submodule status</c> shows as uninitialized: a line <c>-&lt;sha&gt; &lt;path&gt;</c>, which carries no description.</summary>
+    internal static IEnumerable<string> Uninitialized(string status)
+    {
+        foreach (var raw in status.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            if (line.Length > 1 && line[0] == '-' && line.IndexOf(' ') is var space and > 1 && space < line.Length - 1)
+            {
+                yield return line[(space + 1)..];
+            }
         }
     }
 
