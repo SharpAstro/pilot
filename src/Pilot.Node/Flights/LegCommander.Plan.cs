@@ -401,7 +401,7 @@ public sealed partial class LegCommander
             return;
         }
         var left = state.Legs(flight.Code);
-        if (left.Count == 0 || left.Any(l => l.State != LegState.Done) || ReadyToLayOpen(flight.Code))
+        if (left.Length == 0 || left.Any(l => l.State != LegState.Done) || ReadyToLayOpen(flight.Code))
         {
             return;
         }
