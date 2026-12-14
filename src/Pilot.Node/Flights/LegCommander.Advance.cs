@@ -342,6 +342,11 @@ public sealed partial class LegCommander
         {
             return null;
         }
+        // Someone but the node took out the last planned leg (pilot #1839): the flight waits for Open the PR or a new leg, and lays nothing meanwhile.
+        if (current.PullRequest is null && !legs.Any(l => l.State == LegState.Planned) && ReadyToLayOpen(current.Code))
+        {
+            return null;
+        }
         return new DueStep(legs.FirstOrDefault(l => l.State == LegState.Planned) is { } next
             ? new CommandRequest { Verb = Verbs.StartLeg, Target = Verbs.LegTarget(current.Code, next.Name), Who = "node" }
             : current.PullRequest is null

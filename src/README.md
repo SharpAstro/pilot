@@ -2062,7 +2062,7 @@ The plane is not in it: the sender pushes the flight's branch first (`FlightMove
 - answers first, then takes the flight's next step by the node's ordinary advance (`LegCommander.AdvanceFlightAsync`, the sweep's own
   step for one flight), off the reply path (`FlightCommander.AdvanceOffReply`; one that throws is a Ring `next-step` card, not a
   failed receive, and the sweep takes the step again): the next planned leg starts (a leg after a done one with its validator first, as anywhere), or the PR and its
-  review once every leg is done. The result's `Made` is the code and its `Way` the same words as the card.
+  review once every leg is done. A leg taken out by anyone but the node that leaves every leg done and no PR does not lay the flight (pilot #1839): the sweep opens no PR and starts no reviewer, and a For-you `ready-to-lay` card offers Open the PR; planning a leg or opening the PR closes it. The result's `Made` is the code and its `Way` the same words as the card.
 
 An artifact a leg recorded keeps the sender's path or URL: the images it names are not copied to the receiver.
 

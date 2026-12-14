@@ -122,6 +122,7 @@ public sealed partial class LegCommander
         var (repaired, pr, mergedBase) = opened;
         // A push that moved the head of a holding flight ends the hold: the fresh review and checks gate the merge as for any push.
         var beforeOpen = FlightOf(Verbs.FlightTarget(flight.Code));
+        state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), $"{flight.Code}'s PR is open", ReadyToLayKind);
         Record(flight.Code, f => f with { Base = repaired.Base, PullRequest = pr.Number, PullRequestUrl = pr.Url, MergedHead = mergedBase ? null : f.MergedHead, Title = f.Title is { Length: > 0 } ? f.Title : repaired.Title });
         EndHoldPastReview(beforeOpen, pr.Head, "flight pr");
         await TellDesignsAsync(FlightOf(Verbs.FlightTarget(flight.Code)), cancellationToken);

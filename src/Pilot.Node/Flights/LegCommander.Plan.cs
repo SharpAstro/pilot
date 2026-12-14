@@ -191,6 +191,7 @@ public sealed partial class LegCommander
         {
             state.CloseCardsAbout(Verbs.LegTarget(flight.Code, name), $"{flight.Code}/{name} was planned again", NoGoKind, ValidatingKind);
         }
+        state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), $"{name} was planned: {flight.Code} flies on", ReadyToLayKind);
         state.PutLeg(new LegRow
         {
             Flight = flight.Code,
@@ -386,8 +387,33 @@ public sealed partial class LegCommander
         CloseCardsOfLeg(flight, leg.Name, $"{flight.Code}/{leg.Name} was removed");
         state.RaiseCard(CardBin.Handled, LegRemovedKind, Verbs.FlightTarget(flight.Code),
             $"{flight.Code}/{leg.Name} removed by {command.Who}", why.Length > 0 ? why : null);
+        RaiseReadyToLay(flight, leg.Name, command.Who);
         return leg.SubTask;
     }
+
+    /// <summary>The For-you card a flight raises when someone but the node took out its last planned leg and every leg left is done (pilot #1839): it is ready to lay, and waits for Open the PR.</summary>
+    public const string ReadyToLayKind = "ready-to-lay";
+
+    private void RaiseReadyToLay(FlightRow flight, string removed, string? who)
+    {
+        if (who == "node" || state.Flights().FirstOrDefault(f => f.Code == flight.Code) is not { PullRequest: null })
+        {
+            return;
+        }
+        var left = state.Legs(flight.Code);
+        if (left.Count == 0 || left.Any(l => l.State != LegState.Done) || ReadyToLayOpen(flight.Code))
+        {
+            return;
+        }
+        state.RaiseCard(CardBin.ForYou, ReadyToLayKind, Verbs.FlightTarget(flight.Code),
+            $"{flight.Code} is ready to lay: {removed} was removed by {who}",
+            $"{who} removed {removed}, the last planned leg, and every leg left is done. The node does not open the PR by itself while you may be about to plan a leg: planning one lets the flight fly on, Open the PR lays it as it stands.",
+            [new CardChoice { Label = "Open the PR", Verb = Verbs.OpenPr, Target = Verbs.FlightTarget(flight.Code) }]);
+    }
+
+    /// <summary>Whether a ready-to-lay card is open on the flight, read from the stored cards so a restarted node keeps the hold.</summary>
+    private bool ReadyToLayOpen(string code)
+        => state.Cards(openOnly: true).Any(c => c.Kind == ReadyToLayKind && c.Subject == Verbs.FlightTarget(code));
 
     /// <summary>The ring a planner or a leg refused for a flight a peer node flies raises, naming the peer.</summary>
     public const string FlownElsewhereKind = "flown-elsewhere";
