@@ -80,6 +80,43 @@ public sealed class StraySessionTests
     }
 
     [Fact]
+    public async Task AStrangerHoldingAPersonsPromptRaisesOneQuietCardAndNeverRings()
+    {
+        _state.PutSession(Row("zzz99999", "someone-elses", SessionRole.AdHoc) with { PersonPromptAt = Start });
+        var watch = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, null)), _time) { Ledger = _ledger };
+        _time.Advance(TimeSpan.FromMinutes(20));
+
+        await watch.LookAsync(Ct);
+        await watch.LookAsync(Ct);
+        await watch.LookAsync(Ct);
+
+        _state.Cards().Where(c => c.Kind == LegWatch.StraySession).ShouldBeEmpty();
+        var card = _state.Cards(openOnly: true).Where(c => c.Kind == LegWatch.PersonSession).ShouldHaveSingleItem();
+        card.Bin.ShouldBe(CardBin.ForYou);
+        card.Subject.ShouldBe("session/zzz99999");
+        card.Choices.ShouldBeEmpty();
+        card.Detail.ShouldNotBeNull().ShouldContain("cwd /work");
+        card.Detail.ShouldContain("leaves it alone");
+        _ledger.All().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AnOpenStrayCardOnASessionThatHoldsAPersonsPromptIsClosedSayingWhy()
+    {
+        _state.PutSession(Row("zzz99999", "someone-elses", SessionRole.AdHoc));
+        var watch = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, null)), _time) { Ledger = _ledger };
+        _time.Advance(TimeSpan.FromMinutes(20));
+        await watch.LookAsync(Ct);
+        _state.Cards(openOnly: true).ShouldContain(c => c.Kind == LegWatch.StraySession);
+
+        _state.PutSession(Row("zzz99999", "someone-elses", SessionRole.AdHoc) with { PersonPromptAt = Start });
+        await watch.LookAsync(Ct);
+
+        _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == LegWatch.StraySession);
+        _state.Cards(openOnly: true).Where(c => c.Kind == LegWatch.PersonSession).ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task AStrangerInsideTheGraceRaisesNoCardAndOnePastItRingsOnceNamingNameCwdAndAge()
     {
         _state.PutSession(Row("zzz99999", "someone-elses", SessionRole.AdHoc));

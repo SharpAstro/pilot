@@ -104,6 +104,34 @@ public sealed class ForkResumeFoldTests : IDisposable
     }
 
     [Fact]
+    public async Task APersonsSessionWithNoLedgerEntryFoldsAndRingsNoStrayOnlyOneQuietCard()
+    {
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionA, Name, "running", pid: PidA, status: "idle", startedAt: StartedMs));
+        await PollAsync();
+        var row = _state.Sessions().ShouldHaveSingleItem();
+        _ledger.All().ShouldBeEmpty();
+        // The person's own typed prompt is in the copy's transcript (a fork carries the history).
+        _profile.Append(_profile.TranscriptPath(AgentRows.SessionB),
+            "{\"type\":\"user\",\"timestamp\":\"2026-12-14T09:00:00.000Z\",\"origin\":{\"kind\":\"human\"},\"promptSource\":\"typed\",\"message\":{\"role\":\"user\",\"content\":\"decide the mono arm question\"}}\n");
+        ForkOf(AgentRows.SessionA);
+
+        _agents.Json = Listing(oldLive: false);
+        await PollAsync();
+        await PollAsync();
+
+        var folded = _state.Sessions().ShouldHaveSingleItem();
+        folded.Id.ShouldBe(row.Id);
+        folded.PersonPromptAt.ShouldNotBeNull();
+        var watch = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, null)), _time) { Ledger = _ledger };
+        _time.Advance(watch.StrangerGrace + TimeSpan.FromMinutes(5));
+        await watch.LookAsync(Ct);
+        await watch.LookAsync(Ct);
+
+        _state.Cards().Where(c => c.Kind == LegWatch.StraySession).ShouldBeEmpty();
+        _state.Cards(openOnly: true).Where(c => c.Kind == LegWatch.PersonSession).ShouldHaveSingleItem().Choices.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task AResumeOfTheOldSessionIdWithoutForkSessionFoldsTheSameWay()
     {
         var row = await FirstRowAsync();

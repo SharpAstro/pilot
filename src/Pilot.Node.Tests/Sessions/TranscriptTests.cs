@@ -126,6 +126,55 @@ public sealed class TranscriptTests : IDisposable
         Read().LastRequestAt.ShouldBe(DateTimeOffset.Parse("2026-10-18T08:20:00Z"));
     }
 
+    private static string Prompt(string extra, string content = "\"fix the build\"", string at = "08:00:00", string type = "user") =>
+        "{\"type\":\"" + type + "\",\"timestamp\":\"2026-12-14T" + at + ".000Z\"," + extra + "\"message\":{\"role\":\"user\",\"content\":" + content + "}}\n";
+
+    private const string Human = "\"origin\":{\"kind\":\"human\"},\"promptSource\":\"typed\",\"turnOrigin\":\"human\",";
+
+    private DateTimeOffset? PersonPromptOf(string line)
+    {
+        _profile.Append(_profile.TranscriptPath(AgentRows.SessionA), line);
+        return Read().PersonPromptAt;
+    }
+
+    [Fact]
+    public void AMainChainHumanTypedUserLineSetsThePersonPromptAndALaterNonPromptLineLeavesIt()
+    {
+        PersonPromptOf(Prompt(Human)).ShouldBe(DateTimeOffset.Parse("2026-12-14T08:00:00Z"));
+        PersonPromptOf(Prompt("\"origin\":{\"kind\":\"task-notification\"},\"promptSource\":\"system\",", at: "09:00:00"))
+            .ShouldBe(DateTimeOffset.Parse("2026-12-14T08:00:00Z"));
+    }
+
+    [Fact]
+    public void ATypedPromptWithoutAnOriginObjectCountsToo()
+    {
+        PersonPromptOf(Prompt("\"promptSource\":\"typed\",")).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void ATaskNotificationASystemPromptAndAToolResultAreNotThePersons()
+    {
+        PersonPromptOf(Prompt("\"origin\":{\"kind\":\"task-notification\"},\"promptSource\":\"system\",")).ShouldBeNull();
+        PersonPromptOf(Prompt("", "[{\"type\":\"tool_result\",\"tool_use_id\":\"t1\",\"content\":\"ok\"}]")).ShouldBeNull();
+        PersonPromptOf(Prompt("\"origin\":{\"kind\":\"human\"},", "[{\"type\":\"tool_result\",\"tool_use_id\":\"t1\",\"content\":\"ok\"}]")).ShouldBeNull();
+    }
+
+    [Fact]
+    public void AMetaLineACompactSummaryAndASidechainLineAreNotThePersons()
+    {
+        PersonPromptOf(Prompt("\"isMeta\":true," + Human)).ShouldBeNull();
+        PersonPromptOf(Prompt("\"isCompactSummary\":true," + Human)).ShouldBeNull();
+        PersonPromptOf(Prompt("\"isSidechain\":true," + Human)).ShouldBeNull();
+    }
+
+    [Fact]
+    public void ANodeRelayAndACrossSessionEnvelopeAreNotThePersons()
+    {
+        PersonPromptOf(Prompt(Human, "\"go on (Sent through the pilot node. To answer, run: pilot say x \\\"y\\\". Not SendMessage: it cannot reach the sender.)\"")).ShouldBeNull();
+        PersonPromptOf(Prompt(Human, "\"<cross-session-message from=\\\"a\\\" from-name=\\\"controller\\\">hello</cross-session-message>\"")).ShouldBeNull();
+        PersonPromptOf(Prompt(Human, "[{\"type\":\"text\",\"text\":\"plain words\"}]")).ShouldNotBeNull();
+    }
+
     [Fact]
     public void AMessageStillStreamingHasNoStopReasonYetAndAnApiErrorLineIsNoReply()
     {

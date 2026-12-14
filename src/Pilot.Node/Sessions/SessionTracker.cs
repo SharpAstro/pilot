@@ -921,6 +921,8 @@ public sealed class SessionTracker : BackgroundService
         {
             Id = id,
             EarlierSessionIds = _rows.TryGetValue(id, out var known) ? known.EarlierSessionIds : null,
+            // A fold or resume keeps the person's prompt the old row saw: the later of it and the new transcript's.
+            PersonPromptAt = known?.PersonPromptAt is { } oldPrompt && (built.PersonPromptAt is not { } newPrompt || oldPrompt > newPrompt) ? oldPrompt : built.PersonPromptAt,
             // A watchtower's rename is noted by the watchtower, on the row as the node holds it, not the listing's: it stays
             // while the row is under that name. So does the note that the session was resumed under another id.
             EndedBecause = ended && _resumedAs.TryGetValue(id, out var resumedAs) ? resumedAs

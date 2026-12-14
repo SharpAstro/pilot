@@ -2103,6 +2103,12 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// <summary>The kind of the ring for a session still running whose flight, leg or PR is closed, or that the node cannot account for.</summary>
     public const string StraySession = "stray-session";
 
+    /// <summary>The kind of the quiet For-you card for a session the node did not start that holds a person's own prompts (#1844): left alone, never rung with Stop.</summary>
+    public const string PersonSession = "person-session";
+
+    // The person's own sessions already told of, once each.
+    private readonly HashSet<string> _personSessions = new(StringComparer.Ordinal);
+
     // The sessions already rung for: once each, not every look.
     private readonly HashSet<string> _strays = new(StringComparer.Ordinal);
 
@@ -2192,6 +2198,19 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                     continue;
                 }
                 var cwd = string.IsNullOrEmpty(row.Cwd) ? "unknown" : row.Cwd;
+                if (row.PersonPromptAt is not null)
+                {
+                    // The person's own session (their prompt is in its transcript): ending it ends their live work, so it is never rung with Stop (#1844).
+                    var personSubject = Verbs.SessionTarget(row.Id);
+                    state.CloseCardsAbout(personSubject, "the node leaves it alone: it holds the person's own prompts", StraySession);
+                    if (_personSessions.Add(row.Id) && !state.Cards(openOnly: true).Any(c => c.Kind == PersonSession && c.Subject == personSubject))
+                    {
+                        state.RaiseCard(CardBin.ForYou, PersonSession, personSubject, $"{row.Name} is your own session",
+                            $"The node did not start it and leaves it alone, because it holds your own prompts and ending it would end your live work; cwd {cwd}.", [],
+                            summary: $"{row.Name} holds your own prompts, so the node leaves it running.");
+                    }
+                    continue;
+                }
                 why = $"the node did not start it and it is no role, leg, flight or PR of this node; cwd {cwd}, running {Ago(now, row.StartedAt)}";
             }
             if (why is not null && NodeIsEnding(row, now))
