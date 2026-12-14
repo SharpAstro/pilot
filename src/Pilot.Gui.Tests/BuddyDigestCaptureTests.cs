@@ -72,7 +72,7 @@ public sealed class BuddyDigestCaptureTests
         timer.Stop();
         if (kind == "many" && wide)
         {
-            TestContext.Current.SendDiagnosticMessage($"digest cpu draw ({(dark ? "dark" : "bright")}, many items): {timer.Elapsed.TotalMilliseconds:0.0} ms");
+            TestContext.Current.TestOutputHelper?.WriteLine($"digest cpu draw ({(dark ? "dark" : "bright")}, many items): {timer.Elapsed.TotalMilliseconds:0.0} ms");
         }
         Save($"digest-{kind}-{(dark ? "dark" : "light")}-{width}", renderer, width, height);
 
@@ -168,7 +168,7 @@ public sealed class BuddyDigestCaptureTests
         Directory.CreateDirectory(OutFolder);
         var path = Path.Combine(OutFolder, name + ".png");
         File.WriteAllBytes(path, PngWriter.Encode(renderer.Surface.Pixels, width, height));
-        TestContext.Current.SendDiagnosticMessage($"buddy capture: {path}");
+        TestContext.Current.TestOutputHelper?.WriteLine($"buddy capture: {path}");
     }
 
     // ---- the desk: a press and the cursor, on fakes ----
