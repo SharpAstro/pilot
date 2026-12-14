@@ -1250,11 +1250,12 @@ public sealed partial class Watchtower(
             var untrusted = ex.Message.Contains("not trusted", StringComparison.OrdinalIgnoreCase);
             state.RaiseCard(CardBin.Ring, Down, Verbs.WatchtowerTarget, untrusted ? "The watchtower cannot start: its folder is not trusted" : "The watchtower could not be started",
                 untrusted
-                    ? $"Claude Code starts no background session in a folder never trusted. Run `claude` in {folder} once and accept the prompt (or start the node with --watchtower-folder <a trusted folder>); the node tries again every {RetryAfter.TotalMinutes:0} minutes."
+                    ? $"Claude Code starts no background session in a folder never trusted. Press {LegCommander.TrustLabel(folder)} to trust {folder} (or run `claude` in it once by hand and accept the prompt, or start the node with --watchtower-folder <a trusted folder>); the node tries again every {RetryAfter.TotalMinutes:0} minutes."
                     : $"{ex.Message}; the node tries again in {RetryAfter.TotalMinutes:0} minutes",
-                [new CardChoice { Label = "Start it now", Verb = Verbs.RestartWatchtower, Target = Verbs.WatchtowerTarget, Args = ["tried again from its card"] }],
+                [.. untrusted ? [new CardChoice { Label = LegCommander.TrustLabel(folder), Verb = Verbs.Setup, Target = Verbs.NodeTarget, Args = ["trust", folder] }] : (CardChoice[])[],
+                    new CardChoice { Label = "Start it now", Verb = Verbs.RestartWatchtower, Target = Verbs.WatchtowerTarget, Args = ["tried again from its card"] }],
                 summary: untrusted
-                    ? $"Run `claude` once in {folder} and answer yes to its prompt: Claude Code starts no background session in a folder it was never shown."
+                    ? $"Press {LegCommander.TrustLabel(folder)} to trust {folder}, or run `claude` once there and answer yes to its prompt: Claude Code starts no background session in a folder it was never shown."
                     : $"{LegCommander.OneLine(ex.Message)}. The node tries again in {RetryAfter.TotalMinutes:0} minutes.");
             return false;
         }

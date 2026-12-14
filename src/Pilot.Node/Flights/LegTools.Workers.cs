@@ -154,11 +154,16 @@ public sealed partial class ClaudeWorkerLauncher(
         {
             // A refusal that says why, not a crash of the request: seen on a node in WSL whose PATH lacked claude, where
             // the start came back as a bare 500 and the dashboard's button said nothing at all.
-            throw new FlightException($"claude could not be run to start {start.Name}: {ex.Message}");
+            var message = $"claude could not be run to start {start.Name}: {ex.Message}";
+            throw ex is TimeoutException ? new FlightException(message) : new StartCauseException(StartCauseKind.ClaudeNotRunnable, null, message);
         }
         if (run.ExitCode != 0 || Job().Match(run.Output + run.Error) is not { Success: true } job)
         {
-            throw new FlightException($"claude --bg did not start {start.Name} ({run.ExitCode}): {Clip(run.Output + run.Error)}");
+            var said = $"claude --bg did not start {start.Name} ({run.ExitCode}): {Clip(run.Output + run.Error)}";
+            // The exact folder the start ran in (PIL191): never a parent, as Claude Code takes no parent folder's trust.
+            throw (run.Output + run.Error).Contains("not trusted", StringComparison.OrdinalIgnoreCase)
+                ? new StartCauseException(StartCauseKind.UntrustedFolder, start.RepoPath, said)
+                : new FlightException(said);
         }
         timings?.Record(SendTimings.Start, clock.Elapsed, $"name={start.Name} job={job.Groups[1].Value}");
         // The node's own session, for the hooks that refuse a direct test run in it (TestGuard): PILOT_SESSION is on the call (ClaudeCli.StartInfo,

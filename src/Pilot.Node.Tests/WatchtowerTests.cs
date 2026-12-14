@@ -545,8 +545,14 @@ public sealed class WatchtowerTests : IDisposable
 
         var card = Open().ShouldHaveSingleItem();
         (card.Bin, card.Kind, card.Subject).ShouldBe((CardBin.Ring, Watchtower.Down, Verbs.WatchtowerTarget));
-        card.Detail.ShouldNotBeNull().ShouldContain($"Run `claude` in {_options.WatchtowerFolder} once");
-        card.Choices.ShouldHaveSingleItem().Verb.ShouldBe(Verbs.RestartWatchtower);
+        card.Detail.ShouldNotBeNull().ShouldContain($"run `claude` in it once by hand");
+        card.Detail.ShouldContain($"to trust {_options.WatchtowerFolder}");
+        // Trust the watchtower folder comes first, before Start it now.
+        var trust = card.Choices[0];
+        (trust.Label, trust.Verb, trust.Target).ShouldBe(($"Trust {Path.GetFileName(_options.WatchtowerFolder)}", Verbs.Setup, Verbs.NodeTarget));
+        trust.Args.ShouldBe(["trust", _options.WatchtowerFolder]);
+        card.Choices.Length.ShouldBe(2);
+        card.Choices[1].Verb.ShouldBe(Verbs.RestartWatchtower);
 
         _workers.Fail = null;
         _time.Advance(TimeSpan.FromMinutes(10));

@@ -9,11 +9,16 @@ public static partial class NodeApp
     /// <summary>The node's own press of the cards its rules decide (<see cref="NodePress"/>, pilot #1269).</summary>
     private static void AddNodePress(WebApplicationBuilder builder, LogWriter logWriter)
     {
+        // What follows a Trust press on an untrusted card: the starts it blocked, or the watchtower's restart.
+        builder.Services.AddSingleton(services => new TrustFollowUp(services.GetRequiredService<LegCommander>(),
+            (command, cancellationToken) => services.GetRequiredService<NodeCommands>().RunAsync(command, cancellationToken),
+            folder => services.GetRequiredService<NodeSetup>().Trusted(folder)));
         builder.Services.AddSingleton(services =>
         {
             var press = new NodePress(services.GetRequiredService<NodeState>(),
                 (command, cancellationToken) => services.GetRequiredService<NodeCommands>().RunAsync(command, cancellationToken), services.GetRequiredService<TimeProvider>())
             {
+                Trust = services.GetRequiredService<TrustFollowUp>(),
                 MayEndStray = key => services.GetService<StraySweep>()?.NodeMayEnd(key) == true,
                 WhyNoFixer = async (pr, cancellationToken) =>
                 {

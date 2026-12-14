@@ -790,6 +790,11 @@ public static partial class NodeApp
             HooksToken = () => services.GetRequiredService<HookHttp>().Token,
             ToastHealth = services.GetService<Pilot.Node.Toasts.ToastHealth>(),
             Toaster = services.GetService<Pilot.Node.Toasts.Toaster>(),
+            // A tracked repo's checkout, or the repo of a flight: the folders the node starts sessions in beside the watchtower's and the clone cache.
+            IsRepoCheckout = folder => services.GetRequiredService<RepoCatalog>().Tracked().Select(r => r.Path)
+                .Concat(services.GetRequiredService<NodeState>().Flights().Select(f => f.RepoPath))
+                .Any(path => string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)), Path.TrimEndingDirectorySeparator(folder),
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)),
         });
         builder.Services.AddSingleton<NodeSettingsCommands>();
     }
