@@ -51,7 +51,7 @@ internal sealed partial class DesignsView<TSurface>
     // Only the first build plans the idea; a later one files a fresh issue in the idea's repo and asks for no milestone.
     internal static bool NeedsMilestone(DesignRow row) => row.Ideas().Length > 0 && row.Builds.Length == 0;
 
-    /// <summary>The flights built from the version <paramref name="version"/> of the design <paramref name="id"/> on the screen, oldest first.</summary>
+    /// <summary>The flights built from the version <paramref name="version"/> of the design <paramref name="design"/> on the screen, oldest first.</summary>
     internal static FlightRow[] BuiltFrom(DesignsScreen? screen, DesignRow design, int version) => DesignReads.BuiltOf(screen?.Flights, design, version);
 
     /// <summary>The flight of that version that is still in the air (not landed), or null: while there is one the node refuses a second build.</summary>
