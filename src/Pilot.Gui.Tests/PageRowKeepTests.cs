@@ -177,4 +177,85 @@ public sealed class PageRowKeepTests
         window.Frame(screens, 640f).ShouldBe(first, "another palette builds every row again");
         window.Chrome.Night.On = false;
     }
+
+    // What a row reads from the view besides its line is part of its key: a handler the host gives between two frames changes the row, so the kept row
+    // is not reused with the old one (the Repos link menu needs CopyText, a PR's route OnPullRequest, OnFlightCode and OnOpen).
+    public static TheoryData<int> Handled => new(3, 2, 4);
+
+    [Theory]
+    [MemberData(nameof(Handled))]
+    public void AHandlerGivenBetweenTwoFramesRebuildsTheRowsThatReadIt(int which)
+    {
+        var sample = Samples[which];
+        using var window = new Window(sample);
+        var screens = sample.Original(sample);
+        window.Frame(screens);
+        window.Frame(screens).ShouldBe(0, "a repeat frame builds none");
+        switch (sample.Page)
+        {
+            case PilotPage.Repos:
+                window.Chrome.Repos.CopyText = _ => { };
+                break;
+            case PilotPage.Fleet:
+                window.Chrome.Fleet.OnForget = _ => Task.FromResult<string?>(null);
+                break;
+            default:
+                window.Chrome.Home.OnJob = _ => { };
+                break;
+        }
+        window.Frame(screens).ShouldBeGreaterThan(0, "the rows built before the handler was there are built again");
+        window.Frame(screens).ShouldBe(0, "and kept once built");
+        if (sample.Page == PilotPage.Repos)
+        {
+            window.Chrome.Repos.OnPullRequest = (_, _) => { };
+            window.Chrome.Repos.OnFlightCode = _ => { };
+            window.Chrome.Repos.OnOpen = _ => { };
+            window.Frame(screens).ShouldBeGreaterThan(0, "a route handler moves the PR rows' links");
+            window.Frame(screens).ShouldBe(0);
+        }
+    }
+
+    [Fact]
+    public async Task TheDesignsScreenIsTheSameReferenceWhileWhatItIsMadeFromStands()
+    {
+        var read = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = new DesignReads(null, "gui", () => read.TrySetResult())
+        {
+            Send = (command, _) => Task.FromResult(ResponseEnvelope<CommandResult>.Ok(new CommandResult
+            {
+                Seq = 1, Verb = command.Verb, Target = command.Target, Who = command.Who, Ok = true,
+                Designs = new DesignList { Rows = [new DesignRow { Id = "DSN-1", Title = "One", Current = 1, Versions = 1 }] },
+            })),
+        };
+        reads.Screen("live", At, null).ShouldBeNull("nothing was read yet");
+        reads.AskList(force: true);
+        await read.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        var first = reads.Screen("live", At, null);
+        first.ShouldNotBeNull();
+        reads.Screen("live", At, null).ShouldBeSameAs(first, "the chrome's event watch compares it by reference, so an unchanged frame walks nothing");
+        reads.Screen("live", At.AddSeconds(1), null).ShouldNotBeSameAs(first, "a new time is a new screen");
+    }
+
+    [Fact]
+    public void TheVisibleCardsAreKeptByTheScreenAndTheDismissalsWhileTheyStand()
+    {
+        var cards = CardsScreen.From(Enumerable.Range(0, 3).Select(i => new CardRow
+        {
+            Id = $"y{i}", Bin = CardBin.ForYou, Kind = "pr-ready", Subject = "flight/ORB201", Title = "t", Detail = "d", At = DateTimeOffset.UnixEpoch, State = CardState.Open,
+        }));
+        using var window = new Window(Samples[0]);
+        var chrome = window.Chrome;
+        var screens = Flights(null);
+        void Frame() => chrome.Render(new SessionsScreen([], "live", At), screens.Flights, cards, null, null, null, null, new RectF32(0, 0, 1400f, 900f), null);
+        chrome.Cards.NoteDismissed(cards.Open.First(c => c.Id == "y0"));
+        Frame();
+        var first = chrome.Flights.Cards;
+        first.ShouldNotBeNull();
+        first.Open.Count.ShouldBe(2, "the dismissed card is off the flight page's cards");
+        Frame();
+        chrome.Flights.Cards.ShouldBeSameAs(first, "an unchanged frame makes no new screen");
+        chrome.Cards.NoteDismissed(cards.Open.First(c => c.Id == "y1"));
+        Frame();
+        chrome.Flights.Cards!.Open.Count.ShouldBe(1, "a new dismissal is seen at once");
+    }
 }

@@ -349,7 +349,27 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <summary>How many rows (repo, clone and worktree rows) were built since the view was made: the observable for "an unchanged row builds nothing".</summary>
     internal int RowBuilds => _kept.Builds;
 
-    private sealed record RowKey(object Line, object? Sub, int Index, bool Selected, int Depth, bool Open, bool Marked, bool CanShowPrs, bool CanNewFlight, string Columns, Same Palette, Same Theme);
+    private sealed record RowKey(object Line, object? Sub, int Index, bool Selected, int Depth, bool Open, bool Marked, int Handlers, long Listed, string Columns, Same Palette, Same Theme);
+
+    // One bit per PR (the first 62) that the Pull requests page lists, for the key: what RowRoute reads from PullRequests.
+    private long PullBits(string? github, IEnumerable<int> numbers)
+    {
+        if (github is null || OnPullRequest is null)
+        {
+            return 0;
+        }
+        long bits = 0;
+        var at = 0;
+        foreach (var number in numbers)
+        {
+            if (at < 62 && PullRequestLinks.Lists(PullRequests, github, number))
+            {
+                bits |= 1L << at;
+            }
+            at++;
+        }
+        return bits;
+    }
 
     private Layout.Node Main(IReadOnlyList<RepoLine> lines, ReposScreen screen)
     {
@@ -362,17 +382,21 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var shape = _shape.Of(columns, Table.Saved);
         var palette = new Same(Palette.Current);
         var theme = new Same(UiThemes.Current);
-        var canShowPrs = OnPullRequests is not null;
-        var canNewFlight = OnNewFlight is not null;
+        // The handlers the row builds from (a link's menu needs CopyText, a PR's route OnPullRequest, OnFlightCode and OnOpen), as presence bits.
+        var handlers = (OnPullRequests is not null ? 1 : 0) | (OnNewFlight is not null ? 2 : 0) | (CopyText is not null ? 4 : 0) | (OnOpen is not null ? 8 : 0)
+            | (OnFlightCode is not null ? 16 : 0) | (OnPullRequest is not null ? 32 : 0);
+        // Which of a line's PRs the Pull requests page lists: a PR that enters or leaves that list changes its route (in-app row or the browser).
+        long ListedOf(RepoLine repo) => PullBits(repo.Status.GitHub, repo.Pulls.Select(p => p.Pr.Number));
+        long WorktreeListed(RepoLine repo, WorktreeLine w) => w.Pull is { } p ? PullBits(repo.Status.GitHub, [p.Pr.Number]) : 0;
         // Each row is kept by what it reads (see _kept); a worktree or clone row is kept under its repo's key and its own.
-        RowKey KeyOf(object line, object? sub, int index, int depth, bool open) =>
-            new(line, sub, index, index == Selected, depth, open, _marked, canShowPrs, canNewFlight, shape, palette, theme);
+        RowKey KeyOf(object line, object? sub, int index, int depth, bool open, long listed) =>
+            new(line, sub, index, index == Selected, depth, open, _marked, handlers, listed, shape, palette, theme);
         for (var i = 0; i < lines.Count; i++)
         {
             var line = lines[i];
             var at = i;
             var open = IsOpen(line);
-            rows.Add(_kept.Row(line.Key + "|row", KeyOf(line, null, i, 0, open), _ => Row(line, at, columns)));
+            rows.Add(_kept.Row(line.Key + "|row", KeyOf(line, null, i, 0, open, ListedOf(line)), _ => Row(line, at, columns)));
             if (!open)
             {
                 continue;
@@ -382,13 +406,13 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 // This node's clone first, the others in their order.
                 foreach (var clone in line.Clones.OrderByDescending(c => c.Node is { Here: true }))
                 {
-                    rows.Add(_kept.Row(line.Key + "|clone|" + clone.Key, KeyOf(clone, null, -1, 1, true), _ => CloneRow(clone, columns)));
-                    rows.AddRange(clone.Worktrees.Select(w => _kept.Row(line.Key + "|" + clone.Key + "|" + w.Name, KeyOf(clone, w, -1, 2, true), _ => WorktreeRow(clone, w, columns, 2))));
+                    rows.Add(_kept.Row(line.Key + "|clone|" + clone.Key, KeyOf(clone, null, -1, 1, true, 0), _ => CloneRow(clone, columns)));
+                    rows.AddRange(clone.Worktrees.Select(w => _kept.Row(line.Key + "|" + clone.Key + "|" + w.Name, KeyOf(clone, w, -1, 2, true, WorktreeListed(clone, w)), _ => WorktreeRow(clone, w, columns, 2))));
                 }
             }
             else
             {
-                rows.AddRange(line.Worktrees.Select(w => _kept.Row(line.Key + "|" + w.Name, KeyOf(line, w, -1, 1, true), _ => WorktreeRow(line, w, columns, 1))));
+                rows.AddRange(line.Worktrees.Select(w => _kept.Row(line.Key + "|" + w.Name, KeyOf(line, w, -1, 1, true, WorktreeListed(line, w)), _ => WorktreeRow(line, w, columns, 1))));
             }
         }
         _kept.EndFrame();

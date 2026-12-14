@@ -656,6 +656,30 @@ internal sealed class PilotChrome<TSurface>
     private HomeScreen? _homeScreen;
     private (FlightsScreen? Flights, SessionsScreen Sessions, JobsScreen? Jobs, CardsScreen? Cards, IReadOnlyList<MachineLine>? Machines) _homeFrom;
 
+    // The panel's cards as the Flights page shows them (without the ones dismissed here), kept by the screen they were made from and which of its open
+    // cards are marked dismissed: an unchanged frame is a reference compare and a few set lookups, not a new set and a new screen per frame (#193).
+    // CardsView stays as it is (PIL191 flies there), so the marks are read through DismissedPending.
+    private CardsScreen? _visibleFrom;
+    private CardsScreen? _visibleMade;
+    private List<bool> _visibleMarks = [];
+    private List<bool> _visibleScratch = [];
+
+    private CardsScreen VisibleCards(CardsScreen cards)
+    {
+        _visibleScratch.Clear();
+        foreach (var card in cards.Open)
+        {
+            _visibleScratch.Add(Cards.DismissedPending(card.Id, cards.NodeOf(card)?.Name));
+        }
+        if (ReferenceEquals(cards, _visibleFrom) && _visibleMade is { } kept && _visibleScratch.SequenceEqual(_visibleMarks))
+        {
+            return kept;
+        }
+        (_visibleMarks, _visibleScratch) = (_visibleScratch, _visibleMarks);
+        _visibleFrom = cards;
+        return _visibleMade = Cards.Visible(cards);
+    }
+
     /// <summary>Posts the events the pages' changes since the last call make (a null page is skipped); the terminal's frame calls it as the window's does.</summary>
     public void ObserveEvents(JobsScreen? jobs, FlightsScreen? flights, DesignsScreen? designs, DateTimeOffset now)
     {
@@ -1863,7 +1887,7 @@ internal sealed class PilotChrome<TSurface>
         // The open bar covers the strip's column as well as the page's right side, so the page has the bar's width less the strip's to clear.
         Designs.ClearRight = ShowsCards && !Notifications.DockedNow ? CardsView<TSurface>.Width - (Notifications.StripReserved ? NotificationsHost.StripWidth : 0f) : 0f;
         // The page's flight lights its cards in the panel, and the flight's own page offers the merge its card does.
-        Flights.Cards = cards is null ? null : Cards.Visible(cards);
+        Flights.Cards = cards is null ? null : VisibleCards(cards);
         // A flight with a PR says where it stands in the chip the Pull requests page has, and a click on it opens that row.
         Flights.PullRequests = pullRequests?.Row;
         Cards.PullRequests = pullRequests?.Row;

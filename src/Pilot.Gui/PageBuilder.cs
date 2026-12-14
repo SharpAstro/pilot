@@ -157,7 +157,10 @@ internal sealed class PageBuilder<TSurface>
                     var version = _feed.Version + _fleetWatch.Version;
                     var ask = Volatile.Read(ref _asked);
                     var asked = ask != seenAsk;
-                    var moved = version != seenVersion;
+                    // The spend tokens are read by the feed's own reads; a new reading is a change like a delta, so the wake it raises builds at the gap.
+                    var tokens = Tokens?.Invoke();
+                    var tokensMoved = !ReferenceEquals(tokens, _tokensSeen);
+                    var moved = version != seenVersion || tokensMoved;
                     // What is next due: an ask at the least gap, a delta at the gap, nothing at the once-a-second look.
                     var due = builtAt + (asked ? MinGap : moved ? Gap : Look);
                     if (due > now)
@@ -199,8 +202,6 @@ internal sealed class PageBuilder<TSurface>
                     // The once-a-second look finds nothing new on an idle page, and a node event often changes nothing on the shown
                     // one: what was built reads as what is drawn, so no frame is asked. A row's own "ago" turning over shows as
                     // different text.
-                    var tokens = Tokens?.Invoke();
-                    var tokensMoved = !ReferenceEquals(tokens, _tokensSeen);
                     _tokensSeen = tokens;
                     if (tokens is not null)
                     {

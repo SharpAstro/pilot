@@ -209,9 +209,11 @@ public sealed class RenderThreadFrameTimeTests
             foreach (var (name, page, mode) in Pages)
             {
                 var renderer = new PaintNothingRenderer((uint)width, (uint)height);
-                var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath, DpiScale = dpi, Clock = () => Live.At };
+                var sessionsView = new SessionsView<RgbaImage>(renderer);
+                var chrome = new PilotChrome<RgbaImage>(renderer, sessionsView) { FontPath = SessionsCapture.FontPath, DpiScale = dpi, Clock = () => Live.At };
                 chrome.Flights.Mode = mode;
                 chrome.Show(page);
+                var freshBuilds = new List<int>();
                 var stages = new FrameStages();
                 var total = new List<double>(Frames);
                 var perStage = Enumerable.Range(0, FrameStages.Count).Select(_ => new List<double>(Frames)).ToArray();
@@ -255,11 +257,17 @@ public sealed class RenderThreadFrameTimeTests
                 }
                 for (var i = 0; i < Frames; i++)
                 {
-                    if (i % 2 == 0)
+                    var fresh = i % 2 == 0;
+                    if (fresh)
                     {
                         pages = await Fresh();
                     }
+                    var buildsBefore = sessionsView.RowBuilds;
                     Frame(record: true);
+                    if (fresh)
+                    {
+                        freshBuilds.Add(sessionsView.RowBuilds - buildsBefore);
+                    }
                 }
 
                 // A short CPU-raster run as a reference: the same pages through the CPU renderer, which paints.
@@ -288,7 +296,7 @@ public sealed class RenderThreadFrameTimeTests
                 }
                 var stageText = string.Join("; ", Enumerable.Range(0, perStage.Length).Select(i => $"{(FrameStage)i} {Say(perStage[i])}"));
                 var line = string.Create(CultureInfo.InvariantCulture,
-                    $"{name} | {width}x{height} | DPI {dpi}\tframe {At(total, 0.5):0.##} / {At(total, 0.95):0.##} / {total[^1]:0.##} ms\t{stageText}\tcpu-raster p50 {At(rasterMs, 0.5):0.#} ms");
+                    $"{name} | {width}x{height} | DPI {dpi}\tframe {At(total, 0.5):0.##} / {At(total, 0.95):0.##} / {total[^1]:0.##} ms\t{stageText}\tcpu-raster p50 {At(rasterMs, 0.5):0.#} ms\tsessions rows built on a fresh frame, max {(freshBuilds.Count == 0 ? 0 : freshBuilds.Max())}, mean {(freshBuilds.Count == 0 ? 0 : freshBuilds.Average()):0.#}, build time {clock.GetUtcNow():O}");
                 lines.Add(line);
                 TestContext.Current.TestOutputHelper?.WriteLine(line);
                 worst = Math.Max(worst, total[^1]);

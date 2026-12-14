@@ -218,10 +218,10 @@ public sealed class PageBuilderTests
         }
         // Nothing is built inside the gap, however many deltas came: the next build waits for the gap's end on the fake clock.
         rig.Clock.Advance(Gap - TimeSpan.FromMilliseconds(1));
-        rig.Builds.Reader.TryPeek(out _).ShouldBeFalse("the gap has not ended");
         rig.Clock.Advance(TimeSpan.FromMilliseconds(1));
         await rig.NextBuild();
         rig.BuildLog.Count.ShouldBe(2, "the burst is one build");
+        (rig.BuildLog[1].At - rig.BuildLog[0].At).ShouldBeGreaterThanOrEqualTo(Gap, "nothing is built inside the gap, however many deltas came");
 
         // More deltas straight after: the next build is a full gap after the last.
         await rig.Delta();
@@ -245,7 +245,6 @@ public sealed class PageBuilderTests
         await rig.NextBuild();
         rig.Builder.Ask(PilotPage.Sessions);
         rig.Clock.Advance(PageBuilder<RgbaImage>.MinGap - TimeSpan.FromMilliseconds(1));
-        rig.Builds.Reader.TryPeek(out _).ShouldBeFalse("never closer than the least gap");
         rig.Clock.Advance(TimeSpan.FromMilliseconds(1));
         await rig.NextBuild();
         (rig.BuildLog[1].At - rig.BuildLog[0].At).ShouldBeGreaterThanOrEqualTo(PageBuilder<RgbaImage>.MinGap);
