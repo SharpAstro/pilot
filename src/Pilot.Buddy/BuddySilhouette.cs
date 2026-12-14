@@ -34,6 +34,20 @@ public static class BuddySilhouette
     public static bool PassesClicks(BuddyGeometry geometry, bool asleep, bool setting) =>
         setting && asleep && geometry.Layout.Bubble is null && geometry.Layout.Card is null && !geometry.Layout.GoneAway;
 
+    /// <summary>Whether nothing was drawn: SDL makes no region from such a mask and the whole window rectangle would show, so it is never set as the shape.</summary>
+    public static bool IsEmpty(RgbaImage mask)
+    {
+        var px = mask.Pixels;
+        for (var i = 3; i < px.Length; i += 4)
+        {
+            if (px[i] != 0)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /// <summary>Whether the mask lets a click at (<paramref name="x"/>, <paramref name="y"/>) land on the buddy.</summary>
     public static bool Catches(RgbaImage mask, int x, int y) =>
         x >= 0 && y >= 0 && x < mask.Width && y < mask.Height && mask.Pixels[(y * mask.Width + x) * 4 + 3] != 0;

@@ -59,38 +59,77 @@ internal sealed class BuddyStage(
     /// <summary>The corner the scene draws the cat in now.</summary>
     public int SceneCorner => _sceneCorner;
 
+    private (int X, int Y)? _at;
+    private Action? _pendingMove;
+
+    // Where the window goes for the settings and the phase now, or null when no display is known.
+    private (int X, int Y, int Corner, AwayPhase Phase)? Target()
+    {
+        var s = settings();
+        if (BuddyPlacement.Chosen(displays(), s.Monitor) is not { } area)
+        {
+            return null;
+        }
+        var phase = s.IsFree ? model.Phase : AwayPhase.Present;
+        var (x, y, corner) = BuddyPlacement.Resolve(s, area, unitWidth, unitHeight, catBox(), phase);
+        return (x, y, corner, phase);
+    }
+
+    private void MoveTo(int x, int y)
+    {
+        _at = (x, y);
+        surface.SetPosition(x, y);
+    }
+
     /// <summary>Puts the window in its place at once (the chosen corner of the chosen monitor, in Free the stored place for the phase).</summary>
     public void Place()
     {
-        if (BuddyPlacement.Chosen(displays(), settings().Monitor) is { } area)
+        if (Target() is { } t)
         {
-            var s = settings();
-            var phase = s.IsFree ? model.Phase : AwayPhase.Present;
-            var (x, y, corner) = BuddyPlacement.Resolve(s, area, unitWidth, unitHeight, catBox(), phase);
-            surface.SetPosition(x, y);
-            if (corner != _sceneCorner || phase != _placedPhase)
+            _pendingMove = null;
+            MoveTo(t.X, t.Y);
+            if (t.Corner != _sceneCorner || t.Phase != _placedPhase)
             {
                 policy.Redraw();
             }
-            _sceneCorner = corner;
-            _placedPhase = phase;
+            _sceneCorner = t.Corner;
+            _placedPhase = t.Phase;
         }
     }
 
-    /// <summary>One turn: in Free the window follows the phase, then a frame is drawn when the scene changed.</summary>
+    /// <summary>
+    /// One turn: in Free the window follows the phase, then a frame is drawn when the scene changed. A phase that moves the window does not move it first:
+    /// the move waits for the frame of the new phase (see <see cref="DrawFrame"/>), so the frame on screen during it is never the old phase's.
+    /// </summary>
     public void Turn()
     {
-        if (settings().IsFree && model.Phase != _placedPhase)
+        if (settings().IsFree && model.Phase != _placedPhase && Target() is { } t)
         {
-            Place();
+            _sceneCorner = t.Corner;
+            _placedPhase = t.Phase;
+            if (_at != (t.X, t.Y))
+            {
+                _pendingMove = () => MoveTo(t.X, t.Y);
+            }
+            policy.Redraw();
         }
         if (policy.NeedsFrame())
         {
             DrawFrame();
         }
+        else if (_pendingMove is { } move)
+        {
+            // No frame is wanted (the window is hidden): nothing shows, so the move is safe at once.
+            _pendingMove = null;
+            move();
+        }
     }
 
-    /// <summary>One frame: the scene on the CPU first (its layout and its click-through shape), then the same scene on the GPU.</summary>
+    /// <summary>
+    /// One frame: the scene on the CPU first (its layout and its click-through shape), then the same scene on the GPU. The order (#1870): an empty silhouette never
+    /// reaches the shape (the last one is kept, nothing is drawn inside it); the click-through style changes after the frame is presented; a window move waiting
+    /// for this frame happens after it when it is empty, and otherwise after an empty frame is presented, so a move never shows an old or a not yet placed frame.
+    /// </summary>
     public void DrawFrame()
     {
         var view = BuddyScene.ViewOf(model) with { BadgeWhileWalking = !settings().IsFree };
@@ -121,9 +160,24 @@ internal sealed class BuddyStage(
             warmer?.Warm();
             var geo = new BuddyGeometry(layout);
             geometry(geo);
-            SetShape(BuddySilhouette.Of(cpu.Surface));
-            SetClickThrough(BuddySilhouette.PassesClicks(geo, model.Current is null, settings().ClicksPassThrough));
+            var mask = BuddySilhouette.Of(cpu.Surface);
+            var empty = BuddySilhouette.IsEmpty(mask);
+            var move = _pendingMove;
+            _pendingMove = null;
+            if (move is not null && !empty)
+            {
+                // The new frame draws something: show nothing while the window moves, then draw it in its place.
+                surface.Present(null);
+                move();
+                move = null;
+            }
+            if (!empty)
+            {
+                SetShape(mask);
+            }
             surface.Present(new BuddyFrame(colours, view, corner, catSize));
+            SetClickThrough(BuddySilhouette.PassesClicks(geo, model.Current is null, settings().ClicksPassThrough));
+            move?.Invoke();
         });
         // Anything the warm-up missed was skipped this frame and the atlas says so: draw the same state again, a bounded number of times.
         policy.AtlasSettled(surface.AtlasDirty);
