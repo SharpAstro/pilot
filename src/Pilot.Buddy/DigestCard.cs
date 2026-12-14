@@ -31,25 +31,6 @@ public sealed class DigestCard : BuddyCard
     /// <inheritdoc />
     protected override CardTone? Edge => _edge;
 
-    /// <summary>The counts in words, e.g. "1 failed · 2 ask you · 3 merged or landed"; only the non-zero ones.</summary>
-    public static string Counts(BuddyDigest digest)
-    {
-        var parts = new List<string>();
-        if (digest.Failures > 0)
-        {
-            parts.Add($"{digest.Failures} failed");
-        }
-        if (digest.Asks > 0)
-        {
-            parts.Add($"{digest.Asks} {(digest.Asks == 1 ? "asks" : "ask")} you");
-        }
-        if (digest.Landed > 0)
-        {
-            parts.Add($"{digest.Landed} merged or landed");
-        }
-        return string.Join(" · ", parts);
-    }
-
     private static CardItemKind IconOf(NoticeKind kind) => kind switch
     {
         NoticeKind.Trouble => CardItemKind.ErrorIcon,
@@ -73,7 +54,7 @@ public sealed class DigestCard : BuddyCard
         var textX = Padding + PeekCard.IconSize + PeekCard.IconGap;
         card.AddLine(pen, Title, textX, y, CardWidth - Padding - textX, 14, CardTone.Header);
         y += titleH + 2;
-        y = card.AddWrapped(pen, Counts(digest), Padding, y, inner, 13, CardTone.Muted, 2, "counts");
+        y = card.AddWrapped(pen, digest.Summary, Padding, y, inner, 13, CardTone.Muted, 2, "counts");
         y += Gap;
         card.Items.Add(new CardItem(CardItemKind.Rule, Padding, y, inner, 1));
         y += 1 + Gap;

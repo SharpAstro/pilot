@@ -31,7 +31,10 @@ public sealed record BuddyDigest(IReadOnlyList<BuddyNotice> Items)
     /// <summary>How many items are merged or landed.</summary>
     public int Landed => Items.Count(i => i.Kind == NoticeKind.GoodNews);
 
-    /// <summary>The counts in words, e.g. "1 failed, 2 ask you, 1 landed"; only the non-zero ones.</summary>
+    /// <summary>
+    /// The counts in words, e.g. "1 failed · 2 asks for you · 1 merged or landed"; only the non-zero ones. The one wording of the counts: the digest's
+    /// bubble and its card both read it.
+    /// </summary>
     public string Summary
     {
         get
@@ -43,13 +46,13 @@ public sealed record BuddyDigest(IReadOnlyList<BuddyNotice> Items)
             }
             if (Asks > 0)
             {
-                parts.Add($"{Asks} {(Asks == 1 ? "asks" : "ask")} you");
+                parts.Add($"{Asks} {(Asks == 1 ? "ask" : "asks")} for you");
             }
             if (Landed > 0)
             {
-                parts.Add($"{Landed} landed");
+                parts.Add($"{Landed} merged or landed");
             }
-            return string.Join(", ", parts);
+            return string.Join(" · ", parts);
         }
     }
 }
@@ -337,7 +340,9 @@ public sealed class BuddyModel(TimeProvider time)
     public void Tell(BuddyNotice notice)
     {
         Advance();
-        var holds = _away && _current is null;
+        // While the person is away every new notice is held for the digest, a bubble that stayed up or not (#1846): nothing pops, and what came in while
+        // away is all in the one digest on return.
+        var holds = _away;
         if (!holds)
         {
             Wake();
@@ -346,26 +351,13 @@ public sealed class BuddyModel(TimeProvider time)
         {
             _openFailures.Add(notice.Id);
         }
-        var h = _held.FindIndex(w => w.Id == notice.Id);
-        if (h >= 0)
+        if (Replace(notice))
         {
-            _held[h] = notice;
             return;
         }
         if (holds)
         {
             _held.Add(notice);
-            return;
-        }
-        if (_current?.Id == notice.Id)
-        {
-            _current = notice;
-            return;
-        }
-        var i = _waiting.FindIndex(w => w.Id == notice.Id);
-        if (i >= 0)
-        {
-            _waiting[i] = notice;
             return;
         }
         if (_current is null)
@@ -380,6 +372,42 @@ public sealed class BuddyModel(TimeProvider time)
             at--;
         }
         _waiting.Insert(at, notice);
+    }
+
+    /// <summary>
+    /// Puts <paramref name="notice"/> in place of the one with its id wherever that one is (held, showing, waiting or in the digest), and tells nothing new;
+    /// false when no notice has that id. The feed uses it for a second word about the same thing (a flight's merge after its landing), so one thing is one item.
+    /// </summary>
+    public bool Replace(BuddyNotice notice)
+    {
+        Advance();
+        var h = _held.FindIndex(w => w.Id == notice.Id);
+        if (h >= 0)
+        {
+            _held[h] = notice;
+            return true;
+        }
+        if (_current?.Id == notice.Id)
+        {
+            _current = notice;
+            return true;
+        }
+        var i = _waiting.FindIndex(w => w.Id == notice.Id);
+        if (i >= 0)
+        {
+            _waiting[i] = notice;
+            return true;
+        }
+        if (_digest is { } digest && digest.Items.Any(d => d.Id == notice.Id))
+        {
+            _digest = new BuddyDigest([.. digest.Items.Select(d => d.Id == notice.Id ? notice : d)]);
+            if (_current is { Kind: NoticeKind.Digest })
+            {
+                _current = DigestNotice(_digest);
+            }
+            return true;
+        }
+        return false;
     }
 
     /// <summary>"Later" (or the button that opened it): this notice goes, the next one shows or the cat sleeps. A trouble's failure stays open.</summary>

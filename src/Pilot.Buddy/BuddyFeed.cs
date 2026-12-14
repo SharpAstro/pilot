@@ -56,6 +56,7 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
     private readonly Dictionary<string, string> _words = new(StringComparer.Ordinal);
     private readonly HashSet<string> _landed = new(StringComparer.Ordinal);
     private readonly HashSet<string> _merged = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _goodNews = new(StringComparer.Ordinal);
     private bool _primed;
     private string? _down;
     private bool _othersShowCards;
@@ -248,7 +249,7 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
         {
             if (flight.State == FlightState.Landed && _landed.Add(flight.Code) && _primed && s.WakesForMerged && !snoozed)
             {
-                model.Tell(new BuddyNotice("landed:" + flight.Code, NoticeKind.GoodNews, $"Flight {flight.Code} landed", flight.Title ?? flight.Repo));
+                TellGoodNews(flight.Code, new BuddyNotice(FlightNoticeId(flight.Code), NoticeKind.GoodNews, $"Flight {flight.Code} landed", flight.Title ?? flight.Repo));
             }
         }
         foreach (var merge in _mirror.Merges.Values)
@@ -256,10 +257,27 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
             if (merge.State == MergeEntryState.Merged && _merged.Add(merge.Flight) && _primed && s.WakesForMerged && !snoozed)
             {
                 var what = merge.Pr is { } pr ? $"PR #{pr} merged in {merge.Repo}" : $"Flight {merge.Flight} merged in {merge.Repo}";
-                model.Tell(new BuddyNotice("merged:" + merge.Flight, NoticeKind.GoodNews, what, $"Flight {merge.Flight} landed."));
+                TellGoodNews(merge.Flight, new BuddyNotice(FlightNoticeId(merge.Flight), NoticeKind.GoodNews, what, $"Flight {merge.Flight} landed."));
             }
         }
     }
+
+    // A flight's landing and its PR's merge are one thing (#1846): one notice, keyed by the flight, told once. The second word only updates the notice
+    // while the cat still holds it (held, showing, waiting or in the digest); once it is over, it is not told again.
+    private void TellGoodNews(string flight, BuddyNotice notice)
+    {
+        if (_goodNews.Add(flight))
+        {
+            model.Tell(notice);
+        }
+        else
+        {
+            model.Replace(notice);
+        }
+    }
+
+    /// <summary>The id of the good-news notice of <paramref name="flight"/>: its landing and its merge share it.</summary>
+    public static string FlightNoticeId(string flight) => "flight:" + flight;
 
     /// <summary>
     /// The link a digest item opens (#1846): a card's own link (with the node when it is another one), the flight of a landed or merged notice, or null for
@@ -267,13 +285,12 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
     /// </summary>
     public string? DigestLink(BuddyNotice item)
     {
-        const string card = "card:", landed = "landed:", merged = "merged:";
+        const string card = "card:", flight = "flight:";
         var node = OtherNode ? NodeName : null;
         return item.Id switch
         {
             var id when id.StartsWith(card, StringComparison.Ordinal) => WithNode(CardLink(id[card.Length..])),
-            var id when id.StartsWith(landed, StringComparison.Ordinal) => PilotLink.ForFlight(id[landed.Length..], null, node),
-            var id when id.StartsWith(merged, StringComparison.Ordinal) => PilotLink.ForFlight(id[merged.Length..], null, node),
+            var id when id.StartsWith(flight, StringComparison.Ordinal) => PilotLink.ForFlight(id[flight.Length..], null, node),
             _ => null,
         };
     }

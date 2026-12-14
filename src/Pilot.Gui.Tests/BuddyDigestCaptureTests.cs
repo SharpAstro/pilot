@@ -29,13 +29,13 @@ public sealed class BuddyDigestCaptureTests
         [
             new BuddyNotice("card:f1", NoticeKind.Trouble, "CI failed on PR #1851", "SharpAstro/pilot"),
             .. Enumerable.Range(0, 3).Select(i => new BuddyNotice($"card:a{i}", NoticeKind.Ask, $"Session {i} asks you", $"flight PIL18{i}")),
-            .. Enumerable.Range(0, 5).Select(i => new BuddyNotice($"landed:F{i}", NoticeKind.GoodNews, $"Flight PIL19{i} landed", "SharpAstro/pilot")),
+            .. Enumerable.Range(0, 5).Select(i => new BuddyNotice($"flight:F{i}", NoticeKind.GoodNews, $"Flight PIL19{i} landed", "SharpAstro/pilot")),
         ]),
         _ => new BuddyDigest(
         [
             new BuddyNotice("card:f1", NoticeKind.Trouble, "CI failed: " + LongWord + " and then some more words of the very long title", "SharpAstro/pilot flight " + LongWord),
             new BuddyNotice("say:1", NoticeKind.Ask, "The watchtower says: " + LongWord, "watchtower"),
-            new BuddyNotice("landed:F1", NoticeKind.GoodNews, "Flight F1 landed", string.Empty),
+            new BuddyNotice("flight:F1", NoticeKind.GoodNews, "Flight F1 landed", string.Empty),
         ]),
     };
 
@@ -106,15 +106,20 @@ public sealed class BuddyDigestCaptureTests
         {
             card.Lines.ShouldContain(l => l.Text == "+ 3 more in the GUI");
         }
-        card.Lines.Skip(1).First().Text.ShouldBe(DigestCard.Counts(DigestOf(kind)));
+        card.Lines.Skip(1).First().Text.ShouldBe(DigestOf(kind).Summary, "the card reads the model's one wording of the counts");
     }
 
     [Fact]
     public void TheCountsAreInWordsFailuresFirstAndAZeroCountIsLeftOut()
     {
-        DigestCard.Counts(DigestOf("many")).ShouldBe("1 failed · 3 ask you · 5 merged or landed");
-        DigestCard.Counts(DigestOf("one")).ShouldBe("1 asks you");
-        DigestCard.Counts(new BuddyDigest([new BuddyNotice("landed:x", NoticeKind.GoodNews, "t", "b")])).ShouldBe("1 merged or landed");
+        DigestOf("many").Summary.ShouldBe("1 failed · 3 asks for you · 5 merged or landed");
+        DigestOf("one").Summary.ShouldBe("1 ask for you");
+        static BuddyNotice Of(NoticeKind kind, int i) => new($"n:{kind}:{i}", kind, "t", "b");
+        new BuddyDigest([Of(NoticeKind.Trouble, 0), Of(NoticeKind.Ask, 0), Of(NoticeKind.GoodNews, 0)]).Summary
+            .ShouldBe("1 failed · 1 ask for you · 1 merged or landed");
+        new BuddyDigest([Of(NoticeKind.Trouble, 0), Of(NoticeKind.Trouble, 1), Of(NoticeKind.Ask, 0), Of(NoticeKind.Ask, 1), Of(NoticeKind.GoodNews, 0), Of(NoticeKind.GoodNews, 1)]).Summary
+            .ShouldBe("2 failed · 2 asks for you · 2 merged or landed");
+        new BuddyDigest([Of(NoticeKind.GoodNews, 0)]).Summary.ShouldBe("1 merged or landed");
     }
 
     [Theory]
@@ -274,7 +279,7 @@ public sealed class BuddyDigestCaptureTests
     public async Task APressOnACardItemHandsTheGuiItsCardLinkAndTheDeskDrawsTheDigestAsACard()
     {
         var rig = new Rig();
-        rig.Show(new BuddyNotice("card:abc", NoticeKind.Trouble, "CI failed", "pilot"), new BuddyNotice("landed:PIL1", NoticeKind.GoodNews, "Landed", "pilot"));
+        rig.Show(new BuddyNotice("card:abc", NoticeKind.Trouble, "CI failed", "pilot"), new BuddyNotice("flight:PIL1", NoticeKind.GoodNews, "Landed", "pilot"));
         rig.Desk.Geometry!.Layout.Card.ShouldBeOfType<DigestCard>();
 
         rig.Click(rig.Inside("row:0"));
@@ -287,7 +292,7 @@ public sealed class BuddyDigestCaptureTests
     public async Task APressOnALandedItemHandsTheGuiItsFlight()
     {
         var rig = new Rig();
-        rig.Show(new BuddyNotice("landed:PIL1", NoticeKind.GoodNews, "Landed", "pilot"));
+        rig.Show(new BuddyNotice("flight:PIL1", NoticeKind.GoodNews, "Landed", "pilot"));
 
         rig.Click(rig.Inside("row:0"));
 

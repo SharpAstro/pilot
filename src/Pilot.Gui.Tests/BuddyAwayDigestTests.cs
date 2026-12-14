@@ -7,8 +7,8 @@ using Xunit;
 namespace Pilot.Gui.Tests;
 
 /// <summary>
-/// #1846 on a fake desk presence and a fake clock (in memory, no process, no wait): while the person is away (locked, or idle for the away time) and no bubble
-/// shows, notices are held with no bubble and no wake; on return one digest shows, failures first, then asks, then landed.
+/// #1846 on a fake desk presence and a fake clock (in memory, no process, no wait): while the person is away (locked, or idle for the away time),
+/// whether or not a bubble stayed up, every new notice is held with no bubble and no wake; on return one digest shows, failures first, then asks, then landed.
 /// </summary>
 public sealed class BuddyAwayDigestTests
 {
@@ -131,7 +131,7 @@ public sealed class BuddyAwayDigestTests
         digest.Failures.ShouldBe(1);
         digest.Asks.ShouldBe(2);
         digest.Landed.ShouldBe(1);
-        digest.Items.Select(i => i.Id).ShouldBe(["card:bad", "card:ask", "say:1", "landed:PIL1"]);
+        digest.Items.Select(i => i.Id).ShouldBe(["card:bad", "card:ask", "say:1", "flight:PIL1"]);
         _model.Mood.ShouldBe(BuddyMood.Trouble);
         _model.Held.ShouldBeEmpty();
         _model.Waiting.ShouldBeEmpty();
@@ -175,23 +175,60 @@ public sealed class BuddyAwayDigestTests
     }
 
     [Fact]
-    public void ABubbleShowingWhenThePersonLeftStaysAndWhatWaitsBehindItIsHeld()
+    public void ABubbleShowingWhenThePersonLeftStaysAndWhatComesBehindItIsHeldWhenItEnds()
     {
-        AddCard(Card("first", "session-waiting"));
-        _model.Current.ShouldNotBeNull().Id.ShouldBe("card:first");
+        _feed.Apply(new FlightChangedEvent { Seq = _seq++, At = _clock.GetUtcNow(), Flight = Flight("PIL1", FlightState.Landed) });
+        _model.Current.ShouldNotBeNull().Kind.ShouldBe(NoticeKind.GoodNews);
         Leave();
-        _model.Current.ShouldNotBeNull().Id.ShouldBe("card:first");
+        _model.Current.ShouldNotBeNull().Id.ShouldBe("flight:PIL1", "leaving changes nothing showing");
 
         AddCard(Card("second", "session-waiting"));
-        _model.Current!.Id.ShouldBe("card:first");
-        _model.Waiting.Count.ShouldBe(1);
+        _model.Current!.Id.ShouldBe("flight:PIL1");
+        _model.Waiting.ShouldBeEmpty("nothing queues to pop behind it while away");
 
-        _model.Dismiss();
+        // The good news ends by itself, as it does while nobody is at the desk: no press the person could not make.
+        _clock.Advance(BuddyModel.GoodNewsFor);
         _model.Current.ShouldBeNull();
         _model.Held.Select(h => h.Id).ShouldBe(["card:second"]);
 
         Back();
         _model.Digest.ShouldNotBeNull().Items.Select(i => i.Id).ShouldBe(["card:second"]);
+    }
+
+    [Fact]
+    public void ANoticeThatCameBehindABubbleStillUpOnReturnIsInTheOneDigest()
+    {
+        AddCard(Card("first", "session-waiting"));
+        Leave();
+        AddCard(Card("second", "busy-process"));
+        _model.Current.ShouldNotBeNull().Id.ShouldBe("card:first");
+
+        Back();
+
+        _model.Digest.ShouldNotBeNull().Items.Select(i => i.Id).ShouldBe(["card:second"]);
+        _model.Current.ShouldNotBeNull().Id.ShouldBe("card:first", "the bubble that stayed is not taken from under the person");
+        _model.Waiting.Select(w => w.Id).ShouldBe([BuddyModel.DigestId], "the digest is next, and the notice does not pop on its own");
+    }
+
+    [Fact]
+    public void AFlightThatLandedAndMergedWhileAwayIsOneItemInTheDigest()
+    {
+        Leave();
+        _feed.Apply(new FlightChangedEvent { Seq = _seq++, At = _clock.GetUtcNow(), Flight = Flight("PIL7", FlightState.Landed) });
+        _feed.Apply(new MergeChangedEvent
+        {
+            Seq = _seq++, At = _clock.GetUtcNow(),
+            Merge = new MergeRow { Flight = "PIL7", Repo = "pilot", Pr = 12, Head = "abc", Method = "squash", State = MergeEntryState.Merged, AddedAt = _clock.GetUtcNow() },
+        });
+
+        Back();
+
+        var digest = _model.Digest.ShouldNotBeNull();
+        digest.Landed.ShouldBe(1);
+        var item = digest.Items.ShouldHaveSingleItem();
+        item.Id.ShouldBe("flight:PIL7");
+        item.Title.ShouldBe("PR #12 merged in pilot", "the merge's richer words replace the landing's");
+        _feed.DigestLink(item).ShouldBe(PilotLink.ForFlight("PIL7"));
     }
 
     [Fact]
@@ -284,7 +321,7 @@ public sealed class BuddyAwayDigestTests
 
         var items = _model.Digest.ShouldNotBeNull().Items;
         _feed.DigestLink(items[0]).ShouldBe(BuddyFeed.CardLink("bad"));
-        _feed.DigestLink(items.Single(i => i.Id == "landed:PIL1")).ShouldBe(PilotLink.ForFlight("PIL1"));
+        _feed.DigestLink(items.Single(i => i.Id == "flight:PIL1")).ShouldBe(PilotLink.ForFlight("PIL1"));
         _feed.DigestLink(items.Single(i => i.Id.StartsWith("say:", StringComparison.Ordinal))).ShouldBeNull();
     }
 

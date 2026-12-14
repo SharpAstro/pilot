@@ -4,7 +4,7 @@ namespace Pilot.Buddy;
 /// <summary>
 /// The settings card (DSN-2 v5, without the design's Watch row, which needs the buddy to read peers): Wake up for three check boxes, Sit in corner (segmented, one of three), Clicks pass through while
 /// asleep (a switch), Snooze (a dropdown), then the link Done. Placement (Corner or Free), the corner (Corner only) and Size are segmented. Hit ids: <c>wakeAsk</c>, <c>wakeMerged</c>,
-/// <c>wakeFailed</c>, <c>placement:&lt;i&gt;</c>, <c>corner:&lt;i&gt;</c>, <c>size:&lt;i&gt;</c>, <c>clickThrough</c>, <c>snooze</c>, <c>done</c>. <see cref="Press"/> turns a hit into the settings it makes.
+/// <c>wakeFailed</c>, <c>placement:&lt;i&gt;</c>, <c>corner:&lt;i&gt;</c>, <c>size:&lt;i&gt;</c>, <c>longSleep</c>, <c>awayAfter</c>, <c>clickThrough</c>, <c>snooze</c>, <c>done</c>. <see cref="Press"/> turns a hit into the settings it makes.
 /// </summary>
 public sealed class SettingsCard : BuddyCard
 {
@@ -45,6 +45,8 @@ public sealed class SettingsCard : BuddyCard
         y += card.Row(pen, "Size", y, inner, 13, CardTone.Muted) + RowGap;
         y += card.Segments(pen, "size", BuddySettings.SizeChoices, settings.SizeIndex, y, inner) + RowGap;
         y += card.Dropdown(pen, "longSleep", "Go away after", BuddySettings.LongSleepLabels[settings.LongSleepIndex], y, inner) + RowGap;
+        // #1846: how long without input counts as the person away (a lock always does); the same choices as the Settings pane's row.
+        y += card.Dropdown(pen, "awayAfter", "Away after", BuddySettings.AwayAfterLabels[settings.AwayAfterIndex], y, inner) + RowGap;
 
         // The switch: the track and its knob, then the label.
         var switchRow = MathF.Max(SwitchHeight, LineHeight(pen, 13));
@@ -161,6 +163,7 @@ public sealed class SettingsCard : BuddyCard
             "clickThrough" => settings with { ClickThrough = !settings.ClicksPassThrough },
             "remote" => settings with { ShowInRemoteSessions = !settings.ShowsInRemoteSessions },
             "longSleep" => settings with { LongSleepMinutes = BuddySettings.LongSleepChoices[(settings.LongSleepIndex + 1) % BuddySettings.LongSleepChoices.Count] },
+            "awayAfter" => settings with { AwayAfterMinutes = BuddySettings.AwayAfterChoices[(settings.AwayAfterIndex + 1) % BuddySettings.AwayAfterChoices.Count] },
             "snooze" => settings.WithSnooze((settings.SnoozeIndex + 1) % BuddySettings.SnoozeChoices.Count, now, zone),
             _ => null,
         };
