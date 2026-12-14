@@ -164,13 +164,28 @@ public sealed class StartGateTests : IDisposable
     [Fact]
     public void TheAverageAloneHoldsNothing()
     {
-        // 94 % with 2 h left and nothing spent lately: ahead of an even pace, but no burst, so the start goes as it did (a priority start's 98 %).
-        var resets = _time.GetUtcNow() + TimeSpan.FromMinutes(130);
-        Reading(94, resets);
-        _time.Advance(TimeSpan.FromMinutes(10));
-        Reading(94, resets);
+        // 78 % then 80 % fifteen minutes later, with 3 h 10 min of the window gone: the recent rate (0.13 % a minute) reaches 95 % by the reset,
+        // under the limit, while the average (0.42 % a minute) would reach 126 %. The average only vetoes a hold the recent rate makes.
+        var resets = _time.GetUtcNow() + TimeSpan.FromMinutes(15 + 110);
+        Reading(78, resets);
+        _time.Advance(TimeSpan.FromMinutes(15));
+        Reading(80, resets);
 
         _gate.Check(98).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(151, 98, true)]
+    [InlineData(150, 98, false)]
+    [InlineData(61, 70, false)]
+    [InlineData(60, 70, true)]
+    public void TheAverageHasItsSayFromExactlyTwoAndAHalfHoursGoneUntilExactlyAnHourIsLeft(int leftMinutes, int limit, bool holds)
+    {
+        // The same burst (0.5 % a minute, 48 % spent) at the edges: 149 min gone holds on the recent rate, 150 is vetoed by the average
+        // (0.32 % a minute, 96 % by the reset); 61 min left is vetoed (the average reaches 60 % against a 70 % limit), 60 is the end game.
+        Burst(TimeSpan.FromMinutes(leftMinutes));
+
+        (_gate.Check(limit) is not null).ShouldBe(holds);
     }
 
     [Theory]
