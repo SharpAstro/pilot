@@ -243,6 +243,7 @@
       "gui": null,
       "artifacts": null,
       "artifactsNote": null,
+      "kept": null,
       "benchVm": null,
       "wholeSuite": null
     },
@@ -298,6 +299,7 @@
       "gui": null,
       "artifacts": null,
       "artifactsNote": null,
+      "kept": null,
       "benchVm": null,
       "wholeSuite": null
     },
@@ -353,6 +355,7 @@
       "gui": null,
       "artifacts": null,
       "artifactsNote": null,
+      "kept": null,
       "benchVm": null,
       "wholeSuite": null
     },
@@ -408,6 +411,7 @@
       "gui": null,
       "artifacts": null,
       "artifactsNote": null,
+      "kept": null,
       "benchVm": null,
       "wholeSuite": null
     }
