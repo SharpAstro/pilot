@@ -1,4 +1,5 @@
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 using Pilot.Node.Sessions;
 using Shouldly;
 using Xunit;
@@ -249,7 +250,37 @@ public sealed class TranscriptBookTests : IDisposable
         { ClaudeCliDelivery.RelayText(CardForm("why did it fail?")), CardForm("why did it fail?"), "card context relayed, resumed" },
         { ClaudeCliDelivery.RelayText(CardForm("why did it fail?")), ClaudeCliDelivery.RelayText(CardForm("why did it fail?")), "card context relayed, taken whole" },
         { "line one\nline two", "line one\r\nline two", "line endings differ" },
+        // A slash command comes back in Claude Code's tags: the compactor's /compact stayed "queued" for ever (SE1, 2026-12-14).
+        { $"/compact {Compactor.WatchtowerFocus}", SlashCommandLine("/compact", Compactor.WatchtowerFocus), "a slash command, taken in Claude Code's tags" },
+        // Short arguments, so the sent words are no substring of the tag text (a bare "/compact" is, and would pass without the fix).
+        { "/compact keep the plan", SlashCommandLine("/compact", "keep the plan"), "a slash command with short arguments" },
     };
+
+    // A slash command's user line as Claude Code writes it, indentation and all.
+    private static string SlashCommandLine(string name, string args) =>
+        $"<command-name>{name}</command-name>\n            <command-message>{name.TrimStart('/')}</command-message>\n            <command-args>{args}</command-args>";
+
+    [Fact]
+    public void EveryCompactionTheWatchtowerRanLeavesNothingQueued()
+    {
+        // As the stream watchtower's transcript holds them: the node's /compact enqueued and dequeued at once, the compaction, then the
+        // command's own user line; then the next one. None of them is still waiting, though each one's words came back only in tags.
+        var path = _profile.TranscriptPath(Session);
+        var send = Json($"/compact {Compactor.WatchtowerFocus}");
+        var ran = Json(SlashCommandLine("/compact", Compactor.WatchtowerFocus));
+        for (var i = 0; i < 3; i++)
+        {
+            _profile.Append(path,
+                $$$"""{"type":"queue-operation","operation":"enqueue","content":{{{send}}}}""",
+                """{"type":"queue-operation","operation":"dequeue"}""",
+                """{"type":"system","subtype":"compact_boundary","content":"Conversation compacted","compactMetadata":{"trigger":"manual"}}""",
+                """{"type":"user","isCompactSummary":true,"message":{"role":"user","content":"This session is being continued from a previous conversation."}}""",
+                $$$"""{"type":"user","message":{"role":"user","content":{{{ran}}}}}""",
+                """{"type":"user","message":{"role":"user","content":"<local-command-stdout>Compacted </local-command-stdout>"}}""");
+        }
+
+        new TranscriptBook(_profile.Profile).Read(Session, -1).ShouldNotBeNull().Queued.ShouldBeNull();
+    }
 
     [Theory]
     [MemberData(nameof(Taken))]

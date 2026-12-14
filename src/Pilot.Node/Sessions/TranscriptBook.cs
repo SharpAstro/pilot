@@ -457,8 +457,10 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
             if (taken is { Length: > 0 })
             {
                 // Compared on the first of the queued words: a long message can come back with more round it, a resume delivers
-                // the words without the relay's footer, and line endings and runs of spaces are not words.
-                var words = Same(taken);
+                // the words without the relay's footer, and line endings and runs of spaces are not words. A slash command comes
+                // back in Claude Code's tags, not as the words queued: read as those words, or every /compact the node sends stays
+                // "queued" for the life of the transcript (SE1, 2026-12-14: 67 compactions of the watchtower, each run, all listed).
+                var words = Same(SlashCommand(taken) ?? taken);
                 var i = Queued.FindIndex(q => words.Contains(Same(q)[..Math.Min(200, Same(q).Length)], StringComparison.Ordinal));
                 if (i >= 0)
                 {
@@ -738,9 +740,9 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
             }
             yield break;
         }
-        if (text.StartsWith("<command-", StringComparison.Ordinal) && Tag(text, "command-name") is { } command)
+        if (SlashCommand(text) is { } command)
         {
-            yield return new TranscriptEntry { Index = 0, Kind = TranscriptKind.User, Text = $"{command} {Tag(text, "command-args")}".Trim() };
+            yield return new TranscriptEntry { Index = 0, Kind = TranscriptKind.User, Text = command };
             yield break;
         }
         if (text.StartsWith("<local-command-", StringComparison.Ordinal))
@@ -871,6 +873,14 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
             ? string.Join("\n", content.EnumerateArray().Select(c => Str(c, "text")).OfType<string>())
             : "";
     }
+
+    // A slash command as it was typed or sent (/compact keep the leg), from the tags Claude Code records it in
+    // (<command-name>/compact</command-name> <command-message>compact</command-message> <command-args>keep the leg</command-args>),
+    // or null for a line that is not one.
+    private static string? SlashCommand(string text) =>
+        text.StartsWith("<command-", StringComparison.Ordinal) && Tag(text, "command-name") is { } command
+            ? $"{command} {Tag(text, "command-args")}".Trim()
+            : null;
 
     // The text inside the first <name>…</name>, trimmed, or null without one.
     private static string? Tag(string text, string name)
