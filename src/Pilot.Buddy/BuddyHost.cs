@@ -14,7 +14,7 @@ namespace Pilot.Buddy;
 /// <c>DeviceFor</c>). It draws only on a change and sleeps on the SDL event queue in between, waking for the next timer (the breath, the end of good
 /// news, the end of a snooze); the shape of what was drawn is the window's click-through region.
 /// </summary>
-internal sealed class BuddyHost : IBuddyWindow, IDisposable
+internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
 {
     /// <summary>The longest the loop sleeps without a reason: a deadline for the wait, not a poll (every change wakes it sooner).</summary>
     private static readonly TimeSpan LongestSleep = TimeSpan.FromSeconds(30);
@@ -56,7 +56,7 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
     private float _density = 1f;
     private float _pointerX, _pointerY;
     private int _pixelWidth, _pixelHeight, _unitWidth, _unitHeight;
-    private byte[]? _shape;
+    private BuddyStage? _stage;
     private uint _wakeEvent;
     private int _wakePending;
     private bool _running = true;
@@ -160,8 +160,7 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
         }
         if (shown)
         {
-            _window.Show();
-            _window.SetAlwaysOnTop(true);
+            ShowWindow();
             _policy.Redraw();
         }
         else
@@ -224,6 +223,8 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
         // page appends when one fills, so a small first page costs nothing later.
         _renderer = new VkRenderer(_context, (uint)_pixelWidth, (uint)_pixelHeight, sdfInitialAtlasDim: AtlasPageDim);
         _warmer = new BuddyGlyphWarmer(new RendererAtlas(_renderer, _font));
+        _stage = new BuddyStage(this, _model, _policy, () => _settings, () => BuddyTheme.PaletteFor(_theme), Displays, CatBox, () => _desk.CardFactory<RgbaImage>(),
+            geometry => _desk.Geometry = geometry, _font, _pixelWidth, _pixelHeight, _unitWidth, _unitHeight, _scale, _warmer);
         _log($"pilot-buddy: window {_pixelWidth}x{_pixelHeight} px at scale {_scale:0.##}, IsTransparent {_window.IsTransparent}, AlphaPresentation {_context.AlphaPresentation}, "
             + $"theme {(_theme.Dark ? "dark" : "bright")}{(_theme.Reason is { } reason ? $" ({reason})" : string.Empty)}");
 
@@ -272,10 +273,6 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
         }
         return exit;
     }
-
-    // The corner the scene draws the cat in now: the chosen one in Corner placement, and in Free the one with room for the bubble and the cards where the cat was dropped.
-    private int _sceneCorner;
-    private AwayPhase _placedPhase = AwayPhase.Present;
 
     /// <summary>The cat's own box in window units, at the size chosen now: what Free placement keeps on the work area.</summary>
     private BuddyPlacement.CatBox CatBox()
@@ -389,21 +386,14 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
                 TakeFromDisk();
                 ApplyTextInput();
                 SnoozeEnded();
-                // In Free the cat walks off the nearest side and its paw badge sits on that screen edge: the window follows the phase (the dropped place comes back with the cat).
-                if (_settings.IsFree && _model.Phase != _placedPhase)
-                {
-                    Place();
-                }
                 // A desktop accent or light/dark change asks for a frame at once: consumed before NeedsFrame, which draws only on change.
                 if (Interlocked.Exchange(ref _desktopChanged, 0) == 1)
                 {
                     _theme = BuddyTheme.Read();
                     _policy.Redraw();
                 }
-                if (_policy.NeedsFrame())
-                {
-                    DrawFrame();
-                }
+                // In Free the cat walks off the nearest side and its paw badge sits on that screen edge: the window follows the phase (the dropped place comes back with the cat).
+                _stage!.Turn();
                 wakeAt = _policy.NextWake;
             }
             var now = _time.GetUtcNow();
@@ -510,69 +500,53 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
         }
     }
 
-    /// <summary>One frame: the scene on the CPU first (its layout and its click-through shape, set before anything shows), then the same scene on the GPU.</summary>
-    private void DrawFrame()
-    {
-        var palette = BuddyTheme.PaletteFor(_theme);
-        var view = BuddyScene.ViewOf(_model) with { BadgeWhileWalking = !_settings.IsFree };
-        var corner = _sceneCorner;
-        var catSize = _settings.SizeScale;
-        _policy.Time(() =>
-        {
-            SceneLayout layout;
-            using (var cpu = new RgbaImageRenderer((uint)_pixelWidth, (uint)_pixelHeight))
-            {
-                // The CPU pass names every text the scene draws: the glyphs new to the atlas are rasterised before the GPU frame begins, so that
-                // frame's flush uploads them and its draw finds them (BuddyGlyphWarmer says why the first frame used to be empty).
-                Pen<RgbaImage>.TextSeen = _warmer!.Collect;
-                try
-                {
-                    layout = BuddyScene.Draw(cpu, _font, palette, view, _scale, false, corner, _desk.CardFactory<RgbaImage>(), catSize);
-                }
-                finally
-                {
-                    Pen<RgbaImage>.TextSeen = null;
-                }
-                _warmer.Warm();
-                var geometry = new BuddyGeometry(layout);
-                _desk.Geometry = geometry;
-                SetShape(BuddySilhouette.Of(cpu.Surface));
-                SetClickThrough(BuddySilhouette.PassesClicks(geometry, _model.Current is null, _settings.ClicksPassThrough));
-            }
-            if (_renderer!.BeginFrame(new RGBAColor32(0, 0, 0, 0)))
-            {
-                BuddyScene.Draw(_renderer, _font, palette, view, _scale, false, corner, _desk.CardFactory<VulkanContext>(), catSize);
-                _renderer.EndFrame();
-            }
-        });
-        // Anything the warm-up missed was skipped this frame and the atlas says so: draw the same state again, a bounded number of times.
-        _policy.AtlasSettled(_renderer!.FontAtlasDirty);
-    }
+    private void DrawFrame() => _stage!.DrawFrame();
 
-    private bool _clickThrough;
+    /// <inheritdoc />
+    void IBuddySurface.SetPosition(int x, int y) => _window!.SetPosition(x, y);
 
-    private void SetClickThrough(bool through)
+    /// <inheritdoc />
+    bool IBuddySurface.SetShape(RgbaImage mask)
     {
-        if (through != _clickThrough)
-        {
-            _clickThrough = through;
-            WindowsShell.SetClickThrough(_window!.GetNativeWindowHandle(), through);
-        }
-    }
-
-    /// <summary>Sets the window's click-through shape, only when it differs from the one set (it costs a few milliseconds).</summary>
-    private void SetShape(RgbaImage mask)
-    {
-        if (_shape is not null && _shape.AsSpan().SequenceEqual(mask.Pixels))
-        {
-            return;
-        }
-        _shape = (byte[])mask.Pixels.Clone();
-        if (!_window!.SetShape(mask))
+        var set = _window!.SetShape(mask);
+        if (!set)
         {
             _log("pilot-buddy: the window's shape was not set; clicks will not pass through");
         }
+        return set;
     }
+
+    /// <inheritdoc />
+    void IBuddySurface.SetClickThrough(bool through)
+    {
+        _clickThrough = through;
+        WindowsShell.SetClickThrough(_window!.GetNativeWindowHandle(), through);
+    }
+
+    /// <summary>Shows the window and keeps it on top (the host's own step, not one of the stage's turns).</summary>
+    private void ShowWindow()
+    {
+        _window!.Show();
+        _window.SetAlwaysOnTop(true);
+    }
+
+    /// <inheritdoc />
+    bool IBuddySurface.AtlasDirty => _renderer!.FontAtlasDirty;
+
+    /// <inheritdoc />
+    void IBuddySurface.Present(BuddyFrame? frame)
+    {
+        if (_renderer!.BeginFrame(new RGBAColor32(0, 0, 0, 0)))
+        {
+            if (frame is not null)
+            {
+                BuddyScene.Draw(_renderer, _font, frame.Palette, frame.View, _scale, false, frame.Corner, _desk.CardFactory<VulkanContext>(), frame.CatSize);
+            }
+            _renderer.EndFrame();
+        }
+    }
+
+    private bool _clickThrough;
 
     /// <summary>Takes up settings the watcher found on disk: the cat's own save is not one (the watcher is told it, so it stays silent).</summary>
     private void TakeFromDisk()
@@ -634,21 +608,7 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
     }
 
     /// <summary>Puts the window in the chosen corner of the chosen monitor (the primary one when none was chosen or it is gone).</summary>
-    private void Place()
-    {
-        if (BuddyPlacement.Chosen(Displays(), _settings.Monitor) is { } area)
-        {
-            var phase = _settings.IsFree ? _model.Phase : AwayPhase.Present;
-            var (x, y, corner) = BuddyPlacement.Resolve(_settings, area, _unitWidth, _unitHeight, CatBox(), phase);
-            _window!.SetPosition(x, y);
-            if (corner != _sceneCorner || phase != _placedPhase)
-            {
-                _policy.Redraw();
-            }
-            _sceneCorner = corner;
-            _placedPhase = phase;
-        }
-    }
+    private void Place() => _stage!.Place();
 
     // The text input the chat wants (1 on, 0 off) and the one applied; SDL's calls are main-thread only, so the loop applies it (ApplyTextInput).
     private int _textInputWanted, _textInputApplied;
@@ -712,7 +672,7 @@ internal sealed class BuddyHost : IBuddyWindow, IDisposable
     public void Dropped()
     {
         _window!.GetPosition(out var x, out var y);
-        if (BuddyPlacement.Drop(_settings, Displays(), x, y, _unitWidth, _unitHeight, CatBox(), _sceneCorner) is { } dropped)
+        if (BuddyPlacement.Drop(_settings, Displays(), x, y, _unitWidth, _unitHeight, CatBox(), _stage!.SceneCorner) is { } dropped)
         {
             // Corner: the chosen corner of the monitor it was dropped on is where it returns. Free: where it was dropped, clamped onto the work area, is remembered for that monitor.
             Apply(dropped.Settings);
