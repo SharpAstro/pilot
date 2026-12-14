@@ -1096,6 +1096,12 @@ internal sealed class PilotChrome<TSurface>
             return true;
         }
 
+        // Esc in the chat's box while a turn runs stops the turn, ahead of the bar's Esc (#1848); with no turn running it is not taken.
+        if (evt is InputEvent.KeyDown { Key: InputKey.Escape } && Chat.HandleStop(evt))
+        {
+            return true;
+        }
+
         // Esc collapses a bar standing over the page when nothing else takes it: no field of the bar holds the keyboard, no menu it opened is up.
         // A docked or collapsed bar leaves the key to the page. The page comes first: a layer it has open (the Sessions transcript, a detail) is
         // closed by Esc before the bar is, and only an Esc the page does not take collapses the bar.

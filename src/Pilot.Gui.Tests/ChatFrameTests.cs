@@ -214,6 +214,39 @@ public sealed partial class ChatFrameTests
         ms.ShouldBeLessThan(FrameBudgetMs);
     }
 
+    [Fact]
+    public async Task AFrameWithTheStopButtonShownAtManyLongRowsIsWithinTheBudget()
+    {
+        var feed = new List<TranscriptEntry>();
+        for (var i = 0; i < 150; i++)
+        {
+            feed.Add(new TranscriptEntry { Index = feed.Count, Kind = TranscriptKind.User, At = At, SendId = $"sent-{i}", Text = $"why did flight {i} land, and what would you change? {LongLine}" });
+            feed.Add(new TranscriptEntry { Index = feed.Count, Kind = TranscriptKind.Assistant, At = At, Text = string.Join("\n\n", Enumerable.Range(0, 8).Select(p => $"Paragraph {p} of the long reply {i}: the build is green and the tests pass. {LongLine}")) });
+        }
+        using var renderer = new RgbaImageRenderer(1600, 900);
+        using var held = new Held(renderer, feed)
+        {
+            Tail = new ChatPage
+            {
+                Entries = [], Total = 0, Working = true, Doing = "running pilot status",
+                Queued = [.. Enumerable.Range(0, 4).Select(i => $"waiting line {i}: {LongLine}")],
+                QueuedIds = ["w0", "w1", "w2", "w3"],
+                QueuedBehind = [.. Enumerable.Repeat("queued behind running pilot status", 4)],
+            },
+        };
+        held.Chat.OnStop = () => Task.FromResult<string?>(null);
+        await held.OpenAsync();
+
+        var ms = BestFrameMs(held.Chat);
+        var line = $"chat frame with the Stop button at 1600x900: {feed.Count} entries (150 long messages, 150 long replies), 4 waiting lines {ms:F1} ms";
+        TestContext.Current.SendDiagnosticMessage(line);
+        if (Environment.GetEnvironmentVariable("PILOT_FRAME_TIMES") is { Length: > 0 } file)
+        {
+            File.AppendAllLines(file, [line]);
+        }
+        ms.ShouldBeLessThan(FrameBudgetMs);
+    }
+
     // Chosen from the measured frames (see the commit): well above what a loaded CI runner adds to the two frames, far below the 100x of laying every row out.
     private const double Multiple = 4;
     private const double Floor = 25;

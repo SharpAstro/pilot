@@ -243,6 +243,14 @@ public static class Verbs
     public const string ChatNow = "chat-now";
 
     /// <summary>
+    /// <c>session-interrupt watchtower</c> or <c>session-interrupt session/&lt;id&gt;</c> (#1848): stops the turn a stream session is on, as the
+    /// CLI's Esc does; messages queued behind it stay queued and are read next. Refused, with the reason, when nothing runs, a stop was
+    /// written for this turn already, the session has ended or is unknown, or it is not a stream session (a <c>claude --bg</c> session takes no
+    /// interrupt from the node). The chat page says <see cref="ChatPage.Stopping"/> and then <see cref="ChatPage.Stopped"/> from the node's own state.
+    /// </summary>
+    public const string SessionInterrupt = "session-interrupt";
+
+    /// <summary>
     /// <c>answer-ask watchtower &lt;request id&gt; allow|deny|answer [words]</c>: answers a permission prompt or a question the watchtower waits on
     /// (<see cref="ChatPage.Asks"/>, PIL855): <c>allow</c> lets the tool run, <c>deny</c> refuses it with the words as the reason, and
     /// <c>answer</c> takes the JSON object of a question's answers (question text to the chosen label; several labels of a multi-select

@@ -38,6 +38,9 @@ public sealed class StreamSessionTests
             }
         }
 
+        /// <summary>When set, an interrupt line is written and then its write waits for this: a slow write to claude's stdin.</summary>
+        public TaskCompletionSource? InterruptGate { get; set; }
+
         public Task WriteLineAsync(string line, CancellationToken cancellationToken)
         {
             lock (_written)
@@ -45,7 +48,7 @@ public sealed class StreamSessionTests
                 _written.Add(line);
             }
             OnWrite?.Invoke(line);
-            return Task.CompletedTask;
+            return InterruptGate is { } gate && line.Contains("\"interrupt\"", StringComparison.Ordinal) ? gate.Task : Task.CompletedTask;
         }
 
         public async Task<string?> ReadLineAsync(CancellationToken cancellationToken) =>
@@ -619,5 +622,90 @@ public sealed class StreamSessionTests
         rig.Log.Count.ShouldBe(2);
         rig.Log[0].ShouldContain("mystery");
         rig.Log[1].ShouldContain("non-json");
+    }
+
+    private static int Interrupts(Rig rig) => rig.Process.Written.Count(l => l.Contains("\"interrupt\"", StringComparison.Ordinal));
+
+    [Fact]
+    public async Task AStopWritesOneInterruptWhileATurnRunsAndASecondStopWritesNothingMore()
+    {
+        await using var rig = new Rig();
+        await rig.Session.SendAsync("work", TestContext.Current.CancellationToken);
+
+        (await rig.Session.StopTurnAsync("you", TestContext.Current.CancellationToken)).ShouldBeNull();
+        (await rig.Session.StopTurnAsync("you", TestContext.Current.CancellationToken)).ShouldNotBeNull().ShouldContain("already being stopped");
+
+        Interrupts(rig).ShouldBe(1);
+        rig.Kinds.Count(k => k == StreamChangeKind.Stopping).ShouldBe(1);
+        rig.Session.TurnStop.ShouldNotBeNull().By.ShouldBe("you");
+    }
+
+    [Fact]
+    public async Task AStopIsRefusedWhenIdleOrEnded()
+    {
+        await using var rig = new Rig();
+        (await rig.Session.StopTurnAsync("you", TestContext.Current.CancellationToken)).ShouldNotBeNull().ShouldStartWith("nothing is running");
+
+        await rig.Session.SendAsync("work", TestContext.Current.CancellationToken);
+        rig.Process.Emit(Result(100));
+        await Until(() => !rig.Session.Working, "the end of the turn");
+        (await rig.Session.StopTurnAsync("you", TestContext.Current.CancellationToken)).ShouldNotBeNull().ShouldStartWith("nothing is running");
+
+        await rig.Session.SendAsync("more", TestContext.Current.CancellationToken);
+        rig.Process.Exit(0);
+        await Until(() => rig.Session.ExitCode is not null, "the exit");
+        (await rig.Session.StopTurnAsync("you", TestContext.Current.CancellationToken)).ShouldNotBeNull().ShouldStartWith("the session has ended");
+        Interrupts(rig).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task OnlyTheResultMarksTheTurnStoppedAndAnswerNowsInterruptMarksNothing()
+    {
+        await using var rig = new Rig();
+        await rig.Session.SendAsync("work", TestContext.Current.CancellationToken);
+        (await rig.Session.StopTurnAsync("you", TestContext.Current.CancellationToken)).ShouldBeNull();
+        rig.Session.Timings.ShouldBeEmpty();
+        rig.Session.LastStop.ShouldBeNull();
+
+        rig.Process.Emit(Result(100));
+        await Until(() => !rig.Session.Working, "the end of the turn");
+        rig.Session.Timings.ShouldHaveSingleItem().StoppedBy.ShouldBe("you");
+        rig.Session.LastStop.ShouldNotBeNull().By.ShouldBe("you");
+        rig.Session.TurnStop.ShouldBeNull();
+
+        // A turn nobody stopped ends: its timing is unmarked and the last stop is let go. An answer-now's interrupt is not a stop.
+        await rig.Session.SendAsync("first", TestContext.Current.CancellationToken);
+        await rig.Session.SendAsync("second", TestContext.Current.CancellationToken);
+        (await rig.Session.InterruptBeforeAsync("second", TestContext.Current.CancellationToken)).ShouldBeTrue();
+        rig.Session.TurnStop.ShouldBeNull();
+        rig.Process.Emit(Result(100));
+        await Until(() => rig.Session.Timings.Count == 2, "the cancelled turn's result");
+        rig.Session.Timings[1].StoppedBy.ShouldBeNull();
+        rig.Session.LastStop.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task AStopWhoseWriteIsSlowDoesNotMarkTheNextTurnWhenTheResultArrivesFirst()
+    {
+        await using var rig = new Rig();
+        var ct = TestContext.Current.CancellationToken;
+        await rig.Session.SendAsync("work", ct);
+        await rig.Session.SendAsync("queued", ct);
+        rig.Process.InterruptGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var stopping = rig.Session.StopTurnAsync("you", ct);
+        await Until(() => Interrupts(rig) == 1, "the interrupt to be written");
+        // The turn's result arrives while the write is still out; the queued message starts the next turn.
+        rig.Process.Emit(Result(100));
+        await Until(() => rig.Session.Timings.Count == 1, "the first turn's end");
+        rig.Process.InterruptGate.SetResult();
+        (await stopping).ShouldBeNull();
+
+        rig.Session.Timings[0].StoppedBy.ShouldBe("you");
+        rig.Session.Working.ShouldBeTrue();
+        rig.Session.TurnStop.ShouldBeNull();
+        rig.Process.Emit(Result(100));
+        await Until(() => rig.Session.Timings.Count == 2, "the next turn's end");
+        rig.Session.Timings[1].StoppedBy.ShouldBeNull();
     }
 }

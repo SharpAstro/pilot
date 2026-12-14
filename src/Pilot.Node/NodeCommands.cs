@@ -512,6 +512,29 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             }
             return state.Complete(command, await Get<WatchtowerChat>().AnswerNowAsync(sendId, cancellationToken));
         }
+        if (command.Verb == Verbs.SessionInterrupt)
+        {
+            var tower = Get<Watchtower>();
+            if (command.Target != Verbs.WatchtowerTarget)
+            {
+                // Only the watchtower's stream takes an interrupt from the node: any other session (a claude --bg one) is refused.
+                var id = command.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal) ? command.Target[Verbs.SessionTargetPrefix.Length..] : "";
+                var row = id.Length == 0 ? null : SessionMessenger.Find(state.Sessions(), id);
+                if (row is null)
+                {
+                    return state.Complete(command, $"{command.Target} is not a session the node knows: {Verbs.SessionInterrupt} takes the watchtower or session/<id>");
+                }
+                if (row.State is SessionState.Ended or SessionState.Failed)
+                {
+                    return state.Complete(command, $"session {row.Id} has ended: there is no turn to stop");
+                }
+                if (!tower.Handles(row))
+                {
+                    return state.Complete(command, $"session {row.Id} is not a stream session: the node can interrupt only the watchtower's stream, not a claude --bg session");
+                }
+            }
+            return state.Complete(command, await Get<WatchtowerChat>().StopTurnAsync(command.Who, cancellationToken));
+        }
         if (command.Verb == Verbs.AnswerAsk)
         {
             if (command.Target != Verbs.WatchtowerTarget)
