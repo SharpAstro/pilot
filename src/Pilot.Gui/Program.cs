@@ -1337,17 +1337,20 @@ loop.OnRender = () =>
 {
     // The one slow-frame reporter: the whole of the frame is timed, the build pickup included.
     var started = System.Diagnostics.Stopwatch.GetTimestamp();
+    // The render thread's own stage recorder (#193): the chrome and its widgets record into it, FrameWatch.Frame reads and clears it.
+    var stages = FrameStages.Current ??= new FrameStages();
     try
     {
         RenderFrame();
     }
     finally
     {
-        frameWatch.Frame(System.Diagnostics.Stopwatch.GetElapsedTime(started), chrome.Page, () => $"{WhatRendered()}: {screen.Lines.Count} sessions, {flights?.Lines.Count ?? 0} flights, {cards?.Open.Count ?? 0} open cards");
+        frameWatch.Frame(System.Diagnostics.Stopwatch.GetElapsedTime(started), chrome.Page, () => $"{WhatRendered()}: {screen.Lines.Count} sessions, {flights?.Lines.Count ?? 0} flights, {cards?.Open.Count ?? 0} open cards", stages);
     }
 };
 void RenderFrame()
 {
+    var frameStarted = System.Diagnostics.Stopwatch.GetTimestamp();
     // A desktop accent or mode change since the last frame: applied here on the UI thread from AppShell's in-memory snapshot (no registry read).
     if (Interlocked.Exchange(ref desktopChanged, 0) == 1)
     {
@@ -1453,6 +1456,8 @@ void RenderFrame()
     }
     // A fetched link card shows ahead of the snapshot, until the feed's view holds its id.
     var drawn = linkFetch?.Merge(cards) ?? cards;
+    // The pick-up and derivations so far are the frame's first stage; the chrome records the rest.
+    FrameStages.Current?.Record(FrameStage.Pickup, FrameStages.Since(frameStarted));
     chrome.Render(screen, flights, drawn, jobs, fleet, repos, pullRequests, new RectF32(0, 0, width, height), machines, ideas, spendReads?.Screen ?? fileSpend, designReads?.Screen(screen.Source, screen.AsOf, chrome.Designs.OpenId));
     // A link from a toast's click, once the chrome has the cards: a card link waits for the card itself to be in the window's cards (a part-filled
     // first snapshot is not enough), up to 10 s (#1716).

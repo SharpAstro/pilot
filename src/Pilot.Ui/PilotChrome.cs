@@ -1877,6 +1877,7 @@ internal sealed class PilotChrome<TSurface>
         var measure = new PixelMeasureContext<TSurface>(_renderer, FontPath, LayoutScale);
         var window = new Rect<float>(bounds.X, bounds.Y, bounds.Width, bounds.Height);
         var arranged = Layout.Engine.Arrange(tree.Stretch(), window, measure);
+        var stages = FrameStages.Current;
         PageBounds = CardsBounds = null;
         RectF32? cardsRect = null;
         foreach (var leaf in arranged)
@@ -1894,6 +1895,8 @@ internal sealed class PilotChrome<TSurface>
             {
                 CardsBounds = rect;
             }
+            var leafStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+            stages?.StartPage();
             switch (key)
             {
                 case RailKey:
@@ -1950,18 +1953,33 @@ internal sealed class PilotChrome<TSurface>
                         jobs ?? new JobsScreen([], screen.Source, screen.AsOf), cards ?? CardsScreen.Empty, machines), rect);
                     break;
             }
+            if (stages is not null)
+            {
+                if (key == RailKey)
+                {
+                    stages.Record(FrameStage.Rail, FrameStages.Since(leafStarted));
+                }
+                else if (key == PageKey)
+                {
+                    stages.EndPage(FrameStages.Since(leafStarted));
+                }
+            }
         }
         // The toasts and the edge strip over the page; the open bar's panel over them, so it covers a toast.
         var side = PageBounds is { } pageRect ? new RectF32(pageRect.X, bounds.Y, bounds.X + bounds.Width - pageRect.X, bounds.Height) : default;
         if (side.Width > 0f)
         {
+            var layerStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             NotificationsLayer.Render(Frame(), side);
+            stages?.Record(FrameStage.Layer, FrameStages.Since(layerStarted));
             // The pointer on a fading toast stops its countdown (the library's rule; the layer has just registered the toasts).
             Notifications.Hover(Pointer is { } at && Gallery.Viewing is null ? NotificationsLayer.HitTest(at.X, at.Y) : null);
         }
         if (ShowsCards && cardsRect is { } panelRect && cards is not null)
         {
+            var cardsStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             Cards.Render(cards, panelRect);
+            stages?.Record(FrameStage.Cards, FrameStages.Since(cardsStarted));
         }
         CardsBounds = ShowsCards ? cardsRect : null;
         // Over everything the window painted: the menu of the pages the rail had no room for.
