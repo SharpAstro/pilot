@@ -255,5 +255,8 @@ internal sealed class PageBuilder<TSurface>
         {
             // The time came: look again.
         }
+        // A timer's callback or a token's cancellation may run this continuation on the thread that fired it: the build goes back to the pool, so it is
+        // never made on a thread that only signalled.
+        await Task.Yield();
     }
 }
