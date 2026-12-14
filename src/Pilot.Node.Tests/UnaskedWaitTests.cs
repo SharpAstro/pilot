@@ -15,11 +15,12 @@ public sealed class UnaskedWaitTests : ReviewTestsBase
     private const long Gb = 1024L * 1024 * 1024;
     private const string Memory = "waiting for memory";
     private long _free = Gb;
+    private readonly RoleModels _models;
 
     public UnaskedWaitTests()
     {
         var settings = NodeSettings.With(NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings!, "week-pace", ["5"]).Settings!;
-        var models = new RoleModels(settings);
+        var models = _models = new RoleModels(settings);
         _legs.Models = models;
         _legs.Slots = new AdmissionGate(_state, () => models, "DE1", _clock) { FreeMemory = () => _free };
         // The memory gate holds back only while a session of the node's runs.
@@ -177,6 +178,73 @@ public sealed class UnaskedWaitTests : ReviewTestsBase
         var reviewing = F(flight.Code);
         reviewing.Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
         reviewing.Queued.ShouldBeNull();
+    }
+
+    /// <summary>A flight whose legs are done and PR open, its review let go (Review null) and nothing queued on it: what the sweeps meet when a hold took the review.</summary>
+    private async Task<FlightRow> FlightWithItsReviewDue(string number = "1")
+    {
+        _free = Gb * 4;
+        var flight = await NewFlight(number, "parser");
+        await Fly(flight, "parser");
+        await Started(_legs, flight.Code);
+        _state.UpdateFlight(flight.Code, f => f with { Review = null, Queued = null, QueuedAt = null, QueuedSince = null });
+        return flight;
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task TheSweepAloneWritesTheStartGatesWordsOnAReviewDueWithNothingQueued()
+    {
+        // Advance.cs's sweep (not StartReviewAsync) finds the review due under a spent window and must write the wait itself (review: true).
+        var flight = await FlightWithItsReviewDue();
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Window(99);
+        await _legs.AdvanceAllAsync(Ct);
+
+        var held = F(flight.Code);
+        held.Review.ShouldBeNull();
+        held.Queued.ShouldNotBeNull().ShouldStartWith("held until ");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task TheSweepAloneWritesGitHubsRateLimitWordsOnAReviewDueWithNothingQueued()
+    {
+        var flight = await FlightWithItsReviewDue();
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        _legs.SetGitHubPause(flight.Code, _clock.GetUtcNow() + TimeSpan.FromHours(1));
+        await _legs.AdvanceAllAsync(Ct);
+
+        var held = F(flight.Code);
+        held.Review.ShouldBeNull();
+        held.Queued.ShouldNotBeNull().ShouldStartWith("waiting for GitHub's rate limit until ");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AReviewHeldByTheStartGateStillGoesBeforeAnotherFlightsQueuedLegWhenTheHoldLiftsOnOneFlightPerRepo()
+    {
+        // SE1, 2026-12-15: the hold lifted and another flight's queued leg took the repo before the held review (#1521 puts a review first).
+        _models.Apply(NodeSettings.With(NodeSettings.With(NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings!, "week-pace", ["5"]).Settings!, "one-flight-per-repo", ["on"]).Settings!);
+        var reviewing = await FlightWithItsReviewDue("2");
+        var other = await NewFlight("1", "other");
+        _free = Gb;
+        (await Run(Verbs.StartLeg, Verbs.LegTarget(other.Code, "other"), "tests")).Ok.ShouldBeTrue();
+        _state.Legs(other.Code).Single(l => l.Name == "other").Queued.ShouldNotBeNull();
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Window(99);
+        await _legs.AdvanceAllAsync(Ct);
+        F(reviewing.Code).Queued.ShouldNotBeNull().ShouldStartWith("held until ");
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Window(10);
+        _free = Gb * 4;
+        await _legs.AdvanceAllAsync(Ct);
+        await Started(_legs, reviewing.Code);
+
+        F(reviewing.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+        _state.Legs(other.Code).Single(l => l.Name == "other").State.ShouldNotBe(LegState.Flying);
     }
 
     [Fact]
