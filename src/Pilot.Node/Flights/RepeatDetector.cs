@@ -75,7 +75,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         "pr-fix-head-moved", "pr-closed-issue", "pr-recheck-conflicts", "pr-review-no-fixer", "follow-up-no-flight", "landed-follow-up-no-flight",
         // A question or a wait on a person, one card per ask.
         CardKinds.SessionWaiting, "worker-waiting", "owner-decision", "pr-review-design", "assistant-ask", "watchtower-ask", "grant-asked",
-        "idea-conflict", "idea-repo", "maintenance-first-run", "reboot-ready",
+        "idea-conflict", "idea-repo", "ready-to-lay", "maintenance-first-run", "reboot-ready",
         // A machine restart by Windows Update comes back by design (#1765).
         "machine-restart",
         // A budget or cap a person raises, or a condition outside the node: the disk, nuget.org, a machine busy with other work, a bench's tables.

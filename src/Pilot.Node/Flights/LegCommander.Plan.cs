@@ -11,7 +11,7 @@ namespace Pilot.Node.Flights;
 /// </summary>
 public sealed partial class LegCommander
 {
-    private async Task PlanAsync(CommandRequest command, CancellationToken cancellationToken)
+    private async Task<SubTask?> PlanAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         var flight = FlightOf(command.Target);
         if (flight.State == FlightState.Landed)
@@ -20,7 +20,7 @@ public sealed partial class LegCommander
         }
         HoldForOverlap(flight);
 
-        string? name = null, goal = null, doneWhen = null, check = null, model = null, effort = null, ciDiffers = null, wholeSuite = null, newTests = null;
+        string? name = null, replaces = null, goal = null, doneWhen = null, check = null, model = null, effort = null, ciDiffers = null, wholeSuite = null, newTests = null;
         long? budget = null;
         var items = new List<CheckItem>();
         foreach (var arg in command.Args ?? [])
@@ -28,12 +28,13 @@ public sealed partial class LegCommander
             var equals = arg.IndexOf('=');
             if (equals <= 0)
             {
-                throw new FlightException($"plan-leg takes key=value arguments (name, goal, done-when, check, ci-differs, whole-suite, new-tests, budget, model, effort, item), not '{arg}'");
+                throw new FlightException($"plan-leg takes key=value arguments (name, replaces, goal, done-when, check, ci-differs, whole-suite, new-tests, budget, model, effort, item), not '{arg}'");
             }
             var (key, value) = (arg[..equals].Trim(), arg[(equals + 1)..].Trim());
             switch (key)
             {
                 case "name": name = value; break;
+                case "replaces": replaces = value.Length > 0 ? value : null; break;
                 case "goal": goal = value; break;
                 case "done-when": doneWhen = value; break;
                 case "check": check = value.Length > 0 ? value : null; break;
@@ -170,16 +171,32 @@ public sealed partial class LegCommander
         {
             throw new FlightException($"{flight.Code}/{name} is {known.State.ToString().ToLowerInvariant()}; only a planned leg is planned again");
         }
+        // Replaces: checked on the legs as they are now, the lock having been let go above (pilot #1839).
+        LegRow? old = null;
+        if (replaces is not null && replaces != name)
+        {
+            old = legs.FirstOrDefault(l => l.Name == replaces)
+                ?? throw new FlightException($"{flight.Code} has no leg {replaces} to replace");
+            if (old.State != LegState.Planned)
+            {
+                throw new FlightException($"{flight.Code}/{replaces} is {old.State.ToString().ToLowerInvariant()}; only a planned leg is replaced");
+            }
+            if (known is not null)
+            {
+                throw new FlightException($"{flight.Code}/{name} is another leg already; plan it again under its own name, or give the replacement a new one");
+            }
+        }
         // Planned again, the leg is validated afresh: its row is replaced, and a no-go that rang about it is moot.
         if (known is not null)
         {
             state.CloseCardsAbout(Verbs.LegTarget(flight.Code, name), $"{flight.Code}/{name} was planned again", NoGoKind, ValidatingKind);
         }
+        state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), $"{name} was planned: {flight.Code} flies on", ReadyToLayKind);
         state.PutLeg(new LegRow
         {
             Flight = flight.Code,
             Name = name,
-            Order = known?.Order ?? (legs.Length == 0 ? 1 : legs.Max(l => l.Order) + 1),
+            Order = known?.Order ?? old?.Order ?? (legs.Length == 0 ? 1 : legs.Max(l => l.Order) + 1),
             Goal = goal,
             Checklist = [.. items],
             DoneWhen = doneWhen,
@@ -191,9 +208,37 @@ public sealed partial class LegCommander
             // Planned again, the leg keeps the sub-task it has: it is the same leg in the work item.
             SubTask = known?.SubTask,
         });
+        if (old is not null)
+        {
+            // No await from the put to here: the flight never has a moment with no leg left to fly.
+            state.RemoveLeg(flight.Code, old.Name);
+            HoldForWatchtower(flight.Code, old.Name);
+            CloseCardsOfLeg(flight, old.Name, $"{flight.Code}/{old.Name} was replaced by {name}");
+            state.RaiseCard(CardBin.Handled, LegReplacedKind, Verbs.FlightTarget(flight.Code),
+                $"{flight.Code}/{old.Name} replaced by {name} by {command.Who}", $"{command.Who} replaced the planned leg {old.Name} with {name}, which flies at its order.");
+            return old.SubTask;
+        }
         if (known is null)
         {
             RaiseLegCapCard(flight, name, legs.Length + 1, command.Who);
+        }
+        return null;
+    }
+
+    /// <summary>The card a replaced leg leaves, a line naming the old leg, the new one and who.</summary>
+    public const string LegReplacedKind = "leg-replaced";
+
+    // What was offered or said about a leg taken out is moot, and so is a plan card and a leg-cap card that offered its start or its remove.
+    private void CloseCardsOfLeg(FlightRow flight, string leg, string why)
+    {
+        state.CloseCardsAbout(Verbs.LegTarget(flight.Code, leg), why);
+        state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), why, PlannedKind);
+        // PIL1493: the leg-cap card that offered to remove this leg does not outlive it. Only that card closes; another leg's stays.
+        var removeTarget = Verbs.LegTarget(flight.Code, leg);
+        foreach (var cap in state.Cards(openOnly: true).Where(c => c.Kind == LegCapKind && c.Subject == Verbs.FlightTarget(flight.Code)
+            && c.Choices.Any(ch => ch.Verb == Verbs.RemoveLeg && ch.Target == removeTarget)).ToList())
+        {
+            state.CloseCard(cap.Id, $"{SupersededOutcome}{why}", "node");
         }
     }
 
@@ -339,20 +384,36 @@ public sealed partial class LegCommander
                 state.PutLeg(kept with { Order = order });
             }
         }
-        // What was offered or said about the leg is moot, and so is a plan card that offered its start.
-        state.CloseCardsAbout(Verbs.LegTarget(flight.Code, leg.Name), $"{flight.Code}/{leg.Name} was removed");
-        state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), $"{flight.Code}/{leg.Name} was removed", PlannedKind);
-        // PIL1493: the leg-cap card that offered to remove this leg does not outlive it. Only that card closes; another leg's stays.
-        var removeTarget = Verbs.LegTarget(flight.Code, leg.Name);
-        foreach (var cap in state.Cards(openOnly: true).Where(c => c.Kind == LegCapKind && c.Subject == Verbs.FlightTarget(flight.Code)
-            && c.Choices.Any(ch => ch.Verb == Verbs.RemoveLeg && ch.Target == removeTarget)).ToList())
-        {
-            state.CloseCard(cap.Id, $"{SupersededOutcome}{flight.Code}/{leg.Name} was removed", "node");
-        }
+        CloseCardsOfLeg(flight, leg.Name, $"{flight.Code}/{leg.Name} was removed");
         state.RaiseCard(CardBin.Handled, LegRemovedKind, Verbs.FlightTarget(flight.Code),
             $"{flight.Code}/{leg.Name} removed by {command.Who}", why.Length > 0 ? why : null);
+        RaiseReadyToLay(flight, leg.Name, command.Who);
         return leg.SubTask;
     }
+
+    /// <summary>The For-you card a flight raises when someone but the node took out its last planned leg and every leg left is done (pilot #1839): it is ready to lay, and waits for Open the PR.</summary>
+    public const string ReadyToLayKind = "ready-to-lay";
+
+    private void RaiseReadyToLay(FlightRow flight, string removed, string? who)
+    {
+        if (who == "node" || state.Flights().FirstOrDefault(f => f.Code == flight.Code) is not { PullRequest: null })
+        {
+            return;
+        }
+        var left = state.Legs(flight.Code);
+        if (left.Length == 0 || left.Any(l => l.State != LegState.Done) || ReadyToLayOpen(flight.Code))
+        {
+            return;
+        }
+        state.RaiseCard(CardBin.ForYou, ReadyToLayKind, Verbs.FlightTarget(flight.Code),
+            $"{flight.Code} is ready to lay: {removed} was removed by {who}",
+            $"{who} removed {removed}, the last planned leg, and every leg left is done. The node does not lay the flight by itself while a leg may be planned next. Plan one and the flight flies on, or lay it now. Dismissing this card lays it.",
+            [new CardChoice { Label = "Open the PR", Verb = Verbs.OpenPr, Target = Verbs.FlightTarget(flight.Code) }]);
+    }
+
+    /// <summary>Whether a ready-to-lay card is open on the flight, read from the stored cards so a restarted node keeps the hold.</summary>
+    private bool ReadyToLayOpen(string code)
+        => state.Cards(openOnly: true).Any(c => c.Kind == ReadyToLayKind && c.Subject == Verbs.FlightTarget(code));
 
     /// <summary>The ring a planner or a leg refused for a flight a peer node flies raises, naming the peer.</summary>
     public const string FlownElsewhereKind = "flown-elsewhere";
