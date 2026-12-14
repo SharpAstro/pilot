@@ -226,6 +226,12 @@ public sealed class BuddyChatCardIdTests
         rig.Desk.ContentKey().ShouldBe(idle, "unhovered again");
     }
 
+    private static (int Width, int Height) MeasuredWindow(float size)
+    {
+        var (w, h) = BuddyWindowSize.Measure(Font, size);
+        return ((int)MathF.Ceiling(w), (int)MathF.Ceiling(h));
+    }
+
     public static TheoryData<bool, int, int> Screens()
     {
         var data = new TheoryData<bool, int, int>();
@@ -255,7 +261,7 @@ public sealed class BuddyChatCardIdTests
         ChatCard Build(Pen<RgbaImage> pen) => ChatCard.Build(pen, chat, null, hovered, feed.CardTip);
 
         var size = cat10 == 15 ? 1.5f : 1f;
-        var (width, height) = screen > 0 ? (screen, 900) : BuddyWindowSize.Measure(Font, size);
+        var (width, height) = screen > 0 ? (screen, 900) : MeasuredWindow(size);
         using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
         var model = new BuddyModel(TimeProvider.System);
         var layout = BuddyScene.Draw(renderer, Font, palette, BuddyScene.ViewOf(model), 1f, screen == 0, 0, pen => Build(pen), size);
