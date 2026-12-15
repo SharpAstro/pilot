@@ -169,6 +169,29 @@ public sealed class LiveTextCheckTests
     }
 
     [Fact]
+    public void AnOverlapPastTheFourHundredthLeafRaisesTheOneCard()
+    {
+        // A long transcript: a Markdown word is a leaf, so the lower rows are far past 400 leaves. The check reads them all.
+        var opaque = new RGBAColor32(10, 10, 10, 255);
+        var nodes = new List<Layout.ArrangedNode<float>> { new(Layout.Builder.Spacer(), new Rect<float>(0, 0, 900, 20000)) { Depth = 0 } };
+        for (var i = 0; i < 1000; i++)
+        {
+            nodes.Add(new(Layout.Builder.Text($"word{i}", 12f, opaque), new Rect<float>(0, i * 16f, 80, 14)) { Depth = 1 });
+        }
+        nodes.Add(new(Layout.Builder.Text("late", 12f, opaque), new Rect<float>(0, 900 * 16f + 4, 80, 14)) { Depth = 1 });
+        var sent = new List<CommandRequest>();
+        var check = new LiveTextCheck { Send = (request, _) => sent.Add(request), Time = new Clock() };
+
+        check.Observe("long", [.. nodes], 1.5f);
+        check.Observe("long", [.. nodes], 1.5f);
+
+        var raise = sent.ShouldHaveSingleItem();
+        raise.Args![2].ShouldContain("'late'");
+        raise.Args[2].ShouldContain("word900");
+        check.Checks.ShouldBe(1, "the same size is checked once");
+    }
+
+    [Fact]
     public void ACleanPageRaisesNothing()
     {
         var (page, check, sent, logged, renderer) = Setup();

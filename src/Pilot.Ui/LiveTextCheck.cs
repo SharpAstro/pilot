@@ -14,8 +14,8 @@ namespace Pilot.Ui;
 /// </summary>
 internal sealed class LiveTextCheck
 {
-    /// <summary>Text leaves a check reads: the pairs it compares grow with the square, and a page with more is checked on its first ones.</summary>
-    public const int MaxLeaves = 400;
+    /// <summary>Text leaves a check reads: a Markdown word is a leaf, and the long chat at 2880x1814 (DPI 1.5) has 1936, so this holds twice that. The check compares only leaves that can meet vertically, so its cost follows the leaves, not their square; a page with more is checked on its first ones.</summary>
+    public const int MaxLeaves = 4000;
 
     /// <summary>The least time between two checks of a page at the same size and DPI: a change of its words looks again, but never each frame.</summary>
     public static readonly TimeSpan MinRecheck = TimeSpan.FromSeconds(5);
