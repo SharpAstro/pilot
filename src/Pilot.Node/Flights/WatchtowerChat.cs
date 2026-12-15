@@ -10,8 +10,22 @@ namespace Pilot.Node.Flights;
 /// stands where a fresh watchtower began, so a client asks for what came after the last index it has, whichever watchtower
 /// said it.
 /// </summary>
-public sealed class WatchtowerChat(Watchtower tower, TranscriptBook transcripts, SendLog? sends = null, TimeProvider? time = null)
+public sealed class WatchtowerChat
 {
+    private readonly Watchtower tower;
+    private readonly TranscriptBook transcripts;
+    private readonly SendLog? sends;
+
+    public WatchtowerChat(Watchtower tower, TranscriptBook transcripts, SendLog? sends = null, TimeProvider? time = null)
+    {
+        this.tower = tower;
+        this.transcripts = transcripts;
+        this.sends = sends;
+        _time = time ?? TimeProvider.System;
+        // The watchtower places each answer in the feed (PIL1857) by asking where it ends; the one chat over it is that place.
+        tower.FeedEnd = FeedEnd;
+    }
+
     /// <summary>
     /// How long a past watchtower's transcript that was not found is left unlooked-for. Claude Code deletes a transcript after its cleanup
     /// period, so most past watchtowers have none (119 of 154 sessions on DE1, 2026-11-26), and each look goes through every projects folder:
@@ -19,7 +33,10 @@ public sealed class WatchtowerChat(Watchtower tower, TranscriptBook transcripts,
     /// </summary>
     public static readonly TimeSpan MissingLookAgain = TimeSpan.FromMinutes(10);
 
-    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly TimeProvider _time;
+
+    // Where the feed ends now, for an answer to be placed after it (PIL1857): the index of the last entry, or null with none.
+    private int? FeedEnd() => Page(int.MaxValue - 1) is { Total: > 0 } page ? page.Total - 1 : null;
 
     // A past watchtower's session id whose transcript was not found, and when it was looked for.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _missing = new(StringComparer.Ordinal);
@@ -117,14 +134,20 @@ public sealed class WatchtowerChat(Watchtower tower, TranscriptBook transcripts,
             QueuedBehind = stream is not null && queuedLines.Length > 0 ? BehindOf(midTurn, queuedLines.Length) : null,
             // The person's turns only: a turn that answered the node's brain request (a verdict, a wording, a summary) is not how fast it answers them.
             Timings = stream?.Timings.Where(t => !t.ForNode).TakeLast(ChatTimings.Kept).Select(TimingOf).ToArray() is { Length: > 0 } timings ? timings : null,
-            Asks = stream is { Pending.Count: > 0 } ? [.. stream.Pending.Select(AskOf)] : null,
+            Asks = stream is { Pending.Count: > 0 } ? [.. stream.Pending.Select(a => AskOf(a, tower.AlwaysSays(a)))] : null,
+            Allowed = tower.Allowed.Rules is { Count: > 0 } rules ? [.. rules.Select(RuleOf)] : null,
+            AllowedKeptIn = tower.AllowedKeptIn,
+            Answered = tower.Current()?.Id is { } row && tower.LastAnswers(row) is { Length: > 0 } answers ? answers : null,
             Stopping = stream is { Working: true, TurnStop: not null } ? true : null,
             Stopped = stream?.LastStop is { } stopped ? new ChatStopped { By = stopped.By, At = stopped.At } : null,
         };
     }
 
-    internal static ChatAsk AskOf(PendingAsk ask) => new()
+    internal static ChatAllowRule RuleOf(AllowRule rule) => new() { Id = rule.Id, Tool = rule.Tool, Rule = rule.Value, Says = rule.Words, At = rule.AddedAt };
+
+    internal static ChatAsk AskOf(PendingAsk ask, string? alwaysSays = null) => new()
     {
+        AlwaysSays = alwaysSays,
         Id = ask.Id,
         Tool = ask.Tool,
         Summary = ask.IsQuestion ? ask.Questions is { Count: > 0 } questions ? questions[0].Question : "a question" : PermissionAsks.Describe(ask.Tool, ask.Summary),

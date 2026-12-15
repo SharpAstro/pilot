@@ -263,6 +263,12 @@ public static class Verbs
     public const string AnswerAsk = "answer-ask";
 
     /// <summary>
+    /// <c>revoke-allow watchtower &lt;rule id&gt;</c>: drops one of the watchtower's always-allow rules (<see cref="ChatPage.Allowed"/>, PIL1857), so the
+    /// same call asks again. Refuses an unknown id, naming the kept ones. The person's alone, as <see cref="AnswerAsk"/> is.
+    /// </summary>
+    public const string RevokeAllow = "revoke-allow";
+
+    /// <summary>
     /// <c>compact session/&lt;id&gt; [focus…]</c>: compacts an idle background session's conversation (Claude Code's
     /// <c>/compact</c>, the focus what its summary keeps), resuming it with that as its next turn. A session mid-turn or
     /// interactive is refused.

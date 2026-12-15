@@ -456,7 +456,7 @@ public static partial class NodeApp
                 // while the wire still says an agent sent it (the grant's command below carries no agent mark).
                 if (command.Agent && Standing.AnswersWatchtowerAsk(command, state))
                 {
-                    return Refuse(Standing.AskIsThePersons);
+                    return Refuse(command.Verb == Verbs.RevokeAllow ? Standing.AllowListIsThePersons : Standing.AskIsThePersons);
                 }
                 command = command with { Who = $"{grant}/{command.Who}", Grant = grant, Agent = false };
             }

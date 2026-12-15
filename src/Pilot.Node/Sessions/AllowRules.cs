@@ -125,6 +125,47 @@ public sealed class AllowRules
         }
     }
 
+    /// <summary>
+    /// Drops the rule <paramref name="id"/> (the file is written first, then the list is swapped whole). Returns the dropped rule, or null with
+    /// <paramref name="error"/> saying why not: an unknown id names the kept ones.
+    /// </summary>
+    public async Task<(AllowRule? Dropped, string? Error)> RemoveAsync(string id, CancellationToken cancellationToken)
+    {
+        if (Problem is { } problem)
+        {
+            return (null, problem);
+        }
+        await _writer.WaitAsync(cancellationToken);
+        try
+        {
+            var current = Volatile.Read(ref _rules);
+            if (current.FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.Ordinal)) is not { } found)
+            {
+                return (null, current.Length == 0
+                    ? $"no always-allow rule '{id}': none is kept"
+                    : $"no always-allow rule '{id}': the kept ones are {string.Join(", ", current.Select(r => $"{r.Id} ({r.Words})"))}");
+            }
+            AllowRule[] next = [.. current.Where(r => !ReferenceEquals(r, found))];
+            try
+            {
+                OwnerOnlyFile.WriteAllText(_path, Serialize(next));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return (null, $"the rule could not be dropped from {_path}: {ex.Message}");
+            }
+            Volatile.Write(ref _rules, next);
+            return (found, null);
+        }
+        finally
+        {
+            _writer.Release();
+        }
+    }
+
+    /// <summary>The file the rules are kept in.</summary>
+    public string FilePath => _path;
+
     private static bool Same(AllowRule a, AllowRule b) =>
         a.Tool == b.Tool && a.Match == b.Match && string.Equals(a.Value, b.Value, ComparisonFor(a.Tool, a.Match));
 

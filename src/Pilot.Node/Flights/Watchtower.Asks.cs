@@ -45,6 +45,58 @@ public sealed partial class Watchtower
     private AllowRule? RuleFor(PendingAsk ask) =>
         _allowed.Problem is null ? AllowRules.FormOf(ask, Guid.NewGuid().ToString("N")[..8], time.GetUtcNow(), RuleAddedBy) : null;
 
+    /// <summary>How many of the last answers the chat page carries.</summary>
+    public const int AnswersKept = 8;
+
+    private readonly record struct NotedAnswer(string RowId, ChatAnswer Answer);
+
+    // The last answers of every stream watchtower, oldest first, swapped whole (a single array is the one value readers take).
+    private NotedAnswer[] _answers = [];
+
+    /// <summary>The chat page's way to say where the feed ends now (the index of its last entry); null before a chat is built over this watchtower.</summary>
+    internal Func<int?>? FeedEnd { get; set; }
+
+    private void NoteAnswer(string rowId, PendingAsk ask, string outcome)
+    {
+        var noted = new NotedAnswer(rowId, new ChatAnswer
+        {
+            Id = ask.Id,
+            Summary = ask.IsQuestion ? ask.Questions is { Count: > 0 } questions ? questions[0].Question : "a question" : PermissionAsks.Describe(ask.Tool, ask.Summary),
+            Outcome = outcome,
+            At = time.GetUtcNow(),
+            AfterEntry = FeedEnd?.Invoke(),
+        });
+        NotedAnswer[] seen, next;
+        do
+        {
+            seen = Volatile.Read(ref _answers);
+            next = [.. seen.Where(a => a.RowId == rowId).TakeLast(AnswersKept - 1), noted];
+        }
+        while (Interlocked.CompareExchange(ref _answers, next, seen) != seen);
+    }
+
+    /// <summary>How the last asks of the watchtower running now ended, oldest first (newest last).</summary>
+    public ChatAnswer[] LastAnswers(string rowId) => [.. Volatile.Read(ref _answers).Where(a => a.RowId == rowId).Select(a => a.Answer)];
+
+    /// <summary>What Always allow would keep for <paramref name="ask"/>, in words; null when no rule could be kept for it.</summary>
+    public string? AlwaysSays(PendingAsk ask) => RuleFor(ask)?.Words;
+
+    /// <summary>Where the rules are kept, in words: the file, and that it is this node's, for its watchtower only, and outlives a fresh one.</summary>
+    public string AllowedKeptIn => $"kept by this node, for its watchtower only, and kept across a fresh watchtower, in {AllowedFile}" + (_allowed.Problem is { } problem ? $" ({problem})" : "");
+
+    /// <summary>
+    /// Drops the always-allow rule named by <paramref name="args"/> (<see cref="Verbs.RevokeAllow"/>): the rule's id. Null when dropped, otherwise why
+    /// not; an unknown id names the kept ones. A call a dropped rule covered asks again at once, as the node alone holds the rules.
+    /// </summary>
+    public async Task<string?> RevokeAllowAsync(IReadOnlyList<string> args, CancellationToken cancellationToken)
+    {
+        if (args.Count < 1 || args[0].Trim().Length == 0)
+        {
+            return $"{Verbs.RevokeAllow} takes the id of the rule to drop (the chat page's allowed rules, or pilot chat allowed)";
+        }
+        return (await _allowed.RemoveAsync(args[0].Trim(), cancellationToken)).Error;
+    }
+
     /// <summary>The subject of the card of ask <paramref name="requestId"/>: one card per ask, so two open asks never share one.</summary>
     public static string AskSubject(string requestId) => $"{Verbs.WatchtowerTarget}/ask/{requestId}";
 

@@ -201,7 +201,20 @@ public sealed partial class Watchtower : IStreamRoute
         // every other prompt and every question waits on the person, unless a rule the person kept (always allow) matches: the node answers
         // that alone, and tells Claude Code no updatedPermissions, so a revoked rule holds at once.
         LogAllowedProblem();
-        session.AutoAnswer = ask => PermissionGate.SafeInPlane(options.WatchtowerFolder, options.WatchtowerFolder, ask.Tool, ask.Input) || _allowed.Allows(ask) ? AskAnswer.Allowed : null;
+        session.AutoAnswer = ask =>
+        {
+            if (PermissionGate.SafeInPlane(options.WatchtowerFolder, options.WatchtowerFolder, ask.Tool, ask.Input))
+            {
+                return AskAnswer.Allowed;
+            }
+            if (_allowed.Find(ask) is not { } rule)
+            {
+                return null;
+            }
+            // The ask never reaches Pending, so no Answered change says it: the chat page's last answers do, naming the rule.
+            NoteAnswer(entry.RowId, ask, $"allowed by a kept rule: {rule.Words}");
+            return AskAnswer.Allowed;
+        };
         session.Changed += change => OnChange(entry, change);
         return entry;
     }
@@ -269,6 +282,7 @@ public sealed partial class Watchtower : IStreamRoute
                 RaiseAskCard(asked);
                 break;
             case StreamChangeKind.Answered when change.Ask is { } answered:
+                NoteAnswer(e.RowId, answered, change.Outcome ?? "answered");
                 CloseAskCard(answered, change.Outcome ?? "answered");
                 break;
             case StreamChangeKind.Refused when change.Command is { } command:
