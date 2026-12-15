@@ -107,4 +107,106 @@ public sealed partial class WatchtowerChatTests
         card.Bin.ShouldBe(CardBin.Ring);
         card.Detail.ShouldNotBeNull().ShouldStartWith("It has waited on you for over");
     }
+
+    private static string CanUseBash(string id, string command, string? suggestedPrefix = null) =>
+        JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["type"] = "control_request",
+            ["request_id"] = id,
+            ["request"] = new Dictionary<string, object?>
+            {
+                ["subtype"] = "can_use_tool",
+                ["tool_name"] = "Bash",
+                ["input"] = new { command },
+                ["tool_use_id"] = "toolu_" + id,
+                ["permission_suggestions"] = suggestedPrefix is null ? Array.Empty<object>()
+                    : [new { type = "addRules", behavior = "allow", destination = "localSettings", rules = new[] { new { toolName = "Bash", ruleContent = suggestedPrefix + ":*" } } }],
+            },
+        });
+
+    private static string BehaviourOf(string line) =>
+        JsonDocument.Parse(line).RootElement.GetProperty("response").GetProperty("response").GetProperty("behavior").GetString() ?? "";
+
+    private async Task<WatchtowerStreamTests.FakeProcess> AskedAsync(string id, string command, string? suggestedPrefix = null)
+    {
+        var process = await StreamIdleAsync();
+        process.Emit(CanUseBash(id, command, suggestedPrefix));
+        await UntilAsync(() => _state.Cards(openOnly: true).Any(c => c.Subject == Watchtower.AskSubject(id)), "its card");
+        return process;
+    }
+
+    [Fact]
+    public async Task AllowOnceAnswersThatCallOnlyAndTheSameCallAsksAgain()
+    {
+        var process = await AskedAsync("p1", "git push origin main", "git push");
+        var card = _state.Cards(openOnly: true).Single(c => c.Subject == Watchtower.AskSubject("p1"));
+        card.Choices.Select(c => c.Label).ShouldBe(["Allow once", "Always allow", "Deny it"]);
+        card.Detail.ShouldNotBeNull().ShouldContain("run commands starting git push (Bash)");
+
+        (await _tower.AnswerAskAsync(["p1", "allow"], Ct)).ShouldBeNull();
+        BehaviourOf(ResponsesTo(process, "p1").Single()).ShouldBe("allow");
+        File.Exists(_tower.AllowedFile).ShouldBeFalse();
+
+        process.Emit(CanUseBash("p2", "git push origin main", "git push"));
+        await UntilAsync(() => StreamChat().Page(-1).Asks is { Length: 1 }, "the same call asking again");
+        ResponsesTo(process, "p2").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AlwaysWritesOneAllowKeepsTheRuleInTheFileAndTheNextMatchingCallIsAnsweredByTheNodeAlone()
+    {
+        var process = await AskedAsync("p1", "git push origin main", "git push");
+
+        (await _tower.AnswerAskAsync(["p1", "always"], Ct)).ShouldBeNull();
+        BehaviourOf(ResponsesTo(process, "p1").Single()).ShouldBe("allow");
+        _state.Cards().Single(c => c.Subject == Watchtower.AskSubject("p1")).Outcome.ShouldBe("always allowed: run commands starting git push (Bash)");
+        var stored = JsonDocument.Parse(await File.ReadAllTextAsync(_tower.AllowedFile, Ct)).RootElement.GetProperty("rules");
+        stored.GetArrayLength().ShouldBe(1);
+        stored[0].GetProperty("value").GetString().ShouldBe("git push");
+
+        // The next matching call is answered by the node: on no page, on no card.
+        process.Emit(CanUseBash("p2", "git push origin feature", "git push"));
+        await UntilAsync(() => ResponsesTo(process, "p2").Length == 1, "the node's own answer");
+        BehaviourOf(ResponsesTo(process, "p2").Single()).ShouldBe("allow");
+        StreamChat().Page(-1).Asks.ShouldBeNull();
+        _state.Cards(openOnly: true).Where(c => c.Kind == "watchtower-ask").ShouldBeEmpty();
+
+        // A command that does not match, and a compound one that starts as it does, still ask.
+        process.Emit(CanUseBash("p3", "git reset --hard"));
+        process.Emit(CanUseBash("p4", "git push origin main; rm -rf x", "git push"));
+        await UntilAsync(() => StreamChat().Page(-1).Asks is { Length: 2 } && _state.Cards(openOnly: true).Count(c => c.Kind == "watchtower-ask") == 2, "both asking");
+        ResponsesTo(process, "p3").ShouldBeEmpty();
+        ResponsesTo(process, "p4").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task DenyRefusesTheCallAndKeepsNoRule()
+    {
+        var process = await AskedAsync("p1", "git push origin main", "git push");
+
+        (await _tower.AnswerAskAsync(["p1", "deny", "not now"], Ct)).ShouldBeNull();
+        BehaviourOf(ResponsesTo(process, "p1").Single()).ShouldBe("deny");
+        File.Exists(_tower.AllowedFile).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AlwaysOnAQuestionIsRefusedWithNothingWrittenAndASecondAnswerIsRefused()
+    {
+        var process = await StreamIdleAsync();
+        process.Emit(CanUse("q1", "AskUserQuestion", RepoQuestion));
+        await UntilAsync(() => StreamChat().Page(-1).Asks is { Length: 1 }, "the question");
+
+        (await _tower.AnswerAskAsync(["q1", "always"], Ct)).ShouldBe("a question is answered, not always allowed");
+        ResponsesTo(process, "q1").ShouldBeEmpty();
+        File.Exists(_tower.AllowedFile).ShouldBeFalse();
+        StreamChat().Page(-1).Asks.ShouldNotBeNull();
+
+        process.Emit(CanUseBash("p1", "dotnet --info"));
+        await UntilAsync(() => _state.Cards(openOnly: true).Any(c => c.Subject == Watchtower.AskSubject("p1")), "the prompt's card");
+        (await _tower.AnswerAskAsync(["p1", "always"], Ct)).ShouldBeNull();
+        (await _tower.AnswerAskAsync(["p1", "always"], Ct)).ShouldNotBeNull();
+        (await _tower.AnswerAskAsync(["p1", "allow"], Ct)).ShouldNotBeNull();
+        ResponsesTo(process, "p1").Length.ShouldBe(1);
+        JsonDocument.Parse(await File.ReadAllTextAsync(_tower.AllowedFile, Ct)).RootElement.GetProperty("rules").GetArrayLength().ShouldBe(1);
+    }
 }

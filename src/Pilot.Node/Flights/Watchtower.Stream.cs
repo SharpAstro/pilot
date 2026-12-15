@@ -198,8 +198,10 @@ public sealed partial class Watchtower : IStreamRoute
             _streams[entry.RowId] = entry;
         }
         // What only acts inside the watchtower's own folder is allowed here, as PIL843's gate allows a worker's calls inside its plane;
-        // every other prompt and every question waits on the person.
-        session.AutoAnswer = ask => PermissionGate.SafeInPlane(options.WatchtowerFolder, options.WatchtowerFolder, ask.Tool, ask.Input) ? AskAnswer.Allowed : null;
+        // every other prompt and every question waits on the person, unless a rule the person kept (always allow) matches: the node answers
+        // that alone, and tells Claude Code no updatedPermissions, so a revoked rule holds at once.
+        LogAllowedProblem();
+        session.AutoAnswer = ask => PermissionGate.SafeInPlane(options.WatchtowerFolder, options.WatchtowerFolder, ask.Tool, ask.Input) || _allowed.Allows(ask) ? AskAnswer.Allowed : null;
         session.Changed += change => OnChange(entry, change);
         return entry;
     }

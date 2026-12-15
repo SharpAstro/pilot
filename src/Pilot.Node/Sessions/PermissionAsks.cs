@@ -40,6 +40,22 @@ public static class PermissionAsks
     }
 
     /// <summary>
+    /// An always-allow rule in plain words: <c>run commands starting git push (Bash)</c>, <c>fetch anything on example.com (WebFetch)</c>.
+    /// <paramref name="match"/> is an <see cref="AllowRule"/> match kind.
+    /// </summary>
+    public static string RuleWords(string tool, string match, string value)
+    {
+        var tag = $" ({tool})";
+        return match switch
+        {
+            AllowRule.Prefix => $"run commands starting {Quote(value)}{tag}",
+            AllowRule.Host => $"fetch anything on {value}{tag}",
+            AllowRule.ToolWhole => $"use {tool}, whatever it is given",
+            _ => Describe(tool, value),
+        };
+    }
+
+    /// <summary>
     /// The phrase for <see cref="Pilot.Contracts.SessionRow.Asking"/> (<c>Bash: git push origin main</c>, or just the tool's name);
     /// null for a missing one, and for a question (AskUserQuestion), which is no call and keeps its own words.
     /// </summary>
