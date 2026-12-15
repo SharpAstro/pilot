@@ -421,14 +421,15 @@ public sealed class WaitingOnYouTests
     [Fact]
     public async Task CapturesAtNarrowAndWideSizes()
     {
-        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is not { Length: > 0 } capture)
+        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is not { Length: > 0 })
         {
             return;
         }
-        var dir = Path.GetDirectoryName(capture) ?? ".";
+        // The job's artifacts folder (the GUI lane's), else the temp folder: never the plane.
+        var dir = Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } art ? art : Path.GetTempPath();
         foreach (var (width, night) in new[] { (520, false), (1280, false), (2000, false), (520, true), (1280, true) })
         {
-            foreach (var kind in new[] { "prompt", "question" })
+            foreach (var kind in new[] { "prompt", "question", "answered" })
             {
                 using var renderer = new RgbaImageRenderer((uint)width, 800);
                 var chat = Chat(renderer, () => PageOf(kind, true), night: night);
