@@ -8,13 +8,13 @@ namespace Pilot.Node.Flights;
 /// hangs under the same living runner. A terminal, an interactive shell, a Claude session or the node says nothing about the work, so
 /// the walk stops there and leaves it and everything above it out.
 /// </summary>
-internal static class ProcessChain
+public static class ProcessChain
 {
     /// <summary>The most parents a walk follows.</summary>
     internal const int MaxHops = 64;
 
     /// <summary>What one ancestor is to the walk.</summary>
-    internal enum Verdict
+    public enum Verdict
     {
         /// <summary>It names the work: kept, and the walk goes on.</summary>
         Counts,
