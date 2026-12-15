@@ -29,7 +29,7 @@ internal sealed class TranscriptEntryView
     // design): the night line is that one red (PIL1856). The shape and the words ("running 12s", the hollow circle) say the state, never the colour alone.
     private static bool IsNight => ReferenceEquals(Palette.Current, Palette.Night);
     internal static RGBAColor32 WordsInk => IsNight ? Palette.Current.FailedText : Body;
-    internal static RGBAColor32 ToolInk => IsNight ? Palette.Current.FailedText : Tool;
+    internal static RGBAColor32 ToolInk => IsNight ? Palette.Current.FailedText : Palette.Current.Link;
     internal static RGBAColor32 RunningInk => IsNight ? Palette.Current.FailedText : Running;
 
     // Unfolded command and output sit in a shaded block, on colours whose contrast against both the block and the pane's
@@ -567,9 +567,15 @@ internal sealed class TranscriptEntryView
         }
         // One line, ending in an ellipsis where the column is narrower (never clipped), the whole command on hover; in cells one line of words.
         var words = Cells ? Layout.Builder.Text(said, 13f, WordsInk).Selectable().WStar() : WrappedProse.OneLine(said, 13f, WordsInk);
+        // The hover holds what the line may not: the whole line where a narrow column can cut it, and a file call's whole path where the line names the file only.
+        var input = call.Text.Trim().Split('\n', 2)[0].Trim();
         if (said.Length > ShortLine && said.Length <= WrappedProseOneLineChars)
         {
             words = words.Whole(said);
+        }
+        else if (input.Length > 0 && input != said && said.Length <= WrappedProseOneLineChars)
+        {
+            words = words.Whole(input);
         }
         var parts = new List<Layout.Node>
         {
@@ -642,7 +648,7 @@ internal sealed class TranscriptEntryView
         // stack, it took the caret's, its text none, and the time was painted over the path (DE1, 2026-10-25).
         return body.Count == 0
             ? row
-            : Layout.Builder.VStack(row.WStar(), Layout.Builder.HStack(Layout.Builder.Spacer().WFixed(CaretWidth), Layout.Builder.VStack([.. body]).WStar())).WithGap(2f);
+            : Layout.Builder.VStack(row.WStar(), Layout.Builder.HStack(Layout.Builder.Spacer().WFixed(CaretWidth), Layout.Builder.VStack([.. body]).WStar()).WStar()).WithGap(2f);
     }
 
     // When an entry was written, in this machine's time, the day and zone on hover; blank for one the transcript gave no

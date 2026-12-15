@@ -259,7 +259,7 @@ public sealed class ChatToolCallTests
         {
             // Each argument is a line of the block, whole where it fits and ending in an ellipsis (whole on hover) where it does not.
             var head = argument.Split(' ')[0];
-            openedWords.ShouldContain(head, Case.Sensitive, $"the argument {argument}");
+            openedWords.ShouldContain(head, Case.Sensitive, $"the argument {argument}; the words: {openedWords}");
         }
         opened.Select(a => a.Node.Tooltip).OfType<string>().ShouldContain(PlanArguments[^1]);
         CheckLook(opened, "leg", running: false, $"opened, night {night}, {width}");

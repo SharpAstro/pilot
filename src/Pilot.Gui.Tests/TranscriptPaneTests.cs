@@ -186,9 +186,12 @@ public sealed class TranscriptPaneTests
         // time was painted over it.
         var arranged = Layout.Engine.Arrange(view.Tree(screen), new Rect<int>(0, 0, 160, 80), CellMeasureContext.PixelAuthored);
         var at = Called.ToLocalTime().ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
-        var said = arranged.First(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: path } }).Bounds;
+        // PIL1856: the line says the file's name (ToolCallWords); the whole path is on its hover.
+        const string name = "TranscriptPane.cs";
+        var said = arranged.First(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: name } }).Bounds;
+        arranged.Select(a => a.Node.Tooltip).OfType<string>().ShouldContain(path);
         var time = arranged.First(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value == at && a.Bounds.Y == said.Y).Bounds;
-        said.Width.ShouldBeGreaterThanOrEqualTo(path.Length);
+        said.Width.ShouldBeGreaterThanOrEqualTo(name.Length);
         time.X.ShouldBeGreaterThanOrEqualTo(said.X + said.Width);
         view.Transcript.Close();
     }
