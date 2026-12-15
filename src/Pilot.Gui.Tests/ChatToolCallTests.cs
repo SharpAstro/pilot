@@ -53,7 +53,7 @@ public sealed class ChatToolCallTests
     private static ChatPage Page(IEnumerable<TranscriptEntry> entries, string[]? running, bool working = true)
     {
         var list = entries.ToArray();
-        return new ChatPage { Entries = list, Total = list.Length, Working = working, Doing = working ? "running " + LongCommand : null, Running = running };
+        return new ChatPage { Entries = list, Total = list.Length, Working = working, Doing = working ? ToolCallWords.Doing("Bash", LongCommand, null) : null, Running = running };
     }
 
     private static (ChatView<RgbaImage> Chat, FakeClock Clock) Open(RgbaImageRenderer renderer, ChatPage page, bool night)
@@ -294,7 +294,10 @@ public sealed class ChatToolCallTests
         var words = Words(Arrange(renderer, chat, 1500, 800));
 
         words.ShouldContain("running 1m 35s");
-        words.ShouldContain("reading Program.cs", "a helper's step is not the call the feed marks, so the foot keeps it");
+        // The foot's line is drawn word by word.
+        words.ShouldContain("reading", "a helper's step is not the call the feed marks, so the foot keeps it");
+        words.ShouldContain("Program.cs");
+        words.ShouldNotContain("working…");
     }
 
     [Fact]
@@ -331,9 +334,10 @@ public sealed class ChatToolCallTests
         chat.Changed = () => changed++;
 
         Words(Arrange(renderer, chat, 1500, 800)).ShouldContain("running 1h 01m");
-        clock.Advance(TimeSpan.FromSeconds(30));
+        // The call began 3700 s ago: its minutes read 61, and the next minute is 3720 s in, 20 s from now.
+        clock.Advance(TimeSpan.FromSeconds(10));
         changed.ShouldBe(0, "the words are in minutes: no redraw each second");
-        clock.Advance(TimeSpan.FromSeconds(30));
+        clock.Advance(TimeSpan.FromSeconds(15));
         changed.ShouldBe(1, "one redraw at the next minute");
     }
 
