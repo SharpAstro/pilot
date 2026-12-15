@@ -119,6 +119,19 @@ public sealed partial class LegCommander
         return waits;
     }
 
+    /// <summary>A failed finish on a flight already Held on its follow-ups: the leg is held here, from the flight and leg read again (the lock was let go in between).</summary>
+    private bool HoldIfHeldAlready(FlightRow flight, LegRow leg, string report)
+    {
+        if (state.Flights().FirstOrDefault(f => string.Equals(f.Code, flight.Code, StringComparison.OrdinalIgnoreCase)) is not { } now
+            || HeldAlreadyFor(state, now) is not { } waits
+            || state.Legs(flight.Code).FirstOrDefault(l => l.Name == leg.Name) is not { } current)
+        {
+            return false;
+        }
+        PutLegHeldForFollowUps(Verbs.LegTarget(flight.Code, leg.Name), now, current with { Report = report.Length > 0 ? report : "failed" }, waits);
+        return true;
+    }
+
     /// <summary>
     /// The shared tail of the hold: the leg goes back to planned with its report kept under the "held waits for ..." line, the leg-failed card is
     /// closed and one Handled leg-holding card is raised. <paramref name="leg"/> carries the report to keep.
