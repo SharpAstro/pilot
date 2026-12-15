@@ -553,6 +553,18 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
         }
     }
 
+    private async Task<string?> ChecksFailedOnceAsync(string code, string head, CancellationToken cancellationToken)
+    {
+        var why = await legs!.ChecksFailedAsync(code, head, cancellationToken);
+        if (LegCommander.IsNotSent(why))
+        {
+            // Nothing was sent: the head is not kept as tried, so the next look asks again; no card either.
+            _failed.Remove($"{code} {head}");
+            return null;
+        }
+        return why;
+    }
+
     /// <summary>
     /// A flying flight whose legs are all done and whose PR's checks fail on its head goes around by itself, whatever its review state but
     /// one still reading that head (PIL270): rerun first and investigations as on the PR-ready card path, then the last leg is sent round
@@ -568,7 +580,8 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
         foreach (var flight in state.Flights().Where(f => f is { State: FlightState.Flying, PullRequest: not null, OnHold: null, MergeWhenGreen: null, MergeQueue: null }
             && !armedAtStart.Contains(f.Code) && !state.Merges().Any(m => m.Flight == f.Code) && f.Review is not { State: ReviewState.Reviewing } && !cardSubjects.Contains(Verbs.FlightTarget(f.Code))).ToList())
         {
-            if (state.Legs(flight.Code) is not { Length: > 0 } flown || flown.Any(l => l.State != LegState.Done) || legs.IsMerging(flight.Code))
+            // A round or a review being started is no look's to answer beside: asked again at the next look (pilot #1897).
+            if (state.Legs(flight.Code) is not { Length: > 0 } flown || flown.Any(l => l.State != LegState.Done) || legs.IsMerging(flight.Code) || legs.Starting(flight.Code))
             {
                 continue;
             }
@@ -598,7 +611,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 {
                     continue;
                 }
-                if (_failed.Add($"{flight.Code} {pr.Head}") && await legs.ChecksFailedAsync(flight.Code, pr.Head, cancellationToken) is { } why)
+                if (_failed.Add($"{flight.Code} {pr.Head}") && await ChecksFailedOnceAsync(flight.Code, pr.Head, cancellationToken) is { } why)
                 {
                     var failChoices = legs.ChecksFailedChoices(flight.Code, pr.Head, number);
                     var failedCheck = checks.FailedName;
@@ -898,7 +911,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 // round, as a failing PR is sent back from its PR-ready card, not onto a For-you card the leg never reads.
                 state.PutFlight(flight with { MergeWhenGreen = null });
                 legs.DropMerge(flight.Code, $"#{number}'s checks failed on {CommitRefs.Short(head)}: sent back as changes");
-                if (_failed.Add($"{flight.Code} {head}") && await legs.ChecksFailedAsync(flight.Code, head, cancellationToken) is { } why)
+                if (_failed.Add($"{flight.Code} {head}") && await ChecksFailedOnceAsync(flight.Code, head, cancellationToken) is { } why)
                 {
                     var failChoices = legs.ChecksFailedChoices(flight.Code, head, number);
                     state.RaiseCard(CardBin.Ring, "pr-checks-failed", subject, LegCommander.ChecksFailedTitle(flight.Code, number, checks?.FailedName, why), why + autoMergeNote, failChoices, link: pr!.Url,
@@ -1699,7 +1712,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             }
             if (legs is not null && ci == ChoiceStatus.Failing && pr is { } failed && failed.Number == number && _failed.Add($"{flight.Code} {failed.Head}"))
             {
-                if (await legs.ChecksFailedAsync(flight.Code, failed.Head, cancellationToken) is { } why)
+                if (await ChecksFailedOnceAsync(flight.Code, failed.Head, cancellationToken) is { } why)
                 {
                     var failChoices = legs.ChecksFailedChoices(flight.Code, failed.Head, number);
                     var failedCheck = summary?.FailedName;

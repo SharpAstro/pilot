@@ -298,7 +298,7 @@ internal sealed class PrMarks(NodeState state, IGitHub github, NodeOptions optio
     };
 
     /// <summary>Whether <paramref name="leg"/> finished at or after <paramref name="review"/>'s verdict; both times must be known.</summary>
-    private static bool AnsweredSince(LegRow leg, ReviewRow review) =>
+    internal static bool AnsweredSince(LegRow leg, ReviewRow review) =>
         leg.FinishedAt is { } finished && review.FinishedAt is { } verdict && finished >= verdict;
 
     /// <summary>Whether <paramref name="leg"/> started flying after <paramref name="review"/>'s verdict (or either time is not known).</summary>

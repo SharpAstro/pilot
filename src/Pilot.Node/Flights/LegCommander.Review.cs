@@ -548,6 +548,11 @@ public sealed partial class LegCommander
                 return checksFailed ? $"{code} is not a flying flight with a PR whose review is not reading" : $"{code} is not a flying flight with a passed review";
             }
             RefuseIfOnHold(code);
+            // A round or a review being started, or a leg no longer done: sends nothing and raises nothing (pilot #1897).
+            if (checksFailed && (Starting(code) || state.Legs(code) is not { Length: > 0 } flown || flown.Any(l => l.State != LegState.Done)))
+            {
+                return ChecksNotSent;
+            }
             var changes = changesFor(number);
             await TurnToChangesAsync(flight, changes, cancellationToken);
             state.CloseCardsAbout(Verbs.FlightTarget(code), closing, PrReady, MergeFailed, PrChecks.NodeMergeRefused);

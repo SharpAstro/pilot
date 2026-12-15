@@ -439,6 +439,10 @@ public sealed class PrRecheck : IHostedService
         if (redWhenDone)
         {
             var why = await legs.ChecksFailedAsync(code, pr.Head, cancellationToken);
+            if (LegCommander.IsNotSent(why))
+            {
+                return await FinishVerdictAsync(entry, pr, $"checks failed at {head}, a round or a review is being started: nothing sent, asked again at the next look", code, cancellationToken);
+            }
             if (why is not null)
             {
                 var failChoices = legs.ChecksFailedChoices(code, pr.Head, entry.Number);

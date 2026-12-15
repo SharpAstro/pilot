@@ -26,9 +26,8 @@ public sealed partial class LegCommander
         }
         // One read of the failed run serves the tests and the compiler errors.
         var (failed, errors) = await FailedRunLinesAsync(code, cancellationToken);
-        // A changes review whose findings round was never sent (the leg is done, so none went round) keeps its findings: they go into this round's brief too.
-        var unsent = state.Flights().FirstOrDefault(f => f.Code == code) is { Review: { State: ReviewState.Changes, Report: { Length: > 0 } report } } && !report.StartsWith("the PR's checks failed", StringComparison.Ordinal) ? report : null;
-        var refused = await SendBackAsync(code, number => (unsent is null ? "" : $"the review's findings, not yet fixed: {unsent}\n\n") + ChecksFailedWhy(head, number, failed, errors), "its checks failed", cancellationToken, SendBackReason.ChecksFailed);
+        // Read with the flight entered, inside the send-back: a changes review whose findings round was never sent keeps its findings in this round's brief.
+        var refused = await SendBackAsync(code, number => (UnsentFindings(code) is { } unsent ? $"the review's findings, not yet fixed: {unsent}\n\n" : "") + ChecksFailedWhy(head, number, failed, errors), "its checks failed", cancellationToken, SendBackReason.ChecksFailed);
         // Kept for the fix round's finish, whose rerun takes them into the leg's check: the leg does not finish while one of them fails.
         if (refused is null && failed.Count > 0)
         {
@@ -36,6 +35,22 @@ public sealed partial class LegCommander
         }
         return refused;
     }
+
+    /// <summary>
+    /// The answer of <see cref="ChecksFailedAsync"/> when a round or a review of the flight is being started, or a leg is no longer done: nothing
+    /// was sent and nothing raised, so the head is not kept as tried and the next look asks again (pilot #1897, the TIA2778 race).
+    /// </summary>
+    internal const string ChecksNotSent = "a round or a review of the flight is being started, so no round was sent";
+
+    /// <summary>Whether <paramref name="why"/> is <see cref="ChecksNotSent"/>.</summary>
+    internal static bool IsNotSent(string? why) => ReferenceEquals(why, ChecksNotSent) || why == ChecksNotSent;
+
+    // The findings of a changes review that no leg answered (none finished at or after the verdict, the rule of PrMarks.AnsweredSince), else null.
+    private string? UnsentFindings(string code) =>
+        state.Flights().FirstOrDefault(f => f.Code == code) is { Review: { State: ReviewState.Changes, Report: { Length: > 0 } report } review }
+            && !report.StartsWith("the PR's checks failed", StringComparison.Ordinal)
+            && !state.Legs(code).Any(l => l.State == LegState.Done && PrMarks.AnsweredSince(l, review))
+            ? report : null;
 
     /// <summary>
     /// What a fix round for failed checks is told: where to read them, and, when the failed run's log names them, the tests by name with
