@@ -549,7 +549,7 @@ public sealed partial class LegCommander
             }
             RefuseIfOnHold(code);
             // A round or a review being started, or a leg no longer done: sends nothing and raises nothing (pilot #1897).
-            if (checksFailed && (Starting(code) || state.Legs(code) is not { Length: > 0 } flown || flown.Any(l => l.State != LegState.Done)))
+            if (checksFailed && RoundBeingStarted(code))
             {
                 return ChecksNotSent;
             }

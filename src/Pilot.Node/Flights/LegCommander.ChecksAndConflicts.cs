@@ -24,6 +24,11 @@ public sealed partial class LegCommander
         {
             return null;
         }
+        // A round or a review being started sends nothing (the same answer SendBackAsync gives under the lock): said before the failed run's log is read.
+        if (RoundBeingStarted(code))
+        {
+            return ChecksNotSent;
+        }
         // One read of the failed run serves the tests and the compiler errors.
         var (failed, errors) = await FailedRunLinesAsync(code, cancellationToken);
         // Read with the flight entered, inside the send-back: a changes review whose findings round was never sent keeps its findings in this round's brief.
@@ -41,6 +46,10 @@ public sealed partial class LegCommander
     /// was sent and nothing raised, so the head is not kept as tried and the next look asks again (pilot #1897, the TIA2778 race).
     /// </summary>
     internal const string ChecksNotSent = "a round or a review of the flight is being started, so no round was sent";
+
+    /// <summary>Whether a round or a review of the flight is being started, or a leg of it is no longer done: no failed-checks round goes now.</summary>
+    internal bool RoundBeingStarted(string code) =>
+        Starting(code) || state.Legs(code) is not { Length: > 0 } flown || flown.Any(l => l.State != LegState.Done);
 
     /// <summary>Whether <paramref name="why"/> is <see cref="ChecksNotSent"/>.</summary>
     internal static bool IsNotSent(string? why) => ReferenceEquals(why, ChecksNotSent) || why == ChecksNotSent;

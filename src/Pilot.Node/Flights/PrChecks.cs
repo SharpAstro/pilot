@@ -910,7 +910,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 // The node armed this merge itself, so no person is waiting on a card for it: its failed checks send the leg
                 // round, as a failing PR is sent back from its PR-ready card, not onto a For-you card the leg never reads.
                 state.PutFlight(flight with { MergeWhenGreen = null });
-                legs.DropMerge(flight.Code, $"#{number}'s checks failed on {CommitRefs.Short(head)}: sent back as changes");
+                legs.DropMerge(flight.Code, $"#{number}'s checks failed on {CommitRefs.Short(head)}");
                 if (_failed.Add($"{flight.Code} {head}") && await ChecksFailedOnceAsync(flight.Code, head, cancellationToken) is { } why)
                 {
                     var failChoices = legs.ChecksFailedChoices(flight.Code, head, number);
