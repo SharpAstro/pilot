@@ -2007,10 +2007,13 @@ internal sealed class FakeRepoGit : IGit
         if (a.Count == 0 || a.Contains("."))
         {
             wt.Index = disk;
+            // Adding a conflicted path marks it resolved, as git does: it stops being unmerged, the merge itself stays until the commit.
+            wt.Merging?.Paths.Clear();
             return Ok("");
         }
         foreach (var path in a)
         {
+            wt.Merging?.Paths.Remove(path);
             if (disk.TryGetValue(path, out var content))
             {
                 wt.Index[path] = content;

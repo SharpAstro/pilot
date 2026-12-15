@@ -185,6 +185,10 @@ public sealed class PlaneGit(NodeState state, IGit git)
         return Said(command, past.Output.Length == 0 ? $"no commits past {baseRef}\n" : past.Output, "Ask for fewer: pilot git log <n>.");
     }
 
+    /// <summary>Whether a file still holds the lines git writes around a conflict; a file that is gone is resolved by its deletion.</summary>
+    private static bool HoldsMarkers(string file) =>
+        File.Exists(file) && File.ReadLines(file).Any(l => l.StartsWith("<<<<<<< ", StringComparison.Ordinal) || l.StartsWith(">>>>>>> ", StringComparison.Ordinal));
+
     private async Task<CommandResult> CommitAsync(CommandRequest command, string cwd, string plane, string[] words, CancellationToken cancellationToken)
     {
         if (words.Length == 0 || words[0].Trim().Length == 0)
@@ -197,6 +201,17 @@ public sealed class PlaneGit(NodeState state, IGit git)
         {
             return state.Complete(command, $"{outside} is outside the plane ({plane}): pilot git commit stages paths of this plane only");
         }
+        // git add marks a conflicted file resolved as it is, markers and all: so a file of an unfinished merge that still holds them is refused before anything is staged.
+        var unmerged = await Git(plane, cancellationToken, "diff", "--name-only", "--diff-filter=U");
+        if (!unmerged.Ok)
+        {
+            return Failed(command, "diff", unmerged);
+        }
+        var conflicted = unmerged.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim()).Where(p => HoldsMarkers(Path.Combine(plane, p))).ToList();
+        if (conflicted.Count > 0)
+        {
+            return state.Complete(command, $"the merge still has conflicts in {string.Join(", ", conflicted)}: resolve each, then pilot git commit again");
+        }
         var add = paths.Count == 0 ? await Git(plane, cancellationToken, "add", "-A") : await Git(plane, cancellationToken, ["add", "--", .. paths]);
         if (!add.Ok)
         {
@@ -208,11 +223,6 @@ public sealed class PlaneGit(NodeState state, IGit git)
             return Failed(command, "status", status);
         }
         var lines = status.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        var conflicted = lines.Where(l => l.Length > 2 && (l[0] == 'U' || l[1] == 'U' || l[..2] is "AA" or "DD")).Select(Planes.PorcelainPath).ToList();
-        if (conflicted.Count > 0)
-        {
-            return state.Complete(command, $"the merge still has conflicts in {string.Join(", ", conflicted)}: resolve each, then pilot git commit again");
-        }
         if (!lines.Any(l => l.Length > 1 && l[0] is not (' ' or '?')))
         {
             return Said(command, "nothing to commit\n");
