@@ -801,4 +801,38 @@ public sealed class MergeArmTests
         Card(node, ready).State.ShouldBe(CardState.Closed);
         node.State.Flights().Single().State.ShouldBe(FlightState.Landed);
     }
+
+    [Fact]
+    public async Task ANodeArmedMergeWhoseOnlyRedCheckIsThePilotReviewStatusStaysArmedAndIsNotSentRound()
+    {
+        // pilot #1897: not dropped, not sent round, not merged; the merge stays strict about a red status and waits for it to clear.
+        await using var node = await NodeHarness.StartOnModelAsync(Ct);
+        var ready = Ready(node);
+        node.State.PutFlight(node.State.Flights().Single() with { MergeWhenGreen = [PrHead, "squash", "", LegCommander.ArmedByRules] });
+        node.GitHub.Summary = GhAnswers.ChecksWithStatus(("fail", PilotMarks.StatusContext), ("pass", "build"));
+
+        await Look(node);
+        await Look(node);
+
+        node.State.Flights().Single().MergeWhenGreen.ShouldNotBeNull();
+        node.GitHub.Merged.ShouldBeEmpty();
+        node.GitHub.Reruns.ShouldBeEmpty();
+        node.State.Legs("TIA1").ShouldAllBe(l => l.GoArounds == 0);
+        node.State.Cards().ShouldNotContain(c => c.Kind == "pr-checks-failed");
+        Card(node, ready).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task ANodeArmedMergeWithACiCheckRedBesideThePilotReviewStatusIsDroppedAndNamesTheCiCheck()
+    {
+        await using var node = await NodeHarness.StartOnModelAsync(Ct);
+        Ready(node);
+        node.State.PutFlight(node.State.Flights().Single() with { MergeWhenGreen = [PrHead, "squash", "", LegCommander.ArmedByRules] });
+        node.GitHub.Summary = GhAnswers.ChecksWithStatus(("fail", PilotMarks.StatusContext), ("fail", "build (linux)"));
+
+        await Look(node);
+
+        node.State.Flights().Single().MergeWhenGreen.ShouldBeNull();
+        node.GitHub.Summary.ShouldNotBeNull().FailedName.ShouldBe("build (linux)");
+    }
 }

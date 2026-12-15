@@ -275,4 +275,41 @@ public sealed class RedCiGoAroundTests : ReviewTestsBase
 
         NothingSent(flight);
     }
+
+    [Fact]
+    public async Task OnlyThePilotReviewStatusRedSendsNoRoundNoRerunAndNoCard()
+    {
+        // pilot #1897: a changes review answered without a commit leaves pilot/review failed on the same head, and that is no red CI.
+        var flight = await DoneWithAPr("12");
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review.ShouldNotBeNull() with { State = ReviewState.Changes, Report = "## Blocking\n- x" } });
+        _github.Summary = GhAnswers.ChecksWithStatus(("fail", PilotMarks.StatusContext), ("pass", "build"), ("pass", "gate"));
+        _github.Summary.ShouldNotBeNull().Status.ShouldBe(ChoiceStatus.Failing);
+        _github.Summary.Ci.ShouldBe(ChoiceStatus.Passing);
+        var checks = Checks();
+        checks.RerunFirst = true;
+
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+
+        NothingSent(flight);
+        _github.Reruns.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACiCheckBesideThePilotReviewStatusSendsTheRoundAndIsTheOneNamed(bool statusFirst)
+    {
+        var flight = await DoneWithAPr(statusFirst ? "13" : "14");
+        NoReview(flight);
+        (string, string)[] list = [("fail", PilotMarks.StatusContext), ("fail", "build (linux)")];
+        _github.Summary = GhAnswers.ChecksWithStatus(statusFirst ? list : [.. list.Reverse()]);
+        _github.FailedRuns[(_github.Pr.ShouldNotBeNull().Number, false)] = new FailedRun(44, "https://github.com/x/pilot/actions/runs/44", ["build"], Log);
+
+        _github.Summary.ShouldNotBeNull().FailedName.ShouldBe("build (linux)");
+        await Checks().LookAsync(Ct);
+        await Started(_legs, flight.Code);
+
+        RoundSentWithTheFailingLines(flight.Code);
+    }
 }
