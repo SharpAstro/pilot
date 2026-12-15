@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Pilot.Contracts;
 using Pilot.Node.Flights;
 
 namespace Pilot.Node.Sessions;
@@ -229,6 +230,8 @@ public sealed class StreamSession : IAsyncDisposable
 
     // The shell calls asked for and not yet answered, by tool_use id: a refused one is told by its result, which names only the id.
     private readonly Dictionary<string, string> _shellCalls = new(StringComparer.Ordinal);
+    // The watchtower's own tool calls started and not yet answered, by tool_use id, oldest first (PIL1856).
+    private readonly List<string> _running = [];
     private int? _exitCode;
     private long _contextTokens;
     private DateTimeOffset _turnStarted;
@@ -301,6 +304,12 @@ public sealed class StreamSession : IAsyncDisposable
 
     /// <summary>What it is doing in plain words ("running pilot status"); null when it is not in a tool.</summary>
     public string? Doing => Read(() => _doing);
+
+    /// <summary>
+    /// The ids of the tool calls it has started and not had answered, oldest first (several run in parallel); a subagent's calls are not its own
+    /// and are left out. Empty when none runs, after a turn's result and after the process exits.
+    /// </summary>
+    public IReadOnlyList<string> Running => Read(() => (IReadOnlyList<string>)[.. _running]);
 
     /// <summary>The messages held while the process starts or restarts (not written yet), oldest first; empty once it is up.</summary>
     public IReadOnlyList<string> Queued => Read(() => (IReadOnlyList<string>)[.. _queued.Select(q => q.Text)]);
@@ -674,6 +683,7 @@ public sealed class StreamSession : IAsyncDisposable
             _exitCode = code;
             _working = false;
             _doing = null;
+            _running.Clear();
             _queued.Clear();
             _midTurn.Clear();
             _starting = false;
@@ -772,15 +782,33 @@ public sealed class StreamSession : IAsyncDisposable
                         {
                             _shellCalls[callId] = command;
                         }
+                        var doingChanged = false;
                         if (ToolUse(root) is { } doing && doing != _doing)
                         {
                             _doing = doing;
+                            doingChanged = true;
+                        }
+                        foreach (var startedId in ToolUseIds(root))
+                        {
+                            if (!_running.Contains(startedId))
+                            {
+                                _running.Add(startedId);
+                                doingChanged = true;
+                            }
+                        }
+                        if (doingChanged)
+                        {
                             changes.Add(new StreamSessionChange(StreamChangeKind.Doing));
                         }
                         break;
                     case "user":
                         // A tool's answer: the tool has finished, and the model's next step reads what was written meanwhile.
-                        if (_doing is not null)
+                        var answered = false;
+                        foreach (var (answeredId, _) in ToolResults(root))
+                        {
+                            answered |= _running.Remove(answeredId);
+                        }
+                        if (_doing is not null || answered)
                         {
                             _doing = null;
                             changes.Add(new StreamSessionChange(StreamChangeKind.Doing));
@@ -803,6 +831,11 @@ public sealed class StreamSession : IAsyncDisposable
                         // turn answers a call of this one.
                         CallOffAll(changes);
                         _shellCalls.Clear();
+                        if (_running.Count > 0)
+                        {
+                            _running.Clear();
+                            changes.Add(new StreamSessionChange(StreamChangeKind.Doing));
+                        }
                         EndTurn(root, now, changes);
                         break;
                     case "control_request" when arrived is not null:
@@ -1032,6 +1065,23 @@ public sealed class StreamSession : IAsyncDisposable
     // The options pilot's MCP tools take beside their arguments, which name no target and are left out of the line.
     private static readonly HashSet<string> McpOptions = new(StringComparer.Ordinal) { "why", "words", "node", "acting-on", "output-format", "detail" };
 
+    /// <summary>The ids of the tool calls of an assistant message of the session itself; a subagent's message (parent_tool_use_id set) has none of the watchtower's.</summary>
+    private static IEnumerable<string> ToolUseIds(JsonElement assistant)
+    {
+        if (assistant.TryGetProperty("parent_tool_use_id", out var parent) && parent.ValueKind == JsonValueKind.String
+            || !assistant.TryGetProperty("message", out var message) || !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array)
+        {
+            yield break;
+        }
+        foreach (var block in content.EnumerateArray())
+        {
+            if (Str(block, "type") == "tool_use" && Str(block, "id") is { Length: > 0 } id)
+            {
+                yield return id;
+            }
+        }
+    }
+
     /// <summary>The tool results of a user message, by the tool_use id they answer, as text.</summary>
     private static IEnumerable<(string Id, string Text)> ToolResults(JsonElement user)
     {
@@ -1066,46 +1116,12 @@ public sealed class StreamSession : IAsyncDisposable
         return doing;
     }
 
-    /// <summary>What a tool call is, in plain words: <c>running pilot status</c>, <c>reading Program.cs</c>.</summary>
+    /// <summary>What a tool call is, in plain words: <c>running pilot status</c>, <c>reading Program.cs</c> (<see cref="ToolCallWords.Doing"/>).</summary>
     public static string Describe(string tool, JsonElement input)
     {
-        const string PilotTool = "mcp__pilot__";
-        if (tool.StartsWith(PilotTool, StringComparison.Ordinal))
-        {
-            return "running pilot " + tool[PilotTool.Length..].Replace('_', ' ').Replace('-', ' ');
-        }
-        if (tool.StartsWith("mcp__", StringComparison.Ordinal))
-        {
-            return "using " + tool["mcp__".Length..].Replace("__", " ").Replace('_', ' ');
-        }
-        switch (tool)
-        {
-            case "Bash" or "PowerShell":
-                var command = (Str(input, "command") ?? "").Trim();
-                var firstLine = command.Split('\n', 2)[0].Trim();
-                var words = firstLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                if (words.Length > 0 && Path.GetFileNameWithoutExtension(words[0].Trim('"')).Equals("pilot", StringComparison.OrdinalIgnoreCase))
-                {
-                    return "running pilot " + string.Join(' ', words.Skip(1).Take(1));
-                }
-                return firstLine.Length == 0 ? "running a command" : $"running {(firstLine.Length > 60 ? firstLine[..60] + "…" : firstLine)}";
-            case "Read":
-                return "reading " + FileName(input);
-            case "Edit" or "Write" or "MultiEdit" or "NotebookEdit":
-                return "editing " + FileName(input);
-            case "Grep" or "Glob":
-                return "searching the repo";
-            case "WebFetch" or "WebSearch":
-                return "searching the web";
-            case "Task" or "Agent":
-                return "asking a helper";
-            default:
-                return "using " + tool;
-        }
+        var (line, full) = TranscriptBook.Asked(input, tool);
+        return ToolCallWords.Doing(tool, full ?? line, input.ValueKind == JsonValueKind.Object ? Str(input, "description") : null);
     }
-
-    private static string FileName(JsonElement input) =>
-        (Str(input, "file_path") ?? Str(input, "notebook_path") ?? Str(input, "path")) is { Length: > 0 } path ? Path.GetFileName(path.Replace('\\', '/')) : "a file";
 
     /// <summary>Ends the process (the exit is then reported as requested) and waits briefly for its output to end.</summary>
     public async ValueTask DisposeAsync()

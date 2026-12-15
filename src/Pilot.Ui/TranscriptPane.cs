@@ -125,6 +125,13 @@ internal sealed class TranscriptPane
     /// <summary>The subagent whose transcript is open, or null for the session's own.</summary>
     public string? Agent { get; private set; }
 
+    /// <summary>The clock a running call's seconds are counted by: the page's own, a fake in a test.</summary>
+    public TimeProvider Time
+    {
+        get => _entries.Time;
+        set => _entries.Time = value;
+    }
+
     /// <summary>Called when what it shows changed, from whichever thread: the host redraws.</summary>
     public Action? Changed
     {

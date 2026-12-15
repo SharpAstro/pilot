@@ -255,6 +255,70 @@ public sealed class StreamSessionTests
         rig.Kinds.Count(k => k == StreamChangeKind.Doing).ShouldBe(4);
     }
 
+    private static string Calls(string? parent, params (string Id, string Name)[] calls) =>
+        JsonSerializer.Serialize(new
+        {
+            type = "assistant",
+            parent_tool_use_id = parent,
+            message = new { role = "assistant", content = calls.Select(c => new { type = "tool_use", id = c.Id, name = c.Name, input = new { command = "sleep 20" } }).ToArray() },
+        });
+
+    private static string Answer(params string[] ids) =>
+        JsonSerializer.Serialize(new { type = "user", message = new { role = "user", content = ids.Select(id => new { type = "tool_result", tool_use_id = id, content = "ok" }).ToArray() } });
+
+    [Fact]
+    public async Task ACallsIdIsRunningFromItsToolUseUntilItsResultAndParallelCallsAnswerOneByOne()
+    {
+        await using var rig = new Rig();
+        await rig.Session.SendAsync("go", TestContext.Current.CancellationToken);
+        rig.Session.Running.ShouldBeEmpty();
+
+        rig.Process.Emit(Calls(null, ("a", "Bash"), ("b", "Read")));
+        await Until(() => rig.Session.Running.Count == 2, "both calls to run");
+        rig.Session.Running.ShouldBe(["a", "b"]);
+
+        var before = rig.Kinds.Count(k => k == StreamChangeKind.Doing);
+        rig.Process.Emit(Answer("a"));
+        await Until(() => rig.Session.Running.Count == 1, "the first answer");
+        rig.Session.Running.ShouldBe(["b"]);
+        rig.Kinds.Count(k => k == StreamChangeKind.Doing).ShouldBeGreaterThan(before);
+
+        rig.Process.Emit(Answer("b"));
+        await Until(() => rig.Session.Running.Count == 0, "the second answer");
+    }
+
+    [Fact]
+    public async Task ASubagentsCallIsNotTheWatchtowersOwnAndIsLeftOutOfRunning()
+    {
+        await using var rig = new Rig();
+        await rig.Session.SendAsync("go", TestContext.Current.CancellationToken);
+
+        rig.Process.Emit(Calls("agent-1", ("sub", "Bash")));
+        rig.Process.Emit(Calls(null, ("own", "Bash")));
+        await Until(() => rig.Session.Running.Count == 1, "its own call");
+        rig.Session.Running.ShouldBe(["own"]);
+    }
+
+    [Fact]
+    public async Task RunningIsEmptyAfterTheTurnsResultAndAfterTheProcessExits()
+    {
+        await using var rig = new Rig();
+        await rig.Session.SendAsync("go", TestContext.Current.CancellationToken);
+        rig.Process.Emit(Calls(null, ("a", "Bash")));
+        await Until(() => rig.Session.Running.Count == 1, "the call");
+
+        rig.Process.Emit(Result(100));
+        await Until(() => !rig.Session.Working, "the turn's end");
+        rig.Session.Running.ShouldBeEmpty();
+
+        await rig.Session.SendAsync("again", TestContext.Current.CancellationToken);
+        rig.Process.Emit(Calls(null, ("c", "Bash")));
+        await Until(() => rig.Session.Running.Count == 1, "the next turn's call");
+        rig.Process.Exit(1);
+        await Until(() => rig.Session.ExitCode is not null, "the exit");
+        rig.Session.Running.ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData("Read", """{"file_path":"C:\\repo\\src\\Program.cs"}""", "reading Program.cs")]
     [InlineData("Edit", """{"file_path":"/repo/a/b.md"}""", "editing b.md")]

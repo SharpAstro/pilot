@@ -635,11 +635,11 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
                     yield return new TranscriptEntry { Index = 0, Kind = TranscriptKind.Thinking, Text = thought.Trim() };
                     break;
                 case "tool_use":
-                    var (asked, full) = part.TryGetProperty("input", out var input) ? Asked(input) : ("", null);
+                    var (asked, full) = part.TryGetProperty("input", out var input) ? Asked(input, Str(part, "name")) : ("", null);
                     yield return new TranscriptEntry
                     {
                         Index = 0, Kind = TranscriptKind.ToolUse, Text = asked, Full = full, Tool = Str(part, "name") ?? "tool", ToolUseId = Str(part, "id"),
-                        Description = input.ValueKind == JsonValueKind.Object && Str(input, "description") is { Length: > 0 } description ? description.ReplaceLineEndings(" ").Trim() : null,
+                        Description = !(Str(part, "name") ?? "").StartsWith("mcp__", StringComparison.Ordinal) && input.ValueKind == JsonValueKind.Object && Str(input, "description") is { Length: > 0 } description ? description.ReplaceLineEndings(" ").Trim() : null,
                     };
                     break;
                 case "tool_result":
@@ -801,21 +801,35 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
     }
 
     // What a tool was asked, in a line: the field that says it best for the common tools, else the first string field;
-    // and the field whole where the line had to fold it.
-    private static (string Line, string? Full) Asked(JsonElement input)
+    // and the field whole where the line had to fold it. An input with none of the command, path or pattern fields (an MCP tool's
+    // arguments) keeps that line and puts every argument in Full, so the unfolded call shows all it was asked (PIL1856).
+    internal static (string Line, string? Full) Asked(JsonElement input, string? tool = null)
     {
         if (input.ValueKind != JsonValueKind.Object)
         {
             return ("", null);
+        }
+        if (tool is not null && tool.StartsWith("mcp__", StringComparison.Ordinal))
+        {
+            // An MCP tool is decided by its name, not by which fields it has: every argument is kept in Full, and the line is the field that
+            // says it best, an array command (pilot run takes one) worded as its items joined, else the first string argument.
+            var best = ((string[])["command", "file_path", "notebook_path", "pattern", "path", "url", "query", "prompt", "skill"])
+                .Select(field => Words(input, field)).FirstOrDefault(v => v is { Length: > 0 })
+                ?? input.EnumerateObject().Select(p => Words(input, p.Name)).FirstOrDefault(v => v is { Length: > 0 });
+            return (best?.ReplaceLineEndings(" ") ?? "", Arguments(input) is { Length: > 0 } every ? every : null);
         }
         // An AskUserQuestion's input holds no string field: its line is the question.
         if (FirstQuestion(input) is { } question)
         {
             return (question.Text.ReplaceLineEndings(" "), null);
         }
-        var value = ((string[])["command", "file_path", "notebook_path", "pattern", "path", "url", "query", "description", "prompt", "skill"])
-            .Select(field => Str(input, field)).FirstOrDefault(v => v is { Length: > 0 })
-            ?? input.EnumerateObject().Select(p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : null).FirstOrDefault(v => v is { Length: > 0 });
+        var named = ((string[])["command", "file_path", "notebook_path", "pattern", "path", "url", "query", "description", "prompt", "skill"])
+            .Select(field => Str(input, field)).FirstOrDefault(v => v is { Length: > 0 });
+        var value = named ?? input.EnumerateObject().Select(p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : null).FirstOrDefault(v => v is { Length: > 0 });
+        if (named is null && Arguments(input) is { Length: > 0 } arguments)
+        {
+            return (value?.ReplaceLineEndings(" ") ?? "", arguments);
+        }
         if (value is null)
         {
             return ("", null);
@@ -823,6 +837,25 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
         var line = value.ReplaceLineEndings(" ");
         return (line, line == value ? null : value);
     }
+
+    // An argument as words: a string as it is, an array of strings as its items joined by a space; null for any other shape.
+    private static string? Words(JsonElement input, string name)
+    {
+        if (!input.TryGetProperty(name, out var v))
+        {
+            return null;
+        }
+        return v.ValueKind switch
+        {
+            JsonValueKind.String => v.GetString(),
+            JsonValueKind.Array => string.Join(' ', v.EnumerateArray().Where(i => i.ValueKind == JsonValueKind.String).Select(i => i.GetString())),
+            _ => null,
+        };
+    }
+
+    // Every argument, one name: value per line; a string as it is, an array or object as compact JSON, a number or boolean as JSON writes it.
+    private static string Arguments(JsonElement input) =>
+        string.Join('\n', input.EnumerateObject().Select(p => $"{p.Name}: {(p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : p.Value.GetRawText())}"));
 
     // The first question of an AskUserQuestion input (<c>questions[0]</c>): its text (else its header) and its options' labels; null when it holds none.
     private static (string Text, string[] Choices)? FirstQuestion(JsonElement input)
