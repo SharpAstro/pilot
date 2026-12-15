@@ -240,7 +240,7 @@ public sealed class BuddyDesk(
     {
         { Kind: TargetKind.CardHit, Id: "input" } => BuddyCursor.IBeam,
         // The cut asked line only shows its whole text; an id the mirror lacks does nothing when pressed: both keep the arrow.
-        { Kind: TargetKind.CardHit, Id: ChatCard.AskedId or ChatCard.RevealSummaryId or ChatCard.RevealNoteId } => BuddyCursor.Arrow,
+        { Kind: TargetKind.CardHit, Id: { } cut } when ChatCard.IsCutLine(cut) => BuddyCursor.Arrow,
         { Kind: TargetKind.CardHit, Id: { } id } when id.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal) => feed.Mirror.Cards.ContainsKey(id[ChatMarkdown.CardPrefix.Length..]) ? BuddyCursor.Hand : BuddyCursor.Arrow,
         { Kind: TargetKind.CardHit or TargetKind.BubbleButton } => BuddyCursor.Hand,
         _ => BuddyCursor.Arrow,
@@ -308,7 +308,7 @@ public sealed class BuddyDesk(
     public string ContentKey() => Card switch
     {
         DeskCard.Peek => feed.Peek() is { } peek ? "peek|" + peek.Header + "|" + string.Join('|', peek.Rows.Select(r => $"{r.State},{r.Node},{r.What},{r.Status}")) + "|" + HoveredHit : "peek",
-        DeskCard.Chat => $"chat|{chat.Input}|{chat.Answer}|{chat.Refused}|{chat.DisabledReason}|{chat.Working}|{chat.PendingAsk?.Question}|{chat.Question}|{_scrollTop}|{HoveredHit}|{HoveredNth}|{ChatTipText()}|{RevealKey()}|{_revealedNth}",
+        DeskCard.Chat => $"chat|{chat.Input}|{chat.Answer}|{chat.Refused}|{chat.DisabledReason}|{chat.Working}|{chat.PendingAsk?.Question}|{chat.PendingAsk?.Keeps}|{chat.Question}|{_scrollTop}|{HoveredHit}|{HoveredNth}|{ChatTipText()}|{RevealKey()}|{_revealedNth}",
         DeskCard.Settings => "settings|" + settings(),
         _ when DigestShows => "digest|" + string.Join('|', model.Digest!.Items.Select(i => $"{i.Id},{i.Kind},{i.Title},{i.Body}")) + "|" + HoveredHit,
         _ => HoverShows ? "hover|" + feed.Hover().Text : string.Empty,
@@ -324,6 +324,8 @@ public sealed class BuddyDesk(
     // The tooltip the hovered chat hit shows now, so a card that changes in the mirror while hovered repaints and nothing else does.
     private string? ChatTipText() => HoveredHit is null ? null
         : HoveredHit == ChatCard.AskedId ? chat.Question
+        : HoveredHit == ChatCard.AskTextId ? chat.PendingAsk?.Question
+        : HoveredHit == ChatCard.AskKeepsId ? chat.PendingAsk?.Keeps
         : HoveredHit == ChatCard.RevealSummaryId ? RevealedCard is { } shown ? ChatCard.SummaryOf(shown) : null : HoveredHit.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal) ? feed.CardTip(HoveredHit[ChatMarkdown.CardPrefix.Length..]) : null;
 
     private void Changed() => Interlocked.Increment(ref _version);
@@ -372,7 +374,7 @@ public sealed class BuddyDesk(
     {
         var id = target is { Kind: TargetKind.CardHit, Id: { } hit }
             && (((Card == DeskCard.Peek || DigestShows) && hit.StartsWith("row:", StringComparison.Ordinal))
-                || (Card == DeskCard.Chat && (hit == ChatCard.AskedId || hit == ChatCard.RevealSummaryId || hit == ChatCard.RevealNoteId || hit.StartsWith(ChatCard.ChoicePrefix, StringComparison.Ordinal)
+                || (Card == DeskCard.Chat && (ChatCard.IsCutLine(hit) || hit.StartsWith(ChatCard.ChoicePrefix, StringComparison.Ordinal)
                     || hit.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal)))) ? hit : null;
         var nth = id is null ? 0 : target.Nth;
         if (id != HoveredHit || nth != HoveredNth)

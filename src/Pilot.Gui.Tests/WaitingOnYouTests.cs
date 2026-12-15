@@ -11,7 +11,7 @@ using Xunit;
 namespace Pilot.Gui.Tests;
 
 /// <summary>
-/// The chat's 'Waiting on you' panel (PIL855): a permission prompt with Allow and Deny, a question with its options (radio marks, or
+/// The chat's 'Waiting on you' panel (PIL855): a permission prompt with Allow once, Always allow and Deny, a question with its options (radio marks, or
 /// checkboxes for several), an Other box and Send answer. Drawn on the CPU from sample pages at a narrow and a wide size, with long
 /// realistic content, in each palette; the answer is the node's answer-ask, once.
 /// </summary>
@@ -19,18 +19,8 @@ public sealed class WaitingOnYouTests
 {
     private static readonly DateTimeOffset At = new(2026, 11, 8, 9, 40, 12, TimeSpan.Zero);
 
-    private const string LongCommand =
-        @"git -C C:\Users\SebastianGodelet\source\repos\sharpastro\pilot\.claude\worktrees\pil855 push origin flight/pil855:flight/pil855 --force-with-lease=flight/pil855:04804ff4a1b2c3d4e5f60718293a4b5c6d7e8f90";
-
-    private static ChatAsk Prompt(bool lengthen) => new()
-    {
-        Id = "p1",
-        Tool = "Bash",
-        Summary = lengthen ? $"run: {LongCommand} (Bash)" : "run: git push origin main (Bash)",
-        Input = JsonSerializer.Serialize(new { command = lengthen ? LongCommand : "git push origin main", description = "Push the flight's branch" }),
-        At = At,
-        AlwaysSays = lengthen ? $"run commands starting git -C {LongCommand[..90]} (Bash)" : "run commands starting git push (Bash)",
-    };
+    // Worded by the node itself (AllowRuleWords): the long one's summary is cut there, its input and its rule are whole.
+    private static ChatAsk Prompt(bool lengthen) => AllowRuleWords.Ask(lengthen ? "long" : "short", "p1", At);
 
     private const string KeptIn = @"kept by this node, for its watchtower only, and kept across a fresh watchtower, in C:\Users\SebastianGodelet\AppData\Local\pilot2\data\watchtower-allowed.json";
 
@@ -211,10 +201,10 @@ public sealed class WaitingOnYouTests
         text.ShouldContain("Always allow keeps: run commands starting git push (Bash); kept by this node");
         text.Replace(" ", "").ShouldContain("watchtower-allowed.json");
 
-        var long_ = Prompt(true) with { AlwaysSays = "run commands starting git -C " + LongCommand + " TAILMARKER (Bash)" };
-        var chat2 = Chat(renderer, () => Page(long_));
+        var chat2 = Chat(renderer, () => Page(Prompt(true)));
         await Open(chat2);
-        Described(chat2, 400, 4000).ShouldContain("TAILMARKER");
+        // Broken at separators, so the pieces are joined again to read it: the node's whole rule, its tail with it.
+        Described(chat2, 400, 4000).Replace(" ", "").ShouldContain(("Always allow keeps: " + AllowRuleWords.Says("long")).Replace(" ", ""));
     }
 
     [Fact]
@@ -227,8 +217,62 @@ public sealed class WaitingOnYouTests
         text.ShouldContain("You allowed once: run: git push origin main (Bash)");
         text.ShouldContain("You always allowed: run commands starting git push (Bash)");
         text.ShouldContain("You denied: run: git push origin main (Bash)");
-        text.ShouldContain("Called off: the turn ended");
+        text.ShouldContain("Called off: run: git push origin main (Bash)");
         text.ShouldContain("Allowed by your rule: run: git push origin main (Bash)");
+    }
+
+    [Fact]
+    public void AnAlwaysWhoseRuleWasNotKeptReadsAsAllowedOnceAndSaysWhy() =>
+        ChatView<RgbaImage>.AnsweredWords(Ended("a1", ChatAnswer.RuleNotKept + "the disk is full", 1))
+            .ShouldBe("You allowed once: run: git push origin main (Bash). Always allow was not kept: the disk is full");
+
+    /// <summary>With no words for what would be kept (an unreadable rules file, an older node) Always allow could only be refused, so it is not offered.</summary>
+    [Fact]
+    public async Task APromptTheNodeCouldKeepNoRuleForOffersNoAlwaysAllow()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 800);
+        var chat = Chat(renderer, () => Page(Prompt(false) with { AlwaysSays = null }));
+        await Open(chat);
+
+        var actions = Actions(chat);
+        actions.ShouldContain("chat:ask:p1:allow");
+        actions.ShouldContain("chat:ask:p1:deny");
+        actions.ShouldNotContain("chat:ask:p1:always");
+        Described(chat).ShouldNotContain("Always allow");
+    }
+
+    /// <summary>An answer's line stands after the entry the node names, so what is said later is drawn below it and the line scrolls away with the feed.</summary>
+    [Fact]
+    public async Task AnAnswersLineStandsAfterItsEntryAndALaterMessageIsDrawnBelowIt()
+    {
+        TranscriptEntry Said(int index, string text) => new() { Index = index, Kind = TranscriptKind.Assistant, Text = text, At = At.AddSeconds(index) };
+        var feed = new List<TranscriptEntry> { Said(0, "FIRST"), Said(1, "SECOND") };
+        ChatAnswer[] answered =
+        [
+            Ended("a1", "allowed", 1) with { Summary = "ONE", AfterEntry = 0 }, Ended("a2", "denied", 2) with { Summary = "TWO", AfterEntry = 1 },
+            Ended("a3", "cancelled", 3) with { Summary = "THREE", AfterEntry = 1 }, Ended("a4", "allowed", 4) with { Summary = "UNPLACED", AfterEntry = null },
+        ];
+        using var renderer = new RgbaImageRenderer(1280, 800);
+        var chat = Chat(renderer, () => Page() with { Entries = [.. feed], Total = feed.Count, Answered = answered, Working = false, Doing = null });
+        await Open(chat);
+        Order(chat, "FIRST", "ONE", "SECOND", "TWO", "THREE", "UNPLACED");
+
+        // A call and what it gave back are one row: a line after the result stands after the call's row.
+        feed.Add(new TranscriptEntry { Index = 2, Kind = TranscriptKind.ToolUse, Tool = "Bash", Text = "CALLED", ToolUseId = "t1", At = At });
+        feed.Add(new TranscriptEntry { Index = 3, Kind = TranscriptKind.ToolResult, Text = "done", ToolUseId = "t1", At = At });
+        answered = [.. answered.Take(3), Ended("a5", "allowed", 5) with { Summary = "AFTERCALL", AfterEntry = 3 }];
+        feed.Add(Said(4, "LATER"));
+        chat.Open();
+        await Until(() => chat.Entries.Count == 5);
+        chat.Close();
+        Order(chat, "FIRST", "ONE", "SECOND", "TWO", "THREE", "CALLED", "AFTERCALL", "LATER");
+
+        static void Order(ChatView<RgbaImage> chat, params string[] words)
+        {
+            var text = Described(chat, 400, 4000);
+            words.Select(w => text.IndexOf(w, StringComparison.Ordinal)).ShouldBeInOrder(SortDirection.Ascending, text);
+            words.ShouldAllBe(w => text.Contains(w, StringComparison.Ordinal));
+        }
     }
 
     [Fact]
@@ -358,42 +402,26 @@ public sealed class WaitingOnYouTests
         Described(chat).ShouldNotContain("Waiting on you");
     }
 
-    [Fact]
-    public void ThePanelsTextsMeetFourPointFiveToOneOnTheirDayBackgroundAndNightIsItsOwnPalette()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ThePanelsTextsAndButtonEdgesMeetAaOnItsGroundAsDrawn(bool night)
     {
-        Palette.Use(null);
-        foreach (var (name, color) in new[] { ("body", TranscriptEntryView.Body), ("bright", TranscriptEntryView.Bright) })
-        {
-            Contrast(color, Palette.Current.Marked).ShouldBeGreaterThanOrEqualTo(4.5, $"{name} on the panel's ground");
-        }
-        // Night is red on black by design (the eye stays dark-adapted): the panel's texts read the palette's own colours, as every other line does.
-        Palette.Use(new NightSwitch { On = true });
-        TranscriptEntryView.Body.ShouldBe(Palette.Night.Body);
-        TranscriptEntryView.Bright.ShouldBe(Palette.Night.Bright);
-        Palette.Use(null);
+        using var renderer = new RgbaImageRenderer(1280, 2000);
+        var chat = Chat(renderer, () => Page(Prompt(true)), night: night);
+        await Open(chat);
+
+        PanelContrast.ShouldMeetAa(Arranged(chat, renderer, 1280, 2000), night ? Palette.Night : Palette.Standard, buttons: 3);
     }
 
-    private static double Luminance(RGBAColor32 c)
-    {
-        static double Channel(byte v)
-        {
-            var s = v / 255.0;
-            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
-        }
-        return 0.2126 * Channel(c.Red) + 0.7152 * Channel(c.Green) + 0.0722 * Channel(c.Blue);
-    }
-
-    private static double Contrast(RGBAColor32 a, RGBAColor32 b)
-    {
-        var (hi, lo) = (Math.Max(Luminance(a), Luminance(b)), Math.Min(Luminance(a), Luminance(b)));
-        return (hi + 0.05) / (lo + 0.05);
-    }
+    private static ImmutableArray<Layout.ArrangedNode<float>> Arranged(ChatView<RgbaImage> chat, RgbaImageRenderer renderer, int width, int height) =>
+        Layout.Engine.Arrange(chat.Tree(), new Rect<float>(0, 0, width, height), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
 
     public static IEnumerable<TheoryDataRow<int, bool, bool, string>> Sizes() =>
         from size in new[] { 500, 1280, 2000 }
         from night in new[] { false, true }
         from lengthen in new[] { false, true }
-        from kind in new[] { "prompt", "question", "several", "answered" }
+        from kind in new[] { "prompt", "question", "several", "answered", "sending", "refused" }
         select new TheoryDataRow<int, bool, bool, string>(size, night, lengthen, kind) { TestDisplayName = $"{kind} {size}px {(night ? "night" : "day")} {(lengthen ? "long" : "sample")}" };
 
     private static ChatPage PageOf(string kind, bool lengthen) => kind switch
@@ -401,8 +429,27 @@ public sealed class WaitingOnYouTests
         "prompt" => Page(Prompt(lengthen)),
         "question" => Page(Question(true, lengthen)),
         "answered" => Page(AllEnds(), Prompt(lengthen)),
+        "sending" or "refused" => Page(Prompt(lengthen)),
         _ => Page(Question(false, lengthen), Prompt(lengthen)),
     };
+
+    // Puts the prompt's panel in the state a press leaves it in: with the node (its answer held back), or refused.
+    private static async Task PressFor(ChatView<RgbaImage> chat, string kind)
+    {
+        if (kind is not ("sending" or "refused"))
+        {
+            return;
+        }
+        var answer = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        chat.OnAnswerAsk = (_, _, _) => answer.Task;
+        Click(chat, "chat:ask:p1:always");
+        await Until(() => chat.Presses.PendingOf("chat:ask:p1") is not null);
+        if (kind == "refused")
+        {
+            answer.SetResult("refused: ask p1 is not waiting: it was answered already, or claude called it off");
+            await Until(() => chat.Presses.RefusedOf("chat:ask:p1") is not null);
+        }
+    }
 
     [Theory]
     [MemberData(nameof(Sizes))]
@@ -411,9 +458,9 @@ public sealed class WaitingOnYouTests
         using var renderer = new RgbaImageRenderer((uint)width, 800);
         var chat = Chat(renderer, () => PageOf(kind, lengthen), night: night);
         await Open(chat);
+        await PressFor(chat, kind);
 
-        var arranged = Layout.Engine.Arrange(chat.Tree(), new Rect<float>(0, 0, width, 800), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
-        TextOverlap.Faults(arranged).ShouldBeEmpty();
+        TextOverlap.Faults(Arranged(chat, renderer, width, 800)).ShouldBeEmpty();
         // A frame draws it all: the feed, the panel with its buttons, the box.
         chat.Render(new RectF32(0, 0, width, 800));
     }
@@ -427,9 +474,9 @@ public sealed class WaitingOnYouTests
         }
         // The job's artifacts folder (the GUI lane's), else the temp folder: never the plane.
         var dir = Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } art ? art : Path.GetTempPath();
-        foreach (var (width, night) in new[] { (520, false), (1280, false), (2000, false), (520, true), (1280, true) })
+        foreach (var (width, night) in new[] { (520, false), (1280, false), (2000, false), (520, true), (1280, true), (2000, true) })
         {
-            foreach (var kind in new[] { "prompt", "question", "answered" })
+            foreach (var kind in new[] { "prompt", "question", "answered", "sending", "refused" })
             {
                 using var renderer = new RgbaImageRenderer((uint)width, 800);
                 var chat = Chat(renderer, () => PageOf(kind, true), night: night);
@@ -440,6 +487,9 @@ public sealed class WaitingOnYouTests
                     Click(chat, "chat:ask:q1:pick:0:1");
                     Click(chat, "chat:ask:q1:pick:0:3");
                 }
+                await PressFor(chat, kind);
+                // Twice, as a window does: a scroll bar is known to be needed only from the frame before.
+                chat.Render(new RectF32(0, 0, width, 800));
                 chat.Render(new RectF32(0, 0, width, 800));
                 File.WriteAllBytes(Path.Combine(dir, $"chat-waiting-{kind}-{width}{(night ? "-night" : "")}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, 800));
             }

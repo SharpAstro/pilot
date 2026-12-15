@@ -7,7 +7,7 @@ namespace Pilot.Ui;
 
 /// <summary>
 /// The 'Waiting on you' panel (PIL855): what the stream watchtower waits on the person for, from the chat page's asks. A permission prompt
-/// shows the tool and its input with Allow and Deny; a question shows its options (radio marks for one choice, checkboxes for several) with
+/// shows the tool and its input with Allow once, Always allow and Deny; a question shows its options (radio marks for one choice, checkboxes for several) with
 /// an Other box for the person's own words, a Send answer button once every question has one, and Decline. The answer is the node's
 /// <c>answer-ask</c>; the same ask is a card in For you, and whichever answers first closes the other.
 /// </summary>
@@ -97,7 +97,7 @@ internal sealed partial class ChatView<TSurface>
         var key = AskKey(ask.Id);
         var body = new List<Layout.Node>
         {
-            Layout.Builder.Text(asks.Length > 1 ? $"{WaitingTitle} · 1 of {asks.Length}" : WaitingTitle, 11f, Body).Selectable(),
+            Layout.Builder.Text(asks.Length > 1 ? $"{WaitingTitle} · 1 of {asks.Length}" : WaitingTitle, 11f, WordsInk).Selectable(),
         };
         var actions = new List<Layout.Node>();
         string? keeps = null;
@@ -120,22 +120,26 @@ internal sealed partial class ChatView<TSurface>
             actions.Add(AskButton(key, ask.Id, "deny", "Decline to answer", () => AnswerAsk(ask.Id, "deny", null, $"{key}:deny")));
             if (!ready)
             {
-                body.Add(Layout.Builder.Text(questions.Length > 1 ? "Choose an option or write your own for each question." : "Choose an option or write your own.", 11f, Body).Selectable());
+                body.Add(Layout.Builder.Text(questions.Length > 1 ? "Choose an option or write your own for each question." : "Choose an option or write your own.", 11f, WordsInk).Selectable());
             }
         }
         else
         {
-            body.Add(Layout.Builder.Text("The watchtower asks leave to", 11f, Body).Selectable());
+            body.Add(Layout.Builder.Text("The watchtower asks leave to", 11f, WordsInk).Selectable());
             // Whole, never cut: a long command scrolls inside the capped panel.
-            body.Add(WrappedProse.Of(ask.Summary, 14f, Bright));
+            body.Add(WrappedProse.Of(ask.Summary, 14f, StrongInk));
             if (ask.Input is { Length: > 0 } raw)
             {
-                body.Add(Layout.Builder.Text(ask.Tool, 11f, Body).Selectable());
+                body.Add(Layout.Builder.Text(ask.Tool, 11f, WordsInk).Selectable());
                 // Whole as well: Allow runs the whole call, so the person sees all of it (a long heredoc or a gh body scrolls here).
-                body.Add(WrappedProse.Of(raw, 12f, Dim));
+                body.Add(WrappedProse.Of(raw, 12f, WordsInk));
             }
             actions.Add(AskButton(key, ask.Id, "allow", "Allow once", () => AnswerAsk(ask.Id, "allow", null, $"{key}:allow")));
-            actions.Add(AskButton(key, ask.Id, "always", "Always allow", () => AnswerAsk(ask.Id, "always", null, $"{key}:always")));
+            // Offered only where the node says what it would keep: an older node, an unreadable rules file or a call no rule fits could only refuse it.
+            if (ask.AlwaysSays is { Length: > 0 })
+            {
+                actions.Add(AskButton(key, ask.Id, "always", "Always allow", () => AnswerAsk(ask.Id, "always", null, $"{key}:always")));
+            }
             actions.Add(AskButton(key, ask.Id, "deny", "Deny", () => AnswerAsk(ask.Id, "deny", null, $"{key}:deny")));
             keeps = ask.AlwaysSays is { Length: > 0 } says
                 ? $"Always allow keeps: {says}; " + (Volatile.Read(ref _held).AllowedKeptIn is { Length: > 0 } where ? where + ". Revoke it under Always allowed." : "revoke it under Always allowed.")
@@ -155,9 +159,9 @@ internal sealed partial class ChatView<TSurface>
         // What Always allow keeps and where, from the node's page, wrapped whole.
         if (keeps is not null)
         {
-            parts.Add(WrappedProse.Of(keeps, 12f, Body));
+            parts.Add(WrappedProse.Of(keeps, 12f, WordsInk));
         }
-        if (Presses.RefusalLine(key, 12f, Bright, 3) is { } refusal)
+        if (Presses.RefusalLine(key, 12f, StrongInk, 3) is { } refusal)
         {
             parts.Add(refusal);
         }
@@ -182,9 +186,9 @@ internal sealed partial class ChatView<TSurface>
     {
         if (question.Header is { Length: > 0 } header)
         {
-            yield return Layout.Builder.Text(header, 11f, Body).Selectable();
+            yield return Layout.Builder.Text(header, 11f, WordsInk).Selectable();
         }
-        yield return WrappedProse.Of(question.Question, 14f, Bright);
+        yield return WrappedProse.Of(question.Question, 14f, StrongInk);
         var picks = input.Picks.TryGetValue(q, out var set) ? set : input.Picks[q] = [];
         var other = OtherOf(input, q);
         for (var i = 0; i < question.Options.Length; i++)
@@ -216,11 +220,11 @@ internal sealed partial class ChatView<TSurface>
                 Changed?.Invoke();
             }, UiThemes.Current, tooltip: shown == mark + label ? null : label, hit: new HitResult.ButtonHit(hit));
             yield return option.Description is { Length: > 0 } description
-                ? Layout.Builder.VStack(pill, WrappedProse.Of(description, 12f, Body).Pad(10f, 0f)).WithGap(2f).WStar()
+                ? Layout.Builder.VStack(pill, WrappedProse.Of(description, 12f, WordsInk).Pad(10f, 0f)).WithGap(2f).WStar()
                 : Layout.Builder.VStack(pill).WStar();
         }
         yield return Layout.Builder.HStack(
-                Layout.Builder.Text("Other", 12f, Body, TextAlign.Near, TextAlign.Center).Selectable().WFixed(56f).HFixed(28f),
+                Layout.Builder.Text("Other", 12f, WordsInk, TextAlign.Near, TextAlign.Center).Selectable().WFixed(56f).HFixed(28f),
                 Layout.Builder.TextInput(other, 14f, Palette.Input).RowH(28f).WStar())
             .WithGap(8f)
             .WStar();

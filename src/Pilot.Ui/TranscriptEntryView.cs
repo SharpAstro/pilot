@@ -29,6 +29,8 @@ internal sealed class TranscriptEntryView
     // design): the night line is that one red (PIL1856). The shape and the words ("running 12s", the hollow circle) say the state, never the colour alone.
     private static bool IsNight => ReferenceEquals(Palette.Current, Palette.Night);
     internal static RGBAColor32 WordsInk => IsNight ? Palette.Current.FailedText : Body;
+    // The strong words beside them (what is asked, a rule): Bright by day; at night the same one red, as Bright is 3.3:1 on a lit ground there.
+    internal static RGBAColor32 StrongInk => IsNight ? Palette.Current.FailedText : Bright;
     internal static RGBAColor32 ToolInk => IsNight ? Palette.Current.FailedText : Palette.Current.Link;
     internal static RGBAColor32 RunningInk => IsNight ? Palette.Current.FailedText : Running;
 
@@ -401,6 +403,9 @@ internal sealed class TranscriptEntryView
     // builds every row again.
     private (string Prompt, string Assistant, int Lines, Action<string>? OpenLink, Action<SubagentRow>? OpenAgent, Action<string>? Copy, Palette Palette, NodeMark? Node, bool Cells)? _rowsBuiltWith;
 
+    /// <summary>The entry's index of each row the last <see cref="Rows"/> gave, in the rows' order (a result shown under its call has no row of its own).</summary>
+    internal List<int> RowIndices { get; } = [];
+
     /// <summary>How many rows <see cref="Rows"/> built (rather than handed back from its cache) over its last call.</summary>
     internal int RowsBuilt { get; private set; }
 
@@ -425,6 +430,7 @@ internal sealed class TranscriptEntryView
         var pass = ++_pass;
         var seen = 0;
         RowsBuilt = 0;
+        RowIndices.Clear();
         var results = new Dictionary<string, TranscriptEntry>(StringComparer.Ordinal);
         foreach (var entry in entries)
         {
@@ -505,6 +511,7 @@ internal sealed class TranscriptEntryView
             {
                 kept.Pass = pass;
                 nodes.Add(kept.Node);
+                RowIndices.Add(entry.Index);
                 seen++;
                 continue;
             }
@@ -512,6 +519,7 @@ internal sealed class TranscriptEntryView
             var node = (entry.Kind == TranscriptKind.ToolUse ? Call(entry, result, state) : entry.Kind == TranscriptKind.Divider ? Divider(entry, OpenDivider?.Invoke(entry)) : Row(entry)).WStar();
             _rows[entry.Index] = new KeptRow { Entry = entry, Answer = result, Run = RunOf(entry), Open = open, State = state, Link = link, LinkLabel = linkLabel, Node = node, Pictures = pictures, Pass = pass };
             nodes.Add(node);
+            RowIndices.Add(entry.Index);
             seen++;
             RowsBuilt++;
         }

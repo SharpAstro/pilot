@@ -52,9 +52,9 @@ internal sealed partial class ChatView<TSurface>
         }
         var parts = new List<Layout.Node>
         {
-            Layout.Builder.Text($"{AllowedTitle} ({held.Allowed.Length})", 11f, Body).Selectable(),
-            WrappedProse.Of(held.AllowedKeptIn is { Length: > 0 } kept ? char.ToUpperInvariant(kept[0]) + kept[1..] : "Kept by this node for its watchtower.", 12f, Body),
-            WrappedProse.Of("Revoke only makes the watchtower ask again; it needs no confirm.", 12f, Body),
+            Layout.Builder.Text($"{AllowedTitle} ({held.Allowed.Length})", 11f, WordsInk).Selectable(),
+            WrappedProse.Of(held.AllowedKeptIn is { Length: > 0 } kept ? char.ToUpperInvariant(kept[0]) + kept[1..] : "Kept by this node for its watchtower.", 12f, WordsInk),
+            WrappedProse.Of("Revoke only makes the watchtower ask again; it needs no confirm.", 12f, WordsInk),
         };
         var revoke = CurrentRevokeAllow();
         foreach (var rule in held.Allowed)
@@ -65,11 +65,11 @@ internal sealed partial class ChatView<TSurface>
                 pressed => CardsView<TSurface>.Dead(pressed ? "Revoke …" : "Revoke"));
             var when = rule.At is { } at ? $" · added {at:yyyy-MM-dd HH:mm} UTC" : "";
             var words = Layout.Builder.VStack(
-                    WrappedProse.Of(rule.Says, 13f, Bright),
-                    WrappedProse.Of($"{rule.Tool}{when}", 11f, Body))
+                    WrappedProse.Of(rule.Says, 13f, StrongInk),
+                    WrappedProse.Of($"{rule.Tool}{when}", 11f, WordsInk))
                 .WithGap(2f).WStar();
             parts.Add(Layout.Builder.HStack(words, button.WAuto()).WithGap(8f).WStar());
-            if (Presses.RefusalLine(key, 12f, Bright, 3) is { } refusal)
+            if (Presses.RefusalLine(key, 12f, StrongInk, 3) is { } refusal)
             {
                 parts.Add(refusal);
             }
@@ -103,18 +103,31 @@ internal sealed partial class ChatView<TSurface>
     }
 
     /// <summary>
-    /// How the last asks ended, as quiet lines in the node's words (the page's <c>Answered</c>): never the click's state. Each holds its own space
-    /// in the feed, so nothing moves under the pointer when one appears.
+    /// Puts how the last asks ended into the feed's rows, each after the row of the entry the node names (<see cref="ChatAnswer.AfterEntry"/>), in
+    /// order: what is said later comes below it, and it scrolls away with the rest. One the node could not place goes at the feed's end. A line is the
+    /// node's words, never the click's state, and a row of its own from the start, so nothing moves under the pointer when one appears.
     /// </summary>
-    private static IEnumerable<Layout.Node> AnsweredLines(Held held)
+    private void PlaceAnswered(List<Layout.Node> rows, Held held)
     {
-        foreach (var answer in held.Answered)
+        var indices = _entries.RowIndices;
+        // From the last back, so the rows an earlier line goes between have not moved yet, and two lines after one entry keep their order.
+        var before = rows.Count;
+        for (var i = held.Answered.Length - 1; i >= 0; i--)
         {
-            yield return WrappedProse.Of(AnsweredWords(answer), 12f, Body).Pad(0f, 2f).WStar();
+            if (held.Answered[i].AfterEntry is not { } after)
+            {
+                continue;
+            }
+            var at = indices.BinarySearch(after);
+            // Never below a later answer's line, whatever the indices say (the feed was counted anew between them).
+            before = Math.Min(before, at >= 0 ? at + 1 : ~at);
+            rows.Insert(before, AnsweredLine(held.Answered[i]));
         }
     }
 
-    /// <summary>The node's outcome in the person's words: 'You allowed once: ...', 'You always allowed: rule', 'Called off: the turn ended'.</summary>
+    private static Layout.Node AnsweredLine(ChatAnswer answer) => WrappedProse.Of(AnsweredWords(answer), 12f, WordsInk).Pad(0f, 2f).WStar();
+
+    /// <summary>The node's outcome in the person's words: 'You allowed once: ...', 'You always allowed: rule', 'Called off: ...'.</summary>
     internal static string AnsweredWords(ChatAnswer answer)
     {
         var outcome = answer.Outcome;
@@ -123,9 +136,11 @@ internal sealed partial class ChatView<TSurface>
         {
             _ when Starts(outcome, "allowed by a kept rule") => $"Allowed by your rule: {answer.Summary}",
             _ when Starts(outcome, "always allowed") => $"You always allowed: {(outcome.Contains(':') ? outcome[(outcome.IndexOf(':') + 1)..].Trim() : answer.Summary)}",
+            _ when Starts(outcome, ChatAnswer.RuleNotKept) => $"You allowed once: {answer.Summary}. Always allow was not kept: {outcome[ChatAnswer.RuleNotKept.Length..]}",
             _ when Starts(outcome, "allowed") => $"You allowed once: {answer.Summary}",
             _ when Starts(outcome, "denied") => $"You denied: {answer.Summary}",
-            _ when Starts(outcome, "cancelled") => "Called off: the turn ended",
+            // Why is not known here: the turn ended, claude took the ask back or its process went.
+            _ when Starts(outcome, "cancelled") => $"Called off: {answer.Summary}",
             _ => $"You answered: {answer.Summary}",
         };
     }

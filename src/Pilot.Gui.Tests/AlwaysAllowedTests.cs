@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Console.Lib;
 using DIR.Lib;
 using Layout = DIR.Lib.Layout;
@@ -16,7 +17,7 @@ public sealed class AlwaysAllowedTests
 {
     private static readonly DateTimeOffset At = new(2026, 12, 14, 9, 40, 0, TimeSpan.Zero);
 
-    private const string KeptIn = @"Kept by this node for its watchtower in C:\Users\SebastianGodelet\AppData\Local\pilot2\data\watchtower-allowed.json; they survive a fresh watchtower.";
+    private const string KeptIn = @"kept by this node, for its watchtower only, and kept across a fresh watchtower, in C:\Users\SebastianGodelet\AppData\Local\pilot2\data\watchtower-allowed.json";
 
     private static ChatAllowRule Rule(string id, string says, string tool = "Bash") => new() { Id = id, Tool = tool, Says = says, At = At };
 
@@ -139,73 +140,82 @@ public sealed class AlwaysAllowedTests
         Described(chat).ShouldNotContain("Always allowed");
     }
 
+    // Rules as the node words them, two of them long and alike up to their tails.
     private static ChatPage Long() => Page(
-        Rule("r1", "run commands starting git -C C:\\Users\\SebastianGodelet\\source\\repos\\sharpastro\\pilot\\.claude\\worktrees\\pil855 push origin flight/pil855:flight/pil855 --force-with-lease=flight/pil855:04804ff4a1b2c3d4e5f60718293a4b5c6d7e8f90 (Bash)"),
-        Rule("r2", "run commands starting dotnet test (Bash)"),
-        Rule("r3", "read https://learn.microsoft.com/en-us/dotnet/core/testing/unit-testing-with-dotnet-test (WebFetch)", "WebFetch"));
+        AllowRuleWords.Rule("long", "r1", At), AllowRuleWords.Rule("long-main", "r2", At), AllowRuleWords.Rule("prefix", "r3", At), AllowRuleWords.Rule("fetch", "r4", At), AllowRuleWords.Rule("mcp", "r5", At));
 
-    public static IEnumerable<TheoryDataRow<int, bool>> Sizes() =>
+    [Fact]
+    public async Task ALongRuleIsListedWholeSoTwoAlikeAreToldApart()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 800);
+        var chat = Chat(renderer, Long);
+        await Open(chat);
+        Click(chat, "chat:allowed");
+
+        // Broken at separators, so the pieces are joined again to read them.
+        var text = Described(chat).Replace(" ", "");
+        foreach (var id in new[] { "long", "long-main", "mcp" })
+        {
+            text.ShouldContain(AllowRuleWords.Says(id).Replace(" ", ""));
+        }
+    }
+
+    public static IEnumerable<TheoryDataRow<int, bool, string>> Sizes() =>
         from size in new[] { 500, 1280, 2000 }
         from night in new[] { false, true }
-        select new TheoryDataRow<int, bool>(size, night) { TestDisplayName = $"{size}px {(night ? "night" : "day")}" };
+        from state in new[] { "list", "revoking", "refused" }
+        select new TheoryDataRow<int, bool, string>(size, night, state) { TestDisplayName = $"{state} {size}px {(night ? "night" : "day")}" };
 
     [Theory]
     [MemberData(nameof(Sizes))]
-    public async Task NoTextOverlapsWithLongRulesAndPaths(int width, bool night)
+    public async Task NoTextOverlapsWithLongRulesAndPathsInEachState(int width, bool night, string state)
     {
         using var renderer = new RgbaImageRenderer((uint)width, 800);
         var chat = Chat(renderer, Long, night: night);
         await Open(chat);
         Click(chat, "chat:allowed");
-        var arranged = Layout.Engine.Arrange(chat.Tree(), new Rect<float>(0, 0, width, 800), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
-        TextOverlap.Faults(arranged).ShouldBeEmpty();
+        if (state != "list")
+        {
+            var answer = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            chat.OnRevokeAllow = _ => answer.Task;
+            Click(chat, "chat:revoke:r1");
+            await Until(() => chat.Presses.PendingOf("chat:revoke:r1") is not null);
+            if (state == "refused")
+            {
+                answer.SetResult(@"refused: the rule could not be dropped from C:\Users\SebastianGodelet\AppData\Local\pilot2\data\watchtower-allowed.json: it is open in another program");
+                await Until(() => chat.Presses.RefusedOf("chat:revoke:r1") is not null);
+            }
+        }
+        TextOverlap.Faults(Arranged(chat, renderer, width, 800)).ShouldBeEmpty();
+        // Twice, as a window does: a scroll bar is known to be needed only from the frame before.
         chat.Render(new RectF32(0, 0, width, 800));
-        MaybeCapture(renderer, width, night);
+        chat.Render(new RectF32(0, 0, width, 800));
+        MaybeCapture(renderer, width, night, state);
     }
 
-    private static void MaybeCapture(RgbaImageRenderer renderer, int width, bool night)
+    private static ImmutableArray<Layout.ArrangedNode<float>> Arranged(ChatView<RgbaImage> chat, RgbaImageRenderer renderer, int width, int height) =>
+        Layout.Engine.Arrange(chat.Tree(), new Rect<float>(0, 0, width, height), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+
+    private static void MaybeCapture(RgbaImageRenderer renderer, int width, bool night, string state)
     {
         var dir = Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } art ? art : Path.GetTempPath();
         if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is not { Length: > 0 })
         {
             return;
         }
-        File.WriteAllBytes(Path.Combine(dir, $"chat-allowed-{width}{(night ? "-night" : "")}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, 800));
+        File.WriteAllBytes(Path.Combine(dir, $"chat-allowed-{state}-{width}{(night ? "-night" : "")}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, 800));
     }
 
-    [Fact]
-    public void TextAndButtonEdgesMeetContrastOnThePanelsGroundInBothPalettes()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TextAndButtonEdgesMeetAaOnThePanelsGroundAsDrawn(bool night)
     {
-        foreach (var night in new[] { false, true })
-        {
-            Palette.Use(night ? new NightSwitch { On = true } : null);
-            // Night is red on black by design: the eye stays dark-adapted, so only the day palette is held to the ratio.
-            if (!night)
-            {
-                Contrast(TranscriptEntryView.Body, Palette.Current.Marked).ShouldBeGreaterThanOrEqualTo(4.5);
-                Contrast(TranscriptEntryView.Bright, Palette.Current.Marked).ShouldBeGreaterThanOrEqualTo(4.5);
-            }
-            else
-            {
-                TranscriptEntryView.Body.ShouldBe(Palette.Night.Body);
-            }
-        }
-        Palette.Use(null);
-    }
+        using var renderer = new RgbaImageRenderer(1280, 4000);
+        var chat = Chat(renderer, Long, night: night);
+        await Open(chat);
+        Click(chat, "chat:allowed");
 
-    private static double Luminance(RGBAColor32 c)
-    {
-        static double Channel(byte v)
-        {
-            var s = v / 255.0;
-            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
-        }
-        return 0.2126 * Channel(c.Red) + 0.7152 * Channel(c.Green) + 0.0722 * Channel(c.Blue);
-    }
-
-    private static double Contrast(RGBAColor32 a, RGBAColor32 b)
-    {
-        var (hi, lo) = (Math.Max(Luminance(a), Luminance(b)), Math.Min(Luminance(a), Luminance(b)));
-        return (hi + 0.05) / (lo + 0.05);
+        PanelContrast.ShouldMeetAa(Arranged(chat, renderer, 1280, 4000), night ? Palette.Night : Palette.Standard, buttons: 5);
     }
 }

@@ -131,8 +131,8 @@ public sealed class BuddyChat(IBuddyNode node, IGuiHandOff gui, Func<string?> di
         }
     }
 
-    /// <summary>The ask the watchtower waits on the person for, its question and its choices as buttons; null with none.</summary>
-    public (string Question, IReadOnlyList<ChoiceButton> Choices)? PendingAsk
+    /// <summary>The ask the watchtower waits on the person for, its question, its choices as buttons and what Always allow would keep (null where it is not offered); null with none.</summary>
+    public (string Question, IReadOnlyList<ChoiceButton> Choices, string? Keeps)? PendingAsk
     {
         get
         {
@@ -144,15 +144,21 @@ public sealed class BuddyChat(IBuddyNode node, IGuiHandOff gui, Func<string?> di
             if (ask.Questions is { Length: 1 } questions && !questions[0].MultiSelect && questions[0].Options.Length > 0)
             {
                 var q = questions[0];
-                return (q.Question, [.. q.Options.Select(o => new ChoiceButton(o.Label, ask.Id, "answer", Answers(q.Question, o.Label)))]);
+                return (q.Question, [.. q.Options.Select(o => new ChoiceButton(o.Label, ask.Id, "answer", Answers(q.Question, o.Label)))], null);
             }
             if (ask.Questions is null)
             {
-                // A permission prompt: allow or deny what it would do.
-                return (ask.Summary, [new ChoiceButton("Allow once", ask.Id, "allow", null), new ChoiceButton("Always allow", ask.Id, "always", null), new ChoiceButton("Deny", ask.Id, "deny", null)]);
+                // A permission prompt: allow or deny what it would do. Always allow only where the node says what it would keep (it could only be refused elsewhere).
+                List<ChoiceButton> choices = [new ChoiceButton("Allow once", ask.Id, "allow", null)];
+                if (ask.AlwaysSays is { Length: > 0 })
+                {
+                    choices.Add(new ChoiceButton("Always allow", ask.Id, "always", null));
+                }
+                choices.Add(new ChoiceButton("Deny", ask.Id, "deny", null));
+                return (ask.Summary, choices, ask.AlwaysSays is { Length: > 0 } says ? $"Always allow keeps: {says}" : null);
             }
             // Several questions, or ticked boxes: the GUI's panel does that, the card says so.
-            return (ask.Summary, []);
+            return (ask.Summary, [], null);
         }
     }
 

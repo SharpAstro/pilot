@@ -1213,6 +1213,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         _entries.StampGutter = _scroll.Mode == ScrollBarMode.None ? 0f : TranscriptEntryView.ScrollGutter;
         _entries.Time = Time;
         var rows = _entries.Rows(derived.Quoted, held.Working, held.Running);
+        PlaceAnswered(rows, held);
         // What was said and the watchtower has not taken yet: last among the messages, dim, and saying so.
         // One send is one row, matched by its id and never by its words, so two sends of the same words are two rows: a queued
         // line whose id an entry carries is that entry's send already taken (a stale line), and shows no more.
@@ -1223,7 +1224,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         {
             rows.Add(_entries.Streaming(writing).WStar());
         }
-        rows.AddRange(AnsweredLines(held));
+        rows.AddRange(held.Answered.Where(a => a.AfterEntry is null).Select(AnsweredLine));
         var answerNow = CurrentAnswerNow();
         var seenNow = Time.GetUtcNow();
         foreach (var gone in _firstSeen.Keys.Where(k => !queuedIds.Contains(k)).ToList())
