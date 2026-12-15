@@ -160,7 +160,8 @@ internal sealed class TranscriptEntryView
     {
         var calls = JobRuns is { } runs && runs.TryGetValue(entry.Index, out var run) ? run.Calls : 0;
         var hover = entry.Text.Length > 0 ? $"{line}\n{entry.Text}" : line;
-        var words = Cells ? Layout.Builder.Text(line, 12f, StandingInk).Selectable().WStar() : WrappedProse.OneLine(line, 12f, StandingInk);
+        // A line that opens is a control, whose label is not selected by a drag; one with no calls is content and is.
+        var words = Cells ? Layout.Builder.Text(line, 12f, StandingInk).Selectable(calls == 0).WStar() : WrappedProse.OneLine(line, 12f, StandingInk, selectable: calls == 0);
         if (calls > 0)
         {
             hover += $"\n(click to {(_expanded.Contains(entry.Index) ? "fold" : "show")} its tool {(calls == 1 ? "call" : "calls")})";

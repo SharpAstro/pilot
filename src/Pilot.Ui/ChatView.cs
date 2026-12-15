@@ -1519,8 +1519,10 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
     /// <summary>What a job's text may take of its row before it ends in an ellipsis (the whole text is on hover): its share against the status's.</summary>
     private const float ScheduleTextWeight = 3f;
 
-    // The least the status keeps beside a long text: "next 14 Nov 05:00" at its size.
-    private const float ScheduleNextWidth = 116f;
+    // The status's share beside a long text (enough for "next 14 Nov 05:00" from 560 wide up), and the width under which it goes whole: a window
+    // too narrow for "next 05:00" keeps the job and its Stop, with the times on the text's hover.
+    private const float ScheduleStatusWeight = 2f;
+    private const float ScheduleStatusMin = 64f;
 
     // A job's next or last run: the time of day today, with the day before it otherwise, in this machine's time.
     private string RunAt(DateTimeOffset at) =>
@@ -1558,9 +1560,9 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
                 // HFixed, never RowH, which would put its own width in the place of each column's. The text and the status share what they need by
                 // their weights, so a short text is whole before the status says its last run, and a blank takes what neither needs.
                 head.WAuto().HFixed(ScheduleRowHeight),
-                words.WStarUpToContent(ScheduleTextWeight, 40f).HFixed(ScheduleRowHeight).Whole(hover),
+                words.WStarUpToContent(ScheduleTextWeight).HFixed(ScheduleRowHeight).Whole(hover),
                 Layout.Builder.Spacer().WStar(),
-                state.WStarUpToContent(1f, ScheduleNextWidth).HFixed(ScheduleRowHeight),
+                state.WStarUpToContent(ScheduleStatusWeight).HFixed(ScheduleRowHeight).CollapseBelow(ScheduleStatusMin),
             };
             if (stop is not null)
             {
