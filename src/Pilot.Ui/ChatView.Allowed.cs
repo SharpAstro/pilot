@@ -53,7 +53,7 @@ internal sealed partial class ChatView<TSurface>
         var parts = new List<Layout.Node>
         {
             Layout.Builder.Text($"{AllowedTitle} ({held.Allowed.Length})", 11f, Body).Selectable(),
-            WrappedProse.Of(held.AllowedKeptIn is { Length: > 0 } kept ? kept : "Kept by this node for its watchtower.", 12f, Body),
+            WrappedProse.Of(held.AllowedKeptIn is { Length: > 0 } kept ? char.ToUpperInvariant(kept[0]) + kept[1..] : "Kept by this node for its watchtower.", 12f, Body),
             WrappedProse.Of("Revoke only makes the watchtower ask again; it needs no confirm.", 12f, Body),
         };
         var revoke = CurrentRevokeAllow();

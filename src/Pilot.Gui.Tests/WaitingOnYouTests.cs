@@ -32,7 +32,7 @@ public sealed class WaitingOnYouTests
         AlwaysSays = lengthen ? $"run commands starting git -C {LongCommand[..90]} (Bash)" : "run commands starting git push (Bash)",
     };
 
-    private const string KeptIn = @"Kept by this node for its watchtower in C:\Users\SebastianGodelet\AppData\Local\pilot2\data\watchtower-allowed.json; revoke it under Always allowed.";
+    private const string KeptIn = @"kept by this node, for its watchtower only, and kept across a fresh watchtower, in C:\Users\SebastianGodelet\AppData\Local\pilot2\data\watchtower-allowed.json";
 
     private static ChatAnswer Ended(string id, string outcome, int after) => new() { Id = id, Summary = "run: git push origin main (Bash)", Outcome = outcome, At = At.AddSeconds(30 + after), AfterEntry = 1 };
 
@@ -208,7 +208,7 @@ public sealed class WaitingOnYouTests
         var chat = Chat(renderer, () => Page(Prompt(false)));
         await Open(chat);
         var text = Described(chat);
-        text.ShouldContain("Always allow keeps: run commands starting git push (Bash).");
+        text.ShouldContain("Always allow keeps: run commands starting git push (Bash); kept by this node");
         text.Replace(" ", "").ShouldContain("watchtower-allowed.json");
 
         var long_ = Prompt(true) with { AlwaysSays = "run commands starting git -C " + LongCommand + " TAILMARKER (Bash)" };

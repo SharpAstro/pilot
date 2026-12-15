@@ -138,7 +138,7 @@ internal sealed partial class ChatView<TSurface>
             actions.Add(AskButton(key, ask.Id, "always", "Always allow", () => AnswerAsk(ask.Id, "always", null, $"{key}:always")));
             actions.Add(AskButton(key, ask.Id, "deny", "Deny", () => AnswerAsk(ask.Id, "deny", null, $"{key}:deny")));
             keeps = ask.AlwaysSays is { Length: > 0 } says
-                ? $"Always allow keeps: {says}. " + (Volatile.Read(ref _held).AllowedKeptIn is { Length: > 0 } where ? where + " Revoke it under Always allowed." : "Revoke it under Always allowed.")
+                ? $"Always allow keeps: {says}; " + (Volatile.Read(ref _held).AllowedKeptIn is { Length: > 0 } where ? where + ". Revoke it under Always allowed." : "revoke it under Always allowed.")
                 : null;
         }
         // The text alone scrolls; the buttons stay under it, always in view.
