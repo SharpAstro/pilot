@@ -36,10 +36,10 @@ public sealed class WorkerVerbsBriefTests
     [Fact]
     public void TheVerbsCarryTheNodesSocketWhenItIsNotTheDefaultOne()
     {
-        var brief = Brief(@"C:\p\pilot.exe", @"D:\s\pilot.sock");
+        var brief = Brief(@"C:\Program Files\pilot\pilot.exe", @"D:\s\pilot.sock");
 
-        brief.ShouldContain(@"`""C:\p\pilot.exe"" --node-socket ""D:\s\pilot.sock"" test <TestClass>...`");
-        brief.ShouldContain(@"`""C:\p\pilot.exe"" --node-socket ""D:\s\pilot.sock"" build [<project>]`");
+        brief.ShouldContain(@"`""C:\Program Files\pilot\pilot.exe"" --node-socket ""D:\s\pilot.sock"" test <TestClass>...`");
+        brief.ShouldContain(@"`""C:\Program Files\pilot\pilot.exe"" --node-socket ""D:\s\pilot.sock"" build [<project>]`");
         brief.ShouldContain(@"--node-socket ""D:\s\pilot.sock"" git status|diff|log|commit");
     }
 
