@@ -524,6 +524,35 @@ public sealed partial class Watchtower : IStreamRoute
         }
     }
 
+    // Who switched the watchtower's model by watchtower-model and has not yet been told it happened: the line written to the relaunched
+    // stream names them, so what it knows of itself is that a person chose it, not that a setting drifted.
+    private string? _switchedBy;
+
+    /// <summary>
+    /// Records that <paramref name="who"/> switched the watchtower to <paramref name="pair"/> (the setting is already saved) and says what it runs on now
+    /// and when it switches: at its next idle (after the running turn, never in it); already on it; or held by the start gate, in the gate's words.
+    /// </summary>
+    public string SwitchWay(ModelPair pair, string who)
+    {
+        var row = Current();
+        var wanted = pair.ToString();
+        if (Streams is null || row is null || !Live(row))
+        {
+            return $"the watchtower is not running a stream session now; the next start or resume runs on {wanted}";
+        }
+        if (StreamSettingDrift(row) is not { } drift)
+        {
+            _switchedBy = null;
+            return $"already on {wanted}: nothing to restart";
+        }
+        _switchedBy = who;
+        var ran = $"{row.Model ?? "its model"}{(row.Effort is null ? "" : "-" + row.Effort)}";
+        var held = Gate.CheckLimit(drift.Model) ?? Gate.Check(Models.StartLimit);
+        return held is not null
+            ? $"it runs on {ran} now; the switch to {wanted} is held by the start gate: {held.Say}"
+            : $"it runs on {ran} now and switches to {wanted} at its next idle, on --resume of the same session; never mid-turn";
+    }
+
     /// <summary>
     /// Restarts an idle stream watchtower on the model and effort of the settings, on <c>--resume</c> of its own session so the conversation
     /// goes on (a changed setting is no fresh generation). Never mid-turn and never with an ask open; false when it did not, and why in
@@ -552,7 +581,9 @@ public sealed partial class Watchtower : IStreamRoute
             var fresh = await ResumeLockedAsync(new StreamResume(entry.RowId, session.SessionId, entry.StartedAt, [.. entry.Earlier], entry), why, cancellationToken);
             // Its brief names the model it started on ("You run on ..."): say the new one, so what it knows of itself is true.
             Gate.Taken(WatchtowerGateKey);
-            await fresh.Session!.SendAsync($"The node restarted you on {fresh.Start.Model}{(fresh.Start.Effort is null ? "" : " at effort " + fresh.Start.Effort)}, as Settings now say. Carry on; nothing else changed.", cancellationToken);
+            var by = Interlocked.Exchange(ref _switchedBy, null);
+            var because = by is null ? "as Settings now say" : $"because {by} switched your model";
+            await fresh.Session!.SendAsync($"The node restarted you on {fresh.Start.Model}{(fresh.Start.Effort is null ? "" : " at effort " + fresh.Start.Effort)}, {because}. Carry on; nothing else changed.", cancellationToken);
             return true;
         }
         finally

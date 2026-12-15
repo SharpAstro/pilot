@@ -52,7 +52,11 @@ public static partial class PilotCommand
             var revokeId = Arg("rule-id", "The id of the always-allow rule to drop (pilot chat allowed)");
             var revoke = Action(new Command("revoke", "Drop one of the watchtower's always-allow rules, so the same call asks again") { Arguments = { revokeId } },
                 (p, client, ct) => Send(client, Verbs.RevokeAllow, Verbs.WatchtowerTarget, [p.GetValue(revokeId)!], who, ct));
-            return new Command("chat", "The watchtower's chat") { Subcommands = { now, ask, allowed, revoke } };
+            // chat model: switches the watchtower's model and effort; kept across every resume, applied at its next idle. The person's alone.
+            var modelPair = Arg("pair", "The model and effort, as opus-high, sonnet-medium or a bare model (sonnet, opus); effort max is never allowed");
+            var model = Action(new Command("model", "Switch the watchtower's model and effort (a pair as opus-high, sonnet-medium, or a bare model): saved for every start and resume, and applied at its next idle, never mid-turn") { Arguments = { modelPair } },
+                (p, client, ct) => Send(client, Verbs.WatchtowerModel, Verbs.WatchtowerTarget, [p.GetValue(modelPair)!], who, ct));
+            return new Command("chat", "The watchtower's chat") { Subcommands = { now, ask, allowed, revoke, model } };
         }
 
         /// <summary>Makes the say, session end, say-all, compact, note, tell, watchtower, digest and archive: talking to and putting away sessions.</summary>
