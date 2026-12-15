@@ -226,8 +226,9 @@ public sealed class UnaskedWaitTests : ReviewTestsBase
     {
         // SE1, 2026-12-15: the hold lifted and another flight's queued leg took the repo before the held review (#1521 puts a review first).
         _models.Apply(NodeSettings.With(NodeSettings.With(NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings!, "week-pace", ["5"]).Settings!, "one-flight-per-repo", ["on"]).Settings!);
-        var reviewing = await FlightWithItsReviewDue("2");
+        // The leg's flight is created first, so it is the older: age alone would put its leg ahead, and only ReviewNext can put the review first.
         var other = await NewFlight("1", "other");
+        var reviewing = await FlightWithItsReviewDue("2");
         _free = Gb;
         (await Run(Verbs.StartLeg, Verbs.LegTarget(other.Code, "other"), "tests")).Ok.ShouldBeTrue();
         _state.Legs(other.Code).Single(l => l.Name == "other").Queued.ShouldNotBeNull();
