@@ -95,6 +95,16 @@ internal static class ChatCommands
     }
 
     /// <summary>
+    /// Drops one of the watchtower's always-allow rules (the node's <c>revoke-allow</c>, PIL1857), so the same call asks again. Null when the node
+    /// did it, else its reason for refusing (an unknown rule id, a node that does not know the verb).
+    /// </summary>
+    public static async Task<string?> RevokeAllowAsync(NodeClient client, string ruleId, string who, CancellationToken cancellationToken)
+    {
+        var envelope = await client.SendAsync(new CommandRequest { Verb = Verbs.RevokeAllow, Target = Verbs.WatchtowerTarget, Args = [ruleId], Who = who }, cancellationToken);
+        return envelope.Success && envelope.Response is { Ok: true } ? null : $"refused: {envelope.Response?.Error ?? envelope.Error}";
+    }
+
+    /// <summary>
     /// Stops the node's watchtower and starts a fresh one, briefed from the node's state (the node's <c>restart-watchtower</c>).
     /// Null when the node took it, else what it said in refusing it.
     /// </summary>

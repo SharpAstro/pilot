@@ -814,6 +814,22 @@ if (feed is not null && client is not null && clients is not null)
         Note($"pilot-gui: answer ask {requestId} ({decision}) on {node.Name}: {refused ?? "answered"}");
         return refused;
     };
+    chrome.Chat.OnRevokeAllow = async ruleId =>
+    {
+        var refused = await ChatCommands.RevokeAllowAsync(client, ruleId, GuiSay.Who, cts.Token);
+        Note($"pilot-gui: revoke allow {ruleId}: {refused ?? "revoked"}");
+        return refused;
+    };
+    chrome.Chat.OnRevokeAllowOn = async (node, ruleId) =>
+    {
+        if (clients.For(node) is not { } to)
+        {
+            return FleetClients.WatchOnly(node);
+        }
+        var refused = await ChatCommands.RevokeAllowAsync(to, ruleId, GuiSay.Who, cts.Token);
+        Note($"pilot-gui: revoke allow {ruleId} on {node.Name}: {refused ?? "revoked"}");
+        return refused;
+    };
     // The node says the chat changed as the watchtower's words stream: read the feed now, not at the page's next look.
     feed.ChatChanged = chrome.Chat.Refresh;
     // History (PIL1723): the feed starts with what is in play; a view that lists more, or a jump to a row it lacks, asks the node for the rest.

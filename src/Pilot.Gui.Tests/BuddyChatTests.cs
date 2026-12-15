@@ -180,7 +180,22 @@ public sealed class BuddyChatTests
     }
 
     [Fact]
-    public async Task APermissionPromptHasAllowAndDenyButtons()
+    public async Task APermissionPromptHasAllowOnceAlwaysAllowAndDenyButtons()
+    {
+        var node = new FakeNode { Page = new ChatPage { Entries = [], Total = 0, Asks = [new ChatAsk { Id = "req-2", Tool = "Bash", Summary = "run: git push origin main (Bash)", AlwaysSays = "run commands starting git push (Bash)" }] } };
+        var chat = new BuddyChat(node, new FakeGui(), () => null);
+        await chat.RefreshAsync(CancellationToken.None);
+
+        var ask = chat.PendingAsk.ShouldNotBeNull();
+        ask.Choices.Select(c => c.Decision).ShouldBe(["allow", "always", "deny"]);
+        ask.Choices.Select(c => c.Label).ShouldBe(["Allow once", "Always allow", "Deny"]);
+        ask.Keeps.ShouldBe("Always allow keeps: run commands starting git push (Bash)");
+        await chat.PressAsync(ask.Choices[1], CancellationToken.None);
+        node.Answers.ShouldHaveSingleItem().Decision.ShouldBe("always");
+    }
+
+    [Fact]
+    public async Task APromptTheNodeCouldKeepNoRuleForHasNoAlwaysAllowButton()
     {
         var node = new FakeNode { Page = new ChatPage { Entries = [], Total = 0, Asks = [new ChatAsk { Id = "req-2", Tool = "Bash", Summary = "run: git push origin main (Bash)" }] } };
         var chat = new BuddyChat(node, new FakeGui(), () => null);
@@ -188,8 +203,7 @@ public sealed class BuddyChatTests
 
         var ask = chat.PendingAsk.ShouldNotBeNull();
         ask.Choices.Select(c => c.Decision).ShouldBe(["allow", "deny"]);
-        await chat.PressAsync(ask.Choices[0], CancellationToken.None);
-        node.Answers.ShouldHaveSingleItem().Decision.ShouldBe("allow");
+        ask.Keeps.ShouldBeNull();
     }
 
     [Fact]

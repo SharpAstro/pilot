@@ -16,8 +16,8 @@ public sealed class ChatCard : BuddyCard
     /// <summary>The input's and a choice button's heights.</summary>
     public const float InputHeight = 30, ButtonHeight = 28;
 
-    /// <summary>The most lines of an ask's question, of the question the person said (the muted header of the answer) and of a refusal.</summary>
-    public const int MaxQuestionLines = 3, MaxAskedLines = 2, MaxRefusalLines = 2;
+    /// <summary>The most lines of an ask's question and of what Always allow would keep, of the question the person said (the muted header of the answer) and of a refusal.</summary>
+    public const int MaxQuestionLines = 3, MaxKeepsLines = 3, MaxAskedLines = 2, MaxRefusalLines = 2;
 
     /// <summary>
     /// The tallest the answer's scroll area gets, in design pixels (the shared constant the window's size is measured with): about eleven lines of 13 px text.
@@ -95,7 +95,12 @@ public sealed class ChatCard : BuddyCard
             card._ask = true;
             card.Items.Add(new CardItem(CardItemKind.WarnIcon, Padding, y + 1, SpeechBubble.IconSize, SpeechBubble.IconSize));
             var textX = Padding + SpeechBubble.IconSize + SpeechBubble.IconGap;
-            y = card.AddWrapped(pen, ask.Question, textX, y, CardWidth - Padding - textX, 14, CardTone.Header, MaxQuestionLines, "question") + Gap;
+            y = card.AddAskText(pen, ask.Question, textX, y, CardWidth - Padding - textX, 14, CardTone.Header, MaxQuestionLines, AskTextId) + Gap;
+            if (ask.Keeps is { } keeps)
+            {
+                // Over the buttons, so how wide Always allow is is read before it is pressed; whole on hover when it does not fit.
+                y = card.AddAskText(pen, keeps, Padding, y, inner, 13, CardTone.Body, MaxKeepsLines, AskKeepsId) + Gap;
+            }
             card.Choices = ask.Choices;
             for (var i = 0; i < ask.Choices.Count; i++)
             {
@@ -150,6 +155,23 @@ public sealed class ChatCard : BuddyCard
     /// <summary>The hit id over the cut asked lines: hover only, it does nothing when pressed.</summary>
     public const string AskedId = "asked";
 
+    /// <summary>The hit ids over an ask's cut question and its cut 'Always allow keeps' lines: hover only, they show the whole text.</summary>
+    public const string AskTextId = "question", AskKeepsId = "askkeeps";
+
+    /// <summary>Whether a hit only shows its line's whole text on hover and does nothing when pressed.</summary>
+    public static bool IsCutLine(string id) => id is AskedId or AskTextId or AskKeepsId or RevealSummaryId or RevealNoteId;
+
+    // A part of the ask, wrapped; one that does not fit its lines ends in an ellipsis and has a hover over it with the whole of it.
+    private float AddAskText<TSurface>(Pen<TSurface> pen, string text, float x, float y, float width, float size, CardTone tone, int maxLines, string id)
+    {
+        var end = AddWrapped(pen, text, x, y, width, size, tone, maxLines, id);
+        if (Tooltips.ContainsKey(id))
+        {
+            Hits.Add(new CardHit(id, x, y, width, end - y));
+        }
+        return end;
+    }
+
     /// <summary>The most lines of a card id's tooltip: the id, the bin and kind, a long title in full, the subject.</summary>
     public const int MaxTipLines = 10;
 
@@ -160,9 +182,9 @@ public sealed class ChatCard : BuddyCard
         {
             return null;
         }
-        if (hovered == AskedId)
+        if (hovered is AskedId or AskTextId or AskKeepsId)
         {
-            return card.Tooltips.GetValueOrDefault("asked");
+            return card.Tooltips.GetValueOrDefault(hovered);
         }
         if (hovered.StartsWith("reveal", StringComparison.Ordinal) || hovered.StartsWith(ChoicePrefix, StringComparison.Ordinal))
         {

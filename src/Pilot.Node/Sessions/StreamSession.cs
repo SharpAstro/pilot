@@ -104,6 +104,12 @@ public sealed record PendingAsk(string Id, string Tool, JsonElement Input, strin
     /// <summary>The tool every question comes by.</summary>
     public const string QuestionTool = "AskUserQuestion";
 
+    /// <summary>
+    /// The command start Claude Code itself suggests allowing for good (a <c>permission_suggestions</c> <c>addRules</c> entry for this tool whose
+    /// <c>ruleContent</c> ends in <c> *</c> or, its other spelling, <c>:*</c>, without that ending); null when the request carried none.
+    /// </summary>
+    public string? SuggestedPrefix { get; init; }
+
     /// <summary>Whether this is a question to the person rather than leave for a tool.</summary>
     public bool IsQuestion => Tool == QuestionTool;
 
@@ -137,6 +143,18 @@ public sealed record PendingAsk(string Id, string Tool, JsonElement Input, strin
 /// <param name="Answers">A question's text to the answer given for it.</param>
 public sealed record AskAnswer(bool Allow, string? Message = null, IReadOnlyDictionary<string, string>? Answers = null)
 {
+    /// <summary>
+    /// Set on an allow the person made for good: the words of the rule being kept, which the ask's outcome reads. The response written
+    /// is the same allow; the rule lives in the node (<see cref="AllowRules"/>), never in what Claude Code is told.
+    /// </summary>
+    public string? RuleWords { get; init; }
+
+    /// <summary>
+    /// Keeps that rule, run once the allow was written and before its outcome is said: null when the rule is kept, else why not, which the outcome then
+    /// says instead of "always allowed". Nothing is kept for an allow that never went out.
+    /// </summary>
+    public Func<Task<string?>>? KeepRule { get; init; }
+
     public static readonly AskAnswer Allowed = new(true);
 
     public static AskAnswer Denied(string? why = null) => new(false, why);
@@ -576,14 +594,16 @@ public sealed class StreamSession : IAsyncDisposable
             }
             return $"the answer to {requestId} could not be written: {ex.Message}";
         }
-        Raise([new StreamSessionChange(StreamChangeKind.Answered, Ask: ask, Outcome: OutcomeOf(ask, answer))]);
+        var notKept = answer is { Allow: true, KeepRule: { } keep } ? await keep() : null;
+        Raise([new StreamSessionChange(StreamChangeKind.Answered, Ask: ask, Outcome: OutcomeOf(ask, answer, notKept))]);
         return null;
     }
 
-    private static string OutcomeOf(PendingAsk ask, AskAnswer answer) =>
+    private static string OutcomeOf(PendingAsk ask, AskAnswer answer, string? notKept) =>
         !answer.Allow ? answer.Message is { Length: > 0 } why ? $"denied: {why}" : "denied"
         : ask.IsQuestion ? "answered: " + string.Join("; ", (answer.Answers ?? new Dictionary<string, string>()).Select(a => $"{a.Key} {a.Value}"))
-        : "allowed";
+        : notKept is not null ? ChatAnswer.RuleNotKept + notKept
+        : answer.RuleWords is { Length: > 0 } rule ? $"always allowed: {rule}" : "allowed";
 
     /// <summary>
     /// The control response line for <paramref name="ask"/>: <c>allow</c> with the tool's input as it was (a question's gains its
@@ -880,7 +900,37 @@ public sealed class StreamSession : IAsyncDisposable
             return null;
         }
         var input = request.TryGetProperty("input", out var given) && given.ValueKind == JsonValueKind.Object ? given.Clone() : JsonDocument.Parse("{}").RootElement.Clone();
-        return new PendingAsk(id, tool, input, Str(request, "tool_use_id"), now, tool == PendingAsk.QuestionTool ? QuestionsOf(input) : null);
+        return new PendingAsk(id, tool, input, Str(request, "tool_use_id"), now, tool == PendingAsk.QuestionTool ? QuestionsOf(input) : null)
+        {
+            SuggestedPrefix = tool is "Bash" or "PowerShell" ? PrefixOf(request, tool) : null,
+        };
+    }
+
+    // The prefix of the first addRules suggestion for the tool whose ruleContent ends in ' *' or ':*' (the dialog writes the first, the docs call them
+    // equal). One with a star left in it is a pattern, not the start of a command, so it is no prefix.
+    private static string? PrefixOf(JsonElement request, string tool)
+    {
+        if (!request.TryGetProperty("permission_suggestions", out var suggestions) || suggestions.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+        foreach (var suggestion in suggestions.EnumerateArray())
+        {
+            if (Str(suggestion, "type") != "addRules" || !suggestion.TryGetProperty("rules", out var rules) || rules.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+            foreach (var rule in rules.EnumerateArray())
+            {
+                if (Str(rule, "toolName") == tool && Str(rule, "ruleContent") is { } content
+                    && (content.EndsWith(" *", StringComparison.Ordinal) || content.EndsWith(":*", StringComparison.Ordinal))
+                    && content[..^2].Trim() is { Length: > 0 } prefix && !prefix.Contains('*'))
+                {
+                    return prefix;
+                }
+            }
+        }
+        return null;
     }
 
     private static IReadOnlyList<AskQuestion> QuestionsOf(JsonElement input)

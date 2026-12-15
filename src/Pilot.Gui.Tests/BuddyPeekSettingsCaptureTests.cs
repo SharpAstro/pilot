@@ -24,7 +24,7 @@ public sealed class BuddyPeekSettingsCaptureTests
     public static TheoryData<string, string, bool, bool> Cases()
     {
         var data = new TheoryData<string, string, bool, bool>();
-        foreach (var card in new[] { "peek-empty", "peek-many", "peek-long", "settings", "chat-idle", "chat-ask", "chat-answer", "chat-markdown", "chat-long-scrolled", "chat-down", "chat-typing" })
+        foreach (var card in new[] { "peek-empty", "peek-many", "peek-long", "settings", "chat-idle", "chat-ask", "chat-prompt", "chat-prompt-long", "chat-answer", "chat-markdown", "chat-long-scrolled", "chat-down", "chat-typing" })
         {
             foreach (var dark in new[] { false, true })
             {
@@ -98,6 +98,9 @@ public sealed class BuddyPeekSettingsCaptureTests
         {
             case "chat-ask":
                 node.Page = new ChatPage { Entries = [], Total = 0, Asks = [Ask(["Publish", "Change the bubble first", "Neither, ask me again tomorrow about " + LongWord])] };
+                break;
+            case "chat-prompt" or "chat-prompt-long":
+                node.Page = new ChatPage { Entries = [], Total = 0, Asks = [AllowRuleWords.Ask(kind == "chat-prompt" ? "short" : "long-main", "p", DateTimeOffset.UnixEpoch)] };
                 break;
             case "chat-answer":
                 node.Page = new ChatPage
@@ -183,7 +186,7 @@ public sealed class BuddyPeekSettingsCaptureTests
         {
             measure.Measure(line.Text, line.Size).Width.ShouldBeLessThanOrEqualTo(line.Width + 0.5f, line.Text);
         }
-        if (kind is "peek-long" or "chat-ask" or "chat-down" or "chat-typing")
+        if (kind is "peek-long" or "chat-ask" or "chat-prompt-long" or "chat-down" or "chat-typing")
         {
             card.Lines.ShouldContain(l => l.Text.Contains(TextWrap.Ellipsis));
             card.Tooltips.ShouldNotBeEmpty("the whole text of what ended in an ellipsis");

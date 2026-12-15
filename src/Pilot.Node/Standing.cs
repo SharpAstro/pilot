@@ -214,13 +214,16 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     /// <summary>What a session is told when it sends <see cref="Verbs.AnswerAsk"/>, by the verb or by the ask's card.</summary>
     public const string AskIsThePersons = $"{Verbs.AnswerAsk} is the person's: the watchtower's permission prompts and questions are theirs to answer, from the chat or its card";
 
+    /// <summary>What a session is told when it sends <see cref="Verbs.RevokeAllow"/>: the always-allow list is the person's, as the answers that grow it are.</summary>
+    public const string AllowListIsThePersons = $"{Verbs.RevokeAllow} is the person's: the watchtower's always-allow rules are theirs to keep and to drop";
+
     /// <summary>
     /// Whether <paramref name="command"/> answers what the watchtower waits on: <see cref="Verbs.AnswerAsk"/> itself, or the
     /// <c>answer</c> of the ask's open card (<see cref="CardKinds.WatchtowerAsk"/>), whose button runs it. The LAN route asks
     /// this of an agent's command before the grant takes its agent mark away, so another node's session cannot answer for the person.
     /// </summary>
     public static bool AnswersWatchtowerAsk(CommandRequest command, NodeState state) =>
-        command.Verb == Verbs.AnswerAsk || command.Verb == Verbs.Answer && CardOf(command, state) is { State: CardState.Open, Kind: CardKinds.WatchtowerAsk };
+        command.Verb == Verbs.AnswerAsk || command.Verb == Verbs.RevokeAllow || command.Verb == Verbs.Answer && CardOf(command, state) is { State: CardState.Open, Kind: CardKinds.WatchtowerAsk };
 
     private static CardRow? CardOf(CommandRequest command, NodeState state) =>
         command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal)
@@ -244,6 +247,8 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
             // at the route (NodeApp, AnswersWatchtowerAsk), where the wire still says an agent sent it.
             case not (StandingKind.Person or StandingKind.Grant) when command.Verb == Verbs.AnswerAsk:
                 return AskIsThePersons;
+            case not (StandingKind.Person or StandingKind.Grant) when command.Verb == Verbs.RevokeAllow:
+                return AllowListIsThePersons;
             // The lookout may answer a ring card (a stall's Resume, Nudge or Go around): the chosen button's command is run again
             // under its own standing, so one that is the person's (Merge, Fold, Post) is refused there and the card stays open.
             // Dropping an overlap's connection (--anyway) undoes the person's answer, as ConnectOverlap gave it: not the lookout's,

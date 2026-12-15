@@ -48,6 +48,40 @@ public sealed class WatchtowerAskNodeTests
         var wrong = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.AnswerAsk, Target = Verbs.NodeTarget, Args = ["p1", "allow"], Who = "gui" }, Ct);
         wrong.Response.ShouldNotBeNull().Ok.ShouldBeFalse();
         var words = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.AnswerAsk, Target = Verbs.WatchtowerTarget, Args = ["p1", "maybe"], Who = "gui" }, Ct);
-        words.Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain("allow, deny or answer");
+        words.Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain("allow, always, deny or answer");
+    }
+
+    [Fact]
+    public async Task NoSessionMayRevokeARuleOrAlwaysAllowAndThePersonsRevokeOfAnUnknownIdIsRefusedNamingTheKeptOnes()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "p2t", Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(Path.Combine(folder, "data"));
+        await File.WriteAllTextAsync(Path.Combine(folder, "data", "watchtower-allowed.json"),
+            """{"rules":[{"id":"r1","tool":"Bash","match":"prefix","value":"git push","words":"run commands starting git push (Bash)","addedBy":"person"}]}""", Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, folder: folder);
+        var tower = node.App.Services.GetRequiredService<Watchtower>();
+
+        // The watchtower itself and an assistant are refused both: the list, and the answer that grows it, are the person's.
+        foreach (var (who, agent) in new[] { (tower.Name, false), ("some-assistant", true) })
+        {
+            foreach (var (verb, args) in new[] { (Verbs.RevokeAllow, new[] { "r1" }), (Verbs.AnswerAsk, new[] { "p1", "always" }) })
+            {
+                var refused = await node.Client.SendAsync(new CommandRequest { Verb = verb, Target = Verbs.WatchtowerTarget, Args = args, Who = who, Agent = agent }, Ct);
+                refused.Response.ShouldNotBeNull().Ok.ShouldBeFalse();
+                refused.Response.Error.ShouldNotBeNull().ShouldContain("the person's");
+            }
+        }
+        (await node.Client.GetChatAsync(-1, Ct)).Response.ShouldNotBeNull().Allowed.ShouldNotBeNull().Single().Id.ShouldBe("r1");
+
+        var unknown = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.RevokeAllow, Target = Verbs.WatchtowerTarget, Args = ["zzz"], Who = "gui" }, Ct);
+        unknown.Response.ShouldNotBeNull().Ok.ShouldBeFalse();
+        unknown.Response.Error.ShouldNotBeNull().ShouldContain("r1 (run commands starting git push (Bash))");
+
+        var wrong = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.RevokeAllow, Target = Verbs.NodeTarget, Args = ["r1"], Who = "gui" }, Ct);
+        wrong.Response.ShouldNotBeNull().Ok.ShouldBeFalse();
+
+        var revoked = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.RevokeAllow, Target = Verbs.WatchtowerTarget, Args = ["r1"], Who = "gui" }, Ct);
+        revoked.Response.ShouldNotBeNull().Ok.ShouldBeTrue();
+        (await node.Client.GetChatAsync(-1, Ct)).Response.ShouldNotBeNull().Allowed.ShouldBeNull();
     }
 }
