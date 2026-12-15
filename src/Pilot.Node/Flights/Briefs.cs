@@ -233,7 +233,15 @@ public static partial class Briefs
     /// <summary>PIL1552: the worker's way through a leg that cannot pass until another repo changes and releases.</summary>
     internal static string DependencyBlockRule(string run) =>
         $"When your leg's check cannot pass until another repo changes and releases (a bug or a gap you traced to a dependency), record `{run} follow-up <owner/name> --package --title \"<title>\" --body \"<text>\"` with your diagnosis (file, line, what fails), " +
-        $"then `{run} leg finish failed` naming the issue it opened; do not work round the dependency's bug in this repo.";
+        $"then `{run} leg finish failed` naming the issue it opened; do not work round the dependency's bug in this repo. " +
+        "The node then holds the leg itself, as the flight is already held on that follow-up, and rings nobody.";
+
+    /// <summary>PIL401: the planner's one rule for work the issue needs in another repo: never a step of a leg, recorded with --package before the legs are laid.</summary>
+    internal static string PlanOtherRepoRule(string run) =>
+        "Work the issue needs in another repo is never laid as a step of a leg: no worker can do it in this plane. " +
+        $"When this flight needs it released first, run `{run} follow-up <owner/name> --package --title \"<title>\" --body \"<text>\"` before the first `leg plan`, the body naming the API or behaviour the legs will use; " +
+        "the node makes that repo's flight and holds this one. Then lay the legs for this repo, the first bumping the pin, and name the other flight in the planned summary. " +
+        "Work that can follow the landing is recorded without --package.";
 
     /// <summary>The line the worker is told: run the check and the classes touched, never the whole suite, which CI runs on the PR.</summary>
     internal const string WorkerScopeRule =

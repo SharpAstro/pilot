@@ -526,7 +526,7 @@ public static partial class MergeGuard
     private static bool Redirects(string word) => word.TrimStart("0123456789".ToCharArray()).All(c => c is '<' or '>' or '&');
 
     private static string Push(string what) =>
-        $"A push to the default branch goes through a PR, not around it ({what}). Push a flight branch and merge it through the node: `{Instead}`.";
+        $"A push to the default branch goes through a PR, not around it ({what}). Push a flight branch and merge it through the node: `{Instead}`. For a change another repo needs, record `pilot follow-up <owner/name> --package`: the node then pushes that repo's flight and opens its PR.";
 
     /// <summary>The program's words with leading <c>VAR=x</c> assignments, shell keywords (<c>then</c>, <c>do</c>, <c>!</c>...) and wrappers (<c>sudo</c>, <c>env</c>, <c>timeout 60</c>, <c>xargs</c>...) taken off.</summary>
     internal static List<string> Strip(List<string> segment, bool powershell = false)

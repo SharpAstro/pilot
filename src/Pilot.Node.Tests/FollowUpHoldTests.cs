@@ -276,6 +276,112 @@ public sealed class FollowUpHoldTests() : LegHoldTestsBase(flightsGitHub: true)
         worker.Brief.ShouldContain("Drawboard.Core");
     }
 
+    private async Task FinishFailed()
+    {
+        var stopped = _workers.Stopped.Count;
+        var result = await Leg(Verbs.FinishLeg, "flight/TIA1/parser", "failed", Failed);
+        result.Ok.ShouldBeTrue(result.Error);
+        _workers.Stopped.Count.ShouldBeGreaterThan(stopped);
+    }
+
+    [Fact]
+    public async Task AFailedFinishOnAFlightHeldOnItsFollowUpHereHoldsTheLegItselfAndRingsNobody()
+    {
+        await FlyingParser();
+        FollowUpFlight();
+        _state.PutFlight(Filing with { State = FlightState.Held, RepoFollowUps = [Record("COR1", "this node")], Connections = ["COR1"] });
+
+        await FinishFailed();
+
+        var leg = L("parser");
+        leg.State.ShouldBe(LegState.Planned);
+        var report = leg.Report.ShouldNotBeNull();
+        report.ShouldStartWith("held waits for SharpAstro/Drawboard.Core#5 (flight COR1");
+        report.ShouldContain(Failed);
+        leg.HeldFinish.ShouldBeNull();
+        leg.Recheck.ShouldBeNull();
+        _state.Cards().ShouldNotContain(c => c.Kind == "leg-failed");
+        _state.Cards().Single(c => c.Kind == LegCommander.HoldKind).Bin.ShouldBe(CardBin.Handled);
+        Filing.State.ShouldBe(FlightState.Held);
+    }
+
+    [Fact]
+    public async Task AFailedFinishOnAFlightHeldOnAFollowUpOnAPeerHoldsTheLegItself()
+    {
+        await FlyingParser();
+        _state.PutFlight(Filing with
+        {
+            State = FlightState.Held,
+            RepoFollowUps = [Record("PIL180", "DE1")],
+            PeerConnections = [new PeerConnection { Code = "PIL180", Node = "DE1", Since = Start, Branch = "flight/pil180", Issue = 5 }],
+        });
+
+        await FinishFailed();
+
+        L("parser").State.ShouldBe(LegState.Planned);
+        _state.Cards().ShouldNotContain(c => c.Kind == "leg-failed");
+        _state.Cards().Single(c => c.Kind == LegCommander.HoldKind).Detail.ShouldNotBeNull().ShouldContain("flown on DE1");
+    }
+
+    [Fact]
+    public async Task AFailedFinishStillRingsWhenTheFollowUpHasLanded()
+    {
+        // Landed: its release is out or on its way.
+        await FlyingParser();
+        FollowUpFlight(state: FlightState.Landed);
+        _state.PutFlight(Filing with { State = FlightState.Held, RepoFollowUps = [Record("COR1", "this node")], Connections = ["COR1"] });
+        (await Leg(Verbs.FinishLeg, "flight/TIA1/parser", "failed", Failed)).Ok.ShouldBeTrue();
+        L("parser").State.ShouldBe(LegState.Failed);
+        _state.Cards(openOnly: true).ShouldContain(c => c.Kind == "leg-failed");
+    }
+
+    [Fact]
+    public async Task AFailedFinishStillRingsForAHeldFlightWhoseFollowUpHasNoFlight()
+    {
+        await FlyingParser();
+        _state.PutFlight(Filing with { State = FlightState.Held, RepoFollowUps = [Record()] });
+        (await Leg(Verbs.FinishLeg, "flight/TIA1/parser", "failed", Failed)).Ok.ShouldBeTrue();
+        L("parser").State.ShouldBe(LegState.Failed);
+        _state.Cards(openOnly: true).Single(c => c.Kind == "leg-failed").Choices.Select(c => c.Verb).ShouldBe([Verbs.HoldForFollowUp, Verbs.GoAround]);
+    }
+
+    [Fact]
+    public async Task AFailedFinishStillRingsForAHeldFlightNotConnectedToItsFollowUpFlight()
+    {
+        await FlyingParser();
+        FollowUpFlight();
+        _state.PutFlight(Filing with { State = FlightState.Held, RepoFollowUps = [Record("COR1", "this node")] });
+        (await Leg(Verbs.FinishLeg, "flight/TIA1/parser", "failed", Failed)).Ok.ShouldBeTrue();
+        L("parser").State.ShouldBe(LegState.Failed);
+        _state.Cards(openOnly: true).ShouldContain(c => c.Kind == "leg-failed");
+    }
+
+    [Fact]
+    public async Task ALegHeldByAFailedFinishStartsAgainWithThePinOnceThePackageIsUp()
+    {
+        await FlyingParser();
+        var follow = FollowUpFlight();
+        _state.PutFlight(Filing with { State = FlightState.Held, RepoFollowUps = [Record("COR1", "this node")], Connections = ["COR1"] });
+        await FinishFailed();
+        _feed.Publish("Drawboard.Core", "1.2.5");
+        _state.PutFlight(_state.Flights().Single(f => f.Code == "COR1") with { State = FlightState.Landed });
+        _state.PutFlight(Filing with { PackageWaits = [new PackageWait { Id = "Drawboard.Core", Line = "1.2", Above = "1.2.5", Producer = follow.Code, Since = Start, Commit = "abc1234" }] });
+        await _flights.ReleaseLandedConnectionsAsync(Ct);
+
+        _feed.Publish("Drawboard.Core", "1.2.6");
+        _time.Advance(TimeSpan.FromMinutes(11));
+        await _watch.LookAsync(Ct);
+        _legs.Models = new RoleModels(null);
+        var started = _workers.Started.Count;
+        await _legs.AdvanceAllAsync(Ct);
+
+        _workers.Started.Count.ShouldBe(started + 1);
+        Filing.PackagePins.ShouldHaveSingleItem().Version.ShouldBe("1.2.6");
+        L("parser").State.ShouldBe(LegState.Flying);
+        _workers.Started.Last().Brief.ShouldContain("## Resumed after a hold for a follow-up");
+        _workers.Started.Last().Brief.ShouldContain(Failed);
+    }
+
     private sealed class FakeFleet(params IFleetPeer[] peers) : IFleet
     {
         IReadOnlyList<IFleetPeer> IFleet.Peers() => peers;

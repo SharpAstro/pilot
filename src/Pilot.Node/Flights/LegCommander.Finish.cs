@@ -215,10 +215,7 @@ public sealed partial class LegCommander
                 // A worker that fails a leg whose work is done and pushed has only lost its way at the end: the node finishes it. This is
                 // decided on the plane as the worker left it: the early push below would put every plane at origin/<branch> first.
                 var (selfFinished, notWhy) = await TrySelfFinishAsync(flight, leg, report, cancellationToken);
-                if (selfFinished)
-                {
-                    break;
-                }
+                if (selfFinished) { break; }
                 // The work reaches the PR early: a failed finish pushes the plane's commits too (#752). Its outcome is no change.
                 var failedPushNote = await PushEarlyAsync(flight, cancellationToken);
                 if (failedPushNote.Length > 0)
@@ -228,10 +225,8 @@ public sealed partial class LegCommander
                 // The attempt may have recorded on the leg (a corrected check): the failure keeps that.
                 leg = state.Legs(flight.Code).FirstOrDefault(l => l.Name == leg.Name) ?? leg;
                 // A leg whose work is done and whose check passes, but whose branch needs a force push, is no failure: its own card.
-                if (await RaisePushBlockedAsync(flight, leg, report, cancellationToken))
-                {
-                    break;
-                }
+                if (await RaisePushBlockedAsync(flight, leg, report, cancellationToken)) { break; }
+                if (HoldIfHeldAlready(flight, leg, report)) { break; } // already Held on its connected --package follow-up: no leg-failed card
                 // What failed is read from the check failure the last refused finish recorded on the leg (its report, until the worker's
                 // overwrites it just below): the worker's own report is often only "all steps done" (pilot #844, c78).
                 var failure = LegFailure.Read(leg.Report, report, flight.Worktree);
