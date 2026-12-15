@@ -180,16 +180,17 @@ public sealed class BuddyChatTests
     }
 
     [Fact]
-    public async Task APermissionPromptHasAllowAndDenyButtons()
+    public async Task APermissionPromptHasAllowOnceAlwaysAllowAndDenyButtons()
     {
         var node = new FakeNode { Page = new ChatPage { Entries = [], Total = 0, Asks = [new ChatAsk { Id = "req-2", Tool = "Bash", Summary = "run: git push origin main (Bash)" }] } };
         var chat = new BuddyChat(node, new FakeGui(), () => null);
         await chat.RefreshAsync(CancellationToken.None);
 
         var ask = chat.PendingAsk.ShouldNotBeNull();
-        ask.Choices.Select(c => c.Decision).ShouldBe(["allow", "deny"]);
-        await chat.PressAsync(ask.Choices[0], CancellationToken.None);
-        node.Answers.ShouldHaveSingleItem().Decision.ShouldBe("allow");
+        ask.Choices.Select(c => c.Decision).ShouldBe(["allow", "always", "deny"]);
+        ask.Choices.Select(c => c.Label).ShouldBe(["Allow once", "Always allow", "Deny"]);
+        await chat.PressAsync(ask.Choices[1], CancellationToken.None);
+        node.Answers.ShouldHaveSingleItem().Decision.ShouldBe("always");
     }
 
     [Fact]

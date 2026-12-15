@@ -29,7 +29,18 @@ public sealed class WaitingOnYouTests
         Summary = lengthen ? $"run: {LongCommand} (Bash)" : "run: git push origin main (Bash)",
         Input = JsonSerializer.Serialize(new { command = lengthen ? LongCommand : "git push origin main", description = "Push the flight's branch" }),
         At = At,
+        AlwaysSays = lengthen ? $"run commands starting git -C {LongCommand[..90]} (Bash)" : "run commands starting git push (Bash)",
     };
+
+    private const string KeptIn = @"Kept by this node for its watchtower in C:\Users\SebastianGodelet\AppData\Local\pilot2\data\watchtower-allowed.json; revoke it under Always allowed.";
+
+    private static ChatAnswer Ended(string id, string outcome, int after) => new() { Id = id, Summary = "run: git push origin main (Bash)", Outcome = outcome, At = At.AddSeconds(30 + after), AfterEntry = 1 };
+
+    private static ChatAnswer[] AllEnds() =>
+    [
+        Ended("a1", "allowed", 1), Ended("a2", "always allowed: run commands starting git push (Bash)", 2), Ended("a3", "denied", 3),
+        Ended("a4", "cancelled", 4), Ended("a5", "allowed by a kept rule: run commands starting git push (Bash)", 5),
+    ];
 
     private static ChatAsk Question(bool multi, bool lengthen) => new()
     {
@@ -56,7 +67,9 @@ public sealed class WaitingOnYouTests
         ],
     };
 
-    private static ChatPage Page(params ChatAsk[] asks) => new()
+    private static ChatPage Page(params ChatAsk[] asks) => Page(null, asks);
+
+    private static ChatPage Page(ChatAnswer[]? answered, params ChatAsk[] asks) => new()
     {
         Entries =
         [
@@ -67,6 +80,8 @@ public sealed class WaitingOnYouTests
         Working = true,
         Doing = "running pilot status",
         Asks = asks,
+        AllowedKeptIn = KeptIn,
+        Answered = answered,
         Timings = StreamingChatTests.Timings(5),
     };
 
@@ -165,6 +180,71 @@ public sealed class WaitingOnYouTests
 
         // Laid out at a page tall enough that the capped panel holds it all: nothing cut, the tail is there.
         Described(chat, 1280, 4000).ShouldContain("TAILMARKER");
+    }
+
+    [Fact]
+    public async Task EachOfTheThreeButtonsAnswersItsDecisionOnce()
+    {
+        foreach (var (hit, decision) in new[] { ("allow", "allow"), ("always", "always"), ("deny", "deny") })
+        {
+            var answers = new List<Answer>();
+            using var renderer = new RgbaImageRenderer(1280, 800);
+            var chat = Chat(renderer, () => Page(Prompt(false)), answers);
+            await Open(chat);
+            var text = Described(chat);
+            text.ShouldContain("Allow once");
+            text.ShouldContain("Always allow");
+            text.ShouldContain("Deny");
+            Click(chat, $"chat:ask:p1:{hit}");
+            await Until(() => answers.Count == 1);
+            answers.ShouldBe([new Answer("p1", decision, null)]);
+        }
+    }
+
+    [Fact]
+    public async Task ThePromptSaysWhatAlwaysAllowKeepsAndWhereAndTheLongOneIsWrappedWhole()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 800);
+        var chat = Chat(renderer, () => Page(Prompt(false)));
+        await Open(chat);
+        var text = Described(chat);
+        text.ShouldContain("Always allow keeps: run commands starting git push (Bash).");
+        text.ShouldContain("watchtower-allowed.json");
+
+        var long_ = Prompt(true) with { AlwaysSays = "run commands starting git -C " + LongCommand + " TAILMARKER (Bash)" };
+        var chat2 = Chat(renderer, () => Page(long_));
+        await Open(chat2);
+        Described(chat2, 400, 4000).ShouldContain("TAILMARKER");
+    }
+
+    [Fact]
+    public async Task TheNodesAnswersAreQuietLinesInItsWords()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 800);
+        var chat = Chat(renderer, () => Page(AllEnds()));
+        await Open(chat);
+        var text = Described(chat);
+        text.ShouldContain("You allowed once: run: git push origin main (Bash)");
+        text.ShouldContain("You always allowed: run commands starting git push (Bash)");
+        text.ShouldContain("You denied: run: git push origin main (Bash)");
+        text.ShouldContain("Called off: the turn ended");
+        text.ShouldContain("Allowed by your rule: run: git push origin main (Bash)");
+    }
+
+    [Fact]
+    public async Task APressShowsWorkingUntilTheNodeAnswersAndARefusalIsSaidUnderTheButtons()
+    {
+        var gate = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var renderer = new RgbaImageRenderer(1280, 800);
+        var chat = Chat(renderer, () => Page(Prompt(false)));
+        chat.OnAnswerAsk = (_, _, _) => gate.Task;
+        await Open(chat);
+        Click(chat, "chat:ask:p1:always");
+        await Until(() => chat.Presses.PendingOf("chat:ask:p1") is not null);
+        Described(chat).ShouldContain("Always allow …");
+        gate.SetResult("refused: nope, called off");
+        await Until(() => chat.Presses.RefusedOf("chat:ask:p1") is not null);
+        Described(chat).ShouldContain("nope, called off");
     }
 
     [Fact]
@@ -313,13 +393,14 @@ public sealed class WaitingOnYouTests
         from size in new[] { 500, 1280, 2000 }
         from night in new[] { false, true }
         from lengthen in new[] { false, true }
-        from kind in new[] { "prompt", "question", "several" }
+        from kind in new[] { "prompt", "question", "several", "answered" }
         select new TheoryDataRow<int, bool, bool, string>(size, night, lengthen, kind) { TestDisplayName = $"{kind} {size}px {(night ? "night" : "day")} {(lengthen ? "long" : "sample")}" };
 
     private static ChatPage PageOf(string kind, bool lengthen) => kind switch
     {
         "prompt" => Page(Prompt(lengthen)),
         "question" => Page(Question(true, lengthen)),
+        "answered" => Page(AllEnds(), Prompt(lengthen)),
         _ => Page(Question(false, lengthen), Prompt(lengthen)),
     };
 
