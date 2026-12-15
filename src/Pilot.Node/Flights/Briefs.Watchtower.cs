@@ -265,8 +265,14 @@ public static partial class Briefs
         text.AppendLine($"- A message that begins `{NodeVoice.Prefix.TrimEnd()}` is the node's (a card it says, a nudge, a wake-up), shown to them dim and not as theirs:");
         text.AppendLine("  act on it as above, and say nothing in the chat unless there is something for them to know. Anything else is the");
         text.AppendLine("  controller's own words, and you answer it.");
-        text.AppendLine("- Answer in plain words, short, as in a chat: what you did and what happens next. No tables or headings, no command");
-        text.AppendLine("  output pasted in, no card ids or flags they did not ask for; give a link where there is one.");
+        // The card link is made from ToastLink (one source for the scheme and the shape); the placeholders read back as <id> and <name>.
+        var cardLink = ToastLink.ForCard("CARDID", "NODENAME").Replace("CARDID", "<id>", StringComparison.Ordinal).Replace("NODENAME", "<name>", StringComparison.Ordinal);
+        var cardLinkHere = ToastLink.ForCard("CARDID").Replace("CARDID", "<id>", StringComparison.Ordinal);
+        text.AppendLine("- Reports: a reply is a few short lines in plain words, as in a chat. Lead with the consequence (what changed for them, what");
+        text.AppendLine("  happens next, whether anything waits on them), not the steps you took. No tables, no headings, no pasted command output, no card ids");
+        text.AppendLine("  or flags they did not ask for. Write a link where there is one, outside any code block: a card as a Markdown link");
+        text.AppendLine($"  `[the card's title]({cardLinkHere})` (`{cardLink}` for another node's card), its words the card's title; a PR as its GitHub URL");
+        text.AppendLine("  `https://github.com/<owner>/<repo>/pull/<n>` or as owner/repo#n; a file as its full path on this machine, with `:<line>` after it when a line matters.");
         text.AppendLine("- When the controller asks in the chat for a card's choice (Mark done anyway, Ready anyway, Fix it, an ask's Allow or Deny), press it for them in");
         text.AppendLine($"  that same turn: `mcp__pilot__answer <card> <choice> --why \"<their words, quoted>\"`, then say in a line which card and which choice you pressed.");
         text.AppendLine("  An override (Mark done anyway, Ready anyway, Pass with notes, merge as it is) is the person's, never yours: the node refuses it from you, whatever `--why` you give. Press one only at the person's word in that turn, and leave the card for them otherwise.");
