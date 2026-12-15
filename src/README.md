@@ -1079,6 +1079,7 @@ pilot archive <session> | --ended [--undo]      # put ended sessions away, out o
 pilot run [--timeout 90m] [--cwd <folder>] -- <command…>  # a long run handed to the node as a job (see Jobs)
 pilot test [<name>...] [--fail-fast] [--whole-suite <why>]  # CI's test commands for this plane, one job per test project (see Jobs)
 pilot build [<project>]                                      # CI's build in CI's folder and configuration, as a job (see Jobs)
+pilot git status|diff|log|commit|fetch|merge|sync [...]       # git in this plane, on the flight's branch only (see Jobs, "pilot git")
 pilot jobs                                     # the node's jobs, running first
 pilot job <id>                                 # one job: its output's path, and while it runs its pid and process tree
 pilot job <id> cancel [--force]                # stops it, running or waiting; its owner is told. --force kills the whole tree at once (see Jobs)
@@ -1244,6 +1245,19 @@ its own terms. A name matching no test is refused, naming the projects looked in
 `--whole-suite "<why>"` is given; `--fail-fast` passes through. `pilot build` builds CI's build target; `pilot build
 <project>` builds that one project and is refused when it resolves outside the plane. A folder in no plane, and a repo whose
 CI names no dotnet test or build, are refused with the way: `pilot run -- <command>`.
+
+`pilot git <step>` (#265) is git as one plain command, run by the node through its own git in the flight's worktree, whatever folder of the plane
+it is called from (the folder only names the flight, as for `pilot test`). A folder in no plane is refused and runs no git, and so is a plane that
+is not on the flight's branch (a detached HEAD included), saying what it is on. The steps: `status` (the short form under a `## <branch>` line),
+`diff [--stat] [<path>...]` (the plane against HEAD), `log [<n>]` (one line a commit; with no number the plane's commits past `origin/<base>`),
+`commit "<message>" [<path>...]` (stages the named paths, each refused when it resolves outside the plane, or every change when none is named; nothing to
+commit is said, not an error; the reply names the new commit's short sha and subject), `fetch` (`git fetch origin`), `merge` (fetch, then
+`git merge --no-edit origin/<base>`, then `git submodule update --init --recursive` where the plane has a `.gitmodules`; a conflict leaves the merge in place
+and names the conflicted paths, to resolve and finish with `pilot git commit`), and `sync` (fetch, then a fast-forward to `origin/<flight branch>` only, for a
+flight that was moved or re-pushed; refused, naming what would be lost, when the plane holds uncommitted changes or commits origin lacks). There is no hard
+reset. `push` is refused (the node pushes the branch when the leg finishes), `rebase` is refused (a branch takes its base by a merge: `pilot git merge`), and
+any other step is refused with the list. The text a step prints is capped at about 60 KB with a line naming what was cut and how to narrow it, and is in the
+reply only: the node's journal keeps none of it.
 
 Sessions are admitted the same way. Reviews and PR fixers wait in a queue: at most `review-limit` of them run on a node at once
 (2 by default, 0 for no limit, whatever their model), since each builds and tests in its own worktree, and a start past it waits

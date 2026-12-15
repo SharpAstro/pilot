@@ -2001,7 +2001,8 @@ internal sealed class FakeRepoGit : IGit
         {
             throw new NotSupportedException("add in the origin");
         }
-        a.RemoveAll(x => x is "-A" or "--all");
+        // "--" only ends the options: every word after it is a path, as the ones before it are.
+        a.RemoveAll(x => x is "-A" or "--all" or "--");
         var disk = Snapshot(wt.Path);
         if (a.Count == 0 || a.Contains("."))
         {

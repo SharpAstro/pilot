@@ -674,6 +674,7 @@ public static partial class NodeApp
             services.GetRequiredService<NodeState>(), services.GetRequiredService<NodeOptions>(), services.GetRequiredService<RepoCatalog>(), services.GetRequiredService<Planes>(),
             services.GetRequiredService<IGit>(), services.GetRequiredService<IGitHub>(), services.GetRequiredService<JobRunner>()));
         builder.Services.AddSingleton(services => new PlaneVerbs(services.GetRequiredService<NodeState>(), services.GetRequiredService<JobRunner>()));
+        builder.Services.AddSingleton(services => new PlaneGit(services.GetRequiredService<NodeState>(), services.GetRequiredService<IGit>()));
     }
 
     /// <summary>The sweep that advances every flying flight.</summary>

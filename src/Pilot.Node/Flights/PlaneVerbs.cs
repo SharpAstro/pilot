@@ -34,7 +34,10 @@ public sealed class PlaneVerbs(NodeState state, JobRunner jobs)
         return command.Verb == Verbs.PlaneTest ? Test(command, [.. args.Skip(1)], plane, ci) : Build(command, [.. args.Skip(1)], plane, ci);
     }
 
-    private FlightRow? FlightOf(string cwd)
+    private FlightRow? FlightOf(string cwd) => FlightAt(state, cwd);
+
+    /// <summary>The flight, not landed, whose plane holds the folder <paramref name="cwd"/>; null for a folder in no plane.</summary>
+    internal static FlightRow? FlightAt(NodeState state, string cwd)
     {
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         static string Slashed(string path) => Path.TrimEndingDirectorySeparator(path) + Path.DirectorySeparatorChar;
@@ -174,7 +177,7 @@ public sealed class PlaneVerbs(NodeState state, JobRunner jobs)
 
     private static string FilterWord(string word) => word.IndexOfAny(ExpressionChars) >= 0 ? word : $"FullyQualifiedName~{word}";
 
-    private static bool Inside(string plane, string path) =>
+    internal static bool Inside(string plane, string path) =>
         (Path.TrimEndingDirectorySeparator(path) + Path.DirectorySeparatorChar).StartsWith(Path.TrimEndingDirectorySeparator(plane) + Path.DirectorySeparatorChar,
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 

@@ -12,7 +12,7 @@ public static partial class PilotCommand
         /// one plain command and writes no dotnet line, no filter quoting and no cd. Always a job, never inline: the test guard refuses
         /// <c>dotnet test</c> in a session's own shell, and the queue is where builds run.
         /// </summary>
-        internal (Command, Command) PlaneCommands()
+        internal (Command, Command, Command) PlaneCommands()
         {
             var testFailFast = new Option<bool>("--fail-fast") { Description = "End the job at its first failed test, so a run whose first failure is all you need frees the queue" };
             var testWholeSuite = new Option<string?>("--whole-suite") { Description = "Why every test of CI's test projects runs with no name (refused otherwise: the whole suite is CI's, on the PR)" };
@@ -33,7 +33,16 @@ public static partial class PilotCommand
                     + "Always a job, never inline, so it waits its turn in the queue; then end your turn: the node wakes you with how it ended. Outside a plane the way is: pilot run -- <command>")
                 { Arguments = { buildProject } },
                 (p, client, ct) => PlaneAsync(client, Verbs.PlaneBuild, p.GetValue(buildProject) is { Length: > 0 } project ? [project] : [], ct));
-            return (test, build);
+
+            var gitWords = new Argument<string[]>("words") { Description = "The step's own words: diff [--stat] [<path>...], log [<n>], commit \"<message>\" [<path>...]", Arity = ArgumentArity.ZeroOrMore };
+            var gitStep = new Argument<string>("step") { Description = "status, diff, log, commit, fetch, merge or sync" };
+            var gitCommand = Action(new Command("git",
+                    "Run git in this flight's plane, on the flight's branch only, from any folder of the plane: status, diff [--stat] [<path>...], log [<n>], commit \"<message>\" [<path>...], "
+                    + "fetch, merge (fetch, then merge origin/<base>; a conflict is left in place for you to resolve and commit), sync (fast-forward to origin/<branch>; refused when it would lose work). "
+                    + "push and rebase are refused: the node pushes when a leg finishes, and a branch takes its base by a merge")
+                { Arguments = { gitStep, gitWords }, TreatUnmatchedTokensAsErrors = false },
+                (p, client, ct) => PlaneAsync(client, Verbs.PlaneGit, [p.GetValue(gitStep) ?? "", .. p.GetValue(gitWords) ?? [], .. p.UnmatchedTokens], ct));
+            return (test, build, gitCommand);
         }
 
         private async Task<int> PlaneAsync(NodeClient client, string verb, string[] words, CancellationToken ct)
@@ -51,7 +60,12 @@ public static partial class PilotCommand
                 Agent = byAgent,
                 RequestId = requestId,
             }, deadline, ct);
-            var name = verb == Verbs.PlaneTest ? "test" : "build";
+            var name = verb == Verbs.PlaneTest ? "test" : verb == Verbs.PlaneGit ? "git" : "build";
+            if (verb == Verbs.PlaneGit && sent is { Success: true, Response: { Ok: true } done })
+            {
+                await output.WriteAsync(done.Output ?? "");
+                return 0;
+            }
             if (sent is not { Success: true, Response: { Ok: true, Made: { } first } response })
             {
                 await output.WriteLineAsync($"refused: {name}: {sent.Response?.Error ?? sent.Error}");
