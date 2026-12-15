@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Pilot.Contracts;
 
 namespace Pilot.Node.Sessions;
 
@@ -179,7 +180,7 @@ public sealed class AllowRules
         try
         {
             OwnerOnlyFile.WriteAllText(written, Serialize(rules));
-            File.Move(written, _path, overwrite: true);
+            AtomicFile.Replace(written, _path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

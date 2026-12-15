@@ -308,9 +308,9 @@ public sealed class AllowRulesTests : IDisposable
     [Fact]
     public async Task ARuleThatCannotBeWrittenIsNotKeptAndLeavesNothingBehind()
     {
-        // A folder where the file would be: no write can replace it, on any OS.
+        // A folder where the copy beside the file would be written: that write fails at once, on any OS.
         var path = Path.Combine(_folder, "allowed.json");
-        Directory.CreateDirectory(path);
+        Directory.CreateDirectory(path + ".new");
         var rules = new AllowRules(path);
 
         (await rules.AddAsync(Form(Bash("git push")), Ct)).ShouldNotBeNull().ShouldContain(path);

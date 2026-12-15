@@ -194,8 +194,8 @@ public sealed partial class WatchtowerChatTests
     [Fact]
     public async Task AlwaysWhoseRuleCannotBeWrittenAllowsTheCallOnceAndSaysTheRuleWasNotKept()
     {
-        // A folder where the rules file would be: the write fails on any OS.
-        Directory.CreateDirectory(_tower.AllowedFile);
+        // A folder where the copy beside the rules file would be written: that write fails at once, on any OS.
+        Directory.CreateDirectory(_tower.AllowedFile + ".new");
         var process = await AskedAsync("p1", "git push origin main", "git push");
 
         (await _tower.AnswerAskAsync(["p1", "always"], Ct)).ShouldNotBeNull().ShouldStartWith("the call was allowed once, but the rule was not kept");

@@ -273,7 +273,7 @@ public sealed partial class ChatFrameTests
             await held.AppendAsync(new TranscriptEntry { Index = 0, Kind = TranscriptKind.Assistant, At = At, Text = "Noted." });
             return Settled(held.Chat);
         }
-        var neither = await With(whole with { Asks = null, Answered = null });
+        var without = await With(whole with { Asks = null, Answered = null, Allowed = null, AllowedKeptIn = null });
         var answers = await With(whole with { Asks = null });
         var prompt = await With(whole with { Answered = null });
         await With(whole);
@@ -282,7 +282,7 @@ public sealed partial class ChatFrameTests
         regions.Single(r => r.Result is HitResult.ButtonHit { Action: "chat:allowed" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
         var open = Settled(held.Chat);
-        var line = $"chat frame at 1600x900: 2000 entries {neither:F1} ms, with 8 answers {answers:F1} ms, with a long prompt {prompt:F1} ms, with both {closed:F1} ms; with 40 long rules listed {open:F1} ms";
+        var line = $"chat frame at 1600x900: 2000 entries while it works {without:F1} ms, with the rules' button and 8 answers {answers:F1} ms, with a long prompt {prompt:F1} ms, with both {closed:F1} ms; with 40 long rules listed {open:F1} ms";
         TestContext.Current.SendDiagnosticMessage(line);
         if (Environment.GetEnvironmentVariable("PILOT_FRAME_TIMES") is { Length: > 0 } file)
         {
