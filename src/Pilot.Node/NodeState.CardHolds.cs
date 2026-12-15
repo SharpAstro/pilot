@@ -22,7 +22,7 @@ public sealed partial class NodeState
                 && (IsPersonsDismissal(c) || IsInvestigatorsSettling(c))
                 && c.ClosedAt is { } closed && now - closed < DismissalHolds
                 && string.Equals(before.Name, process.Name, StringComparison.OrdinalIgnoreCase)
-                && before.Ancestors.Any(a => process.Ancestors.Any(b => a.Pid == b.Pid && Flights.ProcessIdentity.SameStart(a.Start, b.Start))))
+                && before.Ancestors.Any(a => process.Ancestors.Any(b => a.Pid == b.Pid && global::Pilot.Node.Flights.ProcessIdentity.SameStart(a.Start, b.Start))))
             .OrderByDescending(c => c.ClosedAt)
             .FirstOrDefault();
     }
