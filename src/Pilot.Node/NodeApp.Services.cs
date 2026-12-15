@@ -722,7 +722,7 @@ public static partial class NodeApp
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Digest>());
         // The standing jobs (#1858): kept in the data folder, looked at when the next is due, said by the watchtower.
-        builder.Services.AddSingleton(services => new StandingJobs(StandingJobs.FileIn(options.DataFolder), services.GetRequiredService<TimeProvider>())
+        builder.Services.AddSingleton(services => new StandingJobs(StandingJobs.FileIn(options.DataFolder), services.GetRequiredService<TimeProvider>(), line => logWriter.WriteLine(line))
         {
             Fingerprint = () => StandingJobs.FingerprintOf(services.GetRequiredService<NodeState>()),
             Enabled = () => options.Watchtower,

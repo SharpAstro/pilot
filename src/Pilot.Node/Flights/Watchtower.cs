@@ -82,8 +82,8 @@ public sealed partial class Watchtower(
     /// </summary>
     public StandingJobs? Schedules { get; set; }
 
-    // The jobs of the standing runs last said, until the turn that answers them ends (OnChange's TurnEnded).
-    private volatile string[] _standingAsked = [];
+    // The job of the standing run last said, until the turn that answers it ends (OnChange's TurnEnded); null with none.
+    private volatile string? _standingAsked;
 
     /// <summary>The standing runs to say to <paramref name="row"/> now: none while it is on a turn, so a run waits for the turn's end and is said once.</summary>
     private IReadOnlyList<StandingRun> DueRuns(SessionRow? row) =>
@@ -1614,13 +1614,13 @@ public sealed partial class Watchtower(
     }
 
     /// <summary>
-    /// Says the due standing runs (#1858), each as '[standing job sj1, every 1h] text' in the node's voice, through the same say path as the cards:
-    /// null when none is due, else whether the say went through. The runs are marked said (their fingerprint kept) only once it did.
+    /// Says the oldest due standing run (#1858) as '[standing job sj1, every 1h] text' in the node's voice, through the same say path as the cards:
+    /// null when none is due, else whether the say went through. One run a look, so each is a message and a turn of its own with an outcome of its
+    /// own; the others wait for the next idle look. The run is marked said (its fingerprint kept) only once the say went through.
     /// </summary>
     private async Task<bool?> TellStandingAsync(SessionRow row, CancellationToken cancellationToken)
     {
-        var standing = DueRuns(row);
-        if (standing.Count == 0 || Schedules is not { } jobs)
+        if (DueRuns(row).FirstOrDefault() is not { } due || Schedules is not { } jobs)
         {
             return null;
         }
@@ -1628,22 +1628,26 @@ public sealed partial class Watchtower(
         {
             return false;
         }
-        var every = jobs.Standing().ToDictionary(j => j.Id, j => j.Every, StringComparer.Ordinal);
-        var text = string.Join("\n\n", standing.Select(r => StandingJobs.RunMessage(r.JobId, every.GetValueOrDefault(r.JobId), r.Text)));
+        if (jobs.Standing().FirstOrDefault(j => j.Id == due.JobId) is not { } job)
+        {
+            // Stopped since it was read as due.
+            return null;
+        }
+        var text = StandingJobs.RunMessage(due.JobId, job.Every, due.Text);
         _sayRuns++;
         var result = await run(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(row.Id), Args = [text], Who = LegWatch.Who,
-            RequestId = $"standing:{row.Id}:{string.Join('|', standing.Select(r => r.Key))}" }, cancellationToken);
+            RequestId = $"standing:{row.Id}:{due.Key}" }, cancellationToken);
         _lastSayTransient = !result.Ok && result.Error is { } refused && Sessions.ClaudeCliDelivery.IsTransientConfigRead(refused);
         if (result.Ok)
         {
             _unreachableId = null;
-            jobs.Said(standing);
-            // The say began a turn (it is never said mid-turn): the turn end that follows records how these runs came out.
-            _standingAsked = [.. standing.Select(r => r.JobId).Distinct(StringComparer.Ordinal)];
+            jobs.Said([due]);
+            // The say began a turn (it is never said mid-turn): the turn end that follows records how this run came out.
+            _standingAsked = due.JobId;
         }
         else
         {
-            // The runs stay pending (said once it goes through); held until the retry time like a card's say.
+            // The run stays pending (said once it goes through); held until the retry time like a card's say.
             _unreachableId = row.Id;
             _unreachableAt = time.GetUtcNow();
         }

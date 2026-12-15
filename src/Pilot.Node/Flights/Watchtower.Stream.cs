@@ -294,10 +294,10 @@ public sealed partial class Watchtower : IStreamRoute
                     e.LastResponseAt = time.GetUtcNow();
                 }
                 // The stream session's turn end is what the node trusts for a turn's end: the turn that answers a standing run
-                // came to nothing new when its words end on the quiet marker, else it reported (#1858).
-                if (!e.Compacting && Interlocked.Exchange(ref _standingAsked, []) is { Length: > 0 } standingJobs)
+                // says what that run came to (#1858, StandingJobs.OutcomeOf).
+                if (!e.Compacting && Interlocked.Exchange(ref _standingAsked, null) is { } standingJob)
                 {
-                    Schedules?.Ended(standingJobs, change.Turn is { Quiet: true });
+                    Schedules?.Ended(standingJob, StandingJobs.OutcomeOf(change.Turn));
                 }
                 if (e.Compacting)
                 {
@@ -313,6 +313,11 @@ public sealed partial class Watchtower : IStreamRoute
                     e.ExitError = change.Error;
                     e.EndedAt = time.GetUtcNow();
                     e.Compacting = false;
+                }
+                // Its process went with the run unanswered: the next turn is not the run's.
+                if (Interlocked.Exchange(ref _standingAsked, null) is { } unanswered)
+                {
+                    Schedules?.Ended(unanswered, change.Requested ? StandingJobs.StoppedOutcome : StandingJobs.FailedOutcome);
                 }
                 Publish(e);
                 if (!change.Requested)

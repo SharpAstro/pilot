@@ -130,13 +130,17 @@ internal sealed class TranscriptEntryView
     /// <summary>The standing runs folded into a line, by the index of the run's first entry (its message); the owner sets it before <see cref="Rows"/>. Null for none.</summary>
     internal IReadOnlyDictionary<int, JobRun>? JobRuns { get; set; }
 
-    /// <summary>The index of the run that is still working (the last, while the turn runs and no reply came); null for none.</summary>
+    /// <summary>The entries folded under a run's line, by index, with that line's index: listed only while the line is open. Null for none.</summary>
+    internal IReadOnlyDictionary<int, int>? JobFolded { get; set; }
+
+    /// <summary>The index of the run that is still working (the one the feed ends on, while the turn runs); null for none.</summary>
     internal int? JobRunning { get; set; }
 
     /// <summary>A job's interval in words (<c>1h</c>) as the page's schedules give it now; null where the job stands no more.</summary>
     internal Func<string, string?>? JobEvery { get; set; }
 
-    // The words of a run's folded line, also its cache key: the job, its interval, when it ran and what it came to.
+    // The words of a run's folded line, also its cache key: the job, its interval, when it ran and what it came to. Words win over the quiet
+    // marker, as in the node's own record of the run (StandingJobs.IsQuiet).
     private string? JobLine(TranscriptEntry entry)
     {
         if (JobRuns is not { } runs || !runs.TryGetValue(entry.Index, out var run))
@@ -146,16 +150,24 @@ internal sealed class TranscriptEntryView
         var every = JobEvery?.Invoke(run.Job);
         var when = run.At ?? entry.At;
         var ran = when is { } at ? $" · ran {PageTime.Text(at, "HH:mm")}" : "";
-        var outcome = run.Quiet ? "nothing new" : run.Reported ? "reported" : JobRunning == entry.Index ? "running" : "no reply";
+        var outcome = JobRunning == entry.Index ? "running" : run.Reported ? "reported" : run.Quiet ? "nothing new" : "no reply";
         var calls = run.Calls > 0 ? $" · {run.Calls} tool {(run.Calls == 1 ? "call" : "calls")}" : "";
         return $"↻ {run.Job}{(every is null ? "" : $" every {every}")}{ran} · {outcome}{calls}";
     }
 
-    private Layout.Node JobFolded(TranscriptEntry entry, string line)
+    // The run's line; one with tool calls opens on a click, as a call's own line does, and lists them under it.
+    private Layout.Node JobRow(TranscriptEntry entry, string line)
     {
+        var calls = JobRuns is { } runs && runs.TryGetValue(entry.Index, out var run) ? run.Calls : 0;
+        var hover = entry.Text.Length > 0 ? $"{line}\n{entry.Text}" : line;
         var words = Cells ? Layout.Builder.Text(line, 12f, StandingInk).Selectable().WStar() : WrappedProse.OneLine(line, 12f, StandingInk);
-        return Layout.Builder.HStack(words.WStar(BodyWeight, WordsMin).Whole(entry.Text.Length > 0 ? $"{line}\n{entry.Text}" : line), Stamp(entry.At).CollapseBelow(TimeMin))
+        if (calls > 0)
+        {
+            hover += $"\n(click to {(_expanded.Contains(entry.Index) ? "fold" : "show")} its tool {(calls == 1 ? "call" : "calls")})";
+        }
+        var row = Layout.Builder.HStack(words.WStar(BodyWeight, WordsMin).Whole(hover), Stamp(entry.At).CollapseBelow(TimeMin))
             .WithGap(6f);
+        return calls == 0 ? row : row.BgHover(RowHover).Follows(new HitResult.ButtonHit($"transcript:job:{entry.Index}"), _ => Toggle(entry.Index));
     }
 
     private ErrorRun? RunOf(TranscriptEntry entry) => Runs is { } runs && runs.TryGetValue(entry.Index, out var run) ? run : null;
@@ -500,6 +512,10 @@ internal sealed class TranscriptEntryView
         for (var position = 0; position < entries.Count; position++)
         {
             var entry = entries[position];
+            if (JobFolded is { } folded && folded.TryGetValue(entry.Index, out var line) && !_expanded.Contains(line))
+            {
+                continue;
+            }
             TranscriptEntry? result = null;
             SubagentRow? link = null;
             string? linkLabel = null;
@@ -560,7 +576,7 @@ internal sealed class TranscriptEntryView
                 continue;
             }
             // Stretched here, inside the kept node: the owners add no wrapper of their own, whose reference would change every frame.
-            var node = (jobLine is not null ? JobFolded(entry, jobLine) : entry.Kind == TranscriptKind.ToolUse ? Call(entry, result, state) : entry.Kind == TranscriptKind.Divider ? Divider(entry, OpenDivider?.Invoke(entry)) : Row(entry)).WStar();
+            var node = (jobLine is not null ? JobRow(entry, jobLine) : entry.Kind == TranscriptKind.ToolUse ? Call(entry, result, state) : entry.Kind == TranscriptKind.Divider ? Divider(entry, OpenDivider?.Invoke(entry)) : Row(entry)).WStar();
             _rows[entry.Index] = new KeptRow { Entry = entry, Answer = result, Run = RunOf(entry), Job = jobLine, Open = open, State = state, Link = link, LinkLabel = linkLabel, Node = node, Pictures = pictures, Pass = pass };
             nodes.Add(node);
             RowIndices.Add(entry.Index);

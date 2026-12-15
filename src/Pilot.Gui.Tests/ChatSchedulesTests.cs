@@ -138,6 +138,37 @@ public sealed class ChatSchedulesTests
         (heads[1].Bounds.Y - heads[0].Bounds.Y).ShouldBe(heads[2].Bounds.Y - heads[1].Bounds.Y, 0.5f);
     }
 
+    [Theory]
+    [InlineData(560)]
+    [InlineData(1500)]
+    public void AShortTextIsDrawnWholeAndALongOneEndsInAnEllipsisWithTheWholeOnHover(int width)
+    {
+        using var renderer = new RgbaImageRenderer((uint)width, 800);
+        var arranged = Arrange(renderer, Open(renderer, Page([User(0)], Jobs(lengthen: true)), stop: _ => Task.FromResult<string?>(null)), width);
+        // What is painted, not what the leaf holds: the painter ends a text its rect is too narrow for in an ellipsis.
+        string Drawn(Layout.ArrangedNode<float> a)
+        {
+            var text = (Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content;
+            return TextFit.ForWidth(renderer, text.Value, SessionsCapture.FontPath, null, text.FontSize, a.Bounds.Width, text.Trim).Text;
+        }
+        var painted = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text } && a.Bounds.Width > 0).Select(Drawn).ToList();
+        foreach (var whole in new[] { "sj1 · every 1h", "sj2 · every 30m", "check the merge queue", "summarise the day's spend", $"next {PageTime.Text(Now.AddHours(9), PageTime.Local(Now.AddHours(9)).Date == PageTime.Local(Now).Date ? "HH:mm" : "d MMM HH:mm")}" })
+        {
+            painted.ShouldContain(whole);
+        }
+        painted.Count(t => t.StartsWith("next ", StringComparison.Ordinal) && !t.EndsWith('…')).ShouldBe(3);
+        var cut = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.StartsWith("sweep every", StringComparison.Ordinal));
+        var drawn = Drawn(cut);
+        drawn.ShouldEndWith("…");
+        LongJob.ShouldStartWith(drawn[..^1].TrimEnd());
+        cut.Node.Tooltip.ShouldNotBeNull().ShouldContain(LongJob);
+        // The texts start on one line down the strip, right after the ids and not a third of the row away.
+        var starts = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && (ReferenceEquals(a.Node, cut.Node) || t.Value is "check the merge queue" or "summarise the day's spend")).Select(a => a.Bounds.X).ToList();
+        starts.Count.ShouldBe(3);
+        starts.ShouldAllBe(x => Math.Abs(x - starts[0]) < 0.5f);
+        starts[0].ShouldBeLessThan(160f);
+    }
+
     [Fact]
     public void ALongTextStaysInsideItsRowAndThePageDoesNotGrowWithIt()
     {
@@ -178,14 +209,77 @@ public sealed class ChatSchedulesTests
     {
         using var renderer = new RgbaImageRenderer(900, 800);
         var chat = Open(renderer, Page([User(0)], Jobs()), stop: _ => Task.FromResult<string?>("refused: No standing job sj1 stands"));
+        Task? stopping = null;
+        chat.Track = (work, _) => stopping = work();
         Click(chat, "chat:sched-stop:sj1");
-        for (var i = 0; i < 100 && !Described(renderer, chat).Contains("refused: No standing job sj1 stands", StringComparison.Ordinal); i++)
-        {
-            await Task.Delay(20, TestContext.Current.CancellationToken);
-        }
+        await stopping.ShouldNotBeNull();
         Described(renderer, chat).ShouldContain("refused: No standing job sj1 stands · stop sj1");
         // The button is marked as refused for a while (as every press is) and never reads Stopping: the row was not taken.
         Described(renderer, chat).ShouldNotContain("Stopping…");
+    }
+
+    [Fact]
+    public async Task AStopThatEndsAfterASwitchOfNodeNeverMarksTheOtherNodesJobOfTheSameId()
+    {
+        using var renderer = new RgbaImageRenderer(900, 800);
+        var answer = new TaskCompletionSource<string?>();
+        var chat = Open(renderer, Page([User(0)], Jobs()), stop: _ => answer.Task);
+        chat.OnStopScheduleOn = (_, _) => Task.FromResult<string?>(null);
+        chat.OnSendOn = (_, _) => Task.FromResult<string?>(null);
+        Task? stopping = null;
+        chat.Track = (work, _) => stopping = work();
+        Click(chat, "chat:sched-stop:sj1");
+
+        chat.SwitchTo(new NodeMark("de1", "de1:47731", "DE1", false));
+        chat.Hold(Page([User(0)], Jobs()));
+        Actions(chat).ShouldContain("chat:sched-stop:sj1");
+        answer.SetResult(null);
+        await stopping.ShouldNotBeNull();
+        Described(renderer, chat).ShouldNotContain("Stopping…");
+        Actions(chat).ShouldContain("chat:sched-stop:sj1");
+
+        // Back on the first node, whose page still carries the job, the stop is still under way.
+        chat.SwitchTo(null);
+        chat.Hold(Page([User(0)], Jobs()));
+        Described(renderer, chat).ShouldContain("Stopping…");
+    }
+
+    [Fact]
+    public void AClickOnARunsLineShowsItsToolCallsAndAnotherFoldsThem()
+    {
+        using var renderer = new RgbaImageRenderer(900, 800);
+        var chat = Open(renderer, Page([User(0), .. QuietRun(1)], Jobs()));
+        Click(chat, "transcript:job:1");
+        Actions(chat).ShouldContain("transcript:call:2");
+        Click(chat, "transcript:job:1");
+        Actions(chat).ShouldNotContain("transcript:call:2");
+    }
+
+    [Fact]
+    public void ARunThatSpokeAndWorksOnStillSaysItIsRunning()
+    {
+        using var renderer = new RgbaImageRenderer(900, 800);
+        TranscriptEntry[] run =
+        [
+            QuietRun(1)[0],
+            new() { Index = 2, Kind = TranscriptKind.Assistant, Job = "sj1", Text = "Let me check the flights.", At = Now.AddMinutes(-23) },
+            QuietRun(1)[1] with { Index = 3 },
+        ];
+        Described(renderer, Open(renderer, Page([User(0), .. run], Jobs(), working: true))).ShouldContain("· running · 1 tool call");
+        // Once it ends on the marker its words still win: they are shown as a reply, so the line does not say nothing new.
+        TranscriptEntry[] ended = [.. run, QuietRun(1)[3] with { Index = 4 }];
+        var said = Described(renderer, Open(renderer, Page([User(0), .. ended], Jobs())));
+        said.ShouldContain("· reported · 1 tool call");
+        said.ShouldContain("Let me check the flights.");
+    }
+
+    [Fact]
+    public void ARunWithNoReplyStaysSoWhenAPersonsMessageIsWorkedOn()
+    {
+        using var renderer = new RgbaImageRenderer(900, 800);
+        var said = Described(renderer, Open(renderer, Page([User(0), .. QuietRun(1)[..3], User(4)], Jobs(), working: true)));
+        said.ShouldContain("· no reply · 1 tool call");
+        said.ShouldNotContain("· running ·");
     }
 
     [Fact]

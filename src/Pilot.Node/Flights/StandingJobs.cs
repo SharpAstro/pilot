@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Pilot.Contracts;
+using Pilot.Node.Sessions;
 
 namespace Pilot.Node.Flights;
 
@@ -32,14 +34,20 @@ public sealed record StandingJob
     /// <summary>What the node held, as <see cref="StandingJobs.FingerprintOf"/> reads it, when the last run was said.</summary>
     public string? LastFingerprint { get; init; }
 
-    /// <summary>What the last due run came to: <c>said</c> or <c>skipped: nothing changed</c>.</summary>
+    /// <summary>What the last due run came to: one of <see cref="StandingJobs"/>'s outcomes (<c>said</c>, <c>reported</c>, <c>skipped: nothing changed</c> and the rest).</summary>
     public string? LastOutcome { get; init; }
+
+    /// <summary>When the run that is due and not yet said was due; null with none waiting. Kept in the file, so a restart does not lose the run.</summary>
+    public DateTimeOffset? DueAt { get; init; }
+
+    /// <summary>What the node held when the waiting run was last looked at; kept with <see cref="DueAt"/>.</summary>
+    public string? DueFingerprint { get; init; }
 
     public DateTimeOffset? StoppedAt { get; init; }
 }
 
 /// <summary>A due run waiting to be said: keyed by job and run time, so it is said once.</summary>
-public sealed record StandingRun(string Key, string JobId, string Text, string Fingerprint);
+public sealed record StandingRun(string Key, string JobId, string Text, string Fingerprint, DateTimeOffset DueAt);
 
 /// <summary>
 /// The schedules the node keeps (#1858): <c>schedule node 1h &lt;text&gt;</c> adds a job, <c>schedules node</c> lists those that stand,
@@ -47,13 +55,22 @@ public sealed record StandingRun(string Key, string JobId, string Text, string F
 /// per missed interval. A due run whose <see cref="Fingerprint"/> is what the last said run had is skipped; otherwise it is a pending
 /// <see cref="StandingRun"/> that the watchtower says (<see cref="Said"/> once the say went through).
 /// </summary>
-public sealed class StandingJobs
+public sealed partial class StandingJobs
 {
     public static readonly TimeSpan Shortest = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan Longest = TimeSpan.FromDays(7);
 
     public const string SkippedOutcome = "skipped: nothing changed";
     public const string SaidOutcome = "said";
+
+    /// <summary>The run's turn ended in an error.</summary>
+    public const string FailedOutcome = "failed";
+
+    /// <summary>Somebody stopped the run's turn before its reply was done.</summary>
+    public const string StoppedOutcome = "stopped";
+
+    /// <summary>The run's turn ended with no words at all, the marker included.</summary>
+    public const string NoReplyOutcome = "no reply";
 
     /// <summary>The run's turn ended with words for the person.</summary>
     public const string ReportedOutcome = "reported";
@@ -70,12 +87,43 @@ public sealed class StandingJobs
     /// <summary>The rule every run's message ends with, and the brief's Standing jobs part repeats.</summary>
     public static readonly string QuietRule = $"If nothing needs the person, reply with exactly {QuietMarker} and nothing else.";
 
-    /// <summary>Whether the words of a turn end on the quiet marker: the run found nothing that needs the person.</summary>
-    public static bool EndsQuiet(string words) => words.TrimEnd().EndsWith(QuietMarker, StringComparison.Ordinal);
+    /// <summary>
+    /// Whether the words of a turn are only the quiet marker: the run found nothing that needs the person. Words beside the marker are a
+    /// report, the same rule the chat shows them by (<see cref="WithoutMarker"/>).
+    /// </summary>
+    public static bool IsQuiet(string words) => words.Contains(QuietMarker, StringComparison.Ordinal) && WithoutMarker(words).Length == 0;
+
+    /// <summary>What a run came to, from the timing of the turn that answered it.</summary>
+    public static string OutcomeOf(TurnTiming? turn) => turn switch
+    {
+        null => NoReplyOutcome,
+        { StoppedBy: not null } => StoppedOutcome,
+        { IsError: true } => FailedOutcome,
+        { Quiet: true } => NothingNewOutcome,
+        { FirstWord: null } => NoReplyOutcome,
+        _ => ReportedOutcome,
+    };
 
     /// <summary>The words without the quiet marker (trimmed when it was there): empty for a quiet reply.</summary>
     public static string WithoutMarker(string words) =>
         words.Contains(QuietMarker, StringComparison.Ordinal) ? words.Replace(QuietMarker, "", StringComparison.Ordinal).Trim() : words;
+
+    /// <summary>
+    /// <see cref="WithoutMarker"/> for a reply still being written: its words come in pieces, so an end that may yet become the marker
+    /// (<c>&lt;nothing</c>) is held back too, until the next piece says what it is.
+    /// </summary>
+    public static string PartialWithoutMarker(string words)
+    {
+        words = WithoutMarker(words);
+        for (var length = Math.Min(QuietMarker.Length - 1, words.Length); length > 0; length--)
+        {
+            if (words.AsSpan().EndsWith(QuietMarker.AsSpan(0, length), StringComparison.Ordinal))
+            {
+                return words[..^length].TrimEnd();
+            }
+        }
+        return words;
+    }
 
     /// <summary>The message a run is said as: its job and interval, the job's text, then the quiet rule.</summary>
     public static string RunMessage(string jobId, TimeSpan every, string text) =>
@@ -97,12 +145,20 @@ public sealed class StandingJobs
     private readonly TimeProvider _time;
     private readonly Lock _lock = new();
     private readonly List<StandingJob> _jobs = [];
-    private readonly List<StandingRun> _pending = [];
+    private readonly Action<string>? _log;
 
-    public StandingJobs(string file, TimeProvider time)
+    // The highest id number the file was seen to name, jobs that could not be read included, so no id is given twice.
+    private int _highestId;
+
+    // Why the file could not be read; it is then never written over, and is tried again at the next use. Null once it was read.
+    private string? _unread;
+    private string? _logged;
+
+    public StandingJobs(string file, TimeProvider time, Action<string>? log = null)
     {
         _file = file;
         _time = time;
+        _log = log;
         Load();
     }
 
@@ -113,9 +169,6 @@ public sealed class StandingJobs
 
     /// <summary>Whether a watchtower runs here at all (<c>--no-watchtower</c> keeps none): with none a job would say nothing, so none is taken.</summary>
     public Func<bool> Enabled { get; set; } = () => true;
-
-    /// <summary>Why a file could not be written, for the node's log; null when the last write went through.</summary>
-    public string? SaveError { get; private set; }
 
     /// <summary>The jobs that stand, oldest first.</summary>
     public IReadOnlyList<StandingJob> Standing()
@@ -133,10 +186,14 @@ public sealed class StandingJobs
         {
             lock (_lock)
             {
-                return [.. _pending];
+                return [.. _jobs.Where(j => j.StoppedAt is null).Select(RunOf).OfType<StandingRun>().OrderBy(r => r.DueAt)];
             }
         }
     }
+
+    // A job's waiting run, read from the job itself, so what waits and what the file keeps are one thing.
+    private static StandingRun? RunOf(StandingJob job) =>
+        job.DueAt is { } due ? new StandingRun($"standing:{job.Id}:{due.UtcTicks}", job.Id, job.Text, job.DueFingerprint ?? "", due) : null;
 
     /// <summary>One line per job that stands: id, every, next run, text.</summary>
     public string Lines()
@@ -166,12 +223,22 @@ public sealed class StandingJobs
         }
         lock (_lock)
         {
+            if (StillUnread() is { } unread)
+            {
+                return (null, $"schedule: {unread}");
+            }
             var now = _time.GetUtcNow();
             // Ids are never reused, stopped jobs included: the file keeps them.
-            var next = _jobs.Select(j => j.Id.Length > 2 && j.Id.StartsWith("sj", StringComparison.Ordinal) && int.TryParse(j.Id.AsSpan(2), out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
-            _jobs.Add(new StandingJob { Id = $"sj{next}", Every = span, Text = text.Trim(), Who = who, At = now, NextAt = now + span });
-            Save();
-            return (_jobs[^1].Id, null);
+            var id = $"sj{_highestId + 1}";
+            _jobs.Add(new StandingJob { Id = id, Every = span, Text = text.Trim(), Who = who, At = now, NextAt = now + span });
+            if (Save() is { } error)
+            {
+                // A job a restart would lose is not taken.
+                _jobs.RemoveAt(_jobs.Count - 1);
+                return (null, $"schedule: the job could not be kept, so it was not added: {error}");
+            }
+            _highestId++;
+            return (id, null);
         }
     }
 
@@ -180,15 +247,23 @@ public sealed class StandingJobs
     {
         lock (_lock)
         {
+            if (StillUnread() is { } unread)
+            {
+                return (null, $"schedule-stop: {unread}");
+            }
             var at = _jobs.FindIndex(j => j.StoppedAt is null && string.Equals(j.Id, id.Trim(), StringComparison.OrdinalIgnoreCase));
             if (at < 0)
             {
                 return (null, id.Trim().Length == 0 ? "schedule-stop needs the job's id (pilot schedules lists them)" : $"No standing job {id.Trim()} stands (pilot schedules lists them)");
             }
             var job = _jobs[at];
-            _jobs[at] = job with { StoppedAt = _time.GetUtcNow() };
-            _pending.RemoveAll(r => r.JobId == job.Id);
-            Save();
+            _jobs[at] = job with { StoppedAt = _time.GetUtcNow(), DueAt = null, DueFingerprint = null };
+            if (Save() is { } error)
+            {
+                // A restart would bring it back, so it is not said to have stopped.
+                _jobs[at] = job;
+                return (null, $"schedule-stop: the stop could not be kept, so {job.Id} still stands: {error}");
+            }
             return (job.Id, null);
         }
     }
@@ -202,6 +277,10 @@ public sealed class StandingJobs
     {
         lock (_lock)
         {
+            if (StillUnread() is not null)
+            {
+                return;
+            }
             var now = _time.GetUtcNow();
             string? fingerprint = null;
             var changed = false;
@@ -216,9 +295,9 @@ public sealed class StandingJobs
                 var missed = (long)Math.Floor((now - job.At) / job.Every) + 1;
                 job = job with { NextAt = job.At + job.Every * missed };
                 fingerprint ??= Fingerprint();
-                if (_pending.FindIndex(r => r.JobId == job.Id) is var waiting and >= 0)
+                if (job.DueAt is not null)
                 {
-                    _pending[waiting] = _pending[waiting] with { Fingerprint = fingerprint };
+                    job = job with { DueFingerprint = fingerprint };
                 }
                 else if (fingerprint == job.LastFingerprint)
                 {
@@ -226,7 +305,7 @@ public sealed class StandingJobs
                 }
                 else
                 {
-                    _pending.Add(new StandingRun($"standing:{job.Id}:{due.UtcTicks}", job.Id, job.Text, fingerprint));
+                    job = job with { DueAt = due, DueFingerprint = fingerprint };
                 }
                 _jobs[i] = job;
                 changed = true;
@@ -256,13 +335,9 @@ public sealed class StandingJobs
             var now = _time.GetUtcNow();
             foreach (var run in runs)
             {
-                if (_pending.RemoveAll(r => r.Key == run.Key) == 0)
+                if (_jobs.FindIndex(j => RunOf(j)?.Key == run.Key) is var at and >= 0)
                 {
-                    continue;
-                }
-                if (_jobs.FindIndex(j => j.Id == run.JobId) is var at and >= 0)
-                {
-                    _jobs[at] = _jobs[at] with { LastAt = now, LastFingerprint = run.Fingerprint, LastOutcome = SaidOutcome };
+                    _jobs[at] = _jobs[at] with { LastAt = now, LastFingerprint = run.Fingerprint, LastOutcome = SaidOutcome, DueAt = null, DueFingerprint = null };
                 }
             }
             Save();
@@ -270,24 +345,16 @@ public sealed class StandingJobs
     }
 
     /// <summary>
-    /// The turn that answered the runs of <paramref name="jobIds"/> ended: each job records whether it <see cref="ReportedOutcome">reported</see>
-    /// or came to <see cref="NothingNewOutcome">nothing new</see>. A job stopped meanwhile is left as it is.
+    /// The turn that answered the run of <paramref name="jobId"/> ended: the job records what it came to (<see cref="OutcomeOf"/>). A job
+    /// stopped meanwhile is left as it is.
     /// </summary>
-    public void Ended(IEnumerable<string> jobIds, bool quiet)
+    public void Ended(string jobId, string outcome)
     {
         lock (_lock)
         {
-            var changed = false;
-            foreach (var id in jobIds)
+            if (_jobs.FindIndex(j => j.Id == jobId && j.StoppedAt is null) is var at and >= 0)
             {
-                if (_jobs.FindIndex(j => j.Id == id && j.StoppedAt is null) is var at and >= 0)
-                {
-                    _jobs[at] = _jobs[at] with { LastOutcome = quiet ? NothingNewOutcome : ReportedOutcome };
-                    changed = true;
-                }
-            }
-            if (changed)
-            {
+                _jobs[at] = _jobs[at] with { LastOutcome = outcome };
                 Save();
             }
         }
@@ -319,44 +386,103 @@ public sealed class StandingJobs
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', lines))));
     }
 
+    // A file that could not be read is tried again before anything is changed: null once it was, else why the jobs cannot be changed now.
+    private string? StillUnread()
+    {
+        if (_unread is not null)
+        {
+            Load();
+        }
+        return _unread;
+    }
+
+    // The same trouble is logged once, not at every look.
+    private void LogOnce(string line)
+    {
+        if (_logged != line)
+        {
+            _logged = line;
+            _log?.Invoke($"standing jobs: {line}");
+        }
+    }
+
     private void Load()
     {
+        _unread = null;
         try
         {
             if (!File.Exists(_file))
             {
                 return;
             }
-            using var doc = JsonDocument.Parse(File.ReadAllText(_file));
-            if (!doc.RootElement.TryGetProperty("jobs", out var jobs) || jobs.ValueKind != JsonValueKind.Array)
+            var text = File.ReadAllText(_file);
+            foreach (Match match in IdsInFile().Matches(text))
             {
-                return;
+                _highestId = int.TryParse(match.Groups[1].ValueSpan, out var n) ? Math.Max(_highestId, n) : _highestId;
             }
+            var (jobs, problem) = Read(text);
+            if (problem is not null)
+            {
+                // What cannot be read would be lost at the next write: a copy of the file is kept beside it first.
+                var copy = $"{_file}.unreadable-{_time.GetUtcNow():yyyyMMddHHmmss}";
+                File.Copy(_file, copy, overwrite: true);
+                LogOnce($"standing-jobs.json could not be read whole ({problem}): {jobs.Count} jobs were read, and the file is kept as {Path.GetFileName(copy)}");
+            }
+            _jobs.AddRange(jobs);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Left alone and tried again at the next use: writing now would wipe the jobs it holds.
+            _unread = $"standing-jobs.json could not be read, so no job can be changed until it can: {ex.Message}";
+            LogOnce(_unread);
+        }
+    }
+
+    [GeneratedRegex("\"id\"\\s*:\\s*\"sj(\\d{1,9})\"")]
+    private static partial Regex IdsInFile();
+
+    // The jobs of the file's text, and what of it could not be read (null: nothing).
+    private static (List<StandingJob> Jobs, string? Problem) Read(string text)
+    {
+        var read = new List<StandingJob>();
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("jobs", out var jobs) || jobs.ValueKind != JsonValueKind.Array)
+            {
+                return (read, "it holds no list of jobs");
+            }
+            var skipped = 0;
             foreach (var j in jobs.EnumerateArray())
             {
                 string? Str(string name) => j.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
                 DateTimeOffset? At(string name) => j.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.TryGetDateTimeOffset(out var at) ? at : null;
-                if (Str("id") is not { Length: > 0 } id || At("at") is not { } start
-                    || !j.TryGetProperty("everySeconds", out var seconds) || !seconds.TryGetInt64(out var every) || every <= 0)
+                if (j.ValueKind != JsonValueKind.Object || Str("id") is not { Length: > 0 } id || At("at") is not { } start
+                    || !j.TryGetProperty("everySeconds", out var seconds) || seconds.ValueKind != JsonValueKind.Number || !seconds.TryGetInt64(out var every)
+                    || every <= 0 || every > (long)Longest.TotalSeconds)
                 {
+                    skipped++;
                     continue;
                 }
                 var span = TimeSpan.FromSeconds(every);
-                _jobs.Add(new StandingJob
+                read.Add(new StandingJob
                 {
                     Id = id, Every = span, Text = Str("text") ?? "", Who = Str("who"), At = start, NextAt = At("nextAt") ?? start + span,
                     LastAt = At("lastAt"), LastFingerprint = Str("lastFingerprint"), LastOutcome = Str("lastOutcome"), StoppedAt = At("stoppedAt"),
+                    DueAt = At("dueAt"), DueFingerprint = Str("dueFingerprint"),
                 });
             }
+            return (read, skipped > 0 ? $"{skipped} of its jobs are not whole" : null);
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        catch (JsonException ex)
         {
-            SaveError = $"standing-jobs.json could not be read: {ex.Message}";
+            return (read, ex.Message);
         }
     }
 
     // Written whole to a temp file and moved over, so a crash leaves the old file or the new, never half.
-    private void Save()
+    // Null when it went through, else why not (which is in the node's log too).
+    private string? Save()
     {
         try
         {
@@ -379,6 +505,8 @@ public sealed class StandingJobs
                     if (job.LastAt is { } lastAt) { json.WriteString("lastAt", lastAt); }
                     if (job.LastFingerprint is { } fingerprint) { json.WriteString("lastFingerprint", fingerprint); }
                     if (job.LastOutcome is { } outcome) { json.WriteString("lastOutcome", outcome); }
+                    if (job.DueAt is { } dueAt) { json.WriteString("dueAt", dueAt); }
+                    if (job.DueFingerprint is { } dueFingerprint) { json.WriteString("dueFingerprint", dueFingerprint); }
                     if (job.StoppedAt is { } stoppedAt) { json.WriteString("stoppedAt", stoppedAt); }
                     json.WriteEndObject();
                 }
@@ -386,11 +514,13 @@ public sealed class StandingJobs
                 json.WriteEndObject();
             }
             AtomicFile.Replace(temp, _file);
-            SaveError = null;
+            _logged = null;
+            return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            SaveError = ex.Message;
+            LogOnce($"standing-jobs.json could not be written: {ex.Message}");
+            return ex.Message;
         }
     }
 }

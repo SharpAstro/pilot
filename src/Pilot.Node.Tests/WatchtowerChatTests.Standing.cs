@@ -90,9 +90,15 @@ public sealed partial class WatchtowerChatTests
         var process = await StreamIdleAsync();
         var chat = StreamChat();
         await SayAsync("s1", RunMessage);
-        process.Emit(Delta("<nothing-new/>"));
-        await UntilAsync(() => _tower.CurrentStream() is { } s && s.PartialText.Contains("nothing-new", StringComparison.Ordinal), "the marker's words");
-        chat.Page(-1).Partial.ShouldBeNull();
+        // The marker comes in pieces, and none of them is ever shown.
+        var written = "";
+        foreach (var piece in new[] { "<", "nothing", "-new", "/>" })
+        {
+            written += piece;
+            process.Emit(Delta(piece));
+            await UntilAsync(() => _tower.CurrentStream() is { } s && s.PartialText == written, $"the marker as far as {written}");
+            chat.Page(-1).Partial.ShouldBeNull(written);
+        }
 
         process.Emit(ResultLine);
         await UntilAsync(() => _tower.CurrentStream() is { Working: false }, "the turn's end");
@@ -115,7 +121,7 @@ public sealed partial class WatchtowerChatTests
         jobs.Fingerprint = () => "a";
         jobs.Look();
         jobs.Said(jobs.Pending);
-        jobs.Ended(["sj1"], quiet: true);
+        jobs.Ended("sj1", StandingJobs.NothingNewOutcome);
 
         var schedule = _chat.Page(-1).Schedules.ShouldNotBeNull().ShouldHaveSingleItem();
 
@@ -179,5 +185,54 @@ public sealed partial class WatchtowerChatTests
         await UntilAsync(() => _tower.CurrentStream() is { } s && s.PartialText.Contains("TIA9", StringComparison.Ordinal), "its words");
         process.Emit(ResultLine);
         await UntilAsync(() => jobs.Standing().Single().LastOutcome == StandingJobs.ReportedOutcome, "the reported outcome");
+    }
+
+    // Says the due run as the node would: the look marks it said, and its message reaches the fake process.
+    private async Task SayRunAsync(StandingJobs jobs, string sendId, string job, string text)
+    {
+        await UntilAsync(() => _tower.CurrentStream() is { Working: false }, "idle");
+        await _tower.LookAsync(Ct);
+        jobs.Standing().Single(j => j.Id == job).LastOutcome.ShouldBe(StandingJobs.SaidOutcome);
+        await SayAsync(sendId, StandingJobs.RunMessage(job, TimeSpan.FromHours(1), text));
+        await UntilAsync(() => _tower.CurrentStream() is { Working: true }, $"the turn of {job}");
+    }
+
+    [Fact]
+    public async Task TwoJobsDueTogetherEachRecordTheOutcomeOfTheirOwnTurn()
+    {
+        var process = await StreamIdleAsync();
+        var jobs = new StandingJobs(StandingJobs.FileIn(_data), _time) { Fingerprint = () => "a" };
+        _tower.Schedules = jobs;
+        jobs.Add("1h", "sweep the flights", "gui").Id.ShouldBe("sj1");
+        jobs.Add("1h", "check the queue", "gui").Id.ShouldBe("sj2");
+        _time.Advance(TimeSpan.FromHours(1));
+        jobs.Look();
+
+        await SayRunAsync(jobs, "s1", "sj1", "sweep the flights");
+        process.Emit(Delta("TIA9 needs you."));
+        process.Emit(ResultLine);
+        await UntilAsync(() => jobs.Standing()[0].LastOutcome == StandingJobs.ReportedOutcome, "the first run's outcome");
+        jobs.Standing()[1].LastOutcome.ShouldBeNull();
+
+        await SayRunAsync(jobs, "s2", "sj2", "check the queue");
+        process.Emit(Delta("<nothing-new/>"));
+        process.Emit(ResultLine);
+        await UntilAsync(() => jobs.Standing()[1].LastOutcome == StandingJobs.NothingNewOutcome, "the second run's outcome");
+        jobs.Standing()[0].LastOutcome.ShouldBe(StandingJobs.ReportedOutcome);
+    }
+
+    [Fact]
+    public async Task ARunWhoseTurnEndsInAnErrorIsRecordedAsFailedNotAsReported()
+    {
+        var process = await StreamIdleAsync();
+        var jobs = new StandingJobs(StandingJobs.FileIn(_data), _time) { Fingerprint = () => "a" };
+        _tower.Schedules = jobs;
+        jobs.Add("1h", "sweep the flights", "gui").Id.ShouldBe("sj1");
+        _time.Advance(TimeSpan.FromHours(1));
+        jobs.Look();
+
+        await SayRunAsync(jobs, "s1", "sj1", "sweep the flights");
+        process.Emit(ResultLine.Replace("\"is_error\":false", "\"is_error\":true", StringComparison.Ordinal));
+        await UntilAsync(() => jobs.Standing().Single().LastOutcome == StandingJobs.FailedOutcome, "the failed outcome");
     }
 }

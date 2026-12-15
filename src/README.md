@@ -1895,16 +1895,19 @@ those that stand, one line each with the id, the interval, the next run and the 
 - **Interval:** 10 minutes to 7 days, as `30m`, `1h` or `1d` (a bare number is minutes). Anything else, an empty text, and a node
   started with `--no-watchtower` are refused, saying why.
 - **Where it lives:** `standing-jobs.json` in the node's data folder, written whole to a temp file and moved over on each change,
-  and read back on start. Stopped jobs stay in the file, so their ids stay taken.
+  and read back on start. Stopped jobs stay in the file, so their ids stay taken. A job or a stop that cannot be written is refused,
+  with the error in the node's log. A file that cannot be opened is never written over (it is tried again at the next use), and one that
+  is not whole is copied to `standing-jobs.json.unreadable-<time>` before anything is written.
 - **When a run is skipped:** a due run compares what the person would care about with what the job's last said run saw: the
   flights not landed with their state, hold and PR as the node holds them, their legs' states and the open cards outside Handled.
   Session rows, ages, token counts and Handled lines are not in it, as they move by themselves. Unchanged, the run is skipped
   (`LastOutcome` reads `skipped: nothing changed`): nothing is said and no tokens are spent. Changed, the job's text is said.
 - **How it is said:** through the watchtower's own say path, as its own message in the node's voice, `[standing job sj1, every 1h]
-  <text>`, once, and only when the watchtower is not on a turn. A due run counts as something to say, so it starts or resumes the
+  <text>`, once, and only when the watchtower is not on a turn. Runs due together are said one an idle look, the oldest first, so each
+  has a turn, a line in the chat and an outcome of its own. A due run counts as something to say, so it starts or resumes the
   watchtower as an untold card does, but a job alone does not keep the watchtower live between runs. The run is marked said
-  (`LastAt`, `LastFingerprint`) only once the say went through; until then it waits, and a later due run of the same job does not
-  queue a second.
+  (`LastAt`, `LastFingerprint`) only once the say went through; until then it waits (`dueAt` in the file, so a
+  restart does not lose it), and a later due run of the same job does not queue a second.
 - **The brief's Standing jobs part:** after '## Standing orders' the watchtower's brief lists each live job (id, interval, next run in the
   node's local time), says how to add, list and stop one, that a person's "every hour, sweep" is kept with the `schedule` tool (`pilot schedule 1h <text>`) and
   said back with its id and next run, and the quiet rule. Jobs are not in the brief's fingerprint, as orders are not: adding or
@@ -1912,10 +1915,12 @@ those that stand, one line each with the id, the interval, the next run and the 
 - **The quiet marker:** every run's message ends with the rule, and the watchtower ends a run that has nothing for the person with only
   `<nothing-new/>` (`StandingJobs.QuietMarker`; not a `NODE-WORD` brain answer, so `BrainClient` leaves it alone). The transcript reader
   marks the run (`TranscriptEntry.Job`, below), shows a reply that is only the marker as an entry with no words and `Quiet` set, and
-  cuts the marker out of a reply that has words, which is shown whole as the report. The stream's `Partial` never holds the marker.
+  cuts the marker out of a reply that has words, which is shown whole as the report. The stream's `Partial` never holds the marker, nor
+  the start of one whose rest has not come yet.
 - **How a run's end is recorded:** the stream session's turn end (the one the node already trusts for a turn's end; `TurnTiming.Quiet`
-  says the turn's words ended on the marker) sets the job's `LastOutcome` to `reported` or `nothing new`. A run is `said` from the
-  say until its turn ends, and a skipped run reads `skipped: nothing changed`.
+  says the turn's words were only the marker; words beside it are a report) sets the job's `LastOutcome`: `reported`, `nothing new`,
+  `no reply` (no words at all), `failed` (an error, or its process went) or `stopped`. A run is `said` from the say until its turn
+  ends, and a skipped run reads `skipped: nothing changed`.
 - **How a restart keeps the next run:** the next run is counted from the job's own start (`At + k * Every`), so a restart does not
   drift it, and runs missed while the node was down fire once, not once each.
 - **Who may use them:** the person, an assistant and the watchtower. A flight's own planner, worker or reviewer and an
@@ -1954,12 +1959,12 @@ with no history of its own, so the feed is the transcript of every watchtower th
   first, for a client to show beside the chat with their next runs; null with none, and from an older node.
 - **The strip and the folded run (the GUI and the TUI).** With `Schedules` the chat draws a strip between the header and the feed, a row
   a job: its id and interval, its text (one line, ending in an ellipsis with the whole text on hover), its next run and its last run with
-  the outcome in this machine's time, and **Stop**. Every row is one height with its parts on one middle, so a changing word moves nothing;
+  the outcome in this machine's time (the last run is on hover only where the row is too narrow for it), and **Stop**. Every row is one height with its parts on one middle, so a changing word moves nothing;
   with no jobs nothing is drawn and no room is kept. Stop sends `schedule-stop node <id>` as the person; the row stays with its button
   reading Stopping until the node's next page no longer carries the job, and a refusal is said in the chat in red as a refused message is.
   A standing run (the entries carrying `Job`) is folded into one dim line, `sj1 every 1h, ran 08:37, nothing new`, with its tool calls
-  counted and folded under it: a quiet run shows nothing else, a run that reported shows the line and then the report as an ordinary
-  reply, and a run still working says it is running.
+  counted and folded under it (a click on the line shows them): a quiet run shows nothing else, a run that reported shows the line and
+  then the report as an ordinary reply, and a run still working says it is running, whatever it has said so far.
 
 Which watchtowers there have been is kept in `watchtower-sessions` in the node's data folder: a line each (the row it ran as,
 its latest Claude session id, when it began, why), written when the node starts one and kept current as the row's session id

@@ -138,7 +138,7 @@ public sealed record ChatSchedule
     /// <summary>When a run was last said to the watchtower; null before any.</summary>
     public DateTimeOffset? LastAt { get; init; }
 
-    /// <summary>What the last run came to: <c>reported</c>, <c>nothing new</c>, <c>said</c> (not ended yet) or <c>skipped: nothing changed</c>; null before any.</summary>
+    /// <summary>What the last run came to: <c>reported</c>, <c>nothing new</c>, <c>no reply</c>, <c>failed</c>, <c>stopped</c>, <c>said</c> (not ended yet) or <c>skipped: nothing changed</c>; null before any.</summary>
     public string? LastOutcome { get; init; }
 
 }

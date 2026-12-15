@@ -1,5 +1,6 @@
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Sessions;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
@@ -257,7 +258,7 @@ public sealed class StandingJobsTests : IDisposable
         jobs.Look();
         jobs.Said(jobs.Pending);
 
-        jobs.Ended([id], quiet: true);
+        jobs.Ended(id, StandingJobs.NothingNewOutcome);
         jobs.Standing().Single().LastOutcome.ShouldBe(StandingJobs.NothingNewOutcome);
         Jobs().Standing().Single().LastOutcome.ShouldBe("nothing new");
 
@@ -265,7 +266,8 @@ public sealed class StandingJobsTests : IDisposable
         _time.Advance(TimeSpan.FromHours(1));
         jobs.Look();
         jobs.Said(jobs.Pending);
-        jobs.Ended([id, "sj9"], quiet: false);
+        jobs.Ended("sj9", StandingJobs.FailedOutcome);
+        jobs.Ended(id, StandingJobs.ReportedOutcome);
         jobs.Standing().Single().LastOutcome.ShouldBe(StandingJobs.ReportedOutcome);
     }
 
@@ -275,17 +277,142 @@ public sealed class StandingJobsTests : IDisposable
         var jobs = Jobs();
         var id = Added(jobs);
         jobs.Stop(id);
-        jobs.Ended([id], quiet: true);
+        jobs.Ended(id, StandingJobs.NothingNewOutcome);
         jobs.Standing().ShouldBeEmpty();
     }
 
     [Theory]
     [InlineData("<nothing-new/>", true)]
-    [InlineData("Checked.\n<nothing-new/>\n", true)]
+    [InlineData(" <nothing-new/>\n", true)]
+    [InlineData("Checked.\n<nothing-new/>\n", false)]
+    [InlineData("TIA9 needs you: its review asked for changes. <nothing-new/>", false)]
+    [InlineData("", false)]
     [InlineData("TIA9 needs you.", false)]
     [InlineData("<nothing-new/> but TIA9 needs you.", false)]
-    public void ATurnIsQuietWhenItsWordsEndOnTheMarker(string words, bool quiet) =>
-        StandingJobs.EndsQuiet(words).ShouldBe(quiet);
+    public void ATurnIsQuietOnlyWhenNothingIsLeftBesideTheMarker(string words, bool quiet) =>
+        StandingJobs.IsQuiet(words).ShouldBe(quiet);
+
+    [Theory]
+    [InlineData(true, false, null, true, StandingJobs.NothingNewOutcome)]
+    [InlineData(true, false, null, false, StandingJobs.ReportedOutcome)]
+    [InlineData(true, true, null, false, StandingJobs.FailedOutcome)]
+    [InlineData(true, true, "you", false, StandingJobs.StoppedOutcome)]
+    [InlineData(false, false, null, false, StandingJobs.NoReplyOutcome)]
+    public void ARunsOutcomeIsReadFromTheTurnThatAnsweredIt(bool spoke, bool error, string? stoppedBy, bool quiet, string outcome) =>
+        StandingJobs.OutcomeOf(new TurnTiming(Start, spoke ? TimeSpan.FromSeconds(1) : null, TimeSpan.FromSeconds(2), TimeSpan.Zero, null, error, StoppedBy: stoppedBy, Quiet: quiet)).ShouldBe(outcome);
+
+    [Theory]
+    [InlineData("<", "")]
+    [InlineData("<nothing", "")]
+    [InlineData("<nothing-new/", "")]
+    [InlineData("<nothing-new/>", "")]
+    [InlineData("TIA9 needs you. <nothing-n", "TIA9 needs you.")]
+    [InlineData("a < b", "a < b")]
+    [InlineData("TIA9 needs you. ", "TIA9 needs you. ")]
+    public void AReplyBeingWrittenHoldsBackAnEndThatMayBecomeTheMarker(string written, string shown) =>
+        StandingJobs.PartialWithoutMarker(written).ShouldBe(shown);
+
+    [Fact]
+    public void ARunDueAndNotYetSaidSurvivesARestartOnceAndGoesWithItsSay()
+    {
+        var first = Jobs();
+        Added(first, "1d");
+        _time.Advance(TimeSpan.FromDays(1));
+        first.Look();
+        var waiting = first.Pending.ShouldHaveSingleItem();
+
+        // The node restarts before the watchtower could be told: the run still waits, the same one, and looking again adds none.
+        var restarted = Jobs();
+        restarted.Pending.ShouldHaveSingleItem().ShouldBe(waiting);
+        restarted.Look();
+        restarted.Pending.ShouldHaveSingleItem();
+        restarted.Said(restarted.Pending);
+        restarted.Pending.ShouldBeEmpty();
+
+        // Said or stopped, it is gone from the file too.
+        Jobs().Pending.ShouldBeEmpty();
+        _state = "b";
+        _time.Advance(TimeSpan.FromDays(1));
+        restarted.Look();
+        restarted.Pending.ShouldHaveSingleItem();
+        restarted.Stop("sj1").Error.ShouldBeNull();
+        Jobs().Pending.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AJobThatCannotBeKeptIsRefusedAndTheErrorIsLoggedOnce()
+    {
+        // The data folder is a file, so nothing can be written under it.
+        var blocked = Path.Combine(Path.GetTempPath(), "pilot-standing-blocked-" + Guid.NewGuid().ToString("N"));
+        File.WriteAllText(blocked, "");
+        try
+        {
+            var log = new List<string>();
+            var jobs = new StandingJobs(StandingJobs.FileIn(blocked), _time, log.Add);
+            var (id, error) = jobs.Add("1h", "sweep", "gui");
+            id.ShouldBeNull();
+            error.ShouldNotBeNull().ShouldContain("could not be kept");
+            jobs.Standing().ShouldBeEmpty();
+            jobs.Add("1h", "sweep", "gui").Error.ShouldNotBeNull();
+            log.ShouldHaveSingleItem().ShouldContain("could not be written");
+        }
+        finally
+        {
+            File.Delete(blocked);
+        }
+    }
+
+    [Fact]
+    public void AFileThatIsNotWholeIsKeptAsACopyAndNoIdInItIsGivenAgain()
+    {
+        Added(Jobs());
+        var file = StandingJobs.FileIn(_data);
+        var broken = File.ReadAllText(file).TrimEnd('}', ' ', '\r', '\n');
+        File.WriteAllText(file, broken);
+
+        var log = new List<string>();
+        var jobs = new StandingJobs(file, _time, log.Add);
+        log.ShouldHaveSingleItem().ShouldContain("could not be read whole");
+        Added(jobs).ShouldBe("sj2");
+        File.ReadAllText(Directory.GetFiles(_data, "standing-jobs.json.unreadable-*").ShouldHaveSingleItem()).ShouldBe(broken);
+    }
+
+    [Fact]
+    public void AFileThatCannotBeOpenedIsNeverWrittenOverAndIsReadOnceItCan()
+    {
+        Added(Jobs(), text: "one");
+        var file = StandingJobs.FileIn(_data);
+        StandingJobs jobs;
+        using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            jobs = Jobs();
+            jobs.Add("1h", "two", "gui").Error.ShouldNotBeNull().ShouldContain("could not be read");
+            jobs.Stop("sj1").Error.ShouldNotBeNull().ShouldContain("could not be read");
+            jobs.Look();
+        }
+        Added(jobs, text: "two").ShouldBe("sj2");
+        Jobs().Standing().Select(j => j.Text).ShouldBe(["one", "two"]);
+    }
+
+    [Fact]
+    public async Task TheTimerLooksWhenTheNextRunIsDue()
+    {
+        var time = new TimerTime(Start);
+        var jobs = new StandingJobs(StandingJobs.FileIn(_data), time) { Fingerprint = () => "a" };
+        jobs.Add("10m", "sweep", "gui").Error.ShouldBeNull();
+        using var timer = new StandingJobsTimer(jobs, time);
+        await timer.StartAsync(Ct);
+        for (var minute = 1; minute <= 10; minute++)
+        {
+            await time.WhenWaiting(1).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            jobs.Pending.ShouldBeEmpty();
+            time.Advance(TimeSpan.FromMinutes(1));
+        }
+        // Its next wait is set only after it looked.
+        await time.WhenWaiting(1).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        jobs.Pending.ShouldHaveSingleItem().JobId.ShouldBe("sj1");
+        await timer.StopAsync(Ct);
+    }
 
     [Fact]
     public void AJobIsReadBackFromARunsMessage()
@@ -362,6 +489,32 @@ public sealed class StandingJobsTests : IDisposable
             say.Args[0].ShouldBe($"[standing job sj1, every 1h] sweep the flights\n{StandingJobs.QuietRule}");
             _jobs.Pending.ShouldBeEmpty();
             _jobs.Standing().Single().LastOutcome.ShouldBe(StandingJobs.SaidOutcome);
+        }
+
+        [Fact]
+        public async Task TwoJobsDueTogetherAreSaidOneALookEachAsItsOwnMessageOldestFirst()
+        {
+            await _tower.LookAsync(Ct);
+            Row(SessionState.Working);
+            _jobs.Add("1h", "sweep the flights", "gui").Id.ShouldBe("sj1");
+            _jobs.Add("30m", "check the queue", "gui").Id.ShouldBe("sj2");
+            _time.Advance(TimeSpan.FromHours(1));
+            _jobs.Look();
+
+            Row(SessionState.Idle);
+            await _tower.LookAsync(Ct);
+            _said.ShouldHaveSingleItem().Args[0].ShouldBe(StandingJobs.RunMessage("sj2", TimeSpan.FromMinutes(30), "check the queue"));
+            _jobs.Pending.ShouldHaveSingleItem().JobId.ShouldBe("sj1");
+
+            // On the turn that answers it the other waits; the next idle look says it.
+            Row(SessionState.Working);
+            await _tower.LookAsync(Ct);
+            _said.Count.ShouldBe(1);
+            Row(SessionState.Idle);
+            await _tower.LookAsync(Ct);
+            _said.Count.ShouldBe(2);
+            _said[1].Args[0].ShouldBe(StandingJobs.RunMessage("sj1", TimeSpan.FromHours(1), "sweep the flights"));
+            _jobs.Pending.ShouldBeEmpty();
         }
 
         [Fact]

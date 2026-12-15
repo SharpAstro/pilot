@@ -98,8 +98,8 @@ public sealed class WatchtowerChat
             Queued = queuedLines.Length > 0 ? queuedLines : null,
             QueuedIds = stamps.Queued is { } ids && ids.Any(id => id is not null) ? ids : null,
             // The person's part of the turn as it comes: the brain's answer to the node, and anything after it, is not written in their chat.
-            // The quiet marker of a standing run (#1858) is never shown as words: a quiet reply has no Partial.
-            Partial = stream is { Working: true } && StandingJobs.WithoutMarker(BrainClient.ForPerson(stream.PartialText)) is { Length: > 0 } words ? words : null,
+            // The quiet marker of a standing run (#1858) is never shown as words, nor is the start of it while it comes in pieces: a quiet reply has no Partial.
+            Partial = stream is { Working: true } && StandingJobs.PartialWithoutMarker(BrainClient.ForPerson(stream.PartialText)) is { Length: > 0 } words ? words : null,
             Doing = stream is { Working: true } ? stream.Doing : null,
             QueuedBehind = stream is not null && queuedLines.Length > 0 ? BehindOf(midTurn, queuedLines.Length) : null,
             // The person's turns only: a turn that answered the node's brain request (a verdict, a wording, a summary) is not how fast it answers them.

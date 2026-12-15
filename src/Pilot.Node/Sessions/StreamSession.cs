@@ -170,7 +170,7 @@ public sealed record AskAnswer(bool Allow, string? Message = null, IReadOnlyDict
 /// <param name="ForNode">The turn only answered one of the node's requests of its brain (its words are a <see cref="BrainClient.AnswerMarker"/> line
 /// and nothing for the person): not a reply to them, so the chat's figures of how fast it answers them leave it out.</param>
 /// <param name="StoppedBy">Who stopped the turn (<see cref="StreamSession.StopTurnAsync"/>) before its result came; null for a turn nobody stopped. Set only by the result.</param>
-/// <param name="Quiet">The turn's words end on <see cref="StandingJobs.QuietMarker"/>: a standing run that found nothing for the person (#1858).</param>
+/// <param name="Quiet">The turn's words are only <see cref="StandingJobs.QuietMarker"/>, with nothing beside it: a standing run that found nothing for the person (#1858).</param>
 public sealed record TurnTiming(DateTimeOffset StartedAt, TimeSpan? FirstWord, TimeSpan Length, TimeSpan Waited, TimeSpan? ClaudeDuration, bool IsError, bool ForNode = false, string? StoppedBy = null, bool Quiet = false);
 
 /// <summary>A stop of a turn: who asked for it and when it was written.</summary>
@@ -988,7 +988,7 @@ public sealed class StreamSession : IAsyncDisposable
         var isError = result.TryGetProperty("is_error", out var err) && err.ValueKind == JsonValueKind.True;
         var timing = new TurnTiming(_turnStarted, _firstWord, now - _turnStarted, _turnWaited, reported, isError, BrainClient.IsAnswer(PartialTextNow) && BrainClient.ForPerson(PartialTextNow).Length == 0, _turnStop?.By,
             // A standing run's reply that is only the quiet marker (#1858): nothing needed the person.
-            Quiet: !isError && StandingJobs.EndsQuiet(PartialTextNow));
+            Quiet: !isError && StandingJobs.IsQuiet(PartialTextNow));
         // A stopped turn's mark is kept past the next turn's start; an unstopped turn ending clears it.
         _lastStop = _turnStop;
         _turnStop = null;
