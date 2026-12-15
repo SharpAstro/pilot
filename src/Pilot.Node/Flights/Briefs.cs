@@ -241,7 +241,7 @@ public static partial class Briefs
         "Work the issue needs in another repo is never laid as a step of a leg: no worker can do it in this plane. " +
         $"When this flight needs it released first, run `{run} follow-up <owner/name> --package --title \"<title>\" --body \"<text>\"` before the first `leg plan`, the body naming the API or behaviour the legs will use; " +
         "the node makes that repo's flight and holds this one. Then lay the legs for this repo, the first bumping the pin, and name the other flight in the planned summary. " +
-        $"Work that can follow the landing is recorded without --package.";
+        "Work that can follow the landing is recorded without --package.";
 
     /// <summary>The line the worker is told: run the check and the classes touched, never the whole suite, which CI runs on the PR.</summary>
     internal const string WorkerScopeRule =

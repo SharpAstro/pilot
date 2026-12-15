@@ -298,6 +298,8 @@ public sealed class FollowUpHoldTests() : LegHoldTestsBase(flightsGitHub: true)
         var report = leg.Report.ShouldNotBeNull();
         report.ShouldStartWith("held waits for SharpAstro/Drawboard.Core#5 (flight COR1");
         report.ShouldContain(Failed);
+        leg.HeldFinish.ShouldBeNull();
+        leg.Recheck.ShouldBeNull();
         _state.Cards().ShouldNotContain(c => c.Kind == "leg-failed");
         _state.Cards().Single(c => c.Kind == LegCommander.HoldKind).Bin.ShouldBe(CardBin.Handled);
         Filing.State.ShouldBe(FlightState.Held);
@@ -322,7 +324,7 @@ public sealed class FollowUpHoldTests() : LegHoldTestsBase(flightsGitHub: true)
     }
 
     [Fact]
-    public async Task AFailedFinishStillRingsWhenTheFollowUpHasLandedHasNoFlightOrIsNotConnected()
+    public async Task AFailedFinishStillRingsWhenTheFollowUpHasLanded()
     {
         // Landed: its release is out or on its way.
         await FlyingParser();
@@ -376,6 +378,8 @@ public sealed class FollowUpHoldTests() : LegHoldTestsBase(flightsGitHub: true)
         _workers.Started.Count.ShouldBe(started + 1);
         Filing.PackagePins.ShouldHaveSingleItem().Version.ShouldBe("1.2.6");
         L("parser").State.ShouldBe(LegState.Flying);
+        _workers.Started.Last().Brief.ShouldContain("## Resumed after a hold for a follow-up");
+        _workers.Started.Last().Brief.ShouldContain(Failed);
     }
 
     private sealed class FakeFleet(params IFleetPeer[] peers) : IFleet

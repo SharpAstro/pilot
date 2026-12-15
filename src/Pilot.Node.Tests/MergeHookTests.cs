@@ -52,7 +52,7 @@ public sealed class MergeHookTests : IDisposable
         var reason = Decide("git -C /other/DIR.Lib push origin HEAD:main", branch: "main").ShouldNotBeNull();
 
         reason.ShouldContain("pilot follow-up <owner/name> --package");
-        reason.ShouldContain("the node pushes and opens the PR for");
+        reason.ShouldContain("the node then pushes that repo's flight and opens its PR");
     }
 
     [Theory]

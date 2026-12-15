@@ -120,6 +120,12 @@ public static partial class Briefs
                     text.AppendLine("Merge origin/main before your first step, so the unblocker's work is in the plane.");
                 }
             }
+            else if (resumed is not null && resumed.StartsWith(LegCommander.HeldForFollowUpLead, StringComparison.Ordinal))
+            {
+                text.AppendLine("## Resumed after a hold for a follow-up");
+                text.AppendLine($"An earlier worker flew this leg and finished it failed on a bug in a dependency; the flight waited for that follow-up's package, which is out now. What it reported: {resumed}");
+                text.AppendLine("The fix is in the released package, not in this plane: bump the pin to that version, then go on.");
+            }
             else if (resumed is not null)
             {
                 text.AppendLine("## Resumed after a hold");

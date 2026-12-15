@@ -12,6 +12,9 @@ namespace Pilot.Node.Flights;
 /// </summary>
 public sealed partial class LegCommander
 {
+    /// <summary>How the report of a leg held for a --package follow-up starts; the follow-ups follow. The resumed worker's brief reads it (R1.2).</summary>
+    public const string HeldForFollowUpLead = "held waits for ";
+
     /// <summary>The label of the leg-failed card's hold for the follow-up <paramref name="followUp"/>, as <c>Hold for SharpAstro/DIR.Lib#347</c>.</summary>
     internal static string HoldLabel(CrossRepoFollowUp followUp) => $"Hold for {followUp.Repo}#{followUp.Issue.ToString(CultureInfo.InvariantCulture)}";
 
@@ -146,8 +149,8 @@ public sealed partial class LegCommander
         var target = Verbs.LegTarget(flight.Code, leg.Name);
         state.PutLeg(leg with
         {
-            State = LegState.Planned, Hold = null, Wait = null, WorkerJob = null, TickerJob = null, FinishedAt = null,
-            Report = string.Join("\n", new[] { $"held {say}" }.Concat(peerLines).Append(leg.Report).Where(s => !string.IsNullOrEmpty(s))),
+            State = LegState.Planned, Hold = null, Wait = null, HeldFinish = null, Recheck = null, WorkerJob = null, TickerJob = null, FinishedAt = null,
+            Report = string.Join("\n", new[] { $"{HeldForFollowUpLead}{names}" }.Concat(peerLines).Append(leg.Report).Where(s => !string.IsNullOrEmpty(s))),
         });
         state.CloseCardsAbout(target, $"{flight.Code}/{leg.Name} holds for a follow-up", "leg-failed", NoGoKind, ValidatingKind);
         var settled = FlightOf(legTarget);
