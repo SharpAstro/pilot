@@ -157,7 +157,7 @@ public sealed partial class Watchtower
     // The verbs of pilot whose next word is a command of their own (pilot --help).
     private static readonly HashSet<string> Groups = new(StringComparer.Ordinal)
     {
-        "session", "issue", "idea", "ideas", "flight", "leg", "check", "artifact", "review", "job", "watchtower", "node", "settings", "grants", "logs", "strays", "mcp", "orders", "order",
+        "session", "issue", "idea", "ideas", "flight", "leg", "check", "artifact", "review", "job", "watchtower", "node", "settings", "grants", "logs", "strays", "mcp", "orders", "order", "schedules", "schedule",
     };
 
     // The words up to the first unquoted shell operator (; & | < > or a line break).

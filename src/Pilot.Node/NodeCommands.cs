@@ -623,6 +623,30 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return Get<JobRunner>().Resume(command);
         }
+        if (command.Verb is Verbs.Schedule or Verbs.ScheduleStop or Verbs.Schedules)
+        {
+            if (command.Target != Verbs.NodeTarget)
+            {
+                return state.Complete(command, $"{command.Verb} takes the target {Verbs.NodeTarget}, not {command.Target}");
+            }
+            var jobs = Get<StandingJobs>();
+            var args = command.Args ?? [];
+            switch (command.Verb)
+            {
+                case Verbs.Schedules:
+                    return state.Complete(command, null, made: jobs.Lines());
+                case Verbs.ScheduleStop:
+                {
+                    var (stopped, stopError) = jobs.Stop(string.Join(' ', args));
+                    return state.Complete(command, stopError, made: stopped);
+                }
+                default:
+                {
+                    var (id, error) = args.Length == 0 ? (null, "schedule takes how often, then the text to say") : jobs.Add(args[0].Trim(), string.Join(' ', args.Skip(1)), command.Who);
+                    return state.Complete(command, error, made: id);
+                }
+            }
+        }
         if (command.Verb == Verbs.Digest)
         {
             Get<Digest>().Raise(Get<TimeProvider>().GetUtcNow());

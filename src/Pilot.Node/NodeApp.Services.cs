@@ -501,6 +501,7 @@ public static partial class NodeApp
                 // The watchtower is one long-lived claude -p stream-json process the node owns (PIL855).
                 Streams = new ClaudeStreamProcessLauncher(),
                 Ledger = services.GetRequiredService<SessionLedger>(), Wakes = services.GetRequiredService<AutopilotWakes>(),
+                Schedules = services.GetRequiredService<StandingJobs>(),
                 WillStartItself = services.GetRequiredService<LegCommander>().WillStartItself,
                 Prepare = start => services.GetRequiredService<ClaudeWorkerLauncher>().WithMcp(start),
             };
@@ -720,6 +721,13 @@ public static partial class NodeApp
             Ledger = services.GetRequiredService<SpendLedger>(),
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Digest>());
+        // The standing jobs (#1858): kept in the data folder, looked at when the next is due, said by the watchtower.
+        builder.Services.AddSingleton(services => new StandingJobs(StandingJobs.FileIn(options.DataFolder), services.GetRequiredService<TimeProvider>())
+        {
+            Fingerprint = () => StandingJobs.FingerprintOf(services.GetRequiredService<NodeState>()),
+            Enabled = () => options.Watchtower,
+        });
+        builder.Services.AddHostedService(services => new StandingJobsTimer(services.GetRequiredService<StandingJobs>(), services.GetRequiredService<TimeProvider>()));
         // The follow-up backlog's counts per repo, and the ring for an issue with no flight after a day (pilot #1226).
         builder.Services.AddHostedService(services => new FollowUpSweep(services.GetRequiredService<NodeState>(), services.GetService<IGitHub>(), services.GetRequiredService<TimeProvider>())
         {

@@ -116,7 +116,7 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     /// </summary>
     private static readonly IReadOnlySet<string> FlightSessionNever = new HashSet<string>(StringComparer.Ordinal)
     {
-        Verbs.Investigated, Verbs.Order, Verbs.OrderDone, Verbs.PostReview, Verbs.FixPr, Verbs.PushFix, Verbs.KeepFixPatch, Verbs.ClosePr, Verbs.KeepPr, Verbs.Fold, Verbs.Separate, Verbs.ConnectOverlap, Verbs.DesignReplan, Verbs.CreateIssue, Verbs.CreateFlight, Verbs.WithdrawFlight, Verbs.SyncRepos, Verbs.PlanIdea, Verbs.DropIdea, Verbs.EditIdea, Verbs.TidyIdea, Verbs.BreakUpIssue, Verbs.AcceptBreakUp, Verbs.ProposeMilestone, Verbs.SaveTidyIdea, Verbs.FoldIdea, Verbs.SetMilestone, Verbs.PinIssue, Verbs.MarkDesign, Verbs.DesignFromIdea, Verbs.DesignLink, Verbs.DesignUnlink, Verbs.DesignBuild, Verbs.DesignIssue, Verbs.SetPriority, Verbs.CheckReady, Verbs.SuggestMilestones, Verbs.AcceptMilestones,
+        Verbs.Investigated, Verbs.Order, Verbs.OrderDone, Verbs.Schedule, Verbs.ScheduleStop, Verbs.PostReview, Verbs.FixPr, Verbs.PushFix, Verbs.KeepFixPatch, Verbs.ClosePr, Verbs.KeepPr, Verbs.Fold, Verbs.Separate, Verbs.ConnectOverlap, Verbs.DesignReplan, Verbs.CreateIssue, Verbs.CreateFlight, Verbs.WithdrawFlight, Verbs.SyncRepos, Verbs.PlanIdea, Verbs.DropIdea, Verbs.EditIdea, Verbs.TidyIdea, Verbs.BreakUpIssue, Verbs.AcceptBreakUp, Verbs.ProposeMilestone, Verbs.SaveTidyIdea, Verbs.FoldIdea, Verbs.SetMilestone, Verbs.PinIssue, Verbs.MarkDesign, Verbs.DesignFromIdea, Verbs.DesignLink, Verbs.DesignUnlink, Verbs.DesignBuild, Verbs.DesignIssue, Verbs.SetPriority, Verbs.CheckReady, Verbs.SuggestMilestones, Verbs.AcceptMilestones,
     };
 
     /// <summary>
@@ -259,7 +259,7 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
                 return $"an investigator rings once, through its outcome: {Verbs.Investigated} <subject> ring <what was tried; what is needed>";
             // A goal verb still under this standing here was not lifted (the switch is off): refused with the rest.
             case StandingKind.Investigator when LookoutNever.Contains(command.Verb) && command.Verb != Verbs.Investigated || InvestigatorActs.Contains(command.Verb)
-                || command.Verb is Verbs.CiBudget or Verbs.Answer or Verbs.Dismiss or Verbs.Stop or Verbs.EndSession or Verbs.Set or Verbs.Tell:
+                || command.Verb is Verbs.CiBudget or Verbs.Answer or Verbs.Dismiss or Verbs.Stop or Verbs.EndSession or Verbs.Set or Verbs.Tell or Verbs.Schedule or Verbs.ScheduleStop:
                 return $"{command.Verb} is not an investigator's: it files an issue and a flight, acts on evidence, or rings once through {Verbs.Investigated}";
             case StandingKind.Lookout when yourOnly && !AnswersRing(command, state) || LookoutNever.Contains(command.Verb):
                 return $"{command.Verb} is the controller's, not the watchtower's: leave its card open for them";
