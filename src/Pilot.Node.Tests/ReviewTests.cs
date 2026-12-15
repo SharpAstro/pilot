@@ -577,7 +577,7 @@ public sealed class ReviewTests1 : ReviewTestsBase
         _state.Cards().ShouldNotContain(c => c.Kind == PrChecks.MergeDropped);
         // The node sends the last leg round itself (PIL270): a Handled line, no ring.
         Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewChanges);
-        _state.Cards().ShouldContain(c => c.Kind is LegCommander.NodeFixRoundKind or LegCommander.NodeFixRoundWaitingKind);
+        _state.Cards().ShouldContain(c => c.Kind == LegCommander.NodeFixRoundKind || c.Kind == LegCommander.NodeFixRoundWaitingKind);
         F(flight.Code).Review.ShouldNotBeNull().Report.ShouldNotBeNull().ShouldStartWith("the PR's checks failed on ");
     }
 
@@ -1042,7 +1042,7 @@ public sealed class ReviewTests2 : ReviewTestsBase
         _github.DraftCalls.ShouldContain((_github.Pr!.Number, true));
         // The node sends the done leg round itself (PIL270), once a head: a Handled line, no ring.
         Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewChanges);
-        _state.Cards().ShouldContain(c => c.Kind is LegCommander.NodeFixRoundKind or LegCommander.NodeFixRoundWaitingKind);
+        _state.Cards().ShouldContain(c => c.Kind == LegCommander.NodeFixRoundKind || c.Kind == LegCommander.NodeFixRoundWaitingKind);
         F("TIA7").Review.ShouldNotBeNull().Report.ShouldNotBeNull().ShouldStartWith("the PR's checks failed on ");
     }
 
