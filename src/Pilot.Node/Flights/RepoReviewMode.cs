@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text.Json;
 
 namespace Pilot.Node.Flights;
 
@@ -15,7 +14,7 @@ public enum RepoReviewMode
     OpenPrs,
 }
 
-/// <summary>The words of the property and the pure reader of GitHub's answer.</summary>
+/// <summary>The words of the property and the reader of a repo's properties (<c>GhCli.ParseProperties</c> turns GitHub's answer into them): only the exact words count, anything else reads as flights.</summary>
 public static class RepoReviewModes
 {
     public const string PropertyName = "pilot-review";
@@ -25,41 +24,6 @@ public static class RepoReviewModes
     public const string FlightsWord = "flights";
 
     public const string OpenPrsWord = "open-prs";
-
-    /// <summary>
-    /// The mode in <c>gh api repos/&lt;owner&gt;/&lt;name&gt;/properties/values</c>'s answer, <c>[{property_name, value}]</c>: only the exact words count;
-    /// an unset property, a null or unknown value, an empty list, no answer or anything that is no such list reads as <see cref="RepoReviewMode.Flights"/>.
-    /// </summary>
-    public static RepoReviewMode Parse(string? json)
-    {
-        if (string.IsNullOrWhiteSpace(json))
-        {
-            return RepoReviewMode.Flights;
-        }
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.ValueKind != JsonValueKind.Array)
-            {
-                return RepoReviewMode.Flights;
-            }
-            var values = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var item in doc.RootElement.EnumerateArray())
-            {
-                if (item.ValueKind == JsonValueKind.Object
-                    && item.TryGetProperty("property_name", out var name) && name.ValueKind == JsonValueKind.String
-                    && item.TryGetProperty("value", out var value) && value.ValueKind == JsonValueKind.String)
-                {
-                    values[name.GetString() ?? ""] = value.GetString() ?? "";
-                }
-            }
-            return ModeOf(values);
-        }
-        catch (JsonException)
-        {
-            return RepoReviewMode.Flights;
-        }
-    }
 
     /// <summary>The mode of a repo's properties (name to value); null, or no such property, or any word but the three, is <see cref="RepoReviewMode.Flights"/>.</summary>
     public static RepoReviewMode ModeOf(IReadOnlyDictionary<string, string>? properties) =>

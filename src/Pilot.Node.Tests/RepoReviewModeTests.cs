@@ -20,7 +20,7 @@ public sealed class RepoReviewModeTests
     [InlineData("\"open_prs\"", RepoReviewMode.Flights)]
     [InlineData("[\"off\"]", RepoReviewMode.Flights)]
     public void OnlyTheExactWordsCountAndTheRestIsFlights(string value, RepoReviewMode expected) =>
-        RepoReviewModes.Parse(Answer(value)).ShouldBe(expected);
+        RepoReviewModes.ModeOf(GhCli.ParseProperties(Answer(value))).ShouldBe(expected);
 
     [Theory]
     [InlineData(null)]
@@ -30,7 +30,7 @@ public sealed class RepoReviewModeTests
     [InlineData("""{"message":"Not Found","status":"404"}""")]
     [InlineData("not json")]
     public void AnUnsetPropertyAnEmptyListOrNoAnswerIsFlights(string? json) =>
-        RepoReviewModes.Parse(json).ShouldBe(RepoReviewMode.Flights);
+        RepoReviewModes.ModeOf(json is null ? null : GhCli.ParseProperties(json)).ShouldBe(RepoReviewMode.Flights);
 
     [Fact]
     public void ThePropertiesAnswerIsReadAsNameToValueLeavingOutAnythingThatIsNoString()

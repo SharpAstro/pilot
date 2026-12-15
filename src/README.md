@@ -518,8 +518,10 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   cannot be merged on GitHub with the fixes pending, and a pass (the reviewer's, or "ready anyway") marks it ready
   before the merge card is raised. A gh that fails refuses the verdict, which the reviewer says again. A PR opened for
   a review round starts ready, as the review runs on it; the merge card's merge still refuses a moved head.
-- A passed PR whose checks then fail is taken as changes, once a head: the PR goes back to draft, the merge card
-  closes, and the ring, "fails its checks", offers **Fix the failing checks**, told to read the failed checks and make them pass on every runner.
+- A flight whose legs are all done and whose PR's checks fail on its head goes around by itself, once a head, whatever its review state (none yet,
+  changes or passed; not while a review still reads that head, #1351): the node sends the last leg round with the failing lines (the failing tests and the
+  compiler errors of the failed run's log) and says so in a Handled line, after the rerun-first and investigation rules. The PR goes back to draft and the merge card
+  closes. Only the leg's review go-around cap or a refused round rings ("fails its checks", **Fix the failing checks**); a flight on hold is left alone.
 - A PR that conflicts with its base is the **node's own work, said to no one**: no card of any kind, no ring, no summary line. The node's
   update is `git fetch` + `git merge --no-edit origin/<base>` in the plane, aborted with `git merge --abort` when it conflicts, and then
   `LegCommander.ResolveConflictAsync` (one entry point for the PR sweep, a queue drop, the merge card, a PR recheck, the merge command and a

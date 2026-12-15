@@ -26,7 +26,9 @@ public sealed partial class LegCommander
         }
         // One read of the failed run serves the tests and the compiler errors.
         var (failed, errors) = await FailedRunLinesAsync(code, cancellationToken);
-        var refused = await SendBackAsync(code, number => ChecksFailedWhy(head, number, failed, errors), "its checks failed", cancellationToken, SendBackReason.ChecksFailed);
+        // A changes review whose findings round was never sent (the leg is done, so none went round) keeps its findings: they go into this round's brief too.
+        var unsent = state.Flights().FirstOrDefault(f => f.Code == code) is { Review: { State: ReviewState.Changes, Report: { Length: > 0 } report } } && !report.StartsWith("the PR's checks failed", StringComparison.Ordinal) ? report : null;
+        var refused = await SendBackAsync(code, number => (unsent is null ? "" : $"the review's findings, not yet fixed: {unsent}\n\n") + ChecksFailedWhy(head, number, failed, errors), "its checks failed", cancellationToken, SendBackReason.ChecksFailed);
         // Kept for the fix round's finish, whose rerun takes them into the leg's check: the leg does not finish while one of them fails.
         if (refused is null && failed.Count > 0)
         {

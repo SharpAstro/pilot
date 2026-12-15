@@ -92,6 +92,7 @@ public sealed class RedCiGoAroundTests : ReviewTestsBase
         await Started(_legs, flight.Code);
 
         RoundSentWithTheFailingLines(flight.Code);
+        Parser(flight.Code).GoAroundReasons.Single().Why.ShouldContain("- x");
     }
 
     [Fact]
@@ -194,5 +195,84 @@ public sealed class RedCiGoAroundTests : ReviewTestsBase
         why.ShouldContain("the parser drops a token");
         why.ShouldContain(Test);
         why.ShouldContain(CompilerError);
+    }
+
+    private void NothingSent(FlightRow flight)
+    {
+        Parser(flight.Code).GoArounds.ShouldBe(0);
+        _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.NodeFixRoundKind);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewChanges);
+        Open().ShouldNotContain(c => c.Kind == "pr-checks-failed");
+    }
+
+    [Fact]
+    public async Task AFlightOnHoldIsLeftAloneByTheSweepNoRoundAndNoRing()
+    {
+        // A hold means no node acts for the flight (as every other sweep): neither the round nor a ring.
+        var flight = await DoneWithAPr("8");
+        NoReview(flight);
+        _state.UpdateFlight(flight.Code, f => f with { OnHold = new FlightOnHold { By = "the owner", Reason = "wait", Since = DateTimeOffset.UtcNow } });
+        Red();
+
+        await Checks().LookAsync(Ct);
+
+        NothingSent(flight);
+    }
+
+    [Fact]
+    public async Task ChecksThatCannotBeReadSendNothing()
+    {
+        var flight = await DoneWithAPr("9");
+        NoReview(flight);
+        Red();
+        _github.Checks = null;
+
+        await Checks().LookAsync(Ct);
+
+        NothingSent(flight);
+    }
+
+    [Fact]
+    public async Task OnlyAnOutsideReviewThatNeverReachedAModelIsRedSoNoRoundIsSent()
+    {
+        _clock.AdvanceToNext(12);
+        var now = _clock.GetUtcNow();
+        now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerSecond));
+        _github.DefaultRunEnd = now;
+        var flight = await DoneWithAPr("10");
+        NoReview(flight);
+        Red();
+        const long run = 45029777689;
+        _github.FailedChecks[_github.Pr.ShouldNotBeNull().Number] = [new FailedCheck("review", $"https://github.com/x/pilot/actions/runs/{run}/job/9", run, 9)];
+        _github.RunStates[run] = new RunState(1, true, now);
+        _github.RunLogs[run] = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "gh", "failed-run-log-no-model.log"))
+            .Replace("2026-11-22T", $"{now:yyyy-MM-dd}T", StringComparison.Ordinal);
+
+        await Checks().LookAsync(Ct);
+
+        NothingSent(flight);
+    }
+
+    [Fact]
+    public async Task AHeldInvestigationOfTheFailureSendsNoRound()
+    {
+        var flight = await DoneWithAPr("11");
+        NoReview(flight);
+        Red();
+        var file = Path.Combine(_root, "data", "failure-alerts.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(file).ShouldNotBeNull());
+        var at = DateTimeOffset.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+        File.WriteAllText(file, $$"""
+            {"alerts":[{"repo":"x/pilot","signature":"test:{{Test}}","test":"{{Test}}","message":"nope","investigation":"TIA901","issue":901,"at":"{{at}}","card":"",
+              "holds":[{"flight":"{{flight.Code}}","pr":{{_github.Pr.ShouldNotBeNull().Number}},"where":"ci","head":"{{_github.Pr.Head}}","reason":"held for TIA901","at":"{{at}}"}]}]}
+            """);
+        var alerts = new FailureAlerts(_state, _github, new FailureInvestigations(_state, _github, new FailureLedger(), _clock), _clock, file);
+        alerts.HoldOf(flight.Code).ShouldNotBeNull();
+        var checks = Checks();
+        checks.Alerts = alerts;
+
+        await checks.LookAsync(Ct);
+
+        NothingSent(flight);
     }
 }
