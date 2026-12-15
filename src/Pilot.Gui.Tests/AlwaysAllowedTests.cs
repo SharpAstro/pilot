@@ -92,7 +92,8 @@ public sealed class AlwaysAllowedTests
         text.ShouldContain("Always allowed (2)");
         text.ShouldContain("run commands starting git push (Bash)");
         text.ShouldContain("WebFetch · added 2026-12-14 09:40 UTC");
-        text.ShouldContain("watchtower-allowed.json");
+        // A long path is broken at separators, so its pieces sit on their own lines.
+        text.Replace(" ", "").ShouldContain("watchtower-allowed.json");
         text.ShouldContain("needs no confirm");
         Has(chat, "chat:revoke:r1").ShouldBeTrue();
         Has(chat, "chat:revoke:r2").ShouldBeTrue();
@@ -110,9 +111,10 @@ public sealed class AlwaysAllowedTests
         Click(chat, "chat:revoke:r1");
         await Until(() => revoked.Count == 1);
         revoked.ShouldBe(["r1"]);
-        // The node's page still lists it: so does the panel, never the click's guess.
+        // The node's page still lists it: so does the panel, never the click's guess; the pressed button is not pressable again.
         Described(chat).ShouldContain("run commands starting git push (Bash)");
-        Has(chat, "chat:revoke:r1").ShouldBeTrue();
+        Has(chat, "chat:revoke:r1").ShouldBeFalse();
+        revoked.Count.ShouldBe(1);
     }
 
     [Fact]

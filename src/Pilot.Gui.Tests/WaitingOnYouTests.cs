@@ -209,7 +209,7 @@ public sealed class WaitingOnYouTests
         await Open(chat);
         var text = Described(chat);
         text.ShouldContain("Always allow keeps: run commands starting git push (Bash).");
-        text.ShouldContain("watchtower-allowed.json");
+        text.Replace(" ", "").ShouldContain("watchtower-allowed.json");
 
         var long_ = Prompt(true) with { AlwaysSays = "run commands starting git -C " + LongCommand + " TAILMARKER (Bash)" };
         var chat2 = Chat(renderer, () => Page(long_));
