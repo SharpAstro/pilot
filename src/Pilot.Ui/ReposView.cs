@@ -183,7 +183,8 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     private const string SetupKeyPrefix = "repos:setup:";
 
-    // The repo whose setup the band under the header shows (the last pressed), as owner/name or its folder's name, and its press key.
+    // The repo whose setup the band under the header shows, as owner/name or its folder's name, and its press key. The band shows the last press:
+    // two Set ups pressed on two rows at once share it, and the first one's outcome lines are replaced by the second's.
     private string _setupRepo = "";
     private string? _setupKey;
 

@@ -137,8 +137,13 @@ public static partial class PilotCommand
             return (reposCommand, prsCommand, repoCommand);
         }
 
-        /// <summary>A repo given by name or owner/name goes as it is; a path (rooted, or starting with a dot) is made full against the folder the command runs in.</summary>
+        /// <summary>A repo given by name or owner/name goes as it is (so is a name with a leading dot, such as .github); a path (rooted, exactly . or .., or starting ./ ../ .\ ..\) is made full against the folder the command runs in.</summary>
         private string RepoGiven(string given) =>
-            Path.IsPathRooted(given) || given.StartsWith('.') ? Path.GetFullPath(given, cwd) : given.Trim();
+            IsPath(given) ? Path.GetFullPath(given, cwd) : given.Trim();
+
+        private static bool IsPath(string given) =>
+            Path.IsPathRooted(given) || given is "." or ".."
+            || given.StartsWith("./", StringComparison.Ordinal) || given.StartsWith("../", StringComparison.Ordinal)
+            || given.StartsWith(".\\", StringComparison.Ordinal) || given.StartsWith("..\\", StringComparison.Ordinal);
     }
 }

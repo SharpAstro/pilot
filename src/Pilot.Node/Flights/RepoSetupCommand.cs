@@ -103,7 +103,8 @@ public sealed class RepoSetupCommand(NodeState state, Planes planes, RepoCatalog
             outcomes.Add(new RepoSetupOutcome { Item = "setup checks", Status = RepoSetupStatus.Skipped, Detail = $"the Settings page's checks were not read again: {ex.Message}" });
         }
 
-        // So the repo shows as tracked at once, with the PILOT.md it now has.
+        // So the repo shows as tracked at once, with the PILOT.md it now has. A read already running is joined, and one that passed this repo before
+        // PILOT.md was written still says HasPilotMd false; that narrow race is accepted, since the next pass corrects it.
         try
         {
             await watch.RefreshAsync(cancellationToken);
@@ -183,8 +184,9 @@ public sealed class RepoSetupCommand(NodeState state, Planes planes, RepoCatalog
         {
             return new RepoSetupOutcome { Item = PilotMdItem, Status = RepoSetupStatus.Present, Detail = "the checkout has it" };
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            // Git failing to start (Win32Exception) is this item's failure, as every other item's is, not the whole command's.
             return new RepoSetupOutcome { Item = PilotMdItem, Status = RepoSetupStatus.Failed, Detail = $"{file}: {ex.Message}" };
         }
     }

@@ -358,4 +358,21 @@ public sealed class RepoSetupCommandTests : IDisposable
         (await PilotCommand.RunAsync(["--node-socket", node.SocketPath, "repos", "setup", "nosuch"], _root, named, new StringWriter(), Ct)).ShouldBe(1);
         named.ToString().ShouldContain("nosuch is not a repo the node knows");
     }
+
+    [Fact]
+    public async Task ANameWithALeadingDotIsSentAsANameAndOnlyADotPathIsMadeFull()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct, watchtower: false);
+        Directory.CreateDirectory(Path.Combine(_root, ".github"));
+
+        // .github is a repo's name here, though the folder the command runs in has a .github folder: it must reach the node as the name.
+        var named = new StringWriter();
+        (await PilotCommand.RunAsync(["--node-socket", node.SocketPath, "repos", "setup", ".github"], _root, named, new StringWriter(), Ct)).ShouldBe(1);
+        named.ToString().ShouldContain(".github is not a repo the node knows");
+
+        // ./sub is a path: it goes as the full path, so the node does not look it up as a name.
+        var path = new StringWriter();
+        (await PilotCommand.RunAsync(["--node-socket", node.SocketPath, "repos", "setup", "./sub"], _root, path, new StringWriter(), Ct)).ShouldBe(1);
+        path.ToString().ShouldNotContain("is not a repo the node knows");
+    }
 }
