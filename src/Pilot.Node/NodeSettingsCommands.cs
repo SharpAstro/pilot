@@ -445,7 +445,7 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
                 () => "", live: true, many: true),
             Row(NodeSettings.PriorityStartLimitKey, () => ("Priority start limit", "How far into the 5-hour window a priority repo's flight still goes on by itself, in percent", ["95", "98", "100"]),
                 () => "98", live: true),
-            Row(NodeSettings.StartLimitKey, () => ("Start limit", "A session the node starts by itself (a leg, a planner, a reviewer, the watchtower, a compaction) goes ahead until the account's 5-hour window is this spent, or at its last 15 minutes' pace is heading past it before the reset, in percent; then it waits (for the reset, or a slower pace)", ["80", "90", "95", "100"]),
+            Row(NodeSettings.StartLimitKey, () => ("Start limit", "A session the node starts by itself (a leg, a planner, a reviewer, the watchtower, a compaction) goes ahead until the account's 5-hour window is this spent, or at its last 15 minutes' pace is heading past it before the reset (from 2.5 h into the window until its last hour, only if its average since it began heads past it too), in percent; then it waits (for the reset, or a slower pace)", ["80", "90", "95", "100"]),
                 () => "90", live: true),
             Row(NodeSettings.WeekLimitKey, () => ("Week limit", "How far into the 7-day window the node rings, once per window, as it starts sessions; it rings and does not wait, in percent", ["80", "90", "95", "100"]),
                 () => "90", live: true),
