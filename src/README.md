@@ -1217,6 +1217,8 @@ nothing. Only the node `--node` names is used, else this machine's. The picking 
 
 ### Jobs
 
+From a session, `pilot run --node <X> --cwd <full path on X> -- <command>` runs the job on another node. The session's own node hands it to X, which runs it as a node-owned job (so X never tries to tell a session it does not hold), and keeps a mirror row for it: X's name and the job's id there, owned by the session, with its flight and leg. The mirror is counted as something the owner waits on, so the leg is not nudged while the job is queued or running; the node follows the job on X, keeps the row's state, and wakes the session once when it ends there, with how it ended and its last lines. A peer silent past the job's timeout ends the row failed and tells the session. The Background tasks page and the flight's details say `on X as <id>`, and `pilot job <id>` names `pilot job <id on X> log --node X` to read it; a page merging nodes shows the job once, as X's row saying whose it is, and the mirror stands in only while X is not shown or cannot be reached.
+
 A full test suite, a build or a training run is a job, not a worker's turn: `pilot run -- dotnet test` hands it to
 the node, which runs it in the folder it was handed from, and the worker ends its turn instead of sitting in a poll
 loop. When it ends (by itself, on its timeout, 2 h by default and 8 h at most, or cancelled) the node wakes the session

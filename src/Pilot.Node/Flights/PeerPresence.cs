@@ -186,6 +186,38 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
             }
         }
 
+        // The peer's job rows (pilot #229), watched as its PR rows are: an away peer is skipped, a drop starts its away clock, a row is an answer.
+        public async IAsyncEnumerable<PeerJobRows> JobsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            Guard();
+            await using var rows = peer.JobsAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+            while (true)
+            {
+                bool more;
+                try
+                {
+                    more = await rows.MoveNextAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex) when (FleetAdmission.Unreachable(ex))
+                {
+                    Failed(cancellationToken);
+                    throw;
+                }
+                presence.Answered(Name);
+                if (!more)
+                {
+                    yield break;
+                }
+                yield return rows.Current;
+            }
+        }
+
+        public Task<string[]> JobLastLinesAsync(string remoteId, CancellationToken cancellationToken) => CallAsync(() => peer.JobLastLinesAsync(remoteId, cancellationToken), cancellationToken);
+
+        public Task<JobRow?> FindJobAsync(string remoteId, CancellationToken cancellationToken) => CallAsync(() => peer.FindJobAsync(remoteId, cancellationToken), cancellationToken);
+
+        public Task<CommandResult> CancelJobAsync(string remoteId, string who, CancellationToken cancellationToken) => CallAsync(() => peer.CancelJobAsync(remoteId, who, cancellationToken), cancellationToken);
+
         private void Guard()
         {
             if (presence.AwaySince(Name) is { } since)

@@ -391,7 +391,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         var entries = table.Snapshot();
         var parents = entries.GroupBy(e => e.Pid).ToDictionary(g => g.Key, g => g.First().ParentPid);
         var jobs = new HashSet<int>();
-        foreach (var job in state.Jobs().Where(j => j.EndedAt is null))
+        foreach (var job in state.LocalJobs().Where(j => j.EndedAt is null))
         {
             if (job.Pid is { } wrapper)
             {
@@ -593,7 +593,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
     private List<StrayJob> GatherJobs(DateTimeOffset now)
     {
         var jobs = new List<StrayJob>();
-        foreach (var job in state.Jobs())
+        foreach (var job in state.LocalJobs())
         {
             if (job.Pid is not { } pid || (job.EndedAt is { } ended && now - ended > Remembered))
             {

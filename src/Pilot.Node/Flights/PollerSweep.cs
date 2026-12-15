@@ -130,7 +130,7 @@ public sealed class PollerSweep(NodeState state, CommandCallers callers, IProces
     private HashSet<int> ExemptPids()
     {
         var pids = new HashSet<int>(LivePids());
-        foreach (var job in state.Jobs().Where(j => j.EndedAt is null))
+        foreach (var job in state.LocalJobs().Where(j => j.EndedAt is null))
         {
             if (job.Pid is { } wrapper)
             {

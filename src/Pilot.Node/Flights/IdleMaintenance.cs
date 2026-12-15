@@ -295,7 +295,7 @@ public sealed class IdleMaintenance(NodeState state, TimeProvider time, IEnumera
         {
             return $"a leg is flying ({leg.Flight}/{leg.Name})";
         }
-        if (state.Jobs().FirstOrDefault(j => j.State is JobState.Queued or JobState.Running) is { } job)
+        if (state.LocalJobs().FirstOrDefault(j => j.State is JobState.Queued or JobState.Running) is { } job)
         {
             return $"job {job.Id} is {(job.State == JobState.Queued ? "queued" : "running")}";
         }
@@ -313,7 +313,7 @@ public sealed class IdleMaintenance(NodeState state, TimeProvider time, IEnumera
         {
             return $"a leg took off ({leg.Flight}/{leg.Name})";
         }
-        if (state.Jobs().FirstOrDefault(j => j.State is JobState.Queued or JobState.Running) is { } job)
+        if (state.LocalJobs().FirstOrDefault(j => j.State is JobState.Queued or JobState.Running) is { } job)
         {
             return $"job {job.Id} started";
         }
