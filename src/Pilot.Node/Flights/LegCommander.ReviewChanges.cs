@@ -30,7 +30,7 @@ public sealed partial class LegCommander
     /// (then the started line, or the card when that send is refused, follows from <see cref="SendWaitingGoAroundsAsync"/>). False, with
     /// nothing sent, when the leg is at its review go-around cap, the flight is on hold or the go-around is refused; the caller then raises the card.
     /// </summary>
-    private async Task<bool> TrySendFindingsRoundAsync(FlightRow flight, string changes, CancellationToken cancellationToken)
+    private async Task<bool> TrySendFindingsRoundAsync(FlightRow flight, string changes, CancellationToken cancellationToken, bool checksFailed = false)
     {
         if (OnHoldRefusal(flight) is not null
             || state.Legs(flight.Code).OrderBy(l => l.Order).LastOrDefault() is not { State: LegState.Done, ReviewGoArounds: < MaxReviewGoArounds } last)
@@ -39,7 +39,7 @@ public sealed partial class LegCommander
         }
         var command = new CommandRequest
         {
-            Verb = Verbs.GoAround, Target = Verbs.LegTarget(flight.Code, last.Name), Args = [$"the review asked for changes: {changes}"], Who = LegWatch.Who,
+            Verb = Verbs.GoAround, Target = Verbs.LegTarget(flight.Code, last.Name), Args = [checksFailed ? changes : $"the review asked for changes: {changes}"], Who = LegWatch.Who,
         };
         string? waits;
         try

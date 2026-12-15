@@ -554,14 +554,36 @@ public sealed partial class LegCommander
         var call = await EnterAsync(code, "being sent back for changes", cancellationToken);
         try
         {
-            if (state.Flights().FirstOrDefault(f => f.Code == code) is not { State: FlightState.Flying, Review: { State: ReviewState.Passed }, PullRequest: { } number } flight)
+            // Failed checks send a flight back whatever its review says but reading (PIL270); findings and the rest only a passed one.
+            var ok = reason == SendBackReason.ChecksFailed
+                ? state.Flights().FirstOrDefault(f => f.Code == code) is { State: FlightState.Flying, PullRequest: not null, Review: null or { State: not ReviewState.Reviewing } }
+                : state.Flights().FirstOrDefault(f => f.Code == code) is { State: FlightState.Flying, Review: { State: ReviewState.Passed }, PullRequest: not null };
+            if (!ok || state.Flights().FirstOrDefault(f => f.Code == code) is not { PullRequest: { } number } flight)
             {
-                return $"{code} is not a flying flight with a passed review";
+                return reason == SendBackReason.ChecksFailed ? $"{code} is not a flying flight with a PR whose review is not reading" : $"{code} is not a flying flight with a passed review";
             }
             RefuseIfOnHold(code);
             var changes = changesFor(number);
             await TurnToChangesAsync(flight, changes, cancellationToken);
             state.CloseCardsAbout(Verbs.FlightTarget(code), closing, PrReady, MergeFailed, PrChecks.NodeMergeRefused);
+            if (reason == SendBackReason.ChecksFailed)
+            {
+                // The node sends the last leg round itself, once a head; the ring is for a leg at its cap, a flight on hold or a refused round.
+                call.Dispose();
+                var now = FlightOf(Verbs.FlightTarget(code));
+                if (_goAroundsWaiting.TryGetValue(code, out var waiting) && _findingsRoundsWaiting.ContainsKey(code))
+                {
+                    // A findings round already waits for admission: it takes the failing lines, no second round is sent beside it.
+                    _goAroundsWaiting[code] = waiting with { Args = [.. waiting.Args, changes] };
+                    _findingsRoundsWaiting[code] = $"{_findingsRoundsWaiting[code]}\n{changes}";
+                    return null;
+                }
+                if (!await TrySendFindingsRoundAsync(now, changes, cancellationToken, checksFailed: true))
+                {
+                    RaiseReviewChanges(now, changes, reason);
+                }
+                return null;
+            }
             RaiseReviewChanges(FlightOf(Verbs.FlightTarget(code)), changes, reason);
             return null;
         }
