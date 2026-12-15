@@ -20,7 +20,7 @@ public static class TestGuard
     public const string SessionVariable = "PILOT_SESSION";
 
     /// <summary>What a refusal says to do instead, in the words of the briefs ("Long builds and test runs go through <c>pilot run</c>").</summary>
-    public const string Instead = "pilot run -- <command>";
+    public const string Instead = "pilot test <TestClass>`, `pilot build [<project>]` or `pilot run -- <command>";
 
     /// <summary>
     /// Whether the PreToolUse input is a node-started session's. Either witness is enough: the environment (<see cref="SessionVariable"/>),
@@ -150,7 +150,7 @@ public static class TestGuard
     }
 
     private static string Refusal(string what) =>
-        $"{what} in your own shell holds your turn, can outlive it, and loads the machine outside the queue. Long builds and test runs go through `{Instead}` " +
-        "(for example `pilot run -- dotnet test <project> -c Release --no-build --filter <name>`), or are the leg's check, which the node runs itself; " +
+        $"{what} in your own shell holds your turn, can outlive it, and loads the machine outside the queue. Long builds and test runs go through `{Instead}`, " +
+        "(the first two for a test or a build, the last for anything else), or are the leg's check, which the node runs itself; " +
         "then end your turn and the node wakes you with how it ended. `dotnet --version`, `--list-sdks`, `--info` and `restore` need no job.";
 }

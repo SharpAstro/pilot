@@ -1222,7 +1222,7 @@ nothing. Only the node `--node` names is used, else this machine's. The picking 
 
 From a session, `pilot run --node <X> --cwd <full path on X> -- <command>` runs the job on another node. The session's own node hands it to X, which runs it as a node-owned job (so X never tries to tell a session it does not hold), and keeps a mirror row for it: X's name and the job's id there, owned by the session, with its flight and leg. The mirror is counted as something the owner waits on, so the leg is not nudged while the job is queued or running; the node follows the job on X, keeps the row's state, and wakes the session once when it ends there, with how it ended and its last lines. A peer silent past the job's timeout ends the row failed and tells the session. The Background tasks page and the flight's details say `on X as <id>`, and `pilot job <id>` names `pilot job <id on X> log --node X` to read it; a page merging nodes shows the job once, as X's row saying whose it is, and the mirror stands in only while X is not shown or cannot be reached.
 
-A full test suite, a build or a training run is a job, not a worker's turn: `pilot run -- dotnet test` hands it to
+A full test suite, a build or a training run is a job, not a worker's turn: a worker types `pilot test <TestClass>...` or `pilot build [<project>]` for the first two and `pilot run -- <command>` for any other long command (the worker brief names these verbs before its job and git rules, and `pilot git` for git), and the node hands it to
 the node, which runs it in the folder it was handed from, and the worker ends its turn instead of sitting in a poll
 loop. When it ends (by itself, on its timeout, 2 h by default and 8 h at most, or cancelled) the node wakes the session
 that handed it over with how it ended, its last lines and the path of its whole log. A session stopped on a usage or spend limit is not retold or rung for until its reset, also right after a node restart (it is read from the session's stored row), and the retell waits `RetellAfter` from the reset; a retell spent into the limit is void and goes once after it. Three rules hold the retell to a turn that can act on it: a told job that a later job of the same owner, command and cwd supersedes is settled with no retell or card; the limit is judged from the stored rows at every tick, so a node restart opens no gap; and the retell clock restarts at the later of the limit's reset and the end of the last outage window. Jobs from every flight share the
@@ -2525,7 +2525,7 @@ flight branch included, passes untouched.
 
 **The test guard** is a second rule of the same handler (one entry installed and checked, not two; `TestGuard`). In a session the node
 started (worker, validator, planner, reviewer, fixer, watchtower) it refuses a direct `dotnet test` and a `dotnet build` of a `.sln`,
-`.slnx` or `*Tests*.csproj`, pointing at `pilot run -- <command>` or the leg's check; `dotnet --version`, `--list-sdks`, `--info`, `restore`,
+`.slnx` or `*Tests*.csproj`, pointing at `pilot test`, `pilot build` or `pilot run -- <command>`, or the leg's check; `dotnet --version`, `--list-sdks`, `--info`, `restore`,
 a `dotnet build` of anything else and anything under `pilot run --` pass, and a person's own session is untouched. The command line is
 read exactly as the merge rule reads it (wrappers, `cd x &&`, `bash -c`, `pwsh -Command`, PowerShell quoting). The hook is its own
 process and cannot ask the node who a session is, so the node marks its sessions two ways and either is enough: `PILOT_SESSION=<role>` on

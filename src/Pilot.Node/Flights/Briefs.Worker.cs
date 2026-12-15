@@ -43,11 +43,10 @@ public static partial class Briefs
         text.AppendLine("is deleted before you finish, and your report says so. Real work stays committed.");
         // A plane behind its base builds against what main has moved past: PIL818's plane, 77 commits behind, failed its check on
         // CS0108 from a sibling main had already moved off (j4448, owner 2026-11-10: "always update the branch when starting, or restarting").
-        text.AppendLine($"First, every time you start (a go-around and a resume included), bring the base in: `git fetch origin` then");
-        var baseRef = flight.Base.StartsWith("origin/", StringComparison.Ordinal) ? flight.Base : $"origin/{flight.Base}";
-        text.AppendLine($"`git merge --no-edit {baseRef}`, resolve any conflict so both sides' work stays, and commit the merge before your own work.");
-        // A merge that moves a submodule's pin leaves the checkout at the old commit; staging it would revert the base's bump (#1837).
-        text.AppendLine("Where the repo has a .gitmodules, run `git submodule update --init --recursive` after the merge, so the checkout follows the merged pins (a stale one, staged, would revert them).");
+        text.AppendLine("First, every time you start (a go-around and a resume included), bring the base in: " + $"`{run} git merge`" + " (it fetches origin, merges the");
+        text.AppendLine("flight's base and, where the repo has a .gitmodules, updates the submodules to the merged pins, so a stale one, staged, cannot revert them).");
+        // A merge that moves a submodule's pin leaves the checkout at the old commit; staging it would revert the base's bump (#1837): the verb does the update.
+        text.AppendLine($"Resolve any conflict so both sides' work stays, and commit the merge with `{run} git commit \"<message>\"` before your own work.");
 
         var before = legs.Where(l => l.Order < leg.Order).ToList();
         if (before.Count > 0)
@@ -88,6 +87,8 @@ public static partial class Briefs
         text.Append(PilotMdSection(pilotMd));
         text.Append(DesignVersion(flight, DesignRole.Worker, design));
         text.Append(LfsRule(flight.Worktree));
+        text.AppendLine();
+        text.Append(WorkerVerbsSection(run));
         text.AppendLine();
         text.AppendLine(CiRule);
         text.AppendLine(WorkerScopeRule);
@@ -236,14 +237,14 @@ public static partial class Briefs
         text.AppendLine("  bypasses by rerunning once; it is not to be worked round either.");
         text.AppendLine("- A CS1704 or MSB3243 in a sibling clone's path is a stale restore left by another plane's build: run the restore the node");
         text.AppendLine($"  names through `{run} run -- dotnet restore <project>`, then the check again.");
-        text.AppendLine($"- A full build or test run, or anything else long: `{run} run -- <command>`, then end your turn. The node");
+        text.AppendLine($"- A test or a build: `{run} test <TestClass>...` and `{run} build [<project>]`, which the node runs as jobs. Any other long command: `{run} run -- <command>`, then end your turn. The node");
         text.AppendLine("  runs it as a job and wakes you with how it ended and its last lines; do not wait for it or poll it. The machine");
         text.AppendLine("  is shared with other flights, so it may wait its turn first; that costs you nothing. Short commands (one test,"
             + " a quick build of one project) you run yourself, as usual.");
         text.AppendLine("  Compile first: make every edit the leg asks for, then compile cheaply: build the changed library project directly, or, for a change"
             + " only in a test project, `" + run + " run -- dotnet build <Tests> -c Release -p:BuildProjectReferences=false` (light, not a heavy slot; after the library has been built once in this plane, since a fresh plane has no output of the referenced projects yet). Fix every error,"
             + " and only then queue the full build-and-test job; one small fix is never its own full run.");
-        text.AppendLine("  A test suite or any other long run goes through `" + run + " run --`, and you read what the node says when it ends (the failures and the totals),"
+        text.AppendLine("  A test suite goes through `" + run + " test`, any other long run through `" + run + " run --`, and you read what the node says when it ends (the failures and the totals),"
             + " never the full log, so a suite's output cannot fill your context.");
         text.AppendLine("  A run goes on to its end unless you hand it over as `" + run + " run --fail-fast -- <command>`, which the node ends at its first failed test; use it when the first failure is all you need.");
         text.AppendLine(WaitRule(run));
@@ -253,9 +254,9 @@ public static partial class Briefs
         // loop, a pilot run handed a shell's -Command string. The worker recovers by splitting it, a turn lost each time
         // (TIA1781's cross-structure, SE1 2026-10-25).
         text.AppendLine("- This session is held to the plane, and Claude Code refuses a command it cannot read as staying inside it.");
-        text.AppendLine($"  Give `{run} run --` the command itself (`{run} run -- dotnet test ...`); the node runs it in its own shell, so");
+        text.AppendLine($"  Give `{run} run --` the command itself (`{run} run -- <command>`); the node runs it in its own shell, so");
         text.AppendLine("  never wrap it in `pwsh` or `bash -c`, which the plane's sandbox refuses: several steps are a job each, one after the other. Run");
-        text.AppendLine($"  git plainly, one command or a few joined by `&&`, never inside a loop: tick steps as `{run} check 1 && {run} check 2`.");
+        text.AppendLine($"  `{run} git` plainly, one command or a few joined by `&&`, never inside a loop: tick steps as `{run} check 1 && {run} check 2`.");
         text.AppendLine("  " + JobShellRule);
         text.Append(BranchHistoryRule);
         text.Append(NoSpinRule);
@@ -272,6 +273,19 @@ public static partial class Briefs
         }
         return text.ToString();
     }
+
+    /// <summary>
+    /// The verbs a worker builds, tests and runs git with in its plane (#265): one plain command each, composed and run by the node, so
+    /// the worker writes no dotnet line, no filter quoting, no cd and no git flag. Raw shell stays for reading files.
+    /// </summary>
+    internal static string WorkerVerbsSection(string run) =>
+        "## Build, test and git: the node's verbs first\n" +
+        $"- Test: `{run} test <TestClass>...`. Build: `{run} build [<project>]`. The node composes the repo's own CI commands (projects, folder and\n" +
+        "  configuration) and runs them as jobs, in this plane.\n" +
+        $"- Git: `{run} git status|diff|log|commit \"<message>\"|fetch|merge|sync`. The node runs it on this plane and its branch only.\n" +
+        "  Push and rebase are not verbs: the node pushes the branch, and the base comes in by a merge.\n" +
+        $"- A command meant for another node takes `--node <name>` (for example `{run} test --node <name> <TestClass>`); it never falls back to this machine.\n" +
+        $"- Raw shell is for reading files. For any other long command use `{run} run -- <command>`.\n";
 
     /// <summary>
     /// The brief's section for a connected consumer whose producers' packages are up (<see cref="FlightRow.PackagePins"/>): its leg bumps
