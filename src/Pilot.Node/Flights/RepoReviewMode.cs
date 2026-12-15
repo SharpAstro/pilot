@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace Pilot.Node.Flights;
 
 /// <summary>
-/// How much of a repo's PRs the node reviews by itself, from the org's custom repository property <see cref="PropertyName"/>:
+/// How much of a repo's PRs the node reviews by itself, from the org's custom repository property <see cref="RepoReviewModes.PropertyName"/>:
 /// <see cref="Off"/> reviews nothing, <see cref="Flights"/> (the default) only the PRs of the node's own flights, <see cref="OpenPrs"/>
 /// every open PR head.
 /// </summary>
