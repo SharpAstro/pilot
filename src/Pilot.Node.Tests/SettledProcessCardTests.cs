@@ -266,7 +266,7 @@ public sealed class SettledProcessCardTests
         _workers.Started.Count.ShouldBe(1);
         var listed = _state.Strays().ShouldHaveSingleItem();
         listed.Pid.ShouldBe(5100);
-        listed.Reason.ShouldContain($"no card: {first.Id} {(how == "settled" ? "settled" : "was dismissed for")} another process of the same chain");
+        listed.Reason.ShouldContain($"no card: {first.Id}, {(how == "settled" ? "settled" : "dismissed")} for another process of the same chain");
         var key = StraySweep.KeyOf(5100, ArmTwoStart);
         _sweep.EndOnWord(new CommandRequest { Verb = Verbs.EndStray, Target = key, Who = "owner" }).Error.ShouldBeNull();
         _table.Killed.ShouldContain(5100);

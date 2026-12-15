@@ -71,6 +71,22 @@ public sealed class ProcessChainTests
     [InlineData("claude.exe", "claude.exe --resume a -n b", ProcessChain.Verdict.Stop)]
     [InlineData("claude.exe.old.99", null, ProcessChain.Verdict.Stop)]
     [InlineData("explorer.exe", "explorer.exe", ProcessChain.Verdict.Stop)]
+    // What follows the script or the command is its own, not the shell's.
+    [InlineData("pwsh.exe", "pwsh -File chain.ps1 -i 3", ProcessChain.Verdict.Counts)]
+    [InlineData("pwsh.exe", "pwsh -File chain.ps1 -NoExit", ProcessChain.Verdict.Counts)]
+    [InlineData("bash", "bash chain.sh -i", ProcessChain.Verdict.Counts)]
+    [InlineData("cmd.exe", "cmd.exe /c build.cmd /k", ProcessChain.Verdict.Counts)]
+    // An option's value is no script.
+    [InlineData("pwsh.exe", "pwsh -ex Bypass -NoExit", ProcessChain.Verdict.Stop)]
+    [InlineData("bash", "bash --rcfile my.rc -i", ProcessChain.Verdict.Stop)]
+    [InlineData("bash", "bash --init-file shellIntegration.sh", ProcessChain.Verdict.Stop)]
+    [InlineData("bash", "bash -euo pipefail chain.sh", ProcessChain.Verdict.Counts)]
+    // An unquoted program path with spaces is the program, not a script.
+    [InlineData("pwsh.exe", "C:\\Program Files\\PowerShell\\7\\pwsh.exe", ProcessChain.Verdict.Stop)]
+    [InlineData("pwsh.exe", "C:\\Program Files\\PowerShell\\7\\pwsh.exe -NoExit", ProcessChain.Verdict.Stop)]
+    [InlineData("pwsh.exe", "C:\\Program Files\\PowerShell\\7\\pwsh.exe -NoProfile -File chain.ps1", ProcessChain.Verdict.Counts)]
+    [InlineData("bash.exe", "C:\\Program Files\\Git\\bin\\bash.exe --login", ProcessChain.Verdict.Stop)]
+    [InlineData("python.exe", "C:\\Program Files\\Python\\python.exe", ProcessChain.Verdict.Skip)]
     [InlineData("python.exe", "python.exe", ProcessChain.Verdict.Skip)]
     [InlineData("python.exe", null, ProcessChain.Verdict.Skip)]
     public void WhatCountsAsNamingTheWork(string name, string? commandLine, ProcessChain.Verdict expected) =>

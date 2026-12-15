@@ -34,8 +34,8 @@ public static class ProcessChain
         "init", "kitty", "gnome-terminal", "konsole", "xterm", "pilot-node", "pilot",
     };
 
-    // PowerShell options that take a value, which is not a script or a command.
-    private static readonly string[] PowerShellValued = ["executionpolicy", "ep", "windowstyle", "w", "workingdirectory", "wd", "version", "v", "inputformat", "outputformat", "configurationname", "custompipename", "settingsfile"];
+    // PowerShell options that take a value, which is not a script or a command; a prefix of two letters or more names one too.
+    private static readonly string[] PowerShellValued = ["executionpolicy", "ep", "windowstyle", "w", "workingdirectory", "wd", "version", "v", "inputformat", "outputformat", "configurationname", "configurationfile", "psconsolefile", "custompipename", "settingsfile"];
 
     /// <summary>
     /// The ancestors of the process <paramref name="pid"/> (started <paramref name="start"/>) that count, nearest first, each with the start it
@@ -86,7 +86,7 @@ public static class ProcessChain
         {
             return Verdict.Stop;
         }
-        var args = commandLine is { Length: > 0 } ? StrayFinder.SplitArgs(commandLine).Skip(1).ToList() : null;
+        var args = commandLine is { Length: > 0 } ? ArgumentsOf(bare, commandLine) : null;
         if (Shells.Contains(bare))
         {
             return args is { Count: > 0 } && NamesWork(bare, args) ? Verdict.Counts : Verdict.Stop;
@@ -94,7 +94,8 @@ public static class ProcessChain
         return args is { Count: > 0 } ? Verdict.Counts : Verdict.Skip;
     }
 
-    // A shell's arguments name work when they hold a script or a command and do not keep the shell open.
+    // A shell's arguments name work when they hold a script or a command and do not keep the shell open. Only the shell's own options are
+    // read: what follows the script or the command belongs to it (pwsh -File chain.ps1 -i 3).
     private static bool NamesWork(string shell, List<string> args)
     {
         var cmd = string.Equals(shell, "cmd", StringComparison.OrdinalIgnoreCase);
@@ -130,7 +131,7 @@ public static class ProcessChain
                     work = true;
                     break;
                 }
-                if (Array.IndexOf(PowerShellValued, flag) >= 0)
+                if (PowerShellValued.Any(v => v == flag || flag.Length >= 2 && v.StartsWith(flag, StringComparison.Ordinal)))
                 {
                     i++;
                 }
@@ -142,12 +143,43 @@ public static class ProcessChain
                 return false;
             }
             work |= !arg.StartsWith("--", StringComparison.Ordinal) && arg.Contains('c');
+            if (TakesValue(shell, arg))
+            {
+                i++;
+            }
         }
-        return work && !args.Any(a => KeepsOpen(shell, a));
+        return work;
     }
 
-    private static bool KeepsOpen(string shell, string arg) =>
-        shell.Equals("cmd", StringComparison.OrdinalIgnoreCase) ? arg.Equals("/k", StringComparison.OrdinalIgnoreCase)
-        : arg.Equals("-i", StringComparison.Ordinal) || arg.Equals("--interactive", StringComparison.Ordinal)
-            || arg.TrimStart('-').ToLowerInvariant() is { Length: >= 3 } f && "noexit".StartsWith(f, StringComparison.Ordinal) && arg.StartsWith('-');
+    // A shell option followed by its value: an rc file, an init command, a set or shopt name (also at the end of a cluster, as -euo pipefail).
+    private static bool TakesValue(string shell, string arg) =>
+        arg is "--rcfile" or "--init-file" or "--init-command"
+        || arg == "-C" && shell.Equals("fish", StringComparison.OrdinalIgnoreCase)
+        || !arg.StartsWith("--", StringComparison.Ordinal) && (arg[^1] is 'o' or 'O');
+
+    // The arguments after the program. An unquoted program path with spaces (C:\Program Files\PowerShell\7\pwsh.exe) is several tokens:
+    // it ends at the one whose file name is the image's, so its own tail is never read as a script.
+    private static List<string> ArgumentsOf(string bare, string commandLine)
+    {
+        var tokens = StrayFinder.SplitArgs(commandLine);
+        var program = 0;
+        if (tokens.Count > 1 && !commandLine.TrimStart().StartsWith('"') && tokens[0].AsSpan().IndexOfAny('/', '\\') >= 0 && !IsImage(tokens[0], bare))
+        {
+            for (var i = 1; i < tokens.Count && tokens[i][0] != '-'; i++)
+            {
+                if (IsImage(tokens[i], bare))
+                {
+                    program = i;
+                    break;
+                }
+            }
+        }
+        return tokens.Skip(program + 1).ToList();
+    }
+
+    private static bool IsImage(string token, string bare)
+    {
+        var file = token[(token.LastIndexOfAny(['/', '\\']) + 1)..];
+        return file.Equals(bare, StringComparison.OrdinalIgnoreCase) || file.Equals(bare + ".exe", StringComparison.OrdinalIgnoreCase);
+    }
 }

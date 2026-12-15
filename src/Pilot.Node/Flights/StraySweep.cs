@@ -157,7 +157,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
             // Held by another process's card (a settled or dismissed arm of the same chain): still listed, so it can be ended, and the row says why it did not ring (PIL1884).
             if (RaiseBusy(stray, row, key, busyFor, chain) is { } card && card.Subject != key)
             {
-                row = row with { Reason = $"{row.Reason} (no card: {card.Id} {(NodeState.IsInvestigatorsSettling(card) ? "settled" : "was dismissed for")} another process of the same chain)" };
+                row = row with { Reason = $"{row.Reason} (no card: {card.Id}, {(NodeState.IsInvestigatorsSettling(card) ? "settled" : "dismissed")} for another process of the same chain)" };
             }
             named.Add(row);
         }
@@ -414,8 +414,10 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
             .GroupBy(p => p.Id, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First().Name, StringComparer.OrdinalIgnoreCase);
         var sessions = new Dictionary<int, string>();
+        var livePids = new HashSet<int>();
         foreach (var (id, pid) in LivePids())
         {
+            livePids.Add(pid);
             if (names.TryGetValue(id, out var name))
             {
                 sessions[pid] = name;
@@ -426,7 +428,6 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var found = new List<(Stray, TimeSpan, CardProcess?)>();
         var processNames = entries.GroupBy(e => e.Pid).ToDictionary(g => g.Key, g => g.First().Name);
-        var livePids = LivePids().Select(p => p.Pid).ToHashSet();
         foreach (var entry in entries.DistinctBy(e => e.Pid))
         {
             // 0 is Windows' Idle (or Linux's swapper), 4 Windows' System: neither is anything anyone runs.
