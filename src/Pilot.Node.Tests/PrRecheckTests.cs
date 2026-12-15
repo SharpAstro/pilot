@@ -1103,4 +1103,37 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
     {
         public override DateTimeOffset GetUtcNow() => now;
     }
+
+    [Fact]
+    public async Task AFlightsPrWhoseOnlyRedCheckIsThePilotReviewStatusIsNotSentBack()
+    {
+        // pilot #1897: the node's own status, left by a review answered without a commit, is no red CI.
+        await PassedFlightAsync();
+        _github.Summary = GhAnswers.ChecksWithStatus(("fail", PilotMarks.StatusContext), ("pass", "build"));
+        var code = _state.Flights().Single().Code;
+
+        await LookAsync();
+
+        _state.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
+        _state.Legs(code).ShouldAllBe(l => l.GoArounds == 0 && l.State == LegState.Done);
+        Handled().ShouldHaveSingleItem().ShouldContain("nothing to do");
+        _state.Cards().ShouldNotContain(c => c.Kind == "pr-checks-failed");
+        _github.Reruns.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AFlightsPrWithACiCheckRedBesideThePilotReviewStatusIsSentBackAndNamesTheCiCheck()
+    {
+        // The other half of the one above: a CI check failing beside the node's own status still sends the PR back.
+        await PassedFlightAsync();
+        _github.Summary = GhAnswers.ChecksWithStatus(("fail", PilotMarks.StatusContext), ("fail", "build (linux)"));
+        _github.Summary.ShouldNotBeNull().FailedName.ShouldBe("build (linux)");
+        var code = _state.Flights().Single().Code;
+
+        await LookAsync();
+
+        _state.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
+        Handled().ShouldHaveSingleItem().ShouldContain("sent back as changes");
+        await Launched(() => _state.Legs(code).All(l => l.State == LegState.Flying), "the node's round did not start");
+    }
 }

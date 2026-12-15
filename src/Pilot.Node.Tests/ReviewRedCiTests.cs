@@ -41,4 +41,30 @@ public sealed class ReviewRedCiTests : ReviewTestsBase
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "Checked.")).Error.ShouldBeNull();
         F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
     }
+
+    [Fact]
+    public async Task ThePilotReviewStatusAloneIsNoRedCiSoTheNextReviewOnTheSameHeadCanPass()
+    {
+        // pilot #1897: the changes review left pilot/review failed on this head, and the leg's round needed no commit.
+        var flight = await NewFlight("1897", "parser");
+        await Fly(flight, "parser");
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        _github.Summary = GhAnswers.ChecksWithStatus(("fail", PilotMarks.StatusContext), ("pass", "build"));
+
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "Checked.")).Error.ShouldBeNull();
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
+    }
+
+    [Fact]
+    public async Task ACiCheckBesideThePilotReviewStatusStillRefusesThePassAndIsNamed()
+    {
+        var flight = await NewFlight("1898", "parser");
+        await Fly(flight, "parser");
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        _github.Summary = GhAnswers.ChecksWithStatus(("fail", PilotMarks.StatusContext), ("fail", "build (linux)"));
+
+        var refused = await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "Checked.");
+
+        refused.Error.ShouldNotBeNull().ShouldContain("has CI failing (build (linux)");
+    }
 }

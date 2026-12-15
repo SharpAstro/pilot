@@ -173,6 +173,18 @@ internal static class GhAnswers
         })]).ToJsonString())!;
     }
 
+    /// <summary>
+    /// What <c>ChecksSummaryAsync</c> returns for checks given as (bucket, name) with the node's own pilot/review status among them: that one links to a
+    /// PR review page, as a commit status does, and not to an actions run (a status has no workflow run).
+    /// </summary>
+    public static ChecksSummary? ChecksWithStatus(params (string Bucket, string Name)[] checks) =>
+        GhCli.ParseChecks(new JsonArray([.. checks.Select(c => (JsonNode?)new JsonObject
+        {
+            ["bucket"] = c.Bucket,
+            ["link"] = c.Name == PilotMarks.StatusContext ? "https://github.com/SharpAstro/pilot/pull/1892#pullrequestreview-1" : $"https://github.com/SharpAstro/pilot/actions/runs/1/job/{c.Name.Length}",
+            ["name"] = c.Name,
+        })]).ToJsonString());
+
     /// <summary>What <c>ChecksSummaryAsync</c> returns when one check, named gate, has the <see cref="ChoiceStatus"/> given.</summary>
     public static ChecksSummary ChecksOf(string status) => Checks((status switch
     {

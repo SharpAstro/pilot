@@ -181,12 +181,28 @@ public sealed partial class GhCli
     /// <summary>The checks (bucket, name, link) as one <see cref="ChecksSummary"/>, as <see cref="ParseChecks"/> says it of <c>gh pr checks</c>; null with none.</summary>
     internal static ChecksSummary? SummariseChecks(IReadOnlyList<(string Bucket, string? Name, string? Link)> checks)
     {
-        var failed = checks.FirstOrDefault(c => c.Bucket is "fail" or "cancel");
-        var status = checks.Count == 0 ? null
-            : failed.Bucket is not null ? ChoiceStatus.Failing
-            : checks.Any(c => c.Bucket == "pending") ? ChoiceStatus.Pending
-            : checks.Any(c => c.Bucket == "pass") ? ChoiceStatus.Passing
+        // The node's own pilot/review status is no CI (pilot #1897): its failure names the check only when nothing else failed, and the
+        // CI word leaves it out. Whichever is listed first, a failed CI check is the one named.
+        var ci = checks.Where(c => c.Name != PilotMarks.StatusContext).ToList();
+        var failed = ci.FirstOrDefault(c => c.Bucket is "fail" or "cancel");
+        if (failed.Bucket is null)
+        {
+            failed = checks.FirstOrDefault(c => c.Bucket is "fail" or "cancel");
+        }
+        var status = Word(checks, failed.Bucket is not null);
+        if (status is null)
+        {
+            return null;
+        }
+        // With nothing but the pilot/review status listed, no CI check is red or pending: it reads as passing, the word nobody acts on.
+        var ciStatus = ci.Count == 0 ? ChoiceStatus.Passing : Word(ci, ci.Any(c => c.Bucket is "fail" or "cancel")) ?? ChoiceStatus.Passing;
+        return new ChecksSummary(status, checks.Count(c => c.Bucket != "pending"), checks.Count, failed.Name, failed.Link, ciStatus);
+
+        static string? Word(IReadOnlyList<(string Bucket, string? Name, string? Link)> of, bool anyFailed) =>
+            of.Count == 0 ? null
+            : anyFailed ? ChoiceStatus.Failing
+            : of.Any(c => c.Bucket == "pending") ? ChoiceStatus.Pending
+            : of.Any(c => c.Bucket == "pass") ? ChoiceStatus.Passing
             : null;
-        return status is null ? null : new ChecksSummary(status, checks.Count(c => c.Bucket != "pending"), checks.Count, failed.Name, failed.Link);
     }
 }

@@ -1,3 +1,4 @@
+using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Shouldly;
 using Xunit;
@@ -388,5 +389,24 @@ public sealed class GhRecordingTests
         GhCli.ParseChecks(GhCli.ParseRestChecks(runs, """{"statuses":[]}""")).ShouldNotBeNull().Status.ShouldBe(Pilot.Contracts.ChoiceStatus.Passing);
         GhCli.ParseChecks(GhCli.ParseRestChecks("""{"check_runs":[]}""", """{"statuses":[]}""")).ShouldBeNull();
         GhCli.ParseChecks(GhCli.ParseRestChecks("not json", "{}")).ShouldBe(ChecksSummary.Unread);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ThePilotReviewStatusIsCountedAsACheckButIsNoCiWhicheverIsListedFirst(bool statusFirst)
+    {
+        (string, string)[] list = [("fail", PilotMarks.StatusContext), ("pass", "build")];
+        var only = GhAnswers.ChecksWithStatus(statusFirst ? list : [.. list.Reverse()]).ShouldNotBeNull();
+        (only.Status, only.Ci, only.Done, only.Total).ShouldBe((ChoiceStatus.Failing, ChoiceStatus.Passing, 2, 2));
+        only.FailedName.ShouldBe(PilotMarks.StatusContext, "nothing else failed, so it is the one named");
+
+        (string, string)[] both = [("fail", PilotMarks.StatusContext), ("fail", "build (linux)")];
+        var beside = GhAnswers.ChecksWithStatus(statusFirst ? both : [.. both.Reverse()]).ShouldNotBeNull();
+        (beside.Status, beside.Ci, beside.FailedName).ShouldBe((ChoiceStatus.Failing, ChoiceStatus.Failing, "build (linux)"));
+
+        var pending = GhAnswers.ChecksWithStatus(("fail", PilotMarks.StatusContext), ("pending", "build")).ShouldNotBeNull();
+        (pending.Status, pending.Ci).ShouldBe((ChoiceStatus.Failing, ChoiceStatus.Pending));
+        GhCli.ParseChecks("").ShouldBeSameAs(ChecksSummary.Unread);
     }
 }

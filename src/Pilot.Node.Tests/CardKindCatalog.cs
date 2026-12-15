@@ -369,7 +369,7 @@ internal static class CardKindCatalog
         ["Updates/NodeUpdater.cs|line"] = "the line the install wrote: the version installed and the node restarted",
         ["Flights/PrChecks.cs|LegCommander.ChecksFailedTitle(flight.Code, number, checks?.FailedName, why)"] = "ChecksFailedTitle names the check and why the leg was not sent back",
         ["Flights/PrChecks.cs|LegCommander.ChecksFailedTitle(flight.Code, number, failedCheck, why)"] = "ChecksFailedTitle names the check and why the leg was not sent back",
-        ["Flights/PrRecheck.cs|LegCommander.ChecksFailedTitle(code, entry.Number, null, why)"] = "ChecksFailedTitle names the check and why the leg was not sent back",
+        ["Flights/PrRecheck.cs|LegCommander.ChecksFailedTitle(code, entry.Number, summary?.FailedName, why)"] = "ChecksFailedTitle names the check and why the leg was not sent back",
     };
 
     /// <summary>
