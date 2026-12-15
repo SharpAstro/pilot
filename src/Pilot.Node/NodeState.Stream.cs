@@ -176,6 +176,7 @@ public sealed partial class NodeState
         else if (delta is JobAddedEvent or JobChangedEvent)
         {
             _jobsNewestFirst = null;
+            _localJobsNewestFirst = null;
         }
         switch (delta)
         {
@@ -296,6 +297,7 @@ public sealed partial class NodeState
     {
         _sessionsNewestFirst = null;
         _jobsNewestFirst = null;
+        _localJobsNewestFirst = null;
         foreach (var row in snapshot.Sessions)
         {
             _sessions[row.Id] = row;

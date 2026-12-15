@@ -45,7 +45,31 @@ public interface IFleetPeer
             yield return row;
         }
     }
+
+    /// <summary>
+    /// The peer's job rows as they change (pilot #229): its in-play snapshot's jobs (<see cref="PeerJobRows.Snapshot"/>: a job it does not list is not in play there), then each
+    /// <see cref="JobAddedEvent"/> and <see cref="JobChangedEvent"/> row, until the stream ends or throws. By default nothing, which is all a peer with no event stream can say.
+    /// </summary>
+    async IAsyncEnumerable<PeerJobRows> JobsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await Task.CompletedTask.ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        yield break;
+    }
+
+    /// <summary>The last lines of the peer's job <paramref name="remoteId"/>, oldest first (its job log route). Throws when the peer cannot be reached or does not have the job.</summary>
+    Task<string[]> JobLastLinesAsync(string remoteId, CancellationToken cancellationToken) => Task.FromResult<string[]>([]);
+
+    /// <summary>The peer's row of job <paramref name="remoteId"/> as its history holds it (what its in-play snapshot left out), or null when it has none. Throws when the peer cannot be reached.</summary>
+    Task<JobRow?> FindJobAsync(string remoteId, CancellationToken cancellationToken) => Task.FromResult<JobRow?>(null);
+
+    /// <summary>Asks the peer to cancel its job <paramref name="remoteId"/> (<see cref="Verbs.CancelJob"/>), under the held grant: its result, or why it refused.</summary>
+    Task<CommandResult> CancelJobAsync(string remoteId, string who, CancellationToken cancellationToken) =>
+        SendAsync(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(remoteId), Who = who }, cancellationToken);
 }
+
+/// <summary>What a peer's job stream says at once: <paramref name="Rows"/>, and whether they are its whole in-play list (its snapshot) or only the ones that changed.</summary>
+public sealed record PeerJobRows(JobRow[] Rows, bool Snapshot);
 
 /// <summary>What a node does to hand a flight to a peer (<see cref="Verbs.ReceiveFlight"/>, #376): the record it sends, and the send.</summary>
 public static class FlightMoves
@@ -186,6 +210,9 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
     /// <summary>How long a peer has to answer a read before it counts as unreachable.</summary>
     public static readonly TimeSpan ReadBudget = TimeSpan.FromSeconds(8);
 
+    /// <summary>How long a peer has to page its history out (a job its in-play snapshot no longer lists is looked for there, pilot #229).</summary>
+    public static readonly TimeSpan HistoryBudget = TimeSpan.FromSeconds(30);
+
     /// <summary>
     /// How long a peer has to answer a receive-flight: the node's own reply deadline (<c>NodeCommands.ReplyDeadline</c>, 90 s) and a margin, so a
     /// receiver that is slow answers "still running" rather than being given up on at <see cref="ReadBudget"/> while it goes on taking the flight.
@@ -266,6 +293,70 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
                 {
                     yield return row;
                 }
+            }
+        }
+
+        // The peer's job rows, as the PR rows are read: its in-play snapshot's, then each added or changed one. The keep-alive ends a stream of a peer that stopped answering.
+        public async IAsyncEnumerable<PeerJobRows> JobsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            using var client = NodeClient.Remote(Endpoint, grant.Token, grant.Name);
+            await using var events = await client.OpenEventsAsync(since: null, stream: null, cancellationToken, PeerLoadStream.KeepAlive, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false);
+            KeepHint();
+            while (await events.ReadAsync(cancellationToken).ConfigureAwait(false) is { } next)
+            {
+                PeerJobRows? rows = next switch
+                {
+                    SnapshotEvent snapshot => new PeerJobRows(snapshot.Jobs ?? [], Snapshot: true),
+                    JobAddedEvent added => new PeerJobRows([added.Job], Snapshot: false),
+                    JobChangedEvent changed => new PeerJobRows([changed.Job], Snapshot: false),
+                    _ => null,
+                };
+                if (rows is not null)
+                {
+                    yield return rows;
+                }
+            }
+        }
+
+        public async Task<string[]> JobLastLinesAsync(string remoteId, CancellationToken cancellationToken)
+        {
+            var envelope = await WithClientAsync((client, ct) => client.GetJobLogAsync(remoteId, ct), cancellationToken).ConfigureAwait(false);
+            return envelope is { Success: true, Response: { } log } ? log.Lines : throw new HttpRequestException($"{Name} did not give the log of {remoteId}: {envelope.Error}");
+        }
+
+        public async Task<JobRow?> FindJobAsync(string remoteId, CancellationToken cancellationToken)
+        {
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            budget.CancelAfter(HistoryBudget);
+            using var client = NodeClient.Remote(Endpoint, grant.Token, grant.Name);
+            try
+            {
+                await using var events = await client.OpenEventsAsync(since: null, stream: null, budget.Token, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false);
+                KeepHint();
+                if (await events.ReadAsync(budget.Token).ConfigureAwait(false) is not SnapshotEvent)
+                {
+                    throw new IOException($"{Name}'s stream did not start with a snapshot");
+                }
+                await events.AskHistoryAsync(budget.Token).ConfigureAwait(false);
+                while (await events.ReadAsync(budget.Token).ConfigureAwait(false) is { } next)
+                {
+                    if (next is SnapshotHistoryEvent page)
+                    {
+                        if (page.Jobs.FirstOrDefault(j => j.Id == remoteId) is { } found)
+                        {
+                            return found;
+                        }
+                        if (page.Last)
+                        {
+                            return null;
+                        }
+                    }
+                }
+                return null;
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException($"{Name} did not give its history within {HistoryBudget.TotalSeconds:0} s");
             }
         }
 

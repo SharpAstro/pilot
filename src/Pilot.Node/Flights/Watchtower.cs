@@ -767,7 +767,7 @@ public sealed partial class Watchtower(
         {
             return $"{flight.Code} is {(flight.State == FlightState.Held ? "held" : "in the air")}";
         }
-        if (state.Jobs().FirstOrDefault(j => j.State is JobState.Running or JobState.Queued) is { } job)
+        if (state.LocalJobs().FirstOrDefault(j => j.State is JobState.Running or JobState.Queued) is { } job)
         {
             return $"job {job.Id} is {(job.State == JobState.Running ? "running" : "waiting")}";
         }

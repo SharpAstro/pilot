@@ -19,6 +19,10 @@ public static partial class NodeApp
             return new PeerPullRequests(() => services.GetRequiredService<FlightCommander>().Fleet, services.GetRequiredService<TimeProvider>(), () => services.GetRequiredService<PageViews>().Count(ClientPages.PullRequests) > 0 ? PullRequestWatch.DefaultInterval : models.PrWatchIdle, services.GetRequiredService<PeerPresence>().IsAway) { Error = logWriter };
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<PeerPullRequests>());
+        // The mirror rows of a session's run on another node (pilot #229), followed on the peer that runs each job.
+        builder.Services.AddSingleton(services => new RemoteJobs(services.GetRequiredService<NodeState>(), services.GetRequiredService<JobRunner>(),
+            () => services.GetRequiredService<FlightCommander>().Fleet, services.GetRequiredService<TimeProvider>(), services.GetRequiredService<PeerPresence>().IsAway) { Error = logWriter });
+        builder.Services.AddHostedService(services => services.GetRequiredService<RemoteJobs>());
         builder.Services.AddSingleton(services =>
         {
             var models = services.GetRequiredService<RoleModels>();

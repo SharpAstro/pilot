@@ -112,7 +112,7 @@ public sealed class NodeRestarter(IHostApplicationLifetime lifetime, ILogger<Nod
     /// <summary>The jobs running or waiting their turn, in words, or null when there are none: the next node carries them on.</summary>
     public static string? JobsCarryOn(NodeState state)
     {
-        var jobs = state.Jobs().Count(j => j.State is JobState.Running or JobState.Queued);
+        var jobs = state.LocalJobs().Count(j => j.State is JobState.Running or JobState.Queued);
         return jobs == 0 ? null : $"{jobs} job{(jobs == 1 ? " carries" : "s carry")} on";
     }
 

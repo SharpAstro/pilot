@@ -55,7 +55,7 @@ internal sealed record JobLine
         {
             shown = $"{shown} ({detail})";
         }
-        return (Node is { } node ? $"{node.Name} | " : "") + string.Join(" | ", Id, Command, For, shown, Started, Took.Length == 0 ? "-" : Took) + (Untold ? " | owner not told" : "");
+        return (Node is { } node ? $"{node.Name} | " : "") + string.Join(" | ", Id, Command, Row.RunsOn is { } runsOn ? $"{For} ({runsOn})" : For, shown, Started, Took.Length == 0 ? "-" : Took) + (Untold ? " | owner not told" : "");
     }
 
     /// <summary>The jobs in drawing order: running, then queued in the order they wait, then the ended, last ended first.</summary>
@@ -471,7 +471,8 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         _following = null;
         Volatile.Write(ref _followed, new Followed(key, null, null));
         _logScroll.ScrollToEnd();
-        if (line is not null && LoadLog is { } load)
+        // A mirror row's log is on its peer: nothing here to read or follow.
+        if (line is { Row.IsMirror: false } && LoadLog is { } load)
         {
             var following = _following = new CancellationTokenSource();
             // Started on the pool: Follow runs from Tree, on the render thread, and the first read found the node's client there.
@@ -567,14 +568,20 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         }
         if (OnOpen is { } open && IsHere(line))
         {
-            items.Add(new DropdownItem<string>("Open its log", "log") { OnChoose = () => open(job.LogPath) });
+            if (!job.IsMirror)
+            {
+                items.Add(new DropdownItem<string>("Open its log", "log") { OnChoose = () => open(job.LogPath) });
+            }
             items.Add(new DropdownItem<string>("Open its folder", "folder") { OnChoose = () => open(job.Cwd) });
         }
         if (CopyText is { } copy)
         {
             items.Add(new DropdownItem<string>($"Copy {job.Id}", "copy-id") { OnChoose = () => copy(job.Id) });
             items.Add(new DropdownItem<string>("Copy its command", "copy-command") { OnChoose = () => copy(job.Command) });
-            items.Add(new DropdownItem<string>("Copy its log's path", "copy-log") { OnChoose = () => copy(job.LogPath) });
+            if (!job.IsMirror)
+            {
+                items.Add(new DropdownItem<string>("Copy its log's path", "copy-log") { OnChoose = () => copy(job.LogPath) });
+            }
         }
         if (items.Count == 0)
         {
@@ -720,7 +727,13 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         var cells = new List<Layout.Node>
         {
             Top(Layout.Builder.Text(line.Id, 15f, ended ? Dim : Bright).Selectable()),
-            Top(Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command)),
+            // A mirror row says where its job runs and its id there under the command (JobRow.RunsOn, the one wording): the Command column is the one a
+            // narrow page never drops, so the mark is seen at every width; the whole of it, and how to read it there, on hover.
+            line.Row.RunsOn is { } runsOn
+                ? Top(Layout.Builder.VStack(
+                    Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command).RowH(22f),
+                    Layout.Builder.Text(runsOn, 11f, Dim).Selectable().WithTooltip($"{runsOn}: pilot job {line.Row.RemoteId} --node {line.Row.Node}").RowH(18f)))
+                : Top(Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command)),
             Top(Layout.Builder.Text(line.For, 13f, Dim).Selectable()),
             Layout.Builder.VStack(
                 DoingOf(line) is { } doing
@@ -764,10 +777,18 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             Label($"{job.Id} · {line.State}").RowH(20f),
             Fact("runs", job.Command, Body),
             Fact("in", job.Cwd, Dim),
-            Fact("wakes", job.Kind == JobKind.Check ? $"nobody: the node's check of {line.For.Replace("'s check", "")}" : job.Owner is null ? "nobody: handed over from a terminal" : $"{line.For}{(job.Told ? ", told" : job.EndedAt is null ? "" : ", not told yet")}", Dim),
-            Fact("log", job.LogPath, Dim),
+            Fact("wakes", job.Kind == JobKind.Check ? $"nobody: the node's check of {line.For.Replace("'s check", "")}" : job.Owner is null && !line.For.StartsWith("for ", StringComparison.Ordinal) ? "nobody: handed over from a terminal" : $"{line.For}{(job.Told ? ", told" : job.EndedAt is null ? "" : ", not told yet")}", Dim),
             Fact("timeout", JobLine.Duration(job.Timeout), Dim),
         };
+        if (!job.IsMirror)
+        {
+            facts.Insert(4, Fact("log", job.LogPath, Dim));
+        }
+        // A mirror row's job runs on another node: say where and how to read it there.
+        if (job.RunsOn is { } runsOn)
+        {
+            facts.Insert(2, Fact("on", $"{runsOn}: pilot job {job.RemoteId} --node {job.Node}", Dim, whole: true));
+        }
         // Which shell ran it (a bash line on Windows is Git Bash, not WSL): the node says so on the row, and the log opens with the same line.
         if (job.Shell is { Length: > 0 } shell)
         {
@@ -836,7 +857,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             buttons.Add(Layout.Builder.Button("Its session", Layout.ButtonKind.Standard, () => session(job), UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:session")));
         }
         // The log's path is on the job's own machine, so there is nothing to open for a job on another node.
-        if (OnOpen is { } open && IsHere(line))
+        if (OnOpen is { } open && IsHere(line) && !job.IsMirror)
         {
             // Open log stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
             buttons.Add(Layout.Builder.Button("Open log", Layout.ButtonKind.Standard, () => open(job.LogPath), UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:log")));
@@ -927,6 +948,11 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             // Wrapped, never cut: what the node said it could not read is what the person came to find out.
             lines.Add(WrappedProse.Of($"could not read the log: {problem}", 11f, Failed).HAuto());
+        }
+        else if (job.IsMirror)
+        {
+            var where = $"runs {job.RunsOn}: read its output there with pilot job {job.RemoteId} log --node {job.Node}";
+            lines.Add(WrappedProse.Of(where, 11f, Dim).WithTooltip(where).HAuto());
         }
         else if (log is null)
         {

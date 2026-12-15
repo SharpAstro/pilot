@@ -121,7 +121,7 @@ public sealed partial class MaintenanceGit : IMaintenanceStep
     public string? WhyBusy(string repo)
     {
         var liveCwds = _state.Sessions().Where(s => s.State is not (SessionState.Ended or SessionState.Failed)).Select(s => s.Cwd).Where(c => !string.IsNullOrEmpty(c)).ToList();
-        var jobCwds = _state.Jobs().Where(j => j.State is JobState.Running or JobState.Queued).Select(j => j.Cwd).Where(c => !string.IsNullOrEmpty(c)).ToList();
+        var jobCwds = _state.LocalJobs().Where(j => j.State is JobState.Running or JobState.Queued).Select(j => j.Cwd).Where(c => !string.IsNullOrEmpty(c)).ToList();
         foreach (var flight in _state.Flights().Where(f => f.State != FlightState.Landed && !string.IsNullOrEmpty(f.Worktree) && !string.IsNullOrEmpty(f.RepoPath)))
         {
             if (!Inside(repo, flight.RepoPath) && !Inside(flight.RepoPath, repo))
@@ -147,7 +147,7 @@ public sealed partial class MaintenanceGit : IMaintenanceStep
     /// </summary>
     public string? WhyNoPrune(string repo)
     {
-        var jobs = _state.Jobs().Where(j => j.State is JobState.Running or JobState.Queued && !string.IsNullOrEmpty(j.Cwd)).ToList();
+        var jobs = _state.LocalJobs().Where(j => j.State is JobState.Running or JobState.Queued && !string.IsNullOrEmpty(j.Cwd)).ToList();
         foreach (var flight in _state.Flights().Where(f => f.State != FlightState.Landed && !string.IsNullOrEmpty(f.RepoPath)))
         {
             if (!Inside(repo, flight.RepoPath) && !Inside(flight.RepoPath, repo))
