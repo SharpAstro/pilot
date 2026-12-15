@@ -125,14 +125,20 @@ public sealed class RemoteJobFollowTests : IDisposable
         /// <summary>What the peer answers a handed-over run with: the id it made.</summary>
         public string Makes { get; set; } = "j9";
 
+        /// <summary>Run as the peer takes a handed-over run, before it answers: what its open stream delivers before the mirror row is put.</summary>
+        public Action? Taking { get; set; }
+
         public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken) =>
-            Task.FromResult(new CommandResult { Verb = command.Verb, Target = command.Target, Who = command.Who, Seq = 0, Ok = true, Made = Makes });
+        public Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken)
+        {
+            Taking?.Invoke();
+            return Task.FromResult(new CommandResult { Verb = command.Verb, Target = command.Target, Who = command.Who, Seq = 0, Ok = true, Made = Makes });
+        }
 
         public async IAsyncEnumerable<PeerJobRows> JobsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
         {
@@ -403,6 +409,65 @@ public sealed class RemoteJobFollowTests : IDisposable
 
         _peer.Opened.ShouldBe(2);
         TextOf(_said.ShouldHaveSingleItem()).ShouldContain("end came while down");
+    }
+
+    [Fact]
+    public async Task APeerHeardAgainThatSaysNoStepClearsTheSilenceFromTheRow()
+    {
+        _state.PutJob(Mirror(state: JobState.Queued));
+        var follow = Follow();
+        await StartedAndOpenAsync(follow);
+        _peer.Snapshot(There(JobState.Queued));
+        await Until(() => Row().State == JobState.Queued && _peer.Open == 1, "the queued row");
+
+        _peer.Down = true;
+        _peer.Drop();
+        await _clock.WhenWaiting(2);
+        await Until(() => Row().Step is { } step && step.StartsWith("BB1 not answering since", StringComparison.Ordinal), "the row saying the peer is silent");
+
+        // Back, and its row for the job, still queued there, has no step: the silence goes and the row says the hand-over again.
+        _peer.Down = false;
+        _clock.Advance(follow.Backoff);
+        await _peer.When(() => _peer.Open == 1 && _peer.Opened >= 2).WaitAsync(Ceiling, Ct);
+        _peer.Snapshot(There(JobState.Queued));
+        await Until(() => Row().Step == "handed to BB1, which runs it as j9", "the hand-over step back");
+        Row().State.ShouldBe(JobState.Queued);
+    }
+
+    [Fact]
+    public async Task AJobHandedOverWhileItsPeersStreamIsOpenIsSettledEvenWhenItsRowsCameBeforeTheMirrorRow()
+    {
+        _state.PutJob(Mirror());
+        _peer.History["j10"] = There(JobState.Succeeded, id: "j10", exit: 0);
+        _peer.Lines = ["the short one"];
+        var follow = Follow();
+        await StartedAndOpenAsync(follow);
+        _peer.Snapshot(There(JobState.Running, step: "compiling"));
+        await Until(() => Row().Step == "compiling", "the first job running");
+
+        // A second job, so short that the open stream delivers its whole run before the hand-over has put its mirror row.
+        _peer.Makes = "j10";
+        _peer.Taking = () =>
+        {
+            _peer.Push(There(JobState.Queued, id: "j10"));
+            _peer.Push(There(JobState.Succeeded, id: "j10", exit: 0));
+        };
+        var handed = await _jobs.HandOverAsync(new CommandRequest
+        {
+            Verb = Verbs.Run, Target = Verbs.SessionTarget(OwnerId), Args = [Verbs.PeerArg, "BB1", "/data/tia", "0", "dotnet test"], Who = OwnerName,
+        }, new ListFleet(_peer), Ct);
+        handed.Ok.ShouldBeTrue(handed.Error);
+        var id = handed.Made.ShouldNotBeNull();
+
+        // The hand-over opens the peer's stream afresh: its snapshot no longer lists j10, so its history settles the row.
+        await _peer.When(() => _peer.Open == 1 && _peer.Opened >= 2).WaitAsync(Ceiling, Ct);
+        _peer.Snapshot(There(JobState.Running, step: "compiling"));
+        await Told(id);
+
+        (Row(id).State, Row(id).ExitCode).ShouldBe((JobState.Succeeded, 0));
+        TextOf(_said.ShouldHaveSingleItem()).ShouldContain("the short one");
+        // The first job is followed on the fresh stream as before.
+        (Row().State, Row().EndedAt).ShouldBe((JobState.Running, null as DateTimeOffset?));
     }
 
     [Fact]

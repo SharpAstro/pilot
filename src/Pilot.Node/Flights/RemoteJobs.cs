@@ -52,6 +52,30 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
     /// <summary>Asks for a look now: a hand-over has put a mirror row.</summary>
     public void Wake() => _wake.Writer.TryWrite(true);
 
+    /// <summary>
+    /// A hand-over to <paramref name="peer"/> has put a mirror row. A stream of that peer already open may have delivered the new job's rows (its whole run, for a short one)
+    /// before the row was put, and those were dropped, as rows of no mirror; so that stream is let go and the look now opens a fresh one, whose snapshot settles the row
+    /// (from the peer's in-play list, or from its history once it has ended).
+    /// </summary>
+    internal void HandedOver(string peer)
+    {
+        lock (_gate)
+        {
+            if (_runs.Remove(peer, out var run))
+            {
+                StopQuietly(run.Stop);
+                _up.Remove(peer);
+            }
+        }
+        Wake();
+    }
+
+    /// <summary>What a mirror row's step says while its peer <paramref name="peer"/> has not been heard since <paramref name="since"/>.</summary>
+    internal static string SilentStep(string peer, DateTimeOffset since) => $"{peer} not answering since {since.ToLocalTime():HH:mm}";
+
+    private static bool IsSilentStep(JobRow mirror) =>
+        mirror is { Node: { } node, Step: { } step } && step.StartsWith($"{node} not answering since ", StringComparison.Ordinal);
+
     /// <summary>How many peers have a stream open or opening: what a test reads to see that none is held without an open row.</summary>
     internal int Streams
     {
@@ -66,7 +90,7 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
 
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
-        jobs.MirrorHandedOver += Wake;
+        jobs.MirrorHandedOver += HandedOver;
         try
         {
             while (!stopping.IsCancellationRequested)
@@ -80,7 +104,7 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
         }
         finally
         {
-            jobs.MirrorHandedOver -= Wake;
+            jobs.MirrorHandedOver -= HandedOver;
             Task[] running;
             lock (_gate)
             {
@@ -280,7 +304,7 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
             return;
         }
         var now = time.GetUtcNow();
-        var said = $"{name} not answering since {since.ToLocalTime():HH:mm}";
+        var said = SilentStep(name, since);
         foreach (var row in rows)
         {
             if (now - since > row.Timeout + LostMargin)
@@ -354,14 +378,17 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
         await jobs.EndMirrorAsync(mirror.Id, current => current with { State = JobState.Failed, Error = gone, Step = gone, EndedAt = at }, _ => Task.FromResult<string[]>([]), stopping).ConfigureAwait(false);
     }
 
-    /// <summary>The mirror row as its peer says the job stands: state, step, start, end, exit code, error and the test and build counts; the row's own id, node, remote id and owner stay.</summary>
+    /// <summary>
+    /// The mirror row as its peer says the job stands: state, step, start, end, exit code, error and the test and build counts; the row's own id, node, remote id and owner stay.
+    /// A peer that says no step keeps the row's own, except the silence it was marked with while the peer was away: the peer is heard again, so the row says the hand-over.
+    /// </summary>
     internal static JobRow Merge(JobRow mirror, JobRow there, DateTimeOffset now)
     {
         var ended = there.EndedAt is not null || there.State is JobState.Succeeded or JobState.Failed or JobState.Cancelled;
         return mirror with
         {
             State = there.State,
-            Step = there.Step ?? mirror.Step,
+            Step = there.Step ?? (IsSilentStep(mirror) && mirror is { Node: { } node, RemoteId: { } remoteId } ? JobRunner.HandedStep(node, remoteId) : mirror.Step),
             StartedAt = there.State == JobState.Queued ? mirror.StartedAt : there.StartedAt,
             EndedAt = ended ? there.EndedAt ?? now : null,
             ExitCode = there.ExitCode,

@@ -14,8 +14,14 @@ public sealed partial class JobRunner
     /// <summary>The fleet, looked at when a mirror row's cancel is sent to its peer; unset, no peer is known and such a cancel says so.</summary>
     public Func<IFleet?>? Fleet { get; set; }
 
-    /// <summary>Raised once a hand-over has put its mirror row: <see cref="RemoteJobs"/> follows it at once, not at its next look.</summary>
-    public event Action? MirrorHandedOver;
+    /// <summary>
+    /// Raised once a hand-over has put its mirror row, with the peer's name: <see cref="RemoteJobs"/> follows it at once, not at its next look, and opens that peer's stream
+    /// afresh, since one already open may have delivered the new job's rows before the mirror row was put.
+    /// </summary>
+    public event Action<string>? MirrorHandedOver;
+
+    /// <summary>A mirror row's step from its hand-over until its peer says one: where it went and its id there.</summary>
+    public static string HandedStep(string peer, string remoteId) => $"handed to {peer}, which runs it as {remoteId}";
 
     // Mirror rows being ended by RemoteJobs while their last lines are read: the untold sweep leaves them, so each is told once, with those lines.
     private readonly ConcurrentDictionary<string, byte> _mirrorEnding = new(StringComparer.Ordinal);
@@ -124,13 +130,13 @@ public sealed partial class JobRunner
             Leg = owner?.Leg,
             Kind = JobKind.Run,
             State = JobState.Queued,
-            Step = $"handed to {peer.Name}, which runs it as {remoteId}",
+            Step = HandedStep(peer.Name, remoteId),
             LogPath = "",
             Timeout = timeout,
             StartedAt = now,
             QueuedAt = now,
         });
-        MirrorHandedOver?.Invoke();
+        MirrorHandedOver?.Invoke(peer.Name);
         return state.Complete(command, null, way: $"runs on {peer.Name} as {remoteId}", made: jobId);
     }
 
