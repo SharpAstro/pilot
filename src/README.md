@@ -1894,7 +1894,11 @@ node keeps, and a compaction's resume (`compact`, sent by the compactor). While 
 per window however often the sweep looks. The gate also holds when the window, at the rate of its last 15 minutes, is
 heading past the limit before its reset (`the 5-hour window is 92 % spent and heading for 100 % before 23:20 at 1.0 % a
 minute (the limit is 98 %); it goes on when the pace drops, or after 23:20`), so a fast burn early in a window holds
-starts too, and the hold lifts by itself at the next ask once the pace falls (#1416). The rate needs two readings of the
+starts too, and the hold lifts by itself at the next ask once the pace falls (#1416). From 2.5 h into the window until
+its last hour, a burst holds only if the window's own average since it began (its percent over the minutes gone) heads
+past the limit too, and the held line says both (`... at 0.5 % a minute, and 0.4 % a minute on average since 06:10 ...`):
+a short burst in a window under an even pace holds nothing there. The average never holds by itself, and the first 2.5 h
+and the last hour keep the recent rate alone. The rate needs two readings of the
 same window at least 5 minutes apart that rose by at least 2 points (the figure moves in whole percents, so one step is
 no pace). The readings are kept in `five-hour-readings.json` in the data folder and read back on start (rows older than
 30 minutes, of a passed window or of another account dropped), so a restart keeps the pace (#1459); a node with no file

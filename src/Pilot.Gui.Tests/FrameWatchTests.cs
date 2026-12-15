@@ -42,6 +42,76 @@ public partial class FrameWatchTests
     }
 
     [Fact]
+    public void The_frame_line_states_the_95th_percentile_beside_the_median_and_90th()
+    {
+        var log = new Capture();
+        var watch = new FrameWatch(log, slowFrame: TimeSpan.FromSeconds(10), lineEvery: TimeSpan.FromDays(1));
+        // Twenty frames of 1 to 20 ms: the median is the 11th (11), the 90th the 19th (19), the 95th the 20th (20).
+        for (var i = 1; i <= 20; i++)
+        {
+            watch.Frame(TimeSpan.FromMilliseconds(i), PilotPage.Sessions, () => "x");
+        }
+        watch.WriteLineNow(PilotPage.Sessions);
+
+        log.Lines.Single().Message.ShouldContain("paint median 11 ms, 90th 19 ms, 95th 20 ms, most 20 ms");
+    }
+
+    [Fact]
+    public void The_frame_line_gives_each_stages_median_and_95th_from_the_durations_it_was_given()
+    {
+        var log = new Capture();
+        var watch = new FrameWatch(log, slowFrame: TimeSpan.FromSeconds(10), lineEvery: TimeSpan.FromDays(1));
+        var stages = new FrameStages();
+        // Twenty frames: the page's tree is 1 to 20 ms, its arrange 2 ms, its paint 4 ms, the pick-up 0.5 ms, the cards panel 3 ms in the last frame only.
+        for (var i = 1; i <= 20; i++)
+        {
+            stages.Record(FrameStage.Pickup, TimeSpan.FromMilliseconds(0.5));
+            stages.Record(FrameStage.Rail, TimeSpan.FromMilliseconds(1));
+            stages.Record(FrameStage.Tree, TimeSpan.FromMilliseconds(i));
+            stages.Record(FrameStage.Arrange, TimeSpan.FromMilliseconds(2));
+            stages.Record(FrameStage.Paint, TimeSpan.FromMilliseconds(4));
+            stages.Record(FrameStage.Page, TimeSpan.FromMilliseconds(i + 6));
+            stages.Record(FrameStage.Layer, TimeSpan.FromMilliseconds(0.25));
+            if (i == 20)
+            {
+                stages.Record(FrameStage.Cards, TimeSpan.FromMilliseconds(3));
+            }
+            watch.Frame(TimeSpan.FromMilliseconds(i + 8), PilotPage.Home, () => "x", stages);
+            stages.Took(FrameStage.Tree).ShouldBe(TimeSpan.Zero, "Frame clears the recorder for the next frame");
+        }
+        watch.WriteLineNow(PilotPage.Home);
+
+        log.Lines.Single().Message.ShouldContain(
+            "; stages (median/95th ms): pickup 0.5/0.5, rail 1/1, page 17/26, tree 11/20, arrange 2/2, paint 4/4, layer 0.25/0.25, cards 0/3");
+    }
+
+    [Fact]
+    public void A_frame_given_no_stages_writes_the_line_without_them()
+    {
+        var log = new Capture();
+        var watch = new FrameWatch(log, lineEvery: TimeSpan.Zero);
+
+        watch.Frame(TimeSpan.FromMilliseconds(5), PilotPage.Home, () => "x");
+
+        log.Lines.Single().Message.ShouldNotContain("stages");
+    }
+
+    [Fact]
+    public void A_page_is_split_into_its_tree_arrange_and_paint()
+    {
+        var stages = new FrameStages();
+        stages.StartPage();
+        stages.Layout(TimeSpan.FromMilliseconds(2), TimeSpan.FromMilliseconds(3));
+        stages.Layout(TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(1));
+        stages.EndPage(TimeSpan.FromMilliseconds(10));
+
+        stages.Took(FrameStage.Page).ShouldBe(TimeSpan.FromMilliseconds(10));
+        stages.Took(FrameStage.Arrange).ShouldBe(TimeSpan.FromMilliseconds(3));
+        stages.Took(FrameStage.Paint).ShouldBe(TimeSpan.FromMilliseconds(4));
+        stages.Took(FrameStage.Tree).ShouldBe(TimeSpan.FromMilliseconds(3), "the page's time less its arrange and paint");
+    }
+
+    [Fact]
     public void Unchanged_build_asks_no_frame()
     {
         var watch = new FrameWatch(new Capture());

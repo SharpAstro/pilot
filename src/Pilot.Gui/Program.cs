@@ -329,6 +329,8 @@ var loop = new SdlEventLoop(window, renderer)
 // passes a second of an idle window, each locking the font atlas's three queues to ask whether it was dirty (pilot #1443).
 // The frame watch, before any change can ask for a frame: it counts every ask (the frame line in gui.log).
 var frameWatch = new FrameWatch(logger);
+// A page built on the render thread is a bug: the builder makes them all. The first is said once, with its stack.
+RenderThread.FirstBuild += text => LogLine($"pilot-gui: {text}");
 void Redraw() => Ask(FrameCause.Change);
 // An ask for a frame, counted by cause for gui.log's frame line, which says what keeps a page drawing.
 void Ask(FrameCause cause)
@@ -425,9 +427,10 @@ chrome.OnCardsShown = shows =>
     fleetWatch.SayShowsCards(shows);
 };
 chrome.OnCardsShown(chrome.ClientShowsCards);
-var fleetKnownAt = DateTimeOffset.MinValue;
 // The grants held, found by a node's machine name (its address only for an old entry), so a node on a new network keeps its grant.
 var held = HeldView.None;
+// The page builder (PageBuilder.cs), made once the window's pages exist; null with no node feed.
+PageBuilder<VulkanContext>? builder = null;
 bool CanCommand(string where, string? name) => string.Equals(where, remoteEndpoint, StringComparison.OrdinalIgnoreCase) || Volatile.Read(ref held).Holds(where, name);
 // A row's command goes to the node it came from: this window's client for its own, the grant's for another's. A node that
 // refuses the grant reads as watch-only until a new one is saved (the fleet tick looks).
@@ -970,7 +973,7 @@ if (feed is not null && client is not null && clients is not null)
         }
     };
     // The Spend page and a flight's spend: read from the node's spend routes, again once 30 s old (see SpendReads).
-    spendReads = new SpendReads(client, Redraw);
+    spendReads = new SpendReads(client, () => { Redraw(); builder?.Wake(); });
     chrome.Spend.OnWindow = window => spendReads.Ask(window, screen.Source, force: true);
     chrome.Flights.OnSpend = code => spendReads.AskFlight(code, force: true);
     // The Designs page: the list and an open design read through the node's designs and design-show commands, a version's files from the paths it gives.
@@ -1061,7 +1064,7 @@ if (feed is not null && client is not null && clients is not null)
         endpoint ??= Volatile.Read(ref held).Entries.FirstOrDefault(e => string.Equals(e.Name, key, StringComparison.OrdinalIgnoreCase))?.Address ?? key;
         Pilot.Commands.NodeTargets.Forget(key);
         fleetWatch.Forget(endpoint);
-        fleetKnownAt = DateTimeOffset.MinValue;
+        builder?.LookAgain();
         chrome.Fleet.Said = $"forgot {key}";
         view.SayStatus = chrome.Fleet.Said;
         Note($"pilot-gui: forgot {key}");
@@ -1148,16 +1151,13 @@ if (feed is not null && client is not null && clients is not null)
 }
 
 var announced = (string?)null;
-// The pages as the builder last made them worth a frame (built), and its newest build either way (latest), which any frame
-// picks up, so a frame a hover asks reads a chip's brief as it is now; what the render thread last drew, and the last
-// built it saw; what the render thread wants built.
-Tuple<FleetPages, FleetScreen>? built = null;
-Tuple<FleetPages, FleetScreen>? latest = null;
+// The pages as the builder last made them worth a frame (its Built), and its newest build either way (its Latest), which any frame
+// picks up, so a frame a hover asks reads a chip's brief as it is now; here: what the render thread last drew, and the last
+// built it saw; what it wanted built.
 Tuple<FleetPages, FleetScreen>? drawnBuilt = null;
 Tuple<FleetPages, FleetScreen>? seenBuilt = null;
 (PilotPage, int) drawnWanted = default;
-var pagesWanted = (int)chrome.Page;
-var pagesAsked = 0;
+bool drawnWantsHistory = false;
 // Console lines from the render thread go through one writer task: a console write blocks (a parent console in
 // selection mode holds it), and nothing on the render thread may.
 var console = System.Threading.Channels.Channel.CreateUnbounded<string>(new System.Threading.Channels.UnboundedChannelOptions { SingleReader = true });
@@ -1242,90 +1242,17 @@ chrome.PullRequests.OnOpen = location => OpenAway(location);
 // thread only picks up the last one made.
 if (feed is not null)
 {
-    var building = cts.Token;
-    _ = Task.Run(async () =>
-    {
-        var seenVersion = -1L;
-        var seenAsk = -1;
-        var builtAt = DateTimeOffset.MinValue;
-        while (!building.IsCancellationRequested)
+    // Starts the builder (PageBuilder.cs): it wakes on the feeds' changes, the render thread's asks and its own once-a-second look.
+    builder = new PageBuilder<VulkanContext>(feed, fleetWatch, chrome, frameWatch, TimeProvider.System, nodeWhere, CanCommand, () => Volatile.Read(ref held).Entries,
+        lookAtFleet: () =>
         {
-            try
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(30), building);
-                feed.WantHistory(chrome.WantsHistory);
-                fleetWatch.WantHistory(chrome.WantsHistory);
-                var now = DateTimeOffset.UtcNow;
-                var version = feed.Version + fleetWatch.Version;
-                var ask = Volatile.Read(ref pagesAsked);
-                var asked = ask != seenAsk;
-                var moved = version != seenVersion;
-                if (!asked && !(moved && now - builtAt >= TimeSpan.FromMilliseconds(100)) && now - builtAt < TimeSpan.FromSeconds(1))
-                {
-                    continue;
-                }
-                seenVersion = version;
-                seenAsk = ask;
-                builtAt = now;
-                // Who is in the fleet, looked at every few seconds: the grants are a file, the LAN a listener.
-                if (now - fleetKnownAt >= TimeSpan.FromSeconds(5))
-                {
-                    fleetKnownAt = now;
-                    clients?.Refresh();
-                    Volatile.Write(ref held, new HeldView(Pilot.Commands.NodeTargets.Held().Entries));
-                    fleetWatch.Know(HeldView.Known(held.Entries, chrome.Flights.Lan?.Nodes ?? []));
-                }
-                // The once-a-second look at a whole page (Home, Ideas), with no node event and nothing asked: nothing it draws is counted from the
-                // clock when the pages are built but what its fingerprint counts itself (the summaries' "made ago", the tasks
-                // glyph's "failed just now"), so the last pages are fingerprinted at this moment and built again only when that
-                // shows a turn-over. A merge's card lingers by the clock, so while one does, the page builds. Building every page each
-                // second, some 6 MB a build on a node of 491 sessions, was two thirds of an idle Home's builds and a quarter of
-                // what it allocated (DE1, 2026-10-30).
-                var shownPage = (PilotPage)Volatile.Read(ref pagesWanted);
-                if (!asked && !moved && FrameWatch.Whole(shownPage) && Volatile.Read(ref latest) is { } last && last.Item1.Cards.Merged.Count == 0
-                    && frameWatch.Drawn(ask, FrameWatch.Fingerprint(last.Item1, last.Item2, now, shownPage, version,
-                        FrameWatch.Header(chrome.Home.Maintenance, chrome.Autopilot.On, feed.NewerInstalled, chrome.Nodes, FrameWatch.Light(chrome.About, Volatile.Read(ref lightShown))), told: chrome.Ideas.ToldAt())))
-                {
-                    continue;
-                }
-                var buildStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-                // Every node's rows on every page, each marked with its node, as the header's node selection picks them.
-                var pages = fleetWatch.Pages(nodeWhere, feed, chrome.Nodes, now);
-                var hereSummary = feed.Summary(now);
-                var fleetScreen = fleetWatch.Screen(nodeWhere, hereSummary, CanCommand, Volatile.Read(ref held).Entries, now);
-                // This window's node in maintenance: Home and Flights say so (a plain flag, read by the render thread).
-                chrome.Home.Maintenance = chrome.Flights.Maintenance = hereSummary is { Connected: true, Node.Maintenance: true };
-                // And its autopilot, in every header's switch.
-                chrome.Autopilot.On = hereSummary is { Connected: true, Node.Autopilot: true };
-                // The once-a-second look finds nothing new on an idle page, and a node event often changes nothing on the shown
-                // one: what was built reads as what is drawn, so no frame is asked. A row's own "ago" turning over shows as
-                // different text.
-                var made = Tuple.Create(pages, fleetScreen);
-                Volatile.Write(ref latest, made);
-                var header = FrameWatch.Header(chrome.Home.Maintenance, chrome.Autopilot.On, feed.NewerInstalled, chrome.Nodes, FrameWatch.Light(chrome.About, Volatile.Read(ref lightShown)));
-                var worth = frameWatch.WorthAFrame(ask, FrameWatch.Fingerprint(pages, fleetScreen, now, (PilotPage)Volatile.Read(ref pagesWanted), version, header,
-                    FrameWatch.LanLine(chrome.Flights.Lan, now), chrome.Ideas.ToldAt()));
-                frameWatch.Built(System.Diagnostics.Stopwatch.GetElapsedTime(buildStarted));
-                if (!worth)
-                {
-                    continue;
-                }
-                Volatile.Write(ref built, made);
-                Ask(FrameCause.Build);
-            }
-            catch (OperationCanceledException) when (building.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                // A build that failed is said and tried again; the window keeps the last pages it had.
-                frameWatch.Forget();
-                Say($"pilot-gui: the pages could not be built: {ex.Message}");
-                await Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None);
-            }
-        }
-    });
+            clients?.Refresh();
+            Volatile.Write(ref held, new HeldView(Pilot.Commands.NodeTargets.Held().Entries));
+            fleetWatch.Know(HeldView.Known(held.Entries, chrome.Flights.Lan?.Nodes ?? []));
+        },
+        () => Volatile.Read(ref lightShown), Ask, Say, chrome.Page, cts.Token);
+    builder.Tokens = () => spendReads?.Tokens;
+    _ = builder.Start();
 }
 loop.OnResize = (w, h) =>
 {
@@ -1335,19 +1262,24 @@ loop.OnResize = (w, h) =>
 };
 loop.OnRender = () =>
 {
+    // This thread is the render thread: a screen built on it is counted (RenderThread), and the first is logged with its stack.
+    RenderThread.Mark();
     // The one slow-frame reporter: the whole of the frame is timed, the build pickup included.
     var started = System.Diagnostics.Stopwatch.GetTimestamp();
+    // The render thread's own stage recorder (#193): the chrome and its widgets record into it, FrameWatch.Frame reads and clears it.
+    var stages = FrameStages.Current ??= new FrameStages();
     try
     {
         RenderFrame();
     }
     finally
     {
-        frameWatch.Frame(System.Diagnostics.Stopwatch.GetElapsedTime(started), chrome.Page, () => $"{WhatRendered()}: {screen.Lines.Count} sessions, {flights?.Lines.Count ?? 0} flights, {cards?.Open.Count ?? 0} open cards");
+        frameWatch.Frame(System.Diagnostics.Stopwatch.GetElapsedTime(started), chrome.Page, () => $"{WhatRendered()}: {screen.Lines.Count} sessions, {flights?.Lines.Count ?? 0} flights, {cards?.Open.Count ?? 0} open cards", stages);
     }
 };
 void RenderFrame()
 {
+    var frameStarted = System.Diagnostics.Stopwatch.GetTimestamp();
     // A desktop accent or mode change since the last frame: applied here on the UI thread from AppShell's in-memory snapshot (no registry read).
     if (Interlocked.Exchange(ref desktopChanged, 0) == 1)
     {
@@ -1368,20 +1300,21 @@ void RenderFrame()
     {
         Redraw();
     }
-    if (feed is not null)
+    if (builder is not null)
     {
-        // The pages are the builder's (below), made off this thread: here they are only picked up. A page switch or a node
-        // pick asks for a build at once rather than at the builder's next look.
+        // The pages are the builder's (above), made off this thread: here they are only picked up. A page switch or a node
+        // pick asks for a build at once rather than at the builder's next look; so does a view that now wants history.
         var wanted = (chrome.Page, chrome.Nodes.Revision);
-        if (wanted != drawnWanted)
+        var wantsHistory = chrome.WantsHistory;
+        if (wanted != drawnWanted || wantsHistory != drawnWantsHistory)
         {
             drawnWanted = wanted;
-            Volatile.Write(ref pagesWanted, (int)wanted.Page);
-            Interlocked.Increment(ref pagesAsked);
+            drawnWantsHistory = wantsHistory;
+            builder.Ask(wanted.Page);
         }
         // The newest build, worth a frame or not: the one that asked for this frame, or a newer one.
-        seenBuilt = Volatile.Read(ref built);
-        if (Volatile.Read(ref latest) is { } made && !ReferenceEquals(made, drawnBuilt))
+        seenBuilt = builder.Built;
+        if (builder.Latest is { } made && !ReferenceEquals(made, drawnBuilt))
         {
             drawnBuilt = made;
             var pages = made.Item1;
@@ -1431,10 +1364,6 @@ void RenderFrame()
         {
             spendReads.AskTokens();
         }
-        if (spendReads.Tokens is { } tokensNow && flights is not null)
-        {
-            flights = flights.WithTokens(tokensNow);
-        }
         if (chrome.Page == PilotPage.Home)
         {
             spendReads.AskToday();
@@ -1453,6 +1382,8 @@ void RenderFrame()
     }
     // A fetched link card shows ahead of the snapshot, until the feed's view holds its id.
     var drawn = linkFetch?.Merge(cards) ?? cards;
+    // The pick-up and derivations so far are the frame's first stage; the chrome records the rest.
+    FrameStages.Current?.Record(FrameStage.Pickup, FrameStages.Since(frameStarted));
     chrome.Render(screen, flights, drawn, jobs, fleet, repos, pullRequests, new RectF32(0, 0, width, height), machines, ideas, spendReads?.Screen ?? fileSpend, designReads?.Screen(screen.Source, screen.AsOf, chrome.Designs.OpenId));
     // A link from a toast's click, once the chrome has the cards: a card link waits for the card itself to be in the window's cards (a part-filled
     // first snapshot is not enough), up to 10 s (#1716).
@@ -1529,7 +1460,7 @@ loop.CheckNeedsRedraw = () =>
     }
 
     // New pages from the builder worth a frame (it also asks for the frame itself).
-    if (feed is not null && !ReferenceEquals(Volatile.Read(ref built), seenBuilt))
+    if (builder is not null && !ReferenceEquals(builder.Built, seenBuilt))
     {
         return true;
     }
