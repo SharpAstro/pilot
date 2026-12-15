@@ -383,6 +383,72 @@ public sealed class RepoStatusTests : IDisposable
         PilotCommand.Repos([rows[1]], all: false).ShouldContain("--all");
     }
 
+    private const string OriginPilotMd = "cat-file -e origin/main:PILOT.md";
+
+    [Fact]
+    public async Task HasPilotMdIsTrueFromTheFileInTheCheckoutWithNoGitRunToAskOrigin()
+    {
+        var tianwen = Clone("tianwen");
+        File.WriteAllText(Path.Combine(tianwen, RepoCatalog.MarkerFile), "# PILOT.md\n");
+        var git = TianwenGit(tianwen);
+
+        var repo = (await Watch(git, new FakeGitHub(), new NodeState(new InMemoryJournal(), TimeProvider.System)).RefreshAsync(Ct)).Single();
+
+        repo.HasPilotMd.ShouldBe(true);
+        git.Count(OriginPilotMd).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task HasPilotMdAsksOriginsDefaultBranchOnlyWhenTheFileIsMissingAndTheCheckoutIsBehind()
+    {
+        var tianwen = Clone("tianwen");
+        var git = TianwenGit(tianwen);
+        git.Say(tianwen, OriginPilotMd, "");
+
+        var repo = (await Watch(git, new FakeGitHub(), new NodeState(new InMemoryJournal(), TimeProvider.System)).RefreshAsync(Ct)).Single();
+
+        // The checkout is 2 behind and origin has the file: set up has nothing to write.
+        repo.HasPilotMd.ShouldBe(true);
+        git.Count(OriginPilotMd).ShouldBe(1);
+
+        // Origin lacks it too.
+        var lacking = Clone("lacking");
+        var bare = TianwenGit(lacking);
+        var none = (await Watch(bare, new FakeGitHub(), new NodeState(new InMemoryJournal(), TimeProvider.System)).RefreshAsync(Ct)).Single(r => r.Name == "lacking");
+        none.HasPilotMd.ShouldBe(false);
+        bare.Count(OriginPilotMd).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ACheckoutNotBehindWithNoFileIsFalseWithNoGitRunToAskOrigin()
+    {
+        var tianwen = Clone("tianwen");
+        var git = TianwenGit(tianwen);
+        git.Say(tianwen, "rev-list --left-right --count origin/main...HEAD", "0\t3\n");
+
+        var repo = (await Watch(git, new FakeGitHub(), new NodeState(new InMemoryJournal(), TimeProvider.System)).RefreshAsync(Ct)).Single();
+
+        repo.HasPilotMd.ShouldBe(false);
+        git.Count(OriginPilotMd).ShouldBe(0);
+    }
+
+    [Fact]
+    public void TheSeedSaysTrueForAFileInTheCheckoutAndNothingForTheRestAndTheFieldIsNullFromAnOlderNode()
+    {
+        var marked = Clone("marked");
+        File.WriteAllText(Path.Combine(marked, RepoCatalog.MarkerFile), "# PILOT.md\n");
+        Clone("plain");
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        Watch(new ScriptedGit(), new FakeGitHub(), state).Seed();
+
+        var seeded = state.Repos()!.Repos;
+        seeded.Single(r => r.Name == "marked").HasPilotMd.ShouldBe(true);
+        seeded.Single(r => r.Name == "plain").HasPilotMd.ShouldBeNull();
+
+        // A status an older node wrote has no such member: it reads as null, so a client offers nothing on it.
+        System.Text.Json.JsonSerializer.Deserialize("""[{"name":"x","path":"/x"}]""", PilotJsonContext.Default.RepoStatusArray)![0].HasPilotMd.ShouldBeNull();
+    }
+
     [Fact]
     public async Task ARepoWithOnlyArchivedFlightsReadsTrackedWithTheirCountAndAPilotMdOnlyRepoReadsTrackedToo()
     {

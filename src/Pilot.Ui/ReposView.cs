@@ -175,6 +175,85 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         Presses.NoteRefused(SyncKey, null);
     }
 
+    /// <summary>
+    /// Runs the node's <c>setup-repo</c> on the repo at the path; null leaves the page without Set up (a snapshot file has no node to ask). Throws
+    /// <see cref="InvalidOperationException"/> with the node's words when it is refused.
+    /// </summary>
+    public Func<string, CancellationToken, Task<RepoSetupOutcome[]>>? SetupRepo { get; set; }
+
+    private const string SetupKeyPrefix = "repos:setup:";
+
+    // The repo whose setup the band under the header shows, as owner/name or its folder's name, and its press key. The band shows the last press:
+    // two Set ups pressed on two rows at once share it, and the first one's outcome lines are replaced by the second's.
+    private string _setupRepo = "";
+    private string? _setupKey;
+
+    /// <summary>What the last Set up did to each item of its repo; empty before one has run.</summary>
+    public IReadOnlyList<RepoSetupOutcome> SetupOutcomes { get; private set; } = [];
+
+    /// <summary>Why the last Set up could not run (the node refused it, in its words); null when it ran.</summary>
+    public string? SetupError => _setupKey is { } key ? Presses.RefusedOf(key) : null;
+
+    /// <summary>Whether a Set up is running now, on any repo.</summary>
+    public bool SettingUp => Presses.AnyPendingWith(SetupKeyPrefix);
+
+    // The clone a Set up acts on: this window's own node's (setup-repo is for this machine only), so a peer's clone offers none.
+    private static RepoLine? SetupTarget(RepoLine line) =>
+        line.Joined ? line.Clones.FirstOrDefault(c => c.Node is { Here: true }) : line.Node is { Here: false } ? null : line;
+
+    /// <summary>Whether <paramref name="line"/> is offered Set up: a GitHub repo of this node that the node read with no PILOT.md; an older node's status (null) offers nothing.</summary>
+    internal bool Offers(RepoLine line) =>
+        SetupRepo is not null && SetupTarget(line) is { Status: { GitHub: not null, Unread: false, HasPilotMd: false } };
+
+    // The press key of a repo's Set up: its path, so a joined line and its clone share one.
+    private static string SetupKeyOf(RepoLine target) => SetupKeyPrefix + target.Status.Path;
+
+    // What the Set up of a line reads as, for the row's key: nothing offered, ready, running, or the brief done or refused mark.
+    private string SetupState(RepoLine line)
+    {
+        if (!Offers(line) || SetupTarget(line) is not { } target)
+        {
+            return "";
+        }
+        var key = SetupKeyOf(target);
+        return Presses.PendingOf(key) is not null ? "running" : Presses.MarkOf(key) is { } mark ? (mark.Refused ? "refused" : "done") : "ready";
+    }
+
+    /// <summary>
+    /// Runs <see cref="SetupRepo"/> on <paramref name="line"/>'s clone of this node, under <see cref="Presses"/> as its own key: a press while that
+    /// one runs does nothing, the button shows it running, and each item's outcome stays under the header until the next press or until it is put
+    /// away. The repo's new state is not read here: the node sends it as a reposChanged event, and the button goes with it.
+    /// </summary>
+    public Task SetupAsync(RepoLine line)
+    {
+        if (SetupRepo is not { } setup || SetupTarget(line) is not { } target)
+        {
+            return Task.CompletedTask;
+        }
+        var key = SetupKeyOf(target);
+        var repo = target.Status.GitHub ?? target.Name;
+        _setupKey = key;
+        _setupRepo = repo;
+        return Presses.PressAsync(key, SetupHit(target), async ct =>
+        {
+            SetupOutcomes = [];
+            SetupOutcomes = await setup(target.Status.Path, ct);
+            return null;
+        });
+    }
+
+    private static string SetupHit(RepoLine target) => $"repo:{target.Key}:setup";
+
+    /// <summary>Puts away the setup's outcome list.</summary>
+    public void ClearSetup()
+    {
+        SetupOutcomes = [];
+        if (_setupKey is { } key)
+        {
+            Presses.NoteRefused(key, null);
+        }
+    }
+
     /// <summary>The header's ? card: which pilot this is and where its things are.</summary>
     public AboutCard? About { get; set; }
 
@@ -297,22 +376,33 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var lines = new List<Layout.Node>();
         if (SyncError is { } error)
         {
-            lines.Add(Layout.Builder.Text($"sync refused: {error}", 12f, Failing).RowH(20f));
+            lines.Add(OutcomeBand.Refused($"sync refused: {error}", "repos:sync-clear", "Put the sync's refusal away", ClearSync));
         }
         else if (SyncOutcomes.Count > 0)
         {
-            lines.Add(Layout.Builder.HStack(
-                    Layout.Builder.Text(SyncSummary(SyncOutcomes), 12f, Body).WStar(),
-                    Layout.Builder.Text("×", 14f, Dim).WAuto().BgHover(RowHoverBg).Follows(new HitResult.ButtonHit("repos:sync-clear"), _ => ClearSync())
-                        .WithTooltip("Put the sync's outcome away"))
-                .RowH(20f));
-            lines.AddRange(SyncOutcomes.Select(o => Layout.Builder.Text($"{o.Name}  {o.Status}  {o.Detail}", 12f, o.Status switch
-            {
-                RepoSyncStatus.Updated => Working,
-                RepoSyncStatus.Failed => Failing,
-                RepoSyncStatus.Skipped => Waiting,
-                _ => Dim,
-            }).RowH(18f)));
+            lines.AddRange(OutcomeBand.Of(SyncSummary(SyncOutcomes),
+                [.. SyncOutcomes.Select(o => new OutcomeLine(o.Name, o.Status, o.Detail, o.Status switch
+                {
+                    RepoSyncStatus.Updated => Working,
+                    RepoSyncStatus.Failed => Failing,
+                    RepoSyncStatus.Skipped => Waiting,
+                    _ => Dim,
+                }))],
+                "repos:sync-clear", "Put the sync's outcome away", ClearSync));
+        }
+        if (SettingUp)
+        {
+            lines.Add(Layout.Builder.Text($"setting up {_setupRepo}…", 12f, Dim).Whole($"setting up {_setupRepo}…").RowH(20f));
+        }
+        else if (SetupError is { } refused)
+        {
+            lines.Add(OutcomeBand.Refused($"set up {_setupRepo} refused: {refused}", "repos:setup-clear", "Put the setup's refusal away", ClearSetup));
+        }
+        else if (SetupOutcomes.Count > 0)
+        {
+            lines.AddRange(OutcomeBand.Of(OutcomeBand.SetupSummary(_setupRepo, SetupOutcomes),
+                [.. SetupOutcomes.Select(o => new OutcomeLine(o.Item, o.Status, o.Detail, OutcomeBand.SetupColor(o.Status)))],
+                "repos:setup-clear", "Put the setup's outcome away", ClearSetup));
         }
         return TopBar.Build(new PageHeader("repos")
         {
@@ -339,7 +429,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     internal string EmptyText(ReposScreen screen) =>
         screen.Unread
             ? $"Not read yet: the node has been reading its repos since {(screen.Since ?? screen.AsOf).ToLocalTime():HH:mm}"
-            : ShowAll ? "No repos under the node's roots" : "No tracked repos yet: a repo with a flight, a worktree or a flight's PR shows here; All repos lists the rest";
+            : ShowAll ? "No repos under the node's roots" : "No tracked repos yet: a repo with a flight, a worktree or a flight's PR shows here; All repos lists the rest, and Set up on one gets it ready for pilot";
 
     // Each row's node, kept across frames while what its build reads stands (DIR.Lib KeptRows, as SessionsView): a repeat frame builds and measures only the
     // rows whose key changed. A row that is not one the arrows step through (a clone, a worktree) has index -1.
@@ -349,7 +439,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <summary>How many rows (repo, clone and worktree rows) were built since the view was made: the observable for "an unchanged row builds nothing".</summary>
     internal int RowBuilds => _kept.Builds;
 
-    private sealed record RowKey(object Line, object? Sub, int Index, bool Selected, int Depth, bool Open, bool Marked, int Handlers, long Listed, string Columns, Same Palette, Same Theme);
+    private sealed record RowKey(object Line, object? Sub, int Index, bool Selected, int Depth, bool Open, bool Marked, int Handlers, long Listed, string Columns, Same Palette, Same Theme, string Setup);
 
     // One bit per PR (the first 62) that the Pull requests page lists, for the key: what RowRoute reads from PullRequests.
     private long PullBits(string? github, IEnumerable<int> numbers)
@@ -390,7 +480,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         long WorktreeListed(RepoLine repo, WorktreeLine w) => w.Pull is { } p ? PullBits(repo.Status.GitHub, [p.Pr.Number]) : 0;
         // Each row is kept by what it reads (see _kept); a worktree or clone row is kept under its repo's key and its own.
         RowKey KeyOf(object line, object? sub, int index, int depth, bool open, long listed) =>
-            new(line, sub, index, index == Selected, depth, open, _marked, handlers, listed, shape, palette, theme);
+            new(line, sub, index, index == Selected, depth, open, _marked, handlers, listed, shape, palette, theme, sub is null && depth == 0 && line is RepoLine owner ? SetupState(owner) : "");
         for (var i = 0; i < lines.Count; i++)
         {
             var line = lines[i];
@@ -500,10 +590,13 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             pulls.Add(Layout.Builder.Text("no open PRs", 12f, Dim).RowH(18f));
         }
+        // Set up beside the name, which keeps the room the button leaves (its star width, an ellipsis and the whole name on hover).
+        var setup = SetupButton(line);
+        var head = setup is null ? toggle : Layout.Builder.HStack(toggle.WStar(), setup.WAuto()).WithGap(6f);
         var cells = new List<Layout.Node>
         {
             Layout.Builder.VStack(
-                toggle.RowH(!Opens(line) ? 22f : AboutCard.HeaderButton),
+                head.RowH(setup is not null || Opens(line) ? AboutCard.HeaderButton : 22f),
                 // The wizard flies this window's own node, so a row of another node offers no New flight; with none, no spacer and gap follow the
                 // text, whose one cell would show as a cut with room left.
                 OnNewFlight is null || NewFlightTarget(line) is not { } target
@@ -541,6 +634,21 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             });
         // The selection stated as a background too: a terminal paints no focus of its own, and on pixels it is the focus colour.
         return index == Selected ? row.Bg(RowFocusBg) : (index & 1) == 1 ? row.Bg(RowAltBg) : row;
+    }
+
+    // Set up: a button of the Presses helper, keyed per repo; null where the line is not offered it. What it reads is in the row's key (SetupState).
+    private Layout.Node? SetupButton(RepoLine line)
+    {
+        if (!Offers(line) || SetupTarget(line) is not { } target)
+        {
+            return null;
+        }
+        const string tip = "Get this repo ready for pilot: a starter PILOT.md in its checkout, pilot's labels and Ideas milestone on GitHub, and Claude Code's hooks and permissions on this machine";
+        var key = SetupKeyOf(target);
+        var hit = SetupHit(target);
+        return Presses.Button(key, hit,
+            () => Layout.Builder.Button("Set up", Layout.ButtonKind.Standard, () => _ = SetupAsync(line), UiThemes.Current, tooltip: tip, hit: new HitResult.ButtonHit(hit)),
+            _ => CardsView<TSurface>.Dead("Setting up…"));
     }
 
     // The checkout cell: the main checkout in words, or for a joined repo its worst clone; a read error under it, in the colour of today's.
@@ -697,6 +805,14 @@ internal static class RepoActions
     {
         var result = (await client.SendAsync(new CommandRequest { Verb = Verbs.SyncRepos, Target = Verbs.NodeTarget, Who = who }, cancellationToken)).Response;
         return result is { Ok: true } ? RepoSyncOutcome.Parse(result.Made) : throw new InvalidOperationException(result?.Error ?? "the node did not answer");
+    }
+
+    /// <returns>What the setup did to each of the repo's items.</returns>
+    /// <exception cref="InvalidOperationException">The node refused it, with its words.</exception>
+    public static async Task<RepoSetupOutcome[]> SetupAsync(NodeClient client, string repoPath, string who, CancellationToken cancellationToken)
+    {
+        var result = (await client.SendAsync(new CommandRequest { Verb = Verbs.SetupRepo, Target = Verbs.RepoTarget(repoPath), Who = who }, cancellationToken)).Response;
+        return result is { Ok: true } ? RepoSetupOutcome.Parse(result.Made) : throw new InvalidOperationException(result?.Error ?? "the node did not answer");
     }
 
     /// <returns>The issue made, as the wizard lists issues.</returns>

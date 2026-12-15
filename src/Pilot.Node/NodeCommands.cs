@@ -783,6 +783,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             var row = await Get<PullRequestWatch>().RefreshAsync(cancellationToken);
             return state.Complete(command, null, made: (row?.PullRequests.Length ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
+        if (command.Verb == Verbs.SetupRepo)
+        {
+            return await Get<RepoSetupCommand>().RunAsync(command, cancellationToken);
+        }
         if (RepoCommander.Handles(command.Verb))
         {
             return await Get<RepoCommander>().RunAsync(command, cancellationToken);

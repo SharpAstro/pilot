@@ -332,6 +332,7 @@ prefix, `--machine` or `PILOT_MACHINE`, else from its name).
 | `connect-overlap flight/<code> <other>` | The answer to connect (the card's **Connect to <other>**): the flight is connected to the other (see `connect`; a refusal, as a cycle, records nothing and leaves the card open), the answer recorded on the flight (kept over a restart), the card closed, the waiting planner stopped and a fresh one started, whose brief says the flight is held until the other has landed (and on which node) and its legs are to be planned for main as it will be then. |
 | `connect flight/<code> <other>` | The flight holds until the other has landed (a cycle is refused). The other is a flight of this node, or else one a reachable peer flies (found by its code on the repo's GitHub remote): the flight is then held on a `PeerConnection` (the code and the node, kept over a restart), which the flight page, `status` and the digest name (`waiting for PIL294 on DE1`). The node asks each peer on a cycle (every 60 s, `PeerConnectionWatch`) what it flies: the wait ends, and the flight flies if nothing else holds it, when that node says the flight landed or its PR merged (as GitHub says); a flight folded into another there is waited for as that one. A node that cannot be asked, or lists no such flight, keeps the flight held and the reason is on the wait (`PIL294 on DE1 (DE1 could not be asked: …)`). A flight that has landed already is nothing to wait for; a peer's flight that waits for this one is refused as a cycle; no node listing the flight refuses the connect (naming any node that could not be asked), except when an overlap answer named the node, where the connect holds with the reason shown. |
 | `sync-repos node` | `git fetch -p --all` in each tracked repo, then a fast-forward-only merge of `origin/<default>` into its main checkout. Never a merge commit or a pull, and a checkout that is dirty, on another branch, diverged from origin or without an origin default is left alone and the outcome says why; a failed fetch or fast-forward is that repo's `failed`. Each git call is cut off after 2 minutes. The result's `made` is one `name<TAB>updated\|current\|skipped\|failed<TAB>detail` line per repo, and the repo status is read afresh after it. The controller's: refused from the watchtower, and from the LAN without a grant. |
+| `setup-repo repo/<path, name or owner/name>` | Gets a repo and this machine ready for pilot (see Repo setup below); the result's `made` is one tab-separated `RepoSetupOutcome` line per item (item, `present`, `made`, `skipped` or `failed`, detail). This machine's only, like `setup`: it changes Claude Code's settings. |
 | `create-issue repo/<path> <title> [body…]` | A new issue through `gh issue create`; the result's `made` is its number. The controller's, as `sync-repos` is. |
 | `ground flight/<code> <why…>` | The owner's hold (#771; `pilot flight ground`, not `flight hold`, which once took a review's holding pattern and is refused since #1271): records who, why and when on the flight (`FlightRow.OnHold`), puts the label `pilot: hold` on its issue so every node sees it from GitHub, and lets go of a merge the flight armed. While it stands the node starts nothing for the flight and takes no outward step (no leg, worker, planner, validator, reviewer, fixer, go-around, base merge, push, PR open or merge), from the node's own press, the sweeps, the watchtower or a card's button alike; a session already running (worker, validator, planner, reviewer) is told at once that the flight is grounded and given ten minutes (`LegWatch.GroundGrace`) to finish the edit it is on and commit it, then the leg watch ends it as `pilot session end` does, its jobs cancelled and the ground's reason in the ledger, and says so on one Handled card (#962). Meanwhile a worker's finish is let through and nothing follows it (the leg is recorded done, the base is not merged into the plane, nothing is pushed and GitHub's auto-merge is not touched; the release's next sweep brings the base in, pushes and starts the review), but a reviewer's or planner's report is refused. A session ended for a ground is wound down for good (no tell resumes it): the release starts afresh what was ended (the leg's worker, from its commits, its validator, the flight's planner or reviewer), and a session released inside the grace is told to carry on. A hold read from the label on GitHub (put from another node, by hand, or while this node was down) means the same: the repo sweep, the start of a leg, plan, validation or review, and a PR open or merge read it, and the merge the flight armed is let go of just as `ground` does. The leg watch leaves it alone too (no restart of a session that took no first turn, no nudge of an idle worker, no resume after a usage limit, no wake when a wait ends), and takes each stall up afresh once it is released. With two live flights on one issue the hold is the flight's own: grounding one leaves its sibling flying (only the `pilot: hold` label holds both). Needs a why; a repeat updates it. Shown as `on hold by <who>: <why>` (`the owner` when it was held from the CLI or the GUI); a hold from the label read from GitHub as `on hold by the label pilot: hold on #<n> (<who>: <why>)`, with who and why from pilot's newest hold comment since the last release, or no parenthesis with no such comment (a hold comment older than a `pilot: off hold` one is spent) ahead of every other stage in `status`, the summary, the digest, the watchtower's brief (which leaves a held flight alone) and the GUI, where the flight's state reads `on hold` (in the held colour, not `flying`) and the row and page offer **Release** (the page says the hold and offers no Plan it, even with no legs); a held flight is counted as on hold and not as flying, once, by one helper (`FlightCounts`) that the Flights header (`3 flights · 1 flying · 2 on hold`), Home, the Fleet line and the digest all read; a flight not held offers **Hold**, asking why. A card about a held flight says so and keeps its choices, which the hold refuses with its words; the release takes the note off the card. |
 | `unground flight/<code> [why…]` | Releases the hold, removes the label (unless a sibling flight on the issue is still held by its own row), leaves a sibling flight as it was, and the flight takes its next due step. |
@@ -1058,6 +1059,8 @@ pilot session interrupt [<session>]                # stops the running turn of a
 # Ended always ends the wait, and a resumed copy is followed. The default timeout is 10m (30s, 10m, 2h); at it the command exits 4 and names the state it last saw.
 pilot repos [--all] [--refresh] [--output-format markdown]   # each tracked repo: branch, worktrees (flight, diff stat) and open PRs; --all adds untracked ones
 pilot repos sync [repo]                        # fetch -p --all, then fast-forward each tracked repo's default branch; prints each repo's outcome. With [repo] (its name or path) only that tracked repo is synced and every other main checkout is left as it is; an unknown repo is refused listing the tracked ones
+pilot repo setup [--why <text>]                # gets the repo of the current folder (a subfolder or a plane means its main checkout) and this machine ready for pilot; a line per item (present, made, skipped, failed), exit 1 when one failed; outside a git repo it says so and names `pilot repos setup <repo>`
+pilot repos setup <repo> [--why <text>]        # the same for a repo the node knows by name, owner/name or path, tracked or not; an unknown one is refused listing the known names
 pilot issue create <title> [--body <text>] [--repo <path>]   # a new issue through gh; prints its number
 pilot issue priority <issue> <urgent|high|medium|low|none> [--repo <path>]   # the Priority issue field of an open issue, as the Ideas board sets it
 pilot flight create <issue> [title…] [--repo <path>] [--anyway]   # labels the issue (or story) `pilot node: <this node>`; refused when it carries another node's, unless --anyway (which comments why)
@@ -1585,6 +1588,14 @@ sync or the ×, and the page's status is read again. Each repo row has **New fli
 wizard on that repo, at its issue step. There **New issue** (the footer; Ctrl+Enter creates) takes a title and an optional
 text, makes the issue through gh (`create-issue`) and picks it, so the review and Create (which makes the flight and starts
 its planner) follow with no command typed; Escape closes the form first.
+
+A GitHub repo of this node that is not set up yet (`RepoStatus.HasPilotMd` false: no PILOT.md in its checkout, nor on origin's
+default branch where the checkout is behind) has **Set up** beside its name, in the window and the terminal; it is listed with
+All repos on, and a peer's clone, a repo with no GitHub remote and a status from an older node (`HasPilotMd` null) offer none. It
+runs `setup-repo` on this node's clone (a joined repo acts on this node's), the button reads *Setting up…* while it runs, and each item's
+outcome (made, present, skipped, failed, each with its detail) is listed under the header through the same band as the sync's, with
+long details ended in an ellipsis and the whole line on hover, until the next press or the ×; a refusal is said in the node's
+words. The button goes once the node has read the repo again and finds the PILOT.md.
 
 The right panel is the watchtower's: its state and context, its Remote Control link, then the cards with their buttons
 (Merge is a card's) and what was handled, and at its foot a **Chat with the watchtower** shortcut to the Chat page (the
@@ -2296,6 +2307,16 @@ file that is not valid JSON (or whose `allow` is not a list) is refused and left
 only lets Claude Code run it: the node still refuses a caller without the role, and merges and a person's cards stay guarded by
 the node and the merge guard.
 
+The optional **Claude Code MCP server** check (`setup node mcp`) reads `mcpServers.pilot` in the profile's `.claude.json`
+(where Claude Code keeps user-scope servers) and is ok when it runs the `pilot` CLI beside this node with the args `mcp`, or
+`--node-socket <socket> mcp` for a node off the default socket, so a session a person starts has pilot's tools (the sessions
+the node starts get their own config, hence optional). A missing entry, an entry for another command or transport (the line
+says what it runs) and an unreadable file each read their own way. Its button (`pilot settings setup mcp`) runs
+`claude mcp add --scope user pilot -- <pilot> mcp`, after `claude mcp remove --scope user pilot` when the entry is for
+something else, then reads the file again and reports success only when it holds the right entry. `claude` not on PATH, no
+pilot binary beside the node, or an add that fails after the remove each say what happened and the command to run by hand;
+an entry that is already right starts nothing.
+
 The optional **User skills** check (`setup node user-skills`) says whether the Claude Code skills the node carries are
 current in the profile's `skills` folder (`~/.claude/skills`, or under `CLAUDE_CONFIG_DIR`). They live in
 `src/Pilot.Node/UserSkills/<name>/`, embedded in the binary (`UserSkills`), today two: `merge-queue`, which reads a PR's place
@@ -2394,8 +2415,28 @@ What an assistant (a Claude session the person talks to) sends of the your-only 
   refused every your-only command; and the person, a human-run CLI and a grant are not in the rule at all.
 
 The message is the optional `Why` of a command (`CommandRequest.Why`), filled by `--why "<message>"` on `pilot flight merge`,
-`pilot flight land`, `pilot settings set`, `pilot settings setup`, `pilot update` and `pilot node restart` (and the matching MCP tool inputs); it is
+`pilot flight land`, `pilot settings set`, `pilot settings setup`, `pilot repo setup`, `pilot repos setup`, `pilot update` and `pilot node restart` (and the matching MCP tool inputs); it is
 empty when none is given.
+
+## Repo setup
+
+`pilot repo setup` (the repo of the current folder) and `pilot repos setup <repo>` (a repo the node knows) send the verb
+`setup-repo`. A path resolves through the main checkout, so a subfolder or a plane means the repo; a name or owner/name is
+looked up among every repo under the repo roots, tracked or not. One setup runs at a time, and it always looks afresh: a
+second run reports every item `present` and changes nothing. Each item stands on its own, so one failure stops no other.
+
+- **Repo:** the labels and the Priority field the node reads (the same code a flight's create runs, once per repo per run
+  there), the `Ideas` milestone, and `PILOT.md`. A repo with no GitHub origin has the first three `skipped` with the reason.
+  A checkout under no repo root gets a `skipped` line saying how to list it (`pilot settings set repo-roots`); setup never
+  changes a setting. `PILOT.md` is `present` when the checkout has it, or when origin's default branch has it (the checkout is
+  behind: `pilot repos sync`); otherwise a short starter is written with `FileMode.CreateNew`, never over a file, and never
+  committed or pushed. It must be committed through a PR: briefs quote it only from the default branch, and `pilot repos sync`
+  leaves the checkout alone until then.
+- **Machine:** the `hooks`, `merge-guard`, `claude-permissions` and `mcp` checks are read one by one; one that is ok is
+  `present`, else its fix runs and the item is `made` or `failed`. The Settings page's checks are then read again.
+
+It is the person's alone (`Standing.YourOnlyVerbs`) and refused from the LAN ("for this machine only"), so `pilot --node X repo
+setup` is refused.
 
 ## Cards
 

@@ -39,7 +39,7 @@ public static partial class PilotCommand
     private sealed partial class BuildContext
     {
         /// <summary>Makes repos and prs: each tracked repo and every open PR, as the node last read them.</summary>
-        internal (Command, Command) RepoCommands()
+        internal (Command, Command, Command) RepoCommands()
         {
             // repos
             var allRepos = new Option<bool>("--all") { Description = "Repos nothing has flown in too, not only the tracked ones" };
@@ -61,6 +61,15 @@ public static partial class PilotCommand
             var syncRepo = new Argument<string?>("repo") { Description = "Only this tracked repo (its name or path); every other main checkout is left as it is. All tracked repos when left out", Arity = ArgumentArity.ZeroOrOne };
             reposCommand.Subcommands.Add(Action(new Command("sync", "git fetch -p --all in each tracked repo (or only the one named), then fast-forward its default branch; a dirty, off-branch or diverged checkout is left alone and said so") { Arguments = { syncRepo } },
                 (p, client, ct) => Send(client, Verbs.SyncRepos, Verbs.NodeTarget, p.GetValue(syncRepo) is { Length: > 0 } one ? [one] : [], who, ct)));
+
+            // repos setup <repo>, and repo setup for the folder the command runs in: the same verb, setup-repo.
+            var setupRepoArg = new Argument<string>("repo") { Description = "A repo the node knows: its name, owner/name or the path of its checkout (tracked or not)" };
+            reposCommand.Subcommands.Add(Action(new Command("setup", "Get a repo the node knows (by name, owner/name or path) and this machine ready for pilot, and say what changed: the repo's labels, Priority field and Ideas milestone, a starter PILOT.md (never committed, never over a file), and the hooks, merge-guard, claude-permissions and mcp setup checks. A line per item: present, made, skipped or failed; exits 1 when one failed. This machine only") { Arguments = { setupRepoArg }, Options = { actingOn } },
+                (p, client, ct) => Send(client, Verbs.SetupRepo, Verbs.RepoTarget(RepoGiven(p.GetValue(setupRepoArg)!)), [], who, ct, p.GetValue(actingOn))));
+
+            var repoCommand = new Command("repo", "The repo of the folder this command runs in");
+            repoCommand.Subcommands.Add(Action(new Command("setup", "Get the repo of the current folder (a subfolder or a plane means its main checkout) and this machine ready for pilot, and say what changed: the repo's labels, Priority field and Ideas milestone, a starter PILOT.md (never committed, never over a file), and the hooks, merge-guard, claude-permissions and mcp setup checks. A line per item: present, made, skipped or failed; exits 1 when one failed. Outside a git repo use: pilot repos setup <repo>. This machine only") { Options = { actingOn } },
+                (p, client, ct) => Send(client, Verbs.SetupRepo, Verbs.RepoTarget(Path.GetFullPath(cwd)), [], who, ct, p.GetValue(actingOn))));
 
             // prs
             var needsMe = new Option<bool>("--needs-me") { Description = "Only the PRs that wait on you: ready, changes requested or conflicts" };
@@ -125,7 +134,16 @@ public static partial class PilotCommand
                     return 0;
                 });
 
-            return (reposCommand, prsCommand);
+            return (reposCommand, prsCommand, repoCommand);
         }
+
+        /// <summary>A repo given by name or owner/name goes as it is (so is a name with a leading dot, such as .github); a path (rooted, exactly . or .., or starting ./ ../ .\ ..\) is made full against the folder the command runs in.</summary>
+        private string RepoGiven(string given) =>
+            IsPath(given) ? Path.GetFullPath(given, cwd) : given.Trim();
+
+        private static bool IsPath(string given) =>
+            Path.IsPathRooted(given) || given is "." or ".."
+            || given.StartsWith("./", StringComparison.Ordinal) || given.StartsWith("../", StringComparison.Ordinal)
+            || given.StartsWith(".\\", StringComparison.Ordinal) || given.StartsWith("..\\", StringComparison.Ordinal);
     }
 }
