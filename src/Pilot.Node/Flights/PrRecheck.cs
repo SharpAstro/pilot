@@ -340,28 +340,25 @@ public sealed class PrRecheck : IHostedService
 
     private FlightRow? Now(string code) => state.Flights().FirstOrDefault(f => f.Code == code);
 
-    /// <summary>
-    /// The label a flight's review stands at, by the one rule the review's own marks use (<see cref="PrMarks.VerdictLabel"/>: fixing while a leg makes
-    /// its changes, #1436); null while it holds none (its reviewer waits for the 5-hour window).
-    /// </summary>
-    private string? LabelOf(string code) => Now(code) is { Review: { State: ReviewState.Passed or ReviewState.Changes or ReviewState.Reviewing } review }
-        ? PrMarks.VerdictLabel(review, state.Legs(code))
-        : null;
-
     /// <summary>Says what the recheck did and leaves the PR with the one <c>pilot:</c> label for where it stands, in place of the recheck's.</summary>
-    private async Task<Outcome> FinishAsync(Entry entry, PullRequest pr, string said, string? label, CancellationToken cancellationToken)
+    private Task<Outcome> FinishAsync(Entry entry, PullRequest pr, string said, string? label, CancellationToken cancellationToken) =>
+        FinishWithAsync(entry, pr, said, () => label is null
+            ? github.RemoveLabelAsync(entry.Path, entry.Number, PilotMarks.Recheck, cancellationToken)
+            : github.SetPilotLabelAsync(entry.Path, entry.Number, label, cancellationToken), cancellationToken);
+
+    /// <summary>
+    /// As <see cref="FinishAsync"/> for a flight whose review stands: the label is chosen and written inside PrMarks' per-flight gate
+    /// (<see cref="PrMarks.VerdictLabel"/>: fixing while a leg flies), so a round's worker recorded meanwhile cannot be overwritten (PIL1898).
+    /// </summary>
+    private Task<Outcome> FinishVerdictAsync(Entry entry, PullRequest pr, string said, string code, CancellationToken cancellationToken) =>
+        FinishWithAsync(entry, pr, said, () => legs!.SetVerdictLabelAsync(code, entry.Path, entry.Number, cancellationToken), cancellationToken);
+
+    private async Task<Outcome> FinishWithAsync(Entry entry, PullRequest pr, string said, Func<Task> write, CancellationToken cancellationToken)
     {
         Handled(entry, said, pr.Url);
         try
         {
-            if (label is null)
-            {
-                await github.RemoveLabelAsync(entry.Path, entry.Number, PilotMarks.Recheck, cancellationToken);
-            }
-            else
-            {
-                await github.SetPilotLabelAsync(entry.Path, entry.Number, label, cancellationToken);
-            }
+            await write();
         }
         catch (FlightException ex)
         {
@@ -420,11 +417,11 @@ public sealed class PrRecheck : IHostedService
                 var onto = (Now(code)?.Base ?? flight.Base).Replace("origin/", "", StringComparison.Ordinal);
                 var restarted = Now(code)?.Review is { State: ReviewState.Passed, ReviewedHead: { Length: > 0 } kept } ? $"its review carried over to {CommitRefs.Short(kept)}"
                     : Now(code)?.Review?.ReviewedHead is { Length: > 0 } read ? $"review restarted at {CommitRefs.Short(read)}" : "its review has not started yet";
-                return await FinishAsync(entry, pr, $"brought up to date with {onto}, {restarted}", LabelOf(code), cancellationToken);
+                return await FinishVerdictAsync(entry, pr, $"brought up to date with {onto}, {restarted}", code, cancellationToken);
             }
             // A merge that conflicts is a worker's to resolve as PrChecks hands it (told if a leg flies, else the last leg goes round), and the Handled line says so too.
             var notSent = await legs.ResolveConflictAsync(code, why, cancellationToken);
-            return await FinishAsync(entry, pr, $"{why}{(notSent is null ? $": {LegCommander.WorkerResolves}" : $" ({notSent})")}", LabelOf(code), cancellationToken);
+            return await FinishVerdictAsync(entry, pr, $"{why}{(notSent is null ? $": {LegCommander.WorkerResolves}" : $" ({notSent})")}", code, cancellationToken);
         }
 
         // Any review state but one still reading the head (PIL270): a done flight's red CI goes round by the node, passed or not.
@@ -434,7 +431,7 @@ public sealed class PrRecheck : IHostedService
             && await legs.OutsideReviewOnlyAsync(flight, entry.Number, head, cancellationToken))
         {
             // Only an outside review that never reached a model is red (pilot #1283): not sent back; its Handled card says why.
-            return await FinishAsync(entry, pr, $"only the outside review is red at {head}, and it never reached a model: nothing sent back", LabelOf(code), cancellationToken);
+            return await FinishVerdictAsync(entry, pr, $"only the outside review is red at {head}, and it never reached a model: nothing sent back", code, cancellationToken);
         }
 
         if (redWhenDone)
@@ -446,7 +443,7 @@ public sealed class PrRecheck : IHostedService
                 state.RaiseCard(CardBin.Ring, "pr-checks-failed", subject, LegCommander.ChecksFailedTitle(code, entry.Number, null, why), why, failChoices, link: pr.Url,
                     summary: legs.ChecksFailedSummary(code, entry.Number, why, failChoices));
             }
-            return await FinishAsync(entry, pr, why is null ? $"checks failed at {head}, sent back as changes" : $"checks failed at {head}, not sent back ({why}), rung", LabelOf(code), cancellationToken);
+            return await FinishVerdictAsync(entry, pr, why is null ? $"checks failed at {head}, sent back as changes" : $"checks failed at {head}, not sent back ({why}), rung", code, cancellationToken);
         }
 
         var review = flight.Review;
@@ -459,7 +456,7 @@ public sealed class PrRecheck : IHostedService
                 return Outcome.Kept;
             }
             var restarted = Now(code)?.Review?.ReviewedHead is { Length: > 0 } read ? $"review restarted at {CommitRefs.Short(read)}" : "its review waits for a window to start";
-            return await FinishAsync(entry, pr, $"head {head} was not the one reviewed, {restarted}", LabelOf(code), cancellationToken);
+            return await FinishVerdictAsync(entry, pr, $"head {head} was not the one reviewed, {restarted}", code, cancellationToken);
         }
 
         if (review.State == ReviewState.Passed && checks == ChoiceStatus.Passing && merge is null or { IsReady: true })
@@ -500,7 +497,7 @@ public sealed class PrRecheck : IHostedService
             ReviewState.Changes => "its review asks for changes",
             _ => "its review is still reading it",
         };
-        return await FinishAsync(entry, pr, $"nothing to do at {head}: {standing}", LabelOf(code), cancellationToken);
+        return await FinishVerdictAsync(entry, pr, $"nothing to do at {head}: {standing}", code, cancellationToken);
     }
 
     /// <summary>

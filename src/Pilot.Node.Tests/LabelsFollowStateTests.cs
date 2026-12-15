@@ -55,9 +55,13 @@ public sealed class LabelsFollowStateTests : PrMarksTestsBase
     {
         var flight = await Opened();
         GitHubHasTheHeadThePlaneHas();
+        var up = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _workers.Hold = up.Task;
         (await Verdict(flight.Code, "changes", "## Blocking\n- the null check in Parse is gone")).Error.ShouldBeNull();
         Pilot(_github.Labels[71]).ShouldBe(["pilot: changes"]);
-        // The node sends the fix round itself; the worker's finish starts the second review.
+        // The node sends the fix round itself; the label reads fixing once its worker is up, and the worker's finish starts the second review.
+        await FixRounds.StartedAsync(_legs, _github, 71, flight.Code, up, Ct);
+        Pilot(_github.Labels[71]).ShouldBe(["pilot: fixing"]);
         await FixRound(flight.Code);
         GitHubHasTheHeadThePlaneHas();
 

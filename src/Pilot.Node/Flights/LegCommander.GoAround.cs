@@ -319,7 +319,10 @@ public sealed partial class LegCommander
                 state.CloseCardsAbout(target, $"went around: {why}");
                 state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), $"{leg.Name} went around for it", ReviewChanges, ReviewLoopKind, MergeFailed, PrReady);
                 return null;
-            });
+            },
+            // Runs once the worker is recorded, with the lock let go: the PR's label reads pilot: fixing from now (PIL1898). A start that
+            // failed never gets here, so the label stays pilot: changes.
+            after: () => _marks.ApplyAsync(flight.Code, CancellationToken.None));
         return null;
     }
 }

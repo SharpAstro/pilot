@@ -12,6 +12,22 @@ namespace Pilot.Node.Tests;
 internal static class FixRounds
 {
     /// <summary>
+    /// Lets the round's held worker start (<paramref name="gate"/> was the FakeWorkers.Hold), waits for its launch to end and for the marks
+    /// its start applies (PIL1898), and checks the PR's one pilot: label reads fixing. The wait is bounded; the marks run after the launch's lock is let go.
+    /// </summary>
+    public static async Task StartedAsync(LegCommander legs, FakeGitHub github, int pr, string code, TaskCompletionSource gate, CancellationToken ct)
+    {
+        gate.SetResult();
+        await legs.WhenNotStartingAsync(code, TimeSpan.FromMinutes(5), ct);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (github.Labels.GetValueOrDefault(pr)?.ContainsKey(PilotMarks.Fixing) != true)
+        {
+            clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(120), "the label did not follow the round"); // budget: the marks run off the lock after the start (#743)
+            await Task.Delay(10, ct);
+        }
+    }
+
+    /// <summary>
     /// The leg's worker commits <paramref name="files"/> in <paramref name="code"/>'s plane and finishes the round; returns once the
     /// next review's reviewer is up. A round's finish is refused when its commits change none of the files the Blocking findings name
     /// (the untouched-findings gate, pilot #1024), so a test whose findings name a file passes it here. <paramref name="git"/> is the

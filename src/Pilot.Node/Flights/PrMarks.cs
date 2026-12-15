@@ -224,6 +224,28 @@ internal sealed class PrMarks(NodeState state, IGitHub github, NodeOptions optio
         }
     }
 
+    /// <summary>
+    /// A recheck's closing label for a flight (PIL1898), chosen and written inside the flight's gate so a start that records a round's worker
+    /// meanwhile, or the marks' own write, cannot be passed by a stale choice: the verdict's label by <see cref="VerdictLabel"/>, written even
+    /// when the row already holds it (the <c>pilot: recheck</c> label has to come off) and kept on the row. With no review that holds a
+    /// verdict the recheck label is taken off. A refused write throws, as the recheck's own write did.
+    /// </summary>
+    public Task SetVerdictLabelAsync(string code, string path, int number, CancellationToken cancellationToken) =>
+        OneAtATimeAsync(code, async () =>
+        {
+            if (Of(code) is { Review: { State: ReviewState.Passed or ReviewState.Changes or ReviewState.Reviewing } review })
+            {
+                var label = VerdictLabel(review, state.Legs(code));
+                await github.SetPilotLabelAsync(path, number, label, cancellationToken);
+                Update(code, r => r with { Label = label });
+            }
+            else
+            {
+                await github.RemoveLabelAsync(path, number, PilotMarks.Recheck, cancellationToken);
+            }
+            return 0;
+        });
+
     /// <summary>The verb of the black-box line that records a label the node set back after GitHub showed another.</summary>
     public const string LabelCorrectedVerb = "label-corrected";
 
