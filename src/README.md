@@ -1884,6 +1884,32 @@ title, a short quote and the words, for a client to show in the chat.
 
 **The node's own MCP endpoint** (#1385). The node serves the same server on loopback HTTP, `http://127.0.0.1:47732/mcp` (`NodeWire.DefaultMcpPort`, `McpRoute`), so a session it starts needs no `pilot mcp` process and no hand-over relay after an update. `McpHttp` answers one JSON-RPC message per POST through `McpEndpointSession` (Pilot.Commands), which wraps the same `McpServer`; there is no GET stream (405), so no notices, and no `Mcp-Session-Id`, so a node that restarted between two calls answers the second as the first. The listener binds 127.0.0.1 only and is skipped, with a warning in the node log, when the port is taken; a `--local-only` node (`PILOT_LOCAL_ONLY=1`) binds no MCP port at all. The gate (`NodeApp.Classify`) lets `/mcp` through on that port from loopback and treats every other path there as this machine's only, so the node's LAN-facing routes are not served unauthenticated on it; the route refuses a non-loopback caller or one with an `Origin` (403) and a call without a valid token (401). A token is the session's name and an HMAC of it under `mcp-secret` in the data folder, so it holds across restarts; the name gives the session's folder and id from the node's state, so calls are that session's as over stdio. A token proves a name, not a session: after a `/rename`, or while two sessions share a name, the newest row of the name answers, and a name with no row runs from the data folder with no session id, so a renamed session loses its plane. The per-session servers are dropped when their session row goes. `mcp-secret` and the `mcp-sessions/` configs are written owner-only (0600) on Linux and macOS. `initialize` over HTTP advertises no list-changed or subscribe (there is no stream back), so a designer session that wants design notices stays on stdio; the commands run in the node process, so they take the session's id and folder from the row, never from the node's own environment or working folder. The setting `mcp-transport` (`stdio` by default, or `http`) is read when a session starts: with `http`, and the endpoint up, `SessionMcpConfig` writes the session its own config under `mcp-sessions/` with `type: http`, the URL and its bearer token. The person's interactive sessions and the watchtower's `pilot-buddy mcp` stay on stdio for now.
 
+### Standing jobs (#1858)
+
+A standing job is a text the node says to the watchtower every so often, for work that repeats (an hourly sweep) and is not a rule
+that outlasts it (an order, above). `pilot schedule <every> <text...>` adds one (`schedule node <every> <text>`) and prints its id
+(`sj1`, `sj2`: never reused, even after the job stopped, and never `s1`, which reads as a chat send id); `pilot schedules` lists
+those that stand, one line each with the id, the interval, the next run and the text; `pilot schedule stop <id>`
+(`schedule-stop node <id>`) stops one for good. The MCP tools follow the command tree (`schedule`, `schedule_stop`, `schedules`).
+
+- **Interval:** 10 minutes to 7 days, as `30m`, `1h` or `1d` (a bare number is minutes). Anything else, an empty text, and a node
+  started with `--no-watchtower` are refused, saying why.
+- **Where it lives:** `standing-jobs.json` in the node's data folder, written whole to a temp file and moved over on each change,
+  and read back on start. Stopped jobs stay in the file, so their ids stay taken.
+- **When a run is skipped:** a due run compares what the person would care about with what the job's last said run saw: the
+  flights not landed with their state, hold and PR as the node holds them, their legs' states and the open cards outside Handled.
+  Session rows, ages, token counts and Handled lines are not in it, as they move by themselves. Unchanged, the run is skipped
+  (`LastOutcome` reads `skipped: nothing changed`): nothing is said and no tokens are spent. Changed, the job's text is said.
+- **How it is said:** through the watchtower's own say path, as its own message in the node's voice, `[standing job sj1, every 1h]
+  <text>`, once, and only when the watchtower is not on a turn. A due run counts as something to say, so it starts or resumes the
+  watchtower as an untold card does, but a job alone does not keep the watchtower live between runs. The run is marked said
+  (`LastAt`, `LastFingerprint`) only once the say went through; until then it waits, and a later due run of the same job does not
+  queue a second.
+- **How a restart keeps the next run:** the next run is counted from the job's own start (`At + k * Every`), so a restart does not
+  drift it, and runs missed while the node was down fire once, not once each.
+- **Who may use them:** the person, an assistant and the watchtower. A flight's own planner, worker or reviewer and an
+  investigator may not.
+
 ### The chat (#207)
 
 The conversation with the watchtower is one chat, and the node serves it as one feed (`GET /api/v1/chat?after=<n>`, a

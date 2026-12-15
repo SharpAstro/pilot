@@ -282,7 +282,7 @@ public sealed class StandingJobs
                 var span = TimeSpan.FromSeconds(every);
                 _jobs.Add(new StandingJob
                 {
-                    Id = id, Every = span, Text = Str("text"), Who = Str("who"), At = start, NextAt = At("nextAt") ?? start + span,
+                    Id = id, Every = span, Text = Str("text") ?? "", Who = Str("who"), At = start, NextAt = At("nextAt") ?? start + span,
                     LastAt = At("lastAt"), LastFingerprint = Str("lastFingerprint"), LastOutcome = Str("lastOutcome"), StoppedAt = At("stoppedAt"),
                 });
             }
