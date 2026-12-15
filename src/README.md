@@ -1952,6 +1952,14 @@ with no history of its own, so the feed is the transcript of every watchtower th
   marker has no words and `Quiet` set, so a client folds the run. Both are optional, so `NodeWire.Version` did not rise.
 - **`Schedules`** is the standing jobs that stand (`ChatSchedule`: `Id`, `Every`, `Text`, `NextAt`, `LastAt`, `LastOutcome`), oldest
   first, for a client to show beside the chat with their next runs; null with none, and from an older node.
+- **The strip and the folded run (the GUI and the TUI).** With `Schedules` the chat draws a strip between the header and the feed, a row
+  a job: its id and interval, its text (one line, ending in an ellipsis with the whole text on hover), its next run and its last run with
+  the outcome in this machine's time, and **Stop**. Every row is one height with its parts on one middle, so a changing word moves nothing;
+  with no jobs nothing is drawn and no room is kept. Stop sends `schedule-stop node <id>` as the person; the row stays with its button
+  reading Stopping until the node's next page no longer carries the job, and a refusal is said in the chat in red as a refused message is.
+  A standing run (the entries carrying `Job`) is folded into one dim line, `sj1 every 1h, ran 08:37, nothing new`, with its tool calls
+  counted and folded under it: a quiet run shows nothing else, a run that reported shows the line and then the report as an ordinary
+  reply, and a run still working says it is running.
 
 Which watchtowers there have been is kept in `watchtower-sessions` in the node's data folder: a line each (the row it ran as,
 its latest Claude session id, when it began, why), written when the node starts one and kept current as the row's session id
