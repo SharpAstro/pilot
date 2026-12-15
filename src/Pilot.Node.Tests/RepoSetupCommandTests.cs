@@ -122,7 +122,7 @@ public sealed class RepoSetupCommandTests : IDisposable
         var git = new ScriptedGit();
         var github = new FakeGitHub { FieldCreateFails = null };
         var claude = new FakeClaude(ClaudeJson);
-        var options = new NodeOptions("/tmp/n.sock", Path.Combine(_root, "data"), RepoRootsGiven: [Org]);
+        var options = new NodeOptions(Path.Combine(_root, "n.sock"), Path.Combine(_root, "data"), RepoRootsGiven: [Org]);
         var catalog = new RepoCatalog(state, options);
         var planes = new Planes(git);
         var watch = new RepoWatch(state, catalog, planes, github, TimeProvider.System) { IssuesOff = new(TimeProvider.System), Parallelism = 1 };
@@ -252,7 +252,7 @@ public sealed class RepoSetupCommandTests : IDisposable
     {
         var repo = Clone("tianwen");
         var rig = NewRig();
-        rig.GitHub.LabelFails = "Resource not accessible by personal access token";
+        rig.GitHub.EnsureFails = "Resource not accessible by personal access token";
 
         var outcomes = (await RunAsync(rig, repo)).Outcomes;
 
