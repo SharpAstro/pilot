@@ -187,7 +187,7 @@ public abstract class PrRecheckTestsBase : IDisposable
     }
 
     /// <summary>A session the node launches after the command answers is recorded later than that, on a loaded machine much later.</summary>
-    private static async Task Launched(Func<bool> recorded, string what)
+    private protected static async Task Launched(Func<bool> recorded, string what)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         while (!recorded())
@@ -819,7 +819,9 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
 
         // The head is the same and the look would not send it back again; the person asking does. The go-around that followed
         // is taken as done and passed again, the checks still red.
-        // The node's round took the leg round and it is taken as done again.
+        // The node's round took the leg round (its worker starts in the background) and it is taken as done again.
+        var code = _state.Flights().Single().Code;
+        await Launched(() => _state.Legs(code).All(l => l.State == LegState.Flying), "the node's round did not start");
         foreach (var leg in _state.Legs(_state.Flights().Single().Code))
         {
             _state.PutLeg(leg with { State = LegState.Done });
