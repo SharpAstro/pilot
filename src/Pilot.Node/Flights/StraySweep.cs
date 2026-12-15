@@ -148,14 +148,18 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
 
         // Any process on the machine that computes without a break (NO BUSY SPINNING): it rings, as the owner wants it named at once.
         var busy = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (stray, busyFor) in FindBusy(now, reading))
+        foreach (var (stray, busyFor, chain) in FindBusy(now, reading))
         {
             var key = KeyOf(stray);
             busy.Add(key);
             current.Add(key);
             var row = Row(stray, now);
+            // Held by another process's card (a settled or dismissed arm of the same chain): still listed, so it can be ended, and the row says why it did not ring (PIL1884).
+            if (RaiseBusy(stray, row, key, busyFor, chain) is { } card && card.Subject != key)
+            {
+                row = row with { Reason = $"{row.Reason} (no card: {card.Id} {(NodeState.IsInvestigatorsSettling(card) ? "settled" : "was dismissed for")} another process of the same chain)" };
+            }
             named.Add(row);
-            RaiseBusy(stray, row, key, busyFor);
         }
 
         // A card whose process is gone closes; what the node tried and no longer sees is forgotten.
@@ -386,7 +390,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
     /// and Idle pseudo-processes, and what the finder already named. Its own reading of each process's CPU, against the process's start, so a
     /// reused pid starts afresh.
     /// </summary>
-    private List<(Stray Stray, TimeSpan For)> FindBusy(DateTimeOffset now, StrayReading reading)
+    private List<(Stray Stray, TimeSpan For, CardProcess? Chain)> FindBusy(DateTimeOffset now, StrayReading reading)
     {
         var entries = table.Snapshot();
         var parents = entries.GroupBy(e => e.Pid).ToDictionary(g => g.Key, g => g.First().ParentPid);
@@ -420,7 +424,9 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         var named = reading.Strays.Select(s => s.Pid).ToHashSet();
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var found = new List<(Stray, TimeSpan)>();
+        var found = new List<(Stray, TimeSpan, CardProcess?)>();
+        var processNames = entries.GroupBy(e => e.Pid).ToDictionary(g => g.Key, g => g.First().Name);
+        var livePids = LivePids().Select(p => p.Pid).ToHashSet();
         foreach (var entry in entries.DistinctBy(e => e.Pid))
         {
             // 0 is Windows' Idle (or Linux's swapper), 4 Windows' System: neither is anything anyone runs.
@@ -458,8 +464,10 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
             var why = self
                 ? $"it has used {cores:0.0} cores without a break for {StrayAge(now - from)}; that is the node's own work, which is a bug in the node"
                 : $"it has used {cores:0.0} cores without a break for {StrayAge(now - from)}, and nothing that waits computes";
+            // The ancestors that name its work, read only for a process about to be named: a later arm of the same chain is held by this card's fate (PIL1884).
+            var chain = new CardProcess { Name = entry.Name, Ancestors = ProcessChain.Of(entry.Pid, start, parents, processNames, table, livePids) };
             found.Add((new Stray(entry.Pid, entry.Name, commandLine, now - start, cpu, owner, why,
-                self ? "pilot node restart" : Finder.KillCommandFor(entry.Pid), NodeLaunched: false, start, Busy: true), now - from));
+                self ? "pilot node restart" : Finder.KillCommandFor(entry.Pid), NodeLaunched: false, start, Busy: true), now - from, chain));
         }
         foreach (var gone in _busy.Keys.Where(k => !seen.Contains(k)).ToList())
         {
@@ -494,23 +502,23 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
 
     private static string StrayAge(TimeSpan span) => MachineStray.Age((long)span.TotalSeconds);
 
-    private void RaiseBusy(Stray stray, MachineStray row, string key, TimeSpan busyFor)
+    private CardRow RaiseBusy(Stray stray, MachineStray row, string key, TimeSpan busyFor, CardProcess? chain = null)
     {
         _named[key] = stray;
         // The node's own process and the shell's, the browser's and Windows' own are named only: a press would end the node, or the desktop.
         var self = stray.Pid == Environment.ProcessId;
         var endable = !self && !NeverEnded(stray.Name);
         var name = stray.Name.Length > 24 ? stray.Name[..24] : stray.Name;
-        var what = endable ? "End it on this card if it should not be computing, or dismiss the card if it should (it is not raised again for a day)."
+        var what = endable ? "End it on this card if it should not be computing, or dismiss the card if it should (it is not raised again for a day, nor is the next process of the same chain: the same image name under the same living script runner)."
             // A restart frees the core only until the same work comes round again, and it loses what a trace would show.
             : self ? $"Find what spins before restarting: take a trace (dotnet-trace collect -p {stray.Pid} --profile dotnet-sampled-thread-time --duration 00:00:00:30) and file the cause. mcp__pilot__node_restart frees the core only until the same work comes round again."
             : "The node does not end this one: end it by hand if it should not be computing.";
-        state.RaiseCard(CardBin.Ring, BusyKind, key,
+        return state.RaiseCard(CardBin.Ring, BusyKind, key,
             self ? $"The node itself has computed without a break for {StrayAge(busyFor)}" : $"{name} {stray.Pid} has computed without a break for {StrayAge(busyFor)}",
             $"{stray.Reason}.\n{Describe(row, what)}",
             endable ? [new CardChoice { Label = $"End process {stray.Pid}", Verb = Verbs.EndStray, Target = key }] : [],
             summary: self ? $"The node itself ({stray.Name} {stray.Pid}): {stray.Reason}." : $"Process {stray.Pid} ({stray.Name}), of {stray.Owner}: {stray.Reason}.",
-            cause: key);
+            cause: key, process: chain);
     }
 
     // The strays the last sweeps named on a card, by key: what end-stray may end, and nothing else.

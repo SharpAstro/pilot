@@ -37,8 +37,9 @@ public sealed partial class NodeState
     /// is not raised again for the same cause, which is this key, or the title when none is given. Pass a stable key where the title
     /// carries a part that changes for one cause (an age, a count), and put in it what makes a new cause (a PR's head, a go-around's count).
     /// </param>
+    /// <param name="process">A busy-process card's process and the ancestors that name its work (PIL1884): the card stores it, and a settled or dismissed card of another process of the same chain holds this raise.</param>
     /// <param name="askedBy">The assistant's session an ask card is about (<see cref="CardKinds.AssistantAsk"/>), and <paramref name="why"/> the message it acted on.</param>
-    public CardRow RaiseCard(CardBin bin, string kind, string subject, string title, string? detail = null, IReadOnlyList<CardChoice>? choices = null, string? link = null, string? askedBy = null, string? why = null, string? summary = null, string? attachment = null, string? attachmentExt = null, string? cause = null, string? aboutCard = null)
+    public CardRow RaiseCard(CardBin bin, string kind, string subject, string title, string? detail = null, IReadOnlyList<CardChoice>? choices = null, string? link = null, string? askedBy = null, string? why = null, string? summary = null, string? attachment = null, string? attachmentExt = null, string? cause = null, string? aboutCard = null, CardProcess? process = null)
     {
         // PIL1325: a card for a person whose every choice waits on something that clears by itself (a review that starts once the legs
         // land) is a Handled line saying so, not a card to press a refused button on.
@@ -66,7 +67,7 @@ public sealed partial class NodeState
                     {
                         return newest;
                     }
-                    return RaiseCardCore(CardBin.Handled, kind, subject, title, said, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _);
+                    return RaiseCardCore(CardBin.Handled, kind, subject, title, said, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _, process: process);
                 }
             }
         }
@@ -78,7 +79,7 @@ public sealed partial class NodeState
         {
             // Filed in Handled, open: no client counts, shows or notifies a Handled card, so a held card is silent until the investigator
             // rings it (PIL1699 cause 3). It is the one open Handled card; UpdateCard moves it to Ring (or leaves it where it is when quieted).
-            var waiting = RaiseCardCore(CardBin.Handled, kind, subject, title, Investigator.HeldLead + detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out var made, held: true);
+            var waiting = RaiseCardCore(CardBin.Handled, kind, subject, title, Investigator.HeldLead + detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out var made, held: true, process: process);
             if (made)
             {
                 investigations.Hold(waiting);
@@ -87,9 +88,9 @@ public sealed partial class NodeState
         }
         if (bin != CardBin.Ring || RingJudge is not { CanJudge: true } judge || !RingJudge.Wants(kind, choices) || NodePresses?.Invoke(kind, subject, detail, choices) == true)
         {
-            return RaiseCardCore(bin, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _);
+            return RaiseCardCore(bin, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _, process: process);
         }
-        var card = RaiseCardCore(CardBin.ForYou, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out var created);
+        var card = RaiseCardCore(CardBin.ForYou, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out var created, process: process);
         // Only a card this call made: an open one of the same kind and subject is returned as it is, and is not judged again.
         if (created)
         {
@@ -116,7 +117,7 @@ public sealed partial class NodeState
     /// </summary>
     public Func<string, string, string?, IReadOnlyList<CardChoice>?, bool>? NodePresses { get; set; }
 
-    private CardRow RaiseCardCore(CardBin bin, string kind, string subject, string title, string? detail, IReadOnlyList<CardChoice>? choices, string? link, string? askedBy, string? why, string? summary, string? attachment, string? attachmentExt, string? cause, string? aboutCard, out bool created, bool held = false)
+    private CardRow RaiseCardCore(CardBin bin, string kind, string subject, string title, string? detail, IReadOnlyList<CardChoice>? choices, string? link, string? askedBy, string? why, string? summary, string? attachment, string? attachmentExt, string? cause, string? aboutCard, out bool created, bool held = false, CardProcess? process = null)
     {
         created = false;
         // A line is a Handled card born closed; a held card is Handled too but open, and takes the rules of an open card.
@@ -151,6 +152,12 @@ public sealed partial class NodeState
                 .OrderByDescending(c => c.ClosedAt).FirstOrDefault() is { } dismissed)
             {
                 return dismissed;
+            }
+            // The next arm of a chain a card settled or a person dismissed is held the same way (PIL1884): another process of the same image
+            // name under a shared living script runner has the card's fate, and rings nothing.
+            if (!line && ChainHoldOf(kind, subject, process, now) is { } chained)
+            {
+                return chained;
             }
             // A landed flight (a folded or moved one lands too) has nothing left to ring about: a leg or worker card for it is a card
             // about a cause already settled (#799 rule 2, row c3651). It is not stored or published; the caller gets the card it would
@@ -202,6 +209,7 @@ public sealed partial class NodeState
                 // cannot move it, so a dismissed card raised again for the same cause stays dismissed (#853).
                 Cause = key,
                 AboutCard = aboutCard,
+                Process = process,
                 Attachment = attachment,
                 AttachmentExt = attachment is null ? null : attachmentExt,
                 At = now,
@@ -415,7 +423,8 @@ public sealed partial class NodeState
 
     /// <summary>
     /// A card about a process an investigator settled as needing nothing of the person (its quiet outcome, closed by the node). Process
-    /// subjects only: a process key names one process (pid and start), so a new process is a new subject and still rings, while a
+    /// subjects only: a process key names one process (pid and start), so a new process is a new subject; it rings unless it is the next
+    /// arm of the same living chain (<see cref="ChainHoldOf"/>, PIL1884), while a
     /// flight's subject outlives its cause and a day's hold there would hide a real second failure from the person and the
     /// investigator alike (PIL1709). A worker's wait (<see cref="Pilot.Node.Flights.LegWatch.Waiting"/>) holds too (PIL1768); every one is raised with a
     /// Cause naming that one wait (<c>LegWatch.WaitCause</c>), so no check for it is needed here: a new wait or the worker working again changes the cause, so it still rings; worker-idle and the rest come back.
