@@ -7,9 +7,10 @@ using Xunit;
 namespace Pilot.Gui.Tests;
 
 /// <summary>
-/// The Repos page with All repos on and repos that have no PILOT.md (PIL543), drawn by the CPU renderer at a narrow and a wide size in the light and
-/// the dark palette, once at rest and once after a Set up with a long outcome list. PNGs are written only where PILOT_TEST_CAPTURE names a folder, as
-/// pil543-repos-&lt;phase&gt;-&lt;rest|setup&gt;-&lt;width&gt;-&lt;light|dark&gt;.png, the phase from PIL543_PHASE (after by default).
+/// The Repos page with All repos on and repos that have no PILOT.md (PIL543), drawn by the CPU renderer at a narrow and a wide size in the Standard
+/// palette and with the Night switch, once at rest and once after a Set up with a long outcome list. PNGs are written only where PILOT_TEST_CAPTURE
+/// names a folder, as pil543-repos-&lt;phase&gt;-&lt;rest|setup&gt;-&lt;width&gt;-&lt;light|dark&gt;.png, the phase from PIL543_PHASE (after by default);
+/// pilot has no light palette, so light in a name is Standard, its day palette on dark chrome, and dark is Night.
 /// </summary>
 public sealed class ReposSetupCaptureTests
 {
