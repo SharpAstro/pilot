@@ -240,7 +240,9 @@ public sealed class PlaneVerbsTests : IAsyncLifetime
 
         exit.ShouldBe(0, output);
         var job = Jobs().ShouldHaveSingleItem();
-        job.Command.ShouldBe("dotnet test --project src/X.Tests -c Release --filter-class *.ThingTests");
+        // Quoted for the node's shell: sh would glob the star, pwsh does not.
+        var filter = ShellLine.Quote("*.ThingTests", OperatingSystem.IsWindows());
+        job.Command.ShouldBe($"dotnet test --project src/X.Tests -c Release --filter-class {filter}");
         job.Command.ShouldNotContain("--filter ");
         Path.GetFullPath(job.Cwd).ShouldBe(Path.GetFullPath(Plane));
     }
