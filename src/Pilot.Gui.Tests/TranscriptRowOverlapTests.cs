@@ -71,8 +71,9 @@ public sealed class TranscriptRowOverlapTests
         return pane;
     }
 
+    // These layouts are only measured, never drawn: the picture is one row tall, as measuring reads no pixel (Tall is the layout's room, not the picture's).
     private static RgbaImageRenderer Renderer(bool window, int width) =>
-        window ? new WindowMeasureRenderer((uint)width, Tall) : new RgbaImageRenderer((uint)width, Tall);
+        window ? new WindowMeasureRenderer((uint)width, 1) : new RgbaImageRenderer((uint)width, 1);
 
     private static System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> Arranged(TranscriptPane pane, RgbaImageRenderer renderer, int width, float dpi) =>
         Layout.Engine.Arrange(pane.Tree(live: false), new Rect<float>(0, 0, width, Tall), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, dpi));
@@ -109,12 +110,12 @@ public sealed class TranscriptRowOverlapTests
         Math.Abs(wholeCpu - wholeWindow).ShouldBeLessThan(text.Length * 0.5f);
     }
 
-    /// <summary>The list entry's text column (the widest stack beside the label) and its height there, against the same words arranged at the row's whole width.</summary>
+    /// <summary>The list entry's text column (the smallest stack that holds the "Rebased" item's text) and its height there, against the same words arranged at the row's whole width (the page width less 32 px scaled).</summary>
     private static (float Column, float Whole, float RowWidth)? ListHeights(TranscriptPane pane, RgbaImageRenderer renderer, int width, float dpi)
     {
         var arranged = Arranged(pane, renderer, width, dpi);
         var ctx = new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, dpi);
-        // The list entry's words: the stack that holds the "1." item's text, the smallest one that does.
+        // The list entry's words: the smallest stack whose extent holds the leaf with "Rebased" in it.
         var body = arranged
             .Where(a => a.Node is Layout.Node.Stack s && s.Children.Length > 0)
             .Where(a => arranged.Any(l => l.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.Contains("Rebased", StringComparison.Ordinal)

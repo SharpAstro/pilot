@@ -70,8 +70,14 @@ internal sealed class LiveTextCheck
         {
             // The same size and DPI: only a change of the words, and not within MinRecheck of the last look, looks again. The words
             // are hashed only then, so a steady page costs nothing per frame beyond this lookup.
-            if (now - last.At < MinRecheck || (content = Content(arranged)) == last.Content)
+            if (now - last.At < MinRecheck)
             {
+                return;
+            }
+            if ((content = Content(arranged)) == last.Content)
+            {
+                // Unchanged: the look is renewed, so a steady page is hashed once per MinRecheck, not at every frame after the first 5 s.
+                _checked[page] = last with { At = now };
                 return;
             }
         }

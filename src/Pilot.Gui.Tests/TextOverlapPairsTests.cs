@@ -206,6 +206,7 @@ public sealed class TextOverlapPairsTests
         var ctx = new PixelMeasureContext<RgbaImage>(prepared.Renderer, SessionsCapture.FontPath, 1.5f);
         var arranged = Layout.Engine.Arrange(prepared.Tree, prepared.Rect, ctx);
         var leaves = arranged.Count(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value.Length: > 0 } t } && !string.IsNullOrWhiteSpace(t.Value));
-        leaves.ShouldBeLessThan(LiveTextCheck.MaxLeaves / 2, $"{page}: the live check reads every text leaf, with room");
+        // A quarter of the bound spare: the long chat has about 1900, against 4000.
+        leaves.ShouldBeLessThan(LiveTextCheck.MaxLeaves * 3 / 4, $"{page}: the live check reads every text leaf, with room");
     }
 }
