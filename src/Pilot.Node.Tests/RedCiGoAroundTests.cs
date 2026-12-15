@@ -216,7 +216,7 @@ public sealed class RedCiGoAroundTests : ReviewTestsBase
         (await _legs.ChecksFailedAsync(flight.Code, _github.Pr.ShouldNotBeNull().Head, Ct)).ShouldBe(LegCommander.ChecksNotSent);
 
         _state.Cards().Length.ShouldBe(cardsBefore);
-        Open().ShouldNotContain(c => c.Kind is "pr-checks-failed" or LegCommander.ReviewChanges);
+        Open().ShouldNotContain(c => c.Kind == "pr-checks-failed" || c.Kind == LegCommander.ReviewChanges);
         Parser(flight.Code).GoArounds.ShouldBe(roundsBefore);
 
         release.SetResult();
