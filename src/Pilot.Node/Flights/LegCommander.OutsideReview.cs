@@ -48,6 +48,8 @@ public sealed partial class LegCommander
         {
             return false;
         }
+        // The node's own pilot/review status is no CI (pilot #1897): left out, so an outside review beside it is still recognised.
+        failed = [.. failed.Where(c => c.Name != PilotMarks.StatusContext)];
         if (failed.Length == 0 || failed.Any(c => c.RunId is null))
         {
             return false;

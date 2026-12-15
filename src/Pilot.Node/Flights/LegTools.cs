@@ -105,8 +105,17 @@ public sealed record RunState(int Attempt, bool Completed, DateTimeOffset Update
 /// <paramref name="Done"/> of <paramref name="Total"/> checks finished (a skipped one is finished), and the first that failed by
 /// <paramref name="FailedName"/> and <paramref name="FailedLink"/>, the page of its run.
 /// </summary>
-public sealed record ChecksSummary(string Status, int Done, int Total, string? FailedName = null, string? FailedLink = null)
+/// <remarks>
+/// <paramref name="CiStatus"/> is where the checks stand with the node's own <see cref="PilotMarks.StatusContext"/> status left out
+/// (pilot #1897): that status is the node's word on a review, not a CI check, so a head whose only red context is it is not red CI.
+/// Null in a summary built without it, which then reads as <see cref="Status"/>; see <see cref="Ci"/>. <see cref="FailedName"/> and
+/// <see cref="FailedLink"/> name the first failed CI check, and the pilot/review status only when nothing else failed.
+/// </remarks>
+public sealed record ChecksSummary(string Status, int Done, int Total, string? FailedName = null, string? FailedLink = null, string? CiStatus = null)
 {
+    /// <summary>Where the CI checks stand, the pilot/review status not counted: <see cref="CiStatus"/>, or <see cref="Status"/> when none was worked out.</summary>
+    public string Ci => CiStatus ?? Status;
+
     /// <summary>The node's own word for checks GitHub did not answer; never a <see cref="ChoiceStatus"/>, never on the wire or a card.</summary>
     public const string UnreadStatus = "unread";
 

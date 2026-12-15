@@ -400,7 +400,8 @@ public sealed class PrRecheck : IHostedService
             return Done(entry);
         }
         var merge = await github.MergeStateAsync(entry.Path, entry.Number, cancellationToken);
-        var checks = await github.ChecksAsync(entry.Path, entry.Number, cancellationToken);
+        var summary = await github.ChecksSummaryAsync(entry.Path, entry.Number, cancellationToken);
+        var checks = summary?.Status;
         var code = flight.Code;
         var head = CommitRefs.Short(pr.Head);
         var subject = Verbs.FlightTarget(code);
@@ -425,7 +426,8 @@ public sealed class PrRecheck : IHostedService
         }
 
         // Any review state but one still reading the head (PIL270): a done flight's red CI goes round by the node, passed or not.
-        var redWhenDone = checks == ChoiceStatus.Failing && flight.Review is not { State: ReviewState.Reviewing }
+        // The CI word: the pilot/review status alone is no red CI (pilot #1897); `checks` still counts it where the PR is judged ready.
+        var redWhenDone = summary?.Ci == ChoiceStatus.Failing && flight.Review is not { State: ReviewState.Reviewing }
             && state.Legs(code) is { Length: > 0 } doneLegs && doneLegs.All(l => l.State == LegState.Done);
         if (redWhenDone
             && await legs.OutsideReviewOnlyAsync(flight, entry.Number, head, cancellationToken))
@@ -440,7 +442,7 @@ public sealed class PrRecheck : IHostedService
             if (why is not null)
             {
                 var failChoices = legs.ChecksFailedChoices(code, pr.Head, entry.Number);
-                state.RaiseCard(CardBin.Ring, "pr-checks-failed", subject, LegCommander.ChecksFailedTitle(code, entry.Number, null, why), why, failChoices, link: pr.Url,
+                state.RaiseCard(CardBin.Ring, "pr-checks-failed", subject, LegCommander.ChecksFailedTitle(code, entry.Number, summary?.FailedName, why), why, failChoices, link: pr.Url,
                     summary: legs.ChecksFailedSummary(code, entry.Number, why, failChoices));
             }
             return await FinishVerdictAsync(entry, pr, why is null ? $"checks failed at {head}, sent back as changes" : $"checks failed at {head}, not sent back ({why}), rung", code, cancellationToken);

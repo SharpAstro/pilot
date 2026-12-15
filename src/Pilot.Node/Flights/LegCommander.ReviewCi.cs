@@ -15,7 +15,7 @@ public sealed partial class LegCommander
     private async Task<string?> RedCiAsync(FlightRow flight, CancellationToken cancellationToken)
     {
         if (flight.PullRequest is not { } number
-            || await OffLockAsync(flight, () => github.ChecksSummaryAsync(flight.RepoPath, number, cancellationToken)) is not { Status: ChoiceStatus.Failing } red)
+            || await OffLockAsync(flight, () => github.ChecksSummaryAsync(flight.RepoPath, number, cancellationToken)) is not { Ci: ChoiceStatus.Failing } red)
         {
             return null;
         }
