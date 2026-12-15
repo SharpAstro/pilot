@@ -1906,7 +1906,7 @@ those that stand, one line each with the id, the interval, the next run and the 
   (`LastAt`, `LastFingerprint`) only once the say went through; until then it waits, and a later due run of the same job does not
   queue a second.
 - **The brief's Standing jobs part:** after '## Standing orders' the watchtower's brief lists each live job (id, interval, next run in the
-  node's local time), says how to add, list and stop one, that a person's "every hour, sweep" is kept as `pilot schedule 1h <text>` and
+  node's local time), says how to add, list and stop one, that a person's "every hour, sweep" is kept with the `schedule` tool (`pilot schedule 1h <text>`) and
   said back with its id and next run, and the quiet rule. Jobs are not in the brief's fingerprint, as orders are not: adding or
   stopping one never replaces the live watchtower.
 - **The quiet marker:** every run's message ends with the rule, and the watchtower ends a run that has nothing for the person with only

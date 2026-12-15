@@ -158,6 +158,8 @@ public sealed partial class WatchtowerChatTests
         _time.Advance(TimeSpan.FromHours(1));
         jobs.Look();
         await _tower.LookAsync(Ct);
+        // This tower's command delegate only completes the say, so the message is delivered to the fake process the way the node would.
+        await SayAsync("s1", StandingJobs.RunMessage("sj1", TimeSpan.FromHours(1), "sweep the flights"));
         await UntilAsync(() => _tower.CurrentStream() is { Working: true }, "the run's turn");
         jobs.Standing().Single().LastOutcome.ShouldBe(StandingJobs.SaidOutcome);
         process.Emit(Delta("<nothing-new/>"));
@@ -171,6 +173,7 @@ public sealed partial class WatchtowerChatTests
         jobs.Look();
         await UntilAsync(() => _tower.CurrentStream() is { Working: false }, "idle");
         await _tower.LookAsync(Ct);
+        await SayAsync("s2", StandingJobs.RunMessage("sj1", TimeSpan.FromHours(1), "sweep the flights"));
         await UntilAsync(() => _tower.CurrentStream() is { Working: true }, "the second run's turn");
         process.Emit(Delta("TIA9 needs you."));
         await UntilAsync(() => _tower.CurrentStream() is { } s && s.PartialText.Contains("TIA9", StringComparison.Ordinal), "its words");

@@ -73,8 +73,9 @@ public sealed class StandingJobs
     /// <summary>Whether the words of a turn end on the quiet marker: the run found nothing that needs the person.</summary>
     public static bool EndsQuiet(string words) => words.TrimEnd().EndsWith(QuietMarker, StringComparison.Ordinal);
 
-    /// <summary>The words without the quiet marker, trimmed: empty for a quiet reply.</summary>
-    public static string WithoutMarker(string words) => words.Replace(QuietMarker, "", StringComparison.Ordinal).Trim();
+    /// <summary>The words without the quiet marker (trimmed when it was there): empty for a quiet reply.</summary>
+    public static string WithoutMarker(string words) =>
+        words.Contains(QuietMarker, StringComparison.Ordinal) ? words.Replace(QuietMarker, "", StringComparison.Ordinal).Trim() : words;
 
     /// <summary>The message a run is said as: its job and interval, the job's text, then the quiet rule.</summary>
     public static string RunMessage(string jobId, TimeSpan every, string text) =>

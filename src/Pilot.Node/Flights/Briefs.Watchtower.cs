@@ -148,8 +148,8 @@ public static partial class Briefs
         {
             text.AppendLine($"(more stand than fit here: `{pilot} schedules` lists them all)");
         }
-        text.AppendLine($"When the person asks for something to repeat (\"every hour, sweep the flights\"), keep it with `{pilot} schedule <every> <text>` (every is 10m to 7d, as 30m, 1h or 1d) and say back its id and next run.");
-        text.AppendLine($"`{pilot} schedules` lists them and `{pilot} schedule stop <id>` stops one.");
+        text.AppendLine($"When the person asks for something to repeat (\"every hour, sweep the flights\"), keep it with `mcp__pilot__schedule <every> <text>` (every is 10m to 7d, as 30m, 1h or 1d) and say back its id and next run.");
+        text.AppendLine($"`{pilot} schedules` lists them and `mcp__pilot__schedule_stop <id>` stops one.");
         text.AppendLine($"A standing run with nothing that needs the person ends your turn with only {StandingJobs.QuietMarker} and no other word; anything that needs them is said in words, with no marker.");
         text.AppendLine();
     }
