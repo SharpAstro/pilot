@@ -36,7 +36,8 @@ public sealed class WatchtowerChat
     private readonly TimeProvider _time;
 
     // Where the feed ends now, for an answer to be placed after it (PIL1857): the index of the last entry, or null with none.
-    private int? FeedEnd() => Page(int.MaxValue - 1) is { Total: > 0 } page ? page.Total - 1 : null;
+    // Counted, not read: it is asked on the stream's reader before a kept rule's answer goes out.
+    private int? FeedEnd() => SegmentsNow() is { Total: > 0 } feed ? feed.Total - 1 : null;
 
     // A past watchtower's session id whose transcript was not found, and when it was looked for.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _missing = new(StringComparer.Ordinal);
@@ -47,39 +48,7 @@ public sealed class WatchtowerChat
     /// </summary>
     public ChatPage Page(int after)
     {
-        // The sessions with a transcript to read, in the order they began: a watchtower that never got to say anything leaves no trace.
-        var segments = new List<Segment>();
-        TranscriptBook.TranscriptWindow? latest = null;
-        var total = 0;
-        var current = tower.Current()?.SessionId;
-        var now = _time.GetUtcNow();
-        foreach (var generation in tower.Generations())
-        {
-            if (generation.SessionId is not { } session || segments.Any(s => s.Session == session))
-            {
-                // (A compaction that kept its session id is one transcript, read once.)
-                continue;
-            }
-            var past = !string.Equals(session, current, StringComparison.Ordinal);
-            if (past && _missing.TryGetValue(session, out var lookedAt) && now - lookedAt < MissingLookAgain)
-            {
-                continue;
-            }
-            if (transcripts.Window(session, 0, 0) is not { } window)
-            {
-                if (past)
-                {
-                    _missing[session] = now;
-                }
-                continue;
-            }
-            _missing.TryRemove(session, out _);
-            var divider = segments.Count > 0;
-            segments.Add(new Segment(generation, session, total, divider, window.Total));
-            total += (divider ? 1 : 0) + window.Total;
-            latest = window;
-        }
-
+        var (segments, total, latest) = SegmentsNow();
         var from = after < 0 ? Math.Max(0, total - TranscriptBook.FirstRead) : (int)Math.Min(total, (long)after + 1);
         var take = after < 0 ? TranscriptBook.FirstRead : TranscriptBook.Page;
         var entries = new List<TranscriptEntry>();
@@ -143,6 +112,44 @@ public sealed class WatchtowerChat
             Running = stream is { Working: true } ? [.. stream.Running] : null,
             Stopped = stream?.LastStop is { } stopped ? new ChatStopped { By = stopped.By, At = stopped.At } : null,
         };
+    }
+
+    // The sessions with a transcript to read, in the order they began (a watchtower that never got to say anything leaves no trace), how many entries
+    // they make together with their dividers, and the last one's window (which holds no entries: what it asks and has queued).
+    private (List<Segment> Segments, int Total, TranscriptBook.TranscriptWindow? Latest) SegmentsNow()
+    {
+        var segments = new List<Segment>();
+        TranscriptBook.TranscriptWindow? latest = null;
+        var total = 0;
+        var current = tower.Current()?.SessionId;
+        var now = _time.GetUtcNow();
+        foreach (var generation in tower.Generations())
+        {
+            if (generation.SessionId is not { } session || segments.Any(s => s.Session == session))
+            {
+                // (A compaction that kept its session id is one transcript, read once.)
+                continue;
+            }
+            var past = !string.Equals(session, current, StringComparison.Ordinal);
+            if (past && _missing.TryGetValue(session, out var lookedAt) && now - lookedAt < MissingLookAgain)
+            {
+                continue;
+            }
+            if (transcripts.Window(session, 0, 0) is not { } window)
+            {
+                if (past)
+                {
+                    _missing[session] = now;
+                }
+                continue;
+            }
+            _missing.TryRemove(session, out _);
+            var divider = segments.Count > 0;
+            segments.Add(new Segment(generation, session, total, divider, window.Total));
+            total += (divider ? 1 : 0) + window.Total;
+            latest = window;
+        }
+        return (segments, total, latest);
     }
 
     internal static ChatAllowRule RuleOf(AllowRule rule) => new() { Id = rule.Id, Tool = rule.Tool, Rule = rule.Value, Says = rule.Words, At = rule.AddedAt };

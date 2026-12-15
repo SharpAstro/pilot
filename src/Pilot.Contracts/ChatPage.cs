@@ -124,7 +124,7 @@ public sealed record ChatAllowRule
     /// <summary>The tool it covers (<c>Bash</c>, <c>WebFetch</c>).</summary>
     public required string Tool { get; init; }
 
-    /// <summary>What it matches: the command start, line, path or host; empty for a tool's whole use.</summary>
+    /// <summary>What it matches: the command start, line, path, host or whole input; empty for a tool given nothing.</summary>
     public string Rule { get; init; } = "";
 
     /// <summary>The rule in plain words ("run commands starting git push (Bash)").</summary>
@@ -137,13 +137,16 @@ public sealed record ChatAllowRule
 /// <summary>How one ask of the watchtower ended (<see cref="ChatPage.Answered"/>).</summary>
 public sealed record ChatAnswer
 {
+    /// <summary>The start of an always-allow's outcome whose call was allowed but whose rule could not be kept; why follows.</summary>
+    public const string RuleNotKept = "allowed once, the rule was not kept: ";
+
     /// <summary>The ask's id.</summary>
     public required string Id { get; init; }
 
     /// <summary>What it asked, in plain words, as <see cref="ChatAsk.Summary"/> said.</summary>
     public required string Summary { get; init; }
 
-    /// <summary>The node's outcome: <c>allowed</c>, <c>always allowed: &lt;rule&gt;</c>, <c>allowed by a kept rule: &lt;rule&gt;</c>, <c>denied</c>, <c>answered: …</c> or <c>cancelled</c> (called off).</summary>
+    /// <summary>The node's outcome: <c>allowed</c>, <c>always allowed: &lt;rule&gt;</c>, <c>allowed by a kept rule: &lt;rule&gt;</c>, <see cref="RuleNotKept"/> and why, <c>denied</c>, <c>answered: …</c> or <c>cancelled</c> (called off).</summary>
     public required string Outcome { get; init; }
 
     /// <summary>When it ended.</summary>

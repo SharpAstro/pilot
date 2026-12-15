@@ -240,15 +240,22 @@ public sealed partial class Watchtower
         {
             return _allowed.Problem ?? $"{ask.Tool} names nothing a rule could be kept for: allow it once instead";
         }
-        var refused = await stream.AnswerAsync(id, AskAnswer.Allowed with { RuleWords = rule.Words }, cancellationToken);
+        string? notKept = null;
+        var refused = await stream.AnswerAsync(id, AskAnswer.Allowed with
+        {
+            RuleWords = rule.Words,
+            // The allow is out by now, so the rule is written whether or not the one who asked still waits for the reply.
+            KeepRule = async () => notKept = await _allowed.AddAsync(rule, CancellationToken.None),
+        }, cancellationToken);
         if (refused is not null)
         {
             return refused;
         }
-        if (await _allowed.AddAsync(rule, cancellationToken) is { } notKept)
+        if (notKept is not null)
         {
-            // The call itself was allowed; only the rule is missing, so the next one asks again.
+            // The call itself was allowed; only the rule is missing, so the next one asks again: said in the reply and, by the outcome, on the page.
             LogStream($"the always-allow rule '{rule.Words}' was not kept: {notKept}");
+            return $"the call was allowed once, but the rule was not kept, so the next one asks again: {notKept}";
         }
         return null;
     }

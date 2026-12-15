@@ -14,7 +14,9 @@ public static class PermissionAsks
     /// The phrase for a call, to follow "wants to": <c>run: dotnet test (Bash)</c>. <paramref name="plane"/> is the folder of the leg
     /// the worker flies, so an EnterWorktree into it reads as its own plane.
     /// </summary>
-    public static string Describe(string tool, string? summary, string? plane = null)
+    public static string Describe(string tool, string? summary, string? plane = null) => Describe(tool, summary, plane, Quote);
+
+    private static string Describe(string tool, string? summary, string? plane, Func<string, string> quote)
     {
         var what = summary is { Length: > 0 } s ? s.Trim() : null;
         var tag = $" ({tool})";
@@ -23,36 +25,38 @@ public static class PermissionAsks
             case "EnterWorktree":
                 return what is null
                     ? "switch its folder to a new worktree" + tag
-                    : $"switch its folder to {(SamePlace(what, plane) ? "its own plane" : Quote(what))}{tag}";
+                    : $"switch its folder to {(SamePlace(what, plane) ? "its own plane" : quote(what))}{tag}";
             case "Bash" or "PowerShell" when what is not null:
-                return $"run: {Quote(what)}{tag}";
+                return $"run: {quote(what)}{tag}";
             case "Edit" or "Write" or "MultiEdit" or "NotebookEdit" when what is not null:
-                return $"edit {Quote(what)}{tag}";
+                return $"edit {quote(what)}{tag}";
             case "Read" or "Glob" or "Grep" when what is not null:
-                return $"read {Quote(what)}{tag}";
+                return $"read {quote(what)}{tag}";
             case "WebFetch" when what is not null:
-                return $"fetch {Quote(what)}{tag}";
+                return $"fetch {quote(what)}{tag}";
             case "WebSearch" when what is not null:
-                return $"search the web for {Quote(what)}{tag}";
+                return $"search the web for {quote(what)}{tag}";
             default:
-                return what is null ? $"use {tool}" : $"use {tool}: {Quote(what)}";
+                return what is null ? $"use {tool}" : $"use {tool}: {quote(what)}";
         }
     }
 
     /// <summary>
     /// An always-allow rule in plain words: <c>run commands starting git push (Bash)</c>, <c>fetch anything on example.com (WebFetch)</c>.
-    /// <paramref name="match"/> is an <see cref="AllowRule"/> match kind.
+    /// <paramref name="match"/> is an <see cref="AllowRule"/> match kind. Always whole, never cut to <see cref="QuoteLength"/>: these words are how the
+    /// person sees what they keep and tells two rules apart when they revoke one.
     /// </summary>
-    public static string RuleWords(string tool, string match, string value)
+    public static string RuleWords(string tool, string match, string value, bool unsandboxed = false)
     {
-        var tag = $" ({tool})";
-        return match switch
+        var words = match switch
         {
-            AllowRule.Prefix => $"run commands starting {Quote(value)}{tag}",
-            AllowRule.Host => $"fetch anything on {value}{tag}",
-            AllowRule.ToolWhole => $"use {tool}, whatever it is given",
-            _ => Describe(tool, value),
+            AllowRule.Prefix => $"run commands starting {value} ({tool})",
+            AllowRule.Host => $"fetch anything on {value} ({tool})",
+            AllowRule.ToolWhole => $"use {tool}, given nothing",
+            AllowRule.Input => $"use {tool}, given exactly {value}",
+            _ => Describe(tool, value, null, static whole => whole),
         };
+        return unsandboxed ? words + ", outside the sandbox" : words;
     }
 
     /// <summary>

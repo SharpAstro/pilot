@@ -108,7 +108,8 @@ public sealed partial class WatchtowerChatTests
         card.Detail.ShouldNotBeNull().ShouldStartWith("It has waited on you for over");
     }
 
-    private static string CanUseBash(string id, string command, string? suggestedPrefix = null) =>
+    // Claude Code's dialog writes a prefix as "git push *"; "git push:*" is its other spelling.
+    private static string CanUseBash(string id, string command, string? suggestedPrefix = null, string ending = " *") =>
         JsonSerializer.Serialize(new Dictionary<string, object?>
         {
             ["type"] = "control_request",
@@ -120,17 +121,17 @@ public sealed partial class WatchtowerChatTests
                 ["input"] = new { command },
                 ["tool_use_id"] = "toolu_" + id,
                 ["permission_suggestions"] = suggestedPrefix is null ? Array.Empty<object>()
-                    : [new { type = "addRules", behavior = "allow", destination = "localSettings", rules = new[] { new { toolName = "Bash", ruleContent = suggestedPrefix + ":*" } } }],
+                    : [new { type = "addRules", behavior = "allow", destination = "localSettings", rules = new[] { new { toolName = "Bash", ruleContent = suggestedPrefix + ending } } }],
             },
         });
 
     private static string BehaviourOf(string line) =>
         JsonDocument.Parse(line).RootElement.GetProperty("response").GetProperty("response").GetProperty("behavior").GetString() ?? "";
 
-    private async Task<WatchtowerStreamTests.FakeProcess> AskedAsync(string id, string command, string? suggestedPrefix = null)
+    private async Task<WatchtowerStreamTests.FakeProcess> AskedAsync(string id, string command, string? suggestedPrefix = null, string ending = " *")
     {
         var process = await StreamIdleAsync();
-        process.Emit(CanUseBash(id, command, suggestedPrefix));
+        process.Emit(CanUseBash(id, command, suggestedPrefix, ending));
         await UntilAsync(() => _state.Cards(openOnly: true).Any(c => c.Subject == Watchtower.AskSubject(id)), "its card");
         return process;
     }
@@ -152,10 +153,12 @@ public sealed partial class WatchtowerChatTests
         ResponsesTo(process, "p2").ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task AlwaysWritesOneAllowKeepsTheRuleInTheFileAndTheNextMatchingCallIsAnsweredByTheNodeAlone()
+    [Theory]
+    [InlineData(" *")]
+    [InlineData(":*")]
+    public async Task AlwaysWritesOneAllowKeepsTheRuleInTheFileAndTheNextMatchingCallIsAnsweredByTheNodeAlone(string ending)
     {
-        var process = await AskedAsync("p1", "git push origin main", "git push");
+        var process = await AskedAsync("p1", "git push origin main", "git push", ending);
 
         (await _tower.AnswerAskAsync(["p1", "always"], Ct)).ShouldBeNull();
         BehaviourOf(ResponsesTo(process, "p1").Single()).ShouldBe("allow");
@@ -165,7 +168,7 @@ public sealed partial class WatchtowerChatTests
         stored[0].GetProperty("value").GetString().ShouldBe("git push");
 
         // The next matching call is answered by the node: on no page, on no card.
-        process.Emit(CanUseBash("p2", "git push origin feature", "git push"));
+        process.Emit(CanUseBash("p2", "git push origin feature", "git push", ending));
         await UntilAsync(() => ResponsesTo(process, "p2").Length == 1, "the node's own answer");
         BehaviourOf(ResponsesTo(process, "p2").Single()).ShouldBe("allow");
         StreamChat().Page(-1).Asks.ShouldBeNull();
@@ -177,6 +180,37 @@ public sealed partial class WatchtowerChatTests
         await UntilAsync(() => StreamChat().Page(-1).Asks is { Length: 2 } && _state.Cards(openOnly: true).Count(c => c.Kind == "watchtower-ask") == 2, "both asking");
         ResponsesTo(process, "p3").ShouldBeEmpty();
         ResponsesTo(process, "p4").ShouldBeEmpty();
+    }
+
+    /// <summary>A pattern with a star inside it is not the start of a command: the whole line is kept.</summary>
+    [Fact]
+    public async Task ASuggestedPatternWithAStarInsideItIsNotReadAsAPrefix()
+    {
+        await AskedAsync("p1", "git -C x push", "git * push");
+
+        StreamChat().Page(-1).Asks.ShouldNotBeNull().Single().AlwaysSays.ShouldBe("run: git -C x push (Bash)");
+    }
+
+    [Fact]
+    public async Task AlwaysWhoseRuleCannotBeWrittenAllowsTheCallOnceAndSaysTheRuleWasNotKept()
+    {
+        // A folder where the rules file would be: the write fails on any OS.
+        Directory.CreateDirectory(_tower.AllowedFile);
+        var process = await AskedAsync("p1", "git push origin main", "git push");
+
+        (await _tower.AnswerAskAsync(["p1", "always"], Ct)).ShouldNotBeNull().ShouldStartWith("the call was allowed once, but the rule was not kept");
+
+        BehaviourOf(ResponsesTo(process, "p1").Single()).ShouldBe("allow");
+        var page = StreamChat().Page(-1);
+        page.Allowed.ShouldBeNull();
+        page.Asks.ShouldBeNull();
+        var said = page.Answered.ShouldNotBeNull().Single().Outcome;
+        said.ShouldStartWith(ChatAnswer.RuleNotKept);
+        said.ShouldContain(_tower.AllowedFile);
+        _state.Cards().Single(c => c.Subject == Watchtower.AskSubject("p1")).Outcome.ShouldBe(said);
+
+        process.Emit(CanUseBash("p2", "git push origin main", "git push"));
+        await UntilAsync(() => StreamChat().Page(-1).Asks is { Length: 1 }, "the same call asking again");
     }
 
     [Fact]
