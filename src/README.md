@@ -747,7 +747,7 @@ gh api -X PATCH orgs/SharpAstro/properties/values -f 'repository_names[]=pilot' 
 
 ### The `pilot: recheck` label
 
-The node sets one `pilot:` label on a PR to say where it stands (`reviewing`, `changes`, `passed`, `conflicts`, `queued`).
+The node sets one `pilot:` label on a PR to say where it stands (`reviewing`, `changes`, `fixing`, `addressed`, `passed`, `conflicts`, `queued`).
 `pilot: recheck` runs the other way (#286): a person puts it on any open PR of a repo the node tracks to have pilot look
 at it again, whoever worked on it. Every minute the node asks each tracked GitHub repo for its open PRs carrying the label (`PrRecheck`, one light
 `gh pr list --label` call per repo, no checks read) and takes a labelled one when it is its own: it holds the flight on that PR, else its own review of it, else no peer node it holds a
@@ -766,7 +766,7 @@ grant for does (a peer that does not answer holds nothing). A PR a peer holds is
   is handled the same for all three kinds below.
 - **A flight's PR** (the node's own flight on it): a conflict or a PR behind its base has the base merged in as the queue-conflict path
   does, and its review restarts (a merge that conflicts goes to the watchtower); red checks on a passed
-  review go back as changes; a head the review never read is reviewed afresh; a passed, green, clean one goes to the merge
+  review go back as changes (the node sends the last leg round itself, and the label reads `pilot: fixing` once the round's worker is up); a head the review never read is reviewed afresh; a passed, green, clean one goes to the merge
   queue by the usual merge rule. The explicit ask bypasses the once-a-head sets of the timed `PrChecks` look.
 - **A PR pilot reviewed with `pilot review pr`** (no flight): a head other than the review's starts a fresh review
   (*head ab12cd34 was not the one reviewed (0f9e8d7c), review restarted*, label `pilot: reviewing`); a conflict or a PR
