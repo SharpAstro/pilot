@@ -575,11 +575,10 @@ public sealed class ReviewTests1 : ReviewTestsBase
         F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
         _github.DraftCalls.ShouldContain((pr, true));
         _state.Cards().ShouldNotContain(c => c.Kind == PrChecks.MergeDropped);
-        var card = Open().ShouldHaveSingleItem();
-        card.Kind.ShouldBe(LegCommander.ReviewChanges);
-        card.Title.ShouldBe($"{flight.Code}'s PR fails its checks");
-        card.Detail.ShouldNotBeNull().ShouldStartWith("the PR's checks failed on ");
-        (await Run(Verbs.GoAround, $"flight/{flight.Code}/parser", "controller", "fix the checks")).Error.ShouldBeNull();
+        // The node sends the last leg round itself (PIL270): a Handled line, no ring.
+        Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewChanges);
+        _state.Cards().ShouldContain(c => c.Kind is LegCommander.NodeFixRoundKind or LegCommander.NodeFixRoundWaitingKind);
+        F(flight.Code).Review.ShouldNotBeNull().Report.ShouldNotBeNull().ShouldStartWith("the PR's checks failed on ");
     }
 
     [Fact]
@@ -1040,18 +1039,11 @@ public sealed class ReviewTests2 : ReviewTestsBase
         await checks.LookAsync(Ct);
 
         F("TIA7").Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
-        // Its button says the checks, not a review's findings (the review of #453).
-        Open().Single(c => c.Kind == LegCommander.ReviewChanges).Choices.Single(c => c.Verb == Verbs.GoAround).Label.ShouldBe("Fix the failing checks");
         _github.DraftCalls.ShouldContain((_github.Pr!.Number, true));
-        var card = Open().ShouldHaveSingleItem();
-        card.Kind.ShouldBe(LegCommander.ReviewChanges);
-        card.Title.ShouldBe("TIA7's PR fails its checks");
-        card.Summary.ShouldBe("Have a worker on parser put it right on top of the leg's work. The PR of TIA7/parser fails its checks.");
-        // No override that lands the PR with its checks failing (#797): that is the CLI's review pass, with a reason.
-        card.Choices.Select(c => c.Label).ShouldBe(["Fix the failing checks"]);
-        card.Detail.ShouldNotBeNull().ShouldStartWith("the PR's checks failed on ");
-        // The ring's go-around is the way round for the done leg, as for a review's changes.
-        (await Run(Verbs.GoAround, "flight/TIA7/parser", "controller", "fix the checks")).Error.ShouldBeNull();
+        // The node sends the done leg round itself (PIL270), once a head: a Handled line, no ring.
+        Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewChanges);
+        _state.Cards().ShouldContain(c => c.Kind is LegCommander.NodeFixRoundKind or LegCommander.NodeFixRoundWaitingKind);
+        F("TIA7").Review.ShouldNotBeNull().Report.ShouldNotBeNull().ShouldStartWith("the PR's checks failed on ");
     }
 
     [Fact]

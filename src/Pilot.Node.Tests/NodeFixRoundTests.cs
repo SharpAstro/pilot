@@ -144,7 +144,7 @@ public sealed class NodeFixRoundTests : ReviewTestsBase
     }
 
     [Fact]
-    public async Task APrThatFailsItsChecksStillRaisesItsCard()
+    public async Task APrThatFailsItsChecksIsSentRoundByTheNodeAndRaisesNoCard()
     {
         var (flight, _) = await Passed("7");
         NodeAdvances();
@@ -152,10 +152,11 @@ public sealed class NodeFixRoundTests : ReviewTestsBase
 
         await new PrChecks(_state, _github, TimeProvider.System, _flights, _legs).LookAsync(Ct);
 
-        var card = FixCards().ShouldHaveSingleItem();
-        card.Title.ShouldBe($"{flight.Code}'s PR fails its checks");
-        card.Bin.ShouldBe(CardBin.Ring);
-        _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.NodeFixRoundKind);
+        // PIL270: failed checks go round by the node as findings do; the ring is for a cap, a hold or a refused round.
+        await Started(_legs, flight.Code);
+        FixCards().ShouldBeEmpty();
+        _state.Cards().ShouldContain(c => c.Kind == LegCommander.NodeFixRoundKind);
+        Parser(flight.Code).GoArounds.ShouldBe(1);
     }
 
     [Fact]

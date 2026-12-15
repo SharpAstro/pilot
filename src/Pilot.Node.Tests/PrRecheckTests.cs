@@ -819,7 +819,12 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
 
         // The head is the same and the look would not send it back again; the person asking does. The go-around that followed
         // is taken as done and passed again, the checks still red.
-        _state.PutFlight(_state.Flights().Single() with { Review = _state.Flights().Single().Review! with { State = ReviewState.Passed } });
+        // The node's round took the leg round and it is taken as done again.
+        foreach (var leg in _state.Legs(_state.Flights().Single().Code))
+        {
+            _state.PutLeg(leg with { State = LegState.Done });
+        }
+        _state.PutFlight(_state.Flights().Single() with { Review = _state.Flights().Single().Review.ShouldNotBeNull() with { State = ReviewState.Passed } });
         _github.DraftCalls.Clear();
         _github.SetLabels(7, PilotMarks.Recheck);
         await timed.LookAsync(Ct);

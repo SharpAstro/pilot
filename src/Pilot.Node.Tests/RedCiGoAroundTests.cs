@@ -22,9 +22,12 @@ public sealed class RedCiGoAroundTests : ReviewTestsBase
         /_/{CompilerError} [/_/src/Pilot.Node.Tests/Pilot.Node.Tests.csproj]
         """;
 
-    private async Task<FlightRow> DoneWithAPr(string issue)
+    private async Task<FlightRow> DoneWithAPr(string issue, bool advances = true)
     {
-        NodeAdvances();
+        if (advances)
+        {
+            NodeAdvances();
+        }
         var flight = await NewFlight(issue, "parser");
         await Fly(flight, "parser");
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
@@ -35,6 +38,16 @@ public sealed class RedCiGoAroundTests : ReviewTestsBase
     {
         _github.Checks = ChoiceStatus.Failing;
         _github.FailedRuns[(_github.Pr.ShouldNotBeNull().Number, false)] = new FailedRun(44, "https://github.com/x/pilot/actions/runs/44", ["build"], Log);
+    }
+
+    // No review yet: the row is gone and the reviewer the open PR started has ended.
+    private void NoReview(FlightRow flight)
+    {
+        foreach (var session in _state.Sessions().Where(s => s.Name == Reviewer(flight.Code)))
+        {
+            _state.PutSession(session with { State = SessionState.Ended });
+        }
+        _state.UpdateFlight(flight.Code, f => f with { Review = null });
     }
 
     private PrChecks Checks() => new(_state, _github, TimeProvider.System, _flights, _legs);
@@ -57,7 +70,7 @@ public sealed class RedCiGoAroundTests : ReviewTestsBase
     public async Task WithNoReviewYetTheNodeSendsTheLastLegRoundOnceAHead()
     {
         var flight = await DoneWithAPr("1");
-        _state.UpdateFlight(flight.Code, f => f with { Review = null });
+        NoReview(flight);
         Red();
         var checks = Checks();
 
@@ -114,7 +127,7 @@ public sealed class RedCiGoAroundTests : ReviewTestsBase
     public async Task AtTheReviewGoAroundCapTheReviewChangesRingIsRaisedAndNoRoundSent()
     {
         var flight = await DoneWithAPr("5");
-        _state.UpdateFlight(flight.Code, f => f with { Review = null });
+        NoReview(flight);
         _state.PutLeg(Parser(flight.Code) with { ReviewGoArounds = LegCommander.MaxReviewGoArounds });
         Red();
 
@@ -129,7 +142,7 @@ public sealed class RedCiGoAroundTests : ReviewTestsBase
     public async Task ChecksPendingOrALegNotDoneSendNothing()
     {
         var flight = await DoneWithAPr("6");
-        _state.UpdateFlight(flight.Code, f => f with { Review = null });
+        NoReview(flight);
         Red();
         _github.Checks = ChoiceStatus.Pending;
         var checks = Checks();
@@ -148,7 +161,7 @@ public sealed class RedCiGoAroundTests : ReviewTestsBase
     public async Task ARerunComesBeforeTheRound()
     {
         var flight = await DoneWithAPr("7");
-        _state.UpdateFlight(flight.Code, f => f with { Review = null });
+        NoReview(flight);
         Red();
         var checks = Checks();
         checks.RerunFirst = true;
@@ -164,7 +177,7 @@ public sealed class RedCiGoAroundTests : ReviewTestsBase
     {
         var settings = NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings!;
         _legs.Models = new RoleModels(NodeSettings.With(settings, "one-flight-per-repo", ["on"]).Settings!);
-        var flight = await DoneWithAPr("1");
+        var flight = await DoneWithAPr("1", advances: false);
         await NewFlight("2", "other");
         _state.PutLeg(_state.Legs("TIA2").Single(l => l.Name == "other") with { State = LegState.Flying, Worker = "du1-tia2-other", StartedAt = DateTimeOffset.UtcNow });
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "changes", "## Blocking\n- the parser drops a token")).Error.ShouldBeNull();
