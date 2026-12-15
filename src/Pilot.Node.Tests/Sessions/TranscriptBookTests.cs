@@ -67,7 +67,7 @@ public sealed class TranscriptBookTests : IDisposable
     {
         var path = _profile.TranscriptPath(Session);
         _profile.Append(path,
-            $$"""{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"mcp__pilot__run","input":{{input}}}]}}""");
+            $$$"""{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"mcp__pilot__run","input":{{{input}}}}]}}""");
         var book = new TranscriptBook(_profile.Profile);
 
         var call = book.Read(Session, after: -1).ShouldNotBeNull().Entries.ShouldHaveSingleItem();
