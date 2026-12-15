@@ -17,6 +17,9 @@ public sealed class ChatSchedulesTests
 {
     // The FakeClock's now, so "next" and "ran" read in the same day.
     private static readonly DateTimeOffset Now = new(2026, 11, 13, 9, 0, 0, TimeSpan.Zero);
+    // A time of day as the chat shows it: this machine's, minutes from the fake clock's now.
+    private static string Local(int minutes) => PageTime.Text(Now.AddMinutes(minutes), "HH:mm");
+
     private const string LongJob = "sweep every flight, card and pull request and tell me only what needs me, with the path C:\\Users\\SebastianGodelet\\source\\repos\\sharpastro\\pilot\\.claude\\worktrees\\pil1858\\src";
 
     private static ChatSchedule[] Jobs(bool lengthen = false) =>
@@ -62,7 +65,7 @@ public sealed class ChatSchedulesTests
     }
 
     private static string Described(RgbaImageRenderer renderer, ChatView<RgbaImage> chat, int width = 900) =>
-        string.Join('\n', Arrange(renderer, chat, width).Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value.Trim()));
+        string.Join(' ', Arrange(renderer, chat, width).Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value.Trim()));
 
     private static List<string> Actions(ChatView<RgbaImage> chat)
     {
@@ -90,9 +93,9 @@ public sealed class ChatSchedulesTests
         {
             said.ShouldContain(words);
         }
-        said.ShouldContain("last 08:37: nothing new");
-        said.ShouldContain("last 08:37: reported");
-        said.ShouldContain("next 09:37");
+        said.ShouldContain($"last {Local(-23)}: nothing new");
+        said.ShouldContain($"last {Local(-23)}: reported");
+        said.ShouldContain($"next {Local(37)}");
         Actions(chat).Where(a => a.StartsWith("chat:sched-stop:", StringComparison.Ordinal)).ShouldBe(["chat:sched-stop:sj1", "chat:sched-stop:sj2", "chat:sched-stop:sj3"]);
     }
 
@@ -171,7 +174,7 @@ public sealed class ChatSchedulesTests
     }
 
     [Fact]
-    public async Task ARefusedStopIsSaidInTheChatAndTheButtonComesBack()
+    public async Task ARefusedStopIsSaidInTheChatAndNeverReadsAsStopping()
     {
         using var renderer = new RgbaImageRenderer(900, 800);
         var chat = Open(renderer, Page([User(0)], Jobs()), stop: _ => Task.FromResult<string?>("refused: No standing job sj1 stands"));
@@ -181,7 +184,8 @@ public sealed class ChatSchedulesTests
             await Task.Delay(20, TestContext.Current.CancellationToken);
         }
         Described(renderer, chat).ShouldContain("refused: No standing job sj1 stands · stop sj1");
-        Actions(chat).ShouldContain("chat:sched-stop:sj1");
+        // The button is marked as refused for a while (as every press is) and never reads Stopping: the row was not taken.
+        Described(renderer, chat).ShouldNotContain("Stopping…");
     }
 
     [Fact]
@@ -190,7 +194,7 @@ public sealed class ChatSchedulesTests
         using var renderer = new RgbaImageRenderer(900, 800);
         var chat = Open(renderer, Page([User(0), .. QuietRun(1)], Jobs()));
         var said = Described(renderer, chat);
-        said.ShouldContain("↻ sj1 every 1h · ran 08:37 · nothing new · 1 tool call");
+        said.ShouldContain($"↻ sj1 every 1h · ran {Local(-23)} · nothing new · 1 tool call");
         said.ShouldNotContain("secret-sweep");
         said.ShouldNotContain("all quiet");
         said.ShouldNotContain("[quiet]");
@@ -203,7 +207,7 @@ public sealed class ChatSchedulesTests
     {
         using var renderer = new RgbaImageRenderer(900, 800);
         var said = Described(renderer, Open(renderer, Page([User(0), .. ReportedRun(1)], Jobs())));
-        var line = said.IndexOf("↻ sj2 every 30m · ran 08:37 · reported", StringComparison.Ordinal);
+        var line = said.IndexOf($"↻ sj2 every 30m · ran {Local(-23)} · reported", StringComparison.Ordinal);
         var report = said.IndexOf("PR 1858 left the queue red", StringComparison.Ordinal);
         line.ShouldBeGreaterThanOrEqualTo(0);
         report.ShouldBeGreaterThan(line);
@@ -215,7 +219,7 @@ public sealed class ChatSchedulesTests
         using var renderer = new RgbaImageRenderer(900, 800);
         var run = QuietRun(1)[..2];
         var said = Described(renderer, Open(renderer, Page([User(0), .. run], Jobs(), working: true)));
-        said.ShouldContain("↻ sj1 every 1h · ran 08:37 · running · 1 tool call");
+        said.ShouldContain($"↻ sj1 every 1h · ran {Local(-23)} · running · 1 tool call");
     }
 
     [Theory]
@@ -224,15 +228,23 @@ public sealed class ChatSchedulesTests
     public void TheStripsAndTheLinesTextMeetsContrastOnTheirGround(bool night)
     {
         var palette = night ? Palette.Night : Palette.Standard;
-        var ground = palette.Ground;
-        Contrast.Ratio(palette.Dim, ground).ShouldBeGreaterThanOrEqualTo(4.5, "dim status and run line");
-        Contrast.Ratio(palette.Bright, ground).ShouldBeGreaterThanOrEqualTo(4.5, "job id");
-        Contrast.Ratio(palette.Body, ground).ShouldBeGreaterThanOrEqualTo(4.5, "job text");
-        var style = UiThemes.For(palette).Controls.Standard;
-        Contrast.Ratio(style.Ink, style.RestFill ?? ground).ShouldBeGreaterThanOrEqualTo(4.5, "Stop label");
-        if (style.Edge is { } edge)
+        var was = Palette.Current;
+        Palette.Current = palette;
+        try
         {
-            Contrast.Ratio(edge, ground).ShouldBeGreaterThanOrEqualTo(3.0, "Stop edge");
+            var ground = TranscriptPane.Ground;
+            Contrast.Ratio(TranscriptEntryView.StandingInk, ground).ShouldBeGreaterThanOrEqualTo(4.5, "status and run line");
+            Contrast.Ratio(TranscriptEntryView.WordsInk, ground).ShouldBeGreaterThanOrEqualTo(4.5, "job id and text");
+            var style = UiThemes.For(palette).Controls.Standard;
+            Contrast.Ratio(style.Ink, style.RestFill ?? ground).ShouldBeGreaterThanOrEqualTo(4.5, "Stop label");
+            if (style.Edge is { } edge)
+            {
+                Contrast.Ratio(edge, ground).ShouldBeGreaterThanOrEqualTo(3.0, "Stop edge");
+            }
+        }
+        finally
+        {
+            Palette.Current = was;
         }
     }
 

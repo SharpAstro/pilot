@@ -416,6 +416,9 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
     /// <summary>Stops the turn another node's watchtower is on; as <see cref="OnStop"/>.</summary>
     public Func<NodeMark, Task<string?>>? OnStopOn { get; set; }
 
+    private readonly ListScrollController _stripScroll = new() { Mode = ScrollBarMode.None };
+    private const float StripWeight = 30f;
+
     private const string StopKey = "chat:stop";
 
     /// <summary>The width kept beside the box for Stop, so the box does not move when the button comes and goes.</summary>
@@ -1389,9 +1392,9 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
 
         var strip = Strip(schedules);
         var page = !canSend
-            ? (strip is null ? Layout.Builder.VStack(list.HStar()) : Layout.Builder.VStack(strip, list.HStar()).WithGap(8f))
+            ? (strip is null ? Layout.Builder.VStack(list.HStar()) : Layout.Builder.VStack(strip, list.HStar(FeedWeight)))
             : asked is null
-                ? (strip is null ? Layout.Builder.VStack(list.HStar(), Foot()) : Layout.Builder.VStack(strip, list.HStar(), Foot()))
+                ? (strip is null ? Layout.Builder.VStack(list.HStar(), Foot()) : Layout.Builder.VStack(strip, list.HStar(FeedWeight), Foot()))
                 // The feed and the card take their content up to their shares; a short feed leaves the room to a spacer, so the
                 // card and the box stay at the page's foot.
                 : strip is null
@@ -1483,9 +1486,9 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
             var last = job.LastAt is { } at ? $" · last {RunAt(at)}{(job.LastOutcome is { Length: > 0 } outcome ? $": {outcome}" : "")}" : "";
             var status = $"next {RunAt(job.NextAt)}{last}";
             var hover = $"{job.Id} every {job.Every}: {job.Text}\nnext {PageTime.Hover(job.NextAt)}{(job.LastAt is { } l ? $"\nlast {PageTime.Hover(l)}{(job.LastOutcome is { Length: > 0 } o ? $": {o}" : "")}" : "")}";
-            var head = Layout.Builder.Text($"{job.Id} · every {job.Every}", 12f, Palette.Current.Bright).Selectable().WAuto();
-            var words = Cells ? Layout.Builder.Text(job.Text.ReplaceLineEndings(" "), 12f, Body).Selectable().WStar() : WrappedProse.OneLine(job.Text.ReplaceLineEndings(" "), 12f, Body, vAlign: TextAlign.Center);
-            Layout.Node Says(string text) => Layout.Builder.Text(text, 12f, Dim, TextAlign.Far).Selectable().WithTooltip(hover);
+            var head = Layout.Builder.Text($"{job.Id} · every {job.Every}", 12f, TranscriptEntryView.WordsInk).Selectable().WAuto();
+            var words = Cells ? Layout.Builder.Text(job.Text.ReplaceLineEndings(" "), 12f, TranscriptEntryView.WordsInk).Selectable().WStar() : WrappedProse.OneLine(job.Text.ReplaceLineEndings(" "), 12f, TranscriptEntryView.WordsInk, vAlign: TextAlign.Center);
+            Layout.Node Says(string text) => Layout.Builder.Text(text, 12f, TranscriptEntryView.StandingInk, TextAlign.Far).Selectable().WithTooltip(hover);
             var state = Says(status).OrWhenNarrow(Says($"next {RunAt(job.NextAt)}"));
             var parts = new List<Layout.Node>
             {
@@ -1505,7 +1508,9 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
             }
             rows.Add(Layout.Builder.HStack([.. parts]).WithGap(8f).RowH(ScheduleRowHeight).WStar());
         }
-        return Layout.Builder.VStack([.. rows]).WithGap(4f).Pad(0f, 2f).WStar().HAuto();
+        // Up to its content, and no more than its share of a short page: the rows past it scroll, so the box and the feed keep their room.
+        _stripScroll.Mode = _stripScroll.MaxOffset > 1f ? ScrollBarMode.Interactive : ScrollBarMode.None;
+        return Layout.Builder.VStack([.. rows]).WithGap(4f).WithScroll(_stripScroll).WStar().HStarUpToContent(StripWeight);
     }
 
     /// <summary>What a click on a divider of the feed does (<see cref="TranscriptEntryView.OpenDivider"/>); null leaves dividers as rules.</summary>

@@ -29,6 +29,11 @@ internal sealed class TranscriptEntryView
     // design): the night line is that one red (PIL1856). The shape and the words ("running 12s", the hollow circle) say the state, never the colour alone.
     private static bool IsNight => ReferenceEquals(Palette.Current, Palette.Night);
     internal static RGBAColor32 WordsInk => IsNight ? Palette.Current.FailedText : Body;
+    /// <summary>
+    /// The ink of a standing job's dim words (#1858: its folded run line, its strip's status): Dim where Dim reads at 4.5:1 on the page's ground, else
+    /// the body's words. Night's dim reds never do, so night is the one red its text reaches 4.5:1 with.
+    /// </summary>
+    internal static RGBAColor32 StandingInk => IsNight ? Palette.Current.FailedText : Contrast.Ratio(Dim, Palette.Current.Ground) >= 4.5 ? Dim : Body;
     internal static RGBAColor32 ToolInk => IsNight ? Palette.Current.FailedText : Palette.Current.Link;
     internal static RGBAColor32 RunningInk => IsNight ? Palette.Current.FailedText : Running;
 
@@ -146,7 +151,7 @@ internal sealed class TranscriptEntryView
 
     private Layout.Node JobFolded(TranscriptEntry entry, string line)
     {
-        var words = Cells ? Layout.Builder.Text(line, 12f, Dim).Selectable().WStar() : WrappedProse.OneLine(line, 12f, Dim);
+        var words = Cells ? Layout.Builder.Text(line, 12f, StandingInk).Selectable().WStar() : WrappedProse.OneLine(line, 12f, StandingInk);
         return Layout.Builder.HStack(words.WStar(BodyWeight, WordsMin).Whole(entry.Text.Length > 0 ? $"{line}\n{entry.Text}" : line), Stamp(entry.At).CollapseBelow(TimeMin))
             .WithGap(6f);
     }
