@@ -86,7 +86,7 @@ public sealed partial class LegCommander
         if (heldBy is not null)
         {
             SayHeld(heldBy);
-            HoldReplacesWait(flight.Code, null, Gate.HeldAnswer(heldBy));
+            HoldReplacesWait(flight.Code, null, Gate.HeldAnswer(heldBy), review: true);
         }
         // The marks and kept jobs of the reviewer replaced, let go once the replacement's row is in (or the start is held).
         ReviewerReplacement? replacement = null;
