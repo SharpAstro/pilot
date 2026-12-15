@@ -354,6 +354,20 @@ chat.OnAnswerAskOn = async (node, requestId, decision, words) =>
     Redraw();
     return refused;
 };
+chat.OnRevokeAllow = async ruleId =>
+{
+    var refused = await ChatCommands.RevokeAllowAsync(client, ruleId, Who, stop.Token);
+    Redraw();
+    return refused;
+};
+chat.OnRevokeAllowOn = async (node, ruleId) =>
+{
+    var refused = clients.For(node) is { } to
+        ? await ChatCommands.RevokeAllowAsync(to, ruleId, Who, stop.Token)
+        : FleetClients.WatchOnly(node);
+    Redraw();
+    return refused;
+};
 // The node says the chat changed as the watchtower's words stream: read the feed now, not at the page's next look.
 feed.ChatChanged = chat.Refresh;
 chat.OnRestart = async () =>

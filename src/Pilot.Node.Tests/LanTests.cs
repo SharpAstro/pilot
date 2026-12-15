@@ -116,6 +116,15 @@ public sealed class LanTests
             .Error.ShouldBe(Standing.AskIsThePersons);
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(ask.Id), Args = ["Allow"], Who = "se2-watchtower", Agent = true }, Ct))
             .Error.ShouldBe(Standing.AskIsThePersons);
+        // Nor does a session there make the person's answer a lasting one, or drop a rule they keep; the person at that GUI reaches both.
+        (await granted.SendAsync(new CommandRequest { Verb = Verbs.AnswerAsk, Target = Verbs.WatchtowerTarget, Args = ["p1", "always"], Who = "se2-watchtower", Agent = true }, Ct))
+            .Error.ShouldBe(Standing.AskIsThePersons);
+        (await granted.SendAsync(new CommandRequest { Verb = Verbs.RevokeAllow, Target = Verbs.WatchtowerTarget, Args = ["r1"], Who = "se2-watchtower", Agent = true }, Ct))
+            .Error.ShouldBe(Standing.AllowListIsThePersons);
+        (await granted.SendAsync(new CommandRequest { Verb = Verbs.AnswerAsk, Target = Verbs.WatchtowerTarget, Args = ["p1", "always"], Who = "gui" }, Ct))
+            .Error.ShouldNotBeNull().ShouldContain("no running process");
+        (await granted.SendAsync(new CommandRequest { Verb = Verbs.RevokeAllow, Target = Verbs.WatchtowerTarget, Args = ["r1"], Who = "gui" }, Ct))
+            .Error.ShouldNotBeNull().ShouldContain("none is kept");
         // Nor does it hand out grants.
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = ["x", "allow"], Who = "tests" }, Ct))
             .Error.ShouldBe("answer-grant is for this machine only");

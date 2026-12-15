@@ -10,8 +10,22 @@ namespace Pilot.Node.Flights;
 /// stands where a fresh watchtower began, so a client asks for what came after the last index it has, whichever watchtower
 /// said it.
 /// </summary>
-public sealed class WatchtowerChat(Watchtower tower, TranscriptBook transcripts, SendLog? sends = null, TimeProvider? time = null)
+public sealed class WatchtowerChat
 {
+    private readonly Watchtower tower;
+    private readonly TranscriptBook transcripts;
+    private readonly SendLog? sends;
+
+    public WatchtowerChat(Watchtower tower, TranscriptBook transcripts, SendLog? sends = null, TimeProvider? time = null)
+    {
+        this.tower = tower;
+        this.transcripts = transcripts;
+        this.sends = sends;
+        _time = time ?? TimeProvider.System;
+        // The watchtower places each answer in the feed (PIL1857) by asking where it ends; the one chat over it is that place.
+        tower.FeedEnd = FeedEnd;
+    }
+
     /// <summary>
     /// How long a past watchtower's transcript that was not found is left unlooked-for. Claude Code deletes a transcript after its cleanup
     /// period, so most past watchtowers have none (119 of 154 sessions on DE1, 2026-11-26), and each look goes through every projects folder:
@@ -19,7 +33,11 @@ public sealed class WatchtowerChat(Watchtower tower, TranscriptBook transcripts,
     /// </summary>
     public static readonly TimeSpan MissingLookAgain = TimeSpan.FromMinutes(10);
 
-    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly TimeProvider _time;
+
+    // Where the feed ends now, for an answer to be placed after it (PIL1857): the index of the last entry, or null with none.
+    // Counted, not read: it is asked on the stream's reader before a kept rule's answer goes out.
+    private int? FeedEnd() => SegmentsNow() is { Total: > 0 } feed ? feed.Total - 1 : null;
 
     // A past watchtower's session id whose transcript was not found, and when it was looked for.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _missing = new(StringComparer.Ordinal);
@@ -30,39 +48,7 @@ public sealed class WatchtowerChat(Watchtower tower, TranscriptBook transcripts,
     /// </summary>
     public ChatPage Page(int after)
     {
-        // The sessions with a transcript to read, in the order they began: a watchtower that never got to say anything leaves no trace.
-        var segments = new List<Segment>();
-        TranscriptBook.TranscriptWindow? latest = null;
-        var total = 0;
-        var current = tower.Current()?.SessionId;
-        var now = _time.GetUtcNow();
-        foreach (var generation in tower.Generations())
-        {
-            if (generation.SessionId is not { } session || segments.Any(s => s.Session == session))
-            {
-                // (A compaction that kept its session id is one transcript, read once.)
-                continue;
-            }
-            var past = !string.Equals(session, current, StringComparison.Ordinal);
-            if (past && _missing.TryGetValue(session, out var lookedAt) && now - lookedAt < MissingLookAgain)
-            {
-                continue;
-            }
-            if (transcripts.Window(session, 0, 0) is not { } window)
-            {
-                if (past)
-                {
-                    _missing[session] = now;
-                }
-                continue;
-            }
-            _missing.TryRemove(session, out _);
-            var divider = segments.Count > 0;
-            segments.Add(new Segment(generation, session, total, divider, window.Total));
-            total += (divider ? 1 : 0) + window.Total;
-            latest = window;
-        }
-
+        var (segments, total, latest) = SegmentsNow();
         var from = after < 0 ? Math.Max(0, total - TranscriptBook.FirstRead) : (int)Math.Min(total, (long)after + 1);
         var take = after < 0 ? TranscriptBook.FirstRead : TranscriptBook.Page;
         var entries = new List<TranscriptEntry>();
@@ -117,7 +103,10 @@ public sealed class WatchtowerChat(Watchtower tower, TranscriptBook transcripts,
             QueuedBehind = stream is not null && queuedLines.Length > 0 ? BehindOf(midTurn, queuedLines.Length) : null,
             // The person's turns only: a turn that answered the node's brain request (a verdict, a wording, a summary) is not how fast it answers them.
             Timings = stream?.Timings.Where(t => !t.ForNode).TakeLast(ChatTimings.Kept).Select(TimingOf).ToArray() is { Length: > 0 } timings ? timings : null,
-            Asks = stream is { Pending.Count: > 0 } ? [.. stream.Pending.Select(AskOf)] : null,
+            Asks = stream is { Pending.Count: > 0 } ? [.. stream.Pending.Select(a => AskOf(a, tower.AlwaysSays(a)))] : null,
+            Allowed = tower.Allowed.Rules is { Count: > 0 } rules ? [.. rules.Select(RuleOf)] : null,
+            AllowedKeptIn = tower.AllowedKeptIn,
+            Answered = tower.Current()?.Id is { } row && tower.LastAnswers(row) is { Length: > 0 } answers ? answers : null,
             Stopping = stream is { Working: true, TurnStop: not null } ? true : null,
             // Empty while it works and no call runs, so a client never takes the last unanswered call of an earlier process for the one running now.
             Running = stream is { Working: true } ? [.. stream.Running] : null,
@@ -125,8 +114,49 @@ public sealed class WatchtowerChat(Watchtower tower, TranscriptBook transcripts,
         };
     }
 
-    internal static ChatAsk AskOf(PendingAsk ask) => new()
+    // The sessions with a transcript to read, in the order they began (a watchtower that never got to say anything leaves no trace), how many entries
+    // they make together with their dividers, and the last one's window (which holds no entries: what it asks and has queued).
+    private (List<Segment> Segments, int Total, TranscriptBook.TranscriptWindow? Latest) SegmentsNow()
     {
+        var segments = new List<Segment>();
+        TranscriptBook.TranscriptWindow? latest = null;
+        var total = 0;
+        var current = tower.Current()?.SessionId;
+        var now = _time.GetUtcNow();
+        foreach (var generation in tower.Generations())
+        {
+            if (generation.SessionId is not { } session || segments.Any(s => s.Session == session))
+            {
+                // (A compaction that kept its session id is one transcript, read once.)
+                continue;
+            }
+            var past = !string.Equals(session, current, StringComparison.Ordinal);
+            if (past && _missing.TryGetValue(session, out var lookedAt) && now - lookedAt < MissingLookAgain)
+            {
+                continue;
+            }
+            if (transcripts.Window(session, 0, 0) is not { } window)
+            {
+                if (past)
+                {
+                    _missing[session] = now;
+                }
+                continue;
+            }
+            _missing.TryRemove(session, out _);
+            var divider = segments.Count > 0;
+            segments.Add(new Segment(generation, session, total, divider, window.Total));
+            total += (divider ? 1 : 0) + window.Total;
+            latest = window;
+        }
+        return (segments, total, latest);
+    }
+
+    internal static ChatAllowRule RuleOf(AllowRule rule) => new() { Id = rule.Id, Tool = rule.Tool, Rule = rule.Value, Says = rule.Words, At = rule.AddedAt };
+
+    internal static ChatAsk AskOf(PendingAsk ask, string? alwaysSays = null) => new()
+    {
+        AlwaysSays = alwaysSays,
         Id = ask.Id,
         Tool = ask.Tool,
         Summary = ask.IsQuestion ? ask.Questions is { Count: > 0 } questions ? questions[0].Question : "a question" : PermissionAsks.Describe(ask.Tool, ask.Summary),

@@ -247,6 +247,50 @@ public sealed partial class ChatFrameTests
         ms.ShouldBeLessThan(FrameBudgetMs);
     }
 
+    /// <summary>PIL1857: a long permission prompt, forty always-allow rules with their panel open and the last eight answers in a long feed.</summary>
+    [Fact]
+    public async Task AFrameWithALongPromptManyRulesAndTheLastAnswersIsWithinTheBudget()
+    {
+        using var renderer = new RgbaImageRenderer(1600, 900);
+        using var held = new Held(renderer, Transcript(2000))
+        {
+            Tail = new ChatPage
+            {
+                Entries = [], Total = 0, Working = true, Asks = [AllowRuleWords.Ask("long", "p1", At)], AllowedKeptIn = "kept by this node, for its watchtower only, in C:\\pilot2\\watchtower-allowed.json",
+                Allowed = [.. Enumerable.Range(0, 40).Select(i => AllowRuleWords.Rule(i % 2 == 0 ? "long" : "mcp", $"r{i}", At))],
+                Answered = [.. Enumerable.Range(0, 8).Select(i => new ChatAnswer { Id = $"a{i}", Summary = "run: git push origin main (Bash)", Outcome = "allowed", At = At, AfterEntry = 1900 + i * 12 })],
+            },
+        };
+        await held.OpenAsync();
+        var closed = Settled(held.Chat);
+        // Both frames of the pair are this page's: taken so for its warm-up, after which the JIT has settled.
+        static double Settled(ChatView<RgbaImage> chat) => BestFrameMsOf(chat, chat) is var (one, other) ? Math.Min(one, other) : 0;
+        // The same page with each part alone, so a slow one is named by the line.
+        var whole = held.Tail;
+        async Task<double> With(ChatPage tail)
+        {
+            held.Tail = tail;
+            await held.AppendAsync(new TranscriptEntry { Index = 0, Kind = TranscriptKind.Assistant, At = At, Text = "Noted." });
+            return Settled(held.Chat);
+        }
+        var without = await With(whole with { Asks = null, Answered = null, Allowed = null, AllowedKeptIn = null });
+        var answers = await With(whole with { Asks = null });
+        var prompt = await With(whole with { Answered = null });
+        await With(whole);
+        var regions = new List<ClickableRegion>();
+        held.Chat.CollectPaintedRegions(regions);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "chat:allowed" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
+
+        var open = Settled(held.Chat);
+        var line = $"chat frame at 1600x900: 2000 entries while it works {without:F1} ms, with the rules' button and 8 answers {answers:F1} ms, with a long prompt {prompt:F1} ms, with both {closed:F1} ms; with 40 long rules listed {open:F1} ms";
+        TestContext.Current.SendDiagnosticMessage(line);
+        if (Environment.GetEnvironmentVariable("PILOT_FRAME_TIMES") is { Length: > 0 } file)
+        {
+            File.AppendAllLines(file, [line]);
+        }
+        open.ShouldBeLessThan(FrameBudgetMs);
+    }
+
     // Chosen from the measured frames (see the commit): well above what a loaded CI runner adds to the two frames, far below the 100x of laying every row out.
     private const double Multiple = 4;
     private const double Floor = 25;

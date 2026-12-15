@@ -50,6 +50,8 @@ public static class BuddyWindowSize
                 },
             ],
         };
+        // A permission prompt with a long command: its three buttons, and what Always allow would keep over them.
+        var prompt = new ChatAsk { Id = "p", Tool = "Bash", Summary = $"run: git push origin {LongWord} {LongWord} (Bash)", AlwaysSays = $"run: git push origin {LongWord} {LongWord} (Bash)" };
         // Forty lines of answer at least: the scroll area is full, with its indicator and the question over it.
         var longAnswer = new ChatPage
         {
@@ -67,6 +69,7 @@ public static class BuddyWindowSize
             longAnswer,
             // The tallest of all: an ask waiting on top of the question and a full scroll area of answer.
             new ChatPage { Entries = longAnswer.Entries, Total = longAnswer.Total, Asks = [ask] },
+            new ChatPage { Entries = longAnswer.Entries, Total = longAnswer.Total, Asks = [prompt] },
         })
         {
             var chat = new BuddyChat(new FixedNode(page), new NoGui(), () => null);

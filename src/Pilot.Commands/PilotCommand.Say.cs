@@ -20,11 +20,39 @@ public static partial class PilotCommand
                 (p, client, ct) => Send(client, Verbs.ChatNow, Verbs.WatchtowerTarget, [p.GetValue(sendId)!], who, ct));
             // chat ask: answers a permission prompt or a question the watchtower waits on (the chat page's asks). The person's alone: the node refuses a session.
             var askId = Arg("request-id", "The id of the ask to answer (the chat page's asks)");
-            var decision = Arg("decision", "allow, deny or answer");
+            var decision = Arg("decision", "allow, always, deny or answer");
             var askWords = Words("words", "For deny: why. For answer: the JSON object of each question's text to its answer", required: false);
-            var ask = Action(new Command("ask", "Answer a permission prompt or a question the watchtower waits on: allow, deny [why] or answer <json>") { Arguments = { askId, decision, askWords } },
+            var ask = Action(new Command("ask", "Answer a permission prompt or a question the watchtower waits on: allow, always (allow and keep a rule no wider than the prompt named), deny [why] or answer <json>") { Arguments = { askId, decision, askWords } },
                 (p, client, ct) => Send(client, Verbs.AnswerAsk, Verbs.WatchtowerTarget, [p.GetValue(askId)!, p.GetValue(decision)!, .. Join(p, askWords) is { Length: > 0 } words ? [words] : Array.Empty<string>()], who, ct));
-            return new Command("chat", "The watchtower's chat") { Subcommands = { now, ask } };
+            // chat allowed: the always-allow rules the node keeps for its watchtower, read from the chat page, with where they are kept.
+            var allowed = Action(new Command("allowed", "List the watchtower's always-allow rules (id, what they allow, when added) and where they are kept"),
+                async (p, client, ct) =>
+                {
+                    var envelope = await client.GetChatAsync(int.MaxValue - 1, ct);
+                    if (envelope is not { Success: true, Response: { } page })
+                    {
+                        await output.WriteLineAsync($"refused: chat allowed: {envelope.Error}");
+                        return 1;
+                    }
+                    var keptIn = page.AllowedKeptIn is { Length: > 0 } where ? where : "kept by the node";
+                    if (page.Allowed is not { Length: > 0 } rules)
+                    {
+                        await output.WriteLineAsync($"no always-allow rules; they would be {keptIn}");
+                        return 0;
+                    }
+                    foreach (var rule in rules)
+                    {
+                        var when = rule.At is { } at ? at.ToUniversalTime().ToString("yyyy-MM-dd HH:mm'Z'", CultureInfo.InvariantCulture) : "when unknown";
+                        await output.WriteLineAsync($"{rule.Id}  {rule.Says}  added {when}");
+                    }
+                    await output.WriteLineAsync($"the rules are {keptIn}");
+                    return 0;
+                });
+            // chat revoke: drops one rule, so the same call asks again. The person's alone: the node refuses a session.
+            var revokeId = Arg("rule-id", "The id of the always-allow rule to drop (pilot chat allowed)");
+            var revoke = Action(new Command("revoke", "Drop one of the watchtower's always-allow rules, so the same call asks again") { Arguments = { revokeId } },
+                (p, client, ct) => Send(client, Verbs.RevokeAllow, Verbs.WatchtowerTarget, [p.GetValue(revokeId)!], who, ct));
+            return new Command("chat", "The watchtower's chat") { Subcommands = { now, ask, allowed, revoke } };
         }
 
         /// <summary>Makes the say, session end, say-all, compact, note, tell, watchtower, digest and archive: talking to and putting away sessions.</summary>

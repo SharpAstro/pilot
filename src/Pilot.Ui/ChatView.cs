@@ -76,6 +76,15 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
 
         /// <summary>The ids of the tool calls the node says run now (<see cref="ChatPage.Running"/>); null when it says nothing (idle, an older node, not a stream watchtower).</summary>
         public string[]? Running { get; init; }
+
+        /// <summary>The always-allow rules the node's page lists (PIL1857); empty with none.</summary>
+        public ChatAllowRule[] Allowed { get; init; } = [];
+
+        /// <summary>Where the node says the rules are kept; null from an older node.</summary>
+        public string? AllowedKeptIn { get; init; }
+
+        /// <summary>How the last asks ended, as the node's page gives them.</summary>
+        public ChatAnswer[] Answered { get; init; } = [];
     }
 
     /// <summary>A picture pasted into the box, sent with the next message (PIL1151): its file name and bytes.</summary>
@@ -761,7 +770,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         }
         // A reread may have moved every index: a new epoch tells the render to forget its index-keyed caches.
         return new Held(entries.ToImmutable(), ids.ToImmutable(), page.Total, null, page.Working, page.PendingQuestion, page.Choices ?? [], page.Queued ?? [], page.QueuedIds ?? [],
-            page.Partial, page.Doing, page.QueuedBehind ?? [], page.Timings ?? [], page.Asks ?? [], whole ? new object() : held.Epoch) { Read = true, Status = page.Status, Stopping = page.Stopping == true, Stopped = page.Stopped, Running = page.Running };
+            page.Partial, page.Doing, page.QueuedBehind ?? [], page.Timings ?? [], page.Asks ?? [], whole ? new object() : held.Epoch) { Read = true, Status = page.Status, Stopping = page.Stopping == true, Stopped = page.Stopped, Allowed = page.Allowed ?? [], AllowedKeptIn = page.AllowedKeptIn, Answered = page.Answered ?? [], Running = page.Running };
     }
 
     private async Task FollowAsync(Func<int, CancellationToken, Task<ChatPage>> load, CancellationToken cancellationToken)
@@ -1154,6 +1163,10 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
                 Changed?.Invoke();
             }, UiThemes.Current, hit: new HitResult.ButtonHit("chat:end")));
         }
+        if (AllowedButton(held) is { } allowedButton)
+        {
+            buttons.Add(allowedButton);
+        }
         if (Node is not null)
         {
             buttons.Add(Layout.Builder.Button("Fleet chat", Layout.ButtonKind.Standard, () => SwitchTo(null), UiThemes.Current, hit: new HitResult.ButtonHit("chat:back")));
@@ -1200,6 +1213,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         _entries.StampGutter = _scroll.Mode == ScrollBarMode.None ? 0f : TranscriptEntryView.ScrollGutter;
         _entries.Time = Time;
         var rows = _entries.Rows(derived.Quoted, held.Working, held.Running);
+        PlaceAnswered(rows, held);
         // What was said and the watchtower has not taken yet: last among the messages, dim, and saying so.
         // One send is one row, matched by its id and never by its words, so two sends of the same words are two rows: a queued
         // line whose id an entry carries is that entry's send already taken (a stale line), and shows no more.
@@ -1210,6 +1224,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         {
             rows.Add(_entries.Streaming(writing).WStar());
         }
+        rows.AddRange(held.Answered.Where(a => a.AfterEntry is null).Select(AnsweredLine));
         var answerNow = CurrentAnswerNow();
         var seenNow = Time.GetUtcNow();
         foreach (var gone in _firstSeen.Keys.Where(k => !queuedIds.Contains(k)).ToList())
@@ -1343,13 +1358,18 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
             ? Layout.Builder.Text(held.Problem ?? (CurrentLoad() is null ? "The chat is read from a live node." : !held.Read ? "Loading the conversation…" : EmptyText ?? "Nothing said yet. Tell the watchtower what you want: “let's launch a flight for issue 12”."), 13f, Dim).Selectable().Stretch()
             : Layout.Builder.VStack([.. rows]).WithGap(ToolGap).WithScroll(_scroll).Stretch();
 
+        var allowedPanel = AllowedPanel(held);
         var page = !canSend
             ? Layout.Builder.VStack(list.HStar())
+            : asked is null && allowedPanel is not null
+                ? Layout.Builder.VStack(list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), allowedPanel, Foot())
             : asked is null
                 ? Layout.Builder.VStack(list.HStar(), Foot())
                 // The feed and the card take their content up to their shares; a short feed leaves the room to a spacer, so the
                 // card and the box stay at the page's foot.
-                : Layout.Builder.VStack(list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), asked, Foot());
+                : allowedPanel is not null
+                    ? Layout.Builder.VStack(list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), allowedPanel, asked, Foot())
+                    : Layout.Builder.VStack(list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), asked, Foot());
         if (Embedded)
         {
             // A part of another page: the status in words over the feed and the box, no header, no ground and no ? card of its own.

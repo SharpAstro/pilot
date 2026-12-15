@@ -39,6 +39,8 @@
   <ItemGroup>
     <Content Include="Fixtures\flightmap.*.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Fixtures\cards-plain-after.jsonl" CopyToOutputDirectory="PreserveNewest" />
+    <!-- An ask's and its always-allow rule's words as the node makes them; AllowRulesTests in Pilot.Node.Tests holds the file to the node. -->
+    <Content Include="Fixtures\allow-rule-words.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- The design sample the node's design tests use (a prototype of three screens, clean at every design size): the Designs page plays it. -->

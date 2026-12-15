@@ -543,6 +543,14 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             }
             return state.Complete(command, await Get<Watchtower>().AnswerAskAsync(command.Args ?? [], cancellationToken));
         }
+        if (command.Verb == Verbs.RevokeAllow)
+        {
+            if (command.Target != Verbs.WatchtowerTarget)
+            {
+                return state.Complete(command, $"{Verbs.RevokeAllow} takes the watchtower as its target, not {command.Target}");
+            }
+            return state.Complete(command, await Get<Watchtower>().RevokeAllowAsync(command.Args ?? [], cancellationToken));
+        }
         if (command.Verb == Verbs.RestartWatchtower)
         {
             var why = string.Join(' ', command.Args ?? []).Trim();

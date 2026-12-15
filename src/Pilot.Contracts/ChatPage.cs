@@ -95,6 +95,65 @@ public sealed record ChatPage
     /// its line as running. Empty while a stream watchtower works and no call runs (a call without a result is then cut off, never running); null only when it is idle, when the watchtower is not a stream one, and from an older node (a client then judges by the transcript's tail).
     /// </summary>
     public string[]? Running { get; init; }
+
+    /// <summary>
+    /// The always-allow rules the node keeps for its watchtower (PIL1857), oldest first; each is answered by the node at once and never shown as an
+    /// ask, until <see cref="Verbs.RevokeAllow"/> drops it. Null with none, and from an older node.
+    /// </summary>
+    public ChatAllowRule[]? Allowed { get; init; }
+
+    /// <summary>
+    /// Where the rules are kept, in words with the file's path: by this node, for its watchtower only, and kept across a fresh watchtower.
+    /// Set whether or not there are rules, so an empty list still says where one would be; null from an older node.
+    /// </summary>
+    public string? AllowedKeptIn { get; init; }
+
+    /// <summary>
+    /// How the last few asks of the current watchtower ended, oldest first (newest last), as the node gave them: allowed once, always allowed
+    /// with its rule, allowed by a kept rule, denied, answered or called off. Null with none, and from an older node.
+    /// </summary>
+    public ChatAnswer[]? Answered { get; init; }
+}
+
+/// <summary>One always-allow rule of the watchtower (<see cref="ChatPage.Allowed"/>).</summary>
+public sealed record ChatAllowRule
+{
+    /// <summary>The rule's id: what <see cref="Verbs.RevokeAllow"/> names.</summary>
+    public required string Id { get; init; }
+
+    /// <summary>The tool it covers (<c>Bash</c>, <c>WebFetch</c>).</summary>
+    public required string Tool { get; init; }
+
+    /// <summary>What it matches: the command start, line, path, host or whole input; empty for a tool given nothing.</summary>
+    public string Rule { get; init; } = "";
+
+    /// <summary>The rule in plain words ("run commands starting git push (Bash)").</summary>
+    public required string Says { get; init; }
+
+    /// <summary>When it was added; null when the file did not say.</summary>
+    public DateTimeOffset? At { get; init; }
+}
+
+/// <summary>How one ask of the watchtower ended (<see cref="ChatPage.Answered"/>).</summary>
+public sealed record ChatAnswer
+{
+    /// <summary>The start of an always-allow's outcome whose call was allowed but whose rule could not be kept; why follows.</summary>
+    public const string RuleNotKept = "allowed once, the rule was not kept: ";
+
+    /// <summary>The ask's id.</summary>
+    public required string Id { get; init; }
+
+    /// <summary>What it asked, in plain words, as <see cref="ChatAsk.Summary"/> said.</summary>
+    public required string Summary { get; init; }
+
+    /// <summary>The node's outcome: <c>allowed</c>, <c>always allowed: &lt;rule&gt;</c>, <c>allowed by a kept rule: &lt;rule&gt;</c>, <see cref="RuleNotKept"/> and why, <c>denied</c>, <c>answered: …</c> or <c>cancelled</c> (called off).</summary>
+    public required string Outcome { get; init; }
+
+    /// <summary>When it ended.</summary>
+    public DateTimeOffset At { get; init; }
+
+    /// <summary>The index of the feed's last entry when it ended, so a client places the line after it; null when the node could not say.</summary>
+    public int? AfterEntry { get; init; }
 }
 
 /// <summary>A turn the watchtower's chat shows as stopped.</summary>
@@ -127,6 +186,9 @@ public sealed record ChatAsk
 
     /// <summary>When the request arrived.</summary>
     public DateTimeOffset At { get; init; }
+
+    /// <summary>What Always allow would keep, in plain words, so the person sees how wide it is before pressing; null for a question and for a call no rule could be kept for.</summary>
+    public string? AlwaysSays { get; init; }
 }
 
 /// <summary>One question of a <see cref="ChatAsk"/>.</summary>
