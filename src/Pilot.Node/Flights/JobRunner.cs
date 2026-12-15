@@ -412,12 +412,17 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var told = owners is null && await RedoToldInOutageAsync(cancellationToken);
         foreach (var row in state.Jobs().Where(j => j is { EndedAt: not null, Owner: not null, Told: false } && j.Kind != JobKind.Check).ToList())
         {
-            if (owners is not null && !owners.Contains(row.Owner!) || _watches.ContainsKey(row.Id) || !_tried.TryAdd(row.Id, 0))
+            if (owners is not null && !owners.Contains(row.Owner!) || _watches.ContainsKey(row.Id) || _mirrorEnding.ContainsKey(row.Id) || !_tried.TryAdd(row.Id, 0))
             {
                 continue;
             }
-            await TellAsync(row, cancellationToken);
-            told |= state.Jobs().FirstOrDefault(j => j.Id == row.Id) is { Told: true };
+            // A mirror row whose tell did not go when its end was put (an outage) is told with the lines read then.
+            await TellAsync(row, cancellationToken, _mirrorLast.TryGetValue(row.Id, out var mirrorLast) ? mirrorLast : null);
+            if (state.Jobs().FirstOrDefault(j => j.Id == row.Id) is { Told: true })
+            {
+                told = true;
+                _mirrorLast.TryRemove(row.Id, out _);
+            }
         }
         return told;
     }
@@ -611,7 +616,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             var took = row.EndedAt!.Value - row.StartedAt;
             var how = HowOf(row);
             var lead = waits is null ? "" : $" and {waits}";
-            var text = $"Repeat: you were told this {Took(now - row.ToldAt!.Value)} ago and have not acted on it{lead}. Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {Took(took)}. {JobLog.ReadWith(row.Id, "the whole output")}. Carry on from here.";
+            var text = $"Repeat: you were told this {Took(now - row.ToldAt!.Value)} ago and have not acted on it{lead}. Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {Took(took)}. {JobLog.ReadWith(row, "the whole output")}. Carry on from here.";
             string way;
             try
             {
@@ -811,7 +816,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             var took = row.EndedAt!.Value - row.StartedAt;
             var predecessor = replacement is null ? "" : $"Your predecessor {ownerRow.Name} ({ownerRow.Id}), the session you replaced, started this job; its result is passed on to you.\n";
             var text = $"{predecessor}Redo: sessions were not taking turns from {window.Since.ToLocalTime():HH:mm} to {window.Until.ToLocalTime():HH:mm}, so the earlier tell of this probably never reached you. "
-                + $"Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {Took(took)}. {JobLog.ReadWith(row.Id, "the whole output")}. Carry on from here.";
+                + $"Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {Took(took)}. {JobLog.ReadWith(row, "the whole output")}. Carry on from here.";
             string way;
             try
             {
@@ -2908,8 +2913,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     public int CancelFor(string flight, IReadOnlyCollection<string> owners, string who)
     {
         var count = 0;
-        foreach (var job in state.LocalJobs().Where(j => j.State is JobState.Running or JobState.Queued && j.Kept is null
-            && (string.Equals(j.Flight, flight, StringComparison.OrdinalIgnoreCase) || (j.Owner is not null && owners.Contains(j.Owner, StringComparer.Ordinal)))))
+        Func<JobRow, bool> ofThem = j => j.State is JobState.Running or JobState.Queued && j.Kept is null
+            && (string.Equals(j.Flight, flight, StringComparison.OrdinalIgnoreCase) || (j.Owner is not null && owners.Contains(j.Owner, StringComparer.Ordinal)));
+        count += ForwardMirrorCancels(state.Jobs().Where(j => j.IsMirror && ofThem(j)), who);
+        foreach (var job in state.LocalJobs().Where(ofThem))
         {
             if (CancelJob(job.Id, who, force: false) is null)
             {
@@ -2926,7 +2933,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     public int CancelRunningFor(string flight, string who)
     {
         var count = 0;
-        foreach (var job in state.LocalJobs().Where(j => j.State == JobState.Running && j.Kind != JobKind.Check && j.Kept is null && string.Equals(j.Flight, flight, StringComparison.OrdinalIgnoreCase)))
+        Func<JobRow, bool> running = j => j.State == JobState.Running && j.Kind != JobKind.Check && j.Kept is null && string.Equals(j.Flight, flight, StringComparison.OrdinalIgnoreCase);
+        count += ForwardMirrorCancels(state.Jobs().Where(j => j.IsMirror && running(j)), who);
+        foreach (var job in state.LocalJobs().Where(running))
         {
             if (CancelJob(job.Id, who, force: false) is null)
             {
@@ -2940,7 +2949,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     public int CancelOwnedBy(IReadOnlyCollection<string> owners, string who)
     {
         var count = 0;
-        foreach (var job in state.LocalJobs().Where(j => j.State is JobState.Running or JobState.Queued && j.Kept is null && j.Owner is not null && owners.Contains(j.Owner, StringComparer.Ordinal)))
+        Func<JobRow, bool> ofOwners = j => j.State is JobState.Running or JobState.Queued && j.Kept is null && j.Owner is not null && owners.Contains(j.Owner, StringComparer.Ordinal);
+        count += ForwardMirrorCancels(state.Jobs().Where(j => j.IsMirror && ofOwners(j)), who);
+        foreach (var job in state.LocalJobs().Where(ofOwners))
         {
             if (CancelJob(job.Id, who, force: false) is null)
             {
@@ -2958,7 +2969,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     public int DropQueuedOf(IReadOnlyCollection<string> owners, string why)
     {
         var count = 0;
-        foreach (var job in state.LocalJobs().Where(j => j.State == JobState.Queued && j.Kept is null && j.Owner is not null && owners.Contains(j.Owner, StringComparer.Ordinal)).ToList())
+        Func<JobRow, bool> queued = j => j.State == JobState.Queued && j.Kept is null && j.Owner is not null && owners.Contains(j.Owner, StringComparer.Ordinal);
+        count += ForwardMirrorCancels(state.Jobs().Where(j => j.IsMirror && queued(j)), "the node");
+        foreach (var job in state.LocalJobs().Where(queued).ToList())
         {
             _signals.Writer.TryWrite(new Withdrawn(job.Id, "the node", why));
             count++;
@@ -2969,10 +2982,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>Stops a running job or takes a queued one out; null when it did, else why not.</summary>
     private string? CancelJob(string id, string who, bool force)
     {
-        // A mirror row (pilot #229) holds no process here: nothing of this node's is ended for it, and it is not taken for a queued job to withdraw.
+        // A mirror row (pilot #229) holds no process here: its cancel goes to its peer (CancelAsync), never to a process or a queue of this node.
         if (state.Jobs().FirstOrDefault(j => j.Id == id) is { IsMirror: true } mirror)
         {
-            return $"job {id} runs on {mirror.Node} (as {mirror.RemoteId} there): this node ends no process of another node's, so nothing was cancelled. Cancel it on {mirror.Node}: pilot job {mirror.RemoteId} cancel --node {mirror.Node}";
+            return $"job {id} runs on {mirror.Node} (as {mirror.RemoteId} there): its cancel is sent to {mirror.Node}, which this synchronous path cannot do";
         }
         // A bench on a VM: the runner deletes the VM, then the row ends cancelled.
         if (_cloud.ContainsKey(id))
@@ -3983,7 +3996,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
         var lines = (job.State == JobState.Failed ? CompileErrorBlock(job) : "") + (last is { Length: > 0 } ? "\nIts last lines:\n" + string.Join('\n', last.TakeLast(12)) : "");
         var rerun = _rerunNotes.TryGetValue(job.Id, out var note) ? $" ({note})" : "";
-        var text = $"Your job {job.Id} (`{job.Command}`, in {job.Cwd}) {how}{rerun}, after {Took(took)}.{lines}\n{JobLog.ReadWith(job.Id, "the whole output")}. Carry on from here.";
+        var onPeer = job.IsMirror ? $" on {job.Node}, as {job.RemoteId} there" : "";
+        var text = $"Your job {job.Id} (`{job.Command}`, in {job.Cwd}{onPeer}) {how}{rerun}, after {Took(took)}.{lines}\n{JobLog.ReadWith(job, "the whole output")}. Carry on from here.";
         if (Ready is not null)
         {
             // Pilot #810: the judgement of the owner below reads the session rows, and until the tracker's first poll those are the
@@ -4148,7 +4162,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         await base.StopAsync(cancellationToken);
         try
         {
-            await Task.WhenAll(_watches.Values).WaitAsync(cancellationToken);
+            await Task.WhenAll([.. _watches.Values, .. _mirrorCancels.Keys]).WaitAsync(cancellationToken);
         }
         catch (OperationCanceledException)
         {

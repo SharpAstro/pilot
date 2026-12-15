@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using Pilot.Contracts;
 
@@ -10,6 +11,21 @@ namespace Pilot.Node.Flights;
 /// </summary>
 public sealed partial class JobRunner
 {
+    /// <summary>The fleet, looked at when a mirror row's cancel is sent to its peer; unset, no peer is known and such a cancel says so.</summary>
+    public Func<IFleet?>? Fleet { get; set; }
+
+    /// <summary>Raised once a hand-over has put its mirror row: <see cref="RemoteJobs"/> follows it at once, not at its next look.</summary>
+    public event Action? MirrorHandedOver;
+
+    // Mirror rows being ended by RemoteJobs while their last lines are read: the untold sweep leaves them, so each is told once, with those lines.
+    private readonly ConcurrentDictionary<string, byte> _mirrorEnding = new(StringComparer.Ordinal);
+    // The last lines read for an ended mirror row whose tell did not go yet (an outage, a throw): the sweep that tells it later has them too.
+    private readonly ConcurrentDictionary<string, string[]> _mirrorLast = new(StringComparer.Ordinal);
+    // Mirror rows whose cancel was sent to their peer and not refused: a landed flight and an ended owner do not send it twice.
+    private readonly ConcurrentDictionary<string, byte> _mirrorCancelSent = new(StringComparer.Ordinal);
+    // Cancels sent to peers from the node's own paths (an owner ended, a flight landed); the node's stop waits for them.
+    private readonly ConcurrentDictionary<Task, byte> _mirrorCancels = new();
+
     /// <summary>
     /// <c>run --on-node &lt;peer&gt; …</c>: forwards the rest of the arguments to <paramref name="fleet"/>'s peer as a node-owned <see cref="Verbs.Run"/> and, once it
     /// accepted, puts the mirror row. The result's <see cref="CommandResult.Made"/> is this node's id of the row, and its way names the peer and the id there. The
@@ -114,8 +130,161 @@ public sealed partial class JobRunner
             StartedAt = now,
             QueuedAt = now,
         });
+        MirrorHandedOver?.Invoke();
         return state.Complete(command, null, way: $"runs on {peer.Name} as {remoteId}", made: jobId);
     }
+
+    /// <summary>
+    /// Puts the end of the mirror row <paramref name="id"/> as its peer reported it (<paramref name="end"/> turns the row as it is now into the ended one) and tells its owner,
+    /// once, with the peer's last lines <paramref name="readLast"/> reads first: the row is held from the untold sweep meanwhile, so it is never told without them or twice.
+    /// A row that is no longer an open mirror (it ended another way meanwhile) is left. A read that fails tells without the lines; the tell names the command that reads them.
+    /// </summary>
+    internal async Task EndMirrorAsync(string id, Func<JobRow, JobRow> end, Func<CancellationToken, Task<string[]>> readLast, CancellationToken cancellationToken)
+    {
+        if (!_mirrorEnding.TryAdd(id, 0))
+        {
+            return;
+        }
+        try
+        {
+            if (state.Jobs().FirstOrDefault(j => j.Id == id) is not { IsMirror: true, EndedAt: null })
+            {
+                return;
+            }
+            string[] last;
+            try
+            {
+                last = await readLast(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                last = [];
+                await Log.WriteLineAsync($"jobs: the last lines of mirror job {id} could not be read from its peer, its owner is told without them: {ex.Message}").ConfigureAwait(false);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            JobRow ended;
+            lock (_rowLock)
+            {
+                if (state.Jobs().FirstOrDefault(j => j.Id == id) is not { IsMirror: true, EndedAt: null } current)
+                {
+                    return;
+                }
+                ended = end(current);
+                state.PutJob(ended);
+            }
+            _mirrorLast[id] = last;
+            await TellAsync(ended, cancellationToken, last).ConfigureAwait(false);
+            if (state.Jobs().FirstOrDefault(j => j.Id == id) is { Told: true })
+            {
+                _mirrorLast.TryRemove(id, out _);
+            }
+        }
+        finally
+        {
+            _mirrorEnding.TryRemove(id, out _);
+        }
+    }
+
+    /// <summary>Changes the open mirror row <paramref name="id"/> as its peer says its job stands, under the row lock so it never undoes an end put meanwhile; a row that is not an open mirror is left.</summary>
+    internal void UpdateMirror(string id, Func<JobRow, JobRow> change)
+    {
+        lock (_rowLock)
+        {
+            if (state.Jobs().FirstOrDefault(j => j.Id == id) is { IsMirror: true, EndedAt: null } current && change(current) is var changed && changed != current)
+            {
+                state.PutJob(changed);
+            }
+        }
+    }
+
+    private IFleetPeer? PeerOf(string node) => Fleet?.Invoke()?.Peers().FirstOrDefault(p => string.Equals(p.Name, node, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Sends the cancel of the mirror row <paramref name="mirror"/> to its peer, which ends the job there; the row ends when the peer says it did (<see cref="RemoteJobs"/> follows it).
+    /// Null when the peer took it, else why not (no grant for it, it refused, it did not answer): the row is left as it is, and the job may still run there.
+    /// </summary>
+    internal async Task<string?> CancelMirrorAsync(JobRow mirror, string who, CancellationToken cancellationToken)
+    {
+        if (mirror.EndedAt is not null)
+        {
+            return $"job {mirror.Id} is not running";
+        }
+        var peer = PeerOf(mirror.Node!);
+        if (peer is null || !peer.HasGrant)
+        {
+            return $"job {mirror.Id} runs on {mirror.Node} (as {mirror.RemoteId} there), and this node holds no grant for {mirror.Node}, so it cannot cancel it: pilot connect {mirror.Node}, then pilot job {mirror.RemoteId} cancel --node {mirror.Node}";
+        }
+        CommandResult answer;
+        try
+        {
+            answer = await peer.CancelJobAsync(mirror.RemoteId!, who, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or IOException or System.Net.WebSockets.WebSocketException)
+        {
+            return $"{mirror.Node} did not answer the cancel of job {mirror.Id} ({mirror.RemoteId} there): {ex.Message}. The row is left as it is and the job may still run there";
+        }
+        return answer.Ok ? null : $"{mirror.Node} refused the cancel of job {mirror.Id} ({mirror.RemoteId} there): {answer.Error ?? "no reason given"}. The row is left as it is";
+    }
+
+    /// <summary>
+    /// <see cref="Cancel"/> for a command that may name a mirror row: the cancel goes to the row's peer and says so; any other job is cancelled as ever. A refusal or an
+    /// unreachable peer leaves the row as it is and says why.
+    /// </summary>
+    public async Task<CommandResult> CancelAsync(CommandRequest command, CancellationToken cancellationToken)
+    {
+        var id = command.Target.StartsWith(Verbs.JobTargetPrefix, StringComparison.Ordinal) ? command.Target[Verbs.JobTargetPrefix.Length..] : command.Target;
+        if (state.Jobs().FirstOrDefault(j => j.Id == id) is not { IsMirror: true } mirror)
+        {
+            return Cancel(command);
+        }
+        var error = await CancelMirrorAsync(mirror, command.Who, cancellationToken).ConfigureAwait(false);
+        if (error is null)
+        {
+            _mirrorCancelSent[mirror.Id] = 0;
+        }
+        return state.Complete(command, error, way: error is null ? $"asked {mirror.Node} to cancel {mirror.RemoteId}; job {mirror.Id} ends when it says the job did" : null);
+    }
+
+    /// <summary>
+    /// Sends the cancels of <paramref name="mirrors"/> (open mirror rows an owner's end or a landed flight left) to their peers, so nothing runs on another node for a session that is gone.
+    /// Each is sent once, in the background; a failure is written to the node's log and the row is left. Returns how many are being sent.
+    /// </summary>
+    private int ForwardMirrorCancels(IEnumerable<JobRow> mirrors, string who)
+    {
+        var count = 0;
+        foreach (var mirror in mirrors.Where(j => j is { IsMirror: true, EndedAt: null }).ToList())
+        {
+            if (!_mirrorCancelSent.TryAdd(mirror.Id, 0))
+            {
+                continue;
+            }
+            count++;
+            var send = Task.Run(async () =>
+            {
+                string? error;
+                try
+                {
+                    error = await CancelMirrorAsync(mirror, who, _stopping).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+                {
+                    _mirrorCancelSent.TryRemove(mirror.Id, out _);
+                    return;
+                }
+                if (error is not null)
+                {
+                    _mirrorCancelSent.TryRemove(mirror.Id, out _);
+                    await Log.WriteLineAsync($"jobs: the cancel of mirror job {mirror.Id} was not delivered: {error}").ConfigureAwait(false);
+                }
+            }, CancellationToken.None);
+            _mirrorCancels[send] = 0;
+            _ = send.ContinueWith(done => _mirrorCancels.TryRemove(done, out _), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+        return count;
+    }
+
+    /// <summary>Completes once every cancel sent to a peer so far has been answered or has failed: what a test waits on, and the node's stop.</summary>
+    internal Task MirrorCancelsSent() => Task.WhenAll(_mirrorCancels.Keys);
 
     /// <summary>
     /// The leading flags of a run's arguments, read as <see cref="Run"/> reads them (this one only needs what the owner's rules and the mirror row say), and

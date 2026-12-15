@@ -591,7 +591,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         if (command.Verb == Verbs.CancelJob)
         {
-            return Get<JobRunner>().Cancel(command);
+            return await Get<JobRunner>().CancelAsync(command, cancellationToken);
         }
         if (command.Verb == Verbs.StopJob)
         {

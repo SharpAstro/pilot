@@ -368,6 +368,20 @@ public sealed record JobLog
     public static string ReadWith(string jobId, string what) =>
         $"`{ReadCommand(jobId)}` prints {what}, and `{ReadCommand(jobId)} --grep <pattern>` only its lines matching the pattern (`-C <n>` adds context)";
 
+    /// <summary>The command that prints job <paramref name="jobId"/>'s whole output from another node <paramref name="node"/>, where the job runs (pilot #229): the log is not on this node.</summary>
+    public static string ReadCommand(string jobId, string node) => $"pilot job {jobId} log --node {node}";
+
+    /// <summary>
+    /// <see cref="ReadWith(string, string)"/> for a job that runs on <paramref name="node"/> as <paramref name="jobId"/> there (a mirror row's <see cref="JobRow.RemoteId"/>): the same
+    /// wording with the command that reads it from that node, never a log path this node does not have.
+    /// </summary>
+    public static string ReadWith(string jobId, string what, string node) =>
+        $"`{ReadCommand(jobId, node)}` prints {what}, and `{ReadCommand(jobId, node)} --grep <pattern>` only its lines matching the pattern (`-C <n>` adds context)";
+
+    /// <summary>How a session reads <paramref name="job"/>'s output: through this node, or, for a mirror row, from the node the job runs on under its id there.</summary>
+    public static string ReadWith(JobRow job, string what) =>
+        job is { IsMirror: true, RemoteId: { Length: > 0 } remote } ? ReadWith(remote, what, job.Node!) : ReadWith(job.Id, what);
+
     /// <summary>Its last lines, oldest first; empty while it has written none.</summary>
     public required string[] Lines { get; init; }
 
