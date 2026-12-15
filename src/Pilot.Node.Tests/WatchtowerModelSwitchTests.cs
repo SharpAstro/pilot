@@ -230,6 +230,8 @@ public sealed class WatchtowerModelSwitchTests : IDisposable
     {
         await UpAndIdleAsync();
         SwitchTo("opus-high").Ok.ShouldBeTrue();
+        // A watchtower that lived a while: one that ends as it starts is churn, tried again only after the retry time.
+        _time.Advance(TimeSpan.FromMinutes(40));
         _launcher.Process(0).Exit(1, "socket hang up");
         await Until(() => Row().State == SessionState.Failed, "the exit to show on its row");
 
@@ -246,6 +248,7 @@ public sealed class WatchtowerModelSwitchTests : IDisposable
     {
         await UpAndIdleAsync();
         SwitchTo("opus-low").Ok.ShouldBeTrue();
+        _time.Advance(TimeSpan.FromMinutes(40));
         _launcher.Process(0).Exit(1);
         await Until(() => Row().State == SessionState.Failed, "the exit to show on its row");
 
