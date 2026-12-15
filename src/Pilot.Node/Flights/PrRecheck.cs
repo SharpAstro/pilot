@@ -427,14 +427,17 @@ public sealed class PrRecheck : IHostedService
             return await FinishAsync(entry, pr, $"{why}{(notSent is null ? $": {LegCommander.WorkerResolves}" : $" ({notSent})")}", LabelOf(code), cancellationToken);
         }
 
-        if (checks == ChoiceStatus.Failing && flight.Review is { State: ReviewState.Passed }
+        // Any review state but one still reading the head (PIL270): a done flight's red CI goes round by the node, passed or not.
+        var redWhenDone = checks == ChoiceStatus.Failing && flight.Review is not { State: ReviewState.Reviewing }
+            && state.Legs(code) is { Length: > 0 } doneLegs && doneLegs.All(l => l.State == LegState.Done);
+        if (redWhenDone
             && await legs.OutsideReviewOnlyAsync(flight, entry.Number, head, cancellationToken))
         {
             // Only an outside review that never reached a model is red (pilot #1283): not sent back; its Handled card says why.
             return await FinishAsync(entry, pr, $"only the outside review is red at {head}, and it never reached a model: nothing sent back", LabelOf(code), cancellationToken);
         }
 
-        if (checks == ChoiceStatus.Failing && flight.Review is { State: ReviewState.Passed })
+        if (redWhenDone)
         {
             var why = await legs.ChecksFailedAsync(code, pr.Head, cancellationToken);
             if (why is not null)
