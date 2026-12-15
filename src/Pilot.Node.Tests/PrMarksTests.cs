@@ -285,6 +285,39 @@ public sealed class PrMarksTests1 : PrMarksTestsBase
 /// <summary>Part 2 of PrMarksTests: the class is split so its tests run side by side, not one after another.</summary>
 public sealed class PrMarksTests2 : PrMarksTestsBase
 {
+    // PIL1898 R1.1: the verdict label is chosen inside the flight's gate, not before waiting for it. Chosen before, a recheck queued behind
+    // another write would still write the label it read while the leg was done, and land it over the fixing the round's start had set.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task TheVerdictLabelIsChosenOnceTheFlightsGateIsHeldNotWhenTheWriteIsAsked()
+    {
+        var flight = await Opened();
+        (await Verdict(flight.Code, "pass", "every Done-when holds")).Error.ShouldBeNull();
+        Pilot(_github.Labels[71]).ShouldBe([PilotMarks.Passed]);
+        // The row says another label than the verdict's, so the gate's current holder (an apply) writes passed again and is held doing it.
+        _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review.ShouldNotBeNull() with { Label = PilotMarks.Reviewing } });
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _github.LabelHold = release.Task;
+        _github.LabelHoldOn = 1;
+        var marks = new PrMarks(_state, _github, new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1"));
+        var holder = marks.ApplyAsync(flight.Code, Ct);
+        await _github.LabelHoldReached.Task.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+
+        // The recheck asks for its label while the leg is still done, then the round's worker is recorded as flying, all before the gate is free.
+        var recheck = marks.SetVerdictLabelAsync(flight.Code, flight.RepoPath, 71, Ct);
+        recheck.IsCompleted.ShouldBeFalse();
+        foreach (var leg in _state.Legs(flight.Code))
+        {
+            // Started after the verdict, as a round's worker is: a leg flying before a pass does not make the label fixing.
+            _state.PutLeg(leg with { State = LegState.Flying, StartedAt = DateTimeOffset.UtcNow.AddMinutes(1) });
+        }
+        release.SetResult();
+        await Task.WhenAll(holder, recheck);
+
+        Pilot(_github.Labels[71]).ShouldBe([PilotMarks.Fixing]);
+        _state.Flights().Single().Review.ShouldNotBeNull().Label.ShouldBe(PilotMarks.Fixing);
+    }
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task OnlyAConflictingPrIsLabelledConflictsARebaseOnlyOneIsNot()
