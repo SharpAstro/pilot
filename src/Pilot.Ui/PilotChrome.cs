@@ -164,6 +164,9 @@ internal sealed class PilotChrome<TSurface>
 
     private readonly Renderer<TSurface> _renderer;
 
+    /// <summary>The feed's clock of the frame being drawn (or last drawn): <see cref="Clock"/>, else the screen's AsOf. Null before the first frame.</summary>
+    private DateTimeOffset? _frameNow;
+
     /// <param name="playFile">Where the In play / Everything choice is kept across a restart (<see cref="PlayFilter.DefaultFile"/>); null keeps it in memory.</param>
     public PilotChrome(Renderer<TSurface> renderer, SessionsView<TSurface> sessions, string? playFile = null)
     {
@@ -180,6 +183,10 @@ internal sealed class PilotChrome<TSurface>
         Spend = new SpendView<TSurface>(renderer);
         Designs = new DesignsView<TSurface>(renderer);
         Cards = new CardsView<TSurface>(renderer) { Gallery = sessions.Gallery };
+        // The cards panel reads the frame's clock, not the wall clock (#1876): its stale mark turns on the hour, so two paints of one
+        // page straddling a turn differed by a glyph. Live, Pilot.Gui sets Clock to the wall clock, so the window reads as before; a
+        // frame in a test reads Clock, else the AsOf of the screen it is drawn from. CardsView.Clock stays an override a test may set.
+        Cards.Clock = () => Clock?.Invoke() ?? _frameNow ?? DateTimeOffset.UtcNow;
         Chat = new ChatView<TSurface>(renderer) { Gallery = sessions.Gallery };
         // A card's in-app link (the watchtower card's Fleet link) opens that page, in either host.
         Cards.OnGoTo = link => { if (link == InAppLinks.Fleet) { Show(PilotPage.Fleet); } };
@@ -648,10 +655,47 @@ internal sealed class PilotChrome<TSurface>
     }
 
     private readonly PilotEventWatch _events = new();
+    private JobsScreen? _observedJobs;
+    private FlightsScreen? _observedFlights;
+    private DesignsScreen? _observedDesigns;
+
+    // The Home page's screen, kept by the screens it is made of: the same builds give the same reference, so Home can keep what it made from it.
+    private HomeScreen? _homeScreen;
+    private (FlightsScreen? Flights, SessionsScreen Sessions, JobsScreen? Jobs, CardsScreen? Cards, IReadOnlyList<MachineLine>? Machines) _homeFrom;
+
+    // The panel's cards as the Flights page shows them (without the ones dismissed here), kept by the screen they were made from and which of its open
+    // cards are marked dismissed: an unchanged frame is a reference compare and a few set lookups, not a new set and a new screen per frame (#193).
+    // CardsView stays as it is (PIL191 flies there), so the marks are read through DismissedPending.
+    private CardsScreen? _visibleFrom;
+    private CardsScreen? _visibleMade;
+    private List<bool> _visibleMarks = [];
+    private List<bool> _visibleScratch = [];
+
+    private CardsScreen VisibleCards(CardsScreen cards)
+    {
+        _visibleScratch.Clear();
+        foreach (var card in cards.Open)
+        {
+            _visibleScratch.Add(Cards.DismissedPending(card.Id, cards.NodeOf(card)?.Name));
+        }
+        if (ReferenceEquals(cards, _visibleFrom) && _visibleMade is { } kept && _visibleScratch.SequenceEqual(_visibleMarks))
+        {
+            return kept;
+        }
+        (_visibleMarks, _visibleScratch) = (_visibleScratch, _visibleMarks);
+        _visibleFrom = cards;
+        return _visibleMade = Cards.Visible(cards);
+    }
 
     /// <summary>Posts the events the pages' changes since the last call make (a null page is skipped); the terminal's frame calls it as the window's does.</summary>
     public void ObserveEvents(JobsScreen? jobs, FlightsScreen? flights, DesignsScreen? designs, DateTimeOffset now)
     {
+        // Kept by the screens it reads: an unchanged build is three reference compares, not a walk over every line (#193).
+        if (ReferenceEquals(jobs, _observedJobs) && ReferenceEquals(flights, _observedFlights) && ReferenceEquals(designs, _observedDesigns))
+        {
+            return;
+        }
+        (_observedJobs, _observedFlights, _observedDesigns) = (jobs, flights, designs);
         foreach (var e in _events.Observe(jobs, flights, designs))
         {
             Notifications.PostEvent(e, OpenerOf(e), now);
@@ -1762,6 +1806,7 @@ internal sealed class PilotChrome<TSurface>
         // The feed's clock: the window's own when one is set (the pages are built only when something changed, so their AsOf can stand still
         // while a toast counts down), else the snapshot's.
         var feedNow = Clock?.Invoke() ?? screen.AsOf;
+        _frameNow = feedNow;
         // The feed is brought up to date before the rail is built, so the rail's bell shows this frame's count and ringing state.
         // Every open card is a notification in the bar's feed; its bell counts them and goes amber while one rings.
         Notifications.HeldOpen = BarHeld;
@@ -1850,7 +1895,7 @@ internal sealed class PilotChrome<TSurface>
         // The open bar covers the strip's column as well as the page's right side, so the page has the bar's width less the strip's to clear.
         Designs.ClearRight = ShowsCards && !Notifications.DockedNow ? CardsView<TSurface>.Width - (Notifications.StripReserved ? NotificationsHost.StripWidth : 0f) : 0f;
         // The page's flight lights its cards in the panel, and the flight's own page offers the merge its card does.
-        Flights.Cards = cards is null ? null : Cards.Visible(cards);
+        Flights.Cards = cards is null ? null : VisibleCards(cards);
         // A flight with a PR says where it stands in the chip the Pull requests page has, and a click on it opens that row.
         Flights.PullRequests = pullRequests?.Row;
         Cards.PullRequests = pullRequests?.Row;
@@ -1877,6 +1922,7 @@ internal sealed class PilotChrome<TSurface>
         var measure = new PixelMeasureContext<TSurface>(_renderer, FontPath, LayoutScale);
         var window = new Rect<float>(bounds.X, bounds.Y, bounds.Width, bounds.Height);
         var arranged = Layout.Engine.Arrange(tree.Stretch(), window, measure);
+        var stages = FrameStages.Current;
         PageBounds = CardsBounds = null;
         RectF32? cardsRect = null;
         foreach (var leaf in arranged)
@@ -1894,6 +1940,8 @@ internal sealed class PilotChrome<TSurface>
             {
                 CardsBounds = rect;
             }
+            var leafStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+            stages?.StartPage();
             switch (key)
             {
                 case RailKey:
@@ -1923,7 +1971,9 @@ internal sealed class PilotChrome<TSurface>
                     NotificationsPage.Render(rect, screen.Source, screen.AsOf);
                     break;
                 case PageKey when Page == PilotPage.Settings:
-                    Settings.Render(Clock?.Invoke() ?? DateTimeOffset.UtcNow, rect);
+                    // feedNow is Clock, else the screen's AsOf (#1876): live, Pilot.Gui sets Clock to the wall clock, so the page reads as before;
+                    // a frame with no Clock reads the snapshot's own time (the buddy's snooze is judged against it) rather than the wall clock.
+                    Settings.Render(feedNow, rect);
                     break;
                 case PageKey when Page == PilotPage.Fleet:
                     Fleet.Render(fleet ?? new FleetScreen([], screen.AsOf), rect);
@@ -1946,22 +1996,44 @@ internal sealed class PilotChrome<TSurface>
                     Sessions.Render(screen, rect);
                     break;
                 case PageKey:
-                    Home.Render(new HomeScreen(flights ?? new FlightsScreen([], screen.Source, screen.AsOf), screen,
-                        jobs ?? new JobsScreen([], screen.Source, screen.AsOf), cards ?? CardsScreen.Empty, machines), rect);
+                    var homeFrom = (flights, screen, jobs, cards, machines);
+                    if (_homeScreen is null || !ReferenceEquals(_homeFrom.Flights, flights) || !ReferenceEquals(_homeFrom.Sessions, screen) || !ReferenceEquals(_homeFrom.Jobs, jobs)
+                        || !ReferenceEquals(_homeFrom.Cards, cards) || !ReferenceEquals(_homeFrom.Machines, machines))
+                    {
+                        _homeFrom = homeFrom;
+                        _homeScreen = new HomeScreen(flights ?? new FlightsScreen([], screen.Source, screen.AsOf), screen,
+                            jobs ?? new JobsScreen([], screen.Source, screen.AsOf), cards ?? CardsScreen.Empty, machines);
+                    }
+                    Home.Render(_homeScreen, rect);
                     break;
+            }
+            if (stages is not null)
+            {
+                if (key == RailKey)
+                {
+                    stages.Record(FrameStage.Rail, FrameStages.Since(leafStarted));
+                }
+                else if (key == PageKey)
+                {
+                    stages.EndPage(FrameStages.Since(leafStarted));
+                }
             }
         }
         // The toasts and the edge strip over the page; the open bar's panel over them, so it covers a toast.
         var side = PageBounds is { } pageRect ? new RectF32(pageRect.X, bounds.Y, bounds.X + bounds.Width - pageRect.X, bounds.Height) : default;
         if (side.Width > 0f)
         {
+            var layerStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             NotificationsLayer.Render(Frame(), side);
+            stages?.Record(FrameStage.Layer, FrameStages.Since(layerStarted));
             // The pointer on a fading toast stops its countdown (the library's rule; the layer has just registered the toasts).
             Notifications.Hover(Pointer is { } at && Gallery.Viewing is null ? NotificationsLayer.HitTest(at.X, at.Y) : null);
         }
         if (ShowsCards && cardsRect is { } panelRect && cards is not null)
         {
+            var cardsStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             Cards.Render(cards, panelRect);
+            stages?.Record(FrameStage.Cards, FrameStages.Since(cardsStarted));
         }
         CardsBounds = ShowsCards ? cardsRect : null;
         // Over everything the window painted: the menu of the pages the rail had no room for.

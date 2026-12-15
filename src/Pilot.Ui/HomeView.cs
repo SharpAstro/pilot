@@ -542,6 +542,8 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         }
         blocks.Add(Layout.Builder.Spacer().RowH(14f));
         blocks.Add(Layout.Builder.Text(lines.Count == 1 ? "Machine" : "Machines", 13f, Dim).Selectable().RowH(22f));
+        var palette = new Same(Palette.Current);
+        var theme = new Same(UiThemes.Current);
         foreach (var line in lines)
         {
             if (line.Node is { } node)
@@ -560,13 +562,25 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
                 Layout.Builder.Text("owner", 11f, Dim).Selectable().WFixed(columns.Owner).HStar()).WithGap(ColumnGap).RowH(22f).WStar(1f, 0f, TableMaxWidth));
             for (var i = 0; i < MachineLine.ProcessRows; i++)
             {
-                blocks.Add(i < line.Row.Processes.Length
-                    ? ProcessRow(screen, line, line.Row.Processes[i], columns)
+                var process = i < line.Row.Processes.Length ? line.Row.Processes[i] : null;
+                // A process row is kept while what it reads stands: the process, its owner chip, the columns, the palette and theme, the handlers the host gave.
+                blocks.Add(process is not null
+                    ? _kept.Row($"{line.Node?.Name}|{i}", new ProcessKey(process, screen.OwnerChip(line, process), columns, palette, theme, OnSession is not null, OnJob is not null), _ => ProcessRow(screen, line, process, columns))
                     : Layout.Builder.Text(i == 0 ? "no process is busy" : "", 12f, Dim).Selectable().RowH(ProcessRowHeight));
             }
             blocks.Add(Layout.Builder.Spacer().RowH(8f));
         }
+        _kept.EndFrame();
     }
+
+    // The machines' process rows, kept across frames while what their build reads stands (DIR.Lib KeptRows, as SessionsView): a repeat frame builds and measures only
+    // the rows whose key changed.
+    private readonly KeptRows<string, ProcessKey> _kept = new();
+
+    /// <summary>How many process rows were built since the view was made: the observable for "an unchanged row builds nothing".</summary>
+    internal int RowBuilds => _kept.Builds;
+
+    private sealed record ProcessKey(MachineProcess Process, HomeChip? Owner, ProcessColumns Columns, Same Palette, Same Theme, bool CanOpenSession, bool CanOpenJob);
 
     // CPU, GPU or MEM: its label, a bar for how full it is and its figure, each GaugeRow high and centred on the row's middle.
     private static Layout.Node Gauge(MachineGauge gauge) =>

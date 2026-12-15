@@ -314,6 +314,7 @@ internal sealed record FleetPages(SessionsScreen Sessions, FlightsScreen Flights
     /// </summary>
     public static FleetPages Merge(IReadOnlyList<(NodeMark Mark, NodeFeed Feed)> feeds, NodeFilter filter, DateTimeOffset now)
     {
+        RenderThread.NoteBuild("FleetPages.Merge");
         // A node that was heard and cannot be reached keeps its pill (dimmed, labelled last heard), as its row keeps its last
         // known state; one never heard stays out. Its rows keep their stale marks, and its commands stay refused.
         var offered = feeds.Select(f => (f.Mark, f.Feed, Reach: f.Feed.Reach)).Where(f => f.Mark.Here || f.Reach.Connected || (Unreachable(f.Reach) && f.Feed.Node is not null)).ToList();

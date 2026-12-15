@@ -81,11 +81,18 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
         // palette in front instead, so Night's are red on black like the rest of it (#406, #1484). Set on each paint, as the Night switch flips live.
         PaintScrollBars(PageScrolls);
         // The selection's Fill leaf (WithPageSelection) is painted for every page the same way, after the text it covers.
-        var arranged = base.RenderLayout(root, bounds, fontPath, scale, (fill, rect) =>
+        // Arrange and paint apart, as the base's RenderLayout does them over one measure context, so the frame's stages can tell them.
+        var context = MeasureContext(fontPath, scale);
+        var stages = FrameStages.Current;
+        var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        var arranged = ArrangeLayout(root, bounds, context);
+        var t1 = System.Diagnostics.Stopwatch.GetTimestamp();
+        PaintLayout(arranged, context, (fill, rect) =>
         {
             drawFill?.Invoke(fill, rect);
             DrawSelection(fill);
         });
+        stages?.Layout(System.Diagnostics.Stopwatch.GetElapsedTime(t0, t1), System.Diagnostics.Stopwatch.GetElapsedTime(t1));
         Arranged?.Invoke(arranged);
         return arranged;
     }

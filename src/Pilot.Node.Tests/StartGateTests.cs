@@ -125,6 +125,83 @@ public sealed class StartGateTests : IDisposable
         held.Say.ShouldContain("it goes on when the pace drops, or after ");
     }
 
+    // 44 % then, eight minutes later, 48 %: a burst of 0.5 % a minute, with the window resetting `leftAfter` after the second reading.
+    private DateTimeOffset Burst(TimeSpan leftAfter)
+    {
+        var resets = _time.GetUtcNow() + TimeSpan.FromMinutes(8) + leftAfter;
+        Reading(44, resets);
+        _time.Advance(TimeSpan.FromMinutes(8));
+        Reading(48, resets);
+        return resets;
+    }
+
+    [Fact]
+    public void PastTwoAndAHalfHoursABurstOfAWindowUnderAnEvenPaceHoldsNothing()
+    {
+        // SE1, 2026-12-15 09:22: 48 % spent, 3 h 12 min of the window gone, the status line green; a burst read as 0.5 % a minute held every
+        // start as heading for 100 %. The window's own average, 0.25 % a minute, reaches 75 % by its reset.
+        Burst(TimeSpan.FromMinutes(108));
+
+        _gate.Check(98).ShouldBeNull();
+    }
+
+    [Fact]
+    public void PastTwoAndAHalfHoursABurstOfAWindowAheadOfPaceHoldsAndSaysBothRates()
+    {
+        // 80 % then 84 % eight minutes later, with 3 h 8 min of the window gone: 0.5 % a minute lately, and 0.45 % on average.
+        var resets = _time.GetUtcNow() + TimeSpan.FromMinutes(120);
+        Reading(80, resets);
+        _time.Advance(TimeSpan.FromMinutes(8));
+        Reading(84, resets);
+
+        var held = _gate.Check(98).ShouldNotBeNull();
+        held.Projected.ShouldBeTrue();
+        held.Resets.ShouldBe(resets);
+        held.Say.ShouldStartWith("the 5-hour window is 84 % spent and heading for 100 % before ");
+        held.Say.ShouldContain("at 0.5 % a minute, and 0.4 % a minute on average since ");
+    }
+
+    [Fact]
+    public void TheAverageAloneHoldsNothing()
+    {
+        // 78 % then 80 % fifteen minutes later, with 3 h 10 min of the window gone: the recent rate (0.13 % a minute) reaches 95 % by the reset,
+        // under the limit, while the average (0.42 % a minute) would reach 126 %. The average only vetoes a hold the recent rate makes.
+        var resets = _time.GetUtcNow() + TimeSpan.FromMinutes(15 + 110);
+        Reading(78, resets);
+        _time.Advance(TimeSpan.FromMinutes(15));
+        Reading(80, resets);
+
+        _gate.Check(98).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(151, 98, true)]
+    [InlineData(150, 98, false)]
+    [InlineData(61, 70, false)]
+    [InlineData(60, 70, true)]
+    public void TheAverageHasItsSayFromExactlyTwoAndAHalfHoursGoneUntilExactlyAnHourIsLeft(int leftMinutes, int limit, bool holds)
+    {
+        // The same burst (0.5 % a minute, 48 % spent) at the edges: 149 min gone holds on the recent rate, 150 is vetoed by the average
+        // (0.32 % a minute, 96 % by the reset); 61 min left is vetoed (the average reaches 60 % against a 70 % limit), 60 is the end game.
+        Burst(TimeSpan.FromMinutes(leftMinutes));
+
+        (_gate.Check(limit) is not null).ShouldBe(holds);
+    }
+
+    [Theory]
+    [InlineData(50)]
+    [InlineData(200)]
+    public void InTheWindowsFirstTwoAndAHalfHoursAndItsLastHourTheRecentRateIsThePace(int leftMinutes)
+    {
+        // The same burst holds where the average is not yet steady, and in the end game, where there is no room left to take it.
+        Burst(TimeSpan.FromMinutes(leftMinutes));
+
+        var held = _gate.Check(leftMinutes > 60 ? 98 : 60).ShouldNotBeNull();
+        held.Projected.ShouldBeTrue();
+        held.Say.ShouldContain("at 0.5 % a minute (the limit is ");
+        held.Say.ShouldNotContain("average");
+    }
+
     private string ReadingsPath => FiveHourReadingsFile.FileIn(_data);
 
     // 72, 75 and 78 % five minutes apart on a node that keeps its readings in the file; the window resets an hour after the last (0.6 % a minute).
