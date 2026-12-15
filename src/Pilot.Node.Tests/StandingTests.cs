@@ -63,6 +63,7 @@ public sealed class StandingTests
         {
             (Verbs.Set, Verbs.NodeTarget, ["maintenance", "on"]),
             (Verbs.Setup, Verbs.NodeTarget, ["firewall"]),
+            (Verbs.SetupRepo, "repo/tianwen", []),
             (Verbs.AnswerGrant, Verbs.NodeTarget, ["x", "allow"]),
             (Verbs.RevokeGrant, Verbs.NodeTarget, ["x"]),
             (Verbs.Update, Verbs.NodeTarget, ["install"]),
@@ -311,7 +312,7 @@ public sealed class StandingTests
         }
 
         // Nothing that reaches outside the flight, whatever it targets.
-        foreach (var (verb, target) in new[] { (Verbs.CreateIssue, "repo/tianwen"), (Verbs.CreateFlight, Verbs.NodeTarget), (Verbs.SyncRepos, Verbs.NodeTarget), (Verbs.DesignBuild, Verbs.DesignTarget("DSN-1")) })
+        foreach (var (verb, target) in new[] { (Verbs.CreateIssue, "repo/tianwen"), (Verbs.CreateFlight, Verbs.NodeTarget), (Verbs.SyncRepos, Verbs.NodeTarget), (Verbs.SetupRepo, "repo/tianwen"), (Verbs.DesignBuild, Verbs.DesignTarget("DSN-1")) })
         {
             (await Error(node, Command(verb, target, worker, true, "x"))).ShouldStartWith($"{verb} is the controller's, not a flight session's: ");
             // It says why the sender counts as a flight session (its plane, its name) and where the command works (pilot #1020).

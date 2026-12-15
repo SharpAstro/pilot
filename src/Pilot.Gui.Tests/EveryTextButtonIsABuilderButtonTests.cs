@@ -74,7 +74,7 @@ public class EveryTextButtonIsABuilderButtonTests
         ("ReposView.cs", "$\"repo:{line.Key}:prs\"", LINK),
         ("ReposView.cs", "$\"repo:{repo.Key}:flight:{code}\"", LINK),
         ("ReposView.cs", "$\"repo:{repo.Key}:session:{line.Key}\"", LINK),
-        ("ReposView.cs", "\"repos:sync-clear\"", GLYPH),
+        ("OutcomeBand.cs", "clearHit", GLYPH),
         ("TerminalRail.cs", "Action(k.Page)", ROW),
         ("TranscriptEntryView.cs", "$\"transcript:fold:{entry.Index}\"", FOLD),
         ("TranscriptEntryView.cs", "action", LINK),

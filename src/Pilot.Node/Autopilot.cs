@@ -115,6 +115,8 @@ public sealed class Autopilot(NodeState state, IServiceProvider services)
     private static bool Same(CardChoice choice, CommandRequest command) =>
         choice.Verb == command.Verb && choice.Target == command.Target && choice.Args.SequenceEqual(command.Args, StringComparer.Ordinal);
 
+    private static string RepoOf(string target) => target.StartsWith(Verbs.RepoTargetPrefix, StringComparison.Ordinal) ? target[Verbs.RepoTargetPrefix.Length..] : target;
+
     private (string Ask, string Done) Describe(CommandRequest command) => Describe(command.Verb, command.Target, command.Args);
 
     /// <summary>The command in words, as asked (<c>merge #63 (TIA1)</c>) and as done (<c>merged #63 (TIA1)</c>).</summary>
@@ -136,6 +138,7 @@ public sealed class Autopilot(NodeState state, IServiceProvider services)
             Verbs.Land => ($"land {Flight()}", $"landed {Flight()}"),
             Verbs.Set => ($"set {words}", $"set {words}"),
             Verbs.Setup => ($"run setup {words}", $"ran setup {words}"),
+            Verbs.SetupRepo => ($"set up the repo {RepoOf(target)} for pilot", $"set up the repo {RepoOf(target)} for pilot"),
             Verbs.Update => ($"update pilot{(words.Length > 0 ? " " + words : "")}", $"updated pilot{(words.Length > 0 ? " " + words : "")}"),
             Verbs.RestartNode => ($"restart the node{(words.Length > 0 ? " " + words : "")}", $"restarted the node{(words.Length > 0 ? " " + words : "")}"),
             Verbs.RestartWatchtower => ("restart the watchtower", "restarted the watchtower"),

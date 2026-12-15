@@ -48,13 +48,13 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     public static readonly Standing Person = new(StandingKind.Person);
 
     /// <summary>
-    /// The verbs that are the person's alone: merge and land, the node's settings and setup, a grant's answer and
+    /// The verbs that are the person's alone: merge and land, the node's settings and setup (a repo's setup too: it changes this machine's Claude settings), a grant's answer and
     /// revocation, an owner's hold on a flight and its release, an update, a restart of the node, and a watchtower restart. (<c>connect</c> is a flight's dependency, so not here; a card's
     /// dismissal is: see <see cref="YourOnly"/>.)
     /// </summary>
     public static readonly IReadOnlySet<string> YourOnlyVerbs = new HashSet<string>(StringComparer.Ordinal)
     {
-        Verbs.Merge, Verbs.RerunChecks, Verbs.Ground, Verbs.Unground, Verbs.MoveFlight, Verbs.AdoptFlight, Verbs.Land, Verbs.Set, Verbs.Setup, Verbs.AnswerGrant, Verbs.RevokeGrant, Verbs.Update, Verbs.RestartNode, Verbs.Reboot, Verbs.Maintenance, Verbs.LiftLimit, Verbs.AllowInvestigations, Verbs.RestartWatchtower, Verbs.ChatNow, Verbs.SessionInterrupt, Verbs.EndStray, Verbs.EndPoller, Verbs.DoneChecked,
+        Verbs.Merge, Verbs.RerunChecks, Verbs.Ground, Verbs.Unground, Verbs.MoveFlight, Verbs.AdoptFlight, Verbs.Land, Verbs.Set, Verbs.Setup, Verbs.SetupRepo, Verbs.AnswerGrant, Verbs.RevokeGrant, Verbs.Update, Verbs.RestartNode, Verbs.Reboot, Verbs.Maintenance, Verbs.LiftLimit, Verbs.AllowInvestigations, Verbs.RestartWatchtower, Verbs.ChatNow, Verbs.SessionInterrupt, Verbs.EndStray, Verbs.EndPoller, Verbs.DoneChecked,
     };
 
     /// <summary>

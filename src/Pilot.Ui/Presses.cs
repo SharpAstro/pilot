@@ -52,6 +52,9 @@ internal sealed class Presses
     /// <summary>Whether any press, of any key, is with the node now: a page's "working" line.</summary>
     public bool AnyPending => !Volatile.Read(ref _pending).IsEmpty;
 
+    /// <summary>Whether any press whose key starts with <paramref name="prefix"/> is with the node now.</summary>
+    public bool AnyPendingWith(string prefix) => Volatile.Read(ref _pending).Keys.Any(k => k.StartsWith(prefix, StringComparison.Ordinal));
+
     /// <summary>The hit id of the button of <paramref name="key"/> whose press is with the node now, or null.</summary>
     public string? PendingOf(string key) => Volatile.Read(ref _pending).GetValueOrDefault(key);
 
