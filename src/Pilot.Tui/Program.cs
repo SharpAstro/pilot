@@ -340,6 +340,20 @@ chat.OnAnswerNowOn = async (node, sendId) =>
     Redraw();
     return refused;
 };
+chat.OnSwitchModel = async pair =>
+{
+    var refused = await ChatCommands.SwitchModelAsync(client, pair, Who, stop.Token);
+    Redraw();
+    return refused;
+};
+chat.OnSwitchModelOn = async (node, pair) =>
+{
+    var refused = clients.For(node) is { } to
+        ? await ChatCommands.SwitchModelAsync(to, pair, Who, stop.Token)
+        : FleetClients.WatchOnly(node);
+    Redraw();
+    return refused;
+};
 chat.OnAnswerAsk = async (requestId, decision, words) =>
 {
     var refused = await ChatCommands.AnswerAskAsync(client, requestId, decision, words, Who, stop.Token);

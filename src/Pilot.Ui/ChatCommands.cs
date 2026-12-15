@@ -95,6 +95,17 @@ internal static class ChatCommands
     }
 
     /// <summary>
+    /// Switches the node's watchtower to <paramref name="pair"/> (<c>opus-high</c>, <c>sonnet-medium</c> or a bare model), the node's <c>watchtower-model</c>
+    /// (PIL1859): kept across every resume, applied at the watchtower's next idle. Null when the node took it, else its reason for refusing (a bad pair,
+    /// effort max, a node that does not know the verb).
+    /// </summary>
+    public static async Task<string?> SwitchModelAsync(NodeClient client, string pair, string who, CancellationToken cancellationToken)
+    {
+        var envelope = await client.SendAsync(new CommandRequest { Verb = Verbs.WatchtowerModel, Target = Verbs.WatchtowerTarget, Args = [pair], Who = who }, cancellationToken);
+        return envelope.Success && envelope.Response is { Ok: true } ? null : $"refused: {envelope.Response?.Error ?? envelope.Error}";
+    }
+
+    /// <summary>
     /// Stops the node's watchtower and starts a fresh one, briefed from the node's state (the node's <c>restart-watchtower</c>).
     /// Null when the node took it, else what it said in refusing it.
     /// </summary>
