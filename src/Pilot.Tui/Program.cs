@@ -147,6 +147,7 @@ repos.SyncRepos = async ct =>
 {
     return await RepoActions.SyncAsync(client, Who, ct);
 };
+repos.SetupRepo = (path, ct) => RepoActions.SetupAsync(client, path, Who, ct);
 repos.Tracker = tracker;
 repos.Changed = Redraw;
 // The Pull requests page's Refresh asks the node to read GitHub now; the row comes back on the event stream.

@@ -886,6 +886,7 @@ if (feed is not null && client is not null && clients is not null)
     {
         return await RepoActions.SyncAsync(client, GuiSay.Who, ct);
     };
+    chrome.Repos.SetupRepo = (path, ct) => RepoActions.SetupAsync(client, path, GuiSay.Who, ct);
     chrome.Repos.Tracker = tracker;
     chrome.Repos.Changed = Redraw;
     chrome.Repos.CopyText = text => SetClipboardText(text);
