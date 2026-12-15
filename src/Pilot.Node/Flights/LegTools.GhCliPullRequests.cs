@@ -326,6 +326,50 @@ public sealed partial class GhCli
         return ParseReviews(output);
     }
 
+    public async Task<IReadOnlyDictionary<string, string>?> RepoPropertiesAsync(string repo, CancellationToken cancellationToken)
+    {
+        var (exit, output, error) = await RunAsync(["api", $"repos/{repo}/properties/values"], Path.GetTempPath(), cancellationToken);
+        if (exit != 0)
+        {
+            var said = (error.Trim().Length > 0 ? error : output).Trim();
+            // A rate limit is the one failure that is thrown; a 404, a repo outside an org or any other refusal is no answer.
+            if (GhBudget.IsRefusal(said))
+            {
+                throw await FailedAsync($"gh could not read the properties of {repo}: {said}", said, cancellationToken);
+            }
+            return null;
+        }
+        return ParseProperties(output);
+    }
+
+    /// <summary>The <c>[{property_name, value}]</c> answer as name to value; a property with no string value (unset, null, a list) is left out.</summary>
+    internal static IReadOnlyDictionary<string, string>? ParseProperties(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+            var found = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var item in doc.RootElement.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.Object
+                    && item.TryGetProperty("property_name", out var name) && name.ValueKind == JsonValueKind.String && name.GetString() is { } key
+                    && item.TryGetProperty("value", out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { } text)
+                {
+                    found[key] = text;
+                }
+            }
+            return found;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// The answer of <c>gh api repos/&lt;repo&gt;/pulls/&lt;n&gt;/reviews --paginate [--slurp]</c> as reviews: one array, or the array of pages
     /// <c>--slurp</c> makes. A review with no <c>submitted_at</c> (a pending one, not on the PR yet) is left out.

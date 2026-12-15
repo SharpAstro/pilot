@@ -165,6 +165,12 @@ public sealed record PullRequestRow
     /// <summary>The page of that review's comment.</summary>
     public string? ReviewUrl { get; init; }
 
+    /// <summary>The oid of its last commit: the head the node's review is of. Null from a store written before it was read.</summary>
+    public string? HeadSha { get; init; }
+
+    /// <summary>Whether it comes from a fork (GitHub's <c>isCrossRepository</c>); null from a store written before it was read.</summary>
+    public bool? Fork { get; init; }
+
     /// <summary>The names of the labels on it (the first 20 GitHub gives): what the node's recheck looks for, and a page could show.</summary>
     public string[] Labels { get; init => field = value ?? []; } = [];
 }
