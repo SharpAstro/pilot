@@ -61,7 +61,7 @@ public sealed class OpenPrReviewTests : PrRecheckTestsBase
         (review.State, review.Head).ShouldBe((PrReviewState.Reviewing, _head));
         _github.Statuses.ShouldContain(s => s.Sha == _head && s.State == "pending" && s.Description == "reviewing");
         _workers.Started.ShouldHaveSingleItem();
-        OpenCards(OpenPrReviews.StartedKind).ShouldHaveSingleItem().ShouldBe($"Review of widget#7 at {_head[..8]} started: a new PR");
+        OpenCards(OpenPrReviews.StartedKind).ShouldHaveSingleItem().ShouldBe($"Review of widget#7 at {_head[..CommitRefs.ShortLength]} started: a new PR");
         _state.Cards(openOnly: true).ShouldNotContain(c => c.Bin == CardBin.ForYou);
     }
 
@@ -80,8 +80,8 @@ public sealed class OpenPrReviewTests : PrRecheckTestsBase
         (second.State, second.Head).ShouldBe((PrReviewState.Reviewing, pushed));
         _workers.Started.Count.ShouldBe(2);
         _state.Cards().Single(c => c.Id == ready.Id).Outcome.ShouldNotBeNull().ShouldContain("superseded");
-        _state.Cards().Single(c => c.Id == ready.Id).Outcome.ShouldNotBeNull().ShouldContain($"push to {pushed[..8]}");
-        OpenCards(OpenPrReviews.StartedKind).ShouldContain($"Review of widget#7 at {pushed[..8]} started: a push after a review at {_head[..8]}");
+        _state.Cards().Single(c => c.Id == ready.Id).Outcome.ShouldNotBeNull().ShouldContain($"push to {pushed[..CommitRefs.ShortLength]}");
+        OpenCards(OpenPrReviews.StartedKind).ShouldContain($"Review of widget#7 at {pushed[..CommitRefs.ShortLength]} started: a push after a review at {_head[..CommitRefs.ShortLength]}");
     }
 
     [Theory]
@@ -188,7 +188,7 @@ public sealed class OpenPrReviewTests : PrRecheckTestsBase
         _workers.Started.ShouldBeEmpty();
         Review().ShouldBeNull();
         var failed = _state.Cards(openOnly: true).Where(c => c.Kind == OpenPrReviews.FailedKind).ShouldHaveSingleItem();
-        (failed.Bin, failed.Title).ShouldBe((CardBin.ForYou, $"The review of widget#7 at {_head[..8]} could not start"));
+        (failed.Bin, failed.Title).ShouldBe((CardBin.ForYou, $"The review of widget#7 at {_head[..CommitRefs.ShortLength]} could not start"));
     }
 
     [Fact]
