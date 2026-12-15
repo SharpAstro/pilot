@@ -720,13 +720,14 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         var cells = new List<Layout.Node>
         {
             Top(Layout.Builder.Text(line.Id, 15f, ended ? Dim : Bright).Selectable()),
-            Top(Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command)),
-            // A mirror row says where its job runs and its id there under whom it is for, in the one wording (JobRow.RunsOn); the whole on hover.
+            // A mirror row says where its job runs and its id there under the command (JobRow.RunsOn, the one wording): the Command column is the one a
+            // narrow page never drops, so the mark is seen at every width; the whole of it, and how to read it there, on hover.
             line.Row.RunsOn is { } runsOn
                 ? Top(Layout.Builder.VStack(
-                    Layout.Builder.Text(line.For, 13f, Dim).Selectable().WithTooltip(line.For).RowH(20f),
+                    Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command).RowH(22f),
                     Layout.Builder.Text(runsOn, 11f, Dim).Selectable().WithTooltip($"{runsOn}: pilot job {line.Row.RemoteId} --node {line.Row.Node}").RowH(18f)))
-                : Top(Layout.Builder.Text(line.For, 13f, Dim).Selectable()),
+                : Top(Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command)),
+            Top(Layout.Builder.Text(line.For, 13f, Dim).Selectable()),
             Layout.Builder.VStack(
                 DoingOf(line) is { } doing
                     ? Layout.Builder.Text(doing, 14f, Queued).Selectable().RowH(22f)
@@ -769,7 +770,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             Label($"{job.Id} · {line.State}").RowH(20f),
             Fact("runs", job.Command, Body),
             Fact("in", job.Cwd, Dim),
-            Fact("wakes", job.Kind == JobKind.Check ? $"nobody: the node's check of {line.For.Replace("'s check", "")}" : job.Owner is null ? "nobody: handed over from a terminal" : $"{line.For}{(job.Told ? ", told" : job.EndedAt is null ? "" : ", not told yet")}", Dim),
+            Fact("wakes", job.Kind == JobKind.Check ? $"nobody: the node's check of {line.For.Replace("'s check", "")}" : job.Owner is null && !line.For.StartsWith("for ", StringComparison.Ordinal) ? "nobody: handed over from a terminal" : $"{line.For}{(job.Told ? ", told" : job.EndedAt is null ? "" : ", not told yet")}", Dim),
             Fact("log", job.LogPath, Dim),
             Fact("timeout", JobLine.Duration(job.Timeout), Dim),
         };

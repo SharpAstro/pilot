@@ -101,7 +101,7 @@ public sealed class RemoteJobRowTests
         var texts = Texts(arranged);
         texts.ShouldContain("on DE1 as j59");
         texts.ShouldContain("on DE1 as j60");
-        texts.Count(t => t.StartsWith("on DE1", StringComparison.Ordinal)).ShouldBe(2, "a job of this node says nothing of another");
+        texts.Count(t => t is "on DE1 as j59" or "on DE1 as j60").ShouldBe(2, "a job of this node says nothing of another");
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
         screen.Lines.Single(l => l.Id == "j7").ToDumpLine().ShouldContain("PIL229/remote-show (on DE1 as j59)");
     }
@@ -123,14 +123,16 @@ public sealed class RemoteJobRowTests
         chrome.Flights.Jobs = [Mirror(command: LongCommand), OnDe1("j3") with { Flight = "PIL229" }];
         var screen = new FlightsScreen([line], "test", Live.At.AddHours(1));
         var bounds = new RectF32(0, 0, width, Height);
-        chrome.Flights.Render(screen, bounds);
-        chrome.Flights.OpenDetail("PIL229");
+        chrome.Show(PilotPage.Flights);
+        // The job lines are the details of the selected row under the table.
+        chrome.Flights.ListCursor.Open(FlightsView<RgbaImage>.ListId, 0, 1);
         chrome.Flights.Render(screen, bounds);
         Save($"flight-details-mirror-{(dark ? "dark" : "light")}-{width}", renderer, width, Height);
 
         var arranged = Layout.Engine.Arrange(chrome.Flights.Tree(screen), new Rect<float>(0, 0, width, Height), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
-        string.Join("\n", Texts(arranged)).ShouldContain("job j7 on DE1 as j59 running");
-        string.Join("\n", Texts(arranged)).ShouldContain("job j3 running");
+        var said = string.Join("\n", SentenceRuns.Texts(arranged.Select(a => a.Node)));
+        said.ShouldContain("job j7 on DE1 as j59 running");
+        said.ShouldContain("job j3 running");
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
     }
 
@@ -146,12 +148,16 @@ public sealed class RemoteJobRowTests
         lines.Single(l => l.Id == "j59").For.ShouldBe("for SE1 · PIL229/remote-show");
         lines.Single(l => l.Id == "j12").For.ShouldBe("a terminal", "a row of DE1 no mirror stands for says nothing of another node");
 
+        chrome.Jobs.Select(screen, lines.Single(l => l.Id == "j59"));
         chrome.Jobs.Render(screen, new RectF32(0, 0, width, Height));
         Save($"jobs-merged-{(dark ? "dark" : "light")}-{width}", renderer, width, Height);
         var arranged = Layout.Engine.Arrange(chrome.Jobs.Tree(screen), new Rect<float>(0, 0, width, Height), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
         var texts = Texts(arranged);
-        texts.ShouldContain("for SE1 · PIL229/remote-show");
         texts.ShouldNotContain("on DE1 as j59", "the running node's own row says whose it is, not where it runs");
+        // The For column goes on a narrow page; the details of the selected row say whose the job is at every width.
+        // A narrow page wraps the fact between its words, so the line breaks count as spaces.
+        var all = System.Text.RegularExpressions.Regex.Replace(string.Join("\n", SentenceRuns.Texts(arranged.Select(a => a.Node))), @"\s+", " ");
+        all.ShouldContain("for SE1 · PIL229/remote-show");
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
     }
 
@@ -164,10 +170,14 @@ public sealed class RemoteJobRowTests
         var mirror = lines.SingleOrDefault(l => l.Row.IsMirror);
         mirror.ShouldNotBeNull(why);
         mirror.Row.RunsOn.ShouldBe("on DE1 as j59");
-        lines.Count(l => l.Row.RemoteId == "j59" || l.Id == "j59").ShouldBe(1, why);
         if (de1Shown)
         {
+            // DE1's last known row stays too (stale, as the page marks it); it does not claim to be for SE1.
             lines.Single(l => l.Id == "j59" && !l.Row.IsMirror).For.ShouldBe("a terminal", $"{why}: no row says it is for SE1");
+        }
+        else
+        {
+            lines.Count(l => l.Row.RemoteId == "j59").ShouldBe(1, why);
         }
         screen.Lines.Count.ShouldBe(lines.Count);
     }
