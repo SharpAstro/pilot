@@ -126,8 +126,8 @@ public sealed class AllowRules
     }
 
     /// <summary>
-    /// Drops the rule <paramref name="id"/> (the file is written first, then the list is swapped whole). Returns the dropped rule, or null with
-    /// <paramref name="error"/> saying why not: an unknown id names the kept ones.
+    /// Drops the rule <paramref name="id"/> (the file is written first, then the list is swapped whole). Returns the dropped rule, or null with an error:
+    /// why not (an unknown id names the kept ones).
     /// </summary>
     public async Task<(AllowRule? Dropped, string? Error)> RemoveAsync(string id, CancellationToken cancellationToken)
     {
