@@ -1,0 +1,87 @@
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Gui.Tests;
+
+/// <summary>The test clock's timers: a due time is one atomic value, and a timer is claimed before it fires.</summary>
+public sealed class FakeClockTests
+{
+    private static readonly TimeSpan Second = TimeSpan.FromSeconds(1);
+
+    [Fact]
+    public void ATimerFiresWhenTheClockPassesItsDueTime()
+    {
+        var clock = new FakeClock();
+        var fired = 0;
+        using var timer = clock.CreateTimer(_ => fired++, null, Second * 5, Timeout.InfiniteTimeSpan);
+
+        clock.Advance(Second * 4);
+        fired.ShouldBe(0);
+        clock.Advance(Second);
+        fired.ShouldBe(1);
+        clock.Armed.ShouldBe(0);
+    }
+
+    [Fact]
+    public void ATimerDisposedFromAnotherTimersCallbackDuringAdvanceDoesNotFire()
+    {
+        var clock = new FakeClock();
+        var laterFired = false;
+        ITimer? later = null;
+        using var first = clock.CreateTimer(_ => later?.Dispose(), null, Second, Timeout.InfiniteTimeSpan);
+        later = clock.CreateTimer(_ => laterFired = true, null, Second * 2, Timeout.InfiniteTimeSpan);
+
+        clock.Advance(Second * 10);
+
+        laterFired.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ATimerReArmedFromAnotherTimersCallbackFiresAtItsNewTimeOnly()
+    {
+        var clock = new FakeClock();
+        var start = clock.GetUtcNow();
+        var firedAt = new List<TimeSpan>();
+        ITimer? later = null;
+        using var first = clock.CreateTimer(_ => later?.Change(Second * 5, Timeout.InfiniteTimeSpan), null, Second, Timeout.InfiniteTimeSpan);
+        later = clock.CreateTimer(_ => firedAt.Add(clock.GetUtcNow() - start), null, Second * 2, Timeout.InfiniteTimeSpan);
+
+        clock.Advance(Second * 10);
+
+        // Re-armed at 1 s plus 5 s: not at the old 2 s.
+        firedAt.ShouldBe([Second * 6]);
+    }
+
+    [Fact]
+    public void TheClockNeverGoesBack()
+    {
+        var clock = new FakeClock();
+        clock.Advance(Second * 10);
+        var before = clock.GetUtcNow();
+        var seenAtFire = DateTimeOffset.MinValue;
+        // Armed with a negative due time, so it is due before now.
+        using var timer = clock.CreateTimer(_ => seenAtFire = clock.GetUtcNow(), null, -Second * 3, Timeout.InfiniteTimeSpan);
+
+        clock.Advance(Second);
+
+        seenAtFire.ShouldBeGreaterThanOrEqualTo(before);
+        clock.GetUtcNow().ShouldBe(before + Second);
+    }
+
+    [Fact]
+    public void AnInfiniteDueTimeIsNotArmed()
+    {
+        var clock = new FakeClock();
+        var fired = false;
+        using var timer = clock.CreateTimer(_ => fired = true, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+
+        clock.Armed.ShouldBe(0);
+        clock.Advance(TimeSpan.FromDays(3650));
+        fired.ShouldBeFalse();
+
+        timer.Change(Second, Timeout.InfiniteTimeSpan);
+        clock.Armed.ShouldBe(1);
+        timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        clock.Armed.ShouldBe(0);
+    }
+}
