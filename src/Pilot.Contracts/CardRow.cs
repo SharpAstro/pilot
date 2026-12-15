@@ -113,8 +113,34 @@ public sealed record CardRow
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AboutCard { get; init; }
 
+    /// <summary>
+    /// What a busy-process card remembers of its process's chain (PIL1884): the image name and the ancestors that name the work (a script
+    /// runner and its script). A later busy process of the same living chain is held by a settled or dismissed card of this one. Null on any
+    /// other card and on one an older node wrote; optional, so <see cref="NodeWire.Version"/> stays.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CardProcess? Process { get; init; }
+
     /// <summary>How many characters of a sha the node and its clients show: the node's CommitRefs and the pages cut to this.</summary>
     public const int ShortShaLength = 9;
+}
+
+/// <summary>The process a busy-process card is about, for the hold of its chain (<see cref="CardRow.Process"/>).</summary>
+public sealed record CardProcess
+{
+    /// <summary>The image name of the process (<c>python.exe</c>).</summary>
+    public required string Name { get; init; }
+
+    /// <summary>The ancestors that say something about the work, nearest first, each by pid and start.</summary>
+    public CardAncestor[] Ancestors { get; init => field = value ?? []; } = [];
+}
+
+/// <summary>One ancestor of a card's process: a pid and the start it had, so a reused pid is another process.</summary>
+public sealed record CardAncestor
+{
+    public required int Pid { get; init; }
+
+    public required DateTimeOffset Start { get; init; }
 }
 
 /// <summary>An answer to a card that has been taken and is not done yet (<see cref="CardRow.Answering"/>).</summary>

@@ -483,7 +483,7 @@ public sealed partial class StrayFinder(IProcessTable table, TimeProvider time, 
     }
 
     // A Windows command line's arguments, by spaces outside double quotes: enough for the flags the node passes (no escaped quotes in them).
-    private static List<string> SplitArgs(string commandLine)
+    internal static List<string> SplitArgs(string commandLine)
     {
         var args = new List<string>();
         var current = new System.Text.StringBuilder();
