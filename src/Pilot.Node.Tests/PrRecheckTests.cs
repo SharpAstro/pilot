@@ -881,7 +881,7 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
         _github.LabelHoldOn = 2;
 
         Look();
-        await _github.LabelHoldReached.Task.WaitAsync(TimeSpan.FromSeconds(120), Ct);
+        await _github.LabelHoldReached.Task.WaitAsync(TimeSpan.FromSeconds(20), Ct);
 
         // The recheck chose its label while the leg was done; now the worker is recorded, and only then does the write land.
         up.SetResult();
