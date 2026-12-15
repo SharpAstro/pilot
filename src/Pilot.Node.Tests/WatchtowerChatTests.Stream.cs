@@ -133,6 +133,30 @@ public sealed partial class WatchtowerChatTests
     }
 
     [Fact]
+    public async Task ThePageCarriesTheIdsOfTheCallsRunningNowWhileItWorksAndNullWhenIdle()
+    {
+        var process = await StreamWorkingAsync();
+        var chat = StreamChat();
+        chat.Page(-1).Running.ShouldBeNull();
+
+        process.Emit(RunsPilotStatus);
+        await UntilAsync(() => chat.Page(-1).Running is not null, "the call to run");
+        chat.Page(-1).Running.ShouldBe(["t1"]);
+
+        process.Emit("""{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}""");
+        await UntilAsync(() => chat.Page(-1).Running is null, "its answer");
+
+        process.Emit(RunsPilotStatus);
+        await UntilAsync(() => chat.Page(-1).Running is not null, "the call to run again");
+        process.Emit(ResultLine);
+        await UntilAsync(() => chat.Page(-1).Working is false, "the turn to end");
+        chat.Page(-1).Running.ShouldBeNull();
+    }
+
+    [Fact]
+    public void AWatchtowerThatIsNotAStreamOneHasNoRunningCalls() => StreamChat().Page(-1).Running.ShouldBeNull();
+
+    [Fact]
     public async Task AFakeStreamThatAnswersAtOnceRecordsAFirstWordWithinFiveSecondsAndKeepsTheLastTwentyTimingsNewestLast()
     {
         var process = await StreamIdleAsync();

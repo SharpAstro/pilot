@@ -89,6 +89,12 @@ public sealed record ChatPage
     /// ends, so a queued message taken at once does not hide it (#1848). Null otherwise, and from an older node.
     /// </summary>
     public ChatStopped? Stopped { get; init; }
+
+    /// <summary>
+    /// The ids of the tool calls the watchtower runs now (PIL1856): each is a <see cref="TranscriptEntry"/> of kind tool, so a client marks
+    /// its line as running. Null when it is idle, when the watchtower is not a stream one, and from an older node.
+    /// </summary>
+    public string[]? Running { get; init; }
 }
 
 /// <summary>A turn the watchtower's chat shows as stopped.</summary>

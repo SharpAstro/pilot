@@ -801,8 +801,9 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
     }
 
     // What a tool was asked, in a line: the field that says it best for the common tools, else the first string field;
-    // and the field whole where the line had to fold it.
-    private static (string Line, string? Full) Asked(JsonElement input)
+    // and the field whole where the line had to fold it. An input with none of the command, path or pattern fields (an MCP tool's
+    // arguments) keeps that line and puts every argument in Full, so the unfolded call shows all it was asked (PIL1856).
+    internal static (string Line, string? Full) Asked(JsonElement input)
     {
         if (input.ValueKind != JsonValueKind.Object)
         {
@@ -813,9 +814,13 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
         {
             return (question.Text.ReplaceLineEndings(" "), null);
         }
-        var value = ((string[])["command", "file_path", "notebook_path", "pattern", "path", "url", "query", "description", "prompt", "skill"])
-            .Select(field => Str(input, field)).FirstOrDefault(v => v is { Length: > 0 })
-            ?? input.EnumerateObject().Select(p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : null).FirstOrDefault(v => v is { Length: > 0 });
+        var named = ((string[])["command", "file_path", "notebook_path", "pattern", "path", "url", "query", "description", "prompt", "skill"])
+            .Select(field => Str(input, field)).FirstOrDefault(v => v is { Length: > 0 });
+        var value = named ?? input.EnumerateObject().Select(p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : null).FirstOrDefault(v => v is { Length: > 0 });
+        if (named is null && Arguments(input) is { Length: > 0 } arguments)
+        {
+            return (value?.ReplaceLineEndings(" ") ?? "", arguments);
+        }
         if (value is null)
         {
             return ("", null);
@@ -823,6 +828,10 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
         var line = value.ReplaceLineEndings(" ");
         return (line, line == value ? null : value);
     }
+
+    // Every argument, one name: value per line; a string as it is, an array or object as compact JSON, a number or boolean as JSON writes it.
+    private static string Arguments(JsonElement input) =>
+        string.Join('\n', input.EnumerateObject().Select(p => $"{p.Name}: {(p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : p.Value.GetRawText())}"));
 
     // The first question of an AskUserQuestion input (<c>questions[0]</c>): its text (else its header) and its options' labels; null when it holds none.
     private static (string Text, string[] Choices)? FirstQuestion(JsonElement input)

@@ -47,6 +47,20 @@ public sealed class TranscriptBookTests : IDisposable
     }
 
     [Fact]
+    public void AnMcpCallKeepsEveryArgumentInFullOneNameAndValuePerLine()
+    {
+        var path = _profile.TranscriptPath(Session);
+        _profile.Append(path,
+            """{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"mcp__pilot__flight_create","input":{"issue":1856,"title":"Chat lines","legs":["a","b"],"opts":{"fast":true}}}]}}""");
+        var book = new TranscriptBook(_profile.Profile);
+
+        var call = book.Read(Session, after: -1).ShouldNotBeNull().Entries.ShouldHaveSingleItem();
+
+        call.Text.ShouldBe("Chat lines");
+        call.Full.ShouldBe("issue: 1856\ntitle: Chat lines\nlegs: [\"a\",\"b\"]\nopts: {\"fast\":true}");
+    }
+
+    [Fact]
     public void ALaterReadGivesWhatCameAfterAndALineCutShortWaitsForItsEnd()
     {
         var path = _profile.TranscriptPath(Session);
