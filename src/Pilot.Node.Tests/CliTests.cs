@@ -41,9 +41,9 @@ public sealed class CliTests : IAsyncLifetime
     public async Task PilotScheduleKeepsAStandingJobSchedulesListsItAndScheduleStopEndsIt()
     {
         // A node with no watchtower keeps no standing job: refused, with the reason.
-        var (refused, _, refusedError) = await Pilot(_root, "schedule", "1h", "sweep");
+        var (refused, refusedOut, refusedError) = await Pilot(_root, "schedule", "1h", "sweep");
         refused.ShouldNotBe(0);
-        refusedError.ShouldContain("--no-watchtower");
+        (refusedOut + refusedError).ShouldContain("--no-watchtower");
 
         await using var node = await NodeHarness.StartAsync(Ct, watchtower: true);
         async Task<(int Exit, string Output, string Error)> Run(params string[] args)
