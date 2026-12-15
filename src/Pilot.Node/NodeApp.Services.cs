@@ -762,6 +762,8 @@ public static partial class NodeApp
         builder.Services.AddSingleton(services => new NodeSetup(options, Environment.ProcessPath ?? "pilot-node",
             services.GetRequiredService<SessionTrackerOptions>().Profile.Root)
         {
+            // From the profile root (the same file in production), so a node on a temporary profile never reads or writes the real ~/.claude/settings.json.
+            SettingsFile = Path.Combine(services.GetRequiredService<SessionTrackerOptions>().Profile.Root, "settings.json"),
             ShortcutToken = () => Flights.ShortcutTracker.TokenFrom(services.GetRequiredService<RoleModels>().ShortcutToken),
             HooksServing = () => services.GetRequiredService<HookHttp>().Serving,
             HooksToken = () => services.GetRequiredService<HookHttp>().Token,

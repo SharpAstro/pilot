@@ -140,6 +140,19 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         _ => null,
     };
 
+    /// <summary>
+    /// The one check <paramref name="key"/> read on its own, for the checks that only read files (hooks, merge-guard, claude-permissions, mcp):
+    /// <see cref="Checks"/> also runs netsh and gh. Null for a key this does not read singly.
+    /// </summary>
+    public SetupCheck? Check(string key) => key switch
+    {
+        HooksKey => HooksCheck(),
+        MergeGuardKey => MergeGuardCheck(),
+        ClaudePermissionsKey => ClaudePermissionsCheck(),
+        McpKey => McpCheck(),
+        _ => null,
+    };
+
     /// <summary>The checklist as it stands now.</summary>
     public IReadOnlyList<SetupCheck> Checks()
     {
