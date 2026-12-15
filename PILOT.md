@@ -12,7 +12,7 @@ is neither built nor tested by CI.
 - Sibling clones are not yours. **A plane builds against the published packages, as CI does**: the one `SharpAstroRoot` probe in
   `src/Directory.Build.props` is opt-in (`UseLocalSiblings=true`), so nothing in a plane compiles a sibling's source (only the main clone does) and
   its jobs never wait on another repo's build. A project names a sibling as one `<SiblingReference Include="<package id>" />` (`src/Directory.Build.targets`);
-  `.Debug` twins go only in programs and test projects (`SiblingDebugTwinIds`). Another repo's work is no step here: `pilot follow-up <owner/name> --title ...`, never `gh issue create`.
+  `.Debug` twins go only in programs and test projects (`SiblingDebugTwinIds`). Another repo's work is no step here: `pilot follow-up <owner/name> --title ...` (add `--package` when this flight needs it released first), never `gh issue create`.
 - Exceptions are named: a flight whose issue carries `pilot: sibling source` builds on the sibling clones (the node runs
   its jobs with `UseLocalSiblings=true` and holds the clones while they build). A feature that needs an unreleased sibling
   otherwise takes that sibling's preview (prerelease) package. A consumer connected to a producer flies once the

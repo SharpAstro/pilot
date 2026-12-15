@@ -39,6 +39,7 @@ public static partial class Briefs
         text.AppendLine(OnDemandProofRule);
         text.AppendLine(UnrelatedFailureRule(run));
         text.AppendLine(LegGrowthRule);
+        text.AppendLine(PlanOtherRepoRule(run));
         text.AppendLine(WaitRule(run));
         text.AppendLine(ReportRule(run));
         text.Append(NoSpinRule);
