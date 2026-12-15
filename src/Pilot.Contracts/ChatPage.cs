@@ -95,6 +95,33 @@ public sealed record ChatPage
     /// its line as running. Empty while a stream watchtower works and no call runs (a call without a result is then cut off, never running); null only when it is idle, when the watchtower is not a stream one, and from an older node (a client then judges by the transcript's tail).
     /// </summary>
     public string[]? Running { get; init; }
+
+    /// <summary>
+    /// The standing jobs that stand (#1858), oldest first, each with its next run and last outcome, for a client to show beside the chat.
+    /// Null with none, and from an older node.
+    /// </summary>
+    public ChatSchedule[]? Schedules { get; init; }
+}
+
+/// <summary>One standing job as the chat shows it: what the watchtower is asked to do every so often, and when it next runs.</summary>
+public sealed record ChatSchedule
+{
+    /// <summary><c>sj1</c>: what <see cref="TranscriptEntry.Job"/> names.</summary>
+    public required string Id { get; init; }
+
+    /// <summary>How often, in plain words (<c>1h</c>, <c>30m</c>).</summary>
+    public required string Every { get; init; }
+
+    public required string Text { get; init; }
+
+    /// <summary>When it runs next.</summary>
+    public DateTimeOffset NextAt { get; init; }
+
+    /// <summary>When a run was last said to the watchtower; null before any.</summary>
+    public DateTimeOffset? LastAt { get; init; }
+
+    /// <summary>What the last run came to: <c>reported</c>, <c>nothing new</c>, <c>said</c> (not ended yet) or <c>skipped: nothing changed</c>; null before any.</summary>
+    public string? LastOutcome { get; init; }
 }
 
 /// <summary>A turn the watchtower's chat shows as stopped.</summary>

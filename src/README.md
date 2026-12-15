@@ -1905,6 +1905,17 @@ those that stand, one line each with the id, the interval, the next run and the 
   watchtower as an untold card does, but a job alone does not keep the watchtower live between runs. The run is marked said
   (`LastAt`, `LastFingerprint`) only once the say went through; until then it waits, and a later due run of the same job does not
   queue a second.
+- **The brief's Standing jobs part:** after '## Standing orders' the watchtower's brief lists each live job (id, interval, next run in the
+  node's local time), says how to add, list and stop one, that a person's "every hour, sweep" is kept as `pilot schedule 1h <text>` and
+  said back with its id and next run, and the quiet rule. Jobs are not in the brief's fingerprint, as orders are not: adding or
+  stopping one never replaces the live watchtower.
+- **The quiet marker:** every run's message ends with the rule, and the watchtower ends a run that has nothing for the person with only
+  `<nothing-new/>` (`StandingJobs.QuietMarker`; not a `NODE-WORD` brain answer, so `BrainClient` leaves it alone). The transcript reader
+  marks the run (`TranscriptEntry.Job`, below), shows a reply that is only the marker as an entry with no words and `Quiet` set, and
+  cuts the marker out of a reply that has words, which is shown whole as the report. The stream's `Partial` never holds the marker.
+- **How a run's end is recorded:** the stream session's turn end (the one the node already trusts for a turn's end; `TurnTiming.Quiet`
+  says the turn's words ended on the marker) sets the job's `LastOutcome` to `reported` or `nothing new`. A run is `said` from the
+  say until its turn ends, and a skipped run reads `skipped: nothing changed`.
 - **How a restart keeps the next run:** the next run is counted from the job's own start (`At + k * Every`), so a restart does not
   drift it, and runs missed while the node was down fire once, not once each.
 - **Who may use them:** the person, an assistant and the watchtower. A flight's own planner, worker or reviewer and an
@@ -1936,6 +1947,11 @@ with no history of its own, so the feed is the transcript of every watchtower th
   `node`) begins `[node] ` (`NodeVoice.Prefix`), and a compaction is its `/compact`; both come back as entries with `Note` set
   (the prefix cut off) so a client shows them dim, apart from the person's words. The closing line a relayed message carries
   is cut off every prompt.
+- **A standing run's mark.** The run's message (a note, `[standing job sj1, every 1h] ...`) and each entry of the turn that answers
+  it, up to the next prompt that is not a tool result, carry `TranscriptEntry.Job` (the job id); a reply that is only the quiet
+  marker has no words and `Quiet` set, so a client folds the run. Both are optional, so `NodeWire.Version` did not rise.
+- **`Schedules`** is the standing jobs that stand (`ChatSchedule`: `Id`, `Every`, `Text`, `NextAt`, `LastAt`, `LastOutcome`), oldest
+  first, for a client to show beside the chat with their next runs; null with none, and from an older node.
 
 Which watchtowers there have been is kept in `watchtower-sessions` in the node's data folder: a line each (the row it ran as,
 its latest Claude session id, when it began, why), written when the node starts one and kept current as the row's session id

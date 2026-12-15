@@ -277,6 +277,12 @@ public sealed partial class Watchtower : IStreamRoute
                 {
                     e.LastResponseAt = time.GetUtcNow();
                 }
+                // The stream session's turn end is what the node trusts for a turn's end: the turn that answers a standing run
+                // came to nothing new when its words end on the quiet marker, else it reported (#1858).
+                if (!e.Compacting && Interlocked.Exchange(ref _standingAsked, []) is { Length: > 0 } standingJobs)
+                {
+                    Schedules?.Ended(standingJobs, change.Turn is { Quiet: true });
+                }
                 if (e.Compacting)
                 {
                     // Before the row is published with the session id it may have changed to: the chat's earlier segment keeps the old one.

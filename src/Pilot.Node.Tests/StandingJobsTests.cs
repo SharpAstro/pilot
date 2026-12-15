@@ -248,6 +248,53 @@ public sealed class StandingJobsTests : IDisposable
         StandingJobs.FingerprintOf(state).ShouldNotBe(withCard);
     }
 
+    [Fact]
+    public void TheLastOutcomeIsRecordedFromTheRunsEndAndSurvivesARestart()
+    {
+        var jobs = Jobs();
+        var id = Added(jobs);
+        _time.Advance(TimeSpan.FromHours(1));
+        jobs.Look();
+        jobs.Said(jobs.Pending);
+
+        jobs.Ended([id], quiet: true);
+        jobs.Standing().Single().LastOutcome.ShouldBe(StandingJobs.NothingNewOutcome);
+        Jobs().Standing().Single().LastOutcome.ShouldBe("nothing new");
+
+        _state = "b";
+        _time.Advance(TimeSpan.FromHours(1));
+        jobs.Look();
+        jobs.Said(jobs.Pending);
+        jobs.Ended([id, "sj9"], quiet: false);
+        jobs.Standing().Single().LastOutcome.ShouldBe(StandingJobs.ReportedOutcome);
+    }
+
+    [Fact]
+    public void AStoppedJobKeepsItsOutcomeWhenItsTurnEndsAfterward()
+    {
+        var jobs = Jobs();
+        var id = Added(jobs);
+        jobs.Stop(id);
+        jobs.Ended([id], quiet: true);
+        jobs.Standing().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("<nothing-new/>", true)]
+    [InlineData("Checked.\n<nothing-new/>\n", true)]
+    [InlineData("TIA9 needs you.", false)]
+    [InlineData("<nothing-new/> but TIA9 needs you.", false)]
+    public void ATurnIsQuietWhenItsWordsEndOnTheMarker(string words, bool quiet) =>
+        StandingJobs.EndsQuiet(words).ShouldBe(quiet);
+
+    [Fact]
+    public void AJobIsReadBackFromARunsMessage()
+    {
+        StandingJobs.JobOf(StandingJobs.RunMessage("sj12", TimeSpan.FromHours(1), "sweep")).ShouldBe("sj12");
+        StandingJobs.JobOf("sweep the flights").ShouldBeNull();
+        StandingJobs.JobOf("[standing job , every 1h] x").ShouldBeNull();
+    }
+
     /// <summary>The watchtower side: a due run is said once, in the node's voice, when it is not on a turn.</summary>
     public sealed class SayingTests : IDisposable
     {
@@ -312,7 +359,7 @@ public sealed class StandingJobsTests : IDisposable
 
             var say = _said.ShouldHaveSingleItem();
             (say.Verb, say.Target, say.Who).ShouldBe((Verbs.Say, "session/job00001", "node"));
-            say.Args[0].ShouldBe("[standing job sj1, every 1h] sweep the flights");
+            say.Args[0].ShouldBe($"[standing job sj1, every 1h] sweep the flights\n{StandingJobs.QuietRule}");
             _jobs.Pending.ShouldBeEmpty();
             _jobs.Standing().Single().LastOutcome.ShouldBe(StandingJobs.SaidOutcome);
         }

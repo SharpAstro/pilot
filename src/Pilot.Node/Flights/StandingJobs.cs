@@ -55,6 +55,43 @@ public sealed class StandingJobs
     public const string SkippedOutcome = "skipped: nothing changed";
     public const string SaidOutcome = "said";
 
+    /// <summary>The run's turn ended with words for the person.</summary>
+    public const string ReportedOutcome = "reported";
+
+    /// <summary>The run's turn ended with only <see cref="QuietMarker"/>: nothing needed the person.</summary>
+    public const string NothingNewOutcome = "nothing new";
+
+    /// <summary>
+    /// What the watchtower replies, and only that, when a standing run finds nothing that needs the person. Not a <c>NODE-WORD</c> answer
+    /// (BrainClient reads only those), so it is kept out of the chat by the transcript reader itself, not as a brain exchange.
+    /// </summary>
+    public const string QuietMarker = "<nothing-new/>";
+
+    /// <summary>The rule every run's message ends with, and the brief's Standing jobs part repeats.</summary>
+    public static readonly string QuietRule = $"If nothing needs the person, reply with exactly {QuietMarker} and nothing else.";
+
+    /// <summary>Whether the words of a turn end on the quiet marker: the run found nothing that needs the person.</summary>
+    public static bool EndsQuiet(string words) => words.TrimEnd().EndsWith(QuietMarker, StringComparison.Ordinal);
+
+    /// <summary>The words without the quiet marker, trimmed: empty for a quiet reply.</summary>
+    public static string WithoutMarker(string words) => words.Replace(QuietMarker, "", StringComparison.Ordinal).Trim();
+
+    /// <summary>The message a run is said as: its job and interval, the job's text, then the quiet rule.</summary>
+    public static string RunMessage(string jobId, TimeSpan every, string text) =>
+        $"[standing job {jobId}, every {NodeSettings.DurationText(every)}] {text}\n{QuietRule}";
+
+    /// <summary>The job a run's message (as the transcript reads it, the node's prefix cut off) is of, else null.</summary>
+    public static string? JobOf(string message)
+    {
+        const string Head = "[standing job ";
+        if (!message.StartsWith(Head, StringComparison.Ordinal))
+        {
+            return null;
+        }
+        var end = message.IndexOf(',', Head.Length);
+        return end > Head.Length && message[Head.Length..end] is { Length: > 0 } id && id.All(char.IsAsciiLetterOrDigit) ? id : null;
+    }
+
     private readonly string _file;
     private readonly TimeProvider _time;
     private readonly Lock _lock = new();
@@ -228,6 +265,30 @@ public sealed class StandingJobs
                 }
             }
             Save();
+        }
+    }
+
+    /// <summary>
+    /// The turn that answered the runs of <paramref name="jobIds"/> ended: each job records whether it <see cref="ReportedOutcome">reported</see>
+    /// or came to <see cref="NothingNewOutcome">nothing new</see>. A job stopped meanwhile is left as it is.
+    /// </summary>
+    public void Ended(IEnumerable<string> jobIds, bool quiet)
+    {
+        lock (_lock)
+        {
+            var changed = false;
+            foreach (var id in jobIds)
+            {
+                if (_jobs.FindIndex(j => j.Id == id && j.StoppedAt is null) is var at and >= 0)
+                {
+                    _jobs[at] = _jobs[at] with { LastOutcome = quiet ? NothingNewOutcome : ReportedOutcome };
+                    changed = true;
+                }
+            }
+            if (changed)
+            {
+                Save();
+            }
         }
     }
 

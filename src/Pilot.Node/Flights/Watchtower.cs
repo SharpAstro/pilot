@@ -82,6 +82,9 @@ public sealed partial class Watchtower(
     /// </summary>
     public StandingJobs? Schedules { get; set; }
 
+    // The jobs of the standing runs last said, until the turn that answers them ends (OnChange's TurnEnded).
+    private volatile string[] _standingAsked = [];
+
     /// <summary>The standing runs to say to <paramref name="row"/> now: none while it is on a turn, so a run waits for the turn's end and is said once.</summary>
     private IReadOnlyList<StandingRun> DueRuns(SessionRow? row) =>
         Schedules is { } jobs && row is not { State: SessionState.Working or SessionState.Waiting } ? jobs.Pending : [];
@@ -1224,7 +1227,7 @@ public sealed partial class Watchtower(
             // The fixed rules are a file the brief points to, written fresh on every start so the file is the text the fingerprint covers (PIL855).
             Directory.CreateDirectory(options.WatchtowerFolder);
             File.WriteAllText(RulesFile, Briefs.WatchtowerRules(Name, Pilot, options.Machine, stream: Streams is not null, autopilot: Models.Autopilot));
-            var brief = Briefs.Watchtower(Name, state.Flights(), state.Legs(), state.Cards(openOnly: true), Pilot, Models.Model(RoleModels.Watchtower), options.Machine, alreadyTold, StaleSection.Read(state, time.GetUtcNow(), Models.Stale), state.StandingOrders(), Path.GetFullPath(RulesFile));
+            var brief = Briefs.Watchtower(Name, state.Flights(), state.Legs(), state.Cards(openOnly: true), Pilot, Models.Model(RoleModels.Watchtower), options.Machine, alreadyTold, StaleSection.Read(state, time.GetUtcNow(), Models.Stale), state.StandingOrders(), Path.GetFullPath(RulesFile), Schedules?.Standing(), time.LocalTimeZone);
             fingerprint = BriefFingerprint();
             var start = new WorkerStart(Name, folder, null, brief, Model: Models.Model(RoleModels.Watchtower), Effort: Models.Effort(RoleModels.Watchtower),
                 // claude --help: --remote-control "starts an interactive session", so the stream session, a print-mode process, starts without it
@@ -1494,7 +1497,7 @@ public sealed partial class Watchtower(
 
     // A stream watchtower's model is not part of it: a changed model restarts the process on --resume at its next idle (RelaunchOnSettingAsync),
     // in the same conversation, instead of ending it for a fresh generation on a new brief.
-    private string BriefFingerprint() => Briefs.WatchtowerFingerprint(Name, Pilot, Streams is null ? Models.Model(RoleModels.Watchtower) : null, options.Machine, stream: Streams is not null, autopilot: Models.Autopilot);
+    internal string BriefFingerprint() => Briefs.WatchtowerFingerprint(Name, Pilot, Streams is null ? Models.Model(RoleModels.Watchtower) : null, options.Machine, stream: Streams is not null, autopilot: Models.Autopilot);
 
     /// <summary>The fingerprint of the brief the running watchtower was started with, or null when the node has no record of it.</summary>
     private string? Briefed()
@@ -1626,7 +1629,7 @@ public sealed partial class Watchtower(
             return false;
         }
         var every = jobs.Standing().ToDictionary(j => j.Id, j => j.Every, StringComparer.Ordinal);
-        var text = string.Join("\n\n", standing.Select(r => $"[standing job {r.JobId}, every {NodeSettings.DurationText(every.GetValueOrDefault(r.JobId))}] {r.Text}"));
+        var text = string.Join("\n\n", standing.Select(r => StandingJobs.RunMessage(r.JobId, every.GetValueOrDefault(r.JobId), r.Text)));
         _sayRuns++;
         var result = await run(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(row.Id), Args = [text], Who = LegWatch.Who,
             RequestId = $"standing:{row.Id}:{string.Join('|', standing.Select(r => r.Key))}" }, cancellationToken);
@@ -1635,6 +1638,8 @@ public sealed partial class Watchtower(
         {
             _unreachableId = null;
             jobs.Said(standing);
+            // The say began a turn (it is never said mid-turn): the turn end that follows records how these runs came out.
+            _standingAsked = [.. standing.Select(r => r.JobId).Distinct(StringComparer.Ordinal)];
         }
         else
         {
