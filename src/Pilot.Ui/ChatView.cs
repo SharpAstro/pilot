@@ -76,6 +76,9 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
 
         /// <summary>The ids of the tool calls the node says run now (<see cref="ChatPage.Running"/>); null when it says nothing (idle, an older node, not a stream watchtower).</summary>
         public string[]? Running { get; init; }
+
+        /// <summary>The standing jobs the node's page says stand (<see cref="ChatPage.Schedules"/>), swapped whole with each page.</summary>
+        public ChatSchedule[] Schedules { get; init; } = [];
     }
 
     /// <summary>A picture pasted into the box, sent with the next message (PIL1151): its file name and bytes.</summary>
@@ -105,6 +108,9 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         public readonly List<TranscriptEntry> Quoted = [];
         // The runs of identical errors folded into one entry, by that entry's feed index (the run's newest).
         public readonly Dictionary<int, ErrorRun> Runs = [];
+        // The standing runs folded into a line, by the index of the run's first entry, and the index of the run the entries now being added belong to.
+        public readonly Dictionary<int, JobRun> Jobs = [];
+        public int OpenJob = -1;
         public readonly HashSet<string> SendIds = new(StringComparer.Ordinal);
         public readonly List<string> UnnamedUserTexts = [];
         public TranscriptEntry? LastAssistant;
@@ -126,6 +132,39 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         for (var i = shown.Count; i < held.Entries.Count; i++)
         {
             var entry = held.Entries[i];
+            if (entry.Job is { } job)
+            {
+                // A standing run (#1858): its message becomes one dim line; its tool calls and thinking fold into that line; a quiet reply shows nothing
+                // at all; a reply with words is an ordinary reply after the line.
+                if (entry is { Kind: TranscriptKind.User, Note: true })
+                {
+                    shown.OpenJob = entry.Index;
+                    shown.Jobs[entry.Index] = new JobRun(job, 0, false, false, entry.At);
+                    shown.Quoted.Add(entry);
+                    continue;
+                }
+                if (shown.Jobs.TryGetValue(shown.OpenJob, out var open) && open.Job == job)
+                {
+                    if (entry.Kind == TranscriptKind.ToolUse)
+                    {
+                        shown.Jobs[shown.OpenJob] = open with { Calls = open.Calls + 1 };
+                        continue;
+                    }
+                    if (entry.Kind is TranscriptKind.ToolResult or TranscriptKind.Thinking || entry is { Kind: TranscriptKind.Error, ToolUseId: not null })
+                    {
+                        continue;
+                    }
+                    if (entry.Kind == TranscriptKind.Assistant && (entry.Quiet == true || entry.Text.Trim().Length == 0))
+                    {
+                        shown.Jobs[shown.OpenJob] = open with { Quiet = true };
+                        continue;
+                    }
+                    if (entry.Kind == TranscriptKind.Assistant)
+                    {
+                        shown.Jobs[shown.OpenJob] = open with { Reported = true };
+                    }
+                }
+            }
             if (entry is { Kind: TranscriptKind.Error, ToolUseId: null } && shown.Quoted.Count > 0
                 && shown.Quoted[^1] is { Kind: TranscriptKind.Error, ToolUseId: null } previous && previous.Text == entry.Text)
             {
@@ -761,7 +800,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         }
         // A reread may have moved every index: a new epoch tells the render to forget its index-keyed caches.
         return new Held(entries.ToImmutable(), ids.ToImmutable(), page.Total, null, page.Working, page.PendingQuestion, page.Choices ?? [], page.Queued ?? [], page.QueuedIds ?? [],
-            page.Partial, page.Doing, page.QueuedBehind ?? [], page.Timings ?? [], page.Asks ?? [], whole ? new object() : held.Epoch) { Read = true, Status = page.Status, Stopping = page.Stopping == true, Stopped = page.Stopped, Running = page.Running };
+            page.Partial, page.Doing, page.QueuedBehind ?? [], page.Timings ?? [], page.Asks ?? [], whole ? new object() : held.Epoch) { Read = true, Status = page.Status, Stopping = page.Stopping == true, Stopped = page.Stopped, Running = page.Running, Schedules = page.Schedules ?? [] };
     }
 
     private async Task FollowAsync(Func<int, CancellationToken, Task<ChatPage>> load, CancellationToken cancellationToken)
@@ -1197,6 +1236,11 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         var derived = ShownOf(held);
         // The rows come kept, one node an entry, already stretched to the page's width. The time keeps clear of the feed's bar only where one is drawn.
         _entries.Runs = derived.Runs;
+        _entries.JobRuns = derived.Jobs;
+        _entries.JobRunning = held.Working && derived.Jobs.Count > 0 && derived.OpenJob >= 0 && derived.Jobs[derived.OpenJob] is { Quiet: false, Reported: false } ? derived.OpenJob : null;
+        var schedules = held.Schedules;
+        _entries.JobEvery = id => schedules.FirstOrDefault(j => j.Id == id)?.Every;
+        PruneStopping(schedules);
         _entries.StampGutter = _scroll.Mode == ScrollBarMode.None ? 0f : TranscriptEntryView.ScrollGutter;
         _entries.Time = Time;
         var rows = _entries.Rows(derived.Quoted, held.Working, held.Running);
@@ -1343,13 +1387,16 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
             ? Layout.Builder.Text(held.Problem ?? (CurrentLoad() is null ? "The chat is read from a live node." : !held.Read ? "Loading the conversation…" : EmptyText ?? "Nothing said yet. Tell the watchtower what you want: “let's launch a flight for issue 12”."), 13f, Dim).Selectable().Stretch()
             : Layout.Builder.VStack([.. rows]).WithGap(ToolGap).WithScroll(_scroll).Stretch();
 
+        var strip = Strip(schedules);
         var page = !canSend
-            ? Layout.Builder.VStack(list.HStar())
+            ? (strip is null ? Layout.Builder.VStack(list.HStar()) : Layout.Builder.VStack(strip, list.HStar()).WithGap(8f))
             : asked is null
-                ? Layout.Builder.VStack(list.HStar(), Foot())
+                ? (strip is null ? Layout.Builder.VStack(list.HStar(), Foot()) : Layout.Builder.VStack(strip, list.HStar(), Foot()))
                 // The feed and the card take their content up to their shares; a short feed leaves the room to a spacer, so the
                 // card and the box stay at the page's foot.
-                : Layout.Builder.VStack(list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), asked, Foot());
+                : strip is null
+                    ? Layout.Builder.VStack(list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), asked, Foot())
+                    : Layout.Builder.VStack(strip, list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), asked, Foot());
         if (Embedded)
         {
             // A part of another page: the status in words over the feed and the box, no header, no ground and no ? card of its own.
@@ -1359,6 +1406,106 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         var whole = Layout.Builder.VStack(ScrollingHead(top!), body.HStar(1f, BodyFloor)).Bg(PageBg).Stretch();
         whole = WithPageSelection(whole);
         return About?.Over(whole) ?? whole;
+    }
+
+    /// <summary>Stops a standing job on the node (<c>schedule-stop node &lt;id&gt;</c>, #1858) as the person; null when the node did it, else its refusal. Unset leaves the strip without Stop.</summary>
+    public Func<string, Task<string?>>? OnStopSchedule { get; set; }
+
+    /// <summary>Stops a standing job on another node; as <see cref="OnStopSchedule"/>.</summary>
+    public Func<NodeMark, string, Task<string?>>? OnStopScheduleOn { get; set; }
+
+    private Func<string, Task<string?>>? CurrentStopSchedule() => Node is { } node
+        ? (OnStopScheduleOn is { } on ? id => on(node, id) : null)
+        : OnStopSchedule;
+
+    // The jobs whose stop the node took and whose row the node's page still carries: the button stays pending until a page drops the job, so
+    // the state is the node's answer and never the click. Swapped whole from the pool.
+    private ImmutableHashSet<string> _stopping = [];
+
+    private static string ScheduleKey(string id) => $"chat:sched:{id}";
+
+    private void PruneStopping(ChatSchedule[] standing)
+    {
+        if (!_stopping.IsEmpty)
+        {
+            ImmutableInterlocked.Update(ref _stopping, set => set.Intersect(standing.Select(j => j.Id)));
+        }
+    }
+
+    private void StopSchedule(string id, Func<string, Task<string?>> stop)
+    {
+        if (Presses.PendingOf(ScheduleKey(id)) is not null || _stopping.Contains(id))
+        {
+            return;
+        }
+        var run = StopScheduleAsync(id, stop);
+        Track?.Invoke(() => run, "stop a standing job");
+    }
+
+    private async Task StopScheduleAsync(string id, Func<string, Task<string?>> stop)
+    {
+        var refused = await Presses.PressAsync(ScheduleKey(id), $"chat:sched-stop:{id}", _ => stop(id));
+        if (refused is null)
+        {
+            ImmutableInterlocked.Update(ref _stopping, set => set.Add(id));
+        }
+        else
+        {
+            // Said in the chat as a refused message is, in the node's words.
+            ImmutableInterlocked.Update(ref _notices, notices => notices.Add($"{refused} · stop {id}") is var more && more.Count > NoticesKept ? more.RemoveAt(0) : more);
+        }
+        Refresh();
+        Changed?.Invoke();
+    }
+
+    /// <summary>The height of a standing job's row and of its Stop: one height and one middle for what is on it.</summary>
+    internal const float ScheduleRowHeight = 24f;
+
+    /// <summary>What a job's text may take of its row before it ends in an ellipsis (the whole text is on hover): its share against the status's.</summary>
+    private const float ScheduleTextWeight = 3f;
+
+    // A job's next or last run: the time of day today, with the day before it otherwise, in this machine's time.
+    private string RunAt(DateTimeOffset at) =>
+        PageTime.Text(at, PageTime.Local(at).Date == PageTime.Local(Time.GetUtcNow()).Date ? "HH:mm" : "d MMM HH:mm");
+
+    /// <summary>The strip of standing jobs between the header and the feed, a row each with its Stop; null with none (nothing is drawn, nothing reserved).</summary>
+    private Layout.Node? Strip(ChatSchedule[] jobs)
+    {
+        if (jobs.Length == 0)
+        {
+            return null;
+        }
+        var stop = CurrentStopSchedule();
+        var rows = new List<Layout.Node>();
+        foreach (var job in jobs)
+        {
+            var id = job.Id;
+            var last = job.LastAt is { } at ? $" · last {RunAt(at)}{(job.LastOutcome is { Length: > 0 } outcome ? $": {outcome}" : "")}" : "";
+            var status = $"next {RunAt(job.NextAt)}{last}";
+            var hover = $"{job.Id} every {job.Every}: {job.Text}\nnext {PageTime.Hover(job.NextAt)}{(job.LastAt is { } l ? $"\nlast {PageTime.Hover(l)}{(job.LastOutcome is { Length: > 0 } o ? $": {o}" : "")}" : "")}";
+            var head = Layout.Builder.Text($"{job.Id} · every {job.Every}", 12f, Palette.Current.Bright).Selectable().WAuto();
+            var words = Cells ? Layout.Builder.Text(job.Text.ReplaceLineEndings(" "), 12f, Body).Selectable().WStar() : WrappedProse.OneLine(job.Text.ReplaceLineEndings(" "), 12f, Body, vAlign: TextAlign.Center);
+            Layout.Node Says(string text) => Layout.Builder.Text(text, 12f, Dim, TextAlign.Far).Selectable().WithTooltip(hover);
+            var state = Says(status).OrWhenNarrow(Says($"next {RunAt(job.NextAt)}"));
+            var parts = new List<Layout.Node>
+            {
+                head.RowH(ScheduleRowHeight),
+                words.WStar(ScheduleTextWeight, 40f).RowH(ScheduleRowHeight).Whole(hover),
+                state.WStarUpToContent().RowH(ScheduleRowHeight),
+            };
+            if (stop is not null)
+            {
+                var key = ScheduleKey(id);
+                parts.Add(Presses.Button(key, $"chat:sched-stop:{id}",
+                        () => _stopping.Contains(id)
+                            ? CardsView<TSurface>.Dead("Stopping…")
+                            : Layout.Builder.Button("Stop", Layout.ButtonKind.Standard, () => StopSchedule(id, stop), UiThemes.Current, hit: new HitResult.ButtonHit($"chat:sched-stop:{id}")),
+                        _ => CardsView<TSurface>.Dead("Stopping…"), doneMark: false)
+                    .WFixed(StopSlotWidth).HFixed(ScheduleRowHeight));
+            }
+            rows.Add(Layout.Builder.HStack([.. parts]).WithGap(8f).RowH(ScheduleRowHeight).WStar());
+        }
+        return Layout.Builder.VStack([.. rows]).WithGap(4f).Pad(0f, 2f).WStar().HAuto();
     }
 
     /// <summary>What a click on a divider of the feed does (<see cref="TranscriptEntryView.OpenDivider"/>); null leaves dividers as rules.</summary>

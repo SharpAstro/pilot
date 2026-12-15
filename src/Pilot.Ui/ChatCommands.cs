@@ -73,6 +73,16 @@ internal static class ChatCommands
     }
 
     /// <summary>
+    /// Stops a standing job (<c>schedule-stop node &lt;id&gt;</c>, #1858) as the person. Null when the node did it, else its reason for refusing
+    /// (no such job, a node that does not know the verb).
+    /// </summary>
+    public static async Task<string?> StopScheduleAsync(NodeClient client, string id, string who, CancellationToken cancellationToken)
+    {
+        var envelope = await client.SendAsync(new CommandRequest { Verb = Verbs.ScheduleStop, Target = Verbs.NodeTarget, Args = [id], Who = who }, cancellationToken);
+        return envelope.Success && envelope.Response is { Ok: true } ? null : $"refused: {envelope.Response?.Error ?? envelope.Error}";
+    }
+
+    /// <summary>
     /// Answers a permission prompt or a question the watchtower waits on (the node's <c>answer-ask</c>, PIL855): <paramref name="decision"/> is
     /// <c>allow</c>, <c>deny</c> (with a reason in <paramref name="words"/>) or <c>answer</c> (with the JSON of each question's answer). Null when the
     /// node took it, else its reason for refusing it (answered already, called off, no such ask).
