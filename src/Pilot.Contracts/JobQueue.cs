@@ -11,7 +11,8 @@ public static class JobQueue
     /// </summary>
     public static (JobRow Job, TimeSpan Held)? Holder(IEnumerable<JobRow> jobs, DateTimeOffset now)
     {
-        var all = jobs as IReadOnlyCollection<JobRow> ?? [.. jobs];
+        // A mirror row (JobRow.Node, pilot #229) is a job of another node: it neither waits for a slot here nor holds one.
+        var all = (jobs as IReadOnlyCollection<JobRow> ?? [.. jobs]).Where(j => !j.IsMirror).ToList();
         if (!all.Any(j => j.State == JobState.Queued))
         {
             return null;
@@ -38,7 +39,7 @@ public static class JobQueue
     /// </summary>
     public static string? SlotsLine(IEnumerable<JobRow> jobs)
     {
-        var all = jobs as IReadOnlyCollection<JobRow> ?? [.. jobs];
+        var all = (jobs as IReadOnlyCollection<JobRow> ?? [.. jobs]).Where(j => !j.IsMirror).ToList();
         var queued = all.Where(j => j.State == JobState.Queued).ToList();
         if (queued.Select(j => j.Slots).FirstOrDefault(s => s is not null) is not { } slots)
         {

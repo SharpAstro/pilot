@@ -13,6 +13,24 @@ public sealed record JobRow
     /// <summary><c>j&lt;n&gt;</c>, unique on the node for good.</summary>
     public required string Id { get; init; }
 
+    /// <summary>
+    /// The name of the peer node the job runs on (<c>DE1</c>), set on the mirror row a session's <c>pilot run --node X</c> leaves on its own node (pilot #229);
+    /// null for a job of this node. A mirror row holds no process, slot or log here: no local path runs, recovers, counts or kills it, and it only says what the
+    /// owner waits on. Optional, so <see cref="NodeWire.Version"/> stays; an older node drops it (<c>FileJournal.StoreContract</c> says what then happens).
+    /// </summary>
+    public string? Node { get; init; }
+
+    /// <summary>The job's id on <see cref="Node"/> (<c>j59</c>); null for a job of this node. Optional, so <see cref="NodeWire.Version"/> stays.</summary>
+    public string? RemoteId { get; init; }
+
+    /// <summary>Whether this row mirrors a job that runs on another node (<see cref="Node"/> is set), and so is none of this node's to run, recover, count or kill.</summary>
+    [JsonIgnore]
+    public bool IsMirror => Node is { Length: > 0 };
+
+    /// <summary>Where a mirror row's job runs, in the words every page and the CLI use: <c>on DE1 as j59</c>; null for a job of this node. The one wording, so they cannot drift.</summary>
+    [JsonIgnore]
+    public string? RunsOn => IsMirror ? RemoteId is { Length: > 0 } remote ? $"on {Node} as {remote}" : $"on {Node}" : null;
+
     /// <summary>What it runs, as a shell would: <c>dotnet test src/TianWen.Lib.Tests</c>.</summary>
     public required string Command { get; init; }
 
@@ -353,6 +371,20 @@ public sealed record JobLog
     /// </summary>
     public static string ReadWith(string jobId, string what) =>
         $"`{ReadCommand(jobId)}` prints {what}, and `{ReadCommand(jobId)} --grep <pattern>` only its lines matching the pattern (`-C <n>` adds context)";
+
+    /// <summary>The command that prints job <paramref name="jobId"/>'s whole output from another node <paramref name="node"/>, where the job runs (pilot #229): the log is not on this node.</summary>
+    public static string ReadCommand(string jobId, string node) => $"pilot job {jobId} log --node {node}";
+
+    /// <summary>
+    /// <see cref="ReadWith(string, string)"/> for a job that runs on <paramref name="node"/> as <paramref name="jobId"/> there (a mirror row's <see cref="JobRow.RemoteId"/>): the same
+    /// wording with the command that reads it from that node, never a log path this node does not have.
+    /// </summary>
+    public static string ReadWith(string jobId, string what, string node) =>
+        $"`{ReadCommand(jobId, node)}` prints {what}, and `{ReadCommand(jobId, node)} --grep <pattern>` only its lines matching the pattern (`-C <n>` adds context)";
+
+    /// <summary>How a session reads <paramref name="job"/>'s output: through this node, or, for a mirror row, from the node the job runs on under its id there.</summary>
+    public static string ReadWith(JobRow job, string what) =>
+        job is { IsMirror: true, RemoteId: { Length: > 0 } remote, Node: { } node } ? ReadWith(remote, what, node) : ReadWith(job.Id, what);
 
     /// <summary>Its last lines, oldest first; empty while it has written none.</summary>
     public required string[] Lines { get; init; }

@@ -651,6 +651,7 @@ public static partial class NodeApp
                 LastCommandAt = commands.LastCommandAt,
                 Log = services.GetRequiredService<LogWriter>(),
                 Ledger = services.GetRequiredService<SessionLedger>(),
+                Fleet = () => services.GetRequiredService<FlightCommander>().Fleet,
                 MaxRunning = Math.Max(1, nodeOptions.MaxJobs),
                 JobsPerRepo = nodeOptions.Saved?.JobsPerRepo ?? NodeSettings.JobsPerRepoDefault,
                 GuiSlots = nodeOptions.Saved?.GuiSlots ?? NodeSettings.GuiSlotsDefault,

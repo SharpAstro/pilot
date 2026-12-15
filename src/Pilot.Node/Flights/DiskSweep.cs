@@ -74,7 +74,7 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
         }
 
         // A job's artifacts go with its log: once it ended longer ago than the scratch days.
-        foreach (var job in state.Jobs().Where(j => j.EndedAt is { } ended && ended < cutoff && j.State is not (JobState.Queued or JobState.Running)))
+        foreach (var job in state.LocalJobs().Where(j => j.EndedAt is { } ended && ended < cutoff && j.State is not (JobState.Queued or JobState.Running)))
         {
             var dir = JobRunner.ArtifactsOf(job);
             if (Directory.Exists(dir))
@@ -151,7 +151,7 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
         int folders = 0, artifactFolders = 0;
         long bytes = 0;
         var liveCwds = sessions.Where(s => s.State is not (SessionState.Ended or SessionState.Failed)).Select(s => s.Cwd).Where(c => !string.IsNullOrEmpty(c)).ToList();
-        var jobCwds = state.Jobs().Where(j => j.State is JobState.Running or JobState.Queued).Select(j => j.Cwd).Where(c => !string.IsNullOrEmpty(c)).ToList();
+        var jobCwds = state.LocalJobs().Where(j => j.State is JobState.Running or JobState.Queued).Select(j => j.Cwd).Where(c => !string.IsNullOrEmpty(c)).ToList();
         foreach (var flight in state.Flights().Where(f => f.State != FlightState.Landed && !string.IsNullOrEmpty(f.Worktree)))
         {
             try

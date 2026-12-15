@@ -489,11 +489,11 @@ public static class Staleness
     // A rechecking leg waits on the job that reruns its check: its place in the queue when it is queued.
     private static (string Waits, string Action) RecheckWaits(FlightRow flight, LegRow leg, IReadOnlyList<JobRow> jobs)
     {
-        var mine = jobs.Where(j => j.Flight == flight.Code && (j.Leg is null || j.Leg == leg.Name) && j.State is JobState.Queued or JobState.Running)
+        var mine = jobs.Where(j => !j.IsMirror && j.Flight == flight.Code && (j.Leg is null || j.Leg == leg.Name) && j.State is JobState.Queued or JobState.Running)
             .OrderBy(j => j.State == JobState.Running ? 0 : 1).FirstOrDefault();
         if (mine is { State: JobState.Queued } queued)
         {
-            var line = jobs.Where(j => j.State == JobState.Queued).OrderBy(j => j.QueuedAt ?? j.StartedAt).ThenBy(j => j.Id, StringComparer.Ordinal).ToList();
+            var line = jobs.Where(j => !j.IsMirror && j.State == JobState.Queued).OrderBy(j => j.QueuedAt ?? j.StartedAt).ThenBy(j => j.Id, StringComparer.Ordinal).ToList();
             var place = line.FindIndex(j => j.Id == queued.Id) + 1;
             return ($"job {queued.Id}, {Ordinal(place)} in the queue", $"wait for the queue ahead of job {queued.Id} (pilot jobs), or cancel a job ahead of it");
         }
