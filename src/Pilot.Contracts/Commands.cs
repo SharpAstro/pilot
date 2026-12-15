@@ -814,7 +814,7 @@ public static class Verbs
 
     /// <summary>
     /// <c>setup node &lt;check&gt;</c>: makes the fix a setup check offers (<c>autostart</c>, <c>hooks</c>, <c>lan</c>,
-    /// <c>firewall</c>, <c>defender</c>, <c>trust</c>); <c>setup node defender --processes</c> excludes the build processes (dotnet, MSBuild,
+    /// <c>firewall</c>, <c>defender</c>, <c>trust</c>, <c>mcp</c> (registers pilot's MCP server with Claude Code at user scope); <c>setup node defender --processes</c> excludes the build processes (dotnet, MSBuild,
     /// VBCSCompiler, testhost, pilot-node), git, git-lfs, git-remote-https and the test runners built under the repo roots as well
     /// as the folders from Windows Defender; <c>setup node no-autostart</c> takes the logon entry out. <c>setup node trust [folder]</c> trusts
     /// that folder for Claude Code (none is the watchtower's folder), and refuses a folder the node starts no session in: only a tracked
@@ -824,6 +824,16 @@ public static class Verbs
 
     /// <summary><c>sync-repos node [repo]</c>: with a repo (a tracked repo's name or path) as the one argument only that repo, otherwise every tracked one; <c>git fetch -p --all</c> and a fast-forward-only pull of each tracked repo's default branch; the result's <see cref="CommandResult.Made"/> is one <see cref="RepoSyncOutcome"/> line per repo.</summary>
     public const string SyncRepos = "sync-repos";
+
+    /// <summary>
+    /// <c>setup-repo repo/&lt;path, name or owner/name&gt;</c>: gets a repo and this machine ready for pilot and says what it changed. A path
+    /// (any folder of a checkout, a plane's included) means the repo's main checkout; a name is looked up among the repos the node knows,
+    /// tracked or not. The repo's labels, Priority field and Ideas milestone are made where missing, a starter <c>PILOT.md</c> is written
+    /// (never over a file, never committed), and the hooks, merge-guard, claude-permissions and mcp setup checks are fixed. The result's
+    /// <see cref="CommandResult.Made"/> is one <see cref="RepoSetupOutcome"/> line per item. It changes this machine's Claude settings, so
+    /// it is this machine's alone, like <see cref="Setup"/>.
+    /// </summary>
+    public const string SetupRepo = "setup-repo";
 
     /// <summary><c>refresh-prs node</c>: reads the open PRs of the repos pilot works in again now, rather than at the next minute; the result's <see cref="CommandResult.Made"/> is how many it found.</summary>
     public const string RefreshPullRequests = "refresh-prs";

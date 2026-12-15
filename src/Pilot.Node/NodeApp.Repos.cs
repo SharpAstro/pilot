@@ -57,5 +57,12 @@ public static partial class NodeApp
             return sync;
         });
         builder.Services.AddSingleton<RepoCommander>();
+        // setup-repo: the labels, field and milestone of a repo and the machine's setup checks, one outcome per item; the checks are read again after it.
+        builder.Services.AddSingleton(services => new RepoSetupCommand(
+            services.GetRequiredService<NodeState>(), services.GetRequiredService<Planes>(), services.GetRequiredService<RepoCatalog>(),
+            services.GetRequiredService<RepoWatch>(), services.GetRequiredService<IGitHub>(), services.GetRequiredService<NodeSetup>())
+        {
+            RefreshChecks = ct => services.GetRequiredService<NodeSettingsCommands>().RefreshChecksAsync(ct),
+        });
     }
 }

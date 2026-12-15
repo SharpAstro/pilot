@@ -36,6 +36,9 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         return new SetupChecks { Checks = checks, CheckedAt = at };
     }
 
+    /// <summary>Runs the setup checks again now and keeps them as the page's cache, as a fix does; <c>setup-repo</c> calls it after its machine fixes.</summary>
+    public async Task RefreshChecksAsync(CancellationToken cancellationToken) => await ChecksAsync(fresh: true, cancellationToken);
+
     /// <summary><c>set node &lt;key&gt; [value…]</c>: saves it, then restarts the node to run with it.</summary>
     public CommandResult Set(CommandRequest command)
     {

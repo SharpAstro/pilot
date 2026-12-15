@@ -124,6 +124,8 @@ public sealed class LanTests
             .Error.ShouldBe("set is for this machine only");
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.Setup, Target = Verbs.NodeTarget, Args = ["firewall"], Who = "tests" }, Ct))
             .Error.ShouldBe("setup is for this machine only");
+        (await granted.SendAsync(new CommandRequest { Verb = Verbs.SetupRepo, Target = Verbs.RepoTarget("tianwen"), Who = "tests" }, Ct))
+            .Error.ShouldBe("setup-repo is for this machine only");
         (await granted.GetSettingsAsync(Ct)).Error.ShouldBe("this route is for this machine only");
 
         // Revoked, it watches again and commands nothing.

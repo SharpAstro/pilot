@@ -163,6 +163,19 @@ public static partial class PilotCommand
                     await output.WriteLineAsync($"{outcome.Name}  {outcome.Status}  {outcome.Detail}");
                 }
             }
+            if (verb == Verbs.SetupRepo)
+            {
+                var items = RepoSetupOutcome.Parse(result.Made);
+                foreach (var item in items)
+                {
+                    await output.WriteLineAsync($"{item.Item}  {item.Status}  {item.Detail}");
+                }
+                if (items.Any(i => i.Status == RepoSetupStatus.Failed))
+                {
+                    await output.WriteLineAsync($"setup of {target[Verbs.RepoTargetPrefix.Length..]} did not finish: the failed items above need a look; the rest is done");
+                    return 1;
+                }
+            }
             if (verb == Verbs.CreateIssue && result.Made is { Length: > 0 } issueNumber)
             {
                 await output.WriteLineAsync($"created issue #{issueNumber}");

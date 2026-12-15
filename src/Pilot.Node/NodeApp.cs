@@ -448,7 +448,7 @@ public static partial class NodeApp
             // but for maintenance, which the Fleet row menu puts a node in or out of from anywhere.
             if (context.Items[NodeLan.GrantLabelKey] is string grant)
             {
-                if (command.Verb is Verbs.AnswerGrant or Verbs.RevokeGrant or Verbs.Set or Verbs.Setup && !MaintenanceSwitch(command))
+                if (command.Verb is Verbs.AnswerGrant or Verbs.RevokeGrant or Verbs.Set or Verbs.Setup or Verbs.SetupRepo && !MaintenanceSwitch(command))
                 {
                     return Refuse($"{command.Verb} is for this machine only");
                 }

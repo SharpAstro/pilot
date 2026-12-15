@@ -43,7 +43,10 @@ to the GitHub Release. The repo is private, so sign gh in first (`gh auth login`
 2. Run `pilot-node setup` (with `--repo-root <org root>`, and `--machine <prefix>` if two machines' names start
    alike). It installs the hooks into `~/.claude/settings.json`, starts the node at logon and now, and turns the LAN
    on.
-3. Open `pilot-gui` and go to **Settings** (Ctrl+8) for what is left: trusting the watchtower's folder once, gh
+3. In each repo pilot should work in, run `pilot repo setup`: it makes the labels, the Priority field and the Ideas milestone
+   on GitHub, writes a starter `PILOT.md` for you to fill in and commit through a PR, and fixes the hooks, merge-guard,
+   claude-permissions and mcp checks, saying per item what it did.
+4. Open `pilot-gui` and go to **Settings** (Ctrl+8) for what is left: trusting the watchtower's folder once, gh
    signed in, and usage figures from a status line.
 
 From a source build instead, `pilot update --adopt` moves the folder onto releases.

@@ -62,6 +62,13 @@ public sealed record RepoStatus
     /// every other field but the name, path, GitHub, flights and tracked ones is empty rather than read.
     /// </summary>
     public bool Unread { get; init; }
+
+    /// <summary>
+    /// Whether the repo has a PILOT.md: in its checkout, or on origin's default branch when the checkout is behind it. Null when the node did
+    /// not say (an older node), so a client offers nothing on it; a member added to a stored record is nullable (PILOT.md), and the wire
+    /// version stays. The Repos page offers Set up on a GitHub repo of this node where this is false.
+    /// </summary>
+    public bool? HasPilotMd { get; init; }
 }
 
 /// <summary>
