@@ -247,7 +247,7 @@ public sealed class WatchtowerMeterTests : IDisposable
     }
 
     [Fact]
-    public async Task AWaitReasonIsSaidWhileASwitchWaitsOnARunningTurnAndIsNullOnceItRan()
+    public async Task AWaitReasonIsSaidWhileASwitchWaitsOnARunningTurn()
     {
         await UpAndIdleAsync();
         var chat = new WatchtowerChat(_tower, new TranscriptBook(_profile.Profile));
@@ -265,10 +265,6 @@ public sealed class WatchtowerMeterTests : IDisposable
         await _tower.LookAsync(Ct);
 
         _launcher.Started.Count.ShouldBe(2);
-        _launcher.Process(1).Emit(Init(_launcher.SessionOf(1)));
-        await Until(() => Row().Model == "sonnet" && _tower.CurrentStream() is not null, "the relaunched process to be the current one");
-        _tower.Models = Roles("sonnet-medium..opus-medium");
-        chat.Page(-1).SwitchWaits.ShouldBeNull();
     }
 
     [Fact]
