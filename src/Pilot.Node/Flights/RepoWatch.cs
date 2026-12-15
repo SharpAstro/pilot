@@ -195,7 +195,12 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
         var trackedPaths = new HashSet<string>(repos.Tracked().Select(r => r.Path), StringComparer.OrdinalIgnoreCase);
         state.PutRepos(new ReposRow
         {
-            Repos = [.. known.Select(r => new RepoStatus { Name = r.Name, Path = r.Path, GitHub = r.GitHub, Flights = r.Flights, Tracked = trackedPaths.Contains(r.Path), Unread = true })],
+            Repos = [.. known.Select(r => new RepoStatus
+            {
+                Name = r.Name, Path = r.Path, GitHub = r.GitHub, Flights = r.Flights, Tracked = trackedPaths.Contains(r.Path), Unread = true,
+                // The file in the checkout only: no git run at boot; a repo without it may still have it on origin, which the first read says.
+                HasPilotMd = File.Exists(System.IO.Path.Combine(r.Path, RepoCatalog.MarkerFile)) ? true : null,
+            })],
             ReadAt = null,
             Since = time.GetUtcNow(),
         });
@@ -421,8 +426,24 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             }
         }
 
+        // The same test as the setup-repo verb: the file in the checkout, else origin's default branch. That second look is a git run, made only
+        // when the file is missing and the checkout is behind (the usual repo has the file, or nothing newer to bring it).
+        var hasPilotMd = File.Exists(System.IO.Path.Combine(repo.Path, RepoCatalog.MarkerFile));
+        if (!hasPilotMd && defaultRef is not null && sync?.Behind > 0)
+        {
+            try
+            {
+                hasPilotMd = (await planes.Git.RunAsync(["cat-file", "-e", $"{defaultRef}:{RepoCatalog.MarkerFile}"], repo.Path, cancellationToken)).Ok;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                errors.Add($"PILOT.md on {defaultRef}: {ex.Message}");
+            }
+        }
+
         return new RepoStatus
         {
+            HasPilotMd = hasPilotMd,
             Name = repo.Name,
             Path = repo.Path,
             GitHub = repo.GitHub,
