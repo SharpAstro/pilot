@@ -125,9 +125,15 @@ public sealed class TranscriptRowOverlapTests
         {
             return null;
         }
-        var whole = Layout.Engine.Arrange(body.Node, new Rect<float>(0, 0, width - 32f * dpi, Tall), ctx);
-        var wholeHeight = whole.Length == 0 ? 0f : whole.Max(a => a.Bounds.Y + a.Bounds.Height);
-        return (body.Bounds.Height, wholeHeight, width - 32f * dpi);
+        // The stack stretches to the room it is given, so the heights compared are the text's own extent: the first leaf's top to the last one's foot.
+        static float Extent(IEnumerable<Layout.ArrangedNode<float>> nodes)
+        {
+            var leaves = nodes.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).ToList();
+            return leaves.Count == 0 ? 0f : leaves.Max(a => a.Bounds.Y + a.Bounds.Height) - leaves.Min(a => a.Bounds.Y);
+        }
+        var column = Extent(arranged.Where(a => a.Bounds.X >= body.Bounds.X && a.Bounds.Y >= body.Bounds.Y && a.Bounds.Y < body.Bounds.Y + body.Bounds.Height));
+        var whole = Extent(Layout.Engine.Arrange(body.Node, new Rect<float>(0, 0, width - 32f * dpi, Tall), ctx));
+        return (column, whole, width - 32f * dpi);
     }
 
     [Fact]
@@ -136,13 +142,24 @@ public sealed class TranscriptRowOverlapTests
         var pane = await OpenPane();
         var narrower = 0;
         var differs = 0;
+        var nulls = 0;
+        var sample = "";
         foreach (var dpi in Dpis)
         {
             foreach (var width in Widths())
             {
                 using var cpu = Renderer(false, width);
                 using var window = Renderer(true, width);
-                if (ListHeights(pane, window, width, dpi) is { } w && w.Column > w.Whole + 0.5f)
+                var probe = ListHeights(pane, window, width, dpi);
+                if (probe is null)
+                {
+                    nulls++;
+                }
+                else if (width == 600 && dpi == 1.5f)
+                {
+                    sample = $"column {probe.Value.Column}, whole {probe.Value.Whole}";
+                }
+                if (probe is { } w && w.Column > w.Whole + 0.5f)
                 {
                     narrower++;
                 }
@@ -152,7 +169,7 @@ public sealed class TranscriptRowOverlapTests
                 }
             }
         }
-        narrower.ShouldBeGreaterThan(0, "the list is never taller in its text column than at the row's whole width");
+        narrower.ShouldBeGreaterThan(0, $"the list is never taller in its text column than at the row's whole width ({nulls} not found; at 600, DPI 1.5: {sample})");
         differs.ShouldBeGreaterThan(0, "the two measures never give the list a different height at a fractional DPI");
     }
 
