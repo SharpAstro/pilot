@@ -766,6 +766,22 @@ if (feed is not null && client is not null && clients is not null)
         Note($"pilot-gui: stop the turn on {node.Name}: {refused ?? "stopping"}");
         return refused;
     };
+    chrome.Chat.OnStopSchedule = async id =>
+    {
+        var refused = await ChatCommands.StopScheduleAsync(client, id, GuiSay.Who, cts.Token);
+        Note($"pilot-gui: stop standing job {id}: {refused ?? "stopped"}");
+        return refused;
+    };
+    chrome.Chat.OnStopScheduleOn = async (node, id) =>
+    {
+        if (clients.For(node) is not { } to)
+        {
+            return FleetClients.WatchOnly(node);
+        }
+        var refused = await ChatCommands.StopScheduleAsync(to, id, GuiSay.Who, cts.Token);
+        Note($"pilot-gui: stop standing job {id} on {node.Name}: {refused ?? "stopped"}");
+        return refused;
+    };
     chrome.Chat.OnAnswerNow = async sendId =>
     {
         var refused = await ChatCommands.AnswerNowAsync(client, sendId, GuiSay.Who, cts.Token);

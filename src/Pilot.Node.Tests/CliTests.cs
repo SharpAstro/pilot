@@ -37,6 +37,41 @@ public sealed class CliTests : IAsyncLifetime
         (await NodeTargets.WatchtowerLineAsync("127.0.0.1:1", TimeSpan.FromSeconds(1), Ct)).ShouldBe("watchtower: not reached (the node did not answer)");
     }
 
+    [Fact]
+    public async Task PilotScheduleKeepsAStandingJobSchedulesListsItAndScheduleStopEndsIt()
+    {
+        // A node with no watchtower keeps no standing job: refused, with the reason.
+        var (refused, refusedOut, refusedError) = await Pilot(_root, "schedule", "1h", "sweep");
+        refused.ShouldNotBe(0);
+        (refusedOut + refusedError).ShouldContain("--no-watchtower");
+
+        await using var node = await NodeHarness.StartAsync(Ct, watchtower: true);
+        async Task<(int Exit, string Output, string Error)> Run(params string[] args)
+        {
+            var output = new StringWriter();
+            var error = new StringWriter();
+            var exit = await PilotCommand.RunAsync(["--node-socket", node.SocketPath, .. args], _root, output, error, Ct);
+            return (exit, output.ToString(), error.ToString());
+        }
+
+        var (added, addedOut, addedError) = await Run("schedule", "1h", "sweep", "the", "flights");
+        added.ShouldBe(0, addedOut + addedError);
+        addedOut.ShouldContain("sj1");
+
+        var (_, listed, _) = await Run("schedules");
+        listed.ShouldContain("sj1");
+        listed.ShouldContain("every 1h");
+        listed.ShouldContain("sweep the flights");
+
+        (await Run("schedule", "5m", "too often")).Exit.ShouldNotBe(0);
+
+        var (stopped, stoppedOut, stoppedError) = await Run("schedule", "stop", "sj1");
+        stopped.ShouldBe(0, stoppedOut + stoppedError);
+        stoppedOut.ShouldContain("sj1");
+        (await Run("schedules")).Output.ShouldNotContain("sj1");
+        (await Run("schedule", "stop", "sj1")).Exit.ShouldNotBe(0);
+    }
+
     public async ValueTask InitializeAsync()
     {
         // A repo with a bare origin, so a flight's push has somewhere to go: the same seed, laid on the in-memory git (#952), which the node runs on too.

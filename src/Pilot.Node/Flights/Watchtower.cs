@@ -76,6 +76,19 @@ public sealed partial class Watchtower(
         }
     }
 
+    /// <summary>
+    /// The standing jobs (#1858): a due run is said as its own message in the node's voice, once, when it is not on a turn. A due run counts as
+    /// something to say (it starts or resumes the watchtower as an untold card does); a job alone keeps it live between runs no more than a quiet node does.
+    /// </summary>
+    public StandingJobs? Schedules { get; set; }
+
+    // The job of the standing run last said, until the turn that answers it ends (OnChange's TurnEnded); null with none.
+    private volatile string? _standingAsked;
+
+    /// <summary>The standing runs to say to <paramref name="row"/> now: none while it is on a turn, so a run waits for the turn's end and is said once.</summary>
+    private IReadOnlyList<StandingRun> DueRuns(SessionRow? row) =>
+        Schedules is { } jobs && row is not { State: SessionState.Working or SessionState.Waiting } ? jobs.Pending : [];
+
     /// <summary>What holds a start while the 5-hour window is spent: the node's one gate, shared with the leg sweep and the compactor.</summary>
     public StartGate Gate { get; set; } = new(state, time);
 
@@ -771,6 +784,10 @@ public sealed partial class Watchtower(
         {
             return $"job {job.Id} is {(job.State == JobState.Running ? "running" : "waiting")}";
         }
+        if (Schedules?.Pending.FirstOrDefault() is { } due)
+        {
+            return $"standing job {due.JobId} is due";
+        }
         return state.Cards(openOnly: true).FirstOrDefault(c => c.Bin == CardBin.Ring && c.Subject != Verbs.WatchtowerTarget) is { } ring
             ? $"{ring.Id} rings"
             : null;
@@ -883,7 +900,7 @@ public sealed partial class Watchtower(
                         // Resumed in place a moment ago: the listing may still show it ended, which is no reason to start a second.
                         return;
                     }
-                    var untold = Untold().Count > 0 || Wakes?.Pending.Count > 0;
+                    var untold = Untold().Count > 0 || Wakes?.Pending.Count > 0 || DueRuns(row).Count > 0;
                     if (untold && Warm(row, now))
                     {
                         _job = row.Id;
@@ -1210,7 +1227,7 @@ public sealed partial class Watchtower(
             // The fixed rules are a file the brief points to, written fresh on every start so the file is the text the fingerprint covers (PIL855).
             Directory.CreateDirectory(options.WatchtowerFolder);
             File.WriteAllText(RulesFile, Briefs.WatchtowerRules(Name, Pilot, options.Machine, stream: Streams is not null, autopilot: Models.Autopilot));
-            var brief = Briefs.Watchtower(Name, state.Flights(), state.Legs(), state.Cards(openOnly: true), Pilot, Models.Model(RoleModels.Watchtower), options.Machine, alreadyTold, StaleSection.Read(state, time.GetUtcNow(), Models.Stale), state.StandingOrders(), Path.GetFullPath(RulesFile));
+            var brief = Briefs.Watchtower(Name, state.Flights(), state.Legs(), state.Cards(openOnly: true), Pilot, Models.Model(RoleModels.Watchtower), options.Machine, alreadyTold, StaleSection.Read(state, time.GetUtcNow(), Models.Stale), state.StandingOrders(), Path.GetFullPath(RulesFile), Schedules?.Standing(), time.LocalTimeZone);
             fingerprint = BriefFingerprint();
             var start = new WorkerStart(Name, folder, null, brief, Model: Models.Model(RoleModels.Watchtower), Effort: Models.Effort(RoleModels.Watchtower),
                 // claude --help: --remote-control "starts an interactive session", so the stream session, a print-mode process, starts without it
@@ -1480,7 +1497,7 @@ public sealed partial class Watchtower(
 
     // A stream watchtower's model is not part of it: a changed model restarts the process on --resume at its next idle (RelaunchOnSettingAsync),
     // in the same conversation, instead of ending it for a fresh generation on a new brief.
-    private string BriefFingerprint() => Briefs.WatchtowerFingerprint(Name, Pilot, Streams is null ? Models.Model(RoleModels.Watchtower) : null, options.Machine, stream: Streams is not null, autopilot: Models.Autopilot);
+    internal string BriefFingerprint() => Briefs.WatchtowerFingerprint(Name, Pilot, Streams is null ? Models.Model(RoleModels.Watchtower) : null, options.Machine, stream: Streams is not null, autopilot: Models.Autopilot);
 
     /// <summary>The fingerprint of the brief the running watchtower was started with, or null when the node has no record of it.</summary>
     private string? Briefed()
@@ -1590,6 +1607,54 @@ public sealed partial class Watchtower(
     /// Says the cards it has not heard of to it, in one message: null when there were none, else whether the say went through.
     /// </summary>
     private async Task<bool?> TellNewCardsAsync(SessionRow row, CancellationToken cancellationToken)
+    {
+        var told = await TellCardsAsync(row, cancellationToken);
+        // A standing run is its own message, said only when nothing else was said this look (the say that was sent starts a turn): it waits for the next.
+        return told is null ? await TellStandingAsync(row, cancellationToken) : told;
+    }
+
+    /// <summary>
+    /// Says the oldest due standing run (#1858) as '[standing job sj1, every 1h] text' in the node's voice, through the same say path as the cards:
+    /// null when none is due, else whether the say went through. One run a look, so each is a message and a turn of its own with an outcome of its
+    /// own; the others wait for the next idle look. The run is marked said (its fingerprint kept) only once the say went through.
+    /// </summary>
+    private async Task<bool?> TellStandingAsync(SessionRow row, CancellationToken cancellationToken)
+    {
+        if (DueRuns(row).FirstOrDefault() is not { } due || Schedules is not { } jobs)
+        {
+            return null;
+        }
+        if (_unreachableId == row.Id && time.GetUtcNow() - _unreachableAt < RetryAfter)
+        {
+            return false;
+        }
+        if (jobs.Standing().FirstOrDefault(j => j.Id == due.JobId) is not { } job)
+        {
+            // Stopped since it was read as due.
+            return null;
+        }
+        var text = StandingJobs.RunMessage(due.JobId, job.Every, due.Text);
+        _sayRuns++;
+        var result = await run(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(row.Id), Args = [text], Who = LegWatch.Who,
+            RequestId = $"standing:{row.Id}:{due.Key}" }, cancellationToken);
+        _lastSayTransient = !result.Ok && result.Error is { } refused && Sessions.ClaudeCliDelivery.IsTransientConfigRead(refused);
+        if (result.Ok)
+        {
+            _unreachableId = null;
+            jobs.Said([due]);
+            // The say began a turn (it is never said mid-turn): the turn end that follows records how this run came out.
+            _standingAsked = due.JobId;
+        }
+        else
+        {
+            // The run stays pending (said once it goes through); held until the retry time like a card's say.
+            _unreachableId = row.Id;
+            _unreachableAt = time.GetUtcNow();
+        }
+        return result.Ok;
+    }
+
+    private async Task<bool?> TellCardsAsync(SessionRow row, CancellationToken cancellationToken)
     {
         var fresh = Untold();
         var wakes = Wakes?.Pending ?? [];
