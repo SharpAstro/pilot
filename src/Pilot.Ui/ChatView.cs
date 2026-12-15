@@ -1464,6 +1464,9 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
     /// <summary>The height of a standing job's row and of its Stop: one height and one middle for what is on it.</summary>
     internal const float ScheduleRowHeight = 24f;
 
+    // The longest text a row draws before its own ellipsis: TranscriptEntryView's one-line limit (WrappedProseOneLineChars), past which a one-line leaf is drawn another way.
+    private const int ScheduleTextChars = 80;
+
     /// <summary>What a job's text may take of its row before it ends in an ellipsis (the whole text is on hover): its share against the status's.</summary>
     private const float ScheduleTextWeight = 3f;
 
@@ -1487,7 +1490,13 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
             var status = $"next {RunAt(job.NextAt)}{last}";
             var hover = $"{job.Id} every {job.Every}: {job.Text}\nnext {PageTime.Hover(job.NextAt)}{(job.LastAt is { } l ? $"\nlast {PageTime.Hover(l)}{(job.LastOutcome is { Length: > 0 } o ? $": {o}" : "")}" : "")}";
             var head = Layout.Builder.Text($"{job.Id} · every {job.Every}", 12f, TranscriptEntryView.WordsInk).Selectable().WAuto();
-            var words = Cells ? Layout.Builder.Text(job.Text.ReplaceLineEndings(" "), 12f, TranscriptEntryView.WordsInk).Selectable().WStar() : WrappedProse.OneLine(job.Text.ReplaceLineEndings(" "), 12f, TranscriptEntryView.WordsInk, vAlign: TextAlign.Center);
+            // A text past the one-line limit is cut here with an ellipsis (its whole text is on hover): the longer ones take another draw path whose words sit off the row's middle.
+            var oneLine = job.Text.ReplaceLineEndings(" ");
+            if (!Cells && oneLine.Length > ScheduleTextChars)
+            {
+                oneLine = oneLine[..(ScheduleTextChars - 1)].TrimEnd() + "…";
+            }
+            var words = Cells ? Layout.Builder.Text(job.Text.ReplaceLineEndings(" "), 12f, TranscriptEntryView.WordsInk).Selectable().WStar() : WrappedProse.OneLine(oneLine, 12f, TranscriptEntryView.WordsInk, vAlign: TextAlign.Center);
             Layout.Node Says(string text) => Layout.Builder.Text(text, 12f, TranscriptEntryView.StandingInk, TextAlign.Far).Selectable().WithTooltip(hover);
             var state = Says(status).OrWhenNarrow(Says($"next {RunAt(job.NextAt)}"));
             var parts = new List<Layout.Node>
