@@ -130,6 +130,23 @@ public sealed class NoModelReviewTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
+    public async Task ANoModelReviewBesideThePilotReviewStatusIsStillRecognisedAndSendsNothingBack()
+    {
+        // pilot #1897: the status has no workflow run, and used to make the pair read as a real failure.
+        var (flight, number) = await Passed("64");
+        _github.Summary = GhAnswers.ChecksWithStatus(("fail", PilotMarks.StatusContext), ("fail", "review"));
+        _github.FailedChecks[number] = [new FailedCheck(PilotMarks.StatusContext, "https://github.com/x/tianwen/pull/1#pullrequestreview-1", null), Review()];
+        _github.RunLogs[ReviewRun] = NoModelLog();
+        var checks = new PrChecks(_state, _github, TimeProvider.System, _flights, _legs);
+
+        await checks.LookAsync(Ct);
+
+        NothingSentBack(flight);
+        Unavailable().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
     public async Task TheRunIsRunAgainOnceAfterTheResetOnTheNodesClockAndNotBefore()
     {
         var (flight, number) = await Passed("63");

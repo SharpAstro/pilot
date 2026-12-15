@@ -523,6 +523,12 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   changes or passed; not while a review still reads that head, #1351): the node sends the last leg round with the failing lines (the failing tests and the
   compiler errors of the failed run's log) and says so in a Handled line, after the rerun-first and investigation rules. The PR goes back to draft and the merge card
   closes. Only the leg's review go-around cap or a refused round rings ("fails its checks", **Fix the failing checks**); a flight on hold is left alone.
+  The node's own `pilot/review` status is not CI (#1897): a head whose only failed check is that status (left by a changes review answered
+  without a commit) is not sent round, investigated, rerun or refused a pass, and an armed merge stays armed beside it; the merge itself, the
+  PR page and the cards still count it. A CI check that fails beside it acts as before and is the one named, whichever is listed first.
+  When CI fails for real while a round or a review of the flight is being started (or a leg is no longer done), nothing is sent beside it:
+  no second changes review, no ring, and the head is not kept as tried, so the next look asks again. A findings round waiting for admission
+  is not a start; the failing lines go into its brief. Findings a leg finished after the verdict already answered are not put in the brief as not yet fixed.
 - A PR that conflicts with its base is the **node's own work, said to no one**: no card of any kind, no ring, no summary line. The node's
   update is `git fetch` + `git merge --no-edit origin/<base>` in the plane, aborted with `git merge --abort` when it conflicts, and then
   `LegCommander.ResolveConflictAsync` (one entry point for the PR sweep, a queue drop, the merge card, a PR recheck, the merge command and a

@@ -197,6 +197,75 @@ public sealed class RedCiGoAroundTests : ReviewTestsBase
         why.ShouldContain(CompilerError);
     }
 
+    // The TIA2778 race (pilot #1897): a look finds real red CI while a round or a review of the flight is being started.
+    [Fact]
+    public async Task ARedLookWhileAChangesRoundIsBeingStartedSendsNothingBesideItAndAsksAgainAfter()
+    {
+        NodeAdvances();
+        var flight = await DoneWithAPr("9");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _workers.Hold = release.Task;
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "changes", "## Blocking\n- the parser drops a token")).Error.ShouldBeNull();
+        _legs.Starting(flight.Code).ShouldBeTrue();
+        var roundsBefore = Parser(flight.Code).GoArounds;
+        var cardsBefore = _state.Cards().Length;
+        Red();
+        var checks = Checks();
+
+        await checks.LookAsync(Ct);
+        (await _legs.ChecksFailedAsync(flight.Code, _github.Pr.ShouldNotBeNull().Head, Ct)).ShouldBe(LegCommander.ChecksNotSent);
+
+        _state.Cards().Length.ShouldBe(cardsBefore);
+        Open().ShouldNotContain(c => c.Kind == "pr-checks-failed" || c.Kind == LegCommander.ReviewChanges);
+        Parser(flight.Code).GoArounds.ShouldBe(roundsBefore);
+
+        release.SetResult();
+        await Started(_legs, flight.Code);
+        Parser(flight.Code).GoArounds.ShouldBe(1);
+
+        // The same head, red after the round is done: sent round now, as it was not kept as tried.
+        _state.PutLeg(Parser(flight.Code) with { State = LegState.Done, FinishedAt = DateTimeOffset.UtcNow.AddMinutes(1) });
+        await checks.LookAsync(Ct);
+        await Started(_legs, flight.Code);
+        Parser(flight.Code).GoArounds.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task ARedLookWhileAFreshReviewIsBeingStartedSendsNothing()
+    {
+        var flight = await DoneWithAPr("10");
+        NoReview(flight);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _workers.Hold = release.Task;
+        (await Run(Verbs.StartReview, Verbs.FlightTarget(flight.Code), "node")).Error.ShouldBeNull();
+        _legs.Starting(flight.Code).ShouldBeTrue();
+        Red();
+
+        await Checks().LookAsync(Ct);
+
+        NothingSent(flight);
+        release.SetResult();
+        await Started(_legs, flight.Code);
+    }
+
+    [Fact]
+    public async Task ALegFinishedAfterTheChangesVerdictIsSentRoundWithTheFailingLinesAndNoUnsentFindings()
+    {
+        var flight = await DoneWithAPr("11");
+        var verdict = DateTimeOffset.UtcNow;
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review.ShouldNotBeNull() with { State = ReviewState.Changes, Report = "## Blocking\n- already fixed", FinishedAt = verdict } });
+        _state.PutLeg(Parser(flight.Code) with { State = LegState.Done, FinishedAt = verdict.AddMinutes(1) });
+        Red();
+
+        await Checks().LookAsync(Ct);
+        await Started(_legs, flight.Code);
+
+        RoundSentWithTheFailingLines(flight.Code);
+        var why = Parser(flight.Code).GoAroundReasons.Single().Why;
+        why.ShouldNotContain("not yet fixed");
+        why.ShouldNotContain("already fixed");
+    }
+
     private void NothingSent(FlightRow flight)
     {
         Parser(flight.Code).GoArounds.ShouldBe(0);
@@ -274,5 +343,42 @@ public sealed class RedCiGoAroundTests : ReviewTestsBase
         await checks.LookAsync(Ct);
 
         NothingSent(flight);
+    }
+
+    [Fact]
+    public async Task OnlyThePilotReviewStatusRedSendsNoRoundNoRerunAndNoCard()
+    {
+        // pilot #1897: a changes review answered without a commit leaves pilot/review failed on the same head, and that is no red CI.
+        var flight = await DoneWithAPr("12");
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review.ShouldNotBeNull() with { State = ReviewState.Changes, Report = "## Blocking\n- x" } });
+        _github.Summary = GhAnswers.ChecksWithStatus(("fail", PilotMarks.StatusContext), ("pass", "build"), ("pass", "gate"));
+        _github.Summary.ShouldNotBeNull().Status.ShouldBe(ChoiceStatus.Failing);
+        _github.Summary.Ci.ShouldBe(ChoiceStatus.Passing);
+        var checks = Checks();
+        checks.RerunFirst = true;
+
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+
+        NothingSent(flight);
+        _github.Reruns.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACiCheckBesideThePilotReviewStatusSendsTheRoundAndIsTheOneNamed(bool statusFirst)
+    {
+        var flight = await DoneWithAPr(statusFirst ? "13" : "14");
+        NoReview(flight);
+        (string, string)[] list = [("fail", PilotMarks.StatusContext), ("fail", "build (linux)")];
+        _github.Summary = GhAnswers.ChecksWithStatus(statusFirst ? list : [.. list.Reverse()]);
+        _github.FailedRuns[(_github.Pr.ShouldNotBeNull().Number, false)] = new FailedRun(44, "https://github.com/x/pilot/actions/runs/44", ["build"], Log);
+
+        _github.Summary.ShouldNotBeNull().FailedName.ShouldBe("build (linux)");
+        await Checks().LookAsync(Ct);
+        await Started(_legs, flight.Code);
+
+        RoundSentWithTheFailingLines(flight.Code);
     }
 }

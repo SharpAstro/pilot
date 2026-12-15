@@ -553,6 +553,18 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
         }
     }
 
+    private async Task<string?> ChecksFailedOnceAsync(string code, string head, CancellationToken cancellationToken)
+    {
+        var why = await legs!.ChecksFailedAsync(code, head, cancellationToken);
+        if (LegCommander.IsNotSent(why))
+        {
+            // Nothing was sent: the head is not kept as tried, so the next look asks again; no card either.
+            _failed.Remove($"{code} {head}");
+            return null;
+        }
+        return why;
+    }
+
     /// <summary>
     /// A flying flight whose legs are all done and whose PR's checks fail on its head goes around by itself, whatever its review state but
     /// one still reading that head (PIL270): rerun first and investigations as on the PR-ready card path, then the last leg is sent round
@@ -568,7 +580,8 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
         foreach (var flight in state.Flights().Where(f => f is { State: FlightState.Flying, PullRequest: not null, OnHold: null, MergeWhenGreen: null, MergeQueue: null }
             && !armedAtStart.Contains(f.Code) && !state.Merges().Any(m => m.Flight == f.Code) && f.Review is not { State: ReviewState.Reviewing } && !cardSubjects.Contains(Verbs.FlightTarget(f.Code))).ToList())
         {
-            if (state.Legs(flight.Code) is not { Length: > 0 } flown || flown.Any(l => l.State != LegState.Done) || legs.IsMerging(flight.Code))
+            // A round or a review being started is no look's to answer beside: asked again at the next look (pilot #1897).
+            if (state.Legs(flight.Code) is not { Length: > 0 } flown || flown.Any(l => l.State != LegState.Done) || legs.IsMerging(flight.Code) || legs.Starting(flight.Code))
             {
                 continue;
             }
@@ -579,8 +592,13 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                     continue;
                 }
                 var pr = await github.PullRequestAsync(flight.RepoPath, flight.Branch, cancellationToken);
-                if (pr is not { State: "OPEN" } || pr.Number != number || pr.Head.Length == 0 || _failed.Contains($"{flight.Code} {pr.Head}")
-                    || await github.ChecksAsync(flight.RepoPath, number, cancellationToken) != ChoiceStatus.Failing)
+                if (pr is not { State: "OPEN" } || pr.Number != number || pr.Head.Length == 0 || _failed.Contains($"{flight.Code} {pr.Head}"))
+                {
+                    continue;
+                }
+                // The CI word: the node's own pilot/review status is no red CI (pilot #1897).
+                var checks = await github.ChecksSummaryAsync(flight.RepoPath, number, cancellationToken);
+                if (checks?.Ci != ChoiceStatus.Failing)
                 {
                     continue;
                 }
@@ -593,10 +611,10 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 {
                     continue;
                 }
-                if (_failed.Add($"{flight.Code} {pr.Head}") && await legs.ChecksFailedAsync(flight.Code, pr.Head, cancellationToken) is { } why)
+                if (_failed.Add($"{flight.Code} {pr.Head}") && await ChecksFailedOnceAsync(flight.Code, pr.Head, cancellationToken) is { } why)
                 {
                     var failChoices = legs.ChecksFailedChoices(flight.Code, pr.Head, number);
-                    var failedCheck = (await github.ChecksSummaryAsync(flight.RepoPath, number, cancellationToken))?.FailedName;
+                    var failedCheck = checks.FailedName;
                     state.RaiseCard(CardBin.Ring, "pr-checks-failed", Verbs.FlightTarget(flight.Code), LegCommander.ChecksFailedTitle(flight.Code, number, failedCheck, why), why, failChoices, link: pr.Url,
                         summary: legs.ChecksFailedSummary(flight.Code, number, why, failChoices));
                 }
@@ -826,7 +844,15 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 legs?.ShowMerge(subject, Said(LegCommander.ArmedLine(checks, how)), MergeWays.Armed);
                 continue;
             }
-            var failed = checks?.Status == ChoiceStatus.Failing;
+            // The CI word: a head whose only red context is the node's own pilot/review status is not red CI (pilot #1897).
+            var failed = checks?.Ci == ChoiceStatus.Failing;
+            if (dropped is null && !failed && checks?.Status == ChoiceStatus.Failing)
+            {
+                // Only the pilot/review status is red: no CI failed, so nothing is sent back, run again or investigated, and the merge, which
+                // stays strict about a red status, is not tried. It stays armed and waits for that status to clear (a new review or head).
+                legs?.ShowMerge(subject, Said("waiting: the pilot/review status is red, the merge stays armed"), MergeWays.Armed);
+                continue;
+            }
             if (dropped is null && failed && legs is not null && await legs.OutsideReviewOnlyAsync(flight, number, head, cancellationToken))
             {
                 // Only an outside review that never reached a model is red (pilot #1283): not a failure of the PR, so nothing is sent back,
@@ -884,8 +910,8 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 // The node armed this merge itself, so no person is waiting on a card for it: its failed checks send the leg
                 // round, as a failing PR is sent back from its PR-ready card, not onto a For-you card the leg never reads.
                 state.PutFlight(flight with { MergeWhenGreen = null });
-                legs.DropMerge(flight.Code, $"#{number}'s checks failed on {CommitRefs.Short(head)}: sent back as changes");
-                if (_failed.Add($"{flight.Code} {head}") && await legs.ChecksFailedAsync(flight.Code, head, cancellationToken) is { } why)
+                legs.DropMerge(flight.Code, $"#{number}'s checks failed on {CommitRefs.Short(head)}");
+                if (_failed.Add($"{flight.Code} {head}") && await ChecksFailedOnceAsync(flight.Code, head, cancellationToken) is { } why)
                 {
                     var failChoices = legs.ChecksFailedChoices(flight.Code, head, number);
                     state.RaiseCard(CardBin.Ring, "pr-checks-failed", subject, LegCommander.ChecksFailedTitle(flight.Code, number, checks?.FailedName, why), why + autoMergeNote, failChoices, link: pr!.Url,
@@ -1632,7 +1658,11 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 }
                 continue;
             }
-            var status = await github.ChecksAsync(flight.RepoPath, number, cancellationToken);
+            // One read for both words: status counts the pilot/review status as a check (the card and the merge stay strict about it),
+            // ci leaves it out, and only ci says the leg's work is red (pilot #1897).
+            var summary = await github.ChecksSummaryAsync(flight.RepoPath, number, cancellationToken);
+            var status = summary?.Status;
+            var ci = summary?.Ci;
             if (status == ChecksSummary.UnreadStatus)
             {
                 // GitHub did not answer the checks: the node's own wait for this look (#1429). Nothing is asked of GitHub, no card choice
@@ -1660,13 +1690,13 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             }
             // Reviewed and passed, but its checks failed: run again once, then sent back as changes, once a head, so the leg goes around.
             var reviewedFailure = new FailureDecision(FailureAnswer.Unknown);
-            if (legs is not null && status == ChoiceStatus.Failing && pr is { Number: var noModelNumber, Head: var noModelHead } && noModelNumber == number
+            if (legs is not null && ci == ChoiceStatus.Failing && pr is { Number: var noModelNumber, Head: var noModelHead } && noModelNumber == number
                 && await legs.OutsideReviewOnlyAsync(flight, number, CommitRefs.Short(noModelHead), cancellationToken))
             {
                 // Only an outside review that never reached a model is red (pilot #1283): the card stays as it is, nothing is sent back.
                 continue;
             }
-            if (status == ChoiceStatus.Failing && pr is { Number: var seenNumber, Head: var seenHead } && seenNumber == number)
+            if (ci == ChoiceStatus.Failing && pr is { Number: var seenNumber, Head: var seenHead } && seenNumber == number)
             {
                 reviewedFailure = await InvestigateAsync(flight, number, seenHead, FailureWhere.Ci, mergeGroup: false, cancellationToken);
             }
@@ -1675,17 +1705,17 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             {
                 continue;
             }
-            if (legs is not null && status == ChoiceStatus.Failing && pr is { Number: var rerunNumber, Head: var rerunHead } && rerunNumber == number
+            if (legs is not null && ci == ChoiceStatus.Failing && pr is { Number: var rerunNumber, Head: var rerunHead } && rerunNumber == number
                 && await RerunningAsync(flight, number, rerunHead, reviewedFailure, cancellationToken))
             {
                 continue;
             }
-            if (legs is not null && status == ChoiceStatus.Failing && pr is { } failed && failed.Number == number && _failed.Add($"{flight.Code} {failed.Head}"))
+            if (legs is not null && ci == ChoiceStatus.Failing && pr is { } failed && failed.Number == number && _failed.Add($"{flight.Code} {failed.Head}"))
             {
-                if (await legs.ChecksFailedAsync(flight.Code, failed.Head, cancellationToken) is { } why)
+                if (await ChecksFailedOnceAsync(flight.Code, failed.Head, cancellationToken) is { } why)
                 {
                     var failChoices = legs.ChecksFailedChoices(flight.Code, failed.Head, number);
-                    var failedCheck = (await github.ChecksSummaryAsync(flight.RepoPath, number, cancellationToken))?.FailedName;
+                    var failedCheck = summary?.FailedName;
                     state.RaiseCard(CardBin.Ring, "pr-checks-failed", Verbs.FlightTarget(flight.Code), LegCommander.ChecksFailedTitle(flight.Code, number, failedCheck, why), why, failChoices, link: failed.Url,
                         summary: legs.ChecksFailedSummary(flight.Code, number, why, failChoices));
                 }
