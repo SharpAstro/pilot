@@ -1102,6 +1102,9 @@ pilot update [--check] [--adopt]               # the latest release, installed w
 pilot node restart [why…]                      # the node restarts in place: its successor starts, jobs carry on and are counted in the answer
 pilot archive <session> | --ended [--undo]      # put ended sessions away, out of the lists (or back)
 pilot run [--timeout 90m] [--cwd <folder>] -- <command…>  # a long run handed to the node as a job (see Jobs)
+pilot test [<name>...] [--fail-fast] [--whole-suite <why>]  # CI's test commands for this plane, one job per test project (see Jobs)
+pilot build [<project>]                                      # CI's build in CI's folder and configuration, as a job (see Jobs)
+pilot git status|diff|log|commit|fetch|merge|sync [...]       # git in this plane, on the flight's branch only (see Jobs, "pilot git")
 pilot jobs                                     # the node's jobs, running first
 pilot job <id>                                 # one job: its output's path, and while it runs its pid and process tree
 pilot job <id> cancel [--force]                # stops it, running or waiting; its owner is told. --force kills the whole tree at once (see Jobs)
@@ -1244,7 +1247,7 @@ nothing. Only the node `--node` names is used, else this machine's. The picking 
 
 From a session, `pilot run --node <X> --cwd <full path on X> -- <command>` runs the job on another node. The session's own node hands it to X, which runs it as a node-owned job (so X never tries to tell a session it does not hold), and keeps a mirror row for it: X's name and the job's id there, owned by the session, with its flight and leg. The mirror is counted as something the owner waits on, so the leg is not nudged while the job is queued or running; the node follows the job on X, keeps the row's state, and wakes the session once when it ends there, with how it ended and its last lines. A peer silent past the job's timeout ends the row failed and tells the session. The Background tasks page and the flight's details say `on X as <id>`, and `pilot job <id>` names `pilot job <id on X> log --node X` to read it; a page merging nodes shows the job once, as X's row saying whose it is, and the mirror stands in only while X is not shown or cannot be reached.
 
-A full test suite, a build or a training run is a job, not a worker's turn: `pilot run -- dotnet test` hands it to
+A full test suite, a build or a training run is a job, not a worker's turn: a worker types `pilot test <TestClass>...` or `pilot build [<project>]` for the first two and `pilot run -- <command>` for any other long command (the worker brief names these verbs before its job and git rules, and `pilot git` for git), and the node hands it to
 the node, which runs it in the folder it was handed from, and the worker ends its turn instead of sitting in a poll
 loop. When it ends (by itself, on its timeout, 2 h by default and 8 h at most, or cancelled) the node wakes the session
 that handed it over with how it ended, its last lines and the path of its whole log. A session stopped on a usage or spend limit is not retold or rung for until its reset, also right after a node restart (it is read from the session's stored row), and the retell waits `RetellAfter` from the reset; a retell spent into the limit is void and goes once after it. Three rules hold the retell to a turn that can act on it: a told job that a later job of the same owner, command and cwd supersedes is settled with no retell or card; the limit is judged from the stored rows at every tick, so a node restart opens no gap; and the retell clock restarts at the later of the limit's reset and the end of the last outage window. Jobs from every flight share the
@@ -1257,6 +1260,34 @@ target with other flags, the same verb in the repo, then 1 GB. A run whose media
 once; a short spike never does. `--job-memory <GB>` (0 by default) is a floor: a second job waits for its kind's measured need, or this when that is less. `heavy-memory` (a live setting, `pilot node set heavy-memory <GB>`, 4 by default, 0 turns it off) is the other memory rule: while the machine's free memory is below it, one heavy job (a test run or a solution build) runs on the whole machine, whatever its repo; above it, or when memory cannot be read, only one per repo runs (#1396). The rest wait in
 the order they came, each saying what it needs (median and peak) and the memory free now. A run its owner queues again (same command, same folder) while the first still waits replaces it: the older ends cancelled, naming the newer, and wakes nobody, so a burst of fixes runs once (never a running job, a check or a bench). A job's log is kept in the node's data folder
 (`jobs/<id>.log`), and its end is served for the GUI (`GET /api/v1/jobs/<id>/log`, a grant's on the LAN).
+
+`pilot test` and `pilot build` are the verbs a worker types in a plane so it composes no dotnet line, no filter quoting
+and no `cd`: the node reads the repo's own workflow (`.github/workflows`, through `CiShape`) for the `dotnet test` and
+`dotnet build` targets, the folder each runs in and the configuration, and queues them as run jobs of the same owner.
+They always run as jobs, never inline (a short run is not taken inline: a `dotnet test` is refused in the session's own
+shell, and the queue is where builds run); each prints its job ids and the worker ends its turn, as with `pilot run`.
+`pilot test <name>...` turns a bare name into `FullyQualifiedName~<name>`; a word holding `=`, `~`, `!=`, `|` or `&` is an
+expression taken as written; terms are joined with `|`. One job runs per CI test project that holds a match, each with only
+its own terms. A project whose folder runs Microsoft.Testing.Platform (a `global.json` or `dotnet.config` selecting it, as DIR.Lib and
+Serial.Lib have) gets `dotnet test --project <p> -c <cfg> --filter-class *.<name>` instead, `<p>` read from CI's `--project`; there a
+bare name is a class name and an expression is refused, naming `pilot run -- dotnet test --project <p> --filter-method <Method>`.
+A name matching no test is refused, naming the projects looked in. No name is refused unless
+`--whole-suite "<why>"` is given (a worker's own whole suite is run only where its leg was planned with `whole-suite=<why>`); `--fail-fast` passes through. `pilot build` builds CI's build target; `pilot build
+<project>` builds that one project and is refused when it resolves outside the plane. A folder in no plane, and a repo whose
+CI names no dotnet test or build, are refused with the way: `pilot run -- <command>`.
+
+`pilot git <step>` (#265) is git as one plain command, run by the node through its own git in the flight's worktree, whatever folder of the plane
+it is called from (the folder only names the flight, as for `pilot test`). A folder in no plane is refused and runs no git, and so is a plane that
+is not on the flight's branch (a detached HEAD included), saying what it is on. The steps: `status` (the short form under a `## <branch>` line),
+`diff [--stat] [<path>...]` (the plane against HEAD), `log [<n>]` (one line a commit; with no number the plane's commits past `origin/<base>`),
+`commit "<message>" [<path>...]` (stages the named paths, each refused when it resolves outside the plane, or every change when none is named; nothing to
+commit is said, not an error; the reply names the new commit's short sha and subject), `fetch` (`git fetch origin`), `merge` (fetch, then
+`git merge --no-edit origin/<base>`, then `git submodule update --init --recursive` where the plane has a `.gitmodules`; a conflict leaves the merge in place
+and names the conflicted paths, to resolve and finish with `pilot git commit`), and `sync` (fetch, then a fast-forward to `origin/<flight branch>` only, for a
+flight that was moved or re-pushed; refused, naming what would be lost, when the plane holds uncommitted changes or commits origin lacks). There is no hard
+reset. `push` is refused (the node pushes the branch when the leg finishes), `rebase` is refused (a branch takes its base by a merge: `pilot git merge`), and
+any other step is refused with the list. The text a step prints is capped at about 60 KB with a line naming what was cut and how to narrow it, and is in the
+reply only: the node's journal keeps none of it.
 
 Sessions are admitted the same way. Reviews and PR fixers wait in a queue: at most `review-limit` of them run on a node at once
 (2 by default, 0 for no limit, whatever their model), since each builds and tests in its own worktree, and a start past it waits
@@ -2522,7 +2553,7 @@ flight branch included, passes untouched.
 
 **The test guard** is a second rule of the same handler (one entry installed and checked, not two; `TestGuard`). In a session the node
 started (worker, validator, planner, reviewer, fixer, watchtower) it refuses a direct `dotnet test` and a `dotnet build` of a `.sln`,
-`.slnx` or `*Tests*.csproj`, pointing at `pilot run -- <command>` or the leg's check; `dotnet --version`, `--list-sdks`, `--info`, `restore`,
+`.slnx` or `*Tests*.csproj`, pointing at `pilot test`, `pilot build` or `pilot run -- <command>`, or the leg's check; `dotnet --version`, `--list-sdks`, `--info`, `restore`,
 a `dotnet build` of anything else and anything under `pilot run --` pass, and a person's own session is untouched. The command line is
 read exactly as the merge rule reads it (wrappers, `cd x &&`, `bash -c`, `pwsh -Command`, PowerShell quoting). The hook is its own
 process and cannot ask the node who a session is, so the node marks its sessions two ways and either is enough: `PILOT_SESSION=<role>` on

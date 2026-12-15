@@ -592,7 +592,8 @@ public sealed class FakeRepoGitTests : IDisposable
         // Work in progress in the plane: an unstaged edit, a staged file and an untracked one, against the base.
         Write("plane", "a.txt", "one\n2\nthree\nfour\n"),
         Write("plane", "b.txt", "bee\n"),
-        Do("plane", "add", "b.txt"),
+        // The "--" separator pilot git commit puts before named paths.
+        Do("plane", "add", "--", "b.txt"),
         Write("plane", "c.txt", "sea\n"),
         Ask("plane", "diff", "--numstat", "--no-renames", "origin/main"),
         Ask("plane", "ls-files", "--others", "--exclude-standard", "-z"),
