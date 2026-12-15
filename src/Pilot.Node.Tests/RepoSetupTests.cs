@@ -36,7 +36,7 @@ public sealed class RepoSetupTests
         await Setup(new RepoSetup(_state));
 
         _github.FieldsCreated.ShouldBe(1);
-        _github.LabelsEnsured.Count.ShouldBe(4);
+        _github.LabelsEnsured.Count.ShouldBe(5);
         _github.LabelsDeleted.ShouldBeEmpty();
     }
 
