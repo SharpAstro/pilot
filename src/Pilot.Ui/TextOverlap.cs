@@ -79,7 +79,8 @@ internal static class TextOverlap
     /// viewport of its enclosing scroll (<see cref="Layout.Node.Scroll"/>) or, with no scroll around it, outside the page. A scroll
     /// slides its rows, so a row scrolled out of view is neither: only text that shows is held against what it shows beside, and two
     /// rows of one scroll are held apart wherever they are. Only the first <paramref name="maxLeaves"/> text leaves are read (the
-    /// live GUI bounds its work by it): the pairs compared grow with the square of them.
+    /// live GUI bounds its work by it). Only leaves that can meet vertically are compared, so the work grows with the leaves and the
+    /// text a row's height holds, not with the square of the leaves.
     /// </summary>
     public static IReadOnlyList<TextFault> Faults<T>(ImmutableArray<Layout.ArrangedNode<T>> arranged, float tolerance = Tolerance, int maxLeaves = int.MaxValue)
         where T : INumber<T>
@@ -181,34 +182,62 @@ internal static class TextOverlap
             }
         }
 
-        for (var a = 0; a < leaves.Count; a++)
+        // Only leaves that can meet vertically are compared: ordered by the top of their Bounds (Visible lies inside it), each is held
+        // against the ones that start before it ends. The pairs are put back in (a, b) order, the order of comparing every pair, since
+        // the card names the first.
+        var order = new int[leaves.Count];
+        var tops = new float[leaves.Count];
+        for (var k = 0; k < order.Length; k++)
         {
-            for (var b = a + 1; b < leaves.Count; b++)
+            order[k] = k;
+            tops[k] = leaves[k].Bounds.Y;
+        }
+
+        Array.Sort(tops, order);
+        var pairs = new List<(int A, int B)>();
+        for (var x = 0; x < order.Length; x++)
+        {
+            var first = order[x];
+            var end = leaves[first].Bounds.Y + leaves[first].Bounds.Height - tolerance;
+            for (var y = x + 1; y < order.Length && tops[y] < end; y++)
             {
-                // Rows of one scroll are held apart wherever they sit; across scrolls, only where both show.
-                var same = leaves[a].Scroll == leaves[b].Scroll;
-                var (ra, rb) = same ? (leaves[a].Bounds, leaves[b].Bounds) : (leaves[a].Visible, leaves[b].Visible);
-                if (ra.Width <= 0 || ra.Height <= 0 || rb.Width <= 0 || rb.Height <= 0)
+                var second = order[y];
+                var (a, b) = first < second ? (first, second) : (second, first);
+                if (Meets(leaves[a], leaves[b], tolerance))
                 {
-                    continue;
-                }
-
-                if (ra.X < rb.X + rb.Width - tolerance && rb.X < ra.X + ra.Width - tolerance
-                    && ra.Y < rb.Y + rb.Height - tolerance && rb.Y < ra.Y + ra.Height - tolerance)
-                {
-                    // Where the two meet is under an opaque card of the top layer: the card hides the base text there.
-                    var meet = Intersect(ra, rb);
-                    if (HiddenBy(leaves[a].Covers, meet, tolerance) || HiddenBy(leaves[b].Covers, meet, tolerance))
-                    {
-                        continue;
-                    }
-
-                    faults.Add(new TextFault(TextFaultKind.Overlap, leaves[a].Text, leaves[a].Bounds, leaves[b].Text, leaves[b].Bounds));
+                    pairs.Add((a, b));
                 }
             }
         }
 
+        pairs.Sort();
+        foreach (var (a, b) in pairs)
+        {
+            faults.Add(new TextFault(TextFaultKind.Overlap, leaves[a].Text, leaves[a].Bounds, leaves[b].Text, leaves[b].Bounds));
+        }
+
         return faults;
+    }
+
+    // Whether two leaves share a pixel that shows. Rows of one scroll are held apart wherever they sit; across scrolls, only where both show.
+    private static bool Meets(Leaf a, Leaf b, float tolerance)
+    {
+        var same = a.Scroll == b.Scroll;
+        var (ra, rb) = same ? (a.Bounds, b.Bounds) : (a.Visible, b.Visible);
+        if (ra.Width <= 0 || ra.Height <= 0 || rb.Width <= 0 || rb.Height <= 0)
+        {
+            return false;
+        }
+
+        if (ra.X < rb.X + rb.Width - tolerance && rb.X < ra.X + ra.Width - tolerance
+            && ra.Y < rb.Y + rb.Height - tolerance && rb.Y < ra.Y + ra.Height - tolerance)
+        {
+            // Where the two meet is under an opaque card of the top layer: the card hides the base text there.
+            var meet = Intersect(ra, rb);
+            return !(HiddenBy(a.Covers, meet, tolerance) || HiddenBy(b.Covers, meet, tolerance));
+        }
+
+        return false;
     }
 
     // Whether the scroll node at arranged[index] stacks its rows down the page (the axis it slides along).

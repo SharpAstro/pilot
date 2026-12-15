@@ -21,69 +21,127 @@ internal sealed class FakeClock : TimeProvider
     public override long GetTimestamp() => _now.UtcTicks;
 
     /// <summary>How many timers are armed and not yet fired.</summary>
-    public int Armed => _timers.Count(t => t.Due is not null);
+    public int Armed => _timers.Count(t => t.DueTicks != NotArmed);
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
-        var timer = new FakeTimer(this, callback, state) { Due = DueAt(dueTime) };
+        var timer = new FakeTimer(this, callback, state);
+        timer.Arm(DueAt(dueTime));
         global::System.Collections.Immutable.ImmutableInterlocked.Update(ref _timers, list => list.Add(timer));
         return timer;
     }
 
+    // The due time of a timer not armed: it is later than every real one, so it never sorts first nor falls due.
+    private const long NotArmed = long.MaxValue;
+
     // An infinite due time is a timer not armed, as with a real one.
-    private DateTimeOffset? DueAt(TimeSpan dueTime) => dueTime == Timeout.InfiniteTimeSpan ? null : _now + dueTime;
+    private long DueAt(TimeSpan dueTime) => dueTime == Timeout.InfiniteTimeSpan ? NotArmed : _now.UtcTicks + dueTime.Ticks;
 
     /// <summary>Moves the clock on, firing each armed timer that comes due on the way, earliest first.</summary>
     public void Advance(TimeSpan by)
     {
-        var to = _now + by;
+        var to = _now.UtcTicks + by.Ticks;
         while (true)
         {
-            // Each timer's due time is read once: another thread may disarm it (dispose) between the scan and its use.
-            var next = _timers.Select(t => (Timer: t, Due: t.Due)).Where(t => t.Due <= to).OrderBy(t => t.Due).Cast<(FakeTimer Timer, DateTimeOffset? Due)?>().FirstOrDefault();
+            // Each timer's due time is read once, as one atomic long: another thread may disarm it (dispose) or re-arm it at any moment.
+            FakeTimer? next = null;
+            var nextDue = NotArmed;
+            foreach (var t in _timers)
+            {
+                var due = t.DueTicks;
+                if (due <= to && due < nextDue)
+                {
+                    next = t;
+                    nextDue = due;
+                }
+            }
             if (next is null)
             {
                 // A timer another thread armed while the hand was still short of the target is due by it and was missed by the scan above:
                 // the hand is put on the target first, and the timers are scanned once more with it there.
-                if (_now == to)
+                if (Volatile.Read(ref _ticks) >= to)
                 {
                     return;
                 }
-                _now = to;
+                MoveForwardTo(to);
                 continue;
             }
-            _now = next.Value.Due!.Value;
-            next.Value.Timer.Due = null;
-            next.Value.Timer.Fire();
+            // Claimed before it fires: a timer disposed or re-armed since the read is not fired at its old time.
+            if (next.Claim(nextDue))
+            {
+                MoveForwardTo(nextDue);
+                next.Fire();
+            }
+        }
+    }
+
+    // The hand only ever moves on: a timer armed in the past (due before now) fires at once and leaves the clock where it is.
+    private void MoveForwardTo(long ticks)
+    {
+        var seen = Volatile.Read(ref _ticks);
+        while (seen < ticks)
+        {
+            var was = Interlocked.CompareExchange(ref _ticks, ticks, seen);
+            if (was == seen)
+            {
+                return;
+            }
+            seen = was;
         }
     }
 
     /// <summary>Fires the earliest armed timer now, without moving the clock: a real timer that fires a little before its due time.</summary>
     public void FireNextEarly()
     {
-        if (_timers.Where(t => t.Due is not null).OrderBy(t => t.Due).FirstOrDefault() is { } next)
+        while (true)
         {
-            next.Due = null;
-            next.Fire();
+            FakeTimer? next = null;
+            var nextDue = NotArmed;
+            foreach (var t in _timers)
+            {
+                var due = t.DueTicks;
+                if (due < nextDue)
+                {
+                    next = t;
+                    nextDue = due;
+                }
+            }
+            if (next is null)
+            {
+                return;
+            }
+            if (next.Claim(nextDue))
+            {
+                next.Fire();
+                return;
+            }
         }
     }
 
     private sealed class FakeTimer(FakeClock clock, TimerCallback callback, object? state) : ITimer
     {
-        public DateTimeOffset? Due { get; set; }
+        // UTC ticks of the due time, or NotArmed: one long, read and written whole, so a reader never sees a torn value.
+        private long _dueTicks = NotArmed;
+
+        public long DueTicks => Volatile.Read(ref _dueTicks);
+
+        public void Arm(long ticks) => Volatile.Write(ref _dueTicks, ticks);
+
+        /// <summary>Takes the timer from <paramref name="dueTicks"/> to not armed; false when it changed since that was read.</summary>
+        public bool Claim(long dueTicks) => Interlocked.CompareExchange(ref _dueTicks, NotArmed, dueTicks) == dueTicks;
 
         public void Fire() => callback(state);
 
         // Re-arms from the clock's now (a debounce restarting its quiet period); the period is not modelled, as no user here repeats.
         public bool Change(TimeSpan dueTime, TimeSpan period)
         {
-            Due = clock.DueAt(dueTime);
+            Arm(clock.DueAt(dueTime));
             return true;
         }
 
         public void Dispose()
         {
-            Due = null;
+            Arm(NotArmed);
             global::System.Collections.Immutable.ImmutableInterlocked.Update(ref clock._timers, list => list.Remove(this));
         }
 
