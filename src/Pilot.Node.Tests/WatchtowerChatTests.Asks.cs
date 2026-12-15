@@ -209,4 +209,68 @@ public sealed partial class WatchtowerChatTests
         ResponsesTo(process, "p1").Length.ShouldBe(1);
         JsonDocument.Parse(await File.ReadAllTextAsync(_tower.AllowedFile, Ct)).RootElement.GetProperty("rules").GetArrayLength().ShouldBe(1);
     }
+
+    [Fact]
+    public async Task ThePageCarriesTheRulesWhereTheyAreKeptWhatAlwaysWouldKeepAndAnAnsweredLineForEachChoice()
+    {
+        var process = await AskedAsync("p1", "git push origin main", "git push");
+        var chat = StreamChat();
+
+        // Before any rule: nothing kept, the file's place said, and the prompt says what Always allow would keep.
+        var first = chat.Page(-1);
+        first.Allowed.ShouldBeNull();
+        first.AllowedKeptIn.ShouldNotBeNull().ShouldContain(_tower.AllowedFile);
+        first.AllowedKeptIn.ShouldContain("for its watchtower only");
+        first.Asks.ShouldNotBeNull().Single().AlwaysSays.ShouldBe("run commands starting git push (Bash)");
+        first.Answered.ShouldBeNull();
+
+        (await _tower.AnswerAskAsync(["p1", "always"], Ct)).ShouldBeNull();
+        process.Emit(CanUseBash("p2", "git push origin feature", "git push"));
+        await UntilAsync(() => ResponsesTo(process, "p2").Length == 1, "the kept rule's own answer");
+        process.Emit(CanUseBash("p3", "dotnet --info"));
+        await UntilAsync(() => chat.Page(-1).Asks is { Length: 1 }, "an unmatched call asking");
+        (await _tower.AnswerAskAsync(["p3", "allow"], Ct)).ShouldBeNull();
+        process.Emit(CanUseBash("p4", "dotnet --list-sdks"));
+        await UntilAsync(() => chat.Page(-1).Asks is { Length: 1 }, "a second unmatched call asking");
+        (await _tower.AnswerAskAsync(["p4", "deny", "not now"], Ct)).ShouldBeNull();
+        process.Emit(CanUseBash("p5", "dotnet --version"));
+        await UntilAsync(() => chat.Page(-1).Asks is { Length: 1 }, "a third unmatched call asking");
+        process.Emit(ResultLine);
+        await UntilAsync(() => chat.Page(-1).Asks is null, "the turn ending and calling p5 off");
+
+        var page = chat.Page(-1);
+        var rule = page.Allowed.ShouldNotBeNull().Single();
+        rule.Says.ShouldBe("run commands starting git push (Bash)");
+        rule.Rule.ShouldBe("git push");
+        rule.Tool.ShouldBe("Bash");
+        page.Answered.ShouldNotBeNull().Select(a => (a.Id, a.Outcome)).ShouldBe([
+            ("p1", "always allowed: run commands starting git push (Bash)"),
+            ("p2", "allowed by a kept rule: run commands starting git push (Bash)"),
+            ("p3", "allowed"),
+            ("p4", "denied: not now"),
+            ("p5", "cancelled"),
+        ]);
+        page.Answered.ShouldAllBe(a => a.Summary.Length > 0);
+    }
+
+    [Fact]
+    public async Task RevokingARuleDropsItFromThePageAndTheFileAndTheSameCallAsksAgain()
+    {
+        var process = await AskedAsync("p1", "git push origin main", "git push");
+        (await _tower.AnswerAskAsync(["p1", "always"], Ct)).ShouldBeNull();
+        var id = StreamChat().Page(-1).Allowed.ShouldNotBeNull().Single().Id;
+
+        // An unknown id is refused naming the kept ones; the rule stays.
+        (await _tower.RevokeAllowAsync(["nope"], Ct)).ShouldNotBeNull().ShouldContain($"{id} (run commands starting git push (Bash))");
+        (await _tower.RevokeAllowAsync([], Ct)).ShouldNotBeNull();
+        StreamChat().Page(-1).Allowed.ShouldNotBeNull();
+
+        (await _tower.RevokeAllowAsync([id], Ct)).ShouldBeNull();
+        StreamChat().Page(-1).Allowed.ShouldBeNull();
+        JsonDocument.Parse(await File.ReadAllTextAsync(_tower.AllowedFile, Ct)).RootElement.GetProperty("rules").GetArrayLength().ShouldBe(0);
+
+        process.Emit(CanUseBash("p2", "git push origin feature", "git push"));
+        await UntilAsync(() => StreamChat().Page(-1).Asks is { Length: 1 }, "the same call asking again");
+        ResponsesTo(process, "p2").ShouldBeEmpty();
+    }
 }

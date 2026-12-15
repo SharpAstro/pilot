@@ -174,4 +174,24 @@ public sealed class AllowRulesTests : IDisposable
         rule.AddedAt.ShouldBeNull();
         rule.AddedBy.ShouldBe("");
     }
+
+    [Fact]
+    public async Task ARevokedRuleIsDroppedFromTheListAndTheFileAndAnUnknownIdNamesTheKeptOnes()
+    {
+        var path = Path.Combine(_folder, "allowed.json");
+        var rules = new AllowRules(path);
+        (await rules.AddAsync(Form(Bash("git push origin main", "git push")), Ct)).ShouldBeNull();
+
+        var (unknown, error) = await rules.RemoveAsync("zzz", Ct);
+        unknown.ShouldBeNull();
+        error.ShouldNotBeNull().ShouldContain("the kept ones are r1 (run commands starting git push (Bash))");
+
+        var (dropped, none) = await rules.RemoveAsync("r1", Ct);
+        none.ShouldBeNull();
+        dropped.ShouldNotBeNull().Id.ShouldBe("r1");
+        rules.Rules.ShouldBeEmpty();
+        new AllowRules(path).Rules.ShouldBeEmpty();
+        JsonDocument.Parse(await File.ReadAllTextAsync(path, Ct)).RootElement.GetProperty("rules").GetArrayLength().ShouldBe(0);
+        rules.Allows(Bash("git push origin main")).ShouldBeFalse();
+    }
 }
