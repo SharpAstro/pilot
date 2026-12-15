@@ -33,6 +33,8 @@ public sealed class RetryAndHoldTests : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "p2rh-" + Guid.NewGuid().ToString("N")[..8]);
     private readonly ManualTime _time = new(DateTimeOffset.Parse("2026-11-07T10:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
     private readonly NodeState _state;
+    // The model of git: a leg the node sends round reads its plane, and no test here is about git itself.
+    private readonly FakeRepoGit _git;
     private readonly FakeGitHub _github = new() { Queues = true };
     private readonly List<CommandRequest> _flights = [];
     private readonly List<string> _legChecks = [];
@@ -59,7 +61,7 @@ public sealed class RetryAndHoldTests : IDisposable
                 return Task.FromResult("its check was run again");
             },
         };
-        var git = new GitCli();
+        var git = _git = new FakeRepoGit(_root);
         var planes = new Planes(git);
         var workers = new FakeWorkers();
         var flights = new FlightCommander(_state, planes, _time, workers, _github);
@@ -72,7 +74,11 @@ public sealed class RetryAndHoldTests : IDisposable
         _checks = new PrChecks(_state, _github, _time, flights, _legs) { RerunFirst = true, Investigations = failures, Alerts = _alerts };
     }
 
-    public void Dispose() => TestDirs.DeleteTree(_root);
+    public void Dispose()
+    {
+        _git.Release();
+        TestDirs.DeleteTree(_root);
+    }
 
     private static string Head(char c) => new(c, 40);
 
@@ -345,6 +351,8 @@ public sealed class RetryAndHoldTests : IDisposable
         _flights.ShouldBeEmpty();
         _alerts.HoldOf("TIA76").ShouldBeNull();
         _state.Cards().ShouldNotContain(c => c.Kind == FailureAlerts.RetriedKind || c.Kind == FailureAlerts.AlertKind || c.Kind == "checks-rerun");
+        // Its work is wrong, so the node sends its leg round (PIL270).
+        _state.Cards().ShouldContain(c => c.Kind == LegCommander.NodeFixRoundKind && c.Subject == "flight/TIA76");
     }
 
     private const string OwnTest = "Pilot.Node.Tests.TheFlightsOwnTests.ThePrsOwnTestFails";
@@ -373,6 +381,8 @@ public sealed class RetryAndHoldTests : IDisposable
         _github.IssuesCreated.ShouldHaveSingleItem().Title.ShouldContain("NodePlanetaryTests");
         _alerts.HoldOf("TIA78").ShouldBeNull();
         _state.Cards().ShouldNotContain(c => c.Kind == FailureAlerts.RetriedKind || c.Kind == FailureAlerts.AlertKind || c.Kind == "checks-rerun");
+        // Its work is wrong, so the node sends its leg round (PIL270).
+        _state.Cards().ShouldContain(c => c.Kind == LegCommander.NodeFixRoundKind && c.Subject == "flight/TIA78");
     }
 
     [Fact]
@@ -468,7 +478,8 @@ public sealed class RetryAndHoldTests : IDisposable
         lines.Single(c => c.Subject == "flight/TIA77").Title.ShouldContain("its check was run again");
         _github.Merged.Count.ShouldBe(2);
         _github.Merged.ToArray()[1].ShouldBe((71, Head('a'), "squash"));
-        _github.Reruns.ShouldBe([74]);
+        // The fake's checks are red for every PR, so the node's own look reruns TIA71's too once it is queued again at a red head.
+        _github.Reruns.ShouldBe([74, 71]);
         _legChecks.ShouldBe(["TIA77"]);
         _state.Cards().Single(c => c.Id == alert.Id).State.ShouldBe(CardState.Closed);
         Open(FailureAlerts.AlertKind).ShouldBeEmpty();

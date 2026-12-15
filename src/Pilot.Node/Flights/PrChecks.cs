@@ -554,6 +554,61 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
     }
 
     /// <summary>
+    /// A flying flight whose legs are all done and whose PR's checks fail on its head goes around by itself, whatever its review state but
+    /// one still reading that head (PIL270): rerun first and investigations as on the PR-ready card path, then the last leg is sent round
+    /// with the failing lines, once a head. A flight with a PR-ready or merge-failed card or an armed merge is left to those paths.
+    /// </summary>
+    private async Task SendRedCiRoundsAsync(HashSet<string> armedAtStart, CancellationToken cancellationToken)
+    {
+        if (legs is null)
+        {
+            return;
+        }
+        var cardSubjects = state.Cards(openOnly: true).Where(c => c.Kind is LegCommander.PrReady or LegCommander.MergeFailed).Select(c => c.Subject).ToHashSet(StringComparer.Ordinal);
+        foreach (var flight in state.Flights().Where(f => f is { State: FlightState.Flying, PullRequest: not null, OnHold: null, MergeWhenGreen: null, MergeQueue: null }
+            && !armedAtStart.Contains(f.Code) && !state.Merges().Any(m => m.Flight == f.Code) && f.Review is not { State: ReviewState.Reviewing } && !cardSubjects.Contains(Verbs.FlightTarget(f.Code))).ToList())
+        {
+            if (state.Legs(flight.Code) is not { Length: > 0 } flown || flown.Any(l => l.State != LegState.Done) || legs.IsMerging(flight.Code))
+            {
+                continue;
+            }
+            try
+            {
+                if (flight.PullRequest is not { } number)
+                {
+                    continue;
+                }
+                var pr = await github.PullRequestAsync(flight.RepoPath, flight.Branch, cancellationToken);
+                if (pr is not { State: "OPEN" } || pr.Number != number || pr.Head.Length == 0 || _failed.Contains($"{flight.Code} {pr.Head}")
+                    || await github.ChecksAsync(flight.RepoPath, number, cancellationToken) != ChoiceStatus.Failing)
+                {
+                    continue;
+                }
+                if (await legs.OutsideReviewOnlyAsync(flight, number, CommitRefs.Short(pr.Head), cancellationToken))
+                {
+                    continue;
+                }
+                var failure = await InvestigateAsync(flight, number, pr.Head, FailureWhere.Ci, mergeGroup: false, cancellationToken);
+                if (failure.Held || await RerunningAsync(flight, number, pr.Head, failure, cancellationToken))
+                {
+                    continue;
+                }
+                if (_failed.Add($"{flight.Code} {pr.Head}") && await legs.ChecksFailedAsync(flight.Code, pr.Head, cancellationToken) is { } why)
+                {
+                    var failChoices = legs.ChecksFailedChoices(flight.Code, pr.Head, number);
+                    var failedCheck = (await github.ChecksSummaryAsync(flight.RepoPath, number, cancellationToken))?.FailedName;
+                    state.RaiseCard(CardBin.Ring, "pr-checks-failed", Verbs.FlightTarget(flight.Code), LegCommander.ChecksFailedTitle(flight.Code, number, failedCheck, why), why, failChoices, link: pr.Url,
+                        summary: legs.ChecksFailedSummary(flight.Code, number, why, failChoices));
+                }
+            }
+            catch (FlightException ex)
+            {
+                await Error.WriteLineAsync($"pr checks: {flight.Code}'s red CI could not be looked at: {ex.Message}");
+            }
+        }
+    }
+
+    /// <summary>
     /// A flight's PR that conflicts with its base, whatever its review said and with no merge card open (those are updated
     /// from the card): the base merged in by the node, once a head, while no leg flies and no reviewer reads; a merge that conflicts
     /// is a worker's to resolve (<see cref="HandConflictOverAsync"/>), and so is a conflict found while a leg flies: its worker is told to
@@ -1447,6 +1502,8 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
         // One read per repo for the whole look (pilot #1293): the flights' PR, merge state, checks and queue reads below are answered from it.
         // Each PR has its own next-read time (state.PrPolls): a repo none of whose flights' PRs is due is not read, its PRs answered from its last read.
         using var snapshot = LookSnapshot.Begin(state.PrPolls, BranchesOf);
+        // The flights with an armed merge as the look begins: their failed checks are the armed merge's to answer, even once it is dropped below.
+        var armedAtStart = state.Flights().Where(f => f.MergeWhenGreen is not null).Select(f => f.Code).ToHashSet(StringComparer.Ordinal);
         await RestorePassedWithoutCardAsync(cancellationToken);
         await LookAtHoldsAsync(cancellationToken);
         // A failure's investigation that landed lets the flights held for it go: re-queued, rerun, or their leg check run again.
@@ -1468,6 +1525,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             await legs.RetryMarksAsync(cancellationToken);
         }
         await LookAtMarksAsync(cancellationToken);
+        await SendRedCiRoundsAsync(armedAtStart, cancellationToken);
         await LookAtCiAsync(cancellationToken);
         foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind is LegCommander.PrReady or LegCommander.MergeFailed))
         {

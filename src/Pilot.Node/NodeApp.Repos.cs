@@ -41,10 +41,11 @@ public static partial class NodeApp
             models.Applied += watch.PaceChanged;
             return watch;
         });
-        // The recheck listens to the watch's reads: it is built before the watch can make its first.
+        // The recheck and the open-PR reviews listen to the watch's reads: it is built before the watch can make its first.
         builder.Services.AddHostedService(services =>
         {
             services.GetRequiredService<PrRecheck>();
+            services.GetRequiredService<OpenPrReviews>();
             return services.GetRequiredService<PullRequestWatch>();
         });
         builder.Services.AddSingleton(services =>

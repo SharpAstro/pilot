@@ -35,7 +35,20 @@ public static class PilotMarks
     public const string Recheck = LabelPrefix + "recheck";
 
     /// <summary>The labels the node reads from a person; each is made in a repo when the node labels a flight item there. A later one is added here.</summary>
-    public static readonly string[] ReadFromPeople = [Priority, Recheck, Hold, HumanVerification, SiblingSource];
+    public static readonly string[] ReadFromPeople = [Priority, Recheck, Hold, HumanVerification, SiblingSource, SkipReview];
+
+    /// <summary>
+    /// Put on a PR by a person: the node does not review it on its own, whatever its repo's review mode. A person's label, so the <c>pilot:</c> label swap
+    /// leaves it (see <see cref="LabelsToRemove"/>).
+    /// </summary>
+    public const string SkipReview = LabelPrefix + "skip-review";
+
+    /// <summary>
+    /// The one rule of the <c>pilot:</c> label swap: of the labels a PR carries, the <c>pilot:</c> ones other than <paramref name="label"/> come off, except
+    /// <see cref="SkipReview"/>, a person's. <see cref="Recheck"/> still goes, as the recheck consumes it.
+    /// </summary>
+    public static IEnumerable<string> LabelsToRemove(IEnumerable<string> existing, string label) =>
+        existing.Where(l => l.StartsWith(LabelPrefix, StringComparison.Ordinal) && l != label && l != SkipReview).ToArray();
 
     /// <summary>
     /// The owner's hold on a flight (#771), on its issue only: every node reads it from GitHub on its repo sweep. Never put on a PR,
@@ -110,6 +123,7 @@ public static class PilotMarks
         Recheck => ("1d76db", "ask pilot to look at this PR again"),
         Pinned => ("fbca04", "pinned to the top of its section in pilot's Ideas pane"),
         NeedsDesign => ("c2e0c6", "an idea that needs a design before it flies; pilot starts the design from it"),
+        SkipReview => ("cfd3d7", "pilot does not review this PR by itself"),
         Priority => ("e99695", "pilot: its starts bypass the Opus cap and the repo hold"),
         Editing => ("fbca04", "a pilot node has this design open for editing"),
         Hold => ("b60205", "the owner holds this flight: no pilot node acts on it"),

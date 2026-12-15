@@ -124,7 +124,10 @@ public sealed partial class LegCommander
             // A review that stopped being passed meanwhile is left as it is when only a passed one is asked for.
             Review = f.Review is { } held && (!passedOnly || held.State == ReviewState.Passed)
                 ? held with { State = ReviewState.Changes, Report = changes, FinishedAt = time.GetUtcNow(), ReviewUrl = null, MarksWhy = null }
-                : f.Review,
+                // A flight with no review yet whose checks failed (PIL270) is recorded as changes too, by the node itself.
+                : f.Review is null && !passedOnly
+                    ? new ReviewRow { State = ReviewState.Changes, Reviewer = LegWatch.Who, Report = changes, StartedAt = time.GetUtcNow(), FinishedAt = time.GetUtcNow() }
+                    : f.Review,
             MergeWhenGreen = clearMergeWhenGreen ? null : f.MergeWhenGreen,
         });
 

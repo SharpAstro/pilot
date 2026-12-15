@@ -518,8 +518,10 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   cannot be merged on GitHub with the fixes pending, and a pass (the reviewer's, or "ready anyway") marks it ready
   before the merge card is raised. A gh that fails refuses the verdict, which the reviewer says again. A PR opened for
   a review round starts ready, as the review runs on it; the merge card's merge still refuses a moved head.
-- A passed PR whose checks then fail is taken as changes, once a head: the PR goes back to draft, the merge card
-  closes, and the ring, "fails its checks", offers **Fix the failing checks**, told to read the failed checks and make them pass on every runner.
+- A flight whose legs are all done and whose PR's checks fail on its head goes around by itself, once a head, whatever its review state (none yet,
+  changes or passed; not while a review still reads that head, #1351): the node sends the last leg round with the failing lines (the failing tests and the
+  compiler errors of the failed run's log) and says so in a Handled line, after the rerun-first and investigation rules. The PR goes back to draft and the merge card
+  closes. Only the leg's review go-around cap or a refused round rings ("fails its checks", **Fix the failing checks**); a flight on hold is left alone.
 - A PR that conflicts with its base is the **node's own work, said to no one**: no card of any kind, no ring, no summary line. The node's
   update is `git fetch` + `git merge --no-edit origin/<base>` in the plane, aborted with `git merge --abort` when it conflicts, and then
   `LegCommander.ResolveConflictAsync` (one entry point for the PR sweep, a queue drop, the merge card, a PR recheck, the merge command and a
@@ -717,6 +719,31 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
 
 `pilot status` lists the reviews not over, and under a review whose fixer is on, `fixing, <fixer>, round <n>`; such a
 review stays listed after it closed.
+
+### The org's `pilot-review` property: every open PR (#270)
+
+A repo's own say in how much of its PRs the node reviews is the org's custom repository property `pilot-review`, read from
+`repos/<owner>/<repo>/properties/values` (kept 10 minutes; a failed read counts as `flights` and is asked again after a minute).
+
+- **Values.** `off`: the node reviews nothing in the repo. `flights` (the default, also for an unset property, any other word, a repo outside an
+  org or a read that failed): only the PRs of the node's own flights, as before. `open-prs`: every open PR head too.
+- **What `open-prs` does.** On each look of the PR watch (no GitHub call of its own for a PR it skips) the node starts a review of every open PR whose head
+  has none, as `pilot review pr` starts it, by the node: a new PR, and a push to one already reviewed. The older head's review ends and its cards close as
+  superseded by the push. Each start leaves a Handled card naming the PR, the head and why (a new PR, or a push after a review at the older head).
+- **The skips**, in this order: a flight's PR (any node's: its row names a flight or its head branch is `flight/...`); a PR labelled `pilot: skip-review`
+  (a person's label, which the `pilot:` label swap leaves); a fork; a draft, unless the node's own changes verdict made it one; a head with a
+  `pilot/review` status; a head this node holds a review of or already tried (each head once: a refused start raises one card for it); a PR whose fixer is
+  live (the fixer's push is reviewed by the fixer path). Only a PR left after these reads its repo's mode.
+- **Which node acts.** The node whose own read of the repo the look is: a repo taken from a peer's read is that peer's. A granted peer that holds a flight on,
+  or a review of, the PR keeps it (one that does not answer holds nothing).
+- **The start gate.** The node's own start waits on the start gate's 5-hour limit as a leg's start does (one Handled card says so, once per window), and then on
+  the Opus cap as any review. A review a person asks for keeps today's rule.
+- **One-time setup (the controller's; org settings are not a plane's).** Define the property once, then set it per repo:
+
+```bash
+gh api -X PUT orgs/SharpAstro/properties/schema/pilot-review -f value_type=single_select -f 'allowed_values[]=off' -f 'allowed_values[]=flights' -f 'allowed_values[]=open-prs' -f default_value=flights -F required=false
+gh api -X PATCH orgs/SharpAstro/properties/values -f 'repository_names[]=pilot' -f 'repository_names[]=tianwen' -f 'properties[][property_name]=pilot-review' -f 'properties[][value]=open-prs'
+```
 
 ### The `pilot: recheck` label
 

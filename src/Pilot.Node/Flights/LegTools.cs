@@ -555,6 +555,13 @@ public interface IGitHub
     Task<IReadOnlyList<ReviewOnPr>?> ReviewsOfAsync(string repo, int number, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<ReviewOnPr>?>(null);
 
     /// <summary>
+    /// The custom repository properties of <paramref name="repo"/> (<c>owner/name</c>) as name to value (<c>properties/values</c>); null when this GitHub
+    /// cannot say (a 404, a repo outside an org, a refusal). What <see cref="RepoReviewModes"/> reads the repo's review mode from.
+    /// </summary>
+    /// <exception cref="FlightException">A rate limit is a <see cref="RateLimitedException"/>.</exception>
+    Task<IReadOnlyDictionary<string, string>?> RepoPropertiesAsync(string repo, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyDictionary<string, string>?>(null);
+
+    /// <summary>
     /// Sets the <see cref="PilotMarks.StatusContext"/> commit status on <paramref name="sha"/> of the repo at
     /// <paramref name="repoPath"/> to <paramref name="state"/> (<c>pending</c>, <c>success</c>, <c>failure</c>), linking to
     /// <paramref name="targetUrl"/>. A status belongs to its commit, so a later head has none until it is set there.

@@ -19,8 +19,16 @@ public sealed partial class LegCommander
     /// </summary>
     public async Task<string?> ChecksFailedAsync(string code, string head, CancellationToken cancellationToken)
     {
-        var failed = await FailedTestsAsync(code, cancellationToken);
-        var refused = await SendBackAsync(code, number => ChecksFailedWhy(head, number, failed), "its checks failed", cancellationToken, SendBackReason.ChecksFailed);
+        // A review still reading the head is left to its reviewer: its pass is refused on red CI (#1351), and no round goes beside it.
+        if (state.Flights().FirstOrDefault(f => f.Code == code) is { Review.State: ReviewState.Reviewing })
+        {
+            return null;
+        }
+        // One read of the failed run serves the tests and the compiler errors.
+        var (failed, errors) = await FailedRunLinesAsync(code, cancellationToken);
+        // A changes review whose findings round was never sent (the leg is done, so none went round) keeps its findings: they go into this round's brief too.
+        var unsent = state.Flights().FirstOrDefault(f => f.Code == code) is { Review: { State: ReviewState.Changes, Report: { Length: > 0 } report } } && !report.StartsWith("the PR's checks failed", StringComparison.Ordinal) ? report : null;
+        var refused = await SendBackAsync(code, number => (unsent is null ? "" : $"the review's findings, not yet fixed: {unsent}\n\n") + ChecksFailedWhy(head, number, failed, errors), "its checks failed", cancellationToken, SendBackReason.ChecksFailed);
         // Kept for the fix round's finish, whose rerun takes them into the leg's check: the leg does not finish while one of them fails.
         if (refused is null && failed.Count > 0)
         {
@@ -32,31 +40,33 @@ public sealed partial class LegCommander
     /// <summary>
     /// What a fix round for failed checks is told: where to read them, and, when the failed run's log names them, the tests by name with
     /// the word to run each before finishing (pilot #1168: PIL1160's fix round changed comments and left the one failing test, which no
-    /// brief named, and its next run failed on it again).
+    /// brief named, and its next run failed on it again), and its compiler errors (PIL270).
     /// </summary>
-    internal static string ChecksFailedWhy(string head, int number, IReadOnlyList<string> failed) =>
+    internal static string ChecksFailedWhy(string head, int number, IReadOnlyList<string> failed, IReadOnlyList<string>? errors = null) =>
         $"the PR's checks failed on {CommitRefs.Short(head)}: read them (gh pr checks {number}, then gh run view <run> --log-failed; when gh pr checks meets GitHub's rate limit, over REST: gh api repos/{{owner}}/{{repo}}/commits/<head>/check-runs for each run's name, conclusion and html_url, then gh api repos/{{owner}}/{{repo}}/actions/jobs/<id>/logs for a failed job's log), make them pass on every runner, and push"
-        + (failed.Count == 0 ? "" : $". The failed run names these tests: {string.Join(", ", failed.Take(MostFailedNamed))}{(failed.Count > MostFailedNamed ? $" and {failed.Count - MostFailedNamed} more" : "")}. Run each of them in your check before you finish: a fix that leaves one failing comes back as the same failure");
+        + (failed.Count == 0 ? "" : $". The failed run names these tests: {string.Join(", ", failed.Take(MostFailedNamed))}{(failed.Count > MostFailedNamed ? $" and {failed.Count - MostFailedNamed} more" : "")}. Run each of them in your check before you finish: a fix that leaves one failing comes back as the same failure")
+        + (errors is not { Count: > 0 } ? "" : $". The failed run's log has these compiler errors: {string.Join("; ", errors.Take(MostFailedNamed))}{(errors.Count > MostFailedNamed ? $" and {errors.Count - MostFailedNamed} more" : "")}");
 
-    // The most failed tests a fix round's brief names; the rest are counted.
+    // The most failed tests (and compiler errors) a fix round's brief names; the rest are counted.
     private const int MostFailedNamed = 8;
 
-    // The tests the PR's failed run names, from its log; none when it cannot be read (the brief then says only where to read them).
-    private async Task<IReadOnlyList<string>> FailedTestsAsync(string code, CancellationToken cancellationToken)
+    // The tests and the compiler errors the PR's failed run names, from its log, read once; none when it cannot be read (the brief then says only where to read them).
+    private async Task<(IReadOnlyList<string> Tests, IReadOnlyList<string> Errors)> FailedRunLinesAsync(string code, CancellationToken cancellationToken)
     {
         if (state.Flights().FirstOrDefault(f => f.Code == code) is not { PullRequest: { } number } flight)
         {
-            return [];
+            return ([], []);
         }
         try
         {
             return await github.FailedRunAsync(flight.RepoPath, number, mergeGroup: false, cancellationToken) is { } run
-                ? [.. FailureSignature.Tests(run.Log).Select(t => FailureSignature.NameOf(t.Test)).Distinct(StringComparer.Ordinal)]
-                : [];
+                ? ([.. FailureSignature.Tests(run.Log).Select(t => FailureSignature.NameOf(t.Test)).Distinct(StringComparer.Ordinal)],
+                    [.. TestFailures.CompilerErrors(run.Log.Split('\n'))])
+                : ([], []);
         }
         catch (Exception ex) when (ex is FlightException or IOException or System.Text.Json.JsonException)
         {
-            return [];
+            return ([], []);
         }
     }
 

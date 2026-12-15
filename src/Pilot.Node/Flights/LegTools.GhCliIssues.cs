@@ -232,8 +232,7 @@ public sealed partial class GhCli
             throw new FlightException($"gh could not read #{number}'s labels: {(readError.Trim().Length > 0 ? readError : readOutput).Trim()}");
         }
         var args = new List<string> { "pr", "edit", text, "--add-label", label };
-        foreach (var other in readOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                     .Where(l => l.StartsWith(PilotMarks.LabelPrefix, StringComparison.Ordinal) && l != label))
+        foreach (var other in PilotMarks.LabelsToRemove(readOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), label))
         {
             args.AddRange(["--remove-label", other]);
         }

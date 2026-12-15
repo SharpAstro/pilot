@@ -68,7 +68,7 @@ public static class PullRequestSearch
     public const string Query = "query($q:String!,$after:String,$c:String!,$closedAfter:String,$withOpen:Boolean!,$withClosed:Boolean!){rateLimit{cost remaining resetAt} "
         + "closed:search(query:$c,type:ISSUE,first:100,after:$closedAfter)@include(if:$withClosed){pageInfo{hasNextPage endCursor} nodes{... on PullRequest{number state url headRefName closedAt mergedAt repository{nameWithOwner}}}} "
         + "search(query:$q,type:ISSUE,first:30,after:$after)@include(if:$withOpen){issueCount pageInfo{hasNextPage endCursor} "
-        + "nodes{... on PullRequest{number state title url repository{nameWithOwner} author{login} isDraft createdAt updatedAt headRefName baseRefName labels(first:20){nodes{name}} "
+        + "nodes{... on PullRequest{number state title url repository{nameWithOwner} author{login} isDraft isCrossRepository createdAt updatedAt headRefName baseRefName labels(first:20){nodes{name}} "
         + "mergeable canBeRebased mergeStateStatus reviewDecision isInMergeQueue mergeQueueEntry{position} autoMergeRequest{enabledAt} "
         + "commits(last:1){nodes{commit{oid statusCheckRollup{state contexts(first:100){nodes{__typename "
         + "... on CheckRun{name status conclusion detailsUrl startedAt completedAt checkSuite{workflowRun{workflow{name}}}} ... on StatusContext{context state targetUrl createdAt}}}}}}}}}}}";
@@ -258,6 +258,8 @@ public static class PullRequestSearch
             CreatedAt = Time(pr, "createdAt"),
             UpdatedAt = Time(pr, "updatedAt"),
             Head = Text(pr, "headRefName"),
+            HeadSha = HeadOid(pr),
+            Fork = pr.TryGetProperty("isCrossRepository", out var cross) && cross.ValueKind is JsonValueKind.True or JsonValueKind.False ? cross.GetBoolean() : null,
             Base = Text(pr, "baseRefName"),
             Kind = state.Kind,
             Label = state.Label,
@@ -377,6 +379,12 @@ public static class PullRequestSearch
         }
         return (checks, review, reviewUrl);
     }
+
+    // The oid of the last commit the search read (commits(last:1)); null when the node has none.
+    private static string? HeadOid(JsonElement pr) =>
+        pr.TryGetProperty("commits", out var commits) && commits.ValueKind == JsonValueKind.Object
+            && commits.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Array && nodes.GetArrayLength() > 0
+            && nodes[nodes.GetArrayLength() - 1].TryGetProperty("commit", out var commit) ? Text(commit, "oid") : null;
 
     private static string? WorkflowName(JsonElement checkRun) =>
         checkRun.TryGetProperty("checkSuite", out var suite) && suite.ValueKind == JsonValueKind.Object

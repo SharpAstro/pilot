@@ -253,6 +253,7 @@ public sealed class ReviewLoopTests : ReviewTestsBase
     [Trait("Category", "Slow")]
     public async Task AReviewTheNodeTurnedBackAfterAPassingThirdRoundIsNotHeld()
     {
+        NodeAdvances();
         var code = await PassedAtTheThirdRound("1");
         var head = Git(F(code).Worktree, "rev-parse", "HEAD");
 
@@ -260,7 +261,8 @@ public sealed class ReviewLoopTests : ReviewTestsBase
         F(code).Review!.State.ShouldBe(ReviewState.Changes);
         Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewLoopKind);
 
-        (await Run(Verbs.GoAround, $"flight/{code}/parser", Tower, "the PR's checks failed")).Error.ShouldBeNull();
+        // The node sent the last leg round itself (PIL270), as no review's round.
+        await Started(_legs, code);
         F(code).ReviewRoundsAllowed.ShouldBeNull();
 
         var worker = _state.Legs(code).Single(l => l.Name == "parser").Worker!;
