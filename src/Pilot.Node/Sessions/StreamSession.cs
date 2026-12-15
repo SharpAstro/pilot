@@ -1119,7 +1119,7 @@ public sealed class StreamSession : IAsyncDisposable
     /// <summary>What a tool call is, in plain words: <c>running pilot status</c>, <c>reading Program.cs</c> (<see cref="ToolCallWords.Doing"/>).</summary>
     public static string Describe(string tool, JsonElement input)
     {
-        var (line, full) = TranscriptBook.Asked(input);
+        var (line, full) = TranscriptBook.Asked(input, tool);
         return ToolCallWords.Doing(tool, full ?? line, input.ValueKind == JsonValueKind.Object ? Str(input, "description") : null);
     }
 

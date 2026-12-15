@@ -360,6 +360,12 @@ internal sealed class TranscriptEntryView
     /// <summary>Whether the last <see cref="Rows"/> held a call marked as running: the chat's foot then says "working…" and not the call again.</summary>
     internal bool AnyRunning { get; private set; }
 
+    // What the node's Doing line says of each call this feed marks running (ToolCallWords.Doing), so the foot hides only a line that repeats one.
+    private readonly HashSet<string> _runningDoing = new(StringComparer.Ordinal);
+
+    /// <summary>Whether <paramref name="doing"/> (the node's line of what the watchtower does) words a call the last <see cref="Rows"/> marked running.</summary>
+    internal bool WordsARunningCall(string? doing) => doing is { Length: > 0 } && _runningDoing.Contains(doing);
+
     // The one timer, a one-shot at the next second a running call's elapsed time changes: never a loop, gone when no call runs.
     private ITimer? _tick;
     private DateTimeOffset _tickDue;
@@ -434,6 +440,7 @@ internal sealed class TranscriptEntryView
         var now = Time.GetUtcNow();
         DateTimeOffset? nextTick = null;
         AnyRunning = false;
+        _runningDoing.Clear();
         string[]? labels = null;
         var nodes = new List<Layout.Node>(entries.Count);
         for (var position = 0; position < entries.Count; position++)
@@ -455,8 +462,12 @@ internal sealed class TranscriptEntryView
                     {
                         AnyRunning = true;
                         var seconds = entry.At is { } began ? Math.Max(0, (int)(now - began).TotalSeconds) : 0;
+                        // Past an hour the words show hours and minutes only, so the row (and the timer) moves on by the minute, not the second.
+                        seconds = seconds >= 3600 ? seconds / 60 * 60 : seconds;
+                        var step = seconds >= 3600 ? 60 : 1;
+                        _runningDoing.Add(ToolCallWords.Doing(entry.Tool ?? "tool", entry.Full ?? entry.Text, entry.Description));
                         state = CallRunning + seconds;
-                        if (entry.At is { } from && (from + TimeSpan.FromSeconds(seconds + 1)) is var next && (nextTick is null || next < nextTick))
+                        if (entry.At is { } from && (from + TimeSpan.FromSeconds(seconds + step)) is var next && (nextTick is null || next < nextTick))
                         {
                             nextTick = next;
                         }
@@ -567,20 +578,28 @@ internal sealed class TranscriptEntryView
         }
         // One line, ending in an ellipsis where the column is narrower (never clipped), the whole command on hover; in cells one line of words.
         var words = Cells ? Layout.Builder.Text(said, 13f, WordsInk).Selectable().WStar() : WrappedProse.OneLine(said, 13f, WordsInk);
-        // The hover holds what the line may not: the whole line where a narrow column can cut it, and a file call's whole path where the line names the file only.
+        // The hover holds what the line may not: a file call's whole path where the line names the file only (whatever the name's length),
+        // else the whole line where a narrow column can cut it. A line over 80 characters brings its own hover in the pixel chat
+        // (WrappedProse.OneLine); in cells it is a plain leaf, so it is given the whole text at any length.
         var input = call.Text.Trim().Split('\n', 2)[0].Trim();
-        if (said.Length > ShortLine && said.Length <= WrappedProseOneLineChars)
+        var namesAFile = input.Length > 0 && input != said && call.Tool is "Read" or "Edit" or "Write" or "MultiEdit" or "NotebookEdit";
+        if (namesAFile && input.Length > 0 && input != said)
+        {
+            words = words.Whole(input);
+        }
+        else if (Cells ? said.Length > ShortLine : said.Length > ShortLine && said.Length <= WrappedProseOneLineChars)
         {
             words = words.Whole(said);
         }
-        else if (input.Length > 0 && input != said && said.Length <= WrappedProseOneLineChars)
+        else if (input.Length > 0 && input != said && (Cells || said.Length <= WrappedProseOneLineChars))
         {
             words = words.Whole(input);
         }
         var parts = new List<Layout.Node>
         {
             markNode,
-            Layout.Builder.Text(name, 12f, ToolInk).Selectable().WStar(LabelWeight, 0f, ToolWidth).Whole(tool),
+            // Fixed, not weighted: a weighted column gave width back to the running column and moved the words about 9 px when the call finished.
+            Layout.Builder.Text(name, 12f, ToolInk).Selectable().WFixed(ToolWidth).Whole(tool),
             words.WStar(BodyWeight),
         };
         if (running)

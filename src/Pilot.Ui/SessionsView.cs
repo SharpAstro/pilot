@@ -194,6 +194,13 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     /// <summary>The open session's transcript, shown in place of the table: double-click a row, Enter, or Open transcript.</summary>
     public TranscriptPane Transcript { get; } = new();
 
+    /// <summary>The page's clock, which the transcript counts a running call's seconds by.</summary>
+    public TimeProvider Time
+    {
+        get => Transcript.Time;
+        set => Transcript.Time = value;
+    }
+
     // The sessions whose subagents are listed under them, by row id.
     private readonly HashSet<string> _subagentsOpen = new(StringComparer.Ordinal);
 

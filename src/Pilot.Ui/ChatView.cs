@@ -1326,7 +1326,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         {
             // What it is doing, in the node's words ("running pilot status"), else the plain "working…". A call the feed already marks as
             // running says it in its own line (PIL1856), so the foot does not repeat it.
-            var doing = !_entries.AnyRunning && held.Doing is { Length: > 0 } now ? now.ReplaceLineEndings(" ") : "working…";
+            var doing = !_entries.WordsARunningCall(held.Doing) && held.Doing is { Length: > 0 } now ? now.ReplaceLineEndings(" ") : "working…";
             if (held.Stopping)
             {
                 doing = "stopping… " + doing;

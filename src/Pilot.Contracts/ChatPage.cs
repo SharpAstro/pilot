@@ -92,7 +92,7 @@ public sealed record ChatPage
 
     /// <summary>
     /// The ids of the tool calls the watchtower runs now (PIL1856): each is a <see cref="TranscriptEntry"/> of kind tool, so a client marks
-    /// its line as running. Null when it is idle, when the watchtower is not a stream one, and from an older node.
+    /// its line as running. Empty while a stream watchtower works and no call runs (a call without a result is then cut off, never running); null only when it is idle, when the watchtower is not a stream one, and from an older node (a client then judges by the transcript's tail).
     /// </summary>
     public string[]? Running { get; init; }
 }

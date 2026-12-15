@@ -60,6 +60,36 @@ public sealed class TranscriptBookTests : IDisposable
         call.Full.ShouldBe("issue: 1856\ntitle: Chat lines\nlegs: [\"a\",\"b\"]\nopts: {\"fast\":true}");
     }
 
+    [Theory]
+    [InlineData("""{"command":"dotnet build","cwd":"src","timeout":"45m"}""", "dotnet build", "command: dotnet build\ncwd: src\ntimeout: 45m")]
+    [InlineData("""{"command":["dotnet","build"],"cwd":"src"}""", "dotnet build", "command: [\"dotnet\",\"build\"]\ncwd: src")]
+    public void AnMcpCallWithACommandStillKeepsEveryArgumentAndWordsAnArrayCommand(string input, string line, string full)
+    {
+        var path = _profile.TranscriptPath(Session);
+        _profile.Append(path,
+            $$"""{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"mcp__pilot__run","input":{{input}}}]}}""");
+        var book = new TranscriptBook(_profile.Profile);
+
+        var call = book.Read(Session, after: -1).ShouldNotBeNull().Entries.ShouldHaveSingleItem();
+
+        call.Text.ShouldBe(line);
+        call.Full.ShouldBe(full);
+    }
+
+    [Fact]
+    public void AnMcpToolsDescriptionArgumentIsItsDataNotClaudeCodesDescriptionOfTheCall()
+    {
+        var path = _profile.TranscriptPath(Session);
+        _profile.Append(path,
+            """{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"mcp__pilot__issue_create","input":{"title":"T","description":"a long body"}}]}}""");
+        var call = new TranscriptBook(_profile.Profile).Read(Session, after: -1).ShouldNotBeNull().Entries.ShouldHaveSingleItem();
+
+        call.Description.ShouldBeNull();
+        ToolCallWords.Does(call.Tool ?? "", call.Text, call.Description).ShouldBe("issue create T");
+        ToolCallWords.Does("mcp__x__y", "T", "a long body").ShouldBe("y T");
+        ToolCallWords.Doing("mcp__pilot__issue_create", "T", "a long body").ShouldBe("running pilot issue create");
+    }
+
     [Fact]
     public void ALaterReadGivesWhatCameAfterAndALineCutShortWaitsForItsEnd()
     {

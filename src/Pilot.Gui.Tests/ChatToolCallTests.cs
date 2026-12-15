@@ -226,6 +226,7 @@ public sealed class ChatToolCallTests
         var arranged = Arrange(renderer, chat, width, 800);
 
         arranged.Select(a => a.Node.Tooltip).OfType<string>().ShouldContain(LongCommand);
+        Words(arranged).ShouldContain(w => w.EndsWith('…'), "the line that does not fit ends in an ellipsis");
         // The words of the line are one capped line, never wrapped onto a second: every word sits on the line's own row.
         var line = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.StartsWith("dotnet", StringComparison.Ordinal) && t.Color == TranscriptEntryView.WordsInk).ToArray();
         line.Length.ShouldBe(1);
@@ -264,6 +265,92 @@ public sealed class ChatToolCallTests
         opened.Select(a => a.Node.Tooltip).OfType<string>().ShouldContain(PlanArguments[^1]);
         CheckLook(opened, "leg", running: false, $"opened, night {night}, {width}");
         Capture(renderer, "mcp-opened", night, width, 800);
+    }
+
+    [Theory]
+    [MemberData(nameof(Looks))]
+    public void AnEmptyRunningListMarksNoCallRunningSoAnUnansweredLastCallIsCutOff(bool night, int width)
+    {
+        using var renderer = new RgbaImageRenderer((uint)width, 800);
+        // The watchtower works (resumed, given a message) and runs nothing; the transcript still ends on a call of the process that died.
+        var (chat, _) = Open(renderer, Page([User(0), Call(1, "c1", LongCommand, ago: 11100)], running: []), night);
+
+        var arranged = Arrange(renderer, chat, width, 800);
+        var words = Words(arranged);
+
+        words.Count(w => w.StartsWith("running ", StringComparison.Ordinal)).ShouldBe(0, "no call reads as running");
+        words.ShouldContain("○");
+        CheckLook(arranged, "dotnet", running: false, $"night {night}, {width}");
+        Capture(renderer, "cut-off-empty-list", night, width, 800);
+    }
+
+    [Fact]
+    public void AHelpersWorkStaysInTheFootWhileOnlyTheWatchtowersOwnAgentCallIsMarkedRunning()
+    {
+        using var renderer = new RgbaImageRenderer(1500, 800);
+        var page = Page([User(0), Call(1, "a1", "survey the repo", "Agent")], ["a1"]) with { Doing = "reading Program.cs" };
+        var (chat, _) = Open(renderer, page, night: false);
+
+        var words = Words(Arrange(renderer, chat, 1500, 800));
+
+        words.ShouldContain("running 1m 35s");
+        words.ShouldContain("reading Program.cs", "a helper's step is not the call the feed marks, so the foot keeps it");
+    }
+
+    [Fact]
+    public void AFileCallWithALongNameHoversWithItsWholePathNotItsName()
+    {
+        const string path = @"C:\repo\src\Pilot.Node.Tests\StreamChatPermissionRingTests.cs";
+        using var renderer = new RgbaImageRenderer(1500, 800);
+        var (chat, _) = Open(renderer, Page([User(0), Call(1, "r1", path, "Read"), Result(2, "r1", "x")], running: null, working: false), night: false);
+
+        var arranged = Arrange(renderer, chat, 1500, 800);
+
+        Words(arranged).ShouldContain("StreamChatPermissionRingTests.cs");
+        arranged.Select(a => a.Node.Tooltip).OfType<string>().ShouldContain(path);
+    }
+
+    [Fact]
+    public void InCellsALongLineHasTheWholeCommandOnHover()
+    {
+        using var renderer = new RgbaImageRenderer(1500, 800);
+        var (chat, _) = Open(renderer, Page([User(0), Call(1, "c1", LongCommand), Result(2, "c1", "ok")], running: null, working: false), night: false);
+        chat.Cells = true;
+
+        var arranged = Arrange(renderer, chat, 1500, 800);
+
+        arranged.Select(a => a.Node.Tooltip).OfType<string>().ShouldContain(LongCommand, "a plain cells leaf is given the whole text at any length");
+    }
+
+    [Fact]
+    public void PastAnHourTheRunningRowMovesOnByTheMinuteNotTheSecond()
+    {
+        using var renderer = new RgbaImageRenderer(1500, 800);
+        var (chat, clock) = Open(renderer, Page([User(0), Call(1, "c1", "sleep 7200", ago: 3700)], ["c1"]), night: false);
+        var changed = 0;
+        chat.Changed = () => changed++;
+
+        Words(Arrange(renderer, chat, 1500, 800)).ShouldContain("running 1h 01m");
+        clock.Advance(TimeSpan.FromSeconds(30));
+        changed.ShouldBe(0, "the words are in minutes: no redraw each second");
+        clock.Advance(TimeSpan.FromSeconds(30));
+        changed.ShouldBe(1, "one redraw at the next minute");
+    }
+
+    [Theory]
+    [InlineData(560)]
+    [InlineData(1500)]
+    public void TheCallsWordsKeepTheirLeftEdgeWhenItFinishes(int width)
+    {
+        using var renderer = new RgbaImageRenderer((uint)width, 800);
+        var (chat, _) = Open(renderer, Page([User(0), Call(1, "c1", "git status")], ["c1"]), night: false);
+        float Edge(ImmutableArray<Layout.ArrangedNode<float>> a) => a.Single(n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.StartsWith("git status", StringComparison.Ordinal)).Bounds.X;
+
+        var running = Edge(Arrange(renderer, chat, width, 800));
+        chat.Hold(Page([User(0), Call(1, "c1", "git status"), Result(2, "c1", "ok")], running: null, working: false));
+        var done = Edge(Arrange(renderer, chat, width, 800));
+
+        done.ShouldBe(running, 0.5f, "the words do not move when the call finishes");
     }
 
     [Fact]

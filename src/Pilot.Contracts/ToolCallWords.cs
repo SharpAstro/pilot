@@ -38,7 +38,8 @@ public static class ToolCallWords
     /// <param name="description">Claude Code's own description of the call (the input's <c>description</c>); may be null.</param>
     public static string Does(string tool, string? line, string? description)
     {
-        if (Clean(description) is { Length: > 0 } described)
+        // An MCP tool's own `description` argument is its data (a ticket's body), not Claude Code's account of the call.
+        if (!tool.StartsWith(McpPrefix, StringComparison.Ordinal) && Clean(description) is { Length: > 0 } described)
         {
             return described;
         }
@@ -66,7 +67,7 @@ public static class ToolCallWords
     /// </summary>
     public static string Doing(string tool, string? line, string? description)
     {
-        if (Clean(description) is { Length: > 0 } described)
+        if (!tool.StartsWith(McpPrefix, StringComparison.Ordinal) && Clean(description) is { Length: > 0 } described)
         {
             return described;
         }

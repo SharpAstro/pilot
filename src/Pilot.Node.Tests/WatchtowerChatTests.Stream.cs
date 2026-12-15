@@ -133,21 +133,22 @@ public sealed partial class WatchtowerChatTests
     }
 
     [Fact]
-    public async Task ThePageCarriesTheIdsOfTheCallsRunningNowWhileItWorksAndNullWhenIdle()
+    public async Task ThePageCarriesTheIdsOfTheCallsRunningNowWhileItWorksEmptyWhenNoneRunsAndNullWhenIdle()
     {
         var process = await StreamWorkingAsync();
         var chat = StreamChat();
-        chat.Page(-1).Running.ShouldBeNull();
+        // Working with no call running is an empty list, not null: a client then never takes an earlier process's cut-off call for a running one.
+        chat.Page(-1).Running.ShouldBe([]);
 
         process.Emit(RunsPilotStatus);
-        await UntilAsync(() => chat.Page(-1).Running is not null, "the call to run");
+        await UntilAsync(() => chat.Page(-1).Running is { Length: > 0 }, "the call to run");
         chat.Page(-1).Running.ShouldBe(["t1"]);
 
         process.Emit("""{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}""");
-        await UntilAsync(() => chat.Page(-1).Running is null, "its answer");
+        await UntilAsync(() => chat.Page(-1).Running is { Length: 0 }, "its answer");
 
         process.Emit(RunsPilotStatus);
-        await UntilAsync(() => chat.Page(-1).Running is not null, "the call to run again");
+        await UntilAsync(() => chat.Page(-1).Running is { Length: > 0 }, "the call to run again");
         process.Emit(ResultLine);
         await UntilAsync(() => chat.Page(-1).Working is false, "the turn to end");
         chat.Page(-1).Running.ShouldBeNull();

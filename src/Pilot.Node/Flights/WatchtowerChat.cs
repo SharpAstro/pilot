@@ -119,7 +119,8 @@ public sealed class WatchtowerChat(Watchtower tower, TranscriptBook transcripts,
             Timings = stream?.Timings.Where(t => !t.ForNode).TakeLast(ChatTimings.Kept).Select(TimingOf).ToArray() is { Length: > 0 } timings ? timings : null,
             Asks = stream is { Pending.Count: > 0 } ? [.. stream.Pending.Select(AskOf)] : null,
             Stopping = stream is { Working: true, TurnStop: not null } ? true : null,
-            Running = stream is { Working: true } && stream.Running is { Count: > 0 } running ? [.. running] : null,
+            // Empty while it works and no call runs, so a client never takes the last unanswered call of an earlier process for the one running now.
+            Running = stream is { Working: true } ? [.. stream.Running] : null,
             Stopped = stream?.LastStop is { } stopped ? new ChatStopped { By = stopped.By, At = stopped.At } : null,
         };
     }
