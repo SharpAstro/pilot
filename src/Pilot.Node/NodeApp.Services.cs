@@ -699,6 +699,16 @@ public static partial class NodeApp
             return recheck;
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<PrRecheck>());
+        // The review of every open PR head in a repo set to open-prs (#270): it listens to the watch's reads like the recheck.
+        builder.Services.AddSingleton(services =>
+        {
+            var open = ActivatorUtilities.CreateInstance<OpenPrReviews>(services);
+            open.Fleet = services.GetRequiredService<FlightCommander>().Fleet;
+            open.Machine = services.GetRequiredService<NodeOptions>().Machine;
+            open.Error = logWriter;
+            return open;
+        });
+        builder.Services.AddHostedService(services => services.GetRequiredService<OpenPrReviews>());
         // A failed check is run again once before the node sends a leg round on it.
         builder.Services.AddSingleton(services =>
         {

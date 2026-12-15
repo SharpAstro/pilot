@@ -642,36 +642,12 @@ public sealed class PrRecheck : IHostedService
     private FlightRow? OwnFlight(Entry entry) =>
         state.Flights().FirstOrDefault(f => f.State != FlightState.Landed && IsFlightOf(f, entry.Repo, entry.Number));
 
-    private static bool IsFlightOf(FlightRow flight, string repo, int number) =>
-        flight.PullRequest == number && string.Equals(PrMarks.RepoOf(flight.PullRequestUrl), repo, StringComparison.OrdinalIgnoreCase);
+    private static bool IsFlightOf(FlightRow flight, string repo, int number) => PeerHolds.IsFlightOf(flight, repo, number);
 
     private PrReviewRow? OwnReview(Entry entry) =>
         state.PrReviews().FirstOrDefault(r => r.Number == entry.Number && string.Equals(r.Repo, entry.Repo, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The endpoint of a peer that holds a flight on, or a review of, the PR; null when none does. A peer that does not answer holds nothing for this.</summary>
-    private async Task<string?> PeerHasAsync(Entry entry, CancellationToken cancellationToken)
-    {
-        foreach (var peer in Fleet?.Peers() ?? [])
-        {
-            if (!peer.HasGrant)
-            {
-                continue;
-            }
-            try
-            {
-                var load = await peer.LoadAsync(cancellationToken);
-                if (load.Flights.Any(f => f.State != FlightState.Landed && IsFlightOf(f, entry.Repo, entry.Number))
-                    || (load.PrReviews ?? []).Any(r => r.Number == entry.Number && string.Equals(r.Repo, entry.Repo, StringComparison.OrdinalIgnoreCase)))
-                {
-                    return peer.Name;
-                }
-            }
-            catch (Exception ex) when ((FleetAdmission.Unreachable(ex) || ex is InvalidOperationException) && !cancellationToken.IsCancellationRequested)
-            {
-                entry.Silent.Add(peer.Name);
-                await Error.WriteLineAsync($"pr recheck: {peer.Name} did not say what it holds: {ex.Message}");
-            }
-        }
-        return null;
-    }
+    private Task<string?> PeerHasAsync(Entry entry, CancellationToken cancellationToken) =>
+        PeerHolds.HolderAsync(Fleet, entry.Repo, entry.Number, entry.Silent, Error, "pr recheck", cancellationToken);
 }
