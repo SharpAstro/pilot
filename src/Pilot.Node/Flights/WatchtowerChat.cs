@@ -111,6 +111,13 @@ public sealed class WatchtowerChat
             // Empty while it works and no call runs, so a client never takes the last unanswered call of an earlier process for the one running now.
             Running = stream is { Working: true } ? [.. stream.Running] : null,
             Stopped = stream?.LastStop is { } stopped ? new ChatStopped { By = stopped.By, At = stopped.At } : null,
+            // What the meter and the switch show, all read from the node's own state; a watchtower that is not a stream one carries none.
+            WatchtowerRow = tower.Streams is null ? null : tower.Current(),
+            WatchtowerSetting = tower.Streams is not null && tower.Models.Model(RoleModels.Watchtower) is { } model
+                ? new ModelPair(model, tower.Models.Effort(RoleModels.Watchtower)).ToString() : null,
+            WatchtowerChoices = tower.Streams is not null && tower.Models.Model(RoleModels.Watchtower) is not null ? [.. RoleRange.Line] : null,
+            SwitchWaits = tower.Streams is null ? null : tower.SwitchWait(),
+            CompactShare = tower.Streams is not null && tower.Models.Model(RoleModels.Watchtower) is not null ? tower.Models.WatchtowerCompactShare : null,
         };
     }
 

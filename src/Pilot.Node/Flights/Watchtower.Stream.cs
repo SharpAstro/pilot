@@ -76,6 +76,60 @@ public sealed partial class Watchtower : IStreamRoute
         public System.Collections.Concurrent.ConcurrentDictionary<string, byte>? CompactingRows { get; init; }
         public int Compactions { get; set; }
         public bool Counted { get; set; }
+
+        /// <summary>Guards the three spend books below: <see cref="Publish"/> runs on the reader thread and on the look.</summary>
+        public Lock SpendLock { get; } = new();
+
+        /// <summary>The transcript of each session id of the row, located once and kept, so a refresh reads only what was added.</summary>
+        public Dictionary<string, SessionTranscripts> Transcripts { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>What each session id's transcript last counted: kept when the file is gone, so the spend never falls back to 0.</summary>
+        public Dictionary<string, long> Spent { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>When an earlier session's transcript was looked for and not found (a past one is looked for again only after <see cref="WatchtowerChat.MissingLookAgain"/>).</summary>
+        public Dictionary<string, DateTimeOffset> Missing { get; } = new(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Where the transcripts of the stream watchtower's sessions are read from, for its row's spend; null (a test's watchtower) counts none.
+    /// The row's spend is what <see cref="SessionTranscripts"/> counts for any session, so the Sessions page, the ledger and the chat meter agree.
+    /// </summary>
+    public ClaudeProfile? Profile { get; set; }
+
+    /// <summary>
+    /// The weighted spend of the row: every message once, subagents included, summed over the current and the earlier session ids. A transcript
+    /// not found leaves what it counted before. Read only at a turn's start and end and at an exit, never on streamed words.
+    /// </summary>
+    private long SpendOf(StreamEntry e, string current, IReadOnlyList<string> earlier)
+    {
+        lock (e.SpendLock)
+        {
+            if (Profile is { } profile)
+            {
+                var now = time.GetUtcNow();
+                foreach (var id in earlier.Append(current).Distinct())
+                {
+                    if (!e.Transcripts.TryGetValue(id, out var transcripts))
+                    {
+                        var past = !string.Equals(id, current, StringComparison.Ordinal);
+                        if (past && e.Missing.TryGetValue(id, out var lookedAt) && now - lookedAt < WatchtowerChat.MissingLookAgain)
+                        {
+                            continue;
+                        }
+                        var fresh = new SessionTranscripts(profile, id);
+                        if (!fresh.Locate())
+                        {
+                            e.Missing[id] = now;
+                            continue;
+                        }
+                        e.Missing.Remove(id);
+                        e.Transcripts[id] = transcripts = fresh;
+                    }
+                    e.Spent[id] = transcripts.Refresh().SpendWeighted;
+                }
+            }
+            return e.Spent.Values.Sum();
+        }
     }
 
     private ChatNudge? _chatNudge;
@@ -233,6 +287,11 @@ public sealed partial class Watchtower : IStreamRoute
                 e.Earlier = [.. e.Earlier.Append(e.KnownSessionId).Distinct()];
                 e.KnownSessionId = id;
             }
+        }
+        var spend = SpendOf(e, session.SessionId, e.Earlier.ToArray());
+        lock (_streamsLock)
+        {
+            var id = session.SessionId;
             var tokens = session.ContextTokens;
             var code = e.ExitCode;
             // The model it runs on, as Claude Code named it at the start; the alias it was started with until then.
@@ -253,7 +312,7 @@ public sealed partial class Watchtower : IStreamRoute
                 LastResponseAt = e.LastResponseAt,
                 State = code is null ? session.Working ? SessionState.Working : SessionState.Idle
                     : e.StopReason is not null || code == 0 ? SessionState.Ended : SessionState.Failed,
-                SpendWeighted = 0,
+                SpendWeighted = spend,
                 StartedAt = e.StartedAt,
                 EndedBecause = code is null ? null
                     : e.StopReason ?? $"it exited ({code}){(string.IsNullOrWhiteSpace(e.ExitError) ? "" : ": " + LegCommander.OneLine(e.ExitError))}",
@@ -551,6 +610,26 @@ public sealed partial class Watchtower : IStreamRoute
         return held is not null
             ? $"it runs on {ran} now; the switch to {wanted} is held by the start gate: {held.Say}"
             : $"it runs on {ran} now and switches to {wanted} at its next idle, on --resume of the same session; never mid-turn";
+    }
+
+    /// <summary>
+    /// Why the running stream watchtower is not on the pair of the settings yet, in plain words: its turn ends first (a switch is never
+    /// mid-turn), or the start gate's hold in its words. Null when it runs on the pair, or is not a live stream session.
+    /// </summary>
+    public string? SwitchWait()
+    {
+        var row = Current();
+        if (Streams is null || row is null || !Live(row) || StreamSettingDrift(row) is not { } drift)
+        {
+            return null;
+        }
+        if ((Gate.CheckLimit(drift.Model) ?? Gate.Check(Models.StartLimit)) is { } held)
+        {
+            return $"held by the start gate: {held.Say}";
+        }
+        return CurrentStream() is { Working: true } or { Pending.Count: > 0 }
+            ? "its turn ends first"
+            : "at its next idle look";
     }
 
     /// <summary>

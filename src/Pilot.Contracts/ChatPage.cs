@@ -113,6 +113,31 @@ public sealed record ChatPage
     /// with its rule, allowed by a kept rule, denied, answered or called off. Null with none, and from an older node.
     /// </summary>
     public ChatAnswer[]? Answered { get; init; }
+
+    /// <summary>
+    /// The current watchtower's session row, what the meter reads: its model, effort, context tokens and window, weighted spend and start. Null
+    /// when there is none, for a design's chat, for a watchtower that is not a stream one, and from an older node. An optional member, so
+    /// it needs no <see cref="NodeWire.Version"/> bump, as the members before it did not.
+    /// </summary>
+    public SessionRow? WatchtowerRow { get; init; }
+
+    /// <summary>
+    /// The pair the node starts and resumes the watchtower on (<c>opus-high</c>, or a bare model), the effort as the node resolves it. Null
+    /// with no model set, for a design's chat, for a watchtower that is not a stream one, and from an older node.
+    /// </summary>
+    public string? WatchtowerSetting { get; init; }
+
+    /// <summary>The pairs a switch offers, weakest first (<c>sonnet-low</c> to <c>opus-xhigh</c>), so a client copies no list. Null where <see cref="WatchtowerSetting"/> is, and from an older node.</summary>
+    public string[]? WatchtowerChoices { get; init; }
+
+    /// <summary>
+    /// Why the running watchtower is not on <see cref="WatchtowerSetting"/> yet: its turn ends first, or the start gate's hold in its words.
+    /// Null when it is on it, and where <see cref="WatchtowerSetting"/> is null.
+    /// </summary>
+    public string? SwitchWaits { get; init; }
+
+    /// <summary>The share of its window, in percent, past which the idle watchtower is compacted. Null where <see cref="WatchtowerSetting"/> is null, and from an older node.</summary>
+    public double? CompactShare { get; init; }
 }
 
 /// <summary>One always-allow rule of the watchtower (<see cref="ChatPage.Allowed"/>).</summary>
