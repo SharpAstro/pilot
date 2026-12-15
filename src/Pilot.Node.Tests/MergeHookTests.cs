@@ -46,6 +46,15 @@ public sealed class MergeHookTests : IDisposable
     private static string? Decide(string command, string? branch = "flight/x", string? defaultBranch = "origin/main") =>
         MergeGuard.Decide(Input(command), Git(branch, defaultBranch));
 
+    [Fact]
+    public void APushToMainFromACheckoutOfAnotherRepoNamesTheFollowUpRoute()
+    {
+        var reason = Decide("git -C /other/DIR.Lib push origin HEAD:main", branch: "main").ShouldNotBeNull();
+
+        reason.ShouldContain("pilot follow-up <owner/name> --package");
+        reason.ShouldContain("the node pushes and opens the PR for");
+    }
+
     [Theory]
     [InlineData("gh pr merge 1")]
     [InlineData("gh pr merge 12 --squash --auto")]

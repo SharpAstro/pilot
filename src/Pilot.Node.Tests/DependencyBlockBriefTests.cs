@@ -28,6 +28,20 @@ public sealed class DependencyBlockBriefTests
         brief.ShouldContain("follow-up <owner/name> --package");
         brief.ShouldContain("leg finish failed` naming the issue it opened");
         brief.ShouldContain("do not work round the dependency's bug");
+        brief.ShouldContain("The node then holds the leg itself");
+        brief.ShouldContain("rings nobody");
+    }
+
+    [Fact]
+    public void ThePlannerBriefRecordsANeededChangeInAnotherRepoWithPackageBeforeTheLegsAreLaid()
+    {
+        var brief = Briefs.Plan(Flight, [], "pilot");
+
+        brief.ShouldContain("is never laid as a step of a leg");
+        brief.ShouldContain("follow-up <owner/name> --package --title");
+        brief.ShouldContain("before the first `leg plan`");
+        brief.ShouldContain("the first bumping the pin, and name the other flight in the planned summary");
+        brief.ShouldContain("recorded without --package");
     }
 
     [Fact]

@@ -96,6 +96,35 @@ public sealed partial class LegCommander
         {
             throw new FlightException($"{flight.Code}/{leg.Name} is {leg.State.ToString().ToLowerInvariant()} now: nothing to hold");
         }
+        return PutLegHeldForFollowUps(command.Target, flight, leg, made);
+    }
+
+    /// <summary>
+    /// The flight is Held and every --package follow-up of it that has not landed has a flight this flight is connected to (on this node or a
+    /// peer): the node already holds it for their release, so a leg that failed on that bug needs no card. Makes no flight and no connection.
+    /// </summary>
+    internal static List<CrossRepoFollowUp>? HeldAlreadyFor(NodeState state, FlightRow flight)
+    {
+        if (flight.State != FlightState.Held)
+        {
+            return null;
+        }
+        var waits = VerbPreconditions.PackageFollowUps(flight).Where(f => !FollowUpLanded(state, f)).ToList();
+        if (waits.Count == 0 || waits.Any(f => f.Flight is not { } code
+            || !flight.Connections.Contains(code, StringComparer.OrdinalIgnoreCase)
+            && !flight.PeerConnections.Any(c => string.Equals(c.Code, code, StringComparison.OrdinalIgnoreCase))))
+        {
+            return null;
+        }
+        return waits;
+    }
+
+    /// <summary>
+    /// The shared tail of the hold: the leg goes back to planned with its report kept under the "held waits for ..." line, the leg-failed card is
+    /// closed and one Handled leg-holding card is raised. <paramref name="leg"/> carries the report to keep.
+    /// </summary>
+    private string PutLegHeldForFollowUps(string legTarget, FlightRow flight, LegRow leg, List<CrossRepoFollowUp> made)
+    {
         var names = string.Join(", ", made.Select(f => $"{f.Repo}#{f.Issue.ToString(CultureInfo.InvariantCulture)} (flight {f.Flight} on {f.Node ?? "this node"})"));
         // A flight on a peer is waited for through a PeerConnection, which sets no package wait and no pin: the line says whose release the next worker takes.
         var peerLines = made.Where(f => f.Node is { Length: > 0 } n && !string.Equals(n, flights.Machine, StringComparison.OrdinalIgnoreCase))
@@ -108,7 +137,7 @@ public sealed partial class LegCommander
             Report = string.Join("\n", new[] { $"held {say}" }.Concat(peerLines).Append(leg.Report).Where(s => !string.IsNullOrEmpty(s))),
         });
         state.CloseCardsAbout(target, $"{flight.Code}/{leg.Name} holds for a follow-up", "leg-failed", NoGoKind, ValidatingKind);
-        var settled = FlightOf(command.Target);
+        var settled = FlightOf(legTarget);
         var detail = $"{flight.Code} is {(settled.State == FlightState.Held ? "held" : "flying")} until {names} lands and its package is on nuget.org; the leg then starts again with a fresh worker and the pin bumped."
             + (peerLines.Count > 0 ? "\n" + string.Join("\n", peerLines) : "");
         state.RaiseCard(CardBin.Handled, HoldKind, target, $"{flight.Code}/{leg.Name} {say}", detail);
