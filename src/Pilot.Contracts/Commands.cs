@@ -814,7 +814,7 @@ public static class Verbs
 
     /// <summary>
     /// <c>setup node &lt;check&gt;</c>: makes the fix a setup check offers (<c>autostart</c>, <c>hooks</c>, <c>lan</c>,
-    /// <c>firewall</c>, <c>defender</c>, <c>trust</c>); <c>setup node defender --processes</c> excludes the build processes (dotnet, MSBuild,
+    /// <c>firewall</c>, <c>defender</c>, <c>trust</c>, <c>mcp</c> (registers pilot's MCP server with Claude Code at user scope); <c>setup node defender --processes</c> excludes the build processes (dotnet, MSBuild,
     /// VBCSCompiler, testhost, pilot-node), git, git-lfs, git-remote-https and the test runners built under the repo roots as well
     /// as the folders from Windows Defender; <c>setup node no-autostart</c> takes the logon entry out. <c>setup node trust [folder]</c> trusts
     /// that folder for Claude Code (none is the watchtower's folder), and refuses a folder the node starts no session in: only a tracked

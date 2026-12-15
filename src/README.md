@@ -2296,6 +2296,16 @@ file that is not valid JSON (or whose `allow` is not a list) is refused and left
 only lets Claude Code run it: the node still refuses a caller without the role, and merges and a person's cards stay guarded by
 the node and the merge guard.
 
+The optional **Claude Code MCP server** check (`setup node mcp`) reads `mcpServers.pilot` in the profile's `.claude.json`
+(where Claude Code keeps user-scope servers) and is ok when it runs the `pilot` CLI beside this node with the args `mcp`, or
+`--node-socket <socket> mcp` for a node off the default socket, so a session a person starts has pilot's tools (the sessions
+the node starts get their own config, hence optional). A missing entry, an entry for another command or transport (the line
+says what it runs) and an unreadable file each read their own way. Its button (`pilot settings setup mcp`) runs
+`claude mcp add --scope user pilot -- <pilot> mcp`, after `claude mcp remove --scope user pilot` when the entry is for
+something else, then reads the file again and reports success only when it holds the right entry. `claude` not on PATH, no
+pilot binary beside the node, or an add that fails after the remove each say what happened and the command to run by hand;
+an entry that is already right starts nothing.
+
 The optional **User skills** check (`setup node user-skills`) says whether the Claude Code skills the node carries are
 current in the profile's `skills` folder (`~/.claude/skills`, or under `CLAUDE_CONFIG_DIR`). They live in
 `src/Pilot.Node/UserSkills/<name>/`, embedded in the binary (`UserSkills`), today two: `merge-queue`, which reads a PR's place

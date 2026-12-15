@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Pilot.Contracts;
 using Pilot.Node.Sessions;
 using Pilot.Node.Updates;
+using SessionMcpConfig = Pilot.Node.Flights.SessionMcpConfig;
 
 namespace Pilot.Node;
 
@@ -39,6 +40,8 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
     public const string GuardHooksKey = "guard-hooks";
     public const string BuildRspKey = "build-rsp";
     public const string ClaudePermissionsKey = "claude-permissions";
+    /// <summary>Whether Claude Code has pilot's MCP server registered at user scope for this node's own pilot binary (for sessions a person starts).</summary>
+    public const string McpKey = "mcp";
     public const string ShortcutKey = "shortcut";
     public const string UserSkillsKey = "user-skills";
     /// <summary>The desktop toasts check (#1376): read from the toaster's last outcome, its fix sends a test toast.</summary>
@@ -155,6 +158,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         checks.Add(HooksCheck());
         checks.Add(MergeGuardCheck());
         checks.Add(ClaudePermissionsCheck());
+        checks.Add(McpCheck());
         checks.Add(GuardHooksCheck());
         checks.Add(BuildRspCheck());
         checks.Add(UserSkillsCheck());
@@ -289,6 +293,8 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
                 return InstallMergeGuard();
             case ClaudePermissionsKey:
                 return InstallClaudePermissions();
+            case McpKey:
+                return InstallMcp();
             case GuardHooksKey:
                 return InstallGuardHooks();
             case BuildRspKey:
@@ -360,7 +366,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             case ToastsKey:
                 return await SendTestToastAsync(cancellationToken);
             default:
-                return $"setup takes {string.Join(", ", new[] { AutostartKey, NoAutostartKey, BuddyAutostartKey, NoBuddyAutostartKey, HooksKey, MergeGuardKey, ClaudePermissionsKey, GuardHooksKey, BuildRspKey, UserSkillsKey, LanKey, FirewallKey, FirewallLeftoversKey, DefenderKey, TrustKey, ToastsKey })}, not {key}";
+                return $"setup takes {string.Join(", ", new[] { AutostartKey, NoAutostartKey, BuddyAutostartKey, NoBuddyAutostartKey, HooksKey, MergeGuardKey, ClaudePermissionsKey, McpKey, GuardHooksKey, BuildRspKey, UserSkillsKey, LanKey, FirewallKey, FirewallLeftoversKey, DefenderKey, TrustKey, ToastsKey })}, not {key}";
         }
     }
 
@@ -686,6 +692,148 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             return $"{SettingsFile} left as it was: {ex.Message}";
         }
     }
+
+    /// <summary>The pilot CLI beside the node, the binary <c>pilot mcp</c> runs from (the same path <see cref="ClaudePermissions.Rules"/> derives).</summary>
+    private string McpCli() =>
+        Path.Combine(Path.GetDirectoryName(Path.GetFullPath(nodePath)) ?? "", "pilot" + Path.GetExtension(nodePath));
+
+    /// <summary>The args pilot's server is registered with: <c>mcp</c>, behind <c>--node-socket &lt;socket&gt;</c> for a node off the default socket.</summary>
+    private IReadOnlyList<string> McpArgs() => HookSocket() is { } socket ? ["--node-socket", socket, "mcp"] : ["mcp"];
+
+    private static bool SamePath(string a, string b) =>
+        string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    private static string Quoted(string arg) => arg.Contains(' ') ? $"\"{arg}\"" : arg;
+
+    /// <summary>The claude command that registers pilot's server, as a person would type it.</summary>
+    private string McpAddByHand() => $"claude mcp add --scope user {SessionMcpConfig.ServerName} -- {string.Join(' ', new[] { McpCli() }.Concat(McpArgs()).Select(Quoted))}";
+
+    private string McpRemoveByHand() => $"claude mcp remove --scope user {SessionMcpConfig.ServerName}";
+
+    /// <summary>What <c>mcpServers.pilot</c> in <c>.claude.json</c> holds: no entry, the right one, or another one (with what it runs).</summary>
+    private enum McpState { Missing, Right, Other }
+
+    /// <summary>Reads <c>mcpServers.pilot</c> of the profile's <c>.claude.json</c>; the description says what an entry for something else runs.</summary>
+    private (McpState State, string Described) ReadMcp(string file)
+    {
+        var text = File.Exists(file) ? File.ReadAllText(file) : "";
+        if (text.Length == 0)
+        {
+            return (McpState.Missing, "");
+        }
+        if (JsonNode.Parse(text) is not JsonObject root)
+        {
+            throw new JsonException("not a JSON object");
+        }
+        if (root["mcpServers"] is not JsonObject servers || servers[SessionMcpConfig.ServerName] is not JsonObject entry)
+        {
+            return (McpState.Missing, "");
+        }
+        var type = entry["type"] is JsonValue t && t.TryGetValue<string>(out var s) ? s : null;
+        if (type is { Length: > 0 } && !type.Equals("stdio", StringComparison.OrdinalIgnoreCase))
+        {
+            var url = entry["url"] is JsonValue u && u.TryGetValue<string>(out var us) ? us : null;
+            return (McpState.Other, url is { Length: > 0 } ? $"a {type} server at {url}" : $"a {type} server");
+        }
+        var command = entry["command"] is JsonValue c && c.TryGetValue<string>(out var cs) ? cs : null;
+        var args = entry["args"] is JsonArray array ? array.Select(a => a is JsonValue v && v.TryGetValue<string>(out var x) ? x : a?.ToJsonString() ?? "null").ToList() : [];
+        if (command is not { Length: > 0 })
+        {
+            return (McpState.Other, "an entry with no command");
+        }
+        var right = SamePath(command, McpCli()) && args.SequenceEqual(McpArgs(), StringComparer.Ordinal);
+        return right ? (McpState.Right, "") : (McpState.Other, string.Join(' ', new[] { command }.Concat(args).Select(Quoted)));
+    }
+
+    /// <summary>
+    /// Whether Claude Code has pilot's MCP server registered at user scope (<c>mcpServers.pilot</c> in its <c>.claude.json</c>) for this
+    /// node's own pilot binary, so a session a person starts has pilot's tools; the sessions the node starts get their own config, so
+    /// it is optional. It only reads the file. Its fix runs <c>claude mcp add</c>.
+    /// </summary>
+    private SetupCheck McpCheck()
+    {
+        const string Title = "Claude Code MCP server";
+        var file = ClaudeAccount.FileFor(profileRoot);
+        var wanted = string.Join(' ', new[] { McpCli() }.Concat(McpArgs()).Select(Quoted));
+        try
+        {
+            var (state, described) = ReadMcp(file);
+            return state switch
+            {
+                McpState.Right => new SetupCheck { Key = McpKey, Title = Title, Ok = true, Optional = true, Line = $"mcpServers.pilot in {file} runs {wanted}" },
+                McpState.Other => new SetupCheck { Key = McpKey, Title = Title, Ok = false, Optional = true, Line = $"mcpServers.pilot in {file} runs {described}, not {wanted}: a session you start yourself has no pilot tools from this node", Fix = "Replace the registration" },
+                _ => new SetupCheck { Key = McpKey, Title = Title, Ok = false, Optional = true, Line = $"pilot's MCP server is not registered for Claude Code in {file}: a session you start yourself has no pilot tools", Fix = "Register pilot's MCP server" },
+            };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return new SetupCheck { Key = McpKey, Title = Title, Ok = false, Optional = true, Line = $"{file} cannot be read: {ex.Message}" };
+        }
+    }
+
+    /// <summary>
+    /// Registers pilot's MCP server with <c>claude mcp add --scope user</c> (through <see cref="Run"/>), after <c>claude mcp remove</c> when
+    /// an entry for something else is there; null when the file then holds the right entry, else what happened and the command to run by
+    /// hand. An entry that is already right starts nothing.
+    /// </summary>
+    private string? InstallMcp()
+    {
+        var file = ClaudeAccount.FileFor(profileRoot);
+        McpState state;
+        try
+        {
+            state = ReadMcp(file).State;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return $"{file} cannot be read, so it is left as it is: {ex.Message}";
+        }
+        if (state == McpState.Right)
+        {
+            return null;
+        }
+        var cli = McpCli();
+        if (!ProgramExists(cli))
+        {
+            return $"no pilot binary beside the node ({cli}), so there is nothing to register; once it is there run: {McpAddByHand()}";
+        }
+        var budget = TimeSpan.FromSeconds(60);
+        var notOnPath = $"claude is not on PATH; run: {(state == McpState.Other ? McpRemoveByHand() + " && " : "")}{McpAddByHand()}";
+        var removed = false;
+        if (state == McpState.Other)
+        {
+            var (removeExit, removeOutput) = Run("claude", ["mcp", "remove", "--scope", "user", SessionMcpConfig.ServerName], budget);
+            if (removeExit == -1)
+            {
+                return notOnPath;
+            }
+            if (removeExit != 0)
+            {
+                return $"claude mcp remove failed (exit {removeExit}{Detail(removeOutput)}), so the entry is as it was; run: {McpRemoveByHand()} && {McpAddByHand()}";
+            }
+            removed = true;
+        }
+        var (addExit, addOutput) = Run("claude", ["mcp", "add", "--scope", "user", SessionMcpConfig.ServerName, "--", cli, .. McpArgs()], budget);
+        if (addExit == -1)
+        {
+            return notOnPath;
+        }
+        if (addExit != 0)
+        {
+            return $"claude mcp add failed (exit {addExit}{Detail(addOutput)}){(removed ? ", and the old entry is already removed" : "")}; run: {McpAddByHand()}";
+        }
+        try
+        {
+            return ReadMcp(file).State == McpState.Right ? null : $"claude mcp add finished, but {file} does not hold the right entry; run: {McpAddByHand()}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return $"claude mcp add finished, but {file} cannot be read: {ex.Message}";
+        }
+    }
+
+    private static string Detail(string output) => output.Trim() is { Length: > 0 } text ? $": {(text.Length > 300 ? text[..300] + "..." : text)}" : "";
 
     /// <summary>
     /// Whether runaway-agent's three guards (<see cref="GuardHooks"/>) are in Claude Code's settings. Optional: the fleet
