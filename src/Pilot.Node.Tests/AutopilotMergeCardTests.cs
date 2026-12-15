@@ -131,11 +131,10 @@ public sealed class AutopilotMergeCardTests : ReviewTestsBase
         NodeAdvances();
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 3, 3);
         var (flight, _) = await Passed("48");
-        // The card is raised for a send-back the node could not make: the flight is on hold.
+        // The card is raised for a send-back the node could not make: GitHub refused to turn the PR back to draft.
         var held = _state.Flights().Single(f => f.Code == flight.Code);
-        // The flight is on hold, so the send-back is refused (the node's own round is not sent for a held flight).
-        _state.PutFlight(held with { Review = held.Review! with { State = ReviewState.Changes }, MergeWhenGreen = null,
-            OnHold = new FlightOnHold { By = "the owner", Reason = "wait", Since = DateTimeOffset.UtcNow } });
+        _state.PutFlight(held with { Review = held.Review! with { State = ReviewState.Changes }, MergeWhenGreen = null });
+        _github.DraftFails = "GitHub did not answer";
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Failing, 2, 3, "build (ubuntu slow shard)", "https://github.com/x/tianwen/actions/runs/1/job/2");
         var checks = new PrChecks(_state, _github, _clock, _flights, _legs);
 

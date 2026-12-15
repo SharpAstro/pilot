@@ -566,7 +566,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
         }
         var cardSubjects = state.Cards(openOnly: true).Where(c => c.Kind is LegCommander.PrReady or LegCommander.MergeFailed).Select(c => c.Subject).ToHashSet(StringComparer.Ordinal);
         foreach (var flight in state.Flights().Where(f => f is { State: FlightState.Flying, PullRequest: not null, OnHold: null, MergeWhenGreen: null, MergeQueue: null }
-            && !armedAtStart.Contains(f.Code) && f.Review is not { State: ReviewState.Reviewing } && !cardSubjects.Contains(Verbs.FlightTarget(f.Code))).ToList())
+            && !armedAtStart.Contains(f.Code) && !state.Merges().Any(m => m.Flight == f.Code) && f.Review is not { State: ReviewState.Reviewing } && !cardSubjects.Contains(Verbs.FlightTarget(f.Code))).ToList())
         {
             if (state.Legs(flight.Code) is not { Length: > 0 } flown || flown.Any(l => l.State != LegState.Done) || legs.IsMerging(flight.Code))
             {
