@@ -167,6 +167,10 @@ public sealed record CommandResult
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ArchivedFlight? ArchivedFlight { get; init; }
 
+    /// <summary>What a <c>plane-git</c> printed (status, a diff, a log, what a commit or merge did), capped; only in the reply, never on the stream or in the journal. Null for any other command.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Output { get; init; }
+
     /// <summary>The setting's row as it stands after a <c>set node</c> that saved it, so a page shows it from the answer; null for any other command or a refusal.</summary>
     public SettingRow? Setting { get; init; }
 
@@ -493,6 +497,31 @@ public static class Verbs
     /// <see cref="CommandResult.Made"/> is the job's id.
     /// </summary>
     public const string Run = "run";
+
+    /// <summary>
+    /// <c>test session/&lt;id&gt;|node &lt;cwd&gt; [--fail-fast] [--whole-suite &lt;why&gt;] [&lt;name|expression&gt;…]</c>: from a folder in a flight's
+    /// plane, runs the repo's own CI test command (CI's test projects, folder and configuration, read from its workflow) as a
+    /// <see cref="Run"/> job of the same owner, one per CI test project that holds a match for the names. The result's
+    /// <see cref="CommandResult.Made"/> is the first job's id and its <see cref="CommandResult.Way"/> lists every id after
+    /// <see cref="PlaneJobsWay"/>.
+    /// </summary>
+    public const string PlaneTest = "plane-test";
+
+    /// <summary>
+    /// <c>build session/&lt;id&gt;|node &lt;cwd&gt; [&lt;project&gt;]</c>: from a folder in a flight's plane, builds CI's build target at CI's
+    /// configuration in CI's folder, or the one project named, as a <see cref="Run"/> job of the same owner.
+    /// </summary>
+    public const string PlaneBuild = "plane-build";
+
+    /// <summary>
+    /// <c>plane-git session/&lt;id&gt;|node &lt;cwd&gt; &lt;status|diff|log|commit|fetch|merge|sync&gt; [&lt;words&gt;…]</c> (pilot #265): from a folder in a flight's
+    /// plane, runs that git step in the flight's worktree and on the flight's branch only; the text it prints is the result's
+    /// <see cref="CommandResult.Output"/>. <c>push</c> and <c>rebase</c> are refused with the way the repo's rules give, and any other word with the list.
+    /// </summary>
+    public const string PlaneGit = "plane-git";
+
+    /// <summary>What the <see cref="CommandResult.Way"/> of <see cref="PlaneTest"/> and <see cref="PlaneBuild"/> starts with, followed by the job ids separated by spaces.</summary>
+    public const string PlaneJobsWay = "jobs: ";
 
     /// <summary>
     /// <c>bench session/&lt;id&gt;|node &lt;repo&gt; --ref &lt;ref&gt; | --baseline &lt;ref&gt; --candidate &lt;ref&gt; [--fetch &lt;cmd&gt;] [--pr &lt;n&gt;]

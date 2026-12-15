@@ -278,4 +278,60 @@ public sealed class CiShapedCheckTests : IDisposable
         Briefs.For(Flight, leg, [leg]).ShouldContain("build as the repo's CI does");
         Briefs.Plan(Flight, [], "pilot").ShouldNotContain("builds Release:");
     }
+
+    [Fact]
+    public void CiStepsAreReadFromPilotsOwnWorkflowAsBuildAndTwoTestProjectsAllInSrcAtRelease()
+    {
+        var root = AppContext.BaseDirectory;
+        while (root is not null && !File.Exists(Path.Combine(root, ".github", "workflows", "dotnet.yml")))
+        {
+            root = Path.GetDirectoryName(root);
+        }
+        root.ShouldNotBeNull();
+        var folder = Path.Combine(Plane, ".github", "workflows");
+        Directory.CreateDirectory(folder);
+        File.Copy(Path.Combine(root, ".github", "workflows", "dotnet.yml"), Path.Combine(folder, "dotnet.yml"));
+
+        var steps = CiShape.StepsOf(Plane).ShouldNotBeNull();
+
+        steps.Configuration.ShouldBe("Release");
+        steps.Build.ShouldBe(new CiShape.Step("Pilot.slnx", "src"));
+        steps.Tests.ShouldBe([new CiShape.Step("Pilot.Node.Tests", "src"), new CiShape.Step("Pilot.Gui.Tests", "src")]);
+    }
+
+    [Fact]
+    public void AStepsFolderIsItsOwnWorkingDirectoryElseTheJobsElseTheRepoRoot()
+    {
+        WriteWorkflow("""
+            jobs:
+              a:
+                defaults:
+                  run:
+                    working-directory: app
+                steps:
+                - run: dotnet build A.slnx -c Release
+                - run: dotnet test T.Tests -c Release
+                  working-directory: other
+              b:
+                steps:
+                - run: dotnet test Root.Tests -c Release
+            """);
+
+        var steps = CiShape.StepsOf(Plane).ShouldNotBeNull();
+
+        steps.Build.ShouldBe(new CiShape.Step("A.slnx", "app"));
+        steps.Tests.ShouldBe([new CiShape.Step("T.Tests", "other"), new CiShape.Step("Root.Tests", ".")]);
+    }
+
+    [Fact]
+    public void AWorkflowWithNoDotnetTestOrBuildHasNoTestStepsAndNoBuild()
+    {
+        WriteWorkflow("jobs:\n  lint:\n    steps:\n    - run: echo hello\n");
+
+        var steps = CiShape.StepsOf(Plane).ShouldNotBeNull();
+
+        steps.Build.ShouldBeNull();
+        steps.Tests.ShouldBeEmpty();
+        CiShape.StepsOf(Path.Combine(_root, "nowhere")).ShouldBeNull();
+    }
 }

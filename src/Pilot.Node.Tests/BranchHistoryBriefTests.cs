@@ -63,11 +63,11 @@ public class BranchHistoryBriefTests
     {
         var worker = Briefs.For(Flight, Leg, [Leg]);
         worker.ShouldContain("every time you start (a go-around and a resume included), bring the base in");
-        worker.ShouldContain("`git merge --no-edit origin/main`");
+        worker.ShouldContain("`pilot git merge`");
         worker.ShouldNotContain("origin/origin/");
-        // #1837: the submodule update sits after the merge line, so the checkout follows the merged pins before anything is staged.
-        worker.IndexOf("git submodule update --init --recursive", StringComparison.Ordinal).ShouldBeGreaterThan(worker.IndexOf("`git merge --no-edit origin/main`", StringComparison.Ordinal));
-        Briefs.For(Flight with { Base = "main" }, Leg, [Leg]).ShouldContain("`git merge --no-edit origin/main`");
+        // #1837: the verb updates the submodules after the merge, so the checkout follows the merged pins before anything is staged.
+        worker.ShouldContain("updates the submodules to the merged pins");
+        Briefs.For(Flight with { Base = "main" }, Leg, [Leg]).ShouldContain("`pilot git merge`");
 
         var tower = Briefs.WatchtowerRules("watchtower", "pilot");
         tower.ShouldContain("Keep every plane current, as a duty each time you wake");

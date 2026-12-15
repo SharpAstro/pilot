@@ -364,6 +364,8 @@ internal sealed class FakeRepoGit : IGit
             "ls-tree" => LsTree(a, wt),
             "grep" => Grep(a, wt),
             "update-ref" => UpdateRef(a, wt),
+            // The fake keeps no submodules: an update is a no-op that succeeds, and the call itself is what a test reads from the run log.
+            "submodule" when a is ["update", "--init", "--recursive"] => Ok(""),
             _ => throw new NotSupportedException("verb"),
         };
     }
@@ -457,6 +459,10 @@ internal sealed class FakeRepoGit : IGit
         if (name == "HEAD")
         {
             return wt is null ? Origin("refs/heads/" + (_bare?.Head ?? "main")) : HeadId(wt);
+        }
+        if (name == "MERGE_HEAD")
+        {
+            return wt?.Merging is { } merging ? merging.Target : null;
         }
         if (name == "FETCH_HEAD" && wt is not null)
         {
@@ -2001,15 +2007,19 @@ internal sealed class FakeRepoGit : IGit
         {
             throw new NotSupportedException("add in the origin");
         }
-        a.RemoveAll(x => x is "-A" or "--all");
+        // "--" only ends the options: every word after it is a path, as the ones before it are.
+        a.RemoveAll(x => x is "-A" or "--all" or "--");
         var disk = Snapshot(wt.Path);
         if (a.Count == 0 || a.Contains("."))
         {
             wt.Index = disk;
+            // Adding a conflicted path marks it resolved, as git does: it stops being unmerged, the merge itself stays until the commit.
+            wt.Merging?.Paths.Clear();
             return Ok("");
         }
         foreach (var path in a)
         {
+            wt.Merging?.Paths.Remove(path);
             if (disk.TryGetValue(path, out var content))
             {
                 wt.Index[path] = content;

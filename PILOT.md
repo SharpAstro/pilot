@@ -30,8 +30,7 @@ is neither built nor tested by CI.
   `pilot leg wait --for-file <path> [--until <time>]` and end the turn; the node wakes the leg once. Long builds and
   test runs go through `pilot run -- <command>`, which runs in the folder it was called from or in `--cwd <folder>`. On another node, `pilot run --node <X> --cwd <full path on X> -- <command>`: your own node hands it over, keeps the leg from being nudged and wakes you when it ends. A VSTest `dotnet test` there gets a line per test (`--logger 'console;verbosity=normal'`) and `--blame-hang-timeout 5m --blame-hang-dump-type none` unless it gives its own, and a `--whole-suite` run gets `--filter 'Category!=Slow'` (#964).
 - The machine is shared with other flights, so a job may wait its turn first. That costs the leg nothing.
-- A worker runs `dotnet test` and the build of a solution or test project only through `pilot run -- <command>` or the
-  leg's check; a hook refuses them run directly and names the way. The node also looks every few minutes for strays in
+- A worker tests and builds with `pilot test <TestClass>...` and `pilot build [<project>]` (the node composes CI's commands and runs them as jobs), and runs git with `pilot git status|diff|log|commit|fetch|merge|sync`; any other long command goes through `pilot run -- <command>`, and the leg's check is the node's. A hook refuses a `dotnet test` or the build of a solution or test project run directly and names the way. The node also looks every few minutes for strays in
   its own process tree (a job's or session's leftovers), raises a card for each with the kill command, and ends only
   what it launched once its owner has ended. A process of yours that outlives its job or session is flagged.
 
