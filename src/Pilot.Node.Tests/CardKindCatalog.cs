@@ -61,6 +61,7 @@ internal static class CardKindCatalog
     private const string PrReviewsSweep = "Flights/PrReviews.Sweep.cs";
     private const string PrReviewsVerdicts = "Flights/PrReviews.Verdicts.cs";
     private const string Recheck = "Flights/PrRecheck.cs";
+    private const string OpenReviews = "Flights/OpenPrReviews.cs";
     private const string Tower = "Flights/Watchtower.cs";
     private const string TowerStream = "Flights/Watchtower.Stream.cs";
     private const string Asks = "Flights/Watchtower.Asks.cs";
@@ -267,6 +268,9 @@ internal static class CardKindCatalog
         new("pr-fix-author-holds", "Handled", ["Flights/PrReviews.AuthorTold.cs"],"PrFixWorktreeTests.AWorktreeHeldByALiveNonFixerSessionStartsNoFixerAndRaisesOneCardNamingIt"),
         new("pr-recheck", "Handled", [Recheck], SourcePinned),
         new("pr-recheck-failed", "ForYou", [Recheck], "PrRecheckTests.AReviewThatCannotStartKeepsTheLabelAndRaisesAForYouCard"),
+        new("open-pr-review-started", "Handled", [OpenReviews], "OpenPrReviewTests.ANewPrInAnOpenPrsRepoHasAReviewingRowAndThePendingStatusAfterOneLook"),
+        new("open-pr-review-failed", "ForYou", [OpenReviews], "OpenPrReviewTests.ARefusedStartRaisesOneCardForTheHeadNotOnePerLook"),
+        new("open-pr-review-waits", "Handled", [OpenReviews], "OpenPrReviewTests.AStartTheGateHoldsWaitsAndStartsInTurn"),
         new("pr-recheck-conflicts", "ForYou", [Recheck], "PrRecheckTests.AReviewedPrThatConflictsGetsAForYouCardAndTheConflictsLabel"),
         new("card-resolved", "Handled", ["Flights/StaleCards.cs"], "StaleCardTests.ASummaryRunLeavesACardItsCheckContradicts"),
 
@@ -381,6 +385,7 @@ internal static class CardKindCatalog
         ["pr-fix-failed"] = "the fixer could not start: the same start again is not a rule, the person looks at why",
         ["pr-review-lost"] = "a review lost in a restart that cannot start again: the person decides on the retry",
         ["pr-recheck-failed"] = "a review that cannot start: the node's own recheck already tried it",
+        ["open-pr-review-failed"] = "a review that cannot start: the node tries each head once, and offers nothing it has not tried",
         ["pr-checks-failed"] = "failed checks: Fix it there is the person's or the flight's word, not a node rule",
         ["pr-fix-capped"] = "the round cap: only the person allows another round",
         ["pr-fix-follow-up-failed"] = "a push GitHub refused: the person looks at it before any new review",

@@ -4,6 +4,9 @@ namespace Pilot.Node.Flights;
 
 public sealed partial class PrReviews
 {
+    /// <summary>Why an earlier review ends when a fresh one starts on the same head.</summary>
+    public const string FreshReviewReason = "a fresh review started";
+
     /// <summary>The review of <paramref name="pr"/>, the latest one, or null.</summary>
     public PrReviewRow? Of(PrRef pr) =>
         state.PrReviews().FirstOrDefault(r => string.Equals(r.Repo, pr.Repo, StringComparison.OrdinalIgnoreCase) && r.Number == pr.Number);
@@ -32,9 +35,13 @@ public sealed partial class PrReviews
         }
 
         // One review of a PR at a time: an earlier one, still on or waiting on its card, ends first.
+        var pushedSince = Of(pr) is { } before && !string.Equals(before.Head, read.Head, StringComparison.OrdinalIgnoreCase);
         if (Of(pr) is { State: not PrReviewState.Closed } earlier)
         {
-            await EndAsync(earlier, "a fresh review started", cancellationToken);
+            // A push since that review read the PR: the older head's review is superseded by the push, and says so as its cards close.
+            await EndAsync(earlier, string.Equals(earlier.Head, read.Head, StringComparison.OrdinalIgnoreCase)
+                ? FreshReviewReason
+                : $"{LegCommander.SupersededOutcome}the push to {CommitRefs.Short(read.Head)} (the review of {CommitRefs.Short(earlier.Head)} is superseded)", cancellationToken);
         }
 
         // The fix of an earlier review goes on past a fresh one: its session and worktree are the next round's to end.
@@ -130,7 +137,7 @@ public sealed partial class PrReviews
         // The earlier review's cards are its own: a newer review of the PR overtakes them, whatever state that review ended in. Its design
         // card is the exception: that question is settled or replaced by what the newer review says of it once it is posted (FixAfterPostAsync),
         // so it keeps ringing until then, not closed here as if nothing were known.
-        CloseOvertaken(Verbs.PrTarget(pr.Repo, pr.Number), $"a newer review started at {CommitRefs.Short(read.Head)}", [.. ReviewCardKinds.Where(k => k != DesignKind), PushedUnreviewedKind]);
+        CloseOvertaken(Verbs.PrTarget(pr.Repo, pr.Number), $"a newer review started at {CommitRefs.Short(read.Head)}{(pushedSince ? ", superseded by the push" : "")}", [.. ReviewCardKinds.Where(k => k != DesignKind), PushedUnreviewedKind]);
         state.RaiseCard(CardBin.Handled, StartedKind, Verbs.PrTarget(pr.Repo, pr.Number),
             $"Started {reviewer} on {pr} at {CommitRefs.Short(read.Head)}", $"in {worktree}");
         await SetStatusAsync(row, "pending", "reviewing", read.Url, cancellationToken);

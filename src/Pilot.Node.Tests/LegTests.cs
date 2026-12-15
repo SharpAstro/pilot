@@ -1634,12 +1634,9 @@ internal sealed partial class FakeGitHub : IGitHub
         }
         LabelCalls.Enqueue((number, label));
         var labels = Labels.GetOrAdd(number, _ => []);
-        foreach (var (other, _) in labels)
+        foreach (var other in PilotMarks.LabelsToRemove(labels.Keys, label))
         {
-            if (other != label && other.StartsWith(PilotMarks.LabelPrefix, StringComparison.Ordinal))
-            {
-                labels.TryRemove(other, out _);
-            }
+            labels.TryRemove(other, out _);
         }
         labels.TryAdd(label, 0);
         return Task.CompletedTask;
@@ -2021,6 +2018,27 @@ internal sealed partial class FakeGitHub : IGitHub
     public int ReviewsListed => _reviewsListed;
 
     private int _reviewsListed;
+
+    /// <summary>The custom properties a repo answers, by repo (owner/name); a repo with no entry answers null, as one GitHub cannot read.</summary>
+    public ConcurrentDictionary<string, IReadOnlyDictionary<string, string>> RepoProperties { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>When set, RepoPropertiesAsync fails with it.</summary>
+    public FlightException? RepoPropertiesFail { get; set; }
+
+    /// <summary>How many times a repo's properties were read.</summary>
+    public int RepoPropertiesRead => _repoPropertiesRead;
+
+    private int _repoPropertiesRead;
+
+    public Task<IReadOnlyDictionary<string, string>?> RepoPropertiesAsync(string repo, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _repoPropertiesRead);
+        if (RepoPropertiesFail is { } fails)
+        {
+            return Task.FromException<IReadOnlyDictionary<string, string>?>(fails);
+        }
+        return Task.FromResult(RepoProperties.TryGetValue(repo, out var properties) ? properties : null);
+    }
 
     public Task<IReadOnlyList<ReviewOnPr>?> ReviewsOfAsync(string repo, int number, CancellationToken cancellationToken)
     {

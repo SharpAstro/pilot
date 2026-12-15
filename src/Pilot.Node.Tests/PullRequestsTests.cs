@@ -48,6 +48,20 @@ public sealed class PullRequestsTests : IDisposable
 
     private static PullRequestRow Read(string name) => PullRequestSearch.Parse(Recorded(name)).PullRequests.Single();
 
+    [Fact]
+    public void TheRowCarriesTheLastCommitsOidAndWhetherItComesFromAFork()
+    {
+        var own = Read("ready");
+        own.HeadSha.ShouldBe("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        own.Fork.ShouldBeNull();
+
+        var json = Recorded("ready");
+        json.ShouldContain("\"isDraft\": false");
+        PullRequestSearch.Parse(json.Replace("\"isDraft\": false", "\"isDraft\": false, \"isCrossRepository\": true")).PullRequests.Single().Fork.ShouldBe(true);
+        PullRequestSearch.Parse(json.Replace("\"isDraft\": false", "\"isDraft\": false, \"isCrossRepository\": false")).PullRequests.Single().Fork.ShouldBe(false);
+        PullRequestSearch.Query.ShouldContain("isCrossRepository");
+    }
+
     // ---- the answer, one per state
 
     [Theory]

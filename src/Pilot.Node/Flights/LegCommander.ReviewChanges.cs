@@ -30,7 +30,7 @@ public sealed partial class LegCommander
     /// (then the started line, or the card when that send is refused, follows from <see cref="SendWaitingGoAroundsAsync"/>). False, with
     /// nothing sent, when the leg is at its review go-around cap, the flight is on hold or the go-around is refused; the caller then raises the card.
     /// </summary>
-    private async Task<bool> TrySendFindingsRoundAsync(FlightRow flight, string changes, CancellationToken cancellationToken)
+    private async Task<bool> TrySendFindingsRoundAsync(FlightRow flight, string changes, CancellationToken cancellationToken, bool checksFailed = false)
     {
         if (OnHoldRefusal(flight) is not null
             || state.Legs(flight.Code).OrderBy(l => l.Order).LastOrDefault() is not { State: LegState.Done, ReviewGoArounds: < MaxReviewGoArounds } last)
@@ -39,7 +39,7 @@ public sealed partial class LegCommander
         }
         var command = new CommandRequest
         {
-            Verb = Verbs.GoAround, Target = Verbs.LegTarget(flight.Code, last.Name), Args = [$"the review asked for changes: {changes}"], Who = LegWatch.Who,
+            Verb = Verbs.GoAround, Target = Verbs.LegTarget(flight.Code, last.Name), Args = [checksFailed ? changes : $"the review asked for changes: {changes}"], Who = LegWatch.Who,
         };
         string? waits;
         try
@@ -59,6 +59,40 @@ public sealed partial class LegCommander
         }
         SayFindingsRoundStarted(flight, last, changes);
         return true;
+    }
+
+    /// <summary>
+    /// Failed checks sent a flight back (PIL270): the node sends the last leg round itself, once a head. A findings round already waiting for
+    /// admission takes the failing lines into its brief, with no second round beside it; the ring is for a leg at its cap, a flight on hold or a
+    /// refused round. Called under the commander's lock with the flight's call already let go.
+    /// </summary>
+    private async Task SendChecksFailedRoundAsync(string code, string changes, CancellationToken cancellationToken)
+    {
+        var now = FlightOf(Verbs.FlightTarget(code));
+        if (_goAroundsWaiting.TryGetValue(code, out var waiting) && _findingsRoundsWaiting.TryGetValue(code, out var findings))
+        {
+            _goAroundsWaiting[code] = waiting with { Args = [.. waiting.Args, changes] };
+            _findingsRoundsWaiting[code] = $"{findings}\n{changes}";
+            return;
+        }
+        if (!await TrySendFindingsRoundAsync(now, changes, cancellationToken, checksFailed: true))
+        {
+            RaiseReviewChanges(now, changes, SendBackReason.ChecksFailed);
+        }
+    }
+
+    /// <summary>
+    /// A passed review taken as asking for <paramref name="changes"/>: the PR goes back to draft, which GitHub will not merge, and
+    /// the flight's review turns to Changes, so the leg's finish pushes and reviews afresh. A new go-around's changes are its own
+    /// COMMENT review, so the one that passed is not the last word on the PR. Called under the commander's lock with the flight
+    /// taken (<see cref="Calling"/>), and lets the lock go for GitHub; a flight found changed is refused, and nothing is recorded.
+    /// </summary>
+    private async Task TurnToChangesAsync(FlightRow flight, string changes, CancellationToken cancellationToken)
+    {
+        var number = flight.PullRequest ?? throw new FlightException($"{flight.Code} has no PR");
+        await OffLockAsync(flight, () => github.SetDraftAsync(flight.RepoPath, number, draft: true, cancellationToken));
+        RecordReviewChanges(flight.Code, changes);
+        await OffLockAsync(null, () => _marks.ApplyAsync(flight.Code, cancellationToken));
     }
 
     /// <summary>The Handled line of a findings round sent to start, <paramref name="last"/> the leg as it was read before the send.</summary>
