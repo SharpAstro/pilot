@@ -822,6 +822,7 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
         // The node's round took the leg round (its worker starts in the background) and it is taken as done again.
         var code = _state.Flights().Single().Code;
         await Launched(() => _state.Legs(code).All(l => l.State == LegState.Flying), "the node's round did not start");
+        await Launched(() => _github.Labels[7].ContainsKey(PilotMarks.Fixing), "the label did not follow the round");
         foreach (var leg in _state.Legs(_state.Flights().Single().Code))
         {
             _state.PutLeg(leg with { State = LegState.Done });
@@ -837,7 +838,60 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
         _state.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
         _github.DraftCalls.ShouldContain((7, true));
         Handled().ShouldBe([$"recheck of widget#7: checks failed at {Short(_github.Pr!.Head)}, sent back as changes"]);
+        await Launched(() => _state.Legs(code).All(l => l.State == LegState.Flying), "the node's round did not start");
+        await Launched(() => _github.Labels[7].ContainsKey(PilotMarks.Fixing), "the label did not follow the round");
+        _github.Labels[7].Keys.ShouldBe([PilotMarks.Fixing]);
+    }
+
+    // PIL1898: the label follows the round the recheck sent, whichever of the round's start and the recheck's write lands first.
+    [Fact]
+    public async Task ARedChecksRecheckLeavesFixingWhenTheRoundsWorkerIsRecordedAfterTheRecheckEnded()
+    {
+        await PassedFlightAsync();
+        _github.Checks = ChoiceStatus.Failing;
+        var code = _state.Flights().Single().Code;
+        var up = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _workers.Hold = up.Task;
+
+        await LookAsync();
+
+        // The round's worker is not up yet: the leg is still done and the label reads changes.
+        _state.Legs(code).ShouldAllBe(l => l.State == LegState.Done);
         _github.Labels[7].Keys.ShouldBe([PilotMarks.Changes]);
+
+        up.SetResult();
+        await Launched(() => _state.Legs(code).All(l => l.State == LegState.Flying), "the node's round did not start");
+        await Launched(() => _github.Labels[7].ContainsKey(PilotMarks.Fixing), "the label did not follow the round");
+
+        _github.Labels[7].Keys.ShouldBe([PilotMarks.Fixing]);
+        _state.Flights().Single().Review.ShouldNotBeNull().Label.ShouldBe(PilotMarks.Fixing);
+    }
+
+    [Fact]
+    public async Task ARedChecksRecheckLeavesFixingWhenTheRoundsWorkerIsRecordedBeforeTheRechecksLabelWriteLands()
+    {
+        await PassedFlightAsync();
+        _github.Checks = ChoiceStatus.Failing;
+        var code = _state.Flights().Single().Code;
+        var up = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var write = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _workers.Hold = up.Task;
+        // The first write is the turn to changes; the second is the recheck's own, held.
+        _github.LabelHold = write.Task;
+        _github.LabelHoldOn = 2;
+
+        Look();
+        await _github.LabelHoldReached.Task.WaitAsync(TimeSpan.FromSeconds(120), Ct);
+
+        // The recheck chose its label while the leg was done; now the worker is recorded, and only then does the write land.
+        up.SetResult();
+        await Launched(() => _state.Legs(code).All(l => l.State == LegState.Flying), "the node's round did not start");
+        write.SetResult();
+        await _recheck.WhenIdleAsync();
+        await Launched(() => _github.Labels[7].ContainsKey(PilotMarks.Fixing), "the label did not follow the round");
+
+        _github.Labels[7].Keys.ShouldBe([PilotMarks.Fixing]);
+        _github.Labels[7].ShouldNotContainKey(PilotMarks.Recheck);
     }
 
     [Fact]
