@@ -105,8 +105,9 @@ public sealed class CardSummaryRaiserTests : ReviewTestsBase
     public async Task AChecksFailedRingForASendBackTheNodeRefusedDoesNotSayTheLegGoesAround()
     {
         var (flight, _, checks) = await ArmedPassedFlight("44");
-        // Its review no longer passes, so the send-back is refused.
-        _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review! with { State = ReviewState.Changes }, MergeWhenGreen = null });
+        // GitHub does not turn the PR back to draft, so the send-back is refused. A review asking for changes no longer refuses it (PIL270), and a flight on hold is not looked at.
+        _state.PutFlight(F(flight.Code) with { MergeWhenGreen = null });
+        _github.DraftFails = "GitHub did not answer";
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Failing, 2, 3, "build (linux)", "https://github.com/x/tianwen/actions/runs/1/job/2");
 
         await checks.LookAsync(Ct);
