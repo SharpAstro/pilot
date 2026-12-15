@@ -37,6 +37,31 @@ public sealed class ReposSetupCaptureTests
         Capture(width, dark, "rest", _ => { });
     }
 
+    private static readonly RepoSetupOutcome[] LongOutcomes =
+    [
+        new() { Item = "PILOT.md", Status = RepoSetupStatus.Made, Detail = "wrote a starter to /home/ada/src/example-org/a-repository-with-a-rather-long-name-number-2/PILOT.md, not committed: fill in its TODO lines and commit it through a PR; briefs quote PILOT.md only from the default branch" },
+        new() { Item = "label pilot: hold", Status = RepoSetupStatus.Present, Detail = "the repo has it" },
+        new() { Item = "label pilot: sibling source", Status = RepoSetupStatus.Made, Detail = "made in the repo" },
+        new() { Item = "Priority field", Status = RepoSetupStatus.Failed, Detail = "gh: the token lacks the project scope; run gh auth refresh -s project and set up again" },
+        new() { Item = "Ideas milestone", Status = RepoSetupStatus.Present, Detail = "the repo has it" },
+        new() { Item = "check hooks", Status = RepoSetupStatus.Skipped, Detail = "not changed: Claude Code's settings are held by the owner, run pilot settings setup hooks" },
+    ];
+
+    [Theory]
+    [InlineData(760, false)]
+    [InlineData(760, true)]
+    [InlineData(1600, false)]
+    [InlineData(1600, true)]
+    public void TheReposPageAfterASetUpWithALongOutcomeListIsCaptured(int width, bool dark)
+    {
+        Capture(width, dark, "setup", chrome =>
+        {
+            chrome.Repos.Tree(Sample());
+            chrome.Repos.SetupAsync(chrome.Repos.Lines.First(chrome.Repos.Offers)).GetAwaiter().GetResult();
+            chrome.Repos.Presses.DoneFor = TimeSpan.Zero;
+        });
+    }
+
     internal static void Capture(int width, bool dark, string shot, Action<PilotChrome<RgbaImage>> arrange)
     {
         const int height = 1400;
@@ -47,6 +72,7 @@ public sealed class ReposSetupCaptureTests
         chrome.Night.On = dark;
         chrome.Show(PilotPage.Repos);
         chrome.Repos.ShowAll = true;
+        chrome.Repos.SetupRepo = (_, _) => Task.FromResult(LongOutcomes);
         arrange(chrome);
         chrome.Render(new SessionsScreen([], "sample", Live.At), null, null, null, null, Sample(), new RectF32(0, 0, width, height));
 

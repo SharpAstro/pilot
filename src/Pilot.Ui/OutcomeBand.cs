@@ -22,9 +22,7 @@ internal static class OutcomeBand
         }
         yield return Layout.Builder.HStack(
                 Layout.Builder.Text(summary, 12f, Palette.Current.Body).WStar().Whole(summary),
-                Layout.Builder.Text("×", 14f, Palette.Current.Dim).WAuto().BgHover(Palette.Current.RowHoverBg)
-                    .Follows(new HitResult.ButtonHit(clearHit), _ => clear())
-                    .WithTooltip(clearTooltip))
+                Away(clearHit, clearTooltip, clear))
             .RowH(20f);
         foreach (var line in lines)
         {
@@ -33,13 +31,17 @@ internal static class OutcomeBand
         }
     }
 
+    // The × that puts a band away: one component for both bands.
+    private static Layout.Node Away(string clearHit, string clearTooltip, Action clear) =>
+        Layout.Builder.Text("×", 14f, Palette.Current.Dim).WAuto().BgHover(Palette.Current.RowHoverBg)
+            .Follows(new HitResult.ButtonHit(clearHit), _ => clear())
+            .WithTooltip(clearTooltip);
+
     /// <summary>A refusal in the node's words, with the same way to put it away.</summary>
     public static Layout.Node Refused(string text, string clearHit, string clearTooltip, Action clear) =>
         Layout.Builder.HStack(
                 Layout.Builder.Text(text, 12f, Palette.Current.Failed).WStar().Whole(text),
-                Layout.Builder.Text("×", 14f, Palette.Current.Dim).WAuto().BgHover(Palette.Current.RowHoverBg)
-                    .Follows(new HitResult.ButtonHit(clearHit), _ => clear())
-                    .WithTooltip(clearTooltip))
+                Away(clearHit, clearTooltip, clear))
             .RowH(20f);
 
     /// <summary>The colour of a setup item's status.</summary>

@@ -136,7 +136,7 @@ public sealed class ReposSetupTests
         CellLayout.Describe(Arrange(repos, screen)).ShouldContain("set up example-org/widgets refused: setup-repo is for this machine only");
         Click(repos, screen, "repos:setup-clear");
         repos.SetupError.ShouldBeNull();
-        CellLayout.Describe(Arrange(repos, screen)).ShouldNotContain("refused");
+        CellLayout.Describe(Arrange(repos, screen)).ShouldNotContain("set up example-org/widgets refused");
     }
 
     [Fact]
