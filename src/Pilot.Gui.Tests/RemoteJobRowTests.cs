@@ -106,6 +106,29 @@ public sealed class RemoteJobRowTests
         screen.Lines.Single(l => l.Id == "j7").ToDumpLine().ShouldContain("PIL229/remote-show (on DE1 as j59)");
     }
 
+    [Fact]
+    public void ASelectedMirrorRowIsNeverFollowedAndItsLogBoxSaysWhereToReadItThere()
+    {
+        const uint Width = 1280, Height = 700;
+        var (renderer, chrome) = Chrome(Width, Height, dark: false);
+        using var _ = renderer;
+        var asked = 0;
+        chrome.Jobs.LoadLog = (_, _, _) =>
+        {
+            Interlocked.Increment(ref asked);
+            return Task.FromResult(new JobLog { Lines = [], Length = 0 });
+        };
+        var screen = new JobsScreen(JobLine.Order([Line(Mirror())]), "test", Live.At);
+
+        var arranged = Layout.Engine.Arrange(chrome.Jobs.Tree(screen), new Rect<float>(0, 0, Width, Height), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+
+        Volatile.Read(ref asked).ShouldBe(0, "a mirror row has no log on this node to read");
+        var said = string.Join("\n", SentenceRuns.Texts(arranged.Select(a => a.Node)));
+        said.ShouldContain("pilot job j59 log --node DE1");
+        said.ShouldNotContain("could not read the log");
+        said.ShouldNotContain("reading");
+    }
+
     [Theory]
     [MemberData(nameof(Cases))]
     public void TheFlightsDetailsNameTheNodeAndIdOfItsRemoteJob(bool dark, uint width)

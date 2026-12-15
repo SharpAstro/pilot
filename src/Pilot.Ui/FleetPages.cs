@@ -325,11 +325,15 @@ internal sealed record FleetPages(SessionsScreen Sessions, FlightsScreen Flights
         {
             foreach (var mirror in from.Lines.Where(l => l.Row.IsMirror && l.Row.RemoteId is { Length: > 0 }))
             {
-                var target = nodes.FirstOrDefault(n => !n.Unreachable && string.Equals(n.Mark.Name, mirror.Row.Node, StringComparison.OrdinalIgnoreCase) && n.Rows.Any(r => r.Id == mirror.Row.RemoteId));
+                if (mirror.Row.RemoteId is not { Length: > 0 } remoteId)
+                {
+                    continue;
+                }
+                var target = nodes.FirstOrDefault(n => !n.Unreachable && string.Equals(n.Mark.Name, mirror.Row.Node, StringComparison.OrdinalIgnoreCase) && n.Rows.Any(r => r.Id == remoteId));
                 if (target.Lines is not null && !ReferenceEquals(target.Lines, from.Lines))
                 {
                     dropped.Add(mirror);
-                    owners[(target.Mark.Name, mirror.Row.RemoteId!)] = mirror with { Node = from.Mark };
+                    owners[(target.Mark.Name, remoteId)] = mirror with { Node = from.Mark };
                 }
             }
         }

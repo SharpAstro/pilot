@@ -354,6 +354,11 @@ public static partial class NodeApp
             {
                 return Results.Json(ResponseEnvelope<JobLog>.Fail($"There is no job {id}", 404), PilotJsonContext.Default.ResponseEnvelopeJobLog, statusCode: 404);
             }
+            // A mirror row has no log on this node: the job runs on its peer, where its log is.
+            if (job.IsMirror)
+            {
+                return Results.Json(ResponseEnvelope<JobLog>.Fail($"Job {id} runs {job.RunsOn}: its log is there, read it with pilot job {job.RemoteId} log --node {job.Node}", 409), PilotJsonContext.Default.ResponseEnvelopeJobLog, statusCode: 409);
+            }
             if (all is null && grep is null)
             {
                 return Results.Json(ResponseEnvelope<JobLog>.Ok(jobs.Describe(job, JobLogs.Tail(job.LogPath) ?? new JobLog { Lines = [], Length = 0 })), PilotJsonContext.Default.ResponseEnvelopeJobLog);

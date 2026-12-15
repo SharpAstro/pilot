@@ -581,6 +581,12 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             // A session's run for another node (pilot #229): handed to that node, with a mirror row kept here. Awaited, never the synchronous Run.
             if (command.Args is [Verbs.PeerArg, ..])
             {
+                // A command that came over the LAN carries a grant: it must not borrow this node's grants for a third node.
+                if (command.Grant is not null)
+                {
+                    return state.Complete(command, "run --on-node is for this machine's own sessions; a peer cannot hand a job on to a third node through this node");
+                }
+
                 return await Get<JobRunner>().HandOverAsync(command, Get<FlightCommander>().Fleet, cancellationToken);
             }
             return Get<JobRunner>().Run(command);

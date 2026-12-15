@@ -88,6 +88,34 @@ public sealed class RemoteJobTests : JobTestsBase
     }
 
     [Fact]
+    public async Task ARunForAPeerThatCameOverTheLanWithAGrantIsRefusedAndMakesNoMirrorRow()
+    {
+        await using var x = await PeerNodeAsync();
+        await using var a = await NodeHarness.StartAsync(Ct, machine: "AA1", jobLauncher: new FakeJobLauncher(TimeProvider.System));
+        a.App.Services.GetRequiredService<FlightCommander>().Fleet = new ListFleet(new TestPeer(x));
+        a.State.PutSession(_state.Sessions().Single());
+
+        var result = await a.App.Services.GetRequiredService<NodeCommands>().RunAsync(HandOver(x, x.Folder, Echo("never")) with { Grant = "grant-of-b" }, Ct);
+
+        result.Ok.ShouldBeFalse();
+        result.Error.ShouldNotBeNull().ShouldContain("own sessions");
+        x.State.Jobs().ShouldBeEmpty();
+        a.State.Jobs().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task TheJobLogRouteForAMirrorRowRefusesNamingWhereToReadIt()
+    {
+        await using var a = await NodeHarness.StartAsync(Ct, machine: "AA1", jobLauncher: new FakeJobLauncher(TimeProvider.System));
+        a.State.PutJob(Mirror("j4", JobState.Running));
+
+        var log = await a.Client.GetJobLogAsync("j4", Ct);
+
+        log.Success.ShouldBeFalse();
+        log.Error.ShouldContain("pilot job j9 log --node BB1");
+    }
+
+    [Fact]
     public async Task ARetryOfTheSameCommandMakesNoSecondJobOnThePeer()
     {
         await using var x = await PeerNodeAsync();
