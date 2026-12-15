@@ -827,6 +827,8 @@ public sealed class MergeArmTests
     {
         await using var node = await NodeHarness.StartOnModelAsync(Ct);
         Ready(node);
+        // The node runs a failed check again once before it lets anything go; this test is about what happens after that.
+        node.App.Services.GetRequiredService<PrChecks>().RerunFirst = false;
         node.State.PutFlight(node.State.Flights().Single() with { MergeWhenGreen = [PrHead, "squash", "", LegCommander.ArmedByRules] });
         node.GitHub.Summary = GhAnswers.ChecksWithStatus(("fail", PilotMarks.StatusContext), ("fail", "build (linux)"));
 
