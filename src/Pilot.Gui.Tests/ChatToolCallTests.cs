@@ -357,6 +357,52 @@ public sealed class ChatToolCallTests
         done.ShouldBe(running, 0.5f, "the words do not move when the call finishes");
     }
 
+    public static TheoryData<bool, int, int> NarrowLooks
+    {
+        get
+        {
+            var looks = new TheoryData<bool, int, int>();
+            foreach (var night in new[] { false, true })
+            {
+                foreach (var width in new[] { 260, 280, 300, 333, 380, 440 })
+                {
+                    foreach (var ago in new[] { 12, 95, 3599, 3700, 100 * 3600 })
+                    {
+                        looks.Add(night, width, ago);
+                    }
+                }
+            }
+            return looks;
+        }
+    }
+
+    // CI's page sweep (a 500 wide transcript at DPI 1.5, about 270 units of page) had a fixed column for the running words: what it left the
+    // command was narrower than an ellipsis, which was then drawn over "running 1161h 22m".
+    [Theory]
+    [MemberData(nameof(NarrowLooks))]
+    public void OnANarrowPageTheCallKeepsItsWordsAndHowLongItHasRun(bool night, int width, int ago)
+    {
+        using var renderer = new RgbaImageRenderer((uint)width, 800);
+        var (chat, _) = Open(renderer, Page([User(0), Call(1, "c1", LongCommand, ago: ago)], ["c1"]), night);
+        var where = $"night {night}, {width} wide, {ago} s";
+
+        var arranged = Arrange(renderer, chat, width, 800);
+
+        TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty(where);
+        var time = TranscriptEntryView.Elapsed(ago);
+        var label = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Color == TranscriptEntryView.RunningInk && t.Value.EndsWith(time, StringComparison.Ordinal));
+        label.Node.Tooltip.ShouldBe($"running {time}: no result yet for {LongCommand}", where);
+        arranged.Count(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: "●" } t } && t.Color == TranscriptEntryView.RunningInk && a.Node.Tooltip == $"running {time}").ShouldBe(1, where);
+        // The words start with the command's and end in an ellipsis, left of the running words.
+        var words = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Color == TranscriptEntryView.WordsInk && Math.Abs(a.Bounds.Y - label.Bounds.Y) < 6f).ToArray();
+        words.ShouldContain(a => ((Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Value.StartsWith("dotn", StringComparison.Ordinal), where);
+        words.ShouldContain(a => ((Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Value.EndsWith('…'), where);
+        if (ago == 95)
+        {
+            Capture(renderer, "narrow", night, width, 800);
+        }
+    }
+
     [Fact]
     public void ARunningCallsElapsedTimeRedrawsOnTheNextSecondAndBuildsOnlyItsOwnRow()
     {

@@ -71,8 +71,13 @@ internal sealed class TranscriptEntryView
     private const float CaretWidth = 16f;
     private const int FailedLines = 3;
 
-    // The column of a running call's "running 1m 05s": wide enough for an hour and more, at 12pt. A line this long may be cut in a narrow column, so it has its hover.
-    private const float RunningWidth = 108f;
+    // The column of a running call's "running 1m 05s" is as wide as this, the widest it says within an hour, so it does not change with the
+    // seconds. It is served before the call's words but for the width they always keep: at a fixed 108 it left them less than their own
+    // ellipsis on a page about 270 wide, and that was drawn over it (PIL1856). Where it is short it says the time alone.
+    private const string RunningSample = "running 00m 00s";
+    private const float WordsMin = 60f;
+
+    // A line this long may be cut in a narrow column, so it has its hover.
     private const int ShortLine = 30;
     private const int WrappedProseOneLineChars = 80;
 
@@ -600,13 +605,18 @@ internal sealed class TranscriptEntryView
             markNode,
             // Fixed, not weighted: a weighted column gave width back to the running column and moved the words about 9 px when the call finished.
             Layout.Builder.Text(name, 12f, ToolInk).Selectable().WFixed(ToolWidth).Whole(tool),
-            words.WStar(BodyWeight),
+            words.WStar(BodyWeight, WordsMin),
         };
         if (running)
         {
             // In words as well as colour: how long it has run, in a column of its own so the line's words do not move as the seconds change.
-            var elapsed = call.At is null ? "running" : $"running {Elapsed(state - CallRunning)}";
-            parts.Add(Layout.Builder.Text(elapsed, 12f, RunningInk, TextAlign.Far).Selectable().WFixed(RunningWidth).WithTooltip($"running: no result yet for {said}"));
+            var time = call.At is null ? null : Elapsed(state - CallRunning);
+            var elapsed = time is null ? "running" : $"running {time}";
+            Layout.Node Says(string text, string? sample) => Layout.Builder.Text(text, 12f, RunningInk, TextAlign.Far, widthSample: sample).Selectable().WithTooltip($"{elapsed}: no result yet for {said}");
+            var label = Says(elapsed, elapsed.Length > RunningSample.Length ? elapsed : RunningSample);
+            parts.Add((time is null ? label : label.OrWhenNarrow(Says(time, null))).WStarUpToContent());
+            // The dot says it on hover too: where the column is short, the word is not on the line.
+            parts[0] = parts[0].WithTooltip(elapsed);
         }
         parts.Add(Stamp(call.At).CollapseBelow(TimeMin));
         var line = Layout.Builder.HStack([.. parts])
