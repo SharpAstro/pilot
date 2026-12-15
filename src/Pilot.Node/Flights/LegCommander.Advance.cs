@@ -207,7 +207,7 @@ public sealed partial class LegCommander
         {
             if (step.Verb is Verbs.StartLeg or Verbs.StartReview)
             {
-                HoldReplacesWait(current.Code, StartedLegOf(step), Gate.HeldAnswer(heldBy));
+                HoldReplacesWait(current.Code, StartedLegOf(step), Gate.HeldAnswer(heldBy), review: step.Verb == Verbs.StartReview);
             }
             return;
         }
@@ -222,7 +222,7 @@ public sealed partial class LegCommander
             {
                 if (step.Verb is Verbs.StartLeg or Verbs.StartReview)
                 {
-                    HoldReplacesWait(current.Code, StartedLegOf(step), PauseReason(heldUntil));
+                    HoldReplacesWait(current.Code, StartedLegOf(step), PauseReason(heldUntil), review: step.Verb == Verbs.StartReview);
                 }
                 return;
             }
@@ -279,7 +279,7 @@ public sealed partial class LegCommander
             _stepHeldUntil[current.Code] = result.RateLimitResetAt is { } reset && reset > at ? reset : at + GhBudget.UnknownReset;
             if (step.Verb is Verbs.StartLeg or Verbs.StartReview)
             {
-                HoldReplacesWait(current.Code, StartedLegOf(step), PauseReason(_stepHeldUntil[current.Code]));
+                HoldReplacesWait(current.Code, StartedLegOf(step), PauseReason(_stepHeldUntil[current.Code]), review: step.Verb == Verbs.StartReview);
             }
             return;
         }

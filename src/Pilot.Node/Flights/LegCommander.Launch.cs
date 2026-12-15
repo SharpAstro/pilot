@@ -405,8 +405,12 @@ public sealed partial class LegCommander
     /// admission wait: that hold's own reason replaces the old words, so a queued line never reads 'waiting for memory' while something else holds
     /// the start. QueuedAt is now, QueuedSince kept, QueuedBehind cleared, AdmittedAt not stamped (the wait goes on). No wait recorded: nothing written
     /// (the start's Handled card says what holds it). Written when the words change or the stamp is a refresh old, as an ask is.
+    /// <paramref name="review"/>: the held start is the flight's review, and its wait is written even where none was. A review a hold lets go
+    /// keeps Review null, and with nothing queued admission read the flight as wanting nothing: it fell out of the ranking that lets a flight
+    /// whose only step left is its review go first (#1521), and when the hold lifted the sweep took the queued flights first (SE1, 2026-12-15
+    /// 08:27: card PIL193c17 held PIL193's re-review at 08:04, PIL229's leg took the repo at 08:27:10, and PIL193 asked 26 s later).
     /// </summary>
-    private void HoldReplacesWait(string code, string? legName, string reason)
+    private void HoldReplacesWait(string code, string? legName, string reason, bool review = false)
     {
         var at = time.GetUtcNow();
         if (legName is not null)
@@ -418,7 +422,7 @@ public sealed partial class LegCommander
             }
             return;
         }
-        state.UpdateFlight(code, f => f.Queued is null || f.Queued == reason && f.QueuedBehind is null && f.QueuedAt is { } last && at - last < FlightPhases.QueuedRefresh
+        state.UpdateFlight(code, f => f.Queued is null && !review || f.Queued == reason && f.QueuedBehind is null && f.QueuedAt is { } last && at - last < FlightPhases.QueuedRefresh
             ? f
             : f with { Queued = reason, QueuedAt = at, QueuedBehind = null, QueuedSince = f.QueuedSince ?? at });
     }
