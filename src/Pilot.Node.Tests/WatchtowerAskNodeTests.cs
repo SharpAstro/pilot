@@ -48,6 +48,6 @@ public sealed class WatchtowerAskNodeTests
         var wrong = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.AnswerAsk, Target = Verbs.NodeTarget, Args = ["p1", "allow"], Who = "gui" }, Ct);
         wrong.Response.ShouldNotBeNull().Ok.ShouldBeFalse();
         var words = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.AnswerAsk, Target = Verbs.WatchtowerTarget, Args = ["p1", "maybe"], Who = "gui" }, Ct);
-        words.Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain("allow, deny or answer");
+        words.Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain("allow, always, deny or answer");
     }
 }

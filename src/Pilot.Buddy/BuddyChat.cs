@@ -15,7 +15,7 @@ public interface IBuddyNode
     /// <summary><c>chat-now</c>: cancels the watchtower's turn so the queued message <paramref name="sendId"/> is answered next. Null when done, else why not.</summary>
     Task<string?> ChatNowAsync(string sendId, CancellationToken cancellationToken);
 
-    /// <summary><c>answer-ask</c>: <paramref name="decision"/> is allow, deny or answer (with the JSON in <paramref name="words"/>). Null when taken, else why not.</summary>
+    /// <summary><c>answer-ask</c>: <paramref name="decision"/> is allow, always, deny or answer (with the JSON in <paramref name="words"/>). Null when taken, else why not.</summary>
     Task<string?> AnswerAskAsync(string requestId, string decision, string? words, CancellationToken cancellationToken);
 
     /// <summary>The chat as the node keeps it, from the entry after <paramref name="after"/> (-1 for the last ones); null when the node did not answer.</summary>
