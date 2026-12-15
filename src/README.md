@@ -1589,6 +1589,14 @@ wizard on that repo, at its issue step. There **New issue** (the footer; Ctrl+En
 text, makes the issue through gh (`create-issue`) and picks it, so the review and Create (which makes the flight and starts
 its planner) follow with no command typed; Escape closes the form first.
 
+A GitHub repo of this node that is not set up yet (`RepoStatus.HasPilotMd` false: no PILOT.md in its checkout, nor on origin's
+default branch where the checkout is behind) has **Set up** beside its name, in the window and the terminal; it is listed with
+All repos on, and a peer's clone, a repo with no GitHub remote and a status from an older node (`HasPilotMd` null) offer none. It
+runs `setup-repo` on this node's clone (a joined repo acts on this node's), the button reads *Setting up…* while it runs, and each item's
+outcome (made, present, skipped, failed, each with its detail) is listed under the header through the same band as the sync's, with
+long details ended in an ellipsis and the whole line on hover, until the next press or the ×; a refusal is said in the node's
+words. The button goes once the node has read the repo again and finds the PILOT.md.
+
 The right panel is the watchtower's: its state and context, its Remote Control link, then the cards with their buttons
 (Merge is a card's) and what was handled, and at its foot a **Chat with the watchtower** shortcut to the Chat page (the
 panel once had a box to tell it things; that box is the chat's now). Every open card also has **Chat about this** (#400),
