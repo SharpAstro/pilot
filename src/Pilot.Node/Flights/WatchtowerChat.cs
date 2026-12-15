@@ -139,6 +139,8 @@ public sealed class WatchtowerChat
             AllowedKeptIn = tower.AllowedKeptIn,
             Answered = tower.Current()?.Id is { } row && tower.LastAnswers(row) is { Length: > 0 } answers ? answers : null,
             Stopping = stream is { Working: true, TurnStop: not null } ? true : null,
+            // Empty while it works and no call runs, so a client never takes the last unanswered call of an earlier process for the one running now.
+            Running = stream is { Working: true } ? [.. stream.Running] : null,
             Stopped = stream?.LastStop is { } stopped ? new ChatStopped { By = stopped.By, At = stopped.At } : null,
         };
     }

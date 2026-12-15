@@ -91,6 +91,12 @@ public sealed record ChatPage
     public ChatStopped? Stopped { get; init; }
 
     /// <summary>
+    /// The ids of the tool calls the watchtower runs now (PIL1856): each is a <see cref="TranscriptEntry"/> of kind tool, so a client marks
+    /// its line as running. Empty while a stream watchtower works and no call runs (a call without a result is then cut off, never running); null only when it is idle, when the watchtower is not a stream one, and from an older node (a client then judges by the transcript's tail).
+    /// </summary>
+    public string[]? Running { get; init; }
+
+    /// <summary>
     /// The always-allow rules the node keeps for its watchtower (PIL1857), oldest first; each is answered by the node at once and never shown as an
     /// ask, until <see cref="Verbs.RevokeAllow"/> drops it. Null with none, and from an older node.
     /// </summary>

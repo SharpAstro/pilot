@@ -24,6 +24,14 @@ internal sealed class TranscriptEntryView
     internal static RGBAColor32 Running => Palette.Current.Running;
     internal static RGBAColor32 RowHover => UiThemes.NeutralNow.Hover;
 
+    // A tool line's words, its tool's name and its running mark are read on the row as drawn, hovered included, at WCAG's 4.5:1 (3:1 for the mark),
+    // which Dim, Landed and Running do not give on the hover tint by day, and no night red but FailedText gives at all (its other reds are dim by
+    // design): the night line is that one red (PIL1856). The shape and the words ("running 12s", the hollow circle) say the state, never the colour alone.
+    private static bool IsNight => ReferenceEquals(Palette.Current, Palette.Night);
+    internal static RGBAColor32 WordsInk => IsNight ? Palette.Current.FailedText : Body;
+    internal static RGBAColor32 ToolInk => IsNight ? Palette.Current.FailedText : Palette.Current.Link;
+    internal static RGBAColor32 RunningInk => IsNight ? Palette.Current.FailedText : Running;
+
     // Unfolded command and output sit in a shaded block, on colours whose contrast against both the block and the pane's
     // ground stays above WCAG's 4.5:1 floor (the tests check it).
     internal static RGBAColor32 OutputShade => Palette.Current.OutputShade;
@@ -62,6 +70,16 @@ internal sealed class TranscriptEntryView
     private const float ToolWidth = 84f;
     private const float CaretWidth = 16f;
     private const int FailedLines = 3;
+
+    // The column of a running call's "running 1m 05s" is as wide as this, the widest it says within an hour, so it does not change with the
+    // seconds. It is served before the call's words but for the width they always keep: at a fixed 108 it left them less than their own
+    // ellipsis on a page about 270 wide, and that was drawn over it (PIL1856). Where it is short it says the time alone.
+    private const string RunningSample = "running 00m 00s";
+    private const float WordsMin = 60f;
+
+    // A line this long may be cut in a narrow column, so it has its hover.
+    private const int ShortLine = 30;
+    private const int WrappedProseOneLineChars = 80;
 
     /// <summary>The gap between consecutive rows: tool lines sit close together.</summary>
     internal const float ToolGap = 2f;
@@ -196,6 +214,8 @@ internal sealed class TranscriptEntryView
         _expanded.Clear();
         _markdown.Clear();
         _rows.Clear();
+        _tick?.Dispose();
+        _tick = null;
     }
 
     /// <summary>
@@ -321,7 +341,7 @@ internal sealed class TranscriptEntryView
         public required TranscriptEntry? Answer;
         public required ErrorRun? Run;
         public required bool Open;
-        public required bool Live;
+        public required int State;
         public required SubagentRow? Link;
         public required string? LinkLabel;
         public required Layout.Node Node;
@@ -329,9 +349,53 @@ internal sealed class TranscriptEntryView
         public int Pass;
     }
 
+    // A call's state in a kept row: finished (a result came, or not a call), cut off (nothing came and nothing runs it), or running for
+    // CallRunning + whole seconds. A tick changes the seconds, so only a running row is built again.
+    private const int CallDone = 0;
+    private const int CallCutOff = 1;
+    private const int CallRunning = 2;
+
     // The built rows by the entry's feed index, like _expanded and _markdown.
     private readonly Dictionary<int, KeptRow> _rows = [];
     private int _pass;
+
+    /// <summary>The clock a running call's seconds are counted by, and the timer that redraws at the next one: the system's, a fake in a test.</summary>
+    public TimeProvider Time { get; set; } = TimeProvider.System;
+
+    /// <summary>Whether the last <see cref="Rows"/> held a call marked as running: the chat's foot then says "working…" and not the call again.</summary>
+    internal bool AnyRunning { get; private set; }
+
+    // What the node's Doing line says of each call this feed marks running (ToolCallWords.Doing), so the foot hides only a line that repeats one.
+    private readonly HashSet<string> _runningDoing = new(StringComparer.Ordinal);
+
+    /// <summary>Whether <paramref name="doing"/> (the node's line of what the watchtower does) words a call the last <see cref="Rows"/> marked running.</summary>
+    internal bool WordsARunningCall(string? doing) => doing is { Length: > 0 } && _runningDoing.Contains(doing);
+
+    // The one timer, a one-shot at the next second a running call's elapsed time changes: never a loop, gone when no call runs.
+    private ITimer? _tick;
+    private DateTimeOffset _tickDue;
+    private volatile bool _tickFired;
+
+    private void ArmTick(DateTimeOffset? due, DateTimeOffset now)
+    {
+        if (due is not { } at)
+        {
+            _tick?.Dispose();
+            _tick = null;
+            return;
+        }
+        if (_tick is not null && !_tickFired && _tickDue == at)
+        {
+            return;
+        }
+        _tick?.Dispose();
+        _tickDue = at;
+        _tickFired = false;
+        _tick = Time.CreateTimer(_ => { _tickFired = true; Changed?.Invoke(); }, null, at > now ? at - now : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>How long a running call has run, in words: <c>12s</c>, <c>1m 05s</c>, <c>2h 03m</c>.</summary>
+    internal static string Elapsed(int seconds) => seconds < 60 ? $"{seconds}s" : seconds < 3600 ? $"{seconds / 60}m {seconds % 60:00}s" : $"{seconds / 3600}h {seconds % 3600 / 60:00}m";
 
     // What a row's build reads that is not in its entry: the labels, the links' openers and the palette. A change of any of them
     // builds every row again.
@@ -346,8 +410,11 @@ internal sealed class TranscriptEntryView
     /// nothing back yet is running rather than cut off. Each row is kept per entry and handed back as the same node (already
     /// stretched to the page's width) while its entry, its result, its fold, its live state, its subagent link and the palette
     /// are what it was built from; only a row one of them changed is built again, and a row whose entry is no longer listed goes.
+    /// <paramref name="running"/> (PIL1856): the ids of the calls the node says run now (<see cref="ChatPage.Running"/>); null when it says
+    /// nothing, and a call then runs while <paramref name="live"/>, with no result and nothing but calls and their results after it.
+    /// A running call says so in words with how long it has run, and the view redraws (<see cref="Changed"/>) at the next second.
     /// </summary>
-    internal List<Layout.Node> Rows(List<TranscriptEntry> entries, bool live)
+    internal List<Layout.Node> Rows(List<TranscriptEntry> entries, bool live, IReadOnlyCollection<string>? running = null)
     {
         var built = (Prompt: PromptLabel, Assistant: AssistantLabel, Lines: AssistantLines, OpenLink, OpenAgent, Copy: CopyText, Palette: Palette.Current, Node: PictureNode, Cells: Cells);
         if (_rowsBuiltWith != built)
@@ -366,19 +433,55 @@ internal sealed class TranscriptEntryView
                 results.TryAdd(id, entry);
             }
         }
-        var calls = entries.Where(e => e.Kind == TranscriptKind.ToolUse && e.ToolUseId is not null).Select(e => e.ToolUseId!).ToHashSet(StringComparer.Ordinal);
+        var calls = entries.Where(e => e.Kind == TranscriptKind.ToolUse && e.ToolUseId is not null).Select(e => e.ToolUseId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        // Without the node's list of running calls (an older node, a non-stream session, the Sessions page) a call is running while the session is
+        // live, it has no result, and nothing but calls and their results follows it: the entries from here on are all of that kind.
+        var tail = entries.Count;
+        while (tail > 0 && entries[tail - 1] is { Kind: TranscriptKind.ToolUse } or { Kind: TranscriptKind.ToolResult or TranscriptKind.Error, ToolUseId: not null })
+        {
+            tail--;
+        }
+        var runningIds = running is null ? null : running.ToHashSet(StringComparer.Ordinal);
+        var now = Time.GetUtcNow();
+        DateTimeOffset? nextTick = null;
+        AnyRunning = false;
+        _runningDoing.Clear();
         string[]? labels = null;
         var nodes = new List<Layout.Node>(entries.Count);
-        foreach (var entry in entries)
+        for (var position = 0; position < entries.Count; position++)
         {
+            var entry = entries[position];
             TranscriptEntry? result = null;
             SubagentRow? link = null;
             string? linkLabel = null;
-            var isLive = false;
+            var state = CallDone;
             if (entry.Kind == TranscriptKind.ToolUse)
             {
                 result = entry.ToolUseId is { } id && results.TryGetValue(id, out var found) ? found : null;
-                isLive = live && result is null;
+                if (result is null)
+                {
+                    var isRunning = runningIds is not null
+                        ? entry.ToolUseId is { } running1 && runningIds.Contains(running1)
+                        : live && position >= tail;
+                    if (isRunning)
+                    {
+                        AnyRunning = true;
+                        var seconds = entry.At is { } began ? Math.Max(0, (int)(now - began).TotalSeconds) : 0;
+                        // Past an hour the words show hours and minutes only, so the row (and the timer) moves on by the minute, not the second.
+                        seconds = seconds >= 3600 ? seconds / 60 * 60 : seconds;
+                        var step = seconds >= 3600 ? 60 : 1;
+                        _runningDoing.Add(ToolCallWords.Doing(entry.Tool ?? "tool", entry.Full ?? entry.Text, entry.Description));
+                        state = CallRunning + seconds;
+                        if (entry.At is { } from && (from + TimeSpan.FromSeconds(seconds + step)) is var next && (nextTick is null || next < nextTick))
+                        {
+                            nextTick = next;
+                        }
+                    }
+                    else
+                    {
+                        state = CallCutOff;
+                    }
+                }
                 if (StartedBy(entry) is { } started)
                 {
                     link = started;
@@ -398,7 +501,7 @@ internal sealed class TranscriptEntryView
             var open = _expanded.Contains(entry.Index);
             var pictures = PictureState(entry);
             if (_rows.TryGetValue(entry.Index, out var kept) && ReferenceEquals(kept.Entry, entry) && ReferenceEquals(kept.Answer, result) && Equals(kept.Run, RunOf(entry))
-                && kept.Pictures == pictures && kept.Open == open && kept.Live == isLive && Equals(kept.Link, link) && kept.LinkLabel == linkLabel)
+                && kept.Pictures == pictures && kept.Open == open && kept.State == state && Equals(kept.Link, link) && kept.LinkLabel == linkLabel)
             {
                 kept.Pass = pass;
                 nodes.Add(kept.Node);
@@ -406,12 +509,13 @@ internal sealed class TranscriptEntryView
                 continue;
             }
             // Stretched here, inside the kept node: the owners add no wrapper of their own, whose reference would change every frame.
-            var node = (entry.Kind == TranscriptKind.ToolUse ? Call(entry, result, live) : entry.Kind == TranscriptKind.Divider ? Divider(entry, OpenDivider?.Invoke(entry)) : Row(entry)).WStar();
-            _rows[entry.Index] = new KeptRow { Entry = entry, Answer = result, Run = RunOf(entry), Open = open, Live = isLive, Link = link, LinkLabel = linkLabel, Node = node, Pictures = pictures, Pass = pass };
+            var node = (entry.Kind == TranscriptKind.ToolUse ? Call(entry, result, state) : entry.Kind == TranscriptKind.Divider ? Divider(entry, OpenDivider?.Invoke(entry)) : Row(entry)).WStar();
+            _rows[entry.Index] = new KeptRow { Entry = entry, Answer = result, Run = RunOf(entry), Open = open, State = state, Link = link, LinkLabel = linkLabel, Node = node, Pictures = pictures, Pass = pass };
             nodes.Add(node);
             seen++;
             RowsBuilt++;
         }
+        ArmTick(nextTick, now);
         if (_rows.Count != seen)
         {
             // Entries that are not listed any more (the list is shorter, or another transcript is shown): their rows go.
@@ -461,17 +565,61 @@ internal sealed class TranscriptEntryView
     // A tool call as one line: a caret, its state (a check, a cross, or a dot while running or cut off where the session
     // ended first), the tool and what the call says it does (Claude Code's own description of it, else its short form). A
     // click on the line unfolds the command and what it gave back; folded, only a failure shows anything, its last lines.
-    private Layout.Node Call(TranscriptEntry call, TranscriptEntry? result, bool live)
+    private Layout.Node Call(TranscriptEntry call, TranscriptEntry? result, int state)
     {
         var failed = result is { Kind: TranscriptKind.Error } || result?.Denied is not null;
-        var (mark, markColor) = result is null ? ("●", live ? Running : Faint) : failed ? ("✗", Failed) : ("✓", Ok);
+        var running = state >= CallRunning;
+        // A call cut off is a hollow circle, not the running dot: the shape says it, and its hover says why (colour never carries it alone).
+        var (mark, markColor) = result is null ? (running ? "●" : "○", running ? RunningInk : WordsInk) : failed ? ("✗", Failed) : ("✓", Ok);
         var open = _expanded.Contains(call.Index);
-        var said = call.Description is { Length: > 0 } description ? description : call.Text;
-        var line = Layout.Builder.HStack(
-                Layout.Builder.Text(mark, 12f, markColor).Selectable().WAuto(),
-                Layout.Builder.Text(call.Tool ?? "tool", 12f, Tool).Selectable().WStar(LabelWeight, 0f, ToolWidth).Whole(call.Tool ?? "tool"),
-                Layout.Builder.Text(said, 13f, Dim).Selectable().WStar(BodyWeight),
-                Stamp(call.At).CollapseBelow(TimeMin))
+        var tool = call.Tool ?? "tool";
+        var name = ToolCallWords.Name(tool);
+        // One phrasing of the call, shared with the node's Doing line: Claude Code's description, else what the tool runs in plain words.
+        var said = ToolCallWords.Does(tool, call.Text, call.Description);
+        var markNode = Layout.Builder.Text(mark, 12f, markColor).Selectable().WAuto();
+        if (result is null && !running)
+        {
+            markNode = markNode.WithTooltip("no result came: the session ended or went on before this call finished");
+        }
+        // One line, ending in an ellipsis where the column is narrower (never clipped), the whole command on hover; in cells one line of words.
+        var words = Cells ? Layout.Builder.Text(said, 13f, WordsInk).Selectable().WStar() : WrappedProse.OneLine(said, 13f, WordsInk);
+        // The hover holds what the line may not: a file call's whole path where the line names the file only (whatever the name's length),
+        // else the whole line where a narrow column can cut it. A line over 80 characters brings its own hover in the pixel chat
+        // (WrappedProse.OneLine); in cells it is a plain leaf, so it is given the whole text at any length.
+        var input = call.Text.Trim().Split('\n', 2)[0].Trim();
+        var namesAFile = input.Length > 0 && input != said && call.Tool is "Read" or "Edit" or "Write" or "MultiEdit" or "NotebookEdit";
+        if (namesAFile && input.Length > 0 && input != said)
+        {
+            words = words.Whole(input);
+        }
+        else if (Cells ? said.Length > ShortLine : said.Length > ShortLine && said.Length <= WrappedProseOneLineChars)
+        {
+            words = words.Whole(said);
+        }
+        else if (input.Length > 0 && input != said && (Cells || said.Length <= WrappedProseOneLineChars))
+        {
+            words = words.Whole(input);
+        }
+        var parts = new List<Layout.Node>
+        {
+            markNode,
+            // Fixed, not weighted: a weighted column gave width back to the running column and moved the words about 9 px when the call finished.
+            Layout.Builder.Text(name, 12f, ToolInk).Selectable().WFixed(ToolWidth).Whole(tool),
+            words.WStar(BodyWeight, WordsMin),
+        };
+        if (running)
+        {
+            // In words as well as colour: how long it has run, in a column of its own so the line's words do not move as the seconds change.
+            var time = call.At is null ? null : Elapsed(state - CallRunning);
+            var elapsed = time is null ? "running" : $"running {time}";
+            Layout.Node Says(string text, string? sample) => Layout.Builder.Text(text, 12f, RunningInk, TextAlign.Far, widthSample: sample).Selectable().WithTooltip($"{elapsed}: no result yet for {said}");
+            var label = Says(elapsed, elapsed.Length > RunningSample.Length ? elapsed : RunningSample);
+            parts.Add((time is null ? label : label.OrWhenNarrow(Says(time, null))).WStarUpToContent());
+            // The dot says it on hover too: where the column is short, the word is not on the line.
+            parts[0] = parts[0].WithTooltip(elapsed);
+        }
+        parts.Add(Stamp(call.At).CollapseBelow(TimeMin));
+        var line = Layout.Builder.HStack([.. parts])
             .WithGap(6f)
             .BgHover(RowHover)
             .Follows(new HitResult.ButtonHit($"transcript:call:{call.Index}"), _ => Toggle(call.Index));
@@ -484,7 +632,8 @@ internal sealed class TranscriptEntryView
         // The command and its output as one shaded block, in the monospace face.
         var block = new List<Layout.Node>();
         var command = call.Full ?? call.Text;
-        if (open && command.Length > 0 && command != said)
+        // Unfolded, the whole command (an MCP call's every argument): the line above may have cut it.
+        if (open && command.Length > 0)
         {
             block.AddRange(command.ReplaceLineEndings("\n").Split('\n').Select(l => Mono(l, Bright)));
         }
@@ -528,7 +677,7 @@ internal sealed class TranscriptEntryView
         // stack, it took the caret's, its text none, and the time was painted over the path (DE1, 2026-10-25).
         return body.Count == 0
             ? row
-            : Layout.Builder.VStack(row.WStar(), Layout.Builder.HStack(Layout.Builder.Spacer().WFixed(CaretWidth), Layout.Builder.VStack([.. body]).WStar())).WithGap(2f);
+            : Layout.Builder.VStack(row.WStar(), Layout.Builder.HStack(Layout.Builder.Spacer().WFixed(CaretWidth), Layout.Builder.VStack([.. body]).WStar()).WStar()).WithGap(2f);
     }
 
     // When an entry was written, in this machine's time, the day and zone on hover; blank for one the transcript gave no
