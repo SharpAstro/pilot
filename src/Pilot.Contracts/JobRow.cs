@@ -27,6 +27,10 @@ public sealed record JobRow
     [JsonIgnore]
     public bool IsMirror => Node is { Length: > 0 };
 
+    /// <summary>Where a mirror row's job runs, in the words every page and the CLI use: <c>on DE1 as j59</c>; null for a job of this node. The one wording, so they cannot drift.</summary>
+    [JsonIgnore]
+    public string? RunsOn => IsMirror ? RemoteId is { Length: > 0 } remote ? $"on {Node} as {remote}" : $"on {Node}" : null;
+
     /// <summary>What it runs, as a shell would: <c>dotnet test src/TianWen.Lib.Tests</c>.</summary>
     public required string Command { get; init; }
 

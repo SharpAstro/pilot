@@ -55,7 +55,7 @@ internal sealed record JobLine
         {
             shown = $"{shown} ({detail})";
         }
-        return (Node is { } node ? $"{node.Name} | " : "") + string.Join(" | ", Id, Command, For, shown, Started, Took.Length == 0 ? "-" : Took) + (Untold ? " | owner not told" : "");
+        return (Node is { } node ? $"{node.Name} | " : "") + string.Join(" | ", Id, Command, Row.RunsOn is { } runsOn ? $"{For} ({runsOn})" : For, shown, Started, Took.Length == 0 ? "-" : Took) + (Untold ? " | owner not told" : "");
     }
 
     /// <summary>The jobs in drawing order: running, then queued in the order they wait, then the ended, last ended first.</summary>
@@ -721,7 +721,12 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             Top(Layout.Builder.Text(line.Id, 15f, ended ? Dim : Bright).Selectable()),
             Top(Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command)),
-            Top(Layout.Builder.Text(line.For, 13f, Dim).Selectable()),
+            // A mirror row says where its job runs and its id there under whom it is for, in the one wording (JobRow.RunsOn); the whole on hover.
+            line.Row.RunsOn is { } runsOn
+                ? Top(Layout.Builder.VStack(
+                    Layout.Builder.Text(line.For, 13f, Dim).Selectable().WithTooltip(line.For).RowH(20f),
+                    Layout.Builder.Text(runsOn, 11f, Dim).Selectable().WithTooltip($"{runsOn}: pilot job {line.Row.RemoteId} --node {line.Row.Node}").RowH(18f)))
+                : Top(Layout.Builder.Text(line.For, 13f, Dim).Selectable()),
             Layout.Builder.VStack(
                 DoingOf(line) is { } doing
                     ? Layout.Builder.Text(doing, 14f, Queued).Selectable().RowH(22f)
@@ -768,6 +773,11 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             Fact("log", job.LogPath, Dim),
             Fact("timeout", JobLine.Duration(job.Timeout), Dim),
         };
+        // A mirror row's job runs on another node: say where and how to read it there.
+        if (job.RunsOn is { } runsOn)
+        {
+            facts.Insert(2, Fact("on", $"{runsOn}: pilot job {job.RemoteId} --node {job.Node}", Dim, whole: true));
+        }
         // Which shell ran it (a bash line on Windows is Git Bash, not WSL): the node says so on the row, and the log opens with the same line.
         if (job.Shell is { Length: > 0 } shell)
         {

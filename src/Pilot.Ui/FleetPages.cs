@@ -308,6 +308,37 @@ internal sealed record FleetPages(SessionsScreen Sessions, FlightsScreen Flights
     private static bool Unreachable((bool Connected, DateTimeOffset? DownSince) reach) => !reach.Connected && reach.DownSince is not null;
 
     /// <summary>
+    /// A job handed to another node is two rows: the mirror on the node of its owner and the node-owned row on the node it runs on. A page that
+    /// shows both shows the job once, as the running node's row saying whose it is (<c>for SE1 · PIL229/leg</c>); the mirror stands in only while that
+    /// node is not shown or cannot be reached, or does not hold the row (pilot #229). Lists stay in order: a row is dropped or reworded, never moved.
+    /// </summary>
+    internal static IReadOnlyList<IReadOnlyList<JobLine>> OneRowPerRemoteJob(IReadOnlyList<(NodeMark Mark, IReadOnlyList<JobLine> Lines, IReadOnlyList<JobRow> Rows, bool Unreachable)> nodes)
+    {
+        if (!nodes.Any(n => n.Lines.Any(l => l.Row.IsMirror)))
+        {
+            return [.. nodes.Select(n => n.Lines)];
+        }
+        // The running node's row, by (node name, id), to the mirror that stands for it.
+        var owners = new Dictionary<(string Node, string Id), JobLine>();
+        var dropped = new HashSet<JobLine>();
+        foreach (var from in nodes)
+        {
+            foreach (var mirror in from.Lines.Where(l => l.Row.IsMirror && l.Row.RemoteId is { Length: > 0 }))
+            {
+                var target = nodes.FirstOrDefault(n => !n.Unreachable && string.Equals(n.Mark.Name, mirror.Row.Node, StringComparison.OrdinalIgnoreCase) && n.Rows.Any(r => r.Id == mirror.Row.RemoteId));
+                if (target.Lines is not null && !ReferenceEquals(target.Lines, from.Lines))
+                {
+                    dropped.Add(mirror);
+                    owners[(target.Mark.Name, mirror.Row.RemoteId!)] = mirror with { Node = from.Mark };
+                }
+            }
+        }
+        return [.. nodes.Select(n => (IReadOnlyList<JobLine>)[.. n.Lines.Where(l => !dropped.Contains(l)).Select(l => !l.Row.IsMirror && owners.TryGetValue((n.Mark.Name, l.Id), out var mirror)
+            ? l with { For = $"for {mirror.Node?.Name} · {mirror.For}" }
+            : l)])];
+    }
+
+    /// <summary>
     /// Merges <paramref name="feeds"/> (this window's node first, then the others, each node once). This window's node's
     /// rows stay unmarked while it is the only node to choose, as they were before there was a fleet; another node's rows are
     /// marked always. The header's source is this window's node's.
@@ -342,7 +373,7 @@ internal sealed record FleetPages(SessionsScreen Sessions, FlightsScreen Flights
         var flights = FlightLine.Order(reach.SelectMany(f => f.Feed.Flights(now).Lines.Select(l => l with { Node = Mark(f.Mark), Stale = Unreachable(f.Reach) ? f.Mark.Name : null })));
         // A node the window cannot reach shows no rounds: a session's state there may be long out of date.
         var rounds = PrRoundLine.Order(reach.Where(f => !Unreachable(f.Reach)).SelectMany(f => f.Feed.Flights(now).Rounds.Select(r => r with { Node = Mark(f.Mark) })));
-        var jobs = alone ? shown[0].Feed.JobsPage(now).Lines : Ordered.Merge([.. shown.Select(f => f.Feed.MarkedJobs(Mark(f.Mark), now))], JobLine.Ordering);
+        var jobs = alone ? shown[0].Feed.JobsPage(now).Lines : Ordered.Merge(OneRowPerRemoteJob(shown.Select(f => (f.Mark, Lines: f.Feed.MarkedJobs(Mark(f.Mark), now), Rows: f.Feed.Jobs(), Unreachable: Unreachable(f.Feed.Reach))).ToList()), JobLine.Ordering);
         // A node the window cannot reach gives the panel none of its cards, which may be long answered and cannot be commanded
         // now (DE1, 2026-10-26: its stale copy stood on the panel and in its counts for hours). One line each says how many it
         // held, and the node's own answer fills the panel again when it is back.

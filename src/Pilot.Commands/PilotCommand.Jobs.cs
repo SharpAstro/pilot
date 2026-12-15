@@ -63,7 +63,8 @@ public static partial class PilotCommand
         var took = (job.EndedAt ?? DateTimeOffset.UtcNow) - job.StartedAt;
         var told = job.EndedAt is not null && job.Owner is not null && !job.Told ? ", owner not told" : "";
         var vm = job.Kind == JobKind.Bench && BenchText.Vm(job.BenchVm) is { } where ? $"  · {where}" : "";
-        return $"{job.Id}  {state}{end}  {job.Command}  ({job.OwnerName ?? "terminal"}, {(int)took.TotalMinutes}m{told}){(job.Shell is { Length: > 0 } shell ? $"  [{shell}]" : "")}{(job.Step is { } step ? $"  · {step}" : "")}{vm}";
+        var onNode = job.RunsOn is { } runsOn ? $"  {runsOn}" : "";
+        return $"{job.Id}{onNode}  {state}{end}  {job.Command}  ({job.OwnerName ?? "terminal"}, {(int)took.TotalMinutes}m{told}){(job.Shell is { Length: > 0 } shell ? $"  [{shell}]" : "")}{(job.Step is { } step ? $"  · {step}" : "")}{vm}";
     }
 
     /// <summary>
@@ -465,6 +466,14 @@ public static partial class PilotCommand
                     return 1;
                 }
                 await output.WriteLineAsync(JobLine(job));
+                if (job.IsMirror)
+                {
+                    // A mirror row holds no log or process here: say where the job is and how to read it there, and stop.
+                    await output.WriteLineAsync($"  in {job.Cwd}, for {job.OwnerName ?? "a terminal"}; runs {job.RunsOn}, so this node has no log of it");
+                    await output.WriteLineAsync($"  details: `pilot job {job.RemoteId} --node {job.Node}`");
+                    await output.WriteLineAsync($"  {JobLog.ReadWith(job, "its whole output")}");
+                    return 0;
+                }
                 await output.WriteLineAsync($"  in {job.Cwd}, for {job.OwnerName ?? "a terminal"}; log {job.LogPath}");
                 if (job.Kept is not null)
                 {
@@ -578,6 +587,12 @@ public static partial class PilotCommand
                 {
                     var id = p.GetValue(jobId)!;
                     var grep = p.GetValue(logGrep);
+                    // A mirror row has no log on this node: say where to read it rather than ask for one it lacks.
+                    if ((await SnapshotAsync(client, ct, historyIf: s => s.Jobs.All(j => j.Id != id))).Jobs.FirstOrDefault(j => j.Id == id) is { IsMirror: true } mirror)
+                    {
+                        await output.WriteLineAsync($"job {id} runs {mirror.RunsOn}; this node has no log of it. {JobLog.ReadWith(mirror, "its whole output")}");
+                        return 1;
+                    }
                     if (p.GetValue(logContext) != 0 && grep is not { Length: > 0 })
                     {
                         // -C sets the lines around each match: with no --grep there is no match to put them around.
