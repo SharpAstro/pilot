@@ -193,7 +193,8 @@ public sealed class TranscriptRowOverlapTests
     [Fact]
     public async Task ACaptureOfTheSampleAtDpi1Point5()
     {
-        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is not { Length: > 0 } capture)
+        // A GUI-lane job has no way to set PILOT_TEST_CAPTURE, so its artifacts folder stands in: the capture is outside the plane either way.
+        if ((Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is { Length: > 0 } set ? set : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS")) is not { Length: > 0 } capture)
         {
             return;
         }
@@ -211,7 +212,7 @@ public sealed class TranscriptRowOverlapTests
             await Task.Delay(20, TestContext.Current.CancellationToken);
         }
         view.Render(screen, new RectF32(0, 0, width, height));
-        Directory.CreateDirectory(Path.GetDirectoryName(capture) ?? ".");
-        File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(capture) ?? ".", "transcript-list-1.5.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, width, height));
+        Directory.CreateDirectory(capture);
+        File.WriteAllBytes(Path.Combine(capture, "transcript-list-1.5.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, width, height));
     }
 }
