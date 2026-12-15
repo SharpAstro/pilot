@@ -86,7 +86,7 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
             {
                 foreach (var run in _runs.Values)
                 {
-                    PeerPullRequests.StopQuietly(run.Stop);
+                    StopQuietly(run.Stop);
                 }
                 running = [.. _tasks];
             }
@@ -115,6 +115,18 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
         stopping.ThrowIfCancellationRequested();
     }
 
+    // A run that has ended disposes its token source; stopping one that is already gone is no error.
+    private static void StopQuietly(CancellationTokenSource stop)
+    {
+        try
+        {
+            stop.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
     private static bool IsOpen(JobRow job) => job is { IsMirror: true, EndedAt: null, State: JobState.Queued or JobState.Running };
 
     /// <summary>
@@ -123,7 +135,7 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
     /// </summary>
     internal async Task LookAsync(CancellationToken stopping)
     {
-        var open = state.Jobs().Where(IsOpen).GroupBy(j => j.Node!, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+        var open = state.Jobs().Where(IsOpen).GroupBy(j => j.Node ?? "", StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
         var peers = open.Count == 0 ? [] : fleet()?.Peers().ToList() ?? [];
         // Asked before the gate is taken: isAway may say the peer went away, which raises a card under the node state's lock.
         var away = open.Keys.Where(name => isAway?.Invoke(name) == true).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -132,7 +144,7 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
         {
             foreach (var gone in _runs.Keys.Where(name => !open.ContainsKey(name) || away.Contains(name)).ToList())
             {
-                PeerPullRequests.StopQuietly(_runs[gone].Stop);
+                StopQuietly(_runs[gone].Stop);
                 _runs.Remove(gone);
                 _up.Remove(gone);
                 if (!open.ContainsKey(gone))
@@ -185,7 +197,10 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
             {
                 lock (_gate)
                 {
-                    _tasks.Remove(task!);
+                    if (task is { } self)
+                    {
+                        _tasks.Remove(self);
+                    }
                     if (_runs.TryGetValue(peer.Name, out var held) && ReferenceEquals(held, run))
                     {
                         _runs.Remove(peer.Name);
@@ -286,13 +301,17 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
         var open = state.Jobs().Where(j => IsOpen(j) && string.Equals(j.Node, peer.Name, StringComparison.OrdinalIgnoreCase) && j.RemoteId is { Length: > 0 }).ToList();
         foreach (var mirror in open)
         {
-            if (rows.Rows.FirstOrDefault(r => r.Id == mirror.RemoteId) is { } there)
+            if (mirror.RemoteId is not { } remoteId)
+            {
+                continue;
+            }
+            if (rows.Rows.FirstOrDefault(r => r.Id == remoteId) is { } there)
             {
                 await ApplyRowAsync(peer, mirror.Id, there, stopping).ConfigureAwait(false);
             }
             else if (rows.Snapshot)
             {
-                await SettleMissingAsync(peer, mirror, stopping).ConfigureAwait(false);
+                await SettleMissingAsync(peer, mirror, remoteId, stopping).ConfigureAwait(false);
             }
         }
     }
@@ -313,16 +332,16 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
     }
 
     // A job the peer's in-play list does not hold: looked for in its history once, then called lost. A peer that does not answer the history read leaves it for the next snapshot.
-    private async Task SettleMissingAsync(IFleetPeer peer, JobRow mirror, CancellationToken stopping)
+    private async Task SettleMissingAsync(IFleetPeer peer, JobRow mirror, string remoteId, CancellationToken stopping)
     {
         JobRow? found;
         try
         {
-            found = await peer.FindJobAsync(mirror.RemoteId!, stopping).ConfigureAwait(false);
+            found = await peer.FindJobAsync(remoteId, stopping).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is HttpRequestException or TimeoutException or IOException or System.Net.WebSockets.WebSocketException)
         {
-            await Error.WriteLineAsync($"remote jobs: {peer.Name}'s history was not read for {mirror.RemoteId}: {ex.Message}").ConfigureAwait(false);
+            await Error.WriteLineAsync($"remote jobs: {peer.Name}'s history was not read for {remoteId}: {ex.Message}").ConfigureAwait(false);
             return;
         }
         if (found is not null)
@@ -331,7 +350,7 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
             return;
         }
         var at = time.GetUtcNow();
-        var gone = $"{mirror.RemoteId} is no longer on {peer.Name}: it is in neither its in-play list nor its history";
+        var gone = $"{remoteId} is no longer on {peer.Name}: it is in neither its in-play list nor its history";
         await jobs.EndMirrorAsync(mirror.Id, current => current with { State = JobState.Failed, Error = gone, Step = gone, EndedAt = at }, _ => Task.FromResult<string[]>([]), stopping).ConfigureAwait(false);
     }
 

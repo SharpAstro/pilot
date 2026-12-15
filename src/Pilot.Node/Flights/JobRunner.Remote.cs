@@ -209,21 +209,25 @@ public sealed partial class JobRunner
         {
             return $"job {mirror.Id} is not running";
         }
-        var peer = PeerOf(mirror.Node!);
+        if (mirror is not { Node: { } node, RemoteId: { } remoteId })
+        {
+            return $"job {mirror.Id} is no mirror row";
+        }
+        var peer = PeerOf(node);
         if (peer is null || !peer.HasGrant)
         {
-            return $"job {mirror.Id} runs on {mirror.Node} (as {mirror.RemoteId} there), and this node holds no grant for {mirror.Node}, so it cannot cancel it: pilot connect {mirror.Node}, then pilot job {mirror.RemoteId} cancel --node {mirror.Node}";
+            return $"job {mirror.Id} runs on {node} (as {remoteId} there), and this node holds no grant for {node}, so it cannot cancel it: pilot connect {node}, then pilot job {remoteId} cancel --node {node}";
         }
         CommandResult answer;
         try
         {
-            answer = await peer.CancelJobAsync(mirror.RemoteId!, who, cancellationToken).ConfigureAwait(false);
+            answer = await peer.CancelJobAsync(remoteId, who, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is HttpRequestException or TimeoutException or IOException or System.Net.WebSockets.WebSocketException)
         {
-            return $"{mirror.Node} did not answer the cancel of job {mirror.Id} ({mirror.RemoteId} there): {ex.Message}. The row is left as it is and the job may still run there";
+            return $"{node} did not answer the cancel of job {mirror.Id} ({remoteId} there): {ex.Message}. The row is left as it is and the job may still run there";
         }
-        return answer.Ok ? null : $"{mirror.Node} refused the cancel of job {mirror.Id} ({mirror.RemoteId} there): {answer.Error ?? "no reason given"}. The row is left as it is";
+        return answer.Ok ? null : $"{node} refused the cancel of job {mirror.Id} ({remoteId} there): {answer.Error ?? "no reason given"}. The row is left as it is";
     }
 
     /// <summary>

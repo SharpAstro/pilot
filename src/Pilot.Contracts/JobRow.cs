@@ -380,7 +380,7 @@ public sealed record JobLog
 
     /// <summary>How a session reads <paramref name="job"/>'s output: through this node, or, for a mirror row, from the node the job runs on under its id there.</summary>
     public static string ReadWith(JobRow job, string what) =>
-        job is { IsMirror: true, RemoteId: { Length: > 0 } remote } ? ReadWith(remote, what, job.Node!) : ReadWith(job.Id, what);
+        job is { IsMirror: true, RemoteId: { Length: > 0 } remote, Node: { } node } ? ReadWith(remote, what, node) : ReadWith(job.Id, what);
 
     /// <summary>Its last lines, oldest first; empty while it has written none.</summary>
     public required string[] Lines { get; init; }

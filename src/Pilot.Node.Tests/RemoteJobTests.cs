@@ -166,16 +166,15 @@ public sealed class RemoteJobTests : JobTestsBase
     }
 
     [Fact]
-    public void ACancelOfAMirrorRowEndsNoLocalProcessAndSaysWhereToCancelIt()
+    public async Task ACancelOfAMirrorRowEndsNoLocalProcessAndWithNoGrantForItsPeerSaysWhatToDo()
     {
         _state.PutJob(Mirror("j50", JobState.Queued));
 
-        var result = _jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget("j50"), Who = "controller" });
+        var result = await _jobs.CancelAsync(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget("j50"), Who = "controller" }, Ct);
 
-        result.Error.ShouldNotBeNull().ShouldContain("no process of another node's");
+        result.Error.ShouldNotBeNull().ShouldContain("no grant for BB1");
         result.Error.ShouldContain("pilot job j9 cancel --node BB1");
         _state.Jobs().Single().State.ShouldBe(JobState.Queued);
-        _jobs.CancelOwnedBy([Owner], "controller").ShouldBe(0);
     }
 
     [Theory]
