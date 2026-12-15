@@ -241,6 +241,30 @@ public sealed class WaitingOnYouTests
         Described(chat).ShouldNotContain("Always allow");
     }
 
+    /// <summary>A rule for one exact command is as long as the command: its words scroll in their share of the panel, and the buttons stay in view.</summary>
+    [Theory]
+    [InlineData(500)]
+    [InlineData(1280)]
+    public async Task AVeryLongRuleNeverPushesTheButtonsOutOfView(int width)
+    {
+        var command = "git commit -m \"" + string.Join(" ", Enumerable.Range(0, 600).Select(i => $"word{i}")) + "\"";
+        using var renderer = new RgbaImageRenderer((uint)width, 800);
+        var chat = Chat(renderer, () => Page(Prompt(false) with { Input = JsonSerializer.Serialize(new { command }), AlwaysSays = $"run: {command} (Bash)" }));
+        await Open(chat);
+
+        chat.Render(new RectF32(0, 0, width, 800));
+        chat.Render(new RectF32(0, 0, width, 800));
+        var regions = new List<ClickableRegion>();
+        chat.CollectPaintedRegions(regions);
+        foreach (var decision in new[] { "allow", "always", "deny" })
+        {
+            var button = regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == $"chat:ask:p1:{decision}");
+            button.Height.ShouldBeGreaterThan(20f, decision);
+            (button.Y + button.Height).ShouldBeLessThan(760f, decision);
+        }
+        TextOverlap.Faults(Arranged(chat, renderer, width, 800)).ShouldBeEmpty();
+    }
+
     /// <summary>An answer's line stands after the entry the node names, so what is said later is drawn below it and the line scrolls away with the feed.</summary>
     [Fact]
     public async Task AnAnswersLineStandsAfterItsEntryAndALaterMessageIsDrawnBelowIt()

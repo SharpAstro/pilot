@@ -26,6 +26,9 @@ internal sealed partial class ChatView<TSurface>
 
     private bool _allowedOpen;
 
+    // Where the list is scrolled to; from its top each time the panel opens.
+    private ListScrollController _allowedScroll = NewAskScroll();
+
     private static string AllowedKey(string id) => $"chat:revoke:{id}";
 
     /// <summary>The top bar's 'Always allowed (n)' button: only when the node's page has rules.</summary>
@@ -39,6 +42,7 @@ internal sealed partial class ChatView<TSurface>
         return Layout.Builder.Button(_allowedOpen ? $"Hide {label}" : label, Layout.ButtonKind.Standard, () =>
         {
             _allowedOpen = !_allowedOpen;
+            _allowedScroll = NewAskScroll();
             Changed?.Invoke();
         }, UiThemes.Current, hit: new HitResult.ButtonHit("chat:allowed"));
     }
@@ -56,6 +60,7 @@ internal sealed partial class ChatView<TSurface>
             WrappedProse.Of(held.AllowedKeptIn is { Length: > 0 } kept ? char.ToUpperInvariant(kept[0]) + kept[1..] : "Kept by this node for its watchtower.", 12f, WordsInk),
             WrappedProse.Of("Revoke only makes the watchtower ask again; it needs no confirm.", 12f, WordsInk),
         };
+        var rows = new List<Layout.Node>();
         var revoke = CurrentRevokeAllow();
         foreach (var rule in held.Allowed)
         {
@@ -68,13 +73,14 @@ internal sealed partial class ChatView<TSurface>
                     WrappedProse.Of(rule.Says, 13f, StrongInk),
                     WrappedProse.Of($"{rule.Tool}{when}", 11f, WordsInk))
                 .WithGap(2f).WStar();
-            parts.Add(Layout.Builder.HStack(words, button.WAuto()).WithGap(8f).WStar());
+            rows.Add(Layout.Builder.HStack(words, button.WAuto()).WithGap(8f).WStar());
             if (Presses.RefusalLine(key, 12f, StrongInk, 3) is { } refusal)
             {
-                parts.Add(refusal);
+                rows.Add(refusal);
             }
         }
-        // Capped and scrolling, so many rules never push the feed away.
+        // Capped and scrolling, so many rules never push the feed away; the title and where they are kept stay over them.
+        parts.Add(Scrolled(Layout.Builder.VStack([.. rows]).WithGap(ChoiceGap), _allowedScroll, 1f, AskTextMinHeight));
         return Layout.Builder.HStack(
                 Layout.Builder.Spacer().Bg(Prompt).WFixed(3f).HStar(),
                 Layout.Builder.VStack([.. parts]).WithGap(ChoiceGap).WStar().HStar())

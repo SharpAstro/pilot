@@ -45,6 +45,12 @@ internal sealed partial class ChatView<TSurface>
     // The id of the ask the panel showed last, so its scroll starts at the top for the next one.
     private string? _waitingOn;
 
+    // Where the prompt's 'Always allow keeps' words are scrolled to: a rule for one exact long command is as long as the command.
+    private ListScrollController _keepsScroll = NewAskScroll();
+
+    /// <summary>The least of the keeps words a short window shows: two lines.</summary>
+    private const float KeepsMinHeight = 36f;
+
     private static string AskKey(string id) => $"chat:ask:{id}";
 
     /// <summary>The Other box of question <paramref name="question"/> of the ask <paramref name="askId"/>, once the panel has drawn it; for a test to type into.</summary>
@@ -91,8 +97,8 @@ internal sealed partial class ChatView<TSurface>
         {
             _waitingOn = ask.Id;
             _askScroll = NewAskScroll();
+            _keepsScroll = NewAskScroll();
         }
-        _askScroll.Mode = _askScroll.MaxOffset > 1f ? ScrollBarMode.Interactive : ScrollBarMode.None;
         var input = InputOf(ask);
         var key = AskKey(ask.Id);
         var body = new List<Layout.Node>
@@ -146,20 +152,12 @@ internal sealed partial class ChatView<TSurface>
                 : null;
         }
         // The text alone scrolls; the buttons stay under it, always in view.
-        var text = Layout.Builder.VStack(
-                Layout.Builder.HStack(
-                        Layout.Builder.VStack([.. body]).WithGap(4f).WStar(),
-                        Layout.Builder.Spacer().WFixed(TranscriptEntryView.ScrollGutter))
-                    .WStar()
-                    .HAuto())
-            .WithScroll(_askScroll)
-            .WStar()
-            .HStarUpToContent(1f, AskTextMinHeight);
+        var text = Scrolled(Layout.Builder.VStack([.. body]).WithGap(4f), _askScroll, 2f, AskTextMinHeight);
         var parts = new List<Layout.Node> { text, Layout.Builder.WrapH([.. actions]).WithGap(ChoiceGap).WithLineGap(ChoiceLineGap).WStar() };
-        // What Always allow keeps and where, from the node's page, wrapped whole.
+        // What Always allow keeps and where, from the node's page, wrapped whole; a long one scrolls in its share, so it never pushes the buttons away.
         if (keeps is not null)
         {
-            parts.Add(WrappedProse.Of(keeps, 12f, WordsInk));
+            parts.Add(Scrolled(WrappedProse.Of(keeps, 12f, WordsInk), _keepsScroll, 1f, KeepsMinHeight));
         }
         if (Presses.RefusalLine(key, 12f, StrongInk, 3) is { } refusal)
         {
@@ -172,7 +170,19 @@ internal sealed partial class ChatView<TSurface>
             .Pad(8f, AskPadY)
             .Bg(Marked)
             .WStar()
-            .HStarUpToContent(WaitWeight, AskMinHeight);
+            .HStarUpToContent(WaitWeight, AskMinHeight + (keeps is null ? 0f : KeepsMinHeight + ChoiceGap));
+    }
+
+    // A part of a panel that takes its content's height up to its share of the panel and scrolls past it, its words clear of the bar. The bar shows only
+    // where the part overflowed by more than the rounding of one line, as of the last frame.
+    private static Layout.Node Scrolled(Layout.Node content, ListScrollController scroll, float weight, float least)
+    {
+        scroll.Mode = scroll.MaxOffset > 1f ? ScrollBarMode.Interactive : ScrollBarMode.None;
+        return Layout.Builder.VStack(
+                Layout.Builder.HStack(content.WStar(), Layout.Builder.Spacer().WFixed(TranscriptEntryView.ScrollGutter)).WStar().HAuto())
+            .WithScroll(scroll)
+            .WStar()
+            .HStarUpToContent(weight, least);
     }
 
     // One of the panel's answering buttons: working while the node has the answer, dead without a way to send it.

@@ -144,6 +144,28 @@ public sealed class AlwaysAllowedTests
     private static ChatPage Long() => Page(
         AllowRuleWords.Rule("long", "r1", At), AllowRuleWords.Rule("long-main", "r2", At), AllowRuleWords.Rule("prefix", "r3", At), AllowRuleWords.Rule("fetch", "r4", At), AllowRuleWords.Rule("mcp", "r5", At));
 
+    private static ChatPage Many() => Page([.. Enumerable.Range(1, 40).Select(i => AllowRuleWords.Rule(i % 2 == 0 ? "long" : "prefix", $"r{i}", At))]);
+
+    /// <summary>Forty rules scroll inside the panel: the last one's Revoke is reached by the wheel, never cut off.</summary>
+    [Fact]
+    public async Task ManyRulesScrollInThePanelAndTheLastOneCanBeRevoked()
+    {
+        var revoked = new List<string>();
+        using var renderer = new RgbaImageRenderer(1280, 800);
+        var chat = Chat(renderer, Many, revoked);
+        await Open(chat);
+        Click(chat, "chat:allowed");
+        Has(chat, "chat:revoke:r1").ShouldBeTrue();
+        Has(chat, "chat:revoke:r40").ShouldBeFalse("it is below the panel's foot");
+
+        var first = Regions(chat).Single(r => r.Result is HitResult.ButtonHit { Action: "chat:revoke:r1" });
+        var (x, y) = (first.X - 20f, first.Y + first.Height / 2);
+        chat.ScrollTargetAt(x, y).ShouldNotBeNull("the list scrolls under the pointer").HandleInput(new InputEvent.Scroll(-400f, x, y)).ShouldBeTrue();
+        Click(chat, "chat:revoke:r40");
+        await Until(() => revoked.Count == 1);
+        revoked.ShouldBe(["r40"]);
+    }
+
     [Fact]
     public async Task ALongRuleIsListedWholeSoTwoAlikeAreToldApart()
     {
@@ -163,7 +185,7 @@ public sealed class AlwaysAllowedTests
     public static IEnumerable<TheoryDataRow<int, bool, string>> Sizes() =>
         from size in new[] { 500, 1280, 2000 }
         from night in new[] { false, true }
-        from state in new[] { "list", "revoking", "refused" }
+        from state in new[] { "list", "revoking", "refused", "many" }
         select new TheoryDataRow<int, bool, string>(size, night, state) { TestDisplayName = $"{state} {size}px {(night ? "night" : "day")}" };
 
     [Theory]
@@ -171,10 +193,10 @@ public sealed class AlwaysAllowedTests
     public async Task NoTextOverlapsWithLongRulesAndPathsInEachState(int width, bool night, string state)
     {
         using var renderer = new RgbaImageRenderer((uint)width, 800);
-        var chat = Chat(renderer, Long, night: night);
+        var chat = Chat(renderer, state == "many" ? Many : Long, night: night);
         await Open(chat);
         Click(chat, "chat:allowed");
-        if (state != "list")
+        if (state is "revoking" or "refused")
         {
             var answer = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
             chat.OnRevokeAllow = _ => answer.Task;

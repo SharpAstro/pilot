@@ -262,13 +262,27 @@ public sealed partial class ChatFrameTests
             },
         };
         await held.OpenAsync();
-        var closed = BestFrameMs(held.Chat);
+        var closed = Settled(held.Chat);
+        // Both frames of the pair are this page's: taken so for its warm-up, after which the JIT has settled.
+        static double Settled(ChatView<RgbaImage> chat) => BestFrameMsOf(chat, chat) is var (one, other) ? Math.Min(one, other) : 0;
+        // The same page with each part alone, so a slow one is named by the line.
+        var whole = held.Tail;
+        async Task<double> With(ChatPage tail)
+        {
+            held.Tail = tail;
+            await held.AppendAsync(new TranscriptEntry { Index = 0, Kind = TranscriptKind.Assistant, At = At, Text = "Noted." });
+            return Settled(held.Chat);
+        }
+        var neither = await With(whole with { Asks = null, Answered = null });
+        var answers = await With(whole with { Asks = null });
+        var prompt = await With(whole with { Answered = null });
+        await With(whole);
         var regions = new List<ClickableRegion>();
         held.Chat.CollectPaintedRegions(regions);
         regions.Single(r => r.Result is HitResult.ButtonHit { Action: "chat:allowed" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
-        var open = BestFrameMs(held.Chat);
-        var line = $"chat frame at 1600x900: 2000 entries, a long prompt, 8 answers {closed:F1} ms; with 40 long rules listed {open:F1} ms";
+        var open = Settled(held.Chat);
+        var line = $"chat frame at 1600x900: 2000 entries {neither:F1} ms, with 8 answers {answers:F1} ms, with a long prompt {prompt:F1} ms, with both {closed:F1} ms; with 40 long rules listed {open:F1} ms";
         TestContext.Current.SendDiagnosticMessage(line);
         if (Environment.GetEnvironmentVariable("PILOT_FRAME_TIMES") is { Length: > 0 } file)
         {

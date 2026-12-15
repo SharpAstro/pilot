@@ -16,6 +16,9 @@ internal static class AllowRuleWords
         JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "allow-rule-words.json"))).RootElement.EnumerateArray()
             .ToDictionary(i => Text(i, "id"), StringComparer.Ordinal));
 
+    // The node sends the input as it came: an apostrophe stays one.
+    private static readonly JsonSerializerOptions AsSent = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     private static string Text(JsonElement item, string name) => item.GetProperty(name).GetString().ShouldNotBeNull();
 
     /// <summary>The rule's words for the fixture's item <paramref name="id"/>.</summary>
@@ -23,7 +26,7 @@ internal static class AllowRuleWords
 
     /// <summary>The ask the fixture's item <paramref name="id"/> is, as the chat page carries it.</summary>
     public static ChatAsk Ask(string id, string requestId, DateTimeOffset at) => Items.Value[id] is var item
-        ? new ChatAsk { Id = requestId, Tool = Text(item, "tool"), Summary = Text(item, "summary"), Input = JsonSerializer.Serialize(item.GetProperty("input")), AlwaysSays = Text(item, "says"), At = at }
+        ? new ChatAsk { Id = requestId, Tool = Text(item, "tool"), Summary = Text(item, "summary"), Input = JsonSerializer.Serialize(item.GetProperty("input"), AsSent), AlwaysSays = Text(item, "says"), At = at }
         : throw new InvalidOperationException();
 
     /// <summary>The rule the fixture's item <paramref name="id"/> keeps, as the chat page lists it.</summary>
