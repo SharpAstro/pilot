@@ -38,9 +38,9 @@ public sealed class SettledProcessCardTests
 
         public DateTimeOffset? StartOf(int pid) => Starts.TryGetValue(pid, out var start) ? start : null;
 
-        public void Kill(int pid)
-        {
-        }
+        public List<int> Killed { get; } = [];
+
+        public void Kill(int pid) => Killed.Add(pid);
 
         public TimeSpan? CpuTimeOf(int pid) => Cpu.TryGetValue(pid, out var used) ? used : null;
 
@@ -197,6 +197,182 @@ public sealed class SettledProcessCardTests
             var restored = new NodeState(again, TimeProvider.System);
 
             restored.RaiseCard(CardBin.Ring, StraySweep.BusyKind, subject, "spinner.exe 94112 has computed for 35 min", cause: subject).State.ShouldBe(CardState.Closed);
+            restored.Cards().ShouldHaveSingleItem();
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+    }
+
+    // A chain (PIL1884, tianwen's r24: python < pwsh gpu-run.ps1, new per arm < pwsh chain.ps1, alive for the whole chain < a terminal).
+    private const int Terminal = 100;
+    private const int Runner = 200;
+    private const int Shared = 400;
+    private static readonly DateTimeOffset ArmOneStart = Began.AddHours(2);
+    private static readonly DateTimeOffset ArmTwoStart = Began.AddHours(30);
+
+    private void Chain(string parentName = "WindowsTerminal.exe", string? parentCommand = null)
+    {
+        _table.Add(Terminal, 1, parentName, Began.AddDays(-1), parentCommand);
+        _table.Add(Runner, Terminal, "pwsh.exe", Began.AddDays(-1), "\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoProfile -File D:/temp/chain.ps1");
+    }
+
+    private void BusyArm(int python, int wrapper, DateTimeOffset start, string name = "python.exe", int under = Runner)
+    {
+        _table.Add(wrapper, under, "pwsh.exe", start, $"pwsh.exe -NoProfile -File C:/temp/gpu-run.ps1 python arm{python}.py");
+        _table.Add(python, wrapper, name, start, $"{name} train.py", TimeSpan.Zero);
+        _sweep.SweepOnce();
+        SweepFor(TimeSpan.FromMinutes(35), python);
+    }
+
+    private void EndArm(int python, int wrapper)
+    {
+        _table.Entries.RemoveAll(e => e.Pid == python || e.Pid == wrapper);
+        _spinning.Remove(python);
+    }
+
+    private CardRow SettledArmOne(string how)
+    {
+        Chain();
+        BusyArm(5000, 5001, ArmOneStart);
+        var card = BusyCards().ShouldHaveSingleItem();
+        if (how == "dismissed")
+        {
+            _state.CloseCard(card.Id, "dismissed", "gui").ShouldBeTrue();
+        }
+        else
+        {
+            Settle(RunOf(card.Id), Investigator.ActionOutcome, $"left it running, job j962, card {card.Id}: wanted work");
+            _investigator.SettledAsync().GetAwaiter().GetResult();
+        }
+        EndArm(5000, 5001);
+        return card;
+    }
+
+    [Theory]
+    [InlineData("settled")]
+    [InlineData("dismissed")]
+    public void TheNextArmOfASettledOrDismissedChainRingsNothingAndStaysEndable(string how)
+    {
+        var first = SettledArmOne(how);
+
+        BusyArm(5100, 5101, ArmTwoStart);
+
+        BusyCards().ShouldHaveSingleItem().Id.ShouldBe(first.Id);
+        _workers.Started.Count.ShouldBe(1);
+        var listed = _state.Strays().ShouldHaveSingleItem();
+        listed.Pid.ShouldBe(5100);
+        listed.Reason.ShouldContain($"no card: {first.Id} {(how == "settled" ? "settled" : "was dismissed for")} another process of the same chain");
+        var key = StraySweep.KeyOf(5100, ArmTwoStart);
+        _sweep.EndOnWord(new CommandRequest { Verb = Verbs.EndStray, Target = key, Who = "owner" }).Error.ShouldBeNull();
+        _table.Killed.ShouldContain(5100);
+    }
+
+    [Fact]
+    public void ASiblingWithAnotherImageNameRings()
+    {
+        SettledArmOne("settled");
+
+        BusyArm(5100, 5101, ArmTwoStart, name: "ffmpeg.exe");
+
+        BusyCards().Count.ShouldBe(2);
+        _workers.Started.Count.ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData("WindowsTerminal.exe", null)]
+    [InlineData("pwsh.exe", "\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\"")]
+    [InlineData("pwsh.exe", "pwsh.exe -NoProfile -NoExit -Command Write-Host hi")]
+    [InlineData("cmd.exe", "cmd.exe /k title x")]
+    [InlineData("claude.exe", "claude.exe --resume abc -n flight-x")]
+    [InlineData("claude.exe.old.1234", null)]
+    public void AProcessThatSharesOnlyATerminalAShellOrASessionRings(string name, string? command)
+    {
+        _table.Add(Shared, 1, name, Began.AddDays(-1), command);
+        BusyArm(5000, 5001, ArmOneStart, under: Shared);
+        var first = BusyCards().ShouldHaveSingleItem();
+        _state.CloseCard(first.Id, "dismissed", "gui").ShouldBeTrue();
+        EndArm(5000, 5001);
+
+        BusyArm(5100, 5101, ArmTwoStart, under: Shared);
+
+        BusyCards().Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void AProcessThatSharesOnlyTheNodeRings()
+    {
+        _table.Add(Environment.ProcessId, 1, "dotnet.exe", Began.AddDays(-1), "dotnet node.dll");
+        BusyArm(5000, 5001, ArmOneStart, under: Environment.ProcessId);
+        _state.CloseCard(BusyCards().Single().Id, "dismissed", "gui").ShouldBeTrue();
+        EndArm(5000, 5001);
+
+        BusyArm(5100, 5101, ArmTwoStart, under: Environment.ProcessId);
+
+        BusyCards().Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void AChainThatEndedRings()
+    {
+        SettledArmOne("settled");
+        _table.Entries.RemoveAll(e => e.Pid == Runner);
+
+        BusyArm(5100, 5101, ArmTwoStart);
+
+        BusyCards().Count.ShouldBe(2);
+        _workers.Started.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void AChainPidThatNowHasAnotherStartRings()
+    {
+        SettledArmOne("dismissed");
+        _table.Starts[Runner] = Began.AddHours(25);
+
+        BusyArm(5100, 5101, ArmTwoStart);
+
+        BusyCards().Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void PastTheDismissalHoldTheNextArmRingsAgain()
+    {
+        SettledArmOne("settled");
+        _time.Advance(_state.DismissalHolds + TimeSpan.FromMinutes(1));
+
+        BusyArm(5100, 5101, ArmTwoStart);
+
+        BusyCards().Count.ShouldBe(2);
+        _workers.Started.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void ASettledCardReplayedFromTheJournalStillHoldsTheNextArm()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "p2d-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            var chain = new CardProcess { Name = "python.exe", Ancestors = [new CardAncestor { Pid = Runner, Start = Began.AddDays(-1) }] };
+            var one = StraySweep.KeyOf(5000, ArmOneStart);
+            using (var journal = new FileJournal(folder))
+            {
+                var state = new NodeState(journal, TimeProvider.System);
+                var first = state.RaiseCard(CardBin.Ring, StraySweep.BusyKind, one, "python.exe 5000 has computed for 30 min", cause: one, process: chain);
+                state.CloseCard(first.Id, Investigator.QuietOutcome, "node");
+            }
+
+            using var again = new FileJournal(folder);
+            var restored = new NodeState(again, TimeProvider.System);
+
+            var next = restored.RaiseCard(CardBin.Ring, StraySweep.BusyKind, StraySweep.KeyOf(5100, ArmTwoStart), "python.exe 5100 has computed for 30 min", process: chain);
+
+            next.State.ShouldBe(CardState.Closed);
+            next.Subject.ShouldBe(one);
             restored.Cards().ShouldHaveSingleItem();
         }
         finally
