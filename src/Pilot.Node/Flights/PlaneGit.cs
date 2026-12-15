@@ -195,6 +195,19 @@ public sealed class PlaneGit(NodeState state, IGit git)
         {
             return state.Complete(command, "pilot git commit takes the message: pilot git commit \"<message>\" [<path>...]");
         }
+        // The habit of `git commit -m "<msg>"` is taken as written; any other option is refused, never staged as a path named like it.
+        if (words[0] is "-m" or "--message")
+        {
+            if (words.Length < 2 || words[1].Trim().Length == 0)
+            {
+                return state.Complete(command, "pilot git commit takes the message: pilot git commit \"<message>\" [<path>...]");
+            }
+            words = [.. words.Skip(1)];
+        }
+        else if (words[0].StartsWith('-'))
+        {
+            return state.Complete(command, $"pilot git commit has no option {words[0]}: the message is the first word, pilot git commit \"<message>\" [<path>...]");
+        }
         var message = words[0];
         var (paths, outside) = Paths(cwd, plane, words.Skip(1));
         if (outside is not null)
@@ -223,7 +236,9 @@ public sealed class PlaneGit(NodeState state, IGit git)
             return Failed(command, "status", status);
         }
         var lines = status.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        if (!lines.Any(l => l.Length > 1 && l[0] is not (' ' or '?')))
+        // An unfinished merge is something to commit even when every file was resolved to ours and the index equals HEAD: git commit concludes it.
+        var merging = (await Git(plane, cancellationToken, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")).Ok;
+        if (!merging && !lines.Any(l => l.Length > 1 && l[0] is not (' ' or '?')))
         {
             return Said(command, "nothing to commit\n");
         }

@@ -364,6 +364,8 @@ internal sealed class FakeRepoGit : IGit
             "ls-tree" => LsTree(a, wt),
             "grep" => Grep(a, wt),
             "update-ref" => UpdateRef(a, wt),
+            // The fake keeps no submodules: an update is a no-op that succeeds, and the call itself is what a test reads from the run log.
+            "submodule" when a is ["update", "--init", "--recursive"] => Ok(""),
             _ => throw new NotSupportedException("verb"),
         };
     }
@@ -457,6 +459,10 @@ internal sealed class FakeRepoGit : IGit
         if (name == "HEAD")
         {
             return wt is null ? Origin("refs/heads/" + (_bare?.Head ?? "main")) : HeadId(wt);
+        }
+        if (name == "MERGE_HEAD")
+        {
+            return wt?.Merging is { } merging ? merging.Target : null;
         }
         if (name == "FETCH_HEAD" && wt is not null)
         {

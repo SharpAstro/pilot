@@ -17,9 +17,12 @@ public sealed class PlaneGitTests : IAsyncLifetime
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "p2g-" + Guid.NewGuid().ToString("N")[..8]);
     private readonly List<(string Cwd, string Args)> _runs = [];
-    private TestGit _git = null!;
-    private NodeHarness _node = null!;
-    private Plane _plane = null!;
+    private TestGit? _gitModel;
+    private NodeHarness? _nodeHarness;
+    private Plane? _planeMade;
+    private TestGit _git => _gitModel ?? throw new InvalidOperationException("InitializeAsync makes the git model");
+    private NodeHarness _node => _nodeHarness ?? throw new InvalidOperationException("InitializeAsync starts the node");
+    private Plane _plane => _planeMade ?? throw new InvalidOperationException("InitializeAsync makes the plane");
     private bool _recording;
     private bool _detached;
 
@@ -31,7 +34,7 @@ public sealed class PlaneGitTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _git = new TestGit(_root, realGit: false, () => { });
+        _gitModel = new TestGit(_root, realGit: false, () => { });
         _git.Intercept = (args, cwd) =>
         {
             if (_recording)
@@ -44,8 +47,8 @@ public sealed class PlaneGitTests : IAsyncLifetime
             // The model has no detached HEAD for a plane to be on: git prints HEAD for one, exit 0.
             return _detached && string.Join(' ', args) == "rev-parse --abbrev-ref HEAD" ? new GitRun(0, "HEAD\n", "") : null;
         };
-        _plane = await new Planes(_git).MakeAsync(Repo, "TIA7", Ct);
-        _node = await NodeHarness.StartAsync(Ct, folder: _root, git: _git);
+        _planeMade = await new Planes(_git).MakeAsync(Repo, "TIA7", Ct);
+        _nodeHarness = await NodeHarness.StartAsync(Ct, folder: _root, git: _git);
         _node.State.PutFlight(new FlightRow
         {
             Code = "TIA7", Repo = "tianwen", RepoPath = Repo, Issue = 7, Branch = _plane.Branch, Worktree = _plane.Worktree, Base = _plane.Base,
@@ -55,9 +58,15 @@ public sealed class PlaneGitTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        await _node.DisposeAsync();
-        _git.Verify();
-        _git.Release();
+        if (_nodeHarness is { } harness)
+        {
+            await harness.DisposeAsync();
+        }
+        if (_gitModel is { } model)
+        {
+            model.Verify();
+            model.Release();
+        }
         TestDirs.DeleteTree(_root);
     }
 
@@ -304,6 +313,8 @@ public sealed class PlaneGitTests : IAsyncLifetime
         var (exit, output, runs) = await Recorded(DeepFolder(), "fetch");
 
         exit.ShouldBe(0, output);
+        output.ShouldContain("fetched origin");
+        runs.Select(r => r.Args).ShouldContain("fetch origin");
         runs.ShouldAllBe(r => r.Cwd == Path.GetFullPath(PlanePath));
         Git(PlanePath, "rev-parse", "origin/main").ShouldBe(tip);
         Main().ShouldBe(before);
@@ -324,7 +335,69 @@ public sealed class PlaneGitTests : IAsyncLifetime
         runs.ShouldAllBe(r => r.Cwd == Path.GetFullPath(PlanePath));
         runs.Select(r => r.Args).ShouldContain("fetch origin");
         runs.Select(r => r.Args).ShouldContain("merge --no-edit origin/main");
+        runs.Select(r => r.Args).ShouldNotContain("submodule update --init --recursive");
         Main().ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task AMergeInARepoWithSubmodulesUpdatesThemAfterwards()
+    {
+        CommitInPlane(".gitmodules", "[submodule \"x\"]\n\tpath = x\n\turl = ../x\n", "plane has a submodule");
+        OriginMoves("theirs.txt", "t\n", "theirs");
+
+        var (exit, output, runs) = await Recorded(DeepFolder(), "merge");
+
+        exit.ShouldBe(0, output);
+        output.ShouldContain("submodules updated to the merged pins");
+        var args = runs.Select(r => r.Args).ToList();
+        args.ShouldContain("submodule update --init --recursive");
+        args.IndexOf("submodule update --init --recursive").ShouldBeGreaterThan(args.IndexOf("merge --no-edit origin/main"));
+    }
+
+    [Fact]
+    public async Task AFailedMergeInARepoWithSubmodulesUpdatesNone()
+    {
+        CommitInPlane(".gitmodules", "[submodule \"x\"]\n\tpath = x\n\turl = ../x\n", "plane has a submodule");
+        CommitInPlane("shared.txt", "plane\n", "plane writes shared");
+        OriginMoves("shared.txt", "origin\n", "origin writes shared");
+
+        var (failed, _, failedRuns) = await Recorded(PlanePath, "merge");
+        failed.ShouldBe(1);
+        failedRuns.Select(r => r.Args).ShouldNotContain("submodule update --init --recursive");
+    }
+
+    [Fact]
+    public async Task AMergeWhoseEveryFileWasResolvedToOursStillCommitsToConcludeIt()
+    {
+        CommitInPlane("shared.txt", "plane\n", "plane writes shared");
+        OriginMoves("shared.txt", "origin\n", "origin writes shared");
+        (await Pilot(PlanePath, "merge")).Exit.ShouldBe(1);
+
+        InPlane("shared.txt", "plane\n");
+        var (exit, output) = await Pilot(PlanePath, "commit", "merge origin/main, keeping ours");
+
+        exit.ShouldBe(0, output);
+        output.ShouldNotContain("nothing to commit");
+        output.ShouldContain("committed");
+        Git(PlanePath, "log", "--format=%s", "-1", "HEAD").ShouldBe("merge origin/main, keeping ours");
+        Git(PlanePath, "status", "--porcelain", "-uall").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task TheHabitualMessageOptionIsTakenAndAnyOtherOptionIsRefusedNotStagedAsAPath()
+    {
+        InPlane("a.txt", "a\n");
+
+        var (exit, output) = await Pilot(PlanePath, "commit", "-m", "adds a");
+
+        exit.ShouldBe(0, output);
+        Git(PlanePath, "log", "--format=%s", "-1", "HEAD").ShouldBe("adds a");
+
+        InPlane("b.txt", "b\n");
+        var (refused, why) = await Pilot(PlanePath, "commit", "--amend");
+        refused.ShouldBe(1);
+        why.ShouldContain("the message is the first word");
+        Git(PlanePath, "status", "--porcelain", "-uall").ShouldContain("?? b.txt");
     }
 
     [Fact]

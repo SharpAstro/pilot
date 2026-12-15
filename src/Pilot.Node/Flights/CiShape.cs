@@ -114,7 +114,8 @@ public static partial class CiShape
     }
 
     /// <summary>One <c>dotnet build</c> or <c>dotnet test</c> target of CI and the folder (relative to the repo root, <c>/</c> separated, <c>.</c> for the root) its step runs in.</summary>
-    public sealed record Step(string? Target, string Folder);
+    /// <param name="ByProject">Whether CI names the target as <c>--project</c> (Microsoft.Testing.Platform's spelling) and not as a first word.</param>
+    public sealed record Step(string? Target, string Folder, bool ByProject = false);
 
     /// <summary>What CI builds and tests: the configuration, the build target CI's main build names, and each test target once (pilot #265).</summary>
     public sealed record Steps(string Configuration, Step? Build, IReadOnlyList<Step> Tests, string Workflow);
@@ -183,7 +184,7 @@ public static partial class CiShape
             {
                 foreach (var segment in Invocations(line))
                 {
-                    var step = new Step(TargetOf(segment), at);
+                    var step = new Step(TargetOf(segment), at, ByProject: ProjectOf(segment) is not null);
                     var list = Dotnet().Match(segment).Groups[1].Value == "build" ? builds : tests;
                     if (!list.Contains(step))
                     {
@@ -262,7 +263,25 @@ public static partial class CiShape
         var m = Dotnet().Match(segment);
         var rest = segment[(m.Index + m.Length)..].TrimStart();
         var word = rest.Split([' ', '\t'], 2, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim('\'', '"');
-        return word is { Length: > 0 } && word[0] != '-' && !word.Contains('$') ? word : null;
+        return word is { Length: > 0 } && word[0] != '-' && !word.Contains('$') ? word : ProjectOf(segment);
+    }
+
+    /// <summary>The value of <c>--project</c> or <c>--solution</c> (as <c>--project x</c> or <c>--project=x</c>) in a <c>dotnet test</c> segment: the target Microsoft.Testing.Platform's CI names.</summary>
+    private static string? ProjectOf(string segment)
+    {
+        var words = segment.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < words.Length; i++)
+        {
+            var name = TestFilters.NameOf(words[i]);
+            if (!TestFilters.PlatformTargets.Contains(name, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            var value = words[i].Contains('=') ? words[i][(words[i].IndexOf('=') + 1)..] : i + 1 < words.Length ? words[i + 1] : "";
+            value = value.Trim('\'', '"');
+            return value.Length > 0 && value[0] != '-' && !value.Contains('$') ? value : null;
+        }
+        return null;
     }
 
     /// <summary>The text of each <c>dotnet build</c>/<c>dotnet test</c> in a line, up to the next <c>&amp;&amp;</c>, <c>||</c> or <c>;</c>.</summary>

@@ -34,7 +34,9 @@ public sealed class PlaneVerbsTests : IAsyncLifetime
         """;
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "p2c-" + Guid.NewGuid().ToString("N")[..8]);
-    private NodeHarness _node = null!;
+    private NodeHarness? _node;
+
+    private NodeHarness Node => _node ?? throw new InvalidOperationException("the node is started by InitializeAsync");
 
     private string Plane => Path.Combine(_root, "plane");
 
@@ -43,7 +45,7 @@ public sealed class PlaneVerbsTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _node = await NodeHarness.StartAsync(Ct);
-        var runner = _node.App.Services.GetRequiredService<JobRunner>();
+        var runner = Node.App.Services.GetRequiredService<JobRunner>();
         runner.Launcher = new FakeJobLauncher(TimeProvider.System);
         await runner.Recovered.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         Write(".github/workflows/dotnet.yml", Workflow);
@@ -51,12 +53,12 @@ public sealed class PlaneVerbsTests : IAsyncLifetime
         Write("src/Pilot.Node.Tests/BarTests.cs", "namespace N; public class BarTests { [Xunit.Fact] public void B() { } }\n");
         Write("src/Pilot.Gui.Tests/GuiPageTests.cs", "namespace G; public class GuiPageTests { [Xunit.Fact] public void C() { } }\n");
         Write("src/Pilot.Node/Lib/Readme.txt", "x");
-        _node.State.PutFlight(new FlightRow
+        Node.State.PutFlight(new FlightRow
         {
             Code = "PIL1", Repo = "pilot", RepoPath = Path.Combine(_root, "pilot"), Issue = 1, Branch = "flight/pil1", Worktree = Plane, Base = "main",
             State = FlightState.Flying, CreatedAt = DateTimeOffset.UtcNow,
         });
-        _node.State.PutSession(new SessionRow
+        Node.State.PutSession(new SessionRow
         {
             Id = "c3d4e5f6", SessionId = SessionId, Name = "worker", Kind = SessionKind.Background, Cwd = Plane,
             Role = SessionRole.AdHoc, ContextTokens = 0, ContextWindow = 200_000, State = SessionState.Idle, SpendWeighted = 0, StartedAt = DateTimeOffset.UtcNow,
@@ -65,25 +67,28 @@ public sealed class PlaneVerbsTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        await _node.DisposeAsync();
+        if (_node is { } node)
+        {
+            await node.DisposeAsync();
+        }
         TestDirs.DeleteTree(_root);
     }
 
     private void Write(string relative, string text)
     {
         var path = Path.Combine(Plane, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(path) ?? Plane);
         File.WriteAllText(path, text);
     }
 
     private async Task<(int Exit, string Output)> Pilot(string cwd, params string[] args)
     {
         var output = new StringWriter();
-        var exit = await PilotCommand.RunAsync(["--node-socket", _node.SocketPath, .. args], cwd, output, output, Ct, sessionId: SessionId);
+        var exit = await PilotCommand.RunAsync(["--node-socket", Node.SocketPath, .. args], cwd, output, output, Ct, sessionId: SessionId);
         return (exit, output.ToString());
     }
 
-    private JobRow[] Jobs() => [.. _node.State.Jobs().OrderBy(j => j.Id.Length).ThenBy(j => j.Id, StringComparer.Ordinal)];
+    private JobRow[] Jobs() => [.. Node.State.Jobs().OrderBy(j => j.Id.Length).ThenBy(j => j.Id, StringComparer.Ordinal)];
 
     [Fact]
     public async Task ATestNameQueuesOneJobPerCiProjectHoldingAMatchRunInCiFolderAndOwnedAsRunIs()
@@ -214,5 +219,44 @@ public sealed class PlaneVerbsTests : IAsyncLifetime
         outsideExit.ShouldBe(1);
         outside.ShouldContain("outside the plane");
         Jobs().Length.ShouldBe(1);
+    }
+
+    private const string PlatformWorkflow = """
+        name: ci
+        jobs:
+          test:
+            steps:
+            - run: dotnet test --project src/X.Tests -c Release
+        """;
+
+    [Fact]
+    public async Task AMicrosoftTestingPlatformRepoGetsProjectAndFilterClassAsCiNamesIt()
+    {
+        Write(".github/workflows/dotnet.yml", PlatformWorkflow);
+        Write("global.json", """{ "test": { "runner": "Microsoft.Testing.Platform" } }""");
+        Write("src/X.Tests/ThingTests.cs", "namespace N; public class ThingTests { [Xunit.Fact] public void A() { } }\n");
+
+        var (exit, output) = await Pilot(Plane, "test", "ThingTests");
+
+        exit.ShouldBe(0, output);
+        var job = Jobs().ShouldHaveSingleItem();
+        job.Command.ShouldBe("dotnet test --project src/X.Tests -c Release --filter-class *.ThingTests");
+        job.Command.ShouldNotContain("--filter ");
+        Path.GetFullPath(job.Cwd).ShouldBe(Path.GetFullPath(Plane));
+    }
+
+    [Fact]
+    public async Task AVsTestExpressionInAPlatformRepoIsRefusedNamingTheWayThatWorks()
+    {
+        Write(".github/workflows/dotnet.yml", PlatformWorkflow);
+        Write("global.json", """{ "test": { "runner": "Microsoft.Testing.Platform" } }""");
+        Write("src/X.Tests/ThingTests.cs", "namespace N; public class ThingTests { [Xunit.Fact] public void A() { } }\n");
+
+        var (exit, output) = await Pilot(Plane, "test", "FullyQualifiedName=N.ThingTests.A");
+
+        exit.ShouldBe(1);
+        output.ShouldContain("Microsoft.Testing.Platform");
+        output.ShouldContain("pilot run -- dotnet test --project");
+        Jobs().ShouldBeEmpty();
     }
 }

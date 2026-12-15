@@ -26,7 +26,7 @@ public sealed class WorkerVerbsBriefTests
         brief.ShouldContain("`pilot test <TestClass>...`");
         brief.ShouldContain("`pilot build [<project>]`");
         brief.ShouldContain("`pilot git status|diff|log|commit \"<message>\"|fetch|merge|sync`");
-        brief.ShouldContain("`--node <name>`");
+        brief.ShouldContain("pilot run --node <name> --cwd <full path on that node> -- <command>`");
         brief.ShouldContain("never falls back to this machine");
         brief.ShouldContain("Push and rebase are not verbs");
         brief.ShouldContain("the base comes in by a merge");

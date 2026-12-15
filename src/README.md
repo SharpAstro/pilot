@@ -1243,8 +1243,11 @@ They always run as jobs, never inline (a short run is not taken inline: a `dotne
 shell, and the queue is where builds run); each prints its job ids and the worker ends its turn, as with `pilot run`.
 `pilot test <name>...` turns a bare name into `FullyQualifiedName~<name>`; a word holding `=`, `~`, `!=`, `|` or `&` is an
 expression taken as written; terms are joined with `|`. One job runs per CI test project that holds a match, each with only
-its own terms. A name matching no test is refused, naming the projects looked in. No name is refused unless
-`--whole-suite "<why>"` is given; `--fail-fast` passes through. `pilot build` builds CI's build target; `pilot build
+its own terms. A project whose folder runs Microsoft.Testing.Platform (a `global.json` or `dotnet.config` selecting it, as DIR.Lib and
+Serial.Lib have) gets `dotnet test --project <p> -c <cfg> --filter-class *.<name>` instead, `<p>` read from CI's `--project`; there a
+bare name is a class name and an expression is refused, naming `pilot run -- dotnet test --project <p> --filter-method <Method>`.
+A name matching no test is refused, naming the projects looked in. No name is refused unless
+`--whole-suite "<why>"` is given (a worker's own whole suite is run only where its leg was planned with `whole-suite=<why>`); `--fail-fast` passes through. `pilot build` builds CI's build target; `pilot build
 <project>` builds that one project and is refused when it resolves outside the plane. A folder in no plane, and a repo whose
 CI names no dotnet test or build, are refused with the way: `pilot run -- <command>`.
 

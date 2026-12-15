@@ -258,7 +258,9 @@ public sealed class TestGuardTests : IDisposable
         (await MergeGuard.RunAsync(marked, denied, roster: file)).ShouldBe(0);
         var answer = JsonNode.Parse(denied.ToString())!["hookSpecificOutput"]!;
         (answer["permissionDecision"]!.GetValue<string>(), answer["hookEventName"]!.GetValue<string>()).ShouldBe(("deny", "PreToolUse"));
-        answer["permissionDecisionReason"]!.GetValue<string>().ShouldContain("pilot test <TestClass>");
+        var reason = answer["permissionDecisionReason"]?.GetValue<string>();
+        reason.ShouldNotBeNull().ShouldContain("pilot test <TestClass>");
+        reason.ShouldContain("pilot build [<project>]");
 
         // PILOT_SESSION may be set in this process by another test run: the unmarked case is one whose id is not on the roster and whose variable is absent.
         if (Environment.GetEnvironmentVariable(TestGuard.SessionVariable) is not { Length: > 0 })

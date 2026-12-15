@@ -239,8 +239,7 @@ public static partial class Briefs
         text.AppendLine($"  names through `{run} run -- dotnet restore <project>`, then the check again.");
         text.AppendLine($"- A test or a build: `{run} test <TestClass>...` and `{run} build [<project>]`, which the node runs as jobs. Any other long command: `{run} run -- <command>`, then end your turn. The node");
         text.AppendLine("  runs it as a job and wakes you with how it ended and its last lines; do not wait for it or poll it. The machine");
-        text.AppendLine("  is shared with other flights, so it may wait its turn first; that costs you nothing. Short commands (one test,"
-            + " a quick build of one project) you run yourself, as usual.");
+        text.AppendLine("  is shared with other flights, so it may wait its turn first; that costs you nothing. A test or a build is never run in your own shell, however short.");
         text.AppendLine("  Compile first: make every edit the leg asks for, then compile cheaply: build the changed library project directly, or, for a change"
             + " only in a test project, `" + run + " run -- dotnet build <Tests> -c Release -p:BuildProjectReferences=false` (light, not a heavy slot; after the library has been built once in this plane, since a fresh plane has no output of the referenced projects yet). Fix every error,"
             + " and only then queue the full build-and-test job; one small fix is never its own full run.");
@@ -284,7 +283,8 @@ public static partial class Briefs
         "  configuration) and runs them as jobs, in this plane.\n" +
         $"- Git: `{run} git status|diff|log|commit \"<message>\"|fetch|merge|sync`. The node runs it on this plane and its branch only.\n" +
         "  Push and rebase are not verbs: the node pushes the branch, and the base comes in by a merge.\n" +
-        $"- A command meant for another node takes `--node <name>` (for example `{run} test --node <name> <TestClass>`); it never falls back to this machine.\n" +
+        $"- A command meant for another node is `{run} run --node <name> --cwd <full path on that node> -- <command>`; it never falls back to this machine.\n" +
+        $"  `{run} test`, `{run} build` and `{run} git` find the plane by this machine's folder, so they run here only.\n" +
         $"- Raw shell is for reading files. For any other long command use `{run} run -- <command>`.\n";
 
     /// <summary>

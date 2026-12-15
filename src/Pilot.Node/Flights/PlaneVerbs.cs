@@ -73,7 +73,19 @@ public sealed class PlaneVerbs(NodeState state, JobRunner jobs)
         if (names.Count == 0 && wholeSuite is not { Length: > 0 })
         {
             return state.Complete(command, $"pilot test with no name runs every test of {string.Join(" and ", ci.Tests.Select(t => t.Target ?? t.Folder))}, which is CI's job on the PR. " +
-                "Name the tests: pilot test <ClassName>... (a bare name matches by FullyQualifiedName~), or give the reason with --whole-suite \"<why>\"");
+                "Name the tests: pilot test <ClassName>... (a bare name matches by FullyQualifiedName~), or, where the leg was planned with whole-suite=<why>, pilot test --whole-suite \"<why>\"");
+        }
+
+        // A Microsoft.Testing.Platform repo (global.json or dotnet.config) refuses --filter: its tests are named with --filter-class, and CI's project with --project.
+        var platformSteps = ci.Tests.Where(t => TestRunner.IsPlatform(Path.GetFullPath(Path.Combine(plane, t.Folder)))).ToList();
+        if (platformSteps.Count > 0)
+        {
+            var expression = names.FirstOrDefault(n => n.IndexOfAny(ExpressionChars) >= 0);
+            if (expression is not null)
+            {
+                return state.Complete(command, $"{string.Join(" and ", platformSteps.Select(t => t.Target ?? t.Folder))} runs {TestRunner.PlatformName}, whose filters are not VSTest's expressions, so {expression} cannot be composed. " +
+                    $"Name the classes: pilot test <ClassName>..., or run it your own way: pilot run -- dotnet test --project <project> {TestFilters.Method} <Method>");
+            }
         }
 
         var planned = new List<(CiShape.Step Step, string? Filter)>();
@@ -120,8 +132,22 @@ public sealed class PlaneVerbs(NodeState state, JobRunner jobs)
         var ids = new List<string>();
         foreach (var (step, filter) in planned)
         {
-            List<string> words = ["dotnet", "test", .. step.Target is { } target ? new[] { target } : [], "-c", ci.Configuration];
-            if (filter is not null)
+            var platform = platformSteps.Contains(step);
+            List<string> words = ["dotnet", "test"];
+            if (step.Target is { } target)
+            {
+                var solution = target.EndsWith(".sln", StringComparison.OrdinalIgnoreCase) || target.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase);
+                words.AddRange(platform ? [solution ? "--solution" : "--project", target] : [target]);
+            }
+            words.AddRange(["-c", ci.Configuration]);
+            if (filter is not null && platform)
+            {
+                // The names the step matched, as the platform spells a class: any namespace, that class name.
+                words.Add(TestFilters.Class);
+                words.AddRange(filter.Split('|').Select(f => f.StartsWith("FullyQualifiedName~", StringComparison.Ordinal) ? f["FullyQualifiedName~".Length..] : f)
+                    .Select(n => n.Contains('.') ? n : "*." + n));
+            }
+            else if (filter is not null)
             {
                 words.AddRange([TestFilters.VsTest, filter]);
             }
@@ -184,7 +210,7 @@ public sealed class PlaneVerbs(NodeState state, JobRunner jobs)
     private static FilterTerms.Project? Load(string plane, CiShape.Step step)
     {
         var at = Path.GetFullPath(Path.Combine(plane, step.Folder, step.Target ?? ""));
-        var folder = File.Exists(at) ? Path.GetDirectoryName(at)! : at;
+        var folder = File.Exists(at) ? Path.GetDirectoryName(at) ?? at : at;
         return Directory.Exists(folder) && Inside(plane, folder) ? FilterTerms.Load([folder], plane) : null;
     }
 }
