@@ -8,7 +8,7 @@ namespace Pilot.Gui.Tests;
 /// <summary>
 /// PIL1166: the played prototype is painted only inside its frame. A design made at 1920 x 1080 with a row of fixed-width children and a label near the right
 /// edge is laid out wider than a phone; every size button is painted once as is and once with a blank screen of the same size, and no pixel outside the frame
-/// differs between the two.
+/// differs between the two. The page's clock-derived text (the cards panel's stale mark) reads the frame's clock (#1876), so the two paints match whenever they run.
 /// </summary>
 public sealed class DesignPlayerClipTests
 {
