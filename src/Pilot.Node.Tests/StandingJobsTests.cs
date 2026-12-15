@@ -237,7 +237,7 @@ public sealed class StandingJobsTests : IDisposable
         // Time, a session's row and a Handled line move by themselves: no news.
         _time.Advance(TimeSpan.FromHours(5));
         state.RaiseCard(CardBin.Handled, "worker-nudged", "flight/TIA9/parser", "nudged");
-        state.PutSession(new SessionRow { Id = "job1", SessionId = "job1-0000", Name = "du1-tia9-parser", Kind = SessionKind.Background, Cwd = "/r", State = SessionState.Working, ContextTokens = 5, ContextWindow = 200_000, SpendWeighted = 123, StartedAt = Start });
+        state.PutSession(new SessionRow { Id = "job1", SessionId = "job1-0000", Name = "du1-tia9-parser", Role = SessionRole.Worker, Kind = SessionKind.Background, Cwd = "/r", State = SessionState.Working, ContextTokens = 5, ContextWindow = 200_000, SpendWeighted = 123, StartedAt = Start });
         StandingJobs.FingerprintOf(state).ShouldBe(before);
 
         // A card to answer, and a leg's state, are news.
