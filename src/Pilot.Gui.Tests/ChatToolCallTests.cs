@@ -15,6 +15,7 @@ namespace Pilot.Gui.Tests;
 /// in words as well as colour with how long it has run, and one a later turn went past is never marked as running. CPU-rendered on the
 /// shared sample data and a fake clock, no process; a capture of each state goes to PILOT_JOB_ARTIFACTS (else the test output's captures folder).
 /// </summary>
+[Collection(GlobalPaletteCollection.Name)]
 public sealed class ChatToolCallTests
 {
     private static readonly DateTimeOffset Start = new FakeClock().GetUtcNow();
@@ -102,18 +103,18 @@ public sealed class ChatToolCallTests
         TextOverlap.Faults(arranged).Where(f => f.Kind == TextFaultKind.Overlap).Select(f => f.Line).ShouldBeEmpty(where);
         var texts = Texts(arranged);
         RGBAColor32[] rows = [TranscriptPane.Ground, TranscriptEntryView.RowHover];
-        var line = texts.First(t => t.Text.StartsWith(said, StringComparison.Ordinal) && t.Color == TranscriptEntryView.Dim);
+        var line = texts.First(t => t.Text.StartsWith(said, StringComparison.Ordinal) && t.Color == TranscriptEntryView.WordsInk);
         foreach (var row in rows)
         {
             Contrast(line.Color, row).ShouldBeGreaterThanOrEqualTo(4.5, $"{where}: the line's words on {row}");
             if (running)
             {
-                var mark = texts.First(t => t.Text.Trim() == "●" && t.Color == TranscriptEntryView.Running);
+                var mark = texts.First(t => t.Text.Trim() == "●" && t.Color == TranscriptEntryView.RunningInk);
                 Contrast(mark.Color, row).ShouldBeGreaterThanOrEqualTo(3.0, $"{where}: the running mark on {row}");
-                var label = texts.First(t => t.Text.StartsWith("running ", StringComparison.Ordinal) && t.Color == TranscriptEntryView.Running);
+                var label = texts.First(t => t.Text.StartsWith("running ", StringComparison.Ordinal) && t.Color == TranscriptEntryView.RunningInk);
                 Contrast(label.Color, row).ShouldBeGreaterThanOrEqualTo(4.5, $"{where}: the running words on {row}");
             }
-            Contrast(TranscriptEntryView.Tool, row).ShouldBeGreaterThanOrEqualTo(4.5, $"{where}: the tool's name on {row}");
+            Contrast(TranscriptEntryView.ToolInk, row).ShouldBeGreaterThanOrEqualTo(4.5, $"{where}: the tool's name on {row}");
         }
     }
 
@@ -226,7 +227,7 @@ public sealed class ChatToolCallTests
 
         arranged.Select(a => a.Node.Tooltip).OfType<string>().ShouldContain(LongCommand);
         // The words of the line are one capped line, never wrapped onto a second: every word sits on the line's own row.
-        var line = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.StartsWith("dotnet", StringComparison.Ordinal) && t.Color == TranscriptEntryView.Dim).ToArray();
+        var line = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.StartsWith("dotnet", StringComparison.Ordinal) && t.Color == TranscriptEntryView.WordsInk).ToArray();
         line.Length.ShouldBe(1);
         arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.Contains("Pilot.Gui.Tests", StringComparison.Ordinal))
             .ShouldAllBe(a => a.Bounds.Y < line[0].Bounds.Y + 4f, "no wrapped second line of the command");

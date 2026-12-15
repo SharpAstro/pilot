@@ -24,6 +24,14 @@ internal sealed class TranscriptEntryView
     internal static RGBAColor32 Running => Palette.Current.Running;
     internal static RGBAColor32 RowHover => UiThemes.NeutralNow.Hover;
 
+    // A tool line's words, its tool's name and its running mark are read on the row as drawn, hovered included, at WCAG's 4.5:1 (3:1 for the mark),
+    // which Dim, Landed and Running do not give on the hover tint by day, and no night red but FailedText gives at all (its other reds are dim by
+    // design): the night line is that one red (PIL1856). The shape and the words ("running 12s", the hollow circle) say the state, never the colour alone.
+    private static bool IsNight => ReferenceEquals(Palette.Current, Palette.Night);
+    internal static RGBAColor32 WordsInk => IsNight ? Palette.Current.FailedText : Body;
+    internal static RGBAColor32 ToolInk => IsNight ? Palette.Current.FailedText : Tool;
+    internal static RGBAColor32 RunningInk => IsNight ? Palette.Current.FailedText : Running;
+
     // Unfolded command and output sit in a shaded block, on colours whose contrast against both the block and the pane's
     // ground stays above WCAG's 4.5:1 floor (the tests check it).
     internal static RGBAColor32 OutputShade => Palette.Current.OutputShade;
@@ -546,7 +554,7 @@ internal sealed class TranscriptEntryView
         var failed = result is { Kind: TranscriptKind.Error } || result?.Denied is not null;
         var running = state >= CallRunning;
         // A call cut off is a hollow circle, not the running dot: the shape says it, and its hover says why (colour never carries it alone).
-        var (mark, markColor) = result is null ? (running ? "●" : "○", running ? Running : Dim) : failed ? ("✗", Failed) : ("✓", Ok);
+        var (mark, markColor) = result is null ? (running ? "●" : "○", running ? RunningInk : WordsInk) : failed ? ("✗", Failed) : ("✓", Ok);
         var open = _expanded.Contains(call.Index);
         var tool = call.Tool ?? "tool";
         var name = ToolCallWords.Name(tool);
@@ -558,7 +566,7 @@ internal sealed class TranscriptEntryView
             markNode = markNode.WithTooltip("no result came: the session ended or went on before this call finished");
         }
         // One line, ending in an ellipsis where the column is narrower (never clipped), the whole command on hover; in cells one line of words.
-        var words = Cells ? Layout.Builder.Text(said, 13f, Dim).Selectable().WStar() : WrappedProse.OneLine(said, 13f, Dim);
+        var words = Cells ? Layout.Builder.Text(said, 13f, WordsInk).Selectable().WStar() : WrappedProse.OneLine(said, 13f, WordsInk);
         if (said.Length > ShortLine && said.Length <= WrappedProseOneLineChars)
         {
             words = words.Whole(said);
@@ -566,14 +574,14 @@ internal sealed class TranscriptEntryView
         var parts = new List<Layout.Node>
         {
             markNode,
-            Layout.Builder.Text(name, 12f, Tool).Selectable().WStar(LabelWeight, 0f, ToolWidth).Whole(tool),
+            Layout.Builder.Text(name, 12f, ToolInk).Selectable().WStar(LabelWeight, 0f, ToolWidth).Whole(tool),
             words.WStar(BodyWeight),
         };
         if (running)
         {
             // In words as well as colour: how long it has run, in a column of its own so the line's words do not move as the seconds change.
             var elapsed = call.At is null ? "running" : $"running {Elapsed(state - CallRunning)}";
-            parts.Add(Layout.Builder.Text(elapsed, 12f, Running, TextAlign.Far).Selectable().WFixed(RunningWidth).WithTooltip($"running: no result yet for {said}"));
+            parts.Add(Layout.Builder.Text(elapsed, 12f, RunningInk, TextAlign.Far).Selectable().WFixed(RunningWidth).WithTooltip($"running: no result yet for {said}"));
         }
         parts.Add(Stamp(call.At).CollapseBelow(TimeMin));
         var line = Layout.Builder.HStack([.. parts])
