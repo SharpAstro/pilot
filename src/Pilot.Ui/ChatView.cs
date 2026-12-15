@@ -73,6 +73,9 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
 
         /// <summary>Who stopped the last turn, as the node's page says; null while no stop is shown.</summary>
         public ChatStopped? Stopped { get; init; }
+
+        /// <summary>The ids of the tool calls the node says run now (<see cref="ChatPage.Running"/>); null when it says nothing (idle, an older node, not a stream watchtower).</summary>
+        public string[]? Running { get; init; }
     }
 
     /// <summary>A picture pasted into the box, sent with the next message (PIL1151): its file name and bytes.</summary>
@@ -758,7 +761,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         }
         // A reread may have moved every index: a new epoch tells the render to forget its index-keyed caches.
         return new Held(entries.ToImmutable(), ids.ToImmutable(), page.Total, null, page.Working, page.PendingQuestion, page.Choices ?? [], page.Queued ?? [], page.QueuedIds ?? [],
-            page.Partial, page.Doing, page.QueuedBehind ?? [], page.Timings ?? [], page.Asks ?? [], whole ? new object() : held.Epoch) { Read = true, Status = page.Status, Stopping = page.Stopping == true, Stopped = page.Stopped };
+            page.Partial, page.Doing, page.QueuedBehind ?? [], page.Timings ?? [], page.Asks ?? [], whole ? new object() : held.Epoch) { Read = true, Status = page.Status, Stopping = page.Stopping == true, Stopped = page.Stopped, Running = page.Running };
     }
 
     private async Task FollowAsync(Func<int, CancellationToken, Task<ChatPage>> load, CancellationToken cancellationToken)
@@ -1195,7 +1198,8 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         // The rows come kept, one node an entry, already stretched to the page's width. The time keeps clear of the feed's bar only where one is drawn.
         _entries.Runs = derived.Runs;
         _entries.StampGutter = _scroll.Mode == ScrollBarMode.None ? 0f : TranscriptEntryView.ScrollGutter;
-        var rows = _entries.Rows(derived.Quoted, held.Working);
+        _entries.Time = Time;
+        var rows = _entries.Rows(derived.Quoted, held.Working, held.Running);
         // What was said and the watchtower has not taken yet: last among the messages, dim, and saying so.
         // One send is one row, matched by its id and never by its words, so two sends of the same words are two rows: a queued
         // line whose id an entry carries is that entry's send already taken (a stale line), and shows no more.
@@ -1320,8 +1324,9 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         var sending = Presses.AnyPending || Volatile.Read(ref _outbox).Any(m => m.Where == here && m.State is OutState.Queued or OutState.Sending);
         if (held.Working || sending)
         {
-            // What it is doing, in the node's words ("running pilot status"), else the plain "working…".
-            var doing = held.Doing is { Length: > 0 } now ? now.ReplaceLineEndings(" ") : "working…";
+            // What it is doing, in the node's words ("running pilot status"), else the plain "working…". A call the feed already marks as
+            // running says it in its own line (PIL1856), so the foot does not repeat it.
+            var doing = !_entries.AnyRunning && held.Doing is { Length: > 0 } now ? now.ReplaceLineEndings(" ") : "working…";
             if (held.Stopping)
             {
                 doing = "stopping… " + doing;
