@@ -149,7 +149,7 @@ public sealed class BuddyChat(IBuddyNode node, IGuiHandOff gui, Func<string?> di
             if (ask.Questions is null)
             {
                 // A permission prompt: allow or deny what it would do.
-                return (ask.Summary, [new ChoiceButton("Allow", ask.Id, "allow", null), new ChoiceButton("Deny", ask.Id, "deny", null)]);
+                return (ask.Summary, [new ChoiceButton("Allow once", ask.Id, "allow", null), new ChoiceButton("Always allow", ask.Id, "always", null), new ChoiceButton("Deny", ask.Id, "deny", null)]);
             }
             // Several questions, or ticked boxes: the GUI's panel does that, the card says so.
             return (ask.Summary, []);

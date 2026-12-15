@@ -20,7 +20,7 @@ internal sealed partial class ChatView<TSurface>
     private const float WaitWeight = 45f;
 
     /// <summary>
-    /// Answers the ask with the given id (<c>allow</c>, <c>deny</c> or <c>answer</c>, then the words: a reason, or the JSON of each question's answer;
+    /// Answers the ask with the given id (<c>allow</c>, <c>always</c>, <c>deny</c> or <c>answer</c>, then the words: a reason, or the JSON of each question's answer;
     /// the node's <c>answer-ask</c>): null when the node did it, else what it said in refusing it. Null leaves the panel without its buttons.
     /// </summary>
     public Func<string, string, string?, Task<string?>>? OnAnswerAsk { get; set; }
@@ -100,6 +100,7 @@ internal sealed partial class ChatView<TSurface>
             Layout.Builder.Text(asks.Length > 1 ? $"{WaitingTitle} · 1 of {asks.Length}" : WaitingTitle, 11f, Body).Selectable(),
         };
         var actions = new List<Layout.Node>();
+        string? keeps = null;
         if (ask.Questions is { Length: > 0 } questions)
         {
             for (var q = 0; q < questions.Length; q++)
@@ -133,8 +134,12 @@ internal sealed partial class ChatView<TSurface>
                 // Whole as well: Allow runs the whole call, so the person sees all of it (a long heredoc or a gh body scrolls here).
                 body.Add(WrappedProse.Of(raw, 12f, Dim));
             }
-            actions.Add(AskButton(key, ask.Id, "allow", "Allow", () => AnswerAsk(ask.Id, "allow", null, $"{key}:allow")));
+            actions.Add(AskButton(key, ask.Id, "allow", "Allow once", () => AnswerAsk(ask.Id, "allow", null, $"{key}:allow")));
+            actions.Add(AskButton(key, ask.Id, "always", "Always allow", () => AnswerAsk(ask.Id, "always", null, $"{key}:always")));
             actions.Add(AskButton(key, ask.Id, "deny", "Deny", () => AnswerAsk(ask.Id, "deny", null, $"{key}:deny")));
+            keeps = ask.AlwaysSays is { Length: > 0 } says
+                ? $"Always allow keeps: {says}. " + (Volatile.Read(ref _held).AllowedKeptIn is { Length: > 0 } where ? where + " Revoke it under Always allowed." : "Revoke it under Always allowed.")
+                : null;
         }
         // The text alone scrolls; the buttons stay under it, always in view.
         var text = Layout.Builder.VStack(
@@ -147,6 +152,11 @@ internal sealed partial class ChatView<TSurface>
             .WStar()
             .HStarUpToContent(1f, AskTextMinHeight);
         var parts = new List<Layout.Node> { text, Layout.Builder.WrapH([.. actions]).WithGap(ChoiceGap).WithLineGap(ChoiceLineGap).WStar() };
+        // What Always allow keeps and where, from the node's page, wrapped whole.
+        if (keeps is not null)
+        {
+            parts.Add(WrappedProse.Of(keeps, 12f, Body));
+        }
         if (Presses.RefusalLine(key, 12f, Bright, 3) is { } refusal)
         {
             parts.Add(refusal);
