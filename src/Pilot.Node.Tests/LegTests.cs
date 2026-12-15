@@ -1626,11 +1626,28 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>When set, a label write fails with it, as GitHub refusing it.</summary>
     public string? LabelFails { get; set; }
 
-    public Task SetPilotLabelAsync(string repoPath, int number, string label, CancellationToken cancellationToken)
+    /// <summary>When set with <see cref="LabelHoldOn"/>, the label write with that number (1-based, counted from when LabelHoldOn is set) waits for it before it lands, as a slow GitHub.</summary>
+    public Task? LabelHold { get; set; }
+
+    /// <summary>The 1-based number of the label write <see cref="LabelHold"/> holds; setting it restarts the count.</summary>
+    public int LabelHoldOn { get => _labelHoldOn; set { _labelHoldOn = value; _labelWrites = 0; } }
+
+    /// <summary>Completed once the held label write is reached.</summary>
+    public TaskCompletionSource LabelHoldReached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private int _labelHoldOn;
+    private int _labelWrites;
+
+    public async Task SetPilotLabelAsync(string repoPath, int number, string label, CancellationToken cancellationToken)
     {
         if (LabelFails is { } why)
         {
-            return Task.FromException(new FlightException(why));
+            throw new FlightException(why);
+        }
+        if (LabelHold is { } held && Interlocked.Increment(ref _labelWrites) == _labelHoldOn)
+        {
+            LabelHoldReached.TrySetResult();
+            await held;
         }
         LabelCalls.Enqueue((number, label));
         var labels = Labels.GetOrAdd(number, _ => []);
@@ -1639,7 +1656,6 @@ internal sealed partial class FakeGitHub : IGitHub
             labels.TryRemove(other, out _);
         }
         labels.TryAdd(label, 0);
-        return Task.CompletedTask;
     }
 
     /// <summary>Every label asked to come off, by PR number, in order.</summary>

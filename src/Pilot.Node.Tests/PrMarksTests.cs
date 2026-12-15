@@ -211,18 +211,54 @@ public sealed class PrMarksTests1 : PrMarksTestsBase
         // A label of someone else's stays; every pilot: label but the current one goes.
         _github.SetLabels(71, "bug", "pilot: conflicts");
 
+        var up = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _workers.Hold = up.Task;
         (await Verdict(flight.Code, "changes", "- the null check in Parse is gone\n- no test for it")).Error.ShouldBeNull();
 
         _github.Statuses.Last().ShouldBe((Reviewed, "failure", "changes: the null check in Parse is gone", "https://github.com/x/tianwen/pull/71#pullrequestreview-9001"));
         Pilot(_github.Labels[71]).ShouldBe(["pilot: changes"]);
         _github.Labels[71].Keys.ShouldContain("bug");
 
-        // The node's fix round, then a fresh review and its pass replace it in turn: one pilot: label throughout.
+        // The node's fix round (fixing once its worker is up), then a fresh review and its pass replace it in turn: one pilot: label throughout.
+        await FixRounds.StartedAsync(_legs, _github, 71, flight.Code, up, Ct);
+        Pilot(_github.Labels[71]).ShouldBe(["pilot: fixing"]);
         await FixRound(flight.Code);
         Pilot(_github.Labels[71]).ShouldBe(["pilot: reviewing"]);
         (await Verdict(flight.Code, "pass", "fixed")).Error.ShouldBeNull();
         Pilot(_github.Labels[71]).ShouldBe(["pilot: passed"]);
-        _github.LabelCalls.Select(c => c.Label).ShouldBe(["pilot: reviewing", "pilot: changes", "pilot: reviewing", "pilot: passed"]);
+        _github.LabelCalls.Select(c => c.Label).ShouldBe(["pilot: reviewing", "pilot: changes", "pilot: fixing", "pilot: reviewing", "pilot: passed"]);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ARoundSentOnTheFindingsLabelsItChangesThenFixingOnceItsWorkerIsUp()
+    {
+        var flight = await Opened();
+        var up = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _workers.Hold = up.Task;
+
+        (await Verdict(flight.Code, "changes", "- the null check in Parse is gone")).Error.ShouldBeNull();
+
+        Pilot(_github.Labels[71]).ShouldBe(["pilot: changes"]);
+        await FixRounds.StartedAsync(_legs, _github, 71, flight.Code, up, Ct);
+        Pilot(_github.Labels[71]).ShouldBe(["pilot: fixing"]);
+        F(flight.Code).Review!.Label.ShouldBe("pilot: fixing");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ARoundWhoseWorkerFailsToStartLeavesTheLabelAtChanges()
+    {
+        var flight = await Opened();
+        _workers.Fail = new InvalidOperationException("claude refused the start");
+
+        // The verdict stands; the command says the round's start failed.
+        (await Verdict(flight.Code, "changes", "- the null check in Parse is gone")).Error.ShouldBe("claude refused the start");
+        await _legs.WhenNotStartingAsync(flight.Code, TimeSpan.FromMinutes(5), Ct);
+
+        _state.Legs(flight.Code).ShouldAllBe(l => l.State == LegState.Done);
+        Pilot(_github.Labels[71]).ShouldBe(["pilot: changes"]);
+        _github.LabelCalls.Select(c => c.Label).ShouldNotContain("pilot: fixing");
     }
 
     [Fact]
@@ -249,6 +285,39 @@ public sealed class PrMarksTests1 : PrMarksTestsBase
 /// <summary>Part 2 of PrMarksTests: the class is split so its tests run side by side, not one after another.</summary>
 public sealed class PrMarksTests2 : PrMarksTestsBase
 {
+    // PIL1898 R1.1: the verdict label is chosen inside the flight's gate, not before waiting for it. Chosen before, a recheck queued behind
+    // another write would still write the label it read while the leg was done, and land it over the fixing the round's start had set.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task TheVerdictLabelIsChosenOnceTheFlightsGateIsHeldNotWhenTheWriteIsAsked()
+    {
+        var flight = await Opened();
+        (await Verdict(flight.Code, "pass", "every Done-when holds")).Error.ShouldBeNull();
+        Pilot(_github.Labels[71]).ShouldBe([PilotMarks.Passed]);
+        // The row says another label than the verdict's, so the gate's current holder (an apply) writes passed again and is held doing it.
+        _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review.ShouldNotBeNull() with { Label = PilotMarks.Reviewing } });
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _github.LabelHold = release.Task;
+        _github.LabelHoldOn = 1;
+        var marks = new PrMarks(_state, _github, new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1"));
+        var holder = marks.ApplyAsync(flight.Code, Ct);
+        await _github.LabelHoldReached.Task.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+
+        // The recheck asks for its label while the leg is still done, then the round's worker is recorded as flying, all before the gate is free.
+        var recheck = marks.SetVerdictLabelAsync(flight.Code, flight.RepoPath, 71, Ct);
+        recheck.IsCompleted.ShouldBeFalse();
+        foreach (var leg in _state.Legs(flight.Code))
+        {
+            // Started after the verdict, as a round's worker is: a leg flying before a pass does not make the label fixing.
+            _state.PutLeg(leg with { State = LegState.Flying, StartedAt = DateTimeOffset.UtcNow.AddMinutes(1) });
+        }
+        release.SetResult();
+        await Task.WhenAll(holder, recheck);
+
+        Pilot(_github.Labels[71]).ShouldBe([PilotMarks.Fixing]);
+        _state.Flights().Single().Review.ShouldNotBeNull().Label.ShouldBe(PilotMarks.Fixing);
+    }
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task OnlyAConflictingPrIsLabelledConflictsARebaseOnlyOneIsNot()

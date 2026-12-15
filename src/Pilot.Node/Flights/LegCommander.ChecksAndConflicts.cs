@@ -460,6 +460,9 @@ public sealed partial class LegCommander
     /// </summary>
     public Task RetryMarksAsync(CancellationToken cancellationToken) => _marks.RetryAsync(cancellationToken);
 
+    /// <summary>The recheck's closing label for a flight, chosen and written inside the marks' per-flight gate (PIL1898).</summary>
+    public Task SetVerdictLabelAsync(string code, string path, int number, CancellationToken cancellationToken) => _marks.SetVerdictLabelAsync(code, path, number, cancellationToken);
+
     /// <summary>
     /// Keeps a flight's PR marks to what the node's look at the PR found: its conflicts and merge queue as labels, and its head
     /// and <c>pilot:</c> label as GitHub has them on the flight's row. Never under the commander's lock, as <see cref="RetryMarksAsync"/>.
