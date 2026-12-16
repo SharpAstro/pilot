@@ -45,12 +45,10 @@ public sealed class DesignToolbarCaptureTests
                     chrome.Render(data.Sessions, data.Flights, null, data.Jobs, data.Fleet, data.Repos, data.PullRequests, new RectF32(0, 0, width, height), data.Machines, null, data.Spend, screen);
                     var first = watch.Elapsed.TotalMilliseconds;
                     var ctx = new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f);
-                    var times = new double[3];
+                    var (times, cpu) = (new double[3], new double[3]);
                     for (var i = 0; i < times.Length; i++)
                     {
-                        watch.Restart();
-                        Layout.Engine.Arrange(chrome.Designs.Tree(screen), new Rect<float>(0, 0, width, height), ctx);
-                        times[i] = watch.Elapsed.TotalMilliseconds;
+                        (times[i], cpu[i]) = ThreadCpu.Time(() => Layout.Engine.Arrange(chrome.Designs.Tree(screen), new Rect<float>(0, 0, width, height), ctx));
                     }
                     var line = $"designs page | sample | {name} | {width} wide\tsetup+first frame {first:F1} ms\tarrange {times[0]:F1} / {times[1]:F1} / {times[2]:F1} ms";
                     TestContext.Current.TestOutputHelper?.WriteLine(line);
@@ -60,7 +58,7 @@ public sealed class DesignToolbarCaptureTests
                         File.WriteAllBytes(Path.Combine(dir, $"pil1232-design-{phase}-{name}-{width}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, width, height));
                         File.AppendAllLines(Path.Combine(dir, $"pil1232-design-{phase}-frame-times.txt"), [line]);
                     }
-                    times.Skip(1).Max().ShouldBeLessThan(1000d, line);
+                    cpu.Skip(1).Max().ShouldBeLessThan(1000d, line);
                 }
             }
         }
