@@ -76,4 +76,38 @@ public sealed class PassWithPointsLabelTests : PrFixTestsBase
         Labels.ShouldBe([PilotMarks.Passed]);
         _github.Merged.ShouldHaveSingleItem().Number.ShouldBe(7);
     }
+
+    /// <summary>Fails without <c>RelabelAfterFixerAsync</c> (PrReviews.FixerRounds.cs, after EndFixerAsync): the label stays <c>pilot: fixing</c> on a PR with no fixer and none to come.</summary>
+    [Fact]
+    public async Task AFixerThatEndedWithoutAPushOnItsLastRoundLeavesThePrReadingPassed()
+    {
+        await ApproveAsync(NotBlocking, ChoiceStatus.Passing);
+        await _reviews.SweepAsync(Ct);
+        Fixers.ShouldHaveSingleItem();
+        Labels.ShouldBe([PilotMarks.Fixing]);
+        _state.PutPrReview(Row with { FixRound = PrReviews.MaxFixRounds });
+        _state.PutSession(FixerSession(SessionState.Ended));
+
+        await _reviews.SweepAsync(Ct);
+
+        Row.Fixer.ShouldBeNull("the ended fixer was dealt with");
+        Fixers.ShouldHaveSingleItem("no second fixer starts, its rounds are spent");
+        Labels.ShouldBe([PilotMarks.Passed], "no fixer is on it and none comes, so it no longer reads fixing");
+    }
+
+    /// <summary>Fails without the <c>TrackedClone</c> term of MakesPointsAsync (PrReviews.Status.cs) and without the untracked-repo branch of the comment's reason (PrReviews.FollowUp.cs).</summary>
+    [Fact]
+    public async Task APassThatLeavesAPointInARepoTheNodeDoesNotTrackReadsPassedAndTheCommentNamesTheRepo()
+    {
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 1, 1);
+        _github.Queue = GhAnswers.MergeQueue("idle", _github.Prs["acme/gadget#9"].Head);
+        (await Run(Verbs.ReviewPr, "acme/gadget#9", "controller")).Error.ShouldBeNull();
+        var reviewer = _reviews.Of(PrRef.Parse("acme/gadget#9")!).ShouldNotBeNull().Reviewer;
+        (await Run(Verbs.PrVerdict, "acme/gadget#9", reviewer, "approve", NotBlocking)).Error.ShouldBeNull();
+        await _reviews.SweepAsync(Ct);
+
+        Fixers.ShouldBeEmpty("no clone, so no fixer starts");
+        _github.Labels[9].Keys.Where(l => l.StartsWith(PilotMarks.LabelPrefix, StringComparison.Ordinal)).ShouldBe([PilotMarks.Passed]);
+        _github.IssueComments.ShouldHaveSingleItem().Body.ShouldContain("acme/gadget is not a repo the node tracks");
+    }
 }
