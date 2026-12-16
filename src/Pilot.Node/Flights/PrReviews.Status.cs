@@ -72,6 +72,15 @@ public sealed partial class PrReviews
         }
     }
 
+    /// <summary>Writes the label <see cref="LabelOfAsync"/> reads off the row once a fixer that pushed nothing has ended, so a PR with no fixer and none to come does not stay <c>pilot: fixing</c>.</summary>
+    private async Task RelabelAfterFixerAsync(PrRef pr, CancellationToken cancellationToken)
+    {
+        if (Of(pr) is { } latest)
+        {
+            await SetLabelAsync(latest, cancellationToken);
+        }
+    }
+
     /// <summary>
     /// The one rule for the <c>pilot:</c> label of a PR no flight owns: reviewing while it is read; changes; and for a pass,
     /// <see cref="PilotMarks.Fixing"/> while a fixer is on it or the node is going to start one on the points the review left, as a flight's pass with
@@ -97,9 +106,10 @@ public sealed partial class PrReviews
             ? PilotMarks.Fixing : PilotMarks.Passed;
     }
 
-    /// <summary>Whether a fixer makes the points a passing review left: the PR has fix rounds left, and is the owner's or was fixed before.</summary>
+    /// <summary>Whether a fixer makes the points a passing review left: the repo is one the node tracks (StartFixerAsync refuses any other), the PR has fix rounds left, and is the owner's or was fixed before.</summary>
     private async Task<bool> MakesPointsAsync(PrReviewRow review, CancellationToken cancellationToken) =>
-        (review.FixRound ?? 0) is var rounds && rounds < FixCap(review) && (rounds > 0 || Own(review, await github.LoginAsync(cancellationToken)));
+        PrRef.Parse($"{review.Repo}#{review.Number}") is { } pr && TrackedClone(pr) is not null
+        && (review.FixRound ?? 0) is var rounds && rounds < FixCap(review) && (rounds > 0 || Own(review, await github.LoginAsync(cancellationToken)));
 
     /// <summary>Whether the reviewed PR's repo is set to no-auto-merge, by its clone's folder or its name.</summary>
     private bool NeverMergedByNode(PrReviewRow review) =>

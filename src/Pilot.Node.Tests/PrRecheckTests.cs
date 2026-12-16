@@ -608,6 +608,21 @@ public sealed class PrRecheckTests2 :PrRecheckTestsBase
     }
 
     [Fact]
+    public async Task ARecheckOfAPassThatLeftPointsKeepsTheFixingLabelWhileItsFixerIsOn()
+    {
+        // The label is the one rule's answer (a fixer on it reads fixing), not a flat passed written over the fixer's label.
+        _github.Login = "ada";
+        (await _reviews.RunAsync(new CommandRequest { Verb = Verbs.ReviewPr, Target = "pr/acme/widget#7", Who = "controller" }, Ct)).Error.ShouldBeNull();
+        (await _reviews.RunAsync(new CommandRequest { Verb = Verbs.PrVerdict, Target = "pr/acme/widget#7", Args = ["approve", "Fine.\n\n## Not blocking\n- the title could be shorter in README.md:2\n"], Who = Review()!.Reviewer }, Ct)).Error.ShouldBeNull();
+        _state.PutPrReview(Review()! with { Fixer = "du1-fix-widget-7", FixerJob = "job-1" });
+        _github.SetLabels(7, PilotMarks.Recheck);
+
+        await LookAsync();
+
+        _github.Labels[7].Keys.ShouldBe([PilotMarks.Fixing]);
+    }
+
+    [Fact]
     public async Task ARecheckStartsNoFixerOnAReviewThatAsksAQuestionOfDesign() =>
         await NoFixerAsync(r => r with { Findings = [new PrFinding { Path = "README.md", Line = 1, Body = "design: is this wanted?", Inline = false }] },
             "its review asks a question of design, which is the author's to decide");

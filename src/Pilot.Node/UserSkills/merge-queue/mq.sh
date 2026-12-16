@@ -108,8 +108,9 @@ case "$cmd" in
         CLOSED*) echo "$line"; exit 1 ;;
         QUEUED*|AUTO*) echo "$(date -u +%H:%M:%SZ) $line"; break ;;
         *"checks FAILURE"*|*"checks ERROR"*)
-          # A review that asks for changes is a red status of pilot's own, and a fixer is on it: no reason to give up.
-          if [ -z "$(pilot_busy "$pr" 2>/dev/null || true)" ]; then echo "not queued, a check failed: $line"; exit 1; fi ;;
+          # Only a review that asks for changes ('pilot: changes') turns pilot's own status red, and a fixer is on it: no reason to give up.
+          # Under any other label a red check is a real failing check.
+          if [ "$(pilot_busy "$pr" 2>/dev/null || true)" != "pilot: changes" ]; then echo "not queued, a check failed: $line"; exit 1; fi ;;
       esac
       if said=$(enqueue "$pr" 2>&1); then
         echo "$(date -u +%H:%M:%SZ) $said"
@@ -119,7 +120,7 @@ case "$cmd" in
         echo "not queued after 2 hours; GitHub's last answer: $said" >&2
         exit 4
       fi
-      sleep "${MQ_READY_WAIT:-120}"
+      sleep "$(( ${MQ_READY_WAIT:-120} < 1 ? 1 : ${MQ_READY_WAIT:-120} ))"
     done
     exec bash "$0" watch "$pr" "$repo" ;;
   queue)

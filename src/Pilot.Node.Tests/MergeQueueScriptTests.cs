@@ -14,8 +14,9 @@ public sealed class MergeQueueScriptTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "p2mq-" + Guid.NewGuid().ToString("N")[..8]);
 
-    // gh as the script calls it, its answers in files: what the jq filter would leave of the label and the review status, and the status line. A file of several lines is one
-    // answer a call, the last one staying. An enqueue is noted, and the PR reads merged after it.
+    // gh as the script calls it, its answers in files: the PR's label (one a call, the last staying) and whether pilot/review reads pending are put in the JSON GitHub
+    // would answer, and the script's own --jq filter runs over it with the real jq, so a label name mistyped in mq.sh fails here. The status line is a file too. An
+    // enqueue is noted, and the PR reads merged after it.
     private const string FakeGh = """
         #!/usr/bin/env bash
         here=$(cd "$(dirname "$0")" && pwd)
@@ -26,11 +27,24 @@ public sealed class MergeQueueScriptTests : IDisposable
         case "$*" in
           *"labels(first"*)
             if [ -f "$here/labels-fail" ]; then echo "gh: offline" >&2; exit 1; fi
-            next busy ;;
+            filter=""; prev=""
+            for a in "$@"; do if [ "$prev" = "--jq" ]; then filter="$a"; fi; prev="$a"; done
+            label=$(next busy)
+            names='[{"name":"other"}]'
+            if [ -n "$label" ]; then names="[{\"name\":\"other\"},{\"name\":\"$label\"}]"; fi
+            state=null
+            if [ -f "$here/pending" ]; then state='"PENDING"'; fi
+            echo "{\"data\":{\"repository\":{\"pullRequest\":{\"labels\":{\"nodes\":$names},\"commits\":{\"nodes\":[{\"commit\":{\"status\":{\"context\":{\"state\":$state}}}}]}}}}}" | jq -r "$filter" ;;
           *enqueuePullRequest*) echo queued >> "$here/enqueued"; echo "MERGED at now" > "$here/status"; echo "queued at position 1" ;;
           *mergeStateStatus*) next status ;;
           *) echo "PR_id" ;;
         esac
+        """;
+
+    // A sleep that records its argument and waits for nothing: the script keeps its real interval, the test does not wait on it.
+    private const string FakeSleep = """
+        #!/usr/bin/env bash
+        echo "$1" >> "$(dirname "$0")/slept"
         """;
 
     public void Dispose()
@@ -43,18 +57,21 @@ public sealed class MergeQueueScriptTests : IDisposable
 
     private void Put(string name, string text) => File.WriteAllText(Path.Combine(_root, name), text.Replace("\r\n", "\n") + "\n", new UTF8Encoding(false));
 
+    private string[] Slept => File.Exists(Path.Combine(_root, "slept")) ? File.ReadAllLines(Path.Combine(_root, "slept")) : [];
+
     private bool Enqueued => File.Exists(Path.Combine(_root, "enqueued"));
 
     private (int Code, string Output, string Error) Script(params string[] args)
     {
         Directory.CreateDirectory(_root);
         Put("gh", FakeGh);
+        Put("sleep", FakeSleep);
         File.WriteAllBytes(Path.Combine(_root, "mq.sh"), UserSkills.Carried().Single(s => s.Name == "merge-queue").Files["mq.sh"]);
         var bash = OperatingSystem.IsWindows() ? GitBash.Resolve() : "bash";
         bash.ShouldNotBeNull("no bash was found on this machine, so the script cannot run");
         var start = new ProcessStartInfo(bash) { WorkingDirectory = _root, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, UseShellExecute = false };
         start.ArgumentList.Add("-c");
-        start.ArgumentList.Add("chmod +x ./gh && export PATH=\"$PWD:$PATH\" MQ_READY_WAIT=0 && exec bash ./mq.sh \"$@\"");
+        start.ArgumentList.Add("chmod +x ./gh ./sleep && command -v jq >/dev/null && export PATH=\"$PWD:$PATH\" MQ_READY_WAIT=0 && exec bash ./mq.sh \"$@\"");
         start.ArgumentList.Add("mq");
         foreach (var arg in args)
         {
@@ -138,6 +155,8 @@ public sealed class MergeQueueScriptTests : IDisposable
         code.ShouldBe(0, output + error);
         output.ShouldContain("queued at position 1");
         output.ShouldContain("MERGED");
+        Slept.ShouldNotBeEmpty();
+        Slept.ShouldAllBe(w => w == "1", "MQ_READY_WAIT=0 is floored at a second, never a loop with no wait");
     }
 
     [Fact]
@@ -151,5 +170,50 @@ public sealed class MergeQueueScriptTests : IDisposable
         code.ShouldBe(1);
         output.ShouldContain("a check failed");
         Enqueued.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("pilot: fixing")]
+    [InlineData("pilot: reviewing")]
+    [Trait("Category", "Slow")] // bash
+    public void ReadyGivesUpOnAFailedCheckUnderALabelThatDoesNotTurnPilotsOwnStatusRed(string label)
+    {
+        // pilot/review is green on a pass that left points and pending while reviewing: a red rollup then is a real failing check.
+        Pr(label, "OPEN not queued; mergeState BLOCKED checks FAILURE");
+
+        var (code, output, _) = Script("ready", "7", "acme/widget");
+
+        code.ShouldBe(1);
+        output.ShouldContain("a check failed");
+        Enqueued.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // bash
+    public void APendingReviewStatusReadsAsBusyWithNoLabel()
+    {
+        Pr("");
+        Put("pending", "");
+
+        var (code, _, error) = Script("enqueue", "7", "acme/widget");
+
+        code.ShouldBe(5);
+        error.ShouldContain("'pilot/review: pending'");
+        Enqueued.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(PilotMarks.Reviewing)]
+    [InlineData(PilotMarks.Changes)]
+    [InlineData(PilotMarks.Fixing)]
+    [Trait("Category", "Slow")] // bash
+    public void EveryLabelThatMeansPilotIsBusyIsOneTheScriptKnows(string label)
+    {
+        Pr(label);
+
+        var (code, _, error) = Script("enqueue", "7", "acme/widget");
+
+        code.ShouldBe(5);
+        error.ShouldContain($"'{label}'");
     }
 }

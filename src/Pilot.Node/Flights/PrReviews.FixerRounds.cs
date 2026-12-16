@@ -360,6 +360,7 @@ public sealed partial class PrReviews
             {
                 if (await EndFixerAsync(review, cancellationToken))
                 {
+                    await RelabelAfterFixerAsync(pr, cancellationToken);
                     // A line to read, not a card to answer: the fixer's end is on record, and why no review followed.
                     state.RaiseCard(CardBin.Handled, FixerFinishedKind, subject, $"{pr}: {review.Fixer} finished and was ended",
                         $"Its push was reviewed and approved (head {CommitRefs.Short(review.Head)}), and it left nothing uncommitted or unpushed, so it was ended with its worktree removed.");
@@ -409,6 +410,7 @@ public sealed partial class PrReviews
             {
                 return;
             }
+            await RelabelAfterFixerAsync(pr, cancellationToken);
             if (left is null && review.DesignAnswer is { Length: > 0 })
             {
                 RaiseDesignFixMissingCard(review, subject, $"{pr}");
