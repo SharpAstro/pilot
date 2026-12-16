@@ -38,18 +38,28 @@ public sealed class BuddySettingsSource : IDisposable
     /// <summary>Called when the file changed under the page (from a timer thread): the host redraws.</summary>
     public Action? Changed { get; set; }
 
+    /// <summary>The rename of a save and the clock and waits of its retries: a test's seams (passed to <see cref="BuddySettings.TrySave"/>), null in the app. Not <see cref="Time"/>, which a test fixes for the snooze.</summary>
+    public Action<string, string>? SaveRename { get; init; }
+
+    /// <summary>See <see cref="SaveRename"/>.</summary>
+    public TimeProvider? SaveClock { get; init; }
+
     /// <summary>Applies <paramref name="change"/> to what the file says, saves it and shows what the file then holds. False when it could not be written.</summary>
-    public bool Update(Func<BuddySettings, BuddySettings> change)
+    public bool Update(Func<BuddySettings, BuddySettings> change) => TryUpdate(change).Saved;
+
+    /// <summary><see cref="Update"/> with the reason when the file could not be written. A save may wait up to <see cref="Pilot.Contracts.AtomicFile.Deadline"/> for a held file: call it off the render thread.</summary>
+    public BuddySaveResult TryUpdate(Func<BuddySettings, BuddySettings> change)
     {
         var next = change(BuddySettings.Load(_path));
-        if (!next.Save(_path))
+        var result = next.TrySave(_path, SaveRename, time: SaveClock);
+        if (!result.Saved)
         {
-            return false;
+            return result;
         }
         _watcher.Remember(next);
         Volatile.Write(ref _current, BuddySettings.Load(_path));
         Changed?.Invoke();
-        return true;
+        return result;
     }
 
     /// <inheritdoc />

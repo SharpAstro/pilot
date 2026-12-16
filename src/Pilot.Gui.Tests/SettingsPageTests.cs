@@ -461,7 +461,7 @@ public sealed class SettingsPageTests
         var (texts, buttons) = Look(chrome, renderer, DateTimeOffset.UtcNow);
 
         Joined(texts).ShouldContain("DE1's settings (this machine)");
-        texts.ShouldContain("what it takes for DE1 to be part of the fleet");
+        Joined(texts).ShouldContain("what it takes for DE1 to be part of the fleet");
         buttons.ShouldNotContain(a => a.StartsWith("nodes:", StringComparison.Ordinal));
     }
 
