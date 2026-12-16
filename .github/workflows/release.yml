@@ -1,6 +1,6 @@
 name: v2 release
 
-# Pushing a tag v<major>.<minor>.<patch> on main publishes pilot v2 (the node, the CLI, the GUI and the TUI, native AOT)
+# Pushing a tag v<major>.<minor>.<patch> on main publishes pilot (the node, the CLI, the GUI and the TUI, native AOT)
 # as that tag's GitHub Release: one zip per runtime, pilot-<version>-<rid>.zip, each with the VERSION marker that makes
 # it an installed release. A node installed from one keeps itself on the latest (pilot-node --update-policy, and
 # pilot update). <major>.<minor> must be src/Directory.Build.props' VersionMajorMinor; a -suffix makes a prerelease,

@@ -153,8 +153,7 @@ public sealed class PullRequestsPageTests
         var arranged = Arrange(renderer, page, Screen());
 
         var text = Dump(arranged);
-        text.ShouldContain("pilot v2");
-        text.ShouldContain("pull requests");
+        text.ShouldContain("Pull requests");
         text.ShouldContain("8 open · 1 ready · 1 checks running · 1 checks failed · 1 conflicts · 1 changes requested");
         Screen().Counts.ShouldBe("8 open · 1 ready · 1 checks running · 1 checks failed · 1 conflicts · 1 changes requested");
 

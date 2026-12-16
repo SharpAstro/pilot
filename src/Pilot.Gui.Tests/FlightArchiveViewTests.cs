@@ -73,9 +73,9 @@ public sealed class FlightArchiveViewTests
         screen.Summary.ShouldEndWith("· 3 landed hidden");
 
         using var renderer = NewRenderer();
-        var text = Describe(View(renderer, new PlayFilter()).Tree(Screen()));
-        text.ShouldContain("3 landed hidden");
-        text.ShouldNotContain("archived");
+        var tree = View(renderer, new PlayFilter()).Tree(Screen());
+        HeaderBar.HiddenSaid(tree).ShouldBe("3 landed hidden: click to show everything");
+        Describe(tree).ShouldNotContain("archived");
     }
 
     [Fact]
