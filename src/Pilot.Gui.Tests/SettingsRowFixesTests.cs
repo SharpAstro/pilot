@@ -241,6 +241,29 @@ public sealed class SettingsRowFixesTests : IDisposable
     }
 
     [Theory]
+    [InlineData("fleet")]
+    [InlineData("on")]
+    [InlineData("file")]
+    [InlineData("answered")]
+    [InlineData("command")]
+    public async Task EverySectionsHintReadsAtAAOnThePagesGround(string lastWord)
+    {
+        // The last word of the hints of Setup, Settings, Desktop cat, Notifications and Grants: they were in Faint, 2.9:1.
+        using var renderer = new RgbaImageRenderer(1280, 1400);
+        var chrome = await SettingsPageCaptureTests.Loaded(renderer, Page(), night: false, 1280, 1400);
+        chrome.Settings.LoadGrants = _ => Task.FromResult<GrantInfo[]>([]);
+        chrome.Settings.Buddy = Source();
+        var inks = Arrange(chrome, renderer, 1280, 1400)
+            .Select(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text text } ? text : null)
+            .OfType<Layout.Content.Text>()
+            .Where(t => t.FontSize == 12f && t.Value.Trim() == lastWord)
+            .Select(t => t.Color)
+            .ToList();
+        inks.ShouldNotBeEmpty();
+        inks.ShouldAllBe(ink => Contrast.Ratio(ink, Palette.Current.Ground) >= Contrast.AA);
+    }
+
+    [Theory]
     [InlineData(760)]
     [InlineData(1600)]
     public async Task EveryDescriptionWrapsAndNoneEndsInAnEllipsis(int width)

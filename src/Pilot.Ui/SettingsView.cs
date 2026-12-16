@@ -693,7 +693,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         if (!check.Ok && check.Fix is null)
         {
             // Nothing to switch: no cat beside the node, or not Windows. The check's own line says which, whole on hover.
-            return CatRow("Start at logon", hint, [Layout.Builder.Text("unavailable", 13f, Dim).WAuto(), WrappedProse.OneLine(check.Line, 12f, Faint)]);
+            return CatRow("Start at logon", hint, [Layout.Builder.Text("unavailable", 13f, Dim).WAuto(), WrappedProse.OneLine(check.Line, 12f, Dim)]);
         }
         var action = $"settings:fix:{BuddyAutostartKey}";
         var on = check.Ok;
@@ -732,7 +732,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         Layout.Builder.VStack(
                 Layout.Builder.HStack([Layout.Builder.Text(title, 13f, Body).Selectable().WFixed(CatTitleWidth), .. controls]).WithGap(8f).CrossCenter().RowH(30f),
                 // The hint wraps (never an ellipsis) and the row takes the height it asks for, at least the old one line's.
-                WrappedProse.Of(hint, 12f, Faint).HAuto())
+                WrappedProse.Of(hint, 12f, Dim).HAuto())
             .Pad(Gutter, 4f).WStar().HAuto();
 
     private const float CatTitleWidth = 130f;
@@ -949,10 +949,11 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
 
     private const float CatFaultHeight = 34f;
 
+    // A hint is body text, so it takes the Dim ink (5.4:1 on the Standard ground), as a group's does: Faint is 2.9:1, for marks and not for words.
     private static Layout.Node Section(string title, string hint) =>
         Layout.Builder.HStack(
                 Layout.Builder.Text(title, 15f, Bright).Selectable().WAuto(),
-                WrappedProse.Of(hint, 12f, Faint).HAuto())
+                WrappedProse.Of(hint, 12f, Dim).HAuto())
             .WithGap(12f).Pad(8f, 10f).WStar().HAuto();
 
     // Setup's heading carries the refresh: it measures the checks again, and shows it is working until the node answers.
@@ -961,7 +962,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         var hint = read.ChecksProblem is { } problem ? $"could not read the checks again: {problem}" : $"what it takes for {Owner} to be part of the fleet";
         return Layout.Builder.HStack(
                 Layout.Builder.Text("Setup", 15f, Bright).WAuto(),
-                WrappedProse.Of(hint, 12f, read.ChecksProblem is null ? Faint : Todo, selectable: false).HAuto(),
+                WrappedProse.Of(hint, 12f, read.ChecksProblem is null ? Dim : Todo, selectable: false).HAuto(),
                 read.Checking ? Dead("refresh", "Reading the checks") : Pill("refresh", "settings:checks:refresh", () => _ = ReadChecksAsync(refresh: true, waited: true, CancellationToken.None)))
             .WithGap(12f).Pad(8f, 10f).WStar().HAuto();
     }
