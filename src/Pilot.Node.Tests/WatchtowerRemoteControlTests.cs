@@ -209,13 +209,14 @@ public sealed class WatchtowerRemoteControlTests : IDisposable
         // Output with no message of the node's on stdin: the person typed it on the phone.
         process.Emit("""{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"on it"}],"usage":{"input_tokens":5,"cache_read_input_tokens":100,"output_tokens":3}}}""");
         await Until(() => session.Working, "the phone's turn to be adopted");
-        Row().State.ShouldBe(SessionState.Working);
+        await Until(() => Row().State == SessionState.Working, "the row to show the phone's turn");
         session.Queued.ShouldBeEmpty();
         session.ReadAtNextStep.ShouldBeEmpty();
         process.Said.Length.ShouldBe(1);
 
         process.Emit(Result);
         await Until(() => !session.Working, "the phone's turn to end");
+        await Until(() => Row().State == SessionState.Idle, "the row to go idle");
 
         var timing = session.Timings.Last();
         timing.NotTheNodes.ShouldBeTrue();
