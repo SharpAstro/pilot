@@ -14,7 +14,8 @@ public sealed class CommandReplyTests : IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private NodeHarness _node = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node { get => _nodeOrNull ?? throw new InvalidOperationException("_node is not set: InitializeAsync has not run"); set => _nodeOrNull = value; }
 
     // The node's own folder: its git is the in-memory model (#952), which owns it, so the repo made there is the node's and no git starts.
     private string _root => _node.Folder;
@@ -24,7 +25,7 @@ public sealed class CommandReplyTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _node = await NodeHarness.StartOnModelAsync(Ct);
-        SeedRepo.MakeOn(_node.Repos!, _root);
+        SeedRepo.MakeOn(_node.Repos.ShouldNotBeNull(), _root);
     }
 
     public async ValueTask DisposeAsync() => await _node.DisposeAsync();

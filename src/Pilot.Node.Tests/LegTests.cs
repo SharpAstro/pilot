@@ -197,6 +197,9 @@ internal sealed partial class FakeGitHub : IGitHub
 {
     public PullRequest? Pr { get; set; }
 
+    /// <summary>The scripted PR, for a test that has set one: throws saying so when <see cref="Pr"/> was never set.</summary>
+    public PullRequest PrOrThrow => Pr ?? throw new InvalidOperationException("the fake GitHub has no PR: set Pr first");
+
     /// <summary>
     /// Opt-in, off by default: the real <see cref="GhCli"/> the merge path's calls go to (PullRequestAsync, PullRequestOfAsync, ChecksAsync,
     /// ChecksSummaryAsync, MergeStateAsync, MergeQueueAsync, MergeQueueMethodAsync, AllowedMergeMethodsAsync, BaseMergesByRebaseAsync, MergeAsync,
@@ -722,7 +725,7 @@ internal sealed partial class FakeGitHub : IGitHub
         var from = MilestoneIssuesOf[RepoKey(repoPath)];
         from.TryRemove(number, out var issue);
         ArgumentNullException.ThrowIfNull(issue);
-        var there = RepoKey(Path.Combine(Path.GetDirectoryName(RepoKey(repoPath))!, toRepo[(toRepo.IndexOf('/') + 1)..]));
+        var there = RepoKey(Path.Combine(Path.GetDirectoryName(RepoKey(repoPath)).ShouldNotBeNull(), toRepo[(toRepo.IndexOf('/') + 1)..]));
         var moved = AddIssue(there, issue.Title, null, issue.Open, issue.Body, issue.Author);
         Transfers.Enqueue((number, toRepo, moved.Number));
         return Task.FromResult<MilestoneIssue?>(moved);
@@ -1573,9 +1576,9 @@ internal sealed partial class FakeGitHub : IGitHub
         {
             throw new FlightException($"gh could not clone {repo}: not found");
         }
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
         // An origin a test's model owns (PrFixTestsBase on FakeRepoGit) is cloned by the model, so the clone starts no git process.
-        var folder = Path.GetDirectoryName(path)!;
+        var folder = Path.GetDirectoryName(path).ShouldNotBeNull();
         var run = FakeRepoGit.Owning(origin) is { } fake
             ? fake.Run(["clone", "-q", origin, path], folder)
             : await new GitCli().RunAsync(["clone", "-q", origin, path], folder, cancellationToken);
@@ -2147,7 +2150,7 @@ public abstract class LegCommanderTestsBase : IDisposable
         {
             start.ArgumentList.Add(arg);
         }
-        using var process = TestEnvironment.Start(start)!;
+        using var process = TestEnvironment.Start(start).ShouldNotBeNull();
         var output = process.StandardOutput.ReadToEnd();
         var error = process.StandardError.ReadToEnd();
         process.WaitForExit();
@@ -2571,7 +2574,7 @@ public sealed class LegCommanderTests1 : LegCommanderTestsBase
         (await watch.StatusAsync(refresh: true, Ct)).Single(r => r.Name == "DIR.Lib").Behind.ShouldBe(3);
 
         (await Leg(Verbs.StartLeg, "flight/TIA1/parser")).Ok.ShouldBeTrue();
-        await _legs.SiblingSync!.WatchRefresh;
+        await _legs.SiblingSync.ShouldNotBeNull().WatchRefresh;
 
         (await watch.StatusAsync(refresh: false, Ct)).Single(r => r.Name == "DIR.Lib").Behind.ShouldBe(0);
     }
@@ -2939,14 +2942,14 @@ public sealed class LegCommanderTests2 : LegCommanderTestsBase
 
         // The job runner's note on the leg while the check's job is queued behind the flight's hold.
         var why = "job j7, next in line: its flight TIA1 is on hold (the owner's hold)";
-        _state.PutLeg(L("parser") with { Recheck = L("parser").Recheck! with { Queued = why } });
+        _state.PutLeg(L("parser") with { Recheck = L("parser").Recheck.ShouldNotBeNull() with { Queued = why } });
         var queued = await Leg(Verbs.FinishLeg, "flight/TIA1/parser", "done", "parser in");
         queued.Error.ShouldNotBeNull().ShouldContain("TIA1 has parser's check queued, not yet running (job j7, next in line: its flight TIA1 is on hold");
         queued.Error.ShouldNotContain("rerunning");
         FlightWaiting.LegState(L("parser")).ShouldBe($"recheck queued ({why})");
 
         // Once the job runs the note is gone and the words say rerunning since.
-        _state.PutLeg(L("parser") with { Recheck = L("parser").Recheck! with { Queued = null } });
+        _state.PutLeg(L("parser") with { Recheck = L("parser").Recheck.ShouldNotBeNull() with { Queued = null } });
         var running = await Leg(Verbs.FinishLeg, "flight/TIA1/parser", "done", "parser in");
         running.Error.ShouldNotBeNull().ShouldContain("rerunning parser's check since ");
         FlightWaiting.LegState(L("parser")).ShouldStartWith("rechecking since ");
@@ -3403,7 +3406,7 @@ public sealed class LegCommanderTests2 : LegCommanderTestsBase
         // git refuses "working trees containing submodules" without --force, and PDF439 did not land for it (SE1, 2026-10-29).
         var flight = await FlightWithTwoLegs();
         // Beside the repo, under the test's folder, so it goes with it.
-        var sub = Path.Combine(Path.GetDirectoryName(Repo)!, "sub");
+        var sub = Path.Combine(Path.GetDirectoryName(Repo).ShouldNotBeNull(), "sub");
         Directory.CreateDirectory(sub);
         Git(sub, "init", "-q", "-b", "main");
         File.WriteAllText(Path.Combine(sub, "lib.txt"), "the lib");

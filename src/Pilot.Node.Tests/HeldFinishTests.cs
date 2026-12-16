@@ -100,7 +100,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         var render = await RenderFlying();
         var until = Hold(25);
 
-        var result = await FinishAs(render.Worker!);
+        var result = await FinishAs(render.Worker.ShouldNotBeNull());
 
         result.Ok.ShouldBeTrue();
         var said = result.Made.ShouldNotBeNull();
@@ -123,7 +123,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         _github.PrFails = "gh could not read tianwen's PR: GraphQL: API rate limit already exceeded";
         var now = _clock.GetUtcNow();
 
-        var result = await FinishAs(render.Worker!);
+        var result = await FinishAs(render.Worker.ShouldNotBeNull());
 
         result.Ok.ShouldBeTrue();
         var until = now + GhBudget.UnknownReset;
@@ -150,7 +150,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
     {
         var render = await RenderFlying();
         var until = Hold(25);
-        (await FinishAs(render.Worker!)).Ok.ShouldBeTrue();
+        (await FinishAs(render.Worker.ShouldNotBeNull())).Ok.ShouldBeTrue();
         _checks.Runs.Clear();
 
         // Before the reset: nothing runs.
@@ -202,8 +202,8 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         // TIA2581/review-notes-2 (2026-12-01): held until the next hour's reset, 11:05, while the node's hold ended at 10:01 with 4,685 points left.
         var render = await RenderFlying();
         Hold(5);
-        (await FinishAs(render.Worker!)).Ok.ShouldBeTrue();
-        _state.PutLeg(L("render") with { HeldFinish = L("render").HeldFinish! with { Until = _clock.GetUtcNow().AddMinutes(65) } });
+        (await FinishAs(render.Worker.ShouldNotBeNull())).Ok.ShouldBeTrue();
+        _state.PutLeg(L("render") with { HeldFinish = L("render").HeldFinish.ShouldNotBeNull() with { Until = _clock.GetUtcNow().AddMinutes(65) } });
 
         // The hold ends by its time with nobody reading GitHub: the finish keeps to its time.
         _clock.Advance(TimeSpan.FromMinutes(6));
@@ -249,7 +249,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
     {
         var render = await RenderFlying();
         Hold(25);
-        (await FinishAs(render.Worker!)).Ok.ShouldBeTrue();
+        (await FinishAs(render.Worker.ShouldNotBeNull())).Ok.ShouldBeTrue();
         _clock.Advance(TimeSpan.FromMinutes(26));
         _github.ArmedUnknown = false;
         var tries = 0;
@@ -278,7 +278,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
     {
         var render = await RenderFlying();
         Hold(25);
-        (await FinishAs(render.Worker!)).Ok.ShouldBeTrue();
+        (await FinishAs(render.Worker.ShouldNotBeNull())).Ok.ShouldBeTrue();
         _clock.Advance(TimeSpan.FromMinutes(26));
         _github.ArmedUnknown = false;
         var reset = _clock.GetUtcNow().AddMinutes(40);
@@ -304,7 +304,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         var flightBefore = _state.Flights().Single();
         _checks.Runs.Clear();
 
-        (await FinishAs(render.Worker!)).Ok.ShouldBeTrue();
+        (await FinishAs(render.Worker.ShouldNotBeNull())).Ok.ShouldBeTrue();
 
         // Nothing advances: the flight stays as it was (no state change, no review round, no PR change), no check ran, no card rang.
         var flightAfter = _state.Flights().Single();
@@ -332,7 +332,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
     {
         var render = await RenderFlying();
         Hold(25);
-        (await FinishAs(render.Worker!)).Ok.ShouldBeTrue();
+        (await FinishAs(render.Worker.ShouldNotBeNull())).Ok.ShouldBeTrue();
 
         // The pause is over by the budget's word, but GitHub refuses the armed read again with a later reset.
         _clock.Advance(TimeSpan.FromMinutes(26));
@@ -356,7 +356,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
     {
         var render = await RenderFlying();
         Hold(25);
-        (await FinishAs(render.Worker!)).Ok.ShouldBeTrue();
+        (await FinishAs(render.Worker.ShouldNotBeNull())).Ok.ShouldBeTrue();
 
         _clock.Advance(TimeSpan.FromMinutes(26));
         _github.ArmedUnknown = false;
@@ -388,7 +388,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
     {
         var render = await RenderFlying();
         Hold(25);
-        (await FinishAs(render.Worker!)).Ok.ShouldBeTrue();
+        (await FinishAs(render.Worker.ShouldNotBeNull())).Ok.ShouldBeTrue();
         var session = Idle(render);
         _state.PutSession(session);
 
@@ -421,9 +421,9 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
 
     private SessionRow Idle(LegRow leg) => new()
     {
-        Id = leg.WorkerJob!,
-        SessionId = leg.WorkerJob! + "-0000-4000-8000-000000000000",
-        Name = leg.Worker!,
+        Id = leg.WorkerJob.ShouldNotBeNull(),
+        SessionId = leg.WorkerJob.ShouldNotBeNull() + "-0000-4000-8000-000000000000",
+        Name = leg.Worker.ShouldNotBeNull(),
         Kind = SessionKind.Background,
         Cwd = "/work/tia1",
         Role = SessionRole.Worker,

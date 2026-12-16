@@ -71,7 +71,7 @@ public sealed class FlightDesignsTests : IDisposable
             _store.Render(row.Id);
             _store.Publish(row.Id, "first look");
         }
-        return _store.Find(row.Id)!;
+        return _store.Find(row.Id).ShouldNotBeNull();
     }
 
     private static string Prototype(string folder, DesignRow design) =>
@@ -90,7 +90,7 @@ public sealed class FlightDesignsTests : IDisposable
         flight.Designs.Select(d => d.Id).ShouldBe([one.Id, two.Id]);
         foreach (var (recorded, design) in flight.Designs.Zip(new[] { one, two }))
         {
-            recorded.Version.ShouldBe(design.Current!.Value);
+            recorded.Version.ShouldBe(design.Current.ShouldNotBeNull());
             recorded.Sha256.ShouldBe(DesignStore.Sha256Of(Prototype(_store.Root, design)));
         }
         var comment = GitHub.IssueComments.ShouldHaveSingleItem();
@@ -115,7 +115,7 @@ public sealed class FlightDesignsTests : IDisposable
         var planned = await Plan(asked);
 
         planned.Ok.ShouldBeTrue(planned.Error);
-        State.Flights().ShouldHaveSingleItem().Designs.Select(d => (d.Id, d.Version)).ShouldBe([(design.Id, design.Current!.Value)]);
+        State.Flights().ShouldHaveSingleItem().Designs.Select(d => (d.Id, d.Version)).ShouldBe([(design.Id, design.Current.ShouldNotBeNull())]);
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class FlightDesignsTests : IDisposable
             brief.ShouldContain($"## Design {two.Id} version 1");
             foreach (var recorded in flight.Designs)
             {
-                brief.ShouldContain(recorded.Sha256!);
+                brief.ShouldContain(recorded.Sha256.ShouldNotBeNull());
             }
         }
         var planner = Briefs.DesignVersion(flight, Briefs.DesignRole.Planner, where);

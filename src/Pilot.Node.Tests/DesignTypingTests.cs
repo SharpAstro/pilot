@@ -96,7 +96,7 @@ public sealed class DesignTypingTests : IDisposable
         // A version the designer makes keeps each screen in screens/ (the fixture's inline screens are split into files), so a later draft of it hashes as the version does.
         Directory.Delete(Draft("screens"), recursive: true);
         Directory.CreateDirectory(Draft("screens"));
-        var split = DesignFiles.Split(File.ReadAllText(Draft("prototype.json")))!.Value;
+        var split = DesignFiles.Split(File.ReadAllText(Draft("prototype.json"))).ShouldNotBeNull();
         File.WriteAllText(Draft("prototype.json"), split.Header);
         foreach (var (screenId, screenJson) in split.Screens)
         {
@@ -168,7 +168,7 @@ public sealed class DesignTypingTests : IDisposable
 
         result.Ok.ShouldBeFalse();
         result.Error.ShouldNotBeNullOrWhiteSpace();
-        _store.Find("DSN-1")!.DesignerTyped.ShouldBeEmpty();
+        _store.Find("DSN-1").ShouldNotBeNull().DesignerTyped.ShouldBeEmpty();
     }
 
     [Fact]
@@ -181,7 +181,7 @@ public sealed class DesignTypingTests : IDisposable
         var published = Run(Verbs.DesignPublish, "sharper home objective", "owner");
 
         published.Ok.ShouldBeTrue(published.Error);
-        var row = _store.Find("DSN-1")!;
+        var row = _store.Find("DSN-1").ShouldNotBeNull();
         row.Current.ShouldBe(2);
         row.Why.ShouldBe("owner: sharper home objective");
         row.History.Last().Why.ShouldBe("owner: sharper home objective");
@@ -202,8 +202,8 @@ public sealed class DesignTypingTests : IDisposable
         var published = Run(Verbs.DesignPublish, "louder", "owner");
 
         published.Ok.ShouldBeFalse();
-        published.Error!.ShouldContain("renders are not of the draft");
-        _store.Find("DSN-1")!.Current.ShouldBe(1);
+        published.Error.ShouldNotBeNull().ShouldContain("renders are not of the draft");
+        _store.Find("DSN-1").ShouldNotBeNull().Current.ShouldBe(1);
     }
 
     [Fact]
@@ -231,7 +231,7 @@ public sealed class DesignTypingTests : IDisposable
         var refused = Run(Verbs.DesignEdit, part, "Home", text);
 
         refused.Ok.ShouldBeFalse();
-        refused.Error!.ShouldContain("typed prose cannot hold");
+        refused.Error.ShouldNotBeNull().ShouldContain("typed prose cannot hold");
         Directory.Exists(Draft()).ShouldBeFalse();
     }
 
@@ -247,7 +247,7 @@ public sealed class DesignTypingTests : IDisposable
         Run(Verbs.DesignEdit, "notes", "Home", "Louder.").Ok.ShouldBeTrue();
         Run(Verbs.DesignEdit, "objective", "Settings", "Shows the settings, grouped.").Ok.ShouldBeTrue();
 
-        _store.Find("DSN-1")!.DesignerTyped.ShouldBe([
+        _store.Find("DSN-1").ShouldNotBeNull().DesignerTyped.ShouldBe([
             "The owner typed into DESIGN.md: notes of Home now reads: Louder.",
             "The owner typed into DESIGN.md: objective of Settings now reads: Shows the settings, grouped.",
         ]);
@@ -264,7 +264,7 @@ public sealed class DesignTypingTests : IDisposable
 
         Directory.Exists(Draft()).ShouldBeFalse();
         Run(Verbs.DesignDiscard).Ok.ShouldBeFalse();
-        _store.Find("DSN-1")!.Current.ShouldBe(1);
+        _store.Find("DSN-1").ShouldNotBeNull().Current.ShouldBe(1);
     }
 
     [Fact]
@@ -280,7 +280,7 @@ public sealed class DesignTypingTests : IDisposable
 
         _said.ShouldBeEmpty();
         _workers.Started.Count.ShouldBe(started);
-        _store.Find("DSN-1")!.DesignerTyped.ShouldHaveSingleItem().ShouldBe("The owner typed into DESIGN.md: objective of Settings now reads: Shows the settings, grouped.");
+        _store.Find("DSN-1").ShouldNotBeNull().DesignerTyped.ShouldHaveSingleItem().ShouldBe("The owner typed into DESIGN.md: objective of Settings now reads: Shows the settings, grouped.");
     }
 
     [Fact]
@@ -299,11 +299,11 @@ public sealed class DesignTypingTests : IDisposable
         Run(Verbs.DesignSay, "make the home screen calmer").Ok.ShouldBeTrue();
         await _designers.Settled;
 
-        var said = _said.ShouldHaveSingleItem().Args![0];
+        var said = _said.ShouldHaveSingleItem().Args.ShouldNotBeNull()[0];
         said.ShouldContain("The owner typed into DESIGN.md: heading of Home now reads: Overview");
         said.ShouldContain("The owner typed into DESIGN.md: notes of the design now reads: Dark only.");
         said.ShouldContain("make the home screen calmer");
-        _store.Find("DSN-1")!.DesignerTyped.ShouldBeEmpty();
+        _store.Find("DSN-1").ShouldNotBeNull().DesignerTyped.ShouldBeEmpty();
     }
 
     [Fact]

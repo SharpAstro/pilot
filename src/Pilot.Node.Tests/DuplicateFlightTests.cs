@@ -73,7 +73,7 @@ public sealed class DuplicateFlightTests : LegCommanderTestsBase
         _state.Flights().Length.ShouldBe(2);
         var card = _state.Cards().Single(c => c.Kind == "second-flight-made");
         card.Bin.ShouldBe(CardBin.Handled);
-        card.Subject.ShouldBe(Verbs.FlightTarget(second.Made!));
+        card.Subject.ShouldBe(Verbs.FlightTarget(second.Made.ShouldNotBeNull()));
         card.Title.ShouldContain("TIA1");
         card.Detail.ShouldNotBeNull().ShouldContain("the first took the wrong approach, j962");
     }

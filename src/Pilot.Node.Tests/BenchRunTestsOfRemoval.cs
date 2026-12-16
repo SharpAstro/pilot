@@ -60,14 +60,14 @@ public sealed class BenchRunTestsOfRemoval : JobTestsBase, IAsyncDisposable
     {
         var made = await _bench.RunAsync(new CommandRequest { Verb = Verbs.Bench, Target = Verbs.NodeTarget, Args = ["tianwen", "--ref", "main", "--", "echo x"], Who = "controller" }, Ct);
         made.Ok.ShouldBeTrue(made.Error);
-        return made.Made!;
+        return made.Made.ShouldNotBeNull();
     }
 
     private async Task EndAsync(string jobId)
     {
         // The job is running once its fake process is there: the wait is on the state's changes, not a poll.
         await Until(jobId, j => j.State == JobState.Running);
-        Fake!.Finish(jobId);
+        Fake.ShouldNotBeNull().Finish(jobId);
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed class BenchRunTestsOfRemoval : JobTestsBase, IAsyncDisposable
     {
         _github.CommentThrows = new InvalidOperationException("the client broke");
         var made = await _bench.RunAsync(new CommandRequest { Verb = Verbs.Bench, Target = Verbs.NodeTarget, Args = ["tianwen", "--ref", "main", "--pr", "9", "--", "echo x"], Who = "controller" }, Ct);
-        var job = made.Made!;
+        var job = made.Made.ShouldNotBeNull();
 
         await EndAsync(job);
         var removed = await _bench.WorktreesRemoved(job).WaitAsync(WaitCeiling, Ct);

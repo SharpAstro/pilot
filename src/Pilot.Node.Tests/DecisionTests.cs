@@ -52,7 +52,7 @@ public sealed class DecisionTests : IDisposable
         var json = System.Text.Json.JsonSerializer.Serialize<NodeEvent>(new DecisionEvent { Seq = made.Seq, At = made.At, Decision = made }, PilotJsonContext.Default.NodeEvent);
 
         json.ShouldContain("\"kind\":\"decision\"");
-        Same(((DecisionEvent)System.Text.Json.JsonSerializer.Deserialize(json, PilotJsonContext.Default.NodeEvent)!).Decision, made);
+        Same(((DecisionEvent)System.Text.Json.JsonSerializer.Deserialize(json, PilotJsonContext.Default.NodeEvent).ShouldNotBeNull()).Decision, made);
         await Task.CompletedTask;
     }
 
@@ -126,11 +126,11 @@ public sealed class DecisionTests : IDisposable
         Record(node.State, "flight/PIL2", DecisionKinds.Merge);
         Record(node.State, "flight/PIL2", DecisionKinds.Design);
 
-        (await node.Client.GetDecisionsAsync(null, null, null, Ct)).Response!.Decisions.Length.ShouldBe(3);
-        (await node.Client.GetDecisionsAsync("PIL2", null, null, Ct)).Response!.Decisions.Select(d => d.Kind).ShouldBe(["merge", "design"]);
-        (await node.Client.GetDecisionsAsync(null, "design", null, Ct)).Response!.Decisions.Select(d => d.Subject).ShouldBe(["flight/PIL1", "flight/PIL2"]);
-        (await node.Client.GetDecisionsAsync(null, null, before, Ct)).Response!.Decisions.Length.ShouldBe(3);
-        (await node.Client.GetDecisionsAsync(null, null, DateTimeOffset.UtcNow.AddHours(1), Ct)).Response!.Decisions.ShouldBeEmpty();
+        (await node.Client.GetDecisionsAsync(null, null, null, Ct)).Response.ShouldNotBeNull().Decisions.Length.ShouldBe(3);
+        (await node.Client.GetDecisionsAsync("PIL2", null, null, Ct)).Response.ShouldNotBeNull().Decisions.Select(d => d.Kind).ShouldBe(["merge", "design"]);
+        (await node.Client.GetDecisionsAsync(null, "design", null, Ct)).Response.ShouldNotBeNull().Decisions.Select(d => d.Subject).ShouldBe(["flight/PIL1", "flight/PIL2"]);
+        (await node.Client.GetDecisionsAsync(null, null, before, Ct)).Response.ShouldNotBeNull().Decisions.Length.ShouldBe(3);
+        (await node.Client.GetDecisionsAsync(null, null, DateTimeOffset.UtcNow.AddHours(1), Ct)).Response.ShouldNotBeNull().Decisions.ShouldBeEmpty();
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public sealed class DecisionTests : IDisposable
         text.ShouldNotContain("merge now");
 
         var json = await Run(node, "--kind", "design", "--json");
-        System.Text.Json.JsonSerializer.Deserialize(json, PilotJsonContext.Default.DecisionReport)!.Decisions.ShouldHaveSingleItem().Subject.ShouldBe("flight/PIL1");
+        System.Text.Json.JsonSerializer.Deserialize(json, PilotJsonContext.Default.DecisionReport).ShouldNotBeNull().Decisions.ShouldHaveSingleItem().Subject.ShouldBe("flight/PIL1");
 
         (await Run(node, "--since", "2h")).ShouldContain("flight/PIL2");
         (await Run(node, "--flight", "PIL9")).ShouldContain("No decisions");

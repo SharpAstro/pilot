@@ -322,7 +322,7 @@ public sealed class GuiOverlapsTests : IAsyncDisposable
                         return;
                     }
                     using var request = JsonDocument.Parse(line);
-                    var method = request.RootElement.GetProperty("method").GetString()!;
+                    var method = request.RootElement.GetProperty("method").GetString().ShouldNotBeNull();
                     var args = request.RootElement.TryGetProperty("params", out var p) ? p.Clone() : default;
                     if (method == "screenshot" && ScreenshotNeverAnswers)
                     {
@@ -352,7 +352,7 @@ public sealed class GuiOverlapsTests : IAsyncDisposable
                         {
                             return Error("no signal of that name");
                         }
-                        var wanted = args.GetProperty("args").GetProperty("page").GetString()!;
+                        var wanted = args.GetProperty("args").GetProperty("page").GetString().ShouldNotBeNull();
                         if (!Pages.Contains(wanted))
                         {
                             return Error($"no page called '{wanted}'. Pages: {string.Join(", ", Pages)}");

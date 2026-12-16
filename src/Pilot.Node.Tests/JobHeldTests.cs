@@ -14,9 +14,9 @@ public sealed class JobHeldTests() : JobTestsBase(fakeLauncher: true)
     [Fact]
     public async Task ALaunchersReportReachesTheRow()
     {
-        Fake!.Report = ([Priority, NoScope], [NoScope]);
+        Fake.ShouldNotBeNull().Report = ([Priority, NoScope], [NoScope]);
 
-        var id = Run("echo one").Made!;
+        var id = Run("echo one").Made.ShouldNotBeNull();
         var job = await Until(id, j => j.Pid is not null);
 
         job.Held.ShouldBe([Priority, NoScope]);
@@ -25,11 +25,11 @@ public sealed class JobHeldTests() : JobTestsBase(fakeLauncher: true)
     [Fact]
     public async Task ANotAppliedHoldIsLoggedOnceAcrossTwoJobs()
     {
-        Fake!.Report = ([Priority, NoScope], [NoScope]);
+        Fake.ShouldNotBeNull().Report = ([Priority, NoScope], [NoScope]);
 
-        var first = Run("echo one").Made!;
+        var first = Run("echo one").Made.ShouldNotBeNull();
         await Until(first, j => j.Pid is not null);
-        var second = Run("echo two").Made!;
+        var second = Run("echo two").Made.ShouldNotBeNull();
         await Until(second, j => j.Pid is not null);
 
         var lines = LogText().ReplaceLineEndings("\n").Split('\n').Where(l => l.Contains(NoScope)).ToArray();
@@ -40,7 +40,7 @@ public sealed class JobHeldTests() : JobTestsBase(fakeLauncher: true)
     [Fact]
     public async Task ARowWithNoReportReadsAsBefore()
     {
-        var id = Run("echo one").Made!;
+        var id = Run("echo one").Made.ShouldNotBeNull();
         var job = await Until(id, j => j.Pid is not null);
 
         job.Held.ShouldBeNull();
@@ -54,9 +54,9 @@ public sealed class JobHeldTests() : JobTestsBase(fakeLauncher: true)
         Assert.SkipUnless(OperatingSystem.IsWindows(), "the group is a Windows job object here");
         RealLauncher();
 
-        var id = Run("echo held").Made!;
+        var id = Run("echo held").Made.ShouldNotBeNull();
         var job = await Until(id, j => j.Held is not null);
 
-        job.Held!.ShouldContain(l => l.StartsWith("group: applied", StringComparison.Ordinal));
+        job.Held.ShouldNotBeNull().ShouldContain(l => l.StartsWith("group: applied", StringComparison.Ordinal));
     }
 }

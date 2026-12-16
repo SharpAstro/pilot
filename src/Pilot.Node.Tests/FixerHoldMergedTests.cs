@@ -81,7 +81,7 @@ public sealed class FixerHoldMergedTests : PrFixTestsBase
 
         await _reviews.SweepAsync(Ct);
 
-        _reviews.Of(PrRef.Parse("acme/widget#7")!).ShouldNotBeNull().Fixer.ShouldNotBeNull();
+        _reviews.Of(PrRef.Parse("acme/widget#7").ShouldNotBeNull()).ShouldNotBeNull().Fixer.ShouldNotBeNull();
         foreach (var kind in PrActingKinds)
         {
             Cards(kind).ShouldHaveSingleItem().State.ShouldBe(CardState.Open);
@@ -99,7 +99,7 @@ public sealed class FixerHoldMergedTests : PrFixTestsBase
 
         await _reviews.SweepAsync(Ct);
 
-        _reviews.Of(PrRef.Parse("acme/widget#7")!).ShouldNotBeNull().Fixer.ShouldNotBeNull();
+        _reviews.Of(PrRef.Parse("acme/widget#7").ShouldNotBeNull()).ShouldNotBeNull().Fixer.ShouldNotBeNull();
         foreach (var kind in PrActingKinds)
         {
             var card = Cards(kind).ShouldHaveSingleItem();

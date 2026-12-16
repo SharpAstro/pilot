@@ -44,5 +44,5 @@ public sealed class AwayStatusTests
 
     [Fact]
     public void AnOlderStoreHandsNullAndItReadsAsEmpty() =>
-        new AdmissionRow { PeersAway = null! }.PeersAway.ShouldBeEmpty();
+        System.Text.Json.JsonSerializer.Deserialize("""{"peersAway":null}""", PilotJsonContext.Default.AdmissionRow).ShouldNotBeNull().PeersAway.ShouldBeEmpty();
 }

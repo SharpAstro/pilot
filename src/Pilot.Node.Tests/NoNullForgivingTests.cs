@@ -30,7 +30,7 @@ public sealed partial class NoNullForgivingTests
     /// </summary>
     private static readonly (string Prefix, int Count)[] NotYetClean =
     [
-        ("Pilot.Node.Tests/", 2198),
+        ("Pilot.Node.Tests/", 1077),
     ];
 
     private static string Src()

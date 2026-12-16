@@ -145,7 +145,7 @@ public sealed class DesignerTests : IDisposable
         await _designers.Settled;
         _workers.Started.Count.ShouldBe(1);
         _said.ShouldBeEmpty();
-        _store.Find(id)!.DesignerPending.ShouldBe(["second words"]);
+        _store.Find(id).ShouldNotBeNull().DesignerPending.ShouldBe(["second words"]);
 
         ListedAs("job00001", "de1-dsn1-designer");
         _designers.Sweep();
@@ -153,7 +153,7 @@ public sealed class DesignerTests : IDisposable
 
         _workers.Started.Count.ShouldBe(1);
         _said.ShouldHaveSingleItem().Args[0].ShouldContain("second words");
-        _store.Find(id)!.DesignerPending.ShouldBeEmpty();
+        _store.Find(id).ShouldNotBeNull().DesignerPending.ShouldBeEmpty();
     }
 
     [Fact]
@@ -164,14 +164,14 @@ public sealed class DesignerTests : IDisposable
         ListedAs("job00001", "de1-dsn1-designer", SessionState.Ended);
         _designers.Sweep();
         await _designers.Settled;
-        _store.Find(id)!.DesignerState.ShouldBe(DesignerStates.Idle);
+        _store.Find(id).ShouldNotBeNull().DesignerState.ShouldBe(DesignerStates.Idle);
 
         Brief(id, "one more change");
         await _designers.Settled;
 
         _workers.Started.Count.ShouldBe(1);
         _said.ShouldHaveSingleItem().Args[0].ShouldContain("one more change");
-        _store.Find(id)!.DesignerState.ShouldBe(DesignerStates.Working);
+        _store.Find(id).ShouldNotBeNull().DesignerState.ShouldBe(DesignerStates.Working);
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public sealed class DesignerTests : IDisposable
         Brief(id, "one more change");
         await _designers.Settled;
         _said.Count.ShouldBe(1);
-        _store.Find(id)!.DesignerState.ShouldBe(DesignerStates.Failed);
+        _store.Find(id).ShouldNotBeNull().DesignerState.ShouldBe(DesignerStates.Failed);
 
         async Task SweepAt(TimeSpan after)
         {
@@ -221,7 +221,7 @@ public sealed class DesignerTests : IDisposable
         ListedAs("job00001", "de1-dsn1-designer", SessionState.Idle);
         _designers.Sweep();
         _designers.Settled.GetAwaiter().GetResult();
-        _store.Find(id)!.DesignerState.ShouldBe(DesignerStates.Idle);
+        _store.Find(id).ShouldNotBeNull().DesignerState.ShouldBe(DesignerStates.Idle);
         return id;
     }
 
@@ -240,7 +240,7 @@ public sealed class DesignerTests : IDisposable
 
         var stop = _workers.StopReasons.ShouldHaveSingleItem();
         stop.ShouldBe(("job00001", SessionEndReasons.DesignerIdle, "node"));
-        _store.Find(id)!.DesignerState.ShouldBe(DesignerStates.Idle);
+        _store.Find(id).ShouldNotBeNull().DesignerState.ShouldBe(DesignerStates.Idle);
     }
 
     [Fact]
@@ -279,7 +279,7 @@ public sealed class DesignerTests : IDisposable
         await _designers.Settled;
 
         _workers.StopReasons.ShouldBeEmpty();
-        _store.Find(id)!.DesignerState.ShouldBe(DesignerStates.Working);
+        _store.Find(id).ShouldNotBeNull().DesignerState.ShouldBe(DesignerStates.Working);
 
         // A turn that began after an idle spell clears the mark: it is not ended on the old time either.
         ListedAs("job00001", "de1-dsn1-designer", SessionState.Idle);
@@ -287,7 +287,7 @@ public sealed class DesignerTests : IDisposable
         await _designers.Settled;
         Brief(id, "more");
         await _designers.Settled;
-        _store.Find(id)!.DesignerIdleSince.ShouldBeNull();
+        _store.Find(id).ShouldNotBeNull().DesignerIdleSince.ShouldBeNull();
         ListedAs("job00001", "de1-dsn1-designer", SessionState.Working);
         _time.Advance(TimeSpan.FromHours(5));
         _designers.Sweep();
@@ -310,8 +310,8 @@ public sealed class DesignerTests : IDisposable
 
         _workers.Started.Count.ShouldBe(1);
         _said.ShouldHaveSingleItem().Args[0].ShouldContain("after the end");
-        _store.Find(id)!.DesignerState.ShouldBe(DesignerStates.Working);
-        _store.Find(id)!.DesignerIdleSince.ShouldBeNull();
+        _store.Find(id).ShouldNotBeNull().DesignerState.ShouldBe(DesignerStates.Working);
+        _store.Find(id).ShouldNotBeNull().DesignerIdleSince.ShouldBeNull();
     }
 
     /// <summary>
@@ -339,7 +339,7 @@ public sealed class DesignerTests : IDisposable
         fresh.Brief.ShouldContain("A night list, dark.");
         fresh.Brief.ShouldContain("add a weather strip");
         fresh.Brief.ShouldContain("prototype.json");
-        _store.Find(id)!.DesignerSessions.ShouldContain("job00001-0000-4000-8000-000000000000");
+        _store.Find(id).ShouldNotBeNull().DesignerSessions.ShouldContain("job00001-0000-4000-8000-000000000000");
     }
 
     private string Hook(string session, string tool, string cwd, string path) =>
@@ -726,7 +726,7 @@ public sealed class DesignerTests : IDisposable
         Brief(id, "still held");
         await _designers.Settled;
         _workers.Started.ShouldBeEmpty();
-        _store.Find(id)!.DesignerPending.ShouldBe(["still held"]);
+        _store.Find(id).ShouldNotBeNull().DesignerPending.ShouldBe(["still held"]);
 
         // The window resets: the figures are low, and the sweep starts the designer.
         _time.Advance(TimeSpan.FromHours(3));

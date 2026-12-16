@@ -111,7 +111,7 @@ public sealed class AccountLimitTests
         var rows = new[] { LimitRow("a@example.org", until) };
 
         AccountLimit.FromRows(rows, Start, null, "b@example.org").ShouldBeNull();
-        AccountLimit.FromRows(rows, Start, null, "A@Example.org")!.Value.Until.ShouldBe(until);
+        AccountLimit.FromRows(rows, Start, null, "A@Example.org").ShouldNotBeNull().Until.ShouldBe(until);
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public sealed class AccountLimitTests
         var rows = new[] { LimitRow(null, until) };
 
         AccountLimit.FromRows(rows, Start, Start.AddMinutes(5), "b@example.org").ShouldBeNull();
-        AccountLimit.FromRows(rows, Start, Start.AddMinutes(-5), "b@example.org")!.Value.Until.ShouldBe(until);
+        AccountLimit.FromRows(rows, Start, Start.AddMinutes(-5), "b@example.org").ShouldNotBeNull().Until.ShouldBe(until);
         // No current account known: a row with an account falls back too.
         AccountLimit.FromRows([LimitRow("a@example.org", until)], Start, Start.AddMinutes(5), null).ShouldBeNull();
     }
@@ -136,7 +136,7 @@ public sealed class AccountLimitTests
             Role = SessionRole.Planner, Flight = "ZZ9", ContextTokens = 1_000, ContextWindow = 200_000, State = SessionState.Idle, Gone = true,
             SpendWeighted = 0, StartedAt = Start, ApiError = "usage_limit_reached", ApiErrorResetsAt = until,
         });
-        AccountLimit.FromRows(_state.Sessions(), Start)!.Value.Until.ShouldBe(until);
+        AccountLimit.FromRows(_state.Sessions(), Start).ShouldNotBeNull().Until.ShouldBe(until);
 
         await _watch.LookAsync(Ct);
 
@@ -241,7 +241,7 @@ public sealed class AccountLimitTests
         _outage.LimitUntil.ShouldBeNull();
         // With no limit open there is nothing to lift, and nothing changes.
         _outage.Lift(_time.GetUtcNow().AddMinutes(1), "you", null).ShouldBeFalse();
-        _state.Usage()!.LoginChangedAt.ShouldBe(_time.GetUtcNow());
+        _state.Usage().ShouldNotBeNull().LoginChangedAt.ShouldBe(_time.GetUtcNow());
     }
 
     [Fact]
@@ -314,8 +314,8 @@ public sealed class AccountLimitTests
         _state.PutLoginChanged(Start.AddMinutes(2));
         _state.Usage().ShouldNotBeNull().LoginChangedAt.ShouldBe(Start.AddMinutes(8));
         _state.PutUsage(new UsageRow { Account = a, ReadAt = Start.AddMinutes(20) });
-        _state.Usage()!.LoginChangedAt.ShouldBe(Start.AddMinutes(8));
-        _state.Usage()!.Account.ShouldBe(a);
+        _state.Usage().ShouldNotBeNull().LoginChangedAt.ShouldBe(Start.AddMinutes(8));
+        _state.Usage().ShouldNotBeNull().Account.ShouldBe(a);
     }
 
     [Fact]
@@ -554,7 +554,7 @@ public sealed class AccountLimitTests
 
     private static UsageRow Figures(DateTimeOffset readAt, double fiveHour, DateTimeOffset fiveReset, string? mail = Mail, double? sevenDay = null, DateTimeOffset? sevenReset = null) => new()
     {
-        Account = new AccountRow { Email = mail! },
+        Account = new AccountRow { Email = mail.ShouldNotBeNull() },
         FiveHour = new UsageWindow { UsedPercent = fiveHour, ResetsAt = fiveReset },
         SevenDay = sevenDay is { } d ? new UsageWindow { UsedPercent = d, ResetsAt = sevenReset } : null,
         ReadAt = readAt,
@@ -724,7 +724,7 @@ public sealed class AccountLimitTests
         _time.Advance(TimeSpan.FromMinutes(1));
         await _watch.LookAsync(Ct);
         _outage.LimitUntil.ShouldBe(again);
-        _state.Usage()!.ReadAt.ShouldBe(reading.ReadAt);
+        _state.Usage().ShouldNotBeNull().ReadAt.ShouldBe(reading.ReadAt);
 
         // #1145: that holds until the status line next writes those same figures. The rewrite is newer than the new sighting and its window is
         // the new end's, so it ends the limit again: the figures win, as R1.1 of #1143 has it.
@@ -826,7 +826,7 @@ public sealed class AccountLimitTests
         _gate.Hold("priority", 98, 100, "worker-start", "flight/TIA1", "TIA1 waits").ShouldBeFalse();
         _gate.Hold("normal", 90, 100, "worker-start", "flight/TIA1", "TIA1 waits").ShouldBeTrue();
 
-        _state.Usage()!.Hold.ShouldBe(held);
+        _state.Usage().ShouldNotBeNull().Hold.ShouldBe(held);
         _state.Snapshot().Seq.ShouldBe(seq);
     }
 
@@ -835,13 +835,13 @@ public sealed class AccountLimitTests
     {
         var until = await OpenFiveHourLimitAsync();
         _state.Usage().ShouldNotBeNull().Hold.ShouldNotBeNull().Kind.ShouldBe(TurnOutage.LimitHoldKind);
-        _state.Usage()!.Hold!.Until.ShouldBe(until);
+        _state.Usage().ShouldNotBeNull().Hold.ShouldNotBeNull().Until.ShouldBe(until);
 
         _time.Advance(until - _time.GetUtcNow() + TimeSpan.FromMinutes(1));
         await _watch.LookAsync(Ct);
 
         _outage.LimitUntil.ShouldBeNull();
-        _state.Usage()!.Hold.ShouldBeNull();
+        _state.Usage().ShouldNotBeNull().Hold.ShouldBeNull();
     }
 
     [Fact]
@@ -934,6 +934,6 @@ public sealed class AccountLimitTests
         var summary = Open().ShouldHaveSingleItem().Summary.ShouldNotBeNull();
         summary.ShouldContain($"Usage: {ago}, read {read.ToLocalTime():HH:mm} from the status line.");
         // The limit card says an old reading in the very words the 5-hour and 7-day cards use.
-        summary.ShouldContain(StartGate.ReadSay(_state.Usage()!, Start));
+        summary.ShouldContain(StartGate.ReadSay(_state.Usage().ShouldNotBeNull(), Start));
     }
 }

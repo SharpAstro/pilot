@@ -122,11 +122,11 @@ public sealed class GitBashTests
         {
             using (var check = ShellScript.For("bash -c 'echo hi'", dir))
             {
-                File.ReadAllText(check.Script!).ShouldContain($"& '{gitBash}' -c 'echo hi'");
+                File.ReadAllText(check.Script.ShouldNotBeNull()).ShouldContain($"& '{gitBash}' -c 'echo hi'");
             }
             var log = Path.Combine(dir, "j.log");
             using var job = DetachedShell.For("j1", "bash -c 'echo hi'", dir, log, log + ".exit");
-            File.ReadAllText(job.Script!).ShouldContain($"& '{gitBash}' -c 'echo hi'");
+            File.ReadAllText(job.Script.ShouldNotBeNull()).ShouldContain($"& '{gitBash}' -c 'echo hi'");
             gitBash.ShouldNotContain("System32", Case.Insensitive);
         }
         finally

@@ -125,7 +125,7 @@ public sealed class JobShellTests : JobTestsBase
         log.ShouldContain("pilot: kept job restart 1 of 1 after exit 3");
         // The exit file holds the last run's code.
         (job.State, job.ExitCode).ShouldBe((JobState.Failed, 3), log);
-        job.Kept!.Restarts.ShouldBe(1);
+        job.Kept.ShouldNotBeNull().Restarts.ShouldBe(1);
     }
 
     [Fact]

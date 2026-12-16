@@ -30,7 +30,7 @@ public sealed class EmptyFilterJobTests : JobTestsBase
 
     private async Task<JobRow> RunAs(string command, FakeScript script)
     {
-        Fake!.On(_ => true, script);
+        Fake.ShouldNotBeNull().On(_ => true, script);
         var id = Run(command, cwd: _root).Made.ShouldNotBeNull();
         return await Ended(id);
     }
@@ -92,7 +92,7 @@ public sealed class EmptyFilterJobTests : JobTestsBase
     public async Task ALegCheckWithAnUnmatchedTermIsNotPassedAndItsTailNamesTheTerm()
     {
         Project();
-        Fake!.On(_ => true, FakeScript.Prints(0, Passed));
+        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Prints(0, Passed));
 
         var run = await _jobs.RunCheckAsync("TIA1", "parser", "dotnet test T --filter FullyQualifiedName~Ghost", _root, TimeSpan.FromMinutes(5), Ct).WaitAsync(WaitCeiling, Ct);
 

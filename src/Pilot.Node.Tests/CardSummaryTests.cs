@@ -163,7 +163,7 @@ public sealed class CardSummaryTests
 
         var loaded = new NodeState(new OldJournal(old), TimeProvider.System);
 
-        loaded.Cards().Single().Summary!.ShouldContain("PIL355/redo");
+        loaded.Cards().Single().Summary.ShouldNotBeNull().ShouldContain("PIL355/redo");
     }
 
     private sealed class OldJournal(SnapshotEvent snapshot) : INodeJournal

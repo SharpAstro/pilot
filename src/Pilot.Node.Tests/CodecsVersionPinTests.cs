@@ -41,11 +41,11 @@ public sealed class CodecsVersionPinTests
     {
         var src = Src();
         var pins = XDocument.Load(Path.Combine(src, "Directory.Packages.props")).Descendants("PackageVersion")
-            .ToDictionary(e => (string)e.Attribute("Include")!, e => (string?)e.Attribute("Version"), StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(e => (string)e.Attribute("Include").ShouldNotBeNull(), e => (string?)e.Attribute("Version"), StringComparer.OrdinalIgnoreCase);
         var ids = Directory.EnumerateFiles(src, "*.csproj", SearchOption.AllDirectories)
             .SelectMany(f => XDocument.Load(f).Descendants("SiblingReference"))
             .Where(e => (string?)e.Attribute("Repo") == "Codecs")
-            .Select(e => (string)e.Attribute("Include")!)
+            .Select(e => (string)e.Attribute("Include").ShouldNotBeNull())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         ids.ShouldNotBeEmpty();
@@ -56,7 +56,7 @@ public sealed class CodecsVersionPinTests
         }
     }
 
-    private static string RepoRoot() => Path.GetDirectoryName(Src())!;
+    private static string RepoRoot() => Path.GetDirectoryName(Src()).ShouldNotBeNull();
 
     private static readonly Regex DotnetCommand = new(@"\bdotnet\s+(restore|build|test|publish)\b", RegexOptions.Compiled);
 

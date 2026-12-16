@@ -88,7 +88,7 @@ public sealed class FailureInvestigationTests
         // The node's own write is noted, so the investigation's flight reads its Priority again at the next prime (#1403).
         _state.PriorityWrites("/r/tianwen", 1).ShouldBe(1);
         var flight = _flights.ShouldHaveSingleItem();
-        (flight.Verb, flight.Target, flight.Args![0]).ShouldBe((Verbs.CreateFlight, "repo//r/tianwen", "1"));
+        (flight.Verb, flight.Target, flight.Args.ShouldNotBeNull()[0]).ShouldBe((Verbs.CreateFlight, "repo//r/tianwen", "1"));
         var card = _state.Cards().Where(c => c.Kind == FailureInvestigations.CardKind).ShouldHaveSingleItem();
         (card.Bin, card.Subject).ShouldBe((CardBin.ForYou, "flight/TIA901"));
         card.Title.ShouldContain("NodePlanetaryTests.ARefusedStartSaysWhyAndHoldsNothing");
@@ -641,7 +641,7 @@ public sealed class FailureInvestigationTests
         }
         finally
         {
-            TestDirs.DeleteTree(Path.GetDirectoryName(file)!);
+            TestDirs.DeleteTree(Path.GetDirectoryName(file).ShouldNotBeNull());
         }
     }
 

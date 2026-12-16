@@ -44,7 +44,7 @@ public sealed partial class JobPriorityTests
         string[] args = alone
             ? [Verbs.AloneArg, _root, ((long)(timeout ?? TimeSpan.Zero).TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture), command]
             : [_root, ((long)(timeout ?? TimeSpan.Zero).TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture), command];
-        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = Verbs.SessionTargetPrefix + session, Args = args, Who = "se1-tia1-parser" }).Made!;
+        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = Verbs.SessionTargetPrefix + session, Args = args, Who = "se1-tia1-parser" }).Made.ShouldNotBeNull();
         jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == id)));
         return id;
     }

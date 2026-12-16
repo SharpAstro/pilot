@@ -38,11 +38,11 @@ public sealed class FollowUpSettleTests : ReviewTestsBase
         var table = "## Earlier points\n| Point | Answer | Where or why |\n|---|---|---|\n" + answers;
         _state.UpdateFlight(code, f => f with
         {
-            ReviewRounds = [.. f.ReviewRounds!, new ReviewRound { Round = 3, Verdict = ReviewState.Passed, Findings = table, Answers = [.. ReviewPoints.ParseAnswers(table).Select(ReviewPoints.ToStored)] }],
+            ReviewRounds = [.. f.ReviewRounds.ShouldNotBeNull(), new ReviewRound { Round = 3, Verdict = ReviewState.Passed, Findings = table, Answers = [.. ReviewPoints.ParseAnswers(table).Select(ReviewPoints.ToStored)] }],
         });
     }
 
-    private Task<CommandResult> Merge(string code) => Run(Verbs.Merge, Verbs.FlightTarget(code), "controller", _github.Pr!.Head);
+    private Task<CommandResult> Merge(string code) => Run(Verbs.Merge, Verbs.FlightTarget(code), "controller", _github.PrOrThrow.Head);
 
     [Fact]
     public async Task ARoundThatSettlesTheOnlyPointTicksItClosesTheIssueWithdrawsTheFlightAndMerges()
@@ -205,7 +205,7 @@ public sealed class FollowUpSettleTests : ReviewTestsBase
         _state.UpdateFlight(code, f => f with
         {
             State = before,
-            ReviewRounds = [.. f.ReviewRounds!, new ReviewRound { Round = 4, Verdict = ReviewState.Passed, Findings = "x", LeftPoints = ["Other.cs:5 is slow"] }],
+            ReviewRounds = [.. f.ReviewRounds.ShouldNotBeNull(), new ReviewRound { Round = 4, Verdict = ReviewState.Passed, Findings = "x", LeftPoints = ["Other.cs:5 is slow"] }],
         });
         (await Merge(code)).Error.ShouldBeNull();
 

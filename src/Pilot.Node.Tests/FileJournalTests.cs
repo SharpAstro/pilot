@@ -136,7 +136,7 @@ public sealed class FileJournalTests : IDisposable
         Run(state => state.Execute(Note("after a restart", who: "du1-watchtower")));
 
         var lines = File.ReadAllLines(Path.Combine(_folder, FileJournal.BlackBoxFile))
-            .Select(l => JsonSerializer.Deserialize(l, PilotJsonContext.Default.BlackBoxLine)!)
+            .Select(l => JsonSerializer.Deserialize(l, PilotJsonContext.Default.BlackBoxLine).ShouldNotBeNull())
             .ToList();
 
         lines.Select(l => (l.Who, l.Verb, l.Target, l.Ok)).ShouldBe(
@@ -160,7 +160,7 @@ public sealed class FileJournalTests : IDisposable
         });
 
         var raw = File.ReadAllLines(Path.Combine(_folder, FileJournal.BlackBoxFile));
-        var lines = raw.Select(l => JsonSerializer.Deserialize(l, PilotJsonContext.Default.BlackBoxLine)!).ToList();
+        var lines = raw.Select(l => JsonSerializer.Deserialize(l, PilotJsonContext.Default.BlackBoxLine).ShouldNotBeNull()).ToList();
 
         lines[0].Ok.ShouldBeTrue();
         lines[0].Way.ShouldBeNull();
@@ -507,7 +507,7 @@ public sealed class FileJournalTests : IDisposable
     private static (string Record, int Contract) ReadRecord(string folder)
     {
         using var record = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, FileJournal.RecordFile)));
-        return (record.RootElement.GetProperty("version").GetString()!, record.RootElement.GetProperty("storeContract").GetInt32());
+        return (record.RootElement.GetProperty("version").GetString().ShouldNotBeNull(), record.RootElement.GetProperty("storeContract").GetInt32());
     }
 
     private static Dictionary<string, byte[]> Bytes(string folder) =>

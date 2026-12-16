@@ -13,7 +13,8 @@ public sealed class CommandTimeoutTests : IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private NodeHarness _node = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node { get => _nodeOrNull ?? throw new InvalidOperationException("_node is not set: InitializeAsync has not run"); set => _nodeOrNull = value; }
 
     // The node's own folder: its git is the in-memory model (#952), which owns it, so the repo made there is the node's and no git starts.
     private string _root => _node.Folder;
@@ -23,7 +24,7 @@ public sealed class CommandTimeoutTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _node = await NodeHarness.StartOnModelAsync(Ct);
-        SeedRepo.MakeOn(_node.Repos!, _root);
+        SeedRepo.MakeOn(_node.Repos.ShouldNotBeNull(), _root);
     }
 
     public async ValueTask DisposeAsync() => await _node.DisposeAsync();
@@ -75,8 +76,8 @@ public sealed class CommandTimeoutTests : IAsyncLifetime
         var first = await _node.Client.SendAsync(CreateIssue("Rings", "same"), Ct);
         var second = await _node.Client.SendAsync(CreateIssue("Rings", "same"), Ct);
 
-        first.Response!.Ok.ShouldBeTrue(first.Response.Error);
-        second.Response!.Ok.ShouldBeTrue(second.Response.Error);
+        first.Response.ShouldNotBeNull().Ok.ShouldBeTrue(first.Response.Error);
+        second.Response.ShouldNotBeNull().Ok.ShouldBeTrue(second.Response.Error);
         (first.Response.Made, second.Response.Made).ShouldBe(("1", "1"));
         _node.GitHub.IssuesCreated.ShouldHaveSingleItem();
     }
@@ -96,19 +97,19 @@ public sealed class CommandTimeoutTests : IAsyncLifetime
 
         var results = await Task.WhenAll(first, repeat);
 
-        results.ShouldAllBe(r => r.Response!.Ok && r.Response.Made == "1");
+        results.ShouldAllBe(r => r.Response.ShouldNotBeNull().Ok && r.Response.Made == "1");
         _node.GitHub.IssuesCreated.ShouldHaveSingleItem();
     }
 
     [Fact]
     public async Task CommandsWithOtherOrNoIdsEachRunAndAnIdUsedForAnotherCommandIsRefused()
     {
-        (await _node.Client.SendAsync(CreateIssue("One", "a"), Ct)).Response!.Made.ShouldBe("1");
-        (await _node.Client.SendAsync(CreateIssue("Two", "b"), Ct)).Response!.Made.ShouldBe("2");
-        (await _node.Client.SendAsync(CreateIssue("Three", null), Ct)).Response!.Made.ShouldBe("3");
-        (await _node.Client.SendAsync(CreateIssue("Four", null), Ct)).Response!.Made.ShouldBe("4");
+        (await _node.Client.SendAsync(CreateIssue("One", "a"), Ct)).Response.ShouldNotBeNull().Made.ShouldBe("1");
+        (await _node.Client.SendAsync(CreateIssue("Two", "b"), Ct)).Response.ShouldNotBeNull().Made.ShouldBe("2");
+        (await _node.Client.SendAsync(CreateIssue("Three", null), Ct)).Response.ShouldNotBeNull().Made.ShouldBe("3");
+        (await _node.Client.SendAsync(CreateIssue("Four", null), Ct)).Response.ShouldNotBeNull().Made.ShouldBe("4");
 
-        var other = (await _node.Client.SendAsync(new CommandRequest { Verb = Verbs.Note, Target = Verbs.NodeTarget, Args = ["x"], Who = "gui", RequestId = "a" }, Ct)).Response!;
+        var other = (await _node.Client.SendAsync(new CommandRequest { Verb = Verbs.Note, Target = Verbs.NodeTarget, Args = ["x"], Who = "gui", RequestId = "a" }, Ct)).Response.ShouldNotBeNull();
 
         other.Ok.ShouldBeFalse();
         other.Error.ShouldNotBeNull().ShouldContain("request id a was used for create-issue");
@@ -119,11 +120,11 @@ public sealed class CommandTimeoutTests : IAsyncLifetime
     public async Task ARefusedCommandIsNotRememberedSoItsRetryRunsAgain()
     {
         _node.GitHub.CreateIssueFails = "gh is offline";
-        var refused = (await _node.Client.SendAsync(CreateIssue("Rings", "flaky"), Ct)).Response!;
+        var refused = (await _node.Client.SendAsync(CreateIssue("Rings", "flaky"), Ct)).Response.ShouldNotBeNull();
         refused.Ok.ShouldBeFalse();
 
         _node.GitHub.CreateIssueFails = null;
-        var retried = (await _node.Client.SendAsync(CreateIssue("Rings", "flaky"), Ct)).Response!;
+        var retried = (await _node.Client.SendAsync(CreateIssue("Rings", "flaky"), Ct)).Response.ShouldNotBeNull();
 
         retried.Ok.ShouldBeTrue(retried.Error);
         _node.GitHub.IssuesCreated.ShouldHaveSingleItem();

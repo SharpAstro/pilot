@@ -60,7 +60,7 @@ public sealed class AutopilotMergeRefusalTests : ReviewTestsBase
         // PIL1294: the leg's wait closed the PR-ready card quietly, so the first look that finds every leg done restores the card (the node merges
         // only from one) and the look after it presses its Merge; the second look in each pair below is that follow-up.
         // The restore raises the card only for the head the review passed (a PR moved on since is reviewed again), so the PR is at it.
-        _github.Pr = _github.Pr! with { Head = _state.Flights().Single(f => f.Code == flight.Code).Review!.ReviewedHead! };
+        _github.Pr = _github.PrOrThrow with { Head = _state.Flights().Single(f => f.Code == flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull() };
         _state.PutLeg(notes with { State = LegState.Done });
         await checks.LookAsync(Ct);
         await checks.LookAsync(Ct);
@@ -97,7 +97,7 @@ public sealed class AutopilotMergeRefusalTests : ReviewTestsBase
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
         var (_, _) = await Passed("46");
-        var reviewed = _github.Pr!;
+        var reviewed = _github.PrOrThrow;
         _github.Pr = reviewed with { Head = "beef0000beef0000" };
         var checks = Checks();
 

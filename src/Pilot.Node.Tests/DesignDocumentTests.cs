@@ -54,7 +54,7 @@ public sealed class DesignDocumentTests : IDisposable
     private void Write(string relative, string text)
     {
         var file = Path.Combine(_folder, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(file).ShouldNotBeNull());
         File.WriteAllText(file, text);
     }
 
@@ -259,6 +259,6 @@ public sealed class DesignDocumentTests : IDisposable
         Directory.EnumerateFileSystemEntries(v1).Select(Path.GetFileName).Order().ShouldBe(["DESIGN.md", "prototype.json", "renders", "screens"]);
         File.Exists(Path.Combine(v1, "screens", "home.html")).ShouldBeTrue();
         new FileInfo(Path.Combine(v1, "screens", "home.html")).IsReadOnly.ShouldBeTrue();
-        DesignStore.Sha256Of(Path.Combine(v1, "prototype.json")).ShouldBe(store.Find(row.Id)!.PrototypeSha256);
+        DesignStore.Sha256Of(Path.Combine(v1, "prototype.json")).ShouldBe(store.Find(row.Id).ShouldNotBeNull().PrototypeSha256);
     }
 }

@@ -41,10 +41,10 @@ public sealed class BuildCacheTests : JobTestsBase
             _jobs.BuildCache = on;
         }
         _jobs.MsBuild = () => MsBuild;
-        var id = _jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [cwd, "0", command], Who = "se1-tia1-parser" }).Made!;
-        await Until(id, _ => Fake!.JobOrNull(id) is not null);
+        var id = _jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [cwd, "0", command], Who = "se1-tia1-parser" }).Made.ShouldNotBeNull();
+        await Until(id, _ => Fake.ShouldNotBeNull().JobOrNull(id) is not null);
         Row(id).Command.ShouldBe(TestRunReporting.With(command, platform: false, wholeSuite: false));
-        return Fake!.JobOrNull(id)!.Launch;
+        return Fake.ShouldNotBeNull().JobOrNull(id).ShouldNotBeNull().Launch;
     }
 
     private JobRow Row(string id) => _state.Jobs().Single(j => j.Id == id);
@@ -56,8 +56,8 @@ public sealed class BuildCacheTests : JobTestsBase
         NodeSettings.JobBuildCacheDefault.ShouldBeFalse();
         new NodeSettings().JobBuildCache.ShouldBeNull();
         _jobs.BuildCache.ShouldBeFalse();
-        NodeSettings.With(new NodeSettings(), NodeSettings.JobBuildCacheKey, ["on"]).Settings!.JobBuildCache.ShouldBe(true);
-        NodeSettings.With(new NodeSettings(), NodeSettings.JobBuildCacheKey, ["off"]).Settings!.JobBuildCache.ShouldBe(false);
+        NodeSettings.With(new NodeSettings(), NodeSettings.JobBuildCacheKey, ["on"]).Settings.ShouldNotBeNull().JobBuildCache.ShouldBe(true);
+        NodeSettings.With(new NodeSettings(), NodeSettings.JobBuildCacheKey, ["off"]).Settings.ShouldNotBeNull().JobBuildCache.ShouldBe(false);
         NodeSettings.With(new NodeSettings(), NodeSettings.JobBuildCacheKey, ["maybe"]).Error.ShouldNotBeNull();
     }
 
@@ -143,11 +143,11 @@ public sealed class BuildCacheTests : JobTestsBase
 
         _jobs.QueueSeed(main, "dotnet build Pilot.slnx -c Release").ShouldBeNull();
         var seed = _state.Jobs().Single();
-        await Until(seed.Id, _ => Fake!.JobOrNull(seed.Id) is not null);
-        var launch = Fake!.JobOrNull(seed.Id)!.Launch;
+        await Until(seed.Id, _ => Fake.ShouldNotBeNull().JobOrNull(seed.Id) is not null);
+        var launch = Fake.ShouldNotBeNull().JobOrNull(seed.Id).ShouldNotBeNull().Launch;
 
         seed.Owner.ShouldBeNull();
-        launch.Environment!.ShouldContainKey("MSBuildCacheEnabled");
+        launch.Environment.ShouldNotBeNull().ShouldContainKey("MSBuildCacheEnabled");
         launch.Command.ShouldContain("-reportfileaccesses");
     }
 
@@ -194,7 +194,7 @@ public sealed class BuildCacheTests : JobTestsBase
 
         _jobs.QueueSeed(main, build).ShouldBeNull();
         var seed = _state.Jobs().Single();
-        await Until(seed.Id, _ => Fake!.JobOrNull(seed.Id) is not null);
+        await Until(seed.Id, _ => Fake.ShouldNotBeNull().JobOrNull(seed.Id) is not null);
         _jobs.EnvironmentOf(seed).ShouldContainKey("MSBuildCacheEnabled");
 
         // Another job with the identical command in the clone is no seed.
@@ -202,7 +202,7 @@ public sealed class BuildCacheTests : JobTestsBase
         _jobs.EnvironmentOf(other).ShouldNotContainKey("MSBuildCacheEnabled");
 
         // When the job ends the mark goes: the same row is no seed any more.
-        Fake!.Exit(seed.Id, 0);
+        Fake.ShouldNotBeNull().Exit(seed.Id, 0);
         // The runner drops the mark before it writes the ended row, so the row showing it ended means the mark is gone.
         var ended = await Until(seed.Id, row => row.EndedAt is not null);
         _jobs.EnvironmentOf(ended).ShouldNotContainKey("MSBuildCacheEnabled");
@@ -231,10 +231,10 @@ public sealed class BuildCacheTests : JobTestsBase
         _jobs.BuildCache = true;
         _jobs.MsBuild = () => MsBuild;
 
-        var other = _jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = Verbs.NodeTarget, Args = [main, "0", "dotnet build Other.slnx"], Who = "node" }).Made!;
-        await Until(other, _ => Fake!.JobOrNull(other) is not null);
-        Fake!.JobOrNull(other)!.Launch.Environment!.ShouldNotContainKey("MSBuildCacheEnabled");
-        Fake!.JobOrNull(other)!.Launch.Command.ShouldBe("dotnet build Other.slnx");
+        var other = _jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = Verbs.NodeTarget, Args = [main, "0", "dotnet build Other.slnx"], Who = "node" }).Made.ShouldNotBeNull();
+        await Until(other, _ => Fake.ShouldNotBeNull().JobOrNull(other) is not null);
+        Fake.ShouldNotBeNull().JobOrNull(other).ShouldNotBeNull().Launch.Environment.ShouldNotBeNull().ShouldNotContainKey("MSBuildCacheEnabled");
+        Fake.ShouldNotBeNull().JobOrNull(other).ShouldNotBeNull().Launch.Command.ShouldBe("dotnet build Other.slnx");
     }
 
     [Fact]
@@ -243,7 +243,7 @@ public sealed class BuildCacheTests : JobTestsBase
         var launch = await Launched(null, "dotnet build Pilot.slnx -c Release", PlaneIn("pil1"));
 
         launch.Command.ShouldBe("dotnet build Pilot.slnx -c Release");
-        launch.Environment!.ShouldNotContainKey("MSBuildCacheEnabled");
+        launch.Environment.ShouldNotBeNull().ShouldNotContainKey("MSBuildCacheEnabled");
     }
 
     [Fact]
@@ -252,7 +252,7 @@ public sealed class BuildCacheTests : JobTestsBase
         var launch = await Launched(true, "dotnet build Pilot.slnx -c Release", PlaneIn("pil1"));
 
         launch.Command.ShouldContain(MsBuild);
-        launch.Environment!["MSBuildCacheEnabled"].ShouldBe("true");
+        launch.Environment.ShouldNotBeNull()["MSBuildCacheEnabled"].ShouldBe("true");
         launch.Environment["MSBuildCacheLocalCacheRootPath"].ShouldBe(Root);
     }
 
@@ -262,7 +262,7 @@ public sealed class BuildCacheTests : JobTestsBase
         var launch = await Launched(true, "dotnet build Pilot.slnx -c Release", _root);
 
         launch.Command.ShouldBe("dotnet build Pilot.slnx -c Release");
-        launch.Environment!.ShouldNotContainKey("MSBuildCacheEnabled");
+        launch.Environment.ShouldNotBeNull().ShouldNotContainKey("MSBuildCacheEnabled");
     }
 
     [Fact]

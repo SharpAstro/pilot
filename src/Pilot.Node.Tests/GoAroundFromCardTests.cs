@@ -60,7 +60,7 @@ public sealed class GoAroundFromCardTests : IDisposable
         node.State.Legs("TIA1").Single().State.ShouldBe(LegState.Flying);
         node.Workers.Started.Last().Brief.ShouldContain(brief);
         node.GitHub.DraftCalls.ShouldContain((63, true));
-        node.State.Flights().Single().Review!.State.ShouldBe(ReviewState.Changes);
+        node.State.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
         node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Closed);
         node.State.Cards(openOnly: true).ShouldBeEmpty();
     }
@@ -124,6 +124,6 @@ public sealed class GoAroundFromCardTests : IDisposable
 
         node.State.Cards().Single(c => c.Id == ready.Id).State.ShouldBe(CardState.Open);
         node.GitHub.DraftCalls.ShouldBeEmpty();
-        node.State.Flights().Single().Review!.State.ShouldBe(ReviewState.Passed);
+        node.State.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
     }
 }

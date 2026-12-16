@@ -19,7 +19,7 @@ public sealed class LockWaitTests : LegCommanderTestsBase, IDisposable
     private static readonly TimeSpan Answered = TimeSpan.FromSeconds(15);
 
     private static string Said(NamedLock gate, string holds) =>
-        $"waiting for {holds} (since {gate.Holder!.Since.ToLocalTime():HH:mm:ss})";
+        $"waiting for {holds} (since {gate.Holder.ShouldNotBeNull().Since.ToLocalTime():HH:mm:ss})";
 
     private static async Task Until(Func<bool> done)
     {
@@ -40,7 +40,7 @@ public sealed class LockWaitTests : LegCommanderTestsBase, IDisposable
         foreach (var (issue, title) in new[] { ("1", "Planets"), ("2", "Moons") })
         {
             var made = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(Path.Combine(_nodeRoot, "tianwen")), Args = [issue, title], Who = "gui" }, Ct);
-            made.Response!.Ok.ShouldBeTrue(made.Response.Error);
+            made.Response.ShouldNotBeNull().Ok.ShouldBeTrue(made.Response.Error);
         }
         return node;
     }
@@ -128,7 +128,7 @@ public sealed class LockWaitTests : LegCommanderTestsBase, IDisposable
         await flights.Lock.WaitAsync(Verbs.Merge, "flight/TIA9", Ct);
         var clock = Stopwatch.StartNew();
 
-        var queued = (await node.Client.SendAsync(Connect("again"), Ct)).Response!;
+        var queued = (await node.Client.SendAsync(Connect("again"), Ct)).Response.ShouldNotBeNull();
 
         clock.Elapsed.ShouldBeLessThan(Answered);
         queued.Ok.ShouldBeTrue(queued.Error);
@@ -137,7 +137,7 @@ public sealed class LockWaitTests : LegCommanderTestsBase, IDisposable
 
         // The lock frees: the command runs, and a retry by its id is handed what it ended with rather than running it again.
         flights.Lock.Release();
-        var retried = (await node.Client.SendAsync(Connect("again"), Ct)).Response!;
+        var retried = (await node.Client.SendAsync(Connect("again"), Ct)).Response.ShouldNotBeNull();
 
         retried.Ok.ShouldBeTrue(retried.Error);
         retried.Waiting.ShouldBeNull();

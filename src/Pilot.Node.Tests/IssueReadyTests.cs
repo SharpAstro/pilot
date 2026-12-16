@@ -99,11 +99,11 @@ public sealed class IssueReadyTests : IssueBoardFixture
 
         result.Ok.ShouldBeTrue(result.Error);
         var answer = result.Readiness.ShouldNotBeNull();
-        (answer.Note, answer.Readiness!.Ready).ShouldBe((null, true));
+        (answer.Note, answer.Readiness.ShouldNotBeNull().Ready).ShouldBe((null, true));
         answer.Readiness.Reasons.ShouldBe(["one goal", "tests are nameable"]);
         var row = State.Issues().Single(i => i.Number == 2);
         row.Readiness.ShouldBe(answer.Readiness);
-        row.Readiness!.CheckedAt.ShouldBeGreaterThanOrEqualTo(before);
+        row.Readiness.ShouldNotBeNull().CheckedAt.ShouldBeGreaterThanOrEqualTo(before);
         Checker.Asked.Single().Title.ShouldBe("Fix the GPU crash");
         GitHub.Moves.ShouldBeEmpty();
         GitHub.Edits.ShouldBeEmpty();

@@ -38,7 +38,7 @@ public sealed class CardScreenshotTests
         sent.Response.ShouldNotBeNull().Ok.ShouldBeTrue(sent.Response.Error);
         var card = node.State.Cards().ShouldHaveSingleItem();
         (card.Attachment, card.AttachmentExt).ShouldBe((id, "png"));
-        var (status, type, bytes) = await node.Client.GetAttachmentAsync(card.Attachment!, Ct);
+        var (status, type, bytes) = await node.Client.GetAttachmentAsync(card.Attachment.ShouldNotBeNull(), Ct);
         (status, type).ShouldBe((HttpStatusCode.OK, "image/png"));
         bytes.ShouldBe(Png);
     }
@@ -69,7 +69,7 @@ public sealed class CardScreenshotTests
             var card = node.State.Cards().ShouldHaveSingleItem();
             card.Attachment.ShouldNotBeNullOrEmpty();
             card.Attachment.ShouldNotBe(copy.Attachment, "the leg's copy goes when its flight lands, so the card keeps its own");
-            (await node.Client.GetAttachmentAsync(card.Attachment!, Ct)).Bytes.ShouldBe(Png);
+            (await node.Client.GetAttachmentAsync(card.Attachment.ShouldNotBeNull(), Ct)).Bytes.ShouldBe(Png);
         }
         finally
         {
@@ -104,7 +104,7 @@ public sealed class CardScreenshotTests
         var again = node.State.Cards().Single();
         (again.Title, again.Attachment, again.AttachmentExt).ShouldBe(("overlap, updated", id, "png"));
         var json = System.Text.Json.JsonSerializer.Serialize(again, PilotJsonContext.Default.CardRow);
-        System.Text.Json.JsonSerializer.Deserialize(json, PilotJsonContext.Default.CardRow)!.Attachment.ShouldBe(id);
+        System.Text.Json.JsonSerializer.Deserialize(json, PilotJsonContext.Default.CardRow).ShouldNotBeNull().Attachment.ShouldBe(id);
         // A card without one writes no field at all, so an older client reads it as before.
         System.Text.Json.JsonSerializer.Serialize(again with { Attachment = null, AttachmentExt = null }, PilotJsonContext.Default.CardRow).ShouldNotContain("ttachment");
     }

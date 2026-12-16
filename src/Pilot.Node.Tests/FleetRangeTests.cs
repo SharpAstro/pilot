@@ -18,11 +18,16 @@ public sealed class FleetRangeTests : IAsyncLifetime
 
     private const string Key = "worker-range";
 
-    private NodeHarness _a = null!;
-    private NodeHarness _b = null!;
-    private NodeHarness _c = null!;
-    private TestPeer _toB = null!;
-    private TestPeer _toC = null!;
+    private NodeHarness? _aOrNull;
+    private NodeHarness _a { get => _aOrNull ?? throw new InvalidOperationException("_a is not set: InitializeAsync has not run"); set => _aOrNull = value; }
+    private NodeHarness? _bOrNull;
+    private NodeHarness _b { get => _bOrNull ?? throw new InvalidOperationException("_b is not set: InitializeAsync has not run"); set => _bOrNull = value; }
+    private NodeHarness? _cOrNull;
+    private NodeHarness _c { get => _cOrNull ?? throw new InvalidOperationException("_c is not set: InitializeAsync has not run"); set => _cOrNull = value; }
+    private TestPeer? _toBOrNull;
+    private TestPeer _toB { get => _toBOrNull ?? throw new InvalidOperationException("_toB is not set: InitializeAsync has not run"); set => _toBOrNull = value; }
+    private TestPeer? _toCOrNull;
+    private TestPeer _toC { get => _toCOrNull ?? throw new InvalidOperationException("_toC is not set: InitializeAsync has not run"); set => _toCOrNull = value; }
 
     public async ValueTask InitializeAsync()
     {

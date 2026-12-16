@@ -32,21 +32,21 @@ public sealed class GuardHooksTests : IDisposable
         """;
 
     private static IEnumerable<string> Commands(string settings, string name) =>
-        JsonNode.Parse(settings)!["hooks"]![name]!.AsArray().SelectMany(e => e!["hooks"]!.AsArray()).Select(h => h!["command"]!.GetValue<string>());
+        JsonNode.Parse(settings).ShouldNotBeNull()["hooks"].ShouldNotBeNull()[name].ShouldNotBeNull().AsArray().SelectMany(e => e.ShouldNotBeNull()["hooks"].ShouldNotBeNull().AsArray()).Select(h => h.ShouldNotBeNull()["command"].ShouldNotBeNull().GetValue<string>());
 
     [Fact]
     public void TheGuardsAreAddedToAFileWithOtherHooksAndNothingElseChanges()
     {
         var updated = GuardHooks.Install(Other, "/home/ada/.claude/hooks");
 
-        var root = JsonNode.Parse(updated)!;
-        root["model"]!.GetValue<string>().ShouldBe("opus");
+        var root = JsonNode.Parse(updated).ShouldNotBeNull();
+        root["model"].ShouldNotBeNull().GetValue<string>().ShouldBe("opus");
         Commands(updated, "Stop").ShouldBe(["/x/stop.sh"]);
         Commands(updated, "PreToolUse").ShouldBe(["/x/mine.sh", "/home/ada/.claude/hooks/big_read_guard.sh", "/home/ada/.claude/hooks/pgrep_self_match_guard.sh"]);
         Commands(updated, "PostToolUse").ShouldBe(["/home/ada/.claude/hooks/fat_result_notice.sh"]);
-        var pre = root["hooks"]!["PreToolUse"]!.AsArray();
-        pre[0]!["matcher"]!.GetValue<string>().ShouldBe("Edit");
-        (pre[1]!["matcher"]!.GetValue<string>(), pre[2]!["matcher"]!.GetValue<string>()).ShouldBe(("", "Bash"));
+        var pre = root["hooks"].ShouldNotBeNull()["PreToolUse"].ShouldNotBeNull().AsArray();
+        pre[0].ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>().ShouldBe("Edit");
+        (pre[1].ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>(), pre[2].ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>()).ShouldBe(("", "Bash"));
         GuardHooks.Missing(updated).ShouldBeEmpty();
     }
 
@@ -72,7 +72,7 @@ public sealed class GuardHooksTests : IDisposable
     [InlineData("$HOME/.claude/hooks/big_read_guard.sh")]
     public void AGuardWiredByHandInAnotherSpellingCountsAndIsLeftAlone(string command)
     {
-        var settings = $$"""{ "hooks": { "PreToolUse": [ { "matcher": "", "hooks": [ { "type": "command", "command": {{JsonValue.Create(command)!.ToJsonString()}} } ] } ] } }""";
+        var settings = $$"""{ "hooks": { "PreToolUse": [ { "matcher": "", "hooks": [ { "type": "command", "command": {{JsonValue.Create(command).ShouldNotBeNull().ToJsonString()}} } ] } ] } }""";
 
         GuardHooks.Missing(settings).Select(g => g.Script).ShouldBe(["fat_result_notice.sh", "pgrep_self_match_guard.sh"]);
         Commands(GuardHooks.Install(settings, "/h"), "PreToolUse").ShouldBe([command, "/h/pgrep_self_match_guard.sh"]);
@@ -101,7 +101,7 @@ public sealed class GuardHooksTests : IDisposable
     private (NodeSetup Setup, string Settings) Setup(string? clone, string settingsText)
     {
         var settings = Path.Combine(_root, ".claude", "settings.json");
-        Directory.CreateDirectory(Path.GetDirectoryName(settings)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(settings).ShouldNotBeNull());
         File.WriteAllText(settings, settingsText);
         var setup = new NodeSetup(new NodeOptions("/tmp/n.sock", _root), "pilot-node", Path.Combine(_root, ".claude"))
         {
@@ -140,7 +140,7 @@ public sealed class GuardHooksTests : IDisposable
         var after = GuardCheck(setup);
         (after.Ok, after.Fix).ShouldBe((true, null));
         var installed = File.ReadAllText(settings);
-        JsonNode.Parse(installed)!["model"]!.GetValue<string>().ShouldBe("opus");
+        JsonNode.Parse(installed).ShouldNotBeNull()["model"].ShouldNotBeNull().GetValue<string>().ShouldBe("opus");
         var stamp = File.GetLastWriteTimeUtc(settings);
 
         (await setup.FixAsync(NodeSetup.GuardHooksKey, Ct)).ShouldBeNull();

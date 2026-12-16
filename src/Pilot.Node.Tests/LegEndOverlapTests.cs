@@ -44,7 +44,7 @@ public sealed class LegEndOverlapTests : LegCommanderTestsBase
         {
             var (file, lines) = Spec(spec);
             var path = Path.Combine(flight.Worktree, file);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
             File.WriteAllText(path, string.Concat(Enumerable.Repeat("class X {}\n", lines)));
             Git(flight.Worktree, "add", file);
         }
@@ -63,7 +63,7 @@ public sealed class LegEndOverlapTests : LegCommanderTestsBase
         {
             var (file, lines) = Spec(spec);
             var path = Path.Combine(plane, file);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
             File.WriteAllText(path, string.Concat(Enumerable.Repeat(code + "\n", lines)));
             Git(plane, "add", file);
         }

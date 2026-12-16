@@ -64,7 +64,7 @@ public sealed class DesignVersionNoticeTests : OverlapTestsBase
 
         Publish(id, 2);
 
-        _store.Find(id)!.Current.ShouldBe(2);
+        _store.Find(id).ShouldNotBeNull().Current.ShouldBe(2);
         var after = F("TIA1").Designs.ShouldHaveSingleItem();
         (after.Id, after.Version, after.Sha256).ShouldBe((id, 1, before.Designs[0].Sha256));
         DesignStore.Sha256Of(Prototype(id, 2)).ShouldNotBe(after.Sha256);
@@ -84,11 +84,11 @@ public sealed class DesignVersionNoticeTests : OverlapTestsBase
         var comment = _github.IssueComments.ShouldHaveSingleItem();
         comment.Body.ShouldContain($"{id} is now v2");
         comment.Body.ShouldContain("v1");
-        comment.Body.ShouldContain(moved.Sha256!);
+        comment.Body.ShouldContain(moved.Sha256.ShouldNotBeNull());
         var planner = _workers.Started.ShouldHaveSingleItem();
         planner.Name.ShouldEndWith("-tia1-plan");
         planner.Brief.ShouldContain($"## Design {id} version 2");
-        planner.Brief.ShouldContain(moved.Sha256!);
+        planner.Brief.ShouldContain(moved.Sha256.ShouldNotBeNull());
     }
 
     [Fact]

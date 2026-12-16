@@ -25,7 +25,7 @@ public sealed class KeptJobTests : JobTestsBase
 
     private string Hand(JobRunner jobs, string[] flags, string command, long seconds = 0, string target = Verbs.NodeTarget)
     {
-        var id = RunWith(jobs, flags, command, seconds, target).Made!;
+        var id = RunWith(jobs, flags, command, seconds, target).Made.ShouldNotBeNull();
         jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == id)));
         return id;
     }
@@ -174,7 +174,7 @@ public sealed class KeptJobTests : JobTestsBase
         var waiting = HandPlain(jobs, Sleep(62));
         Row(waiting).State.ShouldBe(JobState.Queued);
 
-        JobQueue.Holder(_state.Jobs(), DateTimeOffset.UtcNow)!.Value.Job.Id.ShouldBe(running);
+        JobQueue.Holder(_state.Jobs(), DateTimeOffset.UtcNow).ShouldNotBeNull().Job.Id.ShouldBe(running);
         JobQueue.SlotsLine(_state.Jobs()).ShouldNotBeNull().ShouldStartWith("1 running of 1 slot");
 
         // Only a kept job running: it holds no queue.
@@ -263,9 +263,9 @@ public sealed class KeptJobTests : JobTestsBase
         // The node restarts: a fresh runner on the same state and the same process table reads the running row and follows it on.
         var second = new JobRunner(_state, new NodeOptions(Path.Combine(_root, "n.sock"), Path.Combine(_root, "data")), clock)
         {
-            Launcher = Fake!, FreeMemory = () => null, MaxRunning = 1, JobsPerRepo = 1, OneHeavyAtATime = true, SiblingsOf = _ => [],
+            Launcher = Fake.ShouldNotBeNull(), FreeMemory = () => null, MaxRunning = 1, JobsPerRepo = 1, OneHeavyAtATime = true, SiblingsOf = _ => [],
         };
-        Fake!.ShouldNotBeNull();
+        Fake.ShouldNotBeNull().ShouldNotBeNull();
         await second.StartAsync(CancellationToken.None);
         try
         {
@@ -276,7 +276,7 @@ public sealed class KeptJobTests : JobTestsBase
 
             // Exempt as before: it holds no slot, repo share or heavy place, and a session stop leaves it.
             // A started runner takes the job from Run itself; a hand-made Dispatch beside its own dispatcher would race it.
-            var plain = RunWith(second, [], Heavy.Replace("Name", "Other"), 0, Verbs.NodeTarget).Made!;
+            var plain = RunWith(second, [], Heavy.Replace("Name", "Other"), 0, Verbs.NodeTarget).Made.ShouldNotBeNull();
             await Until(plain, j => j.State == JobState.Running);
             second.CancelOwnedBy(["ad000001"], "session stop").ShouldBe(0);
 

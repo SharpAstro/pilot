@@ -45,7 +45,7 @@ public sealed class BenchVmTests
     [Fact]
     public void ARowFromBeforeTheVmFieldsReadsAsNotLocalWithNoVm()
     {
-        var node = JsonNode.Parse(JsonSerializer.Serialize(Row() with { Local = true, BenchVm = new BenchVm { Size = "Standard_F8s_v2" } }, PilotJsonContext.Default.JobRow))!.AsObject();
+        var node = JsonNode.Parse(JsonSerializer.Serialize(Row() with { Local = true, BenchVm = new BenchVm { Size = "Standard_F8s_v2" } }, PilotJsonContext.Default.JobRow)).ShouldNotBeNull().AsObject();
         node.Remove("local").ShouldBeTrue();
         node.Remove("benchVm").ShouldBeTrue();
 
@@ -58,8 +58,8 @@ public sealed class BenchVmTests
     [Fact]
     public void AVmFromBeforeThePriceBoundFieldReadsAsAPriceThatWasRead()
     {
-        var node = JsonNode.Parse(JsonSerializer.Serialize(Row() with { BenchVm = new BenchVm { Size = "Standard_F8s_v2", PricePerHour = 0.07, PriceIsUpperBound = true } }, PilotJsonContext.Default.JobRow))!.AsObject();
-        node["benchVm"]!.AsObject().Remove("priceIsUpperBound").ShouldBeTrue();
+        var node = JsonNode.Parse(JsonSerializer.Serialize(Row() with { BenchVm = new BenchVm { Size = "Standard_F8s_v2", PricePerHour = 0.07, PriceIsUpperBound = true } }, PilotJsonContext.Default.JobRow)).ShouldNotBeNull().AsObject();
+        node["benchVm"].ShouldNotBeNull().AsObject().Remove("priceIsUpperBound").ShouldBeTrue();
 
         var old = JsonSerializer.Deserialize(node.ToJsonString(), PilotJsonContext.Default.JobRow).ShouldNotBeNull();
 
@@ -69,7 +69,7 @@ public sealed class BenchVmTests
     [Fact]
     public void ARowFromANewerNodeWithFieldsThisOneDoesNotKnowStillReads()
     {
-        var node = JsonNode.Parse(JsonSerializer.Serialize(Row(), PilotJsonContext.Default.JobRow))!.AsObject();
+        var node = JsonNode.Parse(JsonSerializer.Serialize(Row(), PilotJsonContext.Default.JobRow)).ShouldNotBeNull().AsObject();
         node["benchVm"] = new JsonObject { ["size"] = "Standard_F8s_v2", ["spotNote"] = "a field of a later node" };
 
         var read = JsonSerializer.Deserialize(node.ToJsonString(), PilotJsonContext.Default.JobRow).ShouldNotBeNull();

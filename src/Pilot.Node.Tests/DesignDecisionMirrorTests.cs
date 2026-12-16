@@ -19,7 +19,7 @@ public sealed class DesignDecisionMirrorFlightTests : FlightDesignTestsBase
 
         (await RunPr(Verbs.FixPr, "controller", "Keep", "it", "a", "library")).Error.ShouldBeNull();
 
-        var pr = flight.PullRequest!.Value;
+        var pr = flight.PullRequest.ShouldNotBeNull();
         _github.IssueComments.Count.ShouldBe(2);
         _github.IssueComments.Select(c => c.Number).ShouldBe([flight.Issue, pr], ignoreOrder: true);
         foreach (var (_, body) in _github.IssueComments)

@@ -35,7 +35,7 @@ public sealed class JobLogTests : IDisposable
     [Fact]
     public void AShortLogIsSentWhole()
     {
-        var log = JobLogs.Tail(Log("Restore complete\nBuild succeeded\n"))!;
+        var log = JobLogs.Tail(Log("Restore complete\nBuild succeeded\n")).ShouldNotBeNull();
 
         log.Lines.ShouldBe(["Restore complete", "Build succeeded"]);
         log.Clipped.ShouldBeFalse();
@@ -45,7 +45,7 @@ public sealed class JobLogTests : IDisposable
     [Fact]
     public void ALongLogSendsItsLastLinesAndSaysItIsClipped()
     {
-        var log = JobLogs.Tail(Log(string.Concat(Enumerable.Range(1, 500).Select(i => $"line {i}\n"))), lineLimit: 3)!;
+        var log = JobLogs.Tail(Log(string.Concat(Enumerable.Range(1, 500).Select(i => $"line {i}\n"))), lineLimit: 3).ShouldNotBeNull();
 
         log.Lines.ShouldBe(["line 498", "line 499", "line 500"]);
         log.Clipped.ShouldBeTrue();
@@ -55,7 +55,7 @@ public sealed class JobLogTests : IDisposable
     public void ReadFromTheMiddleTheFirstPartLineGoes()
     {
         // 20 bytes from the end of "aaaaaaaaaa\nbbbbbbbbbb\ncccccccccc\n" starts inside b's line: only c's whole line is sent.
-        var log = JobLogs.Tail(Log("aaaaaaaaaa\nbbbbbbbbbb\ncccccccccc\n"), byteLimit: 20)!;
+        var log = JobLogs.Tail(Log("aaaaaaaaaa\nbbbbbbbbbb\ncccccccccc\n"), byteLimit: 20).ShouldNotBeNull();
 
         log.Lines.ShouldBe(["cccccccccc"]);
         log.Clipped.ShouldBeTrue();
@@ -68,7 +68,7 @@ public sealed class JobLogTests : IDisposable
         using var writer = new StreamWriter(path, append: false) { AutoFlush = true };
         writer.WriteLine("Running 1200 tests");
 
-        JobLogs.Tail(path)!.Lines.ShouldBe(["Running 1200 tests"]);
+        JobLogs.Tail(path).ShouldNotBeNull().Lines.ShouldBe(["Running 1200 tests"]);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class JobLogTests : IDisposable
     [Fact]
     public void TheWholeLogIsReadNotItsEnd()
     {
-        var log = JobLogs.Read(Log(string.Concat(Enumerable.Range(1, 500).Select(i => $"line {i}\n"))))!;
+        var log = JobLogs.Read(Log(string.Concat(Enumerable.Range(1, 500).Select(i => $"line {i}\n")))).ShouldNotBeNull();
 
         log.Lines.Length.ShouldBe(500);
         log.Lines[0].ShouldBe("line 1");
@@ -88,7 +88,7 @@ public sealed class JobLogTests : IDisposable
     [Fact]
     public void GrepKeepsMatchesWithTheirLineNumbers()
     {
-        var log = JobLogs.Read(Log("a\nFailed X\nb\nFailed Y\n"), new System.Text.RegularExpressions.Regex("Failed"))!;
+        var log = JobLogs.Read(Log("a\nFailed X\nb\nFailed Y\n"), new System.Text.RegularExpressions.Regex("Failed")).ShouldNotBeNull();
 
         log.Lines.ShouldBe(["2: Failed X", "4: Failed Y"]);
     }
@@ -96,7 +96,7 @@ public sealed class JobLogTests : IDisposable
     [Fact]
     public void ContextAddsLinesAroundEachMatchAndSplitsGroups()
     {
-        var log = JobLogs.Read(Log("1\n2\nhit\n4\n5\n6\n7\nhit\n9\n"), new System.Text.RegularExpressions.Regex("hit"), context: 1)!;
+        var log = JobLogs.Read(Log("1\n2\nhit\n4\n5\n6\n7\nhit\n9\n"), new System.Text.RegularExpressions.Regex("hit"), context: 1).ShouldNotBeNull();
 
         log.Lines.ShouldBe(["2- 2", "3: hit", "4- 4", "--", "7- 7", "8: hit", "9- 9"]);
     }
@@ -104,7 +104,7 @@ public sealed class JobLogTests : IDisposable
     [Fact]
     public void ContextOfNeighbouringMatchesIsNotRepeated()
     {
-        var log = JobLogs.Read(Log("hit\nhit\nx\n"), new System.Text.RegularExpressions.Regex("hit"), context: 1)!;
+        var log = JobLogs.Read(Log("hit\nhit\nx\n"), new System.Text.RegularExpressions.Regex("hit"), context: 1).ShouldNotBeNull();
 
         log.Lines.ShouldBe(["1: hit", "2: hit", "3- x"]);
     }
@@ -112,7 +112,7 @@ public sealed class JobLogTests : IDisposable
     [Fact]
     public void ACapClipsAndSaysHowToNarrow()
     {
-        var log = JobLogs.Read(Log("a\nb\nc\nd\n"), lineCap: 2)!;
+        var log = JobLogs.Read(Log("a\nb\nc\nd\n"), lineCap: 2).ShouldNotBeNull();
 
         log.Lines.ShouldBe(["a", "b"]);
         log.Clipped.ShouldBeTrue();
@@ -122,7 +122,7 @@ public sealed class JobLogTests : IDisposable
     [Fact]
     public void AClippedGrepCountsMatchingLines()
     {
-        var log = JobLogs.Read(Log("hit 1\nx\nhit 2\nhit 3\n"), new System.Text.RegularExpressions.Regex("hit"), lineCap: 2)!;
+        var log = JobLogs.Read(Log("hit 1\nx\nhit 2\nhit 3\n"), new System.Text.RegularExpressions.Regex("hit"), lineCap: 2).ShouldNotBeNull();
 
         log.Lines.ShouldBe(["1: hit 1", "3: hit 2"]);
         log.Note.ShouldBe("showing the first 2 of 3 matching lines; narrow it with a tighter --grep <regex>");
@@ -132,7 +132,7 @@ public sealed class JobLogTests : IDisposable
     public void AClippedGrepWithContextNamesLinesAndMatchesApartAndLeavesNoTrailingSeparator()
     {
         // Groups: lines 1-2, then 5-6, then 9-10; three shown lines leave only the first group whole and no lone "--".
-        var log = JobLogs.Read(Log("hit\na\nb\nc\nhit\nd\ne\nf\nhit\ng\n"), new System.Text.RegularExpressions.Regex("hit"), context: 1, lineCap: 3)!;
+        var log = JobLogs.Read(Log("hit\na\nb\nc\nhit\nd\ne\nf\nhit\ng\n"), new System.Text.RegularExpressions.Regex("hit"), context: 1, lineCap: 3).ShouldNotBeNull();
 
         log.Lines.ShouldBe(["1: hit", "2- a"]);
         log.Note.ShouldBe("showing 2 lines: the first 1 of 3 matches, each with up to 1 lines of context; narrow it with a tighter --grep <regex> or a smaller -C <n>");
@@ -141,14 +141,14 @@ public sealed class JobLogTests : IDisposable
     [Fact]
     public void ALineLongerThanTheByteCapIsCutAndMarkedNotLeftOut()
     {
-        var log = JobLogs.Read(Log(new string('x', 500) + "\nshort\n"), byteCap: 100)!;
+        var log = JobLogs.Read(Log(new string('x', 500) + "\nshort\n"), byteCap: 100).ShouldNotBeNull();
 
         var first = log.Lines.ShouldHaveSingleItem();
         first.ShouldStartWith("xxxx");
         first.ShouldEndWith("[cut: longer than 100 bytes]");
         (System.Text.Encoding.UTF8.GetByteCount(first) + 1).ShouldBeLessThanOrEqualTo(100);
         log.Clipped.ShouldBeTrue();
-        log.Note!.ShouldContain("line 1 is longer than 100 bytes and is cut at that size");
+        log.Note.ShouldNotBeNull().ShouldContain("line 1 is longer than 100 bytes and is cut at that size");
     }
 
     [Fact]
@@ -166,7 +166,7 @@ public sealed class JobLogTests : IDisposable
         }
 
         var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
-        var log = JobLogs.Read(path)!;
+        var log = JobLogs.Read(path).ShouldNotBeNull();
         var allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
 
         log.Lines.Length.ShouldBe(JobLogs.WholeLineCap);
@@ -178,7 +178,7 @@ public sealed class JobLogTests : IDisposable
     [Fact]
     public void AByteCapClips()
     {
-        var log = JobLogs.Read(Log("aaaaaaaaaa\nbbbbbbbbbb\n"), byteCap: 15)!;
+        var log = JobLogs.Read(Log("aaaaaaaaaa\nbbbbbbbbbb\n"), byteCap: 15).ShouldNotBeNull();
 
         log.Lines.ShouldBe(["aaaaaaaaaa"]);
         log.Clipped.ShouldBeTrue();
@@ -204,16 +204,16 @@ public sealed class JobLogTests : IDisposable
 
         foreach (var id in new[] { "j8", "j9", "j10" })
         {
-            (await node.Client.GetJobLogWholeAsync(id, null, 0, Ct)).Response!.Lines.ShouldBe(["one", "Failed two", "three"]);
+            (await node.Client.GetJobLogWholeAsync(id, null, 0, Ct)).Response.ShouldNotBeNull().Lines.ShouldBe(["one", "Failed two", "three"]);
         }
-        (await node.Client.GetJobLogWholeAsync("j10", "Failed", 1, Ct)).Response!.Lines.ShouldBe(["1- one", "2: Failed two", "3- three"]);
+        (await node.Client.GetJobLogWholeAsync("j10", "Failed", 1, Ct)).Response.ShouldNotBeNull().Lines.ShouldBe(["1- one", "2: Failed two", "3- three"]);
         var missing = await node.Client.GetJobLogWholeAsync("j99", null, 0, Ct);
         var bad = await node.Client.GetJobLogWholeAsync("j8", "(", 0, Ct);
 
         missing.Success.ShouldBeFalse();
         missing.Error.ShouldBe("There is no job j99");
         bad.Success.ShouldBeFalse();
-        bad.Error!.ShouldContain("not a regular expression");
+        bad.Error.ShouldNotBeNull().ShouldContain("not a regular expression");
     }
 
     [Fact]
@@ -232,7 +232,7 @@ public sealed class JobLogTests : IDisposable
         var missing = await node.Client.GetJobLogAsync("j99", Ct);
 
         found.Success.ShouldBeTrue();
-        found.Response!.Lines.ShouldBe(["Passed!  - Failed: 0, Passed: 1200"]);
+        found.Response.ShouldNotBeNull().Lines.ShouldBe(["Passed!  - Failed: 0, Passed: 1200"]);
         missing.Success.ShouldBeFalse();
         missing.Error.ShouldBe("There is no job j99");
     }
