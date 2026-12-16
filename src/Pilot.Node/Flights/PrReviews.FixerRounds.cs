@@ -546,10 +546,7 @@ public sealed partial class PrReviews
     /// </summary>
     private async Task FollowUpAsync(PrRef pr, PrReviewRow review, PullRequest read, CancellationToken cancellationToken, string? followWorktree = null)
     {
-        if ((followWorktree ?? review.FixWorktree) is not { } worktree)
-        {
-            return;
-        }
+        var worktree = followWorktree ?? review.FixWorktree ?? throw new InvalidOperationException($"{pr} has no fix worktree to follow up");
         var subject = Verbs.PrTarget(review.Repo, review.Number);
         if (review.FixerJob is { } job)
         {
