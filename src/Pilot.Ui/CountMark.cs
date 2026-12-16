@@ -9,6 +9,15 @@ internal sealed record CountMark(int Count, string Words, CountIcon? Icon = null
 {
     /// <summary>The number and its words: <c>42 queued</c>.</summary>
     public string Text => $"{Count} {Words}";
+
+    /// <summary>A count of an icon's own, its words taken from the icon so the bar and the ? card cannot say them differently.</summary>
+    public static CountMark Of(int count, CountIcon icon) => new(count, WordsOf(icon, count), icon);
+
+    /// <summary>The words of <paramref name="icon"/> for <paramref name="count"/>: <c>fix round</c> for one, and <c>landed hidden</c> for the landed.</summary>
+    public static string WordsOf(CountIcon icon, int count) =>
+        icon == CountIcon.Landed ? icon.Word + " hidden"
+        : icon == CountIcon.FixRounds && count == 1 ? icon.Word.TrimEnd('s')
+        : icon.Word;
 }
 
 /// <summary>

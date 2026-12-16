@@ -62,11 +62,11 @@ internal sealed record FlightsScreen(IReadOnlyList<FlightLine> Lines, string Sou
         get
         {
             var (flying, held, onHold, queued) = FlightCounts.Of(Lines.Select(l => l.Row), Lines.SelectMany(l => l.LegRows));
-            List<CountMark> marks = [new(Lines.Count, Lines.Count == 1 ? "flight" : "flights"), new(flying, "flying", CountIcon.Flying)];
+            List<CountMark> marks = [new(Lines.Count, Lines.Count == 1 ? "flight" : "flights"), CountMark.Of(flying, CountIcon.Flying)];
             marks.AddRange(new CountMark[]
             {
-                new(queued, "queued", CountIcon.Queued), new(held, "held", CountIcon.Held), new(onHold, "on hold", CountIcon.OnHold),
-                new(Rounds.Count, Rounds.Count == 1 ? "fix round" : "fix rounds", CountIcon.FixRounds),
+                CountMark.Of(queued, CountIcon.Queued), CountMark.Of(held, CountIcon.Held), CountMark.Of(onHold, CountIcon.OnHold),
+                CountMark.Of(Rounds.Count, CountIcon.FixRounds),
             }.Where(m => m.Count > 0));
             return marks;
         }
@@ -89,6 +89,6 @@ internal sealed record FlightsScreen(IReadOnlyList<FlightLine> Lines, string Sou
         var kept = Lines.Where(l => Moves(l) || l.Code == keep).ToList();
         var hidden = Lines.Count - kept.Count;
         var outside = keep is null ? null : Lines.FirstOrDefault(l => l.Code == keep && !Moves(l));
-        return this with { Lines = kept, HiddenMark = hidden > 0 ? new CountMark(hidden, "landed hidden", CountIcon.Landed) : null, Outside = outside is null ? null : $"{outside.Code} is outside In play" };
+        return this with { Lines = kept, HiddenMark = hidden > 0 ? CountMark.Of(hidden, CountIcon.Landed) : null, Outside = outside is null ? null : $"{outside.Code} is outside In play" };
     }
 }

@@ -108,7 +108,7 @@ and every command.
 
 | What | Where |
 | --- | --- |
-| `src/` | v2: `Pilot.Node`, `Pilot.Cli`, `Pilot.Gui`, `Pilot.Tui`, `Pilot.Contracts` and their tests |
+| `src/` | the program: `Pilot.Node`, `Pilot.Cli`, `Pilot.Gui`, `Pilot.Tui`, `Pilot.Contracts` and their tests |
 | `%LOCALAPPDATA%\pilot2\` | the node's socket, settings and store (`snapshot.json`, `journal.jsonl`, `blackbox.jsonl`), and the watchtower's folder; `~/.local/share/pilot2` on Linux |
 | `<repo>/.claude/worktrees/<code>` | each flight's plane, on `flight/<code>` |
 | `pilot.py`, `web/`, `plugins/`, `tests/` | v1, below |
@@ -119,7 +119,7 @@ v1 is the Python predecessor: `pilot.py` (the CLI, the budget hook and a dashboa
 and the `plugins/` loaded into a pilot session and its workers. A pilot was an interactive session with
 `--plugin-dir plugins/pilot` that kept a Markdown flight plan and started a `claude --bg -w` worker per leg; the
 dashboard (`python pilot.py dashboard`, http://127.0.0.1:5181/) was where you watched and answered it. It stays in the
-repo until v2 has replaced every part of it, and its offline suite still runs with `python -m unittest discover tests`.
+repo as a record, and its offline suite still runs with `python -m unittest discover tests`.
 Its full documentation is the README as of
 [`145c28f`](https://github.com/SharpAstro/pilot/blob/145c28f/README.md).
 

@@ -33,8 +33,26 @@ public sealed class CountMarksTests
         }, new TopBarParts(null, play, null, null, night));
     }
 
-    private static ImmutableArray<Layout.ArrangedNode<float>> Arrange(RgbaImageRenderer renderer, Layout.Node tree) =>
-        Layout.Engine.Arrange(tree, new Rect<float>(0, 0, 1280, 120), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+    private static ImmutableArray<Layout.ArrangedNode<float>> Arrange(RgbaImageRenderer renderer, Layout.Node tree, float width = 1280, float height = 120) =>
+        Layout.Engine.Arrange(tree, new Rect<float>(0, 0, width, height), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheCountsWrapAtTheBarsWidthAndNoneRunsPastIt(bool dark)
+    {
+        const float width = 420;
+        using var renderer = new RgbaImageRenderer((int)width, 240);
+        var arranged = Arrange(renderer, Bar(new NightSwitch { On = dark }, new PlayFilter()), width, 240);
+        Palette.Use(null);
+
+        var boxes = arranged.Where(a => a.Node.Tooltip == Words).Append(arranged.Single(a => HeaderBar.Is(a.Node, "flights:play-all"))).ToList();
+        boxes.Count.ShouldBe(All.Length + 1);
+        foreach (var box in boxes)
+        {
+            (box.Bounds.X + box.Bounds.Width).ShouldBeLessThanOrEqualTo(width + 0.5f, $"{string.Join(' ', TextIn(arranged, box))} runs past the bar");
+        }
+    }
 
     [Theory]
     [InlineData(false)]
@@ -73,6 +91,19 @@ public sealed class CountMarksTests
         screen.Counts.ShouldBe("0 flights · 0 flying");
         AboutCard.CountMarks.What.ShouldBe("flying, queued, held, on hold, fix rounds, landed");
         AboutCard.CountMarks.What.Length.ShouldBeLessThanOrEqualTo(AboutCard.TerminalLineChars);
+    }
+
+    [Fact]
+    public void EachCountsWordsAreItsIconsWord()
+    {
+        var screen = new FlightsScreen(FlightLine.Build([], [], Live.At), "test", Live.At);
+        foreach (var mark in screen.CountMarks.Where(m => m.Icon is not null))
+        {
+            mark.Words.ShouldBe(mark.Icon!.Word);
+        }
+        new CountMark(1, CountMark.WordsOf(CountIcon.FixRounds, 1), CountIcon.FixRounds).Words.ShouldBe("fix round");
+        CountMark.WordsOf(CountIcon.Landed, 1).ShouldBe("landed hidden");
+        CountMark.WordsOf(CountIcon.Queued, 5).ShouldBe(CountIcon.Queued.Word);
     }
 
     /// <summary>⏸, then ⏳, drew nothing in the first captures of this header. The emoji are looked for only where the machine has an emoji font.</summary>
