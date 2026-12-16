@@ -176,22 +176,21 @@ public sealed class PageTextOverlapTests
 
     /// <summary>
     /// The page's setup in <paramref name="state"/> (its chrome, a frame, its tree: <c>prepare</c>) and then its arrange, three times (<c>arrange</c>, the
-    /// warm one last), in milliseconds: what <see cref="PageFrameTimeTests"/> records for the views a fix touched.
+    /// warm one last), in milliseconds: what <see cref="PageFrameTimeTests"/> records for the views a fix touched. <c>cpu</c> is the CPU time each
+    /// arrange used, what its bound is held against (<see cref="ThreadCpu"/>).
     /// </summary>
-    internal static async Task<(double Prepare, double[] Arrange)> TimedArrange(string page, string state, int width, float dpi, int height, float textScale = 1f)
+    internal static async Task<(double Prepare, double[] Arrange, double[] Cpu)> TimedArrange(string page, string state, int width, float dpi, int height, float textScale = 1f)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
         using var prepared = await Prepare(page, state, width, dpi, null, height, textScale: textScale);
         var prepare = watch.Elapsed.TotalMilliseconds;
         var ctx = new PixelMeasureContext<RgbaImage>(prepared.Renderer, SessionsCapture.FontPath, dpi * textScale);
-        var arrange = new double[3];
+        var (arrange, cpu) = (new double[3], new double[3]);
         for (var i = 0; i < arrange.Length; i++)
         {
-            watch.Restart();
-            Layout.Engine.Arrange(prepared.Tree, prepared.Rect, ctx);
-            arrange[i] = watch.Elapsed.TotalMilliseconds;
+            (arrange[i], cpu[i]) = ThreadCpu.Time(() => Layout.Engine.Arrange(prepared.Tree, prepared.Rect, ctx));
         }
-        return (prepare, arrange);
+        return (prepare, arrange, cpu);
     }
 
     internal static async Task<System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>>> ArrangedOf(string page, string state, int width, float dpi, Action<PilotChrome<RgbaImage>>? setup = null, int height = Height)
