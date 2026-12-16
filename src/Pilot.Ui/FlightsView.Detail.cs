@@ -456,11 +456,10 @@ internal sealed partial class FlightsView<TSurface>
                 }
             }
         }
-        else if (line.Row.State != FlightState.Landed && FlightWaiting.OnHoldText(line.Row) is { } onHold)
+        else if (line.Row.State != FlightState.Landed && FlightWaiting.OnHoldText(line.Row) is not null)
         {
             // The owner's hold comes first: the node refuses every step but Release while it stands, so a held flight with no legs does
-            // not offer Plan it (FlightAction.For offers it only Release). The header says it is on hold and by whom: nothing is said twice here.
-            _ = onHold;
+            // not offer Plan it (FlightAction.For offers it only Release). Nothing here: the header says it is on hold, by whom and why.
         }
         else if (line.Row.State == FlightState.Flying && line.LegRows.Count == 0)
         {

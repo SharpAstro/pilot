@@ -100,7 +100,7 @@ public static partial class AdmissionReasons
             return text;
         }
         var open = Regex.Replace(text, @"\s*[(\[]\s*", ", ", RegexOptions.CultureInvariant);
-        var closed = Regex.Replace(open, @"\s*[)\]]\s*(?=\w)", ", ", RegexOptions.CultureInvariant);
+        var closed = Regex.Replace(open, @"\s*[)\]](?:\s*(?=\w)|\s+(?=[^\s)\],.;:]))", ", ", RegexOptions.CultureInvariant);
         closed = Regex.Replace(closed, @"\s*[)\]]\s*", "", RegexOptions.CultureInvariant);
         closed = Regex.Replace(closed, @",(\s*,)+", ",", RegexOptions.CultureInvariant);
         return closed.TrimStart(',', ' ');

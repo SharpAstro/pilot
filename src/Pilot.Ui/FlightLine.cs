@@ -51,7 +51,7 @@ internal sealed record FlightLine
     /// <summary>The hover of a place: its meaning first, then the node's whole reason with its as-of when admission holds it, else the whole line.</summary>
     public string StateHover => $"{StateTip}\n{Queued ?? StateLine}";
 
-    /// <summary>Why it waits for admission (<c>waiting for an Opus slot: 3 of 3 flying</c>); null while it waits for nothing. Also the head of <see cref="StateDetail"/>, as <c>queued: ...</c>.</summary>
+    /// <summary>Why it waits for admission (<c>waiting for an Opus slot: 3 of 3 flying</c>); null while it waits for nothing. The whole reason, as <see cref="StateHover"/> says it; <see cref="StateDetail"/> has its short form.</summary>
     public string? Queued { get; init; }
 
     /// <summary>PIL1780: the node's own <see cref="QueuedFlight"/> entry for this flight (what <see cref="QueuedGroup"/> groups on); null while it waits for nothing.</summary>
@@ -213,7 +213,8 @@ internal sealed record FlightLine
     {
         FlightPlace.Flying => 0, FlightPlace.InReview => 1, FlightPlace.AtTheGate => 2, FlightPlace.Layover => 3, FlightPlace.Circling => 4, FlightPlace.OnHold => 5, _ => 6,
     };
-    /// <summary>The flights in drawing order: flying, then flying but waiting, then held, then landed, newest first within each.</summary>
+
+    /// <summary>The flights in drawing order: by place as <see cref="StateRank"/> has it, newest first within each.</summary>
     public static IReadOnlyList<FlightLine> Build(IEnumerable<FlightRow> flights, IEnumerable<SessionRow> sessions, DateTimeOffset now, IEnumerable<LegRow>? legs = null, AdmissionRow? admission = null)
     {
         var flightRows = flights as IReadOnlyCollection<FlightRow> ?? [.. flights];

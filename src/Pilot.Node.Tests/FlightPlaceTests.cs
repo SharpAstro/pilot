@@ -295,6 +295,8 @@ public class FlightPlaceTests
     [InlineData("waiting for the repo pilot: PIL1856 on SE1 holds it (a leg is flying)", "waiting for PIL1856 on SE1")]
     [InlineData("start gate: the node (SE1) is in maintenance (reboot pending)", "start gate: the node, SE1, is in maintenance, reboot pending")]
     [InlineData("nested [a (b)] c", "nested, a, b, c")]
+    [InlineData("on hold by me (this flight only): why", "on hold by me, this flight only: why")]
+    [InlineData("wait (see PIL5) #7 (b). Then", "wait, see PIL5, #7, b. Then")]
     [InlineData("plain words", "plain words")]
     public void AnyOtherTextKeepsEveryWordWithBracketsAsCommas(string reason, string expected)
     {
@@ -314,6 +316,32 @@ public class FlightPlaceTests
         header.Count(c => c == ')').ShouldBeLessThanOrEqualTo(1);
         line.Bracketed().ShouldNotContain("(");
         line.Bracketed().ShouldNotContain(")");
+    }
+
+    /// <summary>A hold's own words may hold brackets (a label's hold comment, an owner's reason): a status line has one pair, its own, in each place that says it.</summary>
+    [Theory]
+    [InlineData(true, null, "why", "on hold by the label pilot: hold on #1, seb: why")]
+    [InlineData(true, null, "wait (see PIL5)", "on hold by the label pilot: hold on #1, seb: wait, see PIL5")]
+    [InlineData(null, null, "wait (see PIL5)", "on hold by seb: wait, see PIL5")]
+    [InlineData(null, true, "wait [PIL5] first", "on hold by seb, this flight only: wait, PIL5, first")]
+    public void AHeldFlightsStatusLineNestsNoBrackets(bool? label, bool? own, string reason, string expected)
+    {
+        var held = Flight(f => f with { OnHold = new FlightOnHold { Reason = reason, Since = At(9, 0), By = "seb", FromLabel = label, Own = own } });
+        var legs = new[] { Leg("a", 1, LegState.Planned) };
+        var snapshot = new SnapshotEvent { Seq = 1, At = Now, Stream = "s", Sessions = [], Notes = [], Flights = [held], Legs = legs };
+
+        var plain = PilotCommand.Status(snapshot, now: Now, zone: Zone).Split('\n').Single(l => l.StartsWith("PIL1 ", StringComparison.Ordinal)).TrimEnd();
+        plain.ShouldEndWith($"(pilot #1, {expected})");
+        plain.Count(c => c is '(' or '[').ShouldBe(1, plain);
+
+        var brief = Briefs.Watchtower("wt", [held], legs, [], "pilot").Split('\n').Single(l => l.StartsWith("- PIL1: ", StringComparison.Ordinal)).TrimEnd();
+        brief.ShouldEndWith($"(pilot #1, {expected})");
+        brief.Count(c => c is '(' or '[').ShouldBe(1, brief);
+
+        // Markdown has the state on its own in bold, and the issue's link after it.
+        var markdown = StatusMarkdown.Build(snapshot, now: Now, zone: Zone).Split('\n').Single(l => l.StartsWith("**on hold", StringComparison.Ordinal));
+        var bold = markdown[2..markdown.IndexOf("**", 2, StringComparison.Ordinal)].Replace("\\", "", StringComparison.Ordinal);
+        bold.ShouldBe(expected);
     }
 
     [Fact]

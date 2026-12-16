@@ -20,7 +20,10 @@ internal sealed record HomeChip(HomeChipKind Kind, string Label, string Tone)
 
     public JobLine? Job { get; init; }
 
-    /// <summary>A flight chip's tone from its place, never from the text of its word: flying alone is green, review is its progress, the waiting places and the hold are amber.</summary>
+    /// <summary>
+    /// A flight chip's tone, in a word, from its place and never from the text of its label: flying, in review, held for the waiting places, on hold. Every chip
+    /// is the same plain button, so a tone is no colour here: a place's colour is the Flights page's alone (<c>FlightsView.StateColor</c>: In review is the link blue).
+    /// </summary>
     internal static string ToneOf(FlightPlace place) => place switch
     {
         FlightPlace.Flying => "flying",
@@ -236,16 +239,6 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     private static RGBAColor32 Live => Palette.Current.Flying;
     private static RGBAColor32 Ring => Palette.Current.Held;
     private static RGBAColor32 PageBg => Palette.Current.Well;
-
-    private static (RGBAColor32 Bg, RGBAColor32 Hover) Green => (Palette.Current.Go, Palette.Current.GoHover);
-    private static (RGBAColor32 Bg, RGBAColor32 Hover) Amber => (Palette.Current.AmberChip, Palette.Current.AmberChipHover);
-
-    // A stale flight's chip: grey, not the green or amber of a state, its text lighter than Dim so it stays at AA on the grey.
-    private static (RGBAColor32 Bg, RGBAColor32 Hover) Stale => (Palette.Current.StaleChip, Palette.Current.StaleChipHover);
-    private static RGBAColor32 StaleText => Palette.Current.StaleText;
-
-    // A failed move's chip: the red of a failed check on a card's button, the one red fill the pilot's buttons use.
-    private static readonly (RGBAColor32 Bg, RGBAColor32 Hover) FailedChip = CardsView<TSurface>.StatusTint(ChoiceStatus.Failing) ?? throw new InvalidOperationException("a failing check has no tint");
 
     private readonly ListScrollController _scroll = new() { Mode = ScrollBarMode.Interactive };
 
@@ -709,13 +702,6 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     // How much of a label a chip shows before it ends in an ellipsis, so one chip is never wider than a narrow page; the brief on
     // hover has the whole of it.
     private const int ChipFits = 30;
-
-    /// <summary>
-    /// A chip's colour from its tone. A flight on the owner's hold (<c>on hold</c>, #771) is in the held amber, as its row, stripe and page
-    /// are: never the green of a flying flight.
-    /// </summary>
-    internal static (RGBAColor32 Bg, RGBAColor32 Hover) TintOf(string? tone) =>
-        tone switch { "held" or "on hold" or "queued" => Amber, "stale" => Stale, "failed" => FailedChip, _ => Green };
 
     private Layout.Node Chip(HomeChip chip)
     {

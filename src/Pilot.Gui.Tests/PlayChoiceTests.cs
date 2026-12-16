@@ -391,7 +391,7 @@ public sealed class PlayChoiceTests
         play.Choice.ShouldBe(PlayChoice.Planned);
     }
 
-    // The node's in-play snapshot is Pilot.Node.Tests' (InPlaySnapshotTests.EveryFlightAtTheGateIsInTheInPlaySnapshot).
+    // The node's in-play snapshot is Pilot.Node.Tests' (InPlaySnapshotTests.EveryFlightNotLandedAndEveryQueuedJobIsInTheInPlaySnapshotSoPlannedShowsThemAtOnce).
 
     // Captures and frame times
 
