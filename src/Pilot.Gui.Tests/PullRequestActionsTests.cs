@@ -721,11 +721,13 @@ public sealed class PullRequestActionsTests
             return 0.2126 * Linear(c.Red) + 0.7152 * Linear(c.Green) + 0.0722 * Linear(c.Blue);
         }
         static double Contrast(RGBAColor32 a, RGBAColor32 b) => (Math.Max(Lum(a), Lum(b)) + 0.05) / (Math.Min(Lum(a), Lum(b)) + 0.05);
-        // The night palette is pure red on black by design: its floor is the 3:1 every button label there already has.
-        foreach (var (palette, floor) in new[] { (Palette.Standard, 4.5), (Palette.Night, 3.0) })
+        // The inks the page really uses on the neutral button fill: Standard's Bright and Held, Night's pure red control ink.
+        foreach (var palette in new[] { Palette.Standard, Palette.Night })
         {
-            Contrast(palette.Bright, UiThemes.Neutral(palette).Bg).ShouldBeGreaterThanOrEqualTo(floor);
-            Contrast(palette.Held, UiThemes.Neutral(palette).Bg).ShouldBeGreaterThanOrEqualTo(floor);
+            var night = ReferenceEquals(palette, Palette.Night);
+            var fill = UiThemes.Neutral(palette).Bg;
+            Contrast(night ? UiThemes.For(palette).Palette.BodyText : palette.Bright, fill).ShouldBeGreaterThanOrEqualTo(4.5);
+            Contrast(night ? UiThemes.For(palette).Palette.BodyText : palette.Held, fill).ShouldBeGreaterThanOrEqualTo(4.5);
         }
     }
 

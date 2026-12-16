@@ -1,4 +1,5 @@
 using DIR.Lib;
+using Pilot.Contracts;
 using Pilot.Ui;
 using Shouldly;
 using Xunit;
@@ -45,6 +46,40 @@ public sealed class AccentPaletteTests
         (p.RowFocusBg == b.RowFocusBg || Contrast.Ratio(p.RowFocusBg, p.Bright) >= 4.5).ShouldBeTrue("Bright on RowFocusBg");
         (p.SelectionBg == b.SelectionBg || Contrast.Ratio(p.SelectionBg, p.SelectionText) >= 4.5).ShouldBeTrue("SelectionText on SelectionBg");
         Contrast.Ratio(p.Chosen, p.Strong).ShouldBeGreaterThanOrEqualTo(4.0);
+    }
+
+    // The pill of every choice status (Merge, Merged, Blocked, Waits for its legs, Merging...): its ink reads 4.5:1 on its rest and hover fill
+    // in every theme, and in Night every one of those colours is red only (no green, no blue).
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void EveryChoiceStatusInkReadsAtFourPointFiveOnItsRestAndHoverFill(string name)
+    {
+        var was = Palette.Current;
+        try
+        {
+            Palette.Current = ThemePalette(name);
+            foreach (var status in ChoiceStatus.Rows.Keys)
+            {
+                var ink = CardsView<RgbaImage>.StatusInk(status);
+                var (rest, hover) = CardsView<RgbaImage>.StatusTint(status) ?? UiThemes.NeutralNow;
+                Contrast.Ratio(ink, rest).ShouldBeGreaterThanOrEqualTo(UiThemes.InkRatio, $"{name}: {status} on its rest fill");
+                Contrast.Ratio(ink, hover).ShouldBeGreaterThanOrEqualTo(UiThemes.InkRatio, $"{name}: {status} on its hover fill");
+                if (name == "night")
+                {
+                    foreach (var c in new[] { ink, rest, hover })
+                    {
+                        (c.Green, c.Blue).ShouldBe(((byte)0, (byte)0), $"{status}: night is red only");
+                    }
+                }
+            }
+            var noTone = CardsView<RgbaImage>.StatusInk(null);
+            Contrast.Ratio(noTone, UiThemes.NeutralNow.Bg).ShouldBeGreaterThanOrEqualTo(UiThemes.InkRatio, $"{name}: no tone");
+            Contrast.Ratio(noTone, UiThemes.NeutralNow.Hover).ShouldBeGreaterThanOrEqualTo(UiThemes.InkRatio, $"{name}: no tone, hover");
+        }
+        finally
+        {
+            Palette.Current = was;
+        }
     }
 
     public static TheoryData<string> Themes => new() { "standard", "night", "navy", "yellow", "red", "amber", "grey", "white", "cyan" };

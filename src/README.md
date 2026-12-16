@@ -1780,7 +1780,7 @@ control pilot still draws takes `UiThemes.Neutral(p)` (the library's neutral con
 that is not in its `NotAButtonSites` list; every entry there says why and the list may only shrink. The scan is DIR.Lib.Testing's
 `HandMadeTextButtonScan` (SharpAstro/DIR.Lib#395), not a copy of tianwen's scanner; its `Unlisted` and `Stale` lines come in the pasteable
 `("File", "hit")` form. `AccentPaletteTests` holds 4.5:1 for every button,
-switch label and segmented bar ink against its fill, in Standard, each accent and Night.
+switch label, segmented bar ink and card choice pill (`CardsView.StatusInk`) against its fill, in Standard, each accent and Night.
 
 Choices are never a Button that flips between Accent and Standard: a filter or a pick is a `Builder.Chip` (on = chosen), a
 bool is a `Builder.Switch`, one-of-few is a `Builder.Segmented`. The scanner also follows a `Builder.Text` held in a local
@@ -1803,7 +1803,8 @@ scanner cannot see (a `SlotHit`, a hit passed in as a variable) and is named her
 - **Not seen by the scanner, so not in the list**: the Settings range pair cells (a segmented control in all but name, on the
   Settings page's own pair editor) and the transcript's agent chips.
 - **Night's control tweaks**: `UiThemes` sets darker control fills and a pure red ink for Night, so its button inks read
-  4.5:1 (the library's derived greys are too light for a red-only palette): SharpAstro/DIR.Lib#397.
+  4.5:1 (the library's derived greys are too light for a red-only palette): SharpAstro/DIR.Lib#397. The status pills of a card take the same ink,
+  on fills of #370000 or darker.
 
 ## The desktop cat
 
