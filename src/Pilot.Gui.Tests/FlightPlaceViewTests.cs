@@ -228,7 +228,10 @@ public sealed class FlightPlaceViewTests
     public void EveryPlaceLandsInTerminalCellsWithItsWord()
     {
         using var vessel = new RgbaImageRenderer(1, 1);
-        var flights = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)).Flights;
+        var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel));
+        // Every place is listed, the one At the gate and the landed one included.
+        chrome.Play.ShowEverything();
+        var flights = chrome.Flights;
         flights.Mode = FlightsViewMode.List;
         var screen = Screen();
         flights.Tree(screen);

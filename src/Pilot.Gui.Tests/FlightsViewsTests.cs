@@ -125,6 +125,7 @@ public sealed class FlightsViewsTests
     {
         using var renderer = new RgbaImageRenderer(2000, 800);
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+        chrome.Play.ShowEverything();
         var flights = chrome.Flights;
         flights.CanCommand = true;
         flights.Wizard.LoadRepos = _ => Task.FromResult<RepoInfo[]>([]);

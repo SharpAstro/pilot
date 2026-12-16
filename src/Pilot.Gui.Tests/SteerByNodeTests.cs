@@ -143,6 +143,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         using var vessel = new RgbaImageRenderer(1280, 800);
         var asked = new List<string>();
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+        chrome.Play.ShowEverything();
         chrome.Flights.CanCommand = true;
         chrome.Flights.CanSteer = clients.CanSteer;
         chrome.Flights.OnConnect = node => { asked.Add(node.Where); return Task.FromResult<string?>(null); };
@@ -203,6 +204,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         using var clients = new FleetClients(here, where => where == _le1.Endpoint, e => NodeClient.Remote(e));
         using var vessel = new RgbaImageRenderer(1280, 800);
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+        chrome.Play.ShowEverything();
         chrome.Flights.CanCommand = true;
         chrome.Flights.CanSteer = clients.CanSteer;
         var acted = new List<FlightAction>();

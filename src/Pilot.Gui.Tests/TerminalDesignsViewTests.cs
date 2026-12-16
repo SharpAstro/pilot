@@ -165,7 +165,7 @@ public sealed class TerminalDesignsViewTests
 
         var arranged = Frame(chrome, screen);
         arranged.ShouldContain(a => IsText(a, "PIL1153"));
-        arranged.ShouldContain(a => IsText(a, "flying"));
+        arranged.ShouldNotContain(a => IsText(a, "flying"));
         arranged.ShouldContain(a => IsText(a, "PR #1170"));
         arranged.Any(a => a.Node.Hit is HitResult.ButtonHit { Action: "designs:build" }).ShouldBeFalse();
         var link = Button(arranged, "designs:flight:PIL1153");

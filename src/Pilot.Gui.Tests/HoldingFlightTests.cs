@@ -58,6 +58,7 @@ public sealed class HoldingFlightTests
         var line = FlightLine.Build([Flight(true)], [], Live.At).Single();
         using var vessel = new RgbaImageRenderer((uint)width, 900);
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+        chrome.Play.ShowEverything();
         var flights = chrome.Flights;
         flights.Mode = FlightsViewMode.List;
         var screen = new FlightsScreen([line], "test", Live.At);
@@ -98,6 +99,7 @@ public sealed class HoldingFlightTests
             // Both palettes are captured (designed light and dark together); the file name carries the palette it holds.
             using var vessel = new RgbaImageRenderer((uint)width, 900);
             var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+            chrome.Play.ShowEverything();
             // The flights view calls Palette.Use(Night) from the chrome switch, so this is what makes the pass night.
             chrome.Night.On = night;
             var flights = chrome.Flights;

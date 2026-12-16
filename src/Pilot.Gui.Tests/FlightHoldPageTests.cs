@@ -70,6 +70,7 @@ public sealed class FlightHoldPageTests
         var line = FlightLine.Build([Flight(true, LongWhy)], [], Live.At, [Leg(LegState.Planned, 1)]).Single();
         using var vessel = new RgbaImageRenderer((uint)width, 900);
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+        chrome.Play.ShowEverything();
         var flights = chrome.Flights;
         flights.Mode = FlightsViewMode.List;
         flights.CanCommand = true;
@@ -100,6 +101,7 @@ public sealed class FlightHoldPageTests
             var lines = FlightLine.Build([Flight(false, code: "PIL770"), Flight(true), Flight(true, LongWhy, "PIL772")], [], Live.At, [Leg(LegState.Planned, 1)]);
             using var vessel = new RgbaImageRenderer((uint)width, 420);
             var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+            chrome.Play.ShowEverything();
             chrome.Flights.Mode = FlightsViewMode.List;
             chrome.Flights.CanCommand = true;
             chrome.Flights.OnAction = _ => Task.FromResult<string?>(null);
@@ -111,6 +113,7 @@ public sealed class FlightHoldPageTests
             var detailScreen = new FlightsScreen([.. detailLines], "test", Live.At);
             using var page = new RgbaImageRenderer((uint)width, 520);
             var detailChrome = new PilotChrome<RgbaImage>(page, new SessionsView<RgbaImage>(page)) { FontPath = SessionsCapture.FontPath };
+            detailChrome.Play.ShowEverything();
             detailChrome.Flights.Mode = FlightsViewMode.List;
             detailChrome.Flights.CanCommand = true;
             detailChrome.Flights.OnAction = _ => Task.FromResult<string?>(null);
@@ -152,6 +155,7 @@ public sealed class FlightHoldPageTests
         var line = FlightLine.Build([Flight(true)], [], Live.At).Single();
         using var vessel = new RgbaImageRenderer(1000, 900);
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+        chrome.Play.ShowEverything();
         var flights = chrome.Flights;
         flights.Mode = FlightsViewMode.List;
         flights.CanCommand = true;
@@ -192,6 +196,7 @@ public sealed class FlightHoldPageTests
         var line = FlightLine.Build([Flight(held)], [], Live.At, [Leg(LegState.Planned, 1)]).Single();
         using var vessel = new RgbaImageRenderer((uint)width, 900);
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+        chrome.Play.ShowEverything();
         var flights = chrome.Flights;
         flights.Mode = FlightsViewMode.List;
         flights.CanCommand = true;
