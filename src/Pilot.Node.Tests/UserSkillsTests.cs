@@ -242,7 +242,7 @@ public sealed class UserSkillsTests : IDisposable
 
         var off = Setup(on: false);
         var check = Check(off);
-        (check.Ok, check.Optional, check.Fix).ShouldBe((false, true, null));
+        (check.Ok, check.Optional, check.Fix).ShouldBe((false, true, "Turn on"));
         check.Line.ShouldContain("off");
 
         off.ApplyUserSkills(on: false).Lines.ShouldHaveSingleItem().ShouldBe("demo: removed");

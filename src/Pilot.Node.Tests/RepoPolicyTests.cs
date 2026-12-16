@@ -141,7 +141,7 @@ public sealed class RepoPolicyTests : IDisposable
         var with = present.Checks().Single(c => c.Key == NodeSetup.ShortcutKey);
 
         (without.Ok, without.Optional).ShouldBe((false, true));
-        without.Line.ShouldContain("shortcut-token");
+        without.Line.ShouldContain("Shortcut token setting");
         with.Ok.ShouldBeTrue();
         with.Line.ShouldStartWith("set");
     }
