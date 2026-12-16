@@ -77,21 +77,28 @@ public sealed class PassWithPointsLabelTests : PrFixTestsBase
         _github.Merged.ShouldHaveSingleItem().Number.ShouldBe(7);
     }
 
-    /// <summary>Fails without <c>RelabelAfterFixerAsync</c> (PrReviews.FixerRounds.cs, after EndFixerAsync): the label stays <c>pilot: fixing</c> on a PR with no fixer and none to come.</summary>
-    [Fact]
-    public async Task AFixerThatEndedWithoutAPushOnItsLastRoundLeavesThePrReadingPassed()
+    /// <summary>
+    /// Fails without the <c>RelabelAfterFixerAsync</c> call of the end it names (PrReviews.FixerRounds.cs): the label stays <c>pilot: fixing</c> on a PR with
+    /// no fixer and none to come. The checks run again at the last sweep, which stops it short of the follow-up comment: that writes the label too.
+    /// </summary>
+    [Theory]
+    [InlineData(SessionState.Ended)]
+    [InlineData(SessionState.Idle)]
+    public async Task AFixerThatIsDoneWithoutAPushOnItsLastRoundLeavesThePrReadingPassed(SessionState done)
     {
         await ApproveAsync(NotBlocking, ChoiceStatus.Passing);
         await _reviews.SweepAsync(Ct);
         Fixers.ShouldHaveSingleItem();
         Labels.ShouldBe([PilotMarks.Fixing]);
         _state.PutPrReview(Row with { FixRound = PrReviews.MaxFixRounds });
-        _state.PutSession(FixerSession(SessionState.Ended));
+        _state.PutSession(FixerSession(done) with { LastResponseAt = DateTimeOffset.UtcNow.AddMinutes(-10) });
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Pending, 0, 1);
 
         await _reviews.SweepAsync(Ct);
 
-        Row.Fixer.ShouldBeNull("the ended fixer was dealt with");
+        Row.Fixer.ShouldBeNull("the fixer that is done was dealt with");
         Fixers.ShouldHaveSingleItem("no second fixer starts, its rounds are spent");
+        _github.IssueComments.ShouldBeEmpty("the sweep stopped at the running checks, so nothing but the fixer's end wrote the label");
         Labels.ShouldBe([PilotMarks.Passed], "no fixer is on it and none comes, so it no longer reads fixing");
     }
 
@@ -102,7 +109,7 @@ public sealed class PassWithPointsLabelTests : PrFixTestsBase
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 1, 1);
         _github.Queue = GhAnswers.MergeQueue("idle", _github.Prs["acme/gadget#9"].Head);
         (await Run(Verbs.ReviewPr, "acme/gadget#9", "controller")).Error.ShouldBeNull();
-        var reviewer = _reviews.Of(PrRef.Parse("acme/gadget#9")!).ShouldNotBeNull().Reviewer;
+        var reviewer = _reviews.Of(PrRef.Parse("acme/gadget#9").ShouldNotBeNull()).ShouldNotBeNull().Reviewer;
         (await Run(Verbs.PrVerdict, "acme/gadget#9", reviewer, "approve", NotBlocking)).Error.ShouldBeNull();
         await _reviews.SweepAsync(Ct);
 

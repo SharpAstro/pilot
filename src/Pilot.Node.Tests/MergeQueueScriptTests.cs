@@ -77,7 +77,7 @@ public sealed class MergeQueueScriptTests : IDisposable
         {
             start.ArgumentList.Add(arg);
         }
-        using var process = TestEnvironment.Start(start)!;
+        using var process = TestEnvironment.Start(start).ShouldNotBeNull();
         var error = process.StandardError.ReadToEndAsync();
         var output = process.StandardOutput.ReadToEndAsync();
         process.WaitForExit((int)HelperGit.WaitBudget.TotalMilliseconds).ShouldBeTrue("the script did not finish in time");
