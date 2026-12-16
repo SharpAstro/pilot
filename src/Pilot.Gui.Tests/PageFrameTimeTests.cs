@@ -110,7 +110,7 @@ public sealed class PageFrameTimeTests
         {
             Layout.Node? tree = null;
             var built = ThreadCpu.Time(() => tree = chrome.Settings.Tree(PageData.Now));
-            var arranged = ThreadCpu.Time(() => Layout.Engine.Arrange(tree!, new Rect<float>(0, 0, room * dpi, height), ctx));
+            var arranged = ThreadCpu.Time(() => Layout.Engine.Arrange(tree.ShouldNotBeNull(), new Rect<float>(0, 0, room * dpi, height), ctx));
             times[i] = (built.Clock, arranged.Clock, built.Cpu + arranged.Cpu);
         }
         var line = $"settings tree | many long repo names | {width} wide | DPI {dpi.ToString(System.Globalization.CultureInfo.InvariantCulture)}\ttree {times[0].Tree:F1} / {times[1].Tree:F1} / {times[2].Tree:F1} ms\tarrange {times[0].Arrange:F1} / {times[1].Arrange:F1} / {times[2].Arrange:F1} ms";
