@@ -72,7 +72,7 @@ public static partial class PilotCommand
             var reviewPr = Action(new Command("pr", "Start a reviewer on any PR, pinned at its head; its verdict comes back as a card. To have pilot look at a PR again later, put the 'pilot: recheck' label on it") { Arguments = { prRef } },
                 (p, client, ct) =>
                 {
-                    var pr = Pr(p.GetValue(prRef)!);
+                    var pr = Pr(p.GetRequiredValue(prRef));
                     return Send(client, Verbs.ReviewPr, Verbs.PrTarget(pr.Repo, pr.Number), [], who, ct);
                 });
             // review fix: the fixer of a PR whose review asked for changes, as its card's Fix it starts it (#350: tianwen #1857's
@@ -81,20 +81,20 @@ public static partial class PilotCommand
             var reviewFix = Action(new Command("fix", "Start a fixer on a PR whose review asked for changes, as its card's Fix it does; a review that asked a question of design needs its answer (words after the PR, or a comment on the PR)") { Arguments = { prRef, fixAnswer } },
                 (p, client, ct) =>
                 {
-                    var pr = Pr(p.GetValue(prRef)!);
+                    var pr = Pr(p.GetRequiredValue(prRef));
                     return Send(client, Verbs.FixPr, Verbs.PrTarget(pr.Repo, pr.Number), p.GetValue(fixAnswer) ?? [], who, ct);
                 });
             var reviewPush = Action(new Command("push-fix", "Push the commits a fixer left in its kept fix worktree to the PR's branch (a plain push), as the ended card's Push its commits does; the moved head gets a review") { Arguments = { prRef } },
                 (p, client, ct) =>
                 {
-                    var pr = Pr(p.GetValue(prRef)!);
+                    var pr = Pr(p.GetRequiredValue(prRef));
                     return Send(client, Verbs.PushFix, Verbs.PrTarget(pr.Repo, pr.Number), [], who, ct);
                 });
             var handOn = new Option<bool>("--fix") { Description = "After keeping the patch, start a new fixer on the PR's head, its brief naming the patch, as the held card's Hand to a new fixer does" };
             var reviewKeep = Action(new Command("keep-patch", "Keep the work a fixer left in its fix worktree as a patch file in the node's data folder and clear the folder (a borrowed folder is left in place), as the held card's Keep as a patch does") { Arguments = { prRef }, Options = { handOn } },
                 (p, client, ct) =>
                 {
-                    var pr = Pr(p.GetValue(prRef)!);
+                    var pr = Pr(p.GetRequiredValue(prRef));
                     return Send(client, Verbs.KeepFixPatch, Verbs.PrTarget(pr.Repo, pr.Number), p.GetValue(handOn) ? ["fix"] : [], who, ct);
                 });
             var review = new Command("review", "Review any PR (review pr), or give a review's verdict: a flight's pass offers the merge and changes rings for a go-around; a PR's rings with its findings")

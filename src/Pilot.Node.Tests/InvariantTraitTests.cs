@@ -23,6 +23,7 @@ public sealed class InvariantTraitTests
         typeof(BuildCacheOptInTests),
         typeof(WaitBudgetTests),
         typeof(JobObjectCodeGuardTests),
+        typeof(NoNullForgivingTests),
     ];
 
     [Fact]

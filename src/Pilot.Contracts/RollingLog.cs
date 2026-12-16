@@ -71,7 +71,7 @@ public sealed class RollingLog
 
             lock (_gate)
             {
-                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
+                Directory.CreateDirectory(PathFolder.Of(Path));
                 if (new FileInfo(Path) is { Exists: true } info && info.Length >= _maxBytes)
                 {
                     File.Move(Path, RolledPath, overwrite: true);

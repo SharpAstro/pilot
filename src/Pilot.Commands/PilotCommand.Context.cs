@@ -171,7 +171,7 @@ public static partial class PilotCommand
                     await output.WriteAsync(markdown(false));
                     return;
             }
-            if (!await rich!(format ?? "auto", markdown(true), output, error))
+            if (rich is null || !await rich(format ?? "auto", markdown(true), output, error))
             {
                 await output.WriteAsync(plain());
             }

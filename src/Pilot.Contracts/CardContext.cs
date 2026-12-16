@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
 namespace Pilot.Contracts;
@@ -88,9 +89,9 @@ public static class CardContext
     }
 
     /// <summary>Reads a message <see cref="Compose"/> made; false for any other message.</summary>
-    public static bool TryParse(string message, out CardChat chat)
+    public static bool TryParse(string message, [NotNullWhen(true)] out CardChat? chat)
     {
-        chat = null!;
+        chat = null;
         var lines = message.ReplaceLineEndings("\n").Split('\n');
         if (lines.Length == 0 || !lines[0].StartsWith(Open, StringComparison.Ordinal) || !lines[0].EndsWith(']'))
         {

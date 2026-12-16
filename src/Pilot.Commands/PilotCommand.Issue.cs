@@ -163,7 +163,7 @@ public static partial class PilotCommand
             var issueRepo = new Option<string?>("--repo") { Description = RepoOptionDescription };
             var issueCreate = Action(new Command("create", "A new issue in the repo, through gh; prints its number") { Arguments = { issueTitle }, Options = { issueRepo, issueBody, actingOn } },
                 (p, client, ct) => Send(client, Verbs.CreateIssue, Verbs.RepoTarget(RepoPath(client, p.GetValue(issueRepo), cwd)),
-                    p.GetValue(issueBody) is { Length: > 0 } text ? [p.GetValue(issueTitle)!, text] : [p.GetValue(issueTitle)!], who, ct, p.GetValue(actingOn)));
+                    p.GetValue(issueBody) is { Length: > 0 } text ? [p.GetRequiredValue(issueTitle), text] : [p.GetRequiredValue(issueTitle)], who, ct, p.GetValue(actingOn)));
             var issueRef = Arg("issue", "The issue: #12 or 12 in the repo, or tianwen#12 in another");
             var issueMilestone = Words("milestone", $"The open milestone to put the issue in, or {Verbs.NoMilestone} to take it out of every milestone");
             var issueSetMilestone = Action(new Command("milestone", $"Put an issue in an open milestone, or in none ({Verbs.NoMilestone}): GitHub sets it, guarded on the issue as the node last read it; a milestone that is not open is refused, naming the open ones") { Arguments = { issueRef, issueMilestone }, Options = { issueRepo } },
@@ -190,7 +190,7 @@ public static partial class PilotCommand
                 (p, client, ct) =>
                 {
                     var (repoGiven, number) = ParseIssue(client, p, p.GetValue(issueRef));
-                    return Send(client, Verbs.SetPriority, IssueIds.Target(repoGiven, number), [p.GetValue(issueLevel)!], who, ct);
+                    return Send(client, Verbs.SetPriority, IssueIds.Target(repoGiven, number), [p.GetRequiredValue(issueLevel)], who, ct);
                 });
             var issueReady = Action(new Command("ready", "Ask Claude whether an issue (an idea too) is ready to fly as a flight: one leg-sized goal, tests that can be named, no open questions. The answer, with its reasons and the time, is kept on the issue's row; nothing is written to GitHub") { Arguments = { issueRef }, Options = { issueRepo } },
                 (p, client, ct) =>

@@ -125,12 +125,16 @@ internal static class PullRequestsMarkdown
                 }
                 text.AppendLine();
                 // Under the table, a bullet a PR: a line between rows would end it.
-                var hinted = group.PullRequests.Where(pr => Hint(pr) is not null).ToArray();
-                foreach (var pr in hinted)
+                var hinted = false;
+                foreach (var pr in group.PullRequests)
                 {
-                    text.AppendLine($"- #{pr.Number}: {Markdown.Text(Hint(pr)!)}");
+                    if (Hint(pr) is { } hint)
+                    {
+                        text.AppendLine($"- #{pr.Number}: {Markdown.Text(hint)}");
+                        hinted = true;
+                    }
                 }
-                if (hinted.Length > 0)
+                if (hinted)
                 {
                     text.AppendLine();
                 }

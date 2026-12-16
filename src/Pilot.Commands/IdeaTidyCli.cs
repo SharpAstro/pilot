@@ -95,7 +95,7 @@ public static class IdeaTidyCache
     public static void Write(string target, IdeaTidyProposal proposal)
     {
         var file = FileOf(target);
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        Directory.CreateDirectory(PathFolder.Of(file));
         File.WriteAllText(file, JsonSerializer.Serialize(proposal, PilotJsonContext.Default.IdeaTidyProposal));
     }
 

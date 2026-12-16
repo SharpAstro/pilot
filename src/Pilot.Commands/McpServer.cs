@@ -193,7 +193,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
                 }
                 else
                 {
-                    if (await link!.Reading is not { } line)
+                    if (link is null || await link.Reading is not { } line)
                     {
                         return;
                     }
@@ -586,24 +586,24 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
             {
                 if (design)
                 {
-                    return (await McpDesigns.ReadAsync(read.Uri!, client, remote: !here && target is not null, target, Who, token), (SnapshotEvent?)null);
+                    return (await McpDesigns.ReadAsync(read.Uri ?? throw new InvalidOperationException("a design resource read carries no uri"), client, remote: !here && target is not null, target, Who, token), (SnapshotEvent?)null);
                 }
                 // The flights and legs are all in the in-play snapshot; the cards and sessions resources list the ended ones too, which is history.
-                var withHistory = resource!.Name is "cards" or "sessions";
+                var withHistory = resource?.Name is "cards" or "sessions";
                 return ((ResourceReadResult?)null, await PilotCommand.SnapshotAsync(client, token, history: withHistory, kind: ClientKinds.Mcp));
             }, _ => Task.CompletedTask, cancellationToken);
             if (designRead is not null)
             {
                 return designRead;
             }
-            snapshot = taken!;
+            snapshot = taken ?? throw new InvalidOperationException("the node answered a resource read with no snapshot");
         }
         catch (Exception ex) when (ex is HttpRequestException or SocketException or IOException or WebSocketException or ObjectDisposedException
             || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
             throw new McpException(InternalError, $"{Restarting} (no node answers on {client.SocketPath}: {ex.Message})");
         }
-        var text = resource!.Name switch
+        var text = (resource ?? throw new InvalidOperationException($"no resource for {read.Uri}")).Name switch
         {
             "flights" => Rows(snapshot.Flights, PilotJsonContext.Default.FlightRow),
             "legs" => Rows(snapshot.Legs, PilotJsonContext.Default.LegRow),
@@ -851,7 +851,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
     /// <summary>A value as words: a string is one, an array each of its items; a number or a boolean as JSON writes it.</summary>
     private static IEnumerable<string> Values(string key, JsonElement value) => value.ValueKind switch
     {
-        JsonValueKind.String => [value.GetString()!],
+        JsonValueKind.String => value.GetString() is { } text ? [text] : [],
         JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False => [value.GetRawText()],
         JsonValueKind.Null => [],
         JsonValueKind.Array => value.EnumerateArray().SelectMany(item => item.ValueKind == JsonValueKind.Array
