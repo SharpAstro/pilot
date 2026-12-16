@@ -577,7 +577,7 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   is raised for it); any other change is reviewed afresh. A conflict or a failed check takes the entry out with its why and sends it on as
   before (the watchtower for a conflict); taking a merge back (#342) removes the entry. Only a flight with a merge command under way holds a repo's turn (`updating`, `merging`, `batched`: a batch holds it while its CI runs), so an
   entry left by a node that went away holds nothing. An entry armed in `checks` (its command ended) leaves the turn on purpose: the next
-  entry is updated and merged, and the armed one is brought up to date again, by the same plain merge, when its checks go green.
+  entry is updated and merged, and the armed one is taken from the queue again when its checks go green: it is brought up to date by the same plain merge only where it is behind and the base has no GitHub merge queue (a base with one builds the PR on the latest base itself, and the entry says so, never "brought up to date").
   **No entry stands open with nothing driving it.** A merge command that ends in an exception (given up, the node stopping) drops its
   entry with why on its way out (`EndUnfinished`), and a batch that ends that way puts its members back to waiting first. At node start
   and at each look `EndLeftMerges` drops every `waiting`, `updating` or `batched` entry whose flight has no merge command under way, and

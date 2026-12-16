@@ -13,8 +13,7 @@ namespace Pilot.Node.Tests;
 /// base itself. The wrong words are on the entry and the card only for a moment, so every change of the state is recorded as it
 /// is journaled, and the whole record is read, not the last row.
 /// </summary>
-// Slow, as ReviewTests4 which it copies from is: each flight is made, flown and passed through the in-memory git and fake GitHub, which is over 5 s on a loaded machine.
-[Trait("Category", "Slow")]
+// Not Slow: each test runs on the in-memory git and fake GitHub and takes about 20 ms.
 public sealed class MergeEntryWordsTests : ReviewTestsBase
 {
     private const string UpToDate = "up to date";
@@ -85,8 +84,8 @@ public sealed class MergeEntryWordsTests : ReviewTestsBase
         // The merge only joined GitHub's queue.
         _github.Merged.ShouldHaveSingleItem();
         recording.Events.ShouldNotContain(e => e.Contains(UpToDate, StringComparison.OrdinalIgnoreCase));
-        var remote = Git(Repo, "ls-remote", "origin", $"flight/{flight.Code.ToLowerInvariant()}");
-        (remote.Length == 0 || remote.StartsWith(head, StringComparison.Ordinal)).ShouldBeTrue(remote);
+        // Nothing pushed: the remote branch is still where the flight left it (it must exist, so a missing branch is no pass).
+        Git(Repo, "ls-remote", "origin", $"flight/{flight.Code.ToLowerInvariant()}").ShouldStartWith(head);
     }
 
     [Fact]
@@ -102,7 +101,9 @@ public sealed class MergeEntryWordsTests : ReviewTestsBase
         var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr!.Head[..8]);
 
         result.Error.ShouldNotBeNull().ShouldContain("is behind its base");
-        recording.Events.ShouldContain(e => e.Contains("brought up to date with its base", StringComparison.Ordinal));
+        // The words are on the entry while it is Updating (one event holds both), not merely somewhere in the record.
+        recording.Events.ShouldContain(e => e.Contains("brought up to date with its base", StringComparison.Ordinal)
+            && e.Contains("updating", StringComparison.OrdinalIgnoreCase));
         recording.Events.ShouldContain(e => e.Contains("being brought up to date", StringComparison.Ordinal));
         var newHead = Git(flight.Worktree, "rev-parse", "HEAD").Trim();
         newHead.ShouldNotBe(head);
