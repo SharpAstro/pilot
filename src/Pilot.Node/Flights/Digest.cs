@@ -226,10 +226,10 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         var inPlay = flights.Where(f => f.State != FlightState.Landed).Select(f => f.Code).ToHashSet(StringComparer.Ordinal);
         bool Settled(LegRow leg) => cards.Where(c => c.Subject == Verbs.LegTarget(leg.Flight, leg.Name)).ToList() is { Count: > 0 } about && about.All(c => c.State != CardState.Open);
         var failed = state.Legs().Where(l => l.State == LegState.Failed && inPlay.Contains(l.Flight) && !Settled(l)).ToList();
-        var flying = FlightCounts.Of(flights, state.Legs()).Flying;
+        var places = FlightPlaceCounts.Of(flights, state.Legs()).Text();
 
         var stale = StaleSection.Read(state, now, Bounds(), time.LocalTimeZone);
-        var title = $"Digest: {Count(landed.Count, "landed", "landed")}, {flying} flying, {Count(open.Count, "card open", "cards open")}{(stale.Count > 0 ? $", {stale.Count} gone stale" : "")}";
+        var title = $"Digest: {Count(landed.Count, "landed", "landed")}, {(places.Length == 0 ? "nothing in the air" : places)}, {Count(open.Count, "card open", "cards open")}{(stale.Count > 0 ? $", {stale.Count} gone stale" : "")}";
         var text = new StringBuilder();
         foreach (var line in StaleSection.Lines(stale, flights))
         {
@@ -265,7 +265,7 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
             }
             foreach (var flight in held)
             {
-                text.AppendLine($"- {flight.Code} held, waiting for {FlightWaiting.For(flight)}");
+                text.AppendLine($"- {flight.Code} {FlightPlaces.StateWords(flight, state.Legs(), [], cards, TimeZoneInfo.Local, DateTimeOffset.UtcNow)}");
             }
             foreach (var leg in failed)
             {

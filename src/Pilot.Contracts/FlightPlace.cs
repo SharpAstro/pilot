@@ -240,6 +240,26 @@ public static class FlightPlaces
         };
     }
 
+    /// <summary>
+    /// The flight's state words for a status line, in the form for use inside brackets (#1891): the owner's hold as its own words, a landed flight as
+    /// <c>landed</c> (or where it moved), any other as <see cref="FlightPlaceLine.Bracketed"/>. The planner fact is read from <paramref name="sessions"/>
+    /// (a live planner session of the flight), the CI-cap card from <paramref name="cards"/>. The one place <c>pilot status</c>, its Markdown and the
+    /// watchtower's briefs get a flight's words from.
+    /// </summary>
+    public static string StateWords(FlightRow flight, IEnumerable<LegRow> legs, IEnumerable<SessionRow> sessions, IEnumerable<CardRow> cards, TimeZoneInfo zone, DateTimeOffset now)
+    {
+        if (flight.State == FlightState.Landed)
+        {
+            return flight.MovedTo?.Text ?? "landed";
+        }
+        if (FlightWaiting.OnHoldText(flight) is { } onHold)
+        {
+            return onHold;
+        }
+        var planning = sessions.Any(s => s.Flight == flight.Code && s.Role == SessionRole.Planner && s.State is not (SessionState.Ended or SessionState.Failed));
+        return Describe(flight, legs, zone, now, FlightWaiting.CapCardOf(flight, cards), planning).Bracketed();
+    }
+
     private static string Time(DateTimeOffset at, TimeZoneInfo zone, DateTimeOffset now)
     {
         var local = TimeZoneInfo.ConvertTime(at, zone);

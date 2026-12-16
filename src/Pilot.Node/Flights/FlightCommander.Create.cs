@@ -180,7 +180,7 @@ public sealed partial class FlightCommander
         if (live is not null)
         {
             var liveState = FlightWaiting.OnHoldText(live) is { } onHold ? $"on hold by {live.OnHold!.By}"
-                : live.State == FlightState.Held ? "held" : "flying";
+                : FlightPlaces.Lower(FlightPlaces.Of(live, state.Legs()));
             var said = $"{item.Noun} already has {live.Code}, {liveState}: steer that one";
             if (!anyway)
             {

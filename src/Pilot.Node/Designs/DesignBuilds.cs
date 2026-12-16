@@ -82,7 +82,7 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
             ?? state.Flights().FirstOrDefault(f => f.Designs.Any(d => store.Names(d.Id, design) && d.Version == version) && f.State != FlightState.Landed);
         if (flying is not null)
         {
-            throw new DesignException($"{id} v{version} is being built already: flight {flying.Code} is {flying.State.ToString().ToLowerInvariant()}; build it again once that flight has landed or been withdrawn");
+            throw new DesignException($"{id} v{version} is being built already: flight {flying.Code} is {FlightPlaces.Lower(FlightPlaces.Of(flying, state.Legs()))}; build it again once that flight has landed or been withdrawn");
         }
 
         var idea = design.Ideas().FirstOrDefault() is { Length: > 0 } key ? IdeaIds.Parse(key).Ref : null;

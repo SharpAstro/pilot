@@ -80,17 +80,17 @@ public static partial class Briefs
         var flying = flights.Where(f => f.State != FlightState.Landed).ToList();
         if (flying.Count == 0)
         {
-            text.AppendLine("No flight is flying.");
+            text.AppendLine("No flight is in the air.");
         }
         else
         {
             // Held counts both kinds: a flight waiting on another, and one the owner put on hold (#771), which says who holds it.
             var held = flying.Where(f => f.State == FlightState.Held || f.OnHold is not null).ToList();
             var flightLegs = legs.Where(l => flying.Any(f => f.Code == l.Flight)).ToList();
-            text.AppendLine($"{flying.Count} flight{(flying.Count == 1 ? "" : "s")} not landed ({flying.Count - held.Count} flying, {held.Count} held), {flightLegs.Count} leg{(flightLegs.Count == 1 ? "" : "s")} ({flightLegs.Count(l => l.State == LegState.Flying)} flying, {flightLegs.Count(l => l.Hold is not null)} held for a package). `{pilot} status` lists them.");
+            text.AppendLine($"{flying.Count} flight{(flying.Count == 1 ? "" : "s")} not landed ({FlightPlaceCounts.Of(flying, legs).Text()}), {flightLegs.Count} leg{(flightLegs.Count == 1 ? "" : "s")} ({flightLegs.Count(l => l.State == LegState.Flying)} flying, {flightLegs.Count(l => l.Hold is not null)} held for a package). `{pilot} status` lists them.");
             foreach (var flight in held.Take(MaxHeldListed))
             {
-                text.AppendLine($"- {flight.Code}: {Short(flight.Title ?? flight.Item.Noun, 60)} ({flight.Repo} {flight.Item.Display}, {FlightWaiting.OnHoldText(flight) ?? $"held, waiting for {FlightWaiting.For(flight)}"})");
+                text.AppendLine($"- {flight.Code}: {Short(flight.Title ?? flight.Item.Noun, 60)} ({flight.Repo} {flight.Item.Display}, {FlightPlaces.StateWords(flight, legs, [], cards, TimeZoneInfo.Local, DateTimeOffset.UtcNow)})");
             }
             if (held.Count > MaxHeldListed)
             {
@@ -495,7 +495,7 @@ public static partial class Briefs
     public static string FlightStatus(FlightRow flight, IReadOnlyList<LegRow> legs)
     {
         var text = new StringBuilder();
-        var state = FlightWaiting.OnHoldText(flight) ?? (flight.State == FlightState.Held ? $"held, waiting for {FlightWaiting.For(flight)}" : flight.State.ToString().ToLowerInvariant());
+        var state = FlightPlaces.StateWords(flight, legs, [], [], TimeZoneInfo.Local, DateTimeOffset.UtcNow);
         text.Append($"{flight.Code}: {(flight.Title is { } title ? $"{title} ({flight.Repo} {flight.Item.Display}, {state})" : $"{flight.Item.Noun} ({flight.Repo}, {state})")}");
         text.Append(flight.PullRequestUrl is { } url ? $", PR {url}" : ", no PR yet");
         text.Append(flight.Review is { } review ? $", review {review.State.ToString().ToLowerInvariant()}" : ", no review yet");
