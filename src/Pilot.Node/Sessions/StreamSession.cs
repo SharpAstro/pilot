@@ -83,6 +83,9 @@ public enum StreamChangeKind
 /// <param name="Command">The shell command that was refused (<see cref="StreamChangeKind.Refused"/> only).</param>
 public sealed record StreamSessionChange(StreamChangeKind Kind, TurnTiming? Turn = null, int? ExitCode = null, bool Requested = false, string? Error = null, PendingAsk? Ask = null, string? Outcome = null, string? Command = null);
 
+/// <summary>One MCP server of a session's init line: its name and status (<c>connected</c>, <c>failed</c>, <c>pending</c>), null when the line gave none.</summary>
+public sealed record McpServerStatus(string Name, string? Status);
+
 /// <summary>One option of a question claude asks (<c>AskUserQuestion</c>).</summary>
 public sealed record AskOption(string Label, string? Description);
 
@@ -356,6 +359,25 @@ public sealed class StreamSession : IAsyncDisposable
 
     /// <summary>What its latest assistant message read: input, cache creation and cache read tokens (<c>message.usage</c>), so the size of its context; 0 before the first.</summary>
     public long ContextTokens => Read(() => _contextTokens);
+
+    /// <summary>The tool names the latest init line listed (<c>tools</c>), so what Claude Code really gave the session; null when that line listed none or none was read yet.</summary>
+    public IReadOnlyList<string>? Tools => Read(() => _tools);
+
+    /// <summary>Each MCP server the latest init line named, with its status (<c>connected</c>, <c>failed</c>, <c>pending</c>; null when it gave none); null when the line had no <c>mcp_servers</c>.</summary>
+    public IReadOnlyList<McpServerStatus>? McpServers => Read(() => _mcpServers);
+
+    private IReadOnlyList<string>? _tools;
+    private IReadOnlyList<McpServerStatus>? _mcpServers;
+
+    private static IReadOnlyList<string>? ToolNames(JsonElement init) =>
+        init.TryGetProperty("tools", out var tools) && tools.ValueKind == JsonValueKind.Array
+            ? [.. tools.EnumerateArray().Where(t => t.ValueKind == JsonValueKind.String).Select(t => t.GetString() ?? "").Where(t => t.Length > 0)]
+            : null;
+
+    private static IReadOnlyList<McpServerStatus>? McpServersOf(JsonElement init) =>
+        init.TryGetProperty("mcp_servers", out var servers) && servers.ValueKind == JsonValueKind.Array
+            ? [.. servers.EnumerateArray().Where(s => Str(s, "name") is { Length: > 0 }).Select(s => new McpServerStatus(Str(s, "name") ?? "", Str(s, "status")))]
+            : null;
 
     private T Read<T>(Func<T> read)
     {
@@ -758,6 +780,9 @@ public sealed class StreamSession : IAsyncDisposable
                         {
                             _model = model;
                         }
+                        // Kept from each init line, replaced whole (a resumed process says it again): null when the line has none (PIL1862).
+                        _tools = ToolNames(root);
+                        _mcpServers = McpServersOf(root);
                         if (Str(root, "session_id") is { Length: > 0 } id)
                         {
                             _sessionId = id;

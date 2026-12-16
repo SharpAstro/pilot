@@ -12,6 +12,16 @@ public class WatchtowerBriefTests
     private static string Brief() => string.Join(' ', Briefs.WatchtowerRules("wt", "pilot").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
 
     [Fact]
+    public void ARulesToolItLacksIsLeftToThePersonAndNeverPressedAnotherWay()
+    {
+        var brief = Brief();
+
+        brief.ShouldContain("No such tool available");
+        brief.ShouldContain("is missing on this machine, and the node has a card for it: say so in one line and leave that press to the person");
+        brief.ShouldContain("Never make it another way (a shell pilot command, gh)");
+    }
+
+    [Fact]
     public void ThePressesAreMcpToolsAndShellPilotIsForReading()
     {
         var brief = Brief();

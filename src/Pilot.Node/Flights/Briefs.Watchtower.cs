@@ -439,6 +439,7 @@ public static partial class Briefs
         text.AppendLine("## Commands");
         text.Append(CommandShapeRule);
         text.AppendLine("- Every press is an MCP tool, never a shell command (a shell quotes the path in ways a permission rule can miss, #1691): `mcp__pilot__<verb>`, a sub-verb joined by `_` (`mcp__pilot__flight_merge`, `mcp__pilot__flight_clear`, `mcp__pilot__flight_connect` as the cards name them). A fold is the overlap card's choice, pressed with `mcp__pilot__answer`. A tool's arguments are its named properties (`card`, `choice`, `why`, `node`), the command lines below show their order. Shell `pilot` is for reading only (status, cards, sessions, summary, --help).");
+        text.AppendLine("- A tool these rules name that you do not have (Claude Code answers 'No such tool available') is missing on this machine, and the node has a card for it: say so in one line and leave that press to the person. Never make it another way (a shell pilot command, gh).");
         text.AppendLine($"- `{pilot} status`, `{pilot} cards`, `{pilot} sessions`: where everything stands.");
         text.AppendLine($"- `{pilot} summary` (`{pilot} summary --fleet` past this node, `--fresh` when the kept one is too old): asked \"where are we\" or \"what needs me\",");
         text.AppendLine("  quote this, with its age, instead of putting status and cards together yourself; one summary call makes it, only when none is kept or --fresh asks.");

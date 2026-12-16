@@ -244,6 +244,12 @@ public static class CardKinds
     public const string WatchtowerChurning = "watchtower-churning";
 
     /// <summary>
+    /// A tool the watchtower's rules name that Claude Code did not give its session (PIL1862), or pilot's MCP server that did not connect: a For-you
+    /// card, one per node, updated in place while the cause stands and closed when a later start lists every tool.
+    /// </summary>
+    public const string WatchtowerToolsMissing = "watchtower-tools-missing";
+
+    /// <summary>
     /// An assistant's your-only command (a merge, a landing, a setting) waiting on the person (#208): a
     /// For-you card whose <c>Allow</c> runs the command as the person and whose <c>Deny</c> closes it, the asking session
     /// told either way (<see cref="CardRow.AskedBy"/>). Answering it is the person's alone.

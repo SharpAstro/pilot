@@ -346,6 +346,10 @@ public sealed partial class Watchtower : IStreamRoute
         {
             case StreamChangeKind.Init or StreamChangeKind.TurnStarted:
                 Publish(e);
+                if (change.Kind == StreamChangeKind.Init)
+                {
+                    CheckTools(e);
+                }
                 break;
             case StreamChangeKind.Asked when change.Ask is { } asked:
                 RaiseAskCard(asked);

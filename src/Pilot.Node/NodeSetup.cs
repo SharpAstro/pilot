@@ -657,17 +657,29 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             var text = File.Exists(SettingsFile) ? File.ReadAllText(SettingsFile) : "";
             var rules = PermissionRules();
             var missing = ClaudePermissions.Missing(text, rules);
-            return missing.Count == 0
-                ? new SetupCheck { Key = ClaudePermissionsKey, Title = Title, Ok = true, Line = $"all {rules.Count} rules are in permissions.allow of {SettingsFile}" }
-                : new SetupCheck
+            // A deny the person wrote removes a tool the watchtower uses from every session (PIL1862). Only said: the settings are theirs, and the fix never removes one.
+            var shadowed = ClaudePermissions.Shadowed(text);
+            var warning = shadowed.Count == 0 ? ""
+                : $" Warning: permissions.deny of {SettingsFile} holds {string.Join(", ", shadowed)}, which removes a tool the watchtower uses: Claude Code drops a denied tool from every session, the watchtower's too, so it cannot press what that tool presses. "
+                    + "Remove the deny to let it, or keep it and press those cards yourself; pilot never removes a deny.";
+            if (missing.Count == 0)
+            {
+                return new SetupCheck
                 {
-                    Key = ClaudePermissionsKey,
-                    Title = Title,
-                    Ok = false,
-                    Line = $"{missing.Count} of {rules.Count} allow rules are not in permissions.allow of {SettingsFile}, so a session may stop at a permission prompt for: {ClaudePermissions.Describe(missing)}. "
-                        + "Allowing a command only lets Claude Code run it: the node still refuses a caller without the role, and merges and a person's cards stay guarded by the node and the merge guard.",
-                    Fix = "Allow pilot's commands",
+                    Key = ClaudePermissionsKey, Title = Title, Ok = shadowed.Count == 0,
+                    Line = $"all {rules.Count} rules are in permissions.allow of {SettingsFile}" + (warning.Length == 0 ? "" : "." + warning),
                 };
+            }
+            return new SetupCheck
+            {
+                Key = ClaudePermissionsKey,
+                Title = Title,
+                Ok = false,
+                Line = $"{missing.Count} of {rules.Count} allow rules are not in permissions.allow of {SettingsFile}, so a session may stop at a permission prompt for: {ClaudePermissions.Describe(missing)}. "
+                    + "Allowing a command only lets Claude Code run it: the node still refuses a caller without the role, and merges and a person's cards stay guarded by the node and the merge guard."
+                    + warning,
+                Fix = "Allow pilot's commands",
+            };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {

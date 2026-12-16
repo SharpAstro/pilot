@@ -1864,6 +1864,19 @@ pilot handled <subject> <line>                 # a Handled line
 
 `pilot-node --no-watchtower` keeps none.
 
+**The tools it really has** (PIL1862). Claude Code drops a tool that a `permissions.deny` rule of the user's settings names from
+every session, the watchtower's too: SE1's deny list held `mcp__pilot__answer` and `mcp__pilot__flight_merge`, so its presses
+failed with "No such tool available" while its rules told it to press every card with them, and nothing told the person. The
+node now reads each `system/init` line of the watchtower's stream (its `tools` and each MCP server's name and status; nothing
+is stored) and compares the `mcp__pilot__` tools its rules text names with them. With pilot's server `connected` and tools
+listed, one For-you card (`watchtower-tools-missing`, one per node, updated in place, never a new one per restart) names each
+missing tool, says that a deny rule in your Claude Code settings removes it (naming the rule when the node can read the file),
+and offers the choice: remove the deny so the watchtower can press, or keep it and press those cards yourself. A server that
+reads `failed` says it did not connect instead; a `pending` server or an init with no tools says nothing. The card closes when
+a later init lists every tool. The node never removes a deny, and the watchtower is told to leave a press it lacks the tool
+for to you rather than make it another way. `pilot-node setup`'s Claude Code permissions line also names the deny rules that
+shadow a tool the watchtower uses, and its fix never touches them.
+
 **Standing orders** (#782) are what the controller tells the watchtower that must outlast it: a hold on a flight or repo, a
 scope rule. The node keeps each as a note with an id (`order node <text>`, kept like any note, so it survives a node restart),
 and every fresh watchtower's brief lists the live ones under `## Standing orders`, ahead of `## Where things stand`, with a line
