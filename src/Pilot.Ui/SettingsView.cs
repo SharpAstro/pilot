@@ -1562,21 +1562,8 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private readonly ListCursor _bars = new();
 
     // One-of-few as the library's accent Segmented bar, each segment its own hit; while a segment's press is with the node that one shows chosen and the bar takes no press.
-    private Layout.Node Bar(string listId, IReadOnlyList<(string Label, string Action)> items, int chosen, Action<int> pick)
-    {
-        var pending = -1;
-        for (var i = 0; i < items.Count && pending < 0; i++)
-        {
-            pending = Presses.PendingOf(items[i].Action) is null ? -1 : i;
-        }
-        var options = new Layout.ButtonGroupOption<int>[items.Count];
-        for (var i = 0; i < items.Count; i++)
-        {
-            Presses.MarkMade(items[i].Action);
-            options[i] = new Layout.ButtonGroupOption<int>(i, items[i].Label) { Hit = new HitResult.ButtonHit(items[i].Action), DisabledReason = pending >= 0 ? "Waiting for the node" : null };
-        }
-        return Layout.Builder.Segmented<int>(options, pending >= 0 ? pending : chosen, pick, UiThemes.Current, _bars, listId, SegmentedLook.Accent, wrap: true, fontSize: 12f);
-    }
+    private Layout.Node Bar(string listId, IReadOnlyList<(string Label, string Action)> items, int chosen, Action<int> pick) =>
+        PressBar.Build(Presses, _bars, listId, items, chosen, pick);
 }
 
 /// <summary>How the node took a verb.</summary>

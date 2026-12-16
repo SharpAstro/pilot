@@ -498,6 +498,7 @@ public static partial class NodeApp
                 Error = logWriter,
                 JobRecord = services.GetRequiredService<ClaudeJobState>().Read,
                 Transcripts = services.GetRequiredService<TranscriptBook>(),
+                Profile = services.GetRequiredService<SessionTracker>().Profile,
                 // The watchtower is one long-lived claude -p stream-json process the node owns (PIL855).
                 Streams = new ClaudeStreamProcessLauncher(),
                 Ledger = services.GetRequiredService<SessionLedger>(), Wakes = services.GetRequiredService<AutopilotWakes>(),

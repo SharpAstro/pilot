@@ -165,6 +165,49 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         return state.Complete(command, null, setting: Row(key, updated), way: (restart ?? $"{key} saved as {value}; the node restarts to run with it{carrying}") + firewall);
     }
 
+    /// <summary>
+    /// <c>watchtower-model watchtower &lt;pair&gt;</c> (PIL1859): saves this node's own watchtower-range as the pair up to the higher of it and the
+    /// current max, through the write and <see cref="RoleModels.Apply"/> path <see cref="Set"/> takes, so every start and resume reads it; no node
+    /// restart. The way says what the watchtower runs on now and when it switches (<see cref="Flights.Watchtower.SwitchWay"/>).
+    /// </summary>
+    public CommandResult WatchtowerModel(CommandRequest command, Flights.Watchtower tower)
+    {
+        var args = command.Args ?? [];
+        if (command.Target != Verbs.WatchtowerTarget || args.Length != 1)
+        {
+            return state.Complete(command, $"{Verbs.WatchtowerModel} takes the watchtower and one pair, as opus-high, sonnet-medium or a bare model (pilot chat model <pair>)");
+        }
+        var text = args[0].Trim();
+        if (text.Equals("max", StringComparison.OrdinalIgnoreCase) || text.EndsWith("-max", StringComparison.OrdinalIgnoreCase))
+        {
+            return state.Complete(command, $"{Verbs.WatchtowerModel} never takes effort max: {string.Join(", ", RoleRange.Efforts)} or the bare model");
+        }
+        if (!RoleRange.TryParsePair(text, out var pair))
+        {
+            return state.Complete(command, $"'{text}' is not a pair: {Verbs.WatchtowerModel} takes {string.Join(", ", RoleRange.Models)} with an effort of {string.Join(", ", RoleRange.Efforts)}, or the bare model, as opus-high");
+        }
+        var key = RoleModels.RangeKey(RoleModels.Watchtower);
+        var max = roles.Range(RoleModels.Watchtower).Max;
+        var (updated, error) = NodeSettings.With(NodeSettings.Read(options.SettingsFile), key, [$"{pair}..{(max.Order > pair.Order ? max : pair)}"]);
+        if (updated is null)
+        {
+            return state.Complete(command, error);
+        }
+        try
+        {
+            updated.Write(options.SettingsFile);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return state.Complete(command, $"{options.SettingsFile} could not be written: {ex.Message}");
+        }
+        roles.Apply(updated);
+        var pinned = options.CommandLineKeys?.Contains(key) == true
+            ? $"; this node's command line gives {key}, and wins: take it off the command line for the switch to count"
+            : "";
+        return state.Complete(command, null, setting: Row(key, updated), way: $"{key} saved as {updated.Get(key)?.FirstOrDefault()}: {tower.SwitchWay(pair, command.Who)}{pinned}");
+    }
+
     private CommandResult SetFleet(CommandRequest command, string key, string[] values)
     {
         var (updated, error) = NodeSettings.WithFleet(NodeSettings.Read(options.SettingsFile), key, values);

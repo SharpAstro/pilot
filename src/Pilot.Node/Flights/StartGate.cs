@@ -64,7 +64,14 @@ public sealed class StartGate(NodeState state, TimeProvider time)
     /// outage's start, so a hold says itself once per outage.
     /// </summary>
     public StartHeld? CheckOutage(string key) =>
-        Outage is { Since: { } since } outage && !outage.Probe(key, time.GetUtcNow())
+        OutageHold() is { } held && Outage is { } outage && !outage.Probe(key, time.GetUtcNow()) ? held : null;
+
+    /// <summary>
+    /// What an open turn outage says to a start that is not its probe; null when none is open. Only reads the outage, so a page can ask it as often
+    /// as it likes: <see cref="CheckOutage"/> would count each read as a start asking and spend the probe on it.
+    /// </summary>
+    public StartHeld? OutageHold() =>
+        Outage is { Since: { } since }
             ? new StartHeld($"sessions are not taking turns since {since.ToLocalTime():HH:mm}, so it waits until they take turns again", since)
             : null;
 

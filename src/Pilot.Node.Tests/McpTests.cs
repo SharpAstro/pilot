@@ -184,6 +184,18 @@ public sealed class McpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ChatModelIsATool_AndAnAssistantsCallSwitchesTheWatchtowerAtOnceWithNoCard()
+    {
+        var replies = await Serve(Server(), Initialize, Call(2, "chat_model", """{"pair":"opus-high"}"""));
+
+        // Switching the watchtower's model is a your-only verb, which an assistant's call runs at once, as chat-now's does.
+        var (isError, text) = Result(replies[1]);
+        isError.ShouldBeFalse(text);
+        text.ShouldContain("watchtower-range saved as opus-high..");
+        _node.State.Cards(openOnly: true).ShouldNotContain(c => c.Kind == CardKinds.AssistantAsk);
+    }
+
+    [Fact]
     public void EveryCommandThatOverridesAGateTakesTheWhyTheGateAsksFor()
     {
         // #926: flight create --anyway was refused for want of a --why it had no option for, and a --why typed anyway became title

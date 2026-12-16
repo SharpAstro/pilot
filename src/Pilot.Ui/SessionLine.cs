@@ -336,7 +336,7 @@ internal sealed partial record SessionLine
         return value.ToString(format, CultureInfo.InvariantCulture) + unit;
     }
 
-    private static string Percent(float fraction) => $"{Math.Round(fraction * 100f, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture)}%";
+    internal static string Percent(float fraction) => $"{Math.Round(fraction * 100f, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture)}%";
 
     /// <summary>How long ago, in the largest two units that matter: 2s, 3m, 1h 42m, 2d 5h.</summary>
     internal static string Ago(TimeSpan span)
