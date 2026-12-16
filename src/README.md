@@ -731,6 +731,12 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   `review pr` of the same PR ends the last review first. The clone, the cache's or the person's, stays, and so does
   the draft.
 
+- **A pass that leaves points is not ready yet.** A PR no flight owns whose review passed with points a fixer is going to
+  make reads `pilot: fixing` from the verdict until they are made and reviewed (the `pilot/review` status keeps the
+  verdict), and `mq.sh enqueue` of the merge-queue skill refuses a PR that reads `pilot: reviewing`, `pilot: changes` or
+  `pilot: fixing`, or whose `pilot/review` is pending (`--as-is`, on the person's word, queues it all the same). The
+  queue is read again once the fixer's worktree is made, so a PR queued meanwhile gets no fixer. tianwen#2788 read passed
+  with a point left, was queued by hand as its fixer started, and merged without the fix.
 - **A fixer for a changes verdict** (#290). Once a changes verdict is posted on a PR no flight owns, in a repo the node
   tracks (a clone under the repo roots, never the clone cache): on the controller's own PR the node starts one fixer,
   `<machine>-fix-<repo>-<n>`, in a worktree `<clone>/.claude/worktrees/fix-<repo>-<n>` on the PR's own branch, told

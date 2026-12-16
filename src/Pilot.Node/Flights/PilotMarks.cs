@@ -15,7 +15,10 @@ public static class PilotMarks
 
     public const string Passed = LabelPrefix + "passed";
 
-    /// <summary>A review's verdict is in, and a leg is making its changes or notes: the PR changes again before it merges (#1436).</summary>
+    /// <summary>
+    /// A review's verdict is in, and a leg (or, on a PR no flight owns, a fixer, on it or about to start) is making its changes or notes: the PR changes
+    /// again before it merges (#1436).
+    /// </summary>
     public const string Fixing = LabelPrefix + "fixing";
 
     /// <summary>
@@ -116,7 +119,7 @@ public static class PilotMarks
         Reviewing => ("fbca04", "pilot's reviewer is reading this PR"),
         Changes => ("d93f0b", "pilot's review asks for changes"),
         Passed => ("0e8a16", "pilot's review passed on its reviewed head"),
-        Fixing => ("e4e669", "a leg is making the changes or notes pilot's review left"),
+        Fixing => ("e4e669", "pilot is making the changes or notes its review left"),
         Addressed => ("bfdadc", "the changes pilot's review asked for were made; no review has read them yet"),
         Conflicts => ("b60205", "this PR conflicts with its base"),
         Queued => ("5319e7", "this PR waits in the merge queue"),

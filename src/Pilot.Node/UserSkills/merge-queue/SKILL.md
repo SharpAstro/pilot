@@ -25,8 +25,8 @@ queued it. Queue state is GraphQL only (`PullRequest.mergeQueueEntry`), and the 
 | `bash <this skill's folder>/mq.sh status <pr>` | one line: `MERGED at ...`, `QUEUED position N state S since ...`, `AUTO ...` (enters the queue when checks pass), `OPEN not queued; mergeState ... checks ...`, or `CLOSED` |
 | `bash <this skill's folder>/mq.sh queue` | every entry in main's queue, in order |
 | `bash <this skill's folder>/mq.sh watch <pr>` | polls each 60 s: exit 0 once merged or closed; exit 1 with the removal event if the PR LEFT the queue unmerged (a failed queue build); a failed poll is retried, and exit 3 means five failed in a row, so the PR's state is unknown, never that it left the queue |
-| `bash <this skill's folder>/mq.sh enqueue <pr>` | puts the PR in the queue and prints its status line; refused by GitHub until every required check has reported |
-| `bash <this skill's folder>/mq.sh ready <pr>` | "Merge when ready": tries `enqueue` each 120 s until GitHub takes it, then watches it land; exit 0 merged, exit 1 a check failed or it left the queue, exit 3 state unknown, exit 4 not in after 2 hours |
+| `bash <this skill's folder>/mq.sh enqueue <pr>` | puts the PR in the queue and prints its status line; refused by GitHub until every required check has reported, and by the script (exit 5) while pilot still reviews or fixes the PR |
+| `bash <this skill's folder>/mq.sh ready <pr>` | "Merge when ready": tries `enqueue` each 120 s until GitHub takes it, waiting while pilot still reviews or fixes the PR, then watches it land; exit 0 merged, exit 1 a check failed or it left the queue, exit 3 state unknown, exit 4 not in after 2 hours |
 
 The folder is `~/.claude/skills/merge-queue` (or under `CLAUDE_CONFIG_DIR`). An optional last argument
 `owner/repo` targets another repo.
@@ -48,6 +48,11 @@ position; if OPEN and checks pass, say it is ready to queue.
   person's own session ... merges as they say"). A PR opened by hand there is queued by the session that opened it,
   in the same turn, without being asked: run `mq.sh ready <N>` in the background right after `gh pr create` and
   report when it exits.
+- **A PR pilot reviews is the node's to queue, whoever opened it.** While it is labelled `pilot: reviewing`,
+  `pilot: changes` or `pilot: fixing`, or its `pilot/review` status is pending, the node is reading it or a fixer is
+  making what its review left, and `enqueue` refuses (exit 5). Green checks and a passing review are not enough: a pass can leave notes the node makes before the
+  merge. Queued by hand then, the PR merges without them and the fixer's commit needs a PR of its own (tianwen#2788 and
+  #2790). `--as-is` queues it all the same; use it only when the person says to merge it as it stands.
 
 **"Merge when ready" has no API on these repos; `mq.sh ready` stands in for it.** Three facts, each tried:
 

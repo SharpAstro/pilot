@@ -5,12 +5,20 @@
 #   mq.sh queue  [owner/repo]        the queue on main, in order
 #   mq.sh watch  <pr> [owner/repo]   poll every 60 s until the PR is MERGED or CLOSED (exit 0), leaves the queue unmerged
 #                                    (exit 1), or five polls in a row fail (exit 3: state unknown)
-#   mq.sh enqueue <pr> [owner/repo]  put the PR in the queue (GraphQL enqueuePullRequest), then print its status.
+#   mq.sh enqueue <pr> [owner/repo] [--as-is]
+#                                    put the PR in the queue (GraphQL enqueuePullRequest), then print its status.
 #                                    GitHub refuses it until every required check has reported. pilot's merge guard
 #                                    refuses it from a session the node started; the person's own session may run it.
+#                                    exit 5, not queued: pilot still reviews or fixes the PR (its label or status says so).
+#                                    --as-is queues it all the same: on the person's word only.
 #   mq.sh ready <pr> [owner/repo]    "Merge when ready": try enqueue every 120 s until GitHub takes it, then watch.
+#                                    It waits while pilot still reviews or fixes the PR.
 #                                    exit 0 merged; 1 a check failed, the PR closed or it left the queue; 3 state
 #                                    unknown; 4 not queued after 2 hours. Ends itself: run it in the background.
+#
+# Why pilot's label and status hold it: the required checks say nothing of pilot's review. tianwen #2788 (2026-12-16) was queued
+# by hand, green, as the node started a fixer on the note its review left; it merged without the fix, which then needed
+# a PR of its own (#2790).
 #
 # Why enqueue is here: `gh pr merge N` does NOT join a queue on every repo. gh 2.86 answered a green, CLEAN PR on
 # tianwen (#2038, 2026-11-07) with "Auto merge is not allowed for this repository (enablePullRequestAutoMerge)":
@@ -22,7 +30,14 @@
 # the timeline events added_to_merge_queue / removed_from_merge_queue say what happened to it.
 set -euo pipefail
 
-cmd=${1:?usage: mq.sh status|queue|watch|enqueue|ready <pr> [owner/repo]}
+as_is=0
+args=()
+for arg in "$@"; do
+  if [ "$arg" = "--as-is" ]; then as_is=1; else args+=("$arg"); fi
+done
+set -- ${args[@]+"${args[@]}"}
+
+cmd=${1:?usage: mq.sh status|queue|watch|enqueue|ready <pr> [owner/repo] [--as-is]}
 repo_arg=""
 pr=""
 case "$cmd" in
@@ -51,8 +66,28 @@ status() {
       else "OPEN not queued; mergeState \($p.mergeStateStatus) checks \($checks)" end'
 }
 
+# What says pilot is not done with the PR, or nothing: its label (reviewing, a review that asked for changes, or a fixer on
+# it or about to be for what its review left), or its pilot/review status still pending, as a first review sets no label.
+pilot_busy() {
+  gh api graphql -f query='
+    query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){
+      labels(first:50){nodes{name}}
+      commits(last:1){nodes{commit{status{context(name:"pilot/review"){state}}}}}}}}' \
+    -f o="$owner" -f n="$name" -F p="$1" --jq '
+    .data.repository.pullRequest as $p
+    | ([$p.labels.nodes[].name | select(. == "pilot: reviewing" or . == "pilot: changes" or . == "pilot: fixing")] | first)
+      // (if $p.commits.nodes[0].commit.status.context.state == "PENDING" then "pilot/review: pending" else "" end)'
+}
+
 enqueue() {
-  local id
+  local id busy
+  if [ "$as_is" = 0 ]; then
+    busy=$(pilot_busy "$1") || { echo "not queued: whether pilot still works on #$1 could not be read" >&2; return 3; }
+    if [ -n "$busy" ]; then
+      echo "not queued: #$1 reads '$busy', so pilot still works on it and queues it itself once it is done (--as-is queues it as it stands, on the person's word)" >&2
+      return 5
+    fi
+  fi
   id=$(gh api graphql -f query='
     query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){id}}}'     -f o="$owner" -f n="$name" -F p="$1" --jq .data.repository.pullRequest.id)
   gh api graphql -f query='
@@ -72,7 +107,10 @@ case "$cmd" in
         MERGED*) echo "$line"; exit 0 ;;
         CLOSED*) echo "$line"; exit 1 ;;
         QUEUED*|AUTO*) echo "$(date -u +%H:%M:%SZ) $line"; break ;;
-        *"checks FAILURE"*|*"checks ERROR"*) echo "not queued, a check failed: $line"; exit 1 ;;
+        *"checks FAILURE"*|*"checks ERROR"*)
+          # Only a review that asks for changes ('pilot: changes') turns pilot's own status red, and a fixer is on it: no reason to give up.
+          # Under any other label a red check is a real failing check.
+          if [ "$(pilot_busy "$pr" 2>/dev/null || true)" != "pilot: changes" ]; then echo "not queued, a check failed: $line"; exit 1; fi ;;
       esac
       if said=$(enqueue "$pr" 2>&1); then
         echo "$(date -u +%H:%M:%SZ) $said"
@@ -82,7 +120,7 @@ case "$cmd" in
         echo "not queued after 2 hours; GitHub's last answer: $said" >&2
         exit 4
       fi
-      sleep 120
+      sleep "$(( ${MQ_READY_WAIT:-120} < 1 ? 1 : ${MQ_READY_WAIT:-120} ))"
     done
     exec bash "$0" watch "$pr" "$repo" ;;
   queue)
