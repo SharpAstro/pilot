@@ -59,6 +59,39 @@ public class WatchtowerBriefTests
     }
 
     [Fact]
+    public void TheRulesSayHowToActInARepoFromOutsideEveryRepo()
+    {
+        var rules = Briefs.WatchtowerRules("wt", "pilot");
+        var section = rules[rules.IndexOf(Briefs.ActingInARepoHeading, StringComparison.Ordinal)..];
+        section = section[..section.IndexOf("## What you may do", StringComparison.Ordinal)];
+        var flat = string.Join(' ', section.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
+
+        flat.ShouldContain("CLAUDE.md files, from its checkout up to the drive root");
+        flat.ShouldContain("what they import with @");
+        flat.ShouldContain("PILOT.md");
+        // The dev memory of that checkout: this machine's projects folder written out, with one example, and the format a new rule is written in.
+        flat.ShouldContain(Path.Combine(Pilot.Node.Flights.ClaudeProjectFolders.ConfigDir(), "projects"));
+        flat.ShouldContain("MEMORY.md");
+        flat.ShouldContain("one fact per file");
+        // Builds and tests run in the plane; a repo is named by its name.
+        flat.ShouldContain("`mcp__pilot__run` with `--cwd <the plane>`");
+        flat.ShouldContain("by its name, as `mcp__pilot__repos` lists it");
+        rules.ShouldNotContain("through `pilot run`");
+        rules.ShouldContain("--repo <the repo's name>");
+        rules.ShouldNotContain("--repo <the checkout>");
+        rules.ShouldNotContain("—");
+    }
+
+    [Fact]
+    public void TheRepoSectionNamesNoRepoSoTheFingerprintDoesNotMoveWithWhatTheNodeHasRead()
+    {
+        var before = Briefs.WatchtowerFingerprint("wt", "pilot", machine: "SE1");
+
+        Briefs.WatchtowerRules("wt", "pilot", machine: "SE1").ShouldBe(Briefs.WatchtowerRules("wt", "pilot", machine: "SE1"));
+        Briefs.WatchtowerFingerprint("wt", "pilot", machine: "SE1").ShouldBe(before);
+    }
+
+    [Fact]
     public void EveryMcpToolTheBriefNamesExists()
     {
         var tools = Pilot.Commands.McpServer.Tools(Pilot.Commands.PilotCommand.Build(Path.GetTempPath(), TextWriter.Null, TextWriter.Null)).Keys.ToHashSet();

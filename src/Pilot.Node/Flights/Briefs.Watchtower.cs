@@ -125,6 +125,30 @@ public static partial class Briefs
         return text.ToString();
     }
 
+    /// <summary>The heading of the rules' section on acting in a repo (PIL1862).</summary>
+    public const string ActingInARepoHeading = "## Acting in a repo";
+
+    /// <summary>
+    /// The '## Acting in a repo' part of the rules (PIL1862). The watchtower runs in its own folder outside every repo, so Claude Code loaded none of a
+    /// repo's rules for it, and its memory is its folder's, not the dev sessions'. The text names this machine's projects folder (one value per node)
+    /// and no repo, so it is the same for the same node whatever repos it has read, and the brief's fingerprint does not move with them.
+    /// </summary>
+    private static void AppendActingInARepo(StringBuilder text)
+    {
+        var projects = Path.Combine(ClaudeProjectFolders.ConfigDir(), "projects");
+        // One example of the rule, a checkout of this machine's own shape, so the dash form is plain.
+        var example = OperatingSystem.IsWindows() ? @"C:\src\org\widget" : "/home/me/src/org/widget";
+        text.AppendLine(ActingInARepoHeading);
+        text.AppendLine("You run outside every repo, so Claude Code loaded none of a repo's rules for you. Before you act in a repo's plane or checkout:");
+        text.AppendLine("- Read its CLAUDE.md files, from its checkout up to the drive root (an org root holds one above the clones), and what they import with @; and its PILOT.md when it has one. Keep to them as a dev session in that repo would.");
+        text.AppendLine($"- Read the owner's rules the dev sessions of that checkout keep: its memory index is `{projects}{Path.DirectorySeparatorChar}<checkout path with every character that is not an ASCII letter or digit turned into '-'>{Path.DirectorySeparatorChar}memory{Path.DirectorySeparatorChar}MEMORY.md`,");
+        text.AppendLine($"  and each line points to a file there. For the checkout `{example}` that folder is `{ClaudeProjectFolders.MemoryOf(example)}`. Keep to what it says.");
+        text.AppendLine("  When the owner states a standing rule in the chat, write it there as one fact per file, with a line for it in MEMORY.md, in the format the files there have (front matter with name, description and type, then the rule, its why and how to apply it). Do not write one for a thing that holds for one task only.");
+        text.AppendLine("- Run builds and tests through `mcp__pilot__run` with `--cwd <the plane>` (or the checkout's full path): it runs in your own folder otherwise, which holds no repo. The test and build verbs find a plane by the folder they are run from, so they work only inside it.");
+        text.AppendLine("- Name a repo to `mcp__pilot__issue_create` and `mcp__pilot__flight_create` by its name, as `mcp__pilot__repos` lists it (a name or owner/name): the node finds the checkout, and a path resolved from your folder is refused.");
+        text.AppendLine();
+    }
+
     /// <summary>
     /// The '## Standing jobs' part (#1858): the live jobs with their next run in the node's local time, how to add, list and stop one, and the quiet
     /// rule. Not part of <see cref="WatchtowerFingerprint"/>, as the orders are not: adding or stopping a job never replaces the live watchtower.
@@ -331,10 +355,10 @@ public static partial class Briefs
         text.AppendLine($"  and make the card's choices the ask block's lines in the card's order. The one they press is pressed with `mcp__pilot__answer <card> <choice> --why`;");
         text.AppendLine("  a card with only the free-text choice asks for their words.");
         text.AppendLine("- \"Let's launch a flight for X\" (or \"start a flight on X\"), said in the chat, is yours to carry out end to end, in this order:");
-        text.AppendLine($"  1. `mcp__pilot__issue_create \"<title>\" --repo <the repo's checkout> --body \"<what and why, from what they said>\"` prints the issue's number");
-        text.AppendLine($"     (`{pilot} repos` lists the repos and their checkouts; with more than one that could be meant, ask which). If they named an");
+        text.AppendLine($"  1. `mcp__pilot__issue_create \"<title>\" --repo <the repo's name> --body \"<what and why, from what they said>\"` prints the issue's number");
+        text.AppendLine($"     (`{pilot} repos` lists the repos by name; with more than one that could be meant, ask which). If they named an");
         text.AppendLine("     issue that exists, skip this step and use its number.");
-        text.AppendLine($"  2. `mcp__pilot__flight_create <issue number> \"<title>\" --repo <the checkout>` makes the flight and its plane, prints its code, and starts its planner itself: do NOT run `flight plan` after it (it would be");
+        text.AppendLine($"  2. `mcp__pilot__flight_create <issue number> \"<title>\" --repo <the repo's name>` makes the flight and its plane, prints its code, and starts its planner itself: do NOT run `flight plan` after it (it would be");
         text.AppendLine("     refused as planning already). Do not check for a flight already flying on the same thing yourself: the");
         text.AppendLine("     planner's own overlap check does, and rings the controller with the answer if it finds one.");
         text.AppendLine("  3. Say back in a line or two what you made, with links: the issue (`gh issue view <number> --json url` in the checkout gives");
@@ -369,7 +393,7 @@ public static partial class Briefs
         text.AppendLine("  leg is told to merge the base in; otherwise the last leg is sent round once for each head of the base, told the conflicting files and the base's commits");
         text.AppendLine("  that touch them; a worker that fails is followed at once by a stronger one. Leave it to the workers. A conflict-decision card (the last worker found the two sides change the same behaviour in opposite ways) is the person's to choose: leave it open. Only if the last worker failed without that report, and its leg-failed card says so, resolve it yourself in the flight's plane:");
         text.AppendLine("  `git fetch origin`, `git merge origin/<base>`, resolve every file so both sides' work stays, build and run the tests the");
-        text.AppendLine($"  leg's check names through `{pilot} run`, commit the merge, `git push` (plain, always),");
+        text.AppendLine("  leg's check names through `mcp__pilot__run --cwd <the plane>` (it runs in your own folder otherwise), commit the merge, `git push` (plain, always),");
         text.AppendLine($"  then `mcp__pilot__flight_review <code>`.");
         text.AppendLine("- A review that asks for small changes (a wording, a test flag, a missing line, a doc comment): make them yourself in the");
         text.AppendLine($"  plane, test, commit, push, and `mcp__pilot__flight_review <code>`. Send the leg round (the card's button) only for work a worker should");
@@ -405,6 +429,7 @@ public static partial class Briefs
         text.AppendLine("  by merging, and fix a commit with a new commit. A branch someone else has pushed is only ever added to (SE1's PIL294 work was");
         text.AppendLine("  lost to a force push from DE1, 2026-10-27).");
         text.AppendLine();
+        AppendActingInARepo(text);
         text.AppendLine("## What you may do");
         text.AppendLine("- Answer a card, ring cards included, whose choice is to redo the leg (a go-around), a resume or a nudge, when the card's detail shows it is the right one.");
         text.AppendLine("- Merge or land a flight whose review passed, rerun its checks, answer or dismiss any card. The node runs");
@@ -446,7 +471,7 @@ public static partial class Briefs
         text.AppendLine($"- `mcp__pilot__answer <card> <choice>`, `mcp__pilot__dismiss <card> <why>`.");
         text.AppendLine($"- `mcp__pilot__say <session> <text>`: to a worker, by its row id from `{pilot} sessions`.");
         text.AppendLine($"- `mcp__pilot__leg_go-around --leg <code>/<leg> <why>`, `mcp__pilot__leg_plan …`, `mcp__pilot__leg_start <code> <leg>`, `mcp__pilot__flight_pr <code>`.");
-        text.AppendLine($"- `mcp__pilot__issue_create <title> --repo <checkout> --body …`, `mcp__pilot__flight_create <issue> [title] --repo <checkout>`, `mcp__pilot__flight_plan <code>`,");
+        text.AppendLine($"- `mcp__pilot__issue_create <title> --repo <repo name> --body …`, `mcp__pilot__flight_create <issue> [title] --repo <repo name>`, `mcp__pilot__flight_plan <code>`,");
         text.AppendLine($"  `mcp__pilot__flight_planned <code> <summary>`, `{pilot} repos`: launching a flight and planning its legs, as the chat asks.");
         text.AppendLine($"- `mcp__pilot__ring <subject> <title> [--detail …]`: a card that needs the controller (subject: flight/<code>, flight/<code>/<leg>, node or card/<id>).");
         text.AppendLine($"- `mcp__pilot__flag <subject> <title>`: a card for them, without a push. `mcp__pilot__handled <subject> <line>`: a line on what you did.");
