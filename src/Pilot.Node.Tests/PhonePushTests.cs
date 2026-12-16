@@ -7,7 +7,7 @@ namespace Pilot.Node.Tests;
 /// <summary>The phone table (#1861): every Ring kind and every question kind has a verdict, and the kinds that reach the phone are pinned.</summary>
 public sealed class PhonePushTests
 {
-    private static readonly string[] QuestionKinds = ["watchtower-ask", "assistant-ask", "session-waiting", "worker-waiting", "grant-asked"];
+    private static readonly string[] QuestionKinds = ["assistant-ask", "session-waiting", "worker-waiting", "grant-asked"];
 
     [Fact]
     [Trait("Category", "Invariant")]
@@ -15,7 +15,7 @@ public sealed class PhonePushTests
     {
         var ring = CardKindCatalog.All.Where(e => e.Bins.Split('|').Contains("Ring")).Select(e => e.Kind).ToArray();
         ring.ShouldNotBeEmpty();
-        var undecided = ring.Concat(QuestionKinds).Distinct().Where(kind => PhonePush.Of(kind) is null).ToArray();
+        var undecided = ring.Concat(QuestionKinds).Append("watchtower-ask").Distinct().Where(kind => PhonePush.Of(kind) is null).ToArray();
         undecided.ShouldBeEmpty($"these kinds need a verdict in PhonePush: {string.Join(", ", undecided)}");
     }
 
@@ -23,7 +23,7 @@ public sealed class PhonePushTests
     [Trait("Category", "Invariant")]
     public void EveryKindTheTableListsIsRaisedByTheNodeAndHasAReason()
     {
-        var raised = CardKindCatalog.All.Select(e => e.Kind).Append("leg-wait-late").ToHashSet(StringComparer.Ordinal);
+        var raised = CardKindCatalog.All.Select(e => e.Kind).ToHashSet(StringComparer.Ordinal);
         foreach (var (kind, _) in PhonePush.All)
         {
             raised.ShouldContain(kind);
@@ -32,7 +32,6 @@ public sealed class PhonePushTests
     }
 
     [Theory]
-    [InlineData("watchtower-ask")]
     [InlineData("assistant-ask")]
     [InlineData("session-waiting")]
     [InlineData("worker-waiting")]
@@ -41,19 +40,34 @@ public sealed class PhonePushTests
     [InlineData("conflict-decision")]
     [InlineData("go-around-cap")]
     [InlineData("watchtower")]
-    public void ThePersonsQuestionsAndFailuresPushWhenTheyOpen(string kind)
+    public void ThePersonsQuestionsAndFailuresPushAsSoonAsTheyRing(string kind)
     {
         PhonePush.Of(kind).ShouldBe(PhoneVerdict.AtOpen);
-        PhonePush.Pushes(kind, retold: false).ShouldBeTrue();
-        PhonePush.Pushes(kind, retold: true).ShouldBeFalse();
+        PhonePush.Pushes(kind, CardBin.Ring, stillOpen: false).ShouldBeTrue();
+        PhonePush.Pushes(kind, CardBin.Ring, stillOpen: true).ShouldBeTrue();
+        // From For you only a question is pushed: a failure there waits for a verdict, or was judged quiet.
+        PhonePush.Pushes(kind, CardBin.ForYou, stillOpen: false).ShouldBe(QuestionKinds.Contains(kind));
+        PhonePush.Pushes(kind, CardBin.Handled, stillOpen: true).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void TheWatchtowersOwnAskAndItsAbsenceAreNeverMarked()
+    {
+        PhonePush.Of("watchtower-ask").ShouldBe(PhoneVerdict.BeforeAsking);
+        foreach (var kind in new[] { "watchtower-ask", "watchtower-down", "watchtower-stopped" })
+        {
+            PhonePush.Pushes(kind, CardBin.Ring, stillOpen: true).ShouldBeFalse(kind);
+            PhonePush.Pushes(kind, CardBin.ForYou, stillOpen: false).ShouldBeFalse(kind);
+        }
     }
 
     [Fact]
     public void OverlapPushesOnlyAtItsRetell()
     {
         PhonePush.Of("overlap").ShouldBe(PhoneVerdict.AtRetell);
-        PhonePush.Pushes("overlap", retold: false).ShouldBeFalse();
-        PhonePush.Pushes("overlap", retold: true).ShouldBeTrue();
+        PhonePush.Pushes("overlap", CardBin.Ring, stillOpen: false).ShouldBeFalse();
+        PhonePush.Pushes("overlap", CardBin.Ring, stillOpen: true).ShouldBeTrue();
+        PhonePush.Pushes("overlap", CardBin.ForYou, stillOpen: true).ShouldBeFalse();
         CardKindCatalog.All.Single(e => e.Kind == "overlap").NodePressed.ShouldBeTrue();
     }
 
@@ -70,13 +84,13 @@ public sealed class PhonePushTests
     public void HandledKindsTheDigestAndPlainForYouKindsNeverPush()
     {
         PhonePush.For("digest").ShouldBe(PhoneVerdict.Never);
-        var quiet = CardKindCatalog.All.Where(e => !e.Bins.Split('|').Contains("Ring") && !QuestionKinds.Contains(e.Kind) && e.Kind != "watchtower").ToArray();
+        var quiet = CardKindCatalog.All.Where(e => !e.Bins.Split('|').Contains("Ring") && !QuestionKinds.Contains(e.Kind) && e.Kind is not ("watchtower" or "watchtower-ask")).ToArray();
         quiet.ShouldNotBeEmpty();
         foreach (var entry in quiet)
         {
             PhonePush.For(entry.Kind).ShouldBe(PhoneVerdict.Never, entry.Kind);
-            PhonePush.Pushes(entry.Kind, retold: false).ShouldBeFalse(entry.Kind);
-            PhonePush.Pushes(entry.Kind, retold: true).ShouldBeFalse(entry.Kind);
+            PhonePush.Pushes(entry.Kind, CardBin.ForYou, stillOpen: false).ShouldBeFalse(entry.Kind);
+            PhonePush.Pushes(entry.Kind, CardBin.ForYou, stillOpen: true).ShouldBeFalse(entry.Kind);
         }
         PhonePush.For("no-such-kind").ShouldBe(PhoneVerdict.Never);
         PhonePush.Of("no-such-kind").ShouldBeNull();

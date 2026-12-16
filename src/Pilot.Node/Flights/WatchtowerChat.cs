@@ -103,7 +103,8 @@ public sealed class WatchtowerChat
             Doing = stream is { Working: true } ? stream.Doing : null,
             QueuedBehind = stream is not null && queuedLines.Length > 0 ? BehindOf(midTurn, queuedLines.Length) : null,
             // The person's turns only: a turn that answered the node's brain request (a verdict, a wording, a summary) is not how fast it answers them.
-            Timings = stream?.Timings.Where(t => !t.ForNode).TakeLast(ChatTimings.Kept).Select(TimingOf).ToArray() is { Length: > 0 } timings ? timings : null,
+            // Nor one begun on the phone (#1861): the node sees it from its first output on, so its wait for the first word is not known.
+            Timings = stream?.Timings.Where(t => !t.ForNode && !t.NotTheNodes).TakeLast(ChatTimings.Kept).Select(TimingOf).ToArray() is { Length: > 0 } timings ? timings : null,
             Asks = stream is { Pending.Count: > 0 } ? [.. stream.Pending.Select(a => AskOf(a, tower.AlwaysSays(a)))] : null,
             Allowed = tower.Allowed.Rules is { Count: > 0 } rules ? [.. rules.Select(RuleOf)] : null,
             AllowedKeptIn = tower.AllowedKeptIn,

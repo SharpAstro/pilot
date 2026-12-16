@@ -8,14 +8,14 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>
-/// A push the watchtower asks for and Claude Code does not send is seen (#1861): the two refusal texts below are Claude Code's own PushNotification
-/// results, copied verbatim from the SE1 watchtower transcripts (41 pushes since 2026-11-17, all refused, nobody told). Runs on a fake stream process.
+/// A push the watchtower asks for and Claude Code does not send is seen (#1861): the texts below, the two refusals and the sent one, are Claude Code's own PushNotification
+/// results, copied verbatim from the transcripts on SE1 (41 pushes since 2026-11-17, all refused, nobody told). Runs on a fake stream process.
 /// </summary>
 public sealed class PushUnsentTests : IDisposable
 {
     private const string RemoteInactive = "Mobile push not sent (Remote Control inactive).";
     private const string TerminalActive = "Not sent \u2014 this terminal is active, so your output here already reaches the user; a separate notification would be redundant.";
-    private const string Sent = "Notification sent to the user's phone.";
+    private const string Sent = "Terminal notification sent. Mobile push requested.";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -120,6 +120,54 @@ public sealed class PushUnsentTests : IDisposable
         process.Emit(Call("p3", "PushNotification", "third words"));
         process.Emit(Result("p3", Sent));
         await UntilAsync(() => Unsent().Length == 0, "a sent push to close the card");
+    }
+
+    // A refusal, then the end of its turn, so every line before is read: what cards there are then is final.
+    private async Task RefuseAsync(WatchtowerStreamTests.FakeProcess process, string id, string words)
+    {
+        process.Emit(Call(id, "PushNotification", words));
+        process.Emit(Result(id, RemoteInactive));
+        await UntilAsync(() => _tower.CurrentStream() is { Working: true }, "the call's turn");
+        await FlushAsync(process, _tower);
+    }
+
+    private CardRow[] All() => [.. _state.Cards().Where(c => c.Kind == "push-unsent")];
+
+    [Fact]
+    public async Task AReasonRaisesOneCardPerWatchtowerEvenOnceItWasClosedAndAFreshOneCountsFromOne()
+    {
+        var process = await StreamAsync();
+        await RefuseAsync(process, "p1", "first words");
+        _state.CloseCard(All().Single().Id, "dismissed: seen", "du1-watchtower").ShouldBeTrue();
+
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await RefuseAsync(process, "p2", "second words");
+        All().ShouldHaveSingleItem().State.ShouldBe(CardState.Closed);
+
+        // Past the day a dismissal holds, the same watchtower still raises none; a fresh one does, and counts its own refusals only.
+        _time.Advance(TimeSpan.FromHours(25));
+        await RefuseAsync(process, "p3", "third words");
+        All().ShouldHaveSingleItem();
+
+        (await _tower.RestartAsync("test", Ct)).ShouldBeNull();
+        var fresh = _launcher.Process(1);
+        fresh.Emit($$"""{"type":"system","subtype":"init","session_id":"{{_launcher.SessionOf(1)}}","model":"sonnet"}""");
+        await RefuseAsync(fresh, "p4", "fourth words");
+        var card = Unsent().ShouldHaveSingleItem();
+        card.Detail.ShouldNotBeNull().ShouldContain("fourth words");
+        card.Detail.ShouldNotContain("times for this reason");
+        await RefuseAsync(fresh, "p5", "fifth words");
+        Unsent().ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain("(2 times for this reason since the watchtower started)");
+    }
+
+    [Fact]
+    public async Task TheCardIsNotSaidToTheWatchtower()
+    {
+        var process = await StreamAsync();
+        await RefuseAsync(process, "p1", "words");
+
+        Unsent().ShouldHaveSingleItem();
+        _tower.Untold().ShouldNotContain(c => c.Kind == "push-unsent");
     }
 
     [Fact]

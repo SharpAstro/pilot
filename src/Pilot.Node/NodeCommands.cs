@@ -1320,11 +1320,13 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             {
                 return state.Complete(command, $"Card {target.Id} closed meanwhile: it cannot be raised again");
             }
+            string? push = null;
             if (bin.Value == CardBin.Ring)
             {
                 state.RingAgain(target.Id);
+                push = PushAfterRing(command, target.Id);
             }
-            return state.Complete(command, null, made: target.Id);
+            return state.Complete(command, null, way: push, made: target.Id);
         }
         // PIL1290: a ring or for-you card that names exactly one open card (c27881) is about it, and closes when it does.
         string? aboutCard = null;
@@ -1335,10 +1337,32 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         var raised = state.RaiseCard(bin.Value, Watchtower.RaisedKind, command.Target, title, (detail.Length > 0 ? detail : null) is { } d ? d + from : from.Length > 0 ? from.Trim() : null,
             attachment: attachment, attachmentExt: attachmentExt, aboutCard: aboutCard);
-        // The phone table (#1861): the watchtower's own ring is pushed to the person, and the answer says so, since it pushes only what it is told to.
-        return state.Complete(command, null, way: bin.Value == CardBin.Ring && PhonePush.For(Watchtower.RaisedKind) == PhoneVerdict.AtOpen
-            ? $"Push card {raised.Id} to the person's phone now: its title and what they decide."
-            : null);
+        // Somebody else's new ring needs no note: its kind is pushed as it opens, so the watchtower's next look says it, marked.
+        return state.Complete(command, null, way: bin.Value == CardBin.Ring && FromTheWatchtower(command) ? PushAfterRing(command, raised.Id) : null);
+    }
+
+    private bool FromTheWatchtower(CommandRequest command) => string.Equals(command.Who, Get<Watchtower>().Name, StringComparison.Ordinal);
+
+    /// <summary>
+    /// What the answer to a ring on card <paramref name="id"/> says of the phone (#1861). The watchtower pushes only what it is told to, so its own ring
+    /// is answered with the instruction, once per card and only when the card really rings: one the ring judge or an investigator holds is said to it
+    /// with the mark if it comes to ring. Anybody else who rang is told nothing, and the watchtower's next look says it the card, marked.
+    /// </summary>
+    private string? PushAfterRing(CommandRequest command, string id)
+    {
+        var tower = Get<Watchtower>();
+        if (!FromTheWatchtower(command))
+        {
+            tower.NoteRung(id);
+            return null;
+        }
+        if (tower.TakePush(id))
+        {
+            return $"Push card {id} to the person's phone now: its title and what they decide.";
+        }
+        return state.FindCard(id) is { State: CardState.Open, Bin: not CardBin.Ring }
+            ? $"Card {id} does not ring yet, so do not push it: the node says it to you with the push mark if it comes to ring."
+            : null;
     }
 
     /// <summary>

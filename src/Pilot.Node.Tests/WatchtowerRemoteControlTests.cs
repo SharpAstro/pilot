@@ -224,6 +224,9 @@ public sealed class WatchtowerRemoteControlTests : IDisposable
         session.Timings.Count.ShouldBe(2);
         session.ReadAtNextStep.ShouldBeEmpty();
         Row().State.ShouldBe(SessionState.Idle);
+        // The chat's answer times are of the turns the node saw begin: the start's alone, the phone's has no known wait for its first word.
+        var shown = new WatchtowerChat(_tower, new TranscriptBook(_profile.Profile)).Page(-1).Timings.ShouldNotBeNull().ShouldHaveSingleItem();
+        shown.StartedAt.ShouldBe(session.Timings[0].StartedAt);
     }
 
     [Fact]
@@ -238,11 +241,16 @@ public sealed class WatchtowerRemoteControlTests : IDisposable
         process.Emit(Result);
         await Until(() => !session.Working, "its end");
         session.Timings.Last().NotTheNodes.ShouldBeTrue();
+        // Its words came at once by the node's clock: no "first word 0 ms" may reach the chat.
+        var chat = new WatchtowerChat(_tower, new TranscriptBook(_profile.Profile));
+        chat.Page(-1).Timings.ShouldNotBeNull().ShouldAllBe(t => t.FirstWordMs != 0);
+        chat.Page(-1).Timings.ShouldNotBeNull().Length.ShouldBe(1);
 
         await session.SendAsync("a say from the node", Ct);
         process.Emit(Result);
         await Until(() => session.Timings.Count == 3, "the node's turn to end");
         session.Timings.Last().NotTheNodes.ShouldBeFalse();
+        chat.Page(-1).Timings.ShouldNotBeNull().Length.ShouldBe(2);
     }
 
     private static string Brief(string text) =>

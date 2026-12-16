@@ -71,6 +71,26 @@ public sealed class AutopilotWakeTests : IDisposable
     private List<string> Says() => [.. _said.Where(c => c.Verb == Verbs.Say).Select(c => string.Join(' ', c.Args))];
 
     [Fact]
+    public async Task ARingToldThroughAWakeIsSaidMarkedForThePhoneAfterIt()
+    {
+        await RunningTowerAsync();
+        // The same failure twice in the day: the second is told with its find-the-cause task, in the wake, which carries no mark.
+        _state.RaiseCard(CardBin.Ring, "leg-failed", "flight/TIA9/parser", "TIA9/parser stopped: the check fails");
+        await _tower.LookAsync(Ct);
+        _state.CloseCard(_state.Cards(openOnly: true).Single(c => c.Kind == "leg-failed").Id, "redone", "node");
+        _time.Advance(TimeSpan.FromMinutes(5));
+        Row();
+        _said.Clear();
+        var second = _state.RaiseCard(CardBin.Ring, "leg-failed", "flight/TIA9/parser", "TIA9/parser stopped: the check fails");
+        for (var look = 0; look < 3; look++)
+        {
+            await _tower.LookAsync(Ct);
+        }
+
+        Says().Count(s => s.Contains($"- {second.Id} [ring, leg-failed, push]", StringComparison.Ordinal)).ShouldBe(1);
+    }
+
+    [Fact]
     public void AQueuedFlightWakesNothingAndOnceAdmittedStallsFromItsAdmission()
     {
         _state.RemoveLeg("TIA9", "parser");

@@ -119,7 +119,7 @@ public static partial class Briefs
         {
             // Told to an earlier watchtower and still open: said once here, as a summary, and the node does not say them again one by one.
             text.AppendLine();
-            text.AppendLine($"Still open, {told.Count} told to an earlier watchtower (the node will not say them to you again; see them through, rings first; `pilot cards` has each one whole):");
+            text.AppendLine($"Still open, {told.Count} told to an earlier watchtower (the node says one again only to have you push it; see them through, rings first; `pilot cards` has each one whole):");
             AppendCardLines(text, told);
         }
         return text.ToString();
@@ -432,9 +432,10 @@ public static partial class Briefs
         text.AppendLine("  To ask them to press an existing card, ring that card (card/<id>), never a second card about it.");
         text.AppendLine();
         text.AppendLine("## Reaching the controller");
-        text.AppendLine("The node decides what reaches their phone, by card kind, and marks it: a card line ending `[ring, kind, push]` is yours to push,");
+        text.AppendLine("The node decides what reaches their phone, by card kind, and marks it: a card whose brackets end in `push` is yours to push,");
         text.AppendLine("with your push notification tool, once, its title and what they decide. Push exactly the marked cards, never an unmarked one,");
-        text.AppendLine("never the digest, never a Handled line. When you ring a card yourself, the node's answer says whether to push it.");
+        text.AppendLine("never the digest, never a Handled line. When you ring a card yourself, a new one or an");
+        text.AppendLine("existing one, the node's answer says whether to push it. A card you know may be said again only to mark it: push it then.");
         text.AppendLine("Before you ask them a question yourself (AskUserQuestion) push one short line saying you ask: you cannot push while you wait.");
         text.AppendLine();
         text.AppendLine("## Commands");

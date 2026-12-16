@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
@@ -9,7 +10,7 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>The watchtower: kept running with Remote Control on, fed the cards, kept with its conversation, and rung for when it cannot run.</summary>
-public sealed class WatchtowerTests : IDisposable
+public sealed partial class WatchtowerTests : IDisposable
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -177,10 +178,11 @@ public sealed class WatchtowerTests : IDisposable
         start.Brief.ShouldContain("c1 [ring] about flight/TIA1/parser: TIA1/parser failed");
         _state.Cards().Single(c => c.Bin == CardBin.Handled).Title.ShouldBe("Started a fresh watchtower: TIA9 is in the air, and none was running");
 
-        // In its brief already: the card is not said to it again once it runs.
+        // In its brief already: once it runs the card is said again only to mark it for the phone (PIL1861), once.
         Row("job00001", SessionState.Idle);
         await _tower.LookAsync(Ct);
-        _said.ShouldBeEmpty();
+        await _tower.LookAsync(Ct);
+        Told().ShouldBe([("leg-failed", true)]);
     }
 
     /// <summary>
@@ -395,14 +397,15 @@ public sealed class WatchtowerTests : IDisposable
     public async Task TheAnswerToTheWatchtowersOwnRingTellsItToPushThatCardAndAFlagOrAHandledLineSaysNothingOfPushing()
     {
         await using var node = await NodeHarness.StartAsync(Ct);
+        var who = node.App.Services.GetRequiredService<Watchtower>().Name;
 
-        var ring = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Raise, Target = "node", Args = ["ring", "Pick a base"], Who = "du1-watchtower" }, Ct)).Response.ShouldNotBeNull();
+        var ring = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Raise, Target = "node", Args = ["ring", "Pick a base"], Who = who }, Ct)).Response.ShouldNotBeNull();
         var card = node.State.Cards().Single(c => c.Title == "Pick a base");
         ring.Way.ShouldBe($"Push card {card.Id} to the person's phone now: its title and what they decide.");
 
         foreach (var bin in new[] { "for-you", "handled" })
         {
-            var answer = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Raise, Target = "node", Args = [bin, "Quiet " + bin], Who = "du1-watchtower" }, Ct)).Response.ShouldNotBeNull();
+            var answer = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Raise, Target = "node", Args = [bin, "Quiet " + bin], Who = who }, Ct)).Response.ShouldNotBeNull();
             answer.Way.ShouldBeNull();
         }
     }
@@ -447,7 +450,7 @@ public sealed class WatchtowerTests : IDisposable
     }
 
     [Fact]
-    public async Task ACardToldOnceIsSummarisedInAFreshBriefAndNotSaidToTheLiveFreshSessionAfterRetellAfter()
+    public async Task ACardToldOnceIsSummarisedInAFreshBriefAndSaidToTheLiveFreshSessionOnlyOnceToMarkItForThePhone()
     {
         await _tower.LookAsync(Ct);
         Row("job00001", SessionState.Working);
@@ -458,13 +461,16 @@ public sealed class WatchtowerTests : IDisposable
 
         await _tower.RestartAsync("test", Ct);
         _workers.Started[^1].Brief.ShouldContain("TIA9's review asks for changes");
-        var said = _said.Count;
-
-        _time.Advance(TimeSpan.FromMinutes(11));
+        Row("job00001", SessionState.Ended);
+        Row("job00002", SessionState.Working);
         await _tower.LookAsync(Ct);
+        Told().ShouldBe([("review-changes", false)]);
+
+        // Still open at its retell: no watchtower was told to push it, so this one is (PIL1861), and then it is said no more.
+        await LookAfterRetellAsync("job00002");
+        await LookAfterRetellAsync("job00002");
+        Told().ShouldBe([("review-changes", false), ("review-changes", true)]);
         _tower.Untold().ShouldBeEmpty();
-        _said.Count(s => s.Args.Length > 0 && s.Args[0].Contains("A card opened") && s.Args[0].Contains("TIA9's review asks for changes")).ShouldBe(1);
-        _said.Count.ShouldBe(said);
     }
 
     [Fact]
@@ -873,10 +879,12 @@ public sealed class WatchtowerTests : IDisposable
     [Fact]
     public async Task OneAlreadyRunningWhenTheNodeStartsIsKeptAndNotToldTheCardsAgain()
     {
-        _state.RaiseCard(CardBin.Ring, "leg-failed", "flight/TIA1/parser", "TIA1/parser failed");
+        var card = _state.RaiseCard(CardBin.Ring, "leg-failed", "flight/TIA1/parser", "TIA1/parser failed");
         Row("a1b2c3d4", SessionState.Idle);
         Directory.CreateDirectory(_data);
         File.WriteAllText(_tower.BriefFile, CurrentBrief());
+        // Told and marked for the phone before the node restarted, as its file says.
+        File.WriteAllText(_tower.TellsFile, $"{card.Id}\t{Start:O}\t0\t1\t0\n");
 
         await _tower.LookAsync(Ct);
 
