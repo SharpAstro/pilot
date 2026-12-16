@@ -69,16 +69,16 @@ public sealed class BuddyMemoryTests
         var server = new BuddyMcpServer(new Relayed(relay));
         const string call = """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"buddy_memory","arguments":{}}}""";
 
-        using (var refused = JsonDocument.Parse((await server.HandleAsync(call, CancellationToken.None))!))
+        using (var refused = JsonDocument.Parse((await server.HandleAsync(call, CancellationToken.None)).ShouldNotBeNull()))
         {
             refused.RootElement.GetProperty("result").GetProperty("isError").GetBoolean().ShouldBeTrue();
         }
 
         relay.MemoryReport = Fake().Report;
-        using var answered = JsonDocument.Parse((await server.HandleAsync(call, CancellationToken.None))!);
+        using var answered = JsonDocument.Parse((await server.HandleAsync(call, CancellationToken.None)).ShouldNotBeNull());
         var result = answered.RootElement.GetProperty("result");
         result.GetProperty("isError").GetBoolean().ShouldBeFalse();
-        using var report = JsonDocument.Parse(result.GetProperty("content")[0].GetProperty("text").GetString()!);
+        using var report = JsonDocument.Parse(result.GetProperty("content")[0].GetProperty("text").GetString().ShouldNotBeNull());
         report.RootElement.GetProperty("mirror").GetProperty("cards").GetInt32().ShouldBe(3);
     }
 

@@ -57,6 +57,8 @@ public sealed partial class Watchtower : IStreamRoute
         /// <summary>When the row began: the first start of the conversation, kept across resumes.</summary>
         public DateTimeOffset StartedAt { get; } = startedAt;
         public StreamSession? Session { get; set; }
+        /// <summary>The session of an entry that has started one; an entry without is a fault in the order of the stream's steps.</summary>
+        public StreamSession Live => Session ?? throw new InvalidOperationException($"the stream entry {RowId} has no session yet");
         public DateTimeOffset ProcessStartedAt { get; set; }
         public DateTimeOffset? LastResponseAt { get; set; }
         public List<string> Earlier { get; set; } = [];
@@ -222,8 +224,8 @@ public sealed partial class Watchtower : IStreamRoute
             try
             {
                 // Up: anything sent while it started is written now, then the brief as its first message.
-                await entry.Session!.ReadyAsync(cancellationToken);
-                await entry.Session!.SendAsync(start.Brief, cancellationToken);
+                await entry.Live.ReadyAsync(cancellationToken);
+                await entry.Live.SendAsync(start.Brief, cancellationToken);
             }
             catch
             {
@@ -232,7 +234,7 @@ public sealed partial class Watchtower : IStreamRoute
                 {
                     entry.StopReason = "its brief could not be written to it";
                 }
-                await entry.Session!.DisposeAsync();
+                await entry.Live.DisposeAsync();
                 throw;
             }
             LogStream($"a stream session {entry.RowId} runs the watchtower: {why}");
@@ -288,7 +290,7 @@ public sealed partial class Watchtower : IStreamRoute
     /// <summary>Puts the row of <paramref name="e"/> into the node's state, as the stream sees it now.</summary>
     private void Publish(StreamEntry e)
     {
-        var session = e.Session!;
+        var session = e.Live;
         SessionRow row;
         lock (_streamsLock)
         {
@@ -422,7 +424,7 @@ public sealed partial class Watchtower : IStreamRoute
             // The compaction generation gets no StartTokens of its own (#1397): the compactor judges growth against the row's fresh generation,
             // so a look right after a compaction has a start, and one that hardly shrank the context cannot lift its own bar.
             var n = ++e.Compactions;
-            _generations.Add(new Generation($"{e.RowId}{CompactionMark}{n}", e.Session!.SessionId, time.GetUtcNow(), Compacted, Stream: true));
+            _generations.Add(new Generation($"{e.RowId}{CompactionMark}{n}", e.Live.SessionId, time.GetUtcNow(), Compacted, Stream: true));
             _generations = [.. _generations.OrderBy(g => g.StartedAt)];
             SaveGenerations(_generations);
             // Cleared only now, inside the lock Generations() holds: it sees the flag or the generation, never neither (else the row's
@@ -590,7 +592,7 @@ public sealed partial class Watchtower : IStreamRoute
         _job = plan.RowId;
         Publish(fresh);
         // Up again: whatever was sent while it restarted is written now, in order.
-        await fresh.Session!.ReadyAsync(cancellationToken);
+        await fresh.Live.ReadyAsync(cancellationToken);
         return fresh;
     }
 
@@ -696,7 +698,7 @@ public sealed partial class Watchtower : IStreamRoute
             Gate.Taken(WatchtowerGateKey);
             var by = Interlocked.Exchange(ref _switchedBy, null);
             var because = by is null ? "as Settings now say" : $"because {by} switched your model";
-            await fresh.Session!.SendAsync($"The node restarted you on {fresh.Start.Model}{(fresh.Start.Effort is null ? "" : " at effort " + fresh.Start.Effort)}, {because}. Carry on; nothing else changed.", cancellationToken);
+            await fresh.Live.SendAsync($"The node restarted you on {fresh.Start.Model}{(fresh.Start.Effort is null ? "" : " at effort " + fresh.Start.Effort)}, {because}. Carry on; nothing else changed.", cancellationToken);
             return true;
         }
         finally
@@ -733,7 +735,7 @@ public sealed partial class Watchtower : IStreamRoute
                 {
                     throw new SessionDeliveryException($"{row.Name} could not be started again: {ex.Message}");
                 }
-                session = entry.Session!;
+                session = entry.Live;
             }
             if (compact)
             {

@@ -277,6 +277,30 @@ public sealed class FlightsViewsTests
         view.Table.Sort.ShouldBe(new ListTable.SortState("Legs", Descending: false));
     }
 
+    // A flying flight that waits (queued for its repo) is drawn amber, not green, so the order puts it after the ones that run.
+    [Fact]
+    public void TheFlyingFlightsThatRunComeBeforeTheFlyingOnesThatWaitInTheDefaultOrderAndInTheStateSort()
+    {
+        var built = FlightLine.Build([Flight("G1", minutes: 5), Flight("Q1", minutes: 1), Flight("O1", minutes: 2) with { OnHold = new FlightOnHold { Reason = "wait", Since = Live.At, By = "seb" } }, Flight("G2", minutes: 3), Flight("H", FlightState.Held, 2, "G1")], [], Live.At);
+        FlightLine Of(string code)
+        {
+            var line = built.Single(l => l.Code == code);
+            return code == "Q1" ? line with { Queued = "waiting for the repo" } : line;
+        }
+        string[] expected = ["G2", "G1", "Q1", "O1", "H"];
+
+        FlightLine.Order(new[] { "O1", "Q1", "G1", "H", "G2" }.Select(Of)).Select(l => l.Code).ShouldBe(expected, "newest first within a rank, running before waiting (queued or on hold), then held");
+
+        using var renderer = new RgbaImageRenderer(1400, 800);
+        var view = new FlightsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Mode = FlightsViewMode.List };
+        var screen = new FlightsScreen(new[] { "O1", "Q1", "G2", "H", "G1" }.Select(Of).ToList(), "test", Live.At);
+        ClickTitle(view, screen, "State");
+        view.Table.Sort.ShouldBe(new ListTable.SortState("State", Descending: false));
+        // The sort is (rank, state text), then the input order. Q1's text is "flying" (queued is only in its detail) and O1's is
+        // "on hold", so within the waiting rank "flying" sorts before "on hold": Q1 then O1, whatever order the screen is handed in.
+        view.Shown.Select(l => l.Code).ShouldBe(expected);
+    }
+
     [Fact]
     public void TheSelectedFlightStaysSelectedThroughASort()
     {

@@ -237,7 +237,7 @@ public sealed class StraySweepTests
         _state.PutMachine(new MachineRow { SampledAt = Began, CpuPercent = 5, Cores = 8, MemoryUsed = 1, MemoryTotal = 100 });
         OverLimitJob();
         _sweep.SweepOnce();
-        _state.Machine()!.Strays.Select(s => s.Pid).ShouldBe([500, 501]);
+        _state.Machine().ShouldNotBeNull().Strays.Select(s => s.Pid).ShouldBe([500, 501]);
 
         _table.Remove(501);
         _table.Remove(500);
@@ -245,7 +245,7 @@ public sealed class StraySweepTests
 
         Open(StraySweep.Kind).ShouldBeEmpty();
         _state.Cards().Where(c => c.Kind == StraySweep.Kind).ShouldAllBe(c => c.State == CardState.Closed && c.Outcome == "the process is gone");
-        _state.Machine()!.Strays.ShouldBeEmpty();
+        _state.Machine().ShouldNotBeNull().Strays.ShouldBeEmpty();
     }
 
     [Fact]

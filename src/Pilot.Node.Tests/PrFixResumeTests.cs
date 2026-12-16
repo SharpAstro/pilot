@@ -198,7 +198,7 @@ public sealed class PrFixResumeTests : PrFixTestsBase
 
         refused.Error.ShouldNotBeNull().ShouldContain("does not have it");
         Fixers.Length.ShouldBe(startsBefore);
-        _state.Cards(openOnly: true).ShouldContain(c => c.Kind == PrReviews.FixHeadMovedKind && c.Detail!.Contains("stays there") && c.Detail.Contains("git merge origin/feature/seven"));
+        _state.Cards(openOnly: true).ShouldContain(c => c.Kind == PrReviews.FixHeadMovedKind && c.Detail != null && c.Detail.Contains("stays there") && c.Detail.Contains("git merge origin/feature/seven"));
         Directory.Exists(FixWorktree).ShouldBeTrue();
         PrOrigins.Git(FixWorktree, "rev-parse", "HEAD").ShouldBe(before);
     }

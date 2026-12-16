@@ -404,7 +404,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 [.. SetupOutcomes.Select(o => new OutcomeLine(o.Item, o.Status, o.Detail, OutcomeBand.SetupColor(o.Status)))],
                 "repos:setup-clear", "Put the setup's outcome away", ClearSetup));
         }
-        return TopBar.Build(new PageHeader("repos")
+        return TopBar.Build(new PageHeader("Repos")
         {
             Counts = screen.Summary,
             Source = PageHeader.SourceLine(screen.Source, screen.AsOf),

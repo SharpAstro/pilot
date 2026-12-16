@@ -83,7 +83,10 @@ public sealed partial class LegCommander
         }
         foreach (var followUp in made)
         {
-            var code = followUp.Flight!;
+            if (followUp.Flight is not { } code)
+            {
+                continue;
+            }
             var onPeer = followUp.Node is { Length: > 0 } node && !string.Equals(node, flights.Machine, StringComparison.OrdinalIgnoreCase);
             if (flight.Connections.Contains(code, StringComparer.OrdinalIgnoreCase) || flight.PeerConnections.Any(c => string.Equals(c.Code, code, StringComparison.OrdinalIgnoreCase)))
             {

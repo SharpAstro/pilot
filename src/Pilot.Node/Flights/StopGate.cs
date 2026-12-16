@@ -235,8 +235,8 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
     /// <summary>Whether the session (by the hook's id, its row's id or an earlier one) has a Claude Code background task running (#1834).</summary>
     private bool HasBackgroundTask(SessionRow row, string sessionId) =>
         background is not null
-        && new[] { sessionId, row.SessionId }.Concat(row.EarlierSessionIds ?? []).Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal)
-            .Any(id => background.Running(id!).Count > 0);
+        && new[] { sessionId, row.SessionId }.Concat(row.EarlierSessionIds ?? []).OfType<string>().Where(id => id.Length > 0).Distinct(StringComparer.Ordinal)
+            .Any(id => background.Running(id).Count > 0);
 
     /// <summary>
     /// Whether a job of this leg ended after <paramref name="turnStart"/> and its end is relayed to session row <paramref name="rowId"/> or still
@@ -269,7 +269,7 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
             _lastStop.TryRemove(id, out _);
         }
         background?.Retain(state.Sessions().Where(s => s.State != SessionState.Ended)
-            .SelectMany(s => new[] { s.SessionId }.Concat(s.EarlierSessionIds ?? [])).Where(id => !string.IsNullOrEmpty(id)).Select(id => id!).ToHashSet(StringComparer.Ordinal));
+            .SelectMany(s => new[] { s.SessionId }.Concat(s.EarlierSessionIds ?? [])).OfType<string>().Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal));
         return turnStart;
     }
 
@@ -286,7 +286,7 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
         {
             return null;
         }
-        return (leg, row, new[] { leg.WorkerJob, leg.TickerJob }.Where(j => !string.IsNullOrEmpty(j)).Select(j => j!).ToArray());
+        return (leg, row, new[] { leg.WorkerJob, leg.TickerJob }.OfType<string>().Where(j => j.Length > 0).ToArray());
     }
 
     /// <summary>

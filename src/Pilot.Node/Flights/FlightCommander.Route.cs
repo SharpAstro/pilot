@@ -94,7 +94,10 @@ public sealed partial class FlightCommander
         foreach (var verdict in verdicts.Where(v => v.Reason is null))
         {
             var peer = facts.Single(f => ReferenceEquals(f.Facts, verdict.Facts)).Peer;
-            var checkout = verdict.Facts.Checkout!;
+            if (verdict.Facts.Checkout is not { } checkout)
+            {
+                continue;
+            }
             CommandResult result;
             try
             {
@@ -118,7 +121,7 @@ public sealed partial class FlightCommander
             return (code, way);
         }
 
-        var why = verdicts.Where(v => v.Reason is not null).Select(v => v.Said!).Concat(refused);
+        var why = verdicts.Where(v => v.Reason is not null).Select(v => v.Said).OfType<string>().Concat(refused);
         throw new FlightException($"{refusal}, and no node of the fleet takes it either: {string.Join("; ", why)}");
     }
 

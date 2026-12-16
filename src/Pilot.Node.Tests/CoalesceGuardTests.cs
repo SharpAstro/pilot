@@ -59,10 +59,10 @@ public sealed class CoalesceGuardTests : ReviewTestsBase
         var (flight, _) = await Passed("1");
         var legs = Commander(TimeSpan.FromMinutes(10));
         var (open, reached) = HoldGitHub(nameof(IGitHub.MergeAsync));
-        var merge = Ask(legs, Verbs.Merge, flight.Code, _github.Pr!.Head);
+        var merge = Ask(legs, Verbs.Merge, flight.Code, _github.PrOrThrow.Head);
         await Reaches(reached);
 
-        var again = await Ask(legs, Verbs.Merge, flight.Code, _github.Pr!.Head);
+        var again = await Ask(legs, Verbs.Merge, flight.Code, _github.PrOrThrow.Head);
 
         again.Ok.ShouldBeTrue(again.Error);
         again.Made.ShouldNotBeNull().ShouldContain(LegCommander.AlreadyInProgress);
@@ -80,7 +80,7 @@ public sealed class CoalesceGuardTests : ReviewTestsBase
         _legs.Models = new RoleModels(new NodeSettings());
         var ready = _state.Cards(openOnly: true).Single(c => c.Kind == LegCommander.PrReady);
         var (open, reached) = HoldGitHub(nameof(IGitHub.MergeAsync));
-        var merge = Ask(_legs, Verbs.Merge, flight.Code, _github.Pr!.Head);
+        var merge = Ask(_legs, Verbs.Merge, flight.Code, _github.PrOrThrow.Head);
         await Reaches(reached);
 
         await new PrChecks(_state, _github, TimeProvider.System, _flights, _legs).LookAsync(Ct);
@@ -99,11 +99,11 @@ public sealed class CoalesceGuardTests : ReviewTestsBase
         var (flight, _) = await Passed("1");
         var legs = Commander(Stuck);
         var (open, reached) = HoldGitHub(nameof(IGitHub.MergeAsync));
-        var merge = Ask(legs, Verbs.Merge, flight.Code, _github.Pr!.Head);
+        var merge = Ask(legs, Verbs.Merge, flight.Code, _github.PrOrThrow.Head);
         await Reaches(reached);
         await Task.Delay(PastStuck, Ct);
 
-        var again = await Ask(legs, Verbs.Merge, flight.Code, _github.Pr!.Head);
+        var again = await Ask(legs, Verbs.Merge, flight.Code, _github.PrOrThrow.Head);
 
         again.Ok.ShouldBeFalse();
         again.Error.ShouldNotBeNull().ShouldContain("is being merged already");

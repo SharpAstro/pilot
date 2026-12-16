@@ -27,7 +27,7 @@ public sealed class TranscriptLineTests : IDisposable
     public void ALineLongerThanManyReadsIsOneEntryAndTheLinesAroundItStayInOrder()
     {
         var path = _profile.TranscriptPath(Session);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
         // About 300 KB of words in one reply: several of the reader's 64 KB reads.
         var long_ = string.Join(' ', Enumerable.Repeat("words", 60_000));
         _profile.Append(path, Said("user", "Write a lot"), Said("assistant", long_), Said("user", "Thanks"));
@@ -44,7 +44,7 @@ public sealed class TranscriptLineTests : IDisposable
     public void ALineCutShortByAWriteInProgressIsReadWholeOnceItsEndIsWritten()
     {
         var path = _profile.TranscriptPath(Session);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
         var book = new TranscriptBook(_profile.Profile);
         var line = Said("assistant", "Half now and half later");
         _profile.Append(path, Said("user", "Go"));

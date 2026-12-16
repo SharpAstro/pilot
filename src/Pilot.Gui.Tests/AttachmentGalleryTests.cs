@@ -112,7 +112,7 @@ public sealed class AttachmentGalleryTests
         var thumb = painted.Rects.Single();
         painted.Rects.Clear();
 
-        Regions(chrome).Single(r => r.Result is HitResult.ButtonHit { Action: "attachment:flight:TIA1611:a1b2c3" }).OnClick!.Invoke(InputModifier.None);
+        Regions(chrome).Single(r => r.Result is HitResult.ButtonHit { Action: "attachment:flight:TIA1611:a1b2c3" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
         chrome.Gallery.Viewing.ShouldNotBeNull().Id.ShouldBe("a1b2c3");
         Draw(chrome, line);
@@ -124,7 +124,7 @@ public sealed class AttachmentGalleryTests
         (full.Width / full.Height).ShouldBe(2f, 0.02f);
         Buttons(chrome).ShouldContain("attachment:close");
 
-        Regions(chrome).Single(r => r.Result is HitResult.ButtonHit { Action: "attachment:close" }).OnClick!.Invoke(InputModifier.None);
+        Regions(chrome).Single(r => r.Result is HitResult.ButtonHit { Action: "attachment:close" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         chrome.Gallery.Viewing.ShouldBeNull();
 
         chrome.Gallery.Open(new AttachmentRef("a1b2c3", "The planets", "png", null));
@@ -204,7 +204,7 @@ public sealed class AttachmentGalleryTests
         painted.Rects.ShouldHaveSingleItem();
         CellLayout.Describe(Layout.Engine.Arrange(view.Tree(screen), new Rect<int>(0, 0, 160, 80), CellMeasureContext.PixelAuthored)).ShouldContain("Attachments");
 
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: var a } && a.StartsWith("attachment:session:", StringComparison.Ordinal)).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: var a } && a.StartsWith("attachment:session:", StringComparison.Ordinal)).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         view.Gallery.Viewing.ShouldNotBeNull().Id.ShouldBe("d4e5f6");
     }
 
@@ -237,7 +237,7 @@ public sealed class AttachmentGalleryTests
             Draw(chrome, line);
             if (open)
             {
-                Regions(chrome).Single(r => r.Result is HitResult.ButtonHit { Action: var a } && a.StartsWith("attachment:flight:", StringComparison.Ordinal)).OnClick!.Invoke(InputModifier.None);
+                Regions(chrome).Single(r => r.Result is HitResult.ButtonHit { Action: var a } && a.StartsWith("attachment:flight:", StringComparison.Ordinal)).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
                 Draw(chrome, line);
             }
             File.WriteAllBytes(Path.Combine(folder, name), PngWriter.Encode(renderer.Surface.Pixels, 1280, 800));

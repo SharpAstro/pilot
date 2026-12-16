@@ -30,7 +30,7 @@ public sealed class MergeLogTests : ReviewTestsBase
     }
 
     private Task<CommandResult> MergeAsync(FlightRow flight) =>
-        _legs.RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = Verbs.FlightTarget(flight.Code), Args = [_github.Pr!.Head, "squash"], Who = "tests" }, Ct);
+        _legs.RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = Verbs.FlightTarget(flight.Code), Args = [_github.Pr.ShouldNotBeNull().Head, "squash"], Who = "tests" }, Ct);
 
     [Fact]
     public async Task AMergeGitHubMergedSaysSo()
@@ -50,7 +50,7 @@ public sealed class MergeLogTests : ReviewTestsBase
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
         var (flight, pr) = await Passed("2");
-        var head = _github.Pr!.Head;
+        var head = _github.Pr.ShouldNotBeNull().Head;
         _github.Pr = _github.Pr with { State = "MERGED" };
 
         (await _legs.RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = Verbs.FlightTarget(flight.Code), Args = [head, "squash"], Who = "tests" }, Ct)).Ok.ShouldBeTrue();
@@ -64,7 +64,7 @@ public sealed class MergeLogTests : ReviewTestsBase
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
         var (flight, pr) = await Passed("3");
-        var landed = (ConcurrentDictionary<string, string>)typeof(LegCommander).GetField("_landedInBatch", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_legs)!;
+        var landed = (ConcurrentDictionary<string, string>)typeof(LegCommander).GetField("_landedInBatch", BindingFlags.Instance | BindingFlags.NonPublic).ShouldNotBeNull().GetValue(_legs).ShouldNotBeNull();
         landed[flight.Code] = "pilot/batch/tianwen-de1-s1-1";
 
         (await MergeAsync(flight)).Ok.ShouldBeTrue();
@@ -142,7 +142,7 @@ public sealed class MergeLogTests : ReviewTestsBase
         first.ShouldContain("flight/other");
 
         _legs.Lock.Release();
-        (await queued.Later!).Ok.ShouldBeFalse();
+        (await queued.Later.ShouldNotBeNull()).Ok.ShouldBeFalse();
 
         var lines = Lines();
         lines.Length.ShouldBe(2);

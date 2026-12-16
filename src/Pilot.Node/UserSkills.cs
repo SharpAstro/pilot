@@ -1,3 +1,4 @@
+using Pilot.Contracts;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -165,7 +166,7 @@ public static class UserSkills
         foreach (var (path, bytes) in skill.Files)
         {
             var file = Path.Combine(temp, path.Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            Directory.CreateDirectory(PathFolder.Of(file));
             File.WriteAllBytes(file, bytes);
         }
         File.WriteAllText(Path.Combine(temp, Marker), skill.Hash + "\n", new UTF8Encoding(false));
@@ -201,7 +202,7 @@ public static class UserSkills
             foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).ToList())
             {
                 var to = Path.Combine(aside, Path.GetRelativePath(folder, file));
-                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                Directory.CreateDirectory(PathFolder.Of(to));
                 File.Move(file, to);
                 movedOut.Add((file, to));
             }
@@ -209,7 +210,7 @@ public static class UserSkills
             foreach (var file in Directory.EnumerateFiles(temp, "*", SearchOption.AllDirectories).Where(f => f != marker).Append(marker).ToList())
             {
                 var to = Path.Combine(folder, Path.GetRelativePath(temp, file));
-                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                Directory.CreateDirectory(PathFolder.Of(to));
                 File.Move(file, to);
                 movedIn.Add((file, to));
             }
@@ -234,7 +235,7 @@ public static class UserSkills
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            Directory.CreateDirectory(PathFolder.Of(to));
             File.Move(from, to);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -153,7 +153,7 @@ public sealed class CardKindTests
         var tokens = Calls.Value
             .Select(c => (Call: c, Kind: Resolve(c.File, c.KindExpr)))
             .Where(c => c.Kind is not null)
-            .GroupBy(c => c.Kind!.Value.Value, c => c.Kind!.Value.Token)
+            .GroupBy(c => c.Kind.ShouldNotBeNull().Value, c => c.Kind.ShouldNotBeNull().Token)
             .ToDictionary(g => g.Key, g => g.ToHashSet());
         var problems = new List<string>();
         foreach (var entry in CardKindCatalog.All)
@@ -249,7 +249,7 @@ public sealed class CardKindTests
         var offered = Calls.Value
             .Select(c => (Kind: Resolve(c.File, c.KindExpr)?.Value, Verbs: c.ChoiceVerbs ?? []))
             .Where(c => c.Kind is not null)
-            .GroupBy(c => c.Kind!)
+            .GroupBy(c => c.Kind.ShouldNotBeNull())
             .ToDictionary(g => g.Key, g => g.SelectMany(c => c.Verbs).ToHashSet(StringComparer.Ordinal));
         var asNames = PressNames.ToDictionary(n => n, n => ValueOf(n));
         bool FileOffers(string file, string name) => Regex.IsMatch(Sources.Value.First(s => s.File == file).Source, $@"\bVerbs\.{name}\b");
@@ -301,7 +301,7 @@ public sealed class CardKindTests
     /// <summary>The constants of <see cref="Verbs"/> that NodePress runs, by name.</summary>
     private static readonly string[] PressNames = [nameof(Verbs.EndStray), nameof(Verbs.Fold), nameof(Verbs.FixPr), nameof(Verbs.ReviewPr)];
 
-    private static string ValueOf(string name) => (string)typeof(Verbs).GetField(name)!.GetRawConstantValue()!;
+    private static string ValueOf(string name) => (string)typeof(Verbs).GetField(name).ShouldNotBeNull().GetRawConstantValue().ShouldNotBeNull();
 
     /// <summary>
     /// Pins why the guard compares constant names: Verbs.Fold and Verbs.OverlapPickFold share a value, so a value compare would read one
@@ -486,7 +486,7 @@ public sealed class CardKindTests
             """;
 
         var calls = CardSource.Calls("Sample.cs", source);
-        calls.Single(c => c.KindExpr.Contains("x-list")).ChoiceVerbs!.ShouldContain("FixPr");
+        calls.Single(c => c.KindExpr.Contains("x-list")).ChoiceVerbs.ShouldNotBeNull().ShouldContain("FixPr");
         calls.Single(c => c.KindExpr.Contains("x-null")).ChoiceVerbs.ShouldBeEmpty();
         calls.Single(c => c.KindExpr.Contains("x-bool")).ChoiceVerbs.ShouldBeEmpty();
     }

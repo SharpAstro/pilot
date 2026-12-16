@@ -280,7 +280,7 @@ public sealed class ChatCard : BuddyCard
 
         var insertY = 0f;
         var revH = rev?.Height ?? 0;
-        if (rev is not null && md.Hits.FirstOrDefault(h => h.Id == ChatMarkdown.CardPrefix + revealed!.Id && h.Nth == revealedNth) is { } anchor)
+        if (rev is not null && revealed is not null && md.Hits.FirstOrDefault(h => h.Id == ChatMarkdown.CardPrefix + revealed.Id && h.Nth == revealedNth) is { } anchor)
         {
             insertY = anchor.Y + lineH;
         }
@@ -302,9 +302,9 @@ public sealed class ChatCard : BuddyCard
         {
             return y;
         }
-        if (rev is not null)
+        if (rev is not null && revealed is not null)
         {
-            RevealedId = revealed!.Id;
+            RevealedId = revealed.Id;
             RevealRows = revRows;
             RevealFirstRow = rows.FindIndex(r => r >= insertY - 0.5f);
         }

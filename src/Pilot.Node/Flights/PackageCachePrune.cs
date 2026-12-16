@@ -371,13 +371,13 @@ public sealed class PackageCachePrune : IMaintenanceStep
     private static IEnumerable<string> SiblingClones(IReadOnlyList<string> repos)
     {
         var own = new HashSet<string>(repos.Select(r => Path.TrimEndingDirectorySeparator(Path.GetFullPath(r))), StringComparer.OrdinalIgnoreCase);
-        var parents = own.Select(Path.GetDirectoryName).Where(p => !string.IsNullOrEmpty(p)).Distinct(StringComparer.OrdinalIgnoreCase);
+        var parents = own.Select(Path.GetDirectoryName).OfType<string>().Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase);
         foreach (var parent in parents)
         {
             List<string> children;
             try
             {
-                children = Directory.EnumerateDirectories(parent!).ToList();
+                children = Directory.EnumerateDirectories(parent).ToList();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

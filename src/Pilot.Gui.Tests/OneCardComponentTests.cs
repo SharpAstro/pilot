@@ -98,7 +98,7 @@ public sealed class OneCardComponentTests
         {
             var (tree, arranged) = Build(fit, width, 1f);
             tree.BorderStyle.ShouldNotBeNull();
-            tree.BorderStyle!.Radius.ShouldBe(colors.CornerRadius);
+            tree.BorderStyle.ShouldNotBeNull().Radius.ShouldBe(colors.CornerRadius);
             tree.BorderStyle.Color.ShouldBe(colors.TintedEdge(NotificationSeverity.Warn));
             tree.Background.ShouldBe(colors.TintedFill(NotificationSeverity.Warn));
             // The page's row has no kind line: its first cell is the severity icon, which sits at the same inset as the panel's kind line.

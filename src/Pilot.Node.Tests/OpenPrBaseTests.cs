@@ -113,7 +113,7 @@ public sealed class OpenPrBaseTests : ReviewTestsBase
         await _legs.AdvanceAllAsync(Ct);
 
         ShouldBeSentRound(flight, pushed);
-        var report = _state.Legs(flight.Code).Single().Report!;
+        var report = _state.Legs(flight.Code).Single().Report.ShouldNotBeNull();
         report.ShouldContain("PackageVersion");
         report.ShouldContain("higher of the two versions");
         var started = _workers.Started.Count;
@@ -130,7 +130,7 @@ public sealed class OpenPrBaseTests : ReviewTestsBase
         var (flight, _) = await PushedFlightWhoseBaseMoved("clash.txt", "theirs\n");
         _legs.Models = new RoleModels(new NodeSettings());
         await _legs.AdvanceAllAsync(Ct);
-        var worker = _state.Legs(flight.Code).Single().Worker!;
+        var worker = _state.Legs(flight.Code).Single().Worker.ShouldNotBeNull();
 
         // Resolved in the plane as the worker does: the base merged in, the conflict settled, committed.
         Git(flight.Worktree, "fetch", "-q", "origin");

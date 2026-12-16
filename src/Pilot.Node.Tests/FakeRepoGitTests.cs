@@ -45,7 +45,7 @@ public sealed class FakeRepoGitTests : IDisposable
         return shape;
     }
 
-    private static string WorkOf(FakePrOrigins.Shape shape) => Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(shape.WidgetOrigin))!, "work-widget");
+    private static string WorkOf(FakePrOrigins.Shape shape) => Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(shape.WidgetOrigin)).ShouldNotBeNull(), "work-widget");
 
     private static string RunOn(FakeRepoGit git, string cwd, params string[] args)
     {
@@ -356,7 +356,7 @@ public sealed class FakeRepoGitTests : IDisposable
     {
         var shape = PrShape();
         var git = shape.Git;
-        var root = Path.GetDirectoryName(Path.GetDirectoryName(shape.WidgetOrigin))!;
+        var root = Path.GetDirectoryName(Path.GetDirectoryName(shape.WidgetOrigin)).ShouldNotBeNull();
 
         // Every folder of the model finds the one model, whichever repo it belongs to.
         foreach (var folder in new[] { shape.WidgetOrigin, shape.GadgetOrigin, shape.WidgetClone, Path.Combine(root, "work-widget"), Path.Combine(root, "work-gadget") })
@@ -474,7 +474,7 @@ public sealed class FakeRepoGitTests : IDisposable
         RunOn(_git, Repo, "push", "-q", "-f", "origin", "HEAD:refs/heads/feature/two", "HEAD:refs/pull/2/head");
 
         RunOn(_git, Repo, "rev-parse", "refs/remotes/origin/feature/two").ShouldBe(head);
-        var origin = Path.Combine(Path.GetDirectoryName(Repo)!, "origin.git");
+        var origin = Path.Combine(Path.GetDirectoryName(Repo).ShouldNotBeNull(), "origin.git");
         RunOn(_git, origin, "rev-parse", "refs/pull/2/head").ShouldBe(head);
         // A branch only origin has (pushed from HEAD to a name no local branch has): switch makes it local, tracking origin's.
         RunOn(_git, Repo, "push", "-q", "origin", "HEAD:refs/heads/only-origin");
@@ -801,7 +801,7 @@ public sealed class FakeRepoGitTests : IDisposable
             return new GitRun(0, "", "");
         }
         string[] args = [.. step.Args.Select(a => a.Replace("{head}", head, StringComparison.Ordinal).Replace("{review}", review, StringComparison.Ordinal).Replace("{fix}", fix, StringComparison.Ordinal))];
-        return model is not null ? model.Run(args, cwd) : await real!.RunAsync(args, cwd, TestContext.Current.CancellationToken);
+        return model is not null ? model.Run(args, cwd) : await real.ShouldNotBeNull().RunAsync(args, cwd, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -822,7 +822,7 @@ public sealed class FakeRepoGitTests : IDisposable
             PrOrigins.Git(realClone, "config", "remote.origin.url", "https://github.com/acme/widget.git");
             PrOrigins.Git(realClone, "config", $"url.{widget.Replace('\\', '/')}.insteadOf", "https://github.com/acme/widget.git");
             var shape = PrShape();
-            var modelRoot = Path.GetDirectoryName(Path.GetDirectoryName(shape.WidgetOrigin))!;
+            var modelRoot = Path.GetDirectoryName(Path.GetDirectoryName(shape.WidgetOrigin)).ShouldNotBeNull();
             // The PR moves on after the clone was made, so its head is in the origin only until the review fetches it.
             realHead = PrOrigins.Push(Path.Combine(realRoot, "work-widget"), 7, "newer");
             var modelHead = FakePrOrigins.Push(shape.Git, WorkOf(shape), 7, "newer");
@@ -858,8 +858,8 @@ public sealed class FakeRepoGitTests : IDisposable
             File.WriteAllText(Path.Combine(cwd, file), step.Text);
             return new GitRun(0, "", "");
         }
-        var origin = Path.Combine(Path.GetDirectoryName(repo)!, "origin.git").Replace('\\', '/');
+        var origin = Path.Combine(Path.GetDirectoryName(repo).ShouldNotBeNull(), "origin.git").Replace('\\', '/');
         string[] args = [.. step.Args.Select(a => a.Replace("{plane}", plane, StringComparison.Ordinal).Replace("{origin}", origin, StringComparison.Ordinal))];
-        return model is not null ? model.Run(args, cwd) : await real!.RunAsync(args, cwd, TestContext.Current.CancellationToken);
+        return model is not null ? model.Run(args, cwd) : await real.ShouldNotBeNull().RunAsync(args, cwd, TestContext.Current.CancellationToken);
     }
 }

@@ -59,7 +59,7 @@ public sealed class PrHeadsFileTests : IDisposable
         github.PutPullRequest(Recorded("ready") with { Repo = "SharpAstro/pilot", Number = 22, Url = "https://github.com/SharpAstro/pilot/pull/22", Head = "feature/x" });
         var watch = Watch(repos, github, new TimerTime(Noon), new StringWriter(), HeadsFile);
 
-        var row = (await watch.RefreshAsync(Ct))!;
+        var row = (await watch.RefreshAsync(Ct)).ShouldNotBeNull();
 
         using var doc = JsonDocument.Parse(File.ReadAllBytes(HeadsFile));
         var root = doc.RootElement;
@@ -135,7 +135,7 @@ public sealed class PrHeadsFileTests : IDisposable
         using var doc = JsonDocument.Parse(File.ReadAllBytes(HeadsFile));
         doc.RootElement.GetProperty("writtenAt").GetDateTimeOffset().ShouldBe(Noon.AddMinutes(1));
         doc.RootElement.GetProperty("repos").GetProperty("SharpAstro/pilot").GetProperty("heads").EnumerateObject().Select(p => p.Name).ShouldBe(["second"]);
-        Directory.GetFiles(Path.GetDirectoryName(HeadsFile)!).Select(Path.GetFileName).ShouldBe(["pr-heads.json"]);
+        Directory.GetFiles(Path.GetDirectoryName(HeadsFile).ShouldNotBeNull()).Select(Path.GetFileName).ShouldBe(["pr-heads.json"]);
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public sealed class PrHeadsFileTests : IDisposable
         var log = new StringWriter();
         var watch = Watch(repos, github, new TimerTime(Noon), log, PrHeadsFile.FileIn(blocker));
 
-        var row = (await watch.RefreshAsync(Ct))!;
+        var row = (await watch.RefreshAsync(Ct)).ShouldNotBeNull();
 
         row.PullRequests.Select(p => p.Head).ShouldBe(["x"]);
         log.ToString().ShouldContain("pull request watch: could not write pr-heads.json: ");
@@ -227,6 +227,17 @@ public sealed class PrHeadsFileTests : IDisposable
 
         var entry = heads.GetProperty("same");
         (entry.GetProperty("number").GetInt32(), entry.GetProperty("state").GetString()).ShouldBe((71, "closed"));
+    }
+
+    [Fact]
+    public void ADraftPrIsWrittenOpenWithDraftTrueAndAReadyOneWithDraftFalse()
+    {
+        var ready = Recorded("ready") with { Repo = "SharpAstro/pilot", Number = 80, Head = "ready-one", Draft = false };
+        var heads = Written([ready, ready with { Number = 81, Head = "draft-one", Draft = true }], []);
+
+        var draft = heads.GetProperty("draft-one");
+        (draft.GetProperty("state").GetString(), draft.GetProperty("draft").GetBoolean()).ShouldBe(("open", true));
+        heads.GetProperty("ready-one").GetProperty("draft").GetBoolean().ShouldBeFalse();
     }
 
     [Fact]

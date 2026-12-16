@@ -18,7 +18,7 @@ public static class BreakUpCache
     public static void Write(string target, BreakUpProposal proposal)
     {
         var file = FileOf(target);
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        Directory.CreateDirectory(PathFolder.Of(file));
         File.WriteAllText(file, JsonSerializer.Serialize(proposal, PilotJsonContext.Default.BreakUpProposal));
     }
 

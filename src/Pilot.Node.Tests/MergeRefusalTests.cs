@@ -48,7 +48,7 @@ public sealed class MergeRefusalTests
     private static string Plane(NodeHarness node, string worktree)
     {
         Directory.CreateDirectory(worktree);
-        node.Repos!.Run(worktree, "init", "-q", "-b", "main");
+        node.Repos.ShouldNotBeNull().Run(worktree, "init", "-q", "-b", "main");
         node.Repos.Run(worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "first");
         return node.Repos.Run(worktree, "rev-parse", "HEAD");
     }
@@ -111,7 +111,7 @@ public sealed class MergeRefusalTests
         // from outside it, and the merge is dropped saying so, with no reviewer started. The merge names a head that is not the reviewed
         // one, so the refusal is this one and not a re-pin's.
         var reviewed = Plane(node, flight.Worktree);
-        node.State.PutFlight(flight with { Review = flight.Review! with { ReviewedHead = reviewed } });
+        node.State.PutFlight(flight with { Review = flight.Review.ShouldNotBeNull() with { ReviewedHead = reviewed } });
         node.GitHub.Pr = GhAnswers.PullRequestByBranch(number: 63, head: "def5678aaaabbbbccccdddd", url: PrUrl);
 
         Refused(await Merge(node), NodeWait, "is newer than the one you reviewed");
@@ -276,8 +276,8 @@ public sealed class MergeRefusalTests
         var flight = Flight(node);
         // The plane holds one commit past the PR's head, which is the head the review passed.
         var pushed = Plane(node, flight.Worktree);
-        node.Repos!.Run(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "second");
-        node.State.PutFlight(flight with { Review = flight.Review! with { ReviewedHead = pushed } });
+        node.Repos.ShouldNotBeNull().Run(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "second");
+        node.State.PutFlight(flight with { Review = flight.Review.ShouldNotBeNull() with { ReviewedHead = pushed } });
         node.GitHub.Pr = GhAnswers.PullRequestByBranch(number: 63, head: pushed, url: PrUrl);
 
         Refused(await Merge(node, pushed), Persons(MergeAction.OpenPrAgain), "plane holds 1 commit past #63's head");

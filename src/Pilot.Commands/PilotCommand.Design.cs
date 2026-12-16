@@ -244,12 +244,12 @@ public static partial class PilotCommand
             var terminalsId = Arg("design", DesignIdHelp);
             var terminalsSizes = new Argument<string[]>("sizes") { Description = "The terminal sizes, <cols>x<rows> each; none clears the design's terminal targets", Arity = ArgumentArity.ZeroOrMore };
             var designTerminals = Action(new Command("terminals", "Set the terminal sizes a design is checked and rendered at in cells (the cell rules of Console.Lib; <screen>.<cols>x<rows>.txt and .png renders); none clears them") { Arguments = { terminalsId, terminalsSizes } },
-                (p, client, ct) => Send(client, Verbs.DesignTerminals, Verbs.DesignTarget(p.GetValue(terminalsId)!), p.GetValue(terminalsSizes) ?? [], who, ct));
+                (p, client, ct) => Send(client, Verbs.DesignTerminals, Verbs.DesignTarget(p.GetRequiredValue(terminalsId)), p.GetValue(terminalsSizes) ?? [], who, ct));
 
             var briefId = Arg("design", DesignIdHelp);
             var briefText = Words("text", "The owner's words to add, verbatim, under their time (after --)");
             var designBrief = Action(new Command("brief", "Append the owner's words to a design's brief, verbatim, under their time") { Arguments = { briefId, briefText } },
-                (p, client, ct) => Send(client, Verbs.DesignBrief, Verbs.DesignTarget(p.GetValue(briefId)!), [Join(p, briefText)], who, ct));
+                (p, client, ct) => Send(client, Verbs.DesignBrief, Verbs.DesignTarget(p.GetRequiredValue(briefId)), [Join(p, briefText)], who, ct));
 
             var sayId = Arg("design", DesignIdHelp);
             var sayText = Words("text", "The owner's words, verbatim (after --)");
@@ -259,7 +259,7 @@ public static partial class PilotCommand
                 {
                     var file = p.GetValue(sayPicture) is { } named ? Path.GetFullPath(named, cwd) : null;
                     string[] args = file is null ? [Join(p, sayText)] : [Join(p, sayText), Path.GetFileName(file), Convert.ToBase64String(File.ReadAllBytes(file))];
-                    return Send(client, Verbs.DesignSay, Verbs.DesignTarget(p.GetValue(sayId)!), args, who, ct);
+                    return Send(client, Verbs.DesignSay, Verbs.DesignTarget(p.GetRequiredValue(sayId)), args, who, ct);
                 });
 
             var chatId = Arg("design", DesignIdHelp);
@@ -267,7 +267,7 @@ public static partial class PilotCommand
             var designChat = Action(new Command("chat", "Read a design's chat: the owner's messages, the designer's replies, a line per published version, and what the designer is doing") { Arguments = { chatId }, Options = { chatAfter } },
                 async (p, client, ct) =>
                 {
-                    var answer = await client.SendAsync(new CommandRequest { Verb = Verbs.DesignChat, Target = Verbs.DesignTarget(p.GetValue(chatId)!), Args = p.GetValue(chatAfter) is { } a ? [a.ToString(CultureInfo.InvariantCulture)] : [], Who = who, Agent = byAgent }, ct);
+                    var answer = await client.SendAsync(new CommandRequest { Verb = Verbs.DesignChat, Target = Verbs.DesignTarget(p.GetRequiredValue(chatId)), Args = p.GetValue(chatAfter) is { } a ? [a.ToString(CultureInfo.InvariantCulture)] : [], Who = who, Agent = byAgent }, ct);
                     if (answer is { Success: true, Response: { Ok: true, DesignChat: { } page } })
                     {
                         await output.WriteAsync(DesignChatText(page));
@@ -280,65 +280,65 @@ public static partial class PilotCommand
             var draftId = Arg("design", DesignIdHelp);
             var draftReplace = new Option<bool>("--replace") { Description = "Make the draft again over an existing one" };
             var designDraft = Action(new Command("draft", "Make the design's draft/ folder: the current version's DESIGN.md, prototype.json and screens/ (screens/<id>.html, screens/style.css and screens/<id>.json), or a starter when there is no version; refused over an existing draft unless --replace") { Arguments = { draftId }, Options = { draftReplace } },
-                (p, client, ct) => Send(client, Verbs.DesignDraft, Verbs.DesignTarget(p.GetValue(draftId)!), p.GetValue(draftReplace) ? ["replace"] : [], who, ct));
+                (p, client, ct) => Send(client, Verbs.DesignDraft, Verbs.DesignTarget(p.GetRequiredValue(draftId)), p.GetValue(draftReplace) ? ["replace"] : [], who, ct));
 
             var checkId = Arg("design", DesignIdHelp);
             var designCheck = Action(new Command("check", "Check the draft's prototype.json with DIR.Lib: every loader problem with its JSON path and every finding at the sweep's sizes, one a line; 'clean' when there are none, and a non-zero exit when there are") { Arguments = { checkId } },
-                (p, client, ct) => Send(client, Verbs.DesignCheck, Verbs.DesignTarget(p.GetValue(checkId)!), [], who, ct));
+                (p, client, ct) => Send(client, Verbs.DesignCheck, Verbs.DesignTarget(p.GetRequiredValue(checkId)), [], who, ct));
 
             var renderId = Arg("design", DesignIdHelp);
             var designRender = Action(new Command("render", "Write draft/renders/<screen id>.png for every screen at the design size, stamped with the hash of the prototype drawn") { Arguments = { renderId } },
-                (p, client, ct) => Send(client, Verbs.DesignRender, Verbs.DesignTarget(p.GetValue(renderId)!), [], who, ct));
+                (p, client, ct) => Send(client, Verbs.DesignRender, Verbs.DesignTarget(p.GetRequiredValue(renderId)), [], who, ct));
 
             var publishId = Arg("design", DesignIdHelp);
             var publishWhy = new Option<string>("--why") { Description = "Why this version was made: a short reason, one line, at most 120 characters, saying what changed (the chat shows it as \"published v<n>: <why>\")", Required = true };
             var publishOwner = new Option<bool>("--owner") { Description = "The owner's own typed version: the why is stored as 'owner: <why>'" };
             var designPublish = Action(new Command("publish", "Make the next read-only version from the draft, when the check is clean and the renders are of the draft as it stands (a draft whose prototype and screens are the current version's takes its renders); prints the version. Only DESIGN.md, prototype.json, screens/ (the .html screens, style.css and the .json screens), NOTES.md (optional) and renders/ are copied; other files in draft/ are ignored") { Arguments = { publishId }, Options = { publishWhy, publishOwner } },
-                (p, client, ct) => Send(client, Verbs.DesignPublish, Verbs.DesignTarget(p.GetValue(publishId)!), p.GetValue(publishOwner) ? [p.GetValue(publishWhy)!, "owner"] : [p.GetValue(publishWhy)!], who, ct));
+                (p, client, ct) => Send(client, Verbs.DesignPublish, Verbs.DesignTarget(p.GetRequiredValue(publishId)), p.GetValue(publishOwner) ? [p.GetRequiredValue(publishWhy), "owner"] : [p.GetRequiredValue(publishWhy)], who, ct));
 
             var editId = Arg("design", DesignIdHelp);
             var editPart = Arg("part", "objective, heading or notes");
             var editCell = new Option<string>("--cell") { Description = "The cell: its heading, the id of a screen it shows, or its number; left out for the design itself (objective and notes)", DefaultValueFactory = _ => "" };
             var editText = Words("text", "The new text of the part (after --)");
             var designEdit = Action(new Command("edit", "Type into the draft's DESIGN.md as the owner does: the design's objective or notes, or a cell's heading, objective or notes. Makes the draft from the current version when there is none; the designer is told at its next turn, not woken") { Arguments = { editId, editPart, editText }, Options = { editCell } },
-                (p, client, ct) => Send(client, Verbs.DesignEdit, Verbs.DesignTarget(p.GetValue(editId)!), [p.GetValue(editPart)!, p.GetValue(editCell) ?? "", Join(p, editText)], who, ct));
+                (p, client, ct) => Send(client, Verbs.DesignEdit, Verbs.DesignTarget(p.GetRequiredValue(editId)), [p.GetRequiredValue(editPart), p.GetValue(editCell) ?? "", Join(p, editText)], who, ct));
 
             var titleId = Arg("design", DesignIdHelp);
             var titleText = Words("title", $"The design's new title, a short name of at most {DesignTitle.MaxLength} characters (after --)");
             var designTitle = Action(new Command("title", $"Set a design's title: a short name, at most {DesignTitle.MaxLength} characters, kept on the design and as the heading of the draft's DESIGN.md (the next version's title is that heading)") { Arguments = { titleId, titleText } },
-                (p, client, ct) => Send(client, Verbs.DesignSetTitle, Verbs.DesignTarget(p.GetValue(titleId)!), [Join(p, titleText)], who, ct));
+                (p, client, ct) => Send(client, Verbs.DesignSetTitle, Verbs.DesignTarget(p.GetRequiredValue(titleId)), [Join(p, titleText)], who, ct));
 
             var discardId = Arg("design", DesignIdHelp);
             var designDiscard = Action(new Command("discard", "Remove the design's draft: what was typed or designed there and not published is gone") { Arguments = { discardId } },
-                (p, client, ct) => Send(client, Verbs.DesignDiscard, Verbs.DesignTarget(p.GetValue(discardId)!), [], who, ct));
+                (p, client, ct) => Send(client, Verbs.DesignDiscard, Verbs.DesignTarget(p.GetRequiredValue(discardId)), [], who, ct));
 
             var linkId = Arg("design", DesignIdHelp);
             var linkIdea = Arg("idea", "The idea: I<n> in the design's repo, or the repo and the id in quotes (\"tianwen I1829\")");
             var designLink = Action(new Command("link", "Link the design to an idea it is for; designs and ideas are linked many to many. The design's issue lists the idea, and the idea's issue is told once") { Arguments = { linkId, linkIdea } },
-                (p, client, ct) => Send(client, Verbs.DesignLink, Verbs.DesignTarget(p.GetValue(linkId)!), [p.GetValue(linkIdea)!], who, ct));
+                (p, client, ct) => Send(client, Verbs.DesignLink, Verbs.DesignTarget(p.GetRequiredValue(linkId)), [p.GetRequiredValue(linkIdea)], who, ct));
             var unlinkId = Arg("design", DesignIdHelp);
             var unlinkIdea = Arg("idea", "The idea: I<n> in the design's repo, or the repo and the id in quotes (\"tianwen I1829\")");
             var designUnlink = Action(new Command("unlink", "Take the link of the design to an idea away, on the design and on its issue") { Arguments = { unlinkId, unlinkIdea } },
-                (p, client, ct) => Send(client, Verbs.DesignUnlink, Verbs.DesignTarget(p.GetValue(unlinkId)!), [p.GetValue(unlinkIdea)!], who, ct));
+                (p, client, ct) => Send(client, Verbs.DesignUnlink, Verbs.DesignTarget(p.GetRequiredValue(unlinkId)), [p.GetRequiredValue(unlinkIdea)], who, ct));
 
             var issueId = Arg("design", DesignIdHelp);
             var issueRef = Arg("issue", "The issue to keep the design in, <repo>#<n>: a repo name the node lists, or owner/name");
             var designIssue = Action(new Command("issue", "Link the design to an existing GitHub issue (it gets the 'pilot: design' label): each published version is written there, its DESIGN.md, prototype and renders as one commit of docs/designs/<n>/ on the branch designs/<n>, whose PR into the default branch the first version opens, and the document in the issue's body. A design with no link gets an issue of its own in its repo at its first publish") { Arguments = { issueId, issueRef } },
-                (p, client, ct) => Send(client, Verbs.DesignIssue, Verbs.DesignTarget(p.GetValue(issueId)!), [p.GetValue(issueRef)!], who, ct));
+                (p, client, ct) => Send(client, Verbs.DesignIssue, Verbs.DesignTarget(p.GetRequiredValue(issueId)), [p.GetRequiredValue(issueRef)], who, ct));
 
             var buildId = Arg("design", DesignIdHelp);
             var buildVersion = new Option<int?>("--version") { Description = "The version to build; the current one when left out" };
             var buildRepo = new Option<string?>("--repo") { Description = "The repo to file the issue and fly the flight in; the design's own when left out" };
             var buildMilestone = new Option<string?>("--milestone") { Description = "For a design that came from an idea: the open milestone to plan the idea into" };
             var designBuild = Action(new Command("build", "Build a version: file one issue holding its brief, notes, renders and prototype hash, and make one flight on it that remembers the design and version (a design from an idea plans that idea instead); refused while a flight of that version is in the air") { Arguments = { buildId }, Options = { buildVersion, buildRepo, buildMilestone } },
-                (p, client, ct) => Send(client, Verbs.DesignBuild, Verbs.DesignTarget(p.GetValue(buildId)!),
+                (p, client, ct) => Send(client, Verbs.DesignBuild, Verbs.DesignTarget(p.GetRequiredValue(buildId)),
                     DesignBuildArgs(p.GetValue(buildVersion), p.GetValue(buildRepo), p.GetValue(buildMilestone)), who, ct));
 
             var showId = Arg("design", DesignIdHelp);
             var designShow = Action(new Command("show", "Show a design: its record, its brief and the paths of its folders. A TIA-DSN<n> id this node does not hold is asked of the other nodes this machine holds grants for, and the node that has it is named") { Arguments = { showId } },
                 async (p, client, ct) =>
                 {
-                    var given = p.GetValue(showId)!;
+                    var given = p.GetRequiredValue(showId);
                     var answer = await client.SendAsync(new CommandRequest { Verb = Verbs.DesignShow, Target = Verbs.DesignTarget(given), Who = who, Agent = byAgent }, ct);
                     if (answer is { Success: true, Response: { Ok: true, Design: { } design } })
                     {
@@ -372,7 +372,7 @@ public static partial class PilotCommand
                 async (p, client, ct) =>
                 {
                     string[] args = [p.GetValue(rendersVersion)?.ToString(CultureInfo.InvariantCulture) ?? "", p.GetValue(rendersDraft) ? "draft" : "", p.GetValue(rendersScreen) ?? "", p.GetValue(rendersSize) ?? ""];
-                    var answer = await client.SendAsync(new CommandRequest { Verb = Verbs.DesignRenders, Target = Verbs.DesignTarget(p.GetValue(rendersId)!), Args = args, Who = who, Agent = byAgent }, ct);
+                    var answer = await client.SendAsync(new CommandRequest { Verb = Verbs.DesignRenders, Target = Verbs.DesignTarget(p.GetRequiredValue(rendersId)), Args = args, Who = who, Agent = byAgent }, ct);
                     if (answer is { Success: true, Response: { Ok: true, DesignRenders: { } renders } })
                     {
                         if (pictures is not null)

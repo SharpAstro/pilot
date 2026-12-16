@@ -34,7 +34,7 @@ public sealed class NuGetOrgFeedTests
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Requests.Add(request.RequestUri!);
+            Requests.Add(request.RequestUri.ShouldNotBeNull());
             return Task.FromResult(answer(request));
         }
     }
@@ -51,7 +51,7 @@ public sealed class NuGetOrgFeedTests
 
     /// <summary>nuget.org's SemVer 2 hive only: the SemVer 1 hive has no leaf for a version with build metadata.</summary>
     private static HttpResponseMessage SemVer2Only(HttpRequestMessage request, byte[] body) =>
-        request.RequestUri!.AbsoluteUri.Contains("registration5-gz-semver2/dir.lib/11.37.4851.json", StringComparison.Ordinal)
+        request.RequestUri.ShouldNotBeNull().AbsoluteUri.Contains("registration5-gz-semver2/dir.lib/11.37.4851.json", StringComparison.Ordinal)
             ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) }
             : new HttpResponseMessage(HttpStatusCode.NotFound);
 

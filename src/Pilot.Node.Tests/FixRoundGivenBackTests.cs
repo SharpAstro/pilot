@@ -179,7 +179,7 @@ public sealed class FixRoundGivenBackTests : PrFixTestsBase
         // The folder holds nothing past a remote branch, so the node tried to remove it, was refused and said so on a Handled line (born closed);
         // the fixer stays on the row.
         _state.Cards().ShouldContain(c => c.Kind == PrReviews.FixLeftKind);
-        _state.Cards(openOnly: true).ShouldContain(c => c.Kind == PrReviews.FixHeadMovedKind && c.Detail!.Contains("Its round 2 is counted once its worktree is gone"));
+        _state.Cards(openOnly: true).ShouldContain(c => c.Kind == PrReviews.FixHeadMovedKind && c.Detail.ShouldNotBeNull().Contains("Its round 2 is counted once its worktree is gone"));
         Row.Fixer.ShouldNotBeNull();
         Row.FixRound.ShouldBe(2);
         Row.FixPushes.ShouldBe(pushes);

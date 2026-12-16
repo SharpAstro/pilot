@@ -32,7 +32,7 @@ public sealed class TrustPressTests : IDisposable
     private static void EmptyRecord(NodeHarness node)
     {
         var file = ClaudeAccount.FileFor(Path.Combine(node.Folder, "claude"));
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(file).ShouldNotBeNull());
         File.WriteAllText(file, """{ "projects": { } }""");
     }
 
@@ -43,7 +43,7 @@ public sealed class TrustPressTests : IDisposable
         EmptyRecord(node);
         // The press, through NodeCommands, of a card raised as the node raises it (a plan needs a real plane checkout, and the starts a card lists
         // are covered in TrustFixTests). The folder is a tracked repo's checkout, seeded on the model under the node's folder.
-        var repo = node.Repos!.Seed("tianwen");
+        var repo = node.Repos.ShouldNotBeNull().Seed("tianwen");
         node.State.PutFlight(new FlightRow
         {
             Code = "TIA1", Repo = "tianwen", RepoPath = repo, Issue = 1, Branch = "flight/tia1", Worktree = Path.Combine(node.Folder, "plane-TIA1"),

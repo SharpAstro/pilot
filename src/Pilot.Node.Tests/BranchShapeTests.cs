@@ -48,7 +48,7 @@ public sealed class BranchShapeTests() : ReviewTestsBase(realGit: true)
         var plane = flight.Worktree;
         MergesOver(plane).ShouldBe(1);
 
-        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.PrOrThrow.Head);
 
         merge.Error.ShouldBeNull();
         var shaped = Git(plane, "rev-parse", "HEAD");
@@ -57,8 +57,8 @@ public sealed class BranchShapeTests() : ReviewTestsBase(realGit: true)
         Git(Repo, "rev-parse", $"refs/heads/{flight.Branch}").ShouldBe(shaped);
         Git(plane, "rev-parse", $"refs/pilot/laid/{flight.Code}").ShouldBe(old);
         Git(plane, "status", "--porcelain").ShouldBeEmpty();
-        F(flight.Code).Review!.ReviewedHead.ShouldBe(shaped);
-        F(flight.Code).Review!.State.ShouldBe(ReviewState.Passed);
+        F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(shaped);
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
         _github.Merged.ShouldHaveSingleItem().Head.ShouldBe(shaped);
         _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.LayFailedKind);
         _state.Cards().ShouldContain(c => c.Kind == LegCommander.ShapedKind && c.Bin == CardBin.Handled);
@@ -80,13 +80,13 @@ public sealed class BranchShapeTests() : ReviewTestsBase(realGit: true)
         Git(plane, "push", "-q", "origin", flight.Branch);
         var head = Git(plane, "rev-parse", "HEAD");
         head.ShouldNotBe(reviewed);
-        _github.Pr = _github.Pr! with { Head = head };
+        _github.Pr = _github.PrOrThrow with { Head = head };
 
         var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", reviewed);
 
         merge.Error.ShouldBeNull();
         _github.Merged.ShouldHaveSingleItem().Head.ShouldBe(head);
-        F(flight.Code).Review!.ReviewedHead.ShouldBe(head);
+        F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(head);
         _state.Cards().Where(c => c.Bin == CardBin.Ring && c.Kind != LegCommander.PrReady).Select(c => c.Kind).ShouldBeEmpty();
     }
 
@@ -101,7 +101,7 @@ public sealed class BranchShapeTests() : ReviewTestsBase(realGit: true)
         Git(plane, "add", ".");
         Commit(plane, "Add N");
         Git(plane, "push", "-q", "origin", flight.Branch);
-        _github.Pr = _github.Pr! with { Head = Git(plane, "rev-parse", "HEAD") };
+        _github.Pr = _github.PrOrThrow with { Head = Git(plane, "rev-parse", "HEAD") };
 
         var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", reviewed);
         await Started(_legs, flight.Code);
@@ -111,8 +111,8 @@ public sealed class BranchShapeTests() : ReviewTestsBase(realGit: true)
         _github.Merged.ShouldBeEmpty();
         // Not repinned: the old pass is not relabelled with the new head. A new review of the new head starts instead (pilot #742),
         // so the row is a fresh Reviewing one whose head is the head it reads, never a Passed one carried over.
-        F(flight.Code).Review!.State.ShouldNotBe(ReviewState.Passed);
-        F(flight.Code).Review!.ReviewedHead.ShouldBe(_github.Pr!.Head);
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldNotBe(ReviewState.Passed);
+        F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(_github.PrOrThrow.Head);
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public sealed class BranchShapeTests() : ReviewTestsBase(realGit: true)
         _github.MergeQueueMethod = "REBASE";
         _github.Queues = true;
         var (flight, _) = await Passed("1");
-        var reviewed = F(flight.Code).Review!.ReviewedHead!;
+        var reviewed = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull();
         File.WriteAllText(Path.Combine(Repo, "f.txt"), "x\n");
         Git(Repo, "add", "f.txt");
         Commit(Repo, "f");
@@ -139,12 +139,12 @@ public sealed class BranchShapeTests() : ReviewTestsBase(realGit: true)
         Commit(plane, "mine 2");
         Git(plane, "push", "-q", "origin", flight.Branch);
 
-        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.PrOrThrow.Head);
 
         merge.Error.ShouldNotBeNull().ShouldContain("its review did not carry");
         merge.Error.ShouldContain(CommitRefs.Short(reviewed));
         _github.Merged.ShouldBeEmpty();
-        F(flight.Code).Review!.ReviewedHead.ShouldBe(reviewed);
+        F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(reviewed);
         _state.Cards().ShouldContain(c => c.Kind == LegCommander.LaidKind && c.Bin == CardBin.Handled && c.Title.Contains("review not carried"));
     }
 
@@ -173,7 +173,7 @@ public sealed class BranchShapeTests() : ReviewTestsBase(realGit: true)
         // The review passed at the head the branch holds now, so it carries to the laid head (whose flight files are the same).
         _state.UpdateFlight(flight.Code, f => f.Review is { } r ? f with { Review = r with { ReviewedHead = old } } : f);
 
-        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.PrOrThrow.Head);
 
         merge.Error.ShouldBeNull();
         var laid = Git(plane, "rev-parse", "HEAD");
@@ -193,7 +193,7 @@ public sealed class BranchShapeTests() : ReviewTestsBase(realGit: true)
         _github.MergeScript.Enqueue("GraphQL: This branch can't be rebased (mergePullRequest)");
         var (flight, _) = await MergedBaseFlight();
 
-        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.PrOrThrow.Head);
 
         merge.Error.ShouldBeNull();
         var shaped = Git(flight.Worktree, "rev-parse", "HEAD");
@@ -212,7 +212,7 @@ public sealed class BranchShapeTests() : ReviewTestsBase(realGit: true)
         _github.MergeScript.Enqueue("GraphQL: This branch can't be rebased (mergePullRequest)");
         var (flight, _) = await MergedBaseFlight();
 
-        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.PrOrThrow.Head);
 
         merge.Error.ShouldBeNull();
         _github.Merged.ShouldHaveSingleItem().Method.ShouldBe("merge");
@@ -226,12 +226,12 @@ public sealed class BranchShapeTests() : ReviewTestsBase(realGit: true)
         _github.Queues = true;
         var (flight, old) = await MergedBaseFlight();
 
-        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.PrOrThrow.Head);
 
         merge.Error.ShouldBeNull();
         Git(flight.Worktree, "rev-parse", "HEAD").ShouldBe(old);
         Git(Repo, "rev-parse", $"refs/heads/{flight.Branch}").ShouldBe(old);
-        _github.Merged.ShouldHaveSingleItem().Head.ShouldBe(_github.Pr.Head);
+        _github.Merged.ShouldHaveSingleItem().Head.ShouldBe(_github.PrOrThrow.Head);
         _legs.RebaseProbes.ShouldBe(0);
     }
 }

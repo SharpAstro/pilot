@@ -262,7 +262,7 @@ public sealed record BuddySettings
         try
         {
             path ??= DefaultPath;
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(path)));
             var temporary = path + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(this, BuddyJson.Default.BuddySettings));
             AtomicFile.Replace(temporary, path, move, deadline, time);
@@ -310,7 +310,7 @@ public sealed record BuddyHotkeyStatus
         try
         {
             path ??= DefaultPath;
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(path)));
             var temporary = path + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(this, BuddyJson.Default.BuddyHotkeyStatus));
             AtomicFile.Replace(temporary, path, move, deadline, time);

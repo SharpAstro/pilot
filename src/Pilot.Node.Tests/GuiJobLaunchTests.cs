@@ -32,7 +32,7 @@ public sealed class GuiJobLaunchTests : JobTestsBase
             Target = "session/a1b2c3d4",
             Args = [.. gui ? new[] { Verbs.GuiArg } : [], cwd, timeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture), command],
             Who = "se1-tia1-parser",
-        }).Made!;
+        }).Made.ShouldNotBeNull();
         jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == id)));
         return id;
     }
@@ -61,7 +61,7 @@ public sealed class GuiJobLaunchTests : JobTestsBase
         await Until(gui, j => j.State == JobState.Running);
         await Until(ordinary, j => j.State == JobState.Running);
 
-        Fake!.Job(gui).Launch.Priority.ShouldBe(JobPriority.Normal);
+        Fake.ShouldNotBeNull().Job(gui).Launch.Priority.ShouldBe(JobPriority.Normal);
         Fake.Job(ordinary).Launch.Priority.ShouldBe(JobPriority.Idle);
     }
 
@@ -71,7 +71,7 @@ public sealed class GuiJobLaunchTests : JobTestsBase
         var (jobs, _, _, gone) = Lane();
         var first = HandIn(jobs, Repo("tianwen"), Sleep(30), gui: true);
         await Until(first, j => j.State == JobState.Running);
-        var firstEnv = Fake!.Job(first).Launch.Environment.ShouldNotBeNull();
+        var firstEnv = Fake.ShouldNotBeNull().Job(first).Launch.Environment.ShouldNotBeNull();
         await gone(first);
         var second = HandIn(jobs, Repo("tianwen"), Sleep(30), gui: true);
         await Until(second, j => j.State == JobState.Running);
@@ -96,7 +96,7 @@ public sealed class GuiJobLaunchTests : JobTestsBase
         var id = HandIn(jobs, Repo("pilot"), Sleep(30), gui: false);
         await Until(id, j => j.State == JobState.Running);
 
-        var env = Fake!.Job(id).Launch.Environment.ShouldNotBeNull();
+        var env = Fake.ShouldNotBeNull().Job(id).Launch.Environment.ShouldNotBeNull();
         env.ContainsKey(JobRunner.InspectorVariable).ShouldBeFalse();
         env.ContainsKey(JobRunner.InspectorTokenVariable).ShouldBeFalse();
         env.ContainsKey(JobRunner.ArtifactsVariable).ShouldBeFalse();
@@ -110,7 +110,7 @@ public sealed class GuiJobLaunchTests : JobTestsBase
         var id = HandIn(jobs, Repo("tianwen"), Sleep(30), gui: true);
         await Until(id, j => j.State == JobState.Running);
 
-        var dir = Fake!.Job(id).Launch.Environment.ShouldNotBeNull()[JobRunner.ArtifactsVariable];
+        var dir = Fake.ShouldNotBeNull().Job(id).Launch.Environment.ShouldNotBeNull()[JobRunner.ArtifactsVariable];
         Directory.Exists(dir).ShouldBeTrue();
         Directory.EnumerateFileSystemEntries(dir).ShouldBeEmpty();
         Path.GetFileName(dir).ShouldBe($"{id}.artifacts");
@@ -155,7 +155,7 @@ public sealed class GuiJobLaunchTests : JobTestsBase
         jobs.Dispatch(JobRunner.LookAgain.Instance);
 
         ended.Error.ShouldNotBeNull().ShouldStartWith("stopped after its timeout");
-        Fake!.Terminated.ShouldContain(first);
+        Fake.ShouldNotBeNull().Terminated.ShouldContain(first);
         await Until(second, j => j.State == JobState.Running);
     }
 
@@ -192,9 +192,9 @@ public sealed class GuiJobLaunchTests : JobTestsBase
             Target = "session/a1b2c3d4",
             Args = [Verbs.GuiArg, cwd, timeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture), command],
             Who = "se1-tia1-parser",
-        }).Made!;
+        }).Made.ShouldNotBeNull();
         var running = await Until(id, j => j.State == JobState.Running);
-        return (id, await PidIn(pidFile), running.Pid!.Value);
+        return (id, await PidIn(pidFile), running.Pid.ShouldNotBeNull());
     }
 
     private static async Task AssertTreeGoneAsync((string Id, int Child, int Wrapper) tree)

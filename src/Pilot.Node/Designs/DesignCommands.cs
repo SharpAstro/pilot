@@ -205,7 +205,7 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
             var parsed = IdeaIds.Parse(text);
             if (parsed.Ref is not { } idea)
             {
-                throw new DesignException(parsed.Error!);
+                throw new DesignException(parsed.Error ?? "the idea reference is not valid");
             }
             var design = store.Find(id) ?? throw new DesignException($"There is no design {id}");
             var repo = idea.Repo ?? design.Repo ?? IdeaIds.DefaultRepo;

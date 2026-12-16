@@ -224,7 +224,7 @@ public sealed class JobLogReadableTestsWhileRunning : JobTestsBase
             _said.Enqueue(command);
             return Task.FromResult(_state.Complete(command, null));
         };
-        Fake!.On(_ => true, FakeScript.Holds(BuildLine));
+        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds(BuildLine));
         var id = Hand(jobs, "dotnet build");
 
         await When(() => _said.Count == 1, "no early notice came at once");

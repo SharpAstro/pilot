@@ -20,7 +20,7 @@ public sealed class PrPollBudgetTestsOfTheNodesWrites : ReviewTestsBase
     private void OnTheLongWait(FlightRow flight)
     {
         var now = DateTimeOffset.UtcNow;
-        var pr = new OpenPullRequest(flight.Branch, _github.Pr!, null, GhAnswers.ChecksOf(ChoiceStatus.Pending, 1, 3), false, null, CiStartedAt: now);
+        var pr = new OpenPullRequest(flight.Branch, _github.Pr.ShouldNotBeNull(), null, GhAnswers.ChecksOf(ChoiceStatus.Pending, 1, 3), false, null, CiStartedAt: now);
         _state.PrPolls.Read(flight.RepoPath, [flight.Branch], [pr]);
         _state.PrPolls.Due(flight.RepoPath, [flight.Branch]).ShouldBeFalse("CI just started: the PR waits for it");
         var next = _state.PrPolls.NextRead(flight.RepoPath, flight.Branch);
@@ -83,7 +83,7 @@ public sealed class PrPollBudgetTestsOfTheNodesWrites : ReviewTestsBase
         OnTheLongWait(flight);
         var seen = NextReadAtTheFirstWriteAfterThePush(flight, old);
 
-        (await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head)).Error.ShouldBeNull();
+        (await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr.ShouldNotBeNull().Head)).Error.ShouldBeNull();
 
         Git(plane, "rev-parse", $"refs/pilot/laid/{flight.Code}").ShouldBe(old, "the branch was laid");
         DueWithinJustChanged(seen(), "laid");
@@ -114,7 +114,7 @@ public sealed class PrPollBudgetTestsOfTheNodesWrites : ReviewTestsBase
         OnTheLongWait(flight);
         var seen = NextReadAtTheFirstWriteAfterThePush(flight, old);
 
-        (await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head)).Error.ShouldBeNull();
+        (await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr.ShouldNotBeNull().Head)).Error.ShouldBeNull();
 
         Git(plane, "rev-parse", "HEAD").ShouldNotBe(old, "the branch was rebased");
         _state.Cards().ShouldContain(c => c.Kind == LegCommander.ShapedKind);
@@ -128,7 +128,7 @@ public sealed class PrPollBudgetTestsOfTheNodesWrites : ReviewTestsBase
         var head = flight.Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull();
         OnTheLongWait(flight);
         // A status GitHub refused earlier is set again by the node's retry: through the look-aware GitHub, which marks the repo's PRs due.
-        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { StatusState = null, MarksWhy = "GitHub refused the status" } });
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review.ShouldNotBeNull() with { StatusState = null, MarksWhy = "GitHub refused the status" } });
         var writes = _github.Statuses.Count;
 
         await _legs.RetryMarksAsync(Ct);

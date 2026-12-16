@@ -47,7 +47,7 @@ public sealed record CheckLimit(TimeSpan Limit, string Basis, int Runs, TimeSpan
         var passed = jobs
             .Where(j => j.State == JobState.Succeeded && j.EndedAt is not null)
             .OrderByDescending(j => j.EndedAt)
-            .Select(j => (Key: KeyText(j), Time: j.EndedAt!.Value - j.StartedAt - j.PausedFor, j.Id, j.Command))
+            .SelectMany(j => j.EndedAt is { } ended ? new[] { (Key: KeyText(j), Time: ended - j.StartedAt - j.PausedFor, j.Id, j.Command) } : [])
             .ToList();
 
         List<Pass> Passes(CommandKey k) => [.. passed.Where(p => p.Key == k.Text).Take(Window).Select(p => new Pass(p.Id, p.Command, p.Time))];
@@ -59,7 +59,7 @@ public sealed record CheckLimit(TimeSpan Limit, string Basis, int Runs, TimeSpan
             var parts = Enumerable.Range(0, key.Steps.Count).Select(i => Passes(key.Step(i))).ToList();
             if (parts.All(p => p.Count > 0))
             {
-                var slowestParts = parts.Select(p => p.MaxBy(x => x.Time)!).ToList();
+                var slowestParts = parts.Select(p => p.OrderByDescending(x => x.Time).First()).ToList();
                 var sum = slowestParts.Aggregate(TimeSpan.Zero, (total, p) => total + p.Time);
                 var from = string.Join("; ", slowestParts.Select(p => p.Ref));
                 var runs = parts.Sum(p => p.Count);
@@ -81,7 +81,7 @@ public sealed record CheckLimit(TimeSpan Limit, string Basis, int Runs, TimeSpan
             return new CheckLimit(Floor, $"the {Describe(Floor)} floor; no passes of this command yet", 0, null);
         }
 
-        var slowestPass = passes.MaxBy(p => p.Time)!;
+        var slowestPass = passes.OrderByDescending(p => p.Time).First();
         var slowest = slowestPass.Time;
         var scaled = slowest * Margin;
         var of = passes.Count == 1 ? "its last pass" : $"the slowest of its last {passes.Count} passes";

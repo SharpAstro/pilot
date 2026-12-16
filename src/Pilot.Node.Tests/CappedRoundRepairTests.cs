@@ -22,7 +22,7 @@ public sealed class CappedRoundRepairTests : PrFixTestsBase
         _clock.Freeze();
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
         Fixers.Length.ShouldBe(1);
-        Directory.CreateDirectory(Path.GetDirectoryName(PatchFile)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(PatchFile).ShouldNotBeNull());
         File.WriteAllText(PatchFile, "diff --git a/x b/x\n");
         var subject = Verbs.PrTarget("acme/widget", 7);
         _state.CloseCardsAbout(subject, "the fixer was stopped", PrReviews.FixStartedKind);

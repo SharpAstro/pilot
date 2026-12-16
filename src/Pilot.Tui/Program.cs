@@ -13,7 +13,7 @@ using Pilot.Contracts;
 var nodeOption = new Option<string?>("--node") { Description = "A node on the LAN: host:port, or its name (SE1) or host; else PILOT_NODE, else this machine's" };
 var socketOption = new Option<string?>("--node-socket") { Description = "This machine's node's socket; else PILOT_NODE_SOCKET, else this user's default" };
 var glyphsOption = new Option<string?>("--glyphs") { Description = $"The bar's glyphs: auto (emoji where the terminal draws them two cells wide), emoji or initials; else {TerminalRail.GlyphsVariable}, else auto" };
-var root = new RootCommand("pilot v2's dashboard in a terminal: 1 home, 2 chat, 3 sessions, 4 flights, 5 repos, 6 background tasks, 7 fleet, 8 settings, 9 pull requests, 0 ideas, $ spend, d designs, Alt+Left or Backspace back and Alt+Right forward, Ctrl+T the chat with the watchtower, q quits")
+var root = new RootCommand("pilot's dashboard in a terminal: 1 home, 2 chat, 3 sessions, 4 flights, 5 repos, 6 background tasks, 7 fleet, 8 settings, 9 pull requests, 0 ideas, $ spend, d designs, Alt+Left or Backspace back and Alt+Right forward, Ctrl+T the chat with the watchtower, q quits")
 {
     Options = { nodeOption, socketOption, glyphsOption },
 };
@@ -173,7 +173,7 @@ flights.OnAction = action => Task.Run<string?>(async () =>
 flights.OnReadArchived = (node, offset, count) => Task.Run(async () =>
     clients.For(node, command: false) is { } to ? await DashboardCommands.ReadArchivedAsync(to, offset, count, Who, stop.Token, envelope => clients.NoteRefusal(node, envelope)) : (null, FleetClients.WatchOnly(node)));
 flights.OnOpen = location => flights.Say(DashboardCommands.Open(location) ? $"opened {location}" : $"could not open {location}");
-sessions.Transcript.Load = async (rowId, agent, after, ct) => (await clients.For(sessions.Transcript.Node, command: false)!.GetTranscriptAsync(rowId, after, ct, agent)) is { Success: true, Response: { } page }
+sessions.Transcript.Load = async (rowId, agent, after, ct) => (clients.For(sessions.Transcript.Node, command: false) is { } reader ? await reader.GetTranscriptAsync(rowId, after, ct, agent) : null) is { Success: true, Response: { } page }
     ? page
     : throw new InvalidOperationException("the node has no transcript for this session");
 sessions.Transcript.Changed = Redraw;
@@ -247,7 +247,7 @@ chat.OnSendAboutCard = async (card, node, words) =>
     Redraw();
     return refused;
 };
-chat.LoadOn = async (node, after, ct) => (await clients.For(node, command: false)!.GetChatAsync(after, ct)) is { Success: true, Response: { } page }
+chat.LoadOn = async (node, after, ct) => (clients.For(node, command: false) is { } reader ? await reader.GetChatAsync(after, ct) : null) is { Success: true, Response: { } page }
     ? page
     : throw new InvalidOperationException($"{node.Name} did not send its watchtower's chat");
 chat.OnSendOn = async (node, text) =>
@@ -299,7 +299,7 @@ chrome.Designs.Chat.OpenLink = url => DashboardCommands.Open(url);
 chrome.Designs.OnStart = (brief, node) => _ = Task.Run(async () =>
 {
     // What pilot design new does on the node the page reads; the made design's page opens.
-    var (id, error) = await designReads!.StartAsync(brief, CancellationToken.None);
+    var (id, error) = await designReads.StartAsync(brief, CancellationToken.None);
     if (id is not null)
     {
         chrome.Designs.Started(id);

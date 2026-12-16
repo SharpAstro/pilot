@@ -49,7 +49,7 @@ public sealed class RebaseLayFlightTests() : ReviewTestsBase(realGit: true)
         var plane = flight.Worktree;
         var tree = Git(plane, "merge-tree", "--write-tree", "origin/main", "HEAD");
 
-        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr.ShouldNotBeNull().Head);
 
         merge.Error.ShouldBeNull();
         var laid = Git(plane, "rev-parse", "HEAD");
@@ -59,7 +59,7 @@ public sealed class RebaseLayFlightTests() : ReviewTestsBase(realGit: true)
         Git(Repo, "rev-parse", $"refs/heads/{flight.Branch}").ShouldBe(laid);
         Git(plane, "rev-parse", $"refs/pilot/laid/{flight.Code}").ShouldBe(old);
         Git(plane, "status", "--porcelain").ShouldBeEmpty();
-        F(flight.Code).Review!.ReviewedHead.ShouldBe(laid);
+        F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(laid);
         _github.Merged.ShouldHaveSingleItem().Head.ShouldBe(laid);
         _state.Cards().ShouldContain(c => c.Kind == LegCommander.LaidKind && c.Bin == CardBin.Handled);
     }
@@ -71,7 +71,7 @@ public sealed class RebaseLayFlightTests() : ReviewTestsBase(realGit: true)
         _github.Queues = true;
         var (flight, old) = await KeepOursFlight();
 
-        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr.ShouldNotBeNull().Head);
 
         merge.Error.ShouldBeNull();
         Git(flight.Worktree, "rev-parse", "HEAD").ShouldBe(old);
@@ -96,7 +96,7 @@ public sealed class RebaseLayFlightTests() : ReviewTestsBase(realGit: true)
         Git(flight.Worktree, "push", "-q", "origin", flight.Branch);
         var head = Git(flight.Worktree, "rev-parse", "HEAD");
 
-        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr.ShouldNotBeNull().Head);
 
         merge.Ok.ShouldBeFalse();
         Git(flight.Worktree, "rev-parse", "HEAD").ShouldBe(head);
@@ -134,8 +134,8 @@ public sealed class RebaseLayFlightTests() : ReviewTestsBase(realGit: true)
 
         _github.Merged.ShouldHaveSingleItem();
         Git(flight.Worktree, "rev-parse", "HEAD").ShouldBe(laid);
-        F(flight.Code).Review!.ReviewedHead.ShouldBe(laid);
-        F(flight.Code).Review!.State.ShouldBe(ReviewState.Passed);
+        F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(laid);
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
     }
 
     [Fact]
@@ -156,8 +156,8 @@ public sealed class RebaseLayFlightTests() : ReviewTestsBase(realGit: true)
 
         var laid = Git(plane, "rev-parse", "HEAD");
         laid.ShouldNotBe(head);
-        F(flight.Code).Review!.ReviewedHead.ShouldBe(laid);
-        F(flight.Code).Review!.State.ShouldBe(ReviewState.Passed);
+        F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(laid);
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
     }
 
     [Fact]
@@ -185,7 +185,7 @@ public sealed class RebaseLayFlightTests() : ReviewTestsBase(realGit: true)
         var (flight, _) = await Passed("1");
         var head = Git(flight.Worktree, "rev-parse", "HEAD");
         // The PR GitHub shows is at the head the queue dropped.
-        _github.Pr = _github.Pr! with { Head = head };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = head };
         Drop(flight, head);
         await Checks().LookAsync(Ct);
         _legs.DroppedForConflict(flight.Code, head).ShouldBeTrue();
@@ -243,9 +243,9 @@ public sealed class RebaseLayFlightTests() : ReviewTestsBase(realGit: true)
         var laid = Git(flight.Worktree, "rev-parse", "HEAD");
         laid.ShouldNotBe(old);
         // The queue would not take it: the merge waits for the checks on the laid head, then enqueues.
-        F(flight.Code).MergeWhenGreen![0].ShouldBe(laid);
+        F(flight.Code).MergeWhenGreen.ShouldNotBeNull()[0].ShouldBe(laid);
         // GitHub still shows the old removal against the laid head.
-        _github.Queue = _github.Queue! with { Head = laid };
+        _github.Queue = _github.Queue.ShouldNotBeNull() with { Head = laid };
         await checks.LookAsync(Ct);
         await checks.LookAsync(Ct);
         await checks.LookAsync(Ct);
@@ -253,7 +253,7 @@ public sealed class RebaseLayFlightTests() : ReviewTestsBase(realGit: true)
         _legs.DroppedForConflict(flight.Code, laid).ShouldBeFalse();
         _github.Merged.ShouldBeEmpty();
         _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.DropUnexplainedKind && c.Bin == CardBin.Ring);
-        F(flight.Code).Review!.ReviewedHead.ShouldBe(laid);
+        F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(laid);
     }
 
     [Fact]
@@ -290,12 +290,12 @@ public sealed class RebaseLayFlightTests() : ReviewTestsBase(realGit: true)
         _github.MergeRefusesLaid = true;
         var (flight, old) = await KeepOursFlight();
 
-        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr.ShouldNotBeNull().Head);
 
         merge.Error.ShouldBeNull();
         var laid = Git(flight.Worktree, "rev-parse", "HEAD");
         laid.ShouldNotBe(old);
-        F(flight.Code).MergeWhenGreen![0].ShouldBe(laid);
+        F(flight.Code).MergeWhenGreen.ShouldNotBeNull()[0].ShouldBe(laid);
         _legs.DroppedForConflict(flight.Code, laid).ShouldBeFalse();
         _state.Cards(openOnly: true).ShouldContain(c => c.Kind == LegCommander.PrReady && c.Choices.Any(ch => ch.Args.SequenceEqual(new[] { laid })));
         // Nothing is armed on GitHub here: the card must not say it is.

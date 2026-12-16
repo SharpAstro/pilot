@@ -294,8 +294,8 @@ public abstract class FlightDesignTestsBase : ReviewTestsBase
         _state.PutPrReview(new PrReviewRow
         {
             Repo = "x/tianwen",
-            Number = flight.PullRequest!.Value,
-            Url = flight.PullRequestUrl!,
+            Number = flight.PullRequest.ShouldNotBeNull(),
+            Url = flight.PullRequestUrl.ShouldNotBeNull(),
             Base = "main",
             Head = Head,
             ClonePath = Repo,
@@ -557,8 +557,8 @@ public sealed class DesignQuestionTests
     [Fact]
     public void TagsAreRefusedWhenAnyQuestionHasNoOptionsAndOwnWordsAreNot()
     {
-        var withOptions = DesignQuestion.Parse(F("design: Keep it? Option: Yes => cheap Option*: No => costly"))!;
-        var open = DesignQuestion.Parse(F("design: and the name?"))!;
+        var withOptions = DesignQuestion.Parse(F("design: Keep it? Option: Yes => cheap Option*: No => costly")).ShouldNotBeNull();
+        var open = DesignQuestion.Parse(F("design: and the name?")).ShouldNotBeNull();
 
         Should.Throw<FlightException>(() => DesignQuestion.ExpandTags([withOptions, open], "1A")).Message.ShouldContain("question 2 has no options");
         Should.Throw<FlightException>(() => DesignQuestion.ExpandTags([withOptions, open], "1A 2A")).Message.ShouldContain("question 2 has no options");
@@ -571,7 +571,7 @@ public sealed class DesignQuestionTests
     [Fact]
     public void ParsesTheQuestionAndEachOptionWithItsConsequenceAndTheRecommendedMark()
     {
-        var q = DesignQuestion.Parse(F("design: Keep it? Option: Yes => cheap Option*: No => costly. Option: Maybe"))!;
+        var q = DesignQuestion.Parse(F("design: Keep it? Option: Yes => cheap Option*: No => costly. Option: Maybe")).ShouldNotBeNull();
 
         q.Question.ShouldBe("Keep it?");
         q.Options.Select(o => (o.Text, o.Consequence, o.Recommended)).ShouldBe([("Yes", "cheap", false), ("No", "costly.", true), ("Maybe", "", false)]);
@@ -583,7 +583,7 @@ public sealed class DesignQuestionTests
     [Fact]
     public void WithNoOptionTheWholeTextIsTheQuestion()
     {
-        var q = DesignQuestion.Parse(F("Design: should it be a service? Or not."))!;
+        var q = DesignQuestion.Parse(F("Design: should it be a service? Or not.")).ShouldNotBeNull();
 
         q.Question.ShouldBe("should it be a service? Or not.");
         q.Options.ShouldBeEmpty();
@@ -599,7 +599,7 @@ public sealed class DesignQuestionTests
     [Fact]
     public void ParsesWhatEachOptionMissesApartFromItsChoiceAndConsequence()
     {
-        var q = DesignQuestion.Parse(F(Ladder))!;
+        var q = DesignQuestion.Parse(F(Ladder)).ShouldNotBeNull();
 
         q.Question.ShouldBe("Which ladder does the fallback follow?");
         q.Options.Select(o => (o.Text, o.Consequence, o.Recommended, o.Misses)).ShouldBe(
@@ -613,7 +613,7 @@ public sealed class DesignQuestionTests
     [Fact]
     public void TheOptionsThatReachTheCriteriaAreTheOnesThatMissNone()
     {
-        var q = DesignQuestion.Parse(F(Ladder))!;
+        var q = DesignQuestion.Parse(F(Ladder)).ShouldNotBeNull();
 
         q.Reaching.Select(o => o.Text).ShouldBe(["follow the documented ladder"]);
         q.OnlyReaching.ShouldNotBeNull().Text.ShouldBe("follow the documented ladder");
@@ -630,12 +630,12 @@ public sealed class DesignQuestionTests
     [InlineData("none of the ACs are met", false)]
     [InlineData("the AC that the code follows the ladder", false)]
     public void OnlyTheWordNoneSaysAnOptionMissesNothing(string misses, bool reaches) =>
-        DesignQuestion.Parse(F($"design: Q? Option: A => b; misses: {misses}"))!.Options.ShouldHaveSingleItem().Reaches.ShouldBe(reaches);
+        DesignQuestion.Parse(F($"design: Q? Option: A => b; misses: {misses}")).ShouldNotBeNull().Options.ShouldHaveSingleItem().Reaches.ShouldBe(reaches);
 
     [Fact]
     public void AnOptionWithNoArrowStillEndsWhereItsMissesBegin()
     {
-        var q = DesignQuestion.Parse(F("design: Keep it? Option: yes; misses: none Option: no, misses: the README"))!;
+        var q = DesignQuestion.Parse(F("design: Keep it? Option: yes; misses: none Option: no, misses: the README")).ShouldNotBeNull();
 
         q.Options.Select(o => (o.Text, o.Consequence, o.Misses)).ShouldBe([("yes", "", "none"), ("no", "", "the README")]);
     }
@@ -643,7 +643,7 @@ public sealed class DesignQuestionTests
     [Fact]
     public void AFindingWrittenTheOldWayHasNoMissesAndIsNeverDecided()
     {
-        var q = DesignQuestion.Parse(F("design: Keep it? Option: Yes => cheap Option*: No => costly"))!;
+        var q = DesignQuestion.Parse(F("design: Keep it? Option: Yes => cheap Option*: No => costly")).ShouldNotBeNull();
 
         q.Options.Select(o => (o.Text, o.Consequence, o.Recommended, o.Misses)).ShouldBe([("Yes", "cheap", false, (string?)null), ("No", "costly", true, null)]);
         q.Options.ShouldAllBe(o => !o.Reaches);
@@ -656,7 +656,7 @@ public sealed class DesignQuestionTests
     [Fact]
     public void AMissesWordWithNothingAfterItIsNotSaid()
     {
-        var q = DesignQuestion.Parse(F("design: Keep it? Option: Yes => cheap; misses: Option: No => costly; misses: none"))!;
+        var q = DesignQuestion.Parse(F("design: Keep it? Option: Yes => cheap; misses: Option: No => costly; misses: none")).ShouldNotBeNull();
 
         q.Options.Select(o => o.Misses).ShouldBe([null, "none"]);
         q.OnlyReaching.ShouldBeNull();
@@ -665,8 +665,8 @@ public sealed class DesignQuestionTests
     [Fact]
     public void NoReachingOptionOrSeveralRingAndSayWhy()
     {
-        var none = DesignQuestion.Parse(F("design: Q? Option: A => a; misses: the AC Option: B => b; misses: the doc"))!;
-        var two = DesignQuestion.Parse(F("design: Q? Option: A => a; misses: none Option: B => b; misses: none"))!;
+        var none = DesignQuestion.Parse(F("design: Q? Option: A => a; misses: the AC Option: B => b; misses: the doc")).ShouldNotBeNull();
+        var two = DesignQuestion.Parse(F("design: Q? Option: A => a; misses: none Option: B => b; misses: none")).ShouldNotBeNull();
 
         none.OnlyReaching.ShouldBeNull();
         none.WhyRings.ShouldBe("no option reaches the criteria");
@@ -679,7 +679,7 @@ public sealed class DesignQuestionTests
     [Fact]
     public void DecideTakesTheOneReachingOptionAndNamesWhatEachOtherMisses()
     {
-        var decided = DesignQuestion.Decide([DesignQuestion.Parse(F(Ladder))!]).ShouldNotBeNull();
+        var decided = DesignQuestion.Decide([DesignQuestion.Parse(F(Ladder)).ShouldNotBeNull()]).ShouldNotBeNull();
 
         decided.Answer.ShouldBe("follow the documented ladder (the code changes, the doc stays)");
         decided.Reason.ShouldStartWith("follow the documented ladder is the only option that reaches the criteria");
@@ -689,8 +689,8 @@ public sealed class DesignQuestionTests
     [Fact]
     public void DecideNeedsEveryQuestionToHaveItsOwnReachingOption()
     {
-        var one = DesignQuestion.Parse(F(Ladder))!;
-        var none = DesignQuestion.Parse(F("design: Q? Option: A => a; misses: the AC"))!;
+        var one = DesignQuestion.Parse(F(Ladder)).ShouldNotBeNull();
+        var none = DesignQuestion.Parse(F("design: Q? Option: A => a; misses: the AC")).ShouldNotBeNull();
 
         DesignQuestion.Decide([]).ShouldBeNull();
         DesignQuestion.Decide([one, none]).ShouldBeNull();

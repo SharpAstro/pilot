@@ -126,7 +126,7 @@ public sealed class SummaryFollowerTests
         _brain.Asked.ShouldBe(["summary"]);
         _old.Calls.ShouldBe(0);
         Kept().ShouldNotBeNull().Markdown.ShouldContain("The brain says all is quiet.");
-        Kept()!.NotFollowing.ShouldBeNull();
+        Kept().ShouldNotBeNull().NotFollowing.ShouldBeNull();
 
         // Nothing changed since: nothing more is asked, however long it stays that way.
         await AfterAsync(SummaryFollower.MinGap * 2);
@@ -220,8 +220,8 @@ public sealed class SummaryFollowerTests
         _brain.Asked.Count.ShouldBe(1);
         _old.Calls.ShouldBe(0);
         Kept().ShouldNotBeNull().NotFollowing.ShouldNotBeNull().ShouldContain("watchtower is down");
-        Kept()!.NotFollowing!.ShouldContain("no running process");
-        Kept()!.Markdown.ShouldContain("The brain says all is quiet.");
+        Kept().ShouldNotBeNull().NotFollowing.ShouldNotBeNull().ShouldContain("no running process");
+        Kept().ShouldNotBeNull().Markdown.ShouldContain("The brain says all is quiet.");
 
         // Still down, much later: still nothing asked, and still no call of the old kind.
         await AfterAsync(SummaryFollower.MinGap * 3);
@@ -232,7 +232,7 @@ public sealed class SummaryFollowerTests
         _brain.Unavailable = null;
         await AfterAsync(TimeSpan.FromSeconds(1));
         _brain.Asked.Count.ShouldBe(2);
-        Kept()!.NotFollowing.ShouldBeNull();
+        Kept().ShouldNotBeNull().NotFollowing.ShouldBeNull();
     }
 
     [Fact]
@@ -247,16 +247,16 @@ public sealed class SummaryFollowerTests
         _brain.Unavailable = "it has no running process";
         await AfterAsync(TimeSpan.FromSeconds(1));
 
-        Kept()!.NotFollowing.ShouldNotBeNull().ShouldContain("watchtower is down");
+        Kept().ShouldNotBeNull().NotFollowing.ShouldNotBeNull().ShouldContain("watchtower is down");
         _brain.Asked.Count.ShouldBe(1);
         _old.Calls.ShouldBe(0);
 
         // It stays said while nothing changes, and clears once the watchtower is back.
         await AfterAsync(SummaryFollower.MinGap * 2);
-        Kept()!.NotFollowing.ShouldNotBeNull();
+        Kept().ShouldNotBeNull().NotFollowing.ShouldNotBeNull();
         _brain.Unavailable = null;
         await AfterAsync(TimeSpan.FromSeconds(1));
-        Kept()!.NotFollowing.ShouldBeNull();
+        Kept().ShouldNotBeNull().NotFollowing.ShouldBeNull();
     }
 
     [Fact]
@@ -274,8 +274,8 @@ public sealed class SummaryFollowerTests
 
         // The summary is current, so no change waits; the look must not clear what is still true.
         await AfterAsync(TimeSpan.FromSeconds(10));
-        Kept()!.NotFollowing.ShouldNotBeNull().ShouldContain("watchtower is down");
-        Kept()!.Markdown.ShouldContain("The old call says so.");
+        Kept().ShouldNotBeNull().NotFollowing.ShouldNotBeNull().ShouldContain("watchtower is down");
+        Kept().ShouldNotBeNull().Markdown.ShouldContain("The old call says so.");
         _old.Calls.ShouldBe(1);
     }
 
@@ -320,7 +320,7 @@ public sealed class SummaryFollowerTests
         _brain.Asked.Count.ShouldBe(2);
         _old.Calls.ShouldBe(0);
         // The watchtower is up, so a press of Refresh asks it first and no price is named: the row says nothing is wrong with it.
-        Kept()!.NotFollowing.ShouldBeNull();
+        Kept().ShouldNotBeNull().NotFollowing.ShouldBeNull();
     }
 
     [Fact]

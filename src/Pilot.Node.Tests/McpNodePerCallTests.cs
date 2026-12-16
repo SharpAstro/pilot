@@ -21,7 +21,12 @@ public sealed class McpNodePerCallTests : IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private NodeHarness _node = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node
+    {
+        get => _nodeOrNull ?? throw new InvalidOperationException("InitializeAsync has not run: _node is not set yet");
+        set => _nodeOrNull = value;
+    }
 
     public async ValueTask InitializeAsync() => _node = await NodeHarness.StartAsync(Ct);
 
@@ -45,7 +50,7 @@ public sealed class McpNodePerCallTests : IAsyncLifetime
         (await second.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
         var token = (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token;
         token.ShouldNotBeNullOrEmpty();
-        NodeTargets.Save($"127.0.0.1:{port}", token!, tokens);
+        NodeTargets.Save($"127.0.0.1:{port}", token.ShouldNotBeNull(), tokens);
         return (second, port, tokens);
     }
 
@@ -75,7 +80,7 @@ public sealed class McpNodePerCallTests : IAsyncLifetime
             unknown.Text.ShouldContain("NoSuchNodeAnywhere");
             unknown.Text.ShouldContain("nodes tool");
 
-            var text = replies[4].GetProperty("result").GetProperty("contents")[0].GetProperty("text").GetString()!;
+            var text = replies[4].GetProperty("result").GetProperty("contents")[0].GetProperty("text").GetString().ShouldNotBeNull();
             JsonDocument.Parse(text).RootElement.EnumerateArray().Select(c => c.GetProperty("title").GetString()).ShouldContain("On the first node");
         }
         finally
@@ -97,7 +102,7 @@ public sealed class McpNodePerCallTests : IAsyncLifetime
                 McpTests.Call(3, "flight_create", $$"""{"issue":"1","node":"127.0.0.1:{{port}}"}"""));
 
             var tool = replies[1].GetProperty("result").GetProperty("tools").EnumerateArray().Single(t => t.GetProperty("name").GetString() == "flight_create");
-            var description = tool.GetProperty("inputSchema").GetProperty("properties").GetProperty("repo").GetProperty("description").GetString()!;
+            var description = tool.GetProperty("inputSchema").GetProperty("properties").GetProperty("repo").GetProperty("description").GetString().ShouldNotBeNull();
             description.ShouldContain("required");
             description.ShouldContain("that machine's");
 

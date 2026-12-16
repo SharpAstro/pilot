@@ -1,3 +1,4 @@
+using Shouldly;
 using System.Collections;
 using System.Reflection;
 using System.Text.Json.Serialization;
@@ -52,7 +53,7 @@ public static class NullMembers
             }
 
             var info = context.Create(property);
-            var member = $"{property.DeclaringType!.Name}.{property.Name}";
+            var member = $"{property.DeclaringType.ShouldNotBeNull().Name}.{property.Name}";
             var value = property.GetValue(record);
             if (value is null)
             {

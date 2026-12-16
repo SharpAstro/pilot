@@ -29,7 +29,7 @@ public sealed class MergedPullRequestTests : LegCommanderTestsBase
 
     private static PullRequestsRow Row(DateTimeOffset at, params PullRequestRow[] prs) => new() { ReadAt = at, PullRequests = prs };
 
-    private static int[] Numbers(NodeState state) => [.. state.PullRequests()!.PullRequests.Select(p => p.Number).Order()];
+    private static int[] Numbers(NodeState state) => [.. state.PullRequests().ShouldNotBeNull().PullRequests.Select(p => p.Number).Order()];
 
     [Fact]
     public async Task AFlightLandingAfterItsMergeDropsItsPrRowWithNoReadRun()
@@ -62,7 +62,7 @@ public sealed class MergedPullRequestTests : LegCommanderTestsBase
         clock.Advance(NodeState.MergedForgetWindow - TimeSpan.FromSeconds(1));
         state.PutPullRequests(Row(clock.GetUtcNow(), Pr("acme/widget", 7), Pr("acme/widget", 8), Pr("acme/gadget", 7)));
         Numbers(state).ShouldBe([7, 8]);
-        state.PullRequests()!.PullRequests.ShouldNotContain(p => p.Repo == "acme/widget" && p.Number == 7);
+        state.PullRequests().ShouldNotBeNull().PullRequests.ShouldNotContain(p => p.Repo == "acme/widget" && p.Number == 7);
     }
 
     [Fact]
@@ -96,6 +96,6 @@ public sealed class AutopilotMergedPullRequestTests : PrReviewTestsBase
         await ReviewedWidget("approve", queue: false);
 
         _github.Merged.ShouldBe([(7, _widgetHead, "squash")]);
-        _state.PullRequests()!.PullRequests.ShouldBeEmpty();
+        _state.PullRequests().ShouldNotBeNull().PullRequests.ShouldBeEmpty();
     }
 }

@@ -91,7 +91,7 @@ public sealed class DesignPageLayoutTests
         var all = rig.Arranged();
         var frame = FrameOf(all);
         var well = WellOf(all, out var toolbar);
-        var surface = rig.View.FrameSurfaceOf(0, 0)!;
+        var surface = rig.View.FrameSurfaceOf(0, 0).ShouldNotBeNull();
         var drawn = rig.View.FrameRectOf(0, 0).ShouldNotBeNull();
         var factor = drawn.Height / surface.Height;
         (drawn.Width / surface.Width).ShouldBe(factor, 0.001f, "the same factor across");

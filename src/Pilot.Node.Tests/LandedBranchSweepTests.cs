@@ -124,7 +124,7 @@ public sealed class LandedBranchSweepTests : IDisposable
 
     private FlightRow Live(string code) => _state.Flights().Single(f => f.Code == code);
 
-    private FlightRow Archived(string code) => _state.Archive!.Read(code)!.Flight;
+    private FlightRow Archived(string code) => _state.Archive.ShouldNotBeNull().Read(code).ShouldNotBeNull().Flight;
 
     [Fact]
     public async Task ThirtyLandedRowsDeleteExactlyTheSafeOnesAndRaiseOneLineWithCountsByReason()
@@ -237,7 +237,7 @@ public sealed class LandedBranchSweepTests : IDisposable
         Live("PIL1").BranchDeletedAt.ShouldBe(Now);
         Live("PIL13").LandedHead.ShouldBe(_heads["PIL13"]);
         Archived("PIL9").BranchDeletedAt.ShouldBe(Now);
-        _state.ArchivedRow("PIL9")!.BranchDeletedAt.ShouldBe(Now);
+        _state.ArchivedRow("PIL9").ShouldNotBeNull().BranchDeletedAt.ShouldBe(Now);
         Archived("PIL14").LandedHead.ShouldBe(_heads["PIL14"]);
         Archived("PIL17").BranchDeletedAt.ShouldBeNull();
         Archived("PIL17").BranchKept.ShouldNotBeNull().ShouldContain("not the merged head");
@@ -286,13 +286,13 @@ public sealed class LandedBranchSweepTests : IDisposable
 
         failing.Count("push").ShouldBe(1);
         Enumerable.Range(1, 3).All(i => OriginHas($"PIL{i}") && LocalHas($"PIL{i}") && Of(i).BranchDeletedAt == null).ShouldBeTrue();
-        Enumerable.Range(1, 3).All(i => Of(i).BranchDeleteFailed!.Contains("remote: refused") && Of(i).BranchKept == Of(i).BranchDeleteFailed && Of(i).BranchDeleteFailedAt == Now).ShouldBeTrue();
+        Enumerable.Range(1, 3).All(i => Of(i).BranchDeleteFailed.ShouldNotBeNull().Contains("remote: refused") && Of(i).BranchKept == Of(i).BranchDeleteFailed && Of(i).BranchDeleteFailedAt == Now).ShouldBeTrue();
         Summaries().Single().Title.ShouldContain("3 push-failed, left until answered");
         Summaries().Single().Title.ShouldNotContain("tried again next sweep");
         var card = _state.Cards().Single(c => c.Kind == FlightCommander.BranchKeptKind);
         card.Bin.ShouldBe(CardBin.ForYou);
         card.Detail.ShouldNotBeNull().ShouldContain("remote: refused");
-        Enumerable.Range(1, 3).ShouldAllBe(i => card.Detail!.Contains($"PIL{i} "));
+        Enumerable.Range(1, 3).ShouldAllBe(i => card.Detail.ShouldNotBeNull().Contains($"PIL{i} "));
         card.Choices.Select(c => c.Verb).ShouldBe([Verbs.BranchRetry, Verbs.Dismiss]);
 
         // Two more sweeps push nothing for them.
@@ -354,7 +354,7 @@ public sealed class LandedBranchSweepTests : IDisposable
         card.Detail.ShouldContain("remote: refused");
         card.Detail.ShouldContain("mcp__pilot__flight_branch-retry");
         var retry = card.Choices[0];
-        new[] { Verbs.FlightCodeOf(retry.Target)! }.Concat(retry.Args).Order().ShouldBe(["PIL1", "PIL2"]);
+        new[] { Verbs.FlightCodeOf(retry.Target).ShouldNotBeNull() }.Concat(retry.Args).Order().ShouldBe(["PIL1", "PIL2"]);
         _state.Cards().Single(c => c.Id == first.Id).State.ShouldBe(CardState.Closed);
     }
 
@@ -376,7 +376,7 @@ public sealed class LandedBranchSweepTests : IDisposable
         card.Detail.ShouldContain("PIL4 ");
         card.Detail.ShouldNotContain("PIL1 ");
         var retry = card.Choices[0];
-        new[] { Verbs.FlightCodeOf(retry.Target)! }.Concat(retry.Args).Order().ShouldBe(["PIL3", "PIL4"]);
+        new[] { Verbs.FlightCodeOf(retry.Target).ShouldNotBeNull() }.Concat(retry.Args).Order().ShouldBe(["PIL3", "PIL4"]);
     }
 
     [Fact]

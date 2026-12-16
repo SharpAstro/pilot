@@ -84,8 +84,8 @@ public sealed class FleetCopyTests : IDisposable
         peer.Unreachable = false;
         peer.Flights = [Flight("PIL1"), Flight("PIL2")];
         await commander.CopyPeersAsync(Ct);
-        copy.Of("DE1")!.Flights.Select(f => f.Code).ShouldBe(["PIL1", "PIL2"]);
-        copy.Of("DE1")!.LastHeard.ShouldBe(Start.AddMinutes(90));
+        copy.Of("DE1").ShouldNotBeNull().Flights.Select(f => f.Code).ShouldBe(["PIL1", "PIL2"]);
+        copy.Of("DE1").ShouldNotBeNull().LastHeard.ShouldBe(Start.AddMinutes(90));
     }
 
     [Fact]
@@ -101,8 +101,8 @@ public sealed class FleetCopyTests : IDisposable
         restarted.Peers().Select(p => p.Peer).ShouldBe(["DE1", "SE1"]);
         var de1 = restarted.Of("DE1").ShouldNotBeNull();
         (de1.LastHeard, de1.Flights.Single().Code, de1.Flights.Single().Branch, de1.Legs.Single().Name).ShouldBe((Start, "PIL1", "flight/pil1", "parser"));
-        restarted.Of("SE1")!.LastHeard.ShouldBe(Start.AddMinutes(5));
-        restarted.Of("SE1")!.Legs.ShouldBeEmpty();
+        restarted.Of("SE1").ShouldNotBeNull().LastHeard.ShouldBe(Start.AddMinutes(5));
+        restarted.Of("SE1").ShouldNotBeNull().Legs.ShouldBeEmpty();
     }
 
     [Fact]
@@ -135,8 +135,8 @@ public sealed class FleetCopyTests : IDisposable
         saved.Write(file);
         NodeSettings.Read(file).AdoptAfter.ShouldBe(TimeSpan.FromMinutes(30));
 
-        NodeSettings.With(saved, NodeSettings.AdoptAfterKey, ["2h"]).Settings!.AdoptAfter.ShouldBe(TimeSpan.FromHours(2));
-        NodeSettings.With(saved, NodeSettings.AdoptAfterKey, ["default"]).Settings!.AdoptAfter.ShouldBeNull();
+        NodeSettings.With(saved, NodeSettings.AdoptAfterKey, ["2h"]).Settings.ShouldNotBeNull().AdoptAfter.ShouldBe(TimeSpan.FromHours(2));
+        NodeSettings.With(saved, NodeSettings.AdoptAfterKey, ["default"]).Settings.ShouldNotBeNull().AdoptAfter.ShouldBeNull();
         NodeSettings.With(saved, NodeSettings.AdoptAfterKey, ["10s"]).Error.ShouldNotBeNull();
         NodeSettings.With(saved, NodeSettings.AdoptAfterKey, ["soon"]).Error.ShouldNotBeNull();
     }

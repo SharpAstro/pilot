@@ -197,7 +197,7 @@ public sealed class DesignLock(DesignStore store, RepoCatalog repos, IGitHub git
         }
         var mine = PilotMarks.NodeLabel(node);
         var editing = labels.Contains(PilotMarks.Editing, StringComparer.OrdinalIgnoreCase);
-        var holders = labels.Select(PilotMarks.NodeOf).Where(n => n is { Length: > 0 }).Select(n => n!).ToList();
+        var holders = labels.Select(PilotMarks.NodeOf).OfType<string>().Where(n => n.Length > 0).ToList();
         var other = holders.FirstOrDefault(n => !string.Equals(n, node, StringComparison.OrdinalIgnoreCase));
         var wanted = design.LockWanted == true;
 
@@ -237,7 +237,7 @@ public sealed class DesignLock(DesignStore store, RepoCatalog repos, IGitHub git
             await github.AddIssueLabelAsync(info.Path, issue, PilotMarks.Editing, token).ConfigureAwait(false);
             // Two nodes may have taken it in the same moment: the node whose code sorts first keeps it, the other takes its label off again.
             var after = await github.IssueLabelsOrThrowAsync(info.Path, issue, token).ConfigureAwait(false);
-            var rival = after.Select(PilotMarks.NodeOf).Where(n => n is { Length: > 0 } && !string.Equals(n, node, StringComparison.OrdinalIgnoreCase)).Select(n => n!).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+            var rival = after.Select(PilotMarks.NodeOf).OfType<string>().Where(n => n.Length > 0 && !string.Equals(n, node, StringComparison.OrdinalIgnoreCase)).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
             if (rival is not null && string.Compare(rival, node, StringComparison.OrdinalIgnoreCase) < 0)
             {
                 await github.RemoveIssueLabelAsync(info.Path, issue, mine, token).ConfigureAwait(false);
@@ -320,7 +320,7 @@ public sealed class DesignLock(DesignStore store, RepoCatalog repos, IGitHub git
         var files = store.ReadVersion(design.Id, current);
         var published = files.TryGetValue(DesignStore.DocumentFile, out var text) ? DesignDocument.Parse(Encoding.UTF8.GetString(text)) : new DesignDocument(design.Title ?? design.Id, "", []);
         var why = design.History.FirstOrDefault(v => v.Number == current)?.Why ?? design.Why ?? $"v{current.ToString(CultureInfo.InvariantCulture)}";
-        var repoFull = info.GitHub!;
+        var repoFull = info.GitHub ?? throw new InvalidOperationException($"the repo {info.Name} has no GitHub name, so its design issue cannot be reached");
         // After a land the block's frames link the merge commit's files, not the branch: expect the base the issue is at.
         var linkBase = DesignIssueDocument.Meta(now.Body) is { Commit.Length: > 0, Folder.Length: > 0 } meta ? DesignLinkBase.OfCommit(meta.Commit, meta.Folder) : null;
         var expected = DesignIssueDocument.Block(design.Id, published, current, why, node, repoFull, issue, [.. files.Keys.Where(k => k.StartsWith("renders/", StringComparison.Ordinal))], at: linkBase, repoId: design.RepoId);

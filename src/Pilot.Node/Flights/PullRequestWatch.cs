@@ -107,11 +107,15 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
             {
                 // A read already running for a person is joined. One on the watch's pace may have taken a peer's read or left a repo to its
                 // reader, which a person who asked for fresh PRs must not get, so it is waited out and a read of the person's own follows.
-                if (_running is null || _runningAsked)
+                if (_running is not { } alreadyRunning || _runningAsked)
                 {
                     mine = RunAsync("refresh asked", asked: true);
+                    joined = mine;
                 }
-                joined = mine ?? _running!;
+                else
+                {
+                    joined = alreadyRunning;
+                }
             }
             if (mine is not null)
             {
@@ -141,7 +145,7 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
             lock (_gate)
             {
                 mine = !_runningLive;
-                running = mine ? RunAsync(why) : _running!;
+                running = mine ? RunAsync(why) : _running ?? RunAsync(why);
             }
             if (mine)
             {
@@ -402,7 +406,7 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                 // The repos live interactive sessions work in (#1809), a clone outside the catalog included: read and kept while a session is active there.
                 .Concat(LiveRepos(time.GetUtcNow()).Where(r => OwnerOf(r) is not null))
                 .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
-            var orgs = tracked.Select(r => OwnerOf(r)!).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+            var orgs = tracked.Select(r => OwnerOf(r)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
             var held = state.PullRequests();
             // A node with no GitHub repo has nothing to say, and says nothing until it has.
             if (tracked.Length == 0 && held is null)
@@ -476,7 +480,7 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                 }
                 catch (Exception ex) when (ex is FlightException or HttpRequestException or IOException or System.ComponentModel.Win32Exception)
                 {
-                    errors.AddRange(batch.Select(r => OwnerOf(r)!).Distinct(StringComparer.OrdinalIgnoreCase).Select(org => new PullRequestsError { Org = org, Message = ex.Message }));
+                    errors.AddRange(batch.Select(r => OwnerOf(r)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Select(org => new PullRequestsError { Org = org, Message = ex.Message }));
                     await Error.WriteLineAsync($"pull request watch: a search of {batch.Length} repos failed: {ex.Message}");
                 }
             }
@@ -640,7 +644,7 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                 Closed = closedRows,
                 RepoReads = [.. held.RepoReads.Where(s => !read.Contains(s.Repo)).Concat(read.Select(r => new PullRequestRepoRead(r, now, Machine, flying.Contains(r))))
                     .OrderBy(s => s.Repo, StringComparer.OrdinalIgnoreCase)],
-                Orgs = [.. held.Orgs.Concat(read.Select(r => OwnerOf(r)!)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)],
+                Orgs = [.. held.Orgs.Concat(read.Select(r => OwnerOf(r)).OfType<string>()).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)],
                 RateRemaining = remaining ?? held.RateRemaining,
                 Note = limitedUntil is { } reset ? $"Rate-limited by GitHub until {reset.UtcDateTime:HH:mm} UTC: showing what was last read, reading again then" : held.Note,
             };

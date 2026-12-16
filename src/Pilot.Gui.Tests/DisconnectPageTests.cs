@@ -87,7 +87,7 @@ public sealed class DisconnectPageTests
         view.Choose(asks, "TIA1611");
         sent.ShouldBeEmpty();
         view.WhyInput.Text = "because";
-        await view.WhyInput.OnCommit!(view.WhyInput.Text);
+        await view.WhyInput.OnCommit.ShouldNotBeNull()(view.WhyInput.Text);
         sent.Single().Verb.ShouldBe(Verbs.Disconnect);
         sent.Single().Args.ShouldBe(["TIA1", Verbs.AnywayFlag]);
     }

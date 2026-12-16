@@ -27,9 +27,12 @@ public sealed partial class LegWatch
 
     private async Task LookAtGroundedAsync(SessionRow[] sessions, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        foreach (var flight in state.Flights().Where(f => f is { OnHold: not null } && f.State != FlightState.Landed))
+        foreach (var flight in state.Flights().Where(f => f.State != FlightState.Landed))
         {
-            var hold = flight.OnHold!;
+            if (flight.OnHold is not { } hold)
+            {
+                continue;
+            }
             var ends = hold.Since + GroundGrace;
             var ended = new List<SessionRow>();
             foreach (var row in sessions.Where(s => LiveOf(s, flight.Code)))

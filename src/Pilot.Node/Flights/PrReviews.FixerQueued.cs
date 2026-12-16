@@ -12,7 +12,7 @@ public sealed partial class PrReviews
     {
         try
         {
-            return await github.MergeQueueAsync(TrackedClone(PrRef.Parse($"{review.Repo}#{review.Number}")!) ?? review.ClonePath, review.Number, cancellationToken) is { State: "OPEN", Queued: true };
+            return await github.MergeQueueAsync(TrackedClone(PrRef.Of(review.Repo, review.Number)) ?? review.ClonePath, review.Number, cancellationToken) is { State: "OPEN", Queued: true };
         }
         catch (FlightException)
         {

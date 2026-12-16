@@ -177,7 +177,7 @@ public sealed class LandedBranches(IGit git)
             return (null, new LandedBranchOutcome(other.Code, other.Branch, LandedBranchResult.Kept, where,
                 $"{other.Branch} holds work in neither the merged head of {other.FoldedInto} nor {mainRef}", [.. ahead.Distinct()]));
         }
-        return (new LandedCandidate(other, localTip ?? originTip!, liveSession), null);
+        return (new LandedCandidate(other, tips[0], liveSession), null);
     }
 
     private static bool IsFlightBranch(FlightRow flight) =>

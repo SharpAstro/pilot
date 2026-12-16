@@ -260,7 +260,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
                 }
                 if (deltas.Count > 0 ? delta.Seq != deltas[^1].Seq + 1 : snapshot is not null && delta.Seq != snapshot.Seq + 1)
                 {
-                    throw new InvalidDataException($"{JournalPath} skips from {(deltas.Count > 0 ? deltas[^1].Seq : snapshot!.Seq)} to {delta.Seq}");
+                    throw new InvalidDataException($"{JournalPath} skips from {(deltas.Count > 0 ? deltas[^1].Seq : snapshot?.Seq ?? 0)} to {delta.Seq}");
                 }
                 deltas.Add(delta);
             }
@@ -276,11 +276,11 @@ public sealed class FileJournal : INodeJournal, IDisposable
         }
         _deltas = deltas.Count;
 
-        if (cutTail is not null)
+        if (cutTail is not null && journalText is not null)
         {
             // Keep the journal as it was, then drop only the cut line: every whole line stays byte for byte as written.
-            File.WriteAllText($"{JournalPath}.cut-{_mirror.Seq}", journalText!);
-            Replace(JournalPath, journalText![..^cutTail.Length]);
+            File.WriteAllText($"{JournalPath}.cut-{_mirror.Seq}", journalText);
+            Replace(JournalPath, journalText[..^cutTail.Length]);
         }
         else if (journalText is { Length: > 0 } && journalText[^1] != '\n')
         {
@@ -465,7 +465,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
         {
             Seq = _mirror.Seq,
             At = at,
-            Stream = _mirror.Stream!,
+            Stream = _mirror.Stream ?? throw new InvalidOperationException("the journal has no stream id yet: its mirror has seen no snapshot"),
             Sessions = [.. _mirror.Sessions.Values],
             Notes = [.. _mirror.Notes],
             Flights = [.. _mirror.Flights.Values],

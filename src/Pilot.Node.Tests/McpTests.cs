@@ -14,7 +14,12 @@ public sealed class McpTests : IAsyncLifetime
 
     internal const string Initialize = """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test-client","version":"1.0"}}}""";
 
-    private NodeHarness _node = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node
+    {
+        get => _nodeOrNull ?? throw new InvalidOperationException("InitializeAsync has not run: _node is not set yet");
+        set => _nodeOrNull = value;
+    }
 
     public async ValueTask InitializeAsync() => _node = await NodeHarness.StartAsync(Ct);
 
@@ -36,7 +41,7 @@ public sealed class McpTests : IAsyncLifetime
     internal static (bool IsError, string Text) Result(JsonElement reply)
     {
         var result = reply.GetProperty("result");
-        return (result.GetProperty("isError").GetBoolean(), result.GetProperty("content")[0].GetProperty("text").GetString()!);
+        return (result.GetProperty("isError").GetBoolean(), result.GetProperty("content")[0].GetProperty("text").GetString().ShouldNotBeNull());
     }
 
     [Fact]
@@ -75,7 +80,7 @@ public sealed class McpTests : IAsyncLifetime
     public async Task EveryCommandOfTheCliIsATool_ItsArgumentsAndOptionsItsSchema()
     {
         var replies = await Serve(Server(), Initialize, """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""");
-        var tools = replies[1].GetProperty("result").GetProperty("tools").EnumerateArray().ToDictionary(t => t.GetProperty("name").GetString()!);
+        var tools = replies[1].GetProperty("result").GetProperty("tools").EnumerateArray().ToDictionary(t => t.GetProperty("name").GetString().ShouldNotBeNull());
 
         // Every command with an action, walked from the CLI's own tree (the console host's, which alone has mcp).
         var expected = new List<string>();
@@ -268,8 +273,8 @@ public sealed class McpTests : IAsyncLifetime
 
         var contents = replies[2].GetProperty("result").GetProperty("contents")[0];
         contents.GetProperty("mimeType").GetString().ShouldBe("application/json");
-        var cards = JsonDocument.Parse(contents.GetProperty("text").GetString()!).RootElement.EnumerateArray()
-            .Select(c => c.Deserialize(PilotJsonContext.Default.CardRow)!).ToList();
+        var cards = JsonDocument.Parse(contents.GetProperty("text").GetString().ShouldNotBeNull()).RootElement.EnumerateArray()
+            .Select(c => c.Deserialize(PilotJsonContext.Default.CardRow).ShouldNotBeNull()).ToList();
         (cards.ShouldHaveSingleItem().Bin, cards[0].Title).ShouldBe((CardBin.ForYou, "A quiet note"));
 
         replies[3].GetProperty("result").GetProperty("contents")[0].GetProperty("text").GetString().ShouldBe("[]");
@@ -289,8 +294,8 @@ public sealed class McpTests : IAsyncLifetime
         var replies = await Serve(Server(), Initialize,
             """{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"pilot://flights"}}""");
 
-        var text = replies[1].GetProperty("result").GetProperty("contents")[0].GetProperty("text").GetString()!;
-        var flight = JsonDocument.Parse(text).RootElement.EnumerateArray().Single().Deserialize(PilotJsonContext.Default.FlightRow)!;
+        var text = replies[1].GetProperty("result").GetProperty("contents")[0].GetProperty("text").GetString().ShouldNotBeNull();
+        var flight = JsonDocument.Parse(text).RootElement.EnumerateArray().Single().Deserialize(PilotJsonContext.Default.FlightRow).ShouldNotBeNull();
         FlightWaiting.HoldingText(flight).ShouldBe("holding: the watchtower is making the review's small fixes");
     }
 
@@ -307,7 +312,7 @@ public sealed class McpTests : IAsyncLifetime
         status.IsError.ShouldBeTrue();
         status.Text.ShouldContain("no node answers");
         replies[1].GetProperty("error").GetProperty("code").GetInt32().ShouldBe(-32603);
-        replies[1].GetProperty("error").GetProperty("message").GetString()!.ShouldContain("no node answers");
+        replies[1].GetProperty("error").GetProperty("message").GetString().ShouldNotBeNull().ShouldContain("no node answers");
         // Before initialize, calls are from mcp.
         server.Who.ShouldBe("mcp");
     }
@@ -941,7 +946,7 @@ public sealed class McpTests : IAsyncLifetime
         foreach (var tool in tools)
         {
             var schema = tool.GetProperty("inputSchema");
-            var name = tool.GetProperty("name").GetString()!;
+            var name = tool.GetProperty("name").GetString().ShouldNotBeNull();
             schema.GetProperty("properties").TryGetProperty("node", out var node).ShouldBeTrue(name);
             node.GetProperty("type").GetString().ShouldBe("string", name);
             if (name != "connect")
@@ -973,7 +978,7 @@ public sealed class McpTests : IAsyncLifetime
         var status = Result(replies[0]);
         status.IsError.ShouldBeTrue();
         status.Text.ShouldContain(Restarting);
-        replies[1].GetProperty("error").GetProperty("message").GetString()!.ShouldContain(Restarting);
+        replies[1].GetProperty("error").GetProperty("message").GetString().ShouldNotBeNull().ShouldContain(Restarting);
         replies[2].GetProperty("id").GetInt32().ShouldBe(3);
     }
 

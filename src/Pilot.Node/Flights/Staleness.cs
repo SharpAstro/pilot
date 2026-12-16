@@ -183,9 +183,9 @@ public static class Staleness
             var timeouts = flight.Holding is { } holding
                 ? flightCards.Where(c => c.Kind == LegCommander.HoldingTimeoutKind && c.At >= holding.Since).OrderBy(c => c.At).ToList()
                 : [];
-            if (timeouts.Count > 0 && bounds.Holds > 0)
+            if (timeouts.Count > 0 && bounds.Holds > 0 && flight.Holding is { } heldNow)
             {
-                var since = flight.Holding!.Since;
+                var since = heldNow.Since;
                 var holdAge = now - since;
                 var half = (bounds.Holds + 1) / 2;
                 var item = new StaleItem
@@ -210,7 +210,11 @@ public static class Staleness
             // and the way out is the disconnect.
             foreach (var peer in flight.PeerConnections.Where(c => c.UnreachableSince is not null).OrderBy(c => c.UnreachableSince))
             {
-                var off = now - peer.UnreachableSince!.Value;
+                if (peer.UnreachableSince is not { } unreachableSince)
+                {
+                    continue;
+                }
+                var off = now - unreachableSince;
                 var disconnect = $"disconnect {flight.Code} from {peer.Code} (mcp__pilot__flight_disconnect {flight.Code} {peer.Code}), or bring {peer.Node} back onto the LAN";
                 Add(new StaleItem
                 {
@@ -250,12 +254,16 @@ public static class Staleness
             // A leg rechecking too long (a leg already stale above is listed once, with its check runs).
             foreach (var leg in mine.Where(l => l is { State: LegState.Flying, Recheck: { Outcome: null } } && !goneStale.Contains(l.Name)))
             {
-                var age = now - leg.Recheck!.Since;
+                if (leg.Recheck is not { } recheck)
+                {
+                    continue;
+                }
+                var age = now - recheck.Since;
                 var (legWaits, legAction) = RecheckWaits(flight, leg, jobs);
                 Add(new StaleItem
                 {
                     Kind = StaleKind.Leg, Subject = $"{flight.Code}/{leg.Name}", Flight = flight.Code, Age = age, AgeText = Say(age), WaitsOn = legWaits, Action = legAction,
-                    Timeline = Timeline(), Cause = $"rechecking `{leg.Recheck.Check}` for {Say(age)}, waiting on {legWaits}", Bound = Hours(bounds.RecheckHours), Idle = idle,
+                    Timeline = Timeline(), Cause = $"rechecking `{recheck.Check}` for {Say(age)}, waiting on {legWaits}", Bound = Hours(bounds.RecheckHours), Idle = idle,
                 }, TimeSpan.FromHours(bounds.RecheckHours));
             }
         }
@@ -395,7 +403,10 @@ public static class Staleness
         // closed there: nobody answered it), or a handled record, does not.
         foreach (var card in cards.Where(c => c is { State: CardState.Closed, ClosedAt: not null } && c.Bin != CardBin.Handled && c.ClosedBy is not (ClosedByNode or ClosedByGitHub)))
         {
-            Move(card.ClosedAt!.Value, $"card {card.Id} answered");
+            if (card.ClosedAt is { } closedAt)
+            {
+                Move(closedAt, $"card {card.Id} answered");
+            }
         }
         foreach (var card in cards.Where(c => c.Kind == LegCommander.HoldingTimeoutKind))
         {

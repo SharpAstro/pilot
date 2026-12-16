@@ -112,7 +112,7 @@ public sealed class BackRowTests
         shortTitle.Single(a => a.Node.Tooltip == "DSN-1 · Design 0");
 
         var title = PageData.MaxTitle;
-        var longPage = sample.Open! with { Detail = sample.Open.Detail with { Row = sample.Open.Detail.Row with { Title = title } }, Doc = sample.Open.Doc! with { Title = title } };
+        var longPage = sample.Open.ShouldNotBeNull() with { Detail = sample.Open.Detail with { Row = sample.Open.Detail.Row with { Title = title } }, Doc = sample.Open.Doc.ShouldNotBeNull() with { Title = title } };
         var narrow = Arrange(chrome.Designs.Tree(sample with { Open = longPage }), renderer, 900f, 900f);
         var line = narrow.Single(a => a.Node.Tooltip == $"DSN-1 · {title}");
         var drawn = narrow.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text } && a.Bounds.Y >= line.Bounds.Y - 0.5f && a.Bounds.Y + a.Bounds.Height <= line.Bounds.Y + line.Bounds.Height + 0.5f
@@ -134,7 +134,7 @@ public sealed class BackRowTests
         chrome.Show(PilotPage.Designs);
         chrome.Designs.Open("DSN-1");
         var sample = PageData.DesignsFor("sample", Now);
-        var page = DesignPages.Load(sample.Open!.Detail with { Row = sample.Open.Detail.Row with { Title = null } });
+        var page = DesignPages.Load(sample.Open.ShouldNotBeNull().Detail with { Row = sample.Open.Detail.Row with { Title = null } });
         var arranged = Arrange(chrome.Designs.Tree(sample with { Open = page }), renderer);
         arranged.ShouldContain(a => a.Node.Tooltip == "DSN-1");
     }

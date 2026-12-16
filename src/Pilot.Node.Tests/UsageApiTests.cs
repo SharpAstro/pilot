@@ -39,7 +39,7 @@ public sealed class UsageApiTests : IDisposable
     {
         var row = UsageApi.Parse($$$"""{"five_hour":{"utilization":15.0,"resets_at":"{{{resetsAt}}}"}}""", Now).ShouldNotBeNull();
 
-        row.FiveHour!.ResetsAt.ShouldBe(new DateTimeOffset(2026, 11, 29, 17, 20, 0, TimeSpan.Zero));
+        row.FiveHour.ShouldNotBeNull().ResetsAt.ShouldBe(new DateTimeOffset(2026, 11, 29, 17, 20, 0, TimeSpan.Zero));
     }
 
     [Theory]
@@ -50,7 +50,7 @@ public sealed class UsageApiTests : IDisposable
     {
         var row = UsageApi.Parse($$$"""{"seven_day":{"utilization":44.5,"resets_at":"{{{resetsAt}}}"}}""", Now).ShouldNotBeNull();
 
-        row.SevenDay!.ResetsAt.ShouldBe(new DateTimeOffset(2026, 11, 24, 10, 0, 0, TimeSpan.Zero));
+        row.SevenDay.ShouldNotBeNull().ResetsAt.ShouldBe(new DateTimeOffset(2026, 11, 24, 10, 0, 0, TimeSpan.Zero));
     }
 
     [Fact]
@@ -153,7 +153,7 @@ public sealed class UsageApiTests : IDisposable
         (await api.ReadAsync(TestContext.Current.CancellationToken)).ShouldBeNull();
         _handler.Requests.Count.ShouldBe(1);
         _time.Advance(TimeSpan.FromSeconds(1));
-        (await api.ReadAsync(TestContext.Current.CancellationToken)).ShouldNotBeNull().FiveHour!.UsedPercent.ShouldBe(15);
+        (await api.ReadAsync(TestContext.Current.CancellationToken)).ShouldNotBeNull().FiveHour.ShouldNotBeNull().UsedPercent.ShouldBe(15);
         _handler.Requests.Count.ShouldBe(2);
         _log.Lines.ShouldBeEmpty();
     }
@@ -222,7 +222,7 @@ public sealed class UsageApiTests : IDisposable
         reader.Read(await api.ReadAsync(TestContext.Current.CancellationToken));
 
         var usage = state.Usage().ShouldNotBeNull();
-        usage.FiveHour!.UsedPercent.ShouldBe(33);
+        usage.FiveHour.ShouldNotBeNull().UsedPercent.ShouldBe(33);
         usage.Source.ShouldBe("status line");
     }
 
@@ -245,7 +245,7 @@ public sealed class UsageApiTests : IDisposable
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Requests.Add((request.RequestUri!.ToString(), request.Headers.TryGetValues("anthropic-beta", out var beta) ? beta.Single() : null, request.Headers.Authorization?.ToString()));
+            Requests.Add((request.RequestUri.ShouldNotBeNull().ToString(), request.Headers.TryGetValues("anthropic-beta", out var beta) ? beta.Single() : null, request.Headers.Authorization?.ToString()));
             if (_throw is not null)
             {
                 throw _throw;

@@ -137,7 +137,7 @@ internal sealed partial class PageData
         var brief = "A card for one job: its id j6917 and the command on the first line, a line saying what it is doing and the whole of its output\n\n"
             + "## 2026-11-16T09:00:00Z\n\n" + string.Join(' ', Enumerable.Repeat("A long brief sentence about one job's card.", 30));
         var title = MaxTitle;
-        var detail = full.Open!.Detail with
+        var detail = full.Open.ShouldNotBeNull().Detail with
         {
             Row = full.Open.Detail.Row with { Title = title, Current = null, Versions = 0 },
             Versions = [],
@@ -155,7 +155,7 @@ internal sealed partial class PageData
         var full = DesignsFor("sample", now);
         DesignRow Edit(DesignRow r) => r with { Repo = repo ? r.Repo : null, FromIdea = idea ? "pilot I381" : null, ForIdeas = idea ? ["pilot I381"] : [] };
         var row = Edit(full.Rows[0]);
-        var detail = full.Open!.Detail with { Row = row };
+        var detail = full.Open.ShouldNotBeNull().Detail with { Row = row };
         var open = full.Open with { Detail = detail };
         FlightRow[] flights = flight is { } state
             ? [new FlightRow
@@ -187,7 +187,7 @@ internal sealed partial class PageData
         var json = File.ReadAllText(TargetsPrototypePath);
         if (edit is not null)
         {
-            var node = System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
+            var node = System.Text.Json.Nodes.JsonNode.Parse(json).ShouldNotBeNull().AsObject();
             edit(node);
             json = node.ToJsonString();
         }
@@ -373,7 +373,7 @@ internal sealed partial class PageData
             Transcript = built.Transcript,
             WizardRepos = built.WizardRepos,
             WizardIssues = built.WizardIssues,
-            Spend = SpendScreen.From(snapshot.Spend!, "today", "sample", snapshot.At),
+            Spend = SpendScreen.From(snapshot.Spend.ShouldNotBeNull(), "today", "sample", snapshot.At),
             FlightSpend = built.FlightSpend,
             Designs = DesignsFor("sample", snapshot.At),
         };

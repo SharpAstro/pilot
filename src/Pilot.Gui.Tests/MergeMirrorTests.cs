@@ -156,7 +156,7 @@ public sealed class MergeMirrorTests
             var arranged = Arrange(CardsScreen.From([card]), width, out var renderer);
             using var _ = renderer;
             var drawn = string.Concat(arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value));
-            foreach (var word in card.Detail!.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            foreach (var word in card.Detail.ShouldNotBeNull().Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
                 drawn.Contains(word, StringComparison.Ordinal).ShouldBeTrue($"'{word}' of {card.Id}'s detail at {width}");
             }

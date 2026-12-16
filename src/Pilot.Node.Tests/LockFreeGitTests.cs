@@ -92,7 +92,7 @@ public sealed class LockFreeGitTests : ReviewTestsBase
         var other = await OtherFlight();
         var gate = new Gate();
         _github.OnCall = call => call == nameof(IGitHub.MergeAsync) ? gate.PassAsync() : Task.CompletedTask;
-        var head = _github.Pr!.Head;
+        var head = _github.PrOrThrow.Head;
 
         var merge = Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", head);
         await Within(gate.Reached, "the merge reached GitHub");
@@ -129,7 +129,7 @@ public sealed class LockFreeGitTests : ReviewTestsBase
         gate.Open();
         var done = await open;
         done.Ok.ShouldBeTrue(done.Error);
-        F(flight.Code).PullRequest.ShouldBe(_github.Pr!.Number);
+        F(flight.Code).PullRequest.ShouldBe(_github.PrOrThrow.Number);
         F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
     }
 
@@ -173,7 +173,7 @@ public sealed class LockFreeGitTests : ReviewTestsBase
         var (plan, planTook) = await Timed(() => legs.RunAsync(new CommandRequest { Verb = Verbs.PlanLeg, Target = Verbs.FlightTarget(other), Args = ["name=sun", "goal=Draw the sun", "done-when=It shows", "item=Draw it"], Who = "controller" }, Ct));
         (plan.Ok, planTook < Quick).ShouldBe((true, true), plan.Error);
         // A merge of the flight being updated is refused on that flight, not queued behind the node.
-        var merge = await legs.RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = Verbs.FlightTarget(flight.Code), Args = [_github.Pr!.Head], Who = "controller" }, Ct);
+        var merge = await legs.RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = Verbs.FlightTarget(flight.Code), Args = [_github.PrOrThrow.Head], Who = "controller" }, Ct);
         merge.Error.ShouldNotBeNull().ShouldContain("is being brought up to date with its base already");
         rebase.IsCompleted.ShouldBeFalse();
 
@@ -322,7 +322,7 @@ public sealed class LockFreeGitTests : ReviewTestsBase
         _github.AutoMergeAllowed = true;
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Pending, 1, 3);
         _github.OnCall = call => call == nameof(IGitHub.PullRequestAsync) ? gate.PassAsync() : Task.CompletedTask;
-        var head = _github.Pr!.Head;
+        var head = _github.PrOrThrow.Head;
 
         var merge = Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", head);
         await Within(gate.Reached, "the merge asked GitHub for the PR");
@@ -347,8 +347,8 @@ public sealed class LockFreeGitTests : ReviewTestsBase
         var (flight, _) = await Passed("1");
         var other = await OtherFlight();
         // A merge armed on the node and on GitHub, which plan-leg takes back.
-        _state.PutFlight(F(flight.Code) with { MergeWhenGreen = [_github.Pr!.Head, "squash"] });
-        _github.AutoMergeArmed.Enqueue((_github.Pr!.Number, _github.Pr!.Head, "squash"));
+        _state.PutFlight(F(flight.Code) with { MergeWhenGreen = [_github.PrOrThrow.Head, "squash"] });
+        _github.AutoMergeArmed.Enqueue((_github.PrOrThrow.Number, _github.PrOrThrow.Head, "squash"));
         var gate = new Gate();
         _github.OnCall = call => call == nameof(IGitHub.PullRequestAsync) ? gate.PassAsync() : Task.CompletedTask;
         string[] plan = ["name=render", "goal=Draw the planets", "done-when=The capture shows them", "item=Draw them"];
@@ -367,7 +367,7 @@ public sealed class LockFreeGitTests : ReviewTestsBase
 
         done.Ok.ShouldBeTrue(done.Error);
         F(flight.Code).MergeWhenGreen.ShouldBeNull();
-        _github.AutoMergeDisarmed.ShouldContain(_github.Pr!.Number);
+        _github.AutoMergeDisarmed.ShouldContain(_github.PrOrThrow.Number);
         _state.Cards().ShouldContain(c => c.Kind == LegCommander.MergeTakenBackKind && c.Subject == Verbs.FlightTarget(flight.Code));
     }
 
@@ -403,9 +403,9 @@ public sealed class LockFreeGitTests : ReviewTestsBase
         var gate = new Gate();
         _github.OnCall = call => call == nameof(IGitHub.MergeAsync) ? gate.PassAsync() : Task.CompletedTask;
 
-        var merge = Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+        var merge = Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.PrOrThrow.Head);
         await Within(gate.Reached, "the merge reached GitHub");
-        await _legs.NoteGitHubAsync(flight.Code, _github.Pr! with { Mergeable = "CONFLICTING" }, queued: false, Ct);
+        await _legs.NoteGitHubAsync(flight.Code, _github.PrOrThrow with { Mergeable = "CONFLICTING" }, queued: false, Ct);
         gate.Open();
 
         (await merge).Ok.ShouldBeTrue();

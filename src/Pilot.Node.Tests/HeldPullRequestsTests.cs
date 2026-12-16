@@ -45,7 +45,7 @@ public sealed class HeldPullRequestsTests
     {
         var row = Held(Now.AddMinutes(-1), "SharpAstro/Pilot", "LAPTOP", Row("SharpAstro/Pilot", 5), Row("sharpastro/pilot", 9), Row("SharpAstro/other", 7));
 
-        HeldPullRequests.Of(row, "sharpastro/pilot", Now, TimeSpan.FromMinutes(4))!.Select(p => p.Number).ShouldBe([9, 5]);
+        HeldPullRequests.Of(row, "sharpastro/pilot", Now, TimeSpan.FromMinutes(4)).ShouldNotBeNull().Select(p => p.Number).ShouldBe([9, 5]);
     }
 
     [Fact]

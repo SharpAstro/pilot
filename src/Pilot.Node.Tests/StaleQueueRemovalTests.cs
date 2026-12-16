@@ -32,7 +32,7 @@ public sealed class StaleQueueRemovalTests() : ReviewTestsBase(realGit: true)
         var b = Git(flight.Worktree, "rev-parse", "HEAD");
         await _legs.PushAsync(F(flight.Code), Ct);
         F(flight.Code).PushedHead.ShouldBe(b);
-        _github.Pr = _github.Pr! with { Head = b };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = b };
         _state.UpdateFlight(flight.Code, f => f with { Review = f.Review is { } r ? r with { ReviewedHead = b } : null });
         _state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), "test", LegCommander.PrReady);
         _github.Queue = GhAnswers.MergeQueue("dropped", b, removedAt: removedAt, removedReason: reason);

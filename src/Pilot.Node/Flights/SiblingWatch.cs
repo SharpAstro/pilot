@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Pilot.Contracts;
 
 namespace Pilot.Node.Flights;
 
@@ -107,7 +108,7 @@ public sealed partial class SiblingWatch(IGit git, TimeProvider time)
             {
                 continue;
             }
-            var folder = Path.GetDirectoryName(file)!;
+            var folder = PathFolder.Of(file);
             string? root = null;
             foreach (Match element in SharpAstroRootElement().Matches(text))
             {

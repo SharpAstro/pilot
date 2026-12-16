@@ -635,7 +635,8 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
                 ? $"{Verbs.Investigated} ring needs what was tried and what is needed: they are the ring's words"
                 : $"{Verbs.Investigated} {outcome} needs why, naming the evidence";
         }
-        if (outcome == RingOutcome && NeededOf(why) is null)
+        var neededAsk = NeededOf(why);
+        if (outcome == RingOutcome && neededAsk is null)
         {
             // The ask is the card's title (#1741): a ring that does not say what it asks would put boilerplate on the card's face.
             return $"{Verbs.Investigated} ring needs the one thing the person must do after \"Needed:\" (\"Tried: <what>. Needed: <the one action>.\"): it is the ring's title";
@@ -665,12 +666,11 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         };
         state.RaiseCard(CardBin.Handled, HandledKind, run.Target, $"The investigator of {run.Key} {words}", $"{why}\n{(holdSaid is null ? "" : holdSaid + "\n")}Triggered by: {string.Join(", ", run.Triggers.Distinct())} ({run.Name}).");
         state.RecordDecision(run.Target, DecisionKind, $"What does {run.Key} need ({string.Join(", ", run.Triggers.Distinct())})?", [.. Outcomes], outcome, who, By, why);
-        if (outcome == RingOutcome)
+        if (outcome == RingOutcome && neededAsk is { } asked)
         {
             // The ask is the face (#1741): a held card keeps its own title and says the ask as its first line; the run's own ring is titled by it.
             // The whole ask stays in the detail (TriedPrefix + why); the title and the held card's summary carry it clipped to MaxAsk.
             // The refusal above (NeededOf(why) is null) guarantees a ring has a Needed: ask here, so there is no fallback.
-            var asked = NeededOf(why)!;
             var needed = ClipAsk(asked);
             var rung = run.Held.Count(id => RingCard(id, TriedPrefix + why, $"The investigator needs you to: {needed}"));
             if (rung == 0)
@@ -772,10 +772,14 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             var (key, target) = SubjectOf(task.Subject, task.Id);
             Take($"repeat:{task.Id}", InvestigationTrigger.Repeat, key, target, $"Find-the-cause task {task.Id} raised {Stamp(task.At)}: {task.Title}\n{task.Detail}");
         }
-        foreach (var item in StaleSection.Read(state, now, models.Stale).Where(i => i.Kind == StaleKind.Flight && i.Flight is not null))
+        foreach (var item in StaleSection.Read(state, now, models.Stale).Where(i => i.Kind == StaleKind.Flight))
         {
+            if (item.Flight is not { } staleFlight)
+            {
+                continue;
+            }
             var since = (now - item.Age).ToUnixTimeSeconds() / 60;
-            Take($"stale:{item.Flight}:{since}", InvestigationTrigger.Stale, item.Flight!, Verbs.FlightTarget(item.Flight!), $"Past the stale bound: {StaleSection.Line(item, state.Flights())}");
+            Take($"stale:{item.Flight}:{since}", InvestigationTrigger.Stale, staleFlight, Verbs.FlightTarget(staleFlight), $"Past the stale bound: {StaleSection.Line(item, state.Flights())}");
         }
         (HashSet<string> Items, List<string> Ids)? covered = null;
         foreach (var digest in cards.Where(c => c.Kind == Digest.Kind && c.State == CardState.Open))

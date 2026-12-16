@@ -452,12 +452,12 @@ public sealed class PullRequestsTests : IDisposable
         var other = new PullRequestRepoRead("SharpAstro/other", Noon, "A");
         var mine = new PullRequestsRow { ReadAt = Noon, RepoReads = [old, other] };
         var theirs = new PullRequestsRow { ReadAt = Noon, RepoReads = [newer] };
-        var merged = PullRequestsRow.Merge([mine, theirs])!;
+        var merged = PullRequestsRow.Merge([mine, theirs]).ShouldNotBeNull();
         merged.RepoReads.Length.ShouldBe(2);
         merged.RepoReads.Single(r => r.Repo.EndsWith("/pilot", StringComparison.OrdinalIgnoreCase)).By.ShouldBe("B");
         // A row without the list (an older node) reads as none.
-        JsonSerializer.Deserialize("{\"readAt\":\"2026-10-28T12:00:00+00:00\"}", PilotJsonContext.Default.PullRequestsRow)!.RepoReads.ShouldBeEmpty();
-        var back = JsonSerializer.Deserialize(JsonSerializer.Serialize(mine, PilotJsonContext.Default.PullRequestsRow), PilotJsonContext.Default.PullRequestsRow)!;
+        JsonSerializer.Deserialize("{\"readAt\":\"2026-10-28T12:00:00+00:00\"}", PilotJsonContext.Default.PullRequestsRow).ShouldNotBeNull().RepoReads.ShouldBeEmpty();
+        var back = JsonSerializer.Deserialize(JsonSerializer.Serialize(mine, PilotJsonContext.Default.PullRequestsRow), PilotJsonContext.Default.PullRequestsRow).ShouldNotBeNull();
         back.RepoReads.ShouldBe(mine.RepoReads);
     }
 
@@ -476,7 +476,7 @@ public sealed class PullRequestsTests : IDisposable
             Errors = [new PullRequestsError { Org = "sebgod", Message = "offline" }],
         };
 
-        var merged = PullRequestsRow.Merge([mine, null, theirs])!;
+        var merged = PullRequestsRow.Merge([mine, null, theirs]).ShouldNotBeNull();
 
         merged.PullRequests.Length.ShouldBe(3);
         // The later read says ready; the flight is the one only this node knew.
@@ -485,7 +485,7 @@ public sealed class PullRequestsTests : IDisposable
         merged.Orgs.ShouldBe(["sharpastro", "sebgod"]);
         merged.Errors.Single().Message.ShouldBe("offline");
         // The per-org errors and the rate-limit note of every node stand, an error once however its org is cased.
-        var limited = PullRequestsRow.Merge([mine with { Note = "Rate-limited by GitHub until 14:05; reading again then" }, theirs with { Errors = [.. theirs.Errors, new PullRequestsError { Org = "SEBGOD", Message = "offline" }, new PullRequestsError { Org = "acme", Message = "no access" }] }])!;
+        var limited = PullRequestsRow.Merge([mine with { Note = "Rate-limited by GitHub until 14:05; reading again then" }, theirs with { Errors = [.. theirs.Errors, new PullRequestsError { Org = "SEBGOD", Message = "offline" }, new PullRequestsError { Org = "acme", Message = "no access" }] }]).ShouldNotBeNull();
         limited.Errors.Select(e => e.Message).ShouldBe(["offline", "no access"]);
         limited.Note.ShouldBe("Rate-limited by GitHub until 14:05; reading again then");
         limited.OrgGroups().Single(o => o.Org == "sebgod").Error.ShouldBe("offline");
@@ -507,14 +507,14 @@ public sealed class PullRequestsTests : IDisposable
         mirror.PullRequests.ShouldBe(row);
 
         var later = row with { ReadAt = Noon.AddMinutes(1), PullRequests = [] };
-        var delta = JsonSerializer.Deserialize(JsonSerializer.Serialize<NodeEvent>(new PullRequestsChangedEvent { Seq = 5, At = Noon, Row = later }, PilotJsonContext.Default.NodeEvent), PilotJsonContext.Default.NodeEvent)!;
+        var delta = JsonSerializer.Deserialize(JsonSerializer.Serialize<NodeEvent>(new PullRequestsChangedEvent { Seq = 5, At = Noon, Row = later }, PilotJsonContext.Default.NodeEvent), PilotJsonContext.Default.NodeEvent).ShouldNotBeNull();
         mirror.Apply(delta);
-        mirror.PullRequests!.ReadAt.ShouldBe(later.ReadAt);
+        mirror.PullRequests.ShouldNotBeNull().ReadAt.ShouldBe(later.ReadAt);
 
         var json = JsonSerializer.Serialize(row, PilotJsonContext.Default.PullRequestsRow);
         json.ShouldContain("\"kind\":\"InMergeQueue\"");
         // Records compare an array by reference, so the labels are compared on their own.
-        var back = JsonSerializer.Deserialize(json, PilotJsonContext.Default.PullRequestsRow)!.PullRequests.Single();
+        var back = JsonSerializer.Deserialize(json, PilotJsonContext.Default.PullRequestsRow).ShouldNotBeNull().PullRequests.Single();
         back.Labels.ShouldBe(row.PullRequests.Single().Labels);
         (back with { Labels = row.PullRequests.Single().Labels }).ShouldBe(row.PullRequests.Single());
     }
@@ -536,7 +536,7 @@ public sealed class PullRequestsTests : IDisposable
         // A changed PR is a delta at once.
         state.PutPullRequests(row with { ReadAt = row.ReadAt.AddMinutes(2), PullRequests = [Row("SharpAstro/a", 1, PullRequestKind.Behind)] });
         state.Seq.ShouldBe(seq + 2);
-        state.Snapshot().PullRequests!.PullRequests.Single().Kind.ShouldBe(PullRequestKind.Behind);
+        state.Snapshot().PullRequests.ShouldNotBeNull().PullRequests.Single().Kind.ShouldBe(PullRequestKind.Behind);
     }
 
     private sealed class CountingSink : INodeEventSink
@@ -559,7 +559,7 @@ public sealed class PullRequestsTests : IDisposable
         // No client: the state holds the renewed stamps (a peer asks for them), and the journal gets nothing.
         state.PutPullRequests(renewed);
         state.Seq.ShouldBe(seq);
-        state.Snapshot().PullRequests!.RepoReads.Single().ReadAt.ShouldBe(Noon.AddMinutes(1));
+        state.Snapshot().PullRequests.ShouldNotBeNull().RepoReads.Single().ReadAt.ShouldBe(Noon.AddMinutes(1));
 
         // A client attached: the same renewal is a delta (by design: a peer following this node is a client, and takes a read by its stamps).
         var sink = new CountingSink();
@@ -630,21 +630,21 @@ public sealed class PullRequestsTests : IDisposable
         var watch = Watch(state, github, time, machine: "LE1");
 
         // Both repos read now, by this node; it flies a flight in pilot (mercury's flight has landed).
-        var row = (await watch.RefreshAsync(Ct))!;
+        var row = (await watch.RefreshAsync(Ct)).ShouldNotBeNull();
         row.RepoReads.ShouldBe([new PullRequestRepoRead("sebgod/mercury", Noon, "LE1", false), new PullRequestRepoRead("SharpAstro/pilot", Noon, "LE1", true)]);
-        state.Snapshot().PullRequests!.RepoReads.ShouldBe(row.RepoReads);
+        state.Snapshot().PullRequests.ShouldNotBeNull().RepoReads.ShouldBe(row.RepoReads);
 
         // A minute on the search fails: nothing is read, and each repo keeps the stamp of the read before.
         time.Advance(TimeSpan.FromMinutes(1));
         github.SearchFail.Add("SharpAstro/pilot");
-        var failed = (await watch.RefreshAsync(Ct))!;
+        var failed = (await watch.RefreshAsync(Ct)).ShouldNotBeNull();
         failed.ReadAt.ShouldBe(Noon.AddMinutes(1));
         failed.RepoReads.ShouldBe(row.RepoReads);
 
         // Read again: stamped anew.
         time.Advance(TimeSpan.FromMinutes(1));
         github.SearchFail.Clear();
-        (await watch.RefreshAsync(Ct))!.RepoReads.Select(r => (r.Repo, r.ReadAt)).ShouldBe([("sebgod/mercury", Noon.AddMinutes(2)), ("SharpAstro/pilot", Noon.AddMinutes(2))]);
+        (await watch.RefreshAsync(Ct)).ShouldNotBeNull().RepoReads.Select(r => (r.Repo, r.ReadAt)).ShouldBe([("sebgod/mercury", Noon.AddMinutes(2)), ("SharpAstro/pilot", Noon.AddMinutes(2))]);
     }
 
     [Fact]
@@ -663,7 +663,7 @@ public sealed class PullRequestsTests : IDisposable
         var github = new FakeGitHub();
         github.PutPullRequests([Row("SharpAstro/pilot", 1, PullRequestKind.Ready), Row("WebAssembly/wabt", 2622, PullRequestKind.Conflicts)]);
 
-        var row = (await Watch(state, github, flown: false).RefreshAsync(Ct))!;
+        var row = (await Watch(state, github, flown: false).RefreshAsync(Ct)).ShouldNotBeNull();
 
         github.Searches.Single().ShouldBe(["SharpAstro/pilot"]);
         row.PullRequests.Select(p => p.Repo).ShouldBe(["SharpAstro/pilot"]);
@@ -686,7 +686,7 @@ public sealed class PullRequestsTests : IDisposable
         var github = new FakeGitHub();
         github.PutPullRequests([Row("SharpAstro/pilot", 7, PullRequestKind.Ready) with { Head = "flight/pil1" }, Row("SharpAstro/tianwen", 8, PullRequestKind.Draft) with { Head = "flight/pil1" }, Row("sebgod/mercury", 9, PullRequestKind.Behind)]);
 
-        var row = (await Watch(state, github).RefreshAsync(Ct))!;
+        var row = (await Watch(state, github).RefreshAsync(Ct)).ShouldNotBeNull();
 
         // One search for the three repos with a GitHub origin; the clone whose origin is elsewhere is not in it.
         github.Searches.Single().ShouldBe(["sebgod/mercury", "SharpAstro/pilot", "SharpAstro/tianwen"]);
@@ -707,7 +707,7 @@ public sealed class PullRequestsTests : IDisposable
         var github = new FakeGitHub { Login = null };
         github.PutPullRequest(Row("SharpAstro/pilot", 7, PullRequestKind.Ready) with { Author = "sebgod" });
 
-        var row = (await Watch(state, github).RefreshAsync(Ct))!;
+        var row = (await Watch(state, github).RefreshAsync(Ct)).ShouldNotBeNull();
 
         row.Viewer.ShouldBeNull();
         var own = row.PullRequests[0];
@@ -734,7 +734,7 @@ public sealed class PullRequestsTests : IDisposable
         PullRequestsRow.Age(Noon - TimeSpan.FromDays(2), Noon).ShouldBe("2d ago");
         PullRequestsRow.Age(null, Noon).ShouldBe("");
         // The newest read's viewer, whichever node knew it.
-        PullRequestsRow.Merge([row with { Viewer = "sebgod", ReadAt = Noon - TimeSpan.FromMinutes(2) }, row with { Viewer = null }])!.Viewer.ShouldBe("sebgod");
+        PullRequestsRow.Merge([row with { Viewer = "sebgod", ReadAt = Noon - TimeSpan.FromMinutes(2) }, row with { Viewer = null }]).ShouldNotBeNull().Viewer.ShouldBe("sebgod");
     }
 
     [Fact]
@@ -763,7 +763,7 @@ public sealed class PullRequestsTests : IDisposable
         var failing = github.Searches.ToArray()[0][0];
         github.SearchFail.Add(failing);
         foreach (var key in github.PullRequestsOnGitHub.Keys.Where(k => k.Number is 2)) { github.RemovePullRequest(key.Repo, key.Number); }
-        var row = (await watch.RefreshAsync(Ct))!;
+        var row = (await watch.RefreshAsync(Ct)).ShouldNotBeNull();
 
         var batch = github.Searches.ToArray()[first];
         var failedOrgs = batch.Select(r => r.Split('/')[0]).Distinct().Order().ToArray();
@@ -782,20 +782,20 @@ public sealed class PullRequestsTests : IDisposable
         var github = new FakeGitHub();
         github.PutPullRequests([Row("SharpAstro/pilot", 1, PullRequestKind.Ready), Row("SharpAstro/pilot", 2, PullRequestKind.Ready)]);
         var watch = Watch(state, github);
-        (await watch.RefreshAsync(Ct))!.PullRequests.Select(p => p.Number).Order().ShouldBe([1, 2]);
+        (await watch.RefreshAsync(Ct)).ShouldNotBeNull().PullRequests.Select(p => p.Number).Order().ShouldBe([1, 2]);
 
         // PR 2 merges, but the search still lists it: GitHub's own state for it says MERGED, which the search answers as Gone.
         github.MergeWithLaggingIndex("SharpAstro/pilot", 2);
-        var paced = (await watch.ReadOnPaceAsync(Ct))!;
+        var paced = (await watch.ReadOnPaceAsync(Ct)).ShouldNotBeNull();
         paced.PullRequests.Select(p => p.Number).ShouldBe([1]);
-        paced.ReadAt.ShouldBe(state.PullRequests()!.ReadAt);
+        paced.ReadAt.ShouldBe(state.PullRequests().ShouldNotBeNull().ReadAt);
 
-        var refreshed = (await watch.RefreshAsync(Ct))!;
+        var refreshed = (await watch.RefreshAsync(Ct)).ShouldNotBeNull();
         refreshed.PullRequests.Select(p => p.Number).ShouldBe([1]);
-        state.PullRequests()!.PullRequests.Select(p => p.Number).ShouldBe([1]);
+        state.PullRequests().ShouldNotBeNull().PullRequests.Select(p => p.Number).ShouldBe([1]);
 
         // Not brought back by the row held from the first read: another pace read still leaves it out.
-        (await watch.ReadOnPaceAsync(Ct))!.PullRequests.Select(p => p.Number).ShouldBe([1]);
+        (await watch.ReadOnPaceAsync(Ct)).ShouldNotBeNull().PullRequests.Select(p => p.Number).ShouldBe([1]);
     }
 
     [Fact]
@@ -825,7 +825,7 @@ public sealed class PullRequestsTests : IDisposable
         try
         {
             await Until(() => github.Searches.Count == 1 && time.Waiting == 1);
-            state.PullRequests()!.ReadAt.ShouldBe(Noon);
+            state.PullRequests().ShouldNotBeNull().ReadAt.ShouldBe(Noon);
 
             time.Advance(TimeSpan.FromSeconds(59));
             await Task.Delay(50, Ct);
@@ -834,15 +834,15 @@ public sealed class PullRequestsTests : IDisposable
             github.PullRequestsOnGitHub.Clear(); github.PutPullRequest(Row("SharpAstro/pilot", 1, PullRequestKind.Behind));
             time.Advance(TimeSpan.FromSeconds(1));
             await Until(() => github.Searches.Count == 2 && time.Waiting == 1);
-            state.PullRequests()!.PullRequests.Single().Kind.ShouldBe(PullRequestKind.Behind);
-            state.PullRequests()!.ReadAt.ShouldBe(Noon.AddSeconds(60));
+            state.PullRequests().ShouldNotBeNull().PullRequests.Single().Kind.ShouldBe(PullRequestKind.Behind);
+            state.PullRequests().ShouldNotBeNull().ReadAt.ShouldBe(Noon.AddSeconds(60));
 
             // Refresh: now, with no time passed.
             github.PullRequestsOnGitHub.Clear(); github.PutPullRequests([Row("SharpAstro/pilot", 1, PullRequestKind.Ready), Row("SharpAstro/pilot", 2, PullRequestKind.Draft)]);
-            var row = (await watch.RefreshAsync(Ct))!;
+            var row = (await watch.RefreshAsync(Ct)).ShouldNotBeNull();
             github.Searches.Count.ShouldBe(3);
             row.PullRequests.Length.ShouldBe(2);
-            state.PullRequests()!.PullRequests.Length.ShouldBe(2);
+            state.PullRequests().ShouldNotBeNull().PullRequests.Length.ShouldBe(2);
         }
         finally
         {
@@ -884,7 +884,7 @@ public sealed class PullRequestsTests : IDisposable
             Row("SharpAstro/pilot", 8, PullRequestKind.Draft),
         ]);
 
-        var result = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.RefreshPullRequests, Target = Verbs.NodeTarget, Who = "test" }, Ct)).Response!;
+        var result = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.RefreshPullRequests, Target = Verbs.NodeTarget, Who = "test" }, Ct)).Response.ShouldNotBeNull();
 
         result.Ok.ShouldBeTrue(result.Error);
         result.Made.ShouldBe("2");
@@ -920,7 +920,7 @@ public sealed class PullRequestsTests : IDisposable
         // GitHub holds PRs of other repos of the same orgs, which an org-wide search would have read.
         github.PutPullRequests([Row("SharpAstro/pilot", 1, PullRequestKind.Ready), Row("acme/widget", 7, PullRequestKind.Ready), Row("SharpAstro/never-cloned", 2, PullRequestKind.Ready), Row("acme/other", 3, PullRequestKind.Ready)]);
 
-        var row = (await Watch(state, github).RefreshAsync(Ct))!;
+        var row = (await Watch(state, github).RefreshAsync(Ct)).ShouldNotBeNull();
 
         var search = github.Searches.Single();
         search.ShouldBe(["SharpAstro/pilot", "acme/widget"], ignoreOrder: true);
@@ -987,8 +987,8 @@ public sealed class PullRequestsTests : IDisposable
     // The recorded answer of the two-search query (gh api graphql, 2026-12-13): the closed nodes are real, their states set here where a case needs another.
     private static JsonNode ClosedAnswer(Action<JsonArray>? change = null)
     {
-        var root = JsonNode.Parse(Recorded("closed-search"))!;
-        change?.Invoke(root["data"]!["closed"]!["nodes"]!.AsArray());
+        var root = JsonNode.Parse(Recorded("closed-search")).ShouldNotBeNull();
+        change?.Invoke(root["data"].ShouldNotBeNull()["closed"].ShouldNotBeNull()["nodes"].ShouldNotBeNull().AsArray());
         return root;
     }
 
@@ -1011,9 +1011,9 @@ public sealed class PullRequestsTests : IDisposable
     {
         var answer = ClosedAnswer(nodes =>
         {
-            nodes[0]!["state"] = "CLOSED";
-            nodes[0]!["mergedAt"] = null;
-            nodes[1]!["state"] = "OPEN";
+            nodes[0].ShouldNotBeNull()["state"] = "CLOSED";
+            nodes[0].ShouldNotBeNull()["mergedAt"] = null;
+            nodes[1].ShouldNotBeNull()["state"] = "OPEN";
         });
         var recorded = PullRequestSearch.Parse(Recorded("closed-search"));
 
@@ -1028,13 +1028,13 @@ public sealed class PullRequestsTests : IDisposable
     [Fact]
     public void AnAnswerWithNoClosedSearchReadsAsNoClosedPrsAndAClosedOnlyPageReadsWithNoOpenSearch()
     {
-        var withoutClosed = JsonNode.Parse(Recorded("closed-search"))!;
-        withoutClosed["data"]!.AsObject().Remove("closed");
+        var withoutClosed = JsonNode.Parse(Recorded("closed-search")).ShouldNotBeNull();
+        withoutClosed["data"].ShouldNotBeNull().AsObject().Remove("closed");
         PullRequestSearch.Parse(withoutClosed.ToJsonString()).Closed.ShouldBeEmpty();
 
-        var closedOnly = JsonNode.Parse(Recorded("closed-search"))!;
-        closedOnly["data"]!.AsObject().Remove("search");
-        closedOnly["data"]!["closed"]!["pageInfo"]!["hasNextPage"] = true;
+        var closedOnly = JsonNode.Parse(Recorded("closed-search")).ShouldNotBeNull();
+        closedOnly["data"].ShouldNotBeNull().AsObject().Remove("search");
+        closedOnly["data"].ShouldNotBeNull()["closed"].ShouldNotBeNull()["pageInfo"].ShouldNotBeNull()["hasNextPage"] = true;
         var page = PullRequestSearch.Parse(closedOnly.ToJsonString());
 
         page.PullRequests.ShouldBeEmpty();
@@ -1050,13 +1050,13 @@ public sealed class PullRequestsTests : IDisposable
     // One canned page: the recorded answer with the open search's and the closed search's paging and the call's cost edited in.
     private static string Page(string? openNext, string? closedNext, int cost, bool withOpen = true, bool withClosed = true)
     {
-        var node = JsonNode.Parse(Recorded("closed-search"))!;
-        var data = node["data"]!.AsObject();
-        data["rateLimit"]!["cost"] = cost;
-        data["search"]!["pageInfo"]!["hasNextPage"] = openNext is not null;
-        data["search"]!["pageInfo"]!["endCursor"] = openNext;
-        data["closed"]!["pageInfo"]!["hasNextPage"] = closedNext is not null;
-        data["closed"]!["pageInfo"]!["endCursor"] = closedNext;
+        var node = JsonNode.Parse(Recorded("closed-search")).ShouldNotBeNull();
+        var data = node["data"].ShouldNotBeNull().AsObject();
+        data["rateLimit"].ShouldNotBeNull()["cost"] = cost;
+        data["search"].ShouldNotBeNull()["pageInfo"].ShouldNotBeNull()["hasNextPage"] = openNext is not null;
+        data["search"].ShouldNotBeNull()["pageInfo"].ShouldNotBeNull()["endCursor"] = openNext;
+        data["closed"].ShouldNotBeNull()["pageInfo"].ShouldNotBeNull()["hasNextPage"] = closedNext is not null;
+        data["closed"].ShouldNotBeNull()["pageInfo"].ShouldNotBeNull()["endCursor"] = closedNext;
         if (!withOpen)
         {
             data.Remove("search");
@@ -1169,7 +1169,7 @@ public sealed class PullRequestsTests : IDisposable
         var older = RowOf(Noon.AddMinutes(-5), closed: [Closed("a/b", 1, Noon.AddDays(-1)), Closed("a/b", 2, Noon.AddDays(-2))]);
         var newer = RowOf(Noon, closed: [Closed("a/b", 2, Noon.AddDays(-2), "closed"), Closed("c/d", 3, Noon.AddDays(-3))]);
 
-        var merged = PullRequestsRow.Merge([older, newer])!;
+        var merged = PullRequestsRow.Merge([older, newer]).ShouldNotBeNull();
 
         merged.Closed.Select(c => (c.Number, c.State)).Order().ShouldBe([(1, "merged"), (2, "closed"), (3, "merged")]);
     }
@@ -1200,7 +1200,7 @@ public sealed class PullRequestsTests : IDisposable
         var github = new FakeGitHub();
         github.PutPullRequests(repos.Select((r, i) => Row(r, i + 1, PullRequestKind.Ready)));
 
-        var row = (await Watch(state, github).RefreshAsync(Ct))!;
+        var row = (await Watch(state, github).RefreshAsync(Ct)).ShouldNotBeNull();
 
         github.Searches.Count.ShouldBeGreaterThan(1);
         github.Searches.ShouldAllBe(s => PullRequestSearch.QueryFor(s).Length <= PullRequestSearch.MaxQueryLength);
@@ -1217,18 +1217,18 @@ public sealed class PullRequestsTests : IDisposable
         var github = new FakeGitHub();
         github.PutPullRequests([Row("SharpAstro/pilot", 1, PullRequestKind.Ready), Row("sebgod/mercury", 2, PullRequestKind.Ready)]);
         var watch = Watch(state, github);
-        (await watch.RefreshAsync(Ct))!.PullRequests.Length.ShouldBe(2);
+        (await watch.RefreshAsync(Ct)).ShouldNotBeNull().PullRequests.Length.ShouldBe(2);
 
         // The clone goes: its repo is tracked no more, and the PR GitHub still holds is not in the row.
         TestDirs.DeleteTree(mercury);
-        var row = (await watch.RefreshAsync(Ct))!;
+        var row = (await watch.RefreshAsync(Ct)).ShouldNotBeNull();
 
         row.PullRequests.Select(p => p.Repo).ShouldBe(["SharpAstro/pilot"]);
         row.Orgs.ShouldBe(["SharpAstro"]);
         // Nor are its held PRs kept when what is left cannot be read: only the tracked repo's stand.
         github.PutPullRequest(Row("sebgod/mercury", 2, PullRequestKind.Ready));
         github.SearchFail.Add("SharpAstro/pilot");
-        var failed = (await watch.RefreshAsync(Ct))!;
+        var failed = (await watch.RefreshAsync(Ct)).ShouldNotBeNull();
         failed.PullRequests.Select(p => p.Repo).ShouldBe(["SharpAstro/pilot"]);
         failed.Errors.Single().Org.ShouldBe("SharpAstro");
     }
@@ -1245,7 +1245,7 @@ public sealed class PullRequestsTests : IDisposable
         var watch = Watch(state, github);
         watch.Error = log;
 
-        var row = (await watch.RefreshAsync(Ct))!;
+        var row = (await watch.RefreshAsync(Ct)).ShouldNotBeNull();
 
         // One search of both repos: its cost, and the points GitHub says are left.
         (row.Cost, row.RateRemaining, row.Note).ShouldBe((4, 4321, null));
@@ -1257,11 +1257,11 @@ public sealed class PullRequestsTests : IDisposable
             Clone("SharpAstro", $"another-clone-{i:00}");
         }
         // Each new clone flown in, so it is tracked (Watch marks the clones made so far).
-        var more = (await Watch(state, github).RefreshAsync(Ct))!;
+        var more = (await Watch(state, github).RefreshAsync(Ct)).ShouldNotBeNull();
         github.Searches.Count.ShouldBeGreaterThan(2);
         more.Cost.ShouldBe(5 * (github.Searches.Count - 1));
         // And merging several nodes' rows adds their reads up.
-        PullRequestsRow.Merge([row, more with { ReadAt = row.ReadAt.AddSeconds(1) }])!.Cost.ShouldBe(row.Cost + more.Cost);
+        PullRequestsRow.Merge([row, more with { ReadAt = row.ReadAt.AddSeconds(1) }]).ShouldNotBeNull().Cost.ShouldBe(row.Cost + more.Cost);
     }
 
     [Fact]
@@ -1273,35 +1273,35 @@ public sealed class PullRequestsTests : IDisposable
         github.PutPullRequest(Row("SharpAstro/pilot", 1, PullRequestKind.Ready));
         var time = new TimerTime(Noon);
         var watch = Watch(state, github, time);
-        (await watch.RefreshAsync(Ct))!.Note.ShouldBeNull();
+        (await watch.RefreshAsync(Ct)).ShouldNotBeNull().Note.ShouldBeNull();
 
         var reset = Noon.AddMinutes(30);
         github.RateLimited = (true, reset);
         github.PullRequestsOnGitHub.Clear();
         time.Advance(TimeSpan.FromMinutes(1));
-        var limited = (await watch.RefreshAsync(Ct))!;
+        var limited = (await watch.RefreshAsync(Ct)).ShouldNotBeNull();
 
         github.Searches.Count.ShouldBe(2);
         limited.Note.ShouldBe("Rate-limited by GitHub until 12:30 UTC: showing what was last read, reading again then");
         limited.PullRequests.Select(p => p.Number).ShouldBe([1]);
         limited.RateRemaining.ShouldBe(0);
         limited.Errors.ShouldBeEmpty();
-        state.PullRequests()!.Note.ShouldBe(limited.Note);
+        state.PullRequests().ShouldNotBeNull().Note.ShouldBe(limited.Note);
 
         // Until the reset, a read (or a refresh asked for) asks GitHub nothing and shows the same PRs, as old as they were.
         github.RateLimited = (false, null);
         time.Advance(TimeSpan.FromMinutes(20));
-        var waiting = (await watch.RefreshAsync(Ct))!;
+        var waiting = (await watch.RefreshAsync(Ct)).ShouldNotBeNull();
         github.Searches.Count.ShouldBe(2);
         (waiting.Note, waiting.Cost, waiting.ReadAt).ShouldBe((limited.Note, 0, limited.ReadAt));
         waiting.PullRequests.Select(p => p.Number).ShouldBe([1]);
 
         // At the reset it reads again, and the note goes.
         time.Advance(TimeSpan.FromMinutes(8) + TimeSpan.FromSeconds(59));
-        (await watch.RefreshAsync(Ct))!.Note.ShouldNotBeNull();
+        (await watch.RefreshAsync(Ct)).ShouldNotBeNull().Note.ShouldNotBeNull();
         github.Searches.Count.ShouldBe(2);
         time.Advance(TimeSpan.FromSeconds(1));
-        var again = (await watch.RefreshAsync(Ct))!;
+        var again = (await watch.RefreshAsync(Ct)).ShouldNotBeNull();
         github.Searches.Count.ShouldBe(3);
         again.Note.ShouldBeNull();
         again.PullRequests.ShouldBeEmpty();
@@ -1332,7 +1332,7 @@ public sealed class PullRequestsTests : IDisposable
             github.Searches.Count.ShouldBe(2);
             time.Advance(TimeSpan.FromMinutes(1));
             await Until(() => github.Searches.Count == 3 && time.Waiting == 1);
-            state.PullRequests()!.Note.ShouldBeNull();
+            state.PullRequests().ShouldNotBeNull().Note.ShouldBeNull();
         }
         finally
         {
@@ -1343,7 +1343,7 @@ public sealed class PullRequestsTests : IDisposable
         var unknown = new FakeGitHub { RateLimited = (true, null) };
         var state2 = new NodeState(new InMemoryJournal(), TimeProvider.System);
         var time2 = new TimerTime(Noon);
-        var limited = (await Watch(state2, unknown, time2).RefreshAsync(Ct))!;
+        var limited = (await Watch(state2, unknown, time2).RefreshAsync(Ct)).ShouldNotBeNull();
         limited.Note.ShouldBe($"Rate-limited by GitHub until {Noon.Add(PullRequestWatch.UnknownReset):HH:mm} UTC: showing what was last read, reading again then");
     }
 
@@ -1393,7 +1393,7 @@ public sealed class PullRequestsTests : IDisposable
         }
         finally
         {
-            TestDirs.DeleteTree(Path.GetDirectoryName(pilot)!);
+            TestDirs.DeleteTree(Path.GetDirectoryName(pilot).ShouldNotBeNull());
         }
     }
 }

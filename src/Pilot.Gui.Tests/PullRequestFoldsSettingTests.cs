@@ -74,7 +74,7 @@ public sealed class PullRequestFoldsSettingTests
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+            Directory.Delete(PathFolder.Of(path), recursive: true);
         }
     }
 
@@ -91,7 +91,7 @@ public sealed class PullRequestFoldsSettingTests
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+            Directory.Delete(PathFolder.Of(path), recursive: true);
         }
     }
 }

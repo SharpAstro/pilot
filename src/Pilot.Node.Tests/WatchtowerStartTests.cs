@@ -94,7 +94,7 @@ public sealed class WatchtowerStartTests : IDisposable
         _workers.Started.ShouldHaveSingleItem();
         Row(_tower.Generations().Single().Job);
         Live().ShouldBe(1);
-        _tower.Current()!.Id.ShouldBe(_tower.Generations().Single().Job);
+        _tower.Current().ShouldNotBeNull().Id.ShouldBe(_tower.Generations().Single().Job);
         _state.CurrentWatchtower.ShouldBe(_tower.Generations().Single().Job);
     }
 
@@ -184,7 +184,7 @@ public sealed class WatchtowerStartTests : IDisposable
         await tower.LookAsync(Ct);
 
         launcher.Attempts.ShouldBe(1);
-        tower.Current()!.Id.ShouldBe("up000001");
+        tower.Current().ShouldNotBeNull().Id.ShouldBe("up000001");
         Live().ShouldBe(1);
     }
 

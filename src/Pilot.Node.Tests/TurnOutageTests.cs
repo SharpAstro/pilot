@@ -100,7 +100,7 @@ public sealed class TurnOutageTests
         (card.Bin, card.Kind, card.Subject).ShouldBe((CardBin.ForYou, "turns-outage", Verbs.NodeTarget));
         card.Title.ShouldStartWith("Sessions are not taking turns since ");
         card.Title.Length.ShouldBeLessThanOrEqualTo(70);
-        card.Summary!.ShouldContain("the account changed");
+        card.Summary.ShouldNotBeNull().ShouldContain("the account changed");
 
         // A session whose last turn was before the outage does not end it.
         Session("a1b2c3d4", "parser", context: 5_000, response: Start.AddMinutes(10));
@@ -152,7 +152,7 @@ public sealed class TurnOutageTests
 
         _outage.Observe("flight/TIA1/solver", Start.AddMinutes(4));
         _outage.IsOpen.ShouldBeTrue();
-        Open().ShouldHaveSingleItem().Summary!.ShouldContain("2 sessions showed no first turn");
+        Open().ShouldHaveSingleItem().Summary.ShouldNotBeNull().ShouldContain("2 sessions showed no first turn");
     }
 
     /// <summary>A subject that took its turn after all no longer counts: a second stalled one within the window is then one stuck session, not an outage (the review of #972).</summary>
@@ -214,7 +214,7 @@ public sealed class TurnOutageTests
         _time.Advance(TimeSpan.FromMinutes(4));
         await _watch.LookAsync(Ct);
         _outage.IsOpen.ShouldBeTrue();
-        var since = _outage.Since!.Value;
+        var since = _outage.Since.ShouldNotBeNull();
 
         // The first look after opening takes the baseline; a later turn (context grows) ends it.
         _time.Advance(TimeSpan.FromMinutes(1));

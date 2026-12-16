@@ -628,7 +628,7 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
         }
         if (item.TryGetProperty("listed", out var listed))
         {
-            alert.Listed.AddRange(listed.EnumerateArray().Where(l => l.ValueKind == JsonValueKind.String).Select(l => l.GetString()!));
+            alert.Listed.AddRange(listed.EnumerateArray().Where(l => l.ValueKind == JsonValueKind.String).Select(l => l.GetString()).OfType<string>());
         }
         return alert;
     }
@@ -641,7 +641,7 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
         }
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
+            Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(file)));
             var temp = file + ".tmp";
             using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
             using (var json = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))

@@ -75,7 +75,7 @@ public sealed class BuddyFeedTests
         feed.Apply(new CardAddedEvent { Seq = _seq++, At = _clock.GetUtcNow(), Card = Card("busy", "busy-process", summary: "pwsh has used a core for 52 h") });
 
         model.Mood.ShouldBe(BuddyMood.Trouble);
-        model.Current!.Kind.ShouldBe(NoticeKind.Trouble);
+        model.Current.ShouldNotBeNull().Kind.ShouldBe(NoticeKind.Trouble);
         BuddyScene.ViewOf(model).Face.ShouldBe(GrumpFace.Furious);
 
         // Put off with Later: the bubble goes, the face stays grumpy while the failure is open.
@@ -103,7 +103,7 @@ public sealed class BuddyFeedTests
         var (model, feed) = Make();
         feed.Apply(Snapshot(cards: [Card("c1", "session-waiting", summary: "raw summary")]));
         feed.Spoke("c1", "DE1's designer wants a yes or no on v3.");
-        model.Current!.Body.ShouldBe("DE1's designer wants a yes or no on v3.");
+        model.Current.ShouldNotBeNull().Body.ShouldBe("DE1's designer wants a yes or no on v3.");
         model.Waiting.ShouldBeEmpty("replaced in place, not queued twice");
     }
 
@@ -116,7 +116,7 @@ public sealed class BuddyFeedTests
 
         feed.Apply(new FlightChangedEvent { Seq = _seq++, At = _clock.GetUtcNow(), Flight = Flight("PIL2", FlightState.Landed) });
         model.Mood.ShouldBe(BuddyMood.GoodNews);
-        model.Current!.Title.ShouldBe("Flight PIL2 landed");
+        model.Current.ShouldNotBeNull().Title.ShouldBe("Flight PIL2 landed");
 
         // Good news ends by itself, with no event.
         _clock.Advance(BuddyModel.GoodNewsFor);

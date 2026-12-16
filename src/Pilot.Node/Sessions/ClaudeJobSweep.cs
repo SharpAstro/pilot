@@ -117,7 +117,7 @@ public sealed class ClaudeJobSweep(NodeState state, SessionLedger ledger, IClaud
         // Claude Code job for ever (#891).
         bool Holds(JobRow j) => j.Owner is not null && (j.State is JobState.Queued or JobState.Running
             || (!j.Told && j.EndedAt is { } ended && now - ended <= BlockedAge));
-        var owners = state.Jobs().Where(Holds).Select(j => j.Owner!).ToHashSet(StringComparer.Ordinal);
+        var owners = state.Jobs().Where(Holds).Select(j => j.Owner).OfType<string>().ToHashSet(StringComparer.Ordinal);
         bool Waits(SessionRow s) => owners.Contains(s.Id) || owners.Contains(s.SessionId) || (s.EarlierSessionIds ?? []).Any(owners.Contains);
         var live = sessions.Where(s => s.State is not (SessionState.Ended or SessionState.Failed) || Waits(s)).SelectMany(JobFolderNames).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var ended = sessions.Where(s => s.State is SessionState.Ended or SessionState.Failed && !Waits(s)).SelectMany(JobFolderNames).ToHashSet(StringComparer.OrdinalIgnoreCase);

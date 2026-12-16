@@ -74,7 +74,7 @@ public sealed class ChatTests
         chat.Render(new RectF32(0, 0, 1280, 800));
         var regions = new List<ClickableRegion>();
         chat.CollectPaintedRegions(regions);
-        regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
     }
 
     private static readonly NodeMark Own = new("here", "/sock", "DE1", Here: true);
@@ -102,7 +102,7 @@ public sealed class ChatTests
         var chat = TwoNodes(renderer, nodes, read);
         await Read(chat, 6);
 
-        Described(chat).ShouldContain("fleet chat");
+        Described(chat).ShouldContain("Fleet chat");
         Described(chat).ShouldContain("held by DE1's watchtower");
         chat.Input.Placeholder.ShouldBe("Message the fleet chat");
 
@@ -117,7 +117,7 @@ public sealed class ChatTests
         chat.Node.ShouldBe(Other);
         chat.Entries.Single().Text.ShouldBe("from SE1");
         read[0].ShouldBe("SE1@-1");
-        Described(chat).ShouldContain("watchtower · SE1");
+        Described(chat).ShouldContain("Watchtower · SE1");
         Described(chat).ShouldNotContain("DE1's watchtower");
         chat.Tree();
         chat.Input.Placeholder.ShouldBe("Message SE1's watchtower");

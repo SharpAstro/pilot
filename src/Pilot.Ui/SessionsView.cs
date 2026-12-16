@@ -795,7 +795,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             .RowH(SayBarHeight);
 
     private Layout.Node Header(SessionsScreen screen) =>
-        TopBar.Build(new PageHeader("sessions")
+        TopBar.Build(new PageHeader("Sessions")
         {
             Counts = screen.Counts + (screen.HistoryComing ? " · ended sessions are coming" : ""),
             Hidden = screen.Hidden,

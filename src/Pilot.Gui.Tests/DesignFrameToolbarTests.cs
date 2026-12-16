@@ -186,9 +186,9 @@ public sealed class DesignFrameToolbarTests
         rig.View.FrameSizeName(0, 0).ShouldBe("Tablet");
         // Only that frame changed: the frames of the other cells keep their size.
         Enumerable.Range(0, 3).Select(f => (Name: rig.View.FrameSizeName(1, f), Surface: rig.View.FrameSurfaceOf(1, f))).ToList().ShouldBe(others);
-        var portrait = rig.View.FrameSurfaceOf(0, 0)!;
+        var portrait = rig.View.FrameSurfaceOf(0, 0).ShouldNotBeNull();
         rig.View.RotateFrame(0, 0).ShouldBeTrue();
-        var landscape = rig.View.FrameSurfaceOf(0, 0)!;
+        var landscape = rig.View.FrameSurfaceOf(0, 0).ShouldNotBeNull();
         landscape.Width.ShouldBe(portrait.Height);
         landscape.Height.ShouldBe(portrait.Width);
     }
@@ -225,7 +225,7 @@ public sealed class DesignFrameToolbarTests
         again.View.Open("DSN-1");
         again.Paint();
         again.View.FrameSizeName(0, 0).ShouldBe("Tablet");
-        again.View.FrameSurfaceOf(0, 0)!.Width.ShouldBe(rig.View.FrameSurfaceOf(0, 0)!.Width);
+        again.View.FrameSurfaceOf(0, 0).ShouldNotBeNull().Width.ShouldBe(rig.View.FrameSurfaceOf(0, 0).ShouldNotBeNull().Width);
     }
 
     [Fact]

@@ -299,10 +299,10 @@ public sealed class BuddyGoneAwayTests
         var settings = new BuddySettings();
         var next = SettingsCard.Press(settings, "longSleep", DateTimeOffset.UnixEpoch, TimeZoneInfo.Utc).ShouldNotBeNull();
         next.LongSleepMinutes.ShouldBe(60);
-        SettingsCard.Press(new BuddySettings { LongSleepMinutes = 0 }, "longSleep", DateTimeOffset.UnixEpoch, TimeZoneInfo.Utc)!.LongSleepMinutes.ShouldBe(15);
+        SettingsCard.Press(new BuddySettings { LongSleepMinutes = 0 }, "longSleep", DateTimeOffset.UnixEpoch, TimeZoneInfo.Utc).ShouldNotBeNull().LongSleepMinutes.ShouldBe(15);
 
         settings.ShowsInRemoteSessions.ShouldBeFalse();
-        SettingsCard.Press(settings, "remote", DateTimeOffset.UnixEpoch, TimeZoneInfo.Utc)!.ShowInRemoteSessions.ShouldBe(true);
+        SettingsCard.Press(settings, "remote", DateTimeOffset.UnixEpoch, TimeZoneInfo.Utc).ShouldNotBeNull().ShowInRemoteSessions.ShouldBe(true);
     }
 
     [Theory]

@@ -184,7 +184,7 @@ public sealed class StaleCardTests
     public async Task ASummaryRunDismissesTheProposedCardWhoseFactHoldsAndNeverShowsTheIds()
     {
         var card = Raise(LegCommander.PrReady);
-        _github.Pr = _github.Pr! with { State = "MERGED", MergeCommit = Head };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { State = "MERGED", MergeCommit = Head };
         _model.Answer = new SummaryAnswer($"## Needs you\nNothing.\n\n## Where it is\nPIL342 merged.\n\n{SummaryPrompt.Resolved}\n- {card.Id}\n", 100, 0.001);
 
         var row = (await _summaries.MakeAsync(SummaryRow.FleetScope, Ct)).Row.ShouldNotBeNull();
@@ -214,7 +214,7 @@ public sealed class StaleCardTests
     public async Task ASummaryRunWithoutGitHubReadsNoCauseAndDismissesNothing()
     {
         var card = Raise(LegCommander.PrReady);
-        _github.Pr = _github.Pr! with { State = "MERGED" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { State = "MERGED" };
         _model.Answer = new SummaryAnswer($"## Needs you\nNothing.\n\n## Where it is\nQuiet.\n\n{SummaryPrompt.Resolved}\n{card.Id}", 100, null);
         var bare = new Summaries(_state, _model, _time);
 
@@ -229,7 +229,7 @@ public sealed class StaleCardTests
         var own = Raise(LegCommander.PrReady);
         var other = Raise(LegCommander.PrReady, "flight/DIR7");
         _state.PutFlight(_state.Flights().Single(f => f.Code == "DIR7") with { PullRequest = 344 });
-        _github.Pr = _github.Pr! with { State = "MERGED" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { State = "MERGED" };
         _model.Answer = new SummaryAnswer($"## Needs you\nNothing.\n\n## Where it is\nQuiet.\n\n{SummaryPrompt.Resolved}\n{own.Id}\n{other.Id}", 100, null);
 
         await _summaries.MakeAsync("PIL342", Ct);
@@ -242,7 +242,7 @@ public sealed class StaleCardTests
     public async Task AnAnswerWithABadSectionStillMakesTheSummaryAndDismissesNothing()
     {
         var card = Raise(LegCommander.PrReady);
-        _github.Pr = _github.Pr! with { State = "MERGED" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { State = "MERGED" };
         _model.Answer = new SummaryAnswer($"## Needs you\nNothing.\n\n## Where it is\nQuiet.\n\n{SummaryPrompt.Resolved}\n{card.Id} because the PR merged", 100, null);
 
         (await _summaries.MakeAsync(SummaryRow.FleetScope, Ct)).Row.ShouldNotBeNull().Markdown.ShouldNotContain("because");
@@ -261,7 +261,7 @@ public sealed class StaleCardTests
     public async Task APrCardIsDismissedOnceItsPrMerged(string kind)
     {
         var card = Raise(kind);
-        _github.Pr = _github.Pr! with { State = "MERGED", MergeCommit = Head };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { State = "MERGED", MergeCommit = Head };
 
         var verdict = await Check(card);
 
@@ -273,7 +273,7 @@ public sealed class StaleCardTests
     public async Task APrCardIsDismissedOnceItsPrClosedWithoutAMerge()
     {
         var card = Raise(LegCommander.PrReady);
-        _github.Pr = _github.Pr! with { State = "CLOSED" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { State = "CLOSED" };
 
         Dismissed(card, await Check(card), "#344 closed on GitHub without a merge");
     }
@@ -449,7 +449,7 @@ public sealed class StaleCardTests
     {
         var card = Raise(kind, subject);
         _state.PutFlight(_state.Flights().Single(f => f.Code == "PIL342") with { State = FlightState.Landed, LandedAt = Start });
-        _github.Pr = _github.Pr! with { State = "MERGED" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { State = "MERGED" };
 
         Left(card, await Check(card), "it needs the person's decision");
     }
@@ -465,7 +465,7 @@ public sealed class StaleCardTests
     {
         var card = Raise(kind, subject);
         _state.PutFlight(_state.Flights().Single(f => f.Code == "PIL342") with { State = FlightState.Landed, LandedAt = Start });
-        _github.Pr = _github.Pr! with { State = "MERGED" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { State = "MERGED" };
 
         Left(card, await Check(card), "no check reads this kind of card");
     }
@@ -509,7 +509,7 @@ public sealed class StaleCardTests
     {
         var closed = Raise(LegCommander.PrReady);
         _state.CloseCard(closed.Id, "dismissed", "ada");
-        _github.Pr = _github.Pr! with { State = "MERGED" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { State = "MERGED" };
 
         var verdicts = await new StaleCards(_state, _github).DismissAsync(["c99", closed.Id], null, Ct);
 
@@ -528,7 +528,7 @@ public sealed class StaleCardTests
         var merged = Raise(LegCommander.PrReady);
         var open = Raise(LegWatch.ReviewStalled);
         var ask = Raise(CardKinds.AssistantAsk);
-        _github.Pr = _github.Pr! with { State = "MERGED" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { State = "MERGED" };
 
         var verdicts = await new StaleCards(_state, _github).DismissAsync([merged.Id, open.Id, ask.Id], null, Ct);
 

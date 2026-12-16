@@ -746,7 +746,7 @@ internal sealed partial class FlightsView<TSurface>
             && !string.Equals(reviewed, now, StringComparison.OrdinalIgnoreCase);
         var from = review.ReviewedHead is { Length: > 0 } read ? $"review of {FlightMarks.Short(read)}, round {review.GoAround + 1}" : $"review round {review.GoAround + 1}";
         yield return Layout.Builder.Text("The review asks for changes:", 13f, Held).RowH(22f).Selectable();
-        yield return Prose(older ? $"{from}; the head is now {FlightMarks.Short(current!)}" : from, 12f, older ? Held : Dim);
+        yield return Prose(older && current is not null ? $"{from}; the head is now {FlightMarks.Short(current)}" : from, 12f, older ? Held : Dim);
         // The report is Markdown, as the transcript's words are (a finding a list item, a name in backticks as code), folded to
         // each finding's first lines until Show all opens it; a report that fits shows no pill.
         var code = detail.Line.Row.Code;

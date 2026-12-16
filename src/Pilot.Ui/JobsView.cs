@@ -665,7 +665,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     private sealed record RowKey(JobLine Line, int Index, bool Selected, bool Marked, string Columns, Same Palette, Same Theme, string? Doing, string? Stuck);
 
     private Layout.Node Header(JobsScreen screen) =>
-        TopBar.Build(new PageHeader("background tasks")
+        TopBar.Build(new PageHeader("Background tasks")
         {
             Counts = screen.Counts + (screen.HistoryComing ? " · finished jobs are coming" : ""),
             Hidden = screen.Hidden,
@@ -927,7 +927,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             yield break;
         }
-        yield return Fact("pid", pid.ToString()!, Dim);
+        yield return Fact("pid", pid.Value.ToString(), Dim);
         var below = (log?.Tree ?? []).Where(p => p.Pid != pid).ToList();
         for (var i = 0; i < below.Count && i < TreeRows; i++)
         {

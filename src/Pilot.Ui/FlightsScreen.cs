@@ -22,8 +22,11 @@ internal sealed record FlightsScreen(IReadOnlyList<FlightLine> Lines, string Sou
     /// <summary>Whether the node's snapshot has come (#518): before it, an empty list is not yet read, and the page says it is loading, not "No …".</summary>
     public bool Read { get; init; } = true;
 
+    /// <summary>The landed flights In play left out, as the header counts them; null while nothing is hidden.</summary>
+    public CountMark? HiddenMark { get; init; }
+
     /// <summary>What In play left out, named (<c>29 landed hidden</c>); null while nothing is hidden.</summary>
-    public string? Hidden { get; init; }
+    public string? Hidden => HiddenMark?.Text;
 
     /// <summary>The archived flights of each node shown (archived ones are not in <see cref="Lines"/>); empty when none.</summary>
     public IReadOnlyList<ArchivedNode> Archived { get; init => field = value ?? []; } = [];
@@ -51,18 +54,27 @@ internal sealed record FlightsScreen(IReadOnlyList<FlightLine> Lines, string Sou
     };
 
     /// <summary>
-    /// The count without what is hidden: <c>10 flights · 6 flying · 3 at the gate · 1 on hold</c>. One count by place
-    /// (<see cref="FlightPlaceCounts"/>), zero counts left out, so the header agrees with the rows, the Fleet line and Home.
+    /// The page's counts without what is hidden, each with its icon: the total, then one count by place (<see cref="FlightPlaceCounts"/>), zero counts left out, and the fix rounds.
+    /// A flight on the owner's hold counts as on hold, once, so the header agrees with the rows and with the Fleet line and Home.
     /// </summary>
-    public string Counts
+    public IReadOnlyList<CountMark> CountMarks
     {
         get
         {
-            var places = FlightPlaceCounts.Of(Lines.Select(l => l.Row), Lines.SelectMany(l => l.LegRows)).Text();
-            var summary = $"{Lines.Count} {(Lines.Count == 1 ? "flight" : "flights")}{(places.Length > 0 ? " · " + places : "")}";
-            return Rounds.Count > 0 ? $"{summary} · {Rounds.Count} fix {(Rounds.Count == 1 ? "round" : "rounds")}" : summary;
+            var p = FlightPlaceCounts.Of(Lines.Select(l => l.Row), Lines.SelectMany(l => l.LegRows));
+            List<CountMark> marks = [new(Lines.Count, Lines.Count == 1 ? "flight" : "flights")];
+            marks.AddRange(new CountMark[]
+            {
+                CountMark.Of(p.Flying, CountIcon.Flying), CountMark.Of(p.InReview, CountIcon.InReview), CountMark.Of(p.AtTheGate, CountIcon.AtTheGate),
+                CountMark.Of(p.Layover, CountIcon.Layover), CountMark.Of(p.Circling, CountIcon.Circling), CountMark.Of(p.OnHold, CountIcon.OnHold),
+                CountMark.Of(Rounds.Count, CountIcon.FixRounds),
+            }.Where(m => m.Count > 0));
+            return marks;
         }
     }
+
+    /// <summary>The counts in words, without what is hidden: <c>10 flights · 6 flying · 3 held · 1 on hold</c>.</summary>
+    public string Counts => string.Join(" · ", CountMarks.Select(m => m.Text));
 
     /// <summary>The header's count, naming what is hidden: <c>10 flights · 6 flying · 4 held · 29 landed hidden</c>.</summary>
     public string Summary => (Hidden is null ? Counts : $"{Counts} · {Hidden}") + (HistoryComing && Lines.Any(l => l.Row.State == FlightState.Landed) ? " · landed flights' sessions are coming" : "");
@@ -106,7 +118,7 @@ internal sealed record FlightsScreen(IReadOnlyList<FlightLine> Lines, string Sou
         var outside = keep is null ? null : Lines.FirstOrDefault(l => l.Code == keep && !PlayRule.IsInPlay(l));
         return this with
         {
-            Lines = kept, Hidden = landed > 0 ? $"{landed} landed hidden" : null, PlannedTotal = PlannedCount, InPlayTotal = Lines.Count(PlayRule.IsInPlay),
+            Lines = kept, HiddenMark = landed > 0 ? CountMark.Of(landed, CountIcon.Landed) : null, PlannedTotal = PlannedCount, InPlayTotal = Lines.Count(PlayRule.IsInPlay),
             Outside = outside is null ? null : $"{outside.Code} is outside In play",
         };
     }
@@ -120,7 +132,7 @@ internal sealed record FlightsScreen(IReadOnlyList<FlightLine> Lines, string Sou
     {
         var kept = PlayRule.AdmissionOrder(Lines.Where(l => PlayRule.IsPlanned(l) || l.Code == keep));
         var outside = keep is null ? null : Lines.FirstOrDefault(l => l.Code == keep && !PlayRule.IsPlanned(l));
-        return this with { Lines = kept, Hidden = null, PlannedTotal = PlannedCount, InPlayTotal = Lines.Count(PlayRule.IsInPlay), Outside = outside is null ? null : $"{outside.Code} is outside Planned" };
+        return this with { Lines = kept, HiddenMark = null, PlannedTotal = PlannedCount, InPlayTotal = Lines.Count(PlayRule.IsInPlay), Outside = outside is null ? null : $"{outside.Code} is outside Planned" };
     }
 }
 

@@ -80,7 +80,7 @@ public sealed class PrReviewPointsTests : PrReviewTestsBase
         var row = Row("acme/widget", 7);
         row.Verdict.ShouldBe("changes");
         row.Rounds.ShouldNotBeNull().Length.ShouldBe(2);
-        row.Rounds![1].Answers.ShouldNotBeNull().Select(a => (a.Id, a.Answer)).ShouldBe([("R1.1", "addressed"), ("R1.2", "not addressed")]);
+        row.Rounds.ShouldNotBeNull()[1].Answers.ShouldNotBeNull().Select(a => (a.Id, a.Answer)).ShouldBe([("R1.1", "addressed"), ("R1.2", "not addressed")]);
     }
 
     [Fact]

@@ -206,7 +206,10 @@ public sealed class LandedBranchSweep(NodeState state, LandedBranches branches, 
                 var (folded, outcome) = await branches.FoldedCandidateAsync(flight, lander.LandedHead, live, cancellationToken);
                 if (folded is null)
                 {
-                    Settle(entry, outcome!);
+                    if (outcome is { } kept)
+                    {
+                        Settle(entry, kept);
+                    }
                     continue;
                 }
                 heads[flight.Code] = folded.MergedHead;
@@ -360,6 +363,6 @@ public sealed class LandedBranchSweep(NodeState state, LandedBranches branches, 
         {
             return;
         }
-        state.Archive!.Save(whole with { Flight = flight, Row = whole.Row with { BranchDeletedAt = flight.BranchDeletedAt } });
+        state.Archive?.Save(whole with { Flight = flight, Row = whole.Row with { BranchDeletedAt = flight.BranchDeletedAt } });
     }
 }

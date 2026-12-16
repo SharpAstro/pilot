@@ -257,7 +257,7 @@ public sealed class BuddyHoverTests
         {
             var layout = BuddyScene.Draw(renderer, Font, palette, BuddyScene.ViewOf(model), 1f, true, 1, pen => HoverCard.Build(pen, feed.Hover()));
             layout.CardX.ShouldBeGreaterThanOrEqualTo(0);
-            (layout.CardX + layout.Card!.Width).ShouldBeLessThanOrEqualTo(w);
+            (layout.CardX + layout.Card.ShouldNotBeNull().Width).ShouldBeLessThanOrEqualTo(w);
             Save($"hover-list-left-edge-{tag}", renderer, (int)w, (int)h);
         }
     }

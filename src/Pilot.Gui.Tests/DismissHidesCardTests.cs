@@ -248,7 +248,7 @@ public sealed class DismissHidesCardTests
         view.OnDismiss = card => sent = CardCommands.SendAsync(view, Verbs.Dismiss, card, [], "tui", send, "watch only: card c2 is held on DE1", CancellationToken.None);
         PageButtonFeedbackTests.Click(view.Tree(screen), "card:c2:dismiss");
 
-        var refused = await sent!;
+        var refused = await sent.ShouldNotBeNull();
 
         refused.ShouldNotBeNull();
         refused.ShouldContain("card c2 is held");
@@ -270,8 +270,8 @@ public sealed class DismissHidesCardTests
             (request, _) => { asked = request; return Task.FromResult(ResponseEnvelope<CommandResult>.Ok(new CommandResult { Verb = Verbs.Dismiss, Target = "c2", Who = "tui", Seq = 1, Ok = true })); }, "watch only", CancellationToken.None);
         PageButtonFeedbackTests.Click(view.Tree(screen), "card:c2:dismiss");
 
-        (await sent!).ShouldBeNull();
-        asked!.Verb.ShouldBe(Verbs.Dismiss);
+        (await sent.ShouldNotBeNull()).ShouldBeNull();
+        asked.ShouldNotBeNull().Verb.ShouldBe(Verbs.Dismiss);
         Words(view, screen).ShouldNotContain("Gone card");
         Words(view, CardsScreen.From([Keep])).ShouldNotContain("Gone card");
         view.DismissedPending("c2").ShouldBeFalse();
@@ -305,7 +305,7 @@ public sealed class DismissHidesCardTests
         Exception? reached = null;
         try
         {
-            await sent!;
+            await sent.ShouldNotBeNull();
         }
         catch (Exception ex)
         {

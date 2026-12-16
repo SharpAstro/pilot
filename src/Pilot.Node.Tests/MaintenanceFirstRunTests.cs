@@ -55,7 +55,7 @@ public sealed class MaintenanceFirstRunTests
         EverySet = () => _roles.MaintenanceEverySet,
     };
 
-    private void Set(string value) => _roles = new RoleModels(NodeSettings.With(new NodeSettings(), NodeSettings.MaintenanceEveryKey, [value]).Settings!);
+    private void Set(string value) => _roles = new RoleModels(NodeSettings.With(new NodeSettings(), NodeSettings.MaintenanceEveryKey, [value]).Settings.ShouldNotBeNull());
 
     /// <summary>Presses a choice: runs the card's own verb on the settings, as the node does, and closes the card.</summary>
     private void Press(CardRow card, string label)

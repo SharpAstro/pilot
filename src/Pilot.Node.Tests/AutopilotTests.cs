@@ -66,7 +66,7 @@ public sealed class AutopilotTests
     internal static BlackBoxLine[] BlackBox(NodeHarness node)
     {
         using var box = new StreamReader(new FileStream(Path.Combine(node.Options.DataFolder, "store", FileJournal.BlackBoxFile), FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
-        return [.. box.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => System.Text.Json.JsonSerializer.Deserialize(l, PilotJsonContext.Default.BlackBoxLine)!)];
+        return [.. box.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => System.Text.Json.JsonSerializer.Deserialize(l, PilotJsonContext.Default.BlackBoxLine).ShouldNotBeNull())];
     }
 
     /// <summary>The one case an assistant's your-only command still waits on a card: a merge in a repo set to no-auto-merge.</summary>

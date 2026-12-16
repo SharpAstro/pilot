@@ -219,9 +219,13 @@ public sealed partial class StrayFinder(IProcessTable table, TimeProvider time, 
         }
 
         // 2. The descendants a job was seen to start, which no longer hang below a wrapper that has gone.
-        foreach (var owner in owners.Where(o => o.Job?.Known is not null))
+        foreach (var owner in owners)
         {
-            foreach (var known in owner.Job!.Known!)
+            if (owner.Job?.Known is not { } jobKnown)
+            {
+                continue;
+            }
+            foreach (var known in jobKnown)
             {
                 // A known start only (ProcessIdentity's rule since #937; this check was its first case): an unknown one matched any process that took the pid, so a
                 // protected process recorded with no start was the job's leftover for as long as it ran (wininit, 2026-11-09).

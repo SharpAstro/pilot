@@ -52,14 +52,14 @@ public sealed class DiskSettingsTests
             var set = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = [key, value], Who = "tests" }, Ct)).Response.ShouldNotBeNull();
             set.Error.ShouldBeNull();
             set.Way.ShouldBe($"{key} saved as {value}, and in force now");
-            (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Single(s => s.Key == key).Value.ShouldBe(value);
+            (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == key).Value.ShouldBe(value);
         }
         models.ScratchDays.ShouldBe(9);
         models.DiskAlertGb.ShouldBe(35);
 
         foreach (var bad in new[] { (NodeSettings.ScratchDaysKey, "0"), (NodeSettings.DiskAlertGbKey, "10001") })
         {
-            (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = [bad.Item1, bad.Item2], Who = "tests" }, Ct)).Response!.Error.ShouldNotBeNull();
+            (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = [bad.Item1, bad.Item2], Who = "tests" }, Ct)).Response.ShouldNotBeNull().Error.ShouldNotBeNull();
         }
     }
 }

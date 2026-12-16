@@ -291,18 +291,18 @@ public sealed class RepoSyncTests : IDisposable
 
         var watchtower = $"{node.Options.Machine.ToLowerInvariant()}-watchtower";
         var refused = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.SyncRepos, Target = Verbs.NodeTarget, Who = watchtower }, Ct);
-        refused.Response!.Error.ShouldNotBeNull().ShouldContain("watchtower");
+        refused.Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain("watchtower");
         using (var remote = NodeClient.Remote($"127.0.0.1:{port}"))
         {
             (await remote.SendAsync(new CommandRequest { Verb = Verbs.SyncRepos, Target = Verbs.NodeTarget, Who = "se2-gui" }, Ct)).Error.ShouldNotBeNull().ShouldContain("needs a grant");
             (await remote.SendAsync(new CommandRequest { Verb = Verbs.CreateIssue, Target = Verbs.RepoTarget(repo), Args = ["x"], Who = "se2-gui" }, Ct)).Error.ShouldNotBeNull().ShouldContain("needs a grant");
         }
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.CreateIssue, Target = Verbs.RepoTarget(repo), Args = ["x"], Who = watchtower }, Ct))
-            .Response!.Error.ShouldNotBeNull().ShouldContain("watchtower");
+            .Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain("watchtower");
 
         var sent = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.SyncRepos, Target = Verbs.NodeTarget, Who = "gui" }, Ct);
 
-        sent.Response!.Ok.ShouldBeTrue(sent.Response.Error);
+        sent.Response.ShouldNotBeNull().Ok.ShouldBeTrue(sent.Response.Error);
         var outcome = RepoSyncOutcome.Parse(sent.Response.Made).ShouldHaveSingleItem();
         (outcome.Name, outcome.Status).ShouldBe(("tianwen", RepoSyncStatus.Updated));
         File.Exists(Path.Combine(repo, "more.txt")).ShouldBeTrue();
@@ -404,7 +404,7 @@ public sealed class RepoSyncTests : IDisposable
         git.Say(clone, "rev-parse HEAD", "abc123\n");
         if (solution is not null)
         {
-            var folder = Path.GetDirectoryName(Path.Combine(clone, solution))!;
+            var folder = Path.GetDirectoryName(Path.Combine(clone, solution)).ShouldNotBeNull();
             Directory.CreateDirectory(folder);
             File.WriteAllText(Path.Combine(clone, solution), "");
             if (optIn)
@@ -471,17 +471,17 @@ public sealed class RepoSyncTests : IDisposable
         await using var node = await NodeHarness.StartOnModelAsync(Ct);
         var repo = Path.Combine(node.Folder, "tianwen");
         Directory.CreateDirectory(repo);
-        node.Repos!.Run(repo, "init", "-q", "-b", "main");
+        node.Repos.ShouldNotBeNull().Run(repo, "init", "-q", "-b", "main");
 
-        var made = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.CreateIssue, Target = Verbs.RepoTarget(repo), Args = ["Planets", "on the GPU", "please"], Who = "gui" }, Ct)).Response!;
+        var made = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.CreateIssue, Target = Verbs.RepoTarget(repo), Args = ["Planets", "on the GPU", "please"], Who = "gui" }, Ct)).Response.ShouldNotBeNull();
 
         made.Ok.ShouldBeTrue(made.Error);
         made.Made.ShouldBe("1");
         node.GitHub.IssuesCreated.ShouldHaveSingleItem().ShouldBe((Path.GetFullPath(repo), "Planets", "on the GPU please"));
 
-        var noTitle = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.CreateIssue, Target = Verbs.RepoTarget(repo), Args = [" "], Who = "gui" }, Ct)).Response!;
+        var noTitle = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.CreateIssue, Target = Verbs.RepoTarget(repo), Args = [" "], Who = "gui" }, Ct)).Response.ShouldNotBeNull();
         noTitle.Error.ShouldNotBeNull().ShouldContain("needs a title");
-        var nowhere = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.CreateIssue, Target = Verbs.RepoTarget(Path.Combine(_root, "nope")), Args = ["x"], Who = "gui" }, Ct)).Response!;
+        var nowhere = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.CreateIssue, Target = Verbs.RepoTarget(Path.Combine(_root, "nope")), Args = ["x"], Who = "gui" }, Ct)).Response.ShouldNotBeNull();
         nowhere.Error.ShouldNotBeNull().ShouldContain("no git checkout");
 
         // pilot issue create: the title, --body, and the number back.
@@ -500,12 +500,12 @@ public sealed class RepoSyncTests : IDisposable
 
         foreach (var given in new[] { "tianwen", "SharpAstro/tianwen" })
         {
-            var made = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.CreateIssue, Target = Verbs.RepoTarget(given), Args = ["Planets"], Who = "gui" }, Ct)).Response!;
+            var made = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.CreateIssue, Target = Verbs.RepoTarget(given), Args = ["Planets"], Who = "gui" }, Ct)).Response.ShouldNotBeNull();
             made.Ok.ShouldBeTrue($"{given}: {made.Error}");
         }
         foreach (var verb in new[] { Verbs.CreateIssue, Verbs.CreateFlight })
         {
-            var refused = (await node.Client.SendAsync(new CommandRequest { Verb = verb, Target = Verbs.RepoTarget("SharpAstro/nope"), Args = ["1"], Who = "gui" }, Ct)).Response!;
+            var refused = (await node.Client.SendAsync(new CommandRequest { Verb = verb, Target = Verbs.RepoTarget("SharpAstro/nope"), Args = ["1"], Who = "gui" }, Ct)).Response.ShouldNotBeNull();
             refused.Ok.ShouldBeFalse();
             refused.Error.ShouldNotBeNull().ShouldContain("SharpAstro/nope is no repo this node knows");
             refused.Error.ShouldContain("tianwen");

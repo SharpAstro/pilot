@@ -46,8 +46,8 @@ public static class MaintenanceProcess
         using var contained = ContainedProcess.Start(start, ProcessContainment.LimitsFor(priority));
         var process = contained.Process;
         contained.StandardInput?.Dispose();
-        var output = new PipeCapture(contained.StandardOutput!);
-        var error = new PipeCapture(contained.StandardError!);
+        var output = new PipeCapture(contained.StandardOutput ?? throw new InvalidOperationException("the maintenance process was started with its output not redirected"));
+        var error = new PipeCapture(contained.StandardError ?? throw new InvalidOperationException("the maintenance process was started with its error output not redirected"));
         return await CollectAsync(
             // Not process.WaitForExitAsync: on Windows it races ContainedProcess's own exit watchers for the Exited event and could miss the exit for good (#1511).
             token => ProcessContainment.WaitForExitAsync(process, token),

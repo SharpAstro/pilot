@@ -591,7 +591,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         var cells = SizeOf(size, swapped).Cells;
         play.Cells = cells;
         play.RealGrid = cells is { } c ? new PrototypeCellGrid<TSurface>(Renderer, play.Real) { Columns = c.Columns, Rows = c.Rows } : null;
-        play.Grid = play.RealGrid is null ? null : ReferenceEquals(play.Shown, play.Real) ? play.RealGrid : new PrototypeCellGrid<TSurface>(Renderer, play.Shown) { Columns = cells!.Value.Columns, Rows = cells.Value.Rows };
+        play.Grid = play.RealGrid is null || cells is not { } shownCells ? null : ReferenceEquals(play.Shown, play.Real) ? play.RealGrid : new PrototypeCellGrid<TSurface>(Renderer, play.Shown) { Columns = shownCells.Columns, Rows = shownCells.Rows };
         play.ShownTarget = null;
         TargetChanged?.Invoke();
         return true;
@@ -911,7 +911,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             EnsurePlayers(open);
             ApplyTargets();
         }
-        var header = TopBar.Build(new PageHeader("designs")
+        var header = TopBar.Build(new PageHeader("Designs")
         {
             // An open design's name and buttons are on the back row of its own page (PIL1183), not in the bar.
             Counts = OpenId is { } ? "" : $"{screen.Rows.Length} {(screen.Rows.Length == 1 ? "design" : "designs")}",
@@ -1170,7 +1170,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         {
             items.Add(WrappedProse.Of("This design has no version yet. The brief is below; a version is made once a draft is checked, rendered and published.", 14f, Dim));
             items.Add(Heading("Brief"));
-            items.Add(Markdown(string.IsNullOrWhiteSpace(page.Detail.Brief) ? "(no brief)" : PageTime.LocalHeadings(page.Detail.Brief!)));
+            items.Add(Markdown(string.IsNullOrWhiteSpace(page.Detail.Brief) ? "(no brief)" : PageTime.LocalHeadings(page.Detail.Brief)));
             return Layout.Builder.VStack([.. items]).WithGap(6f);
         }
         if (_versionsOpen)
@@ -1220,9 +1220,9 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             items.Add(WrappedProse.Of($"v{version} cannot be played: {page.Problem ?? "its prototype did not load"}", 14f, Dim));
         }
         items.AddRange(BuildPart(page));
-        for (var i = 0; i < (notebook?.Cells.Count ?? 0); i++)
+        for (var i = 0; notebook is not null && i < notebook.Cells.Count; i++)
         {
-            items.Add(CellNode(page, version, i, notebook!.Cells[i]));
+            items.Add(CellNode(page, version, i, notebook.Cells[i]));
         }
         return Layout.Builder.VStack([.. items]).WithGap(10f).WStar();
     }
@@ -1327,7 +1327,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             yield return version;
         }
         yield return Heading("Brief");
-        yield return Markdown(string.IsNullOrWhiteSpace(page.Detail.Brief) ? "(no brief)" : PageTime.LocalHeadings(page.Detail.Brief!));
+        yield return Markdown(string.IsNullOrWhiteSpace(page.Detail.Brief) ? "(no brief)" : PageTime.LocalHeadings(page.Detail.Brief));
     }
 
     // One cell: its number, heading and state tag on one row, its objective, each frame in its well, and its notes.
@@ -1404,7 +1404,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     // for the frame's toolbar. Never mistaken for the app: the well and the frame are the only thing on the page that is.
     private Layout.Node FrameWell(DesignPage page, int cell, int index, DesignFrame frame)
     {
-        var screen = page.Document!.Screens.FirstOrDefault(s => s.Id == frame.Id);
+        var screen = page.Document?.Screens.FirstOrDefault(s => s.Id == frame.Id);
         if (!_plays.TryGetValue((cell, index), out var play) || screen is null)
         {
             var missing = $"The screen {frame.Id} is not in the prototype.";
@@ -1413,7 +1413,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         var (surface, cells) = SizeOf(play.Size, play.Swapped);
         var caption = $"Proposed design · {(string.IsNullOrEmpty(screen.Title) ? screen.Id : screen.Title)} · {SizeLabel(surface, cells)}";
         var captionRow = WrappedProse.OneLine(caption, 11f, Dim, vAlign: TextAlign.Center).RowH(CaptionH).Whole(frame.Caption is { Length: > 0 } extra ? $"{caption}\n{extra}" : caption);
-        var played = Terminal is not null ? EmbeddedFrame(play) : PlayedFrame(play, cell, index, cells);
+        var played = Terminal is { } terminal ? EmbeddedFrame(play, terminal) : PlayedFrame(play, cell, index, cells);
         // The frame's own toolbar: inside the well, under the frame; the well of the frame pointed at has an accent border.
         var well = Layout.Builder.VStack(captionRow, played, FrameToolbar(play, cell, index).Node).WithGap(4f).Pad(WellPadX, WellPadY).Bg(Well).WStar().HAuto();
         return _pointing && _pointAt == (cell, index) ? well.Border(Palette.Current.RailAccent, 2f, 0f) : well;
@@ -1427,9 +1427,8 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
 
     // The screen as cells in the page's own tree, built by the player's own builder (so its fields and its goto are the player's) for the cells the frame has: the columns of the
     // frame's size (or the well's, for a frame of a pixel size) and its rows, bordered so it is plainly a frame.
-    private Layout.Node EmbeddedFrame(FramePlay play)
+    private Layout.Node EmbeddedFrame(FramePlay play, (int Columns, int Rows) terminal)
     {
-        var terminal = Terminal!.Value;
         var available = Math.Max(20, (terminal.Columns - 2 * (int)(Gutter / PrototypeCells.CellWidth)) / _across - 2 * (int)(WellPadX / PrototypeCells.CellWidth) - 2);
         int columns, rows;
         if (play.Cells is { } own)

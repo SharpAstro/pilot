@@ -128,10 +128,11 @@ public sealed class BuddyRelay(BuddyModel model, BuddyFeed feed, TimeProvider ti
             return new BuddyAnswer(false, "buddy_point needs a card id");
         }
         var id = BuddyFeed.CardNoticeId(call.Card);
-        var known = feed.Mirror.Cards.TryGetValue(call.Card, out var card);
-        var urgent = known && ToastTier.Of(card!.Kind) == ToastTier.Urgent;
-        var title = known ? card!.Title : "Card " + call.Card;
-        var body = known ? card!.Summary ?? card.Detail ?? string.Empty : "The watchtower points you to this card.";
+        var card = feed.Mirror.Cards.TryGetValue(call.Card, out var found) ? found : null;
+        var known = card is not null;
+        var urgent = card is not null && ToastTier.Of(card.Kind) == ToastTier.Urgent;
+        var title = card is not null ? card.Title : "Card " + call.Card;
+        var body = card is not null ? card.Summary ?? card.Detail ?? string.Empty : "The watchtower points you to this card.";
         if (!feed.IsTold(call.Card))
         {
             // A card the feed told belongs to the stream (its card closing ends it). Anything else the watchtower pointed at (an unknown card, a

@@ -26,7 +26,10 @@ public sealed class DesignCardWordsTests
 
     private readonly NodeState _state = new(new InMemoryJournal(), TimeProvider.System);
 
-    private static DesignQuestion Asked(string question) => new(null!, question, [Other, Recommended]);
+    // The finding a design question is about: these tests read the words of the card, not the finding.
+    private static PrFinding AFinding => new() { Path = "a.cs", Line = 1, Body = "a finding" };
+
+    private static DesignQuestion Asked(string question) => new(AFinding, question, [Other, Recommended]);
 
     private CardRow Raise(params DesignQuestion[] questions) =>
         _state.RaiseCard(CardBin.Ring, PrReviews.DesignKind, Subject, Title, "detail", PrReviews.DesignChoices(Subject, questions),
@@ -42,7 +45,7 @@ public sealed class DesignCardWordsTests
     }
 
     /// <summary>c3483 as the review of tianwen#2051 asked it: two options too long for a button, neither reaching the criteria.</summary>
-    internal static readonly DesignQuestion C3483 = new(null!, "Which share of clear frames counts as a good night?",
+    internal static readonly DesignQuestion C3483 = new(AFinding, "Which share of clear frames counts as a good night?",
     [
         new DesignOption("measure the share of clear frames of the archive nebula-fields over the whole session", "", false, "the AC that a night is judged per field"),
         new DesignOption("measure it per field and keep the worst of the nebula-fields", "", false, "the README's rule of one number per session"),
@@ -51,16 +54,16 @@ public sealed class DesignCardWordsTests
     /// <summary>c3479 as the review of pilot#888 asked it: two questions, restart or remind, and when a leg is done.</summary>
     internal static readonly DesignQuestion[] C3479 =
     [
-        new(null!, "Should a stalled worker be restarted or reminded first?",
+        new(AFinding, "Should a stalled worker be restarted or reminded first?",
             [new DesignOption("restart it at once", "", false), new DesignOption("remind it first", "restart it only if the reminder does nothing", true)]),
-        new(null!, "Is a leg done when its check passes?",
+        new(AFinding, "Is a leg done when its check passes?",
             [new DesignOption("mark it done when its check passes", "the review comes after", true), new DesignOption("wait for the review too", "", false)]),
     ];
 
     [Fact]
     public void ShortOptionsAreTheirOwnButtonsAndTheBodyIsTheQuestionAlone()
     {
-        var question = new DesignQuestion(null!, "should this be a service?", [new DesignOption("Make it a service", "", false), new DesignOption("Keep a library", "", true)]);
+        var question = new DesignQuestion(AFinding, "should this be a service?", [new DesignOption("Make it a service", "", false), new DesignOption("Keep a library", "", true)]);
 
         var card = Raise(question);
 
@@ -135,7 +138,7 @@ public sealed class DesignCardWordsTests
     [Fact]
     public void AQuestionWithNoStopGetsOneSoItsFirstOptionStartsALine()
     {
-        var summary = Raise(new DesignQuestion(null!, "which share counts as a good night", C3483.Options)).Summary.ShouldNotBeNull();
+        var summary = Raise(new DesignQuestion(AFinding, "which share counts as a good night", C3483.Options)).Summary.ShouldNotBeNull();
 
         summary.ShouldStartWith("which share counts as a good night. A: ");
         CardSummaryLines.Of(summary)[0].ShouldBe("which share counts as a good night.");
@@ -155,7 +158,7 @@ public sealed class DesignCardWordsTests
     {
         PrReviews.DesignChoices(Subject, [C3479[0], C3479[1], Asked("q3?")]).Select(c => c.Label).ShouldBe(["Take all 3 recommended answers", PrReviews.AnswerLabel]);
 
-        var noneRecommended = new DesignQuestion(null!, "and the name?", [new DesignOption("keep it", "", false), new DesignOption("rename it", "", false)]);
+        var noneRecommended = new DesignQuestion(AFinding, "and the name?", [new DesignOption("keep it", "", false), new DesignOption("rename it", "", false)]);
         var card = Raise(C3479[0], noneRecommended);
 
         card.Choices.Select(c => c.Label).ShouldBe([PrReviews.AnswerLabel]);
@@ -166,7 +169,7 @@ public sealed class DesignCardWordsTests
     [Fact]
     public void SeveralQuestionsWithNoOptionsAskForAnAnswerToEachWithoutATagAsTheExample()
     {
-        var card = Raise(new DesignQuestion(null!, "q1?", []), new DesignQuestion(null!, "q2?", []));
+        var card = Raise(new DesignQuestion(AFinding, "q1?", []), new DesignQuestion(AFinding, "q2?", []));
 
         card.Choices.Single().AsksFor.ShouldBe("Your answer to each question");
     }
@@ -177,7 +180,7 @@ public sealed class DesignCardWordsTests
     [InlineData("restart the worker at once, then nudge it")]
     public void AnOptionOfOneWordOrOverFiveIsPickedByItsLetterWithItsWordsInTheBody(string words)
     {
-        var card = Raise(new DesignQuestion(null!, "and the name?", [new DesignOption(words, "", false), new DesignOption("keep the old name", "", false)]));
+        var card = Raise(new DesignQuestion(AFinding, "and the name?", [new DesignOption(words, "", false), new DesignOption("keep the old name", "", false)]));
 
         card.Choices.Select(c => c.Label).ShouldBe(["Pick option A", "Keep the old name", PrReviews.AnswerLabel]);
         card.Summary.ShouldNotBeNull().ShouldContain($"A: {words.TrimEnd('.')}.");
@@ -218,7 +221,7 @@ public sealed class DesignCardWordsTests
     [Fact]
     public void ThreeQuestionsAreOneLineWithinTheBoundEachCutWithAnEllipsis()
     {
-        static DesignQuestion Open(string question) => new(null!, question, []);
+        static DesignQuestion Open(string question) => new(AFinding, question, []);
 
         var summary = Raise(Open(LongQuestion), Open(LongQuestion.Replace("SiblingSource", "SiblingSink")), Open("should the third be asked too?")).Summary.ShouldNotBeNull();
 

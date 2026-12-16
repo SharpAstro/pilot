@@ -57,7 +57,7 @@ public sealed class BuddySettingsHeldFileTests : IDisposable
         saved.ShouldBeTrue();
         refusals.ShouldBe(3);
         time.Elapsed.ShouldBe(TimeSpan.FromMilliseconds(30));
-        BuddyHotkeyStatus.Load(path)!.State.ShouldBe(BuddyHotkeyStatus.Taken);
+        BuddyHotkeyStatus.Load(path).ShouldNotBeNull().State.ShouldBe(BuddyHotkeyStatus.Taken);
     }
 
     [Fact]

@@ -109,10 +109,10 @@ public sealed class ChatNodeBarTests
         var chat = Chat(renderer, nodes);
         chat.Node.ShouldBeNull();
 
-        Arrange(renderer, chat).First(a => HeaderBar.Is(a.Node, "chat:node:se1")).Node.OnClick!.Invoke(InputModifier.None);
+        Arrange(renderer, chat).First(a => HeaderBar.Is(a.Node, "chat:node:se1")).Node.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         chat.Node.ShouldBe(Other);
 
-        Arrange(renderer, chat).First(a => HeaderBar.Is(a.Node, "chat:node:here")).Node.OnClick!.Invoke(InputModifier.None);
+        Arrange(renderer, chat).First(a => HeaderBar.Is(a.Node, "chat:node:here")).Node.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         chat.Node.ShouldBeNull();
         chat.Close();
     }

@@ -1,3 +1,4 @@
+using Shouldly;
 using System.Diagnostics;
 
 namespace Pilot.Node.Tests;
@@ -84,7 +85,7 @@ internal static class HelperGit
             start.ArgumentList.Add(arg);
         }
 
-        using var process = TestEnvironment.Start(start, kind)!;
+        using var process = TestEnvironment.Start(start, kind).ShouldNotBeNull();
         // Both pipes drain concurrently, so a full stderr cannot block stdout.
         var error = process.StandardError.ReadToEndAsync();
         var output = process.StandardOutput.ReadToEndAsync();

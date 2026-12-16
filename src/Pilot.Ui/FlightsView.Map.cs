@@ -376,7 +376,7 @@ internal sealed partial class FlightsView<TSurface>
             var (panel, inside) = (arranged[i].Bounds, arranged[parent].Bounds);
             MapLayers.Palette.NoteArranged(new RectF32(panel.X, panel.Y, panel.Width, panel.Height), new RectF32(inside.X, inside.Y, inside.Width, inside.Height), Scale);
             _layersOnShow = true;
-            AskForLayersFrame(MapLayers.Palette.NextFrameIn);
+            AskForLayersFrame(MapLayers.NoteMenuFit() ? TimeSpan.Zero : MapLayers.Palette.NextFrameIn);
             return;
         }
     }

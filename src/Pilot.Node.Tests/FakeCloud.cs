@@ -1,3 +1,4 @@
+using Shouldly;
 using System.Text.Json;
 using Pilot.Node.Flights;
 
@@ -58,8 +59,8 @@ internal sealed class FakeCloud : ICloudProcess
         On(c => c.Program == "git", _ => Ok());
         On(c => c.Program == "ssh-keygen", c =>
         {
-            File.WriteAllText(Path.Combine(c.WorkingDirectory!, "id_bench"), "PRIVATE KEY");
-            File.WriteAllText(Path.Combine(c.WorkingDirectory!, "id_bench.pub"), "ssh-ed25519 AAAA pilot-bench");
+            File.WriteAllText(Path.Combine(c.WorkingDirectory.ShouldNotBeNull(), "id_bench"), "PRIVATE KEY");
+            File.WriteAllText(Path.Combine(c.WorkingDirectory.ShouldNotBeNull(), "id_bench.pub"), "ssh-ed25519 AAAA pilot-bench");
             return Ok();
         });
         On(c => c.Is("az", "vm", "create"), _ =>
@@ -71,7 +72,7 @@ internal sealed class FakeCloud : ICloudProcess
         On(c => c.Program == "ssh" && c.Remote() == "true", _ => Ok());
         On(c => c.Program == "scp" && !c.Args.Contains("-r"), c =>
         {
-            ShippedScript = File.ReadAllText(Path.Combine(c.WorkingDirectory!, "bench.sh"));
+            ShippedScript = File.ReadAllText(Path.Combine(c.WorkingDirectory.ShouldNotBeNull(), "bench.sh"));
             return Ok();
         });
         On(c => c.Program == "ssh" && c.Remote() == "bash bench.sh", c =>
@@ -85,7 +86,7 @@ internal sealed class FakeCloud : ICloudProcess
         {
             // The label of the folder asked for, copied into results/ as a bench would leave it.
             var label = c.Args.First(a => a.Contains(":out/", StringComparison.Ordinal)).Split(":out/")[1];
-            var results = Path.Combine(c.WorkingDirectory!, "results", label, "BenchmarkDotNet.Artifacts", "results");
+            var results = Path.Combine(c.WorkingDirectory.ShouldNotBeNull(), "results", label, "BenchmarkDotNet.Artifacts", "results");
             Directory.CreateDirectory(results);
             File.WriteAllText(Path.Combine(results, "Sample.Bench-report-github.md"), $"| Method | Mean |\n| {label} | 1.00 ms |\n");
             return Ok();

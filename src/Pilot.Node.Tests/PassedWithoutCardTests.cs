@@ -32,7 +32,7 @@ public sealed class PassedWithoutCardTests : ReviewTestsBase
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", report)).Error.ShouldBeNull();
         _github.PrFails = null;
         // The fake PR's head is a fixed one: it stands for the head the review read, as GitHub shows it.
-        _github.Pr = _github.Pr! with { Head = F(flight.Code).Review!.ReviewedHead! };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull() };
         F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
         Open().ShouldNotContain(c => c.Kind == LegCommander.PrReady || c.Kind == LegCommander.MergeFailed);
         return flight;
@@ -67,7 +67,7 @@ public sealed class PassedWithoutCardTests : ReviewTestsBase
 
         _state.Cards(openOnly: false).Count(c => c.Kind == LegCommander.PrReady).ShouldBe(1);
         _state.Cards(openOnly: false).Count(c => c.Kind == LegCommander.PrReadyRestoredKind).ShouldBe(1);
-        F(flight.Code).Review!.State.ShouldBe(ReviewState.Passed);
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
         _github.Merged.ShouldBeEmpty();
     }
 
@@ -99,7 +99,7 @@ public sealed class PassedWithoutCardTests : ReviewTestsBase
         await Checks().LookAsync(Ct);
 
         Open().ShouldNotContain(c => c.Kind == LegCommander.PrReady || c.Kind == LegCommander.PrReadyRestoredKind);
-        F(reviewing.Code).Review!.State.ShouldBe(ReviewState.Reviewing);
+        F(reviewing.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public sealed class PassedWithoutCardTests : ReviewTestsBase
         await Checks().LookAsync(Ct);
 
         Open().ShouldNotContain(c => c.Kind == LegCommander.PrReady || c.Kind == LegCommander.PrReadyRestoredKind);
-        F(changes.Code).Review!.State.ShouldBe(ReviewState.Changes);
+        F(changes.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
     }
 
     [Fact]
@@ -120,13 +120,13 @@ public sealed class PassedWithoutCardTests : ReviewTestsBase
     public async Task APrHeadPastTheReviewedHeadIsLeftToTheFreshReview()
     {
         var flight = await PassedWithNoCard("6", "fine");
-        _github.Pr = _github.Pr! with { Head = "beef0000beef0000" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = "beef0000beef0000" };
 
         await Checks().LookAsync(Ct);
 
         Open().ShouldNotContain(c => c.Kind == LegCommander.PrReady);
         _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.PrReadyRestoredKind);
-        F(flight.Code).Review!.State.ShouldBe(ReviewState.Passed);
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
     }
 
     [Fact]

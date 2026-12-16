@@ -89,7 +89,7 @@ public sealed class AttachmentTests : IAsyncDisposable
         var node = await NodeWithLegAsync();
         var shot = Shot();
         await AddAsync(node, "flight/TIA1/parser", shot, "The shot");
-        var id = node.State.Legs("TIA1").Single().Artifacts.Single().Attachment!;
+        var id = node.State.Legs("TIA1").Single().Artifacts.Single().Attachment.ShouldNotBeNull();
 
         var served = await node.Client.GetAttachmentAsync(id, Ct);
         (served.Status, served.ContentType).ShouldBe((HttpStatusCode.OK, "image/png"));
@@ -133,11 +133,11 @@ public sealed class AttachmentTests : IAsyncDisposable
     {
         var node = await NodeWithLegAsync();
         await AddAsync(node, "flight/TIA1/parser", Shot(), "The shot");
-        var first = node.State.Legs("TIA1").Single().Artifacts.Single().Attachment!;
+        var first = node.State.Legs("TIA1").Single().Artifacts.Single().Attachment.ShouldNotBeNull();
 
         await AddAsync(node, "flight/TIA1/parser", Shot(bytes: [9, 9]), "The shot");
 
-        var second = node.State.Legs("TIA1").Single().Artifacts.Single().Attachment!;
+        var second = node.State.Legs("TIA1").Single().Artifacts.Single().Attachment.ShouldNotBeNull();
         second.ShouldNotBe(first);
         Directory.EnumerateFiles(Path.Combine(AttachmentsFolder(node), "TIA1")).Select(Path.GetFileNameWithoutExtension).ShouldBe([second]);
     }
@@ -148,7 +148,7 @@ public sealed class AttachmentTests : IAsyncDisposable
         var port = FreePort();
         var node = await NodeWithLegAsync(port);
         await AddAsync(node, "flight/TIA1/parser", Shot(), "The shot");
-        var id = node.State.Legs("TIA1").Single().Artifacts.Single().Attachment!;
+        var id = node.State.Legs("TIA1").Single().Artifacts.Single().Attachment.ShouldNotBeNull();
 
         using var remote = NodeClient.Remote($"127.0.0.1:{port}");
         (await remote.GetAttachmentAsync(id, Ct)).Status.ShouldBe(HttpStatusCode.Forbidden);
@@ -180,14 +180,14 @@ public sealed class AttachmentTests : IAsyncDisposable
         var one = node.State.Sessions().Single(s => s.Id == "a1b2c3d4").Artifacts.ShouldNotBeNull().Single();
         one.Attachment.ShouldNotBeNullOrEmpty();
         File.Exists(Path.Combine(AttachmentsFolder(node), "a1b2c3d4", one.Attachment + ".png")).ShouldBeTrue();
-        (await node.Client.GetAttachmentAsync(one.Attachment!, Ct)).Bytes.ShouldBe(Png);
+        (await node.Client.GetAttachmentAsync(one.Attachment.ShouldNotBeNull(), Ct)).Bytes.ShouldBe(Png);
         (await AddAsync(node, Verbs.SessionTarget("nosuch"), Shot(), "x")).Error.ShouldNotBeNull().ShouldContain("no session");
 
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Archive, Target = Verbs.SessionTarget("a1b2c3d4"), Who = "tests" }, Ct)).Success.ShouldBeTrue();
 
         Directory.Exists(Path.Combine(AttachmentsFolder(node), "a1b2c3d4")).ShouldBeFalse();
         Directory.EnumerateFiles(Path.Combine(AttachmentsFolder(node), "b2c3d4e5")).ShouldHaveSingleItem();
-        (await node.Client.GetAttachmentAsync(one.Attachment!, Ct)).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await node.Client.GetAttachmentAsync(one.Attachment.ShouldNotBeNull(), Ct)).Status.ShouldBe(HttpStatusCode.NotFound);
     }
 
     [Fact]

@@ -102,7 +102,7 @@ public sealed class NotificationsCaptureTests
         regions.Any(r => r.Result is NotificationHit { Part: NotificationPart.Bell }).ShouldBeFalse("no bell on the layer: the rail's entry is the one bell");
         Enumerable.Range(0, height).Select(y => chrome.NotificationsLayer.HitTest(width - 1f, y)).Any(h => h is NotificationHit { Part: NotificationPart.Bell }).ShouldBeFalse();
 
-        var page = chrome.PageBounds!.Value;
+        var page = chrome.PageBounds.ShouldNotBeNull();
         var docked = shot == Shot.Docked && chrome.Notifications.DockedNow;
         (page.X + page.Width).ShouldBe(width - (docked ? NotificationsHost.Style.BarWidth : NotificationsHost.StripWidth) * dpi, 1.5f, "the strip's column is reserved at the right edge, or the docked bar's own (a window too narrow for it draws it over the page)");
         chrome.Notifications.HoverOpened.ShouldBe(shot == Shot.Hover);
@@ -152,7 +152,7 @@ public sealed class NotificationsCaptureTests
             Prepare(chrome, shot);
             chrome.Render(data.Sessions, data.Flights, CardsOf(shot), data.Jobs, data.Fleet, data.Repos, new RectF32(0, 0, width, height), data.Machines, ideas);
             chrome.Render(data.Sessions, data.Flights, CardsOf(shot), data.Jobs, data.Fleet, data.Repos, new RectF32(0, 0, width, height), data.Machines, ideas);
-            return chrome.PageBounds!.Value;
+            return chrome.PageBounds.ShouldNotBeNull();
         }
         var neutral = PageOf(Shot.Neutral);
         PageOf(Shot.Hover).ShouldBe(neutral, "the hover-opened bar leaves the page where it was");

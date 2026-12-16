@@ -72,28 +72,28 @@ public static partial class PilotCommand
                         }
                     }
                     args.AddRange((p.GetValue(item) ?? []).Select(i => $"item={i}"));
-                    return Send(client, Verbs.PlanLeg, Verbs.FlightTarget(p.GetValue(code)!), [.. args], who, ct);
+                    return Send(client, Verbs.PlanLeg, Verbs.FlightTarget(p.GetRequiredValue(code)), [.. args], who, ct);
                 });
 
             var legName = Arg("leg", "The leg's name");
             var start = Action(new Command("start", "Start a fresh worker on the leg, in the flight's plane") { Arguments = { code, legName } },
-                (p, client, ct) => Send(client, Verbs.StartLeg, Verbs.LegTarget(p.GetValue(code)!, p.GetValue(legName)!), [], who, ct));
+                (p, client, ct) => Send(client, Verbs.StartLeg, Verbs.LegTarget(p.GetRequiredValue(code), p.GetRequiredValue(legName)), [], who, ct));
 
             var removeWhy = Words("why", "Why it goes: said on the card the removal leaves", required: false);
             var remove = Action(new Command("remove", "Take a planned leg out of the flight; the legs after it keep their order") { Arguments = { code, legName, removeWhy } },
-                (p, client, ct) => Send(client, Verbs.RemoveLeg, Verbs.LegTarget(p.GetValue(code)!, p.GetValue(legName)!), p.GetValue(removeWhy) ?? [], who, ct));
+                (p, client, ct) => Send(client, Verbs.RemoveLeg, Verbs.LegTarget(p.GetRequiredValue(code), p.GetRequiredValue(legName)), p.GetValue(removeWhy) ?? [], who, ct));
 
             var outcome = Arg("outcome", "done, failed, retired (a leg stopped on the controller's or the owner's word: done in the row, its report starting retired:, no card; never failed), or accepted (the controller's: a failed leg marked done anyway, its failure kept in its report, so the flight goes on), or verified (anyone's: the node finishes a failed leg only if its plane matches its pushed branch and its check passes); pushed-with-lease and merged-with-origin are the controller's, for a blocked push");
             outcome.AcceptOnlyFromAmong("done", "failed", "retired", "accepted", "verified", "pushed-with-lease", "merged-with-origin");
             var report = Words("report", "A line on what was done, or why not", required: false);
             var finish = Action(new Command("finish", "Finish the leg: done reruns its check; failed rings for a go-around, unless its work is pushed and checks out, when the node finishes it") { Arguments = { outcome, report }, Options = { leg } },
-                (p, client, ct) => OnLeg(p, client, Verbs.FinishLeg, _ => [p.GetValue(outcome)!, .. p.GetValue(report) ?? []], ct));
+                (p, client, ct) => OnLeg(p, client, Verbs.FinishLeg, _ => [p.GetRequiredValue(outcome), .. p.GetValue(report) ?? []], ct));
 
             var verdict = Arg("outcome", "go (the brief is still true of the tree) or no-go (a fact it rests on is stale)");
             verdict.AcceptOnlyFromAmong("go", "no-go");
             var validateReport = Words("report", "The facts checked (go), or each stale fact with the command that showed it (no-go)", required: false);
             var validate = Action(new Command("validate", "Answer as a leg's validator: go starts its worker; no-go rings with the stale facts") { Arguments = { verdict, validateReport }, Options = { leg } },
-                (p, client, ct) => OnLeg(p, client, Verbs.ValidateLeg, _ => [p.GetValue(verdict)!, .. p.GetValue(validateReport) ?? []], ct));
+                (p, client, ct) => OnLeg(p, client, Verbs.ValidateLeg, _ => [p.GetRequiredValue(verdict), .. p.GetValue(validateReport) ?? []], ct));
 
             var goAroundReason = Words("reason", "Why: the fresh worker is told it");
             var goAround = Action(new Command("go-around", "Stop the leg's worker and start a fresh one, told why") { Arguments = { goAroundReason }, Options = { leg, actingOn } },
@@ -120,7 +120,7 @@ public static partial class PilotCommand
 
             var tokens = Arg("tokens", "The new budget in weighted tokens, as 6000000");
             var extend = Action(new Command("extend", "Raise the leg's budget") { Arguments = { tokens }, Options = { leg } },
-                (p, client, ct) => OnLeg(p, client, Verbs.ExtendBudget, _ => [p.GetValue(tokens)!], ct));
+                (p, client, ct) => OnLeg(p, client, Verbs.ExtendBudget, _ => [p.GetRequiredValue(tokens)], ct));
 
             var legCommand = new Command("leg", "Legs: plan, remove, start, validate, finish, wait, go around, extend") { Subcommands = { plan, remove, start, validate, finish, wait, goAround, extend } };
 
@@ -135,7 +135,7 @@ public static partial class PilotCommand
             var artifact = Action(new Command("artifact", "Record something to look at on the leg") { Arguments = { location, artifactTitle }, Options = { leg } },
                 async (p, client, ct) =>
                 {
-                    var where = p.GetValue(location)!;
+                    var where = p.GetRequiredValue(location);
                     var full = Path.IsPathRooted(where) || where.Contains("://", StringComparison.Ordinal) ? where : Path.GetFullPath(where, cwd);
                     if (p.GetValue(leg) is null)
                     {

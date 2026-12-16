@@ -26,9 +26,13 @@ public sealed partial class FlightCommander
             }
             var made = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // Only leg report rows tick: the landing flight's own review answers answer its own PR, not the issue's points.
-            foreach (var leg in state.Legs(flight.Code).Where(l => !string.IsNullOrWhiteSpace(l.Report)))
+            foreach (var leg in state.Legs(flight.Code))
             {
-                foreach (var reply in ReviewPoints.ParseAnswers(leg.Report!))
+                if (leg.Report is not { } legReport || string.IsNullOrWhiteSpace(legReport))
+                {
+                    continue;
+                }
+                foreach (var reply in ReviewPoints.ParseAnswers(legReport))
                 {
                     if (reply.Answer is ReviewPoints.Answer.NotWork or ReviewPoints.Answer.NodesOwn || (reply.Answer == ReviewPoints.Answer.Addressed && ReviewPoints.HasWhere(reply.Detail)))
                     {

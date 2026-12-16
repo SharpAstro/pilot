@@ -80,7 +80,7 @@ public sealed class FlightArchiveTests : IDisposable
         mirror.Flights.ContainsKey("TIA2").ShouldBeTrue();
 
         File.Exists(Path.Combine(FlightArchive.FolderIn(_root), "TIA1.json")).ShouldBeTrue();
-        var whole = state.Archive!.Read("TIA1").ShouldNotBeNull();
+        var whole = state.Archive.ShouldNotBeNull().Read("TIA1").ShouldNotBeNull();
         whole.Flight.Review.ShouldNotBeNull();
         whole.Legs.Length.ShouldBe(1);
         whole.Cards.ShouldHaveSingleItem().Bin.ShouldBe(CardBin.Handled);
@@ -121,7 +121,7 @@ public sealed class FlightArchiveTests : IDisposable
         state.RestoreFlight("TIA1");
 
         state.ArchivedFlightsByRepo().ShouldBeEmpty();
-        state.Archive!.CountsByRepo(_ => true).ShouldBeEmpty();
+        state.Archive.ShouldNotBeNull().CountsByRepo(_ => true).ShouldBeEmpty();
         state.Flights().Count(f => f.RepoPath == @"C:\r\tianwen").ShouldBe(1);
     }
 
@@ -137,15 +137,15 @@ public sealed class FlightArchiveTests : IDisposable
         state.PutFlight(In("TIA1", @"C:\r\tianwen"));
 
         state.ArchivedFlightsByRepo()[@"C:\r\tianwen"].ShouldBe(1);
-        state.Archive!.CountsByRepo(_ => true)[@"C:\r\tianwen"].ShouldBe(2);
+        state.Archive.ShouldNotBeNull().CountsByRepo(_ => true)[@"C:\r\tianwen"].ShouldBe(2);
     }
 
     /// <summary>Rewrites the archive file of <paramref name="code"/> as a node before RepoPath wrote it: no RepoPath on its Row.</summary>
     private void MakeOlder(string code)
     {
         var file = Path.Combine(FlightArchive.FolderIn(_root), code + ".json");
-        var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!.AsObject();
-        var row = node.First(p => string.Equals(p.Key, "Row", StringComparison.OrdinalIgnoreCase)).Value!.AsObject();
+        var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file)).ShouldNotBeNull().AsObject();
+        var row = node.First(p => string.Equals(p.Key, "Row", StringComparison.OrdinalIgnoreCase)).Value.ShouldNotBeNull().AsObject();
         row.Remove(row.First(p => string.Equals(p.Key, "RepoPath", StringComparison.OrdinalIgnoreCase)).Key);
         File.WriteAllText(file, node.ToJsonString());
     }
@@ -176,7 +176,7 @@ public sealed class FlightArchiveTests : IDisposable
         var state = Open(journal);
         state.PutFlight(In("TIA1", @"C:\r\tianwen"));
         state.ArchiveFlight("TIA1");
-        var archive = state.Archive!;
+        var archive = state.Archive.ShouldNotBeNull();
         var whole = archive.Read("TIA1").ShouldNotBeNull();
 
         archive.Save(whole);
@@ -193,7 +193,7 @@ public sealed class FlightArchiveTests : IDisposable
 
         public bool TryWrite(byte[] message)
         {
-            mirror.Apply(JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent)!);
+            mirror.Apply(JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent).ShouldNotBeNull());
             return true;
         }
 
@@ -262,7 +262,7 @@ public sealed class FlightArchiveTests : IDisposable
         // The branch is never asked about (the node deletes none), so with the folder gone the flight is archived and keeps its branch name.
         Directory.Delete(Path.Combine(_root, "plane"));
         (await Archiver(state).RunAsync(Archive("TIA1"), Ct)).Ok.ShouldBeTrue();
-        state.Archive!.Read("TIA1").ShouldNotBeNull().Flight.Branch.ShouldBe("flight/tia1");
+        state.Archive.ShouldNotBeNull().Read("TIA1").ShouldNotBeNull().Flight.Branch.ShouldBe("flight/tia1");
     }
 
     [Fact]
@@ -280,7 +280,7 @@ public sealed class FlightArchiveTests : IDisposable
 
         (await Archiver(state).RunAsync(Archive("TIA1"), Ct)).Ok.ShouldBeTrue();
 
-        state.Archive!.Read("TIA1").ShouldNotBeNull().Flight.Branch.ShouldBe("flight/tia1");
+        state.Archive.ShouldNotBeNull().Read("TIA1").ShouldNotBeNull().Flight.Branch.ShouldBe("flight/tia1");
     }
 
     [Fact]
@@ -300,7 +300,7 @@ public sealed class FlightArchiveTests : IDisposable
         restarted.Flights().Select(f => f.Code).ShouldBe(["TIA2"]);
         restarted.Legs("TIA1").ShouldBeEmpty();
         restarted.ArchivedFlightRows().Select(r => r.Code).ShouldBe(["TIA1"]);
-        restarted.Archive!.Read("TIA1").ShouldNotBeNull().Legs.Length.ShouldBe(1);
+        restarted.Archive.ShouldNotBeNull().Read("TIA1").ShouldNotBeNull().Legs.Length.ShouldBe(1);
         (await Archiver(restarted).RunAsync(Archive("TIA1", "undo"), Ct)).Ok.ShouldBeTrue();
         restarted.Flights().Length.ShouldBe(2);
     }

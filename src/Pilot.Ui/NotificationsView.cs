@@ -72,7 +72,7 @@ internal sealed class NotificationsView<TSurface>(Renderer<TSurface> renderer) :
         Palette.Use(Night);
         var needs = Host.Feed.NeedsYou.Count;
         var history = Host.History.Count;
-        var header = TopBar.Build(new PageHeader("notifications")
+        var header = TopBar.Build(new PageHeader("Notifications")
         {
             Counts = $"{needs} need{(needs == 1 ? "s" : "")} you · {history} in the history",
             Buttons = GridAvailable ? [Pilot.Ui.ViewSwitch.Build(ViewChoices, Mode, mode => Mode = mode, Palette.Current)] : [],

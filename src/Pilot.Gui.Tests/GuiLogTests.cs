@@ -72,7 +72,7 @@ public sealed class GuiLogTests : IDisposable
         start.ArgumentList.Add("--help");
         start.Environment[RollingLog.FolderEnvironmentVariable] = _folder;
 
-        using var process = System.Diagnostics.Process.Start(start)!;
+        using var process = System.Diagnostics.Process.Start(start).ShouldNotBeNull();
         var stderr = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
         var stdout = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
         await BoundedExit.WaitAsync(process, "pilot-gui --help", TestContext.Current.CancellationToken);
@@ -101,7 +101,7 @@ public sealed class GuiLogTests : IDisposable
         }
         start.Environment[RollingLog.FolderEnvironmentVariable] = _folder;
 
-        using var process = System.Diagnostics.Process.Start(start)!;
+        using var process = System.Diagnostics.Process.Start(start).ShouldNotBeNull();
         var stderr = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
         var stdout = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
         await BoundedExit.WaitAsync(process, "pilot-gui --snapshot <missing> --capture", TestContext.Current.CancellationToken);

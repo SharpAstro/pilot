@@ -6,6 +6,7 @@ using Layout = DIR.Lib.Layout;
 using Pilot.Contracts;
 using Pilot.Ui;
 using SharpAstro.Png;
+using Shouldly;
 using Xunit;
 
 namespace Pilot.Gui.Tests;
@@ -125,7 +126,7 @@ public sealed class ButtonWidthCaptureTests
             {
                 var regions = new List<ClickableRegion>();
                 chrome.Home.CollectPaintedRegions(regions);
-                regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action.StartsWith("summary:", StringComparison.Ordinal)).OnClick!.Invoke(InputModifier.None);
+                regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action.StartsWith("summary:", StringComparison.Ordinal)).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
                 chrome.Render(data.Sessions, data.Flights, null, data.Jobs, null, null, null, bounds);
             }
             Save(folder, $"summary-{state}", width, night, renderer, height, Cells(chrome.Home.Tree(HomeOf(data)), width));
@@ -159,7 +160,7 @@ public sealed class ButtonWidthCaptureTests
                 _ = chrome.PullRequests.RefreshAsync();
             }
             chrome.Render(data.Sessions, data.Flights, null, data.Jobs, data.Fleet, data.Repos, data.PullRequests, bounds);
-            var dump = Cells(chrome.PullRequests.Tree(data.PullRequests!, width), width);
+            var dump = Cells(chrome.PullRequests.Tree(data.PullRequests.ShouldNotBeNull(), width), width);
             Save(folder, running ? "prs-refreshing" : "prs-refresh", width, night, renderer, height, dump);
             pending.TrySetResult();
         }
@@ -237,8 +238,8 @@ public sealed class ButtonWidthCaptureTests
             Pid = 100 + i, Name = "claude", CpuPercent = 1 + i % 7, MemoryBytes = 500L << 20, Owner = live[i % live.Count].Row.Name,
         }).ToArray();
         var machines = new[] { new MachineLine(null, Machine(null, null, null) with { Processes = processes }) };
-        var prs = data.PullRequests!;
-        var many = prs with { Row = prs.Row! with { PullRequests = [.. Enumerable.Range(0, 20).SelectMany(_ => prs.Row.PullRequests)] } };
+        var prs = data.PullRequests.ShouldNotBeNull();
+        var many = prs with { Row = prs.Row.ShouldNotBeNull() with { PullRequests = [.. Enumerable.Range(0, 20).SelectMany(_ => prs.Row.PullRequests)] } };
 
         using var rendererA = new RgbaImageRenderer(1600, 900);
         using var rendererB = new RgbaImageRenderer(1600, 900);
@@ -265,7 +266,7 @@ public sealed class ButtonWidthCaptureTests
             pullRequests();
             bestPrs = Math.Min(bestPrs, watch.Elapsed.TotalMilliseconds);
         }
-        var line = $"{Tag}: home with summary and 60 owned processes {bestHome:F1} ms, pull requests with {many.Row!.PullRequests.Count()} PRs {bestPrs:F1} ms";
+        var line = $"{Tag}: home with summary and 60 owned processes {bestHome:F1} ms, pull requests with {many.Row.ShouldNotBeNull().PullRequests.Count()} PRs {bestPrs:F1} ms";
         TestContext.Current.SendDiagnosticMessage(line);
         File.AppendAllText(Path.Combine(folder, $"button-frame-times-{Tag}.txt"), line + Environment.NewLine);
     }

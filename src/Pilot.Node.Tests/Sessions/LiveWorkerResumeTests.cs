@@ -220,7 +220,7 @@ public sealed class LiveWorkerResumeTests : IDisposable
     {
         var shell = OperatingSystem.IsWindows() ? "pwsh" : "sleep";
         var args = OperatingSystem.IsWindows() ? new[] { "-NoProfile", "-Command", "Start-Sleep -Seconds 120" } : ["120"];
-        using var child = Process.Start(new ProcessStartInfo(shell, args) { UseShellExecute = false, CreateNoWindow = true })!;
+        using var child = Process.Start(new ProcessStartInfo(shell, args) { UseShellExecute = false, CreateNoWindow = true }).ShouldNotBeNull();
         try
         {
             var row = await IdleMismatchedAsync(child.Id);

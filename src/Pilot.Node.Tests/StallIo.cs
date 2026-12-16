@@ -1,3 +1,4 @@
+using Shouldly;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -50,10 +51,10 @@ public readonly record struct IoDelta(long? ReadOps, long? WriteOps, long? ReadB
     {
         long? Add(Func<IoDelta, long?> get) => parts.Select(p => get(p.Delta)).Where(v => v is not null).Aggregate((long?)null, (s, v) => (s ?? 0) + v);
         var disk = parts.Where(p => p.Delta.DiskBusy is not null).ToList();
-        double? busy = disk.Count == 0 ? null : disk.Sum(p => p.Delta.DiskBusy!.Value * p.Length.TotalSeconds) / disk.Sum(p => p.Length.TotalSeconds);
+        double? busy = disk.Count == 0 ? null : disk.Sum(p => p.Delta.DiskBusy.ShouldNotBeNull() * p.Length.TotalSeconds) / disk.Sum(p => p.Length.TotalSeconds);
         var timed = parts.Where(p => p.Delta.PerTransfer is not null && p.Delta.DiskTransfers > 0).ToList();
         TimeSpan? per = timed.Count == 0 ? null
-            : TimeSpan.FromTicks((long)(timed.Sum(p => p.Delta.PerTransfer!.Value.Ticks * (double)p.Delta.DiskTransfers!.Value) / timed.Sum(p => p.Delta.DiskTransfers!.Value)));
+            : TimeSpan.FromTicks((long)(timed.Sum(p => p.Delta.PerTransfer.ShouldNotBeNull().Ticks * (double)p.Delta.DiskTransfers.ShouldNotBeNull()) / timed.Sum(p => p.Delta.DiskTransfers.ShouldNotBeNull())));
         return new IoDelta(Add(d => d.ReadOps), Add(d => d.WriteOps), Add(d => d.ReadBytes), Add(d => d.WriteBytes),
             Add(d => d.PageFaults), Add(d => d.HardFaults), busy, per, Add(d => d.DiskTransfers));
     }

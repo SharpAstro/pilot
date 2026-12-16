@@ -35,7 +35,7 @@ public sealed class NodeLockTests
             socketPath = first.SocketPath;
         }
         // A crashed node leaves its socket file; the next lock holder clears it.
-        Directory.CreateDirectory(Path.GetDirectoryName(socketPath)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(socketPath).ShouldNotBeNull());
         await File.WriteAllTextAsync(socketPath, "stale", Ct);
 
         NodeLock.TryAcquire(socketPath, out var held, out _).ShouldBeTrue();
@@ -44,7 +44,7 @@ public sealed class NodeLockTests
             held.ClearStaleSocket();
             File.Exists(socketPath).ShouldBeFalse();
         }
-        Directory.Delete(Path.GetDirectoryName(socketPath)!, recursive: true);
+        Directory.Delete(Path.GetDirectoryName(socketPath).ShouldNotBeNull(), recursive: true);
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class NodeCommandLineTests
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(file)!, recursive: true);
+            Directory.Delete(Path.GetDirectoryName(file).ShouldNotBeNull(), recursive: true);
         }
     }
 }

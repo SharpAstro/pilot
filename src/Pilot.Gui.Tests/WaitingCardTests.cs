@@ -103,7 +103,7 @@ public sealed class WaitingCardTests
 
         var button = Region(chrome, "card:c7:answer");
         button.Cursor.ShouldBe(CursorKind.Pointer);
-        button.OnClick!.Invoke(InputModifier.None);
+        button.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
         opened.ShouldBe([Url]);
     }
@@ -115,7 +115,7 @@ public sealed class WaitingCardTests
         var (chrome, cards, sessions, _) = Window(renderer, SessionKind.Background);
         Described(chrome, cards, sessions);
 
-        Region(chrome, "card:c7:transcript").OnClick!.Invoke(InputModifier.None);
+        Region(chrome, "card:c7:transcript").OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
         chrome.Page.ShouldBe(PilotPage.Sessions);
         chrome.Sessions.Transcript.RowId.ShouldBe("a1b2c3d4");
@@ -131,7 +131,7 @@ public sealed class WaitingCardTests
         var (chrome, cards, sessions, _) = Window(renderer, SessionKind.Interactive);
         Described(chrome, cards, sessions);
 
-        Region(chrome, "card:c7:open").OnClick!.Invoke(InputModifier.None);
+        Region(chrome, "card:c7:open").OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
         chrome.Page.ShouldBe(PilotPage.Sessions);
         chrome.Sessions.Transcript.IsOpen.ShouldBeFalse();

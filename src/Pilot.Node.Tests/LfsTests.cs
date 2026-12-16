@@ -318,7 +318,7 @@ public sealed class LfsTests : IDisposable
                     {
                         return;
                     }
-                    Seen.Enqueue($"{context.Request.HttpMethod} {context.Request.Url!.AbsolutePath}");
+                    Seen.Enqueue($"{context.Request.HttpMethod} {context.Request.Url.ShouldNotBeNull().AbsolutePath}");
                     context.Response.StatusCode = 500;
                     context.Response.Close();
                 }

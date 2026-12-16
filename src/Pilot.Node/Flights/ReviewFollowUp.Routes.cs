@@ -32,7 +32,7 @@ public static partial class ReviewFollowUp
                 latest.Remove(answer.Id);
             }
         }
-        foreach (var reply in (legReports ?? []).Where(r => !string.IsNullOrWhiteSpace(r)).SelectMany(r => ReviewPoints.ParseAnswers(r!)))
+        foreach (var reply in (legReports ?? []).OfType<string>().Where(r => !string.IsNullOrWhiteSpace(r)).SelectMany(r => ReviewPoints.ParseAnswers(r)))
         {
             if (reply.Answer == ReviewPoints.Answer.NodesOwn)
             {
@@ -60,7 +60,7 @@ public static partial class ReviewFollowUp
         }
         var points = ReviewPoints.WithLeft(rounds).ToDictionary(p => p.Id, StringComparer.OrdinalIgnoreCase);
         var items = new Dictionary<string, Item>(StringComparer.OrdinalIgnoreCase);
-        foreach (var reply in (legReports ?? []).Where(r => !string.IsNullOrWhiteSpace(r)).SelectMany(r => ReviewPoints.ParseAnswers(r!)))
+        foreach (var reply in (legReports ?? []).OfType<string>().Where(r => !string.IsNullOrWhiteSpace(r)).SelectMany(r => ReviewPoints.ParseAnswers(r)))
         {
             if (reply.Answer == ReviewPoints.Answer.Deferred && reply.Reason is { } reason && points.TryGetValue(reply.Id, out var point) && !IsSettledText(point.Text))
             {

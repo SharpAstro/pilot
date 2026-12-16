@@ -249,7 +249,7 @@ public sealed partial class LegCommander
         Record(flight.Code, f => f with { MergeWhenGreen = (how, byAutopilot) switch
         {
             (null, false) => [pr.Head, method],
-            (_, false) => [pr.Head, method, how!],
+            ({ } given, false) => [pr.Head, method, given],
             _ => [pr.Head, method, how ?? "", ArmedByRules],
         } });
         return (false, ArmedLine(checks, how, progress), MergeWays.Armed);

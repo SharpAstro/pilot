@@ -12,7 +12,8 @@ namespace Pilot.Node.Tests;
 /// </summary>
 public sealed class FixerUsageLimitTests : PrFixTestsBase
 {
-    private TurnOutage _outage = null!;
+    private TurnOutage? _outageOrNull;
+    private TurnOutage _outage { get => _outageOrNull ?? throw new InvalidOperationException("_outage is read before OpenLimit() set it"); set => _outageOrNull = value; }
 
     public FixerUsageLimitTests() => _clock.Freeze();
 

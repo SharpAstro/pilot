@@ -279,7 +279,7 @@ public sealed class DiskSweepTests : IDisposable
         var open = MakeWt(git, "open");
         var none = MakeWt(git, "none");
         github.PrOf["b-open"] = GhAnswers.PullRequestByBranch(number: 8, head: "sha", url: "https://example.invalid/pr/8");
-        github.PrOf["b-none"] = null!;
+        // "b-none" has no PR scripted: a branch absent from PrOf falls back to Pr, which is null below.
         github.Pr = null;
 
         await sweep.SweepAsync(TestContext.Current.CancellationToken);
@@ -391,8 +391,8 @@ public sealed class DiskSweepTests : IDisposable
         (lower.Label, lower.Verb, lower.Target).ShouldBe(("Lower the disk alert", Verbs.Set, Verbs.NodeTarget));
         lower.Args.ShouldBe([NodeSettings.DiskAlertGbKey]);
         lower.AsksFor.ShouldNotBeNull();
-        card.Detail!.ShouldContain("job scratch bbbbbbbb");
-        card.Detail!.IndexOf("bbbbbbbb", StringComparison.Ordinal).ShouldBeLessThan(card.Detail!.IndexOf("cccccccc", StringComparison.Ordinal));
+        card.Detail.ShouldNotBeNull().ShouldContain("job scratch bbbbbbbb");
+        card.Detail.ShouldNotBeNull().IndexOf("bbbbbbbb", StringComparison.Ordinal).ShouldBeLessThan(card.Detail.ShouldNotBeNull().IndexOf("cccccccc", StringComparison.Ordinal));
 
         free = 50L << 30;
         await sweep.SweepAsync(TestContext.Current.CancellationToken);
@@ -412,7 +412,7 @@ public sealed class DiskSweepTests : IDisposable
 
         var card = _state.Cards().Single(c => c.Kind == DiskSweep.DiskLowKind);
         CardsPanelFixture.ShouldMatch("c3472", card);
-        var detail = card.Detail!;
+        var detail = card.Detail.ShouldNotBeNull();
         detail.ShouldContain("Nothing big to reclaim here: the space is used outside pilot.");
         detail.ShouldNotContain("bbbbbbbb");
     }
@@ -429,7 +429,7 @@ public sealed class DiskSweepTests : IDisposable
 
         var card = _state.Cards().Single(c => c.Kind == DiskSweep.DiskLowKind);
         const string said = "Last maintenance run 2026-11-16 03:30 UTC freed 9.0 GB (packages 8.0 GB, git 1.0 GB). Could not touch: git: worktree prune failed in tianwen.";
-        card.Detail!.ShouldContain(said);
+        card.Detail.ShouldNotBeNull().ShouldContain(said);
     }
 
     [Fact]
@@ -440,7 +440,7 @@ public sealed class DiskSweepTests : IDisposable
         await sweep.SweepAsync(TestContext.Current.CancellationToken);
 
         var card = _state.Cards().Single(c => c.Kind == DiskSweep.DiskLowKind);
-        card.Detail!.ShouldContain("No maintenance run yet; 'pilot node maintenance --dry-run' shows what one would free.");
+        card.Detail.ShouldNotBeNull().ShouldContain("No maintenance run yet; 'pilot node maintenance --dry-run' shows what one would free.");
     }
 
     [Fact]
@@ -634,8 +634,8 @@ public sealed class DiskSweepTests : IDisposable
         card.Detail.ShouldNotBeNull().ShouldContain("2 obj folders");
         card.Detail.ShouldNotBeNull().ShouldContain("3 artifacts folders");
         card.Title.ShouldContain("600 B");
-        card.Detail!.ShouldContain("artifacts/obj");
-        card.Detail!.ShouldContain("artifacts/bin");
+        card.Detail.ShouldNotBeNull().ShouldContain("artifacts/obj");
+        card.Detail.ShouldNotBeNull().ShouldContain("artifacts/bin");
     }
 
     [Fact]
@@ -873,7 +873,7 @@ public sealed class DiskSweepTests : IDisposable
         {
             lock (events)
             {
-                events.Add(System.Text.Json.JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent)!);
+                events.Add(System.Text.Json.JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent).ShouldNotBeNull());
             }
             return true;
         }

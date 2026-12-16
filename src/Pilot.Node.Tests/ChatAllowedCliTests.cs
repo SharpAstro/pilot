@@ -16,7 +16,8 @@ public sealed class ChatAllowedCliTests : IAsyncLifetime
           {"id":"r2","tool":"WebFetch","match":"host","value":"example.com","words":"fetch anything on example.com (WebFetch)","addedAt":"2026-12-15T10:30:00.0000000+00:00","addedBy":"person"}]}
         """;
 
-    private NodeHarness _node = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node { get => _nodeOrNull ?? throw new InvalidOperationException("_node is not set: InitializeAsync has not run"); set => _nodeOrNull = value; }
 
     public async ValueTask InitializeAsync() => _node = await StartWithAsync(Rules);
 

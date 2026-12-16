@@ -1,3 +1,4 @@
+using Shouldly;
 using System.Globalization;
 using System.Text;
 using Pilot.Contracts;
@@ -319,7 +320,7 @@ internal sealed class CollectingSink : INodeEventSink
 
     public bool TryWrite(byte[] message)
     {
-        var parsed = System.Text.Json.JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent)!;
+        var parsed = System.Text.Json.JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent).ShouldNotBeNull();
         lock (_events)
         {
             _events.Add(parsed);

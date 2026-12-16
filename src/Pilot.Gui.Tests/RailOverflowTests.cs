@@ -60,7 +60,7 @@ public sealed class RailOverflowTests
 
         public void OpenMenu()
         {
-            Cells()[^1].OnClick!.Invoke(InputModifier.None);
+            Cells()[^1].OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
             Draw();
         }
 
@@ -125,7 +125,7 @@ public sealed class RailOverflowTests
         rows.Count.ShouldBe(hidden.Count);
         // The rows are wider than the rail's cell, so no name is cut to the rail's width.
         rows.ShouldAllBe(r => r.Width > 100f);
-        rows[1].OnClick!.Invoke(InputModifier.None);
+        rows[1].OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         window.Draw();
 
         window.Chrome.Page.ShouldBe(hidden[1].Page);
@@ -143,7 +143,7 @@ public sealed class RailOverflowTests
         window.Chrome.More.Menu.IsOpen.ShouldBeFalse();
 
         window.OpenMenu();
-        window.MenuRegions().First(r => r.Result is HitResult.ChromeHit).OnClick!.Invoke(InputModifier.None);
+        window.MenuRegions().First(r => r.Result is HitResult.ChromeHit).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         window.Chrome.More.Menu.IsOpen.ShouldBeFalse();
     }
 

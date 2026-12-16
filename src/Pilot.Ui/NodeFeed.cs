@@ -46,8 +46,20 @@ internal sealed class NodeFeed : IAsyncDisposable
     /// </summary>
     public event Action? Changed
     {
-        add => System.Collections.Immutable.ImmutableInterlocked.Update(ref _changed, list => list.Add(value!));
-        remove => System.Collections.Immutable.ImmutableInterlocked.Update(ref _changed, list => list.Remove(value!));
+        add
+        {
+            if (value is { } handler)
+            {
+                System.Collections.Immutable.ImmutableInterlocked.Update(ref _changed, list => list.Add(handler));
+            }
+        }
+        remove
+        {
+            if (value is { } handler)
+            {
+                System.Collections.Immutable.ImmutableInterlocked.Update(ref _changed, list => list.Remove(handler));
+            }
+        }
     }
 
     private void Bump()
@@ -254,7 +266,7 @@ internal sealed class NodeFeed : IAsyncDisposable
             JobHolder = JobQueue.HolderLine(view.Jobs, now),
             JobFailing = view.Jobs.Where(j => j.State == JobState.Running && j.FailuresSoFar() is not null).OrderBy(j => j.StartedAt)
                 .Select(j => $"{j.Id} running · {j.FailuresSoFar()}").FirstOrDefault(),
-            LegWait = view.Legs.Where(l => l.State == LegState.Flying && l.Wait is not null).Select(l => FlightWaiting.WaitText(l.Wait!)).FirstOrDefault(),
+            LegWait = view.Legs.Select(l => l.State == LegState.Flying && l.Wait is { } wait ? FlightWaiting.WaitText(wait) : null).OfType<string>().FirstOrDefault(),
             Rings = view.Cards.Count(c => c.State == CardState.Open && c.Bin == CardBin.Ring),
         };
     }

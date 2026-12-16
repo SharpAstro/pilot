@@ -252,7 +252,7 @@ public static class Autostart
         var exec = string.Join(' ', new[] { nodePath }.Concat(nodeArgs).Select(SystemdQuote));
         return $"""
             [Unit]
-            Description=pilot v2's node
+            Description=pilot's node
             After=network-online.target
 
             [Service]
@@ -408,7 +408,7 @@ public static class Autostart
         else if (OperatingSystem.IsLinux())
         {
             var unit = UnitPath();
-            Directory.CreateDirectory(Path.GetDirectoryName(unit)!);
+            Directory.CreateDirectory(PathFolder.Of(unit));
             await File.WriteAllTextAsync(unit, SystemdUnit(nodePath, nodeArgs), cancellationToken);
             where = unit;
             await output.WriteLineAsync($"autostart: wrote {unit}");
@@ -517,7 +517,7 @@ public static class Autostart
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
-                WorkingDirectory = Path.GetDirectoryName(nodePath)!,
+                WorkingDirectory = PathFolder.Of(nodePath),
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -557,7 +557,7 @@ public static class Autostart
             {
                 start.ArgumentList.Add(arg);
             }
-            using var process = Process.Start(start)!;
+            using var process = Process.Start(start) ?? throw new InvalidOperationException($"{start.FileName} did not start");
             var said = process.StandardError.ReadToEndAsync(cancellationToken);
             if (!await Flights.ProcessContainment.WaitForExitAsync(process, SystemctlDeadline, TimeProvider.System, cancellationToken))
             {

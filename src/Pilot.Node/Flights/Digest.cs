@@ -212,10 +212,8 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
     {
         var flights = state.Flights();
         // A flight that landed since the last digest is listed whether or not it was archived since: its light row says the same.
-        var landed = flights.Where(f => f.LandedAt is { } at && at > since && at <= now)
-            .Select(f => (f.Code, Title: f.Title ?? f.Item.Noun, Url: f.PullRequestUrl, At: f.LandedAt!.Value))
-            .Concat(state.ArchivedFlightRows().Where(a => a.LandedAt is { } at && at > since && at <= now)
-                .Select(a => (a.Code, Title: a.Title ?? $"issue #{a.Issue}", Url: a.PullRequestUrl, At: a.LandedAt!.Value)))
+        var landed = flights.SelectMany(f => f.LandedAt is { } at && at > since && at <= now ? new[] { (f.Code, Title: f.Title ?? f.Item.Noun, Url: f.PullRequestUrl, At: at) } : [])
+            .Concat(state.ArchivedFlightRows().SelectMany(a => a.LandedAt is { } at && at > since && at <= now ? new[] { (a.Code, Title: a.Title ?? $"issue #{a.Issue}", Url: a.PullRequestUrl, At: at) } : []))
             .OrderBy(f => f.At).ToList();
         var cards = state.Cards();
         var handled = cards.Where(c => c.Bin == CardBin.Handled && c.At > since && c.At <= now).OrderBy(c => c.At).ToList();

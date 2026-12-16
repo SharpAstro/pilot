@@ -28,14 +28,14 @@ public sealed class RoleRangeTests : IDisposable
     public void ARangeParsesAndFormatsInOneSpelling(string text, string formatted)
     {
         RoleRange.TryParse([text], out var range, out var error).ShouldBeTrue(error);
-        range!.ToString().ShouldBe(formatted);
+        range.ShouldNotBeNull().ToString().ShouldBe(formatted);
     }
 
     [Fact]
     public void TwoValuesAreADefaultAndAMax()
     {
         RoleRange.TryParse(["sonnet-high", "opus-medium"], out var range, out _).ShouldBeTrue();
-        (range!.Default.ToString(), range.Max.ToString()).ShouldBe(("sonnet-high", "opus-medium"));
+        (range.ShouldNotBeNull().Default.ToString(), range.Max.ToString()).ShouldBe(("sonnet-high", "opus-medium"));
     }
 
     [Theory]

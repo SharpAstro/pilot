@@ -76,10 +76,16 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
         bool Listed(Start s) => rows.Any(r => string.Equals(r.Name, s.Label, StringComparison.OrdinalIgnoreCase)
             && (r.State is SessionState.Working or SessionState.Waiting or SessionState.Idle || (s.Since is { } since && r.StartedAt >= since)));
         // A leg whose worker waits holds nothing (#1211), so it is no start that would hold the repo either.
-        var recorded = state.Legs().Where(l => l is { State: LegState.Flying, Worker: not null, Wait: null })
-            .Select(l => new Start(l, l.Worker!, l.Flight, AdmissionRole.Worker, l.Model ?? settings.Model(RoleModels.Worker), l.StartedAt))
-            .Concat(state.Flights().Where(f => f.Review is { State: ReviewState.Reviewing, Reviewer: not null })
-                .Select(f => new Start(f, f.Review!.Reviewer!, f.Code, AdmissionRole.Reviewer, settings.ReviewerModel(ReviewDepth.Standard), f.Review.StartedAt)));
+        var recorded = state.Legs()
+            .Select(l => l is { State: LegState.Flying, Worker: { } legWorker, Wait: null }
+                ? new Start(l, legWorker, l.Flight, AdmissionRole.Worker, l.Model ?? settings.Model(RoleModels.Worker), l.StartedAt)
+                : null)
+            .OfType<Start>()
+            .Concat(state.Flights()
+                .Select(f => f.Review is { State: ReviewState.Reviewing, Reviewer: { } reviewer } review
+                    ? new Start(f, reviewer, f.Code, AdmissionRole.Reviewer, settings.ReviewerModel(ReviewDepth.Standard), review.StartedAt)
+                    : null)
+                .OfType<Start>());
         var allStarts = _starts.Values.Concat(recorded).Where(s => ignoring?.Contains(s.Label) != true).ToArray();
         var starts = allStarts.Where(s => !Listed(s)).ToArray();
         var sessions = counted.Select(c => new FleetSession(machine, c.Row.Name, c.Row.Model) { Identity = FleetAdmission.IdentityOf(RoleOf(c.Row), c.Row.Flight), Note = c.Note, Role = RoleOf(c.Row) })
@@ -338,7 +344,10 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
         {
             return "this node holds it for the fleet";
         }
-        var owner = Fleet.OwnerPeer(view)!;
+        if (Fleet.OwnerPeer(view) is not { } owner)
+        {
+            return "the fleet's owner is not among the peers this node reached, so the setting stays on this node";
+        }
         try
         {
             var result = Fleet.SendSetting(owner, key, values);

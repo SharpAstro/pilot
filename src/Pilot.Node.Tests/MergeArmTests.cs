@@ -660,7 +660,7 @@ public sealed class MergeArmTests
 
         // Its review is not a passed one now: the conflict hand-over sends its last leg round (PIL846), so nobody is asked.
         var flight = node.State.Flights().Single();
-        node.State.PutFlight(flight with { Review = flight.Review! with { State = ReviewState.Changes } });
+        node.State.PutFlight(flight with { Review = flight.Review.ShouldNotBeNull() with { State = ReviewState.Changes } });
         node.GitHub.Summary = Passing();
         node.GitHub.Merge = GhAnswers.MergeState(kind, 3, 3);
         await Look(node);
@@ -722,7 +722,7 @@ public sealed class MergeArmTests
             if (doc.RootElement.TryGetProperty("card", out var card) && card.TryGetProperty("state", out var state) && state.ValueKind == System.Text.Json.JsonValueKind.String
                 && string.Equals(state.GetString(), "closed", StringComparison.OrdinalIgnoreCase))
             {
-                closed.Add(card.GetProperty("id").GetString()!);
+                closed.Add(card.GetProperty("id").GetString().ShouldNotBeNull());
             }
             return true;
         }

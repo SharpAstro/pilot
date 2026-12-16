@@ -60,8 +60,9 @@ public sealed record QueuedFlight(string Code, string? Title, string Why, bool P
             .Where(x => x.Why is not null)
             .Select(x =>
             {
+                var why = x.Why ?? throw new InvalidOperationException($"flight {x.Flight.Code} passed the queued filter with no reason");
                 var priority = admission?.Priority.Contains(x.Flight.Code) == true;
-                return (Queued: new QueuedFlight(x.Flight.Code, x.Flight.Title, x.Why!, priority, x.Flight.CreatedAt, LevelOf(x.Flight, admission), x.Flight.HasPriorityField, FlightPhases.QueuedAtOf(x.Flight, all.Where(l => l.Flight == x.Flight.Code))),
+                return (Queued: new QueuedFlight(x.Flight.Code, x.Flight.Title, why, priority, x.Flight.CreatedAt, LevelOf(x.Flight, admission), x.Flight.HasPriorityField, FlightPhases.QueuedAtOf(x.Flight, all.Where(l => l.Flight == x.Flight.Code))),
                     ReviewNext: ReviewNext(x.Flight, all.Where(l => l.Flight == x.Flight.Code)));
             })
             .OrderBy(x => IssuePriorities.Rank(x.Queued.Level)).ThenBy(x => x.ReviewNext ? 0 : 1).ThenBy(x => x.Queued.Since)

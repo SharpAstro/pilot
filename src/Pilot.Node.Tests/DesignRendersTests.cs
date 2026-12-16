@@ -12,7 +12,8 @@ public sealed class DesignRendersTests : IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private NodeHarness _node = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node { get => _nodeOrNull ?? throw new InvalidOperationException("_node is not set: InitializeAsync has not run"); set => _nodeOrNull = value; }
 
     public async ValueTask InitializeAsync() => _node = await NodeHarness.StartAsync(Ct);
 
@@ -78,8 +79,8 @@ public sealed class DesignRendersTests : IAsyncLifetime
     private async Task<DesignRenders> Ask(params string[] args)
     {
         var answer = await _node.Client.SendAsync(new CommandRequest { Verb = Verbs.DesignRenders, Target = Verbs.DesignTarget("DSN-1"), Args = args, Who = "test" }, Ct);
-        answer.Response!.Ok.ShouldBeTrue(answer.Response.Error);
-        return answer.Response.DesignRenders!;
+        answer.Response.ShouldNotBeNull().Ok.ShouldBeTrue(answer.Response.Error);
+        return answer.Response.DesignRenders.ShouldNotBeNull();
     }
 
     [Fact]
@@ -111,10 +112,10 @@ public sealed class DesignRendersTests : IAsyncLifetime
         (await Ask("1", "", "settings", "")).Pictures.ShouldAllBe(p => p.Screen == "settings");
 
         var answer = await _node.Client.SendAsync(new CommandRequest { Verb = Verbs.DesignRenders, Target = Verbs.DesignTarget("DSN-1"), Args = ["", "", "nowhere", ""], Who = "test" }, Ct);
-        answer.Response!.Ok.ShouldBeFalse();
-        answer.Response.Error!.ShouldContain("the screens are");
+        answer.Response.ShouldNotBeNull().Ok.ShouldBeFalse();
+        answer.Response.Error.ShouldNotBeNull().ShouldContain("the screens are");
         var size = await _node.Client.SendAsync(new CommandRequest { Verb = Verbs.DesignRenders, Target = Verbs.DesignTarget("DSN-1"), Args = ["", "", "home", "99x99"], Who = "test" }, Ct);
-        size.Response!.Error!.ShouldContain("the sizes are");
+        size.Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain("the sizes are");
     }
 
     [Fact]

@@ -31,17 +31,17 @@ public sealed class TerminalDesignsViewTests
         chrome.WithoutScrollBars();
         var sample = PageData.DesignsFor("sample", PageData.Now);
         // One cell whose frame is a terminal of 80 x 8, so the goto is within the rows the page has above the chat.
-        var screen = sample with { Open = sample.Open! with { Doc = sample.Open.Doc! with { Cells = [new DesignCell("Home", "Shows the home.", [new DesignFrame("home", "80x8")], "")] } } };
+        var screen = sample with { Open = sample.Open.ShouldNotBeNull() with { Doc = sample.Open.Doc.ShouldNotBeNull() with { Cells = [new DesignCell("Home", "Shows the home.", [new DesignFrame("home", "80x8")], "")] } } };
         chrome.Show(PilotPage.Designs);
         chrome.Designs.Terminal = (120, 60);
-        chrome.Designs.Open(screen.Open!.Detail.Row.Id);
+        chrome.Designs.Open(screen.Open.ShouldNotBeNull().Detail.Row.Id);
 
         var arranged = Frame(chrome, screen, 120, 60);
-        chrome.Designs.PlayerOf()!.CurrentScreen.Id.ShouldBe("home");
+        chrome.Designs.PlayerOf().ShouldNotBeNull().CurrentScreen.Id.ShouldBe("home");
         var link = arranged.First(a => IsText(a, "Open settings"));
         CellLayout.HitTest(arranged, link.Bounds.X + 1, link.Bounds.Y).ShouldNotBeNull();
 
-        chrome.Designs.PlayerOf()!.CurrentScreen.Id.ShouldBe("settings");
+        chrome.Designs.PlayerOf().ShouldNotBeNull().CurrentScreen.Id.ShouldBe("settings");
         // The next frame shows the new screen's own text, under the caption.
         var next = Frame(chrome, screen, 120, 60);
         next.ShouldContain(a => IsText(a, "Delete this node"));
@@ -87,7 +87,7 @@ public sealed class TerminalDesignsViewTests
         chrome.WithoutScrollBars();
         chrome.Show(PilotPage.Designs);
         chrome.Designs.Terminal = (columns, rows);
-        chrome.Designs.Open(screen.Open!.Detail.Row.Id);
+        chrome.Designs.Open(screen.Open.ShouldNotBeNull().Detail.Row.Id);
         return (chrome, vessel);
     }
 
@@ -191,8 +191,8 @@ public sealed class TerminalDesignsViewTests
         var screen = PageData.NoVersionDesigns(PageData.Now);
         chrome.Show(PilotPage.Designs);
         chrome.Designs.Terminal = (columns, rows);
-        chrome.Designs.Open(screen.Open!.Detail.Row.Id);
-        var title = screen.Open.Detail.Row.Title!;
+        chrome.Designs.Open(screen.Open.ShouldNotBeNull().Detail.Row.Id);
+        var title = screen.Open.Detail.Row.Title.ShouldNotBeNull();
         var counts = $"{screen.Open.Detail.Row.Id} · {title}";
 
         var rail = TerminalRail.Tree(PilotPage.Designs, GlyphMode.Emoji, null, null, PageData.Now, _ => { }, null, columns);

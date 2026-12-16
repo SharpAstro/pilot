@@ -113,7 +113,7 @@ public sealed class CardIdViewTests
         Show(renderer, view, screen, 340f, 1400f, hovered: true);
         var copy = CopyRegion(view);
         copy.ShouldNotBeNull();
-        copy.Value.OnClick!.Invoke(InputModifier.None);
+        copy.Value.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         copied.ShouldBe([Id]);
 
         Show(renderer, view, screen, 340f, 1400f, hovered: false);

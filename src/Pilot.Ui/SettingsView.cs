@@ -723,9 +723,8 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private IEnumerable<Layout.Node> CatSegments(string key, IReadOnlyList<string> choices, int chosen, Action<int> pick) =>
         [Bar($"settings:{key}", [.. choices.Select((label, i) => (label, $"settings:{key}:{i}"))], chosen, pick)];
 
-    private void CatPieces(Action<Part, Layout.Node, string?[]> add, DateTimeOffset now, SetupCheck? logon, SettingsPage page)
+    private void CatPieces(BuddySettingsSource source, Action<Part, Layout.Node, string?[]> add, DateTimeOffset now, SetupCheck? logon, SettingsPage page)
     {
-        var source = Buddy!;
         var cat = source.Current;
         add(Part.Section, Section("Desktop cat", "what wakes the cat, where it sits and how long it sleeps; the cat's own card changes the same file"), []);
         if (CatDesk is not null)
@@ -772,9 +771,9 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
                 CatSegments("buddy-snooze", BuddySettings.SnoozeChoices, cat.SnoozeIndex, i => source.Update(s => s.WithSnooze(i, source.Time.GetUtcNow(), source.Zone)))),
             ["Snooze for", "nothing wakes the cat until the snooze ends", "buddy-snooze"]);
         add(Part.Row, CatToastsRow(page), ["Toasts", "while the cat shows the cards, normal toasts wait for it; urgent ones still toast", "buddy-toasts", "desktop toasts"]);
-        if (cat.IsSnoozed(now))
+        if (cat.IsSnoozed(now) && cat.SnoozedUntil is { } snoozedUntil)
         {
-            var until = TimeZoneInfo.ConvertTime(cat.SnoozedUntil!.Value, source.Zone).ToString("ddd HH:mm", System.Globalization.CultureInfo.CurrentCulture);
+            var until = TimeZoneInfo.ConvertTime(snoozedUntil, source.Zone).ToString("ddd HH:mm", System.Globalization.CultureInfo.CurrentCulture);
             add(Part.Row, CatRow("Snoozed until", "the cat is asleep to everything until then",
                     [Layout.Builder.Text(until, 13f, Bright).Selectable().WAuto(), Pill("Wake now", "settings:buddy-wake-now", () => source.Update(s => s.WithSnooze(0, now, source.Zone)))]),
                 ["Snoozed until", "the cat is asleep to everything until then", "buddy-snoozed-until", "Wake now"]);
@@ -785,7 +784,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     {
         var lead = new List<Layout.Node>(OtherNodesRow());
         var pieces = new List<Piece<Layout.Node>>();
-        void Add(Part part, Layout.Node node, params string?[] texts) => pieces.Add(new Piece<Layout.Node>(part, [.. texts.Where(t => t is not null).Select(t => t!)], node));
+        void Add(Part part, Layout.Node node, params string?[] texts) => pieces.Add(new Piece<Layout.Node>(part, [.. texts.OfType<string>()], node));
         if (LoadChecks is not null)
         {
             Add(Part.Section, SetupSection(read));
@@ -814,9 +813,9 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             var setting = page.Settings[i];
             Add(Part.Row, SettingRowNode(setting, i), setting.Label, setting.Detail, setting.Key);
         }
-        if (Buddy is not null)
+        if (Buddy is { } buddy)
         {
-            CatPieces((part, node, texts) => Add(part, node, texts), now, read.Checks?.Checks.FirstOrDefault(c => c.Key == BuddyAutostartKey), page);
+            CatPieces(buddy, (part, node, texts) => Add(part, node, texts), now, read.Checks?.Checks.FirstOrDefault(c => c.Key == BuddyAutostartKey), page);
         }
         if (Notifications is { } bar)
         {

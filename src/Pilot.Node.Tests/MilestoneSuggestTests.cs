@@ -71,7 +71,7 @@ public sealed class MilestoneSuggestTests : IssueBoardFixture
 
         result.Ok.ShouldBeTrue(result.Error);
         Suggester.Asked.Single().Select(i => i.Number).ShouldBe([3, 5]);
-        result.Suggestions!.Items.Select(i => i.Milestone).ShouldBe(["v2", "v2"]);
+        result.Suggestions.ShouldNotBeNull().Items.Select(i => i.Milestone).ShouldBe(["v2", "v2"]);
     }
 
     [Fact]

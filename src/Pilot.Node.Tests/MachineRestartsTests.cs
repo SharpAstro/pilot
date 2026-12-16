@@ -48,7 +48,7 @@ public sealed class MachineRestartsTests : IDisposable
 
         restart.Kind.ShouldBe(c.Kind);
         restart.ShutdownAt.ShouldNotBeNull().ShouldBeGreaterThan(Utc(c.LastLine));
-        restart.BootedAt.ShouldNotBeNull().ShouldBeGreaterThan(restart.ShutdownAt!.Value);
+        restart.BootedAt.ShouldNotBeNull().ShouldBeGreaterThan(restart.ShutdownAt.ShouldNotBeNull());
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class MachineRestartsTests : IDisposable
         var restart = MachineRestarts.Parse(Fixture(c.File), Utc(c.LastLine), Utc(c.NodeStart)).ShouldNotBeNull();
 
         restart.Restarts.ShouldNotBeNull().Count.ShouldBe(2);
-        restart.Restarts![0].By.ShouldNotBeNull().ShouldContain("MoUsoCoreWorker");
+        restart.Restarts.ShouldNotBeNull()[0].By.ShouldNotBeNull().ShouldContain("MoUsoCoreWorker");
         restart.Restarts[1].By.ShouldNotBeNull().ShouldContain("TrustedInstaller");
         restart.ShutdownAt.ShouldBe(Utc("2026-12-09T13:29:11.4236457Z"));
         restart.BootedAt.ShouldBe(Utc("2026-12-09T13:34:25.2785540Z"));

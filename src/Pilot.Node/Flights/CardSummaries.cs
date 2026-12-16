@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
 using Pilot.Contracts;
 using Pilot.Node.Sessions;
@@ -18,7 +19,7 @@ public static partial class CardSummaries
     private const int MaxLength = 600;
 
     /// <summary>Whether <paramref name="text"/> can stand as a summary: short, at most two lines, and nothing like a log.</summary>
-    public static bool Usable(string? text)
+    public static bool Usable([NotNullWhen(true)] string? text)
     {
         if (string.IsNullOrWhiteSpace(text) || text.Length > MaxLength)
         {
@@ -38,7 +39,7 @@ public static partial class CardSummaries
     {
         var help = Describes(kind, choices);
         var line = For(kind, subject, title, choices);
-        if (Usable(given) && !string.Equals(given!.Trim(), detail?.Trim(), StringComparison.Ordinal) && !(help && string.Equals(given.Trim(), line, StringComparison.Ordinal)))
+        if (Usable(given) && !string.Equals(given.Trim(), detail?.Trim(), StringComparison.Ordinal) && !(help && string.Equals(given.Trim(), line, StringComparison.Ordinal)))
         {
             return given.Trim();
         }

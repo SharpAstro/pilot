@@ -14,7 +14,7 @@ public sealed class FilterTermsTests : IDisposable
     private string Write(string relative, string text)
     {
         var path = Path.Combine(_root, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
         File.WriteAllText(path, text);
         return path;
     }
@@ -23,7 +23,7 @@ public sealed class FilterTermsTests : IDisposable
     {
         Write("T/T.csproj", "<Project />");
         Write("T/A.cs", source);
-        return FilterTerms.Load([Path.Combine(_root, "T")], _root)!;
+        return FilterTerms.Load([Path.Combine(_root, "T")], _root).ShouldNotBeNull();
     }
 
     private static bool Hit(FilterTerms.Project p, string filter) => FilterTerms.Expression(filter).All(t => FilterTerms.Matches(t, p));
@@ -37,7 +37,7 @@ public sealed class FilterTermsTests : IDisposable
             public class KeptTests { [Fact] public void A() { } }
             """);
         first.MethodNames.ShouldBe(["A"]);
-        FilterTerms.Load([Path.Combine(_root, "T")], _root)!.MethodNames.ShouldBe(["A"]);
+        FilterTerms.Load([Path.Combine(_root, "T")], _root).ShouldNotBeNull().MethodNames.ShouldBe(["A"]);
 
         var file = Path.Combine(_root, "T", "A.cs");
         File.WriteAllText(file, """
@@ -46,7 +46,7 @@ public sealed class FilterTermsTests : IDisposable
             """);
         File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(file).AddSeconds(2));
 
-        FilterTerms.Load([Path.Combine(_root, "T")], _root)!.MethodNames.ShouldBe(["A", "B"], ignoreOrder: true);
+        FilterTerms.Load([Path.Combine(_root, "T")], _root).ShouldNotBeNull().MethodNames.ShouldBe(["A", "B"], ignoreOrder: true);
     }
 
     [Fact]
@@ -190,7 +190,7 @@ public sealed class FilterTermsTests : IDisposable
             dir = dir.Parent;
         }
         dir.ShouldNotBeNull();
-        var p = FilterTerms.Load([Path.Combine(dir.FullName, "src", "Pilot.Node.Tests")], dir.FullName)!;
+        var p = FilterTerms.Load([Path.Combine(dir.FullName, "src", "Pilot.Node.Tests")], dir.FullName).ShouldNotBeNull();
         var listed = p.FullNames.ToHashSet(StringComparer.Ordinal);
 
         var compiled = typeof(FilterTermsTests).Assembly.GetTypes()
@@ -213,7 +213,7 @@ public sealed class FilterTermsTests : IDisposable
         Write("T/obj/Gen.cs", "namespace N; public class GenTests { [Fact] public void G() { } }");
         Write("T/bin/Debug/B.cs", "namespace N; public class BinTests { [Fact] public void G() { } }");
 
-        FilterTerms.Load([Path.Combine(_root, "T")], _root)!.FullNames.ShouldBe(["N.ATests.M"]);
+        FilterTerms.Load([Path.Combine(_root, "T")], _root).ShouldNotBeNull().FullNames.ShouldBe(["N.ATests.M"]);
     }
 
     [Fact]
@@ -276,7 +276,7 @@ public sealed class FilterTermsTests : IDisposable
             dir = dir.Parent;
         }
         dir.ShouldNotBeNull();
-        var p = FilterTerms.Load([Path.Combine(dir.FullName, "src", "Pilot.Gui.Tests")], dir.FullName)!;
+        var p = FilterTerms.Load([Path.Combine(dir.FullName, "src", "Pilot.Gui.Tests")], dir.FullName).ShouldNotBeNull();
 
         Hit(p, "FullyQualifiedName~TerminalWireframeSweepTests").ShouldBeFalse();
         Hit(p, "FullyQualifiedName~TerminalWireframe").ShouldBeTrue();

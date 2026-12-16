@@ -13,7 +13,7 @@ public sealed partial class LegCommander
     private async Task StopWorkerAfterFinishAsync(FlightRow flight, LegRow leg, CommandRequest command, CancellationToken cancellationToken)
     {
         var tickerFinished = leg.TickerJob is not null && string.Equals(command.Who, TickerName(flight, leg), StringComparison.Ordinal);
-        foreach (var job in new[] { leg.WorkerJob, leg.TickerJob }.Where(j => j is not null).Select(j => j!).Distinct(StringComparer.Ordinal))
+        foreach (var job in new[] { leg.WorkerJob, leg.TickerJob }.OfType<string>().Distinct(StringComparer.Ordinal))
         {
             if (string.Equals(command.Who, leg.Worker, StringComparison.Ordinal) || tickerFinished)
             {
@@ -38,7 +38,7 @@ public sealed partial class LegCommander
     /// </summary>
     private async Task StopLegSessionsAsync(LegRow leg, CancellationToken cancellationToken)
     {
-        foreach (var job in new[] { leg.WorkerJob, leg.TickerJob }.Where(j => j is not null).Select(j => j!).Distinct(StringComparer.Ordinal))
+        foreach (var job in new[] { leg.WorkerJob, leg.TickerJob }.OfType<string>().Distinct(StringComparer.Ordinal))
         {
             DropQueuedJobsOf(job, "its leg is done");
             await StopQuietly(job, cancellationToken);

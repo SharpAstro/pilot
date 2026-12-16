@@ -37,7 +37,7 @@ public sealed class CardDetailFoldTests
         Regions(view, screen).Any(r => r.Result is HitResult.ButtonHit b && b.Action == $"card:{id}:detail");
 
     private static void Toggle(CardsView<RgbaImage> view, CardsScreen screen, string id) =>
-        Regions(view, screen).Single(r => r.Result is HitResult.ButtonHit b && b.Action == $"card:{id}:detail").OnClick!.Invoke(InputModifier.None);
+        Regions(view, screen).Single(r => r.Result is HitResult.ButtonHit b && b.Action == $"card:{id}:detail").OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
     [Fact]
     public void ASummaryShowsBeforeTheToggleAndTheDetailWaitsForTheClickThenOpensAndShutsAgain()
@@ -125,7 +125,7 @@ public sealed class CardDetailFoldTests
         view.Render(screen, new RectF32(0, 0, width, 6000));
         var regions = new List<ClickableRegion>();
         view.CollectPaintedRegions(regions);
-        regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
     }
 
     [Theory]
@@ -137,7 +137,7 @@ public sealed class CardDetailFoldTests
         using var renderer = new RgbaImageRenderer(1, 1);
         var view = NewView(renderer);
         var screen = CardsScreen.From([Ring("r1"), Ring("r2")]);
-        CardTitleWrapTests.IssueRing().Detail!.Length.ShouldBeInRange(400, 600);
+        CardTitleWrapTests.IssueRing().Detail.ShouldNotBeNull().Length.ShouldBeInRange(400, 600);
         const string titleTail = "stopped at all";
         const string detailTail = "Workspace not trusted";
 

@@ -39,13 +39,13 @@ public sealed class SessionSendingTests
             OnSay = async (line, text) =>
             {
                 await held.Task;
-                view!.SayStatus = "delivered at once as a message";
+                view.ShouldNotBeNull().SayStatus = "delivered at once as a message";
                 return null;
             },
         };
         var settled = Leaf(view, screen, "Ctrl+S").ShouldNotBeNull().Color;
 
-        var send = view.SayInput.OnCommit!("keep going");
+        var send = view.SayInput.OnCommit.ShouldNotBeNull()("keep going");
 
         send.IsCompleted.ShouldBeFalse();
         var sending = Leaf(view, screen, "sending…").ShouldNotBeNull();
@@ -79,8 +79,8 @@ public sealed class SessionSendingTests
         };
         Leaf(view, screen, "Ctrl+S").ShouldNotBeNull();
 
-        var first = view.SayInput.OnCommit!("one");
-        var second = view.SayInput.OnCommit!("two");
+        var first = view.SayInput.OnCommit.ShouldNotBeNull()("one");
+        var second = view.SayInput.OnCommit.ShouldNotBeNull()("two");
 
         var both = Leaf(view, screen, "sending…").ShouldNotBeNull().Text;
         both.ShouldContain("one");

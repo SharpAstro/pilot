@@ -30,7 +30,7 @@ internal readonly record struct OwnJobWait(bool Open, DateTimeOffset? Spoken)
             return new OwnJobWait(false, null);
         }
         var jobs = JobsOf(state, row, leg).ToArray();
-        var spoken = jobs.SelectMany(j => new[] { j.EndedAt, j.ToldAt, j.RetoldAt }).Where(t => t is not null).Select(t => t!.Value).DefaultIfEmpty().Max();
+        var spoken = jobs.SelectMany(j => new[] { j.EndedAt, j.ToldAt, j.RetoldAt }).OfType<DateTimeOffset>().DefaultIfEmpty().Max();
         return new OwnJobWait(jobs.Any(j => j.State is JobState.Running or JobState.Queued), spoken == default ? null : spoken);
     }
 }

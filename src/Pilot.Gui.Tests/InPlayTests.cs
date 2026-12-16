@@ -124,14 +124,14 @@ public sealed partial class InPlayTests
         inPlay.ShouldContain("FLY1");
         inPlay.ShouldContain("HELD1");
         inPlay.ShouldNotContain("LAND2");
-        inPlay.ShouldContain("3 landed hidden");
+        HeaderBar.HiddenSaid(view.Tree(Flights())).ShouldBe("3 landed hidden: click to show everything");
         inPlay.ShouldContain("In play");
 
         play.ShowEverything();
         var everything = Describe(view.Tree(Flights()));
         everything.ShouldContain("LAND2");
         everything.ShouldContain("LAND3");
-        everything.ShouldNotContain("landed hidden");
+        HeaderBar.HiddenSaid(view.Tree(Flights())).ShouldBeNull();
     }
 
     [Fact]
@@ -211,7 +211,7 @@ public sealed partial class InPlayTests
         inPlay.ShouldNotContain("s-archived");
         inPlay.ShouldContain("2 ended hidden");
 
-        view.Play!.ShowEverything();
+        view.Play.ShouldNotBeNull().ShowEverything();
         var everything = Describe(view.Tree(Sessions()));
         everything.ShouldContain("s-ended");
         everything.ShouldContain("s-failed");
@@ -380,7 +380,7 @@ public sealed partial class InPlayTests
         var jobs = Jobs();
         chrome.LinkCardTranscripts(() => Sessions(), () => Flights(), jobs: () => jobs);
 
-        chrome.Home.OnFlight!(Flights().Lines.Single(l => l.Code == "LAND2"));
+        chrome.Home.OnFlight.ShouldNotBeNull()(Flights().Lines.Single(l => l.Code == "LAND2"));
 
         chrome.Page.ShouldBe(PilotPage.Flights);
         chrome.Flights.OpenCode.ShouldBe("LAND2");

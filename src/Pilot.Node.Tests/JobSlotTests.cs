@@ -36,7 +36,7 @@ public sealed class JobSlotTests : JobTestsBase
             using var doc = System.Text.Json.JsonDocument.Parse(message);
             if (doc.RootElement.TryGetProperty("job", out var job) && job.TryGetProperty("id", out var id) && job.TryGetProperty("state", out var state))
             {
-                _states[id.GetString()!] = state.GetString()!;
+                _states[id.GetString().ShouldNotBeNull()] = state.GetString().ShouldNotBeNull();
                 _counts.Enqueue(_states.Values.Count(s => s == "running"));
             }
             return true;
@@ -90,7 +90,7 @@ public sealed class JobSlotTests : JobTestsBase
 
         var id = Hand(jobs, Sleep(30));
         await Until(id, j => j.State == JobState.Running);
-        Fake!.Exit(id, 0);
+        Fake.ShouldNotBeNull().Exit(id, 0);
         // The test's clock does not move by itself: the watch is told to look now.
         jobs.NudgeWatches();
         var ended = await Until(id, j => j.EndedAt is not null);

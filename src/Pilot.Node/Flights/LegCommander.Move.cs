@@ -168,7 +168,10 @@ public sealed partial class LegCommander
             _sweepMoveLooked.TryRemove(flight.Code, out _);
             if (to is null)
             {
-                RecordMoveFailure(flight, failure!, unknown);
+                if (failure is { } moveFailure)
+                {
+                    RecordMoveFailure(flight, moveFailure, unknown);
+                }
                 return (null, failure);
             }
             var text = RecordMoved(flight, to);

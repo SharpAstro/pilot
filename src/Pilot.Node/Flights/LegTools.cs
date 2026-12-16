@@ -775,7 +775,7 @@ public sealed partial class GhCli : IGitHub
 
     public async Task CloneAsync(string repo, string path, CancellationToken cancellationToken)
     {
-        var parent = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        var parent = PathFolder.Of(Path.GetFullPath(path));
         Directory.CreateDirectory(parent);
         // A clone takes longer than gh's other calls: a big repo is minutes of fetching.
         var (exit, output, error) = await RunAsync(["repo", "clone", repo, path], parent, cancellationToken, TimeSpan.FromMinutes(20));

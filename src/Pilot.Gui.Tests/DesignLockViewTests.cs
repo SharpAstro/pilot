@@ -19,7 +19,7 @@ public sealed class DesignLockViewTests
     {
         var sample = PageData.DesignsFor("sample", Now);
         var row = change(sample.Rows[0]);
-        var detail = sample.Open!.Detail with { Row = row };
+        var detail = sample.Open.ShouldNotBeNull().Detail with { Row = row };
         return sample with { Rows = [row, .. sample.Rows.Skip(1)], Open = sample.Open with { Detail = detail } };
     }
 

@@ -49,7 +49,7 @@ public sealed class CardAnsweringTests
         {
             lock (events)
             {
-                events.Add(System.Text.Json.JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent)!);
+                events.Add(System.Text.Json.JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent).ShouldNotBeNull());
             }
             return true;
         }
@@ -183,9 +183,9 @@ public sealed class CardAnsweringTests
         underway.ShouldBeNull();
         replacement.ShouldNotBeNull().By.ShouldBe("gui");
         // The first answer finally ends: it is not the one the card carries now.
-        state.ClearAnswering(card.Id, old!).ShouldBeFalse();
+        state.ClearAnswering(card.Id, old.ShouldNotBeNull()).ShouldBeFalse();
         state.Cards().Single().Answering.ShouldBe(replacement);
-        state.ClearAnswering(card.Id, replacement!).ShouldBeTrue();
+        state.ClearAnswering(card.Id, replacement.ShouldNotBeNull()).ShouldBeTrue();
         state.Cards().Single().Answering.ShouldBeNull();
         state.Cards().Single().State.ShouldBe(CardState.Open);
     }
@@ -234,7 +234,7 @@ public sealed class CardAnsweringTests
         repos.Run(repo, "branch", "flight/tia1");
         node.State.PutFlight(new FlightRow
         {
-            Code = "TIA1", Repo = "tianwen", RepoPath = repo, Issue = 1, Branch = "flight/tia1", Worktree = Path.Combine(Path.GetDirectoryName(repo)!, "plane-TIA1"),
+            Code = "TIA1", Repo = "tianwen", RepoPath = repo, Issue = 1, Branch = "flight/tia1", Worktree = Path.Combine(Path.GetDirectoryName(repo).ShouldNotBeNull(), "plane-TIA1"),
             Base = "main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UtcNow, PullRequest = 63, PullRequestUrl = PrUrl,
             Review = new ReviewRow { State = ReviewState.Passed, Reviewer = "du1-tia1-review", StartedAt = DateTimeOffset.UtcNow },
         });
@@ -294,7 +294,7 @@ public sealed class CardAnsweringTests
 
         // Not "Fix its last leg was refused: TIA1 is being sent round already": it is on its way, and who started it is said.
         gui.Ok.ShouldBeTrue(gui.Error);
-        gui.Made.ShouldBe($"already on its way, started by cli at {Local(underway.Answering!.At)}");
+        gui.Made.ShouldBe($"already on its way, started by cli at {Local(underway.Answering.ShouldNotBeNull().At)}");
         node.Workers.Started.ShouldNotContain(w => w.Brief.Contains("keeping both sides' work"), "a press that joins runs nothing");
         open.SetResult();
         var done = await cli;
@@ -370,7 +370,7 @@ public sealed class CardAnsweringTests
         var (open, reached) = HoldTheDraft(node);
         var cli = Press(node, "cli", conflicts, FixLastLeg);
         await Reaches(reached);
-        var at = node.State.Cards().Single(c => c.Id == conflicts.Id).Answering!.At;
+        var at = node.State.Cards().Single(c => c.Id == conflicts.Id).Answering.ShouldNotBeNull().At;
 
         var other = await Press(node, "gui", conflicts, "Redo leg parser from scratch");
         var dismiss = await node.App.Services.GetRequiredService<NodeCommands>().RunAsync(
@@ -418,7 +418,7 @@ public sealed class CardAnsweringTests
         }
         // It said so on the stream while it ran, what it waited on, and then said it was over. The merge's own card changes while it
         // ran carry the one mark too, so what the stream holds is one answer, however many events say it.
-        var marked = changes.Select(e => e.Card.Answering).Where(a => a is not null).Distinct().ShouldHaveSingleItem()!;
+        var marked = changes.Select(e => e.Card.Answering).Where(a => a is not null).Distinct().ShouldHaveSingleItem().ShouldNotBeNull();
         (marked.Choice, marked.By, marked.Waiting).ShouldBe(("Merge", "gui", "TIA1 is being sent round"));
         changes.Last().Card.Answering.ShouldBeNull();
         open.SetResult();
@@ -430,7 +430,7 @@ public sealed class CardAnsweringTests
     {
         // In memory: the node's git and the seeded repo are the model, so the test starts no real process (#933).
         await using var node = await NodeHarness.StartOnModelAsync(Ct);
-        var (_, conflicts) = Conflicted(node, node.Repos!);
+        var (_, conflicts) = Conflicted(node, node.Repos.ShouldNotBeNull());
         // A go-around needs a why: refused, the card stays for the person to try again.
         var blank = node.State.UpdateChoices(conflicts.Id, [new CardChoice { Label = FixLastLeg, Verb = Verbs.GoAround, Target = Verbs.LegTarget("TIA1", "parser"), Args = [" "] }]);
         blank.ShouldBeTrue();
@@ -453,7 +453,7 @@ public sealed class CardAnsweringTests
     {
         // In memory, as above: whatever git the go-around asks before its gh call is answered by the model.
         await using var node = await NodeHarness.StartOnModelAsync(Ct);
-        var (_, conflicts) = Conflicted(node, node.Repos!);
+        var (_, conflicts) = Conflicted(node, node.Repos.ShouldNotBeNull());
         // Not a refusal: the node is cut off in the middle of its gh call.
         node.GitHub.OnCall = call => call == nameof(IGitHub.SetDraftAsync) ? throw new InvalidOperationException("the node is stopping") : Task.CompletedTask;
 
@@ -485,7 +485,7 @@ public sealed class CardAnsweringTests
         first.Ok.ShouldBeTrue(first.Error);
         var closed = node.State.Cards().Single();
         again.Ok.ShouldBeTrue(again.Error);
-        again.Made.ShouldBe($"already answered by cli at {Local(closed.ClosedAt!.Value)}");
+        again.Made.ShouldBe($"already answered by cli at {Local(closed.ClosedAt.ShouldNotBeNull())}");
         byNumber.Made.ShouldBe(again.Made);
         // Another choice than the one that closed it is a refusal as before, and nothing was run again.
         other.Ok.ShouldBeFalse();
@@ -515,7 +515,7 @@ public sealed class CardAnsweringTests
         first.ShouldNotContain("joined:");
         var closed = node.State.Cards().Single();
         // What the GUI and TUI log for the same answer: the caller can tell a press that joined from one that ran.
-        again.ShouldContain($"joined: already answered by {closed.ClosedBy} at {Local(closed.ClosedAt!.Value)}");
+        again.ShouldContain($"joined: already answered by {closed.ClosedBy} at {Local(closed.ClosedAt.ShouldNotBeNull())}");
         node.State.Snapshot().Notes.ShouldHaveSingleItem();
     }
 
@@ -535,7 +535,7 @@ public sealed class CardAnsweringTests
         var later = commands.ClosedAlready(Answer("gui", card, "Note it"), card, ["Note it"]);
 
         soon.Ok.ShouldBeTrue(soon.Error);
-        soon.Made.ShouldBe($"already answered by cli at {Local(card.ClosedAt!.Value)}");
+        soon.Made.ShouldBe($"already answered by cli at {Local(card.ClosedAt.ShouldNotBeNull())}");
         later.Ok.ShouldBeFalse();
         later.Error.ShouldBe($"card {card.Id} is closed already (Note it)");
     }

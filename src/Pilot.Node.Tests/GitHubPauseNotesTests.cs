@@ -47,7 +47,7 @@ public sealed class GitHubPauseNotesTests : ReviewTestsBase
         // The budget is free, so the take-back reads and disarms; the disarm meets GitHub's limit. Only the hold's own pause clock keeps the
         // plan from being asked again (a held budget would refuse before any call and could not tell the two apart).
         var flight = await OpenPr("501");
-        _github.AutoMergeArmed.Enqueue((F(flight.Code).PullRequest!.Value, "cafe0000aaaabbbbccccdddd", "squash"));
+        _github.AutoMergeArmed.Enqueue((F(flight.Code).PullRequest.ShouldNotBeNull(), "cafe0000aaaabbbbccccdddd", "squash"));
         var until = _clock.GetUtcNow().AddMinutes(25);
         _github.DisarmFailure = new RateLimitedException("gh could not turn auto-merge off: API rate limit exceeded", until);
         _budget.HeldUntil().ShouldBeNull();
@@ -133,7 +133,7 @@ public sealed class GitHubPauseNotesTests : ReviewTestsBase
     {
         var flight = await OpenPr("503");
         // GitHub answers (no pause), but the merge is armed and will not be taken back: refused, and not as the pause.
-        _github.AutoMergeArmed.Enqueue((F(flight.Code).PullRequest!.Value, "cafe0000aaaabbbbccccdddd", "squash"));
+        _github.AutoMergeArmed.Enqueue((F(flight.Code).PullRequest.ShouldNotBeNull(), "cafe0000aaaabbbbccccdddd", "squash"));
         _github.DisarmFails = "no way";
 
         await Pass(flight);

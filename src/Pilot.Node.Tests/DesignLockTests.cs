@@ -87,14 +87,14 @@ public sealed class DesignLockTests : IDisposable
         var design = node.Store.New("pilot", "Disk alert", "Let the owner set a threshold");
         Published(node.Store, design.Id, 1, "first screen");
         await node.Sync.SyncAsync(design.Id, Ct);
-        return (design, node.Store.Find(design.Id)!.IssueNumber!.Value);
+        return (design, node.Store.Find(design.Id).ShouldNotBeNull().IssueNumber.ShouldNotBeNull());
     }
 
     private string[] LabelsOf(int issue) => [.. _github.IssueLabels[issue].Keys.Order(StringComparer.Ordinal)];
 
     private async Task EditBodyAsync(int issue, string from, string to)
     {
-        var now = (await _github.IssueNowAsync(_repo, issue, Ct))!;
+        var now = (await _github.IssueNowAsync(_repo, issue, Ct)).ShouldNotBeNull();
         now.Body.ShouldContain(from);
         (await _github.EditIssueAsync(_repo, issue, now.Title, now.Body.Replace(from, to, StringComparison.Ordinal), now.UpdatedAt, Ct)).ShouldBeTrue();
     }
@@ -103,7 +103,7 @@ public sealed class DesignLockTests : IDisposable
     {
         node.Lock.Want(id);
         await node.Lock.WhenIdleAsync();
-        return node.Store.Find(id)!;
+        return node.Store.Find(id).ShouldNotBeNull();
     }
 
     [Fact]
@@ -135,8 +135,8 @@ public sealed class DesignLockTests : IDisposable
         await de1.Sync.SyncAsync(design.Id, Ct);
 
         LabelsOf(issue).ShouldBe(["pilot: design"]);
-        de1.Store.Find(design.Id)!.SyncedVersion.ShouldBe(2);
-        de1.Store.Find(design.Id)!.LockHeld.ShouldBe(false);
+        de1.Store.Find(design.Id).ShouldNotBeNull().SyncedVersion.ShouldBe(2);
+        de1.Store.Find(design.Id).ShouldNotBeNull().LockHeld.ShouldBe(false);
     }
 
     [Fact]
@@ -166,7 +166,7 @@ public sealed class DesignLockTests : IDisposable
         await de1.Lock.WhenIdleAsync();
 
         LabelsOf(issue).ShouldBe(["pilot: design"]);
-        de1.Store.Find(design.Id)!.LockWanted.ShouldBe(false);
+        de1.Store.Find(design.Id).ShouldNotBeNull().LockWanted.ShouldBe(false);
     }
 
     [Fact]
@@ -182,12 +182,12 @@ public sealed class DesignLockTests : IDisposable
         _silence["DE1"] = DesignLock.StaleAfter - TimeSpan.FromSeconds(1);
         await se1.Lock.SettleAsync(linked.Id, Ct);
         LabelsOf(issue).ShouldContain(Editing);
-        se1.Store.Find(linked.Id)!.LockedBy.ShouldBe("DE1");
+        se1.Store.Find(linked.Id).ShouldNotBeNull().LockedBy.ShouldBe("DE1");
 
         _silence["DE1"] = DesignLock.StaleAfter + TimeSpan.FromSeconds(1);
         await se1.Lock.SettleAsync(linked.Id, Ct);
         LabelsOf(issue).ShouldBe(["pilot: design"]);
-        se1.Store.Find(linked.Id)!.LockedBy.ShouldBeNull();
+        se1.Store.Find(linked.Id).ShouldNotBeNull().LockedBy.ShouldBeNull();
     }
 
     [Fact]
@@ -213,7 +213,7 @@ public sealed class DesignLockTests : IDisposable
         _github.LabelsEnsured.Count.ShouldBe(ensured);
         _github.FolderCommits.Count.ShouldBe(commits);
         _github.IssueComments.Count.ShouldBe(comments);
-        se1.Store.Find(linked.Id)!.LockedBy.ShouldBe("DE1");
+        se1.Store.Find(linked.Id).ShouldNotBeNull().LockedBy.ShouldBe("DE1");
     }
 
     [Fact]
@@ -230,7 +230,7 @@ public sealed class DesignLockTests : IDisposable
 
         LabelsOf(issue).ShouldBe(["pilot: design", "pilot: hold"]);
         row.LockHeld.ShouldNotBe(true);
-        de1.Store.Find(design.Id)!.GitHubEdits.ShouldBeEmpty();
+        de1.Store.Find(design.Id).ShouldNotBeNull().GitHubEdits.ShouldBeEmpty();
     }
 
     [Fact]
@@ -251,7 +251,7 @@ public sealed class DesignLockTests : IDisposable
         await de1.Lock.SweepAsync(Ct);
 
         LabelsOf(issue).ShouldBe(["pilot node: DE1", "pilot: design", Editing]);
-        de1.Store.Find(design.Id)!.LockError.ShouldBeNull();
+        de1.Store.Find(design.Id).ShouldNotBeNull().LockError.ShouldBeNull();
     }
 
     [Fact]
@@ -270,7 +270,7 @@ public sealed class DesignLockTests : IDisposable
         await de1.Lock.SweepAsync(Ct);
 
         LabelsOf(issue).ShouldBe(["pilot node: DE1", "pilot: design", Editing]);
-        var after = de1.Store.Find(design.Id)!;
+        var after = de1.Store.Find(design.Id).ShouldNotBeNull();
         after.LockHeld.ShouldBe(true);
         after.LockedBy.ShouldBeNull();
         de1.Store.Edit(design.Id, "objective", "", "Writable again.");
@@ -291,7 +291,7 @@ public sealed class DesignLockTests : IDisposable
         await de1.Lock.SweepAsync(Ct);
 
         LabelsOf(issue).ShouldBe(["pilot: design"]);
-        var after = de1.Store.Find(design.Id)!;
+        var after = de1.Store.Find(design.Id).ShouldNotBeNull();
         after.LockHeld.ShouldBe(false);
         after.LockedBy.ShouldBeNull();
         de1.Store.Edit(design.Id, "objective", "", "Writable again.");
@@ -320,15 +320,15 @@ public sealed class DesignLockTests : IDisposable
         _github.IssueLabels[issue].TryAdd("pilot: hold", 0);
         var commits = _github.FolderCommits.Count;
         var comments = _github.IssueComments.Count;
-        var body = (await _github.IssueNowAsync(_repo, issue, Ct))!.Body;
+        var body = (await _github.IssueNowAsync(_repo, issue, Ct)).ShouldNotBeNull().Body;
 
         Published(de1.Store, design.Id, 2, "owner: wording");
         await de1.Sync.SyncAsync(design.Id, Ct);
 
         _github.FolderCommits.Count.ShouldBe(commits);
         _github.IssueComments.Count.ShouldBe(comments);
-        (await _github.IssueNowAsync(_repo, issue, Ct))!.Body.ShouldBe(body);
-        var held = de1.Store.Find(design.Id)!;
+        (await _github.IssueNowAsync(_repo, issue, Ct)).ShouldNotBeNull().Body.ShouldBe(body);
+        var held = de1.Store.Find(design.Id).ShouldNotBeNull();
         held.SyncedVersion.ShouldBe(1);
         held.SyncError.ShouldBeNull();
         // The page says the version is held, not that it is being written.
@@ -344,8 +344,8 @@ public sealed class DesignLockTests : IDisposable
         _github.IssueLabels[issue].TryRemove("pilot: hold", out _);
         await de1.Sync.SweepAsync(Ct);
 
-        de1.Store.Find(design.Id)!.SyncedVersion.ShouldBe(2);
-        de1.Store.Find(design.Id)!.SyncHeld.ShouldNotBe(true);
+        de1.Store.Find(design.Id).ShouldNotBeNull().SyncedVersion.ShouldBe(2);
+        de1.Store.Find(design.Id).ShouldNotBeNull().SyncHeld.ShouldNotBe(true);
         _github.IssueComments.Count.ShouldBe(comments + 1);
     }
 
@@ -362,7 +362,7 @@ public sealed class DesignLockTests : IDisposable
 
         await de1.Sync.SweepAsync(Ct);
 
-        de1.Store.Find(second.Id)!.SyncedVersion.ShouldBe(1);
+        de1.Store.Find(second.Id).ShouldNotBeNull().SyncedVersion.ShouldBe(1);
         _github.FolderCommits.Count.ShouldBe(1);
     }
 
@@ -375,7 +375,7 @@ public sealed class DesignLockTests : IDisposable
         await EditBodyAsync(issue, "Shows the setting before a change.", "Shows how little free space rings a card.");
         await de1.Lock.ReadBackAsync(design.Id, Ct);
 
-        var row = de1.Store.Find(design.Id)!;
+        var row = de1.Store.Find(design.Id).ShouldNotBeNull();
         var draft = DesignDocument.Parse(File.ReadAllText(Path.Combine(de1.Store.FolderOf(design.Id), "draft", "DESIGN.md")));
         draft.Cells[0].Objective.ShouldBe("Shows how little free space rings a card.");
         row.DraftWhy.ShouldBe("owner on GitHub: edited objective");
@@ -387,7 +387,7 @@ public sealed class DesignLockTests : IDisposable
 
         // The same text is handled once.
         await de1.Lock.ReadBackAsync(design.Id, Ct);
-        de1.Store.Find(design.Id)!.DesignerTyped.Length.ShouldBe(1);
+        de1.Store.Find(design.Id).ShouldNotBeNull().DesignerTyped.Length.ShouldBe(1);
     }
 
     [Fact]
@@ -401,18 +401,18 @@ public sealed class DesignLockTests : IDisposable
         await EditBodyAsync(issue, "Shows the setting before a change.", "Shows how little free space rings a card.");
         _time.Advance(DesignLock.QuietEvery - TimeSpan.FromMinutes(1));
         await de1.Lock.SweepAsync(Ct);
-        de1.Store.Find(design.Id)!.DraftWhy.ShouldBeNull("not read again inside the quiet spell");
+        de1.Store.Find(design.Id).ShouldNotBeNull().DraftWhy.ShouldBeNull("not read again inside the quiet spell");
 
         _time.Advance(TimeSpan.FromMinutes(1));
         await de1.Lock.SweepAsync(Ct);
-        de1.Store.Find(design.Id)!.DraftWhy.ShouldBe("owner on GitHub: edited objective");
+        de1.Store.Find(design.Id).ShouldNotBeNull().DraftWhy.ShouldBe("owner on GitHub: edited objective");
 
         // Now open for editing here: every round reads it.
         await de1.Lock.WhenIdleAsync();
-        DesignLock.Busy(de1.Store.Find(design.Id)!).ShouldBeTrue();
+        DesignLock.Busy(de1.Store.Find(design.Id).ShouldNotBeNull()).ShouldBeTrue();
         await EditBodyAsync(issue, "Notes of the cell.", "Notes from GitHub.");
         await de1.Lock.SweepAsync(Ct);
-        de1.Store.Find(design.Id)!.GitHubEdits.ShouldContain(e => e.Part == "notes");
+        de1.Store.Find(design.Id).ShouldNotBeNull().GitHubEdits.ShouldContain(e => e.Part == "notes");
     }
 
     [Fact]
@@ -429,7 +429,7 @@ public sealed class DesignLockTests : IDisposable
         await de1.Lock.WhenIdleAsync();
 
         _github.IssueLabelReads.ShouldBe(reads);
-        de1.Store.Find(design.Id)!.LockHeld.ShouldBe(true);
+        de1.Store.Find(design.Id).ShouldNotBeNull().LockHeld.ShouldBe(true);
     }
 
     [Fact]
@@ -443,7 +443,7 @@ public sealed class DesignLockTests : IDisposable
         await EditBodyAsync(issue, "Shows the setting before a change.", "Shows it from GitHub.");
         await de1.Lock.ReadBackAsync(design.Id, Ct);
 
-        var row = de1.Store.Find(design.Id)!;
+        var row = de1.Store.Find(design.Id).ShouldNotBeNull();
         var edit = row.GitHubEdits.ShouldHaveSingleItem();
         (edit.Part, edit.Cell, edit.Text).ShouldBe(("objective", "1", "Shows it from GitHub."));
         DesignDocument.Parse(File.ReadAllText(Path.Combine(de1.Store.FolderOf(design.Id), "draft", "DESIGN.md"))).Cells[0].Objective.ShouldBe("Shows the setting before a change.");
@@ -451,7 +451,7 @@ public sealed class DesignLockTests : IDisposable
         // Apply types it into the draft and takes it off the list; Dismiss only takes it off.
         de1.Lock.Apply(design.Id, edit.Key);
         DesignDocument.Parse(File.ReadAllText(Path.Combine(de1.Store.FolderOf(design.Id), "draft", "DESIGN.md"))).Cells[0].Objective.ShouldBe("Shows it from GitHub.");
-        de1.Store.Find(design.Id)!.GitHubEdits.ShouldBeEmpty();
+        de1.Store.Find(design.Id).ShouldNotBeNull().GitHubEdits.ShouldBeEmpty();
     }
 
     [Fact]
@@ -466,7 +466,7 @@ public sealed class DesignLockTests : IDisposable
 
         de1.Lock.Dismiss(design.Id, "objective:1");
 
-        de1.Store.Find(design.Id)!.GitHubEdits.ShouldBeEmpty();
+        de1.Store.Find(design.Id).ShouldNotBeNull().GitHubEdits.ShouldBeEmpty();
         DesignDocument.Parse(File.ReadAllText(Path.Combine(de1.Store.FolderOf(design.Id), "draft", "DESIGN.md"))).Cells[0].Objective.ShouldBe("Shows the setting before a change.");
     }
 
@@ -479,7 +479,7 @@ public sealed class DesignLockTests : IDisposable
         await EditBodyAsync(issue, "renders/home.png?raw=true", "renders/other.png?raw=true");
         await de1.Lock.ReadBackAsync(design.Id, Ct);
 
-        var row = de1.Store.Find(design.Id)!;
+        var row = de1.Store.Find(design.Id).ShouldNotBeNull();
         row.GitHubIgnored.ShouldHaveSingleItem().ShouldContain("frame's link or block is not applied");
         row.GitHubEdits.ShouldBeEmpty();
         row.DraftWhy.ShouldBeNull();

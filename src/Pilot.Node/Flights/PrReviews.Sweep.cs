@@ -106,14 +106,14 @@ public sealed partial class PrReviews
             {
                 (login, listed, unable) = (null, null, ex.Message);
             }
-            if (unable is not null)
+            if (unable is not null || listed is null || login is null)
             {
                 _cutPosts.Remove(subject);
-                await RaiseUnansweredAsync(pr, review, subject, unable);
+                await RaiseUnansweredAsync(pr, review, subject, unable ?? "GitHub did not list the reviews of the PR");
                 continue;
             }
             var floor = postingAt - PostSkew;
-            var found = listed!.Where(r => string.Equals(r.Login, login, StringComparison.OrdinalIgnoreCase)
+            var found = listed.Where(r => string.Equals(r.Login, login, StringComparison.OrdinalIgnoreCase)
                     && string.Equals(r.CommitId, review.Head, StringComparison.OrdinalIgnoreCase) && r.SubmittedAt >= floor)
                 .OrderByDescending(r => r.SubmittedAt).FirstOrDefault();
             if (found is null)
@@ -125,7 +125,7 @@ public sealed partial class PrReviews
                 await Error.WriteLineAsync($"pr reviews: {pr}'s post was cut off before it reached GitHub (a restart), so it is posted again");
                 continue;
             }
-            await SettleFoundPostAsync(pr, review, subject, found, login!, cancellationToken);
+            await SettleFoundPostAsync(pr, review, subject, found, login, cancellationToken);
         }
     }
 
@@ -301,7 +301,10 @@ public sealed partial class PrReviews
     {
         foreach (var row in state.PrReviews().Where(r => r is { Fixer: null, FixPushes: null, FixCarriedPatch: { Length: > 0 } } && r.Verdict == "changes" && (r.FixRound ?? 0) > 0 && (r.FixRound ?? 0) >= FixCap(r)).ToArray())
         {
-            var patch = row.FixCarriedPatch!;
+            if (row.FixCarriedPatch is not { } patch)
+            {
+                continue;
+            }
             var subject = Verbs.PrTarget(row.Repo, row.Number);
             if (!File.Exists(patch))
             {
@@ -320,7 +323,7 @@ public sealed partial class PrReviews
             var round = row.FixRound ?? 0;
             state.PutPrReview(row with { FixRound = round - 1, Raised = [.. row.Raised.Where(k => k != FixCappedKind)] });
             state.CloseCardsAbout(subject, $"its round {round} fixer was stopped by someone else's push and pushed nothing of its own, so the round is given back; the next fixer starts with the patch {Path.GetFileName(patch)}", FixCappedKind);
-            await FixAfterPostAsync(PrRef.Parse($"{row.Repo}#{row.Number}")!, cancellationToken);
+            await FixAfterPostAsync(PrRef.Of(row.Repo, row.Number), cancellationToken);
         }
     }
 

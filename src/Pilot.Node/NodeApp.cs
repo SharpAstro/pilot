@@ -491,7 +491,7 @@ public static partial class NodeApp
             {
                 logger.LogError(ex, "{Verb} {Target} threw", command.Verb, command.Target);
                 var failed = state.Complete(command, $"{command.Verb} failed on the node: {ex.GetType().Name}: {ex.Message}");
-                return Results.Json(ResponseEnvelope<CommandResult>.Fail(failed.Error!, 500, failed), PilotJsonContext.Default.ResponseEnvelopeCommandResult, statusCode: 500);
+                return Results.Json(ResponseEnvelope<CommandResult>.Fail(failed.Error ?? $"{command.Verb} failed on the node", 500, failed), PilotJsonContext.Default.ResponseEnvelopeCommandResult, statusCode: 500);
             }
         });
     }

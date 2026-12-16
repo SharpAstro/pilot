@@ -75,14 +75,14 @@ public sealed class SettingsTests : IDisposable
         settings.Write(file);
 
         var read = NodeSettings.Read(file);
-        (string.Join(' ', read.Get("watchtower-compact-share")!), string.Join(' ', read.Get("watchtower-chat-messages")!)).ShouldBe(("50", "25"));
+        (string.Join(' ', read.Get("watchtower-compact-share").ShouldNotBeNull()), string.Join(' ', read.Get("watchtower-chat-messages").ShouldNotBeNull())).ShouldBe(("50", "25"));
         var roles = new RoleModels(read);
         (roles.WatchtowerCompactShare, roles.WatchtowerChatMessages).ShouldBe((50.0, 25));
         var defaults = new RoleModels(null);
         (defaults.WatchtowerCompactShare, defaults.WatchtowerChatMessages).ShouldBe((60.0, 40));
         NodeSettings.With(read, "watchtower-compact-share", ["0"]).Error.ShouldNotBeNull();
         NodeSettings.With(read, "watchtower-chat-messages", ["-1"]).Error.ShouldNotBeNull();
-        NodeSettings.With(read, "watchtower-chat-messages", ["default"]).Settings!.WatchtowerChatMessages.ShouldBeNull();
+        NodeSettings.With(read, "watchtower-chat-messages", ["default"]).Settings.ShouldNotBeNull().WatchtowerChatMessages.ShouldBeNull();
     }
 
     [Fact]
@@ -97,13 +97,13 @@ public sealed class SettingsTests : IDisposable
         settings.Write(file);
 
         var read = NodeSettings.Read(file);
-        (string.Join(' ', read.Get("worker-range")!), string.Join(' ', read.Get("worker-ladder")!)).ShouldBe(("sonnet-low..opus-xhigh", "off"));
+        (string.Join(' ', read.Get("worker-range").ShouldNotBeNull()), string.Join(' ', read.Get("worker-ladder").ShouldNotBeNull())).ShouldBe(("sonnet-low..opus-xhigh", "off"));
         read.WorkerLadder.ShouldBe(false);
         var roles = new RoleModels(read);
         (roles.Range(RoleModels.Worker).ToString(), roles.WorkerLadder).ShouldBe(("sonnet-low..opus-xhigh", false));
         var defaults = new RoleModels(null);
         (defaults.Range(RoleModels.Worker).ToString(), defaults.WorkerLadder).ShouldBe(("sonnet..opus-xhigh", true));
-        NodeSettings.With(read, "worker-ladder", ["default"]).Settings!.WorkerLadder.ShouldBeNull();
+        NodeSettings.With(read, "worker-ladder", ["default"]).Settings.ShouldNotBeNull().WorkerLadder.ShouldBeNull();
         NodeSettings.With(read, "worker-range", ["loud"]).Error.ShouldNotBeNull().ShouldStartWith("worker-range takes pairs of sonnet, opus");
         NodeSettings.With(read, "worker-ladder", ["maybe"]).Error.ShouldBe("worker-ladder takes on or off");
     }
@@ -151,12 +151,12 @@ public sealed class SettingsTests : IDisposable
     public void DeleteLandedBranchesIsOnUnsetAndSavesOnOffAndRefusesOther()
     {
         new RoleModels(new NodeSettings()).DeleteLandedBranches.ShouldBeTrue();
-        var off = NodeSettings.With(new NodeSettings(), "delete-landed-branches", ["off"]).Settings!;
+        var off = NodeSettings.With(new NodeSettings(), "delete-landed-branches", ["off"]).Settings.ShouldNotBeNull();
         off.Get("delete-landed-branches").ShouldBe(["off"]);
         new RoleModels(off).DeleteLandedBranches.ShouldBeFalse();
-        var on = NodeSettings.With(off, "delete-landed-branches", ["on"]).Settings!;
+        var on = NodeSettings.With(off, "delete-landed-branches", ["on"]).Settings.ShouldNotBeNull();
         new RoleModels(on).DeleteLandedBranches.ShouldBeTrue();
-        NodeSettings.With(off, "delete-landed-branches", ["default"]).Settings!.DeleteLandedBranches.ShouldBeNull();
+        NodeSettings.With(off, "delete-landed-branches", ["default"]).Settings.ShouldNotBeNull().DeleteLandedBranches.ShouldBeNull();
         NodeSettings.With(new NodeSettings(), "delete-landed-branches", ["maybe"]).Error.ShouldNotBeNull();
     }
 
@@ -164,28 +164,28 @@ public sealed class SettingsTests : IDisposable
     public void MaintenanceEveryReadsAsADayUnsetTakesHoursAndDaysAndOffAndRefusesOutOfBoundsAndIsNotTheRebootMode()
     {
         new RoleModels(new NodeSettings()).MaintenanceEvery.ShouldBe(TimeSpan.FromDays(1));
-        NodeSettings.With(new NodeSettings(), "maintenance-every", ["12h"]).Settings!.MaintenanceEvery.ShouldBe(TimeSpan.FromHours(12));
-        var days = NodeSettings.With(new NodeSettings(), "maintenance-every", ["7d"]).Settings!;
+        NodeSettings.With(new NodeSettings(), "maintenance-every", ["12h"]).Settings.ShouldNotBeNull().MaintenanceEvery.ShouldBe(TimeSpan.FromHours(12));
+        var days = NodeSettings.With(new NodeSettings(), "maintenance-every", ["7d"]).Settings.ShouldNotBeNull();
         days.Get("maintenance-every").ShouldBe(["7d"]);
         new RoleModels(days).MaintenanceEvery.ShouldBe(TimeSpan.FromDays(7));
-        var off = NodeSettings.With(days, "maintenance-every", ["off"]).Settings!;
+        var off = NodeSettings.With(days, "maintenance-every", ["off"]).Settings.ShouldNotBeNull();
         off.Get("maintenance-every").ShouldBe(["off"]);
         new RoleModels(off).MaintenanceEvery.ShouldBeNull();
-        NodeSettings.With(off, "maintenance-every", ["default"]).Settings!.MaintenanceEvery.ShouldBeNull();
+        NodeSettings.With(off, "maintenance-every", ["default"]).Settings.ShouldNotBeNull().MaintenanceEvery.ShouldBeNull();
         NodeSettings.With(new NodeSettings(), "maintenance-every", ["5m"]).Error.ShouldNotBeNull();
         NodeSettings.With(new NodeSettings(), "maintenance-every", ["soon"]).Error.ShouldNotBeNull();
-        NodeSettings.With(new NodeSettings(), "maintenance-every", ["off"]).Settings!.Maintenance.ShouldBeNull();
+        NodeSettings.With(new NodeSettings(), "maintenance-every", ["off"]).Settings.ShouldNotBeNull().Maintenance.ShouldBeNull();
     }
 
     [Fact]
     public void MaintenanceIdleReadsAsFifteenMinutesUnsetTakesMinutesAndHoursAndRefusesOutOfBounds()
     {
         new RoleModels(new NodeSettings()).MaintenanceIdle.ShouldBe(TimeSpan.FromMinutes(15));
-        var set = NodeSettings.With(new NodeSettings(), "maintenance-idle", ["30m"]).Settings!;
+        var set = NodeSettings.With(new NodeSettings(), "maintenance-idle", ["30m"]).Settings.ShouldNotBeNull();
         set.Get("maintenance-idle").ShouldBe(["30m"]);
         new RoleModels(set).MaintenanceIdle.ShouldBe(TimeSpan.FromMinutes(30));
-        NodeSettings.With(new NodeSettings(), "maintenance-idle", ["1h"]).Settings!.MaintenanceIdle.ShouldBe(TimeSpan.FromHours(1));
-        NodeSettings.With(set, "maintenance-idle", ["default"]).Settings!.MaintenanceIdle.ShouldBeNull();
+        NodeSettings.With(new NodeSettings(), "maintenance-idle", ["1h"]).Settings.ShouldNotBeNull().MaintenanceIdle.ShouldBe(TimeSpan.FromHours(1));
+        NodeSettings.With(set, "maintenance-idle", ["default"]).Settings.ShouldNotBeNull().MaintenanceIdle.ShouldBeNull();
         NodeSettings.With(new NodeSettings(), "maintenance-idle", ["10s"]).Error.ShouldNotBeNull();
         NodeSettings.With(new NodeSettings(), "maintenance-idle", ["off"]).Error.ShouldNotBeNull();
     }
@@ -194,12 +194,12 @@ public sealed class SettingsTests : IDisposable
     public void PackageAgeDaysReadsAsFourteenUnsetTakesDaysAndRefusesOutOfBoundsAndWords()
     {
         new RoleModels(new NodeSettings()).PackageAgeDays.ShouldBe(14);
-        var set = NodeSettings.With(new NodeSettings(), "package-age-days", ["30"]).Settings!;
+        var set = NodeSettings.With(new NodeSettings(), "package-age-days", ["30"]).Settings.ShouldNotBeNull();
         set.Get("package-age-days").ShouldBe(["30"]);
         new RoleModels(set).PackageAgeDays.ShouldBe(30);
-        NodeSettings.With(new NodeSettings(), "package-age-days", ["1"]).Settings!.PackageAgeDays.ShouldBe(1);
-        NodeSettings.With(new NodeSettings(), "package-age-days", ["365"]).Settings!.PackageAgeDays.ShouldBe(365);
-        NodeSettings.With(set, "package-age-days", ["default"]).Settings!.PackageAgeDays.ShouldBeNull();
+        NodeSettings.With(new NodeSettings(), "package-age-days", ["1"]).Settings.ShouldNotBeNull().PackageAgeDays.ShouldBe(1);
+        NodeSettings.With(new NodeSettings(), "package-age-days", ["365"]).Settings.ShouldNotBeNull().PackageAgeDays.ShouldBe(365);
+        NodeSettings.With(set, "package-age-days", ["default"]).Settings.ShouldNotBeNull().PackageAgeDays.ShouldBeNull();
         NodeSettings.With(new NodeSettings(), "package-age-days", ["0"]).Error.ShouldNotBeNull();
         NodeSettings.With(new NodeSettings(), "package-age-days", ["366"]).Error.ShouldNotBeNull();
         NodeSettings.With(new NodeSettings(), "package-age-days", ["soon"]).Error.ShouldNotBeNull();
@@ -209,7 +209,7 @@ public sealed class SettingsTests : IDisposable
     public void MaintenancePruneHoursIsUnsetByDefaultParsesBothFormsWrapsPastMidnightAndOffClearsIt()
     {
         new RoleModels(new NodeSettings()).MaintenancePruneHours.ShouldBeNull();
-        var set = NodeSettings.With(new NodeSettings(), "maintenance-prune-hours", ["22-06"]).Settings!;
+        var set = NodeSettings.With(new NodeSettings(), "maintenance-prune-hours", ["22-06"]).Settings.ShouldNotBeNull();
         set.Get("maintenance-prune-hours").ShouldBe(["22:00-06:00"]);
         new RoleModels(set).MaintenancePruneHours.ShouldBe("22:00-06:00");
         PruneWindow.TryParse("22-06", out var wrap).ShouldBeTrue();
@@ -217,12 +217,12 @@ public sealed class SettingsTests : IDisposable
         wrap.Contains(TimeSpan.FromHours(5.5)).ShouldBeTrue();
         wrap.Contains(TimeSpan.FromHours(6)).ShouldBeFalse();
         wrap.Contains(TimeSpan.FromHours(12)).ShouldBeFalse();
-        NodeSettings.With(new NodeSettings(), "maintenance-prune-hours", ["01:30-04:15"]).Settings!.MaintenancePruneHours.ShouldBe("01:30-04:15");
+        NodeSettings.With(new NodeSettings(), "maintenance-prune-hours", ["01:30-04:15"]).Settings.ShouldNotBeNull().MaintenancePruneHours.ShouldBe("01:30-04:15");
         PruneWindow.TryParse("01:30-04:15", out var day).ShouldBeTrue();
         day.Contains(TimeSpan.FromHours(2)).ShouldBeTrue();
         day.Contains(TimeSpan.FromHours(5)).ShouldBeFalse();
-        NodeSettings.With(set, "maintenance-prune-hours", ["off"]).Settings!.MaintenancePruneHours.ShouldBeNull();
-        NodeSettings.With(set, "maintenance-prune-hours", ["default"]).Settings!.MaintenancePruneHours.ShouldBeNull();
+        NodeSettings.With(set, "maintenance-prune-hours", ["off"]).Settings.ShouldNotBeNull().MaintenancePruneHours.ShouldBeNull();
+        NodeSettings.With(set, "maintenance-prune-hours", ["default"]).Settings.ShouldNotBeNull().MaintenancePruneHours.ShouldBeNull();
         NodeSettings.With(new NodeSettings(), "maintenance-prune-hours", ["25-06"]).Error.ShouldNotBeNull();
         NodeSettings.With(new NodeSettings(), "maintenance-prune-hours", ["6-6"]).Error.ShouldNotBeNull();
         NodeSettings.With(new NodeSettings(), "maintenance-prune-hours", ["night"]).Error.ShouldNotBeNull();
@@ -232,11 +232,11 @@ public sealed class SettingsTests : IDisposable
     public void GitPruneDaysReadsAsOneUnsetTakesDaysAndRefusesOutOfBoundsAndWords()
     {
         new RoleModels(new NodeSettings()).GitPruneDays.ShouldBe(1);
-        var set = NodeSettings.With(new NodeSettings(), "git-prune-days", ["3"]).Settings!;
+        var set = NodeSettings.With(new NodeSettings(), "git-prune-days", ["3"]).Settings.ShouldNotBeNull();
         set.Get("git-prune-days").ShouldBe(["3"]);
         new RoleModels(set).GitPruneDays.ShouldBe(3);
-        NodeSettings.With(new NodeSettings(), "git-prune-days", ["365"]).Settings!.GitPruneDays.ShouldBe(365);
-        NodeSettings.With(set, "git-prune-days", ["default"]).Settings!.GitPruneDays.ShouldBeNull();
+        NodeSettings.With(new NodeSettings(), "git-prune-days", ["365"]).Settings.ShouldNotBeNull().GitPruneDays.ShouldBe(365);
+        NodeSettings.With(set, "git-prune-days", ["default"]).Settings.ShouldNotBeNull().GitPruneDays.ShouldBeNull();
         NodeSettings.With(new NodeSettings(), "git-prune-days", ["0"]).Error.ShouldNotBeNull();
         NodeSettings.With(new NodeSettings(), "git-prune-days", ["366"]).Error.ShouldNotBeNull();
         NodeSettings.With(new NodeSettings(), "git-prune-days", ["soon"]).Error.ShouldNotBeNull();
@@ -249,18 +249,18 @@ public sealed class SettingsTests : IDisposable
         var none = new RoleModels(null);
         none.ArchiveLandedAfter.ShouldBe(TimeSpan.FromDays(7));
 
-        var days = NodeSettings.With(new NodeSettings(), "archive-landed-after", ["3d"]).Settings!;
+        var days = NodeSettings.With(new NodeSettings(), "archive-landed-after", ["3d"]).Settings.ShouldNotBeNull();
         days.ArchiveLandedAfter.ShouldBe(TimeSpan.FromDays(3));
         days.Get("archive-landed-after").ShouldBe(["3d"]);
-        NodeSettings.With(new NodeSettings(), "archive-landed-after", ["12h"]).Settings!.ArchiveLandedAfter.ShouldBe(TimeSpan.FromHours(12));
+        NodeSettings.With(new NodeSettings(), "archive-landed-after", ["12h"]).Settings.ShouldNotBeNull().ArchiveLandedAfter.ShouldBe(TimeSpan.FromHours(12));
         NodeSettings.With(new NodeSettings(), "archive-landed-after", ["30"]).Error.ShouldNotBeNull();
 
-        var off = NodeSettings.With(new NodeSettings(), "archive-landed-after", ["off"]).Settings!;
+        var off = NodeSettings.With(new NodeSettings(), "archive-landed-after", ["off"]).Settings.ShouldNotBeNull();
         off.Get("archive-landed-after").ShouldBe(["off"]);
         new RoleModels(off).ArchiveLandedAfter.ShouldBeNull();
         new RoleModels(days).ArchiveLandedAfter.ShouldBe(TimeSpan.FromDays(3));
 
-        NodeSettings.With(days, "archive-landed-after", ["default"]).Settings!.ArchiveLandedAfter.ShouldBeNull();
+        NodeSettings.With(days, "archive-landed-after", ["default"]).Settings.ShouldNotBeNull().ArchiveLandedAfter.ShouldBeNull();
         NodeSettings.With(new NodeSettings(), "archive-landed-after", ["30m"]).Error.ShouldNotBeNull();
         NodeSettings.With(new NodeSettings(), "archive-landed-after", ["400d"]).Error.ShouldNotBeNull();
         NodeSettings.With(new NodeSettings(), "archive-landed-after", ["soon"]).Error.ShouldNotBeNull();
@@ -271,13 +271,13 @@ public sealed class SettingsTests : IDisposable
     {
         var none = new RoleModels(null);
         (none.OpusCap, none.OneFlightPerRepo).ShouldBe((3, false));
-        var set = NodeSettings.With(NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings!, "one-flight-per-repo", ["on"]).Settings!;
+        var set = NodeSettings.With(NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings.ShouldNotBeNull(), "one-flight-per-repo", ["on"]).Settings.ShouldNotBeNull();
         var models = new RoleModels(set);
         (models.OpusCap, models.OneFlightPerRepo).ShouldBe((0, true));
         set.Get("opus-cap").ShouldBe(["0"]);
         set.Get("one-flight-per-repo").ShouldBe(["on"]);
-        NodeSettings.With(set, "opus-cap", ["default"]).Settings!.OpusCap.ShouldBeNull();
-        NodeSettings.With(set, "one-flight-per-repo", ["default"]).Settings!.OneFlightPerRepo.ShouldBeNull();
+        NodeSettings.With(set, "opus-cap", ["default"]).Settings.ShouldNotBeNull().OpusCap.ShouldBeNull();
+        NodeSettings.With(set, "one-flight-per-repo", ["default"]).Settings.ShouldNotBeNull().OneFlightPerRepo.ShouldBeNull();
         NodeSettings.With(new NodeSettings(), "opus-cap", ["many"]).Error.ShouldNotBeNull();
         NodeSettings.With(new NodeSettings(), "one-flight-per-repo", ["maybe"]).Error.ShouldBe("one-flight-per-repo takes on or off");
         var file = Path.Combine(_root, NodeSettings.FileName);
@@ -293,7 +293,7 @@ public sealed class SettingsTests : IDisposable
 
         NodeSettings.With(on, "lan", ["default"]).Settings.ShouldBe(new NodeSettings { Machine = "DE1" });
         NodeSettings.With(on, "machine", []).Settings.ShouldBe(new NodeSettings { Lan = true });
-        NodeSettings.With(on, "machine", ["de2"]).Settings!.Machine.ShouldBe("DE2");
+        NodeSettings.With(on, "machine", ["de2"]).Settings.ShouldNotBeNull().Machine.ShouldBe("DE2");
         NodeSettings.With(on, "repo-roots", [Path.Combine(_root, "missing")]).Error.ShouldBe($"{Path.Combine(_root, "missing")} is not a folder on this machine");
     }
 
@@ -325,7 +325,7 @@ public sealed class SettingsTests : IDisposable
 
         // Off by default since planes build on the packages (PIL802).
         runner.PlaneOutput.ShouldBeFalse();
-        (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Single(s => s.Key == NodeSettings.JobPlaneOutputKey).ShouldSatisfyAllConditions(
+        (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == NodeSettings.JobPlaneOutputKey).ShouldSatisfyAllConditions(
             s => s.Value.ShouldBe("off"), s => s.Saved.ShouldBeNull(), s => s.Source.ShouldBe(SettingSources.Default), s => s.Pending.ShouldBeFalse(),
             s => s.Choices.ShouldBe(["on", "off"]), s => s.Detail.ShouldContain("Off by default"));
 
@@ -337,7 +337,7 @@ public sealed class SettingsTests : IDisposable
         off.Way.ShouldNotBeNull().ShouldStartWith("job-plane-output saved as off, and in force now");
         runner.PlaneOutput.ShouldBeFalse();
         NodeSettings.Read(node.Options.SettingsFile).JobPlaneOutput.ShouldBe(false);
-        (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Single(s => s.Key == NodeSettings.JobPlaneOutputKey).ShouldSatisfyAllConditions(
+        (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == NodeSettings.JobPlaneOutputKey).ShouldSatisfyAllConditions(
             s => s.Value.ShouldBe("off"), s => s.Saved.ShouldBe("off"), s => s.Source.ShouldBe(SettingSources.File), s => s.Pending.ShouldBeFalse());
 
         var on = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["job-plane-output", "on"], Who = "tests" }, Ct)).Response.ShouldNotBeNull();
@@ -358,7 +358,7 @@ public sealed class SettingsTests : IDisposable
         set.Way.ShouldNotBeNull().ShouldStartWith("heavy-memory saved as 8, and in force now");
         runner.HeavyMemoryFloor.ShouldBe(8L << 30);
         NodeSettings.Read(node.Options.SettingsFile).HeavyMemoryGigabytes.ShouldBe(8);
-        (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Single(s => s.Key == NodeSettings.HeavyMemoryKey).Saved.ShouldNotBeNull();
+        (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == NodeSettings.HeavyMemoryKey).Saved.ShouldNotBeNull();
     }
 
     [Fact]
@@ -422,13 +422,13 @@ public sealed class SettingsTests : IDisposable
         var withJob = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["update-channel", "beta"], Who = "tests" }, Ct)).Response.ShouldNotBeNull();
         withJob.Way.ShouldNotBeNull().ShouldStartWith("saved; it applies at the node's next start");
         withJob.Way.ShouldNotContain("once no job runs");
-        (await node.Client.GetSettingsAsync(Ct)).Response!.Restart.ShouldBeNull();
+        (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Restart.ShouldBeNull();
 
         // The job limits are in force at once, no restart.
         var jobs = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["max-jobs", "3"], Who = "tests" }, Ct)).Response.ShouldNotBeNull();
         jobs.Way.ShouldBe("max-jobs saved as 3, and in force now");
         node.App.Services.GetRequiredService<Pilot.Node.Flights.JobRunner>().MaxRunning.ShouldBe(3);
-        (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Single(s => s.Key == NodeSettings.MaxJobsKey).ShouldSatisfyAllConditions(
+        (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == NodeSettings.MaxJobsKey).ShouldSatisfyAllConditions(
             s => s.Value.ShouldBe("3"), s => s.Pending.ShouldBeFalse());
 
         var refused = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["max-jobs", "lots"], Who = "tests" }, Ct)).Response.ShouldNotBeNull();
@@ -438,7 +438,7 @@ public sealed class SettingsTests : IDisposable
         priority.Way.ShouldNotBeNull().ShouldStartWith("job-priority saved as idle, and in force now");
         node.App.Services.GetRequiredService<Pilot.Node.Flights.JobRunner>().Priority.ShouldBe(Pilot.Node.Flights.JobPriority.Idle);
         NodeSettings.Read(node.Options.SettingsFile).JobPriority.ShouldBe(Pilot.Node.Flights.JobPriority.Idle);
-        (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Single(s => s.Key == NodeSettings.JobPriorityKey).ShouldSatisfyAllConditions(
+        (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == NodeSettings.JobPriorityKey).ShouldSatisfyAllConditions(
             s => s.Value.ShouldBe("idle"), s => s.Saved.ShouldBe("idle"), s => s.Label.ShouldBe("Job priority"),
             s => s.Choices.ShouldBe(["below-normal", "idle", "normal"]), s => s.Pending.ShouldBeFalse());
         var badPriority = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["job-priority", "high"], Who = "tests" }, Ct)).Response.ShouldNotBeNull();
@@ -845,11 +845,11 @@ public sealed class SettingsTests : IDisposable
 
         code.ShouldBe(0);
         string.Join(", ", runs.Values.Keys).ShouldBe(Autostart.Name, "the start at logon went to the fake Run values, and only the node's");
-        var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(claudeSettings))!["hooks"]!.AsObject();
-        var commands = root.SelectMany(e => e.Value!.AsArray().SelectMany(m => m!["hooks"]!.AsArray()))
-            .Where(h => h!["type"]!.GetValue<string>() == "command").ToList();
+        var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(claudeSettings)).ShouldNotBeNull()["hooks"].ShouldNotBeNull().AsObject();
+        var commands = root.SelectMany(e => e.Value.ShouldNotBeNull().AsArray().SelectMany(m => m.ShouldNotBeNull()["hooks"].ShouldNotBeNull().AsArray()))
+            .Where(h => h.ShouldNotBeNull()["type"].ShouldNotBeNull().GetValue<string>() == "command").ToList();
         commands.Count.ShouldBe(1, "only SessionStart keeps the pilot-node hook command");
-        root["SessionStart"]!.ToJsonString().ShouldContain("\"command\"");
+        root["SessionStart"].ShouldNotBeNull().ToJsonString().ShouldContain("\"command\"");
         root.ToJsonString().ShouldContain(NodeWire.HooksRoute);
         root.ToJsonString().ShouldContain(NodeWire.HooksGuardRoute);
 
@@ -889,9 +889,9 @@ public sealed class SettingsTests : IDisposable
         RoleModels.BuiltIn(RoleModels.Watchtower).Default.Effort.ShouldBe(defaults.Effort(RoleModels.Watchtower));
         RoleModels.Unset.Model(RoleModels.Worker).ShouldBeNull();
 
-        var saved = NodeSettings.With(new NodeSettings(), "worker-range", ["opus"]).Settings!;
-        saved = NodeSettings.With(saved, "watchtower-range", ["sonnet", "sonnet-high"]).Settings!;
-        saved = NodeSettings.With(saved, "reviewer-range", ["opus-medium..opus-xhigh"]).Settings!;
+        var saved = NodeSettings.With(new NodeSettings(), "worker-range", ["opus"]).Settings.ShouldNotBeNull();
+        saved = NodeSettings.With(saved, "watchtower-range", ["sonnet", "sonnet-high"]).Settings.ShouldNotBeNull();
+        saved = NodeSettings.With(saved, "reviewer-range", ["opus-medium..opus-xhigh"]).Settings.ShouldNotBeNull();
         var chosen = new RoleModels(saved);
         (chosen.Model(RoleModels.Worker), chosen.Model(RoleModels.Watchtower), chosen.Effort(RoleModels.Reviewer)).ShouldBe(("opus", "sonnet", "medium"));
 
@@ -938,7 +938,7 @@ public sealed class SettingsTests : IDisposable
 
         result.Way.ShouldBe("merge-method saved as squash; the next merge uses it");
         node.App.Services.GetRequiredService<RoleModels>().MergeMethod.ShouldBe("squash");
-        (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Single(s => s.Key == "merge-method").Choices.ShouldBe(["rebase", "squash", "merge"]);
+        (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == "merge-method").Choices.ShouldBe(["rebase", "squash", "merge"]);
     }
 
     [Fact]
@@ -959,7 +959,7 @@ public sealed class SettingsTests : IDisposable
         var bad = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["toasts", "loud"], Who = "tests" }, Ct)).Response.ShouldNotBeNull();
         bad.Error.ShouldBe("toasts takes all, urgent, off");
         roles.Toasts.ShouldBe("all");
-        (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Single(s => s.Key == "toasts").Choices.ShouldBe(["all", "urgent", "off"]);
+        (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == "toasts").Choices.ShouldBe(["all", "urgent", "off"]);
     }
 
     /// <summary>A repo list keeps every entry through the file: priority-repos was written as its first entry alone, so a second repo was lost on save.</summary>
@@ -993,35 +993,35 @@ public sealed class SettingsTests : IDisposable
         NodeSettings.With(new NodeSettings(), "repo-trackers", ["tianwen"]).Error.ShouldNotBeNull().ShouldContain("repo=tracker");
         NodeSettings.With(new NodeSettings(), "repo-trackers", [clone]).Error.ShouldNotBeNull().ShouldContain("repo=tracker");
 
-        NodeSettings.With(new NodeSettings(), "no-auto-merge-repos", ["tianwen", clone, "TIANWEN"]).Settings!.NoAutoMergeRepos.ShouldBe(["tianwen", "my-clone"]);
-        NodeSettings.With(new NodeSettings(), "repo-trackers", [$"{clone}=Shortcut"]).Settings!.RepoTrackers.ShouldBe(["my-clone=shortcut"]);
+        NodeSettings.With(new NodeSettings(), "no-auto-merge-repos", ["tianwen", clone, "TIANWEN"]).Settings.ShouldNotBeNull().NoAutoMergeRepos.ShouldBe(["tianwen", "my-clone"]);
+        NodeSettings.With(new NodeSettings(), "repo-trackers", [$"{clone}=Shortcut"]).Settings.ShouldNotBeNull().RepoTrackers.ShouldBe(["my-clone=shortcut"]);
 
         // Through the node: the refusal's reason is the reply's, and nothing is written.
         await using var node = await NodeHarness.StartAsync(Ct);
         var refused = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["no-auto-merge-repos", missing], Who = "tests" }, Ct)).Response.ShouldNotBeNull();
         refused.Ok.ShouldBeFalse();
         refused.Error.ShouldBe($"{missing} is not a folder on this machine");
-        (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Single(s => s.Key == "no-auto-merge-repos").Saved.ShouldBeNull();
+        (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == "no-auto-merge-repos").Saved.ShouldBeNull();
     }
 
     /// <summary>sub-task-repos opts repos in to their legs being kept as sub-tasks of the work item: set, shown as a list, and in force at once.</summary>
     [Fact]
     public async Task SubTaskReposIsSetShownAsAListAndInForceAtOnce()
     {
-        NodeSettings.With(new NodeSettings(), "sub-task-repos", ["tianwen", "TIANWEN", "bullclip"]).Settings!.SubTaskRepos.ShouldBe(["tianwen", "bullclip"]);
-        NodeSettings.With(new NodeSettings { SubTaskRepos = ["tianwen"] }, "sub-task-repos", ["default"]).Settings!.SubTaskRepos.ShouldBeNull();
+        NodeSettings.With(new NodeSettings(), "sub-task-repos", ["tianwen", "TIANWEN", "bullclip"]).Settings.ShouldNotBeNull().SubTaskRepos.ShouldBe(["tianwen", "bullclip"]);
+        NodeSettings.With(new NodeSettings { SubTaskRepos = ["tianwen"] }, "sub-task-repos", ["default"]).Settings.ShouldNotBeNull().SubTaskRepos.ShouldBeNull();
 
         await using var node = await NodeHarness.StartAsync(Ct);
         var models = node.App.Services.GetRequiredService<RoleModels>();
         models.SubTasks("tianwen").ShouldBeFalse();
-        (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Single(s => s.Key == "sub-task-repos").Many.ShouldBeTrue();
+        (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == "sub-task-repos").Many.ShouldBeTrue();
 
         var saved = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["sub-task-repos", "tianwen", "bullclip"], Who = "tests" }, Ct)).Response.ShouldNotBeNull();
         saved.Ok.ShouldBeTrue();
         models.SubTasks("tianwen").ShouldBeTrue();
         models.SubTasks("BULLCLIP").ShouldBeTrue();
         models.SubTasks("pilot").ShouldBeFalse();
-        var row = (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Single(s => s.Key == "sub-task-repos");
+        var row = (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == "sub-task-repos");
         row.Saved.ShouldBe("tianwen\nbullclip");
         row.Value.ShouldBe("tianwen\nbullclip");
 
@@ -1035,7 +1035,7 @@ public sealed class SettingsTests : IDisposable
     {
         await using var node = await NodeHarness.StartAsync(Ct);
 
-        var rows = (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Where(s => NodeSettings.IsRoleKey(s.Key)).ToArray();
+        var rows = (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Where(s => NodeSettings.IsRoleKey(s.Key)).ToArray();
 
         rows.Length.ShouldBe(RoleModels.Roles.Count);
         rows.ShouldAllBe(r => !r.Choices.Contains("none"));
@@ -1168,18 +1168,18 @@ public sealed class SettingsTests : IDisposable
         off.ShouldBeNull();
         why.ShouldBe("cloud benches are off: bench-subscription and bench-resource-group are not set, so a bench runs on this machine");
 
-        var onlySubscription = NodeSettings.With(none, "bench-subscription", [Guid1]).Settings!;
+        var onlySubscription = NodeSettings.With(none, "bench-subscription", [Guid1]).Settings.ShouldNotBeNull();
         onlySubscription.BenchCloudOrWhy().ShouldBe((null, "cloud benches are off: bench-resource-group is not set, so a bench runs on this machine"));
-        var onlyGroup = NodeSettings.With(none, "bench-resource-group", ["pilot-bench"]).Settings!;
+        var onlyGroup = NodeSettings.With(none, "bench-resource-group", ["pilot-bench"]).Settings.ShouldNotBeNull();
         onlyGroup.BenchCloudOrWhy().ShouldBe((null, "cloud benches are off: bench-subscription is not set, so a bench runs on this machine"));
         // Region, size, image, price and the cap alone never turn it on.
-        NodeSettings.With(none, "bench-vm-size", ["Standard_F4s_v2"]).Settings!.BenchCloudOrWhy().Cloud.ShouldBeNull();
+        NodeSettings.With(none, "bench-vm-size", ["Standard_F4s_v2"]).Settings.ShouldNotBeNull().BenchCloudOrWhy().Cloud.ShouldBeNull();
     }
 
     [Fact]
     public void WithASubscriptionAndAResourceGroupTheCloudTakesTheDefaultsForTheRest()
     {
-        var settings = NodeSettings.With(NodeSettings.With(new NodeSettings(), "bench-subscription", [Guid1]).Settings!, "bench-resource-group", ["pilot-bench"]).Settings!;
+        var settings = NodeSettings.With(NodeSettings.With(new NodeSettings(), "bench-subscription", [Guid1]).Settings.ShouldNotBeNull(), "bench-resource-group", ["pilot-bench"]).Settings.ShouldNotBeNull();
 
         var (cloud, why) = settings.BenchCloudOrWhy();
 
@@ -1195,21 +1195,21 @@ public sealed class SettingsTests : IDisposable
             c => c.ServicePrincipal.ShouldBeFalse(),
             c => c.Secret.ShouldBeNull());
 
-        var chosen = NodeSettings.With(NodeSettings.With(NodeSettings.With(settings, "bench-region", ["uksouth"]).Settings!, "bench-vm-size", ["Standard_D8s_v5"]).Settings!, "bench-monthly-cap", ["10"]).Settings!;
+        var chosen = NodeSettings.With(NodeSettings.With(NodeSettings.With(settings, "bench-region", ["uksouth"]).Settings.ShouldNotBeNull(), "bench-vm-size", ["Standard_D8s_v5"]).Settings.ShouldNotBeNull(), "bench-monthly-cap", ["10"]).Settings.ShouldNotBeNull();
         chosen.BenchCloudOrWhy().Cloud.ShouldNotBeNull().ShouldSatisfyAllConditions(c => c.Region.ShouldBe("uksouth"), c => c.VmSize.ShouldBe("Standard_D8s_v5"), c => c.MonthlyCap.ShouldBe(10));
     }
 
     [Fact]
     public void AServicePrincipalNeedsItsAppIdItsTenantAndItsSecretBeforeCloudBenchesTurnOn()
     {
-        var settings = NodeSettings.With(NodeSettings.With(new NodeSettings(), "bench-subscription", [Guid1]).Settings!, "bench-resource-group", ["pilot-bench"]).Settings!;
-        settings = NodeSettings.With(settings, "bench-auth", ["service-principal"]).Settings!;
+        var settings = NodeSettings.With(NodeSettings.With(new NodeSettings(), "bench-subscription", [Guid1]).Settings.ShouldNotBeNull(), "bench-resource-group", ["pilot-bench"]).Settings.ShouldNotBeNull();
+        settings = NodeSettings.With(settings, "bench-auth", ["service-principal"]).Settings.ShouldNotBeNull();
 
         settings.BenchCloudOrWhy().ShouldBe((null, "cloud benches are off: bench-auth is service-principal but bench-sp-app-id, bench-sp-tenant, bench-sp-secret are not set, so a bench runs on this machine"));
-        settings = NodeSettings.With(settings, "bench-sp-app-id", [Guid2]).Settings!;
-        settings = NodeSettings.With(settings, "bench-sp-tenant", [Guid1]).Settings!;
+        settings = NodeSettings.With(settings, "bench-sp-app-id", [Guid2]).Settings.ShouldNotBeNull();
+        settings = NodeSettings.With(settings, "bench-sp-tenant", [Guid1]).Settings.ShouldNotBeNull();
         settings.BenchCloudOrWhy().Why.ShouldBe("cloud benches are off: bench-auth is service-principal but bench-sp-secret is not set, so a bench runs on this machine");
-        settings = NodeSettings.With(settings, "bench-sp-secret", ["s3cr3t"]).Settings!;
+        settings = NodeSettings.With(settings, "bench-sp-secret", ["s3cr3t"]).Settings.ShouldNotBeNull();
 
         var cloud = settings.BenchCloudOrWhy().Cloud.ShouldNotBeNull();
         (cloud.ServicePrincipal, cloud.AppId, cloud.Tenant, cloud.Secret).ShouldBe((true, Guid2, Guid1, "s3cr3t"));
@@ -1217,7 +1217,7 @@ public sealed class SettingsTests : IDisposable
         cloud.ToString().ShouldNotContain("s3cr3t");
         cloud.ToString().ShouldContain("Secret = set");
         // az-login ignores a saved service principal.
-        var azLogin = NodeSettings.With(settings, "bench-auth", ["default"]).Settings!.BenchCloudOrWhy().Cloud.ShouldNotBeNull();
+        var azLogin = NodeSettings.With(settings, "bench-auth", ["default"]).Settings.ShouldNotBeNull().BenchCloudOrWhy().Cloud.ShouldNotBeNull();
         (azLogin.ServicePrincipal, azLogin.AppId, azLogin.Secret).ShouldBe((false, null, null));
     }
 
@@ -1227,7 +1227,7 @@ public sealed class SettingsTests : IDisposable
     {
         await using var node = await NodeHarness.StartAsync(Ct);
         async Task<CommandResult> Set(params string[] args) => (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = args, Who = "tests" }, Ct)).Response.ShouldNotBeNull();
-        async Task<SettingsPage> Page() => (await node.Client.GetSettingsAsync(Ct)).Response!;
+        async Task<SettingsPage> Page() => (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull();
 
         // Nothing saved: the rows show the defaults, and the subscription and group none, which is off.
         var before = (await Page()).Settings.ToDictionary(s => s.Key);
@@ -1238,10 +1238,10 @@ public sealed class SettingsTests : IDisposable
         var subscription = await Set("bench-subscription", Guid1);
         subscription.Ok.ShouldBeTrue(subscription.Error);
         subscription.Way.ShouldBe($"bench-subscription saved as {Guid1}, and in force now; cloud benches are off: bench-resource-group is not set, so a bench runs on this machine");
-        (subscription.Setting!.Saved, subscription.Setting.Value, subscription.Setting.Pending).ShouldBe((Guid1, Guid1, false));
+        (subscription.Setting.ShouldNotBeNull().Saved, subscription.Setting.Value, subscription.Setting.Pending).ShouldBe((Guid1, Guid1, false));
         var group = await Set("bench-resource-group", "pilot-bench");
         group.Way.ShouldBe("bench-resource-group saved as pilot-bench, and in force now; cloud benches are on");
-        (await Set("bench-region", "northeurope")).Setting!.ShouldSatisfyAllConditions(r => r.Value.ShouldBe("northeurope"), r => r.Source.ShouldBe(SettingSources.File));
+        (await Set("bench-region", "northeurope")).Setting.ShouldNotBeNull().ShouldSatisfyAllConditions(r => r.Value.ShouldBe("northeurope"), r => r.Source.ShouldBe(SettingSources.File));
 
         // A refusal says why and changes nothing.
         var refused = await Set("bench-spot-price", "free");
@@ -1253,7 +1253,7 @@ public sealed class SettingsTests : IDisposable
         var secret = await Set("bench-sp-secret", Secret);
         secret.Ok.ShouldBeTrue(secret.Error);
         secret.Way.ShouldBe("bench-sp-secret saved as set, and in force now; cloud benches are on");
-        (secret.Setting!.Saved, secret.Setting.Value, secret.Setting.Pending).ShouldBe(("set", "set", false));
+        (secret.Setting.ShouldNotBeNull().Saved, secret.Setting.Value, secret.Setting.Pending).ShouldBe(("set", "set", false));
         var page = await Page();
         page.Settings.Single(s => s.Key == "bench-sp-secret").ShouldSatisfyAllConditions(r => r.Saved.ShouldBe("set"), r => r.Value.ShouldBe("set"));
         page.Settings.ShouldAllBe(r => !$"{r.Label}|{r.Detail}|{r.Value}|{r.Saved}|{string.Join(',', r.Choices)}".Contains(Secret, StringComparison.Ordinal));
@@ -1263,7 +1263,7 @@ public sealed class SettingsTests : IDisposable
         // default takes it out again: the row reads unset.
         var cleared = await Set("bench-sp-secret", "default");
         cleared.Way.ShouldBe("bench-sp-secret saved as the default, and in force now; cloud benches are on");
-        (cleared.Setting!.Saved, cleared.Setting.Value).ShouldBe((null, ""));
+        (cleared.Setting.ShouldNotBeNull().Saved, cleared.Setting.Value).ShouldBe((null, ""));
     }
 
     [Fact]
@@ -1275,7 +1275,7 @@ public sealed class SettingsTests : IDisposable
 
         result.Way.ShouldBe("priority-repos saved as tianwen; the next start the node makes by itself weighs it");
         node.App.Services.GetRequiredService<RoleModels>().StartLimitFor("tianwen").ShouldBe(98);
-        var row = (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Single(s => s.Key == "priority-repos");
+        var row = (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == "priority-repos");
         (row.Value, row.Source, row.Pending).ShouldBe(("tianwen", SettingSources.File, false));
     }
 
@@ -1292,6 +1292,6 @@ public sealed class SettingsTests : IDisposable
 
         result.Error.ShouldBeNull();
         result.Way.ShouldBe($"{key} saved as {value}, and in force now");
-        (await node.Client.GetSettingsAsync(Ct)).Response!.Restart.ShouldBeNull();
+        (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Restart.ShouldBeNull();
     }
 }
