@@ -350,6 +350,63 @@ public sealed class WatchtowerTests : IDisposable
         _said.Count.ShouldBe(2);
     }
 
+    [Fact]
+    public async Task ThePhoneMarkIsOnAPushAtOpenCardWhenFirstToldAndAtARetellOnlyOnASettleFirstRing()
+    {
+        await _tower.LookAsync(Ct);
+        Row("job00001", SessionState.Working);
+        _state.RaiseCard(CardBin.Ring, "leg-failed", "flight/TIA9", "TIA9's parser leg failed");
+        _state.RaiseCard(CardBin.Ring, "overlap", "flight/TIA9", "TIA9 overlaps another flight");
+        _state.RaiseCard(CardBin.ForYou, "digest", "node", "The digest");
+        await _tower.LookAsync(Ct);
+
+        // First told: only the card a person must decide is marked.
+        var first = _said.Single().Args[0];
+        CardNotice.TryParse(first, out var told).ShouldBeTrue();
+        told.Cards.Where(c => c.Push).Select(c => c.Kind).ShouldBe(["leg-failed"]);
+        told.Cards.Single(c => c.Kind == "digest").Push.ShouldBeFalse();
+
+        // Retold after RetellAfter and still open: the settle-first ring is marked now, the one pushed at its opening is not marked twice.
+        _time.Advance(TimeSpan.FromMinutes(31));
+        Row("job00001", SessionState.Working);
+        await _tower.LookAsync(Ct);
+        _said.Count.ShouldBe(2);
+        CardNotice.TryParse(_said[1].Args[0], out var retold).ShouldBeTrue();
+        retold.Cards.Select(c => (c.Kind, c.Push)).OrderBy(c => c.Kind).ShouldBe([("leg-failed", false), ("overlap", true)]);
+    }
+
+    [Fact]
+    public async Task ASilentKindIsNeverMarkedAtOpenOrAtRetell()
+    {
+        await _tower.LookAsync(Ct);
+        Row("job00001", SessionState.Working);
+        _state.RaiseCard(CardBin.ForYou, "digest", "node", "The digest");
+        _state.RaiseCard(CardBin.Ring, "no-such-kind", "node", "A ring nobody decided");
+        await _tower.LookAsync(Ct);
+        _said.Single().Args[0].ShouldNotContain(", push]");
+
+        _time.Advance(TimeSpan.FromMinutes(31));
+        Row("job00001", SessionState.Working);
+        await _tower.LookAsync(Ct);
+        _said.Last().Args[0].ShouldNotContain(", push]");
+    }
+
+    [Fact]
+    public async Task TheAnswerToTheWatchtowersOwnRingTellsItToPushThatCardAndAFlagOrAHandledLineSaysNothingOfPushing()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+
+        var ring = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Raise, Target = "node", Args = ["ring", "Pick a base"], Who = "du1-watchtower" }, Ct)).Response.ShouldNotBeNull();
+        var card = node.State.Cards().Single(c => c.Title == "Pick a base");
+        ring.Way.ShouldBe($"Push card {card.Id} to the person's phone now: its title and what they decide.");
+
+        foreach (var bin in new[] { "for-you", "handled" })
+        {
+            var answer = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Raise, Target = "node", Args = [bin, "Quiet " + bin], Who = "du1-watchtower" }, Ct)).Response.ShouldNotBeNull();
+            answer.Way.ShouldBeNull();
+        }
+    }
+
     private Watchtower Restarted() => new(_state, _workers, Run, _options, _time)
     {
         Pilot = "pilot",

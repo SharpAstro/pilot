@@ -6,7 +6,7 @@ namespace Pilot.Contracts;
 /// One card of a <see cref="CardNotice"/>: what the node said of it. Detail is what followed the title in parentheses (the card's summary since
 /// #1441, its whole detail before), null when there was none; choices are their labels, in order; Kind is null on a line written before #1441.
 /// </summary>
-public sealed record CardNoticeCard(string Id, string Bin, string Subject, string Title, string? Detail, string[] Choices, string? Kind = null);
+public sealed record CardNoticeCard(string Id, string Bin, string Subject, string Title, string? Detail, string[] Choices, string? Kind = null, bool Push = false);
 
 /// <summary>A node's message about cards it opened, read back: the header line, each card, and the trailing instruction (null when absent).</summary>
 public sealed record CardNoticeMessage(string Header, CardNoticeCard[] Cards, string? Instruction);
@@ -39,15 +39,18 @@ public static partial class CardNotice
     public static string Header(int count) => count == 1 ? "A card opened:" : $"{count} cards opened:";
 
     /// <summary>The whole message for <paramref name="cards"/>.</summary>
-    public static string Compose(IReadOnlyList<CardRow> cards) =>
-        Header(cards.Count) + "\n" + string.Join("\n", cards.Select(Line)) + "\n" + Instruction;
+    public static string Compose(IReadOnlyList<CardRow> cards, Func<CardRow, bool>? push = null) =>
+        Header(cards.Count) + "\n" + string.Join("\n", cards.Select(c => Line(c, push?.Invoke(c) == true))) + "\n" + Instruction;
+
+    /// <summary>The word after the kind in a card's brackets that tells the watchtower to push the card to the person's phone (#1861).</summary>
+    public const string PushMark = "push";
 
     /// <summary>One card as the watchtower reads it: its id, bin, kind, subject, title and summary, never its detail, in at most <see cref="MaxLine"/> characters.</summary>
-    public static string Line(CardRow card)
+    public static string Line(CardRow card, bool push = false)
     {
         var bin = card.Bin switch { CardBin.Ring => "ring", CardBin.ForYou => "for you", _ => "handled" };
         var title = Cut(card.Title.ReplaceLineEndings(" ").Trim(), MaxTitle);
-        var head = $"- {card.Id} [{bin}, {card.Kind}] about {card.Subject}: {title}";
+        var head = $"- {card.Id} [{bin}, {card.Kind}{(push ? ", " + PushMark : "")}] about {card.Subject}: {title}";
         var choices = card.Choices.Length == 0 ? "" : $" Choices: {string.Join(", ", card.Choices.Select((c, i) => $"{i + 1} {Cut(c.Label, 40)}"))}.";
         // What is left of the line once the head, the full stop and the choices are in, less the parentheses and room for any closed by Balanced.
         var room = MaxLine - head.Length - 1 - choices.Length - 3 - 4;
@@ -74,7 +77,7 @@ public static partial class CardNotice
     [GeneratedRegex(@"^(?:A card|\d+ cards) opened:$")]
     private static partial Regex HeaderLine();
 
-    [GeneratedRegex(@"^- (?<id>\S+) \[(?<bin>[^\],]+)(?:, (?<kind>[^\]]+))?\] about (?<subject>\S+): (?<rest>.*)$")]
+    [GeneratedRegex(@"^- (?<id>\S+) \[(?<bin>[^\],]+)(?:, (?<kind>[^\],]+))?(?:, (?<push>push))?\] about (?<subject>\S+): (?<rest>.*)$")]
     private static partial Regex CardLine();
 
     [GeneratedRegex(@" Choices: (?<list>\d+ .*)\.$")]
@@ -153,7 +156,7 @@ public static partial class CardNotice
             }
         }
         return new CardNoticeCard(m.Groups["id"].Value, m.Groups["bin"].Value, m.Groups["subject"].Value, title, detail, choices,
-            m.Groups["kind"] is { Success: true } kind ? kind.Value : null);
+            m.Groups["kind"] is { Success: true } kind ? kind.Value : null, m.Groups["push"].Success);
     }
 
     // The index of the parenthesis that closes at the end of text, or -1.

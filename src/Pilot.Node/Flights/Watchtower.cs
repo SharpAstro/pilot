@@ -1669,13 +1669,17 @@ public sealed partial class Watchtower(
         }
 
         var wakeText = string.Join("\n\n", wakes.Select(w => w.Text));
-        var text = fresh.Count == 0 ? wakeText : wakes.Count == 0 ? CardNotice.Compose(fresh) : wakeText + "\n\n" + CardNotice.Compose(fresh);
         int retells;
+        HashSet<string> retold;
         lock (_tellsLock)
         {
             var tells = Tells();
-            retells = fresh.Count(c => tells.ContainsKey(c.Id));
+            retold = [.. fresh.Where(c => tells.ContainsKey(c.Id)).Select(c => c.Id)];
+            retells = retold.Count;
         }
+        // The phone table (#1861) decides which cards the watchtower pushes: it is told by the mark, never left to decide alone.
+        var composed = fresh.Count == 0 ? "" : CardNotice.Compose(fresh, c => PhonePush.Pushes(c.Kind, retold.Contains(c.Id)));
+        var text = fresh.Count == 0 ? wakeText : wakes.Count == 0 ? composed : wakeText + "\n\n" + composed;
         _sayRuns++;
         var result = await run(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(row.Id), Args = [text], Who = LegWatch.Who,
             // The same cards said to the same row twice (a slow resume, then a retry by relay) reach it once (PIL595).

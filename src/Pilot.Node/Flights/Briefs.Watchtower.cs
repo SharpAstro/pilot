@@ -426,9 +426,10 @@ public static partial class Briefs
         text.AppendLine("  To ask them to press an existing card, ring that card (card/<id>), never a second card about it.");
         text.AppendLine();
         text.AppendLine("## Reaching the controller");
-        text.AppendLine("A ring card you leave open is theirs: push it to them with your push notification tool, its title and what they");
-        text.AppendLine("decide, so it reaches their phone. A For-you card is not pushed. The digest (08:00 and 18:00) is pushed as one");
-        text.AppendLine("short message, its title and the parked items, then dismissed. Never push the same card twice.");
+        text.AppendLine("The node decides what reaches their phone, by card kind, and marks it: a card line ending `[ring, kind, push]` is yours to push,");
+        text.AppendLine("with your push notification tool, once, its title and what they decide. Push exactly the marked cards, never an unmarked one,");
+        text.AppendLine("never the digest, never a Handled line. When you ring a card yourself, the node's answer says whether to push it.");
+        text.AppendLine("Before you ask them a question yourself (AskUserQuestion) push one short line saying you ask: you cannot push while you wait.");
         text.AppendLine();
         text.AppendLine("## Commands");
         text.Append(CommandShapeRule);

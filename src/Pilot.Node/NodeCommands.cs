@@ -1329,9 +1329,12 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             var namedCards = CardIdWord().Matches($"{title} {detail}").Select(m => m.Value).Distinct().Where(state.IsCardOpen).ToList();
             aboutCard = namedCards.Count == 1 ? namedCards[0] : null;
         }
-        state.RaiseCard(bin.Value, Watchtower.RaisedKind, command.Target, title, (detail.Length > 0 ? detail : null) is { } d ? d + from : from.Length > 0 ? from.Trim() : null,
+        var raised = state.RaiseCard(bin.Value, Watchtower.RaisedKind, command.Target, title, (detail.Length > 0 ? detail : null) is { } d ? d + from : from.Length > 0 ? from.Trim() : null,
             attachment: attachment, attachmentExt: attachmentExt, aboutCard: aboutCard);
-        return state.Complete(command, null);
+        // The phone table (#1861): the watchtower's own ring is pushed to the person, and the answer says so, since it pushes only what it is told to.
+        return state.Complete(command, null, way: bin.Value == CardBin.Ring && PhonePush.For(Watchtower.RaisedKind) == PhoneVerdict.AtOpen
+            ? $"Push card {raised.Id} to the person's phone now: its title and what they decide."
+            : null);
     }
 
     /// <summary>

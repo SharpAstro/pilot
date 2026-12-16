@@ -1996,11 +1996,21 @@ is tried again in 10 min. This replaced the watchtower's keep-warm round every 5
 
 ### Signals
 
-- **Rings reach your phone.** The watchtower pushes a ring card it leaves open with Claude Code's push notification,
-  once; a For-you card is never pushed.
+- **What reaches your phone** is decided by the node, by card kind, in one table (`PhonePush` in Pilot.Contracts, beside
+  `ToastTier`), and told to the watchtower: a card line it says ends `[ring, kind, push]` when the watchtower is to push it,
+  and the watchtower pushes exactly those, once each, with Claude Code's push notification.
+  - *Pushed when the card opens:* a question for you (`watchtower-ask`, `assistant-ask`, `session-waiting`, `worker-waiting`,
+    `grant-asked`), the watchtower's own ring (the node's answer to its `ring` says to push that card), and a failure only you
+    can decide (`leg-failed`, `conflict-decision`, `go-around-cap`, the review loop and its caps, a refusal, work that would be
+    lost, your machine or money).
+  - *Pushed only if still open at its retell (30 minutes on):* a ring the watchtower may settle first, such as `overlap` and
+    the stalls, failures and checks it can answer with a nudge, a go-around, a resume or a re-run.
+  - *Never pushed:* Handled lines, For-you cards (the digest included) and whatever the node or the watchtower settles itself.
+  - A watchtower that asks you a question itself (AskUserQuestion) pushes one short line first, since it cannot push while it
+    waits for the answer.
 - **The digest**, at 08:00 and 18:00 local time (`pilot digest` for one now): a For-you card of what landed, what the
   node and the watchtower handled, line by line, and what is parked (held flights, failed legs, open cards). A newer
-  digest closes the last; the watchtower pushes it as one short message.
+  digest closes the last. It needs nothing of you, so it is not pushed.
 - **Budgets** are applied by the node: a worker past its leg's budget rings with **Extend** (by half) and **Redo leg**,
   and keeps working until you choose. `pilot leg extend <tokens>` raises it by hand.
 
