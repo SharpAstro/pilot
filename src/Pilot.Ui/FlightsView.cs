@@ -25,7 +25,8 @@ internal sealed partial class FlightsView<TSurface>(Renderer<TSurface> renderer)
     // What is dropped once it is this narrow: a title in a sliver of a column was drawn over the State beside it.
     private const float WhatDropBelow = 60f;
     private const float WhereWidth = 140f;
-    private const float StateWidth = 160f;
+    // Wide enough for "At the gate · since 19:55", the word with its since being the cell's first line, which a cut must never reach (#1891).
+    private const float StateWidth = 204f;
     // What a page too narrow for the table leaves these columns: their words end in an ellipsis; the row's tooltip has the whole (the Node column's cell has its own).
     private const float CodeMin = 56f;
     private const float StateMin = 64f;
