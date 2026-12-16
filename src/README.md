@@ -551,7 +551,8 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   pushes plain. So PR open, a go-around's finish and the node's own update never push a
   branch behind its base. A go-around's last leg is brought up to date before its check runs: a conflict leaves the leg flying for its
   worker, whose brief says to merge the base in, rerun the check and push plain before it says done.
-- **A merge never goes to the queue behind its base.** `MergeableAsync` (the Merge verb, the node's merge, arming and re-running
+- **A merge never goes to the queue behind its base, unless GitHub's merge queue builds it on the latest base itself.** On a base with a
+  GitHub merge queue the update is skipped on purpose, and the queue builds the PR on the latest base. `MergeableAsync` (the Merge verb, the node's merge, arming and re-running
   checks) fetches and tests `git merge-base --is-ancestor <base> <PR head>` itself, not only GitHub's BEHIND (which needs a "require up
   to date" rule), and GitHub's Behind state is refused the same way. A PR behind is brought up to date by `BringUpToDateAsync` (pushed,
   reviewed afresh), `MergeAsync` is never called, and the command says it is *behind its base* and the merge is offered again once the
@@ -567,7 +568,8 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   a row per entry: flight, PR, repo, place, head, state, why). A Merge (by hand, armed at green, or by the node) adds one entry per
   flight, or gives the one it has the new head and keeps its place; it is no merge on the spot. The node takes a repo's entries in
   order (`MergeAsync`, `WaitTurnAsync`), one at a time per repo (another repo's queue is its own): `waiting` behind others,
-  `updating` (fetch, the base merged in, a plain push: never a rebase, never a force push), `checks` (waiting for green checks, or for a
+  `updating` (shown as *taken*: the entry has its turn and the PR is looked at; the base is merged in and pushed, never a rebase, never a force
+  push, only where the base has no merge queue or GitHub reports a conflict or Behind, and the entry says so then), `checks` (waiting for green checks, or for a
   passed review at its head: `AwaitsReview`, which `LookAtMergesAsync` takes at each look), `merging` (`gh pr merge`, or joining
   GitHub's own queue where the base has one), `merged` (the flight lands) or `dropped` with its why. **A merge needs a passed review at its
   head and green checks.** A head moved by a clean base merge alone, with the plane at the head the review read and nothing taken from the
