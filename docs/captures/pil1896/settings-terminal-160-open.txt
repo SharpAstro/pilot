@@ -1,5 +1,5 @@
  🏠   1  🗼   2  💬   3  ✈️   4  📁   5  🔀   9  📋   6  🌐   7  ⚙️   8  💡   0  🪙   $  🎨   d  🔔   n                                                         
- pilot v2  SEB-SURFACE's settings (this machine)   set up                                                                            Night       Autopilot   ?  
+ SEB-SURFACE's settings (this machine)   set up                                                                                      Night       Autopilot   ?  
  saved in C:\Users\ada\AppData\Local\pilot2\settings.json · the command line wins over it                                                                       
  Search settings                                                                                                                                                
                                                                                                                                                                 

@@ -167,6 +167,27 @@ public sealed class SetupRowsTests
         }
     }
 
+    [Theory]
+    [InlineData(760)]
+    [InlineData(1000)]
+    [InlineData(1600)]
+    public async Task ACheckLineIsBesideItsTitleOnlyWhereItFitsAndElseWrapsUnderIt(int width)
+    {
+        // Under the letters a wide row holds, yet wider than what a narrow row leaves: it was cut to "waiting for Windows: ans…".
+        var check = States.Single(s => s.Name == "waiting").Check;
+        using var shown = new DisposableShown(await ShowAsync(check, width, night: false));
+        var s = shown.Value;
+        var measure = new PixelMeasureContext<RgbaImage>(s.Renderer, SessionsCapture.FontPath, 1f);
+        var arranged = Layout.Engine.Arrange(s.Chrome.Settings.Tree(DateTimeOffset.UtcNow), new Rect<float>(0, 0, width - 78, 2000f), measure);
+        var beside = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text text } && text.Value == check.Line).ToArray();
+        foreach (var line in beside)
+        {
+            s.Renderer.MeasureText(check.Line.AsSpan(), SessionsCapture.FontPath, 12f).Width.ShouldBeLessThanOrEqualTo(line.Bounds.Width + 0.5f);
+        }
+        beside.Length.ShouldBe(width == 1600 ? 1 : 0);
+        AllText(s, width).ShouldContain("read again when it ends");
+    }
+
     [Fact]
     public async Task InstallAndRemoveAreTheSetupVerbOnTheirOwnKeys()
     {

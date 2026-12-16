@@ -1034,7 +1034,8 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     private Layout.Node CheckRow(SetupCheck check, int index, DateTimeOffset checkedAt, DateTimeOffset now, bool checking)
     {
         var line = checking ? $"checking… ({check.Runs ?? "reads files"})" : check.Line;
-        var tooLong = line.Length > CheckLineFits;
+        // Beside the title only where it fits the room the title and the buttons leave, measured; a narrow page has much less than CheckLineFits letters.
+        var tooLong = line.Length > CheckLineFits || TextWidth()(line, 12f) > RowRoom - SlackAround - TitleWidth - FixWidth - 2 * 14f;
         var age = now - checkedAt;
         var stale = age > ChecksStale;
         var waiting = !checking && check.Waiting == true;
