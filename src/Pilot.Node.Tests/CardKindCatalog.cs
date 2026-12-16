@@ -57,6 +57,7 @@ internal static class CardKindCatalog
     private const string PrReviewsQueue = "Flights/PrReviews.Queue.cs";
     private const string PrReviewsLand = "Flights/PrReviews.Land.cs";
     private const string PrReviewsQueueWait = "Flights/PrReviews.QueueWait.cs";
+    private const string PrReviewsMovedHead = "Flights/PrReviews.MovedHead.cs";
     private const string PrReviewsStart = "Flights/PrReviews.Start.cs";
     private const string PrReviewsStatus = "Flights/PrReviews.Status.cs";
     private const string PrReviewsSweep = "Flights/PrReviews.Sweep.cs";
@@ -248,6 +249,7 @@ internal static class CardKindCatalog
         new("pr-review-merge", "ForYou", [PrReviewsQueue], "PrReviewTests.ABaseWithoutAMergeQueueIsMergedDirectlyByTheNodeOnce"),
         new("pr-review-queue-refused", "ForYou", [PrReviewsQueue, PrReviewsLand], SourcePinned),
         new("pr-review-wait", "ForYou", [PrReviewsQueueWait], "HandPrWaitsTests.AWaitOlderThanSixHoursRaisesOneCardAlsoAfterARestart"),
+        new("pr-review-head-carried", "Handled", [PrReviewsMovedHead], "HandPrMovedHeadTests.TheBaseMergedIntoAPassedPrCarriesThePassSetsTheStatusStartsNoReviewerAndQueuesOnceGreen"),
         new("pr-review-design", "Ring", [PrReviewsFixer], "PrFixTests.ADesignQuestionRingsAndStartsNoFixer", "the reviewer's verdict on the PR names a design question, read from its review", [nameof(Verbs.FixPr)]),
         new("pr-review-design-settled", "Handled", [PrReviewsFixerDesign], "DesignSettledTests.AMergedPrDowngradesItsRingingDesignCardToANoticeNamingIt"),
         new("pr-review-no-fixer", "Ring", [PrReviewsFixer], "PrRecheckTests.ARecheckOfAChangesReviewWithNoFixerRingsTheOwnerOnceAndADismissalSticksUntilTheHeadMoves", "the review of the PR asks for changes and no fixer can start", [nameof(Verbs.FixPr)]),
