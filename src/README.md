@@ -1915,6 +1915,30 @@ title, a short quote and the words, for a client to show in the chat.
 
 **The node's own MCP endpoint** (#1385). The node serves the same server on loopback HTTP, `http://127.0.0.1:47732/mcp` (`NodeWire.DefaultMcpPort`, `McpRoute`), so a session it starts needs no `pilot mcp` process and no hand-over relay after an update. `McpHttp` answers one JSON-RPC message per POST through `McpEndpointSession` (Pilot.Commands), which wraps the same `McpServer`; there is no GET stream (405), so no notices, and no `Mcp-Session-Id`, so a node that restarted between two calls answers the second as the first. The listener binds 127.0.0.1 only and is skipped, with a warning in the node log, when the port is taken; a `--local-only` node (`PILOT_LOCAL_ONLY=1`) binds no MCP port at all. The gate (`NodeApp.Classify`) lets `/mcp` through on that port from loopback and treats every other path there as this machine's only, so the node's LAN-facing routes are not served unauthenticated on it; the route refuses a non-loopback caller or one with an `Origin` (403) and a call without a valid token (401). A token is the session's name and an HMAC of it under `mcp-secret` in the data folder, so it holds across restarts; the name gives the session's folder and id from the node's state, so calls are that session's as over stdio. A token proves a name, not a session: after a `/rename`, or while two sessions share a name, the newest row of the name answers, and a name with no row runs from the data folder with no session id, so a renamed session loses its plane. The per-session servers are dropped when their session row goes. `mcp-secret` and the `mcp-sessions/` configs are written owner-only (0600) on Linux and macOS. `initialize` over HTTP advertises no list-changed or subscribe (there is no stream back), so a designer session that wants design notices stays on stdio; the commands run in the node process, so they take the session's id and folder from the row, never from the node's own environment or working folder. The setting `mcp-transport` (`stdio` by default, or `http`) is read when a session starts: with `http`, and the endpoint up, `SessionMcpConfig` writes the session its own config under `mcp-sessions/` with `type: http`, the URL and its bearer token. The person's interactive sessions and the watchtower's `pilot-buddy mcp` stay on stdio for now.
 
+### Reach (#1862)
+
+The watchtower's reach against a dev session's, as three lists, each item a line naming its test in `WatchtowerReachTests` (Pilot.Node.Tests). The same list is posted on #1862.
+
+**As a dev session**
+1. File tools in auto permission mode: the stream start has `--permission-mode auto`, no `--disallowedTools`, and a prompt reaches the person over the stream. Test: `Item01_ItReadsAndEditsFilesInAnyPlaneAsADevSessionDoes`.
+2. git and gh: no shell tool is disallowed. Correction to the plan's wording: the merge guard (`MergeGuard`) refuses a merge or a push to a default branch only to a session the node started (a plane's, the watchtower's). The person's own checkout is not guarded, so a dev session there merges as the person says. Test: `Item02_GitAndGhRunAndTheMergeGuardRefusesAMergeToANodeStartedSession`.
+3. dotnet through `mcp__pilot__run`: `TestGuard` refuses a direct `dotnet test` or build and names `pilot run`, and the rules name the tool. Test: `Item03_DotnetGoesThroughThePilotRunTool`.
+4. Issues, flights and a merge at the person's word (the assistant standing) against the lookout on its own, which is refused them. Test: `Item04_AtThePersonsWordItIsTheirAssistantAndOnItsOwnTheLookout`.
+5. Any node by the `node` argument, and a grant's standing may answer, dismiss and tell. Test: `Item05_AnyNodeByTheNodeArgumentAndAGrantMayAnswerAndDismiss`.
+
+**Closed by this flight**
+6. A tool a user-settings deny removed is named with its deny, and never lifted by the node (leg missing-tools). Test: `Item06_AToolAUserDenyRemovedIsNamedWithItsDenyAndNeverLiftedByTheNode`.
+7. A repo by name or owner/name (leg outside-repos). Test: `Item07_ARepoIsNamedByItsNameOrOwnerSlashName`.
+8. A repo's house rules and dev memory are named in the rules, and its memory folder is writable. Test: `Item08_ARepoHouseRulesAndDevMemoryAreNamedAndItsMemoryFolderIsWritable`.
+9. `pilot run` takes the folder the rules name (`--cwd <the plane>`), not the watchtower's. Test: `Item09_PilotRunTakesTheFolderTheRulesNameAndNotTheWatchtowers`.
+
+**The person's, by design**
+10. The your-only verbs on the watchtower's own say-so (settings, setup, grants, update, restart), an override (PIL1229), an ask's answer, the autopilot switch and a ring card's dismissal. Test: `Item10_ThePersonOnlyThingsStayRefusedToTheWatchtowerOnItsOwn`.
+11. Another node's plane is changed only by that node's watchtower. Test: `Item11_AnotherNodesPlaneIsChangedOnlyByThatNodesWatchtower`.
+
+**Open gap (not person-only by a standing)**
+A flight's withdrawal is listed in item 10 but no standing refuses the lookout `flight withdraw`: `LookoutNever` lacks it (only `FlightSessionNever` has it). The watchtower is kept from it by its brief ("never on your own", prose) and the auto-mode classifier. Its CLI allow rules have no `flight withdraw`, but the whole pilot MCP server is allowed (`mcp__pilot`), so `mcp__pilot__flight_withdraw` is as open to it as any tool. Item 10 asserts this as it stands. Closing it means adding `Verbs.WithdrawFlight` to the lookout's never set.
+
 ### Standing jobs (#1858)
 
 A standing job is a text the node says to the watchtower every so often, for work that repeats (an hourly sweep) and is not a rule
