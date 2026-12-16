@@ -1,3 +1,4 @@
+using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Shouldly;
 using Xunit;
@@ -130,6 +131,29 @@ public class WatchtowerBriefTests
 
         rules.ShouldContain("Name a PR outside a flight as owner/repo#n (or #n) with its title");
         rules.ShouldContain("A flight code such as PIL1000 names only a flight, never a PR of the same number");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheReportsRuleSaysShortPlainConsequenceFirstAndHowToWriteACardAPrAndAFile(bool stream)
+    {
+        var rules = string.Join(' ', Briefs.WatchtowerRules("wt", "pilot", stream: stream).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
+
+        // Short and plain, the consequence first, nothing they did not ask for.
+        rules.ShouldContain("a reply is a few short lines in plain words");
+        rules.ShouldContain("Lead with the consequence (what changed for them, what happens next, whether anything waits on them), not the steps you took");
+        rules.ShouldContain("No tables, no headings, no pasted command output, no card ids or flags they did not ask for");
+        // A card: a Markdown link to the card's pilot:// link, its words the title; with the node for another node's card.
+        rules.ShouldContain($"[the card's title]({ToastLink.ForCard("CARDID").Replace("CARDID", "<id>")})");
+        rules.ShouldContain(ToastLink.ForCard("CARDID", "NODENAME").Replace("CARDID", "<id>").Replace("NODENAME", "<name>"));
+        rules.ShouldContain("its words the card's title");
+        // A PR: its GitHub URL or owner/repo#n. A file: its full path, with :<line> when a line matters. Outside any code block.
+        rules.ShouldContain("https://github.com/<owner>/<repo>/pull/<n>");
+        rules.ShouldContain("or as owner/repo#n");
+        rules.ShouldContain("a file as its full path on this machine, with `:<line>` after it when a line matters");
+        rules.ShouldContain("outside any code block");
+        rules.ShouldNotContain("—");
     }
 
     [Fact]
