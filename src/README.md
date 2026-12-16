@@ -706,8 +706,7 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
 - **Queued when green.** A review whose verdict is approve or comment puts its PR in the base's merge queue by itself,
   at the reviewed head (`IGitHub.MergeAsync`, `expectedHeadOid`), once the PR is open and not a draft, its head is
   still the reviewed head and its checks pass; the sweep polls, also after the card closed, and a Handled
-  `pr-review-queued` card says it (*reviewed <verdict>, checks green*). Pending checks wait; failed checks, a new
-  head, a closed PR or a changes verdict queue nothing, and the review is decided once (`QueuedAt` or `QueueNote` on
+  `pr-review-queued` card says it (*reviewed <verdict>, checks green*). Pending checks wait; failed checks, a closed PR or a changes verdict queue nothing (a new head is below), and the review is decided once (`QueuedAt` or `QueueNote` on
   it, so a restart does not redo it). A base with no merge queue raises a For-you `pr-review-merge` card with a
   **Merge** choice (`merge pr/<owner>/<repo>#<n> <head>`); GitHub refusing to queue is a `pr-review-queue-refused`
   card with the same choice. A repo in `no-auto-merge-repos` is never queued by the node by itself: its green review
@@ -721,6 +720,16 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   A wait `WaitEscalateAfter` (6 h) old at the same head raises one For-you `pr-review-wait` card (through `RaiseOnce`, so a dismissal sticks) naming the PR,
   what it waits for, since when, GitHub's words and what to do; it closes on a moved head, a fresh review, queueing or a merged or closed PR, and while
   it is the PR's only card GitHub is read at `MergeReadEvery`. Every other refusal keeps its `pr-review-queue-refused` card.
+  **A moved head (#1776).** A passed hand PR whose head is not the reviewed one never waits on a note alone. A move by its base only (GitHub's update
+  branch, a merge of the base, whitespace or documentation: `HeadWords` Repinnable and not Unknown, as a flight's re-pin) carries the pass: the row's head moves,
+  its note and wait clear, the `pr-review-wait` kind leaves `Raised` so it may ring for the new head, the `pilot/review` status is set on the new head saying
+  it was carried and from which commit, the old head's Merge, queue-refused and wait cards close, one Handled `pr-review-head-carried` line is left, and the
+  same sweep goes on to the checks and the queue. Any other move starts the review of the new head through `StartAsync` (a slot wait is the `_queued` path, so
+  nothing asks twice); a start that throws becomes the wait *the review of its new head* with the reason, tried again and told once after 6 h. In a repo
+  the node does not track the note stays and nothing starts. Never while a fixer is on the PR or waits for a slot (`TendFixerAsync` reviews its push), and
+  a review with a `design:` finding is never carried. A review whose note is final at its head (checks fail, a refusal, the old *newer than the review*
+  note) is looked at again when the PR watch lists the PR open at another head in a tracked repo; GitHub's own read must confirm the move, else the note
+  stands, and each listed head is asked once. No GitHub call is made while nothing moved.
 - **While GitHub refuses GraphQL (#1464).** GraphQL and REST are separate buckets, and the node holds every gh call that spends GraphQL points
   once GitHub's limit (or the node's own hold, #1403) says "rate limit". The merge path's PR and checks reads (`PullRequestAsync`,
   `PullRequestOfAsync`, `ChecksSummaryAsync`, `FailedChecksAsync` and the two reads of a rerun or a failed run) then answer over REST

@@ -21,7 +21,7 @@ public sealed partial class PrReviews
     /// ended without a push leaves the PR unqueued with the Merge card for the person. Returns why the PR is held for its fixer (a live fixer, or
     /// fixer work the PR lacks, pilot #1291) so a recheck can say so; null otherwise.
     /// </summary>
-    private async Task<string?> DecideQueueAsync(PrReviewRow review, CancellationToken cancellationToken)
+    private async Task<string?> DecideQueueAsync(PrReviewRow review, bool mayStart, CancellationToken cancellationToken)
     {
         var subject = Verbs.PrTarget(review.Repo, review.Number);
         PullRequest read;
@@ -71,8 +71,7 @@ public sealed partial class PrReviews
         }
         if (!string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase))
         {
-            state.UpdatePrReview(review, row => row with { QueueNote = $"its head is newer than the review ({CommitRefs.Short(read.Head)} · reviewed {at})" });
-            return null;
+            return await MovedHeadAsync(review, read, mayStart, cancellationToken);
         }
         // No merge while the PR's fixer is live or its worktree holds work the PR lacks (pilot #1291): no note, a later sweep looks again.
         if (!FlightOwns(review) && await FixerHoldAsync(review, read, cancellationToken) is { } held)

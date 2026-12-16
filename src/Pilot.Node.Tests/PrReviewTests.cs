@@ -648,8 +648,8 @@ public sealed class PrReviewTests2 : PrReviewTestsBase
         _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { Head = new string('a', 40) };
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 1, 1);
         await _reviews.SweepAsync(Ct);
+        // The head is a commit the clone does not hold (it cannot be compared with the review): the new head's review starts by itself, nothing is queued at it.
         _github.Merged.ShouldBeEmpty();
-        Row("acme/widget", 7).QueueNote.ShouldNotBeNull().ShouldContain("newer than the review");
     }
 
     [Fact]
